@@ -3589,6 +3589,11 @@ export interface EventSearchQuery {
    * at `text` while no module that adds it is on.
    */
   text?: string;
+  /**
+   * Add-only (2026-11-17): with a `text` of four characters or more, also the events whose read is
+   * one character off a part of it. Off: the text itself, a part of it, and the whole plate one off.
+   */
+  near?: boolean;
   /** Add-only (1f Task 18): the ids of a module's lists a read is on, any of them (`list_match`). */
   lists?: string[];
 }

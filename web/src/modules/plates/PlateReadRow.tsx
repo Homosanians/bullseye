@@ -1,6 +1,6 @@
-import { useMemo, type ReactNode } from 'react';
+import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { Me, PlateRead, PlateReadPart } from '../../api/types';
+import type { Me, PlateRead } from '../../api/types';
 import { Badge } from '../../components/Badge';
 import { Button } from '../../components/Button';
 import { leadInOf, playFromMs } from '../../events/playFrom';
@@ -8,29 +8,12 @@ import { liveHref } from '../../screens/liveAddress';
 import { StillImage } from '../../search/StillImage';
 import { formatDateTime } from '../../time/boxTime';
 import { regionNames } from './fields';
-import { formatWords, readText } from './readWords';
+import { matchWords, MatchedPlate } from './matchedPlate';
+import { formatWords } from './readWords';
 import styles from './plates.module.css';
 
 /** A plate's crop is a cut-out four times as wide as it is high: its slot keeps that shape. */
 const CROP_ASPECT = '4 / 1';
-
-/**
- * The plate's text with the part a search found marked: a `mark` around those
- * characters, the rest as it is. The text is shown in its script one character for one, so the
- * box's place in the stored text is the place here. The whole text, unmarked, without a part.
- */
-function withPart(text: string, part: PlateReadPart | null | undefined): ReactNode {
-  const characters = Array.from(text);
-  if (!part || part.start < 0 || part.start + part.length > characters.length) return text;
-  const end = part.start + part.length;
-  return (
-    <>
-      {characters.slice(0, part.start).join('')}
-      <mark className={styles.part}>{characters.slice(part.start, end).join('')}</mark>
-      {characters.slice(end).join('')}
-    </>
-  );
-}
 
 export interface PlateReadRowProps {
   read: PlateRead;
@@ -54,14 +37,7 @@ export function PlateReadRow({ read, cameraName, me, onAddToList }: PlateReadRow
   const time = formatDateTime(atMs);
   // A vehicle made from a read has no name of its own and is shown by its plate: said once.
   const vehicle = read.vehicle !== null && read.vehicle.name !== read.text ? read.vehicle : null;
-  const match =
-    read.match === 'similar'
-      ? t('plates.matchSimilar')
-      : read.match === 'near'
-        ? t('plates.matchNear')
-        : read.match === 'part'
-          ? t('plates.matchPart')
-          : null;
+  const match = matchWords(read, t);
   // The format in words: never a percentage, a number or a flag.
   const format = formatWords(read, t, regions);
 
@@ -81,7 +57,9 @@ export function PlateReadRow({ read, cameraName, me, onAddToList }: PlateReadRow
           />
         )}
         <span className={styles.what}>
-          <span className={styles.plateText}>{withPart(readText(read), read.part)}</span>
+          <span className={styles.plateText}>
+            <MatchedPlate read={read} />
+          </span>
           <span className={styles.meta}>{t('plates.where', { camera: cameraName, time })}</span>
           {format !== null && <span className={styles.meta}>{format}</span>}
           {match !== null && <span className={styles.meta}>{match}</span>}

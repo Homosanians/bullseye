@@ -48,6 +48,8 @@ export interface EventSearchState {
    * no module that asks them is on, and asked only while one is.
    */
   text?: string;
+  /** With a `text`: also the reads one character off a part of it (`near=1`), asked for. */
+  near?: boolean;
   lists?: string[];
   /**
    * A sentence of what to find (1g Task 13, `describe=`), ranked by a module's results, and the
@@ -66,6 +68,7 @@ export const asksModules = (state: Pick<EventSearchState, 'text' | 'lists' | 'de
 export function withoutModules(state: EventSearchState): EventSearchState {
   const rest = { ...state };
   delete rest.text;
+  delete rest.near;
   delete rest.lists;
   delete rest.describe;
   delete rest.keep;
@@ -88,6 +91,7 @@ export function withModuleFields(
 export function moduleSearchOf(state: EventSearchState): ModuleSearch {
   return {
     ...(state.text === undefined ? {} : { text: state.text }),
+    ...(state.near === true ? { near: true } : {}),
     ...(state.lists === undefined ? {} : { lists: state.lists }),
     ...(state.describe === undefined ? {} : { describe: state.describe }),
     ...(state.keep === undefined ? {} : { keep: state.keep }),
@@ -100,6 +104,7 @@ export function withModuleSearch(state: EventSearchState, next: ModuleSearch): E
   return {
     ...withoutModules(state),
     ...(next.text === undefined || next.text === '' ? {} : { text: next.text }),
+    ...(next.near === true && next.text !== undefined && next.text !== '' ? { near: true } : {}),
     ...(next.lists === undefined || next.lists.length === 0 ? {} : { lists: [...next.lists] }),
     ...(describe === '' ? {} : { describe }),
     ...(describe === '' || next.keep === undefined || next.keep.length === 0
@@ -193,6 +198,7 @@ export function conditionsOf(
   if (timeOfDay !== null) events.timeOfDay = timeOfDay;
   const text = params.get('text')?.trim() ?? '';
   if (text !== '') events.text = text;
+  if (text !== '' && params.get('near') === '1') events.near = true;
   const lists = unique(params.getAll('list'));
   if (lists.length > 0) events.lists = lists;
   const describe = params.get('describe')?.trim() ?? '';
@@ -248,7 +254,10 @@ export function writeConditions(
   for (const source of events.sources) query.append('source', source);
   for (const type of events.types) query.append('type', type);
   if (events.none === true) query.append('type', 'none');
-  if (events.text !== undefined && events.text !== '') query.set('text', events.text);
+  if (events.text !== undefined && events.text !== '') {
+    query.set('text', events.text);
+    if (events.near === true) query.set('near', '1');
+  }
   for (const list of events.lists ?? []) query.append('list', list);
   if (events.describe !== undefined && events.describe !== '') {
     query.set('describe', events.describe);

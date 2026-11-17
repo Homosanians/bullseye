@@ -1,3 +1,4 @@
+import { HitMark } from '../../../components/HitMark';
 import { ArrowRight } from 'lucide-react';
 import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { Health, ModuleInfo } from '../../../api/types';
@@ -309,13 +310,7 @@ export function SearchResults({
     () =>
       (label: string): ReactNode =>
         markSegments(label, query).map((segment, index) =>
-          segment.hit ? (
-            <mark key={index} className={styles.hitWord}>
-              {segment.text}
-            </mark>
-          ) : (
-            segment.text
-          ),
+          segment.hit ? <HitMark key={index}>{segment.text}</HitMark> : segment.text,
         ),
     [query],
   );

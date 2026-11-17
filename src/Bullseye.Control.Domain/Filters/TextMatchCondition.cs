@@ -38,7 +38,7 @@ public sealed record TextMatchCondition(string Text) : EventCondition
     /// answers it (<c>TextReadStore.Search</c>): the query form passes the events showing one of them, as one edit off cannot be said in
     /// SQL. Null: the in-memory form decides each read with <see cref="EnrichmentText.Find"/>, and the query form finds only a part.
     /// </summary>
-    public IReadOnlyCollection<string>? Found { get; init; }
+    public IReadOnlySet<string>? Found { get; init; }
 
     /// <summary>True when the text asks something: a letter, a digit or a <c>?</c> (a <c>*</c> alone is every read).</summary>
     public static bool IsSearch(string? text) => EnrichmentText.SearchPatterns(text).Count > 0;

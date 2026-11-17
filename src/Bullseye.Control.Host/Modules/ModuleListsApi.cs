@@ -605,7 +605,10 @@ public static class ModuleListsApi
 
         // From three characters without a wildcard a text is a ranked search: the reads the trigram index finds as the
         // text, starting with it, holding it, or one edit off it, in that order, newest first within each.
-        IReadOnlyList<TextReadFound>? found = text is not null && EnrichmentText.PartQuery(text) is not null ? reads.Search(text) : null;
+        // While the index is still being filled (TextIndexFill), the search key alone: the whole text and one character off it.
+        IReadOnlyList<TextReadFound>? found = text is not null && EnrichmentText.PartQuery(text) is not null
+            ? reads.Search(text, new TextReadScope([tier2.Kind], module.Id, seen, from, to))
+            : null;
         if (text is not null && patterns is null && found is null)
         {
             // The query's own matches: its pattern, or without a wildcard every key one edit away (D9), so the SQL finds them all at once.
@@ -694,7 +697,8 @@ public static class ModuleListsApi
     private static ModuleTextPart? PartOf(string? text, string read) =>
         text is not null && EnrichmentText.PartQuery(text) is not null && EnrichmentText.Find(text, read, parts: true) is { } hit
             && hit.Match != TextSearchMatch.Exact && hit.Length < EnrichmentText.Normalize(read).Length
-            ? new ModuleTextPart(hit.Start, hit.Length)
+            && EnrichmentText.InText(read, hit) is { Length: > 0 } at
+            ? new ModuleTextPart(at.Start, at.Length)
             : null;
 
     /// <summary>A folded entry or pattern as a <c>GLOB</c> pattern over the search key: <c>?</c> one character, <c>*</c> any run.</summary>

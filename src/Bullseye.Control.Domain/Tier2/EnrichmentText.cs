@@ -213,7 +213,39 @@ public static class EnrichmentText
             return new TextSearchHit(match, at, q.Length);
         }
 
-        return q.Length >= FuzzyMinLength ? OneEditIn(q, folded) : null;
+        if (q.Length >= FuzzyMinLength)
+        {
+            return OneEditIn(q, folded);
+        }
+
+        // Three characters: one edit off a part is too loose, but the whole text one edit off stays found, as before.
+        return Distance(query, text) == 1 ? new TextSearchHit(TextSearchMatch.Near, 0, folded.Length) : null;
+    }
+
+    /// <summary>
+    /// Where a hit's characters (<see cref="TextSearchHit.Start"/> and <see cref="TextSearchHit.Length"/>, counted over the normalized text)
+    /// sit in the text as stored: a stored text may keep spaces or dashes between its letters and digits, which the hit counts not. The
+    /// span covers them when they fall inside the hit.
+    /// </summary>
+    public static (int Start, int Length) InText(string text, TextSearchHit hit)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var kept = new List<int>(text.Length);
+        for (int i = 0; i < text.Length && kept.Count < MaxLength; i++)
+        {
+            if (char.IsLetterOrDigit(text[i]))
+            {
+                kept.Add(i);
+            }
+        }
+
+        if (hit.Length <= 0 || hit.Start < 0 || hit.Start + hit.Length > kept.Count)
+        {
+            return (0, 0);
+        }
+
+        int start = kept[hit.Start];
+        return (start, kept[hit.Start + hit.Length - 1] + 1 - start);
     }
 
     /// <summary>How a search's query finds a text (<see cref="Find"/>), without where; null when it does not.</summary>

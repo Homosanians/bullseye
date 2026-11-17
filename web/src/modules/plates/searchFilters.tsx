@@ -6,6 +6,7 @@ import { CheckboxTree, type CheckboxTreeItem } from '../../components/CheckboxTr
 import { Collapsible } from '../../components/Collapsible';
 import { InfoTip } from '../../components/InfoTip';
 import { SearchField } from '../../components/SearchField';
+import { Switch } from '../../components/Switch';
 import { Truncate } from '../../components/Truncate';
 import searchStyles from '../../screens/search/search.module.css';
 import type { ModuleSearch, SearchFilterProps, SearchFiltersModule } from '../searchFilters';
@@ -66,6 +67,16 @@ function PlateText({ value, onChange }: SearchFilterProps) {
         />
         <InfoTip about={t('plates.plate')}>{t('plates.filterHint')}</InfoTip>
       </form>
+      {/* Near matches are asked for, never shown unasked (2026-11-17 review); the switch acts at once. */}
+      <Switch
+        label={t('plates.showNear')}
+        checked={value.near === true}
+        onChange={(near) => {
+          const rest = { ...value };
+          delete rest.near;
+          onChange(near ? { ...rest, near: true } : rest);
+        }}
+      />
     </Collapsible>
   );
 }
@@ -122,6 +133,6 @@ function PlateLists({ value, onChange }: SearchFilterProps) {
 }
 
 export const SEARCH_FILTERS: SearchFiltersModule['SEARCH_FILTERS'] = {
-  plate_text: { Filter: PlateText, fields: ['text'] },
+  plate_text: { Filter: PlateText, fields: ['text', 'near'] },
   plate_list: { Filter: PlateLists, fields: ['lists'] },
 };

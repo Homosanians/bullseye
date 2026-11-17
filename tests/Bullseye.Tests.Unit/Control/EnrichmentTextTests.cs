@@ -184,9 +184,9 @@ public sealed class EnrichmentTextTests
         Assert.Null(EnrichmentText.PartQuery("12?"));
         Assert.Null(EnrichmentText.PartQuery("*123*"));
 
-        // Three characters: the part itself only, never one edit off (two characters in a row, as nearly every plate holds).
+        // Three characters: never one edit off a part (two characters in a row, as nearly every plate holds); the whole text one off stays.
         Assert.Null(EnrichmentText.SearchMatchOf("123", "A193BC77", parts: true));
-        Assert.Null(EnrichmentText.SearchMatchOf("123", "12", parts: true));
+        Assert.Equal(TextSearchMatch.Near, EnrichmentText.SearchMatchOf("123", "12", parts: true));
         // Two characters stay today's whole-text search: the text itself and one character off.
         Assert.Null(EnrichmentText.SearchMatchOf("12", "A123BC77", parts: true));
         Assert.Equal(TextSearchMatch.Near, EnrichmentText.SearchMatchOf("12", "123", parts: true));

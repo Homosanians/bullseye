@@ -119,6 +119,31 @@ test('typing A12?BC45 sends text=A12?BC45', async () => {
   });
 });
 
+test('a part of a plate: the result says how it matched and marks the part; near matches are asked for', async () => {
+  const { api, searched } = await box();
+  const user = renderEvents(api, '?show=all');
+
+  await user.type(await screen.findByRole('searchbox', { name: 'Plate' }), 's5o{Enter}');
+
+  // XQ5507 holds 550 once folded (S as 5, O as 0): the result says so in words and marks it.
+  const read = await waitFor(() => {
+    const found = document.querySelector<HTMLElement>(
+      'li[data-event-id] [data-testid="module-read"] mark',
+    );
+    if (!found) throw new Error('No marked read yet');
+    return found.closest<HTMLElement>('[data-testid="module-read"]') as HTMLElement;
+  });
+  expect(within(read).getByText('550', { selector: 'mark' })).toBeInTheDocument();
+  expect(read).toHaveTextContent('Part of the plate');
+  expect(searched.every((url) => !url.searchParams.has('near'))).toBe(true);
+
+  await user.click(screen.getByRole('switch', { name: 'Show near matches' }));
+  await waitFor(() => {
+    expect(searched.some((url) => url.searchParams.get('near') === 'true')).toBe(true);
+  });
+  expect(new URLSearchParams(window.location.hash.split('?')[1]).get('near')).toBe('1');
+});
+
 test('a list ticked sends its id, and a result shows its read in words', async () => {
   const { api, searched } = await box();
   const user = renderEvents(api, '?show=all');

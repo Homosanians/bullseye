@@ -457,7 +457,9 @@ public sealed class LogDatabase : IDisposable
         // A search by part of a plate, and one edit off it: the folded search key of every read with a text (any module's
         // whose value holds one, as TextReadStore reads them) in an FTS5 index of its three-character runs (the trigram tokenizer), so a
         // part is found through the index, never by walking every read. enrichments has no rowid, so enrichment_text_rows gives each indexed
-        // read one; triggers keep both as reads are written and deleted (a read is never updated). Filled once from the reads there are.
+        // read one; triggers keep both as reads are written and deleted (a read is never updated). The reads there already are go in after
+        // the box is open (TextIndexFill), so a box with a million reads starts at once; until then a search uses the search key alone. A
+        // box with no reads has nothing to fill. A release before this one cannot open the file after it (schema version 22).
         """
         CREATE TABLE enrichment_text_rows (row INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE);
         CREATE VIRTUAL TABLE enrichment_texts USING fts5(key, tokenize = 'trigram');
@@ -473,11 +475,7 @@ public sealed class LogDatabase : IDisposable
             DELETE FROM enrichment_texts WHERE rowid = (SELECT row FROM enrichment_text_rows WHERE id = old.id);
             DELETE FROM enrichment_text_rows WHERE id = old.id;
         END;
-        INSERT INTO enrichment_text_rows (id)
-            SELECT id FROM enrichments
-            WHERE search_key IS NOT NULL AND CASE WHEN json_valid(value) THEN json_extract(value, '$.text') END IS NOT NULL
-            ORDER BY COALESCE(at_ms, created_ms), id;
-        INSERT INTO enrichment_texts (rowid, key) SELECT r.row, n.search_key FROM enrichment_text_rows r JOIN enrichments n ON n.id = r.id;
+        INSERT INTO meta (key, value) SELECT 'enrichment_texts_filled', '1' WHERE NOT EXISTS (SELECT 1 FROM enrichments);
         """,
     ];
 

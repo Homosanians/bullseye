@@ -49,7 +49,11 @@ import {
   withoutModules,
   type EventSearchState,
 } from '../search/searchAddress';
-import { useModuleRanking, useModuleSearchFields } from '../../modules/ModuleSearchFilters';
+import {
+  SearchedModules,
+  useModuleRanking,
+  useModuleSearchFields,
+} from '../../modules/ModuleSearchFilters';
 import type { RankedHit, RankedResultsProps } from '../../modules/searchFilters';
 import {
   kindGroupWords,
@@ -543,7 +547,7 @@ export function EventsBrowser({
   const editingHere = edited !== null;
 
   return (
-    <>
+    <SearchedModules.Provider value={moduleSearch}>
       <ResultsColumns
         selectionKey={sourceKey}
         savedFilter={feedState.saved}
@@ -788,7 +792,7 @@ export function EventsBrowser({
           />
         </Modal>
       )}
-    </>
+    </SearchedModules.Provider>
   );
 }
 

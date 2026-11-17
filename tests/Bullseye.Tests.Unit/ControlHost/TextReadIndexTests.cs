@@ -9,11 +9,14 @@ namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
 /// The trigram index of read keys a search by part of a plate, and one edit off it, is answered from: the SQLite the
-/// app ships (Microsoft.Data.Sqlite's bundled build) has FTS5 and its trigram tokenizer, the index is filled from the reads there are when
-/// the box updates, and kept as reads come and go. Invented plates only.
+/// app ships (Microsoft.Data.Sqlite's bundled build) has FTS5 and its trigram tokenizer; the reads there were go in after the box is open
+/// while a search uses the search key alone; new reads go in as they are written; and the cut on candidates never drops the whole text,
+/// one character off it, or a read holding it. Invented plates only.
 /// </summary>
 public sealed class TextReadIndexTests
 {
+    private static readonly TextReadScope Everywhere = new(["text"]);
+
     [Fact]
     public void The_shipped_sqlite_has_fts5_with_the_trigram_tokenizer()
     {
@@ -36,35 +39,98 @@ public sealed class TextReadIndexTests
     }
 
     [Fact]
-    public void Reads_written_before_the_index_are_in_it_after_the_update_and_other_rows_are_not()
+    public void Reads_written_before_the_index_go_in_after_the_box_opens_and_a_search_waits_for_them()
     {
         using var directory = new TempDirectory();
         string path = Path.Combine(directory.Path, LogDatabase.FileName);
         using (LogDatabase before = LogDatabase.Open(path, TimeProvider.System, NullLogger.Instance, [.. LogDatabase.Migrations.SkipLast(1)]))
         {
-            Write(before, "n1", "o1", JsonSerializer.Serialize(new { text = "A1234BC77" }), EnrichmentText.Fold("A1234BC77"));
-            Write(before, "n2", "o2", "{\"label\":\"red\"}", "upper_color:red");
+            Write(before, "n1", "A1234BC77", 1);
+            Write(before, "n2", null, 2, "{\"label\":\"red\"}", "upper_color:red");
         }
 
         using LogDatabase after = LogDatabase.Open(path, TimeProvider.System, NullLogger.Instance);
         var reads = new TextReadStore(after);
-        Assert.Equal([new TextReadFound("n1", (int)TextSearchMatch.Part)], reads.Search("1234"));
+        // Not filled yet: the caller searches the search key alone.
+        Assert.Null(reads.Search("1234", Everywhere));
 
-        Write(after, "n3", "o3", JsonSerializer.Serialize(new { text = "K1734XY" }), EnrichmentText.Fold("K1734XY"));
-        Assert.Equal(["n3", "n1"], reads.Search("1234").Select(found => found.Id));
-        Assert.Empty(reads.Search("RED"));
+        Assert.Equal(1, new TextIndexFill(after, reads, NullLogger<TextIndexFill>.Instance).Fill(CancellationToken.None));
+        Assert.Equal([new TextReadFound("n1", (int)TextSearchMatch.Part)], reads.Search("1234", Everywhere));
+
+        Write(after, "n3", "K7234XY", 3);
+        Assert.Equal(["n3", "n1"], reads.Search("1234", Everywhere)!.OrderByDescending(found => found.Id, StringComparer.Ordinal).Select(found => found.Id));
+        Assert.Empty(reads.Search("RED", Everywhere)!);
     }
 
-    private static void Write(LogDatabase database, string id, string objectId, string value, string key)
+    [Fact]
+    public void A_box_with_no_reads_has_its_index_ready_at_once()
+    {
+        using var logs = new LogsHarness();
+        Assert.True(new TextReadStore(logs.Database).IndexReady());
+    }
+
+    [Fact]
+    public void The_cut_on_candidates_never_drops_the_whole_text_one_character_off_it_or_a_read_holding_it()
+    {
+        // 60,000 invented reads; a third share the region XY77, so every one of them shares runs with the query's end and is a candidate.
+        using var logs = new LogsHarness();
+        using (SqliteConnection connection = logs.Database.Connect())
+        using (SqliteTransaction transaction = connection.BeginTransaction())
+        {
+            void Put(string id, string text, long at) => Insert(connection, transaction, id, text, at, JsonSerializer.Serialize(new { text }), EnrichmentText.Fold(text));
+            Put("old-exact", "A555XY77", 1);
+            Put("old-short", "A555XY7", 2);    // the region's last digit dropped: one character off the whole plate
+            Put("old-part", "KA555XY77", 3);   // holds it
+            Put("old-whole", "A565XY77", 4);   // one character off the whole plate
+            Put("old-near", "ZZA565XY77", 5);  // one character off a part of a longer read: a fuzzy candidate, cut
+            for (int i = 0; i < 60_000; i++)
+            {
+                string text = i % 3 == 0 ? $"M{i % 1000:000}XY77" : $"T{i % 1000:000}KC{i % 90 + 10}";
+                Put($"r{i:00000}", text, 1_000 + i);
+            }
+
+            transaction.Commit();
+        }
+
+        var reads = new TextReadStore(logs.Database);
+        IReadOnlyList<TextReadFound> found = reads.Search("A555XY77", Everywhere, nearParts: true, cap: 5_000)!;
+        Dictionary<string, int> tiers = found.ToDictionary(one => one.Id, one => one.Tier);
+
+        Assert.Equal((int)TextSearchMatch.Exact, tiers["old-exact"]);
+        Assert.Equal((int)TextSearchMatch.LookAlike, tiers["old-short"]);
+        Assert.Equal((int)TextSearchMatch.Part, tiers["old-part"]);
+        Assert.Equal((int)TextSearchMatch.Near, tiers["old-whole"]);
+        // One edit off a part of a newer read is weighed only among the newest candidates: an old one falls past the cut.
+        Assert.DoesNotContain("old-near", tiers.Keys);
+        // Without near parts the whole text one character off stays; a part one edit off goes.
+        Dictionary<string, int> plain = reads.Search("A555XY77", Everywhere, nearParts: false)!.ToDictionary(one => one.Id, one => one.Tier);
+        Assert.Contains("old-short", plain.Keys);
+        Assert.Contains("old-whole", plain.Keys);
+        Assert.DoesNotContain("old-near", plain.Keys);
+        // Uncut, the old part one edit off is found.
+        Assert.Contains("old-near", reads.Search("A555XY77", Everywhere, nearParts: true, cap: 1_000_000)!.Select(one => one.Id));
+    }
+
+    private static void Write(LogDatabase database, string id, string? text, long at, string? value = null, string? key = null)
     {
         using SqliteConnection connection = database.Connect();
+        using SqliteTransaction transaction = connection.BeginTransaction();
+        Insert(connection, transaction, id, text ?? string.Empty, at, value ?? JsonSerializer.Serialize(new { text }), key ?? EnrichmentText.Fold(text));
+        transaction.Commit();
+    }
+
+    private static void Insert(SqliteConnection connection, SqliteTransaction transaction, string id, string text, long at, string value, string key)
+    {
+        _ = text;
         using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = """
+            INSERT INTO objects (id, camera_id, source, label, start_ms, updated_ms) VALUES ('o-' || $id, 'gate', 'server_analytics', 'vehicle', $at, $at);
             INSERT INTO enrichments (id, object_id, module, kind, source, model, model_version, value, confidence, search_key, at_ms, created_ms)
-            VALUES ($id, $object, 'm', 'text', 'recorded', 'ocr', 'v1', $value, 0.9, $key, 0, 0);
+            VALUES ($id, 'o-' || $id, 'm', 'text', 'recorded', 'ocr', 'v1', $value, 0.9, $key, $at, $at);
             """;
         command.Parameters.AddWithValue("$id", id);
-        command.Parameters.AddWithValue("$object", objectId);
+        command.Parameters.AddWithValue("$at", at);
         command.Parameters.AddWithValue("$value", value);
         command.Parameters.AddWithValue("$key", key);
         command.ExecuteNonQuery();

@@ -79,8 +79,8 @@ public sealed class FilterConditionsTests
         Assert.True(new TextMatchCondition("1234") { Parts = true }.Passes(swapped, view));
         Assert.False(new TextMatchCondition("1234") { Parts = true }.Passes(swapped, alerting));
         // With the reads the index found, the event's read is looked up among them, in both forms.
-        Assert.True(new TextMatchCondition("1234") { Parts = true, Found = ["n2"] }.Passes(swapped, view));
-        Assert.False(new TextMatchCondition("1234") { Parts = true, Found = ["n9"] }.Passes(swapped, view));
+        Assert.True(new TextMatchCondition("1234") { Parts = true, Found = new HashSet<string>(StringComparer.Ordinal) { "n2" } }.Passes(swapped, view));
+        Assert.False(new TextMatchCondition("1234") { Parts = true, Found = new HashSet<string>(StringComparer.Ordinal) { "n9" } }.Passes(swapped, view));
     }
 
     [Theory]

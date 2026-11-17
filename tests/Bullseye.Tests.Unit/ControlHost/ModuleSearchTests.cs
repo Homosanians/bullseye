@@ -117,8 +117,9 @@ public sealed class ModuleSearchTests
         string held = ReadEvent(host, "K1234XY", 10);
         ReadEvent(host, "W9876", 5);
 
-        // Search keeps its time order: newest first.
-        Assert.Equal([held, missing, swapped], await Found(host, "text=1234"));
+        // Near matches are asked for (near=true); Search keeps its time order: newest first.
+        Assert.Equal([held], await Found(host, "text=1234"));
+        Assert.Equal([held, missing, swapped], await Found(host, "text=1234&near=true"));
         // A saved filter's text_match is whole, as its alerts are: none of them is the plate 1234.
         Assert.False(new TextMatchCondition("1234").Passes(
             new FilterEvent("e", "gate", "server_analytics", "plate", DateTimeOffset.UnixEpoch, [], new Dictionary<string, string> { [TextMatchCondition.DataKey] = "A7234BC77" }),

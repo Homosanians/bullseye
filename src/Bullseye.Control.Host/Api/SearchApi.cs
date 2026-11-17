@@ -67,7 +67,7 @@ public static class SearchApi
         HttpContext context, EventSearch search, SettingsStore settings, CameraStore cameraStore, ZoneStore zones, FilterStore filters,
         string? from, string? to, string[]? camera, string[]? source, string[]? type, string? before, string? limit,
         string[]? notCamera, string[]? zone, string[]? notZone, string[]? label, string[]? notLabel, string[]? notSource, string? filter,
-        string? timeOfDayFrom, string? timeOfDayTo, string? text, string[]? list)
+        string? timeOfDayFrom, string? timeOfDayTo, string? text, string[]? list, bool? near)
     {
         (FeedFilter feedFilter, List<FieldError> errors) = FeedApi.QueryFilter(context.Request, FeedApi.ListParameters);
         DateTimeOffset? start = EventsApi.Time(from, "from", errors);
@@ -160,7 +160,7 @@ public static class SearchApi
             return unknown;
         }
 
-        asked = WithFound(asked, context.RequestServices.GetRequiredService<TextReadStore>());
+        asked = WithFound(asked, context.RequestServices, cameras, start, end, near == true);
         saved = WithConditions(saved, asked, Notifications.FilterEvents.Box(cameraStore, zones, settings));
 
         var query = new EventFilter(start, end, cameras, sources, types, string.IsNullOrEmpty(before) ? null : before, count)
@@ -220,19 +220,28 @@ public static class SearchApi
     }
 
     /// <summary>
-    /// The asked text's reads as the trigram index of read keys finds them (a part of a plate, or one edit off it), so the
-    /// query passes the events that show one (<see cref="Domain.Filters.TextMatchCondition.Found"/>). Unchanged without a ranked text.
+    /// The asked text's reads as the trigram index of read keys finds them (a part of a plate, and with <paramref name="near"/>
+    /// one edit off a part), so the query passes the events that show one (<see cref="Domain.Filters.TextMatchCondition.Found"/>). The look-up
+    /// is scoped as the search is: the modules whose reads carry a text, the cameras asked, and the time with an hour each side (a read is
+    /// taken during its event). Unchanged without a ranked text, or while the index is still being filled (the condition then finds a part by
+    /// the search key alone).
     /// </summary>
-    private static Domain.Filters.FilterConditions? WithFound(Domain.Filters.FilterConditions? asked, TextReadStore reads)
+    private static Domain.Filters.FilterConditions? WithFound(Domain.Filters.FilterConditions? asked, IServiceProvider services, string[] cameras,
+        DateTimeOffset? from, DateTimeOffset? to, bool near)
     {
-        if (asked is null)
+        if (asked is null || services.GetService<Modules.ModuleRegistry>() is not { } registry)
         {
-            return null;
+            return asked;
         }
 
+        var reads = services.GetRequiredService<TextReadStore>();
+        string[] kinds = [.. registry.All.Select(module => module.Tier2).OfType<Domain.Modules.ModuleTier2>().Where(tier2 => tier2.Text)
+            .Select(tier2 => tier2.Kind).Distinct(StringComparer.Ordinal)];
+        var scope = new TextReadScope(kinds, null, cameras.Length == 0 ? null : cameras, from?.AddHours(-1), to?.AddHours(1));
         return new Domain.Filters.FilterConditions([.. asked.All.Select(condition =>
             condition is Domain.Filters.TextMatchCondition { Parts: true } text && Domain.Tier2.EnrichmentText.PartQuery(text.Text) is not null
-                ? text with { Found = [.. reads.Search(text.Text).Select(one => one.Id)] }
+                && reads.Search(text.Text, scope, near) is { } found
+                ? text with { Found = found.Select(one => one.Id).ToHashSet(StringComparer.Ordinal) }
                 : condition)]);
     }
 

@@ -1,3 +1,4 @@
+import { HitMark } from '../../components/HitMark';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MOCK_PLATE_READS } from '../../api/mockPhase1f';
@@ -89,7 +90,7 @@ function ReadsSpecimen() {
           example: (
             <span className={styles.what}>
               <span className={styles.plateText}>
-                XQ<mark className={styles.part}>550</mark>7
+                XQ<HitMark>550</HitMark>7
               </span>
               <span className={styles.meta}>Part of the plate</span>
             </span>

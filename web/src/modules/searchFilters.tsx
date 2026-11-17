@@ -22,6 +22,11 @@ import { isModuleOn } from './useModules';
 export interface ModuleSearch {
   /** `?` one character, `*` any run; the box also finds similar characters, and one character off without a wildcard. */
   text?: string;
+  /**
+   * With a `text` of four characters or more: also the reads one character off a part of it
+   * (`near=1`: near matches are asked for, never shown unasked).
+   */
+  near?: boolean;
   /** List ids: a read on any of them. */
   lists?: readonly string[];
   /** A sentence of what to find ("a man in a red jacket"), ranked by a module's results (`RANKED`). */
@@ -63,6 +68,8 @@ export interface ReadProps {
   kind: string;
   cameraName: string;
   place: ReadPlace;
+  /** What the search asked of the modules, when the read is a search result's: a read says how it matched. */
+  searched?: ModuleSearch;
 }
 
 /** What a module's `reads.tsx` exports. */

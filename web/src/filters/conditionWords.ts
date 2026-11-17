@@ -86,7 +86,8 @@ export function conditionWords(
     case 'list_match':
       return `${head} (${String(condition.lists.length)})`;
     case 'text_match':
-      return `${head}: ${condition.text}`;
+      // A saved filter matches the whole plate, never a part (Search's parts are its own; 2026-11-17).
+      return `${head}: ${condition.text}, the whole plate`;
     case 'attribute':
       return head;
     case 'describes':
@@ -169,7 +170,7 @@ export function filterSummary(all: readonly FilterCondition[], names: SummaryNam
       case 'list_match':
         return ['on a list'];
       case 'text_match':
-        return [`read as ${condition.text}`];
+        return [`read as ${condition.text}, the whole plate`];
       case 'attribute':
         return [KIND_WORDS.attribute.toLowerCase()];
       case 'describes':

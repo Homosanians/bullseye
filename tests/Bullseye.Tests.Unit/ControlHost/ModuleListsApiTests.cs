@@ -437,7 +437,7 @@ public sealed class ModuleListsApiTests
         await using ControlHostFixture host = await StartAsync();
         string read = Read(host, "gate", "A1234BC77", 0.9, 10);
         var reads = host.Services.GetRequiredService<TextReadStore>();
-        Assert.Equal([new TextReadFound(read, (int)TextSearchMatch.Part)], reads.Search("1234"));
+        Assert.Equal([new TextReadFound(read, (int)TextSearchMatch.Part)], reads.Search("1234", new TextReadScope(["plate"])));
 
         string objectId = reads.Find("plates", "plate", read)!.ObjectId;
         Assert.True(host.Services.GetRequiredService<EnrichmentStore>().ForObject(objectId).Count > 0);
@@ -449,7 +449,7 @@ public sealed class ModuleListsApiTests
             delete.ExecuteNonQuery();
         }
 
-        Assert.Empty(reads.Search("1234"));
+        Assert.Empty(reads.Search("1234", new TextReadScope(["plate"]))!);
     }
 
     [Fact]
