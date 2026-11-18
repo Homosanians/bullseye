@@ -276,8 +276,19 @@ public sealed partial class NotificationDispatcher
                 string phase = NoticeTexts.PhaseName(told);
                 string trigger = found.Trigger;
                 NoticeDelivery decided = plan.Outcome;
-                bool Wanted(INotificationChannel channel) =>
+
+                // What a module added never makes a second push of one track: a channel that already told this user of the event is left out.
+                HashSet<string> toldOn = told == EventPhase.Enriched && change.Enrichment
+                    ? [.. _notices!.ForEvent(e.Id, user.Id, 200).Where(row => row.Result is DeliveryStates.Sent or DeliveryStates.Sending or DeliveryStates.Pending).Select(row => row.Channel)]
+                    : [];
+                bool Reachable(INotificationChannel channel) =>
                     plan.Channels.Contains(channel.Name, StringComparer.Ordinal) && channel.UnavailableReason(user) is null;
+                bool Wanted(INotificationChannel channel) => Reachable(channel) && !toldOn.Contains(channel.Name);
+
+                if (_channels.Values.Any(Reachable) && !_channels.Values.Any(Wanted))
+                {
+                    continue;
+                }
 
                 if (!_channels.Values.Any(Wanted))
                 {
@@ -503,14 +514,7 @@ public sealed partial class NotificationDispatcher
             // A filter that needs nothing from a module is told at the event's start. One that asks what a module adds to the event is told at
             // the first change it passes once the event has been enriched: the enrichment itself, or a zone entered after it. The notice log
             // tells each subscription of one event once, so "person OR red top", told at the start, is not told again.
-            if (change.Phase == EventPhase.Started)
-            {
-                return new Noticing(row, e, null);
-            }
-
-            return change.Phase == EventPhase.Updated && filter.Conditions is { ReadsEnrichment: true } && EventEnrichment.Has(e.Data)
-                ? new Noticing(row, e, null) { Phase = EventPhase.Enriched }
-                : null;
+            return change.Phase == EventPhase.Started ? new Noticing(row, e, null) : EnrichedNoticing(filter, change, row, read.Value);
         }
 
         // 1g D4: a module's read (one event per track, revised as surer reads come) passed by a filter that reads it is told as its object's
@@ -522,6 +526,38 @@ public sealed partial class NotificationDispatcher
             ? new Noticing(label, e, null) { Detection = DetectionOf(e) }
             : null;
     }
+
+    /// <summary>
+    /// What a filter that asks for a module's results notices of an update of an event it passes now. Nothing for a re-index, or a result that
+    /// came long after its track (<see cref="EventEnrichment.MayTell"/>), and nothing when the detection alone already passed at its start: that
+    /// was its notice, told then, or held then by a pause. Otherwise the enrichment tells it, or, once enriched, the zone the track has just
+    /// entered, a new match of its own.
+    /// </summary>
+    private Noticing? EnrichedNoticing(Filter filter, EventChange change, string trigger, (FilterEvent Event, FilterContext Context) read)
+    {
+        BoxEvent e = change.Event;
+        if (change.Phase != EventPhase.Updated || filter.Conditions is not { ReadsEnrichment: true } || !EventEnrichment.Has(e.Data)
+            || !EventEnrichment.MayTell(e, _time.GetUtcNow()) || filter.Passes(AtItsStart(read.Event), FilterReader.Admin, read.Context))
+        {
+            return null;
+        }
+
+        return change.Enrichment || change.NewFacts.Any(fact => fact.StartsWith(EventFacts.ZonePrefix, StringComparison.Ordinal))
+            ? new Noticing(trigger, e, null) { Phase = EventPhase.Enriched }
+            : null;
+    }
+
+    /// <summary>
+    /// The event as its detection stood at its start, as far as the log can say: no module's results, no facts gathered since and no zone
+    /// entered yet (the first step's zones may be those of a much later moment, so a zone is always taken as news).
+    /// </summary>
+    private static FilterEvent AtItsStart(FilterEvent e) =>
+        e with
+        {
+            ObjectId = null,
+            Objects = [.. e.Objects.Select(o => o with { ZonesEntered = [] })],
+            Data = e.Data.Where(fact => !EventEnrichment.IsKey(fact.Key) && !EventFacts.IsFact(fact.Key)).ToDictionary(fact => fact.Key, fact => fact.Value, StringComparer.Ordinal),
+        };
 
     /// <summary>The id of the detection event of the object a read is about; null when there is none apart from the read.</summary>
     private string? DetectionOf(BoxEvent read) =>

@@ -67,7 +67,7 @@ public sealed class FilterVectors(string module, TextVectorCache texts, VectorSe
         ArgumentNullException.ThrowIfNull(context);
         FilterContext read = context with { TextVectors = Of, BestCosine = Best };
         return StoredAttributes is { } stored && AttributeLeast is { } least
-            ? read with { StoredAttributes = stored, Cameras = [.. context.Cameras.Select(camera => camera with { AttributeLeast = least(camera.CameraId) })] }
+            ? read with { StoredAttributes = stored, StoredAttributesModule = Module, Cameras = [.. context.Cameras.Select(camera => camera with { AttributeLeast = least(camera.CameraId) })] }
             : read;
     }
 }

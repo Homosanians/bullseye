@@ -44,6 +44,11 @@ public sealed record AttributeCondition(string Attribute, IReadOnlyList<string> 
     {
         ArgumentNullException.ThrowIfNull(e);
         ArgumentNullException.ThrowIfNull(context);
+        if (context.Alerting && EventEnrichment.IsQuiet(e.Data))
+        {
+            return false;
+        }
+
         foreach ((string value, double? confidence) in ValuesOf(e, context, Attribute))
         {
             if (Values.Contains(value, StringComparer.Ordinal) && (MinConfidence is not { } least || confidence is { } sure && sure >= least))
@@ -72,7 +77,8 @@ public sealed record AttributeCondition(string Attribute, IReadOnlyList<string> 
         string ids = $"CASE WHEN json_valid({part}.value) THEN json_extract({part}.value, {path}) END";
         string keys = sql.List(Values.Select(value => Vocabulary.KeyOf(Attribute, value)));
         string confidence = MinConfidence is { } least ? $" AND {row}.confidence >= {sql.Value(least)}" : string.Empty;
-        string enriched = $"EXISTS (SELECT 1 FROM json_each({e}.data) {part}, json_each({ids}) {id} JOIN enrichments {row} ON {row}.id = {id}.value"
+        // CROSS JOIN keeps this order: the box never runs ANALYZE, and from the other end each event would walk the table.
+        string enriched = $"EXISTS (SELECT 1 FROM json_each({e}.data) {part} CROSS JOIN json_each({ids}) {id} CROSS JOIN enrichments {row} ON {row}.id = {id}.value"
             + $" WHERE {part}.key GLOB {glob} AND {row}.kind = {sql.Value(RowKind)} AND {row}.search_key IN ({keys}){confidence})";
         string has = "j" + sql.NextObjectAlias();
         return $"(CASE WHEN EXISTS (SELECT 1 FROM json_each({e}.data) {has} WHERE {has}.key GLOB {glob}) THEN {enriched} ELSE {StoredSql(sql, context, e, keys)} END)";
@@ -81,7 +87,7 @@ public sealed record AttributeCondition(string Attribute, IReadOnlyList<string> 
     /// <summary>The query form over an event's object's stored rows: a value asked for, at the camera's least, with no surer value of the attribute.</summary>
     private string StoredSql(FilterSqlWriter sql, FilterContext context, string e, string keys)
     {
-        if (context.StoredAttributes is null)
+        if (context.StoredAttributes is null || context.StoredAttributesModule is not { } module)
         {
             return "0";
         }
@@ -99,10 +105,16 @@ public sealed record AttributeCondition(string Attribute, IReadOnlyList<string> 
         string from = sql.Value(Attribute + ":");
         string to = sql.Value(Attribute + ";");
         string confidence = MinConfidence is { } least ? $" AND {row}.confidence >= {sql.Value(least)}" : string.Empty;
-        return $"EXISTS (SELECT 1 FROM objects {o} JOIN enrichments {row} ON {row}.object_id = {o}.id WHERE {o}.event_id = {e}.id"
-            + $" AND {row}.kind = {sql.Value(RowKind)} AND {row}.search_key IN ({keys}){confidence}"
+        string kind = sql.Value(RowKind);
+        string owner = sql.Value(module);
+
+        // The order and the indexes are named: event, its object, that object's rows. Never from the rows of a search key across the box.
+        return $"EXISTS (SELECT 1 FROM objects {o} INDEXED BY objects_by_event CROSS JOIN enrichments {row} INDEXED BY enrichments_by_object"
+            + $" ON {row}.object_id = {o}.id AND {row}.module = {owner} AND {row}.kind = {kind} WHERE {o}.event_id = {e}.id"
+            + $" AND {row}.search_key IN ({keys}){confidence}"
             + $" AND {row}.confidence >= CASE {e}.camera_id {string.Join(' ', bars)} END"
-            + $" AND NOT EXISTS (SELECT 1 FROM enrichments {surer} WHERE {surer}.object_id = {row}.object_id AND {surer}.kind = {row}.kind"
+            + $" AND NOT EXISTS (SELECT 1 FROM enrichments {surer} INDEXED BY enrichments_by_object WHERE {surer}.object_id = {row}.object_id"
+            + $" AND {surer}.module = {owner} AND {surer}.kind = {kind}"
             + $" AND {surer}.search_key >= {from} AND {surer}.search_key < {to} AND {surer}.confidence > {row}.confidence))";
     }
 

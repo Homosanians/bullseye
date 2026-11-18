@@ -33,7 +33,7 @@ public sealed class SmartSearchConditionNoticeTests
     private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
 
     /// <summary>The walk's box with Anna subscribed to a public filter of these conditions; her id and the filter's.</summary>
-    private static async Task<(AlertWalk Walk, string Anna, string Filter)> StartAsync(FilterConditions conditions)
+    private static async Task<(AlertWalk Walk, string Anna, string Filter)> StartAsync(FilterConditions conditions, TimeSpan? pausedFor = null)
     {
         AlertWalk walk = await AlertWalk.StartAsync(path: NotificationPath.Subscriptions);
         IServiceProvider services = walk.Host.Services;
@@ -52,7 +52,7 @@ public sealed class SmartSearchConditionNoticeTests
         Assert.NotNull(services.GetRequiredService<SubscriptionMigration>().Run());
         (Filter? filter, _) = services.GetRequiredService<FilterStore>().AddPublic(anna.Id, "Red tops", conditions);
         Assert.True(services.GetRequiredService<SubscriptionStore>().Add(new Subscription(
-            GlobalIds.New(now, Random), anna.Id, filter!.Id, [], NoticeLevel.Normal, null, null, SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, null)
+            GlobalIds.New(now, Random), anna.Id, filter!.Id, [], NoticeLevel.Normal, null, null, SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, pausedFor is { } pause ? now + pause : null)
         {
             FollowsLevel = true,
             Nudge = 0,
@@ -61,11 +61,102 @@ public sealed class SmartSearchConditionNoticeTests
     }
 
     /// <summary>What the module's ingest does when a job lands: its part of the track's own event, published as the event's update.</summary>
-    private static async Task DescribedAsync(AlertWalk walk, int track, string colour, double confidence)
+    private static async Task DescribedAsync(AlertWalk walk, int track, string colour, double confidence, bool quiet = false)
     {
         walk.Host.Services.GetRequiredService<OpenEvents>().Enrich(walk.ObjectOf(track).EventId!, EnrichedEvents.Key, EnrichedEvents.PartOf(
-            new Dictionary<string, string> { ["upper_color"] = colour }, new Dictionary<string, double> { ["upper_color"] = confidence }));
+            new Dictionary<string, string> { ["upper_color"] = colour }, new Dictionary<string, double> { ["upper_color"] = confidence }, quiet: quiet));
         await walk.WalkAsync();
+    }
+
+    /// <summary>A second subscription of the same user, to a filter of these conditions; the filter's id.</summary>
+    private static string AlsoSubscribed(AlertWalk walk, string user, string name, FilterConditions conditions)
+    {
+        IServiceProvider services = walk.Host.Services;
+        DateTimeOffset now = walk.Host.Time.GetUtcNow();
+        Filter filter = services.GetRequiredService<FilterStore>().AddPublic(user, name, conditions).Filter!;
+        Assert.True(services.GetRequiredService<SubscriptionStore>().Add(new Subscription(
+            GlobalIds.New(now, Random), user, filter.Id, [], NoticeLevel.Normal, null, null, SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, null)
+        {
+            FollowsLevel = true,
+            Nudge = 0,
+        }));
+        return filter.Id;
+    }
+
+    private static readonly FilterConditions RedTop = new([new LabelCondition(Pick.Only("person"), null), new AttributeCondition("upper_color", ["red"])]);
+
+    private static FilterConditions PersonOrRedTop =>
+        new([new AnyOfCondition([[new LabelCondition(Pick.Only("person"), null)], [new AttributeCondition("upper_color", ["red"])]])]);
+
+    [Fact]
+    public async Task A_reindex_tells_no_one()
+    {
+        (AlertWalk walk, string anna, string filter) = await StartAsync(RedTop);
+        await using AlertWalk _ = walk;
+        await walk.WalkAsync(walk.Track("confirmed", 1));
+
+        await DescribedAsync(walk, 1, "red", 0.9, quiet: true);
+
+        Assert.Equal(0, Told(walk, walk.EventOf(1).Id, anna, filter));
+    }
+
+    [Fact]
+    public async Task A_result_long_after_its_track_ended_tells_no_one_and_one_just_after_does()
+    {
+        (AlertWalk walk, string anna, string filter) = await StartAsync(RedTop);
+        await using AlertWalk _ = walk;
+        await walk.WalkAsync(walk.Track("confirmed", 1), walk.Track("confirmed", 2));
+        await walk.WalkAsync(walk.Track("ended", 1, ended: true), walk.Track("ended", 2, ended: true));
+
+        walk.Host.Time.Advance(TimeSpan.FromMinutes(1));
+        await DescribedAsync(walk, 2, "red", 0.9);
+        walk.Host.Time.Advance(EventEnrichment.NoticeWindow);
+        await DescribedAsync(walk, 1, "red", 0.9);
+
+        Assert.Equal(1, Told(walk, walk.EventOf(2).Id, anna, filter));
+        Assert.Equal(0, Told(walk, walk.EventOf(1).Id, anna, filter));
+    }
+
+    [Fact]
+    public async Task A_second_subscription_the_detection_alone_matches_gets_no_second_push()
+    {
+        (AlertWalk walk, string anna, string person) = await StartAsync(new FilterConditions([new LabelCondition(Pick.Only("person"), null)]));
+        await using AlertWalk _ = walk;
+        string either = AlsoSubscribed(walk, anna, "Person or red", PersonOrRedTop);
+
+        await walk.WalkAsync(walk.Track("confirmed", 1));
+        await DescribedAsync(walk, 1, "red", 0.9);
+
+        BoxEvent detection = walk.EventOf(1);
+        Assert.Equal(1, Told(walk, detection.Id, anna, person) + Told(walk, detection.Id, anna, either));
+        Assert.DoesNotContain(walk.Host.Services.GetRequiredService<NoticeLogStore>().ForEvent(detection.Id, anna, 50), row => row.Phase == "enriched");
+    }
+
+    [Fact]
+    public async Task A_user_already_told_of_the_track_on_the_channel_is_not_pushed_again_by_the_enrichment()
+    {
+        (AlertWalk walk, string anna, string person) = await StartAsync(new FilterConditions([new LabelCondition(Pick.Only("person"), null)]));
+        await using AlertWalk _ = walk;
+        string red = AlsoSubscribed(walk, anna, "Red only", new FilterConditions([new AttributeCondition("upper_color", ["red"])]));
+
+        await walk.WalkAsync(walk.Track("confirmed", 1));
+        await DescribedAsync(walk, 1, "red", 0.9);
+
+        BoxEvent detection = walk.EventOf(1);
+        Assert.Equal((1, 0), (Told(walk, detection.Id, anna, person), Told(walk, detection.Id, anna, red)));
+    }
+
+    [Fact]
+    public async Task A_subscription_paused_at_the_start_that_needs_no_enrichment_is_not_told_by_one()
+    {
+        (AlertWalk walk, string anna, string filter) = await StartAsync(PersonOrRedTop, pausedFor: TimeSpan.FromSeconds(30));
+        await using AlertWalk _ = walk;
+        await walk.WalkAsync(walk.Track("confirmed", 1));
+        walk.Host.Time.Advance(TimeSpan.FromMinutes(1));
+
+        await DescribedAsync(walk, 1, "red", 0.9);
+
+        Assert.Equal(0, Told(walk, walk.EventOf(1).Id, anna, filter));
     }
 
     private static int Told(AlertWalk walk, string eventId, string anna, string filter) =>
@@ -151,7 +242,7 @@ public sealed class SmartSearchConditionNoticeTests
     }
 
     [Fact]
-    public async Task A_person_who_entered_the_zone_before_the_description_is_told_by_it()
+    public async Task A_person_who_entered_the_zone_before_the_description_is_told_once_on_the_channel()
     {
         (AlertWalk walk, string anna, string filter) = await StartAsync(new FilterConditions([new AnyOfCondition(
         [
@@ -164,7 +255,10 @@ public sealed class SmartSearchConditionNoticeTests
         await walk.WalkAsync(walk.Track("updated", 1, entered: [AlertWalk.GateZone]));
         await DescribedAsync(walk, 1, "red", 0.8);
 
-        Assert.Equal(1, Told(walk, walk.EventOf(1).Id, anna, filter));
+        // The Gate's own alert told her of this track on her channel when it entered: the description adds no second push.
+        NoticeLogRow[] rows = [.. walk.Host.Services.GetRequiredService<NoticeLogStore>().ForEvent(walk.EventOf(1).Id, anna, 50)];
+        Assert.Single(rows);
+        Assert.Equal(0, Told(walk, walk.EventOf(1).Id, anna, filter));
     }
 
     [Fact]

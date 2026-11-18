@@ -862,7 +862,10 @@ public static class ControlApp
             services.GetService<IEventBus>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>(),
-            services.GetService<CameraStore>()));
+            services.GetService<CameraStore>())
+        {
+            Vectors = FilterVectors.From(services),
+        });
         builder.Services.AddHostedService(services => services.GetRequiredService<Autotrack.AutotrackRuleStarter>());
 
         // The box's time and the cameras' clocks (Phase 1b, Task 34). A test swaps NtpQuery, so no test sends to a network.
@@ -922,7 +925,10 @@ public static class ControlApp
                 .ToDictionary(pair => pair.Kind, pair => pair.Id, StringComparer.Ordinal),
         });
         builder.Services.AddSingleton(services => new ModuleData(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<LogDatabase>(), services.GetService<IEnrichmentCrops>(),
-            services.GetServices<IModuleDataOwner>()));
+            services.GetServices<IModuleDataOwner>())
+        {
+            EnrichmentDeleted = key => services.GetRequiredService<OpenEvents>().DropEnrichment(key),
+        });
         builder.Services.AddSingleton(services => new SeenKindStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
         // 1f Task 10: the modules' enrichments, identities and lists (Q2), one schema for plates and faces.
         builder.Services.AddSingleton(services => new EnrichmentStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>(), services.GetService<IEnrichmentCrops>()));

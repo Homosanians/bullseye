@@ -99,6 +99,9 @@ public sealed record FilterContext(IReadOnlyList<FilterZone> Zones, TimeZoneInfo
     /// </summary>
     public Func<string, IReadOnlyList<StoredAttributeValue>>? StoredAttributes { get; init; }
 
+    /// <summary>The module whose rows <see cref="StoredAttributes"/> gives: the query form reads the same ones.</summary>
+    public string? StoredAttributesModule { get; init; }
+
     /// <summary>The ids of the zones the picks name, each once.</summary>
     public IReadOnlyList<string> ZoneIds(IReadOnlyList<ZonePick> picks)
     {

@@ -61,6 +61,9 @@ public sealed class ModuleData(ControlDatabase control, LogDatabase logs, IEnric
 {
     private readonly IReadOnlyList<IModuleDataOwner> _owners = [.. owners ?? []];
 
+    /// <summary>Told the event-data key of an enriching module's part once it is deleted from the log, so what holds open events lets go of it too.</summary>
+    public Action<string>? EnrichmentDeleted { get; init; }
+
     private const string ModuleColumn = "module";
     private const string CropColumn = "crop_ref";
     private const string Logs = "logs";
@@ -173,6 +176,11 @@ public sealed class ModuleData(ControlDatabase control, LogDatabase logs, IEnric
             {
                 crops?.Delete(files);
             }
+        }
+
+        if (module.Tier2 is { EnrichesObjectEvent: true })
+        {
+            EnrichmentDeleted?.Invoke(EventEnrichment.KeyOf(module.Id));
         }
 
         return new ModuleDataDeletion(deleted, null, null) { Dependents = dependents };

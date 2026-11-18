@@ -164,6 +164,19 @@ public sealed class AppearanceIngestTests : IDisposable
     }
 
     [Fact]
+    public void A_reindex_marks_what_it_writes_quiet_and_a_live_answer_does_not()
+    {
+        Tier2QueuedJob job = ConfirmedPerson();
+        _appearance.Accept(job, Reply(job, Crop(1, Unit(0), Top("red", 0.8))));
+        Assert.False(EventEnrichment.IsQuiet(Assert.Single(AppearanceEvents()).Data));
+
+        Tier2QueuedJob reindex = _jobs.Claim(_jobs.Enqueue(job.ObjectId, Camera, Module, Tier2Classes.Reindex, B, B.AddSeconds(5)).Id)!;
+        _appearance.Accept(reindex, Reply(reindex, Crop(2, Unit(3), Top("green", 0.7), version: "2")));
+
+        Assert.True(EventEnrichment.IsQuiet(Assert.Single(AppearanceEvents()).Data));
+    }
+
+    [Fact]
     public void The_detectors_later_changes_keep_what_the_module_added()
     {
         Tier2QueuedJob job = ConfirmedPerson();

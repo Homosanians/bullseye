@@ -82,6 +82,9 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
         }
     }
 
+    /// <summary>What a <c>describes</c> condition reads; null: none passes.</summary>
+    public SmartSearch.FilterVectors? Vectors { get; init; }
+
     /// <summary>The cameras whose tracks the starter keeps anything of (a test's look: what it keeps goes when a track ends or its camera goes).</summary>
     public IReadOnlyCollection<string> Remembering
     {
@@ -220,7 +223,7 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
         // with no zone (the track's ground point travelled, as a project decision reads it), so a parked car or a person standing still never starts one. A track
         // followed once is not started again (PR 333 review: no parked car followed over and over). A weak detection
         // (detection.keep_weak) is none, as a filter finds none unless it asks for one.
-        (FilterEvent read, FilterContext context) = FilterEvents.Read(e, _objects, _zones, _settings, alerting: true);
+        (FilterEvent read, FilterContext context) = FilterEvents.Read(e, _objects, _zones, _settings, Vectors, alerting: true);
         Filter[] matched;
         bool any;
         if (everything)

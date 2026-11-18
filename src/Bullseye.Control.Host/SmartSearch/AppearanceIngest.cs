@@ -317,7 +317,7 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
 
         ObjectAnswerWritten?.Invoke(job.CameraId, reply.MaskRevision);
 
-        Enrich(row);
+        Enrich(row, quiet: reindex);
     }
 
     /// <summary>
@@ -579,9 +579,9 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
 
     /// <summary>
     /// Writes the module's part of the object's own event from its attribute rows and vectors: the read and the write under one lock, so of
-    /// two answers at once the later read sees both.
+    /// two answers at once the later read sees both. <paramref name="quiet"/> for a re-index: old footage read again is found and alerts no one.
     /// </summary>
-    private void Enrich(ObjectRow row)
+    private void Enrich(ObjectRow row, bool quiet = false)
     {
         lock (_eventGate)
         {
@@ -603,7 +603,8 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
                     chosen.ToDictionary(each => each.Key, each => each.Value.Row.Confidence ?? 0, StringComparer.Ordinal),
                     chosen.Values.Select(each => each.Row.Id),
                     confidence,
-                    vectors);
+                    vectors,
+                    quiet);
             }
 
             _open.Enrich(eventId, EventEnrichment.KeyOf(_module.Id), part);

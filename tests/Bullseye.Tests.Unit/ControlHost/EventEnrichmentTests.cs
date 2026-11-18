@@ -88,6 +88,38 @@ public sealed class EventEnrichmentTests : IDisposable
     }
 
     [Fact]
+    public void A_deleted_modules_part_does_not_come_back_when_the_track_closes()
+    {
+        BoxEvent started = Open();
+        _open.Enrich(started.Id, Key, "{}");
+
+        _open.DropEnrichment(Key);
+        Assert.False(_harness.Events.Find(started.Id)!.Data.ContainsKey(Key));
+        _open.Close("server_analytics", "person", "gate", Track);
+
+        Assert.False(_harness.Events.Find(started.Id)!.Data.ContainsKey(Key));
+    }
+
+    [Fact]
+    public void A_part_the_log_did_not_take_is_published_to_no_one()
+    {
+        BoxEvent started = Open();
+        int before = _bus.Changes.Count;
+        _harness.Database.Write((connection, transaction) =>
+        {
+            using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "CREATE TRIGGER no_updates BEFORE UPDATE ON events BEGIN SELECT RAISE(ABORT, 'no'); END;";
+            return command.ExecuteNonQuery();
+        });
+
+        BoxEvent answer = _open.Enrich(started.Id, Key, "{}")!;
+
+        Assert.False(answer.Data.ContainsKey(Key));
+        Assert.Equal(before, _bus.Changes.Count);
+    }
+
+    [Fact]
     public void Only_an_enrichment_key_can_be_written_this_way()
     {
         BoxEvent started = Open();

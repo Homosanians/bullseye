@@ -42,7 +42,8 @@ public sealed record DescribesCondition(string Text, string Strength) : EventCon
         ArgumentNullException.ThrowIfNull(context);
         // A reading that can alert asks only once the module has written to the object's event, so a live track's other updates cost nothing.
         if (ObjectOf(e) is not { } objectId || context.TextVectors is null || context.BestCosine is null
-            || (context.Alerting && e.ObjectId is not null && !EventEnrichment.Has(e.Data)))
+            || (context.Alerting && e.ObjectId is not null && !EventEnrichment.Has(e.Data))
+            || (context.Alerting && EventEnrichment.IsQuiet(e.Data)))
         {
             return false;
         }
@@ -70,14 +71,22 @@ public sealed record DescribesCondition(string Text, string Strength) : EventCon
                 continue;
             }
 
-            string v = sql.NextObjectAlias();
+            string Matches(string v) => $"{v}.module = {sql.Value(vector.Module)} AND {v}.model = {sql.Value(vector.Model)} AND {v}.model_version = {sql.Value(vector.ModelVersion)}"
+                + $" AND {FilterSqlWriter.CosineFunction}({v}.vector, {sql.Value(vector.Vector)}) >= {sql.Value(least)}";
+
+            // The order and the indexes are named (the box never runs ANALYZE): the event's object, then that object's vectors.
             string o = sql.NextObjectAlias();
-            string own = sql.NextObjectAlias();
-            any.Add($"EXISTS (SELECT 1 FROM embeddings {v} JOIN objects {o} ON {o}.id = {v}.owner_id WHERE {v}.owner_kind = {sql.Value(OwnerKind)}"
-                + $" AND {v}.owner_id IN (SELECT {own}.id FROM objects {own} WHERE {own}.event_id = {e}.id UNION ALL SELECT json_extract({e}.data, {sql.Value(EventFacts.PathOf(FilterEvent.ObjectKey))}))"
-                + $" AND {v}.kind = {sql.Value(VectorKind)}"
-                + $" AND {v}.module = {sql.Value(vector.Module)} AND {v}.model = {sql.Value(vector.Model)} AND {v}.model_version = {sql.Value(vector.ModelVersion)}"
-                + $" AND {FilterSqlWriter.CosineFunction}({v}.vector, {sql.Value(vector.Vector)}) >= {sql.Value(least)})");
+            string v = sql.NextObjectAlias();
+            any.Add($"EXISTS (SELECT 1 FROM objects {o} INDEXED BY objects_by_event CROSS JOIN embeddings {v} INDEXED BY embeddings_by_owner"
+                + $" ON {v}.owner_kind = {sql.Value(OwnerKind)} AND {v}.owner_id = {o}.id AND {v}.kind = {sql.Value(VectorKind)}"
+                + $" WHERE {o}.event_id = {e}.id AND {Matches(v)})");
+
+            // A module's read names its object in its data.
+            string named = sql.NextObjectAlias();
+            string about = sql.NextObjectAlias();
+            any.Add($"EXISTS (SELECT 1 FROM embeddings {named} INDEXED BY embeddings_by_owner CROSS JOIN objects {about} ON {about}.id = {named}.owner_id"
+                + $" WHERE {named}.owner_kind = {sql.Value(OwnerKind)} AND {named}.owner_id = json_extract({e}.data, {sql.Value(EventFacts.PathOf(FilterEvent.ObjectKey))})"
+                + $" AND {named}.kind = {sql.Value(VectorKind)} AND {Matches(named)})");
         }
 
         return any.Count switch

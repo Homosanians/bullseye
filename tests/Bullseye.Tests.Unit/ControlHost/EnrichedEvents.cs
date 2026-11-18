@@ -22,6 +22,6 @@ internal static class EnrichedEvents
     public static int Vectors(BoxEvent e) => Part(e).GetProperty(EventEnrichment.VectorsName).GetInt32();
 
     /// <summary>A part naming these values, each at its confidence, with these rows.</summary>
-    public static string PartOf(IReadOnlyDictionary<string, string> values, IReadOnlyDictionary<string, double> confidences, IEnumerable<string>? rows = null, int vectors = 1) =>
-        EventEnrichment.Json(values, confidences, rows ?? [], confidences.Values.DefaultIfEmpty(0).Max(), vectors);
+    public static string PartOf(IReadOnlyDictionary<string, string> values, IReadOnlyDictionary<string, double> confidences, IEnumerable<string>? rows = null, int vectors = 1, bool quiet = false) =>
+        EventEnrichment.Json(values, confidences, rows ?? [], confidences.Values.DefaultIfEmpty(0).Max(), vectors, quiet);
 }

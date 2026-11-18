@@ -276,14 +276,39 @@ public sealed class OpenEvents
             }
 
             BoxEvent enriched = existing with { Data = data };
+            if (!Write(enriched, insert: false))
+            {
+                // Not in the log: no one is told of it, and the held copy stays what the log has.
+                return existing;
+            }
+
             if (isOpen)
             {
                 _open[open.Key] = enriched;
             }
 
-            Write(enriched, insert: false);
             _bus.Publish(new EventChange(enriched, EventPhase.Updated) { NewFacts = value is null ? [] : [key], Enrichment = true });
             return enriched;
+        }
+    }
+
+    /// <summary>
+    /// A module's data was deleted: its part leaves every open event too, in the held copy and in the log, so the detector's next write does
+    /// not bring it back. Published to no one.
+    /// </summary>
+    public void DropEnrichment(string key)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        lock (_gate)
+        {
+            foreach (var open in _open.Where(pair => pair.Value.Data.ContainsKey(key)).ToList())
+            {
+                var data = new Dictionary<string, string>(open.Value.Data);
+                data.Remove(key);
+                BoxEvent dropped = open.Value with { Data = data };
+                _open[open.Key] = dropped;
+                Write(dropped, insert: false);
+            }
         }
     }
 
@@ -351,7 +376,8 @@ public sealed class OpenEvents
     // An event never ends before it started, whatever the clock did (a camera's last-seen time can be ahead of a clock set back).
     private static DateTimeOffset Latest(DateTimeOffset a, DateTimeOffset b) => a >= b ? a : b;
 
-    private void Write(BoxEvent e, bool insert)
+    /// <summary>Writes the event; false when the log did not take it (logged).</summary>
+    private bool Write(BoxEvent e, bool insert)
     {
         try
         {
@@ -363,10 +389,13 @@ public sealed class OpenEvents
             {
                 _store.Update(e);
             }
+
+            return true;
         }
         catch (Exception error) when (error is SqliteException or IOException or InvalidOperationException)
         {
             ControlLog.EventNotWritten(_logger, e.Source, e.Kind, error.GetType().Name);
+            return false;
         }
     }
 }
