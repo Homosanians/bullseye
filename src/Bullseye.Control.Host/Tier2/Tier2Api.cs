@@ -29,8 +29,18 @@ public sealed record Tier2HourModel(double UsedSeconds, double CapSeconds, DateT
 /// <summary>Tonight's window (box-local HH:MM) and its extra budget.</summary>
 public sealed record Tier2TonightModel(string From, string To, double BudgetSeconds, double UsedSeconds);
 
+/// <summary>
+/// What is left of a module's catch-up: the tracks and hours its model in use has yet to describe, those neither stream has footage for any
+/// more, and those that failed and wait to be tried again (add-only).
+/// </summary>
+public sealed record Tier2CatchUpModel(string Module, int Objects, int Hours, int NoFootage, int Failed);
+
 /// <summary><c>GET tier2/backlog</c>.</summary>
-public sealed record Tier2BacklogModel(IReadOnlyList<Tier2BacklogRowModel> Rows, Tier2HourModel Hour, Tier2TonightModel Tonight);
+public sealed record Tier2BacklogModel(IReadOnlyList<Tier2BacklogRowModel> Rows, Tier2HourModel Hour, Tier2TonightModel Tonight)
+{
+    /// <summary>Each module's catch-up with anything to say; none when no module has one.</summary>
+    public IReadOnlyList<Tier2CatchUpModel> CatchUp { get; init; } = [];
+}
 
 /// <summary>
 /// The tier-2 backlog (1f D6, D7; the gate's "the backlog shows in the UI"): per camera and module the jobs waiting by class with the
@@ -44,7 +54,10 @@ public static class Tier2Api
     {
         ArgumentNullException.ThrowIfNull(api);
         api.MapGet("tier2/backlog", (Tier2JobStore jobs, Tier2Dispatcher dispatcher, SettingsStore settings, TimeProvider time) =>
-            Results.Ok(Build(jobs, dispatcher, settings, time.GetUtcNow())))
+            Results.Ok(Build(jobs, dispatcher, settings, time.GetUtcNow()) with
+            {
+                CatchUp = [.. dispatcher.CatchUp?.Status().Select(each => new Tier2CatchUpModel(each.Module, each.Objects, each.Hours, each.NoFootage, each.Failed)) ?? []],
+            }))
         .WithName("GetTier2Backlog").WithTags("Analysis")
         .RequireAccess(AccessAction.ChangeSystemSettings)
         .Produces<Tier2BacklogModel>();

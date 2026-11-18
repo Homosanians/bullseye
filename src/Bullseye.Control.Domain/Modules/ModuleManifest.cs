@@ -317,6 +317,24 @@ public sealed record ModuleTier2(string Kind, IReadOnlyList<string> Labels, stri
     /// </summary>
     public string? UnfittedKey { get; init; }
 
+    /// <summary>
+    /// The module's results are vectors of a model, so what a track or a scene hour lacks of the model in use can be made up later from the
+    /// recordings: the catch-up sweep does it. False: the sweep leaves the module alone.
+    /// </summary>
+    public bool CatchUp { get; init; }
+
+    /// <summary>
+    /// The setting of how many days the module's vectors are kept, 0 for as long as what they describe (optional): the catch-up reaches no
+    /// further back, or what it wrote would be swept again. Null: as far as the footage goes.
+    /// </summary>
+    public string? KeptDays { get; init; }
+
+    /// <summary>
+    /// The module can work from the sub stream where the main stream is gone. False: its jobs read the main stream or
+    /// nothing, as a plate read from a small picture could name the wrong car.
+    /// </summary>
+    public bool SubFallback { get; init; }
+
     /// <summary>Whether a read's value says it fitted no format: the module's <see cref="UnfittedKey"/> is true in it; false without the key.</summary>
     public bool Unfitted(System.Text.Json.Nodes.JsonObject value) =>
         UnfittedKey is { } key && value is not null && value[key] is System.Text.Json.Nodes.JsonValue flag && flag.TryGetValue(out bool unfitted) && unfitted;
@@ -390,6 +408,11 @@ public static class ModuleTier2Rules
         foreach (string retired in manifest.RetiredEventKinds.Where(kind => manifest.EventKinds.Contains(kind, StringComparer.Ordinal)))
         {
             yield return $"{who}: {retired} cannot be both made and retired.";
+        }
+
+        if (tier2.KeptDays is { } kept && !manifest.Settings.Contains(kept, StringComparer.Ordinal))
+        {
+            yield return $"{who}: its tier-2 keptDays {kept} is not one of its settings.";
         }
 
         if (!manifest.Settings.Contains(tier2.MinConfidence, StringComparer.Ordinal))

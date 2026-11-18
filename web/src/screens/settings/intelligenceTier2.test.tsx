@@ -112,6 +112,26 @@ test('a spent cap shows the held count and when work resumes', async () => {
   ).toBeInTheDocument();
 });
 
+test('the catch-up says in words how much is left and what can no longer be done', async () => {
+  await renderPage({
+    read: (target, body) =>
+      target === 'tier2/backlog'
+        ? {
+            ...(body as Tier2Backlog),
+            catchUp: [
+              { module: PLATES_MODULE.id, objects: 937, hours: 1, noFootage: 2, failed: 0 },
+            ],
+          }
+        : body,
+  });
+
+  expect(
+    await screen.findByText(
+      /Licence plates is describing older footage when the box has time to spare: 937 tracks and 1 hour left\. 2 tracks and hours have no footage left to read\./,
+    ),
+  ).toBeInTheDocument();
+});
+
 test("the backlog shows the oldest item's age", async () => {
   await renderPage();
   const backlog = await screen.findByRole('table', { name: 'Backlog' });

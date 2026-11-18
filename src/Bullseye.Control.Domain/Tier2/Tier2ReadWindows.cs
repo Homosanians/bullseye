@@ -10,13 +10,22 @@ namespace Bullseye.Control.Domain.Tier2;
 /// [moment + offset, moment + offset + 1 ms), or, on an unmeasured camera, scanned over [moment - widen, moment + widen] (the job
 /// builder has already widened the window, <see cref="StreamOffsets.Window"/>). The media core's step back to the keyframe before a
 /// read's start is its own and needs no room here.</item>
+/// <item>A job sent to the sub stream, its main stream being gone for its moments (<see cref="Sub"/>), reads that stream over the same
+/// moments, with no offset: they are on its timeline already.</item>
 /// </list>
 /// </summary>
 public static class Tier2ReadWindows
 {
+    /// <summary>The name of the main stream, as a grant's window and a job's <c>read_stream</c> say it.</summary>
+    public const string Main = "main";
+
+    /// <summary>The name of the sub stream, as a grant's window and a job's <c>read_stream</c> say it.</summary>
+    public const string Sub = "sub";
+
     /// <summary>The extents a job of <paramref name="klass"/> over [<paramref name="from"/>, <paramref name="to"/>) on the sub stream's timeline reads.</summary>
+    /// <param name="stream">The stream the job reads: <see cref="Main"/> unless it was sent to <see cref="Sub"/>.</param>
     public static IReadOnlyList<RecordedExtent> Of(
-        string klass, DateTimeOffset from, DateTimeOffset to, TimeSpan subToMain, TimeSpan widen, IReadOnlyList<DateTimeOffset> moments)
+        string klass, DateTimeOffset from, DateTimeOffset to, TimeSpan subToMain, TimeSpan widen, IReadOnlyList<DateTimeOffset> moments, string stream = Main)
     {
         ArgumentNullException.ThrowIfNull(moments);
         if (string.Equals(klass, Tier2Classes.Offset, StringComparison.Ordinal))
@@ -26,7 +35,7 @@ public static class Tier2ReadWindows
 
         if (moments.Count == 0)
         {
-            return [new RecordedExtent("main", from + subToMain, to + subToMain)];
+            return [new RecordedExtent(stream, from + subToMain, to + subToMain)];
         }
 
         TimeSpan before = widen > TimeSpan.Zero ? widen : TimeSpan.Zero;
@@ -40,6 +49,6 @@ public static class Tier2ReadWindows
             end = at + after > end ? at + after : end;
         }
 
-        return [new RecordedExtent("main", start, end)];
+        return [new RecordedExtent(stream, start, end)];
     }
 }

@@ -477,6 +477,28 @@ public sealed class LogDatabase : IDisposable
         END;
         INSERT INTO meta (key, value) SELECT 'enrichment_texts_filled', '1' WHERE NOT EXISTS (SELECT 1 FROM enrichments);
         """,
+
+        // The catch-up. A vector says which recorded stream it was read from (NULL: before this column, the main stream).
+        // tier2_catchup is what the sweep must remember between its passes and across a restart, per module: an hour of a camera with footage
+        // and no scene of the model in use (owner_kind hour, owner_id its start), and an object or hour it gave up on for that model (no
+        // footage on either stream, failed, or read with nothing to say), with when it may be tried again (NULL: not for this model).
+        """
+        ALTER TABLE embeddings ADD COLUMN stream TEXT;
+        CREATE TABLE tier2_catchup (
+            module TEXT NOT NULL,
+            owner_kind TEXT NOT NULL CHECK (owner_kind IN ('object', 'hour')),
+            camera_id TEXT NOT NULL,
+            owner_id TEXT NOT NULL,
+            hour_ms INTEGER NOT NULL,
+            model TEXT NOT NULL,
+            model_version TEXT NOT NULL,
+            state TEXT NOT NULL CHECK (state IN ('missing', 'queued', 'no_footage', 'failed', 'nothing')),
+            retry_ms INTEGER,
+            at_ms INTEGER NOT NULL,
+            PRIMARY KEY (module, owner_kind, camera_id, owner_id)) WITHOUT ROWID;
+        CREATE INDEX tier2_catchup_by_owner ON tier2_catchup (owner_id) WHERE owner_kind = 'object';
+        CREATE INDEX tier2_catchup_by_hour ON tier2_catchup (module, hour_ms);
+        """,
     ];
 
     public static int SchemaVersion => Migrations.Count;

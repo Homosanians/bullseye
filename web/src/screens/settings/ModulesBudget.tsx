@@ -270,6 +270,36 @@ interface ModuleBacklog {
  * hour against its own cap (the box's when it has none; the camera's own is set in its panel, where
  * its name leads). On a phone a summary per module, its cameras in a collapsible list under it.
  */
+/**
+ * What each module's catch-up has left, in plain words: older footage is described by itself, whenever
+ * the box has compute to spare, so this says how far it is and what can no longer be done.
+ */
+function CatchUpNotes({
+  backlog,
+  modules,
+}: {
+  backlog: Tier2Backlog;
+  modules: readonly ModuleInfo[];
+}) {
+  const { t } = useTranslation('core');
+  return (backlog.catchUp ?? []).map((one) => {
+    const module = modules.find((each) => each.id === one.module)?.name ?? one.module;
+    const tracks = t('tier2.catchUp.tracks', { count: one.objects });
+    const hours = t('tier2.catchUp.hours', { count: one.hours });
+    return (
+      <SettingNote key={one.module}>
+        {one.objects > 0 && one.hours > 0
+          ? t('tier2.catchUp.leftBoth', { module, tracks, hours })
+          : one.objects + one.hours > 0
+            ? t('tier2.catchUp.leftOne', { module, what: one.objects > 0 ? tracks : hours })
+            : t('tier2.catchUp.done', { module })}
+        {one.noFootage > 0 && ` ${t('tier2.catchUp.noFootage', { count: one.noFootage })}`}
+        {one.failed > 0 && ` ${t('tier2.catchUp.failed', { count: one.failed })}`}
+      </SettingNote>
+    );
+  });
+}
+
 export function BacklogCard({
   backlog,
   readAt,
@@ -303,6 +333,7 @@ export function BacklogCard({
   if (lines.length === 0) {
     return (
       <SettingGroup title={t('tier2.backlog.title')}>
+        <CatchUpNotes backlog={backlog} modules={modules} />
         <SettingNote>{t('tier2.backlog.empty')}</SettingNote>
       </SettingGroup>
     );
@@ -323,6 +354,7 @@ export function BacklogCard({
         .sort()[0] ?? null;
     return (
       <SettingGroup title={t('tier2.backlog.title')} info={t('tier2.backlog.info')}>
+        <CatchUpNotes backlog={backlog} modules={modules} />
         {byModule.map((group) => (
           <div key={group.id} className={styles.backlogModule}>
             <h3 className={styles.backlogModuleName}>{group.name}</h3>
@@ -437,6 +469,7 @@ export function BacklogCard({
   ];
   return (
     <SettingGroup title={t('tier2.backlog.title')} info={t('tier2.backlog.info')}>
+      <CatchUpNotes backlog={backlog} modules={modules} />
       <Table
         label={t('tier2.backlog.title')}
         columns={columns}

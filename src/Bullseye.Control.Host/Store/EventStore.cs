@@ -680,7 +680,8 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
     {
         string names = Names("$o", count);
         return $"DELETE FROM enrichments WHERE object_id IN ({names}) RETURNING crop_ref; DELETE FROM tier2_jobs WHERE object_id IN ({names});"
-            + $" DELETE FROM embeddings WHERE owner_kind = 'object' AND owner_id IN ({names});";
+            + $" DELETE FROM embeddings WHERE owner_kind = 'object' AND owner_id IN ({names});"
+            + $" DELETE FROM tier2_catchup WHERE owner_kind = 'object' AND owner_id IN ({names});";
     }
 
     /// <summary>

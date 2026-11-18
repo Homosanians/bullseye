@@ -6,6 +6,7 @@ import type { SmartSearchAnswer, SmartSearchChip, SmartSearchRequest } from '../
 import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
 import { Chip } from '../../components/Chip';
+import { Collapsible } from '../../components/Collapsible';
 import { Icon } from '../../components/Icon';
 import { ErrorAlert } from '../../screens/ErrorAlert';
 import { describeError } from '../../screens/errors';
@@ -23,6 +24,9 @@ import styles from './smart_search.module.css';
 
 /** One page of the ranked answer: as many as the feed's page. */
 const LIMIT = 50;
+
+/** How many spans not searched are shown before the rest fold away, so the results stay the page. */
+const NOT_SEARCHED_SHOWN = 5;
 
 type Read =
   | { key: string; state: 'loading' }
@@ -130,6 +134,16 @@ export function RankedResults({
     return <ResultsSkeleton view={view} />;
   }
 
+  const notSearchedLine = (span: SmartSearchAnswer['notSearched'][number]) => (
+    <li key={`${span.cameraId}:${span.why}:${span.from}`}>
+      {t('search.notSearched', {
+        camera: cameraName(span.cameraId),
+        from: formatDateTime(span.from),
+        to: formatDateTime(span.to),
+        why: span.why,
+      })}
+    </li>
+  );
   const chips = answer.chips ?? [];
   const ranked = answer.textNotRead === null && answer.items.some(isRanked);
   return (
@@ -210,17 +224,20 @@ export function RankedResults({
         <section className={styles.notSearched} aria-label={t('search.notSearchedTitle')}>
           <h3 className={styles.notSearchedTitle}>{t('search.notSearchedTitle')}</h3>
           <ul className={styles.notSearchedList}>
-            {answer.notSearched.map((span) => (
-              <li key={`${span.cameraId}:${span.why}:${span.from}`}>
-                {t('search.notSearched', {
-                  camera: cameraName(span.cameraId),
-                  from: formatDateTime(span.from),
-                  to: formatDateTime(span.to),
-                  why: span.why,
-                })}
-              </li>
-            ))}
+            {answer.notSearched.slice(0, NOT_SEARCHED_SHOWN).map(notSearchedLine)}
           </ul>
+          {answer.notSearched.length > NOT_SEARCHED_SHOWN && (
+            <Collapsible
+              variant="link"
+              title={t('search.notSearchedMore', {
+                count: answer.notSearched.length - NOT_SEARCHED_SHOWN,
+              })}
+            >
+              <ul className={styles.notSearchedList}>
+                {answer.notSearched.slice(NOT_SEARCHED_SHOWN).map(notSearchedLine)}
+              </ul>
+            </Collapsible>
+          )}
         </section>
       )}
     </div>

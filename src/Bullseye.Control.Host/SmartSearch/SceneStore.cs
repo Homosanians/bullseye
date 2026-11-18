@@ -49,7 +49,8 @@ public sealed class SceneStore(LogDatabase database, TimeProvider time, string m
 
     /// <summary>Adds a scene and its vector, both or neither. False when a scene of that id is already there: nothing is written.</summary>
     /// <exception cref="ArgumentException">The scene's trigger is not one of <see cref="SceneTriggers"/>.</exception>
-    public bool Add(Scene scene, IReadOnlyList<float> vector)
+    /// <param name="stream">The recorded stream the picture was read from, kept with the vector; null when it was not said.</param>
+    public bool Add(Scene scene, IReadOnlyList<float> vector, string? stream = null)
     {
         ArgumentNullException.ThrowIfNull(scene);
         ArgumentNullException.ThrowIfNull(vector);
@@ -88,8 +89,8 @@ public sealed class SceneStore(LogDatabase database, TimeProvider time, string m
             using SqliteCommand embedding = connection.CreateCommand();
             embedding.Transaction = transaction;
             embedding.CommandText = $"""
-                INSERT INTO embeddings ({EmbeddingStore.Columns})
-                VALUES ($id, 'scene', $owner, $module, $kind, $model, $version, $dim, $vector, $created);
+                INSERT INTO embeddings ({EmbeddingStore.Columns}, stream)
+                VALUES ($id, 'scene', $owner, $module, $kind, $model, $version, $dim, $vector, $created, $stream);
                 """;
             embedding.Parameters.AddWithValue("$id", vectorId);
             embedding.Parameters.AddWithValue("$owner", scene.Id);
@@ -102,6 +103,7 @@ public sealed class SceneStore(LogDatabase database, TimeProvider time, string m
             // The vector is dated by the scene's moment, as an object's is by its crop's (D3): the vector index holds the newest moments,
             // so a scene a re-index made of an older hour never pushes newer ones out of it (1g Task 12).
             embedding.Parameters.AddWithValue("$created", scene.From.ToUnixTimeMilliseconds());
+            embedding.Parameters.AddWithValue("$stream", (object?)stream ?? DBNull.Value);
             embedding.ExecuteNonQuery();
             return true;
         });
@@ -142,6 +144,35 @@ public sealed class SceneStore(LogDatabase database, TimeProvider time, string m
         command.Parameters.AddWithValue("$version", modelVersion);
         using SqliteDataReader reader = command.ExecuteReader();
         return reader.Read() ? Read(reader) : null;
+    }
+
+    /// <summary>The hours (each by its start, in ms) of the camera that a scene of the model and version touches, in the range.</summary>
+    public IReadOnlySet<long> HoursWith(string cameraId, string model, string modelVersion, DateTimeOffset from, DateTimeOffset to)
+    {
+        const long Hour = 3_600_000;
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT from_ms, to_ms FROM smart_search_scenes WHERE camera_id = $camera AND model = $model AND model_version = $version
+                AND from_ms < $to AND to_ms >= $from;
+            """;
+        command.Parameters.AddWithValue("$camera", cameraId);
+        command.Parameters.AddWithValue("$model", model);
+        command.Parameters.AddWithValue("$version", modelVersion);
+        command.Parameters.AddWithValue("$from", from.ToUnixTimeMilliseconds());
+        command.Parameters.AddWithValue("$to", to.ToUnixTimeMilliseconds());
+        var hours = new HashSet<long>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            long end = reader.GetInt64(1);
+            for (long hour = reader.GetInt64(0) / Hour * Hour; hour <= end; hour += Hour)
+            {
+                hours.Add(hour);
+            }
+        }
+
+        return hours;
     }
 
     /// <summary>Moves a scene's end forward to <paramref name="to"/> (a still picture, D8); never back. False when the scene is gone.</summary>

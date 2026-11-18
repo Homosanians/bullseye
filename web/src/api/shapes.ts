@@ -2446,11 +2446,21 @@ function isTier2BacklogRow(value: unknown): value is Tier2BacklogRow {
   );
 }
 
+const isTier2CatchUp = (value: unknown) =>
+  isRecord(value) &&
+  isString(value.module) &&
+  isNumber(value.objects) &&
+  isNumber(value.hours) &&
+  isNumber(value.noFootage) &&
+  isNumber(value.failed);
+
 export function isTier2Backlog(value: unknown): value is Tier2Backlog {
   return (
     isRecord(value) &&
     Array.isArray(value.rows) &&
     value.rows.every(isTier2BacklogRow) &&
+    (value.catchUp === undefined ||
+      (Array.isArray(value.catchUp) && value.catchUp.every(isTier2CatchUp))) &&
     isRecord(value.hour) &&
     isNumber(value.hour.usedSeconds) &&
     isNumber(value.hour.capSeconds) &&

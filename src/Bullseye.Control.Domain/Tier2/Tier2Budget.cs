@@ -38,6 +38,12 @@ public sealed class Tier2Budget
     /// <summary>The rolling window of the hourly cap.</summary>
     public static readonly TimeSpan Hour = TimeSpan.FromHours(1);
 
+    /// <summary>
+    /// The share of each cap the catch-up may fill: the rest stays for live work, so a long catch-up never holds a live job (owner,
+    /// 2026-11-18: it must never crowd out live jobs).
+    /// </summary>
+    public const double CatchupShare = 0.8;
+
     private readonly List<Tier2Spend> _spends = [];
     private readonly Lock _gate = new();
 
@@ -71,7 +77,7 @@ public sealed class Tier2Budget
     /// <summary>
     /// What a job of <paramref name="klass"/> on <paramref name="cameraId"/> may spend now. Alert work always runs on the hour's account
     /// (never held, Q3). Other work runs while the box and the camera both have room in the hour, else in the night window while the
-    /// night has room, else it is held.
+    /// night has room, else it is held. <see cref="Tier2Classes.Catchup"/> counts the same spends against <see cref="CatchupShare"/> of each cap.
     /// </summary>
     /// <param name="cameraId">The job's camera; null to ask for the box alone (what the backlog shows as held).</param>
     public Tier2Allowance Allow(string klass, string? cameraId, DateTimeOffset now, Tier2BudgetSettings settings)
@@ -82,12 +88,13 @@ public sealed class Tier2Budget
             return Tier2Allowance.Hourly;
         }
 
-        if (UsedInHour(now) < settings.BoxHourly && (cameraId is null || UsedInHour(now, cameraId) < settings.CameraHourly(cameraId)))
+        double share = string.Equals(klass, Tier2Classes.Catchup, StringComparison.Ordinal) ? CatchupShare : 1;
+        if (UsedInHour(now) < settings.BoxHourly * share && (cameraId is null || UsedInHour(now, cameraId) < settings.CameraHourly(cameraId) * share))
         {
             return Tier2Allowance.Hourly;
         }
 
-        return Night(now, settings) is not null && UsedTonight(now, settings) < settings.NightBudget ? Tier2Allowance.Night : Tier2Allowance.Held;
+        return Night(now, settings) is not null && UsedTonight(now, settings) < settings.NightBudget * share ? Tier2Allowance.Night : Tier2Allowance.Held;
     }
 
     /// <summary>
@@ -99,7 +106,7 @@ public sealed class Tier2Budget
     public DateTimeOffset? ResumesAt(DateTimeOffset now, Tier2BudgetSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        if (Allow(Tier2Classes.Catchup, null, now, settings) != Tier2Allowance.Held)
+        if (Allow(Tier2Classes.Detection, null, now, settings) != Tier2Allowance.Held)
         {
             return null;
         }

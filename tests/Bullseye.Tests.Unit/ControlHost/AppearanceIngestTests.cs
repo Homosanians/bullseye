@@ -177,6 +177,18 @@ public sealed class AppearanceIngestTests : IDisposable
     }
 
     [Fact]
+    public void A_catch_up_answer_replaces_like_a_reindex_and_tells_no_one()
+    {
+        Tier2QueuedJob job = ConfirmedPerson();
+        _appearance.Accept(job, Reply(job, Crop(1, Unit(0), Top("red", 0.8))));
+
+        Tier2QueuedJob catchUp = _jobs.Claim(_jobs.Enqueue(job.ObjectId, Camera, Module, Tier2Classes.Catchup, B, B.AddSeconds(5)).Id)!;
+        _appearance.Accept(catchUp, Reply(catchUp, Crop(2, Unit(3), Top("green", 0.7), version: "2")));
+
+        Assert.True(EventEnrichment.IsQuiet(Assert.Single(AppearanceEvents()).Data));
+    }
+
+    [Fact]
     public void The_detectors_later_changes_keep_what_the_module_added()
     {
         Tier2QueuedJob job = ConfirmedPerson();

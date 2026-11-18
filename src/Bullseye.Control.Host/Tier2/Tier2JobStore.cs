@@ -33,7 +33,14 @@ public sealed record Tier2NewJob(
     DateTimeOffset From,
     DateTimeOffset To,
     IReadOnlyList<DateTimeOffset> Moments,
-    string? ReindexId = null);
+    string? ReindexId = null)
+{
+    /// <summary>
+    /// Milliseconds added to the job's enqueue time: the scheduler takes the earlier first, so jobs added together go in this order and
+    /// not by their windows (the catch-up's newest hours first).
+    /// </summary>
+    public int Turn { get; init; }
+}
 
 /// <summary>What waits, per camera, module and class: how many, how many of them held by the budget, and since when the oldest.</summary>
 public sealed record Tier2BacklogRow(string CameraId, string Module, string Klass, int Count, int Held, DateTimeOffset Oldest);
@@ -99,7 +106,7 @@ public sealed class Tier2JobStore(LogDatabase database, TimeProvider time)
 
             DateTimeOffset notBefore = each.To - ReadWait > now ? each.To - ReadWait : DateTimeOffset.FromUnixTimeMilliseconds(0);
             made.Add(new Tier2QueuedJob(
-                GlobalIds.New(now, Random), each.ObjectId, each.CameraId, each.Module, each.Klass, each.From, each.To, each.Moments, "queued", 0, each.ReindexId, notBefore, now));
+                GlobalIds.New(now, Random), each.ObjectId, each.CameraId, each.Module, each.Klass, each.From, each.To, each.Moments, "queued", 0, each.ReindexId, notBefore, now.AddMilliseconds(each.Turn)));
         }
 
         if (made.Count == 0)
@@ -125,7 +132,7 @@ public sealed class Tier2JobStore(LogDatabase database, TimeProvider time)
                 command.Parameters.AddWithValue("$moments", JsonSerializer.Serialize(job.Moments.Select(moment => moment.ToUnixTimeMilliseconds())));
                 command.Parameters.AddWithValue("$reindex", (object?)job.ReindexId ?? DBNull.Value);
                 command.Parameters.AddWithValue("$notBefore", job.NotBefore.ToUnixTimeMilliseconds());
-                command.Parameters.AddWithValue("$enqueued", now.ToUnixTimeMilliseconds());
+                command.Parameters.AddWithValue("$enqueued", job.Enqueued.ToUnixTimeMilliseconds());
                 command.ExecuteNonQuery();
             }
 
@@ -177,11 +184,20 @@ public sealed class Tier2JobStore(LogDatabase database, TimeProvider time)
         return ready;
     }
 
+    /// <summary>How many jobs of the module and class wait or run.</summary>
+    public int CountOf(string module, string klass) =>
+        (int)Scalar("SELECT count(*) FROM tier2_jobs WHERE module = $module AND klass = $klass;", ("$module", module), ("$klass", klass));
+
+    /// <summary>How many of the module's scene jobs of the class on the camera, with moments in [from, to), wait or run.</summary>
+    public int ScenesLeft(string module, string klass, string cameraId, DateTimeOffset from, DateTimeOffset to) => (int)Scalar(
+        "SELECT count(*) FROM tier2_jobs WHERE module = $module AND klass = $klass AND camera_id = $camera AND object_id IS NULL AND from_ms >= $from AND from_ms < $to;",
+        ("$module", module), ("$klass", klass), ("$camera", cameraId), ("$from", from.ToUnixTimeMilliseconds()), ("$to", to.ToUnixTimeMilliseconds()));
+
     /// <summary>True while any job waits or runs.</summary>
     public bool Any() => Scalar("SELECT EXISTS (SELECT 1 FROM tier2_jobs);") == 1;
 
     /// <summary>
-    /// The latest moment of a live scene job (no object, not a re-index's) of the module on the camera still queued or running; null when
+    /// The latest moment of a live scene job (no object, not a re-index's or the catch-up's) of the module on the camera still queued or running; null when
     /// there is none (1g Task 12: a re-index's walk stops before it, across restarts).
     /// </summary>
     public DateTimeOffset? LatestLiveScene(string cameraId, string module)
@@ -189,8 +205,8 @@ public sealed class Tier2JobStore(LogDatabase database, TimeProvider time)
         ArgumentNullException.ThrowIfNull(cameraId);
         ArgumentNullException.ThrowIfNull(module);
         long latest = Scalar(
-            "SELECT coalesce(max(from_ms), -1) FROM tier2_jobs WHERE camera_id = $camera AND module = $module AND object_id IS NULL AND klass <> $reindex;",
-            ("$camera", cameraId), ("$module", module), ("$reindex", Tier2Classes.Reindex));
+            "SELECT coalesce(max(from_ms), -1) FROM tier2_jobs WHERE camera_id = $camera AND module = $module AND object_id IS NULL AND klass NOT IN ($reindex, $catchup);",
+            ("$camera", cameraId), ("$module", module), ("$reindex", Tier2Classes.Reindex), ("$catchup", Tier2Classes.Catchup));
         return latest < 0 ? null : DateTimeOffset.FromUnixTimeMilliseconds(latest);
     }
 

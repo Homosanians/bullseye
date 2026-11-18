@@ -18,7 +18,11 @@ public sealed record Embedding(
     string Model,
     string ModelVersion,
     IReadOnlyList<float> Vector,
-    DateTimeOffset Created);
+    DateTimeOffset Created)
+{
+    /// <summary>The recorded stream the vector was read from, <c>main</c> or <c>sub</c>; null when it was not said.</summary>
+    public string? Stream { get; init; }
+}
 
 /// <summary>
 /// The vectors of our objects and scenes: <c>embeddings</c> in <c>logs.sqlite</c> (1h Task 3, Q3). Every row carries the module that
@@ -68,7 +72,7 @@ public sealed class EmbeddingStore(LogDatabase database, TimeProvider time)
     {
         using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = $"INSERT {(orIgnore ? "OR IGNORE " : string.Empty)}INTO embeddings ({Columns}) VALUES ($id, $ownerKind, $owner, $module, $kind, $model, $version, $dim, $vector, $created);";
+        command.CommandText = $"INSERT {(orIgnore ? "OR IGNORE " : string.Empty)}INTO embeddings ({Columns}, stream) VALUES ($id, $ownerKind, $owner, $module, $kind, $model, $version, $dim, $vector, $created, $stream);";
         command.Parameters.AddWithValue("$id", embedding.Id);
         command.Parameters.AddWithValue("$ownerKind", embedding.OwnerKind);
         command.Parameters.AddWithValue("$owner", embedding.OwnerId);
@@ -79,6 +83,7 @@ public sealed class EmbeddingStore(LogDatabase database, TimeProvider time)
         command.Parameters.AddWithValue("$dim", embedding.Vector.Count);
         command.Parameters.AddWithValue("$vector", EmbeddingVectors.Encode(embedding.Vector));
         command.Parameters.AddWithValue("$created", embedding.Created.ToUnixTimeMilliseconds());
+        command.Parameters.AddWithValue("$stream", (object?)embedding.Stream ?? DBNull.Value);
         command.ExecuteNonQuery();
     }
 

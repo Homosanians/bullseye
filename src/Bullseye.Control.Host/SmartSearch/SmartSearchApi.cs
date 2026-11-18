@@ -471,10 +471,17 @@ public static class SmartSearchApi
                 : split.Rest.Length > 0 && notRead is null ? search.Ranked(read, split.Rest, limit, scenes: !others)
                 : fallback ? search.Newest(limit)
                 : [];
-            // Unread pairs are named only beside a read one: when none was read, textNotRead already says so.
-            foreach ((string model, string version, string why) in read.Unread.Where(pair => notRead is null || pair.Why == SentenceRead.NotIndexed))
+            // A pair the worker could read and did not is named only beside a read one: when none was read, textNotRead already says so.
+            foreach ((string model, string version, string why) in read.Unread.Where(pair => notRead is null && pair.Why != SentenceRead.NotIndexed))
             {
-                notSearched.AddRange(Spans(services, module.Id, model, version, scope, from, to, why));
+                notSearched.AddRange(Spans(Hours(services, module.Id, model, version, scope, from, to), from, to, why));
+            }
+
+            // What the model in use has really not described, from the stored rows, whichever sentences happen to be kept.
+            if ((read.Vectors is [{ } reading, ..] ? (reading.Model, reading.ModelVersion) : reader.ModelInUse()) is { } answering
+                && services.GetRequiredService<IReadOnlyList<DescribedHours>>().FirstOrDefault(hours => hours.Module == module.Id) is { } described)
+            {
+                notSearched.AddRange(Spans(described.In(answering.Item1, answering.Item2, scope, from, to), from, to, SentenceRead.NotIndexed));
             }
         }
 
@@ -636,18 +643,18 @@ public static class SmartSearchApi
 
         return oldest;
     }
-    /// <summary>The camera hours of one model and version's vectors in the scope and time, merged into spans per camera.</summary>
-    private static IEnumerable<SmartSearchNotSearchedModel> Spans(
-        IServiceProvider services, string module, string model, string version, HashSet<string> scope, DateTimeOffset from, DateTimeOffset to, string why)
+    /// <summary>The camera hours of one model and version's vectors in the scope and time.</summary>
+    private static IEnumerable<(string Camera, long Hour)> Hours(
+        IServiceProvider services, string module, string model, string version, HashSet<string> scope, DateTimeOffset from, DateTimeOffset to) =>
+        scope.Count > 0 && to >= from && services.GetRequiredService<IReadOnlyList<VectorSearch>>().FirstOrDefault(search => search.Module == module) is { } index
+            ? index.Hours(model, version, scope, from, to).Select(hour => (hour.Camera, hour.HourMs))
+            : [];
+
+    /// <summary>Camera hours as spans: per camera, adjacent hours merged into one, so the list stays short.</summary>
+    private static IEnumerable<SmartSearchNotSearchedModel> Spans(IEnumerable<(string Camera, long Hour)> found, DateTimeOffset from, DateTimeOffset to, string why)
     {
         const long Hour = 3_600_000;
-        if (scope.Count == 0 || to < from
-            || services.GetRequiredService<IReadOnlyList<VectorSearch>>().FirstOrDefault(search => search.Module == module) is not { } index)
-        {
-            yield break;
-        }
-
-        foreach (IGrouping<string, long> camera in index.Hours(model, version, scope, from, to).GroupBy(hour => hour.Camera, hour => hour.HourMs).OrderBy(group => group.Key, StringComparer.Ordinal))
+        foreach (IGrouping<string, long> camera in found.GroupBy(hour => hour.Camera, hour => hour.Hour).OrderBy(group => group.Key, StringComparer.Ordinal))
         {
             long[] hours = [.. camera.Order()];
             long start = hours[0], end = hours[0];

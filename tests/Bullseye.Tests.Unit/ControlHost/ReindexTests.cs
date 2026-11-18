@@ -157,7 +157,7 @@ public sealed class ReindexTests : IDisposable
     }
 
     [Fact]
-    public async Task Reindex_jobs_run_after_every_other_class()
+    public async Task The_classes_run_in_order_with_the_catch_up_last()
     {
         Car(Hour.AddMinutes(10), read: "v1");
         _reindex.Start(Camera, Module, Hour, Hour.AddHours(1), Admin);
@@ -169,7 +169,7 @@ public sealed class ReindexTests : IDisposable
 
         await DrainAsync();
 
-        Assert.Equal([Tier2Classes.Alert, Tier2Classes.Detection, Tier2Classes.Catchup, Tier2Classes.Offset, Tier2Classes.Reindex], _runner.Ran.Select(job => job.Klass));
+        Assert.Equal([Tier2Classes.Alert, Tier2Classes.Detection, Tier2Classes.Offset, Tier2Classes.Reindex, Tier2Classes.Catchup], _runner.Ran.Select(job => job.Klass));
     }
 
     [Fact]

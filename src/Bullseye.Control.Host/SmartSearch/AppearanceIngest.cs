@@ -149,6 +149,9 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
         return job.ObjectId is not null || SceneRead(reply) is not null;
     }
 
+    /// <summary>The recorded stream an answer was read from, kept with its vectors; the main stream when the worker does not say.</summary>
+    private static string StreamOf(Wire.Tier2Reply reply) => reply.StreamRead.Length > 0 ? reply.StreamRead : Tier2ReadWindows.Main;
+
     /// <summary>A scene job's one scene enrichment with a vector; null when the answer holds none.</summary>
     private static Wire.Enrichment? SceneRead(Wire.Tier2Reply reply) =>
         reply.Enrichments.FirstOrDefault(read => read.Kind == SceneKind && read.Vector.Count > 0 && read.VectorModel.Length > 0);
@@ -246,7 +249,7 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
             .OrderByDescending(crop => crop.Read.Confidence).ThenBy(crop => crop.At).ThenBy(crop => crop.Index)
             .Take(CropsPerJob)
             .ToList();
-        bool reindex = job.Klass == Tier2Classes.Reindex;
+        bool reindex = Tier2Classes.IsBackfill(job.Klass);
         if (crops.Count == 0 && !reindex)
         {
             // Nothing to add. A re-index still replaces: what the old model said is cleared.
@@ -262,7 +265,8 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
             if (read.Vector.Count > 0 && read.VectorModel.Length > 0)
             {
                 vectors.Add(new Embedding(IdOf(job.Id, "vector:" + i.ToString(CultureInfo.InvariantCulture)), OwnerKind, objectId, _module.Id, VectorKind,
-                    read.VectorModel, read.VectorModelVersion, [.. read.Vector], at));
+                    read.VectorModel, read.VectorModelVersion, [.. read.Vector], at)
+                { Stream = StreamOf(reply) });
             }
 
             foreach ((string attribute, string value, double p) in Probabilities(read.ValueJson))
@@ -457,7 +461,7 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
             return;
         }
 
-        bool walked = job.Klass == Tier2Classes.Reindex;
+        bool walked = Tier2Classes.IsBackfill(job.Klass);
         DateTimeOffset at = read.AtUnixMs > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(read.AtUnixMs) : job.Moments.Count > 0 ? job.Moments[0] : job.From;
         float[] vector = [.. read.Vector];
         string model = read.VectorModel, version = read.VectorModelVersion;
@@ -484,7 +488,7 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
         {
             var scene = new Scene(IdOf(job.Id, "scene"), job.CameraId, at, at, origin.Trigger, origin.EventId, reply.MaskRevision,
                 (long)Math.Round(Math.Max(0, reply.WallSeconds) * 1000), model, version, _time.GetUtcNow());
-            if (scenes.Add(scene, vector))
+            if (scenes.Add(scene, vector, StreamOf(reply)))
             {
                 SceneChanged?.Invoke(scene.Id);
             }

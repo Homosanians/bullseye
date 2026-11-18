@@ -86,6 +86,12 @@ public sealed class SceneScheduler : BackgroundService, ITrackListener
     /// <summary>The cameras the interval ticks run for, by id. Without it, none: only the events make scenes.</summary>
     public Func<IReadOnlyList<string>>? Cameras { get; init; }
 
+    /// <summary>
+    /// Whether a camera's stream is arriving now, by id. A timer's or a picture change's scene is read from what is being recorded this moment,
+    /// so a camera with no live stream has none to read: no job is queued, and the floor comes due at once when it is back. Without it, always.
+    /// </summary>
+    public Func<string, bool>? CameraLive { get; init; }
+
     /// <summary>The camera's picture now, small and grey (the AI host's copy of its last frame); null when there is none.</summary>
     public Func<string, CancellationToken, Task<PictureSample?>>? Picture { get; init; }
 
@@ -302,6 +308,11 @@ public sealed class SceneScheduler : BackgroundService, ITrackListener
     private async Task SweepAsync(string camera, ModuleManifest module, CancellationToken cancellation)
     {
         if (Settings(camera, module) is not { } settings)
+        {
+            return;
+        }
+
+        if (CameraLive?.Invoke(camera) == false)
         {
             return;
         }

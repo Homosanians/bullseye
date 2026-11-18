@@ -4676,6 +4676,18 @@ export interface Tier2BacklogRow {
 }
 
 /**
+ * What is left of a module's catch-up (add-only, 2026-11-18): the tracks and hours its model in use has
+ * yet to describe, those neither stream has footage for, and those that failed and wait to be tried again.
+ */
+export interface Tier2CatchUp {
+  module: string;
+  objects: number;
+  hours: number;
+  noFootage: number;
+  failed: number;
+}
+
+/**
  * `GET tier2/backlog` (1f Task 9): the backlog per camera and module, the rolling hour's use
  * against the box's cap (`analysis.tier2_hourly_seconds`), and tonight's extra budget.
  */
@@ -4689,6 +4701,8 @@ export interface Tier2Backlog {
   hour: { usedSeconds: number; capSeconds: number; resumesAt?: string | null };
   /** Box-local times (`analysis.overnight_from`, `analysis.overnight_to`) and the night's seconds. */
   tonight: { from: string; to: string; budgetSeconds: number; usedSeconds: number };
+  /** Each module's catch-up with anything to say. Absent from an older box. */
+  catchUp?: Tier2CatchUp[];
 }
 
 /** A list a plate read or a vehicle is on, by name. */

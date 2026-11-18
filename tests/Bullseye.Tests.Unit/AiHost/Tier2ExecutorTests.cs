@@ -66,6 +66,29 @@ public sealed class Tier2ExecutorTests : IDisposable
     }
 
     [Fact]
+    public async Task A_job_sent_to_the_sub_stream_reads_it_at_the_moment_itself_and_says_so()
+    {
+        Tier2Job job = Job(moments: [1250]);
+        job.ReadStream = "sub";
+
+        Tier2Reply reply = await _executor.RunAsync(job, default);
+
+        RecordedWindow window = Assert.Single(_recording.Windows);
+        Assert.Equal(RecordedRole.Sub, window.Role);
+        Assert.Equal(T0.AddMilliseconds(1250), window.From);
+        Assert.Equal((Tier2States.Done, "sub"), (reply.State, reply.StreamRead));
+    }
+
+    [Fact]
+    public async Task A_job_reads_the_main_stream_unless_it_is_told_otherwise()
+    {
+        Tier2Reply reply = await _executor.RunAsync(Job(moments: [1250]), default);
+
+        Assert.Equal(RecordedRole.Main, Assert.Single(_recording.Windows).Role);
+        Assert.Equal("main", reply.StreamRead);
+    }
+
+    [Fact]
     public async Task A_job_decodes_only_the_moments_it_asks_for_plus_their_GOP()
     {
         // 10 fps, a keyframe every second. 1.25 s needs frames 10-12; 5.0 s is a keyframe and needs only itself.
