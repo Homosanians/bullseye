@@ -7,7 +7,8 @@ using Microsoft.Extensions.Logging;
 namespace Bullseye.Ai.Host.Tier2;
 
 /// <summary>What a second look came to: the state and reason of its answer, the tracks it found, the time the detector spent on it and on how many frames.</summary>
-public sealed record RecheckOutcome(string State, string Reason, IReadOnlyList<TrackChange> Found, TimeSpan InDetector, int Frames = 0);
+/// <param name="ResumeFromUnixMs">A job stopped early: where the next run goes on from, on the job's timeline; 0 for its start.</param>
+public sealed record RecheckOutcome(string State, string Reason, IReadOnlyList<TrackChange> Found, TimeSpan InDetector, int Frames = 0, long ResumeFromUnixMs = 0);
 
 /// <summary>
 /// The second look at frames the detector skipped (<c>detection.recheck_skipped</c>): the job's window of the recording, read with the job's grant, through
@@ -18,7 +19,9 @@ public sealed record RecheckOutcome(string State, string Reason, IReadOnlyList<T
 /// had passed the camera's gate already.</item>
 /// <item>Its frames wait below every live camera and below an analysis replay (<see cref="DetectionPriority.Recheck"/>), and are never counted as the
 /// camera's. Its decoding runs at the lowest priority there is.</item>
-/// <item>Asked often whether it must give way (<c>mustYield</c>): it then stops and answers <c>yielded</c>, keeping nothing.</item>
+/// <item>Its reads go in the media core's background lane, so they take no read from anyone.</item>
+/// <item>Asked often whether it must give way (<c>mustYield</c>): it then stops and answers <c>yielded</c> with what it saw and where to go on from. So does a job
+/// that ran out of time having got somewhere, or whose answer has grown as large as one may be.</item>
 /// </list>
 /// </summary>
 public sealed class RecheckRunner
@@ -34,6 +37,15 @@ public sealed class RecheckRunner
 
     /// <summary>The longest window a job may ask for: a span and its padding, well inside a job's read grant.</summary>
     public static readonly TimeSpan MaxWindow = TimeSpan.FromSeconds(45);
+
+    /// <summary>The size of the tracks at which a job stops and leaves the rest of its window for the next run.</summary>
+    public const int EnoughBytes = 1024 * 1024;
+
+    /// <summary>The size past which a track goes without its picture: the answer stays under the link's 4 MiB, the tracks open at a stop included.</summary>
+    public const int MostBytes = 2 * 1024 * 1024;
+
+    /// <summary>How far before where it stopped a job goes on from: the tracker needs a few looks, and what is seen twice is one track at the control host.</summary>
+    public static readonly TimeSpan ResumeOverlap = TimeSpan.FromSeconds(2);
 
     private static readonly TimeSpan LookEvery = TimeSpan.FromMilliseconds(100);
 
@@ -84,11 +96,15 @@ public sealed class RecheckRunner
 
     /// <summary>Runs the job to its answer. Every way it can end is the answer; only the caller's own cancellation is thrown.</summary>
     /// <param name="bound">The longest it may take.</param>
-    public async Task<RecheckOutcome> RunAsync(Tier2Job job, CameraAnalysis camera, string siteId, string hwDecode, Func<bool> mustYield, TimeSpan bound, CancellationToken cancellation)
+    public async Task<RecheckOutcome> RunAsync(Tier2Job job, string hwDecode, Func<bool> mustYield, TimeSpan bound, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(job);
-        ArgumentNullException.ThrowIfNull(camera);
         ArgumentNullException.ThrowIfNull(mustYield);
+        if (job.RecheckCamera is not { } camera)
+        {
+            return Ended(Tier2States.Refused, Tier2Reasons.Invalid);
+        }
+
         if (_reader is null || _decoders is null || _worker.Status.Model.Length == 0)
         {
             return Ended(Tier2States.Refused, Tier2Reasons.Unavailable);
@@ -104,64 +120,81 @@ public sealed class RecheckRunner
         bool sub = job.ReadStream == SubStream;
         int live = _analysisWidth();
         int width = sub ? live : _liveFormat(job.CameraId) is { Width: > 0 } format ? Math.Min(live, format.Width) : live;
+
+        // The main stream shows a moment later than the sub stream, on whose timeline the job and every track are.
+        long offset = sub ? 0 : job.SubToMainOffsetMs;
         var request = new ReplayRequest
         {
             ReplayId = job.JobId,
             Camera = sampled,
             HwDecode = hwDecode,
-            PrerollFromUnixMs = job.FromUnixMs,
-            FromUnixMs = job.FromUnixMs,
-            ToUnixMs = job.ToUnixMs,
+            PrerollFromUnixMs = job.FromUnixMs + offset,
+            FromUnixMs = job.FromUnixMs + offset,
+            ToUnixMs = job.ToUnixMs + offset,
             Stream = sub ? ReplayJob.Sub : ReplayJob.MainScaled,
             Grant = job.ReadGrant,
         };
 
         using BestFrameEncoder? encoder = _encoders();
-        var sink = new FoundTracks(encoder, siteId + ":" + job.JobId);
+        var sink = new FoundTracks(encoder, $"recheck:{job.JobId}:{job.FromUnixMs}", -offset);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         using var replay = new ReplayJob(
             request, settings, _reader, _decoders(hwDecode), _worker, width, sub ? RecordedRole.Sub : RecordedRole.Main, _time, _logger,
             sink: sink, priority: DetectionPriority.Recheck, onDecodingThread: () => BackgroundPriority.LowerCurrentThread());
         ReplayEnd? end = null;
-        Task run = replay.RunAsync(
-            batch =>
-            {
-                end = batch.End ?? end;
-                return Task.CompletedTask;
-            },
-            stop.Token);
-
-        long started = _time.GetTimestamp();
-        bool yielded = false, timedOut = false;
-        while (!run.IsCompleted)
+        _worker.RecheckStarted();
+        bool stopped = false, timedOut = false;
+        try
         {
-            try
-            {
-                await run.WaitAsync(LookEvery, _time, cancellation).ConfigureAwait(false);
-            }
-            catch (TimeoutException)
-            {
-                yielded = mustYield();
-                timedOut = _time.GetElapsedTime(started) >= bound;
-                if (yielded || timedOut)
+            Task run = replay.RunAsync(
+                batch =>
                 {
-                    await stop.CancelAsync().ConfigureAwait(false);
-                    break;
+                    end = batch.End ?? end;
+                    return Task.CompletedTask;
+                },
+                stop.Token);
+
+            long started = _time.GetTimestamp();
+            while (!run.IsCompleted)
+            {
+                try
+                {
+                    await run.WaitAsync(LookEvery, _time, cancellation).ConfigureAwait(false);
+                }
+                catch (TimeoutException)
+                {
+                    timedOut = _time.GetElapsedTime(started) >= bound;
+                    stopped = timedOut || sink.Enough || mustYield();
+                    if (stopped)
+                    {
+                        await stop.CancelAsync().ConfigureAwait(false);
+                        break;
+                    }
                 }
             }
+
+            await run.ConfigureAwait(false);
+        }
+        finally
+        {
+            _worker.RecheckEnded();
         }
 
-        await run.ConfigureAwait(false);
         cancellation.ThrowIfCancellationRequested();
         TimeSpan inDetector = replay.Inferring;
-        if (yielded)
+        if (stopped)
         {
-            return new RecheckOutcome(Tier2States.Refused, Tier2Reasons.Yielded, [], inDetector, replay.Inferences);
-        }
+            long resume = replay.Reached is { } reached ? reached.ToUnixTimeMilliseconds() - offset - (long)ResumeOverlap.TotalMilliseconds : 0;
+            if (resume <= job.FromUnixMs)
+            {
+                // It got nowhere: nothing to keep, and the same window next time.
+                return timedOut
+                    ? new RecheckOutcome(Tier2States.Failed, Tier2Reasons.Timeout, [], inDetector, replay.Inferences)
+                    : new RecheckOutcome(Tier2States.Refused, Tier2Reasons.Yielded, [], inDetector, replay.Inferences);
+            }
 
-        if (timedOut)
-        {
-            return new RecheckOutcome(Tier2States.Failed, Tier2Reasons.Timeout, [], inDetector, replay.Inferences);
+            replay.EndTracks();
+            return new RecheckOutcome(Tier2States.Refused, Tier2Reasons.Yielded, sink.Found, inDetector, replay.Inferences, resume);
         }
 
         (string state, string reason) = Answer(end, replay.UnitsRead);
@@ -184,13 +217,20 @@ public sealed class RecheckRunner
         _ => (Tier2States.Failed, Tier2Reasons.ModuleFailed),
     };
 
-    /// <summary>Keeps the job's tracks as they ended, each with the last best frame it was given; its motion goes nowhere.</summary>
-    private sealed class FoundTracks(BestFrameEncoder? encoder, string prefix) : IPipelineSink
+    /// <summary>
+    /// Keeps the job's tracks as they ended, each with the last best frame it was given and its times moved onto the job's timeline, within what one answer
+    /// may carry; its motion goes nowhere.
+    /// </summary>
+    private sealed class FoundTracks(BestFrameEncoder? encoder, string prefix, long shiftMs) : IPipelineSink
     {
         private readonly Dictionary<long, byte[]> _best = [];
         private readonly List<TrackChange> _found = [];
+        private int _bytes;
 
         public IReadOnlyList<TrackChange> Found => _found;
+
+        /// <summary>The job has as much as it should answer with. Read from another thread.</summary>
+        public bool Enough => Volatile.Read(ref _bytes) >= EnoughBytes;
 
         public void Motion(string cameraId, Bullseye.Ai.Domain.Motion.MotionChange change)
         {
@@ -214,8 +254,31 @@ public sealed class RecheckRunner
                 change.BestFrameJpeg = Google.Protobuf.ByteString.CopyFrom(jpeg);
             }
 
-            _found.Add(change);
             _best.Remove(report.Number);
+            if (_bytes + change.CalculateSize() > MostBytes)
+            {
+                change.BestFrameJpeg = Google.Protobuf.ByteString.Empty;
+                if (_bytes + change.CalculateSize() > MostBytes)
+                {
+                    return;
+                }
+            }
+
+            Shift(change);
+            Volatile.Write(ref _bytes, _bytes + change.CalculateSize());
+            _found.Add(change);
+        }
+
+        private void Shift(TrackChange change)
+        {
+            change.StartUnixMs += shiftMs;
+            change.EndUnixMs += change.EndUnixMs > 0 ? shiftMs : 0;
+            change.BestFrameAtUnixMs += change.BestFrameAtUnixMs > 0 ? shiftMs : 0;
+            foreach (ZoneVisit visit in change.Zones)
+            {
+                visit.InUnixMs += visit.InUnixMs > 0 ? shiftMs : 0;
+                visit.OutUnixMs += visit.OutUnixMs > 0 ? shiftMs : 0;
+            }
         }
 
         public byte[] EncodeBestFrame(DecodedFrame frame) => encoder?.Encode(frame) ?? [];

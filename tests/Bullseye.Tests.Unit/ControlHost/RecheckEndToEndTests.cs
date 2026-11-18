@@ -42,21 +42,22 @@ public sealed class RecheckEndToEndTests : IDisposable
         var jobs = new Tier2JobStore(_logs.Database, _logs.Time);
         _objects = new ObjectStore(_logs.Database, _logs.Time);
         _store = new RecheckStore(_logs.Database);
-        var results = new RecheckResults(_store, jobs, _logs.Events, _objects, new BestFrameStore(_logs.Directory.Path, _logs.Loggers), settings, _logs.Time, _logs.Loggers);
-        _sweep = new RecheckSweep(_store, jobs, _objects, _logs.Time, _logs.Loggers) { Cameras = () => [Camera] };
+        var results = new RecheckResults(_store, jobs, _logs.Database, _logs.Events, _objects, new BestFrameStore(_logs.Directory.Path, _logs.Loggers), settings, _logs.Time, _logs.Loggers);
+        _sweep = new RecheckSweep(_store, jobs, _logs.Time, _logs.Loggers) { Cameras = () => [Camera] };
         string keys = Path.Combine(_logs.Directory.Path, "keys");
         Directory.CreateDirectory(keys);
         var runner = new RecheckRunner(
             _rig.Worker, _rig.Recording, _ => _rig.NewDecoder(), () => new BestFrameEncoder((_, _) => [0xFF, 0xD8, 0xFF, 0xD9]), () => _rig.AnalysisWidth, _ => null, TimeProvider.System, NullLogger.Instance);
         var pool = new Tier2ModelPool([], new Tier2Limits(), TimeProvider.System, NullLogger.Instance, residentBytes: () => 0);
         _worker = new Worker(new Tier2Executor(
-            pool, _rig.Recording, _ => _rig.NewDecoder(), null, () => RuntimeRig.Configuration(1, "blob-a", RuntimeRig.Camera(Camera)), new Tier2Limits(), TimeProvider.System, NullLogger.Instance)
+            pool, _rig.Recording, _ => _rig.NewDecoder(), null, () => null, new Tier2Limits(), TimeProvider.System, NullLogger.Instance)
         {
             Recheck = runner,
         });
         _dispatcher = new Tier2Dispatcher(jobs, _worker, new ReadGrants(keys, _logs.Time, new NoAudit(), _meter), settings, _logs.Time, NullLogger<Tier2Dispatcher>.Instance)
         {
             Recheck = results,
+            RecheckCamera = AnyRate,
         };
         _rig.Recording.Add(0, 12);
     }
@@ -70,6 +71,8 @@ public sealed class RecheckEndToEndTests : IDisposable
         _meter.Dispose();
         _logs.Dispose();
     }
+
+    private static CameraAnalysis AnyRate(string camera) => RuntimeRig.Camera(camera);
 
     private async Task LookAtAsync(double from, double to)
     {

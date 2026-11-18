@@ -508,7 +508,7 @@ public sealed class LogDatabase : IDisposable
 
         // A second look at skipped frames (detection.recheck_skipped). skipped_spans holds what each camera's detector had no time for
         // until it was looked at (job_id: its job in the queue); recheck_counts what came of them, per camera. An event found that way says so in
-        // found_later, which keeps it out of what protects footage. The queue takes the new class: its table is made again, SQLite cannot change a CHECK.
+        // found_later, which keeps it out of what protects footage. objects_long_detector finds the few tracks over an hour long, which reading by start would miss. The queue takes the new class: its table is made again, SQLite cannot change a CHECK.
         """
         ALTER TABLE events ADD COLUMN found_later INTEGER NOT NULL DEFAULT 0 CHECK (found_later IN (0, 1));
         CREATE TABLE skipped_spans (
@@ -517,7 +517,10 @@ public sealed class LogDatabase : IDisposable
             from_ms INTEGER NOT NULL,
             to_ms INTEGER NOT NULL,
             frames INTEGER NOT NULL,
+            cut_before INTEGER NOT NULL DEFAULT 0,
+            cut_after INTEGER NOT NULL DEFAULT 0,
             job_id TEXT);
+        CREATE INDEX objects_long_detector ON objects (camera_id, start_ms) WHERE end_ms - start_ms > 3600000 AND source = 'server_analytics' AND weak = 0;
         CREATE INDEX skipped_spans_by_camera ON skipped_spans (camera_id, to_ms);
         CREATE INDEX skipped_spans_by_job ON skipped_spans (job_id) WHERE job_id IS NOT NULL;
         CREATE TABLE recheck_counts (

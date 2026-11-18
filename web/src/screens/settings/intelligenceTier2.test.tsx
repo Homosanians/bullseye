@@ -143,7 +143,6 @@ test('the second look at skipped moments says how much waits and what it came to
               waitingSeconds: 180,
               looked: 40,
               found: 3,
-              covered: 5,
               footageGone: 2,
               tooMany: 0,
               failed: 0,

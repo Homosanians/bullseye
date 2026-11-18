@@ -132,7 +132,9 @@ public sealed class ReplayJob : IDisposable
         _batches = Channel.CreateBounded<ReplayBatch>(new BoundedChannelOptions(BatchesAhead) { FullMode = BoundedChannelFullMode.Wait, SingleReader = true, SingleWriter = true });
         var buffer = new PacketBuffer();
         TimeSpan ahead = _to - _time.GetUtcNow();
-        var window = new RecordedWindow(_request.Camera.CameraId, _prerollFrom, _to, ahead <= TimeSpan.Zero ? TimeSpan.Zero : ahead > MaxWait ? MaxWait : ahead, _request.Grant, _role);
+        var window = new RecordedWindow(
+            _request.Camera.CameraId, _prerollFrom, _to, ahead <= TimeSpan.Zero ? TimeSpan.Zero : ahead > MaxWait ? MaxWait : ahead, _request.Grant, _role,
+            Background: _priority == DetectionPriority.Recheck);
         _feed = new RecordedFeed(_reader, window, buffer, _recorder, _to, stop.Token);
         _ = _feed.Completed.ContinueWith(_ => _batches.Writer.TryComplete(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         _slot = new ReplaySlot(_request.Camera.CameraId, _worker, _priority);
@@ -196,6 +198,12 @@ public sealed class ReplayJob : IDisposable
 
     /// <summary>Units of footage read so far.</summary>
     public int UnitsRead => _feed?.Units ?? 0;
+
+    /// <summary>The time of the last frame the job has dealt with; null before the first. Read once <see cref="RunAsync"/> has ended.</summary>
+    public DateTimeOffset? Reached { get; private set; }
+
+    /// <summary>Ends the tracks still open, as the end of the footage would, once <see cref="RunAsync"/> has ended: a job stopped early hands over what it saw.</summary>
+    public void EndTracks() => _driver?.EndAll();
 
     /// <summary>The time the detector spent on the job's frames so far.</summary>
     public TimeSpan Inferring => _slot?.Inferring ?? TimeSpan.Zero;
@@ -317,6 +325,8 @@ public sealed class ReplayJob : IDisposable
                 _model ??= model;
                 _driver.OnDetections(frame, found, model);
             }
+
+            Reached = frame.At;
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {

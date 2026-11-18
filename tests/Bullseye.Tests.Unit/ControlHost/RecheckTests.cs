@@ -48,6 +48,7 @@ public sealed class RecheckTests : IDisposable
     private readonly RecheckSweep _sweep;
     private readonly FakeMediaCore _media = new();
     private readonly Runner _runner = new();
+    private readonly ReadGrants _grants;
     private readonly Tier2Dispatcher _dispatcher;
     private readonly List<EventChange> _published = [];
     private readonly IDisposable _listening;
@@ -62,13 +63,15 @@ public sealed class RecheckTests : IDisposable
         _objects = new ObjectStore(_logs.Database, _logs.Time);
         _frames = new BestFrameStore(_logs.Directory.Path, _logs.Loggers);
         _store = new RecheckStore(_logs.Database);
-        _results = new RecheckResults(_store, _jobs, _logs.Events, _objects, _frames, _settings, _logs.Time, _logs.Loggers);
-        _sweep = new RecheckSweep(_store, _jobs, _objects, _logs.Time, _logs.Loggers) { Cameras = () => _on };
+        _results = new RecheckResults(_store, _jobs, _logs.Database, _logs.Events, _objects, _frames, _settings, _logs.Time, _logs.Loggers) { Active = () => _on.Count > 0 };
+        _sweep = new RecheckSweep(_store, _jobs, _logs.Time, _logs.Loggers) { Cameras = () => _on };
         string keys = Path.Combine(_logs.Directory.Path, "keys");
         Directory.CreateDirectory(keys);
-        _dispatcher = new Tier2Dispatcher(_jobs, _runner, new ReadGrants(keys, _logs.Time, new NoAudit(), _meter), _settings, _logs.Time, NullLogger<Tier2Dispatcher>.Instance, _media)
+        _grants = new ReadGrants(keys, _logs.Time, new NoAudit(), _meter);
+        _dispatcher = new Tier2Dispatcher(_jobs, _runner, _grants, _settings, _logs.Time, NullLogger<Tier2Dispatcher>.Instance, _media)
         {
             Recheck = _results,
+            RecheckCamera = camera => new CameraAnalysis { CameraId = camera, Detector = true, RateFps = 2 },
         };
         Footage(sub: [(T0.AddHours(-1), Now)], main: [(T0.AddHours(-1), Now)]);
         _listening = _logs.Bus.Subscribe("test", (change, _) =>
@@ -113,6 +116,10 @@ public sealed class RecheckTests : IDisposable
 
     private static byte[] PathAt(Box box, int seconds = 4) => PathCodec.WriteBoxes([.. Enumerable.Range(0, seconds + 1).Select(s => (s * 1000, box))]);
 
+    /// <summary>A walk across the picture, a tenth of its width a second, from <paramref name="left"/>.</summary>
+    private static byte[] Walk(float left, int seconds = 6) =>
+        PathCodec.WriteBoxes([.. Enumerable.Range(0, seconds + 1).Select(s => (s * 1000, new Box(left + (s * 0.1f), 0.2f, left + 0.1f + (s * 0.1f), 0.8f)))]);
+
     private static TrackChange Found(double from = 10, double to = 14, Box? box = null, string label = "person") => new()
     {
         CameraId = Camera,
@@ -131,12 +138,12 @@ public sealed class RecheckTests : IDisposable
     };
 
     /// <summary>A live track of the camera, as the ingest stores one.</summary>
-    private ObjectRow Live(double from, double to, Box? box = null, string label = "person")
+    private ObjectRow Live(double from, double to, Box? box = null, string label = "person", bool open = false)
     {
         DateTimeOffset start = T0.AddSeconds(from), end = T0.AddSeconds(to);
         var e = new BoxEvent(GlobalIds.New(start, Random), AnalysisSources.ServerAnalytics, label, Camera, EventSeverity.Info, start, end, "Detector", new Dictionary<string, string>());
         _logs.Events.Insert(e);
-        return _objects.UpsertDetector(new ObjectRow(GlobalIds.New(start, Random), Camera, AnalysisSources.ServerAnalytics, label, null, start, end, ObjectStore.EndedByEvent, 0.8,
+        return _objects.UpsertDetector(new ObjectRow(GlobalIds.New(start, Random), Camera, AnalysisSources.ServerAnalytics, label, null, start, open ? null : end, open ? null : ObjectStore.EndedByEvent, 0.8,
             "site:live:1", e.Id, null, Now, BoxPath: PathAt(box ?? Here, (int)(to - from))))!;
     }
 
@@ -154,7 +161,7 @@ public sealed class RecheckTests : IDisposable
         return Assert.Single(_jobs.Ready());
     }
 
-    private IReadOnlyList<ObjectRow> FoundObjects() => _objects.DetectorBetween(T0.AddHours(-1), Now, 50);
+    private IReadOnlyList<ObjectRow> FoundObjects(DateTimeOffset? since = null) => _objects.DetectorBetween(since ?? T0.AddHours(-1), Now, 50);
 
     private void Reply(params TrackChange[] found) => _runner.Answer = job =>
     {
@@ -238,15 +245,52 @@ public sealed class RecheckTests : IDisposable
         Assert.True(Tier2Classes.Rank(Tier2Classes.Recheck) > Tier2Classes.Rank(Tier2Classes.Catchup));
     }
 
+    private static Tier2BudgetSettings HundredSeconds() =>
+        new(TimeSpan.FromSeconds(100), _ => TimeSpan.FromSeconds(100), TimeOnly.MinValue, TimeOnly.MinValue, TimeSpan.Zero, TimeZoneInfo.Utc);
+
     [Fact]
-    public void It_stays_within_a_smaller_share_of_the_budget_than_the_catch_up()
+    public void It_uses_only_what_the_other_work_leaves_of_the_budget()
     {
         var budget = new Tier2Budget();
-        var settings = new Tier2BudgetSettings(TimeSpan.FromSeconds(100), _ => TimeSpan.FromSeconds(100), TimeOnly.MinValue, TimeOnly.MinValue, TimeSpan.Zero, TimeZoneInfo.Utc);
-        budget.Record(new Tier2Spend(Now, Camera, "m", TimeSpan.FromSeconds(60), Tier2Allowance.Hourly));
+        budget.Record(new Tier2Spend(Now, Camera, "m", TimeSpan.FromSeconds(95), Tier2Allowance.Hourly));
+        Assert.Equal(Tier2Allowance.Hourly, budget.Allow(Tier2Classes.Recheck, Camera, Now, HundredSeconds()));
 
-        Assert.Equal(Tier2Allowance.Held, budget.Allow(Tier2Classes.Recheck, Camera, Now, settings));
-        Assert.Equal(Tier2Allowance.Hourly, budget.Allow(Tier2Classes.Catchup, Camera, Now, settings));
+        budget.Record(new Tier2Spend(Now, Camera, Core, TimeSpan.FromSeconds(5), Tier2Allowance.Hourly, Recheck: true));
+        Assert.Equal(Tier2Allowance.Held, budget.Allow(Tier2Classes.Recheck, Camera, Now, HundredSeconds()));
+    }
+
+    [Fact]
+    public void Its_own_share_of_the_budget_is_bounded()
+    {
+        var budget = new Tier2Budget();
+        budget.Record(new Tier2Spend(Now, Camera, Core, TimeSpan.FromSeconds(50), Tier2Allowance.Hourly, Recheck: true));
+
+        Assert.Equal(Tier2Allowance.Held, budget.Allow(Tier2Classes.Recheck, Camera, Now, HundredSeconds()));
+    }
+
+    [Fact]
+    public void Its_time_takes_no_room_from_detection_or_the_catch_up()
+    {
+        var budget = new Tier2Budget();
+        budget.Record(new Tier2Spend(Now, Camera, "m", TimeSpan.FromSeconds(70), Tier2Allowance.Hourly));
+        budget.Record(new Tier2Spend(Now, Camera, Core, TimeSpan.FromSeconds(30), Tier2Allowance.Hourly, Recheck: true));
+
+        Assert.Equal(TimeSpan.FromSeconds(70), budget.UsedInHour(Now));
+        Assert.Equal(Tier2Allowance.Hourly, budget.Allow(Tier2Classes.Detection, Camera, Now, HundredSeconds()));
+        Assert.Equal(Tier2Allowance.Hourly, budget.Allow(Tier2Classes.Catchup, Camera, Now, HundredSeconds()));
+    }
+
+    [Fact]
+    public async Task Its_time_is_kept_apart_so_a_restart_counts_it_the_same()
+    {
+        QueuedSpan();
+        Reply();
+
+        await DispatchAsync();
+
+        Assert.Equal(TimeSpan.Zero, _dispatcher.Budget.UsedInHour(_logs.Time.GetUtcNow()));
+        Assert.Equal(TimeSpan.FromSeconds(1), _dispatcher.Budget.RecheckInHour(_logs.Time.GetUtcNow()));
+        Assert.Equal(Tier2Classes.RecheckUsage, Assert.Single(_jobs.Usage(Now.AddHours(-1))).Module);
     }
 
     [Fact]
@@ -287,6 +331,63 @@ public sealed class RecheckTests : IDisposable
         Assert.NotEmpty(job.ReadGrant);
         Assert.Empty(job.PrivacyMasks);
         Assert.Equal(0, job.SubToMainOffsetMs);
+        Assert.Equal((Camera, 2), (job.RecheckCamera.CameraId, job.RecheckCamera.RateFps));
+    }
+
+    [Fact]
+    public void A_ptz_span_is_not_read_past_the_side_the_camera_was_away_on()
+    {
+        _sweep.Take(new ShedInterval
+        {
+            CameraId = Camera, FromUnixMs = T0.AddSeconds(10).ToUnixTimeMilliseconds(), ToUnixMs = T0.AddSeconds(12).ToUnixTimeMilliseconds(), Frames = 2, CutBefore = true, CutAfter = true,
+        });
+        _sweep.Pass();
+
+        Tier2QueuedJob job = _jobs.Claim(Assert.Single(_jobs.Ready()).Id)!;
+        Assert.Equal((T0.AddSeconds(10), T0.AddSeconds(12).AddMilliseconds(1)), (job.From, job.To));
+    }
+
+    [Fact]
+    public void A_span_after_a_ptz_trip_does_not_join_the_one_before()
+    {
+        _store.Add(Camera, T0, T0.AddSeconds(1), 1, cutAfter: true);
+        _store.Add(Camera, T0.AddSeconds(2), T0.AddSeconds(3), 1, cutBefore: true);
+
+        Assert.Equal(2, _store.Due([Camera], Now, 10).Count);
+    }
+
+    [Theory]
+    [InlineData(300, 300, 0)]
+    [InlineData(null, 0, 500)]
+    public void On_the_main_stream_the_job_says_the_cameras_offset_and_the_grant_covers_it(int? offsetMs, int said, int widenMs)
+    {
+        using (Microsoft.Data.Sqlite.SqliteConnection connection = _control.Connect())
+        using (Microsoft.Data.Sqlite.SqliteCommand add = connection.CreateCommand())
+        {
+            add.CommandText = "INSERT INTO camera_stream_offsets (camera_id, offset_ms, measured_ms) VALUES ($camera, $offset, 0);";
+            add.Parameters.AddWithValue("$camera", Camera);
+            add.Parameters.AddWithValue("$offset", (object?)offsetMs ?? 0);
+            if (offsetMs is not null)
+            {
+                Microsoft.Data.Sqlite.SqliteCommand off = connection.CreateCommand();
+                off.CommandText = "PRAGMA foreign_keys = OFF;";
+                off.ExecuteNonQuery();
+                off.Dispose();
+                add.ExecuteNonQuery();
+            }
+        }
+
+        using var dispatcher = new Tier2Dispatcher(_jobs, _runner, _grants, _settings, _logs.Time, NullLogger<Tier2Dispatcher>.Instance, _media, new StreamOffsetRecorder(new StreamOffsetStore(_control), _logs.Time));
+        var job = new Tier2QueuedJob("j", null, Camera, Core, Tier2Classes.Recheck, T0, T0.AddSeconds(4), [], "running", 0, null, T0, T0);
+
+        Tier2Job wire = dispatcher.ToWire(job, Tier2ReadWindows.Main);
+
+        Assert.Equal(said, wire.SubToMainOffsetMs);
+        Assert.Equal(T0.AddMilliseconds(-widenMs).ToUnixTimeMilliseconds(), wire.FromUnixMs);
+        Assert.Equal(string.Empty, wire.ReadStream);
+
+        // On the sub stream nothing moves.
+        Assert.Equal((0, T0.ToUnixTimeMilliseconds()), (dispatcher.ToWire(job, Tier2ReadWindows.Sub).SubToMainOffsetMs, dispatcher.ToWire(job, Tier2ReadWindows.Sub).FromUnixMs));
     }
 
     [Fact]
@@ -365,7 +466,63 @@ public sealed class RecheckTests : IDisposable
         Assert.Equal(1, _jobs.CountOf(Core, Tier2Classes.Recheck));
         _logs.Time.Advance(Tier2Dispatcher.RecheckBackOff);
         Assert.Equal(queued.Id, Assert.Single(_jobs.Ready()).Id);
-        Assert.Equal(0, _jobs.Claim(queued.Id)!.Attempts);
+        Tier2QueuedJob back = _jobs.Claim(queued.Id)!;
+        Assert.Equal((0, T0.AddSeconds(8)), (back.Attempts, back.From));
+    }
+
+    [Fact]
+    public async Task A_second_look_that_gave_way_keeps_what_it_saw_and_goes_on_from_where_it_got_to()
+    {
+        Tier2Candidate queued = QueuedSpan(10, 30);
+        _runner.Answer = job =>
+        {
+            var reply = new Tier2Reply { JobId = job.JobId, State = "refused", Reason = "yielded", StreamRead = "sub", ResumeFromUnixMs = T0.AddSeconds(20).ToUnixTimeMilliseconds() };
+            reply.Found.Add(Found(12, 16));
+            return reply;
+        };
+
+        await DispatchAsync();
+
+        Assert.Single(FoundObjects());
+        _logs.Time.Advance(Tier2Dispatcher.RecheckBackOff);
+        Reply();
+        Tier2Job next = (await DispatchAsync())[^1];
+        Assert.Equal(T0.AddSeconds(20).ToUnixTimeMilliseconds(), next.FromUnixMs);
+        Assert.Equal(T0.AddSeconds(32).ToUnixTimeMilliseconds(), next.ToUnixMs);
+        Assert.False(_jobs.Exists(queued.Id));
+    }
+
+    [Fact]
+    public async Task An_ai_host_that_cannot_run_it_is_asked_again_a_while_later_and_not_for_ever()
+    {
+        QueuedSpan();
+        _runner.Answer = job => new Tier2Reply { JobId = job.JobId, State = "refused", Reason = "unavailable" };
+
+        await DispatchAsync();
+        _logs.Time.Advance(Tier2Dispatcher.RetryAfter);
+        await DispatchAsync();
+        Assert.Single(_runner.Ran);
+
+        for (int i = 1; i < Tier2JobStore.MaxAttempts; i++)
+        {
+            _logs.Time.Advance(Tier2Dispatcher.RecheckBackOff);
+            await DispatchAsync();
+        }
+
+        Assert.Equal(Tier2JobStore.MaxAttempts, _runner.Ran.Count);
+        Assert.Equal(1, _store.Status().Failed);
+    }
+
+    [Fact]
+    public async Task An_ai_host_whose_configuration_lags_loses_no_span()
+    {
+        QueuedSpan();
+        _runner.Answer = job => new Tier2Reply { JobId = job.JobId, State = "refused", Reason = "module_off" };
+
+        await DispatchAsync();
+
+        Assert.Equal((1, 1), (_jobs.CountOf(Core, Tier2Classes.Recheck), _store.Status().Waiting));
+        Assert.Equal(0, _store.Status().Failed);
     }
 
     [Fact]
@@ -430,10 +587,61 @@ public sealed class RecheckTests : IDisposable
         _sweep.Pass();
         Reply(Found());
 
-        // The span is covered, so no job goes at all.
-        Assert.Empty(await DispatchAsync());
+        // A track in view is no reason not to look: the look finds it again, and it is not stored twice.
+        Assert.Single(await DispatchAsync());
         Assert.Single(FoundObjects());
-        Assert.Equal(1, _store.Status().Covered);
+        Assert.Equal((1, 0), (_store.Status().Looked, _store.Status().Found));
+    }
+
+    [Fact]
+    public async Task Someone_else_during_a_tracked_moment_is_found()
+    {
+        Live(8, 16, box: There);
+        _sweep.Take(Span(10, 10.2));
+        _sweep.Pass();
+        Reply(Found());
+
+        await DispatchAsync();
+
+        Assert.Equal(2, FoundObjects().Count);
+    }
+
+    [Fact]
+    public async Task A_track_that_began_hours_earlier_is_still_known()
+    {
+        Live(-7200, 20);
+        QueuedSpan(5, 15);
+        Reply(Found(10, 14));
+
+        await DispatchAsync();
+
+        Assert.Single(FoundObjects());
+    }
+
+    [Fact]
+    public async Task A_track_still_open_since_hours_ago_is_still_known()
+    {
+        ObjectRow open = Live(-7200, -7190, open: true);
+        byte[] everywhere = PathCodec.WriteBoxes([.. Enumerable.Range(0, 9) .Select(i => (7200_000 + (i * 1000) + 3000, Here))]);
+        _objects.UpsertDetector(open with { BoxPath = everywhere });
+        QueuedSpan(5, 15);
+        Reply(Found(4, 10));
+
+        await DispatchAsync();
+
+        Assert.Single(FoundObjects(T0.AddHours(-3)));
+    }
+
+    [Fact]
+    public async Task A_vehicle_called_a_car_then_a_truck_is_one_vehicle()
+    {
+        Live(9, 13, label: "car");
+        QueuedSpan(5, 20);
+        Reply(Found(10, 13, label: "truck"));
+
+        await DispatchAsync();
+
+        Assert.Single(FoundObjects());
     }
 
     [Fact]
@@ -499,12 +707,34 @@ public sealed class RecheckTests : IDisposable
     }
 
     [Fact]
-    public void Tracks_together_cover_a_span_without_counting_an_overlap_twice()
+    public void Someone_following_on_the_same_path_is_another_object()
     {
-        Assert.Equal(0.5, FoundLater.Covered(T0, T0.AddSeconds(10), [(T0, T0.AddSeconds(4)), (T0.AddSeconds(2), T0.AddSeconds(5))]), 3);
-        Assert.Equal(1, FoundLater.Covered(T0, T0, [(T0.AddSeconds(-1), T0.AddSeconds(1))]));
-        Assert.Equal(0, FoundLater.Covered(T0, T0, [(T0.AddSeconds(1), T0.AddSeconds(2))]));
+        // Two seconds behind: at every moment a fifth of the picture back, where the other was before.
+        Assert.False(FoundLater.SameObject(Walk(0), T0.AddSeconds(2), Walk(0), T0));
+        Assert.True(FoundLater.SameObject(Walk(0), T0, Walk(0), T0));
     }
+
+    [Fact]
+    public void Someone_crossing_another_for_a_moment_is_another_object()
+    {
+        // One goes right, the other stands where the walker passes at 2 s.
+        byte[] standing = PathAt(new Box(0.2f, 0.2f, 0.3f, 0.8f), 6);
+
+        Assert.False(FoundLater.SameObject(Walk(0), T0, standing, T0));
+    }
+
+    [Fact]
+    public void One_moment_together_says_nothing()
+    {
+        Assert.False(FoundLater.SameObject(PathAt(Here, 4), T0, PathAt(Here, 4), T0.AddSeconds(4.5)));
+    }
+
+    [Theory]
+    [InlineData("car", "truck", true)]
+    [InlineData("vehicle", "bus", true)]
+    [InlineData("dog", "animal", true)]
+    [InlineData("person", "vehicle", false)]
+    public void Labels_are_compared_by_their_class(string a, string b, bool same) => Assert.Equal(same, FoundLater.SameClass(a, b));
 
     [Fact]
     public async Task What_is_found_later_tells_no_one_and_keeps_no_footage()
@@ -678,6 +908,27 @@ public sealed class RecheckTests : IDisposable
 
         Assert.NotEqual(job.Id, Assert.Single(_jobs.Ready()).Id);
         Assert.Equal(1, _store.Status().Waiting);
+    }
+
+    [Fact]
+    public async Task With_the_option_off_the_status_says_nothing_whatever_was_counted()
+    {
+        QueuedSpan();
+        Reply(Found());
+        await DispatchAsync();
+        Assert.NotNull(_results.Status());
+
+        _on = [];
+
+        Assert.Null(_results.Status());
+    }
+
+    [Fact]
+    public void A_change_of_a_detection_found_later_is_read_by_no_rule()
+    {
+        var e = new BoxEvent("e", AnalysisSources.ServerAnalytics, "person", Camera, EventSeverity.Info, Now, null, "Detector", new Dictionary<string, string> { [FoundLater.Data] = FoundLater.Yes });
+
+        Assert.False(Bullseye.Control.Host.Alerts.EventRules.Reads(new EventChange(e, EventPhase.Started)));
     }
 
     [Fact]

@@ -389,6 +389,55 @@ public sealed class RecordedReadsTests : IDisposable
         Assert.Equal((string.Empty, 0), (answer.Reason, answer.Units.Count));
     }
 
+    private Task WaitingInBackground(string camera, CancellationToken cancellation)
+    {
+        Wire.RecordedRead request = Window(0, 30, camera);
+        request.WaitMs = 10_000;
+        request.Background = true;
+        return _reads.ReadAsync(request, _ => Task.CompletedTask, cancellation);
+    }
+
+    [Fact]
+    public async Task A_background_read_takes_no_place_from_any_other_read()
+    {
+        using Segment gate = Begin(T0, "gate");
+        using Segment yard = Begin(T0, "yard");
+        gate.Gops(0, 1);
+        yard.Gops(0, 1);
+        using var stop = new CancellationTokenSource();
+        Task background = WaitingInBackground("gate", stop.Token);
+        await _time.UntilAsync(_ => _reads.BackgroundRunning == 1 && _time.ActiveTimers == 1);
+
+        // The same camera's own read, and the box's two, all go as if it were not there.
+        Assert.Equal(0, _reads.Running);
+        Assert.NotEqual(RecordedReads.Busy, (await ReadAsync(Window(0, 1, "gate"))).Reason);
+        Task first = Waiting("gate", stop.Token);
+        Task second = Waiting("yard", stop.Token);
+        await _time.UntilAsync(_ => _reads.Running == 2);
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => second);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => background);
+        Assert.Equal(0, _reads.BackgroundRunning);
+    }
+
+    [Fact]
+    public async Task A_second_background_read_answers_busy()
+    {
+        using Segment gate = Begin(T0, "gate");
+        gate.Gops(0, 1);
+        using var stop = new CancellationTokenSource();
+        Task background = WaitingInBackground("gate", stop.Token);
+        await _time.UntilAsync(_ => _reads.BackgroundRunning == 1);
+        Wire.RecordedRead another = Window(0, 1, "yard");
+        another.Background = true;
+
+        Assert.Equal(RecordedReads.Busy, (await ReadAsync(another)).Reason);
+
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => background);
+    }
+
     [Fact]
     public async Task A_third_concurrent_read_answers_busy()
     {

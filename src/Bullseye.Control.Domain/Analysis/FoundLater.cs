@@ -14,19 +14,28 @@ public static class FoundLater
 
     public const string Yes = "true";
 
-    /// <summary>The least overlap (intersection over union) of two boxes at about one moment for them to be one object.</summary>
+    /// <summary>The least overlap (intersection over union) of two boxes at one moment for them to be in one place.</summary>
     public const double SameBox = 0.3;
 
-    /// <summary>How far apart two boxes may be in time and still be compared: the second look samples, and the track it is held against was sampled too.</summary>
-    public static readonly TimeSpan SameMoment = TimeSpan.FromSeconds(1.5);
+    /// <summary>The share of the moments two tracks were both seen at where they must be in one place to be one object: someone crossing or following is not.</summary>
+    public const double SameShare = 0.6;
+
+    /// <summary>The least moments two tracks must share for that to say anything.</summary>
+    public const int LeastShared = 2;
+
+    /// <summary>How far from a stored box in time a moment may be and still be compared with it.</summary>
+    public static readonly TimeSpan SameMoment = TimeSpan.FromSeconds(1);
 
     /// <summary>Whether an event's data marks it found later.</summary>
     public static bool Of(IReadOnlyDictionary<string, string>? data) =>
         data is not null && data.TryGetValue(Data, out string? value) && string.Equals(value, Yes, StringComparison.Ordinal);
 
+    /// <summary>Whether two labels name one kind of thing: a model may call one vehicle a car and then a truck.</summary>
+    public static bool SameClass(string label, string other) => string.Equals(ClassOf(label), ClassOf(other), StringComparison.OrdinalIgnoreCase);
+
     /// <summary>
-    /// Whether two tracks of a camera are one object: at some moment both were seen, their boxes overlap by at least <see cref="SameBox"/>. Two tracks in the
-    /// same place at different times, or at the same time in different places, are not.
+    /// Whether two tracks of a camera are one object: over the time both were seen, at <see cref="LeastShared"/> moments or more, their boxes are in one place at
+    /// <see cref="SameShare"/> of them. One moment together proves nothing: a person crossing another, or following close behind, stays a track of their own.
     /// </summary>
     /// <param name="path">A track's box path as stored.</param>
     /// <param name="start">Its start, which the path's milliseconds count from.</param>
@@ -35,43 +44,49 @@ public static class FoundLater
     public static bool SameObject(byte[]? path, DateTimeOffset start, byte[]? otherPath, DateTimeOffset otherStart)
     {
         IReadOnlyList<(int Ms, float X1, float Y1, float X2, float Y2)> boxes = Tier2Moments.Boxes(path), others = Tier2Moments.Boxes(otherPath);
-        long shift = (otherStart - start).Ticks / TimeSpan.TicksPerMillisecond, near = (long)SameMoment.TotalMilliseconds;
+        long shift = (start - otherStart).Ticks / TimeSpan.TicksPerMillisecond;
+        int shared = 0, same = 0, next = 0;
         foreach ((int ms, float x1, float y1, float x2, float y2) in boxes)
         {
-            foreach ((int otherMs, float ox1, float oy1, float ox2, float oy2) in others)
+            long at = ms + shift;
+            while (next < others.Count && others[next].Ms < at)
             {
-                if (Math.Abs(otherMs + shift - ms) <= near && Overlap(x1, y1, x2, y2, ox1, oy1, ox2, oy2) >= SameBox)
-                {
-                    return true;
-                }
+                next++;
+            }
+
+            if (BoxAt(others, next, at) is { } other)
+            {
+                shared++;
+                same += Overlap(x1, y1, x2, y2, other.X1, other.Y1, other.X2, other.Y2) >= SameBox ? 1 : 0;
             }
         }
 
-        return false;
+        return shared >= LeastShared && same >= shared * SameShare;
     }
 
-    /// <summary>The share of [<paramref name="from"/>, <paramref name="to"/>] the spans cover together; a moment (no length) is covered wholly or not at all.</summary>
-    public static double Covered(DateTimeOffset from, DateTimeOffset to, IEnumerable<(DateTimeOffset From, DateTimeOffset To)> spans)
+    private static string ClassOf(string label) => label.ToLowerInvariant() switch
     {
-        ArgumentNullException.ThrowIfNull(spans);
-        double whole = (to - from).TotalMilliseconds, covered = 0;
-        DateTimeOffset reached = from;
-        foreach ((DateTimeOffset start, DateTimeOffset end) in spans.OrderBy(span => span.From))
-        {
-            if (whole <= 0 && start <= from && end >= to)
-            {
-                return 1;
-            }
+        DetectorLabels.Vehicle or "car" or "truck" or "bus" or "van" or "motorcycle" => DetectorLabels.Vehicle,
+        DetectorLabels.Animal or "dog" or "cat" or "bird" or "horse" => DetectorLabels.Animal,
+        var other => other,
+    };
 
-            DateTimeOffset begin = start > reached ? start : reached, stop = end < to ? end : to;
-            if (stop > begin)
-            {
-                covered += (stop - begin).TotalMilliseconds;
-                reached = stop;
-            }
+    /// <summary>The track's box at a moment, between the records around it; none when no record is within <see cref="SameMoment"/> of it.</summary>
+    /// <param name="next">The first record at or after the moment.</param>
+    private static (float X1, float Y1, float X2, float Y2)? BoxAt(IReadOnlyList<(int Ms, float X1, float Y1, float X2, float Y2)> boxes, int next, long at)
+    {
+        long near = (long)SameMoment.TotalMilliseconds;
+        bool hasAfter = next < boxes.Count && boxes[next].Ms - at <= near, hasBefore = next > 0 && at - boxes[next - 1].Ms <= near;
+        if (hasAfter && hasBefore)
+        {
+            (int Ms, float X1, float Y1, float X2, float Y2) a = boxes[next - 1], b = boxes[next];
+            float t = b.Ms == a.Ms ? 0 : (float)(at - a.Ms) / (b.Ms - a.Ms);
+            return (a.X1 + ((b.X1 - a.X1) * t), a.Y1 + ((b.Y1 - a.Y1) * t), a.X2 + ((b.X2 - a.X2) * t), a.Y2 + ((b.Y2 - a.Y2) * t));
         }
 
-        return whole <= 0 ? 0 : covered / whole;
+        return hasAfter ? (boxes[next].X1, boxes[next].Y1, boxes[next].X2, boxes[next].Y2)
+            : hasBefore ? (boxes[next - 1].X1, boxes[next - 1].Y1, boxes[next - 1].X2, boxes[next - 1].Y2)
+            : null;
     }
 
     private static double Overlap(float x1, float y1, float x2, float y2, float ox1, float oy1, float ox2, float oy2)

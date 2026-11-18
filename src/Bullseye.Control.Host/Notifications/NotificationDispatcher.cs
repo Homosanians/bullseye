@@ -183,6 +183,11 @@ public sealed partial class NotificationDispatcher : BackgroundService
     public async Task HandleAsync(EventChange change, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(change);
+        if (Domain.Analysis.FoundLater.Of(change.Event.Data))
+        {
+            return;
+        }
+
         if (Path == NotificationPath.Subscriptions)
         {
             await HandleBySubscriptionsAsync(change, cancellation).ConfigureAwait(false);

@@ -31680,7 +31680,6 @@
           "waitingSeconds",
           "looked",
           "found",
-          "covered",
           "footageGone",
           "tooMany",
           "failed"
@@ -31712,14 +31711,6 @@
             "format": "int32"
           },
           "found": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "covered": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "integer",

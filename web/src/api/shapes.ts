@@ -2463,7 +2463,6 @@ const isTier2Recheck = (value: unknown) =>
   isNumber(value.waitingSeconds) &&
   isNumber(value.looked) &&
   isNumber(value.found) &&
-  isNumber(value.covered) &&
   isNumber(value.footageGone) &&
   isNumber(value.tooMany) &&
   isNumber(value.failed);

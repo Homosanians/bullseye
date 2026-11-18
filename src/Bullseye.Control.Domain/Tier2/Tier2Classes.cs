@@ -17,6 +17,9 @@ public static class Tier2Classes
     public const string Offset = "offset";
     public const string Recheck = "recheck";
 
+    /// <summary>What <see cref="Recheck"/>'s time is kept under in the usage hours, apart from the core's other work: it is paid for apart (<see cref="Tier2Budget"/>).</summary>
+    public const string RecheckUsage = "_recheck";
+
     /// <summary>Every class, first taken first.</summary>
     public static IReadOnlyList<string> InOrder { get; } = [Alert, Detection, Offset, Reindex, Catchup, Recheck];
 

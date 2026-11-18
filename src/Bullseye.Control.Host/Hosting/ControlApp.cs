@@ -1127,6 +1127,7 @@ public static class ControlApp
         builder.Services.AddSingleton(services => new Tier2.RecheckResults(
             services.GetRequiredService<Tier2.RecheckStore>(),
             services.GetRequiredService<Tier2.Tier2JobStore>(),
+            services.GetRequiredService<LogDatabase>(),
             services.GetRequiredService<EventStore>(),
             services.GetRequiredService<ObjectStore>(),
             services.GetRequiredService<BestFrameStore>(),
@@ -1135,11 +1136,11 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>())
         {
             CatchUp = services.GetRequiredService<Tier2.CatchUpSweep>(),
+            Active = () => services.GetRequiredService<Tier2.RecheckSweep>().Cameras?.Invoke().Count > 0,
         });
         builder.Services.AddSingleton(services => new Tier2.RecheckSweep(
             services.GetRequiredService<Tier2.RecheckStore>(),
             services.GetRequiredService<Tier2.Tier2JobStore>(),
-            services.GetRequiredService<ObjectStore>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>())
         {
@@ -1166,6 +1167,7 @@ public static class ControlApp
             Reindex = services.GetRequiredService<Tier2.ReindexJobs>(),
             CatchUp = services.GetRequiredService<Tier2.CatchUpSweep>(),
             Recheck = services.GetRequiredService<Tier2.RecheckResults>(),
+            RecheckCamera = camera => services.GetRequiredService<AnalysisConfigurationPusher>().CameraOf(camera),
             SubFallback = module => services.GetRequiredService<ModuleRegistry>().Find(module)?.Tier2?.SubFallback == true,
             Figures = (module, figures) => services.GetRequiredService<AiLoad.ModuleFigureIntake>().Take(module, figures),
             Objects = id => services.GetRequiredService<ObjectStore>().Find(id),

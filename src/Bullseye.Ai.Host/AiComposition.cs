@@ -336,6 +336,7 @@ public static class AiComposition
                     camera => runtime.Runner(camera)?.Format,
                     services.GetRequiredService<TimeProvider>(),
                     services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Ai.Host.Tier2")),
+                ReplayRunning = () => services.GetService<Replay.ReplayService>()?.Running == true,
                 Capacity = new Tier2.Tier2Capacity(
                     () => services.GetService<AnalysisRuntime>()?.ShedFramesTotal ?? 0,
                     new Bullseye.Diagnostics.CpuMeter(services.GetRequiredService<TimeProvider>()) is var meter ? () => meter.Read().System : () => null,

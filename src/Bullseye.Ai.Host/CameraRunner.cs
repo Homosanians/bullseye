@@ -54,6 +54,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
 
     // The camera's thread, then the disposing one once that thread has ended.
     private readonly ShedCoalescer _skipped = new();
+    private DateTimeOffset? _awayAt;
     private volatile bool _recheckSkipped;
 
     /// <param name="decoder">The camera's decoder; the runner owns it.</param>
@@ -308,7 +309,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
         _worker.Remove(_slot);
         _decoding.Dispose();
         Drain();
-        Report(_recheckSkipped ? _skipped.Flush() : null);
+        Report(_recheckSkipped ? _skipped.Flush() : null, cutAfter: false);
         _driver.EndAll();
         _encoder?.Dispose();
     }
@@ -431,8 +432,9 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
         WarnOfLowRate();
     }
 
-    // The camera's thread: a frame the detector had no time for joins the camera's open span, and a span gone quiet is reported. Away from its
-    // home a PTZ camera's picture is not the one its zones and masks belong to, so what it skips there is not looked at again.
+    // The camera's thread: a frame the detector had no time for joins the camera's open span, and a span gone quiet is reported. While a PTZ camera
+    // is away or moving its picture is not the one its zones and masks belong to: the open span ends there, and nothing of that time is looked at again.
+    // What a second look itself made the live cameras skip is left out, or the looks would feed themselves.
     private void NoteSkipped(DateTimeOffset? shedAt, DateTimeOffset now)
     {
         if (!_recheckSkipped)
@@ -441,21 +443,36 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
             return;
         }
 
-        if (shedAt is { } at && !_driver.Pipeline.Ptz.Away)
+        if (_driver.Pipeline.Ptz.Away)
         {
-            Report(_skipped.Note(at));
+            _awayAt = now;
+            Report(_skipped.Flush(), cutAfter: true);
+            return;
         }
 
-        Report(_skipped.Due(now));
+        if (shedAt is { } at && !_worker.RecheckRunning && (_awayAt is not { } away || at > away))
+        {
+            Report(_skipped.Note(at), cutAfter: false);
+        }
+
+        Report(_skipped.Due(now), cutAfter: false);
     }
 
-    private void Report(ShedSpan? span)
+    private void Report(ShedSpan? span, bool cutAfter)
     {
         if (span is { } closed)
         {
             _results.Offer(new AnalysisResult
             {
-                Shed = new ShedInterval { CameraId = CameraId, FromUnixMs = closed.From.ToUnixTimeMilliseconds(), ToUnixMs = closed.To.ToUnixTimeMilliseconds(), Frames = closed.Frames },
+                Shed = new ShedInterval
+                {
+                    CameraId = CameraId,
+                    FromUnixMs = closed.From.ToUnixTimeMilliseconds(),
+                    ToUnixMs = closed.To.ToUnixTimeMilliseconds(),
+                    Frames = closed.Frames,
+                    CutBefore = _awayAt is { } away && closed.From - away <= ShedCoalescer.ReadAround,
+                    CutAfter = cutAfter,
+                },
             });
         }
     }

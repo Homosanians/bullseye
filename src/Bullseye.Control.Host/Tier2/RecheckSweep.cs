@@ -15,8 +15,8 @@ namespace Bullseye.Control.Host.Tier2;
 
 /// <summary>
 /// The far-back queue of <c>detection.recheck_skipped</c>: keeps the spans the AI host reports for the cameras that ask, and trickles them, newest first, into
-/// the tier-2 queue as <see cref="Tier2Classes.Recheck"/> jobs, which go after everything else. A span a confirmed track already covers needs no look. With no camera asking
-/// it does nothing but drop what was left.
+/// the tier-2 queue as <see cref="Tier2Classes.Recheck"/> jobs, which go after everything else. Every span is looked at: busy moments are the ones with tracks, and what is already known
+/// is told apart on the results. With no camera asking it does nothing but drop what was left.
 /// </summary>
 public sealed class RecheckSweep : BackgroundService
 {
@@ -29,26 +29,18 @@ public sealed class RecheckSweep : BackgroundService
     /// <summary>What is read either side of a span: the tracker needs a few looks to confirm what it sees.</summary>
     public static readonly TimeSpan Padding = TimeSpan.FromSeconds(2);
 
-    /// <summary>The share of a span confirmed tracks must cover for it to need no look.</summary>
-    public const double CoveredEnough = 0.9;
-
     /// <summary>The most jobs waiting at once.</summary>
     public const int QueueTarget = 8;
 
-    /// <summary>How long before a span a track that covers it may have started.</summary>
-    internal static readonly TimeSpan TrackReach = TimeSpan.FromHours(1);
-
     private readonly RecheckStore _store;
     private readonly Tier2JobStore _queue;
-    private readonly ObjectStore _objects;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
 
-    public RecheckSweep(RecheckStore store, Tier2JobStore queue, ObjectStore objects, TimeProvider time, ILoggerFactory loggers)
+    public RecheckSweep(RecheckStore store, Tier2JobStore queue, TimeProvider time, ILoggerFactory loggers)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _queue = queue ?? throw new ArgumentNullException(nameof(queue));
-        _objects = objects ?? throw new ArgumentNullException(nameof(objects));
         _time = time ?? throw new ArgumentNullException(nameof(time));
         _logger = (loggers ?? throw new ArgumentNullException(nameof(loggers))).CreateLogger(ControlLog.AiCategory);
     }
@@ -65,7 +57,7 @@ public sealed class RecheckSweep : BackgroundService
         ArgumentNullException.ThrowIfNull(span);
         if (span.CameraId.Length > 0 && span.ToUnixMs >= span.FromUnixMs && (Cameras?.Invoke() ?? []).Contains(span.CameraId, StringComparer.Ordinal))
         {
-            _store.Add(span.CameraId, DateTimeOffset.FromUnixTimeMilliseconds(span.FromUnixMs), DateTimeOffset.FromUnixTimeMilliseconds(span.ToUnixMs), span.Frames);
+            _store.Add(span.CameraId, DateTimeOffset.FromUnixTimeMilliseconds(span.FromUnixMs), DateTimeOffset.FromUnixTimeMilliseconds(span.ToUnixMs), span.Frames, span.CutBefore, span.CutAfter);
         }
     }
 
@@ -95,21 +87,12 @@ public sealed class RecheckSweep : BackgroundService
         DateTimeOffset now = _time.GetUtcNow();
         var picked = new List<SkippedSpan>();
         var jobs = new List<Tier2NewJob>();
-        foreach (SkippedSpan span in _store.Due(cameras, now - Settle, RecheckStore.MaxPerCamera))
+        foreach (SkippedSpan span in _store.Due(cameras, now - Settle, QueueTarget - waiting))
         {
-            if (jobs.Count >= QueueTarget - waiting)
-            {
-                break;
-            }
-
-            if (AlreadyCovered(span))
-            {
-                _store.Close(span, RecheckStore.Covered);
-                continue;
-            }
-
+            // A side a PTZ camera was away on is not read past the span; a span of one moment there still has a window.
+            DateTimeOffset from = span.CutBefore ? span.From : span.From - Padding, to = span.CutAfter ? span.To.AddMilliseconds(1) : span.To + Padding;
             picked.Add(span);
-            jobs.Add(new Tier2NewJob(null, span.CameraId, ModuleTableRules.Core, Tier2Classes.Recheck, span.From - Padding, span.To + Padding, []) { Turn = jobs.Count });
+            jobs.Add(new Tier2NewJob(null, span.CameraId, ModuleTableRules.Core, Tier2Classes.Recheck, from, to, []) { Turn = jobs.Count });
         }
 
         IReadOnlyList<Tier2QueuedJob> made = _queue.EnqueueAll(jobs);
@@ -141,13 +124,6 @@ public sealed class RecheckSweep : BackgroundService
         {
         }
     }
-
-    private bool AlreadyCovered(SkippedSpan span)
-    {
-        DateTimeOffset now = _time.GetUtcNow();
-        IReadOnlyList<ObjectRow> tracks = _objects.DetectorAround(span.CameraId, span.From, span.To, TrackReach, RecheckResults.MostTracks);
-        return FoundLater.Covered(span.From, span.To, tracks.Select(track => (track.Start, track.End ?? now))) >= CoveredEnough;
-    }
 }
 
 /// <summary>
@@ -164,6 +140,7 @@ public sealed class RecheckResults
 
     private readonly RecheckStore _store;
     private readonly Tier2JobStore _queue;
+    private readonly LogDatabase _database;
     private readonly EventStore _events;
     private readonly ObjectStore _objects;
     private readonly BestFrameStore _frames;
@@ -171,10 +148,11 @@ public sealed class RecheckResults
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
 
-    public RecheckResults(RecheckStore store, Tier2JobStore queue, EventStore events, ObjectStore objects, BestFrameStore frames, SettingsStore settings, TimeProvider time, ILoggerFactory loggers)
+    public RecheckResults(RecheckStore store, Tier2JobStore queue, LogDatabase database, EventStore events, ObjectStore objects, BestFrameStore frames, SettingsStore settings, TimeProvider time, ILoggerFactory loggers)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _queue = queue ?? throw new ArgumentNullException(nameof(queue));
+        _database = database ?? throw new ArgumentNullException(nameof(database));
         _events = events ?? throw new ArgumentNullException(nameof(events));
         _objects = objects ?? throw new ArgumentNullException(nameof(objects));
         _frames = frames ?? throw new ArgumentNullException(nameof(frames));
@@ -186,11 +164,19 @@ public sealed class RecheckResults
     /// <summary>Hears of tracks added to a camera's past, so they are described soon. None: they wait for its daily look.</summary>
     public CatchUpSweep? CatchUp { get; init; }
 
-    /// <summary>What waits and what came of it; null while there is nothing to say.</summary>
+    /// <summary>Whether any camera has the option on. Without it, one has.</summary>
+    public Func<bool>? Active { get; init; }
+
+    /// <summary>What waits and what came of it; null while the option is off everywhere or there is nothing to say.</summary>
     public RecheckStatus? Status()
     {
+        if (Active?.Invoke() == false)
+        {
+            return null;
+        }
+
         RecheckStatus status = _store.Status();
-        return status is { Waiting: 0, Looked: 0, Found: 0, Covered: 0, FootageGone: 0, TooMany: 0, Failed: 0 } ? null : status;
+        return status is { Waiting: 0, Looked: 0, Found: 0, FootageGone: 0, TooMany: 0, Failed: 0 } ? null : status;
     }
 
     /// <summary>A job left the queue: its span is done with.</summary>
@@ -236,8 +222,8 @@ public sealed class RecheckResults
     {
         DateTimeOffset start = DateTimeOffset.FromUnixTimeMilliseconds(track.StartUnixMs), end = DateTimeOffset.FromUnixTimeMilliseconds(track.EndUnixMs);
         byte[] path = track.BoxPath.ToByteArray();
-        return _objects.DetectorAround(track.CameraId, start - FoundLater.SameMoment, end + FoundLater.SameMoment, RecheckSweep.TrackReach, MostTracks)
-            .Any(other => other.Label == track.Label && FoundLater.SameObject(path, start, other.BoxPath, other.Start));
+        return _objects.DetectorAround(track.CameraId, start - FoundLater.SameMoment, end + FoundLater.SameMoment, MostTracks)
+            .Any(other => FoundLater.SameClass(other.Label, track.Label) && FoundLater.SameObject(path, start, other.BoxPath, other.Start));
     }
 
     private void Store(Wire.TrackChange track, string stream)
@@ -254,7 +240,6 @@ public sealed class RecheckResults
                 [AnalysisResultsIngest.ModelVersionData] = track.ModelVersion,
                 [FoundLater.Data] = FoundLater.Yes,
             });
-        _events.Insert(e);
         var row = new ObjectRow(id, track.CameraId, AnalysisSources.ServerAnalytics, track.Label, track.SubLabel.Length > 0 ? track.SubLabel : null,
             start, end, ObjectStore.EndedByEvent, track.MaxScore > 0 ? track.MaxScore : null, track.TrackId, e.Id, null, _time.GetUtcNow(),
             BoxPath: track.BoxPath.ToByteArray(), GroundPointPath: track.GroundPointPath.ToByteArray(), ZonesEntered: zones,
@@ -269,9 +254,12 @@ public sealed class RecheckResults
             _frames.Write(track.CameraId, id, start, track.BestFrameJpeg.Span);
         }
 
-        if (_objects.UpsertDetector(row, quiet: true) is { } stored)
+        // The event and its object together: one without the other is never left behind.
+        ObjectRow stored = _database.Write((connection, transaction) =>
         {
-            _objects.LinkSameMoment(stored);
-        }
+            _events.InsertIn(connection, transaction, e);
+            return _objects.PlaceQuietly(connection, transaction, row);
+        });
+        _objects.LinkSameMoment(stored);
     }
 }

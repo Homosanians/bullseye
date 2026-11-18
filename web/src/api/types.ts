@@ -4705,7 +4705,6 @@ export interface Tier2Recheck {
   waitingSeconds: number;
   looked: number;
   found: number;
-  covered: number;
   footageGone: number;
   tooMany: number;
   failed: number;

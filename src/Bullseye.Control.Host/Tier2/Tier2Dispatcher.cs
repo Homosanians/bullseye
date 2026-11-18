@@ -103,6 +103,9 @@ public sealed class Tier2Dispatcher : BackgroundService
     /// <summary>The second look at skipped frames: takes what each of its jobs found and hears how it ended. None: its jobs are dropped as they end.</summary>
     public RecheckResults? Recheck { get; init; }
 
+    /// <summary>A camera's analysis as a second look runs it: what the control host would configure now. Without it, the AI host refuses the job.</summary>
+    public Func<string, Wire.CameraAnalysis?>? RecheckCamera { get; init; }
+
     /// <summary>How long a second look waits after it gave way, or after any answer said the detector is short of time.</summary>
     public static readonly TimeSpan RecheckBackOff = TimeSpan.FromMinutes(1);
 
@@ -488,7 +491,17 @@ public sealed class Tier2Dispatcher : BackgroundService
 
         if (job.Klass == Tier2Classes.Recheck)
         {
-            // The core's own: the AI host has the camera's analysis, and the footage's own stream is read as it is, with no offset to apply.
+            // The core's own: it brings the camera's analysis, so the AI host needs none applied. The window is on the sub stream's timeline; the main stream, read
+            // when the sub stream is gone, shows each moment the camera's offset later, and while that is unmeasured the window is widened instead.
+            wire.RecheckCamera = RecheckCamera?.Invoke(job.CameraId);
+            if (_offsets is not null && stream != Tier2ReadWindows.Sub)
+            {
+                Tier2Window window = _offsets.Window(job.CameraId, job.From, job.To);
+                wire.FromUnixMs = window.From.ToUnixTimeMilliseconds();
+                wire.ToUnixMs = window.To.ToUnixTimeMilliseconds();
+                wire.SubToMainOffsetMs = (int)window.Offset.TotalMilliseconds;
+            }
+
             wire.ReadGrant = _grants.ForJob(wire);
             return wire;
         }
@@ -677,8 +690,9 @@ public sealed class Tier2Dispatcher : BackgroundService
             return;
         }
 
-        _budget.Record(new Tier2Spend(_time.GetUtcNow(), job.CameraId, job.Module, TimeSpan.FromSeconds(wallSeconds), paidFrom));
-        _queue.RecordUsage(job.CameraId, job.Module, acceleratorSeconds, wallSeconds);
+        bool recheck = job.Klass == Tier2Classes.Recheck;
+        _budget.Record(new Tier2Spend(_time.GetUtcNow(), job.CameraId, job.Module, TimeSpan.FromSeconds(wallSeconds), paidFrom, recheck));
+        _queue.RecordUsage(job.CameraId, recheck ? Tier2Classes.RecheckUsage : job.Module, acceleratorSeconds, wallSeconds);
     }
 
     /// <summary>What the answer does to the job (the reasons of <c>Tier2Reply.reason</c>).</summary>
@@ -776,13 +790,8 @@ public sealed class Tier2Dispatcher : BackgroundService
         switch (reply.State, reply.Reason)
         {
             case ("done", _):
-                try
+                if (!AcceptRecheck(job, reply))
                 {
-                    Recheck?.Accept(job, reply);
-                }
-                catch (Exception error) when (error is Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException)
-                {
-                    ControlLog.Tier2PassFailed(_logger, error.GetType().Name);
                     Retry(job, countAttempt: true, now + RetryAfter);
                     break;
                 }
@@ -797,6 +806,12 @@ public sealed class Tier2Dispatcher : BackgroundService
                 Retry(job, countAttempt: true, now + NotWrittenAfter);
                 break;
             case ("refused", "yielded"):
+                // What it saw is kept and the next run goes on from where it got to, so giving way never costs the work done.
+                if (reply.ResumeFromUnixMs > job.From.ToUnixTimeMilliseconds() && AcceptRecheck(job, reply))
+                {
+                    _queue.MoveStart(job.Id, DateTimeOffset.FromUnixTimeMilliseconds(reply.ResumeFromUnixMs));
+                }
+
                 _queue.Retry(job, countAttempt: false, now + RecheckBackOff);
                 lock (_gate)
                 {
@@ -804,8 +819,23 @@ public sealed class Tier2Dispatcher : BackgroundService
                 }
 
                 break;
-            case ("refused", "module_off" or "invalid" or "unknown_module"):
-                Drop(job, reply.Reason == "invalid" ? Tier2JobStore.Invalid : Tier2JobStore.ModuleOff);
+            case ("refused", "module_off" or "unknown_module"):
+                // As for any job: the AI host's view lags, so its word alone never loses the span.
+                if (ModuleOn is { } on && !on(job.CameraId, job.Module))
+                {
+                    Drop(job, Tier2JobStore.ModuleOff);
+                }
+                else
+                {
+                    _queue.Retry(job, countAttempt: false, now + ModuleOffAfter);
+                }
+
+                break;
+            case ("refused", "invalid"):
+                Drop(job, Tier2JobStore.Invalid);
+                break;
+            case ("refused", "unavailable"):
+                Retry(job, countAttempt: true, now + RecheckBackOff);
                 break;
             case ("refused", "read_not_allowed"):
                 Retry(job, countAttempt: !_notAllowed.TryAdd(job.Id, 0), now + RetryAfter);
@@ -816,6 +846,21 @@ public sealed class Tier2Dispatcher : BackgroundService
             default:
                 Retry(job, countAttempt: true, now + RetryAfter);
                 break;
+        }
+    }
+
+    /// <summary>Stores what a second look found; false when the log could not take it.</summary>
+    private bool AcceptRecheck(Tier2QueuedJob job, Wire.Tier2Reply reply)
+    {
+        try
+        {
+            Recheck?.Accept(job, reply);
+            return true;
+        }
+        catch (Exception error) when (error is Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException)
+        {
+            ControlLog.Tier2PassFailed(_logger, error.GetType().Name);
+            return false;
         }
     }
 
@@ -988,7 +1033,7 @@ public sealed class Tier2Dispatcher : BackgroundService
             DateTimeOffset end = row.Hour + Tier2Budget.Hour;
             DateTimeOffset at = end < now ? end : now;
             Tier2Allowance paid = nightStart is { } night && at >= night ? Tier2Allowance.Night : Tier2Allowance.Hourly;
-            _budget.Record(new Tier2Spend(at, row.CameraId, row.Module, TimeSpan.FromSeconds(row.WallSeconds), paid));
+            _budget.Record(new Tier2Spend(at, row.CameraId, row.Module, TimeSpan.FromSeconds(row.WallSeconds), paid, row.Module == Tier2Classes.RecheckUsage));
         }
     }
 }

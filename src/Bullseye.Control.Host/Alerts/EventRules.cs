@@ -117,6 +117,12 @@ public sealed class EventRules : IHostedService, IDisposable
     public static bool Reads(EventChange change)
     {
         ArgumentNullException.ThrowIfNull(change);
+        if (Domain.Analysis.FoundLater.Of(change.Event.Data))
+        {
+            // Never live: no verdict, so no notice and no footage kept for it.
+            return false;
+        }
+
         return change.Phase != EventPhase.Ended && !(change.Enrichment && (EventEnrichment.IsQuiet(change.Event.Data) || !EventEnrichment.Has(change.Event.Data)));
     }
 

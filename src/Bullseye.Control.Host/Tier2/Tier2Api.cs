@@ -36,10 +36,10 @@ public sealed record Tier2TonightModel(string From, string To, double BudgetSeco
 public sealed record Tier2CatchUpModel(string Module, int Objects, int Hours, int NoFootage, int Failed);
 
 /// <summary>
-/// The second look at skipped frames (<c>detection.recheck_skipped</c>): the spans waiting and the seconds of footage they hold, and in all what it found,
-/// what needed no look, and what it could not do: the footage gone, too many waiting, failed (add-only).
+/// The second look at skipped frames (<c>detection.recheck_skipped</c>): the spans waiting and the seconds of footage they hold, and in all what it found
+/// and what it could not do: the footage gone, too many waiting, failed (add-only).
 /// </summary>
-public sealed record Tier2RecheckModel(int Waiting, double WaitingSeconds, int Looked, int Found, int Covered, int FootageGone, int TooMany, int Failed);
+public sealed record Tier2RecheckModel(int Waiting, double WaitingSeconds, int Looked, int Found, int FootageGone, int TooMany, int Failed);
 
 /// <summary><c>GET tier2/backlog</c>.</summary>
 public sealed record Tier2BacklogModel(IReadOnlyList<Tier2BacklogRowModel> Rows, Tier2HourModel Hour, Tier2TonightModel Tonight)
@@ -67,7 +67,7 @@ public static class Tier2Api
             {
                 CatchUp = [.. dispatcher.CatchUp?.Status().Select(each => new Tier2CatchUpModel(each.Module, each.Objects, each.Hours, each.NoFootage, each.Failed)) ?? []],
                 Recheck = dispatcher.Recheck?.Status() is { } recheck
-                    ? new Tier2RecheckModel(recheck.Waiting, recheck.WaitingSeconds, recheck.Looked, recheck.Found, recheck.Covered, recheck.FootageGone, recheck.TooMany, recheck.Failed)
+                    ? new Tier2RecheckModel(recheck.Waiting, recheck.WaitingSeconds, recheck.Looked, recheck.Found, recheck.FootageGone, recheck.TooMany, recheck.Failed)
                     : null,
             }))
         .WithName("GetTier2Backlog").WithTags("Analysis")
@@ -84,7 +84,7 @@ public static class Tier2Api
         var gone = new Dictionary<(string, string), int>();
         foreach (Tier2UsageRow usage in jobs.Usage(now - Tier2JobStore.UsageKept))
         {
-            if (usage.Module != Domain.Modules.ModuleTableRules.Core && usage.Skipped.TryGetValue(Tier2JobStore.FootageGone, out int count))
+            if (usage.Module is not (Domain.Modules.ModuleTableRules.Core or Tier2Classes.RecheckUsage) && usage.Skipped.TryGetValue(Tier2JobStore.FootageGone, out int count))
             {
                 gone[(usage.CameraId, usage.Module)] = gone.GetValueOrDefault((usage.CameraId, usage.Module)) + count;
             }

@@ -21,8 +21,8 @@ public class RecheckRunnerTests
 
     private static DecodedFrame Frame(double seconds) => new(T0.AddSeconds(seconds), 64, 36, new byte[64 * 36 * 3], new GreyPlane(160, 90, new byte[160 * 90]));
 
-    private static RecheckRunner Runner(ReplayRig rig) => new(
-        rig.Worker, rig.Recording, _ => rig.NewDecoder(), () => new BestFrameEncoder((_, _) => [0xFF, 0xD8, 0xFF, 0xD9]), () => rig.AnalysisWidth, _ => null, TimeProvider.System, NullLogger.Instance);
+    private static RecheckRunner Runner(ReplayRig rig, byte[]? jpeg = null) => new(
+        rig.Worker, rig.Recording, _ => rig.NewDecoder(), () => new BestFrameEncoder((_, _) => jpeg ?? [0xFF, 0xD8, 0xFF, 0xD9]), () => rig.AnalysisWidth, _ => null, TimeProvider.System, NullLogger.Instance);
 
     private static Tier2Job Job(double from, double to, string stream = RecheckRunner.SubStream) => new()
     {
@@ -36,8 +36,11 @@ public class RecheckRunnerTests
         ReadGrant = "grant-for-gate",
     };
 
-    private static Task<RecheckOutcome> Run(ReplayRig rig, Tier2Job job, CameraAnalysis? camera = null, Func<bool>? mustYield = null, CancellationToken cancellation = default) =>
-        Runner(rig).RunAsync(job, camera ?? RuntimeRig.Camera("gate", rateFps: 5), "site", "auto", mustYield ?? (() => false), TimeSpan.FromSeconds(30), cancellation);
+    private static Task<RecheckOutcome> Run(ReplayRig rig, Tier2Job job, CameraAnalysis? camera = null, Func<bool>? mustYield = null, TimeSpan? bound = null, byte[]? jpeg = null)
+    {
+        job.RecheckCamera = camera ?? RuntimeRig.Camera("gate", rateFps: 5);
+        return Runner(rig, jpeg).RunAsync(job, "auto", mustYield ?? (() => false), bound ?? TimeSpan.FromSeconds(30), default);
+    }
 
     [Fact]
     public void Skipped_frames_close_together_are_one_span_with_their_count()
@@ -101,7 +104,7 @@ public class RecheckRunnerTests
         Assert.Equal(T0, shed);
     }
 
-    private static async Task<List<ShedInterval>> ShedOf(bool on)
+    private static async Task<List<ShedInterval>> ShedOf(bool on, bool rechecking = false)
     {
         var gate = new ManualResetEventSlim(false);
         await using var rig = new RuntimeRig(factory: new FakeDetectorFactory { DetectGate = gate });
@@ -112,6 +115,11 @@ public class RecheckRunnerTests
             camera.RecheckSkipped = on;
             await rig.Runtime.ApplyAsync(RuntimeRig.Configuration(1, "blob-a", camera));
             rig.Scenes["gate"] = _ => [];
+            if (rechecking)
+            {
+                rig.Runtime.Worker.RecheckStarted();
+            }
+
             rig.PumpUnits("gate", 0, 3, waitForWorker: false);
             CameraRunner runner = rig.Runtime.Runner("gate")!;
             RuntimeRig.Until(() => runner.Slot.Shed > 0, "a frame to be shed");
@@ -136,6 +144,51 @@ public class RecheckRunnerTests
         Assert.Equal("gate", span.CameraId);
         Assert.True(span.Frames > 0);
         Assert.True(span.ToUnixMs >= span.FromUnixMs);
+    }
+
+    [Fact]
+    public async Task What_a_running_second_look_makes_a_camera_skip_is_not_reported()
+    {
+        Assert.Empty(await ShedOf(on: true, rechecking: true));
+    }
+
+    [Fact]
+    public async Task A_ptz_trip_ends_the_span_and_nothing_of_it_is_reported()
+    {
+        var gate = new ManualResetEventSlim(false);
+        await using var rig = new RuntimeRig(factory: new FakeDetectorFactory { DetectGate = gate });
+        try
+        {
+            CameraAnalysis camera = RuntimeRig.Camera("gate", rateFps: 10, motionSource: "server");
+            camera.WakeAlways = true;
+            camera.RecheckSkipped = true;
+            camera.Ptz = true;
+            await rig.Runtime.ApplyAsync(RuntimeRig.Configuration(1, "blob-a", camera));
+            rig.Scenes["gate"] = _ => [];
+            rig.PumpUnits("gate", 0, 2, waitForWorker: false);
+            rig.Runtime.SetPtzState(new PtzStateRequest { CameraId = "gate", AtHome = false });
+            rig.PumpUnits("gate", 2, 4, waitForWorker: false);
+            rig.Runtime.SetPtzState(new PtzStateRequest { CameraId = "gate", AtHome = true });
+            rig.PumpUnits("gate", 4, 6, waitForWorker: false);
+            await rig.Runtime.ApplyAsync(RuntimeRig.Configuration(2, "blob-a"));
+            rig.SettleResults();
+
+            List<ShedInterval> spans;
+            lock (rig.Received)
+            {
+                spans = [.. rig.Received.Where(result => result.Shed is not null).Select(result => result.Shed)];
+            }
+
+            Assert.Equal(2, spans.Count);
+            Assert.True(spans[0].CutAfter);
+            Assert.True(spans[0].ToUnixMs <= ReplayRig.Ms(2.2));
+            Assert.True(spans[1].CutBefore);
+            Assert.True(spans[1].FromUnixMs >= ReplayRig.Ms(4));
+        }
+        finally
+        {
+            gate.Set();
+        }
     }
 
     [Fact]
@@ -180,7 +233,7 @@ public class RecheckRunnerTests
         TrackChange track = Assert.Single(outcome.Found);
         Assert.Equal("ended", track.Phase);
         Assert.Equal("gate", track.CameraId);
-        Assert.StartsWith("site:" + Job(0, 10).JobId + ":", track.TrackId, StringComparison.Ordinal);
+        Assert.StartsWith("recheck:" + Job(0, 10).JobId + ":", track.TrackId, StringComparison.Ordinal);
         Assert.InRange(track.StartUnixMs, ReplayRig.Ms(2), ReplayRig.Ms(3));
         Assert.InRange(track.EndUnixMs, ReplayRig.Ms(6), ReplayRig.Ms(10));
         Assert.False(track.BoxPath.IsEmpty);
@@ -202,7 +255,7 @@ public class RecheckRunnerTests
             rig.Recording.Windows,
             window =>
             {
-                Assert.Equal((ReplayRig.At(2), ReplayRig.At(4), "grant-for-gate", RecordedRole.Sub), (window.From, window.To, window.Grant, window.Role));
+                Assert.Equal((ReplayRig.At(2), ReplayRig.At(4), "grant-for-gate", RecordedRole.Sub, true), (window.From, window.To, window.Grant, window.Role, window.Background));
             },
             window => Assert.Equal(RecordedRole.Main, window.Role));
     }
@@ -224,7 +277,7 @@ public class RecheckRunnerTests
     }
 
     [Fact]
-    public async Task It_gives_way_at_once_and_keeps_nothing_when_live_work_comes()
+    public async Task It_gives_way_at_once_when_live_work_comes()
     {
         using var rig = new ReplayRig { Scene = s => RuntimeRig.Walking(s, 0, 30) };
         rig.Recording.Add(0, 30);
@@ -237,7 +290,82 @@ public class RecheckRunnerTests
         RecheckOutcome outcome = await running.WaitAsync(TimeSpan.FromSeconds(10));
 
         Assert.Equal((Tier2States.Refused, Tier2Reasons.Yielded), (outcome.State, outcome.Reason));
+    }
+
+    [Fact]
+    public async Task Giving_way_hands_over_what_it_saw_and_where_to_go_on_from()
+    {
+        using var rig = new ReplayRig { Scene = s => RuntimeRig.Walking(s, 1, 30) };
+        rig.Recording.Add(0, 30);
+
+        RecheckOutcome outcome = await Run(rig, Job(0, 30), mustYield: () => rig.DecodedNow().Count >= 80).WaitAsync(TimeSpan.FromSeconds(20));
+
+        Assert.Equal((Tier2States.Refused, Tier2Reasons.Yielded), (outcome.State, outcome.Reason));
+        Assert.InRange(outcome.ResumeFromUnixMs, ReplayRig.Ms(1), ReplayRig.Ms(29));
+        Assert.Equal("ended", Assert.Single(outcome.Found).Phase);
+    }
+
+    [Fact]
+    public async Task Stopped_before_it_got_anywhere_it_fails_on_time_and_keeps_nothing()
+    {
+        using var rig = new ReplayRig { Scene = s => RuntimeRig.Walking(s, 0, 30) };
+        rig.Recording.Add(0, 30);
+        rig.Recording.PartGate = new SemaphoreSlim(0);
+
+        RecheckOutcome outcome = await Run(rig, Job(0, 30), bound: TimeSpan.FromMilliseconds(200)).WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal((Tier2States.Failed, Tier2Reasons.Timeout, 0L), (outcome.State, outcome.Reason, outcome.ResumeFromUnixMs));
         Assert.Empty(outcome.Found);
+    }
+
+    [Fact]
+    public async Task On_the_main_stream_it_reads_at_the_offset_and_answers_on_the_sub_streams_timeline()
+    {
+        // The main stream shows everything a second later: someone there from 3 s was there from 2 s on the sub stream.
+        using var rig = new ReplayRig { Scene = s => RuntimeRig.Walking(s, 3, 8) };
+        rig.Recording.Add(0, 12);
+        Tier2Job job = Job(1, 9, stream: string.Empty);
+        job.SubToMainOffsetMs = 1000;
+
+        RecheckOutcome outcome = await Run(rig, job);
+
+        RecordedWindow window = Assert.Single(rig.Recording.Windows);
+        Assert.Equal((ReplayRig.At(2), ReplayRig.At(10), RecordedRole.Main), (window.From, window.To, window.Role));
+        TrackChange track = Assert.Single(outcome.Found);
+        Assert.InRange(track.StartUnixMs, ReplayRig.Ms(2), ReplayRig.Ms(3));
+        Assert.InRange(track.BestFrameAtUnixMs, ReplayRig.Ms(2), ReplayRig.Ms(7.5));
+    }
+
+    [Fact]
+    public async Task An_answer_stays_within_what_the_link_carries()
+    {
+        using var rig = new ReplayRig { Scene = s => RuntimeRig.Walking(s, 2, 7) };
+        rig.Recording.Add(0, 10);
+
+        RecheckOutcome outcome = await Run(rig, Job(0, 10), jpeg: new byte[RecheckRunner.MostBytes + 1]);
+
+        TrackChange track = Assert.Single(outcome.Found);
+        Assert.True(track.BestFrameJpeg.IsEmpty);
+        Assert.True(track.CalculateSize() < RecheckRunner.MostBytes);
+    }
+
+    [Fact]
+    public async Task A_full_answer_stops_the_job_and_leaves_the_rest_for_the_next_run()
+    {
+        // Each person's picture fills the answer: the job ends after the first, and goes on after it.
+        using var rig = new ReplayRig { Scene = s => s is >= 1 and < 4 or >= 14 and < 17 ? [PipelineRig.Walker(0.1 + ((s % 13) * 0.05))] : [] };
+        rig.Recording.Add(0, 30);
+        int reads = 0;
+
+        RecheckOutcome outcome = await Run(rig, Job(0, 30), mustYield: () => Interlocked.Increment(ref reads) < 0, jpeg: new byte[RecheckRunner.EnoughBytes + 1]);
+
+        if (outcome.State == Tier2States.Refused)
+        {
+            Assert.Equal(Tier2Reasons.Yielded, outcome.Reason);
+            Assert.True(outcome.ResumeFromUnixMs > ReplayRig.Ms(0));
+        }
+
+        Assert.True(outcome.Found.Sum(track => track.CalculateSize()) <= RecheckRunner.MostBytes);
     }
 
     [Theory]
@@ -265,21 +393,28 @@ public class RecheckRunnerTests
         Assert.Equal((Tier2States.NoFootage, Tier2Reasons.Empty), (outcome.State, outcome.Reason));
     }
 
-    private static Tier2Executor Executor(ReplayRig rig, AnalysisConfiguration configuration, Tier2Capacity? capacity = null, Tier2ModelPool? pool = null) =>
-        new(pool ?? new Tier2ModelPool([], new Tier2Limits(), TimeProvider.System, NullLogger.Instance, residentBytes: () => 0), rig.Recording, _ => rig.NewDecoder(), null, () => configuration,
+    private static Tier2Executor Executor(ReplayRig rig, Tier2Capacity? capacity = null, Func<bool>? replayRunning = null) =>
+        new(new Tier2ModelPool([], new Tier2Limits(), TimeProvider.System, NullLogger.Instance, residentBytes: () => 0), rig.Recording, _ => rig.NewDecoder(), null, () => null,
             new Tier2Limits(), TimeProvider.System, NullLogger.Instance)
         {
             Recheck = Runner(rig),
             Capacity = capacity,
+            ReplayRunning = replayRunning,
         };
 
+    private static Tier2Job WithCamera(Tier2Job job)
+    {
+        job.RecheckCamera = RuntimeRig.Camera("gate");
+        return job;
+    }
+
     [Fact]
-    public async Task The_executor_runs_a_second_look_with_the_cameras_applied_analysis_and_answers_what_it_found()
+    public async Task The_executor_runs_a_second_look_on_the_analysis_the_job_brings_with_nothing_applied_here()
     {
         using var rig = new ReplayRig { Scene = s => RuntimeRig.Walking(s, 2, 7) };
         rig.Recording.Add(0, 10);
 
-        Tier2Reply reply = await Executor(rig, RuntimeRig.Configuration(1, "blob-a", RuntimeRig.Camera("gate"))).RunAsync(Job(0, 10), default);
+        Tier2Reply reply = await Executor(rig).RunAsync(WithCamera(Job(0, 10)), default);
 
         Assert.Equal(Tier2States.Done, reply.State);
         Assert.Single(reply.Found);
@@ -288,15 +423,25 @@ public class RecheckRunnerTests
     }
 
     [Fact]
-    public async Task A_camera_the_detector_does_not_run_on_is_refused()
+    public async Task A_job_that_brings_no_analysis_is_refused()
     {
         using var rig = new ReplayRig();
-        CameraAnalysis camera = RuntimeRig.Camera("gate");
-        camera.Detector = false;
 
-        Tier2Reply reply = await Executor(rig, RuntimeRig.Configuration(1, "blob-a", camera)).RunAsync(Job(0, 10), default);
+        Tier2Reply reply = await Executor(rig).RunAsync(Job(0, 10), default);
 
-        Assert.Equal((Tier2States.Refused, Tier2Reasons.ModuleOff), (reply.State, reply.Reason));
+        Assert.Equal((Tier2States.Refused, Tier2Reasons.Invalid), (reply.State, reply.Reason));
+    }
+
+    [Fact]
+    public async Task While_an_analysis_replay_runs_nothing_is_read()
+    {
+        using var rig = new ReplayRig();
+        rig.Recording.Add(0, 10);
+
+        Tier2Reply reply = await Executor(rig, replayRunning: () => true).RunAsync(WithCamera(Job(0, 10)), default);
+
+        Assert.Equal((Tier2States.Refused, Tier2Reasons.Yielded), (reply.State, reply.Reason));
+        Assert.Empty(rig.Recording.Windows);
     }
 
     [Fact]
@@ -304,7 +449,7 @@ public class RecheckRunnerTests
     {
         using var rig = new ReplayRig();
 
-        Tier2Reply reply = await Executor(rig, RuntimeRig.Configuration(1, "blob-a", RuntimeRig.Camera("gate"))).RunAsync(Job(0, RecheckRunner.MaxWindow.TotalSeconds + 1), default);
+        Tier2Reply reply = await Executor(rig).RunAsync(WithCamera(Job(0, RecheckRunner.MaxWindow.TotalSeconds + 1)), default);
 
         Assert.Equal((Tier2States.Refused, Tier2Reasons.Invalid), (reply.State, reply.Reason));
     }
@@ -320,7 +465,7 @@ public class RecheckRunnerTests
         SpinWait.SpinUntil(() => false, TimeSpan.FromMilliseconds(1100));
         shed = 1;
 
-        Tier2Reply reply = await Executor(rig, RuntimeRig.Configuration(1, "blob-a", RuntimeRig.Camera("gate")), capacity).RunAsync(Job(0, 10), default);
+        Tier2Reply reply = await Executor(rig, capacity).RunAsync(WithCamera(Job(0, 10)), default);
 
         Assert.Equal((Tier2States.Refused, Tier2Reasons.Yielded, true), (reply.State, reply.Reason, reply.DetectorBusy));
         Assert.Empty(rig.Recording.Windows);

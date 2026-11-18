@@ -109,7 +109,7 @@ public sealed class LogDatabaseTests
                 "mask_changes", "meta",
                 "notice_log", "notice_log_by_subscription", "notice_log_by_time", "notice_log_by_user",
                 "object_links", "object_links_by_b",
-                "objects", "objects_by_camera", "objects_by_event", "objects_by_label", "objects_by_review_item", "objects_open", "objects_open_detector",
+                "objects", "objects_by_camera", "objects_by_event", "objects_by_label", "objects_by_review_item", "objects_long_detector", "objects_open", "objects_open_detector",
                 "recheck_counts",
                 "review_items", "review_items_by_camera",
                 "seen_kinds",

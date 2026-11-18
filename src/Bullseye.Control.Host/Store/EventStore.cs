@@ -49,7 +49,12 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
     public void Insert(BoxEvent e)
     {
         ArgumentNullException.ThrowIfNull(e);
-        database.Write((connection, transaction) =>
+        database.Write((connection, transaction) => InsertIn(connection, transaction, e));
+    }
+
+    /// <summary><see cref="Insert"/> inside a transaction the caller holds.</summary>
+    internal int InsertIn(SqliteConnection connection, SqliteTransaction transaction, BoxEvent e)
+    {
         {
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
@@ -67,7 +72,7 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
             // Found by a second look at skipped frames: kept and shown, and it never protects footage.
             command.Parameters.AddWithValue("$foundLater", Domain.Analysis.FoundLater.Of(e.Data) ? 1 : 0);
             return command.ExecuteNonQuery();
-        });
+        }
     }
 
     /// <summary>Changes an event's severity, end, message and data. An id that is not there changes nothing.</summary>

@@ -20,7 +20,8 @@ public enum RecordedRole
 /// (Task 9). The AI host never makes or widens one.
 /// </param>
 /// <param name="Role">Which of the camera's streams: main unless said.</param>
-public sealed record RecordedWindow(string CameraId, DateTimeOffset From, DateTimeOffset To, TimeSpan Wait, string? Grant, RecordedRole Role = RecordedRole.Main);
+/// <param name="Background">Read in the media core's background lane: it takes no place from any other read.</param>
+public sealed record RecordedWindow(string CameraId, DateTimeOffset From, DateTimeOffset To, TimeSpan Wait, string? Grant, RecordedRole Role = RecordedRole.Main, bool Background = false);
 
 /// <summary>Part of a recorded read, in order.</summary>
 /// <param name="Format">What the units after it decode with; on the first part with units and on every change, null otherwise.</param>
@@ -58,6 +59,7 @@ public sealed class RecordedReader(Wire.MediaCoreControl.MediaCoreControlClient 
             FromUnixMs = window.From.ToUnixTimeMilliseconds(),
             ToUnixMs = window.To.ToUnixTimeMilliseconds(),
             WaitMs = (int)Math.Clamp(window.Wait.TotalMilliseconds, 0, 10_000),
+            Background = window.Background,
         };
         var headers = new Metadata { { "authorization", "Bearer " + token } };
         if (window.Grant is { Length: > 0 } grant)

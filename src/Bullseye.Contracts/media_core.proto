@@ -1263,6 +1263,9 @@ message RecordedRead {
   // How long to wait, at most, for fragments up to to_unix_ms that are not written yet; what is
   // written meanwhile is sent as it comes. Absent or 0: no wait. More than 10,000 is read as 10,000.
   int32 wait_ms = 5;
+  // Work that can always wait (a second look at skipped frames): the read goes in a lane of its own, one on the box at a slow rate,
+  // and takes no place from any other read. A second one is answered "busy".
+  bool background = 6;
 }
 
 // Part of the answer to ReadRecorded, in order. A batch holds whole access units only, at most about a

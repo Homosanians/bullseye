@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Modules;
 using Bullseye.Control.Domain.Settings;
@@ -193,7 +194,9 @@ public sealed class EnrichmentIngest : ITier2Results
             ControlLog.EnrichmentRead(_logger, _module.Id, redacted, row.CameraId, chosen.Confidence ?? 0, low ? " (low)" : string.Empty);
         }
 
-        Event(row, chosen, reads[best].Text, low, reindex: Tier2Classes.IsBackfill(job.Klass), Uncalibrated(reads[best].Value), frames[best]);
+        // A read of a detection found later is as old as it is: its event says so too, and tells no one and keeps no footage.
+        bool foundLater = row.EventId is { } eventId && _events.Find(eventId) is { } track && FoundLater.Of(track.Data);
+        Event(row, chosen, reads[best].Text, low, reindex: Tier2Classes.IsBackfill(job.Klass), Uncalibrated(reads[best].Value), frames[best], foundLater);
     }
 
     /// <summary>Whether two reads of a job show one picture: the same moment and the same crop.</summary>
@@ -226,11 +229,11 @@ public sealed class EnrichmentIngest : ITier2Results
     /// over a low one, then the one of more frames (<paramref name="frames"/>), a tie to the later. So a smaller, lower or unknown-format
     /// consensus never replaces a better one. Without consensus reads, the surer read.
     /// </summary>
-    private void Event(ObjectRow row, Enrichment read, string? text, bool low, bool reindex, bool uncalibrated, int frames)
+    private void Event(ObjectRow row, Enrichment read, string? text, bool low, bool reindex, bool uncalibrated, int frames, bool foundLater)
     {
         lock (_eventGate)
         {
-            EventLocked(row, read, text, low, reindex, uncalibrated, frames);
+            EventLocked(row, read, text, low, reindex, uncalibrated, frames, foundLater);
         }
     }
 
@@ -240,7 +243,7 @@ public sealed class EnrichmentIngest : ITier2Results
             ? 0
             : _enrichments.ForObject(objectId, _module.Id).FirstOrDefault(each => each.Id == id) is { } read ? _tier2.ConsensusOf(read.Value) : 0;
 
-    private void EventLocked(ObjectRow row, Enrichment read, string? text, bool low, bool reindex, bool uncalibrated, int frames)
+    private void EventLocked(ObjectRow row, Enrichment read, string? text, bool low, bool reindex, bool uncalibrated, int frames, bool foundLater)
     {
         (string source, string kind) = _tier2.EventParts;
         if (!Records(row.CameraId, source, kind))
@@ -266,10 +269,15 @@ public sealed class EnrichmentIngest : ITier2Results
         if (matched.Count > 0)
         {
             data[ListIdentitiesData] = JsonSerializer.Serialize(matched.ToDictionary(match => match.ListId, match => match.IdentityId, StringComparer.Ordinal));
-            if (reindex)
+            if (reindex || foundLater)
             {
                 data[ListsQuietData] = "true";
             }
+        }
+
+        if (foundLater)
+        {
+            data[FoundLater.Data] = FoundLater.Yes;
         }
 
         if (low)

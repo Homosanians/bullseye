@@ -76,6 +76,9 @@ public sealed class Tier2Executor
     /// <summary>Runs the second looks at skipped frames (<c>detection.recheck_skipped</c>). Without it, each is refused <c>unavailable</c>.</summary>
     public RecheckRunner? Recheck { get; init; }
 
+    /// <summary>Whether an analysis replay runs here: someone is waiting on it, and a second look gives way. Without it, none does.</summary>
+    public Func<bool>? ReplayRunning { get; init; }
+
     /// <summary>Runs a job; the answer also says how much work the worker would take now, so the control host paces itself.</summary>
     public async Task<Tier2Reply> RunAsync(Tier2Job job, CancellationToken cancellation)
     {
@@ -363,8 +366,8 @@ public sealed class Tier2Executor
     }
 
     /// <summary>
-    /// The core's second look at skipped frames: for a camera the detector runs on, one at a time, never while the detector is short of time or a
-    /// module's job runs. It gives its place up at once when either comes (<c>yielded</c>: asked again later), keeping nothing of what it had seen.
+    /// The core's second look at skipped frames, with the camera's analysis the job brings: one at a time, never while the detector is short of time, a
+    /// module's job or an analysis replay runs. It gives way at once when one comes (<c>yielded</c>: asked again later, from where it got to).
     /// </summary>
     private async Task<Tier2Reply> RunRecheckAsync(Tier2Job job, CancellationToken cancellation)
     {
@@ -373,11 +376,9 @@ public sealed class Tier2Executor
             return Refuse(job, Tier2Reasons.Invalid);
         }
 
-        AnalysisConfiguration? configuration = _configuration();
-        CameraAnalysis? camera = configuration?.Cameras.FirstOrDefault(c => c.CameraId == job.CameraId);
-        if (camera is not { Detector: true })
+        if (job.RecheckCamera is null)
         {
-            return Refuse(job, Tier2Reasons.ModuleOff);
+            return Refuse(job, Tier2Reasons.Invalid);
         }
 
         if (Recheck is null)
@@ -385,7 +386,7 @@ public sealed class Tier2Executor
             return Refuse(job, Tier2Reasons.Unavailable);
         }
 
-        bool MustYield() => Capacity?.DetectorBusy == true || _pool.RunningAll > 0;
+        bool MustYield() => Capacity?.DetectorBusy == true || _pool.RunningAll > 0 || ReplayRunning?.Invoke() == true;
         if (MustYield())
         {
             return Busy(Refuse(job, Tier2Reasons.Yielded));
@@ -399,7 +400,8 @@ public sealed class Tier2Executor
         long started = _time.GetTimestamp();
         try
         {
-            RecheckOutcome outcome = await Recheck.RunAsync(job, camera, configuration!.SiteId, configuration.HwDecode, MustYield, _limits.SlowJobBound, cancellation).ConfigureAwait(false);
+            string hwDecode = _configuration()?.HwDecode is { Length: > 0 } applied ? applied : "auto";
+            RecheckOutcome outcome = await Recheck.RunAsync(job, hwDecode, MustYield, _limits.SlowJobBound, cancellation).ConfigureAwait(false);
             if (outcome.Reason == Tier2Reasons.Timeout)
             {
                 AiLog.Tier2JobFailed(_logger, job.JobId, job.Module, Tier2Reasons.Timeout, nameof(TimeoutException));
@@ -408,6 +410,7 @@ public sealed class Tier2Executor
             Tier2Reply reply = Busy(Answer(job, outcome.State, outcome.Reason));
             reply.StreamRead = job.ReadStream == RecheckRunner.SubStream ? RecheckRunner.SubStream : "main";
             reply.Found.AddRange(outcome.Found);
+            reply.ResumeFromUnixMs = outcome.ResumeFromUnixMs;
             reply.AcceleratorSeconds = outcome.InDetector.TotalSeconds;
             reply.WallSeconds = _time.GetElapsedTime(started).TotalSeconds;
             _metrics?.Job(job.Module, reply.State, reply.AcceleratorSeconds, reply.WallSeconds);

@@ -5,10 +5,12 @@ using Microsoft.Data.Sqlite;
 namespace Bullseye.Control.Host.Tier2;
 
 /// <summary>A span of a camera's frames the detector had no time for, waiting for its second look.</summary>
-public sealed record SkippedSpan(long Id, string CameraId, DateTimeOffset From, DateTimeOffset To, int Frames);
+/// <param name="CutBefore">Nothing before it may be read with it: a PTZ camera was away just before.</param>
+/// <param name="CutAfter">Nothing after it may be read with it: a PTZ camera left right after.</param>
+public sealed record SkippedSpan(long Id, string CameraId, DateTimeOffset From, DateTimeOffset To, int Frames, bool CutBefore = false, bool CutAfter = false);
 
 /// <summary>Where the second look stands: what waits, and what came of it so far.</summary>
-public sealed record RecheckStatus(int Waiting, double WaitingSeconds, int Looked, int Found, int Covered, int FootageGone, int TooMany, int Failed);
+public sealed record RecheckStatus(int Waiting, double WaitingSeconds, int Looked, int Found, int FootageGone, int TooMany, int Failed);
 
 /// <summary>
 /// What the second look at skipped frames remembers in <c>logs.sqlite</c> (<c>detection.recheck_skipped</c>): each camera's spans, joined as they come and kept across a
@@ -26,35 +28,36 @@ public sealed class RecheckStore(LogDatabase database)
     public static readonly TimeSpan LongestSpan = TimeSpan.FromSeconds(30);
 
     /// <summary>What became of a span.</summary>
-    public const string Looked = "looked", Found = "found", Covered = "covered", FootageGone = "footage_gone", TooMany = "too_many", Failed = "failed";
+    public const string Looked = "looked", Found = "found", FootageGone = "footage_gone", TooMany = "too_many", Failed = "failed";
 
-    /// <summary>Keeps a span: joined to the camera's newest waiting one when they meet and stay within <see cref="LongestSpan"/>.</summary>
-    public void Add(string camera, DateTimeOffset from, DateTimeOffset to, int frames)
+    /// <summary>Keeps a span: joined to the camera's newest waiting one when they meet, stay within <see cref="LongestSpan"/> and no PTZ trip lies between them.</summary>
+    public void Add(string camera, DateTimeOffset from, DateTimeOffset to, int frames, bool cutBefore = false, bool cutAfter = false)
     {
         ArgumentException.ThrowIfNullOrEmpty(camera);
         long start = from.ToUnixTimeMilliseconds(), end = Math.Max(start, to.ToUnixTimeMilliseconds());
         database.Write((connection, transaction) =>
         {
             long? id = null, heldFrom = null, heldTo = null;
-            using (SqliteCommand read = Command(connection, transaction, "SELECT id, from_ms, to_ms FROM skipped_spans WHERE camera_id = $camera AND job_id IS NULL ORDER BY to_ms DESC LIMIT 1;", ("$camera", camera)))
+            bool heldCut = false;
+            using (SqliteCommand read = Command(connection, transaction, "SELECT id, from_ms, to_ms, cut_after FROM skipped_spans WHERE camera_id = $camera AND job_id IS NULL ORDER BY to_ms DESC LIMIT 1;", ("$camera", camera)))
             using (SqliteDataReader reader = read.ExecuteReader())
             {
                 if (reader.Read())
                 {
-                    (id, heldFrom, heldTo) = (reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2));
+                    (id, heldFrom, heldTo, heldCut) = (reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2), reader.GetInt64(3) != 0);
                 }
             }
 
-            if (id is { } row && start - heldTo!.Value <= (long)JoinWithin.TotalMilliseconds && end >= heldFrom!.Value
+            if (id is { } row && !cutBefore && !heldCut && start - heldTo!.Value <= (long)JoinWithin.TotalMilliseconds && end >= heldFrom!.Value
                 && Math.Max(end, heldTo.Value) - Math.Min(start, heldFrom.Value) <= (long)LongestSpan.TotalMilliseconds)
             {
-                Run(connection, transaction, "UPDATE skipped_spans SET from_ms = min(from_ms, $from), to_ms = max(to_ms, $to), frames = frames + $frames WHERE id = $id;",
-                    ("$from", start), ("$to", end), ("$frames", frames), ("$id", row));
+                Run(connection, transaction, "UPDATE skipped_spans SET from_ms = min(from_ms, $from), to_ms = max(to_ms, $to), frames = frames + $frames, cut_after = $cutAfter WHERE id = $id;",
+                    ("$from", start), ("$to", end), ("$frames", frames), ("$cutAfter", cutAfter ? 1 : 0), ("$id", row));
                 return 0;
             }
 
-            Run(connection, transaction, "INSERT INTO skipped_spans (camera_id, from_ms, to_ms, frames) VALUES ($camera, $from, $to, $frames);",
-                ("$camera", camera), ("$from", start), ("$to", end), ("$frames", frames));
+            Run(connection, transaction, "INSERT INTO skipped_spans (camera_id, from_ms, to_ms, frames, cut_before, cut_after) VALUES ($camera, $from, $to, $frames, $cutBefore, $cutAfter);",
+                ("$camera", camera), ("$from", start), ("$to", end), ("$frames", frames), ("$cutBefore", cutBefore ? 1 : 0), ("$cutAfter", cutAfter ? 1 : 0));
             int gone = Run(connection, transaction, """
                 DELETE FROM skipped_spans WHERE id IN (
                     SELECT id FROM skipped_spans WHERE camera_id = $camera AND job_id IS NULL ORDER BY to_ms
@@ -70,7 +73,7 @@ public sealed class RecheckStore(LogDatabase database)
     {
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = Command(connection, null, """
-            SELECT id, camera_id, from_ms, to_ms, frames FROM skipped_spans
+            SELECT id, camera_id, from_ms, to_ms, frames, cut_before, cut_after FROM skipped_spans
             WHERE job_id IS NULL AND to_ms < $before AND camera_id IN (SELECT value FROM json_each($cameras))
             ORDER BY to_ms DESC, id DESC LIMIT $limit;
             """, ("$before", endedBefore.ToUnixTimeMilliseconds()), ("$cameras", JsonSerializer.Serialize(cameras)), ("$limit", limit));
@@ -78,7 +81,8 @@ public sealed class RecheckStore(LogDatabase database)
         var spans = new List<SkippedSpan>();
         while (reader.Read())
         {
-            spans.Add(new SkippedSpan(reader.GetInt64(0), reader.GetString(1), DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(2)), DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(3)), reader.GetInt32(4)));
+            spans.Add(new SkippedSpan(reader.GetInt64(0), reader.GetString(1), DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(2)), DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(3)), reader.GetInt32(4),
+                reader.GetInt64(5) != 0, reader.GetInt64(6) != 0));
         }
 
         return spans;
@@ -86,18 +90,6 @@ public sealed class RecheckStore(LogDatabase database)
 
     /// <summary>The span now has its job in the queue.</summary>
     public void Queued(long span, string jobId) => Execute("UPDATE skipped_spans SET job_id = $job WHERE id = $id;", ("$job", jobId), ("$id", span));
-
-    /// <summary>A span that needs no job: gone, counted under <paramref name="outcome"/>.</summary>
-    public void Close(SkippedSpan span, string outcome)
-    {
-        ArgumentNullException.ThrowIfNull(span);
-        database.Write((connection, transaction) =>
-        {
-            Run(connection, transaction, "DELETE FROM skipped_spans WHERE id = $id;", ("$id", span.Id));
-            AddCount(connection, transaction, span.CameraId, outcome, 1);
-            return 0;
-        });
-    }
 
     /// <summary>The job's span is done with: gone, counted under <paramref name="outcome"/>. Nothing for a job that has none any more.</summary>
     public void Settled(string jobId, string camera, string outcome) =>
@@ -160,7 +152,7 @@ public sealed class RecheckStore(LogDatabase database)
         }
 
         int Of(string outcome) => counts.GetValueOrDefault(outcome);
-        return new RecheckStatus(waiting, seconds, Of(Looked), Of(Found), Of(Covered), Of(FootageGone), Of(TooMany), Of(Failed));
+        return new RecheckStatus(waiting, seconds, Of(Looked), Of(Found), Of(FootageGone), Of(TooMany), Of(Failed));
     }
 
     private static void AddCount(SqliteConnection connection, SqliteTransaction transaction, string camera, string outcome, int count)

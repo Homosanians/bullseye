@@ -16,6 +16,9 @@ public sealed class ShedCoalescer
     /// <summary>The longest span: what one job of the second look reads, padding aside.</summary>
     public static readonly TimeSpan LongestSpan = TimeSpan.FromSeconds(30);
 
+    /// <summary>The most footage read either side of a span: a PTZ camera that was away closer to it than this has its span cut on that side.</summary>
+    public static readonly TimeSpan ReadAround = TimeSpan.FromSeconds(3);
+
     private ShedSpan? _open;
 
     /// <summary>A frame of <paramref name="at"/> was skipped. Returns the span this closed, if any.</summary>
