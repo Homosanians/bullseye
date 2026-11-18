@@ -1,9 +1,11 @@
 import { expect, test } from 'vitest';
-import catalog from '../../../../locales/en/smart_search.json';
+import { english } from '../../i18n/generated/english';
 import { isSmartSearchAnswer } from '../../api/shapes';
 import { SMART_SEARCH_WORDS, type SmartSearchReason } from '../../api/types';
 import { reasonWords } from './reasonWords';
 import type { SmartSearchT } from './words';
+
+const catalog = english.smart_search;
 
 /** The catalog's text of a dotted key, its `{name}`s filled in. */
 const t = ((key: string, values: Record<string, string> = {}) => {
