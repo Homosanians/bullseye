@@ -10,7 +10,7 @@ public sealed class SmartSearchRelativeFloorTests
 {
     private const string Object = "object", Scene = "scene";
     private static readonly ScoreBand Band = new(0.137, 0.153);
-    private static readonly FloorScores Floors = new(0.095, 0.106, 0.09975);
+    private static readonly FloorScores Floors = new(0.095, 0.106, 0.09975, 0.03, 0.04);
     private static readonly DateTimeOffset At = new(2026, 11, 18, 7, 0, 0, TimeSpan.Zero);
 
     private static RankedOwner Owner(string id, double score, string kind = Object) => new(kind, id, "gate", (float)score, At);
@@ -82,13 +82,41 @@ public sealed class SmartSearchRelativeFloorTests
     }
 
     [Fact]
-    public void A_broad_query_answers_its_class_down_to_the_margin_under_its_best()
+    public void A_broad_query_answers_its_class_down_to_plausible_and_never_under_it()
     {
-        // "person": most owners are people, 0.07 to 0.11, so the median and the deviation describe them.
+        // "car": a class is much of what was seen, so the median and the deviation describe it.
         float[] crowd = [.. Even(150, 0.07, 0.11), .. Even(50, 0.02, 0.05)];
-        RankedOwner[] ranked = Ranked(0.11, 0.10, 0.09, 0.08, 0.071, 0.069, 0.05);
+        RankedOwner[] ranked = Ranked(0.11, 0.10, 0.097, 0.09, 0.08, 0.05);
 
-        Assert.Equal([0.11f, 0.10f, 0.09f, 0.08f, 0.071f], Scores(RelativeFloor.Keep(Answer(crowd, ranked), Band, Floors, classes: true)));
+        Assert.Equal([0.11f, 0.10f, 0.097f], Scores(RelativeFloor.Keep(Answer(crowd, ranked), Band, Floors, classes: true)));
+    }
+
+    [Fact]
+    public void A_broad_query_with_a_high_best_reaches_only_the_margin_under_it()
+    {
+        float[] crowd = [.. Even(150, 0.11, 0.135), .. Even(50, 0.02, 0.05)];
+        RankedOwner[] ranked = Ranked(0.135, 0.12, 0.096, 0.094);
+
+        Assert.Equal([0.135f, 0.12f, 0.096f], Scores(RelativeFloor.Keep(Answer(crowd, ranked), Band, Floors, classes: true)));
+    }
+
+    [Fact]
+    public void One_outlier_over_a_crowd_of_poor_scores_is_no_class()
+    {
+        // The review's probe: one owner at 0.100, the rest around 0.066, nothing matching.
+        float[] crowd = [0.100f, .. Even(1999, 0.060, 0.072)];
+        RankedOwner[] ranked = [Owner("outlier", 0.100), .. Enumerable.Range(0, 200).Select(n => Owner($"o{n:000}", 0.072 - (n * 0.00001)))];
+
+        Assert.Equal(["outlier"], RelativeFloor.Keep(Answer(crowd, ranked), Band, Floors, classes: true).Select(owner => owner.OwnerId));
+    }
+
+    [Fact]
+    public void A_crowd_near_the_best_that_is_not_plausible_is_no_class()
+    {
+        // Within the band of the best, yet only 1% of the owners are plausible.
+        float[] crowd = [.. Even(2, 0.096, 0.10), .. Even(198, 0.075, 0.094)];
+
+        Assert.Equal([0.10f, 0.099f], Scores(RelativeFloor.Keep(Answer(crowd, Ranked(0.10, 0.099, 0.096)), Band, Floors, classes: true)));
     }
 
     [Fact]
@@ -166,6 +194,8 @@ public sealed class SmartSearchRelativeFloorTests
         Assert.Equal(0.095, RelativeFloor.Scores(siglip).Plausible, 6);
         Assert.Equal(0.09975, RelativeFloor.Scores(siglip).BroadBest, 6);
         Assert.Equal(0.1059, RelativeFloor.Scores(siglip).Confident, 4);
+        Assert.Equal(0.1 * 0.114 * 2.6, RelativeFloor.Scores(siglip).BroadBand, 6);
+        Assert.Equal(0.285 * 0.35, RelativeFloor.Scores(other).BroadMargin, 6);
         Assert.Equal(0.2375, RelativeFloor.Scores(other).Plausible, 6);
     }
 

@@ -71,10 +71,12 @@ public sealed record KindAnswer(string Kind, ScoreSpread Spread, IReadOnlyList<R
 public sealed record WordedOwner(RankedOwner Owner, string Word);
 
 /// <summary>The scores of one model that <see cref="RelativeFloor"/> reads, all below its lowest good.</summary>
-/// <param name="Plausible">Under it a result is answered only as part of a broad query's class.</param>
+/// <param name="Plausible">Under it a result is answered only when it is good, or in a scope too small to read.</param>
 /// <param name="Confident">The best score from which results may be answered for rising above the query's usual score.</param>
 /// <param name="BroadBest">The best score from which a query may be broad.</param>
-public sealed record FloorScores(double Plausible, double Confident, double BroadBest);
+/// <param name="BroadBand">How near the best a score counts towards <see cref="RelativeFloor.BroadShare"/>.</param>
+/// <param name="BroadMargin">How far under the best a broad query reaches, never under <paramref name="Plausible"/>.</param>
+public sealed record FloorScores(double Plausible, double Confident, double BroadBest, double BroadBand, double BroadMargin);
 
 /// <summary>
 /// Scored rows taken per owner kind: each kind's best owners that pass the other conditions (<see cref="VectorRanking"/>), its very best
@@ -187,10 +189,11 @@ public sealed class ScopedRanking(int capacity, Func<string, string, bool>? owne
 /// <item>it is at least good by its band;</item>
 /// <item>it is plausible and among the kind's very best (<see cref="BestFew"/>), or the scope holds too few owners to have a distribution;</item>
 /// <item>it is plausible, the query's best is confident, and it rises <see cref="LeastZ"/> deviations above the query's median;</item>
-/// <item>the query is <b>broad</b> and it is within <see cref="BroadMargin"/> of the best: when a class is much of what the cameras saw
-/// ("person"), the median and the deviation describe that class, and only its top would rise above them. An object query is broad when its
-/// best reaches <see cref="FloorScores.BroadBest"/> and <see cref="BroadShare"/> of the owners lie within <see cref="BroadBand"/> of it. A
-/// query of something never filmed has outliers but no such crowd. Objects only: a scene is a whole picture, of no class.</item>
+/// <item>the query is <b>broad</b>, it is plausible and within <see cref="FloorScores.BroadMargin"/> of the best: when a class is much of
+/// what the cameras saw ("car"), the median and the deviation describe that class, and only its top would rise above them. An object query
+/// is broad when its best reaches <see cref="FloorScores.BroadBest"/>, <see cref="BroadShare"/> of the owners lie within
+/// <see cref="FloorScores.BroadBand"/> of it, and <see cref="BroadPlausibleShare"/> of them are plausible, so one outlier over a crowd of
+/// poor scores is no class. Objects only: a scene is a whole picture, of no class.</item>
 /// </list>
 /// Every input is taken before the filter's other conditions, so a filter only narrows. Constants, measured on the owner's box (2026-11-18,
 /// SigLIP 2, 2,029 objects and 868 scenes), not settings. Saved conditions, notices and rules do not come here: a floor over a query's
@@ -210,14 +213,17 @@ public static class RelativeFloor
     /// <summary>How many of a kind's very best are answered, when plausible, though nothing else lets them through.</summary>
     public const int BestFew = 2;
 
-    /// <summary>How near the best a score counts towards <see cref="BroadShare"/>.</summary>
-    public const double BroadBand = 0.03;
-
     /// <summary>The share of owners near the best that makes a query broad: "person" measured 43%, "машина" 14%; things never filmed whose best reaches the broad score, 7% at most.</summary>
     public const double BroadShare = 0.10;
 
-    /// <summary>How far under the best a broad query reaches: "person" then finds 89% of the people, 93% of what it keeps being people.</summary>
-    public const double BroadMargin = 0.04;
+    /// <summary>The share of owners that must be plausible for a query to be broad: "человек" measured 2.8%, the lowest of the classes; things never filmed 0.5% at most.</summary>
+    public const double BroadPlausibleShare = 0.02;
+
+    /// <summary>How near the best counts towards <see cref="BroadShare"/>, as a share of the model's lowest good (SigLIP 2: about 0.03).</summary>
+    public const double BroadBandShare = 0.26;
+
+    /// <summary>How far under the best a broad query reaches, as a share of the model's lowest good (SigLIP 2: about 0.04).</summary>
+    public const double BroadMarginShare = 0.35;
 
     /// <summary>The model's plausible score, as a share of its lowest good (SigLIP 2: 0.095).</summary>
     public const double PlausibleShare = 5.0 / 6;
@@ -233,7 +239,7 @@ public static class RelativeFloor
     {
         ArgumentNullException.ThrowIfNull(bands);
         double good = bands.Lower.Good;
-        return new FloorScores(good * PlausibleShare, good * ConfidentShare, good * BroadBestShare);
+        return new FloorScores(good * PlausibleShare, good * ConfidentShare, good * BroadBestShare, good * BroadBandShare, good * BroadMarginShare);
     }
 
     /// <summary>The results of one kind that are answered, best first.</summary>
@@ -247,8 +253,9 @@ public static class RelativeFloor
         double best = answer.Top.Count > 0 ? answer.Top[0].Score : double.NegativeInfinity;
         bool few = spread.Count < LeastCandidates;
         double risen = best >= scores.Confident ? spread.Median + (LeastZ * Math.Max(spread.Deviation, LeastDeviation)) : double.PositiveInfinity;
-        double reach = classes && !few && best >= scores.BroadBest && spread.ShareFrom(best - BroadBand) >= BroadShare
-            ? best - BroadMargin
+        double reach = classes && !few && best >= scores.BroadBest
+            && spread.ShareFrom(best - scores.BroadBand) >= BroadShare && spread.ShareFrom(scores.Plausible) >= BroadPlausibleShare
+            ? Math.Max(best - scores.BroadMargin, scores.Plausible)
             : double.PositiveInfinity;
         var top = new HashSet<string>(answer.Top.Take(BestFew).Select(owner => owner.OwnerId), StringComparer.Ordinal);
         return
