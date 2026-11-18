@@ -72,6 +72,7 @@ public sealed class RecheckTests : IDisposable
         {
             Recheck = _results,
             RecheckCamera = camera => new CameraAnalysis { CameraId = camera, Detector = true, RateFps = 2 },
+            RecheckOn = camera => _on.Contains(camera),
         };
         Footage(sub: [(T0.AddHours(-1), Now)], main: [(T0.AddHours(-1), Now)]);
         _listening = _logs.Bus.Subscribe("test", (change, _) =>
@@ -879,6 +880,43 @@ public sealed class RecheckTests : IDisposable
 
         Assert.Equal(0, _store.Status().Waiting);
         Assert.Equal(0, _jobs.CountOf(Core, Tier2Classes.Recheck));
+    }
+
+    [Fact]
+    public async Task A_job_still_queued_is_not_sent_once_its_camera_stopped_asking()
+    {
+        Tier2Candidate queued = QueuedSpan();
+        _on = [];
+
+        await DispatchAsync();
+
+        Assert.Empty(_runner.Ran);
+        Assert.True(_jobs.Exists(queued.Id));
+
+        // Turned back on before the sweep came by: nothing was lost.
+        _on = [Camera];
+        _logs.Time.Advance(Tier2Dispatcher.RecheckBackOff);
+        Reply();
+        await DispatchAsync();
+        Assert.Single(_runner.Ran);
+    }
+
+    [Fact]
+    public async Task What_a_running_look_found_is_not_stored_once_its_camera_stopped_asking()
+    {
+        Tier2Candidate queued = QueuedSpan();
+        Reply(Found());
+        _runner.Hold = true;
+        await _dispatcher.PassAsync(default);
+        RuntimeRigUntil(() => _runner.Started.Count == 1);
+
+        // The sweep has not been by yet, so the job is still there when the answer comes.
+        _on = [];
+        _runner.Release();
+        await _dispatcher.IdleAsync();
+
+        Assert.Empty(FoundObjects());
+        Assert.True(_jobs.Exists(queued.Id));
     }
 
     [Fact]

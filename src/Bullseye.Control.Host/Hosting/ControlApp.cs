@@ -1145,7 +1145,7 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>())
         {
             Cameras = () => [.. services.GetRequiredService<CameraStore>().List().Select(camera => camera.Id)
-                .Where(camera => services.GetRequiredService<SettingsStore>().Resolve(camera).Settings is { DetectionEnabled: true, DetectionRecheckSkipped: true })],
+                .Where(camera => RecheckOnFor(services, camera))],
         });
         builder.Services.AddHostedService(services => services.GetRequiredService<Tier2.RecheckSweep>());
         builder.Services.AddSingleton(services => new Tier2.Tier2Dispatcher(
@@ -1168,6 +1168,7 @@ public static class ControlApp
             CatchUp = services.GetRequiredService<Tier2.CatchUpSweep>(),
             Recheck = services.GetRequiredService<Tier2.RecheckResults>(),
             RecheckCamera = camera => services.GetRequiredService<AnalysisConfigurationPusher>().CameraOf(camera),
+            RecheckOn = camera => RecheckOnFor(services, camera),
             SubFallback = module => services.GetRequiredService<ModuleRegistry>().Find(module)?.Tier2?.SubFallback == true,
             Figures = (module, figures) => services.GetRequiredService<AiLoad.ModuleFigureIntake>().Take(module, figures),
             Objects = id => services.GetRequiredService<ObjectStore>().Find(id),
@@ -1901,6 +1902,10 @@ public static class ControlApp
         Bullseye.Contracts.Media.StreamStatus[] own = [.. streams.Where(stream => stream.CameraId == camera)];
         return own.Length == 0 || own.Any(stream => stream.State == Bullseye.Contracts.Media.StreamStatusState.Receiving);
     }
+
+    /// <summary>Whether a camera asks for second looks at its skipped frames: its detector and <c>detection.recheck_skipped</c> both on.</summary>
+    private static bool RecheckOnFor(IServiceProvider services, string camera) =>
+        services.GetRequiredService<SettingsStore>().Resolve(camera).Settings is { DetectionEnabled: true, DetectionRecheckSkipped: true };
 
     /// <summary>The control host's word on whether a module is on for a camera: its switch, not failed and available; the core always.</summary>
     private static bool ModuleOnFor(IServiceProvider services, string camera, string module)
