@@ -296,9 +296,9 @@ test("the pane plays a newer event in its camera's whole window, from the lead-i
     new Date(start - 8000).toISOString(),
     new Date(end + 20_000).toISOString(),
   ]);
-  // Playback begins the lead-in (3 s, the built-in) before the event, not at the window's start.
+  // Playback begins the lead-in (2 s, the built-in) before the event, not at the window's start.
   await waitFor(() => {
-    expect(seek).toHaveBeenCalledWith(start - 3000);
+    expect(seek).toHaveBeenCalledWith(start - 2000);
   });
   seek.mockRestore();
   stop.mockRestore();

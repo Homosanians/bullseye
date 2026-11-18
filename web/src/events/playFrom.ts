@@ -2,13 +2,13 @@ import { usePermissions } from '../api/permissions';
 
 /**
  * Where "play from" an event starts: a few seconds before it, so that what led up to it is seen.
- * The box's `playback.event_lead_in` decides it for every user (
- * "3 s for everyone"), given in the session; this is its built-in value, for a box that does not
+ * The box's `playback.event_lead_in` decides it for every user (the same for everyone, 2 s by
+ * default since 2026-11-18), given in the session; this is its built-in value, for a box that does not
  * say. Every way into an event's footage uses it (the marks on the scroller, a Detections row, a
  * picture in the strip, the phone's Alerts, a search result); a clip or an export keeps the
  * camera's pre-roll, and a case clip its own saved range.
  */
-export const EVENT_LEAD_IN_MS = 3_000;
+export const EVENT_LEAD_IN_MS = 2_000;
 
 /** The moment playback of an event starts at: its start, less the lead-in. */
 export function playFromMs(startMs: number, leadInMs: number = EVENT_LEAD_IN_MS): number {
