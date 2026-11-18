@@ -3,8 +3,20 @@ using Bullseye.Control.Domain.Modules;
 
 namespace Bullseye.Control.Host.AiLoad;
 
-/// <summary>One camera's share of the detector's work now: frames analysed a second, frames skipped a minute because the detector was busy or the rate cap was not due.</summary>
-public sealed record AiLoadCameraNow(string Id, double? AnalysedPerSecond, double? SkippedBusyPerMinute, double? SkippedRatePerMinute);
+/// <summary>
+/// One camera's share of the detector's work now: frames analysed a second, frames skipped a minute because the detector was busy or the rate cap
+/// was not due; since the last sample, the gaps between its analysed frames while awake (the longest known to its histogram bucket), and the
+/// lookback frames sent for each motion wake. Null: nothing of that kind in the window.
+/// </summary>
+public sealed record AiLoadCameraNow(
+    string Id,
+    double? AnalysedPerSecond,
+    double? SkippedBusyPerMinute,
+    double? SkippedRatePerMinute,
+    double? FrameGapMsP50 = null,
+    double? FrameGapMsP95 = null,
+    double? FrameGapMsMax = null,
+    double? LookbackFramesPerWake = null);
 
 /// <summary>One of a module's own figures now: a gauge's value, or a counter's rate a second; null until it reports one.</summary>
 public sealed record AiLoadFigureNow(string Id, string Label, string Unit, string Kind, double? Value);
@@ -65,6 +77,10 @@ public sealed class AiLoadBuilder
     private Dictionary<string, ModuleStatus> _modules = new(StringComparer.Ordinal);
     private readonly Dictionary<(string Module, string Id), double> _counters = [];
     private readonly Dictionary<string, long> _dropped = new(StringComparer.Ordinal);
+    private DetectorFrames? _frames;
+
+    /// <summary>The detector's frames and the modules' model runs between the last two samples: what the sampler adds up over a minute. Valid until the next sample.</summary>
+    public AiLoadFrameWindow LastWindow { get; } = new();
 
     /// <summary>
     /// One sample. <paramref name="ai"/> is the AI host's status (null: away or detection off); <paramref name="modules"/> the modules
@@ -91,11 +107,17 @@ public sealed class AiLoadBuilder
         double? since = elapsedSeconds ?? (unixMs > _lastUnixMs ? (unixMs - _lastUnixMs) / 1000.0 : null);
         double? seconds = ai is not null && _startId == ai.StartId && since > 0 ? since : null;
         var values = new Dictionary<string, double?>(StringComparer.Ordinal);
+        LastWindow.Clear();
         var sources = new List<AiLoadSourceNow> { DetectorRow(ai, seconds, detectorName, values) };
         foreach (ModuleManifest module in modules.Where(module => module.Id != Detector))
         {
             sources.Add(ModuleRow(ai, seconds, module, queue, figure, values));
         }
+
+        // The rows' frame times, and the series of this sample's frames, come from what the window now holds.
+        (double? p50, double? p95) = LastWindow.FrameMs;
+        sources[0] = sources[0] with { JobMsP50 = p50, JobMsP95 = p95 };
+        LastWindow.WriteTo(values);
 
         if (ai is not null)
         {
@@ -103,6 +125,7 @@ public sealed class AiLoadBuilder
             _lastUnixMs = unixMs;
             _cameras = ai.Cameras.ToDictionary(camera => camera.CameraId, StringComparer.Ordinal);
             _modules = ai.Modules.ToDictionary(module => module.Module, StringComparer.Ordinal);
+            _frames = ai.DetectorFrames;
         }
 
         return (new AiLoadNow(unixMs, sources), values);
@@ -132,9 +155,23 @@ public sealed class AiLoadBuilder
             capped += dCapped;
             decodeMs += Grew(camera.DecodeMsTotal, before?.DecodeMsTotal);
             inferenceMs += Grew(camera.InferenceMsTotal, before?.InferenceMsTotal);
-            cameras.Add(seconds is double s
-                ? new AiLoadCameraNow(camera.CameraId, Round(dAnalysed / s), Round(dBusy / s * 60), Round(dCapped / s * 60))
-                : new AiLoadCameraNow(camera.CameraId, null, null, null));
+            if (seconds is double s)
+            {
+                // A camera first seen now has no earlier counts to compare: what it brings is from before this window.
+                (double? gapP50, double? gapP95, double? gapMax) = before is null ? (null, null, null) : LastWindow.AddCameraGaps(camera.FrameGap, before.FrameGap);
+                double wakes = Grew(camera.MotionWakesTotal, before?.MotionWakesTotal);
+                double? perWake = wakes > 0 ? Round(Grew(camera.LookbackFramesTotal, before?.LookbackFramesTotal) / wakes) : null;
+                cameras.Add(new AiLoadCameraNow(camera.CameraId, Round(dAnalysed / s), Round(dBusy / s * 60), Round(dCapped / s * 60), gapP50, gapP95, gapMax, perWake));
+            }
+            else
+            {
+                cameras.Add(new AiLoadCameraNow(camera.CameraId, null, null, null));
+            }
+        }
+
+        if (seconds is not null)
+        {
+            LastWindow.AddDetector(ai.DetectorFrames, _frames);
         }
 
         double? cpu = null, accelerator = null, rate = null, skippedBusy = null, skippedRate = null;
@@ -148,10 +185,6 @@ public sealed class AiLoadBuilder
             skippedRate = Round(capped * perMinute);
         }
 
-        // A frame's time only while frames are analysed: each camera keeps its last frame's, which is not now's once the detector is quiet.
-        double[] inference = rate > 0 ? [.. ai.Cameras.Where(camera => camera.InferenceMs > 0).Select(camera => camera.InferenceMs)] : [];
-        double? frameMs = inference.Length > 0 ? Round(inference.Average()) : null;
-
         // Failed only when the model asked for was refused. A model unloaded after its idle minutes loads again at the next motion: idle.
         bool refused = ai.Models.Any(model => model.Name == ai.Model && model.Refused.Length > 0);
         string state = rate > 0 ? "active"
@@ -159,9 +192,9 @@ public sealed class AiLoadBuilder
             : ai.ModelLoaded ? "loaded"
             : "idle";
         double? skipped = skippedBusy is null ? null : skippedBusy + skippedRate;
-        Keep(values, Detector, cpu, accelerator, null, rate, skipped, null, null, frameMs, null, null, (skippedBusy, skippedRate));
+        Keep(values, Detector, cpu, accelerator, null, rate, skipped, null, null, null, null, null, (skippedBusy, skippedRate));
         return new AiLoadSourceNow(Detector, "detector", name, state, null, cpu, accelerator, null, rate, "frames", skipped, skippedBusy, skippedRate,
-            null, null, frameMs, null, null, [], cameras);
+            null, null, null, null, null, [], cameras);
     }
 
     private AiLoadSourceNow ModuleRow(AiStatusReply? ai, double? seconds, ModuleManifest module, IReadOnlyDictionary<string, int> queue,
@@ -193,6 +226,10 @@ public sealed class AiLoadBuilder
             // Skipped: jobs the module's slot refused, and jobs the queue dropped for it.
             refused = Round((Grew(status.JobsRefusedTotal, before?.JobsRefusedTotal) + Grew(droppedTotal, hadDropped ? droppedBefore : null)) * perMinute);
             failed = Round(Grew(status.JobsFailedTotal, before?.JobsFailedTotal) * perMinute);
+            if (before is not null)
+            {
+                LastWindow.AddModelRuns(module.Id, status.ModelRun, before.ModelRun);
+            }
         }
 
         string state = status.StuckSinceUnixMs > 0 ? "stuck"

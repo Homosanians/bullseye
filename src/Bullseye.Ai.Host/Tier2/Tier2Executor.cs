@@ -79,6 +79,9 @@ public sealed class Tier2Executor
     /// <summary>Whether an analysis replay runs here: someone is waiting on it, and a second look gives way. Without it, none does.</summary>
     public Func<bool>? ReplayRunning { get; init; }
 
+    /// <summary>Counts the jobs computing now, for the detector's figures. Without it, none is counted.</summary>
+    public ComputingJobs? Computing { get; init; }
+
     /// <summary>Runs a job; the answer also says how much work the worker would take now, so the control host paces itself.</summary>
     public async Task<Tier2Reply> RunAsync(Tier2Job job, CancellationToken cancellation)
     {
@@ -398,6 +401,7 @@ public sealed class Tier2Executor
         }
 
         long started = _time.GetTimestamp();
+        Computing?.Enter();
         try
         {
             string hwDecode = _configuration()?.HwDecode is { Length: > 0 } applied ? applied : "auto";
@@ -418,6 +422,7 @@ public sealed class Tier2Executor
         }
         finally
         {
+            Computing?.Exit();
             Volatile.Write(ref _recheckRunning, 0);
         }
     }
@@ -462,12 +467,15 @@ public sealed class Tier2Executor
         Task<(string State, string Reason, StreamOffsetReading? Reading)> work = Task.Run(
             async () =>
             {
+                Computing?.Enter();
                 try
                 {
                     return await MeasureOffsetAsync(job, hwDecode, stop.Token).ConfigureAwait(false);
                 }
                 finally
                 {
+                    Computing?.Exit();
+
                     // The offset slot is given back when the work really ends, which a stuck native decode may delay past the answer.
                     stop.Dispose();
                     Volatile.Write(ref _offsetRunning, 0);
@@ -647,11 +655,25 @@ public sealed class Tier2Executor
         {
             if (_thread is { } thread)
             {
-                return thread.RunAsync(piece, cancellation);
+                return thread.RunAsync(() => Counted(piece), cancellation);
             }
 
-            piece();
+            Counted(piece);
             return Task.CompletedTask;
+        }
+
+        // Counted while it really computes: not while it waits for its thread or for footage.
+        private void Counted(Action piece)
+        {
+            owner.Computing?.Enter();
+            try
+            {
+                piece();
+            }
+            finally
+            {
+                owner.Computing?.Exit();
+            }
         }
 
         private void InModels(TimeSpan spent)
@@ -973,6 +995,7 @@ public sealed class Tier2Executor
             try
             {
                 findings = _models!.Run(new Tier2Frame(frame, area, subMoment) { Settings = _settings, Target = target, Label = job.Label, Scene = IsScene(job) }, cancellation);
+                lease.ModelRan(owner._time.GetElapsedTime(started));
             }
             catch (OperationCanceledException)
             {

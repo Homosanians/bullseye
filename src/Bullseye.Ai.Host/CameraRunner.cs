@@ -54,6 +54,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
 
     // The camera's thread, then the disposing one once that thread has ended.
     private readonly ShedCoalescer _skipped = new();
+    private readonly FrameGapMeter _frameGaps = new();
     private DateTimeOffset? _awayAt;
     private volatile bool _recheckSkipped;
 
@@ -281,7 +282,9 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
                 RateSkippedFramesTotal = Interlocked.Read(ref _rateSkipped),
                 DecodeMsTotal = _decoding.DecodeMsTotal,
                 InferenceMsTotal = _inferenceMsTotal,
-                Feed = _decoding.Failed ? "decoder failed" : _decoding.LastDecoderError is { } error ? _feedState + "; last decode error: " + error : _feedState,
+                FrameGap = DetectorFrameStats.ToWire(_frameGaps.Histogram),
+                MotionWakesTotal = _driver.Pipeline.MotionWakes,
+                Feed =_decoding.Failed ? "decoder failed" : _decoding.LastDecoderError is { } error ? _feedState + "; last decode error: " + error : _feedState,
                 Motion = _motion,
                 PtzAway = _ptzAway,
                 DecodePath = _decoding.DecodePath ?? string.Empty,
@@ -539,6 +542,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
             if (item is SlotFrame frame)
             {
                 _driver.OnDetections(frame.Frame, frame.Detections, frame.Model);
+                _frameGaps.Note(_driver.Pipeline.Wakes, _driver.Pipeline.Awake, frame.Frame.At);
                 lock (_gate)
                 {
                     _inferenceMs = _inferenceMs <= 0 ? frame.Elapsed.TotalMilliseconds : _inferenceMs + ((frame.Elapsed.TotalMilliseconds - _inferenceMs) / 16);

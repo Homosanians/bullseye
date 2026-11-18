@@ -33,6 +33,9 @@ public class MotionLookbackTests
         Assert.False(runner.Slot.TryTakeLentReturn(out _));
         Assert.Equal(0, runner.Pipeline.Ring?.Lent ?? 0);
         Assert.Equal(runner.Slot.Lookbacks, runner.Status().LookbackFramesTotal);
+
+        // The wakes the lookback frames are divided by: motion wakes of a camera that keeps a lookback.
+        Assert.Equal(seconds > 0, runner.Status().MotionWakesTotal > 0);
     }
 
     [Fact]

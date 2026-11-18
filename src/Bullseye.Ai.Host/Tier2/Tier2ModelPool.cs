@@ -495,6 +495,7 @@ public sealed class Tier2ModelPool : IDisposable
                     JobMsP50 = slot.JobTimes.Percentile(0.5),
                     // A 95th percentile of fewer than 5 jobs is only their slowest: not said until there are 5.
                     JobMsP95 = slot.JobTimes.Count >= 5 ? slot.JobTimes.Percentile(0.95) : 0,
+                    ModelRun = DetectorFrameStats.ToWire(slot.ModelRuns),
                 });
             }
         }
@@ -687,6 +688,9 @@ public sealed class Tier2ModelPool : IDisposable
                 return models;
             }
         }
+
+        /// <summary>One finished run of the module's models on a frame. From any job's thread.</summary>
+        public void ModelRan(TimeSpan took) => _slot.ModelRuns.Record(took);
 
         /// <summary>Adds a job's time: inside the models, and the rest (reading, decoding, cutting out).</summary>
         public void Spent(TimeSpan inModels, TimeSpan other)
@@ -917,6 +921,9 @@ public sealed class Tier2ModelPool : IDisposable
         public double AcceleratorSeconds { get; set; }
 
         public RecentTimes JobTimes { get; } = new(128);
+
+        /// <summary>Each run of the models on a frame, as running totals.</summary>
+        public Bullseye.Diagnostics.TimeHistogram ModelRuns { get; } = new();
 
         public HourlyCount ModelMs { get; } = new(time);
 

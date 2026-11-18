@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Bullseye.Ai.Domain.Detection;
 using Bullseye.Ai.Domain.Pipeline;
 using Bullseye.Ai.Inference;
+using Bullseye.Diagnostics;
 using Microsoft.Extensions.Logging;
 
 namespace Bullseye.Ai.Host;
@@ -28,6 +29,8 @@ public sealed class InferenceWorker : IDisposable
 
     private readonly IDetectorFactory _factory;
     private readonly DetectorMetrics? _metrics;
+    private readonly ComputingJobs? _jobs;
+    private readonly Func<IThreadClock?>? _threadClock;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly Lock _gate = new();
@@ -51,8 +54,12 @@ public sealed class InferenceWorker : IDisposable
     private long _lastFailureLog = long.MinValue;
     private long _lastStepFailureLog = long.MinValue;
     private WorkerStatus _status = WorkerStatus.Empty;
+    private IThreadClock? _clock;
+    private bool _clockAsked;
 
-    public InferenceWorker(IDetectorFactory factory, DetectorMetrics? metrics, TimeProvider time, ILogger logger)
+    /// <param name="jobs">The tier-2 jobs computing now, read as each live frame starts; none counted without it.</param>
+    /// <param name="threadClock">Opens the clocks of the worker's thread, on that thread, once; null, or a null clock: its CPU and wait are not measured.</param>
+    public InferenceWorker(IDetectorFactory factory, DetectorMetrics? metrics, TimeProvider time, ILogger logger, ComputingJobs? jobs = null, Func<IThreadClock?>? threadClock = null)
     {
         ArgumentNullException.ThrowIfNull(factory);
         ArgumentNullException.ThrowIfNull(time);
@@ -61,11 +68,16 @@ public sealed class InferenceWorker : IDisposable
         _metrics = metrics;
         _time = time;
         _logger = logger;
+        _jobs = jobs;
+        _threadClock = threadClock;
         _idleTimer = time.CreateTimer(_ => IdleDue(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
     }
 
     /// <summary>What the worker has loaded, as last published by its thread.</summary>
     public WorkerStatus Status => Volatile.Read(ref _status);
+
+    /// <summary>What its live frames took, for the AI load.</summary>
+    public DetectorFrameStats Frames { get; } = new();
 
     /// <summary>Serves <paramref name="slot"/>; <paramref name="deliver"/> gets each frame taken from it with its detections, on the worker's thread.</summary>
     public void Add(LatestFrameSlot slot, Action<SlotFrame, IReadOnlyList<Detection>, DetectorIdentity, TimeSpan> deliver) =>
@@ -159,6 +171,7 @@ public sealed class InferenceWorker : IDisposable
         // The thread has ended (or never ran): nothing else can call the detector now.
         _detector?.Dispose();
         _detector = null;
+        _clock?.Dispose();
         while (_requests.TryDequeue(out ModelRequest? request))
         {
             request.Done.TrySetResult("The AI host is stopping.");
@@ -223,6 +236,9 @@ public sealed class InferenceWorker : IDisposable
             return true;
         }
 
+        // Read outside the detector's own time, which stays what it always was.
+        int computingJobs = next.Measured ? _jobs?.Now ?? 0 : 0;
+        ThreadClockReading clockBefore = next.Measured ? ReadClock() : default;
         long started = _time.GetTimestamp();
         IReadOnlyList<Detection> detections;
         try
@@ -247,10 +263,23 @@ public sealed class InferenceWorker : IDisposable
         if (next.Measured)
         {
             _metrics?.RecordInference(next.Slot.CameraId, elapsed);
+            Frames.Record(elapsed, clockBefore, ReadClock(), computingJobs);
         }
 
         next.Deliver(frame, detections, new DetectorIdentity(detector.Model, detector.ModelVersion), elapsed);
         return true;
+    }
+
+    // The worker's thread: the clocks belong to the thread that opens them.
+    private ThreadClockReading ReadClock()
+    {
+        if (!_clockAsked)
+        {
+            _clockAsked = true;
+            _clock = _threadClock?.Invoke();
+        }
+
+        return _clock?.Read() ?? new ThreadClockReading(-1, -1);
     }
 
     private static void Drop(Client client, SlotFrame frame)

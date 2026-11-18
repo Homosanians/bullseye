@@ -234,6 +234,13 @@ public sealed class AiLoadTests
         {
             var ai = new AiWire.AiStatusReply { StartId = start, Device = "openvino-gpu", Model = "yolo", ModelLoaded = loaded };
             ai.Cameras.Add(new AiWire.CameraAnalysisStatus { CameraId = "gate", RateInForce = 5, AnalysedFramesTotal = analysed, InferenceMs = 423 });
+            var wall = new Bullseye.Diagnostics.TimeHistogram();
+            for (long frame = 0; frame < analysed; frame++)
+            {
+                wall.Record(TimeSpan.FromMilliseconds(423));
+            }
+
+            ai.DetectorFrames = new AiWire.DetectorFrames { Wall = Bullseye.Ai.Host.DetectorFrameStats.ToWire(wall) };
             ai.Models.Add(new AiWire.ModelInfo { Name = "yolo", Refused = refused });
             ai.Models.Add(new AiWire.ModelInfo { Name = "other", Refused = "This one did not load." });
             return ai;
@@ -244,7 +251,8 @@ public sealed class AiLoadTests
 
         Row(Status("s1", 0, loaded: true), 0);
         AiLoadSourceNow active = Row(Status("s1", 50, loaded: true), 10_000);
-        Assert.Equal(("active", 423.0), (active.State, active.JobMsP50!.Value));
+        Assert.Equal("active", active.State);
+        Assert.InRange(active.JobMsP50!.Value, 417, 429);
 
         AiLoadSourceNow quiet = Row(Status("s1", 50, loaded: true), 20_000);
         Assert.Equal(("loaded", (double?)null), (quiet.State, quiet.JobMsP50));

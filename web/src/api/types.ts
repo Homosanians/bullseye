@@ -3504,13 +3504,20 @@ export interface SystemMetrics {
 /** A row's state now: working now, models in memory with no work, nothing loaded, cut off, or a job that does not return. */
 export type AiLoadState = 'active' | 'loaded' | 'idle' | 'failed' | 'stuck';
 
-/** One camera's share of the detector's work now; null is not measured yet. */
+/**
+ * One camera's share of the detector's work now; null is not measured yet. The gaps (ms, between analysed frames while awake) and the
+ * lookback frames per motion wake are those since the last sample: null when there were none.
+ */
 export interface AiLoadCamera {
   id: string;
   name: string;
   analysedPerSecond: number | null;
   skippedBusyPerMinute: number | null;
   skippedRatePerMinute: number | null;
+  frameGapMsP50: number | null;
+  frameGapMsP95: number | null;
+  frameGapMsMax: number | null;
+  lookbackFramesPerWake: number | null;
 }
 
 /** One of a module's own figures, declared in its manifest. `label` is a key of the module's text catalog (namespace: the module id). */

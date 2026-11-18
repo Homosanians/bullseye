@@ -97,6 +97,7 @@ public static class AiComposition
         builder.Services.AddSingleton(options);
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<ResultQueue>();
+        builder.Services.AddSingleton<ComputingJobs>();
         builder.Services.AddSingleton(services => new AiMetrics(services.GetRequiredService<ResultQueue>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new StartId(GlobalIds.New(services.GetRequiredService<TimeProvider>().GetUtcNow(), RandomNumberGenerator.Create())));
         builder.Services.AddSingleton(services => GpuFigures.ForThisProcess(services.GetRequiredService<TimeProvider>()));
@@ -242,7 +243,8 @@ public static class AiComposition
                 services.GetRequiredService<AiMetrics>().Meter,
                 services.GetRequiredService<GpuFigures>(),
                 codecs,
-                new CpuMeter(services.GetRequiredService<TimeProvider>()));
+                new CpuMeter(services.GetRequiredService<TimeProvider>()),
+                services.GetRequiredService<ComputingJobs>());
         });
     }
 
@@ -337,7 +339,8 @@ public static class AiComposition
                     services.GetRequiredService<TimeProvider>(),
                     services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Ai.Host.Tier2")),
                 ReplayRunning = () => services.GetService<Replay.ReplayService>()?.Running == true,
-                Capacity = new Tier2.Tier2Capacity(
+                Computing = services.GetRequiredService<ComputingJobs>(),
+                Capacity =new Tier2.Tier2Capacity(
                     () => services.GetService<AnalysisRuntime>()?.ShedFramesTotal ?? 0,
                     new Bullseye.Diagnostics.CpuMeter(services.GetRequiredService<TimeProvider>()) is var meter ? () => meter.Read().System : () => null,
                     Environment.ProcessorCount,

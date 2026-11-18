@@ -22,7 +22,7 @@ public sealed class AiLoadRing
     /// <summary>One slot a minute for a day.</summary>
     public const int Slots = 1440;
 
-    /// <summary>The most series kept: sources times their figures. A box with 3 modules uses about 60.</summary>
+    /// <summary>The most series kept: sources times their figures. A box with 3 modules uses about 75, per-camera figures being kept out of it.</summary>
     public const int SeriesCap = 256;
 
     /// <summary>The longest key, in UTF-8 bytes: a module id (32), a dot, "own.", and a figure id (32), with room.</summary>

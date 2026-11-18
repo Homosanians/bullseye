@@ -72,6 +72,13 @@ const NOTHING: Pick<
   cameras: [],
 };
 
+const AWAKE_GAPS = {
+  frameGapMsP50: 201,
+  frameGapMsP95: 262,
+  frameGapMsMax: 410,
+  lookbackFramesPerWake: 4,
+};
+
 function rows(now: number): MockAiLoadRow[] {
   return [
     {
@@ -98,6 +105,7 @@ function rows(now: number): MockAiLoadRow[] {
             analysedPerSecond: 5,
             skippedBusyPerMinute: 0,
             skippedRatePerMinute: 0,
+            ...AWAKE_GAPS,
           },
           {
             id: 'yard',
@@ -105,6 +113,7 @@ function rows(now: number): MockAiLoadRow[] {
             analysedPerSecond: 4.5,
             skippedBusyPerMinute: 36,
             skippedRatePerMinute: 60,
+            ...AWAKE_GAPS,
           },
           {
             id: 'gantry',
@@ -112,6 +121,7 @@ function rows(now: number): MockAiLoadRow[] {
             analysedPerSecond: 2,
             skippedBusyPerMinute: 0,
             skippedRatePerMinute: 0,
+            ...AWAKE_GAPS,
           },
         ],
       },

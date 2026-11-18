@@ -111,6 +111,8 @@ public sealed class CameraPipeline
     private DateTimeOffset? _lastKeptAt;
     private bool _awake;
     private DateTimeOffset _awakeSince;
+    private long _wakes;
+    private long _motionWakes;
     private readonly List<DecodedFrame> _lookback = [];
 
     // Rings replaced by new settings with frames still lent: each is dropped once its last frame is back.
@@ -147,6 +149,15 @@ public sealed class CameraPipeline
 
     /// <summary>Server motion over the wake sensitivity is active now: it wakes the detector.</summary>
     public bool MotionActive => _motion?.Active ?? false;
+
+    /// <summary>Tier 0 was active at the last frame: the detector runs at the camera's rate, not at the floor of its reported tracks.</summary>
+    public bool Awake => _awake;
+
+    /// <summary>Times tier 0 became active since the start.</summary>
+    public long Wakes => _wakes;
+
+    /// <summary>Those wakes that came from server motion with a lookback kept: the ones that send lookback frames. Read from any thread; it may lag a frame.</summary>
+    public long MotionWakes => Volatile.Read(ref _motionWakes);
 
     /// <summary>The motion detector, once the first frame has made it; null before, or with the camera's own motion.</summary>
     internal MotionDetector? Motion => _motion;
@@ -523,6 +534,7 @@ public sealed class CameraPipeline
         if (woke)
         {
             _awakeSince = at;
+            _wakes++;
         }
         else if (tierZero && _ring is not null && at - _awakeSince >= LookbackRing.FreeAfterAwake)
         {
@@ -533,6 +545,7 @@ public sealed class CameraPipeline
         _awake = tierZero;
         if (woke && _ring is not null && TierZeroCause(at) == GateCause.Motion)
         {
+            Volatile.Write(ref _motionWakes, _motionWakes + 1);
             LendLookback(at);
         }
 
