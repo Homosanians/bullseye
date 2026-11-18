@@ -58,12 +58,11 @@ public static class FilterExplain
     private static ConditionExplained Attribute(int index, AttributeCondition attribute, FilterEvent e, FilterContext context)
     {
         ConditionCheck state = Of(attribute.Passes(e, context));
-        if (AttributeCondition.ValueOf(e.Data, attribute.Attribute) is not { } value)
+        if (AttributeCondition.ValuesOf(e, context, attribute.Attribute) is not [var (value, score), ..])
         {
             return new ConditionExplained(index, attribute.Kind, state);
         }
 
-        double? score = AttributeCondition.ConfidenceOf(e.Data, attribute.Attribute);
         return new ConditionExplained(index, attribute.Kind, state, Score: score, Value: value, Word: score is { } p ? AttributeCondition.WordOf(p) : null);
     }
 

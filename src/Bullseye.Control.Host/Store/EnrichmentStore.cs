@@ -165,19 +165,17 @@ public sealed class EnrichmentStore(LogDatabase database, TimeProvider time, IEn
         });
     }
 
-    /// <summary>Whether the object has vectors of this module and kind (those <see cref="WriteAnswer"/> keeps beside its rows).</summary>
-    public bool HasVectors(string objectId, string module, string vectorKind)
+    /// <summary>How many vectors of this module and kind the object has (those <see cref="WriteAnswer"/> keeps beside its rows).</summary>
+    public int VectorCount(string objectId, string module, string vectorKind)
     {
         ArgumentNullException.ThrowIfNull(objectId);
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
-        command.CommandText = """
-            SELECT EXISTS (SELECT 1 FROM embeddings WHERE owner_kind = 'object' AND owner_id = $object AND kind = $kind AND module = $module);
-            """;
+        command.CommandText = "SELECT COUNT(*) FROM embeddings WHERE owner_kind = 'object' AND owner_id = $object AND kind = $kind AND module = $module;";
         command.Parameters.AddWithValue("$object", objectId);
         command.Parameters.AddWithValue("$kind", vectorKind);
         command.Parameters.AddWithValue("$module", module);
-        return Convert.ToInt64(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) == 1;
+        return Convert.ToInt32(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
     }
 
     /// <summary>The object's enrichments, of one module when <paramref name="module"/> is given, oldest first.</summary>

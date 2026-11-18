@@ -17,8 +17,8 @@ public sealed record FilterEvent(string Id, string? CameraId, string Source, str
     IReadOnlyDictionary<string, string>? Data = null)
 {
     /// <summary>
-    /// The key of <c>events.data</c> that names the object a module's read event is about (a plate read, an appearance: one event per track,
-    /// whose id is not the object's <c>event_id</c>; 1g D4).
+    /// The key of <c>events.data</c> that names the object a module's read event is about (a plate read: one event per track, whose id is not
+    /// the object's <c>event_id</c>; 1g D4).
     /// </summary>
     public const string ObjectKey = "objectId";
 
@@ -41,6 +41,12 @@ public sealed record FilterEvent(string Id, string? CameraId, string Source, str
     /// </summary>
     public IReadOnlyList<FilterObject> ReadObjects { get; init; } = [];
 
+    /// <summary>
+    /// The id of the object whose own event this is (<c>objects.event_id</c>); null for an event that has none. What a module's results about
+    /// the object are read by (<see cref="AttributeCondition"/>, <see cref="DescribesCondition"/>).
+    /// </summary>
+    public string? ObjectId { get; init; }
+
     /// <summary>A weak detection's event (F7): its data says so (<c>events.weak</c>), or an object of it is weak.</summary>
     public bool Weak => Analysis.WeakDetections.Of(this.Data) || Objects.Any(o => o.Weak);
 }
@@ -52,7 +58,11 @@ public sealed record FilterZone(string CameraId, string ZoneId, string Name);
 /// A camera as the <c>counted</c> condition reads it (F2): whether our detector is on, and its <c>events.counted</c> list, each entry a source
 /// as events name it and a kind, or null for every kind of the source.
 /// </summary>
-public sealed record FilterCamera(string CameraId, bool DetectorOn, IReadOnlyList<(string Source, string? Kind)> Counted);
+public sealed record FilterCamera(string CameraId, bool DetectorOn, IReadOnlyList<(string Source, string? Kind)> Counted)
+{
+    /// <summary>The least confidence at which the camera's objects' stored attributes count (<see cref="AttributeCondition"/>); null when none is known.</summary>
+    public double? AttributeLeast { get; init; }
+}
 
 /// <summary>
 /// What both forms of a condition read besides the event: the zones of the moment (a zone named by its name is every zone of that name,
@@ -79,9 +89,18 @@ public sealed record FilterContext(IReadOnlyList<FilterZone> Zones, TimeZoneInfo
     /// <summary>
     /// The in-memory form's database read of <see cref="DescribesCondition"/> (1g D14): the best cosine of an object's image vectors of the text
     /// vector's model and version to it (the max over its crops, never an average); null when it has none. Called only for a filter that
-    /// holds the condition, and only on a read event.
+    /// holds the condition.
     /// </summary>
     public Func<string, TextVector, double?>? BestCosine { get; init; }
+
+    /// <summary>
+    /// The stored attribute values of an object (<c>enrichments</c>), for an event no module enriched (<see cref="AttributeCondition"/>): both
+    /// forms read such an event only when this is given, so they agree. Called only for a filter that holds the condition.
+    /// </summary>
+    public Func<string, IReadOnlyList<StoredAttributeValue>>? StoredAttributes { get; init; }
+
+    /// <summary>The module whose rows <see cref="StoredAttributes"/> gives: the query form reads the same ones.</summary>
+    public string? StoredAttributesModule { get; init; }
 
     /// <summary>The ids of the zones the picks name, each once.</summary>
     public IReadOnlyList<string> ZoneIds(IReadOnlyList<ZonePick> picks)

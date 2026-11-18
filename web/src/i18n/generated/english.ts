@@ -1208,6 +1208,9 @@ export const english = {
       vocabularyFailed: 'What Smart search can tell apart could not be read.',
       tryAgain: 'Try again',
     },
+    read: {
+      value: '{value}, {word}',
+    },
     words: {
       attribute: '{attribute}: {values}',
       attributeStrong: '{attribute}: {values}, strong only',

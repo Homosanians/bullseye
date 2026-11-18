@@ -97,6 +97,9 @@ In a filter's conditions, **Add condition** offers two:
   **Minimum confidence**) or **Strong** (fewer, surer matches).
 - **Described as:** **Words**, a sentence of up to 200 characters, and **At least**, Good or Strong.
 
+What Smart search reads is kept on the object's own detection, so one person or vehicle is one
+result. Its **details** list what was read, such as "Top colour: Red, strong".
+
 A saved filter with either condition lists its results with their reasons on Search. Results of a
 filter's **Appearance** alone are listed newest first.
 

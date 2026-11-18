@@ -236,6 +236,82 @@ public sealed class OpenEvents
         }
     }
 
+    /// <summary>
+    /// Sets or, with a null <paramref name="value"/>, removes a module's part of an event's data (<see cref="EventEnrichment"/>), open or ended,
+    /// and publishes it as an enrichment update. Nothing else of the event changes; an open event's held copy takes the part too, so what the
+    /// detector writes later keeps it. Nothing is written or published when the part is already so.
+    /// </summary>
+    /// <returns>The event as it is now; null when the log holds no such event.</returns>
+    public BoxEvent? Enrich(string eventId, string key, string? value)
+    {
+        ArgumentNullException.ThrowIfNull(eventId);
+        ArgumentNullException.ThrowIfNull(key);
+        if (!EventEnrichment.IsKey(key))
+        {
+            throw new ArgumentException("Only a module's part of an event can be written this way.", nameof(key));
+        }
+
+        lock (_gate)
+        {
+            var open = _open.FirstOrDefault(pair => pair.Value.Id == eventId);
+            bool isOpen = open.Value is not null;
+            if ((isOpen ? open.Value : _store.Find(eventId)) is not { } existing)
+            {
+                return null;
+            }
+
+            if (existing.Data.GetValueOrDefault(key) == value)
+            {
+                return existing;
+            }
+
+            var data = new Dictionary<string, string>(existing.Data);
+            if (value is null)
+            {
+                data.Remove(key);
+            }
+            else
+            {
+                data[key] = value;
+            }
+
+            BoxEvent enriched = existing with { Data = data };
+            if (!Write(enriched, insert: false))
+            {
+                // Not in the log: no one is told of it, and the held copy stays what the log has.
+                return existing;
+            }
+
+            if (isOpen)
+            {
+                _open[open.Key] = enriched;
+            }
+
+            _bus.Publish(new EventChange(enriched, EventPhase.Updated) { NewFacts = value is null ? [] : [key], Enrichment = true });
+            return enriched;
+        }
+    }
+
+    /// <summary>
+    /// A module's data was deleted: its part leaves every open event too, in the held copy and in the log, so the detector's next write does
+    /// not bring it back. Published to no one.
+    /// </summary>
+    public void DropEnrichment(string key)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        lock (_gate)
+        {
+            foreach (var open in _open.Where(pair => pair.Value.Data.ContainsKey(key)).ToList())
+            {
+                var data = new Dictionary<string, string>(open.Value.Data);
+                data.Remove(key);
+                BoxEvent dropped = open.Value with { Data = data };
+                _open[open.Key] = dropped;
+                Write(dropped, insert: false);
+            }
+        }
+    }
+
     /// <summary>Moves the end of a recorded event out (a crash loop is one outage), with the severity, message and reason it now has, and publishes it as updated.</summary>
     /// <returns>The event as it is now.</returns>
     public BoxEvent Extend(BoxEvent e, DateTimeOffset endUtc, EventSeverity severity, string message, string reason)
@@ -300,7 +376,8 @@ public sealed class OpenEvents
     // An event never ends before it started, whatever the clock did (a camera's last-seen time can be ahead of a clock set back).
     private static DateTimeOffset Latest(DateTimeOffset a, DateTimeOffset b) => a >= b ? a : b;
 
-    private void Write(BoxEvent e, bool insert)
+    /// <summary>Writes the event; false when the log did not take it (logged).</summary>
+    private bool Write(BoxEvent e, bool insert)
     {
         try
         {
@@ -312,10 +389,13 @@ public sealed class OpenEvents
             {
                 _store.Update(e);
             }
+
+            return true;
         }
         catch (Exception error) when (error is SqliteException or IOException or InvalidOperationException)
         {
             ControlLog.EventNotWritten(_logger, e.Source, e.Kind, error.GetType().Name);
+            return false;
         }
     }
 }

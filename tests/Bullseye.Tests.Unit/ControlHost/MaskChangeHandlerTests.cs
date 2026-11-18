@@ -73,7 +73,7 @@ public sealed class MaskChangeHandlerTests : IDisposable
         _scenes = new SceneStore(_harness.Database, _harness.Time, Module);
         _index = new VectorSearch(_harness.Database, Module, () => true);
         ModuleRegistry registry = ModuleRegistry.Builtin();
-        _appearance = new AppearanceIngest(registry.Find(Module)!, _enrichments, objects, _harness.Events, _harness.Open, _settings, _harness.Time, _harness.Loggers)
+        _appearance = new AppearanceIngest(registry.Find(Module)!, _enrichments, objects, _harness.Open, _settings, _harness.Time, _harness.Loggers)
         {
             Index = _index,
             Scenes = _scenes,
@@ -141,10 +141,8 @@ public sealed class MaskChangeHandlerTests : IDisposable
         Assert.Single(_embeddings.ForOwner("object", clear));
         Assert.NotEmpty(_enrichments.ForObject(clear, Module));
 
-        // Its appearance event no longer names what was under the mask, so neither form of a filter finds it.
-        BoxEvent emptied = AppearanceEvent(under);
-        Assert.Empty(Attributes(emptied));
-        Assert.Equal("[]", emptied.Data[AppearanceIngest.EnrichmentsData]);
+        // Its event no longer says what was under the mask, so neither form of a filter finds it; the event itself stays.
+        Assert.False(AppearanceEvent(under).Data.ContainsKey(EnrichedEvents.Key));
         Assert.Equal(["blue"], Attributes(AppearanceEvent(clear)).Values);
     }
 
@@ -295,7 +293,7 @@ public sealed class MaskChangeHandlerTests : IDisposable
         DrawMask(LeftHalf);
         string current = _masks.Revision(Camera);
         using var extending = new AppearanceIngest(ModuleRegistry.Builtin().Find(Module)!, _enrichments, new ObjectStore(_harness.Database, _harness.Time),
-            _harness.Events, _harness.Open, null, _harness.Time, _harness.Loggers)
+            _harness.Open, null, _harness.Time, _harness.Loggers)
         {
             Scenes = _scenes,
             Embeddings = _embeddings,
@@ -330,7 +328,7 @@ public sealed class MaskChangeHandlerTests : IDisposable
         string under = Person(B.AddMinutes(10), bestAfterMs: 0, (0, 0.1f, 0.3f, 0.3f, 0.7f));
         int reads = 0;
         using var racing = new AppearanceIngest(ModuleRegistry.Builtin().Find(Module)!, _enrichments, new ObjectStore(_harness.Database, _harness.Time),
-            _harness.Events, _harness.Open, null, _harness.Time, _harness.Loggers)
+            _harness.Open, null, _harness.Time, _harness.Loggers)
         {
             Index = _index,
             Scenes = _scenes,
@@ -643,25 +641,6 @@ public sealed class MaskChangeHandlerTests : IDisposable
         Assert.Empty(Scenes());
     }
 
-    [Fact]
-    public void A_cleared_objects_event_is_emptied_though_its_kind_was_switched_off_since()
-    {
-        string under = Person(B.AddMinutes(10), bestAfterMs: 0, (0, 0.1f, 0.3f, 0.3f, 0.7f));
-        Answer(under, Unit(0), "red");
-        Assert.Equal(["red"], Attributes(AppearanceEvent(under)).Values);
-        Assert.True(_settings.SaveGlobal(new SettingsLayer
-        {
-            SmartSearch = true,
-            SmartSearchMinConfidence = 0.5,
-            EventRecording = new Dictionary<string, bool>(StringComparer.Ordinal) { [EventRecordPaths.Of(AnalysisSources.ServerAnalytics, "appearance")] = false },
-        }).IsSaved);
-
-        DrawMask(LeftHalf);
-        _handler.ProcessPending();
-
-        Assert.Empty(Attributes(AppearanceEvent(under)));
-    }
-
     private string[] JobObjects(string runId)
     {
         var found = new List<string>();
@@ -710,14 +689,17 @@ public sealed class MaskChangeHandlerTests : IDisposable
     private string Person(DateTimeOffset start, int bestAfterMs, params (int Ms, float X1, float Y1, float X2, float Y2)[] boxes)
     {
         string id = GlobalIds.New(start, Random);
+        string eventId = EventIds.New(start, Random);
+        _harness.Events.Insert(new BoxEvent(eventId, AnalysisSources.ServerAnalytics, DetectorLabels.Person, Camera, EventSeverity.Info, start, start.AddSeconds(20), "Detector: person", new Dictionary<string, string>()));
         _harness.Database.Write((connection, transaction) =>
         {
             using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
-                INSERT INTO objects (id, camera_id, source, label, start_ms, end_ms, best_frame_at_ms, box_path, updated_ms)
-                VALUES ($id, $camera, $source, $label, $start, $end, $best, $box, $start);
+                INSERT INTO objects (id, camera_id, source, label, start_ms, end_ms, best_frame_at_ms, box_path, event_id, updated_ms)
+                VALUES ($id, $camera, $source, $label, $start, $end, $best, $box, $event, $start);
                 """;
+            command.Parameters.AddWithValue("$event", eventId);
             command.Parameters.AddWithValue("$id", id);
             command.Parameters.AddWithValue("$camera", Camera);
             command.Parameters.AddWithValue("$source", AnalysisSources.ServerAnalytics);
@@ -778,10 +760,9 @@ public sealed class MaskChangeHandlerTests : IDisposable
         return reply;
     }
 
-    private BoxEvent AppearanceEvent(string objectId) => _harness.Events.Find(AppearanceIngest.EventIdOf(Module, objectId))!;
+    private BoxEvent AppearanceEvent(string objectId) => _harness.Events.Find(new ObjectStore(_harness.Database, _harness.Time).Find(objectId)!.EventId!)!;
 
-    private static Dictionary<string, string> Attributes(BoxEvent e) =>
-        JsonSerializer.Deserialize<Dictionary<string, string>>(e.Data[AppearanceIngest.AttributesData])!;
+    private static Dictionary<string, string> Attributes(BoxEvent e) => e.Data.ContainsKey(EnrichedEvents.Key) ? EnrichedEvents.Attributes(e) : [];
 
     private static VectorQuery Ask(int axis) => new(Unit(axis), Model, "1", null, B.AddHours(-1), B.AddHours(2), 10);
 

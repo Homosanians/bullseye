@@ -38,13 +38,15 @@ public sealed record SmartSearchReasonModel(string Kind, string Label, double Sc
 /// unranked item: the answer of the other conditions alone (no sentence asked or read), which is newest first, not best first.
 /// <paramref name="Label"/> is the object's label (<c>person</c>) and <paramref name="Type"/> its event's <c>source.kind</c>
 /// (<c>server_analytics.person</c>), so a result reads as any other result of that event (add-only, Task 13); both null for a scene.
+/// <paramref name="ObjectId"/> is the object's id, so the event's details can say what was read of it (add-only); null for a scene.
 /// </summary>
 public sealed record SmartSearchItemModel(
     string Kind, string Id, string CameraId, DateTimeOffset From, DateTimeOffset To,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] double? Score,
     IReadOnlyList<SmartSearchReasonModel> Reasons,
     string? Label = null,
-    string? Type = null);
+    string? Type = null,
+    string? ObjectId = null);
 
 /// <summary>A camera's span that was not searched, and why: <c>module_off</c>, <c>worker_away</c> or <c>not_indexed</c>.</summary>
 public sealed record SmartSearchNotSearchedModel(string CameraId, DateTimeOffset From, DateTimeOffset To, string Why);
@@ -512,7 +514,7 @@ public static class SmartSearchApi
 
     /// <summary>
     /// The objects that pass the other conditions (D15, before the top k): those that started in the scope and time, that entered a zone the
-    /// sentence names, and whose detection event or read event (D4) is of a type asked and passes the saved filter; the newest
+    /// sentence names, and whose detection event is of a type asked and passes the saved filter; the newest
     /// <paramref name="cap"/> of them, by object id. The events are asked of each object in its statement, never loaded. A camera whose older
     /// matches the cap cut off is added to <paramref name="cutOff"/>, with the start of its oldest object kept.
     /// </summary>
@@ -549,17 +551,7 @@ public static class SmartSearchApi
                 where.Add(FeedStore.SavedFilter(command, saved, "ev.id"));
             }
 
-            // The read event's id begins with its object's time prefix (EnrichmentIngest.EventIdOf), so it is found by a short range of
-            // the events' key, then by the object it names.
-            EventType read = module.Tier2 is { } tier2 && EventType.TryParse(tier2.Event, out EventType parsed) ? parsed : new EventType(string.Empty, string.Empty);
-            command.Parameters.AddWithValue("$rs", read.Source);
-            command.Parameters.AddWithValue("$rk", read.Kind);
-            command.Parameters.AddWithValue("$objectKey", "$." + FilterEvent.ObjectKey);
-            events = $"""
-                 AND EXISTS (SELECT 1 FROM events ev WHERE ev.id IN (o.event_id, (SELECT r.id FROM events r
-                    WHERE r.id >= substr(o.id, 1, 12) AND r.id < substr(o.id, 1, 12) || 'g' AND r.source = $rs AND r.kind = $rk
-                        AND json_extract(r.data, $objectKey) = o.id LIMIT 1)) AND {string.Join(" AND ", where)})
-                """;
+            events = $" AND EXISTS (SELECT 1 FROM events ev WHERE ev.id = o.event_id AND {string.Join(" AND ", where)})";
         }
 
         command.CommandText = ObjectsSql(zoned + events);
@@ -754,34 +746,40 @@ public static class SmartSearchApi
             return owner is null ? null : ObjectItem(owner, describes);
         }
 
-        /// <summary>An object as its detection event (its read when it has none), with the sentence's reason and those of the filter's attributes its read names.</summary>
+        /// <summary>
+        /// An object as its detection event (the object itself when it has none), with the sentence's reason and those of the filter's attributes
+        /// it has: read from its stored rows, so an object described before results were kept on its event gives them too.
+        /// </summary>
         private SmartSearchItemModel ObjectItem(Owner owner, SmartSearchReasonModel? describes)
         {
-            string read = AppearanceIngest.EventIdOf(module.Id, owner.Id);
             var reasons = new List<SmartSearchReasonModel>();
             if (describes is not null)
             {
                 reasons.Add(describes);
             }
 
-            if (attributes.Length > 0 && _events.Find(read) is { } e)
+            if (attributes.Length > 0)
             {
+                double least = module.Tier2 is { } tier2
+                    ? Tier2.Tier2Enqueuer.LeastConfidence(tier2, services.GetRequiredService<SettingsStore>().Resolve(owner.CameraId).Settings)
+                    : StrengthWords.AttributeStrong;
+                SortedDictionary<string, (string Value, Enrichment Row)> chosen =
+                    AppearanceAttributes.Best(services.GetRequiredService<EnrichmentStore>().ForObject(owner.Id, module.Id), least, Vocabulary.Direction);
                 foreach (AttributeCondition attribute in attributes.DistinctBy(attribute => attribute.Attribute))
                 {
-                    if (AttributeCondition.ValueOf(e.Data, attribute.Attribute) is { } value
-                        && attributes.Any(each => each.Attribute == attribute.Attribute && each.Values.Contains(value, StringComparer.Ordinal))
-                        && AttributeCondition.ConfidenceOf(e.Data, attribute.Attribute) is { } confidence)
+                    if (chosen.TryGetValue(attribute.Attribute, out var held) && held.Row.Confidence is { } confidence
+                        && attributes.Any(each => each.Attribute == attribute.Attribute && each.Values.Contains(held.Value, StringComparer.Ordinal)))
                     {
-                        reasons.Add(new SmartSearchReasonModel(AttributeReason, Vocabulary.KeyOf(attribute.Attribute, value), Math.Round(confidence, 4), AttributeCondition.WordOf(confidence)));
+                        reasons.Add(new SmartSearchReasonModel(AttributeReason, Vocabulary.KeyOf(attribute.Attribute, held.Value), Math.Round(confidence, 4), AttributeCondition.WordOf(confidence)));
                     }
                 }
             }
 
             // The result is the object's own event: its label and its event's source and kind, as any result of that event reads.
-            string id = owner.EventId ?? read;
+            string id = owner.EventId ?? owner.Id;
             string? label = _objects.Find(owner.Id)?.Label;
             string? type = _events.Find(id) is { } detection ? $"{detection.Source}.{detection.Kind}" : null;
-            return new SmartSearchItemModel(EventItem, id, owner.CameraId, owner.From, owner.To, describes?.Score, reasons, label, type);
+            return new SmartSearchItemModel(EventItem, id, owner.CameraId, owner.From, owner.To, describes?.Score, reasons, label, type, owner.Id);
         }
     }
 }

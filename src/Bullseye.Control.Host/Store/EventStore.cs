@@ -226,7 +226,10 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
         using SqliteDataReader reader = command.ExecuteReader();
         while (reader.Read())
         {
-            kinds.Add((reader.GetString(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2)));
+            if (!RetiredEventKinds.Has(reader.GetString(0), reader.GetString(1)))
+            {
+                kinds.Add((reader.GetString(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2)));
+            }
         }
 
         return kinds;
@@ -293,6 +296,11 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
         if (query.Filter is { } filter && new FilterSql(command, "$f").Where(filter, "camera_id", "source", "kind", "o.event_id = events.id") is { Length: > 0 } filtered)
         {
             where.Add(filtered);
+        }
+
+        if (RetiredEventKinds.NotRetired("source", "kind") is { Length: > 0 } notRetired)
+        {
+            where.Add(notRetired);
         }
 
         string clause = where.Count == 0 ? string.Empty : "WHERE " + string.Join(" AND ", where) + ' ';

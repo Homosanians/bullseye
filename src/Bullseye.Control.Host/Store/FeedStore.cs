@@ -539,6 +539,11 @@ public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdi
             where.Add(status);
         }
 
+        if (RetiredEventKinds.NotRetired("events.source", "events.kind") is { Length: > 0 } notRetired)
+        {
+            where.Add(notRetired);
+        }
+
         Common(command, sql, where, query with { Cameras = null }, "events.id", "events.start_ms", "events.end_ms", "events.camera_id");
         Saved(command, where, query, "events.id", "events.weak");
         string filter = sql.Where(query.Filter, "events.camera_id", "events.source", "events.kind", "o.event_id = events.id");

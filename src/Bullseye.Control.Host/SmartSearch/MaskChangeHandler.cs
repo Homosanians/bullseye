@@ -22,7 +22,7 @@ public sealed record MaskChange(string CameraId, IReadOnlyList<string> Scenes, I
 /// <item>The camera's scenes made with other masks than its current ones (their <c>mask_revision</c>) go with their vectors, at every
 /// handling: a mask drawn, changed or removed alike, since a scene is one vector of the whole frame.</item>
 /// <item>The camera's objects that may hold what the change hides or reveals lose the module's vectors and attribute rows, and their
-/// appearance event is emptied (<see cref="AppearanceIngest.Clear"/>): those with any box overlapping the changed area at all, as the AI
+/// part of its event is removed (<see cref="AppearanceIngest.Clear"/>): those with any box overlapping the changed area at all, as the AI
 /// host lays boxes and masks (<see cref="MaskCover.Touches"/>), and those whose box at the best frame lies at least
 /// <see cref="MaskCover.SkipShare"/> under the masks now. The others keep theirs. <b>The changed area</b> is the masks added, moved or
 /// removed since the last handled change (<see cref="MaskChangeStore"/>; a camera never handled had none); when object answers were stored

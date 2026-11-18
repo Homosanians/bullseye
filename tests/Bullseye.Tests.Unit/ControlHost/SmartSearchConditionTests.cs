@@ -61,7 +61,7 @@ public sealed class SmartSearchConditionTests : IDisposable
         _jobs = new Tier2JobStore(_harness.Database, _harness.Time);
         ModuleRegistry registry = ModuleRegistry.Builtin();
         _enqueuer = new Tier2Enqueuer(registry.All, _jobs, enrichments, _objects, _settings, _harness.Time, _harness.Loggers);
-        _appearance = new AppearanceIngest(registry.Find(Module)!, enrichments, _objects, _harness.Events, _harness.Open, _settings, _harness.Time, _harness.Loggers);
+        _appearance = new AppearanceIngest(registry.Find(Module)!, enrichments, _objects, _harness.Open, _settings, _harness.Time, _harness.Loggers);
         _ingest = new AnalysisResultsIngest(_objects, _harness.Open, new BestFrameStore(_harness.Directory.Path, _harness.Loggers), new FakeAiHost(),
             "0123456789abcdef", _harness.Time, _harness.Loggers, settings: _settings)
         {
@@ -135,7 +135,8 @@ public sealed class SmartSearchConditionTests : IDisposable
         return vector;
     }
 
-    private static string AppearanceOf(string objectId) => AppearanceIngest.EventIdOf(Module, objectId);
+    /// <summary>The object's own event: what its description is told on.</summary>
+    private string AppearanceOf(string objectId) => _objects.Find(objectId)!.EventId!;
 
     private void Entered(string objectId, params string[] zones) => _harness.Database.Write((connection, transaction) =>
     {
@@ -181,7 +182,7 @@ public sealed class SmartSearchConditionTests : IDisposable
     private static FilterConditions Of(params FilterCondition[] all) => new(all);
 
     [Fact]
-    public void A_read_event_binds_label_and_zone_conditions_to_its_object_in_both_forms()
+    public void Label_zone_and_attribute_conditions_apply_to_one_event_in_both_forms()
     {
         (Tier2QueuedJob red, string person, string detection) = Confirmed();
         Answer(red, Top("red", 0.8));
@@ -190,13 +191,89 @@ public sealed class SmartSearchConditionTests : IDisposable
         Answer(outside, Top("red", 0.8));
         Entered(other, "z-yard");
 
-        // Person AND red top AND zone Gate: the read of the person in the Gate, and nothing of the one in the yard.
-        Assert.Equal([AppearanceOf(person)], Both(Of(new LabelCondition(Pick.Only(DetectorLabels.Person), null), new AttributeCondition("upper_color", ["red"]),
+        // Person AND red top AND zone Gate: the detection of the person in the Gate, and nothing of the one in the yard.
+        Assert.Equal([detection], Both(Of(new LabelCondition(Pick.Only(DetectorLabels.Person), null), new AttributeCondition("upper_color", ["red"]),
             new ZoneCondition(Pick.Only(ZonePick.ById("z-gate"))))));
-        // A car never binds a person's read.
+        // A person's description never makes a car.
         Assert.Empty(Both(Of(new LabelCondition(Pick.Only("vehicle"), null), new AttributeCondition("upper_color", ["red"]))));
-        // Without a condition on the read, a group never binds it: "a person in the Gate" is the detection, never its read as well.
+        // The same event without the description's condition.
         Assert.Equal([detection], Both(Of(new LabelCondition(Pick.Only(DetectorLabels.Person), null), new ZoneCondition(Pick.Only(ZonePick.ById("z-gate"))))));
+    }
+
+    [Fact]
+    public void An_object_described_before_events_were_enriched_is_found_by_its_stored_rows_in_both_forms()
+    {
+        (Tier2QueuedJob job, string person, string detection) = Confirmed();
+        Answer(job, new() { ["upper_color"] = new() { ["red"] = 0.8, ["blue"] = 0.6 }, ["lower_color"] = new() { ["black"] = 0.4 } });
+        _harness.Open.Enrich(detection, EnrichedEvents.Key, null);
+        Assert.DoesNotContain(_harness.Events.List(new EventQuery(null, null, null, null, null, null, 500)), e => e.Data.ContainsKey(EnrichedEvents.Key));
+        var stored = new EnrichmentStore(_harness.Database, _harness.Time);
+        FilterVectors withRows = new(Module, _texts, new VectorSearch(_harness.Database, Module, () => true), (_, _) => Bands)
+        {
+            StoredAttributes = id => AppearanceAttributes.Stored(stored.ForObject(id, Module)),
+            AttributeLeast = _ => 0.5,
+        };
+        FilterContext context = withRows.Over(new FilterContext([], TimeZoneInfo.Utc, [new FilterCamera(Camera, true, [])]));
+        string[] Found(FilterConditions conditions)
+        {
+            string[] inMemory = [.. _harness.Events.List(new EventQuery(null, null, null, null, null, null, 500))
+                .Where(e => conditions.Passes(FilterEvents.Read(e, _objects, null, _settings).Event, context)).Select(e => e.Id)];
+            using SqliteConnection connection = _harness.Database.Connect();
+            using SqliteCommand command = connection.CreateCommand();
+            var sql = new FilterSqlWriter();
+            command.CommandText = $"SELECT e.id FROM events e WHERE {conditions.Sql(sql, context)};";
+            FilterSqlFunctions.Bind(command, sql);
+            var byQuery = new List<string>();
+            using SqliteDataReader reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                byQuery.Add(reader.GetString(0));
+            }
+
+            Assert.Equal(inMemory, byQuery);
+            return inMemory;
+        }
+
+        // Its surest top at the bar is found; a less sure one, and one under the bar, are not.
+        Assert.Equal([detection], Found(Of(new AttributeCondition("upper_color", ["red"]))));
+        Assert.Empty(Found(Of(new AttributeCondition("upper_color", ["blue"]))));
+        Assert.Empty(Found(Of(new AttributeCondition("lower_color", ["black"]))));
+        Assert.Empty(Found(Of(new AttributeCondition("upper_color", ["red"], 0.9))));
+
+        // The rows are read by their keys, never by a scan of the objects or the enrichments.
+        using (SqliteConnection connection = _harness.Database.Connect())
+        using (SqliteCommand command = connection.CreateCommand())
+        {
+            var sql = new FilterSqlWriter();
+            command.CommandText = $"EXPLAIN QUERY PLAN SELECT e.id FROM events e WHERE {Of(new AttributeCondition("upper_color", ["red"])).Sql(sql, context)};";
+            FilterSqlFunctions.Bind(command, sql);
+            using SqliteDataReader plan = command.ExecuteReader();
+            while (plan.Read())
+            {
+                Assert.False(plan.GetString(3).StartsWith("SCAN fo", StringComparison.Ordinal), plan.GetString(3));
+            }
+        }
+
+        // What can alert never reads the rows: it waits for the enrichment.
+        Assert.False(Of(new AttributeCondition("upper_color", ["red"])).Passes(FilterEvents.Read(_harness.Events.Find(detection)!, _objects, null, _settings).Event, context with { Alerting = true }));
+    }
+
+    [Fact]
+    public void A_retired_appearance_event_passes_no_filter_in_either_form()
+    {
+        (_, string person, string detection) = Confirmed();
+        var old = new BoxEvent("000000000001aaaa", AnalysisSources.ServerAnalytics, "appearance", Camera, EventSeverity.Info, B, B.AddSeconds(5), "Smart search: seen",
+            new Dictionary<string, string> { [FilterEvent.ObjectKey] = person });
+        _harness.Events.Insert(old);
+        var filter = new Filter("f", "All", null, FilterVisibility.Public, null, Of(new CameraCondition(Pick.Only(Camera))), 1, null, B, B);
+
+        Assert.False(filter.Passes(new FilterEvent(old.Id, Camera, old.Source, old.Kind, old.StartUtc, [], old.Data), FilterReader.Admin, new FilterContext([], TimeZoneInfo.Utc)));
+        using SqliteConnection connection = _harness.Database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        var sql = new FilterSqlWriter();
+        command.CommandText = $"SELECT e.id FROM events e WHERE {filter.Sql(sql, FilterReader.Admin, new FilterContext([], TimeZoneInfo.Utc))};";
+        FilterSqlFunctions.Bind(command, sql);
+        Assert.Equal(detection, command.ExecuteScalar());
     }
 
     [Fact]
@@ -277,7 +354,7 @@ public sealed class SmartSearchConditionTests : IDisposable
     }
 
     [Fact]
-    public void Or_groups_inherit_the_binding_of_the_group_they_are_in()
+    public void Or_groups_read_the_one_event()
     {
         (Tier2QueuedJob red, string inGate, _) = Confirmed();
         Answer(red, new() { ["upper_color"] = new() { ["red"] = 0.8 }, ["lower_color"] = new() { ["blue"] = 0.7 } });
@@ -296,10 +373,9 @@ public sealed class SmartSearchConditionTests : IDisposable
         // person AND red top AND (zone Gate OR zone Door)
         Assert.Equal([AppearanceOf(inGate)], Both(Of(person, new AttributeCondition("upper_color", ["red"]),
             new AnyOfCondition([[new ZoneCondition(Pick.Only(ZonePick.ById("z-gate")))], [new ZoneCondition(Pick.Only(ZonePick.ById("z-door")))]]))));
-        // (person at the Door) OR (red top): the first group is the detection's alone; the person at the Door in blue has no read that passes.
+        // (person at the Door) OR (red top): the person at the Door passes by the first group, the one in red by the second, each as its one event.
         string[] passed = Both(Of(new AnyOfCondition([[person, new ZoneCondition(Pick.Only(ZonePick.ById("z-door")))], [new AttributeCondition("upper_color", ["red"])]])));
-        Assert.DoesNotContain(AppearanceOf(atDoor), passed);
-        Assert.Contains(AppearanceOf(inGate), passed);
+        Assert.Equal(new[] { AppearanceOf(inGate), AppearanceOf(atDoor), AppearanceOf(inYard) }.Order(StringComparer.Ordinal), passed);
     }
 
     [Fact]
@@ -335,7 +411,7 @@ public sealed class SmartSearchConditionTests : IDisposable
 
         Assert.Equal((ConditionCheck.Matched, "red", 0.85, StrengthWords.Strong), (lines[0].State, lines[0].Value, Math.Round(lines[0].Score!.Value, 3), lines[0].Word));
         Assert.Equal((ConditionCheck.NotMatched, "blue", 0.6, StrengthWords.Good), (lines[1].State, lines[1].Value, Math.Round(lines[1].Score!.Value, 3), lines[1].Word));
-        // The read's person stands for its objects: the label is matched, with the person's score.
+        // The event's own person: the label is matched, with the person's score.
         Assert.Equal(ConditionCheck.Matched, lines[2].State);
         Assert.NotNull(lines[2].Score);
     }
