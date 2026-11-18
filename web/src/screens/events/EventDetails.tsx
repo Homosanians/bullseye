@@ -78,10 +78,10 @@ export function EventDetails({
   const actions = <HitActions hit={hit} className={styles.eventsDetailsActions} />;
   if (!full) {
     return (
-      <>
+      <div className={styles.eventsDetails}>
         {read}
         {actions}
-      </>
+      </div>
     );
   }
   return (

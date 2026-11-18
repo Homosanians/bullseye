@@ -222,6 +222,8 @@ export function RankedResults({
       </div>
     );
   }
+  // Only here can a search by an example find more: the link already opens any time, with no filter.
+  const limitedToLabel = similar !== null && similar.label !== null && search.anyLabel !== true;
   return (
     <div className={styles.ranked}>
       {similar !== null && (
@@ -271,8 +273,22 @@ export function RankedResults({
             {similar === null ? t('search.none') : t('similar.none')}
           </p>
           <p className={searchStyles.stateText}>
-            {similar === null ? t('search.noneHint') : t('similar.noneHint')}
+            {similar === null
+              ? t('search.noneHint')
+              : limitedToLabel
+                ? t('similar.noneLabelHint')
+                : t('similar.noneHint')}
           </p>
+          {limitedToLabel && (
+            <Button
+              className={searchStyles.touch}
+              onClick={() => {
+                setAnyLabel(true);
+              }}
+            >
+              {t('similar.searchAllKinds')}
+            </Button>
+          )}
         </div>
       ) : (
         <ul className={view === 'grid' ? searchStyles.grid : searchStyles.rows}>

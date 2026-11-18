@@ -73,7 +73,10 @@ An event's details offer **Find similar** in their actions, a row of its own und
 - **Each result reads "Looks similar, strong 0.95"**, best first, in the same cards. Picture-to-picture scores have their own scale: the words come from the model's `imageScoreBands`, never a sentence's bands. What is answered is near the best match in the scope (`margin`) and above the model's `least`. The object itself is never a result and never sets the floor. The bands were measured with main-stream crops as the example, so those are used when the object has any (at most 8, the newest); rows of either stream are compared.
 - **An object that cannot be compared** (no vector, or only an older model's) keeps its chip and says why in one `Callout` `warning`, in words. One that is gone, or on a camera the user may not see, reads the same "no longer available"; a saved filter that is gone says so instead.
 
-**Don't:** put Find similar among what was read, or any action in `READ`; show it on an event it cannot answer for; answer other labels unless All kinds is on; list the event itself as its best match; reuse "Matches your words" or a sentence's bands for pictures; show "95%" alone; put the box's code (`no_vectors`) on screen.
+- **Nothing similar** says "Nothing looked similar enough". While the search keeps one label it says only that kind was compared and offers **Search all kinds**. It never suggests a longer time or fewer filters: the link already opens any time, with none.
+- **The actions row** gives every module's action a control's height, and `--size-touch` on a phone, one row gap under what was read, in the details and in the phone's sheet alike. A module draws a plain link or button and adds no size of its own.
+
+**Don't:** put Find similar among what was read, or any action in `READ`; size one module's action by hand; suggest a longer time on a search that already has any time; show it on an event it cannot answer for; answer other labels unless All kinds is on; list the event itself as its best match; reuse "Matches your words" or a sentence's bands for pictures; show "95%" alone; put the box's code (`no_vectors`) on screen.
 
 ## The player pane (E-R5)
 

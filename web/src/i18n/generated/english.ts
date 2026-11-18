@@ -1337,8 +1337,10 @@ export const english = {
         'The saved filter chosen is no longer available. Choose another to see similar events.',
       notComparable:
         '{why, select, no_vectors {This event has not been described by the current model yet, so nothing can be compared with it.} other_model {This event was described by a model no longer in use. Describe its footage again to compare it.} other {Similar events cannot be found with the current model.}}',
-      none: 'Nothing similar found',
-      noneHint: 'Try a longer time range or fewer filters.',
+      none: 'Nothing looked similar enough',
+      noneHint: 'No other event came close enough to this one to show.',
+      noneLabelHint: 'Only the same kind of object was compared.',
+      searchAllKinds: 'Search all kinds',
     },
   },
 } as const;
