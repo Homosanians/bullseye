@@ -58,11 +58,21 @@ export interface EventSearchState {
    */
   describe?: string;
   keep?: string[];
+  /**
+   * An object to find others like (`similar=`), ranked by a module's results in place of a
+   * sentence: an address with both is this search. Kept and asked like the sentence.
+   */
+  similar?: string;
 }
 
 /** The modules' part of a search: none asks nothing. */
-export const asksModules = (state: Pick<EventSearchState, 'text' | 'lists' | 'describe'>) =>
-  (state.text ?? '') !== '' || (state.lists ?? []).length > 0 || (state.describe ?? '') !== '';
+export const asksModules = (
+  state: Pick<EventSearchState, 'text' | 'lists' | 'describe' | 'similar'>,
+) =>
+  (state.text ?? '') !== '' ||
+  (state.lists ?? []).length > 0 ||
+  (state.describe ?? '') !== '' ||
+  (state.similar ?? '') !== '';
 
 /** A search without the modules' part. */
 export function withoutModules(state: EventSearchState): EventSearchState {
@@ -72,6 +82,7 @@ export function withoutModules(state: EventSearchState): EventSearchState {
   delete rest.lists;
   delete rest.describe;
   delete rest.keep;
+  delete rest.similar;
   return rest;
 }
 
@@ -95,6 +106,7 @@ export function moduleSearchOf(state: EventSearchState): ModuleSearch {
     ...(state.lists === undefined ? {} : { lists: state.lists }),
     ...(state.describe === undefined ? {} : { describe: state.describe }),
     ...(state.keep === undefined ? {} : { keep: state.keep }),
+    ...(state.similar === undefined ? {} : { similar: state.similar }),
   };
 }
 
@@ -110,6 +122,7 @@ export function withModuleSearch(state: EventSearchState, next: ModuleSearch): E
     ...(describe === '' || next.keep === undefined || next.keep.length === 0
       ? {}
       : { keep: [...next.keep] }),
+    ...(next.similar === undefined || next.similar === '' ? {} : { similar: next.similar }),
   };
 }
 
@@ -144,6 +157,8 @@ const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const MILLISECONDS = /^\d{1,15}$/;
+/** The longest object id the box takes. */
+const OBJECT_ID_MAX = 64;
 
 const isPreset = (value: string | null): value is RangePreset =>
   value !== null && (RANGE_PRESETS as readonly string[]).includes(value);
@@ -201,7 +216,9 @@ export function conditionsOf(
   if (text !== '' && params.get('near') === '1') events.near = true;
   const lists = unique(params.getAll('list'));
   if (lists.length > 0) events.lists = lists;
-  const describe = params.get('describe')?.trim() ?? '';
+  const similar = params.get('similar')?.trim() ?? '';
+  if (similar !== '' && similar.length <= OBJECT_ID_MAX) events.similar = similar;
+  const describe = events.similar === undefined ? (params.get('describe')?.trim() ?? '') : '';
   if (describe !== '') {
     events.describe = describe;
     const keep = unique(params.getAll('keep'));
@@ -263,6 +280,7 @@ export function writeConditions(
     query.set('describe', events.describe);
     for (const phrase of events.keep ?? []) query.append('keep', phrase);
   }
+  if (events.similar !== undefined && events.similar !== '') query.set('similar', events.similar);
 }
 
 /** The instants a preset means now, in `zone`: today and yesterday are days of the box. */

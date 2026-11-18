@@ -33,6 +33,8 @@ export interface ModuleSearch {
   describe?: string;
   /** Phrases of the sentence the user kept in it: words its module would otherwise lift into chips. */
   keep?: readonly string[];
+  /** An object to find others like, ranked by a module's results in place of a sentence. */
+  similar?: string;
 }
 
 export interface SearchFilterProps {

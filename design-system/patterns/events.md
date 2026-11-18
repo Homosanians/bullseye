@@ -64,6 +64,16 @@ A module's results take the list's place while it asks (`RANKED`, a module's `ra
 
 **Do:** "Person" on the card and "Top colour: red, strong 0.91" under it, its other reasons behind (i). **Don't:** a percentage alone ("91%"); "Exact match"; a weak match called "good" to fill the list; a reason in a code ("upper_color: red"); a middle dot between the word and the score; a score of 0 on a result nobody ranked; "Scene" twice on one card; "Bullseye detections" on a scene.
 
+### Find similar
+
+An event's details offer **Find similar**, a link under what Smart search read (`READ`, `place="details"`), while the object has an image vector of the model in use (`canFindSimilar`) and the module is on. It is hidden otherwise, never disabled.
+
+- **It opens the ranked results by that object** (`similar=<object id>`, so the address restores it; `POST smart-search/search` with `similarTo`). One `Chip` over the results says what it was, its camera and when ("Similar to Person, Gate, 18 Nov 10:00"); removing it ends the search. A sentence typed takes its place. Camera, time, type and filter conditions narrow the results as they do a sentence's.
+- **Each result reads "Looks similar, strong 0.95"**, best first, in the same cards. Picture-to-picture scores have their own scale: the words come from the model's `imageScoreBands`, never a sentence's bands. What is answered is near the best match in the scope (`margin`) and above the model's `least`. The object itself is never a result and never sets the floor.
+- **An object that cannot be compared** (no vector, or only an older model's) keeps its chip and says why in one `Callout` `warning`, in words. One that is gone, or on a camera the user may not see, reads the same "no longer available".
+
+**Don't:** show Find similar on an event it cannot answer for; list the event itself as its best match; reuse "Matches your words" or a sentence's bands for pictures; show "95%" alone; put the box's code (`no_vectors`) on screen.
+
 ## The player pane (E-R5)
 
 - **The selected result plays in the page**: `QuickPlayer` with `frame="pane"`, the same player as the dialog and the phone's sheet (`ClipPlayer`, [components.md](../components.md)): its clip window with the camera's pre- and post-roll round the whole event, played from the lead-in before it, the scrub bar with elapsed / length beside it, one playback row (play, frames, speed; sound and quality on the right), and in the pane's header previous and next (`[` `]`), the clip's download and "Open in timeline" (the camera at that moment): [components.md › Player controls](../components.md#player-controls), its Do and Don't on the page.

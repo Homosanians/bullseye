@@ -1,0 +1,75 @@
+using System.Text.Json.Nodes;
+
+namespace Bullseye.Control.Domain.SmartSearch;
+
+/// <summary>
+/// One embedding model's scores for comparing pictures with pictures ("Find similar"): the catalogue entry's <c>imageScoreBands</c>. A
+/// picture of the same scene scores far above any sentence (SigLIP 2: the median pair 0.79, a query's best 0.95), so a sentence's bands mean
+/// nothing here.
+/// </summary>
+/// <param name="Least">Under it nothing is answered, however near the query's best.</param>
+/// <param name="Margin">How far under the query's best a result may lie.</param>
+/// <param name="Good">From it a result reads "good"; under it, "possible".</param>
+/// <param name="Strong">From it a result reads "strong".</param>
+public sealed record ImageScoreBands(double Least, double Margin, double Good, double Strong)
+{
+    /// <summary>The words' scores, as a ranked result's word is read from them.</summary>
+    public ScoreBand Words => new(Good, Strong);
+
+    /// <summary>The bands of a catalogue entry; null when there are none or they are out of order (no result is then better than a guessed one).</summary>
+    public static ImageScoreBands? Parse(JsonNode? node)
+    {
+        if (node is not JsonObject bands || Number(bands["least"]) is not { } least || Number(bands["margin"]) is not { } margin
+            || Number(bands["good"]) is not { } good || Number(bands["strong"]) is not { } strong
+            || margin <= 0 || least > good || good > strong)
+        {
+            return null;
+        }
+
+        return new ImageScoreBands(least, margin, good, strong);
+    }
+
+    private static double? Number(JsonNode? node) =>
+        node is JsonValue value && value.TryGetValue(out double number) && double.IsFinite(number) ? number : null;
+}
+
+/// <summary>
+/// What a search by an example is ranked from: objects only (a crop's score against a whole picture was not measured), and never the example
+/// itself. It is dropped here, before anything is held, so it neither answers nor counts as the best the floor is read from.
+/// </summary>
+public sealed class ExampleSink(IScoreSink inner, string example, string objectKind) : IScoreSink
+{
+    public void Offer(string ownerKind, string ownerId, string cameraId, float score, long atMs)
+    {
+        if (ownerKind == objectKind && !string.Equals(ownerId, example, StringComparison.Ordinal))
+        {
+            inner.Offer(ownerKind, ownerId, cameraId, score, atMs);
+        }
+    }
+}
+
+/// <summary>
+/// Which results a search by an example answers: those within <see cref="ImageScoreBands.Margin"/> of the best in the cameras and time asked,
+/// and at least <see cref="ImageScoreBands.Least"/>. The best is taken before the other conditions, so a filter only narrows.
+/// <para>
+/// Measured on the owner's box (2026-11-18, SigLIP 2, 2,049 objects, 400 sources, each owner by its best pair of crops). Scores are compressed
+/// and how high a source's best lies varies, so a fixed score alone is the weaker floor: at 0.90 it keeps 87% of the same label, near the best
+/// (with the page's 50) it keeps 94%; the least only stops a scope with nothing alike from answering its nearest.
+/// </para>
+/// </summary>
+public static class ExampleFloor
+{
+    /// <summary>The results answered, best first.</summary>
+    public static IReadOnlyList<RankedOwner> Keep(KindAnswer answer, ImageScoreBands bands)
+    {
+        ArgumentNullException.ThrowIfNull(answer);
+        ArgumentNullException.ThrowIfNull(bands);
+        if (answer.Top.Count == 0)
+        {
+            return [];
+        }
+
+        double floor = Math.Max(bands.Least, answer.Top[0].Score - bands.Margin);
+        return [.. answer.Best.Where(owner => owner.Score >= floor)];
+    }
+}

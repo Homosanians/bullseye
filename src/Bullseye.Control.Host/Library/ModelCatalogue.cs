@@ -99,6 +99,20 @@ public sealed class ModelCatalogue
     }
 
     /// <summary>
+    /// The scores for comparing pictures of one embedding model with each other ("Find similar"): those of the entry whose <c>embedModel</c> and
+    /// <c>version</c> are the vectors' own and which carries <c>imageScoreBands</c>. Null when no entry has them.
+    /// </summary>
+    public Domain.SmartSearch.ImageScoreBands? ImageScoreBands(string embedModel, string version)
+    {
+        ArgumentNullException.ThrowIfNull(embedModel);
+        ArgumentNullException.ThrowIfNull(version);
+        return Models
+            .Where(model => model.Version == version && Text(model.Entry, "embedModel") == embedModel)
+            .Select(model => Domain.SmartSearch.ImageScoreBands.Parse(model.Entry["imageScoreBands"]))
+            .FirstOrDefault(bands => bands is not null);
+    }
+
+    /// <summary>
     /// The embedding models a sentence can be read with (1g D11): each entry of the text task (<see cref="Domain.Modules.ModuleContributions.TextModelTask"/>)
     /// by its <c>embedModel</c> (the name the worker is asked for, and the vectors' own) and its version, in the catalogue's order.
     /// </summary>

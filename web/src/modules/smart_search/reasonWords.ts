@@ -26,6 +26,7 @@ export function reasonWords(t: SmartSearchT, reason: SmartSearchReason): string 
   const strength = strengthWord(t, reason.word);
   const score = scoreText(reason.score);
   if (reason.kind === 'describes') return t('search.reasonDescribes', { strength, score });
+  if (reason.kind === 'similar') return t('search.reasonSimilar', { strength, score });
   const at = reason.label.indexOf(':');
   const attribute = at <= 0 ? null : reason.label.slice(0, at);
   const name = attribute === null ? null : attributeName(t, attribute);

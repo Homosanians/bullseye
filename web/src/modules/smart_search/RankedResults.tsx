@@ -1,6 +1,7 @@
 import { Search as SearchIcon } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ApiError } from '../../api/client';
 import { useApi } from '../../api/context';
 import type { SmartSearchAnswer, SmartSearchChip, SmartSearchRequest } from '../../api/types';
 import { Button } from '../../components/Button';
@@ -19,6 +20,7 @@ import type { RankedResultsProps } from '../searchFilters';
 import { ReasonLine } from './ReasonLine';
 import { durationWords } from '../../screens/search/searchWords';
 import { SceneCard, useSceneWhat } from './SceneCard';
+import { SimilarChip } from './SimilarChip';
 import { hitOfItem, isRanked } from './reasonWords';
 import styles from './smart_search.module.css';
 
@@ -54,10 +56,16 @@ export function RankedResults({
 }: RankedResultsProps) {
   const { t } = useTranslation('smart_search');
   const api = useApi();
+  const similarTo = search.similar ?? '';
   const request = useMemo<SmartSearchRequest>(
     () => ({
-      ...((search.describe ?? '') === '' ? {} : { text: search.describe }),
-      ...((search.keep ?? []).length === 0 ? {} : { keep: [...(search.keep ?? [])] }),
+      // An object searched by takes the sentence's place: the box takes one or the other.
+      ...(similarTo !== ''
+        ? { similarTo }
+        : {
+            ...((search.describe ?? '') === '' ? {} : { text: search.describe }),
+            ...((search.keep ?? []).length === 0 ? {} : { keep: [...(search.keep ?? [])] }),
+          }),
       ...(query.from === undefined ? {} : { from: query.from }),
       to: query.to,
       ...(query.cameras.length === 0 ? {} : { cameras: [...query.cameras] }),
@@ -65,7 +73,7 @@ export function RankedResults({
       ...(query.filter === undefined ? {} : { filter: query.filter }),
       limit: LIMIT,
     }),
-    [search.describe, search.keep, query],
+    [search.describe, search.keep, similarTo, query],
   );
   const key = JSON.stringify(request);
   const [attempt, setAttempt] = useState(0);
@@ -113,6 +121,30 @@ export function RankedResults({
     onSearchChange({ ...search, keep: [...(search.keep ?? []), chip.phrase] });
   };
 
+  const stopSimilar = () => {
+    const rest = { ...search };
+    delete rest.similar;
+    onSearchChange(rest);
+  };
+
+  // The object searched by is gone, or on a camera the user may not see: the box says the same of both.
+  if (
+    similarTo !== '' &&
+    read.state === 'failed' &&
+    read.key === key &&
+    read.error instanceof ApiError &&
+    read.error.status === 404
+  ) {
+    return (
+      <div className={styles.ranked}>
+        <SimilarChip source={null} cameraName={cameraName} onRemove={stopSimilar} />
+        <div role="status">
+          <Callout tone="warning">{t('similar.gone')}</Callout>
+        </div>
+      </div>
+    );
+  }
+
   if (read.state === 'failed' && read.key === key) {
     return (
       <div className={searchStyles.state}>
@@ -146,8 +178,24 @@ export function RankedResults({
   );
   const chips = answer.chips ?? [];
   const ranked = answer.textNotRead === null && answer.items.some(isRanked);
+  const similar = answer.similar ?? null;
+  if (similar !== null && similar.notComparable !== null) {
+    return (
+      <div className={styles.ranked}>
+        <SimilarChip source={similar} cameraName={cameraName} onRemove={stopSimilar} />
+        <div role="status">
+          <Callout tone="warning">
+            {t('similar.notComparable', { why: similar.notComparable })}
+          </Callout>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className={styles.ranked}>
+      {similar !== null && (
+        <SimilarChip source={similar} cameraName={cameraName} onRemove={stopSimilar} />
+      )}
       {chips.length > 0 && (
         <ul className={styles.rankedChips} aria-label={t('search.chips')}>
           {chips.map((chip) => (
@@ -182,8 +230,12 @@ export function RankedResults({
       {answer.items.length === 0 ? (
         <div className={searchStyles.state}>
           <Icon icon={SearchIcon} className={searchStyles.stateIcon} />
-          <p className={searchStyles.stateTitle}>{t('search.none')}</p>
-          <p className={searchStyles.stateText}>{t('search.noneHint')}</p>
+          <p className={searchStyles.stateTitle}>
+            {similar === null ? t('search.none') : t('similar.none')}
+          </p>
+          <p className={searchStyles.stateText}>
+            {similar === null ? t('search.noneHint') : t('similar.noneHint')}
+          </p>
         </div>
       ) : (
         <ul className={view === 'grid' ? searchStyles.grid : searchStyles.rows}>

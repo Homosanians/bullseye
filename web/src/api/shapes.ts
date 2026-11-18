@@ -268,6 +268,7 @@ import {
   SMART_SEARCH_REASON_WORDS,
   SMART_SEARCH_SCENE_TRIGGERS,
   SMART_SEARCH_TEXT_NOT_READ,
+  SMART_SEARCH_NOT_COMPARABLE,
   SMART_SEARCH_WORDS,
   type SmartSearchAnswer,
   type SmartSearchAttribute,
@@ -3134,6 +3135,17 @@ const isSmartSearchItem = (value: unknown): value is SmartSearchItem =>
   (value.type === undefined || value.type === null || isString(value.type)) &&
   (value.objectId === undefined || value.objectId === null || isString(value.objectId));
 
+const isSmartSearchSimilar = (value: unknown): boolean =>
+  isRecord(value) &&
+  isString(value.objectId) &&
+  (value.eventId === null || isString(value.eventId)) &&
+  isString(value.cameraId) &&
+  isIso(value.from) &&
+  isIso(value.to) &&
+  (value.label === null || isString(value.label)) &&
+  (value.type === null || isString(value.type)) &&
+  (value.notComparable === null || isOneOf(SMART_SEARCH_NOT_COMPARABLE, value.notComparable));
+
 export const isSmartSearchAnswer = (value: unknown): value is SmartSearchAnswer =>
   isRecord(value) &&
   Array.isArray(value.items) &&
@@ -3148,6 +3160,7 @@ export const isSmartSearchAnswer = (value: unknown): value is SmartSearchAnswer 
       isOneOf(SMART_SEARCH_NOT_SEARCHED, one.why),
   ) &&
   (value.textNotRead === null || isOneOf(SMART_SEARCH_TEXT_NOT_READ, value.textNotRead)) &&
+  (value.similar === undefined || isSmartSearchSimilar(value.similar)) &&
   (value.chips === undefined ||
     (Array.isArray(value.chips) &&
       value.chips.every(
@@ -3176,7 +3189,8 @@ export const isSmartSearchObject = (value: unknown): value is SmartSearchObject 
   (value.vector === null ||
     (isRecord(value.vector) &&
       isString(value.vector.model) &&
-      isString(value.vector.modelVersion)));
+      isString(value.vector.modelVersion))) &&
+  (value.canFindSimilar === undefined || typeof value.canFindSimilar === 'boolean');
 
 export const isSmartSearchScene = (value: unknown): value is SmartSearchScene =>
   isRecord(value) &&
