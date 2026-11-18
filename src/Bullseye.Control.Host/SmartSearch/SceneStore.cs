@@ -146,6 +146,21 @@ public sealed class SceneStore(LogDatabase database, TimeProvider time, string m
         return reader.Read() ? Read(reader) : null;
     }
 
+    /// <summary>Whether a scene of the camera starting in [from, to) was read from the main stream (a vector that does not say was).</summary>
+    public bool HasMainSceneIn(string cameraId, DateTimeOffset from, DateTimeOffset to)
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT EXISTS (SELECT 1 FROM smart_search_scenes s JOIN embeddings e ON e.owner_kind = 'scene' AND e.owner_id = s.id
+                WHERE s.camera_id = $camera AND s.from_ms >= $from AND s.from_ms < $to AND coalesce(e.stream, 'main') <> 'sub');
+            """;
+        command.Parameters.AddWithValue("$camera", cameraId);
+        command.Parameters.AddWithValue("$from", from.ToUnixTimeMilliseconds());
+        command.Parameters.AddWithValue("$to", to.ToUnixTimeMilliseconds());
+        return Convert.ToInt64(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) == 1;
+    }
+
     /// <summary>The spans (start and end, in ms) of the camera's scenes of the model and version that meet the range, by start.</summary>
     public IReadOnlyList<(long From, long To)> SpansOf(string cameraId, string model, string modelVersion, DateTimeOffset from, DateTimeOffset to)
     {

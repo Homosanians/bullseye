@@ -225,13 +225,16 @@ public sealed class CatchUpSweep : BackgroundService
             return;
         }
 
+        bool first = true;
         try
         {
             while (!stoppingToken.IsCancellationRequested)
             {
                 try
                 {
-                    await PassAsync(stoppingToken).ConfigureAwait(false);
+                    // The first look after a start covers every camera's whole reach: the summary may be from before it.
+                    await (first ? ScanNowAsync(stoppingToken) : PassAsync(stoppingToken)).ConfigureAwait(false);
+                    first = false;
                 }
                 catch (Exception error) when (error is SqliteException or IOException)
                 {

@@ -210,10 +210,11 @@ public sealed class EnrichmentStore(LogDatabase database, TimeProvider time, IEn
     /// one transaction (1g Task 6): added, a row or vector already there left as it is (a job tried again), or with
     /// <paramref name="replace"/> (a re-index) the object's rows and vectors of the module and those kinds replaced, none kept when the
     /// answer has none. False when the object is gone, checked in the same transaction: nothing is written. Rows with crops are not
-    /// taken: their files are the caller's.
+    /// taken: their files are the caller's. With <paramref name="replaceSubVectors"/> only the object's vectors read from the sub stream go first:
+    /// what an answer read from that stream may take the place of.
     /// </summary>
     public bool WriteAnswer(string objectId, string module, string kind, IReadOnlyList<Enrichment> rows, string vectorKind, IReadOnlyList<Embedding> vectors,
-        bool replace)
+        bool replace, bool replaceSubVectors = false)
     {
         ArgumentNullException.ThrowIfNull(objectId);
         ArgumentNullException.ThrowIfNull(module);
@@ -251,6 +252,17 @@ public sealed class EnrichmentStore(LogDatabase database, TimeProvider time, IEn
                 delete.Parameters.AddWithValue("$object", objectId);
                 delete.Parameters.AddWithValue("$module", module);
                 delete.Parameters.AddWithValue("$kind", kind);
+                delete.Parameters.AddWithValue("$vectorKind", vectorKind);
+                delete.ExecuteNonQuery();
+            }
+
+            if (replaceSubVectors)
+            {
+                using SqliteCommand delete = connection.CreateCommand();
+                delete.Transaction = transaction;
+                delete.CommandText = "DELETE FROM embeddings WHERE owner_kind = 'object' AND owner_id = $object AND kind = $vectorKind AND module = $module AND stream = 'sub';";
+                delete.Parameters.AddWithValue("$object", objectId);
+                delete.Parameters.AddWithValue("$module", module);
                 delete.Parameters.AddWithValue("$vectorKind", vectorKind);
                 delete.ExecuteNonQuery();
             }
