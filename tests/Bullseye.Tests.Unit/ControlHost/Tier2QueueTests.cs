@@ -696,6 +696,28 @@ public sealed class Tier2QueueTests : IDisposable
     }
 
     [Fact]
+    public async Task An_alert_goes_beside_a_background_job_where_the_worker_has_a_place_for_it()
+    {
+        _runner.Reply = job => new Tier2Reply { JobId = job.JobId, State = "done", WallSeconds = 0.1, ParallelJobs = 1, MostJobs = 2 };
+        Enqueue(Tier2Classes.Detection);
+        await PassAsync();
+        _runner.Started.Clear();
+
+        _runner.Hold = true;
+        Enqueue(Tier2Classes.Catchup, camera: "gate");
+        await _dispatcher.PassAsync(CancellationToken.None);
+        await WaitForStartedAsync(1);
+        Enqueue(Tier2Classes.Alert, camera: "yard");
+        Enqueue(Tier2Classes.Catchup, camera: "door");
+        await _dispatcher.PassAsync(CancellationToken.None);
+        await WaitForStartedAsync(2);
+
+        Assert.Equal([Tier2Classes.Catchup, Tier2Classes.Alert], _runner.Started.Select(job => job.Klass));
+        _runner.Release();
+        await _dispatcher.IdleAsync();
+    }
+
+    [Fact]
     public async Task The_next_job_starts_when_one_ends_not_at_the_next_tick()
     {
         // The pace never moves, so nothing but a job's end can start another.

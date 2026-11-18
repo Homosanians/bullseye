@@ -326,13 +326,26 @@ public static class AiComposition
                 services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Ai.Host.Tier2"),
                 services.GetRequiredService<Tier2.Tier2Metrics>())
             {
-                JobThreads = () => new Tier2.Tier2JobThread(),
+                JobThreads = JobThreads(services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Ai.Host.Tier2")),
                 Capacity = new Tier2.Tier2Capacity(
                     () => services.GetService<AnalysisRuntime>()?.ShedFramesTotal ?? 0,
                     new Bullseye.Diagnostics.CpuMeter(services.GetRequiredService<TimeProvider>()) is var meter ? () => meter.Read().System : () => null,
                     Environment.ProcessorCount,
                     services.GetRequiredService<TimeProvider>()),
             };
+        });
+    }
+
+    /// <summary>Makes the jobs' low-priority threads; a system that refuses to lower one is logged once.</summary>
+    private static Func<Tier2.Tier2JobThread> JobThreads(ILogger logger)
+    {
+        int said = 0;
+        return () => new Tier2.Tier2JobThread(() =>
+        {
+            if (Interlocked.Exchange(ref said, 1) == 0)
+            {
+                AiLog.Tier2NotLowered(logger);
+            }
         });
     }
 

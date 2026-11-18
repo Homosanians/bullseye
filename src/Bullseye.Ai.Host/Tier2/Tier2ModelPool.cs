@@ -24,6 +24,9 @@ public sealed record Tier2Limits
     /// </summary>
     public TimeSpan SlowJobBound { get; init; } = TimeSpan.FromSeconds(90);
 
+    /// <summary>The longest a job waits for its module's models to load, which no job limit counts: a load below the detector is slow, not stuck.</summary>
+    public TimeSpan LoadBound { get; init; } = TimeSpan.FromMinutes(5);
+
     /// <summary>A project decision (2026-11-08): this many failures of a module in a row cut it off (its circuit breaker opens).</summary>
     public int BreakerFailures { get; init; } = 3;
 
@@ -297,9 +300,28 @@ public sealed class Tier2ModelPool : IDisposable
     }
 
     /// <summary>
-    /// Takes one of the module's slots for one job: up to <paramref name="allowed"/> run at once, never more than its family's
-    /// <see cref="ITier2Family.ConcurrentJobs"/>, all on one copy of its models. Null with the reason when it cannot run one now:
-    /// <c>busy</c> (they are taken) or <c>module_failed</c> (cut off). Past the breaker's time one job is let through to try it again.
+    /// The most jobs of the module that may run at once: its family's <see cref="ITier2Family.ConcurrentJobs"/> once its models are known to
+    /// run on the CPU runtime, where concurrent runs were measured; one before that and on any other device.
+    /// </summary>
+    public int LimitOf(string module)
+    {
+        if (!_slots.TryGetValue(module, out Slot? slot))
+        {
+            return 1;
+        }
+
+        lock (slot)
+        {
+            return Limit(slot);
+        }
+    }
+
+    private static int Limit(Slot slot) => slot.Device is "cpu" or "fake" ? Math.Max(1, slot.Family.ConcurrentJobs) : 1;
+
+    /// <summary>
+    /// Takes one of the module's slots for one job: up to <paramref name="allowed"/> run at once, never more than <see cref="LimitOf"/>, all
+    /// on one copy of its models. Null with the reason when it cannot run one now: <c>busy</c> (they are taken, or its models are to be
+    /// dropped and the jobs on them must end first) or <c>module_failed</c> (cut off). Past the breaker's time one job is let through to try it again.
     /// </summary>
     public (Lease? Lease, string Reason) TryTake(string module, int allowed = 1)
     {
@@ -316,7 +338,7 @@ public sealed class Tier2ModelPool : IDisposable
                 return (null, Tier2Reasons.ModuleFailed);
             }
 
-            if (slot.Running >= Math.Clamp(allowed, 1, Math.Max(1, slot.Family.ConcurrentJobs)))
+            if (slot.Stale || slot.Running >= Math.Clamp(allowed, 1, Limit(slot)))
             {
                 return (null, Tier2Reasons.Busy);
             }

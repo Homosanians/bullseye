@@ -113,16 +113,18 @@ public sealed class Tier2PriorityTests : IDisposable
     {
         using var hold = new ManualResetEventSlim();
         using var two = new CountdownEvent(2);
+        using var started = new ManualResetEventSlim();
         var family = new FakeTier2Family("plates") { ConcurrentJobs = 3 };
         family.OnRun = _ =>
         {
+            started.Set();
             two.Signal();
             hold.Wait(TimeSpan.FromSeconds(10));
         };
         Tier2Executor executor = Executor(family, jobThreads: true);
 
         Task<Tier2Reply> first = executor.RunAsync(Job("a"), default);
-        Assert.True(SpinWait.SpinUntil(() => executor.Pool.RunningOf("plates") == 1, TimeSpan.FromSeconds(5)));
+        Assert.True(started.Wait(TimeSpan.FromSeconds(5))); // its models are loaded, and known to run on the CPU
         Task<Tier2Reply> second = executor.RunAsync(Job("b"), default);
         Assert.True(two.Wait(TimeSpan.FromSeconds(10)));
         hold.Set();
@@ -189,13 +191,142 @@ public sealed class Tier2PriorityTests : IDisposable
     }
 
     [Fact]
+    public async Task A_slow_model_load_is_not_a_stuck_job()
+    {
+        using var hold = new ManualResetEventSlim();
+        using var loading = new ManualResetEventSlim();
+        var family = new FakeTier2Family("plates")
+        {
+            OnLoad = () =>
+            {
+                loading.Set();
+                hold.Wait(TimeSpan.FromSeconds(20));
+            },
+        };
+        Tier2Executor executor = Executor(family, jobThreads: true);
+
+        Task<Tier2Reply> reply = executor.RunAsync(Job("a"), default);
+        Assert.True(loading.Wait(TimeSpan.FromSeconds(10)));
+        await Task.Delay(100);
+        _time.Advance(new Tier2Limits().JobBound * 2);
+        await Task.Delay(200);
+        Assert.False(reply.IsCompleted);
+        hold.Set();
+
+        Assert.Equal(Tier2States.Done, (await reply.WaitAsync(TimeSpan.FromSeconds(10))).State);
+        Assert.Equal(0, executor.Pool.Status().Single().StuckSinceUnixMs);
+    }
+
+    [Fact]
+    public async Task A_job_out_of_time_cuts_its_module_off_only_if_it_never_comes_back()
+    {
+        using var hold = new ManualResetEventSlim();
+        using var started = new ManualResetEventSlim();
+        var family = new FakeTier2Family("plates");
+        family.OnRun = _ =>
+        {
+            started.Set();
+            hold.Wait(TimeSpan.FromSeconds(20));
+        };
+        Tier2Executor executor = Executor(family, jobThreads: true);
+        Task<Tier2Reply> reply = executor.RunAsync(Job("a"), default);
+        Assert.True(started.Wait(TimeSpan.FromSeconds(10)));
+        await Task.Delay(100);
+
+        // The first bound saw it get as far as the models; the second saw nothing more.
+        _time.Advance(new Tier2Limits().JobBound);
+        await Task.Delay(200);
+        _time.Advance(new Tier2Limits().JobBound);
+        Assert.Equal(Tier2Reasons.Timeout, (await reply.WaitAsync(TimeSpan.FromSeconds(10))).Reason);
+        Assert.Equal(0, executor.Pool.Status().Single().StuckSinceUnixMs);
+
+        await Task.Delay(100);
+        _time.Advance(new Tier2Limits().SlowJobBound);
+        Assert.True(SpinWait.SpinUntil(() => executor.Pool.Status().Single().StuckSinceUnixMs != 0, TimeSpan.FromSeconds(10)));
+        hold.Set();
+    }
+
+    [Fact]
+    public void No_new_job_starts_on_models_that_are_to_be_dropped()
+    {
+        var family = new FakeTier2Family("plates") { ConcurrentJobs = 2 };
+        Tier2ModelPool pool = Pool(family);
+        Tier2ModelPool.Lease one = pool.TryTake("plates", 2).Lease!;
+        one.Models(default);
+        Tier2ModelPool.Lease two = pool.TryTake("plates", 2).Lease!;
+        pool.ModelsChanged();
+
+        Assert.Equal(Tier2Reasons.Busy, pool.TryTake("plates", 2).Reason);
+        one.Dispose();
+        Assert.Equal(Tier2Reasons.Busy, pool.TryTake("plates", 2).Reason);
+        two.Dispose();
+
+        Assert.Equal(1, family.Unloads);
+        pool.TryTake("plates", 2).Lease!.Dispose();
+    }
+
+    [Fact]
+    public void Models_on_another_device_run_one_job_at_a_time()
+    {
+        var family = new FakeTier2Family("plates") { ConcurrentJobs = 3, Device = "openvino-gpu" };
+        Tier2ModelPool pool = Pool(family);
+        using Tier2ModelPool.Lease one = pool.TryTake("plates", 3).Lease!;
+        one.Models(default);
+
+        Assert.Equal(1, pool.LimitOf("plates"));
+        Assert.Null(pool.TryTake("plates", 3).Lease);
+    }
+
+    [Fact]
+    public async Task A_live_job_goes_beside_a_background_job_when_the_detector_holds_the_box_to_one()
+    {
+        using var hold = new ManualResetEventSlim();
+        using var two = new CountdownEvent(2);
+        using var started = new ManualResetEventSlim();
+        var family = new FakeTier2Family("plates") { ConcurrentJobs = 2 };
+        family.OnRun = _ =>
+        {
+            started.Set();
+            two.Signal();
+            hold.Wait(TimeSpan.FromSeconds(10));
+        };
+        Tier2Executor executor = Executor(family, jobThreads: true);
+        _busyPercent = 100;
+        Tier2Job background = Job("a");
+        background.Klass = "catchup";
+        Task<Tier2Reply> first = executor.RunAsync(background, default);
+        Assert.True(started.Wait(TimeSpan.FromSeconds(10)));
+        Tier2Job alert = Job("b");
+        alert.Klass = "alert";
+
+        Task<Tier2Reply> second = executor.RunAsync(alert, default);
+
+        Assert.True(two.Wait(TimeSpan.FromSeconds(10)));
+        hold.Set();
+        Assert.Equal(Tier2States.Done, (await second).State);
+        await first;
+    }
+
+    [Fact]
+    public async Task A_thread_the_system_lowered_says_nothing()
+    {
+        int said = 0;
+        using (var thread = new Tier2JobThread(() => Interlocked.Increment(ref said)))
+        {
+            await thread.RunAsync(() => { }, default);
+        }
+
+        Assert.Equal(0, said);
+    }
+
+    [Fact]
     public void Models_that_failed_are_dropped_only_when_the_last_job_on_them_ends()
     {
         var family = new FakeTier2Family("plates") { ConcurrentJobs = 2 };
         Tier2ModelPool pool = Pool(family);
         Tier2ModelPool.Lease one = pool.TryTake("plates", 2).Lease!;
-        Tier2ModelPool.Lease two = pool.TryTake("plates", 2).Lease!;
         one.Models(default);
+        Tier2ModelPool.Lease two = pool.TryTake("plates", 2).Lease!;
 
         one.Failed(restart: true);
         one.Dispose();

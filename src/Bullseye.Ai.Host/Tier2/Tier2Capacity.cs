@@ -7,7 +7,8 @@ namespace Bullseye.Ai.Host.Tier2;
 /// Puts the calling thread below the detector, for good. The AI host runs at nice 10 as a whole, the detector's thread with it; a tier-2
 /// thread goes to nice 19 on Linux and to the lowest priority elsewhere. .NET's <see cref="Thread.Priority"/> does nothing on Linux, and a
 /// Linux thread cannot come back up without a capability, so only a thread of its own is ever lowered, never a pool thread.
-/// Threads it starts afterwards (a decoder's, a model runtime's) inherit it.
+/// Threads it starts afterwards inherit it on Linux. Measured for the CPU runtime, whose work runs on the calling thread; an accelerator's own
+/// driver threads are not known to follow it.
 /// </summary>
 public static class BackgroundPriority
 {
@@ -55,9 +56,12 @@ public static class BackgroundPriority
 public sealed class Tier2JobThread : IDisposable
 {
     private readonly BlockingCollection<Action> _work = [];
+    private readonly Action? _notLowered;
 
-    public Tier2JobThread()
+    /// <param name="notLowered">Told, on the thread, when the system refused to lower it.</param>
+    public Tier2JobThread(Action? notLowered = null)
     {
+        _notLowered = notLowered;
         var thread = new Thread(Run) { IsBackground = true, Name = "tier2-job" };
         thread.Start();
     }
@@ -95,7 +99,11 @@ public sealed class Tier2JobThread : IDisposable
 
     private void Run()
     {
-        BackgroundPriority.LowerCurrentThread();
+        if (!BackgroundPriority.LowerCurrentThread())
+        {
+            _notLowered?.Invoke();
+        }
+
         foreach (Action piece in _work.GetConsumingEnumerable())
         {
             piece();

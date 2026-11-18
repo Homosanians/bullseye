@@ -120,8 +120,9 @@ public sealed class Tier2Dispatcher : BackgroundService
     private long _withoutPath;
     private readonly Tier2Budget _budget = new();
     private readonly Lock _gate = new();
-    private readonly Dictionary<string, (string Module, string Camera, Task Run)> _inFlight = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (string Module, string Camera, string Klass, Task Run)> _inFlight = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _parallel = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> _most = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (DateTimeOffset Live, DateTimeOffset Background)> _spacing = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _ended = new(0, 1);
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _notAllowed = new(StringComparer.Ordinal);
@@ -240,10 +241,11 @@ public sealed class Tier2Dispatcher : BackgroundService
         }
 
         var running = new Dictionary<string, int>(StringComparer.Ordinal);
+        var background = new Dictionary<string, int>(StringComparer.Ordinal);
         var cameras = new HashSet<(string Module, string Camera)>();
         lock (_gate)
         {
-            foreach ((string id, (string module, string camera, Task run)) in _inFlight.ToArray())
+            foreach ((string id, (string module, string camera, string klass, Task run)) in _inFlight.ToArray())
             {
                 if (run.IsCompleted)
                 {
@@ -252,6 +254,7 @@ public sealed class Tier2Dispatcher : BackgroundService
                 }
 
                 running[module] = running.GetValueOrDefault(module) + 1;
+                background[module] = background.GetValueOrDefault(module) + (IsLive(klass) ? 0 : 1);
                 cameras.Add((module, camera));
             }
         }
@@ -262,12 +265,19 @@ public sealed class Tier2Dispatcher : BackgroundService
             Tier2Pick? pick;
             lock (_gate)
             {
+                // Live work first, which may go beside background work where the worker has a place; then the rest.
+                HashSet<string> fullForLive = [.. running.Where(each => !RoomForLive(each.Key, each.Value, background.GetValueOrDefault(each.Key))).Select(each => each.Key)];
                 HashSet<string> full = [.. running.Where(each => each.Value >= ParallelOf(each.Key)).Select(each => each.Key)];
                 pick = Tier2Scheduler.Next(
-                    left.Where(job => MayStart(job, running.GetValueOrDefault(job.Module), now)),
-                    full,
+                    left.Where(job => IsLive(job.Klass) && MayStart(job, running.GetValueOrDefault(job.Module), now)),
+                    fullForLive,
                     job => _budget.Allow(job.Klass, job.CameraId, now, cached),
-                    module => _budget.ModuleUsedInHour(now, module));
+                    module => _budget.ModuleUsedInHour(now, module))
+                    ?? Tier2Scheduler.Next(
+                        left.Where(job => !IsLive(job.Klass) && MayStart(job, running.GetValueOrDefault(job.Module), now)),
+                        full,
+                        job => _budget.Allow(job.Klass, job.CameraId, now, cached),
+                        module => _budget.ModuleUsedInHour(now, module));
             }
 
             if (pick is not { } chosen)
@@ -276,21 +286,32 @@ public sealed class Tier2Dispatcher : BackgroundService
             }
 
             running[chosen.Job.Module] = running.GetValueOrDefault(chosen.Job.Module) + 1;
+            background[chosen.Job.Module] = background.GetValueOrDefault(chosen.Job.Module) + (IsLive(chosen.Job.Klass) ? 0 : 1);
             left.RemoveAll(job => job.Module == chosen.Job.Module && job.CameraId == chosen.Job.CameraId);
             if (_queue.Claim(chosen.Job.Id) is not { } job)
             {
                 running[chosen.Job.Module]--;
+                background[chosen.Job.Module] -= IsLive(chosen.Job.Klass) ? 0 : 1;
                 continue;
             }
 
             Task run = RunAsync(job, chosen.PaidFrom, cancellation);
             lock (_gate)
             {
-                _inFlight[job.Id] = (job.Module, job.CameraId, run);
+                _inFlight[job.Id] = (job.Module, job.CameraId, job.Klass, run);
             }
 
             await Task.Yield();
         }
+    }
+
+    private static bool IsLive(string klass) => klass is Tier2Classes.Alert or Tier2Classes.Detection;
+
+    /// <summary>Under the gate: whether a live job of the module may go out: within what the worker takes, counting background work out of it where it has one place more.</summary>
+    private bool RoomForLive(string module, int running, int background)
+    {
+        int parallel = ParallelOf(module);
+        return running - background < parallel && running < Math.Min(parallel + 1, Math.Max(parallel, _most.GetValueOrDefault(module, 1)));
     }
 
     /// <summary>Under the gate: how many jobs of the module may be out at once, as the worker last said; one until it has.</summary>
@@ -327,6 +348,11 @@ public sealed class Tier2Dispatcher : BackgroundService
             if (reply.ParallelJobs > 0)
             {
                 _parallel[job.Module] = reply.ParallelJobs;
+            }
+
+            if (reply.MostJobs > 0)
+            {
+                _most[job.Module] = reply.MostJobs;
             }
 
             _spacing[job.Module] = reply.DetectorBusy ? (now + (wall * LiveSpacing), now + (wall * BackgroundSpacing)) : default;

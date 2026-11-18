@@ -77,9 +77,11 @@ public sealed class Tier2Executor
     {
         ArgumentNullException.ThrowIfNull(job);
         Tier2Reply reply = await RunJobAsync(job, cancellation).ConfigureAwait(false);
-        if (Capacity is { } capacity && _pool.Family(job.Module) is { } family)
+        if (Capacity is { } capacity && _pool.Family(job.Module) is not null)
         {
-            reply.ParallelJobs = capacity.ParallelJobs(family.ConcurrentJobs, _pool.RunningOf(job.Module));
+            int limit = _pool.LimitOf(job.Module);
+            reply.ParallelJobs = capacity.ParallelJobs(limit, _pool.RunningOf(job.Module));
+            reply.MostJobs = Math.Min(limit, capacity.MaxJobs);
             reply.DetectorBusy = capacity.DetectorBusy;
         }
 
@@ -126,7 +128,8 @@ public sealed class Tier2Executor
             return Answer(job, Tier2States.Done, Tier2Reasons.SkippedMasked);
         }
 
-        int allowed = Capacity?.ParallelJobs(_pool.Family(job.Module)!.ConcurrentJobs, _pool.RunningOf(job.Module)) ?? 1;
+        // A live job may go beside background work, so it never waits behind a job running below the detector.
+        int allowed = (Capacity?.ParallelJobs(_pool.LimitOf(job.Module), _pool.RunningOf(job.Module)) ?? 1) + (Capacity is not null && job.Klass is "alert" or "detection" ? 1 : 0);
         (Tier2ModelPool.Lease? lease, string reason) = _pool.TryTake(job.Module, allowed);
         if (lease is null)
         {
@@ -164,12 +167,20 @@ public sealed class Tier2Executor
         Outcome outcome;
         try
         {
-            outcome = await WaitForWorkAsync(work, run, started, cancellation).ConfigureAwait(false);
+            outcome = await WaitForWorkAsync(work, run, cancellation).ConfigureAwait(false);
         }
         catch (TimeoutException) when (settled.TimeOut())
         {
             await CancelQuietly(stop).ConfigureAwait(false);
-            lease.Stuck();
+            if (JobThreads is null)
+            {
+                lease.Stuck();
+            }
+            else
+            {
+                _ = StuckIfStillOutAsync(work, lease);
+            }
+
             AiLog.Tier2JobFailed(_logger, job.JobId, job.Module, Tier2Reasons.Timeout, nameof(TimeoutException));
             (TimeSpan load, TimeSpan waited, int decoded, int ran, TimeSpan inModels) = run.Progress;
             AiLog.Tier2JobTimedOut(_logger, job.JobId, job.Module, load.TotalSeconds, waited.TotalSeconds, decoded, ran, inModels.TotalSeconds);
@@ -205,22 +216,51 @@ public sealed class Tier2Executor
     }
 
     /// <summary>
-    /// The job's work, within <see cref="Tier2Limits.JobBound"/>. Running below the detector it may take up to
-    /// <see cref="Tier2Limits.SlowJobBound"/>, as long as each bound saw it get further.
+    /// The job's work, within <see cref="Tier2Limits.JobBound"/>. Running below the detector, its clock starts once its models are loaded (a
+    /// load waits its turn for the CPU and for another job's load), and it may take up to <see cref="Tier2Limits.SlowJobBound"/> as long as
+    /// each bound saw it get further.
     /// </summary>
-    private async Task<Outcome> WaitForWorkAsync(Task<Outcome> work, Run run, long started, CancellationToken cancellation)
+    private async Task<Outcome> WaitForWorkAsync(Task<Outcome> work, Run run, CancellationToken cancellation)
     {
+        if (JobThreads is not null)
+        {
+            await run.Loaded.WaitAsync(_limits.LoadBound, _time, cancellation).ConfigureAwait(false);
+        }
+
+        long started = _time.GetTimestamp();
         var seen = run.Progress;
         while (true)
         {
+            TimeSpan left = _limits.SlowJobBound - _time.GetElapsedTime(started);
             try
             {
-                return await work.WaitAsync(_limits.JobBound, _time, cancellation).ConfigureAwait(false);
+                return await work.WaitAsync(left < _limits.JobBound && left > TimeSpan.Zero ? left : _limits.JobBound, _time, cancellation).ConfigureAwait(false);
             }
-            catch (TimeoutException) when (JobThreads is not null && run.Progress != seen && _time.GetElapsedTime(started) + _limits.JobBound <= _limits.SlowJobBound)
+            catch (TimeoutException) when (JobThreads is not null && run.Progress != seen && _time.GetElapsedTime(started) < _limits.SlowJobBound)
             {
                 seen = run.Progress;
             }
+        }
+    }
+
+    /// <summary>
+    /// A job that ran out of time was told to stop. Only one still out a whole <see cref="Tier2Limits.SlowJobBound"/> later is stuck in a native
+    /// call and cuts its module off: a slow job below the detector never costs the module its live work.
+    /// </summary>
+    private async Task StuckIfStillOutAsync(Task<Outcome> work, Tier2ModelPool.Lease lease)
+    {
+        try
+        {
+            await work.WaitAsync(_limits.SlowJobBound, _time).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            lease.Stuck();
+        }
+#pragma warning disable CA1031 // The work ended, however: it is not stuck.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
         }
     }
 
@@ -460,6 +500,7 @@ public sealed class Tier2Executor
         private int _decoded;
         private string _readReason = string.Empty;
         private Tier2JobThread? _thread;
+        private readonly TaskCompletionSource _loaded = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         private long _loadTicks;
         private long _waitedTicks;
@@ -491,6 +532,9 @@ public sealed class Tier2Executor
             return [.. figures.Take(MaxFigures).Select(figure => new ModuleFigure { Id = figure.Id ?? string.Empty, Value = figure.Value })];
         }
 
+        /// <summary>Done when the job's models are there, or it will not need them any more.</summary>
+        public Task Loaded => _loaded.Task;
+
         /// <summary>A piece of the job's computing: on its own low-priority thread when it has one, else here.</summary>
         private Task ComputeAsync(Action piece, CancellationToken cancellation)
         {
@@ -519,6 +563,7 @@ public sealed class Tier2Executor
                     long loading = owner._time.GetTimestamp();
                     await ComputeAsync(() => _models = lease.Models(cancellation), cancellation).ConfigureAwait(false);
                     AddTicks(ref _loadTicks, owner._time.GetElapsedTime(loading));
+                    _loaded.TrySetResult();
                 }
                 catch (Exception error) when (error is not OperationCanceledException)
                 {
@@ -585,6 +630,7 @@ public sealed class Tier2Executor
             }
             finally
             {
+                _loaded.TrySetResult();
                 _decoder?.Dispose();
                 _thread?.Dispose();
             }

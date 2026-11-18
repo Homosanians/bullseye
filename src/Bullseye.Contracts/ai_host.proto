@@ -293,6 +293,8 @@ message Tier2Reply {
   int32 parallel_jobs = 11;
   // The detector skipped frames for want of time just now: the control host spaces this module's jobs out, background work the most.
   bool detector_busy = 12;
+  // The most jobs of this module the worker can ever take at once here: above parallel_jobs, a live job may be sent beside background work.
+  int32 most_jobs = 13;
 }
 message ModuleFigure { string id = 1; double value = 2; }
 // The sub-to-main offset measured over one window: main = sub + offset_ms, searched within 3 s either way (the main stream is read

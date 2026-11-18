@@ -18,8 +18,8 @@ public interface ITier2Family
     int MaxCutOutSide => 0;
 
     /// <summary>
-    /// How many jobs may run at once on its one copy of the models. More than 1 only when <see cref="ITier2Models.Run"/> may be called from
-    /// several threads at once. By default 1.
+    /// How many jobs may run at once on its one copy of the models, on the CPU runtime. More than 1 only when <see cref="ITier2Models.Run"/>
+    /// may be called from several threads at once there; on any other device the host runs one at a time. By default 1.
     /// </summary>
     int ConcurrentJobs => 1;
 
