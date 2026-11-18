@@ -2259,6 +2259,7 @@ const FEED_ROW_SHOWS = ['alert', 'detection', 'event'] as const;
 function isFeedRow(value: unknown): value is FeedRow {
   return (
     isRecord(value) &&
+    (value.foundLater === undefined || typeof value.foundLater === 'boolean') &&
     isString(value.id) &&
     isOneOf(FEED_ROW_SHOWS, value.show) &&
     isNullable(isString)(value.cameraId) &&

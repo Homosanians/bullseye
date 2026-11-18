@@ -3121,6 +3121,8 @@ export interface FeedRow {
   // row of no camera, and by an older box.
   preRollMs?: number;
   postRollMs?: number;
+  // Found on a second look at moments the detector was too busy for; left out otherwise.
+  foundLater?: boolean;
 }
 export interface FeedGroup {
   ruleId: string;

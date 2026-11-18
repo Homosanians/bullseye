@@ -5,6 +5,7 @@ using Bullseye.Ai.Domain.Paths;
 using Bullseye.Contracts.Ai;
 using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Modules;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Domain.Tier2;
@@ -403,6 +404,22 @@ public sealed class RecheckTests : IDisposable
         RecheckStatus status = _store.Status();
         Assert.Equal((0, 1, 1), (status.Waiting, status.Looked, status.Found));
         Assert.Equal(0, _jobs.CountOf(Core, Tier2Classes.Recheck));
+    }
+
+    [Theory]
+    [InlineData(FeedShow.Detections)]
+    [InlineData(FeedShow.All)]
+    public async Task The_feed_says_which_detections_were_found_later(FeedShow show)
+    {
+        Live(100, 104, box: There);
+        QueuedSpan();
+        Reply(Found());
+        await DispatchAsync();
+        var query = new FeedQuery("ann", null, FeedFilter.Any.Resolve([]), FeedFilter.Any.Rules, null, false, null, null, null, 50);
+
+        IReadOnlyList<FeedRow> rows = new FeedStore(_logs.Database).Page(show, query).Rows;
+
+        Assert.Equal([false, true], rows.Select(row => row.FoundLater));
     }
 
     [Fact]
