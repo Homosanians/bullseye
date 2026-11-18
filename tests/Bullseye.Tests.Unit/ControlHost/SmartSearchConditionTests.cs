@@ -240,6 +240,20 @@ public sealed class SmartSearchConditionTests : IDisposable
         Assert.Empty(Found(Of(new AttributeCondition("lower_color", ["black"]))));
         Assert.Empty(Found(Of(new AttributeCondition("upper_color", ["red"], 0.9))));
 
+        // The rows are read by their keys, never by a scan of the objects or the enrichments.
+        using (SqliteConnection connection = _harness.Database.Connect())
+        using (SqliteCommand command = connection.CreateCommand())
+        {
+            var sql = new FilterSqlWriter();
+            command.CommandText = $"EXPLAIN QUERY PLAN SELECT e.id FROM events e WHERE {Of(new AttributeCondition("upper_color", ["red"])).Sql(sql, context)};";
+            FilterSqlFunctions.Bind(command, sql);
+            using SqliteDataReader plan = command.ExecuteReader();
+            while (plan.Read())
+            {
+                Assert.False(plan.GetString(3).StartsWith("SCAN fo", StringComparison.Ordinal), plan.GetString(3));
+            }
+        }
+
         // What can alert never reads the rows: it waits for the enrichment.
         Assert.False(Of(new AttributeCondition("upper_color", ["red"])).Passes(FilterEvents.Read(_harness.Events.Find(detection)!, _objects, null, _settings).Event, context with { Alerting = true }));
     }
