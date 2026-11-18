@@ -696,9 +696,9 @@ public sealed class Tier2QueueTests : IDisposable
     }
 
     [Fact]
-    public async Task An_alert_goes_beside_a_background_job_where_the_worker_has_a_place_for_it()
+    public async Task An_alert_is_sent_at_once_past_a_background_job_of_the_same_camera()
     {
-        _runner.Reply = job => new Tier2Reply { JobId = job.JobId, State = "done", WallSeconds = 0.1, ParallelJobs = 1, MostJobs = 2 };
+        _runner.Reply = job => new Tier2Reply { JobId = job.JobId, State = "done", WallSeconds = 0.1, ParallelJobs = 1 };
         Enqueue(Tier2Classes.Detection);
         await PassAsync();
         _runner.Started.Clear();
@@ -707,7 +707,7 @@ public sealed class Tier2QueueTests : IDisposable
         Enqueue(Tier2Classes.Catchup, camera: "gate");
         await _dispatcher.PassAsync(CancellationToken.None);
         await WaitForStartedAsync(1);
-        Enqueue(Tier2Classes.Alert, camera: "yard");
+        Enqueue(Tier2Classes.Alert, camera: "gate");
         Enqueue(Tier2Classes.Catchup, camera: "door");
         await _dispatcher.PassAsync(CancellationToken.None);
         await WaitForStartedAsync(2);

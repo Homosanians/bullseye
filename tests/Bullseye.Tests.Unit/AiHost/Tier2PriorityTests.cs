@@ -208,13 +208,76 @@ public sealed class Tier2PriorityTests : IDisposable
         Task<Tier2Reply> reply = executor.RunAsync(Job("a"), default);
         Assert.True(loading.Wait(TimeSpan.FromSeconds(10)));
         await Task.Delay(100);
-        _time.Advance(new Tier2Limits().JobBound * 2);
+        _time.Advance(new Tier2Limits().JobBound * 1.5);
         await Task.Delay(200);
         Assert.False(reply.IsCompleted);
         hold.Set();
 
         Assert.Equal(Tier2States.Done, (await reply.WaitAsync(TimeSpan.FromSeconds(10))).State);
         Assert.Equal(0, executor.Pool.Status().Single().StuckSinceUnixMs);
+    }
+
+    [Fact]
+    public async Task A_load_longer_than_a_job_waits_is_answered_and_goes_on_for_the_next_job()
+    {
+        using var hold = new ManualResetEventSlim();
+        using var loading = new ManualResetEventSlim();
+        var family = new FakeTier2Family("plates")
+        {
+            OnLoad = () =>
+            {
+                loading.Set();
+                hold.Wait(TimeSpan.FromSeconds(20));
+            },
+        };
+        Tier2Executor executor = Executor(family, jobThreads: true);
+        Task<Tier2Reply> reply = executor.RunAsync(Job("a"), default);
+        Assert.True(loading.Wait(TimeSpan.FromSeconds(10)));
+        await Task.Delay(100);
+
+        _time.Advance(new Tier2Limits().LoadWait);
+        Tier2Reply answer = await reply.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal((Tier2States.Refused, Tier2Reasons.Unavailable), (answer.State, answer.Reason));
+        Assert.Equal(0, executor.Pool.Status().Single().StuckSinceUnixMs);
+
+        hold.Set();
+        Assert.True(SpinWait.SpinUntil(() => executor.Pool.RunningOf("plates") == 0, TimeSpan.FromSeconds(10)));
+        Assert.Equal(Tier2States.Done, (await executor.RunAsync(Job("b"), default)).State);
+        Assert.Equal(1, family.Loads);
+    }
+
+    [Fact]
+    public async Task With_one_place_an_alert_takes_it_from_background_work_at_its_next_step()
+    {
+        using var hold = new ManualResetEventSlim();
+        using var started = new ManualResetEventSlim();
+        var family = new FakeTier2Family("plates");
+        int runs = 0;
+        family.OnRun = _ =>
+        {
+            if (Interlocked.Increment(ref runs) == 1)
+            {
+                started.Set();
+                hold.Wait(TimeSpan.FromSeconds(10));
+            }
+        };
+        Tier2Executor executor = Executor(family, jobThreads: true);
+        Tier2Job background = Job("a");
+        background.Klass = "catchup";
+        background.MomentsUnixMs.Add(T0.AddMilliseconds(2000).ToUnixTimeMilliseconds());
+        Task<Tier2Reply> first = executor.RunAsync(background, default);
+        Assert.True(started.Wait(TimeSpan.FromSeconds(10)));
+        Tier2Job alert = Job("b");
+        alert.Klass = "alert";
+
+        Task<Tier2Reply> second = executor.RunAsync(alert, default);
+        await Task.Delay(100);
+        hold.Set();
+
+        Tier2Reply gaveWay = await first.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal((Tier2States.Refused, Tier2Reasons.Yielded), (gaveWay.State, gaveWay.Reason));
+        Assert.Equal(Tier2States.Done, (await second.WaitAsync(TimeSpan.FromSeconds(10))).State);
+        Assert.Equal(2, Volatile.Read(ref runs)); // its one step, and the alert's: its second moment was left
     }
 
     [Fact]

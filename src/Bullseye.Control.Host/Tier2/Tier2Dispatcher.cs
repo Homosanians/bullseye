@@ -122,7 +122,6 @@ public sealed class Tier2Dispatcher : BackgroundService
     private readonly Lock _gate = new();
     private readonly Dictionary<string, (string Module, string Camera, string Klass, Task Run)> _inFlight = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _parallel = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, int> _most = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (DateTimeOffset Live, DateTimeOffset Background)> _spacing = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _ended = new(0, 1);
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _notAllowed = new(StringComparer.Ordinal);
@@ -243,6 +242,7 @@ public sealed class Tier2Dispatcher : BackgroundService
         var running = new Dictionary<string, int>(StringComparer.Ordinal);
         var background = new Dictionary<string, int>(StringComparer.Ordinal);
         var cameras = new HashSet<(string Module, string Camera)>();
+        var liveCameras = new HashSet<(string Module, string Camera)>();
         lock (_gate)
         {
             foreach ((string id, (string module, string camera, string klass, Task run)) in _inFlight.ToArray())
@@ -256,16 +256,21 @@ public sealed class Tier2Dispatcher : BackgroundService
                 running[module] = running.GetValueOrDefault(module) + 1;
                 background[module] = background.GetValueOrDefault(module) + (IsLive(klass) ? 0 : 1);
                 cameras.Add((module, camera));
+                if (IsLive(klass))
+                {
+                    liveCameras.Add((module, camera));
+                }
             }
         }
 
-        var left = ready.Where(job => !cameras.Contains((job.Module, job.CameraId))).ToList();
+        // Background work on a camera never keeps a live job of that camera waiting.
+        var left = ready.Where(job => !(IsLive(job.Klass) ? liveCameras : cameras).Contains((job.Module, job.CameraId))).ToList();
         while (true)
         {
             Tier2Pick? pick;
             lock (_gate)
             {
-                // Live work first, which may go beside background work where the worker has a place; then the rest.
+                // Live work first, whatever background work is out: the worker makes room for it. Then the rest.
                 HashSet<string> fullForLive = [.. running.Where(each => !RoomForLive(each.Key, each.Value, background.GetValueOrDefault(each.Key))).Select(each => each.Key)];
                 HashSet<string> full = [.. running.Where(each => each.Value >= ParallelOf(each.Key)).Select(each => each.Key)];
                 pick = Tier2Scheduler.Next(
@@ -307,12 +312,8 @@ public sealed class Tier2Dispatcher : BackgroundService
 
     private static bool IsLive(string klass) => klass is Tier2Classes.Alert or Tier2Classes.Detection;
 
-    /// <summary>Under the gate: whether a live job of the module may go out: within what the worker takes, counting background work out of it where it has one place more.</summary>
-    private bool RoomForLive(string module, int running, int background)
-    {
-        int parallel = ParallelOf(module);
-        return running - background < parallel && running < Math.Min(parallel + 1, Math.Max(parallel, _most.GetValueOrDefault(module, 1)));
-    }
+    /// <summary>Under the gate: whether a live job of the module may go out: background work does not count, as it gives way on the worker.</summary>
+    private bool RoomForLive(string module, int running, int background) => running - background < ParallelOf(module);
 
     /// <summary>Under the gate: how many jobs of the module may be out at once, as the worker last said; one until it has.</summary>
     private int ParallelOf(string module) => Math.Max(1, _parallel.GetValueOrDefault(module, 1));
@@ -348,11 +349,6 @@ public sealed class Tier2Dispatcher : BackgroundService
             if (reply.ParallelJobs > 0)
             {
                 _parallel[job.Module] = reply.ParallelJobs;
-            }
-
-            if (reply.MostJobs > 0)
-            {
-                _most[job.Module] = reply.MostJobs;
             }
 
             _spacing[job.Module] = reply.DetectorBusy ? (now + (wall * LiveSpacing), now + (wall * BackgroundSpacing)) : default;

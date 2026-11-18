@@ -81,7 +81,6 @@ public sealed class Tier2Executor
         {
             int limit = _pool.LimitOf(job.Module);
             reply.ParallelJobs = capacity.ParallelJobs(limit, _pool.RunningOf(job.Module));
-            reply.MostJobs = Math.Min(limit, capacity.MaxJobs);
             reply.DetectorBusy = capacity.DetectorBusy;
         }
 
@@ -128,9 +127,15 @@ public sealed class Tier2Executor
             return Answer(job, Tier2States.Done, Tier2Reasons.SkippedMasked);
         }
 
-        // A live job may go beside background work, so it never waits behind a job running below the detector.
-        int allowed = (Capacity?.ParallelJobs(_pool.LimitOf(job.Module), _pool.RunningOf(job.Module)) ?? 1) + (Capacity is not null && job.Klass is "alert" or "detection" ? 1 : 0);
-        (Tier2ModelPool.Lease? lease, string reason) = _pool.TryTake(job.Module, allowed);
+        // A live job may go beside background work, and where there is no place for it the background work gives way at its next step.
+        bool live = job.Klass is "alert" or "detection";
+        int allowed = (Capacity?.ParallelJobs(_pool.LimitOf(job.Module), _pool.RunningOf(job.Module)) ?? 1) + (Capacity is not null && live ? 1 : 0);
+        (Tier2ModelPool.Lease? lease, string reason) = _pool.TryTake(job.Module, allowed, background: !live);
+        if (lease is null && live && reason == Tier2Reasons.Busy)
+        {
+            lease = await _pool.TakeFromBackgroundAsync(job.Module, allowed, _limits.YieldWait, cancellation).ConfigureAwait(false);
+        }
+
         if (lease is null)
         {
             return Refuse(job, reason);
@@ -169,6 +174,17 @@ public sealed class Tier2Executor
         {
             outcome = await WaitForWorkAsync(work, run, cancellation).ConfigureAwait(false);
         }
+        catch (ModelsStillLoadingException) when (settled.TimeOut())
+        {
+            // Answered inside the control host's call, which asks again; the load goes on, and the job's own work stops when it is done.
+            await CancelQuietly(stop).ConfigureAwait(false);
+            _ = StuckIfStillOutAsync(work, lease, _limits.LoadStuckAfter);
+            outcome = new Outcome(Tier2States.Refused, Tier2Reasons.Unavailable, [], TimeSpan.Zero);
+        }
+        catch (ModelsStillLoadingException)
+        {
+            outcome = await work.ConfigureAwait(false);
+        }
         catch (TimeoutException) when (settled.TimeOut())
         {
             await CancelQuietly(stop).ConfigureAwait(false);
@@ -178,7 +194,7 @@ public sealed class Tier2Executor
             }
             else
             {
-                _ = StuckIfStillOutAsync(work, lease);
+                _ = StuckIfStillOutAsync(work, lease, _limits.SlowJobBound);
             }
 
             AiLog.Tier2JobFailed(_logger, job.JobId, job.Module, Tier2Reasons.Timeout, nameof(TimeoutException));
@@ -224,7 +240,14 @@ public sealed class Tier2Executor
     {
         if (JobThreads is not null)
         {
-            await run.Loaded.WaitAsync(_limits.LoadBound, _time, cancellation).ConfigureAwait(false);
+            try
+            {
+                await run.Loaded.WaitAsync(_limits.LoadWait, _time, cancellation).ConfigureAwait(false);
+            }
+            catch (TimeoutException error)
+            {
+                throw new ModelsStillLoadingException(error);
+            }
         }
 
         long started = _time.GetTimestamp();
@@ -244,14 +267,14 @@ public sealed class Tier2Executor
     }
 
     /// <summary>
-    /// A job that ran out of time was told to stop. Only one still out a whole <see cref="Tier2Limits.SlowJobBound"/> later is stuck in a native
-    /// call and cuts its module off: a slow job below the detector never costs the module its live work.
+    /// A job that ran out of time was told to stop. Only one still out <paramref name="after"/> later is stuck in a native call and cuts its
+    /// module off: a slow job below the detector never costs the module its live work.
     /// </summary>
-    private async Task StuckIfStillOutAsync(Task<Outcome> work, Tier2ModelPool.Lease lease)
+    private async Task StuckIfStillOutAsync(Task<Outcome> work, Tier2ModelPool.Lease lease, TimeSpan after)
     {
         try
         {
-            await work.WaitAsync(_limits.SlowJobBound, _time).ConfigureAwait(false);
+            await work.WaitAsync(after, _time).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
@@ -535,6 +558,15 @@ public sealed class Tier2Executor
         /// <summary>Done when the job's models are there, or it will not need them any more.</summary>
         public Task Loaded => _loaded.Task;
 
+        /// <summary>Between two steps: background work gives its place to a live job that waits for it.</summary>
+        private void StopIfAsked()
+        {
+            if (lease.ShouldYield)
+            {
+                throw new YieldedException();
+            }
+        }
+
         /// <summary>A piece of the job's computing: on its own low-priority thread when it has one, else here.</summary>
         private Task ComputeAsync(Action piece, CancellationToken cancellation)
         {
@@ -561,7 +593,9 @@ public sealed class Tier2Executor
                 try
                 {
                     long loading = owner._time.GetTimestamp();
-                    await ComputeAsync(() => _models = lease.Models(cancellation), cancellation).ConfigureAwait(false);
+                    // Below the detector a load outlives the job that asked for it, for the next one to use.
+                    CancellationToken forLoad = owner.JobThreads is null ? cancellation : CancellationToken.None;
+                    await ComputeAsync(() => _models = lease.Models(forLoad), cancellation).ConfigureAwait(false);
                     AddTicks(ref _loadTicks, owner._time.GetElapsedTime(loading));
                     _loaded.TrySetResult();
                 }
@@ -606,6 +640,10 @@ public sealed class Tier2Executor
             {
                 // The job's time ran out or its caller went: the answer is given already.
                 return new Outcome(Tier2States.Failed, Tier2Reasons.Timeout, [], _inModels);
+            }
+            catch (YieldedException)
+            {
+                return new Outcome(Tier2States.Refused, Tier2Reasons.Yielded, [], _inModels);
             }
             catch (ModelFault fault)
             {
@@ -725,6 +763,7 @@ public sealed class Tier2Executor
                 }
             }
 
+            StopIfAsked();
             await ComputeAsync(() => DecodeMoment(units, cancellation), cancellation).ConfigureAwait(false);
         }
 
@@ -767,6 +806,7 @@ public sealed class Tier2Executor
             DateTimeOffset? lastRun = null;
             await foreach (RecordedPart part in Read(from, to, cancellation).ConfigureAwait(false))
             {
+                StopIfAsked();
                 await ComputeAsync(() => lastRun = ScanPart(part, from, lastRun, cancellation), cancellation).ConfigureAwait(false);
             }
         }
@@ -778,6 +818,7 @@ public sealed class Tier2Executor
             foreach (EncodedUnit unit in part.Units)
             {
                 cancellation.ThrowIfCancellationRequested();
+                StopIfAsked();
                 _decoded++;
                 if (unit.At < from || (lastRun is { } before && unit.At - before < owner._limits.ScanStep))
                 {
@@ -922,6 +963,12 @@ public sealed class Tier2Executor
         int x2 = (int)MathF.Ceiling(box.X2 * width), y2 = (int)MathF.Ceiling(box.Y2 * height);
         return new PixelRect(x1, y1, Math.Max(0, x2 - x1), Math.Max(0, y2 - y1));
     }
+
+    /// <summary>Background work stopped between two steps for a live job.</summary>
+    private sealed class YieldedException : Exception;
+
+    /// <summary>The job's models took longer to load than a job waits.</summary>
+    private sealed class ModelsStillLoadingException(Exception inner) : Exception("The models are still loading.", inner);
 
     /// <summary>The module's models threw: the job fails and the module is restarted.</summary>
     private sealed class ModelFault(Exception inner) : Exception("The tier-2 models failed.", inner);
