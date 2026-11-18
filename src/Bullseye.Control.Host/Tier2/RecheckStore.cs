@@ -128,6 +128,14 @@ public sealed class RecheckStore(LogDatabase database)
             return 0;
         });
 
+    /// <summary>Whether any span is kept: an indexed look, all a box with the option off pays.</summary>
+    public bool Any()
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = Command(connection, null, "SELECT EXISTS (SELECT 1 FROM skipped_spans);");
+        return Convert.ToInt64(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) == 1;
+    }
+
     /// <summary>What waits and what came of it, over every camera.</summary>
     public RecheckStatus Status()
     {

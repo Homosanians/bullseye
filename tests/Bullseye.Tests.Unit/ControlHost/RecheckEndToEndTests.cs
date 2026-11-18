@@ -1,0 +1,133 @@
+using System.Diagnostics.Metrics;
+using Bullseye.Ai.Host;
+using Bullseye.Ai.Host.Tier2;
+using Bullseye.Contracts.Ai;
+using Bullseye.Control.Domain.Analysis;
+using Bullseye.Control.Domain.Modules;
+using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Domain.Tier2;
+using Bullseye.Control.Host.Analysis;
+using Bullseye.Control.Host.Audit;
+using Bullseye.Control.Host.Store;
+using Bullseye.Control.Host.Tier2;
+using Bullseye.Security;
+using Bullseye.Tests.Unit.AiHost;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Bullseye.Tests.Unit.ControlHost;
+
+/// <summary>
+/// <c>detection.recheck_skipped</c> from one end to the other: a span the AI host reported, the control host's queue and read grant, the AI host's executor over a
+/// synthetic recording with the real pipeline, and what it answers stored as a detection. Only the link between the two hosts is left out: a call here.
+/// </summary>
+public sealed class RecheckEndToEndTests : IDisposable
+{
+    private const string Camera = "gate";
+
+    private readonly LogsHarness _logs = new(ReplayRig.Start.AddHours(1));
+    private readonly Meter _meter = new("Bullseye.Control.RecheckEndToEnd." + Guid.NewGuid().ToString("N"));
+    private readonly ControlDatabase _control;
+    private readonly ReplayRig _rig = new() { Scene = s => RuntimeRig.Walking(s, 2, 7) };
+    private readonly ObjectStore _objects;
+    private readonly RecheckStore _store;
+    private readonly RecheckSweep _sweep;
+    private readonly Tier2Dispatcher _dispatcher;
+    private readonly Worker _worker;
+
+    public RecheckEndToEndTests()
+    {
+        _control = ControlDatabase.Open(Path.Combine(_logs.Directory.Path, ControlDatabase.FileName));
+        var settings = new SettingsStore(_control, _logs.Time, _meter);
+        Assert.True(settings.SaveGlobal(new SettingsLayer { TimeZone = "Etc/UTC" }).IsSaved);
+        var jobs = new Tier2JobStore(_logs.Database, _logs.Time);
+        _objects = new ObjectStore(_logs.Database, _logs.Time);
+        _store = new RecheckStore(_logs.Database);
+        var results = new RecheckResults(_store, jobs, _logs.Events, _objects, new BestFrameStore(_logs.Directory.Path, _logs.Loggers), settings, _logs.Time, _logs.Loggers);
+        _sweep = new RecheckSweep(_store, jobs, _objects, _logs.Time, _logs.Loggers) { Cameras = () => [Camera] };
+        string keys = Path.Combine(_logs.Directory.Path, "keys");
+        Directory.CreateDirectory(keys);
+        var runner = new RecheckRunner(
+            _rig.Worker, _rig.Recording, _ => _rig.NewDecoder(), () => new BestFrameEncoder((_, _) => [0xFF, 0xD8, 0xFF, 0xD9]), () => _rig.AnalysisWidth, _ => null, TimeProvider.System, NullLogger.Instance);
+        var pool = new Tier2ModelPool([], new Tier2Limits(), TimeProvider.System, NullLogger.Instance, residentBytes: () => 0);
+        _worker = new Worker(new Tier2Executor(
+            pool, _rig.Recording, _ => _rig.NewDecoder(), null, () => RuntimeRig.Configuration(1, "blob-a", RuntimeRig.Camera(Camera)), new Tier2Limits(), TimeProvider.System, NullLogger.Instance)
+        {
+            Recheck = runner,
+        });
+        _dispatcher = new Tier2Dispatcher(jobs, _worker, new ReadGrants(keys, _logs.Time, new NoAudit(), _meter), settings, _logs.Time, NullLogger<Tier2Dispatcher>.Instance)
+        {
+            Recheck = results,
+        };
+        _rig.Recording.Add(0, 12);
+    }
+
+    public void Dispose()
+    {
+        _dispatcher.Dispose();
+        _sweep.Dispose();
+        _rig.Dispose();
+        _control.Dispose();
+        _meter.Dispose();
+        _logs.Dispose();
+    }
+
+    private async Task LookAtAsync(double from, double to)
+    {
+        _sweep.Take(new ShedInterval { CameraId = Camera, FromUnixMs = ReplayRig.Ms(from), ToUnixMs = ReplayRig.Ms(to), Frames = 3 });
+        _sweep.Pass();
+        await _dispatcher.PassAsync(default);
+        await _dispatcher.IdleAsync();
+    }
+
+    private IReadOnlyList<ObjectRow> Tracks() => _objects.DetectorBetween(ReplayRig.Start.AddHours(-1), ReplayRig.Start.AddHours(1), 10);
+
+    [Fact]
+    public async Task A_person_in_a_skipped_moment_of_a_synthetic_clip_becomes_a_detection_found_later()
+    {
+        await LookAtAsync(3, 6);
+
+        ObjectRow row = Assert.Single(Tracks());
+        Assert.Equal("sub", row.Stream);
+        Assert.InRange(row.Start, ReplayRig.At(2), ReplayRig.At(3));
+        Assert.InRange(row.End!.Value, ReplayRig.At(6), ReplayRig.At(8));
+        Assert.True(Tier2Moments.Boxes(row.BoxPath).Count >= 3);
+        Assert.NotNull(row.BestFrameRef);
+        Assert.True(FoundLater.Of(_logs.Events.Find(row.EventId!)!.Data));
+        Assert.Equal(1, _store.Status().Found);
+        Assert.Equal(ModuleTableRules.Core, Assert.Single(_worker.Jobs).Module);
+        Assert.NotEmpty(_worker.Jobs[0].ReadGrant);
+    }
+
+    [Fact]
+    public async Task Looking_at_the_same_moment_again_makes_no_second_detection()
+    {
+        await LookAtAsync(3, 4);
+        await LookAtAsync(5.5, 9);
+
+        Assert.Single(Tracks());
+        Assert.Equal(2, _worker.Jobs.Count);
+        Assert.Equal(1, _store.Status().Found);
+    }
+
+    private sealed class Worker(Tier2Executor executor) : ITier2Runner
+    {
+        public List<Tier2Job> Jobs { get; } = [];
+
+        public Task<Tier2Reply> RunTier2Async(Tier2Job job, CancellationToken cancellation)
+        {
+            lock (Jobs)
+            {
+                Jobs.Add(job);
+            }
+
+            return executor.RunAsync(job, cancellation);
+        }
+    }
+
+    private sealed class NoAudit : IAuditLog
+    {
+        public void Write(AuditEntry entry)
+        {
+        }
+    }
+}

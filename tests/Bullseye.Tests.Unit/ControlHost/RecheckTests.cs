@@ -612,6 +612,33 @@ public sealed class RecheckTests : IDisposable
     }
 
     [Fact]
+    public void With_the_option_off_a_pass_writes_nothing()
+    {
+        _on = [];
+        using Microsoft.Data.Sqlite.SqliteConnection watching = _logs.Database.Connect();
+        using Microsoft.Data.Sqlite.SqliteCommand version = watching.CreateCommand();
+        version.CommandText = "PRAGMA data_version;";
+        object? before = version.ExecuteScalar();
+
+        _sweep.Pass();
+
+        // The number moves when another connection commits a change.
+        Assert.Equal(before, version.ExecuteScalar());
+        _store.Add(Camera, T0, T0, 1);
+        Assert.NotEqual(before, version.ExecuteScalar());
+    }
+
+    [Fact]
+    public void What_is_added_to_a_detection_found_later_tells_no_one()
+    {
+        var data = new Dictionary<string, string> { [FoundLater.Data] = FoundLater.Yes, [EventEnrichment.KeyOf("smart_search")] = EventEnrichment.Json(new Dictionary<string, string>(), new Dictionary<string, double>(), [], 0.9, 1) };
+        var e = new BoxEvent("e", AnalysisSources.ServerAnalytics, "person", Camera, EventSeverity.Info, Now, Now, "Detector", data);
+
+        Assert.True(EventEnrichment.IsQuiet(data));
+        Assert.False(EventEnrichment.MayTell(e, Now));
+    }
+
+    [Fact]
     public void Turning_the_option_off_drops_what_waited_and_what_was_queued()
     {
         QueuedSpan();

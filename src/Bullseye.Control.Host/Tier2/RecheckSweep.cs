@@ -73,6 +73,12 @@ public sealed class RecheckSweep : BackgroundService
     public void Pass()
     {
         IReadOnlyList<string> cameras = Cameras?.Invoke() ?? [];
+        if (cameras.Count == 0 && !_store.Any() && _queue.CountOf(ModuleTableRules.Core, Tier2Classes.Recheck) == 0)
+        {
+            // The option is off and nothing is left of it: two reads, nothing written.
+            return;
+        }
+
         _queue.DeleteOutside(Tier2Classes.Recheck, cameras);
         _store.Tidy(cameras);
         if (cameras.Count == 0)
