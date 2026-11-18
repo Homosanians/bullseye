@@ -35,6 +35,7 @@ public sealed class CameraDecoding : IDisposable
     private int _openedWidth;
     private readonly DecoderMetrics? _metrics;
     private readonly ThreadPriority _priority;
+    private readonly ComputingJobs? _computing;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly Action<DecodedFrame> _onFrame;
@@ -65,9 +66,11 @@ public sealed class CameraDecoding : IDisposable
     /// <param name="buffer">The camera's packet buffer, which a seek back reads; without it, decoding starts again at the feed's next keyframe.</param>
     /// <param name="metrics">The camera's decode series; null records none (an analysis replay stores no metric).</param>
     /// <param name="priority">The thread's priority: an analysis replay's runs below live analysis.</param>
+    /// <param name="computing">Counts each decode as a tier-2 job computing, for a second look; null for everything else.</param>
     public CameraDecoding(
         IAnalysisFeed feed, IDecoder decoder, int analysisWidth, DecoderMetrics? metrics, TimeProvider time, ILogger logger, Action<DecodedFrame> onFrame, Action<string>? onEnded = null,
-        StreamFormat? initialFormat = null, Func<EncodedUnit, DateTimeOffset?>? decodeFrom = null, PacketBuffer? buffer = null, ThreadPriority priority = ThreadPriority.Normal)
+        StreamFormat? initialFormat = null, Func<EncodedUnit, DateTimeOffset?>? decodeFrom = null, PacketBuffer? buffer = null, ThreadPriority priority = ThreadPriority.Normal,
+        ComputingJobs? computing = null)
     {
         ArgumentNullException.ThrowIfNull(feed);
         ArgumentNullException.ThrowIfNull(decoder);
@@ -86,6 +89,7 @@ public sealed class CameraDecoding : IDisposable
         _decodeFrom = decodeFrom;
         _buffer = buffer;
         _priority = priority;
+        _computing = computing;
     }
 
     /// <summary>Formats opened so far: the first, and one per new format.</summary>
@@ -368,7 +372,17 @@ public sealed class CameraDecoding : IDisposable
     private void Decode(in EncodedUnit unit)
     {
         long start = _time.GetTimestamp();
-        DecodedFrame? frame = _decoder.Decode(unit);
+        DecodedFrame? frame;
+        _computing?.Enter();
+        try
+        {
+            frame = _decoder.Decode(unit);
+        }
+        finally
+        {
+            _computing?.Exit();
+        }
+
         long failures = _decoder.Failures;
         TimeSpan elapsed = _time.GetElapsedTime(start);
         _metrics?.Record(_feed.CameraId, elapsed, frame is not null, failures - _failures);

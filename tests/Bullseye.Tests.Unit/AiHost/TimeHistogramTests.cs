@@ -89,6 +89,15 @@ public sealed class TimeHistogramTests
     }
 
     [Fact]
+    public void Durations_of_none_read_as_zero_and_not_as_the_middle_of_their_bucket()
+    {
+        var histogram = new TimeHistogram();
+        histogram.Record(TimeSpan.Zero);
+
+        Assert.Equal(0, TimeHistogram.PercentileMs(Counts(histogram), 0.95));
+    }
+
+    [Fact]
     public void Every_bucket_starts_where_the_one_before_it_ends()
     {
         for (int bucket = 1; bucket < TimeHistogram.Buckets; bucket++)

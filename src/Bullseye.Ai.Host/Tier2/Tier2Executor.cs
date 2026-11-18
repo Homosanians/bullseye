@@ -401,7 +401,6 @@ public sealed class Tier2Executor
         }
 
         long started = _time.GetTimestamp();
-        Computing?.Enter();
         try
         {
             string hwDecode = _configuration()?.HwDecode is { Length: > 0 } applied ? applied : "auto";
@@ -422,7 +421,6 @@ public sealed class Tier2Executor
         }
         finally
         {
-            Computing?.Exit();
             Volatile.Write(ref _recheckRunning, 0);
         }
     }
@@ -467,15 +465,12 @@ public sealed class Tier2Executor
         Task<(string State, string Reason, StreamOffsetReading? Reading)> work = Task.Run(
             async () =>
             {
-                Computing?.Enter();
                 try
                 {
                     return await MeasureOffsetAsync(job, hwDecode, stop.Token).ConfigureAwait(false);
                 }
                 finally
                 {
-                    Computing?.Exit();
-
                     // The offset slot is given back when the work really ends, which a stuck native decode may delay past the answer.
                     stop.Dispose();
                     Volatile.Write(ref _offsetRunning, 0);
@@ -514,7 +509,7 @@ public sealed class Tier2Executor
         string reason, kind;
         try
         {
-            return await StreamOffsetJob.MeasureAsync(job, _reader!, _decoders!, hwDecode, _time, cancellation).ConfigureAwait(false);
+            return await StreamOffsetJob.MeasureAsync(job, _reader!, _decoders!, hwDecode, _time, cancellation, Computing).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {

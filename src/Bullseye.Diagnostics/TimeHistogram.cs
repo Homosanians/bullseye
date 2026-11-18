@@ -76,7 +76,8 @@ public sealed class TimeHistogram
         bucket + 1 < Buckets ? LowerMs(bucket + 1) : (1L << (20 + UnitShift)) / 1000.0;
 
     /// <summary>
-    /// The nearest-rank percentile of the counts (0 &lt; <paramref name="share"/> &lt;= 1): the middle of the bucket it falls in. Null without counts.
+    /// The nearest-rank percentile of the counts (0 &lt; <paramref name="share"/> &lt;= 1): the middle of the bucket it falls in, and 0 for the first
+    /// bucket, which is where durations of none are. Null without counts.
     /// </summary>
     public static double? PercentileMs(ReadOnlySpan<long> counts, double share)
     {
@@ -93,7 +94,7 @@ public sealed class TimeHistogram
             seen += counts[i];
             if (seen >= rank)
             {
-                return (LowerMs(i) + UpperMs(i)) / 2;
+                return i == 0 ? 0 : (LowerMs(i) + UpperMs(i)) / 2;
             }
         }
 

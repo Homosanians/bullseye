@@ -57,15 +57,18 @@ public sealed class RecheckRunner
     private readonly Func<string, StreamFormat?> _liveFormat;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
+    private readonly ComputingJobs? _computing;
 
     /// <param name="reader">The recorded reads; null when the feed is off (every job is refused <c>unavailable</c>).</param>
     /// <param name="decoders">Makes a decoder for an <c>analysis.hw_decode</c> value; null without FFmpeg (the same).</param>
     /// <param name="encoders">Makes the job's best-frame encoder; it may give none, and the tracks then come without a picture.</param>
     /// <param name="analysisWidth">The width live analysis decodes at now.</param>
     /// <param name="liveFormat">The format a camera's live sub stream runs at, null when it is not running.</param>
+    /// <param name="computing">Counts the moments a second look really computes; none counted without it.</param>
     public RecheckRunner(InferenceWorker worker, IRecordedReader? reader, Func<string, IDecoder>? decoders, Func<BestFrameEncoder?> encoders, Func<int> analysisWidth,
-        Func<string, StreamFormat?> liveFormat, TimeProvider time, ILogger logger)
+        Func<string, StreamFormat?> liveFormat, TimeProvider time, ILogger logger, ComputingJobs? computing = null)
     {
+        _computing = computing;
         _worker = worker ?? throw new ArgumentNullException(nameof(worker));
         _reader = reader;
         _decoders = decoders;
@@ -140,7 +143,7 @@ public sealed class RecheckRunner
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         using var replay = new ReplayJob(
             request, settings, _reader, _decoders(hwDecode), _worker, width, sub ? RecordedRole.Sub : RecordedRole.Main, _time, _logger,
-            sink: sink, priority: DetectionPriority.Recheck, onDecodingThread: () => BackgroundPriority.LowerCurrentThread());
+            sink: sink, priority: DetectionPriority.Recheck, onDecodingThread: () => BackgroundPriority.LowerCurrentThread(), computing: _computing);
         ReplayEnd? end = null;
         _worker.RecheckStarted();
         bool stopped = false, timedOut = false;

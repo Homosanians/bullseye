@@ -284,7 +284,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
                 InferenceMsTotal = _inferenceMsTotal,
                 FrameGap = DetectorFrameStats.ToWire(_frameGaps.Histogram),
                 MotionWakesTotal = _driver.Pipeline.MotionWakes,
-                Feed =_decoding.Failed ? "decoder failed" : _decoding.LastDecoderError is { } error ? _feedState + "; last decode error: " + error : _feedState,
+                Feed = _decoding.Failed ? "decoder failed" : _decoding.LastDecoderError is { } error ? _feedState + "; last decode error: " + error : _feedState,
                 Motion = _motion,
                 PtzAway = _ptzAway,
                 DecodePath = _decoding.DecodePath ?? string.Empty,
@@ -515,6 +515,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
     {
         Drain();
         _driver.EndAll();
+        _driver.FeedEnded();
         lock (_gate)
         {
             _feedState = "ended: " + reason;

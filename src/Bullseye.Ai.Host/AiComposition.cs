@@ -337,10 +337,11 @@ public static class AiComposition
                     () => runtime.AnalysisWidth,
                     camera => runtime.Runner(camera)?.Format,
                     services.GetRequiredService<TimeProvider>(),
-                    services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Ai.Host.Tier2")),
-                ReplayRunning = () => services.GetService<Replay.ReplayService>()?.Running == true,
+                    services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Ai.Host.Tier2"),
+                    services.GetRequiredService<ComputingJobs>()),
+                ReplayRunning =() => services.GetService<Replay.ReplayService>()?.Running == true,
                 Computing = services.GetRequiredService<ComputingJobs>(),
-                Capacity =new Tier2.Tier2Capacity(
+                Capacity = new Tier2.Tier2Capacity(
                     () => services.GetService<AnalysisRuntime>()?.ShedFramesTotal ?? 0,
                     new Bullseye.Diagnostics.CpuMeter(services.GetRequiredService<TimeProvider>()) is var meter ? () => meter.Read().System : () => null,
                     Environment.ProcessorCount,

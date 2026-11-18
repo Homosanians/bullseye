@@ -4,9 +4,9 @@ using Bullseye.Diagnostics;
 namespace Bullseye.Ai.Host;
 
 /// <summary>
-/// How many tier-2 jobs are computing right now: decoding, running models or making pictures on the CPU, not waiting for footage. It is counted by
-/// the jobs themselves as each piece of work starts and ends, so a job thread that lives a second is never missed, and a job that holds
-/// its place but does not compute does not count.
+/// How many tier-2 jobs are computing right now: decoding, running models, tracking or making pictures, not waiting for footage or for the
+/// detector. It is counted by the jobs themselves as each piece of work starts and ends, so a job thread that lives a second is never missed,
+/// and a job that holds its place but does not compute does not count. A second look's frames in the detector are the detector's own work.
 /// </summary>
 public sealed class ComputingJobs
 {
@@ -21,7 +21,8 @@ public sealed class ComputingJobs
 
 /// <summary>
 /// What the detector's live frames took, all cameras together, as running totals for the AI load: the wall time of each detector call, the
-/// inference thread's CPU time and run-queue wait in it, and the jobs computing as it started. Fixed size; a frame allocates nothing.
+/// inference thread's CPU time and run-queue wait in it (that one thread's only, not any helper threads of a model), and the jobs computing as it
+/// started. Fixed size; a frame allocates nothing.
 /// </summary>
 public sealed class DetectorFrameStats
 {

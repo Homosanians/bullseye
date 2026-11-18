@@ -1,9 +1,12 @@
+using System.Runtime.CompilerServices;
 using Bullseye.Ai.Domain.Decode;
 using Bullseye.Ai.Domain.Frames;
 using Bullseye.Ai.Domain.Pipeline;
 using Bullseye.Ai.Host;
+using Bullseye.Ai.Host.Tier2;
 using Bullseye.Contracts.Ai;
 using Bullseye.Diagnostics;
+using Bullseye.Tests.Unit.Ai;
 using Bullseye.Tests.Unit.Media;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -232,6 +235,103 @@ public sealed class DetectorFrameMetricsTests
     }
 
     [Fact]
+    public async Task Sleep_between_two_camera_events_is_no_frame_gap_and_the_second_event_is_a_new_wake()
+    {
+        var time = new ManualTimeProvider(RuntimeRig.Start);
+        await using var rig = new RuntimeRig(time);
+        await rig.Runtime.ApplyAsync(RuntimeRig.Configuration(1, "blob-a", RuntimeRig.Camera("gate", rateFps: 5, motionSource: "camera")));
+        CameraRunner runner = rig.Runtime.Runner("gate")!;
+
+        // An event, its end with no track alive (decoding stops), and another ten minutes later.
+        rig.Runtime.Trigger(new TriggerRequest { CameraId = "gate", UntilUnixMs = RuntimeRig.Start.AddSeconds(2).ToUnixTimeMilliseconds() });
+        rig.PumpSettled("gate", 0, 3, time);
+        time.Advance(RuntimeRig.Start.AddMinutes(10) - time.GetUtcNow());
+        rig.Runtime.Trigger(new TriggerRequest { CameraId = "gate", UntilUnixMs = RuntimeRig.Start.AddMinutes(10).AddSeconds(2).ToUnixTimeMilliseconds() });
+        rig.PumpSettled("gate", 600, 602, time);
+
+        RuntimeRig.Until(() => runner.Pipeline.Wakes == 2, "the second wake");
+        RuntimeRig.Until(() => runner.Status().FrameGap is { } gaps && Total(gaps) >= 12, "the frame gaps");
+        TimeCounts counts = runner.Status().FrameGap;
+        Assert.True(counts.SumUs < Total(counts) * 300_000, $"{Total(counts)} gaps took {counts.SumUs} µs");
+    }
+
+    [Fact]
+    public void A_feed_that_ended_starts_a_new_wake()
+    {
+        var driver = new CameraPipelineDriver(PipelineRig.Settings(source: MotionSource.Camera, always: true), () => 1, new NoSink());
+        var scene = new SceneRenderer();
+        driver.OnFrame(scene.Frame(PipelineRig.At(0)));
+        driver.OnFrame(scene.Frame(PipelineRig.At(0.2)));
+        Assert.Equal((1L, true), (driver.Pipeline.Wakes, driver.Pipeline.Awake));
+
+        driver.FeedEnded();
+        Assert.False(driver.Pipeline.Awake);
+
+        driver.OnFrame(scene.Frame(PipelineRig.At(60)));
+        Assert.Equal((2L, true), (driver.Pipeline.Wakes, driver.Pipeline.Awake));
+    }
+
+    [Fact]
+    public async Task A_second_look_waiting_for_the_detector_is_not_computing()
+    {
+        using var inDetector = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var factory = new FakeDetectorFactory
+        {
+            OnDetect = () =>
+            {
+                inDetector.Set();
+                release.Wait(TimeSpan.FromSeconds(30));
+            },
+        };
+        using var rig = new ReplayRig(factory);
+        rig.Recording.Add(0, 1);
+        var computing = new ComputingJobs();
+        var whileDecoding = new List<int>();
+        var runner = new RecheckRunner(
+            rig.Worker, rig.Recording, _ => new WatchedDecoder(rig.NewDecoder(), computing, whileDecoding), () => null, () => rig.AnalysisWidth, _ => null,
+            TimeProvider.System, NullLogger.Instance, computing);
+        var job = new Tier2Job
+        {
+            JobId = "job", Module = StreamOffsetJob.Module, Klass = RecheckRunner.Klass, CameraId = "gate", FromUnixMs = ReplayRig.Ms(0), ToUnixMs = ReplayRig.Ms(1),
+            ReadStream = RecheckRunner.SubStream, ReadGrant = "grant", RecheckCamera = RuntimeRig.Camera("gate"),
+        };
+
+        Task<RecheckOutcome> run = runner.RunAsync(job, "auto", () => false, TimeSpan.FromSeconds(30), default);
+        Assert.True(inDetector.Wait(TimeSpan.FromSeconds(30)));
+        Assert.Equal(0, computing.Now);
+
+        release.Set();
+        await run.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal(0, computing.Now);
+        lock (whileDecoding)
+        {
+            Assert.NotEmpty(whileDecoding);
+            Assert.All(whileDecoding, now => Assert.Equal(1, now));
+        }
+    }
+
+    [Fact]
+    public async Task An_offset_job_computes_only_between_its_reads()
+    {
+        var computing = new ComputingJobs();
+        var whileDecoding = new List<int>();
+        var whileReading = new List<int>();
+        var job = new Tier2Job { JobId = "job", Module = StreamOffsetJob.Module, Klass = StreamOffsetJob.Klass, CameraId = "gate", FromUnixMs = ReplayRig.Ms(0), ToUnixMs = ReplayRig.Ms(1) };
+        using var rig = new ReplayRig();
+        rig.Recording.Add(-5, 5);
+
+        await StreamOffsetJob.MeasureAsync(
+            job, new WatchedReader(rig.Recording, computing, whileReading), _ => new WatchedDecoder(rig.NewDecoder(), computing, whileDecoding), "auto", TimeProvider.System, default, computing);
+
+        Assert.NotEmpty(whileDecoding);
+        Assert.All(whileDecoding, now => Assert.Equal(1, now));
+        Assert.NotEmpty(whileReading);
+        Assert.All(whileReading, now => Assert.Equal(0, now));
+        Assert.Equal(0, computing.Now);
+    }
+
+    [Fact]
     public void On_this_system_the_real_clock_measures_or_is_absent()
     {
         using IThreadClock? clock = LinuxThreadClock.TryOpen();
@@ -261,6 +361,58 @@ public sealed class DetectorFrameMetricsTests
         Assert.Equal(-1, LinuxThreadClock.ParseWait("0 0 0\n"u8));
         Assert.Equal(-1, LinuxThreadClock.ParseWait("garbage"u8));
         Assert.Equal(-1, LinuxThreadClock.ParseWait(""u8));
+    }
+
+    private sealed class NoSink : IPipelineSink
+    {
+        public void Motion(string cameraId, Bullseye.Ai.Domain.Motion.MotionChange change)
+        {
+        }
+
+        public void Track(TrackReport report)
+        {
+        }
+
+        public byte[] EncodeBestFrame(DecodedFrame frame) => [];
+    }
+
+    /// <summary>Notes how many jobs count as computing during each decode.</summary>
+    private sealed class WatchedDecoder(IDecoder inner, ComputingJobs computing, List<int> seen) : IDecoder
+    {
+        public string Path => inner.Path;
+
+        public long Failures => inner.Failures;
+
+        public void Open(StreamFormat format, int analysisWidth) => inner.Open(format, analysisWidth);
+
+        public DecodedFrame? Decode(in EncodedUnit unit)
+        {
+            lock (seen)
+            {
+                seen.Add(computing.Now);
+            }
+
+            return inner.Decode(unit);
+        }
+
+        public void Flush() => inner.Flush();
+
+        public void Dispose() => inner.Dispose();
+    }
+
+    /// <summary>Notes how many jobs count as computing each time the reader is asked for its next part.</summary>
+    private sealed class WatchedReader(IRecordedReader inner, ComputingJobs computing, List<int> seen) : IRecordedReader
+    {
+        public async IAsyncEnumerable<RecordedPart> ReadAsync(RecordedWindow window, [EnumeratorCancellation] CancellationToken cancellation)
+        {
+            await foreach (RecordedPart part in inner.ReadAsync(window, cancellation))
+            {
+                seen.Add(computing.Now);
+                yield return part;
+            }
+
+            seen.Add(computing.Now);
+        }
     }
 
     /// <summary>A clock that moves by the given amounts between each frame's two readings; -1 is a figure it does not have.</summary>

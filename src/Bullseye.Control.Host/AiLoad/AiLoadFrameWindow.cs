@@ -10,7 +10,10 @@ namespace Bullseye.Control.Host.AiLoad;
 /// </summary>
 public sealed class AiLoadFrameWindow
 {
-    /// <summary>The detector's series: per-frame milliseconds, but for the two about jobs (mean jobs computing as a frame started, percent of frames with any).</summary>
+    /// <summary>
+    /// The detector's series: per-frame milliseconds, but for the two about jobs (mean jobs computing as a frame started, percent of frames with
+    /// any). <c>frame_cpu</c> and <c>frame_wait</c> are the inference thread's only, not those of any helper threads of a model.
+    /// </summary>
     public static readonly IReadOnlyList<string> DetectorMetrics =
         ["p50", "p95", "p99", "frame_mean", "frame_cpu", "frame_wait", "frame_wait_p95", "gap_p95", "jobs_at_frame", "frames_with_jobs"];
 
