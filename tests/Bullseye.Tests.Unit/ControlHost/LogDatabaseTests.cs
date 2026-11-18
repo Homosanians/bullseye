@@ -100,7 +100,7 @@ public sealed class LogDatabaseTests
                 "alert_marks", "alert_marks_by_user",
                 "alert_matches", "alert_matches_by_camera", "alert_matches_by_event", "alert_matches_by_rule", "alert_matches_by_time", "alert_matches_by_urgency",
                 "audit", "audit_by_action", "audit_by_actor", "audit_by_actor_id", "audit_by_time",
-                "embeddings", "embeddings_by_kind", "embeddings_by_module_time", "embeddings_by_owner",
+                "embeddings", "embeddings_by_kind", "embeddings_by_module_time", "embeddings_by_owner", "embeddings_from_sub",
                 "enrichment_text_rows", "enrichment_texts", "enrichment_texts_add", "enrichment_texts_config", "enrichment_texts_content",
                 "enrichment_texts_data", "enrichment_texts_docsize", "enrichment_texts_drop", "enrichment_texts_idx",
                 "enrichments", "enrichments_by_crop", "enrichments_by_key", "enrichments_by_module", "enrichments_by_object",
@@ -113,11 +113,11 @@ public sealed class LogDatabaseTests
                 "review_items", "review_items_by_camera",
                 "seen_kinds",
                 "smart_search_scenes", "smart_search_scenes_by_camera", "smart_search_scenes_by_end", "smart_search_text_vectors", "smart_search_text_vectors_by_use",
-                "tier2_jobs", "tier2_jobs_by_module", "tier2_jobs_by_object", "tier2_jobs_by_reindex", "tier2_jobs_next", "tier2_usage", "tier2_usage_by_module",
+                "tier2_catchup", "tier2_catchup_by_hour", "tier2_catchup_by_owner", "tier2_jobs", "tier2_jobs_by_module", "tier2_jobs_by_object", "tier2_jobs_by_reindex", "tier2_jobs_next", "tier2_usage", "tier2_usage_by_module",
                 "wrong_detections", "wrong_detections_by_alert",
             ],
             names);
-        Assert.Equal(22, LogDatabase.SchemaVersion);
+        Assert.Equal(23, LogDatabase.SchemaVersion);
     }
 
     [Fact]
@@ -245,7 +245,7 @@ public sealed class LogDatabaseTests
 
         using LogDatabase database = LogDatabase.Open(path, time, NullLogger.Instance, [.. LogDatabase.Migrations.Take(6)]);
 
-        Assert.Equal(22, LogDatabase.SchemaVersion);
+        Assert.Equal(23, LogDatabase.SchemaVersion);
         Assert.Equal("6", Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
         Assert.Equal(
             ["review_marks", "wrong_detections"],

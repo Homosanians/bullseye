@@ -260,6 +260,9 @@ message Tier2Job {
   // 1g Task 4: the track's label (person, vehicle, ...), so a family answers only its label's attributes. Empty for a scene job (no
   // object) and from a control host before it.
   string label = 19;
+  // Which recorded stream the job reads: empty or "main" (the default), or "sub" when the control host found the main stream gone for
+  // its moments and the module takes the sub stream instead. On "sub" the moments are read as they are: no offset, no widening.
+  string read_stream = 20;
 }
 // A privacy mask: x0, y0, x1, y1, ... in fractions of the picture; fewer than three points is none.
 message MaskPolygon { repeated float xy = 1; }
@@ -283,6 +286,8 @@ message Tier2Reply {
   // 1g Task 11: the job's mask_revision, sent back on every answer, so the control host stores what the frames were masked with and
   // lets go of an answer made with masks the camera no longer has.
   string mask_revision = 9;
+  // The job's read_stream as it was read ("main" or "sub"), so what the answer made records where it came from.
+  string stream_read = 10;
 }
 message ModuleFigure { string id = 1; double value = 2; }
 // The sub-to-main offset measured over one window: main = sub + offset_ms, searched within 3 s either way (the main stream is read

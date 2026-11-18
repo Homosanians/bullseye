@@ -791,6 +791,15 @@
       "hour": "This hour",
       "hourInfo": "Analysis of this camera and module in the last hour, and the camera's own budget when it has one.",
       "usedOfCap": "{used} of {cap}"
+    },
+    "catchUp": {
+      "leftBoth": "{module} is describing older footage when the box has time to spare: {tracks} and {hours} left.",
+      "leftOne": "{module} is describing older footage when the box has time to spare: {what} left.",
+      "tracks": "{count, plural, one {# track} other {# tracks}}",
+      "hours": "{count, plural, one {# hour} other {# hours}}",
+      "done": "{module} has described all the footage it can.",
+      "noFootage": "{count, plural, one {# track or hour has} other {# tracks and hours have}} no footage left to read.",
+      "failed": "{count} could not be described and will be tried again later."
     }
   },
   "reindex": {

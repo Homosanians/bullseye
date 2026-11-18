@@ -26,6 +26,7 @@ public static class ModuleTableRules
         ("logs", "embeddings"),
         ("logs", "tier2_jobs"),
         ("logs", "tier2_usage"),
+        ("logs", "tier2_catchup"),
         ("control", "identities"),
         ("control", "identity_members"),
         ("control", "lists"),

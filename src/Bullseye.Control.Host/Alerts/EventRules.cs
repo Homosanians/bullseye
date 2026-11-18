@@ -98,7 +98,7 @@ public sealed class EventRules : IHostedService, IDisposable
         {
             _subscription = _bus.Subscribe("filter-rules", (change, _) =>
             {
-                if (change.Phase != EventPhase.Ended && Path == RulePath.FilterRules)
+                if (Path == RulePath.FilterRules && Reads(change))
                 {
                     Note(change.Event);
                 }
@@ -108,6 +108,16 @@ public sealed class EventRules : IHostedService, IDisposable
         }
 
         return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Whether a change of an event is checked against today's rules: not its end, not what a re-index or the catch-up quietly added to old
+    /// footage, which must never give an old event a verdict and so keep its footage, and not a module's part leaving the event.
+    /// </summary>
+    public static bool Reads(EventChange change)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        return change.Phase != EventPhase.Ended && !(change.Enrichment && (EventEnrichment.IsQuiet(change.Event.Data) || !EventEnrichment.Has(change.Event.Data)));
     }
 
     public Task StopAsync(CancellationToken cancellationToken)

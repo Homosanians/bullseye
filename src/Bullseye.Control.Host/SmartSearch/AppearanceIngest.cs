@@ -149,6 +149,13 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
         return job.ObjectId is not null || SceneRead(reply) is not null;
     }
 
+    /// <summary>Whether the object holds a vector of the model and version that was not read from the sub stream.</summary>
+    private bool HasMainVector(string objectId, string model, string version) =>
+        Embeddings?.ForOwner(OwnerKind, objectId, VectorKind).Any(vector => vector.Model == model && vector.ModelVersion == version && vector.Stream != Tier2ReadWindows.Sub) == true;
+
+    /// <summary>The recorded stream an answer was read from, kept with its vectors; the main stream when the worker does not say.</summary>
+    private static string StreamOf(Wire.Tier2Reply reply) => reply.StreamRead.Length > 0 ? reply.StreamRead : Tier2ReadWindows.Main;
+
     /// <summary>A scene job's one scene enrichment with a vector; null when the answer holds none.</summary>
     private static Wire.Enrichment? SceneRead(Wire.Tier2Reply reply) =>
         reply.Enrichments.FirstOrDefault(read => read.Kind == SceneKind && read.Vector.Count > 0 && read.VectorModel.Length > 0);
@@ -246,12 +253,23 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
             .OrderByDescending(crop => crop.Read.Confidence).ThenBy(crop => crop.At).ThenBy(crop => crop.Index)
             .Take(CropsPerJob)
             .ToList();
-        bool reindex = job.Klass == Tier2Classes.Reindex;
-        if (crops.Count == 0 && !reindex)
+        bool reindex = Tier2Classes.IsBackfill(job.Klass);
+        bool fromSub = reply.StreamRead == Tier2ReadWindows.Sub;
+        if (crops.Count == 0 && (job.Klass != Tier2Classes.Reindex || fromSub))
         {
-            // Nothing to add. A re-index still replaces: what the old model said is cleared.
+            // Nothing to add. Only an admin's re-index of the main stream clears what the old model said; the catch-up and a read of the sub
+            // stream never take away what is there.
             return;
         }
+
+        if (reindex && fromSub && crops.Select(crop => (crop.Read.VectorModel, crop.Read.VectorModelVersion)).Distinct().Any(made => HasMainVector(objectId, made.VectorModel, made.VectorModelVersion)))
+        {
+            // The smaller picture never replaces what the main stream gave this model.
+            return;
+        }
+
+        // Read from the small picture, a value counts only at the camera's own bar.
+        double floor = fromSub ? Math.Max(Floor, Tier2Enqueuer.LeastConfidence(_tier2, SettingsOf(job.CameraId))) : Floor;
 
         DateTimeOffset now = _time.GetUtcNow();
         var vectors = new List<Embedding>(crops.Count);
@@ -262,12 +280,13 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
             if (read.Vector.Count > 0 && read.VectorModel.Length > 0)
             {
                 vectors.Add(new Embedding(IdOf(job.Id, "vector:" + i.ToString(CultureInfo.InvariantCulture)), OwnerKind, objectId, _module.Id, VectorKind,
-                    read.VectorModel, read.VectorModelVersion, [.. read.Vector], at));
+                    read.VectorModel, read.VectorModelVersion, [.. read.Vector], at)
+                { Stream = StreamOf(reply) });
             }
 
             foreach ((string attribute, string value, double p) in Probabilities(read.ValueJson))
             {
-                if (p < Floor || p > 1 || attribute == Vocabulary.Direction || !Vocabulary.Knows(row.Label, attribute, value))
+                if (p < floor || p > 1 || attribute == Vocabulary.Direction || !Vocabulary.Knows(row.Label, attribute, value))
                 {
                     continue;
                 }
@@ -290,7 +309,8 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
         }
 
         // Rows and vectors in one transaction, the object's presence checked in it: false when it went while the answer was on its way.
-        if (!_enrichments.WriteAnswer(objectId, _module.Id, AttributeKind, rows, VectorKind, vectors, replace: reindex))
+        // A read of the sub stream only adds: what the main stream gave stays, of any model, until a main read replaces it.
+        if (!_enrichments.WriteAnswer(objectId, _module.Id, AttributeKind, rows, VectorKind, vectors, replace: reindex && !fromSub, replaceSubVectors: reindex && fromSub))
         {
             return;
         }
@@ -391,7 +411,7 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
     /// their vectors, and the index drops them. Scenes of events,
     /// motion or a picture change stay, with their event links.
     /// </summary>
-    private void ReplaceWalked(SceneStore scenes, Tier2QueuedJob job)
+    private void ReplaceWalked(SceneStore scenes, Tier2QueuedJob job, bool fromSub)
     {
         if (job.Moments.Count == 0 || IntervalOf(job.CameraId) is not { } interval || interval <= TimeSpan.Zero)
         {
@@ -408,6 +428,12 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
         }
 
         if (end <= moment)
+        {
+            return;
+        }
+
+        // A scene read from the sub stream never takes the place of one read from the main stream, of any model.
+        if (fromSub && scenes.HasMainSceneIn(job.CameraId, moment, end))
         {
             return;
         }
@@ -457,7 +483,7 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
             return;
         }
 
-        bool walked = job.Klass == Tier2Classes.Reindex;
+        bool walked = Tier2Classes.IsBackfill(job.Klass);
         DateTimeOffset at = read.AtUnixMs > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(read.AtUnixMs) : job.Moments.Count > 0 ? job.Moments[0] : job.From;
         float[] vector = [.. read.Vector];
         string model = read.VectorModel, version = read.VectorModelVersion;
@@ -484,7 +510,7 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
         {
             var scene = new Scene(IdOf(job.Id, "scene"), job.CameraId, at, at, origin.Trigger, origin.EventId, reply.MaskRevision,
                 (long)Math.Round(Math.Max(0, reply.WallSeconds) * 1000), model, version, _time.GetUtcNow());
-            if (scenes.Add(scene, vector))
+            if (scenes.Add(scene, vector, StreamOf(reply)))
             {
                 SceneChanged?.Invoke(scene.Id);
             }
@@ -494,7 +520,7 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
 
         if (walked)
         {
-            ReplaceWalked(scenes, job);
+            ReplaceWalked(scenes, job, reply.StreamRead == Tier2ReadWindows.Sub);
         }
 
         if (MasksChangedSince(job.CameraId, reply, out string masks))

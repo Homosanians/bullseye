@@ -8,8 +8,8 @@ using Microsoft.Extensions.Logging;
 namespace Bullseye.Ai.Host.Tier2;
 
 /// <summary>
-/// Runs tier-2 jobs (1f Task 7): reads the recorded main stream of the job's window from the media core, decodes it at full
-/// resolution, cuts out the search area around the track's box and hands it to the module's models. Never live.
+/// Runs tier-2 jobs (1f Task 7): reads the job's recorded stream (the main stream unless the control host sent it to the sub
+/// stream, the main being gone for its moments) over the job's window from the media core, decodes it at full resolution, cuts out the search area around the track's box and hands it to the module's models. Never live.
 /// <list type="bullet">
 /// <item>One job at a time per module; a second is refused <c>busy</c> at once (the control host's queue holds the work, D5).</item>
 /// <item>A job for a module that is not on for the camera in the applied configuration is refused <c>module_off</c>.</item>
@@ -377,7 +377,10 @@ public sealed class Tier2Executor
 
     /// <summary>A reply to the job, naming the masks it was sent with (1g Task 11), whatever came of it.</summary>
     private static Tier2Reply Answer(Tier2Job job, string state, string reason) =>
-        new() { JobId = job.JobId, State = state, Reason = reason, MaskRevision = job.MaskRevision };
+        new() { JobId = job.JobId, State = state, Reason = reason, MaskRevision = job.MaskRevision, StreamRead = ReadsSub(job) ? "sub" : "main" };
+
+    /// <summary>Whether the control host sent the job to the sub stream.</summary>
+    private static bool ReadsSub(Tier2Job job) => job.ReadStream == "sub";
 
     private Tier2Reply Refuse(Tier2Job job, string reason)
     {
@@ -680,7 +683,7 @@ public sealed class Tier2Executor
         {
             TimeSpan ahead = to - owner._time.GetUtcNow();
             TimeSpan wait = ahead <= TimeSpan.Zero ? TimeSpan.Zero : ahead > MaxWait ? MaxWait : ahead;
-            var window = new RecordedWindow(job.CameraId, from, to, wait, job.ReadGrant.Length > 0 ? job.ReadGrant : null);
+            var window = new RecordedWindow(job.CameraId, from, to, wait, job.ReadGrant.Length > 0 ? job.ReadGrant : null, ReadsSub(job) ? RecordedRole.Sub : RecordedRole.Main);
             long asked = owner._time.GetTimestamp();
             await foreach (RecordedPart part in owner._reader!.ReadAsync(window, cancellation).ConfigureAwait(false))
             {

@@ -25,6 +25,7 @@
     { "database": "logs", "table": "enrichments", "shared": true },
     { "database": "logs", "table": "tier2_jobs", "shared": true },
     { "database": "logs", "table": "tier2_usage", "shared": true },
+    { "database": "logs", "table": "tier2_catchup", "shared": true },
     { "database": "control", "table": "reindex_runs", "shared": true },
     { "database": "logs", "table": "smart_search_scenes", "shared": false },
     { "database": "logs", "table": "smart_search_text_vectors", "shared": false }
@@ -45,6 +46,9 @@
     "kind": "appearance",
     "labels": ["person", "vehicle"],
     "enrichesObjectEvent": true,
+    "catchUp": true,
+    "keptDays": "smart_search.vector_days",
+    "subFallback": true,
     "minConfidence": "smart_search.min_confidence",
     "text": false,
     "moments": 3,

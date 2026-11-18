@@ -126,6 +126,7 @@
     "moreReasons": "Why this result",
     "span": "{from} to {to}",
     "notSearchedTitle": "Not searched",
+    "notSearchedMore": "{count, plural, one {# more} other {# more}}",
     "notSearched": "{camera}, {from} to {to}: {why, select, module_off {Smart search is off for this camera} not_indexed {not described yet, or being described again} worker_away {the AI worker that reads it is away} too_many {too many matches, so only the newer ones were ranked} other {not searched}}",
     "sceneWhat": "Scene, {from} to {to}"
   }

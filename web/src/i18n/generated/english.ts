@@ -848,6 +848,18 @@ export const english = {
           "Analysis of this camera and module in the last hour, and the camera's own budget when it has one.",
         usedOfCap: '{used} of {cap}',
       },
+      catchUp: {
+        leftBoth:
+          '{module} is describing older footage when the box has time to spare: {tracks} and {hours} left.',
+        leftOne:
+          '{module} is describing older footage when the box has time to spare: {what} left.',
+        tracks: '{count, plural, one {# track} other {# tracks}}',
+        hours: '{count, plural, one {# hour} other {# hours}}',
+        done: '{module} has described all the footage it can.',
+        noFootage:
+          '{count, plural, one {# track or hour has} other {# tracks and hours have}} no footage left to read.',
+        failed: '{count} could not be described and will be tried again later.',
+      },
     },
     reindex: {
       title: 'Re-analyse footage',
@@ -1306,6 +1318,7 @@ export const english = {
       moreReasons: 'Why this result',
       span: '{from} to {to}',
       notSearchedTitle: 'Not searched',
+      notSearchedMore: '{count, plural, one {# more} other {# more}}',
       notSearched:
         '{camera}, {from} to {to}: {why, select, module_off {Smart search is off for this camera} not_indexed {not described yet, or being described again} worker_away {the AI worker that reads it is away} too_many {too many matches, so only the newer ones were ranked} other {not searched}}',
       sceneWhat: 'Scene, {from} to {to}',

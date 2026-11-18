@@ -1070,6 +1070,7 @@ public static class ControlApp
                     && ModulesApi.ModelsCatalogued(services.GetRequiredService<Library.ModelLibrary>(), module),
                 ModelsPresent = module => ModelsPresentFor(services.GetRequiredService<Library.ModelLibrary>(), module),
                 Cameras = () => [.. services.GetRequiredService<CameraStore>().List().Select(camera => camera.Id)],
+                CameraLive = camera => CameraLiveFor(services, camera),
                 Picture = (camera, cancellation) => services.GetRequiredService<IAiHost>().PictureAsync(camera, cancellation),
                 Bus = services.GetRequiredService<IEventBus>(),
                 // 1g Task 12: the camera's newest scene bounds a re-index's walk, after a restart too.
@@ -1102,6 +1103,22 @@ public static class ControlApp
             SceneVersions = module => services.GetRequiredService<IReadOnlyList<AppearanceIngest>>()
                 .FirstOrDefault(each => each.ModuleId == module)?.Scenes?.Versions() ?? [],
         });
+        // The catch-up: every module whose manifest declares it, on the model its search reads with.
+        builder.Services.AddSingleton(services => new Tier2.CatchUpStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new Tier2.CatchUpSweep(
+            [.. services.GetRequiredService<ModuleRegistry>().All.Where(module => module.Tier2 is { CatchUp: true }).Select(module => CatchUpSourceFor(services, module))],
+            services.GetRequiredService<Tier2.CatchUpStore>(),
+            services.GetRequiredService<Tier2.Tier2JobStore>(),
+            services.GetRequiredService<IMediaCore>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>())
+        {
+            Cameras = () => [.. services.GetRequiredService<CameraStore>().List().Select(camera => camera.Id)],
+            ModuleOn = (camera, module) => ModuleOnFor(services, camera, module),
+            ModelsPresent = module => ModelsPresentFor(services.GetRequiredService<Library.ModelLibrary>(), module),
+            LiveMoment = services.GetRequiredService<Tier2.SceneScheduler>().LiveMoment,
+        });
+        builder.Services.AddHostedService(services => services.GetRequiredService<Tier2.CatchUpSweep>());
         builder.Services.AddSingleton(services => new Tier2.Tier2Dispatcher(
             services.GetRequiredService<Tier2.Tier2JobStore>(),
             services.GetRequiredService<IAiHost>() as ITier2Runner ?? new Tier2.NoTier2Runner(),
@@ -1119,6 +1136,8 @@ public static class ControlApp
                 : new Dictionary<string, string>(StringComparer.Ordinal),
             Results = services.GetRequiredService<IReadOnlyList<Tier2.ITier2Results>>(),
             Reindex = services.GetRequiredService<Tier2.ReindexJobs>(),
+            CatchUp = services.GetRequiredService<Tier2.CatchUpSweep>(),
+            SubFallback = module => services.GetRequiredService<ModuleRegistry>().Find(module)?.Tier2?.SubFallback == true,
             Figures = (module, figures) => services.GetRequiredService<AiLoad.ModuleFigureIntake>().Take(module, figures),
             Objects = id => services.GetRequiredService<ObjectStore>().Find(id),
             Masks = camera => services.GetRequiredService<PrivacyMasks>().Set(camera),
@@ -1822,6 +1841,34 @@ public static class ControlApp
             .Concat(snapshot.Rules.Where(rule => rule.Acts(now)).Select(rule => rule.FilterId));
         return live.Distinct(StringComparer.Ordinal).Any(id => snapshot.Filters.TryGetValue(id, out Filter? filter) && filter.Conditions is { } conditions
             && conditions.Covers(camera) && ModuleGate.KindsOf(conditions).Any(kind => kinds.Contains(kind, StringComparer.Ordinal)));
+    }
+
+    /// <summary>What the catch-up needs of a module: its model in use, its scenes' interval and store, how long its vectors are kept.</summary>
+    private static Tier2.CatchUpSource CatchUpSourceFor(IServiceProvider services, Domain.Modules.ModuleManifest module)
+    {
+        SettingsStore settings = services.GetRequiredService<SettingsStore>();
+        return new Tier2.CatchUpSource(
+            module,
+            SceneStore.VectorKind,
+            () => TextModelsInUse(services.GetRequiredService<Library.ModelLibrary>(), services.GetRequiredService<ModuleRegistry>(), settings) is [var first, ..] ? first : null,
+            camera => module.Scenes is { } scenes ? Tier2.SceneScheduler.IntervalOf(scenes, settings.Resolve(camera).Settings) : TimeSpan.Zero,
+            camera => module.Tier2!.KeptDays is { } days && Domain.Settings.SettingsCodec.ValueOf(settings.Resolve(camera).Settings, days) is int kept && kept > 0
+                ? TimeSpan.FromDays(kept)
+                : TimeSpan.Zero,
+            (camera, model, version, from, to) => services.GetRequiredService<IReadOnlyList<SceneStore>>().FirstOrDefault(store => store.Module == module.Id)
+                ?.SpansOf(camera, model, version, from, to) ?? []);
+    }
+
+    /// <summary>Whether a camera's main or sub stream is arriving now; true while the media core has not said, so nothing stops for not knowing.</summary>
+    private static bool CameraLiveFor(IServiceProvider services, string camera)
+    {
+        if (services.GetRequiredService<MediaLink>().LastStatus?.Streams is not { } streams)
+        {
+            return true;
+        }
+
+        Bullseye.Contracts.Media.StreamStatus[] own = [.. streams.Where(stream => stream.CameraId == camera)];
+        return own.Length == 0 || own.Any(stream => stream.State == Bullseye.Contracts.Media.StreamStatusState.Receiving);
     }
 
     /// <summary>The control host's word on whether a module is on for a camera: its switch, not failed and available; the core always.</summary>

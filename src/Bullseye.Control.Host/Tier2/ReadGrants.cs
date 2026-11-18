@@ -120,7 +120,8 @@ public sealed class ReadGrants
             DateTimeOffset.FromUnixTimeMilliseconds(job.ToUnixMs),
             TimeSpan.FromMilliseconds(job.SubToMainOffsetMs),
             TimeSpan.FromMilliseconds(Math.Max(0, job.WidenMs)),
-            [.. job.MomentsUnixMs.Select(DateTimeOffset.FromUnixTimeMilliseconds)]);
+            [.. job.MomentsUnixMs.Select(DateTimeOffset.FromUnixTimeMilliseconds)],
+            job.ReadStream == Tier2ReadWindows.Sub ? Tier2ReadWindows.Sub : Tier2ReadWindows.Main);
         string token = Sign(ReadGrant.Job, job.CameraId, [.. windows.Select(window => new ReadGrantWindow(window.Stream, Clamp(window.From), window.To))], JobLifetime);
         _jobGrants.Add(1);
         return token;

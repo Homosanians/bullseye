@@ -46,6 +46,9 @@ public sealed class SentenceReader(
     /// <summary>The module whose vectors these are.</summary>
     public string Module { get; } = string.IsNullOrEmpty(module) ? throw new ArgumentException("A module id is needed.", nameof(module)) : module;
 
+    /// <summary>The model and version a sentence is read with now; null when the box has none.</summary>
+    public (string Model, string ModelVersion)? ModelInUse() => textModels() is [var first, ..] ? first : null;
+
     /// <summary>The box's one, from its services; null when no module reads sentences.</summary>
     public static SentenceReader? From(IServiceProvider services)
     {

@@ -49,7 +49,8 @@ public sealed class SceneStore(LogDatabase database, TimeProvider time, string m
 
     /// <summary>Adds a scene and its vector, both or neither. False when a scene of that id is already there: nothing is written.</summary>
     /// <exception cref="ArgumentException">The scene's trigger is not one of <see cref="SceneTriggers"/>.</exception>
-    public bool Add(Scene scene, IReadOnlyList<float> vector)
+    /// <param name="stream">The recorded stream the picture was read from, kept with the vector; null when it was not said.</param>
+    public bool Add(Scene scene, IReadOnlyList<float> vector, string? stream = null)
     {
         ArgumentNullException.ThrowIfNull(scene);
         ArgumentNullException.ThrowIfNull(vector);
@@ -88,8 +89,8 @@ public sealed class SceneStore(LogDatabase database, TimeProvider time, string m
             using SqliteCommand embedding = connection.CreateCommand();
             embedding.Transaction = transaction;
             embedding.CommandText = $"""
-                INSERT INTO embeddings ({EmbeddingStore.Columns})
-                VALUES ($id, 'scene', $owner, $module, $kind, $model, $version, $dim, $vector, $created);
+                INSERT INTO embeddings ({EmbeddingStore.Columns}, stream)
+                VALUES ($id, 'scene', $owner, $module, $kind, $model, $version, $dim, $vector, $created, $stream);
                 """;
             embedding.Parameters.AddWithValue("$id", vectorId);
             embedding.Parameters.AddWithValue("$owner", scene.Id);
@@ -102,6 +103,7 @@ public sealed class SceneStore(LogDatabase database, TimeProvider time, string m
             // The vector is dated by the scene's moment, as an object's is by its crop's (D3): the vector index holds the newest moments,
             // so a scene a re-index made of an older hour never pushes newer ones out of it (1g Task 12).
             embedding.Parameters.AddWithValue("$created", scene.From.ToUnixTimeMilliseconds());
+            embedding.Parameters.AddWithValue("$stream", (object?)stream ?? DBNull.Value);
             embedding.ExecuteNonQuery();
             return true;
         });
@@ -142,6 +144,45 @@ public sealed class SceneStore(LogDatabase database, TimeProvider time, string m
         command.Parameters.AddWithValue("$version", modelVersion);
         using SqliteDataReader reader = command.ExecuteReader();
         return reader.Read() ? Read(reader) : null;
+    }
+
+    /// <summary>Whether a scene of the camera starting in [from, to) was read from the main stream (a vector that does not say was).</summary>
+    public bool HasMainSceneIn(string cameraId, DateTimeOffset from, DateTimeOffset to)
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT EXISTS (SELECT 1 FROM smart_search_scenes s JOIN embeddings e ON e.owner_kind = 'scene' AND e.owner_id = s.id
+                WHERE s.camera_id = $camera AND s.from_ms >= $from AND s.from_ms < $to AND coalesce(e.stream, 'main') <> 'sub');
+            """;
+        command.Parameters.AddWithValue("$camera", cameraId);
+        command.Parameters.AddWithValue("$from", from.ToUnixTimeMilliseconds());
+        command.Parameters.AddWithValue("$to", to.ToUnixTimeMilliseconds());
+        return Convert.ToInt64(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) == 1;
+    }
+
+    /// <summary>The spans (start and end, in ms) of the camera's scenes of the model and version that meet the range, by start.</summary>
+    public IReadOnlyList<(long From, long To)> SpansOf(string cameraId, string model, string modelVersion, DateTimeOffset from, DateTimeOffset to)
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT from_ms, to_ms FROM smart_search_scenes WHERE camera_id = $camera AND from_ms < $to AND to_ms >= $from
+                AND model = $model AND model_version = $version ORDER BY from_ms;
+            """;
+        command.Parameters.AddWithValue("$camera", cameraId);
+        command.Parameters.AddWithValue("$model", model);
+        command.Parameters.AddWithValue("$version", modelVersion);
+        command.Parameters.AddWithValue("$from", from.ToUnixTimeMilliseconds());
+        command.Parameters.AddWithValue("$to", to.ToUnixTimeMilliseconds());
+        var spans = new List<(long, long)>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            spans.Add((reader.GetInt64(0), reader.GetInt64(1)));
+        }
+
+        return spans;
     }
 
     /// <summary>Moves a scene's end forward to <paramref name="to"/> (a still picture, D8); never back. False when the scene is gone.</summary>

@@ -45,6 +45,7 @@ public sealed class SceneSchedulerTests : IDisposable
     private int _pictures;
     private int _settingsReads;
     private int _cameraLists;
+    private bool _live = true;
 
     public SceneSchedulerTests()
     {
@@ -60,6 +61,7 @@ public sealed class SceneSchedulerTests : IDisposable
         _scheduler = new SceneScheduler(registry.All, _jobs, _settings, _origins, _harness.Time, _harness.Loggers)
         {
             TicksEvery = TimeSpan.Zero,
+            CameraLive = _ => _live,
             Cameras = () =>
             {
                 _cameraLists++;
@@ -267,6 +269,24 @@ public sealed class SceneSchedulerTests : IDisposable
         _scheduler.Stored(Track("e"), "confirmed");
         await PassAsync();
         Assert.Equal(2, Scenes().Length);
+    }
+
+    [Fact]
+    public async Task A_camera_with_no_live_stream_gets_no_timer_or_picture_scene_until_it_is_back()
+    {
+        _live = false;
+        await PassAsync();
+        Advance(900);
+        await PassAsync();
+        Assert.Empty(Scenes());
+        Assert.Equal(0, _pictures);
+
+        _live = true;
+        await PassAsync();
+        Advance(300);
+        await PassAsync();
+
+        Assert.Equal([SceneTriggers.Interval], Triggers());
     }
 
     [Fact]

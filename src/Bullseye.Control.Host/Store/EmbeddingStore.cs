@@ -18,7 +18,11 @@ public sealed record Embedding(
     string Model,
     string ModelVersion,
     IReadOnlyList<float> Vector,
-    DateTimeOffset Created);
+    DateTimeOffset Created)
+{
+    /// <summary>The recorded stream the vector was read from, <c>main</c> or <c>sub</c>; null when it was not said.</summary>
+    public string? Stream { get; init; }
+}
 
 /// <summary>
 /// The vectors of our objects and scenes: <c>embeddings</c> in <c>logs.sqlite</c> (1h Task 3, Q3). Every row carries the module that
@@ -68,7 +72,7 @@ public sealed class EmbeddingStore(LogDatabase database, TimeProvider time)
     {
         using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = $"INSERT {(orIgnore ? "OR IGNORE " : string.Empty)}INTO embeddings ({Columns}) VALUES ($id, $ownerKind, $owner, $module, $kind, $model, $version, $dim, $vector, $created);";
+        command.CommandText = $"INSERT {(orIgnore ? "OR IGNORE " : string.Empty)}INTO embeddings ({Columns}, stream) VALUES ($id, $ownerKind, $owner, $module, $kind, $model, $version, $dim, $vector, $created, $stream);";
         command.Parameters.AddWithValue("$id", embedding.Id);
         command.Parameters.AddWithValue("$ownerKind", embedding.OwnerKind);
         command.Parameters.AddWithValue("$owner", embedding.OwnerId);
@@ -79,6 +83,7 @@ public sealed class EmbeddingStore(LogDatabase database, TimeProvider time)
         command.Parameters.AddWithValue("$dim", embedding.Vector.Count);
         command.Parameters.AddWithValue("$vector", EmbeddingVectors.Encode(embedding.Vector));
         command.Parameters.AddWithValue("$created", embedding.Created.ToUnixTimeMilliseconds());
+        command.Parameters.AddWithValue("$stream", (object?)embedding.Stream ?? DBNull.Value);
         command.ExecuteNonQuery();
     }
 
@@ -90,7 +95,7 @@ public sealed class EmbeddingStore(LogDatabase database, TimeProvider time)
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = $"""
-            SELECT {Columns} FROM embeddings WHERE owner_kind = $ownerKind AND owner_id = $owner AND ($kind IS NULL OR kind = $kind)
+            SELECT {Columns}, stream FROM embeddings WHERE owner_kind = $ownerKind AND owner_id = $owner AND ($kind IS NULL OR kind = $kind)
             ORDER BY created_ms, id;
             """;
         command.Parameters.AddWithValue("$ownerKind", ownerKind);
@@ -109,7 +114,10 @@ public sealed class EmbeddingStore(LogDatabase database, TimeProvider time)
                 reader.GetString(5),
                 reader.GetString(6),
                 EmbeddingVectors.Decode((byte[])reader.GetValue(8)),
-                DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(9))));
+                DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(9)))
+            {
+                Stream = reader.IsDBNull(10) ? null : reader.GetString(10),
+            });
         }
 
         return rows;

@@ -19,8 +19,8 @@ public sealed record SceneSweepResult(IReadOnlyList<string> Scenes, IReadOnlyLis
 /// Every <see cref="Every"/> (the best frames' sweep's cadence: both follow the footage), deletes smart search's derived rows that
 /// outlived what they describe (1g D10):
 /// <list type="bullet">
-/// <item>a scene, with its vector, whose end is before its camera's oldest footage (the main stream's, which a tier-2 job reads; the
-/// sub stream's when the main has none). A camera with no footage at all, and one the media core does not answer for, keep theirs:
+/// <item>a scene, with its vector, whose end is before its camera's oldest footage on either stream (a job reads the sub stream where the
+/// main is gone, so a scene made from it stays as long as that footage does). A camera with no footage at all, and one the media core does not answer for, keep theirs:
 /// not knowing is not a reason to delete;</item>
 /// <item>with the module's <c>vector_days</c> setting above 0 on a camera, its scenes that ended longer ago, and the image vectors of its
 /// objects made longer ago (an object vector's <c>created_ms</c> is its crop's moment, D3). The attributes stay: they go with their
@@ -156,7 +156,7 @@ public sealed class SceneSweep(SceneStore scenes, LogDatabase logs, SettingsStor
         }
     }
 
-    /// <summary>The start of the camera's oldest footage, the main stream's or else the sub's; null when there is none or no answer.</summary>
+    /// <summary>The start of the camera's oldest footage on either stream; null when there is none or no answer.</summary>
     private async Task<DateTimeOffset?> OldestFootageAsync(string camera, CancellationToken cancellation)
     {
         Wire.ExtentReply extent;
@@ -169,9 +169,8 @@ public sealed class SceneSweep(SceneStore scenes, LogDatabase logs, SettingsStor
             return null;
         }
 
-        Wire.StreamExtent? footage = extent.Streams.FirstOrDefault(stream => stream.Role == Wire.StreamRole.Main && stream.Range is not null)
-            ?? extent.Streams.FirstOrDefault(stream => stream.Role == Wire.StreamRole.Sub && stream.Range is not null);
-        return footage is null ? null : DateTimeOffset.FromUnixTimeMilliseconds(footage.Range.StartUnixMs);
+        long[] starts = [.. extent.Streams.Where(stream => stream.Range is not null).Select(stream => stream.Range.StartUnixMs)];
+        return starts.Length == 0 ? null : DateTimeOffset.FromUnixTimeMilliseconds(starts.Min());
     }
 
     /// <summary>

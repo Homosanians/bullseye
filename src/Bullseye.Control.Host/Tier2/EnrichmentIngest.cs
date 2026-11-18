@@ -193,7 +193,7 @@ public sealed class EnrichmentIngest : ITier2Results
             ControlLog.EnrichmentRead(_logger, _module.Id, redacted, row.CameraId, chosen.Confidence ?? 0, low ? " (low)" : string.Empty);
         }
 
-        Event(row, chosen, reads[best].Text, low, reindex: job.Klass == Tier2Classes.Reindex, Uncalibrated(reads[best].Value), frames[best]);
+        Event(row, chosen, reads[best].Text, low, reindex: Tier2Classes.IsBackfill(job.Klass), Uncalibrated(reads[best].Value), frames[best]);
     }
 
     /// <summary>Whether two reads of a job show one picture: the same moment and the same crop.</summary>
@@ -207,7 +207,7 @@ public sealed class EnrichmentIngest : ITier2Results
     /// <summary>Writes the rows: added, or for a re-index the object's reads replaced. False when the object is gone (its crops went with it).</summary>
     private bool StoreRows(Tier2QueuedJob job, string objectId, List<Enrichment> rows)
     {
-        if (job.Klass == Tier2Classes.Reindex)
+        if (Tier2Classes.IsBackfill(job.Klass))
         {
             IReadOnlyList<string> gone = _enrichments.Replace(objectId, _module.Id, _tier2.Kind, rows);
             _crops.Delete(gone);

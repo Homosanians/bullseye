@@ -31489,6 +31489,12 @@
           },
           "tonight": {
             "$ref": "#/components/schemas/Tier2TonightModel"
+          },
+          "catchUp": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Tier2CatchUpModel"
+            }
           }
         }
       },
@@ -31564,6 +31570,53 @@
               ],
               "format": "int32"
             }
+          }
+        }
+      },
+      "Tier2CatchUpModel": {
+        "required": [
+          "module",
+          "objects",
+          "hours",
+          "noFootage",
+          "failed"
+        ],
+        "type": "object",
+        "properties": {
+          "module": {
+            "type": "string"
+          },
+          "objects": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "hours": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "noFootage": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "failed": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },
