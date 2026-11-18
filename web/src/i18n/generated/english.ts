@@ -1220,6 +1220,7 @@ export const english = {
       explainValue: '{value}, {word} {score}',
       explainWeak: 'weaker than good',
       good: 'good',
+      possible: 'possible',
       strong: 'strong',
     },
     attributes: {

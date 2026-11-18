@@ -69,6 +69,51 @@ public sealed class SmartSearchQueryWordsTests
         Assert.Equal(string.Empty, QueryWords.Split("в среду", Cameras, Zones, Now, Box).Rest);
     }
 
+    [Theory]
+    [InlineData("a car parked in an entrance")]
+    [InlineData("this dune at night")]
+    [InlineData("машина и эта подъездная")]
+    public void A_name_used_as_an_ordinary_noun_after_an_article_stays_in_the_sentence(string sentence)
+    {
+        QueryPlace[] cameras = [new("cam-drive", "Dune"), new("cam-in", "Подъездная")];
+
+        QuerySplit split = QueryWords.Split(sentence, cameras, [], Now, Box);
+
+        Assert.Empty(split.Chips);
+        Assert.Equal(sentence, split.Rest);
+    }
+
+    [Theory]
+    [InlineData("a car parked in the dune", "a car parked")]
+    [InlineData("a car in front of the dune", "a car in front")]
+    [InlineData("a car next to dune yesterday", "a car next")]
+    [InlineData("машина возле dune", "машина")]
+    [InlineData("машина со стороны к dune", "машина со стороны")]
+    public void A_lifted_name_leaves_no_preposition_or_article_hanging(string sentence, string rest)
+    {
+        QuerySplit split = QueryWords.Split(sentence, [new("cam-drive", "Dune")], [], Now, Box);
+
+        Assert.Equal(rest, split.Rest);
+        Assert.Contains(split.Chips, chip => chip.Id == "cam-drive");
+    }
+
+    [Fact]
+    public void A_day_word_is_lifted_after_a_determiner_and_the_determiner_goes_with_it()
+    {
+        QuerySplit split = QueryWords.Split("a red car this monday", Cameras, Zones, Now, Box);
+
+        Assert.Equal("a red car", split.Rest);
+        Assert.Equal(QueryChip.Day, Assert.Single(split.Chips).Kind);
+    }
+
+    [Fact]
+    public void A_preposition_inside_the_sentence_away_from_a_lift_is_left_alone()
+    {
+        QuerySplit split = QueryWords.Split("a man in a red jacket at the Gate", Cameras, Zones, Now, Box);
+
+        Assert.Equal("a man in a red jacket", split.Rest);
+    }
+
     [Fact]
     public void A_phrase_taken_back_stays_in_the_sentence()
     {

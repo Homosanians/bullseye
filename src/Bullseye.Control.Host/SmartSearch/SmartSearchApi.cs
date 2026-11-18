@@ -98,6 +98,8 @@ public sealed record SmartSearchCaps(int Admitted);
 /// <item><b>The sentence:</b> its camera, zone and day words are lifted into chips (D16, <see cref="QueryWords"/>) and narrow the search; the
 /// rest is read once per embedding model (<see cref="SentenceReader"/>), and each result's word is its model's band for the rest's language.
 /// A sentence the worker could not read leaves the other conditions alone, and says so (<c>textNotRead</c>).</item>
+/// <item><b>What is answered:</b> what stands out of the scores the sentence got in the scope, or is at least good (<see cref="RelativeFloor"/>);
+/// a result under good reads <see cref="StrengthWords.Possible"/>. Saved conditions, notices and rules keep the fixed bands.</item>
 /// <item><b>One item per object:</b> an object is its detection event, its read event folded in (D4); scenes join only a sentence with no other
 /// condition (they have no attributes).</item>
 /// <item>Answers while the module is off, as reads of its kept data do: the cameras it is off for are named not searched.</item>
@@ -460,7 +462,7 @@ public static class SmartSearchApi
             // A sentence of chips alone leaves nothing to read: no failure, the chips narrow the other conditions.
             SentenceRead read = split.Rest.Length == 0
                 ? new SentenceRead([], [], null)
-                : await reader.ReadAsync(split.Rest, context.RequestAborted).ConfigureAwait(false);
+                : await reader.ReadForSearchAsync(split.Rest, context.RequestAborted).ConfigureAwait(false);
             notRead = read.NotRead;
             bool fallback = others || askedCameras.Length > 0 || !string.IsNullOrEmpty(request.Filter) || split.Chips.Count > 0;
             items = to < from ? []
@@ -687,49 +689,31 @@ public static class SmartSearchApi
         private readonly ObjectStore _objects = services.GetRequiredService<ObjectStore>();
         private readonly EventStore _events = services.GetRequiredService<EventStore>();
 
-        /// <summary>The best of the vectors of each model the sentence was read by; by word, then score, since two models' cosines are not alike.</summary>
+        /// <summary>
+        /// The sentence's best, by the one model that read it (<see cref="SentenceReader.ReadForSearchAsync"/>): objects and scenes each ranked
+        /// and held to their own floor (<see cref="RelativeFloor"/>), then sharing the page, surer words first.
+        /// </summary>
         public List<SmartSearchItemModel> Ranked(SentenceRead read, string sentence, int limit, bool scenes)
         {
-            if (scope.Count == 0 || services.GetRequiredService<IReadOnlyList<VectorSearch>>().FirstOrDefault(search => search.Module == module.Id) is not { } index)
+            if (scope.Count == 0 || read.Vectors is not [{ } vector, ..]
+                || services.GetRequiredService<IReadOnlyList<VectorSearch>>().FirstOrDefault(search => search.Module == module.Id) is not { } index
+                || services.GetRequiredService<Library.ModelLibrary>().Catalogue.ScoreBands(vector.Model, vector.ModelVersion) is not { } bands)
             {
                 return [];
             }
 
-            Library.ModelCatalogue catalogue = services.GetRequiredService<Library.ModelLibrary>().Catalogue;
-            var best = new Dictionary<(string Kind, string Id), (int Rank, RankedOwner Owner, string Word)>();
-            foreach (TextVectorCache.KeptTextVector vector in read.Vectors)
+            var query = new VectorQuery(EmbeddingVectors.Decode(vector.Vector), vector.Model, vector.ModelVersion, scope, from, to, limit)
             {
-                if (catalogue.ScoreBands(vector.Model, vector.ModelVersion)?.For(sentence) is not { } band)
-                {
-                    continue;
-                }
-
-                var query = new VectorQuery(EmbeddingVectors.Decode(vector.Vector), vector.Model, vector.ModelVersion, scope, from, to, limit)
-                {
-                    Owners = admitted is null && scenes ? null
-                        : (kind, id) => kind == QuantizedVectorIndex.SceneOwner ? scenes : admitted is null || admitted.ContainsKey(id),
-                };
-                foreach (RankedOwner owner in index.Query(query))
-                {
-                    if (StrengthWords.Of(owner.Score, band) is not { } word)
-                    {
-                        continue;
-                    }
-
-                    int rank = word == StrengthWords.Strong ? 2 : 1;
-                    if (!best.TryGetValue((owner.OwnerKind, owner.OwnerId), out var held) || rank > held.Rank || (rank == held.Rank && owner.Score > held.Owner.Score))
-                    {
-                        best[(owner.OwnerKind, owner.OwnerId)] = (rank, owner, word);
-                    }
-                }
-            }
-
+                Owners = admitted is null && scenes ? null
+                    : (kind, id) => kind == QuantizedVectorIndex.SceneOwner ? scenes : admitted is null || admitted.ContainsKey(id),
+            };
+            ScoreBand band = bands.For(sentence);
+            double plausible = RelativeFloor.Plausible(bands);
             var items = new List<SmartSearchItemModel>();
-            foreach ((int _, RankedOwner owner, string word) in best.Values.OrderByDescending(entry => entry.Rank).ThenByDescending(entry => entry.Owner.Score)
-                .ThenBy(entry => entry.Owner.OwnerKind, StringComparer.Ordinal).ThenBy(entry => entry.Owner.OwnerId, StringComparer.Ordinal))
+            foreach (WordedOwner one in RelativeFloor.Merge([.. index.QueryByKind(query).Select(kind => RelativeFloor.Keep(kind.Best, kind.Spread, band, plausible))], band))
             {
-                var describes = new SmartSearchReasonModel(DescribesReason, sentence, Math.Round(owner.Score, 4), word);
-                if (Item(owner, describes) is { } item)
+                var describes = new SmartSearchReasonModel(DescribesReason, sentence, Math.Round(one.Owner.Score, 4), one.Word);
+                if (Item(one.Owner, describes) is { } item)
                 {
                     items.Add(item);
                 }
