@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next';
-import type { ExplainCondition, FilterCondition, SmartSearchWord } from '../../api/types';
+import type { ExplainCondition, FilterCondition, SmartSearchReasonWord } from '../../api/types';
 import type { ConditionWords } from '../conditions';
 
 /*
@@ -126,8 +126,12 @@ export const capital = (words: string, language: string) =>
   words.charAt(0).toLocaleUpperCase(language) + words.slice(1);
 
 /** How sure, as a word in a sentence ("good", "strong"). */
-export const strengthWord = (t: SmartSearchT, word: SmartSearchWord) =>
-  word === 'strong' ? t('words.strong') : t('words.good');
+export const strengthWord = (t: SmartSearchT, word: SmartSearchReasonWord) =>
+  word === 'strong'
+    ? t('words.strong')
+    : word === 'possible'
+      ? t('words.possible')
+      : t('words.good');
 
 /** A least confidence as a number in the page's language ("0.6"): one saved that is neither Good nor Strong. */
 export const leastNumber = (least: number, language: string) =>
