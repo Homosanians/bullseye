@@ -288,6 +288,11 @@ message Tier2Reply {
   string mask_revision = 9;
   // The job's read_stream as it was read ("main" or "sub"), so what the answer made records where it came from.
   string stream_read = 10;
+  // How many jobs of this module the worker would take at once now: 1 while the detector is busy or no core is idle, more when both are
+  // free. Zero from a worker before it: one at a time.
+  int32 parallel_jobs = 11;
+  // The detector skipped frames for want of time just now: the control host spaces this module's jobs out, background work the most.
+  bool detector_busy = 12;
 }
 message ModuleFigure { string id = 1; double value = 2; }
 // The sub-to-main offset measured over one window: main = sub + offset_ms, searched within 3 s either way (the main stream is read

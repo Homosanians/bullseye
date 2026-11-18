@@ -21,7 +21,7 @@ public interface IImageTower : IDisposable
     /// <summary>Its square input's side in pixels (224 for SigLIP 2, 256 for MobileCLIP2-S0): what a crop's quality is measured against.</summary>
     int InputSize { get; }
 
-    /// <summary>The part's vector, of any length the tower gives (the family makes it unit length).</summary>
+    /// <summary>The part's vector, of any length the tower gives (the family makes it unit length). May be called from several threads at once.</summary>
     float[] Embed(DecodedFrame frame, PixelRect part, CancellationToken cancellation);
 }
 
@@ -74,6 +74,9 @@ public sealed class SmartSearchTier2Family : ITier2Family
     public string ModuleId => SmartSearchModule.Id;
 
     public int InputSize => SmartSearchModule.CutOutInput;
+
+    /// <summary>A tower's <see cref="IImageTower.Embed"/> may be called from several threads, and a job keeps nothing in the models.</summary>
+    public int ConcurrentJobs => 3;
 
     public SmartSearchCounters Counters { get; }
 

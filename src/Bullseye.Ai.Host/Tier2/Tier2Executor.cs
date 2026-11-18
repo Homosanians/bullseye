@@ -11,7 +11,8 @@ namespace Bullseye.Ai.Host.Tier2;
 /// Runs tier-2 jobs (1f Task 7): reads the job's recorded stream (the main stream unless the control host sent it to the sub
 /// stream, the main being gone for its moments) over the job's window from the media core, decodes it at full resolution, cuts out the search area around the track's box and hands it to the module's models. Never live.
 /// <list type="bullet">
-/// <item>One job at a time per module; a second is refused <c>busy</c> at once (the control host's queue holds the work, D5).</item>
+/// <item>One job at a time per module, or as many as <see cref="Capacity"/> and the module's family allow now, on one copy of its models; one
+/// more is refused <c>busy</c> at once (the control host's queue holds the work, D5).</item>
 /// <item>A job for a module that is not on for the camera in the applied configuration is refused <c>module_off</c>.</item>
 /// <item>With moments, each is read from its GOP's keyframe up to it, and only that frame is run; without, the window is run every
 /// <see cref="Tier2Limits.ScanStep"/>.</item>
@@ -20,7 +21,8 @@ namespace Bullseye.Ai.Host.Tier2;
 /// <item>Isolation (2026-11-08): every job has a time limit; a module whose models throw is reloaded and counted as
 /// restarted; enough failures in a row cut it off for a while. Media and decoder trouble is the job's, not the module's.</item>
 /// </list>
-/// The process runs niced as a whole (the supervisor's <c>nice -n 10</c>), like the detector.
+/// The process runs niced as a whole (the supervisor's <c>nice -n 10</c>), like the detector; each job's decoding and models run below it, on a
+/// thread of the job's own (<see cref="JobThreads"/>: only the detector is real time).
 /// </summary>
 public sealed class Tier2Executor
 {
@@ -64,9 +66,28 @@ public sealed class Tier2Executor
 
     public Tier2ModelPool Pool => _pool;
 
+    /// <summary>Makes each job's own low-priority thread. Without it, a job's work runs on the thread pool.</summary>
+    public Func<Tier2JobThread>? JobThreads { get; init; }
+
+    /// <summary>How many jobs to take now, and whether the detector is busy. Without it, one job per module and no word of the detector.</summary>
+    public Tier2Capacity? Capacity { get; init; }
+
+    /// <summary>Runs a job; the answer also says how much work the worker would take now, so the control host paces itself.</summary>
     public async Task<Tier2Reply> RunAsync(Tier2Job job, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(job);
+        Tier2Reply reply = await RunJobAsync(job, cancellation).ConfigureAwait(false);
+        if (Capacity is { } capacity && _pool.Family(job.Module) is { } family)
+        {
+            reply.ParallelJobs = capacity.ParallelJobs(family.ConcurrentJobs, _pool.RunningOf(job.Module));
+            reply.DetectorBusy = capacity.DetectorBusy;
+        }
+
+        return reply;
+    }
+
+    private async Task<Tier2Reply> RunJobAsync(Tier2Job job, CancellationToken cancellation)
+    {
         if (job.JobId.Length == 0 || job.Module.Length == 0 || job.CameraId.Length == 0 || job.ToUnixMs <= job.FromUnixMs)
         {
             return Refuse(job, Tier2Reasons.Invalid);
@@ -105,7 +126,8 @@ public sealed class Tier2Executor
             return Answer(job, Tier2States.Done, Tier2Reasons.SkippedMasked);
         }
 
-        (Tier2ModelPool.Lease? lease, string reason) = _pool.TryTake(job.Module);
+        int allowed = Capacity?.ParallelJobs(_pool.Family(job.Module)!.ConcurrentJobs, _pool.RunningOf(job.Module)) ?? 1;
+        (Tier2ModelPool.Lease? lease, string reason) = _pool.TryTake(job.Module, allowed);
         if (lease is null)
         {
             return Refuse(job, reason);
@@ -142,7 +164,7 @@ public sealed class Tier2Executor
         Outcome outcome;
         try
         {
-            outcome = await work.WaitAsync(_limits.JobBound, _time, cancellation).ConfigureAwait(false);
+            outcome = await WaitForWorkAsync(work, run, started, cancellation).ConfigureAwait(false);
         }
         catch (TimeoutException) when (settled.TimeOut())
         {
@@ -180,6 +202,26 @@ public sealed class Tier2Executor
         reply.WallSeconds = wall.TotalSeconds;
         _metrics?.Job(job.Module, reply.State, reply.AcceleratorSeconds, reply.WallSeconds);
         return reply;
+    }
+
+    /// <summary>
+    /// The job's work, within <see cref="Tier2Limits.JobBound"/>. Running below the detector it may take up to
+    /// <see cref="Tier2Limits.SlowJobBound"/>, as long as each bound saw it get further.
+    /// </summary>
+    private async Task<Outcome> WaitForWorkAsync(Task<Outcome> work, Run run, long started, CancellationToken cancellation)
+    {
+        var seen = run.Progress;
+        while (true)
+        {
+            try
+            {
+                return await work.WaitAsync(_limits.JobBound, _time, cancellation).ConfigureAwait(false);
+            }
+            catch (TimeoutException) when (JobThreads is not null && run.Progress != seen && _time.GetElapsedTime(started) + _limits.JobBound <= _limits.SlowJobBound)
+            {
+                seen = run.Progress;
+            }
+        }
     }
 
     /// <summary>
@@ -417,6 +459,7 @@ public sealed class Tier2Executor
         private int _frames;
         private int _decoded;
         private string _readReason = string.Empty;
+        private Tier2JobThread? _thread;
 
         private long _loadTicks;
         private long _waitedTicks;
@@ -448,6 +491,18 @@ public sealed class Tier2Executor
             return [.. figures.Take(MaxFigures).Select(figure => new ModuleFigure { Id = figure.Id ?? string.Empty, Value = figure.Value })];
         }
 
+        /// <summary>A piece of the job's computing: on its own low-priority thread when it has one, else here.</summary>
+        private Task ComputeAsync(Action piece, CancellationToken cancellation)
+        {
+            if (_thread is { } thread)
+            {
+                return thread.RunAsync(piece, cancellation);
+            }
+
+            piece();
+            return Task.CompletedTask;
+        }
+
         private void InModels(TimeSpan spent)
         {
             _inModels += spent;
@@ -456,12 +511,13 @@ public sealed class Tier2Executor
 
         public async Task<Outcome> ExecuteAsync(CancellationToken cancellation)
         {
+            _thread = owner.JobThreads?.Invoke();
             try
             {
                 try
                 {
                     long loading = owner._time.GetTimestamp();
-                    _models = lease.Models(cancellation);
+                    await ComputeAsync(() => _models = lease.Models(cancellation), cancellation).ConfigureAwait(false);
                     AddTicks(ref _loadTicks, owner._time.GetElapsedTime(loading));
                 }
                 catch (Exception error) when (error is not OperationCanceledException)
@@ -497,7 +553,9 @@ public sealed class Tier2Executor
                     }
                 }
 
-                return Finish();
+                Outcome? finished = null;
+                await ComputeAsync(() => finished = Finish(), cancellation).ConfigureAwait(false);
+                return finished!;
             }
             catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
             {
@@ -528,6 +586,7 @@ public sealed class Tier2Executor
             finally
             {
                 _decoder?.Dispose();
+                _thread?.Dispose();
             }
         }
 
@@ -620,9 +679,16 @@ public sealed class Tier2Executor
                 }
             }
 
-            // The units before the last few are decoded for their references only, so a full-resolution frame is converted only near
-            // the moment. The last few are decoded whole and the latest frame out is run: the moment's own unit can give none (a unit
-            // that does not decode, or a picture the decoder still holds back for reordering).
+            await ComputeAsync(() => DecodeMoment(units, cancellation), cancellation).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// The units before the last few are decoded for their references only, so a full-resolution frame is converted only near the moment.
+        /// The last few are decoded whole and the latest frame out is run: the moment's own unit can give none (a unit that does not decode, or
+        /// a picture the decoder still holds back for reordering).
+        /// </summary>
+        private void DecodeMoment(List<(StreamFormat? Format, EncodedUnit Unit)> units, CancellationToken cancellation)
+        {
             DecodedFrame? last = null;
             for (int i = 0; i < units.Count; i++)
             {
@@ -655,28 +721,36 @@ public sealed class Tier2Executor
             DateTimeOffset? lastRun = null;
             await foreach (RecordedPart part in Read(from, to, cancellation).ConfigureAwait(false))
             {
-                Open(part.Format);
-                foreach (EncodedUnit unit in part.Units)
-                {
-                    cancellation.ThrowIfCancellationRequested();
-                    _decoded++;
-                    if (unit.At < from || (lastRun is { } before && unit.At - before < owner._limits.ScanStep))
-                    {
-                        // Not one the scan runs: decoded for its references only, never converted.
-                        _decoder?.DecodeReference(unit);
-                        continue;
-                    }
-
-                    DecodedFrame? frame = _decoder?.Decode(unit);
-                    if (frame is null || frame.At < from || (lastRun is { } ran && frame.At - ran < owner._limits.ScanStep))
-                    {
-                        continue;
-                    }
-
-                    lastRun = frame.At;
-                    RunModels(frame, frame.At - _offset, cancellation);
-                }
+                await ComputeAsync(() => lastRun = ScanPart(part, from, lastRun, cancellation), cancellation).ConfigureAwait(false);
             }
+        }
+
+        /// <summary>One part of a scan; returns the moment last run.</summary>
+        private DateTimeOffset? ScanPart(RecordedPart part, DateTimeOffset from, DateTimeOffset? lastRun, CancellationToken cancellation)
+        {
+            Open(part.Format);
+            foreach (EncodedUnit unit in part.Units)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                _decoded++;
+                if (unit.At < from || (lastRun is { } before && unit.At - before < owner._limits.ScanStep))
+                {
+                    // Not one the scan runs: decoded for its references only, never converted.
+                    _decoder?.DecodeReference(unit);
+                    continue;
+                }
+
+                DecodedFrame? frame = _decoder?.Decode(unit);
+                if (frame is null || frame.At < from || (lastRun is { } ran && frame.At - ran < owner._limits.ScanStep))
+                {
+                    continue;
+                }
+
+                lastRun = frame.At;
+                RunModels(frame, frame.At - _offset, cancellation);
+            }
+
+            return lastRun;
         }
 
         private async IAsyncEnumerable<RecordedPart> Read(DateTimeOffset from, DateTimeOffset to, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellation)

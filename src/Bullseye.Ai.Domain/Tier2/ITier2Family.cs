@@ -17,11 +17,17 @@ public interface ITier2Family
     /// <summary>The largest cut-out side it is handed, 0 for none (<see cref="CutOut.Around"/>).</summary>
     int MaxCutOutSide => 0;
 
+    /// <summary>
+    /// How many jobs may run at once on its one copy of the models. More than 1 only when <see cref="ITier2Models.Run"/> may be called from
+    /// several threads at once. By default 1.
+    /// </summary>
+    int ConcurrentJobs => 1;
+
     /// <summary>Loads its models. Throws when they cannot be loaded; the job fails and counts against the module.</summary>
     ITier2Models Load(CancellationToken cancellation);
 }
 
-/// <summary>A family's loaded models. Disposing them unloads them. One call at a time.</summary>
+/// <summary>A family's loaded models. Disposing them unloads them. One call at a time, unless the family's <see cref="ITier2Family.ConcurrentJobs"/> says more.</summary>
 public interface ITier2Models : IDisposable
 {
     string Model { get; }

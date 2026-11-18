@@ -51,7 +51,7 @@ public static class ImageEmbedFamily
 
         private readonly InferenceSession _session;
         private readonly ModelEntry _entry;
-        private readonly float[] _input;
+        private readonly ThreadLocal<float[]> _input;
         private readonly RunOptions _run = new();
 
         public OnnxImageTower(InferenceSession session, ModelEntry entry, string device)
@@ -77,7 +77,8 @@ public static class ImageEmbedFamily
                 throw new DetectorLoadException($"The image model {entry.Name}'s zero-shot prompts cannot be read: {error.Message}", error);
             }
 
-            _input = new float[entry.InputWidth * entry.InputHeight * 3];
+            // One buffer per thread: jobs run at once on this one session, which takes concurrent runs.
+            _input = new ThreadLocal<float[]>(() => new float[entry.InputWidth * entry.InputHeight * 3]);
         }
 
         public string Model => _entry.EmbedModel!;
@@ -94,8 +95,9 @@ public static class ImageEmbedFamily
         {
             ArgumentNullException.ThrowIfNull(frame);
             cancellation.ThrowIfCancellationRequested();
-            EmbedInput.Fill(frame.Bgr.Span, frame.Width, frame.Height, part, _entry.InputWidth, _input, _entry.Mean, _entry.Std);
-            using OrtValue input = OrtValue.CreateTensorValueFromMemory(_input, [1, 3, _entry.InputHeight, _entry.InputWidth]);
+            float[] pixels = _input.Value!;
+            EmbedInput.Fill(frame.Bgr.Span, frame.Width, frame.Height, part, _entry.InputWidth, pixels, _entry.Mean, _entry.Std);
+            using OrtValue input = OrtValue.CreateTensorValueFromMemory(pixels, [1, 3, _entry.InputHeight, _entry.InputWidth]);
             using IDisposableReadOnlyCollection<OrtValue> outputs = _session.Run(_run, [Input], [input], [Output]);
             OrtValue output = outputs[0];
             if (output.GetTensorTypeAndShape().ElementDataType != TensorElementType.Float)
@@ -110,6 +112,7 @@ public static class ImageEmbedFamily
         {
             _run.Dispose();
             _session.Dispose();
+            _input.Dispose();
         }
     }
 }

@@ -27,7 +27,7 @@ public sealed record GrantRequester(string? UserId, string? UserName, string? So
 public sealed class ReadGrants
 {
     /// <summary>
-    /// How long a job grant is good for: above the AI host's longest job (<c>Tier2Limits.JobBound</c>, 30 s) with the call's own
+    /// How long a job grant is good for: above the AI host's longest job (<c>Tier2Limits.SlowJobBound</c>, 90 s) with the call's own
     /// time and room, so a slow job is not cut off by its grant; short enough that a grant held by a compromised AI host buys little.
     /// </summary>
     public static readonly TimeSpan JobLifetime = TimeSpan.FromMinutes(2);

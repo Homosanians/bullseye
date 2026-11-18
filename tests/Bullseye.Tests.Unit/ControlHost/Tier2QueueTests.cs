@@ -10,6 +10,7 @@ using Bullseye.Control.Host.Stills;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Host.Tier2;
 using Bullseye.Security;
+using Bullseye.Tests.Unit.Media;
 using Bullseye.Tests.Unit.Storage;
 using Microsoft.Extensions.Logging.Abstractions;
 using MediaWire = Bullseye.Contracts.Media;
@@ -599,6 +600,134 @@ public sealed class Tier2QueueTests : IDisposable
         Assert.True(wide.Covers("yard", ReadGrant.Sub, Start.AddHours(-2), Start.AddHours(-1)));
         Assert.True(verifier.TryRead(range, out ReadGrant? one));
         Assert.False(one.Covers("yard", ReadGrant.Main, Start.AddHours(-2), Start.AddHours(-1)));
+    }
+
+    [Fact]
+    public async Task When_the_worker_says_it_takes_more_several_cameras_of_a_module_run_at_once()
+    {
+        _runner.Reply = job => new Tier2Reply { JobId = job.JobId, State = "done", WallSeconds = 0.1, ParallelJobs = 2 };
+        Enqueue(Tier2Classes.Detection, camera: "gate");
+        await PassAsync();
+        _runner.Started.Clear();
+
+        _runner.Hold = true;
+        Enqueue(Tier2Classes.Detection, camera: "gate");
+        Enqueue(Tier2Classes.Detection, camera: "yard");
+        Enqueue(Tier2Classes.Detection, camera: "door");
+        await _dispatcher.PassAsync(CancellationToken.None);
+        await WaitForStartedAsync(2);
+
+        Assert.Equal(2, _runner.Started.Count);
+        Assert.Equal(2, _runner.Started.Select(job => job.CameraId).Distinct().Count());
+        _runner.Release();
+        await _dispatcher.IdleAsync();
+    }
+
+    [Fact]
+    public async Task One_camera_never_has_two_jobs_of_a_module_at_once()
+    {
+        _runner.Reply = job => new Tier2Reply { JobId = job.JobId, State = "done", WallSeconds = 0.1, ParallelJobs = 3 };
+        Enqueue(Tier2Classes.Detection);
+        await PassAsync();
+        _runner.Started.Clear();
+
+        _runner.Hold = true;
+        Enqueue(Tier2Classes.Detection);
+        Enqueue(Tier2Classes.Detection);
+        await _dispatcher.PassAsync(CancellationToken.None);
+        await WaitForStartedAsync(1);
+        await _dispatcher.PassAsync(CancellationToken.None);
+
+        Assert.Single(_runner.Started);
+        _runner.Release();
+        await _dispatcher.IdleAsync();
+    }
+
+    [Fact]
+    public async Task Work_on_old_footage_leaves_the_last_place_to_live_work()
+    {
+        _runner.Reply = job => new Tier2Reply { JobId = job.JobId, State = "done", WallSeconds = 0.1, ParallelJobs = 2 };
+        Enqueue(Tier2Classes.Detection);
+        await PassAsync();
+        _runner.Started.Clear();
+
+        _runner.Hold = true;
+        Enqueue(Tier2Classes.Catchup, camera: "gate");
+        Enqueue(Tier2Classes.Catchup, camera: "yard");
+        await _dispatcher.PassAsync(CancellationToken.None);
+        await WaitForStartedAsync(1);
+        await _dispatcher.PassAsync(CancellationToken.None);
+        Assert.Single(_runner.Started);
+
+        Enqueue(Tier2Classes.Detection, camera: "door");
+        await _dispatcher.PassAsync(CancellationToken.None);
+        await WaitForStartedAsync(2);
+        Assert.Contains(_runner.Started, job => job.Klass == Tier2Classes.Detection);
+        _runner.Release();
+        await _dispatcher.IdleAsync();
+    }
+
+    [Fact]
+    public async Task While_the_detector_is_busy_work_is_spaced_out_background_work_the_most_and_alerts_not_at_all()
+    {
+        _runner.Reply = job => new Tier2Reply { JobId = job.JobId, State = "done", WallSeconds = 10, DetectorBusy = true };
+        Enqueue(Tier2Classes.Detection);
+        await PassAsync();
+        _runner.Ran.Clear();
+
+        Enqueue(Tier2Classes.Catchup);
+        Enqueue(Tier2Classes.Detection, camera: "yard");
+        await PassAsync();
+        Assert.Empty(_runner.Ran);
+
+        Enqueue(Tier2Classes.Alert, camera: "door");
+        await PassAsync();
+        Assert.Equal([Tier2Classes.Alert], _runner.Ran.Select(job => job.Klass));
+        _runner.Ran.Clear();
+
+        _logs.Time.Advance(TimeSpan.FromSeconds(11));
+        await PassAsync();
+        Assert.Equal([Tier2Classes.Detection], _runner.Ran.Select(job => job.Klass));
+        _runner.Ran.Clear();
+
+        _logs.Time.Advance(TimeSpan.FromSeconds(31));
+        await PassAsync();
+        Assert.Equal([Tier2Classes.Catchup], _runner.Ran.Select(job => job.Klass));
+    }
+
+    [Fact]
+    public async Task The_next_job_starts_when_one_ends_not_at_the_next_tick()
+    {
+        // The pace never moves, so nothing but a job's end can start another.
+        using Tier2Dispatcher dispatcher = new(_jobs, _runner, _grants, _settings, _logs.Time, NullLogger<Tier2Dispatcher>.Instance, _media)
+        {
+            Pace = new ManualTimeProvider(Start),
+        };
+        for (int i = 0; i < 5; i++)
+        {
+            Enqueue(Tier2Classes.Detection);
+        }
+
+        await dispatcher.StartAsync(CancellationToken.None);
+        try
+        {
+            Assert.True(SpinWait.SpinUntil(() => !_jobs.Any(), TimeSpan.FromSeconds(20)));
+            Assert.Equal(5, _runner.Ran.Count);
+        }
+        finally
+        {
+            await dispatcher.StopAsync(CancellationToken.None);
+        }
+    }
+
+    private async Task WaitForStartedAsync(int count)
+    {
+        for (int i = 0; i < 500 && _runner.Started.Count < count; i++)
+        {
+            await Task.Delay(10);
+        }
+
+        Assert.True(_runner.Started.Count >= count);
     }
 
     private Tier2Dispatcher NewDispatcher(Tier2JobStore? jobs = null) =>

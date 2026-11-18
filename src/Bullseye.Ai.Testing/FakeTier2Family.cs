@@ -27,6 +27,8 @@ public sealed class FakeTier2Family(string module = "plates", string kind = "pla
 
     public int MaxCutOutSide { get; init; } = 800;
 
+    public int ConcurrentJobs { get; init; } = 1;
+
     /// <summary>What its models say they run on; "fake" (the CPU, for the AI load) by default.</summary>
     public string Device { get; init; } = "fake";
 
