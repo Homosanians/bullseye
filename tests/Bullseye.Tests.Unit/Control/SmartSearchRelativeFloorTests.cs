@@ -82,13 +82,13 @@ public sealed class SmartSearchRelativeFloorTests
     }
 
     [Fact]
-    public void A_broad_query_answers_its_class_down_to_plausible_and_never_under_it()
+    public void A_broad_query_answers_its_class_down_to_the_margin_though_that_is_under_plausible()
     {
-        // "car": a class is much of what was seen, so the median and the deviation describe it.
+        // "person": a class is much of what was seen, so the median and the deviation describe it.
         float[] crowd = [.. Even(150, 0.07, 0.11), .. Even(50, 0.02, 0.05)];
-        RankedOwner[] ranked = Ranked(0.11, 0.10, 0.097, 0.09, 0.08, 0.05);
+        RankedOwner[] ranked = Ranked(0.11, 0.10, 0.09, 0.08, 0.071, 0.069, 0.05);
 
-        Assert.Equal([0.11f, 0.10f, 0.097f], Scores(RelativeFloor.Keep(Answer(crowd, ranked), Band, Floors, classes: true)));
+        Assert.Equal([0.11f, 0.10f, 0.09f, 0.08f, 0.071f], Scores(RelativeFloor.Keep(Answer(crowd, ranked), Band, Floors, classes: true)));
     }
 
     [Fact]
