@@ -26,7 +26,8 @@ public enum Tier2Allowance
 }
 
 /// <summary>One finished job's cost: whole-job wall time, decoding included (D6, owner on Task 1), and whose budget paid it.</summary>
-public readonly record struct Tier2Spend(DateTimeOffset At, string CameraId, string Module, TimeSpan Wall, Tier2Allowance PaidFrom);
+/// <param name="Recheck">A second look at skipped frames: it uses what the others leave and is never counted against them.</param>
+public readonly record struct Tier2Spend(DateTimeOffset At, string CameraId, string Module, TimeSpan Wall, Tier2Allowance PaidFrom, bool Recheck = false);
 
 /// <summary>
 /// The budget's accounts over the rolling hour and the night (1f D6, D6b, Q3). Pure: the caller says what time it is. The hourly cap
@@ -44,6 +45,9 @@ public sealed class Tier2Budget
     /// </summary>
     public const double CatchupShare = 0.8;
 
+    /// <summary>The share of each cap the second look at skipped frames may fill, of what the other work leaves: its time takes no room from them.</summary>
+    public const double RecheckShare = 0.5;
+
     private readonly List<Tier2Spend> _spends = [];
     private readonly Lock _gate = new();
 
@@ -58,7 +62,11 @@ public sealed class Tier2Budget
 
     /// <summary>Wall time spent in the hour before <paramref name="now"/>, by the box or by one camera.</summary>
     public TimeSpan UsedInHour(DateTimeOffset now, string? cameraId = null) =>
-        Sum(spend => spend.At > now - Hour && (cameraId is null || string.Equals(spend.CameraId, cameraId, StringComparison.Ordinal)));
+        Sum(spend => !spend.Recheck && spend.At > now - Hour && (cameraId is null || string.Equals(spend.CameraId, cameraId, StringComparison.Ordinal)));
+
+    /// <summary>Wall time the second look at skipped frames spent in the hour before <paramref name="now"/>, by the box or by one camera.</summary>
+    public TimeSpan RecheckInHour(DateTimeOffset now, string? cameraId = null) =>
+        Sum(spend => spend.Recheck && spend.At > now - Hour && (cameraId is null || string.Equals(spend.CameraId, cameraId, StringComparison.Ordinal)));
 
     /// <summary>Wall time one camera's work of one module spent in the hour before <paramref name="now"/>: what the backlog shows per row.</summary>
     public TimeSpan UsedInHour(DateTimeOffset now, string cameraId, string module) =>
@@ -72,12 +80,12 @@ public sealed class Tier2Budget
 
     /// <summary>Wall time paid from the night's budget since the start of the night <paramref name="now"/> is in; zero outside one.</summary>
     public TimeSpan UsedTonight(DateTimeOffset now, Tier2BudgetSettings settings) =>
-        Night(now, settings) is { } night ? Sum(spend => spend.PaidFrom == Tier2Allowance.Night && spend.At >= night.Start) : TimeSpan.Zero;
+        Night(now, settings) is { } night ? Sum(spend => !spend.Recheck && spend.PaidFrom == Tier2Allowance.Night && spend.At >= night.Start) : TimeSpan.Zero;
 
     /// <summary>
     /// What a job of <paramref name="klass"/> on <paramref name="cameraId"/> may spend now. Alert work always runs on the hour's account
     /// (never held, Q3). Other work runs while the box and the camera both have room in the hour, else in the night window while the
-    /// night has room, else it is held. <see cref="Tier2Classes.Catchup"/> counts the same spends against <see cref="CatchupShare"/> of each cap.
+    /// night has room, else it is held. <see cref="Tier2Classes.Catchup"/> counts the same spends against <see cref="CatchupShare"/> of each cap, <see cref="Tier2Classes.Recheck"/> against <see cref="RecheckShare"/>.
     /// </summary>
     /// <param name="cameraId">The job's camera; null to ask for the box alone (what the backlog shows as held).</param>
     public Tier2Allowance Allow(string klass, string? cameraId, DateTimeOffset now, Tier2BudgetSettings settings)
@@ -86,6 +94,14 @@ public sealed class Tier2Budget
         if (!Tier2Classes.IsHeldByCap(klass))
         {
             return Tier2Allowance.Hourly;
+        }
+
+        if (string.Equals(klass, Tier2Classes.Recheck, StringComparison.Ordinal))
+        {
+            // Only the hour's, and only what the rest has left of it.
+            bool Room(TimeSpan cap, string? camera) =>
+                RecheckInHour(now, camera) < cap * RecheckShare && UsedInHour(now, camera) + RecheckInHour(now, camera) < cap;
+            return Room(settings.BoxHourly, null) && (cameraId is null || Room(settings.CameraHourly(cameraId), cameraId)) ? Tier2Allowance.Hourly : Tier2Allowance.Held;
         }
 
         double share = string.Equals(klass, Tier2Classes.Catchup, StringComparison.Ordinal) ? CatchupShare : 1;
@@ -117,7 +133,7 @@ public sealed class Tier2Budget
             List<Tier2Spend> inHour;
             lock (_gate)
             {
-                inHour = [.. _spends.Where(spend => spend.At > now - Hour).OrderBy(spend => spend.At)];
+                inHour = [.. _spends.Where(spend => !spend.Recheck && spend.At > now - Hour).OrderBy(spend => spend.At)];
             }
 
             TimeSpan used = inHour.Aggregate(TimeSpan.Zero, (sum, spend) => sum + spend.Wall);

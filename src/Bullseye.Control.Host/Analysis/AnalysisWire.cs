@@ -37,6 +37,7 @@ public static class AnalysisWire
                 PtzAwayAlerts = camera.PtzAwayAlerts,
                 WeakFloor = camera.WeakFloor,
                 MotionLookbackSeconds = camera.MotionLookbackSeconds,
+                RecheckSkipped = camera.RecheckSkipped,
             };
             wire.Labels.AddRange(camera.Labels);
             wire.Modules.AddRange(camera.ModulesOn);

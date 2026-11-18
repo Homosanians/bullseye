@@ -464,7 +464,7 @@ public sealed class AnalysisResultsIngestTests : IDisposable
         Assert.Equal(sure.EventId, shown.Id);
         BoxEvent stored = _harness.Events.Find(kept.EventId!)!;
         Assert.True(WeakDetections.Of(stored.Data));
-        Assert.EndsWith("|1", _harness.Rows("events")[kept.EventId!], StringComparison.Ordinal);
+        Assert.EndsWith("|1|0", _harness.Rows("events")[kept.EventId!], StringComparison.Ordinal);
         Assert.EndsWith("|0", _harness.Rows("events")[sure.EventId!], StringComparison.Ordinal);
         Assert.Single(_harness.Rows("review_items"));
     }

@@ -52,6 +52,11 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
     private long _lastRateWarning = long.MinValue;
     private readonly HourlyCount _shedHour;
 
+    // The camera's thread, then the disposing one once that thread has ended.
+    private readonly ShedCoalescer _skipped = new();
+    private DateTimeOffset? _awayAt;
+    private volatile bool _recheckSkipped;
+
     /// <param name="decoder">The camera's decoder; the runner owns it.</param>
     /// <param name="encoder">The camera's JPEG encoder, owned by the runner; null when FFmpeg is not available (no best-frame picture).</param>
     /// <param name="trackPrefix">D30's <c>&lt;site id&gt;:&lt;start id&gt;</c>, read for each change.</param>
@@ -87,6 +92,16 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
     public CameraSettings Settings => _driver.Pipeline.Settings;
 
     public LatestFrameSlot Slot => _slot;
+
+    /// <summary>
+    /// <c>detection.recheck_skipped</c>: whether the spans of frames the detector had no time for are reported (<see cref="ShedInterval"/>). Changing it
+    /// touches neither the tracks nor the pipeline; off, nothing is kept.
+    /// </summary>
+    public bool RecheckSkipped
+    {
+        get => _recheckSkipped;
+        set => _recheckSkipped = value;
+    }
 
     /// <summary>The camera's pipeline, for the tests.</summary>
     internal CameraPipeline Pipeline => _driver.Pipeline;
@@ -294,6 +309,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
         _worker.Remove(_slot);
         _decoding.Dispose();
         Drain();
+        Report(_recheckSkipped ? _skipped.Flush() : null, cutAfter: false);
         _driver.EndAll();
         _encoder?.Dispose();
     }
@@ -379,14 +395,17 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
             _slot.OfferLookback(lookback[i], verdict.Priority, _order());
         }
 
+        DateTimeOffset? shedAt = null;
         if (verdict.Due)
         {
-            _slot.Offer(frame, verdict.Priority, _order());
+            _slot.Offer(frame, verdict.Priority, _order(), out shedAt);
         }
         else if (verdict.RateCapped)
         {
             Interlocked.Increment(ref _rateSkipped);
         }
+
+        NoteSkipped(shedAt, frame.At);
 
         if (verdict.Due || lookback.Count > 0)
         {
@@ -411,6 +430,51 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
         }
 
         WarnOfLowRate();
+    }
+
+    // The camera's thread: a frame the detector had no time for joins the camera's open span, and a span gone quiet is reported. While a PTZ camera
+    // is away or moving its picture is not the one its zones and masks belong to: the open span ends there, and nothing of that time is looked at again.
+    // What a second look itself made the live cameras skip is left out, or the looks would feed themselves.
+    private void NoteSkipped(DateTimeOffset? shedAt, DateTimeOffset now)
+    {
+        if (!_recheckSkipped)
+        {
+            _skipped.Flush();
+            return;
+        }
+
+        if (_driver.Pipeline.Ptz.Away)
+        {
+            _awayAt = now;
+            Report(_skipped.Flush(), cutAfter: true);
+            return;
+        }
+
+        if (shedAt is { } at && !_worker.RecheckRunning && (_awayAt is not { } away || at > away))
+        {
+            Report(_skipped.Note(at), cutAfter: false);
+        }
+
+        Report(_skipped.Due(now), cutAfter: false);
+    }
+
+    private void Report(ShedSpan? span, bool cutAfter)
+    {
+        if (span is { } closed)
+        {
+            _results.Offer(new AnalysisResult
+            {
+                Shed = new ShedInterval
+                {
+                    CameraId = CameraId,
+                    FromUnixMs = closed.From.ToUnixTimeMilliseconds(),
+                    ToUnixMs = closed.To.ToUnixTimeMilliseconds(),
+                    Frames = closed.Frames,
+                    CutBefore = _awayAt is { } away && closed.From - away <= ShedCoalescer.ReadAround,
+                    CutAfter = cutAfter,
+                },
+            });
+        }
     }
 
     // The camera's thread, before each unit: what came in the inbox first, then the driver's gate.

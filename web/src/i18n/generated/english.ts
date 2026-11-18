@@ -74,6 +74,13 @@ export const english = {
       info: 'When motion the server finds itself (Woken by: Motion) wakes the detector, it also looks at this many seconds before the wake, oldest first. A fast car can be halfway across the picture before motion builds up; looking back lets it be seen often enough to count. 0 to 3 seconds; 0 is off. Each camera it looks back on keeps those frames in memory: about 3.5 MB at 1 second and 5 frames a second with the standard model, never more than 16 MB.',
       unit: 's',
     },
+    eventDetails: {
+      noticed: 'Noticed',
+      foundLater: 'Found later, when the box looked at the recording again',
+    },
+    detectionRecheck: {
+      info: 'When the detector is too busy for some frames, the box looks at those moments again later from the recording, when nothing else needs the compute. Anyone it finds shows up as found later: no notification, no rule, and no footage is kept for it. It costs about 14 seconds of detector time for each skipped minute on a fast PC, and more on a small box. Skipped footage already deleted is not looked at.',
+    },
     detectionWeak: {
       keep: 'Keep weaker detections',
       keepInfo:
@@ -859,6 +866,15 @@ export const english = {
         noFootage:
           '{count, plural, one {# track or hour has} other {# tracks and hours have}} no footage left to read.',
         failed: '{count} could not be described and will be tried again later.',
+      },
+      recheck: {
+        waiting: 'Skipped moments waiting for a second look: {count} ({length} of footage).',
+        none: 'No skipped moments are waiting for a second look.',
+        found: '{count, plural, one {# detection} other {# detections}} found later.',
+        gone: '{count, plural, one {# moment was} other {# moments were}} deleted before the box could look.',
+        tooMany:
+          '{count, plural, one {# moment was} other {# moments were}} dropped because too many were waiting.',
+        failed: '{count, plural, one {# moment} other {# moments}} could not be looked at.',
       },
     },
     reindex: {

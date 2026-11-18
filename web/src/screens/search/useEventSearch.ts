@@ -52,6 +52,7 @@ export function hitOfRow(row: FeedRow, mayPlay = true): EventHit {
       objectClass: row.label,
       confidence: row.score,
       timeSource: null,
+      ...(row.foundLater === true ? { foundLater: true } : {}),
     },
     footage: mayPlay ? 'available' : 'not-allowed',
     ...(row.urgency === 'critical' ? { urgency: 'critical' as const } : {}),

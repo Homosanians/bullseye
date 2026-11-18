@@ -53,6 +53,9 @@ public sealed class ReplayJob : IDisposable
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly IPipelineSink? _watch;
+    private readonly IPipelineSink? _sink;
+    private readonly DetectionPriority _priority;
+    private readonly Action? _onDecodingThread;
     private readonly DateTimeOffset _prerollFrom;
     private readonly DateTimeOffset _from;
     private readonly DateTimeOffset _to;
@@ -71,15 +74,20 @@ public sealed class ReplayJob : IDisposable
     private bool _started;
     private (int Width, int Height)? _frameSize;
     private DetectorIdentity? _model;
+    private bool _threadReady;
 
     /// <param name="settings">The request's camera, parsed as live parses it; the replay keeps it to its end.</param>
     /// <param name="decoder">The replay's own decoder; the job owns it.</param>
     /// <param name="width">The width to decode at, never past the stream's own.</param>
     /// <param name="role">The recorded stream to read.</param>
     /// <param name="watch">Tests only: sees what the pipeline hands its sink.</param>
+    /// <param name="sink">Takes the pipeline's results in place of the replay's own sink, which keeps nothing (a second look at skipped frames keeps its tracks).</param>
+    /// <param name="priority">Where its frames wait at the worker: below every live camera.</param>
+    /// <param name="onDecodingThread">Run once, on the decoding thread, before its first unit.</param>
     public ReplayJob(
         ReplayRequest request, CameraSettings settings, IRecordedReader reader, IDecoder decoder, InferenceWorker worker, int width, RecordedRole role,
-        TimeProvider time, ILogger logger, IPipelineSink? watch = null)
+        TimeProvider time, ILogger logger, IPipelineSink? watch = null, IPipelineSink? sink = null, DetectionPriority priority = DetectionPriority.Replay,
+        Action? onDecodingThread = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(settings);
@@ -99,6 +107,9 @@ public sealed class ReplayJob : IDisposable
         _time = time;
         _logger = logger;
         _watch = watch;
+        _sink = sink;
+        _priority = priority;
+        _onDecodingThread = onDecodingThread;
         _prerollFrom = DateTimeOffset.FromUnixTimeMilliseconds(request.PrerollFromUnixMs);
         _from = DateTimeOffset.FromUnixTimeMilliseconds(request.FromUnixMs);
         _to = DateTimeOffset.FromUnixTimeMilliseconds(request.ToUnixMs);
@@ -117,14 +128,16 @@ public sealed class ReplayJob : IDisposable
         _stop = stop;
         _recorder = new ReplayTraceRecorder(_from, _to, _settings.MinScore);
         long numbers = 0;
-        _driver = new CameraPipelineDriver(_settings, () => ++numbers, new ReplaySink(_watch), _recorder);
+        _driver = new CameraPipelineDriver(_settings, () => ++numbers, _sink ?? new ReplaySink(_watch), _recorder);
         _batches = Channel.CreateBounded<ReplayBatch>(new BoundedChannelOptions(BatchesAhead) { FullMode = BoundedChannelFullMode.Wait, SingleReader = true, SingleWriter = true });
         var buffer = new PacketBuffer();
         TimeSpan ahead = _to - _time.GetUtcNow();
-        var window = new RecordedWindow(_request.Camera.CameraId, _prerollFrom, _to, ahead <= TimeSpan.Zero ? TimeSpan.Zero : ahead > MaxWait ? MaxWait : ahead, _request.Grant, _role);
+        var window = new RecordedWindow(
+            _request.Camera.CameraId, _prerollFrom, _to, ahead <= TimeSpan.Zero ? TimeSpan.Zero : ahead > MaxWait ? MaxWait : ahead, _request.Grant, _role,
+            Background: _priority == DetectionPriority.Recheck);
         _feed = new RecordedFeed(_reader, window, buffer, _recorder, _to, stop.Token);
         _ = _feed.Completed.ContinueWith(_ => _batches.Writer.TryComplete(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-        _slot = new ReplaySlot(_request.Camera.CameraId, _worker);
+        _slot = new ReplaySlot(_request.Camera.CameraId, _worker, _priority);
         _decoding = new CameraDecoding(_feed, _decoder, _width, metrics: null, _time, _logger, OnFrame, OnEnded, initialFormat: null, DecodeFrom, buffer, ThreadPriority.Lowest);
         Exception? writeFailed = null;
         long reached = _from.ToUnixTimeMilliseconds();
@@ -183,6 +196,21 @@ public sealed class ReplayJob : IDisposable
         AiLog.ReplayEnded(_logger, _request.ReplayId, _request.Camera.CameraId, state, reason, (_to - _from).TotalSeconds, _request.Stream);
     }
 
+    /// <summary>Units of footage read so far.</summary>
+    public int UnitsRead => _feed?.Units ?? 0;
+
+    /// <summary>The time of the last frame the job has dealt with; null before the first. Read once <see cref="RunAsync"/> has ended.</summary>
+    public DateTimeOffset? Reached { get; private set; }
+
+    /// <summary>Ends the tracks still open, as the end of the footage would, once <see cref="RunAsync"/> has ended: a job stopped early hands over what it saw.</summary>
+    public void EndTracks() => _driver?.EndAll();
+
+    /// <summary>The time the detector spent on the job's frames so far.</summary>
+    public TimeSpan Inferring => _slot?.Inferring ?? TimeSpan.Zero;
+
+    /// <summary>How many of its frames the detector ran on so far.</summary>
+    public int Inferences => _slot?.Inferences ?? 0;
+
     /// <summary>Stops the decoding thread if <see cref="RunAsync"/> left it running, and takes the replay's slot off the worker.</summary>
     public void Dispose()
     {
@@ -234,6 +262,12 @@ public sealed class ReplayJob : IDisposable
 
         try
         {
+            if (!_threadReady)
+            {
+                _threadReady = true;
+                _onDecodingThread?.Invoke();
+            }
+
             DateTimeOffset lookback = unit.At - TimeSpan.FromSeconds(_settings.MotionLookbackSeconds);
             foreach (ReplayBatch batch in _feed!.Settled is { } settled ? _recorder!.TakeFinal(settled < lookback ? settled : lookback) : [])
             {
@@ -291,6 +325,8 @@ public sealed class ReplayJob : IDisposable
                 _model ??= model;
                 _driver.OnDetections(frame, found, model);
             }
+
+            Reached = frame.At;
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {

@@ -36,6 +36,7 @@ export const DETECTION_PATHS = [
   'detection.min_score',
   'detection.min_box_height',
   'detection.ptz_away_alerts',
+  'detection.recheck_skipped',
 ] as const;
 
 export const MODEL_PATH = 'detection.model';
@@ -124,6 +125,7 @@ export const DETECTION_LABELS: Readonly<Record<(typeof DETECTION_PATHS)[number],
   'detection.min_score': 'Least score',
   'detection.min_box_height': 'Smallest object',
   'detection.ptz_away_alerts': 'Alerts while a PTZ camera is away',
+  'detection.recheck_skipped': 'Look again at skipped moments',
 };
 
 /**
@@ -249,6 +251,13 @@ function DrawnDetectionRows({ scope, layer, ptz = true }: DetectionRowsProps) {
           label={label['detection.ptz_away_alerts']}
         />
       )}
+      <OnOffSetting
+        scope={scope}
+        layer={layer}
+        path="detection.recheck_skipped"
+        label={label['detection.recheck_skipped']}
+        info={t('detectionRecheck.info')}
+      />
     </>
   );
 }

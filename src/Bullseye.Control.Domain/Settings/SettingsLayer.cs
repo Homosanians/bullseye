@@ -255,6 +255,9 @@ public sealed record SettingsLayer
     /// <summary><c>detection.ptz_away_alerts</c>: alert on the whole picture while a PTZ camera is away from home.</summary>
     public bool? PtzAwayAlerts { get; init; }
 
+    /// <summary><c>detection.recheck_skipped</c>: look again later at the frames the detector was too busy for.</summary>
+    public bool? DetectionRecheckSkipped { get; init; }
+
     /// <summary><c>analysis.hw_decode</c>: the AI host's decoder. Global only.</summary>
     public HardwareDecodeMode? HardwareDecode { get; init; }
 
@@ -571,6 +574,9 @@ public sealed record EffectiveSettings
 
     public required bool PtzAwayAlerts { get; init; }
 
+    /// <summary>Whether the frames the detector was too busy for are looked at again later (<c>detection.recheck_skipped</c>).</summary>
+    public required bool DetectionRecheckSkipped { get; init; }
+
     public required HardwareDecodeMode HardwareDecode { get; init; }
 
     public required string DetectionModel { get; init; }
@@ -813,6 +819,7 @@ public sealed record EffectiveSettings
         DetectionMinBoxHeight = DetectionMinBoxHeight,
         MotionLookbackSeconds = MotionLookbackSeconds,
         PtzAwayAlerts = PtzAwayAlerts,
+        DetectionRecheckSkipped = DetectionRecheckSkipped,
         HardwareDecode = HardwareDecode,
         DetectionModel = DetectionModel,
         NotificationBreakTime = NotificationBreakTime,
@@ -968,6 +975,7 @@ public static class BuiltInDefaults
         DetectionMinBoxHeight = 3,
         MotionLookbackSeconds = 1,
         PtzAwayAlerts = false,
+        DetectionRecheckSkipped = false,
         HardwareDecode = HardwareDecodeMode.Auto,
         DetectionModel = "yolo26n",
 

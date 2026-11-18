@@ -35,11 +35,20 @@ public sealed record Tier2TonightModel(string From, string To, double BudgetSeco
 /// </summary>
 public sealed record Tier2CatchUpModel(string Module, int Objects, int Hours, int NoFootage, int Failed);
 
+/// <summary>
+/// The second look at skipped frames (<c>detection.recheck_skipped</c>): the spans waiting and the seconds of footage they hold, and in all what it found
+/// and what it could not do: the footage gone, too many waiting, failed (add-only).
+/// </summary>
+public sealed record Tier2RecheckModel(int Waiting, double WaitingSeconds, int Looked, int Found, int FootageGone, int TooMany, int Failed);
+
 /// <summary><c>GET tier2/backlog</c>.</summary>
 public sealed record Tier2BacklogModel(IReadOnlyList<Tier2BacklogRowModel> Rows, Tier2HourModel Hour, Tier2TonightModel Tonight)
 {
     /// <summary>Each module's catch-up with anything to say; none when no module has one.</summary>
     public IReadOnlyList<Tier2CatchUpModel> CatchUp { get; init; } = [];
+
+    /// <summary>The second look at skipped frames; null while it has nothing to say.</summary>
+    public Tier2RecheckModel? Recheck { get; init; }
 }
 
 /// <summary>
@@ -57,6 +66,9 @@ public static class Tier2Api
             Results.Ok(Build(jobs, dispatcher, settings, time.GetUtcNow()) with
             {
                 CatchUp = [.. dispatcher.CatchUp?.Status().Select(each => new Tier2CatchUpModel(each.Module, each.Objects, each.Hours, each.NoFootage, each.Failed)) ?? []],
+                Recheck = dispatcher.Recheck?.Status() is { } recheck
+                    ? new Tier2RecheckModel(recheck.Waiting, recheck.WaitingSeconds, recheck.Looked, recheck.Found, recheck.FootageGone, recheck.TooMany, recheck.Failed)
+                    : null,
             }))
         .WithName("GetTier2Backlog").WithTags("Analysis")
         .RequireAccess(AccessAction.ChangeSystemSettings)
@@ -72,15 +84,17 @@ public static class Tier2Api
         var gone = new Dictionary<(string, string), int>();
         foreach (Tier2UsageRow usage in jobs.Usage(now - Tier2JobStore.UsageKept))
         {
-            if (usage.Skipped.TryGetValue(Tier2JobStore.FootageGone, out int count))
+            if (usage.Module is not (Domain.Modules.ModuleTableRules.Core or Tier2Classes.RecheckUsage) && usage.Skipped.TryGetValue(Tier2JobStore.FootageGone, out int count))
             {
                 gone[(usage.CameraId, usage.Module)] = gone.GetValueOrDefault((usage.CameraId, usage.Module)) + count;
             }
         }
 
         var rows = new List<Tier2BacklogRowModel>();
-        IEnumerable<(string Camera, string Module)> keys = jobs.Backlog().Select(row => (row.CameraId, row.Module)).Concat(gone.Keys).Distinct();
-        IReadOnlyList<Tier2BacklogRow> backlog = jobs.Backlog();
+
+        // The second look at skipped frames is the core's and has its own line (Tier2RecheckModel), not a row of a module.
+        IReadOnlyList<Tier2BacklogRow> backlog = [.. jobs.Backlog().Where(row => row.Klass != Tier2Classes.Recheck)];
+        IEnumerable<(string Camera, string Module)> keys = backlog.Select(row => (row.CameraId, row.Module)).Concat(gone.Keys).Distinct();
         foreach ((string camera, string module) in keys.OrderBy(key => key.Camera, StringComparer.Ordinal).ThenBy(key => key.Module, StringComparer.Ordinal))
         {
             var queued = Tier2Classes.InOrder.ToDictionary(klass => klass, _ => 0, StringComparer.Ordinal);

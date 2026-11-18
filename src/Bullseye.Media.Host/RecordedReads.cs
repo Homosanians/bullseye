@@ -115,6 +115,12 @@ public sealed class RecordedReads(IRecordedFootage footage, IRecordedReadPolicy 
     /// <summary>The bytes a second all reads together take from the disk (D4; the spike found it ample).</summary>
     public const long BytesPerSecond = 8L * 1024 * 1024;
 
+    /// <summary>The most background reads at once on the box: they have a lane of their own and count against nothing above.</summary>
+    public const int BackgroundAtOnce = 1;
+
+    /// <summary>The bytes a second the background lane takes, on top of the others' and well under them.</summary>
+    public const long BackgroundBytesPerSecond = 1024 * 1024;
+
     /// <summary>The longest a read waits for footage still being written.</summary>
     public static readonly TimeSpan MaxWait = TimeSpan.FromSeconds(10);
 
@@ -142,9 +148,23 @@ public sealed class RecordedReads(IRecordedFootage footage, IRecordedReadPolicy 
     private readonly Lock _gate = new();
     private readonly Dictionary<string, int> _cameras = new(StringComparer.Ordinal);
     private readonly ReadPace _pace = new(BytesPerSecond, MaxBatchBytes, time);
+    private readonly ReadPace _backgroundPace = new(BackgroundBytesPerSecond, MaxBatchBytes, time);
     private int _running;
+    private int _background;
 
-    /// <summary>How many reads run now.</summary>
+    /// <summary>How many background reads run now.</summary>
+    public int BackgroundRunning
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _background;
+            }
+        }
+    }
+
+    /// <summary>How many reads run now, those of the background lane left out.</summary>
     public int Running
     {
         get
@@ -196,7 +216,7 @@ public sealed class RecordedReads(IRecordedFootage footage, IRecordedReadPolicy 
             return;
         }
 
-        if (!TryEnter(request.CameraId))
+        if (!TryEnter(request))
         {
             await send(new Wire.RecordedBatch { End = true, Reason = Busy }).ConfigureAwait(false);
             return;
@@ -216,14 +236,26 @@ public sealed class RecordedReads(IRecordedFootage footage, IRecordedReadPolicy 
         }
         finally
         {
-            Leave(request.CameraId);
+            Leave(request);
         }
     }
 
-    private bool TryEnter(string cameraId)
+    private bool TryEnter(Wire.RecordedRead request)
     {
+        string cameraId = request.CameraId;
         lock (_gate)
         {
+            if (request.Background)
+            {
+                if (_background >= BackgroundAtOnce)
+                {
+                    return false;
+                }
+
+                _background++;
+                return true;
+            }
+
             int ofCamera = _cameras.GetValueOrDefault(cameraId);
             if (_running >= AtOnce || ofCamera >= PerCamera)
             {
@@ -236,10 +268,17 @@ public sealed class RecordedReads(IRecordedFootage footage, IRecordedReadPolicy 
         }
     }
 
-    private void Leave(string cameraId)
+    private void Leave(Wire.RecordedRead request)
     {
+        string cameraId = request.CameraId;
         lock (_gate)
         {
+            if (request.Background)
+            {
+                _background--;
+                return;
+            }
+
             _running--;
             if (--_cameras[cameraId] == 0)
             {
@@ -420,7 +459,7 @@ public sealed class RecordedReads(IRecordedFootage footage, IRecordedReadPolicy 
                     continue;
                 }
 
-                await owner._pace.TakeAsync(box.Size, cancellation).ConfigureAwait(false);
+                await (request.Background ? owner._backgroundPace : owner._pace).TakeAsync(box.Size, cancellation).ConfigureAwait(false);
                 byte[] bytes = new byte[box.Size];
                 cursor.File.Position = box.Offset;
                 cursor.File.ReadExactly(bytes);

@@ -93,6 +93,9 @@ internal sealed class ReplayRig : IDisposable
 
     public static DateTimeOffset At(double seconds) => Start.AddSeconds(seconds);
 
+    /// <summary>A decoder of the rig's scene, for a job run beside the rig's replay service.</summary>
+    public IDecoder NewDecoder() => new Decoder(this);
+
     public static long Ms(double seconds) => At(seconds).ToUnixTimeMilliseconds();
 
     public static ReplayRequest Request(CameraAnalysis camera, double from, double to, double preroll = 0, string stream = ReplayJob.Sub, params (double At, double Until)[] wakes)

@@ -87,6 +87,7 @@ public class SettingsComparisonTests
         [SettingPaths.DetectionMinBoxHeight] = s => s with { DetectionMinBoxHeight = 8 },
         [SettingPaths.MotionLookbackSeconds] = s => s with { MotionLookbackSeconds = 2 },
         [SettingPaths.PtzAwayAlerts] = s => s with { PtzAwayAlerts = true },
+        [SettingPaths.DetectionRecheckSkipped] = s => s with { DetectionRecheckSkipped = true },
         [SettingPaths.HardwareDecode] = s => s with { HardwareDecode = HardwareDecodeMode.Vaapi },
         [SettingPaths.DetectionModel] = s => s with { DetectionModel = "dfine-n" },
         [SettingPaths.NotificationBreakTime] = s => s with { NotificationBreakTime = TimeSpan.FromSeconds(120) },

@@ -1,0 +1,189 @@
+using System.Text.Json;
+using Bullseye.Control.Host.Store;
+using Microsoft.Data.Sqlite;
+
+namespace Bullseye.Control.Host.Tier2;
+
+/// <summary>A span of a camera's frames the detector had no time for, waiting for its second look.</summary>
+/// <param name="CutBefore">Nothing before it may be read with it: a PTZ camera was away just before.</param>
+/// <param name="CutAfter">Nothing after it may be read with it: a PTZ camera left right after.</param>
+public sealed record SkippedSpan(long Id, string CameraId, DateTimeOffset From, DateTimeOffset To, int Frames, bool CutBefore = false, bool CutAfter = false);
+
+/// <summary>Where the second look stands: what waits, and what came of it so far.</summary>
+public sealed record RecheckStatus(int Waiting, double WaitingSeconds, int Looked, int Found, int FootageGone, int TooMany, int Failed);
+
+/// <summary>
+/// What the second look at skipped frames remembers in <c>logs.sqlite</c> (<c>detection.recheck_skipped</c>): each camera's spans, joined as they come and kept across a
+/// restart, at most <see cref="MaxPerCamera"/> a camera with the oldest let go and counted; and how many came to what. May be used from several threads at once.
+/// </summary>
+public sealed class RecheckStore(LogDatabase database)
+{
+    /// <summary>The most spans a camera keeps: months of a busy camera's would otherwise wait for footage long gone.</summary>
+    public const int MaxPerCamera = 1000;
+
+    /// <summary>Spans this close together are one: as the AI host joins frames, so spans cut by its restart or a closed link join again.</summary>
+    public static readonly TimeSpan JoinWithin = TimeSpan.FromSeconds(5);
+
+    /// <summary>The longest span kept as one: what one job reads.</summary>
+    public static readonly TimeSpan LongestSpan = TimeSpan.FromSeconds(30);
+
+    /// <summary>What became of a span.</summary>
+    public const string Looked = "looked", Found = "found", FootageGone = "footage_gone", TooMany = "too_many", Failed = "failed";
+
+    /// <summary>Keeps a span: joined to the camera's newest waiting one when they meet, stay within <see cref="LongestSpan"/> and no PTZ trip lies between them.</summary>
+    public void Add(string camera, DateTimeOffset from, DateTimeOffset to, int frames, bool cutBefore = false, bool cutAfter = false)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(camera);
+        long start = from.ToUnixTimeMilliseconds(), end = Math.Max(start, to.ToUnixTimeMilliseconds());
+        database.Write((connection, transaction) =>
+        {
+            long? id = null, heldFrom = null, heldTo = null;
+            bool heldCut = false;
+            using (SqliteCommand read = Command(connection, transaction, "SELECT id, from_ms, to_ms, cut_after FROM skipped_spans WHERE camera_id = $camera AND job_id IS NULL ORDER BY to_ms DESC LIMIT 1;", ("$camera", camera)))
+            using (SqliteDataReader reader = read.ExecuteReader())
+            {
+                if (reader.Read())
+                {
+                    (id, heldFrom, heldTo, heldCut) = (reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2), reader.GetInt64(3) != 0);
+                }
+            }
+
+            if (id is { } row && !cutBefore && !heldCut && start - heldTo!.Value <= (long)JoinWithin.TotalMilliseconds && end >= heldFrom!.Value
+                && Math.Max(end, heldTo.Value) - Math.Min(start, heldFrom.Value) <= (long)LongestSpan.TotalMilliseconds)
+            {
+                Run(connection, transaction, "UPDATE skipped_spans SET from_ms = min(from_ms, $from), to_ms = max(to_ms, $to), frames = frames + $frames, cut_after = $cutAfter WHERE id = $id;",
+                    ("$from", start), ("$to", end), ("$frames", frames), ("$cutAfter", cutAfter ? 1 : 0), ("$id", row));
+                return 0;
+            }
+
+            Run(connection, transaction, "INSERT INTO skipped_spans (camera_id, from_ms, to_ms, frames, cut_before, cut_after) VALUES ($camera, $from, $to, $frames, $cutBefore, $cutAfter);",
+                ("$camera", camera), ("$from", start), ("$to", end), ("$frames", frames), ("$cutBefore", cutBefore ? 1 : 0), ("$cutAfter", cutAfter ? 1 : 0));
+            int gone = Run(connection, transaction, """
+                DELETE FROM skipped_spans WHERE id IN (
+                    SELECT id FROM skipped_spans WHERE camera_id = $camera AND job_id IS NULL ORDER BY to_ms
+                    LIMIT max(0, (SELECT count(*) FROM skipped_spans WHERE camera_id = $camera) - $most));
+                """, ("$camera", camera), ("$most", MaxPerCamera));
+            AddCount(connection, transaction, camera, TooMany, gone);
+            return 0;
+        });
+    }
+
+    /// <summary>The spans of the cameras that wait for a job and ended before <paramref name="endedBefore"/>, newest first.</summary>
+    public IReadOnlyList<SkippedSpan> Due(IReadOnlyCollection<string> cameras, DateTimeOffset endedBefore, int limit)
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = Command(connection, null, """
+            SELECT id, camera_id, from_ms, to_ms, frames, cut_before, cut_after FROM skipped_spans
+            WHERE job_id IS NULL AND to_ms < $before AND camera_id IN (SELECT value FROM json_each($cameras))
+            ORDER BY to_ms DESC, id DESC LIMIT $limit;
+            """, ("$before", endedBefore.ToUnixTimeMilliseconds()), ("$cameras", JsonSerializer.Serialize(cameras)), ("$limit", limit));
+        using SqliteDataReader reader = command.ExecuteReader();
+        var spans = new List<SkippedSpan>();
+        while (reader.Read())
+        {
+            spans.Add(new SkippedSpan(reader.GetInt64(0), reader.GetString(1), DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(2)), DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(3)), reader.GetInt32(4),
+                reader.GetInt64(5) != 0, reader.GetInt64(6) != 0));
+        }
+
+        return spans;
+    }
+
+    /// <summary>The span now has its job in the queue.</summary>
+    public void Queued(long span, string jobId) => Execute("UPDATE skipped_spans SET job_id = $job WHERE id = $id;", ("$job", jobId), ("$id", span));
+
+    /// <summary>The job's span is done with: gone, counted under <paramref name="outcome"/>. Nothing for a job that has none any more.</summary>
+    public void Settled(string jobId, string camera, string outcome) =>
+        database.Write((connection, transaction) =>
+        {
+            if (Run(connection, transaction, "DELETE FROM skipped_spans WHERE job_id = $job;", ("$job", jobId)) > 0)
+            {
+                AddCount(connection, transaction, camera, outcome, 1);
+            }
+
+            return 0;
+        });
+
+    /// <summary>Adds to a camera's count.</summary>
+    public void Count(string camera, string outcome, int count) =>
+        database.Write((connection, transaction) =>
+        {
+            AddCount(connection, transaction, camera, outcome, count);
+            return 0;
+        });
+
+    /// <summary>Forgets the spans of every camera not named (its option went off, or the camera did), and frees spans whose job has left the queue.</summary>
+    public void Tidy(IReadOnlyCollection<string> cameras) =>
+        database.Write((connection, transaction) =>
+        {
+            Run(connection, transaction, "DELETE FROM skipped_spans WHERE camera_id NOT IN (SELECT value FROM json_each($cameras));", ("$cameras", JsonSerializer.Serialize(cameras)));
+            Run(connection, transaction, "UPDATE skipped_spans SET job_id = NULL WHERE job_id IS NOT NULL AND job_id NOT IN (SELECT id FROM tier2_jobs);");
+            return 0;
+        });
+
+    /// <summary>Whether any span is kept: an indexed look, all a box with the option off pays.</summary>
+    public bool Any()
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = Command(connection, null, "SELECT EXISTS (SELECT 1 FROM skipped_spans);");
+        return Convert.ToInt64(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) == 1;
+    }
+
+    /// <summary>What waits and what came of it, over every camera.</summary>
+    public RecheckStatus Status()
+    {
+        using SqliteConnection connection = database.Connect();
+        int waiting;
+        double seconds;
+        using (SqliteCommand command = Command(connection, null, "SELECT count(*), coalesce(sum(to_ms - from_ms), 0) FROM skipped_spans;"))
+        using (SqliteDataReader reader = command.ExecuteReader())
+        {
+            reader.Read();
+            (waiting, seconds) = (reader.GetInt32(0), reader.GetInt64(1) / 1000.0);
+        }
+
+        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+        using (SqliteCommand command = Command(connection, null, "SELECT outcome, sum(count) FROM recheck_counts GROUP BY outcome;"))
+        using (SqliteDataReader reader = command.ExecuteReader())
+        {
+            while (reader.Read())
+            {
+                counts[reader.GetString(0)] = reader.GetInt32(1);
+            }
+        }
+
+        int Of(string outcome) => counts.GetValueOrDefault(outcome);
+        return new RecheckStatus(waiting, seconds, Of(Looked), Of(Found), Of(FootageGone), Of(TooMany), Of(Failed));
+    }
+
+    private static void AddCount(SqliteConnection connection, SqliteTransaction transaction, string camera, string outcome, int count)
+    {
+        if (count > 0)
+        {
+            Run(connection, transaction, """
+                INSERT INTO recheck_counts (camera_id, outcome, count) VALUES ($camera, $outcome, $count)
+                ON CONFLICT (camera_id, outcome) DO UPDATE SET count = count + excluded.count;
+                """, ("$camera", camera), ("$outcome", outcome), ("$count", count));
+        }
+    }
+
+    private static SqliteCommand Command(SqliteConnection connection, SqliteTransaction? transaction, string sql, params (string Name, object Value)[] parameters)
+    {
+        SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = sql;
+        foreach ((string name, object value) in parameters)
+        {
+            command.Parameters.AddWithValue(name, value);
+        }
+
+        return command;
+    }
+
+    private static int Run(SqliteConnection connection, SqliteTransaction transaction, string sql, params (string Name, object Value)[] parameters)
+    {
+        using SqliteCommand command = Command(connection, transaction, sql, parameters);
+        return command.ExecuteNonQuery();
+    }
+
+    private void Execute(string sql, params (string Name, object Value)[] parameters) => database.Write((connection, transaction) => Run(connection, transaction, sql, parameters));
+}

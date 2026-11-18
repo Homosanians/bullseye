@@ -1189,6 +1189,14 @@ export const CATALOG: readonly CatalogEntry[] = [
     keywords: ['look back', 'lookback', 'fast car', 'missed', 'before motion'],
   },
   {
+    key: 'detection.recheck_skipped',
+    card: 'intelligence.detection',
+    module: DETECTION,
+    label: DETECTION_LABELS['detection.recheck_skipped'],
+    help: english.core.detectionRecheck.info,
+    keywords: ['skipped', 'missed', 'busy', 'found later', 'look again', 'shed frames'],
+  },
+  {
     key: 'detection.ptz_away_alerts',
     card: 'intelligence.detection',
     module: DETECTION,

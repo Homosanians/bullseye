@@ -76,6 +76,9 @@ public sealed class AnalysisResultsIngest : IDisposable
     private readonly SettingsStore? _settings;
     private readonly AlertMatchStore? _matches;
 
+    /// <summary>Takes the spans of frames a camera's detector had no time for (<c>detection.recheck_skipped</c>); none when null.</summary>
+    public Action<ShedInterval>? Skipped { get; init; }
+
     /// <summary>Told of each object stored, after its alert (1f Task 12: the tier-2 enqueuer); none when null.</summary>
     public ITrackListener? Tracks { get; init; }
 
@@ -135,10 +138,18 @@ public sealed class AnalysisResultsIngest : IDisposable
         {
             AnalysisResult.ResultOneofCase.Motion => result.Motion.CameraId,
             AnalysisResult.ResultOneofCase.Track => result.Track.CameraId,
+            AnalysisResult.ResultOneofCase.Shed => result.Shed.CameraId,
             _ => string.Empty,
         };
         try
         {
+            if (result.ResultCase == AnalysisResult.ResultOneofCase.Shed)
+            {
+                // Nothing of the events or tracks: it is only remembered, off the lock the tracks are applied under.
+                Skipped?.Invoke(result.Shed);
+                return;
+            }
+
             lock (_gate)
             {
                 switch (result.ResultCase)

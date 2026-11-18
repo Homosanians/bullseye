@@ -82,6 +82,9 @@ message CameraAnalysis {
   // detection.motion_lookback_seconds, 0-3: when server motion wakes the detector, it also sees the frames of this many seconds
   // before the wake, oldest first. 0 = off (a control host from before it).
   double motion_lookback_seconds = 20;
+  // detection.recheck_skipped: report the spans of frames this camera's detector could not take for want of time (ShedInterval), so the
+  // control host can have them looked at later. Off (and from a control host before it): nothing is kept or sent.
+  bool recheck_skipped = 21;
 }
 message Zone {
   string id = 1;
@@ -142,8 +145,14 @@ message AnalysisResult {
     TrackChange track = 2;
     FeedState feed = 3;
     TargetBox target = 4;            // 1k D2: the followed track, at every detector step of a followed camera
+    ShedInterval shed = 5;           // detection.recheck_skipped: a closed span of frames the detector had no time for
   }
 }
+// Frames due for the detector that a newer frame replaced before the worker took them, joined over time: the first and last of them
+// and how many. Only with recheck_skipped, and only while a PTZ camera is at home (zones and masks belong to that view). The control
+// host stores them; a span lost with the link or a crash of the AI host is only not looked at again.
+// cut_before and cut_after: a PTZ camera was away or moving just before the span, or left right after it, so nothing past that side may be read with it.
+message ShedInterval { string camera_id = 1; int64 from_unix_ms = 2; int64 to_unix_ms = 3; int32 frames = 4; bool cut_before = 5; bool cut_after = 6; }
 message MotionChange { string camera_id = 1; bool started = 2; int64 at_unix_ms = 3; }
 message TrackChange {
   string camera_id = 1;
@@ -229,7 +238,10 @@ message Tier2Job {
   string module = 2;                 // a manifest id
   string camera_id = 3;
   string object_id = 4;
-  // alert | detection | catchup | reindex; offset (1f Task 8): the core's sub-to-main measurement, module "_core", no object, no path.
+  // alert | detection | catchup | reindex; offset (1f Task 8): the core's sub-to-main measurement, module "_core", no object, no path;
+  // recheck (detection.recheck_skipped): the core's second look over a span of frames the detector skipped, module "_core", no object: the
+  // window is read from read_stream ("sub", or empty for the main stream scaled down, at sub_to_main_offset_ms) in the background read lane and
+  // run through recheck_camera. Its tracks come back in Tier2Reply.found, on the sub stream's timeline.
   string klass = 5;
   // The window on the sub stream's timeline. A window ending ahead of now is read with RecordedRead.wait_ms (at most 10 s): the
   // control host's queue holds it until not_before = to - wait.
@@ -263,6 +275,8 @@ message Tier2Job {
   // Which recorded stream the job reads: empty or "main" (the default), or "sub" when the control host found the main stream gone for
   // its moments and the module takes the sub stream instead. On "sub" the moments are read as they are: no offset, no widening.
   string read_stream = 20;
+  // A recheck job's camera, as the control host would configure it now: the job needs nothing applied on this AI host.
+  CameraAnalysis recheck_camera = 21;
 }
 // A privacy mask: x0, y0, x1, y1, ... in fractions of the picture; fewer than three points is none.
 message MaskPolygon { repeated float xy = 1; }
@@ -293,6 +307,11 @@ message Tier2Reply {
   int32 parallel_jobs = 11;
   // The detector skipped frames for want of time just now: the control host spaces this module's jobs out, background work the most.
   bool detector_busy = 12;
+  // A recheck job's tracks, each whole, as its ended change: times, label, paths, zones and best frame. Their ids are the job's own. At most
+  // about 2 MiB; the rest of the window is left for the next run (resume_from_unix_ms).
+  repeated TrackChange found = 13;
+  // A recheck job stopped before its end (reason yielded): where to go on from, on the job's timeline; found holds what it saw until then. 0: from its start.
+  int64 resume_from_unix_ms = 14;
 }
 message ModuleFigure { string id = 1; double value = 2; }
 // The sub-to-main offset measured over one window: main = sub + offset_ms, searched within 3 s either way (the main stream is read

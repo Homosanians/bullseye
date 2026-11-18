@@ -97,6 +97,7 @@ public static class SettingPaths
     public const string DetectionMinBoxHeight = "detection.min_box_height";
     public const string MotionLookbackSeconds = "detection.motion_lookback_seconds";
     public const string PtzAwayAlerts = "detection.ptz_away_alerts";
+    public const string DetectionRecheckSkipped = "detection.recheck_skipped";
     public const string HardwareDecode = "analysis.hw_decode";
     public const string DetectionModel = "detection.model";
     public const string NotificationBreakTime = "notifications.break_time";
@@ -405,6 +406,9 @@ public static class SettingCatalog
     public static SettingInfo MotionLookbackSeconds { get; } = new(
         SettingPaths.MotionLookbackSeconds, GlobalAndCamera, "seconds", "When motion the server finds itself wakes the detector, it also looks at the frames of this many seconds before, so a fast object half across the picture before motion built up is still found. 0 to 3; 0 is off. Each such camera keeps those frames in memory, at most 16 MB.");
 
+    public static SettingInfo DetectionRecheckSkipped { get; } = new(
+        SettingPaths.DetectionRecheckSkipped, GlobalAndCamera, "on/off", "When the detector is too busy for some frames, look at those moments again later from the recording, when the box has nothing else to do. What this finds is marked as found later: it never notifies, fires a rule or keeps footage. Costs about 14 seconds of detector time per skipped minute on a fast PC, more on a small box.");
+
     public static SettingInfo PtzAwayAlerts { get; } = new(
         SettingPaths.PtzAwayAlerts, GlobalAndCamera, "on/off", "While a PTZ camera is away from its home position its zones pause; when on, an alert label anywhere in the picture alerts instead.");
 
@@ -636,6 +640,7 @@ public static class SettingCatalog
         DetectionMinBoxHeight,
         MotionLookbackSeconds,
         PtzAwayAlerts,
+        DetectionRecheckSkipped,
         HardwareDecode,
         DetectionModel,
         NotificationBreakTime,

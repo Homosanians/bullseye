@@ -271,6 +271,10 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
         Volatile.Write(ref _last, new ApplyOutcome(reply.AppliedVersion, reply.RefusedModel.Length > 0 ? reply.RefusedModel : null, [.. reply.RefusedCameras]));
     }
 
+    /// <summary>A camera's analysis as it would be configured now, on the wire; null for a camera there is none of.</summary>
+    public Bullseye.Contracts.Ai.CameraAnalysis? CameraOf(string cameraId) =>
+        AnalysisWire.ToWire(Build(), version: 0).Cameras.FirstOrDefault(camera => camera.CameraId == cameraId);
+
     private AnalysisPlan Build()
     {
         StoredSettings stored = _settings.Snapshot();

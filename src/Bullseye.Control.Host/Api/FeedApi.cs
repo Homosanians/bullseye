@@ -17,7 +17,8 @@ namespace Bullseye.Control.Host.Api;
 /// and whether it pushed and the user reviewed it; a detection and an alert name their object, label, score and the zones it entered.
 /// <paramref name="BestFrame"/> is the address of the object's best frame, when it has one. <paramref name="PreRollMs"/> and
 /// <paramref name="PostRollMs"/>: the camera's effective pre-roll and post-roll, the clip window the event player shows round the row, as a
-/// search result has them; absent for a row of no camera.
+/// search result has them; absent for a row of no camera. <paramref name="FoundLater"/>: true when a second look at frames the detector had no time for found it
+/// (<c>detection.recheck_skipped</c>); absent otherwise.
 /// </summary>
 public sealed record FeedRowModel(
     string Id,
@@ -41,7 +42,8 @@ public sealed record FeedRowModel(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Reviewed,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? BestFrame,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? PreRollMs = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? PostRollMs = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? PostRollMs = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? FoundLater = null);
 
 /// <summary>A rule's rows as filtered, and how many of them the user has not reviewed.</summary>
 public sealed record FeedGroupModel(string RuleId, string Name, int Count, int Unreviewed);
@@ -384,7 +386,8 @@ public static class FeedApi
         row.Trigger,
         row.Show == FeedShow.Alerts ? row.Pushed : null,
         row.Show == FeedShow.Alerts ? row.Reviewed : null,
-        row.ObjectId is { } objectId && row.BestFrameRef is not null ? $"objects/{objectId}/best-frame" : null);
+        row.ObjectId is { } objectId && row.BestFrameRef is not null ? $"objects/{objectId}/best-frame" : null,
+        FoundLater: row.FoundLater ? true : null);
 
     private static IResult UnreviewedCount(HttpContext context, FeedStore feed, CameraStore cameras)
     {

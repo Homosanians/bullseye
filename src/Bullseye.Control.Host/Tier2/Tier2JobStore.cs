@@ -193,6 +193,15 @@ public sealed class Tier2JobStore(LogDatabase database, TimeProvider time)
         "SELECT count(*) FROM tier2_jobs WHERE module = $module AND klass = $klass AND camera_id = $camera AND object_id IS NULL AND from_ms >= $from AND from_ms < $to;",
         ("$module", module), ("$klass", klass), ("$camera", cameraId), ("$from", from.ToUnixTimeMilliseconds()), ("$to", to.ToUnixTimeMilliseconds()));
 
+    /// <summary>Removes the waiting and running jobs of a class on the cameras not named; returns how many.</summary>
+    public int DeleteOutside(string klass, IReadOnlyCollection<string> cameras) => Execute(
+        "DELETE FROM tier2_jobs WHERE klass = $klass AND camera_id NOT IN (SELECT value FROM json_each($cameras));",
+        ("$klass", klass), ("$cameras", JsonSerializer.Serialize(cameras)));
+
+    /// <summary>A job that got part of its window done goes on from <paramref name="from"/>.</summary>
+    public void MoveStart(string id, DateTimeOffset from) =>
+        Execute("UPDATE tier2_jobs SET from_ms = $from WHERE id = $id AND to_ms > $from;", ("$id", id), ("$from", from.ToUnixTimeMilliseconds()));
+
     /// <summary>True while any job waits or runs.</summary>
     public bool Any() => Scalar("SELECT EXISTS (SELECT 1 FROM tier2_jobs);") == 1;
 

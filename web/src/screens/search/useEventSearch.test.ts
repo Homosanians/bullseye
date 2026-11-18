@@ -138,6 +138,14 @@ test('a row from an older box that sends no rolls keeps the built-in ones', () =
   expect('preRollMs' in hit || 'postRollMs' in hit).toBe(false);
 });
 
+test('a feed row found on a second look says so in its details', () => {
+  const [detection] = FAKE_DETECTIONS;
+  if (detection === undefined) throw new Error('no detection');
+
+  expect(hitOfRow({ ...detection, foundLater: true }).details.foundLater).toBe(true);
+  expect('foundLater' in hitOfRow(detection).details).toBe(false);
+});
+
 test('a new event matches a search with hours only when it is in them', () => {
   const state = {
     range: '24h' as const,

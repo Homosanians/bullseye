@@ -128,6 +128,7 @@ public static class SettingsResolver
             DetectionMinBoxHeight = pass.Value(SettingCatalog.DetectionMinBoxHeight, layer => layer.DetectionMinBoxHeight, defaults.DetectionMinBoxHeight),
             MotionLookbackSeconds = pass.Value(SettingCatalog.MotionLookbackSeconds, layer => layer.MotionLookbackSeconds, defaults.MotionLookbackSeconds),
             PtzAwayAlerts = pass.Value(SettingCatalog.PtzAwayAlerts, layer => layer.PtzAwayAlerts, defaults.PtzAwayAlerts),
+            DetectionRecheckSkipped = pass.Value(SettingCatalog.DetectionRecheckSkipped, layer => layer.DetectionRecheckSkipped, defaults.DetectionRecheckSkipped),
             HardwareDecode = pass.Value(SettingCatalog.HardwareDecode, layer => layer.HardwareDecode, defaults.HardwareDecode),
             DetectionModel = pass.Reference(SettingCatalog.DetectionModel, layer => layer.DetectionModel, defaults.DetectionModel) ?? defaults.DetectionModel,
             NotificationBreakTime = pass.Value(SettingCatalog.NotificationBreakTime, layer => layer.NotificationBreakTime, defaults.NotificationBreakTime),

@@ -77,10 +77,18 @@ public static class EventEnrichment
         return JsonSerializer.Serialize(part);
     }
 
-    /// <summary>Whether a part of the event was written by a re-index (<see cref="QuietName"/>).</summary>
+    /// <summary>
+    /// Whether what was added to the event tells no one: a part of it was written by a re-index (<see cref="QuietName"/>), or the event itself was found later,
+    /// by a second look at frames the detector had no time for (<see cref="Analysis.FoundLater"/>), and whatever is added to it is as old as it is.
+    /// </summary>
     public static bool IsQuiet(IReadOnlyDictionary<string, string> data)
     {
         ArgumentNullException.ThrowIfNull(data);
+        if (Analysis.FoundLater.Of(data))
+        {
+            return true;
+        }
+
         foreach ((string key, string text) in data)
         {
             if (!IsKey(key))

@@ -43,7 +43,7 @@ public sealed class TextReadIndexTests
     {
         using var directory = new TempDirectory();
         string path = Path.Combine(directory.Path, LogDatabase.FileName);
-        using (LogDatabase before = LogDatabase.Open(path, TimeProvider.System, NullLogger.Instance, [.. LogDatabase.Migrations.SkipLast(1)]))
+        using (LogDatabase before = LogDatabase.Open(path, TimeProvider.System, NullLogger.Instance, [.. LogDatabase.Migrations.TakeWhile(migration => !migration.Contains(TextReadStore.FilledKey, StringComparison.Ordinal))]))
         {
             Write(before, "n1", "A1234BC77", 1);
             Write(before, "n2", null, 2, "{\"label\":\"red\"}", "upper_color:red");
@@ -67,7 +67,7 @@ public sealed class TextReadIndexTests
     {
         using var directory = new TempDirectory();
         string path = Path.Combine(directory.Path, LogDatabase.FileName);
-        using (LogDatabase before = LogDatabase.Open(path, TimeProvider.System, NullLogger.Instance, [.. LogDatabase.Migrations.SkipLast(1)]))
+        using (LogDatabase before = LogDatabase.Open(path, TimeProvider.System, NullLogger.Instance, [.. LogDatabase.Migrations.TakeWhile(migration => !migration.Contains(TextReadStore.FilledKey, StringComparison.Ordinal))]))
         {
             Write(before, "n1", "A1234BC77", 1);
         }

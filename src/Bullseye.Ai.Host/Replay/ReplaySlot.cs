@@ -15,13 +15,18 @@ public sealed class ReplaySlot : IDisposable
     private readonly Lock _gate = new();
     private readonly LatestFrameSlot _slot;
     private readonly InferenceWorker _worker;
+    private readonly DetectionPriority _priority;
     private Pending? _pending;
     private long _order;
     private bool _disposed;
+    private long _inferenceTicks;
+    private int _inferences;
 
-    public ReplaySlot(string cameraId, InferenceWorker worker)
+    /// <param name="priority">Where its frames wait: below every live camera.</param>
+    public ReplaySlot(string cameraId, InferenceWorker worker, DetectionPriority priority = DetectionPriority.Replay)
     {
         ArgumentNullException.ThrowIfNull(worker);
+        _priority = priority;
         _slot = new LatestFrameSlot(cameraId);
         _worker = worker;
         worker.Add(_slot, Deliver, Dropped, measured: false);
@@ -29,6 +34,12 @@ public sealed class ReplaySlot : IDisposable
 
     /// <summary>Frames replaced before the worker took them: always 0, since one call waits for its answer before the next.</summary>
     public long Shed => _slot.Shed;
+
+    /// <summary>The time the detector spent on this slot's frames.</summary>
+    public TimeSpan Inferring => TimeSpan.FromTicks(Interlocked.Read(ref _inferenceTicks));
+
+    /// <summary>How many of its frames the detector ran on.</summary>
+    public int Inferences => Volatile.Read(ref _inferences);
 
     /// <summary>The slot's pooled buffers.</summary>
     internal int Buffers => _slot.Buffers;
@@ -59,7 +70,7 @@ public sealed class ReplaySlot : IDisposable
 
         // Registered before the frame is offered, so the worker's thread finds it set.
         pending.Registration = cancellation.Register(() => Cancel(pending, cancellation));
-        _slot.Offer(frame, DetectionPriority.Replay, pending.Order);
+        _slot.Offer(frame, _priority, pending.Order);
         bool settled;
         lock (_gate)
         {
@@ -106,6 +117,8 @@ public sealed class ReplaySlot : IDisposable
     // The worker's thread: the frame's detections. A frame of a call already cancelled only gives its buffer back.
     private void Deliver(SlotFrame frame, IReadOnlyList<Detection> found, DetectorIdentity model, TimeSpan elapsed)
     {
+        Interlocked.Add(ref _inferenceTicks, elapsed.Ticks);
+        Interlocked.Increment(ref _inferences);
         Pending? pending = Settle(frame.Order);
         _slot.Return(frame);
         if (pending is not null)

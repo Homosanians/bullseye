@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import type { EventHit } from '../../api/types';
 import { KeyValueList } from '../../components/SidePanel';
 import { HitActions, HitRead, useModuleOwns } from '../../modules/ModuleSearchFilters';
@@ -26,6 +27,7 @@ export function EventDetails({
   what?: string;
   length?: string;
 }) {
+  const { t } = useTranslation('core');
   const { event, details } = hit;
   // A module's read event says its confidence in words, in its read (no percentage).
   const owned = useModuleOwns(event.source, event.kind);
@@ -70,6 +72,15 @@ export function EventDetails({
             value: `${String(Math.round(details.confidence * 100))}%`,
           },
         ]),
+    ...(details.foundLater === true
+      ? [
+          {
+            key: 'foundLater',
+            label: t('eventDetails.noticed'),
+            value: t('eventDetails.foundLater'),
+          },
+        ]
+      : []),
   ];
   // What a module read of the event's object (a plate, and an administrator's Add to list): the
   // phone's sheet too, where the rest is already said.

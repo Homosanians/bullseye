@@ -129,6 +129,7 @@ public class SettingsResolverTests
         new(SettingCatalog.DetectionMinBoxHeight, (l, n) => l with { DetectionMinBoxHeight = 3 + n }, s => s.DetectionMinBoxHeight, n => 3.0 + n),
         new(SettingCatalog.MotionLookbackSeconds, (l, n) => l with { MotionLookbackSeconds = n / 2.0 }, s => s.MotionLookbackSeconds, n => n / 2.0),
         new(SettingCatalog.PtzAwayAlerts, (l, n) => l with { PtzAwayAlerts = n != 2 }, s => s.PtzAwayAlerts, n => n != 2),
+        new(SettingCatalog.DetectionRecheckSkipped, (l, n) => l with { DetectionRecheckSkipped = n != 2 }, s => s.DetectionRecheckSkipped, n => n != 2),
         new(SettingCatalog.HardwareDecode, (l, n) => l with { HardwareDecode = n == 2 ? HardwareDecodeMode.Software : HardwareDecodeMode.Vaapi }, s => s.HardwareDecode, n => n == 2 ? HardwareDecodeMode.Software : HardwareDecodeMode.Vaapi),
         new(SettingCatalog.DetectionModel, (l, n) => l with { DetectionModel = $"model-{n}" }, s => s.DetectionModel, n => $"model-{n}"),
         new(SettingCatalog.NotificationBreakTime, (l, n) => l with { NotificationBreakTime = Seconds(60 + n) }, s => s.NotificationBreakTime, n => Seconds(60 + n)),
@@ -321,6 +322,7 @@ public class SettingsResolverTests
         Assert.Equal(["person", "vehicle", "animal"], d.DetectionLabels);
         Assert.Equal((0.5, 3.0), (d.DetectionMinScore, d.DetectionMinBoxHeight));
         Assert.False(d.PtzAwayAlerts);
+        Assert.False(d.DetectionRecheckSkipped);
         Assert.Equal(HardwareDecodeMode.Auto, d.HardwareDecode);
         Assert.Equal(RegistryDefault(), d.DetectionModel);
         Assert.Equal(TimeSpan.FromSeconds(60), d.NotificationBreakTime);

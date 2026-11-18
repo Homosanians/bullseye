@@ -201,6 +201,22 @@ public sealed class PlateIngestTests : IDisposable
     }
 
     [Fact]
+    public void A_plate_read_of_a_vehicle_found_later_tells_no_one_and_keeps_no_footage()
+    {
+        Apply(Car("confirmed"));
+        Tier2QueuedJob job = Assert.Single(Jobs());
+        BoxEvent track = _harness.Events.Find(_objects.Find(job.ObjectId!)!.EventId!)!;
+        _harness.Events.Update(track with { Data = new Dictionary<string, string>(track.Data) { [FoundLater.Data] = FoundLater.Yes } });
+
+        _plates.Accept(job, Reply(job, (Plate, 0.9)));
+
+        BoxEvent read = Assert.Single(PlateEvents());
+        Assert.True(FoundLater.Of(read.Data));
+        Assert.False(Bullseye.Control.Host.Alerts.EventRules.Reads(new EventChange(read, EventPhase.Started)));
+        Assert.DoesNotContain(_harness.Events.FootageRows(null, [(read.Source, read.Kind)]), row => row.Kind == read.Kind);
+    }
+
+    [Fact]
     public void A_camera_with_plates_off_enqueues_nothing()
     {
         Assert.True(_settings.SaveGlobal(new SettingsLayer { Plates = false }).IsSaved);

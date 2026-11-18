@@ -152,6 +152,12 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
         return stored;
     }
 
+    /// <summary>
+    /// Places an object found later, inside the transaction that writes its event. It tells no one of a review item it opens: it is no reason for a scene at that moment.
+    /// </summary>
+    internal ObjectRow PlaceQuietly(SqliteConnection connection, SqliteTransaction transaction, ObjectRow row) =>
+        PlaceIn(connection, transaction, row, WriteDetector);
+
     private void Opened(ReviewItemRow? item)
     {
         if (item is null || ItemStarted is not { } started)
@@ -309,6 +315,46 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
         command.Parameters.AddWithValue("$to", GlobalIds.Prefix(to.AddMilliseconds(1)));
         command.Parameters.AddWithValue("$limit", limit);
         return ReadObjects(command, full: true);
+    }
+
+    /// <summary>
+    /// Our detector's objects of a camera, weak ones left out, in view at some time from <paramref name="from"/> to <paramref name="to"/>, however long ago they began, with every
+    /// column: those that started within the hour before by id, which sorts by start; longer ones through <c>objects_long_detector</c>; open ones through <c>objects_open_detector</c>.
+    /// </summary>
+    public IReadOnlyList<ObjectRow> DetectorAround(string cameraId, DateTimeOffset from, DateTimeOffset to, int limit)
+    {
+        ArgumentNullException.ThrowIfNull(cameraId);
+        const string Where = $"camera_id = $camera AND source = '{AnalysisSources.ServerAnalytics}' AND weak = 0 AND start_ms <= $to";
+        using SqliteConnection connection = database.Connect();
+        var found = new Dictionary<string, ObjectRow>(StringComparer.Ordinal);
+        foreach (string query in (string[])[
+            $"SELECT {FullColumns} FROM objects INDEXED BY objects_by_camera WHERE {Where} AND id >= $low AND id < $high AND (end_ms IS NULL OR end_ms >= $from) ORDER BY id LIMIT $limit;",
+            $"SELECT {FullColumns} FROM objects INDEXED BY objects_long_detector WHERE {Where} AND end_ms - start_ms > 3600000 AND end_ms >= $from LIMIT $limit;",
+            $"SELECT {FullColumns} FROM objects INDEXED BY objects_open_detector WHERE {Where} AND end_ms IS NULL LIMIT $limit;"])
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.CommandText = query;
+            command.Parameters.AddWithValue("$camera", cameraId);
+            command.Parameters.AddWithValue("$to", to.ToUnixTimeMilliseconds());
+            command.Parameters.AddWithValue("$limit", limit);
+            if (query.Contains("$from", StringComparison.Ordinal))
+            {
+                command.Parameters.AddWithValue("$from", from.ToUnixTimeMilliseconds());
+            }
+
+            if (query.Contains("$low", StringComparison.Ordinal))
+            {
+                command.Parameters.AddWithValue("$low", GlobalIds.Prefix(from - TimeSpan.FromHours(1)));
+                command.Parameters.AddWithValue("$high", GlobalIds.Prefix(to.AddMilliseconds(1)));
+            }
+
+            foreach (ObjectRow row in ReadObjects(command, full: true))
+            {
+                found[row.Id] = row;
+            }
+        }
+
+        return [.. found.Values];
     }
 
     /// <summary>How many of our detector's objects started from <paramref name="from"/> to before <paramref name="to"/>.</summary>
