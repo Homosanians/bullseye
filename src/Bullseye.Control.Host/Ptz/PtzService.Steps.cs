@@ -153,6 +153,9 @@ public sealed partial class PtzService
         /// <summary>Who clicked: a click of someone who took the camera from them is not held back by this one. Null for the self-test.</summary>
         public PtzHolder? Holder { get; } = holder;
 
+        /// <summary>A newer click waits to see whether this one's step is answered in time.</summary>
+        public volatile bool NewerWaiting;
+
         private readonly long _started = System.Diagnostics.Stopwatch.GetTimestamp();
 
         public TimeSpan Left => budget - System.Diagnostics.Stopwatch.GetElapsedTime(_started);
@@ -208,8 +211,50 @@ public sealed partial class PtzService
         }
     }
 
-    /// <summary>The click on each camera whose step is unanswered and still being judged: another click waits for it to end (<see cref="ClickStillRunning"/>).</summary>
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, ClickRun> _judging = new(StringComparer.Ordinal);
+    /// <summary>The click running on each camera: while its step is unanswered, another click does not take over from it (<see cref="WaitForRunningClickAsync"/>).</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, ClickRun> _runningClicks = new(StringComparer.Ordinal);
+
+    /// <summary>A step answered in time while a newer click waits on it: the newer click takes over, as it always has on a camera that answers.</summary>
+    private static void YieldToNewerClick(ClickRun run, SentMove? late)
+    {
+        if (late is null && run.NewerWaiting)
+        {
+            throw new PtzSupersededException();
+        }
+    }
+
+    /// <summary>
+    /// A new click while the same person's click is running. A step that is answered within the send bound leaves things as ever: the newer click takes over. One
+    /// that is not is still being judged, and taking over would leave it unjudged and the camera blocked (the fence camera, 2026-11-18), so the new click is told
+    /// to wait and the running one goes on undisturbed. A holder who took the lease from the running click (a person over autotrack) is not held back.
+    /// </summary>
+    private async Task WaitForRunningClickAsync(string cameraId, PtzHolder holder, CancellationToken cancellationToken)
+    {
+        if (!_runningClicks.TryGetValue(cameraId, out ClickRun? running) || running.Holder is { } owner && !owner.SameOwner(holder))
+        {
+            return;
+        }
+
+        if (running.Unanswered is null && _landingSteps.TryGetValue(cameraId, out Task? sending) && !sending.IsCompleted)
+        {
+            // If that step is answered in time this click takes over, so the running one is told now and does not go on to judge it.
+            running.NewerWaiting = true;
+            try
+            {
+                await sending.WaitAsync(options.SendTimeout, TimeProvider.System, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception) when (!cancellationToken.IsCancellationRequested)
+            {
+                // Not answered within the bound, or its call failed: seen below.
+            }
+        }
+
+        bool stillOpen = running.Unanswered is not null || (_landingSteps.TryGetValue(cameraId, out Task? open) && !open.IsCompleted);
+        if (stillOpen && _runningClicks.TryGetValue(cameraId, out ClickRun? now) && ReferenceEquals(now, running))
+        {
+            throw ClickStillRunning();
+        }
+    }
 
     /// <summary>The 409 for a click that came while another is still judging its step, or while a step has not landed: the page says an action is still running.</summary>
     private static PtzProblemException ClickStillRunning() => new(
@@ -271,6 +316,7 @@ public sealed partial class PtzService
             }
         }
 
+        _runningClicks[camera.Id] = run;
         try
         {
             return await ClickChainCoreAsync(camera, caps, ptz, x, y, zoomStep, always, run, begun, () => { run.Moved = true; moved(); }, mayStillLand, linked.Token).ConfigureAwait(false);
@@ -288,7 +334,7 @@ public sealed partial class PtzService
         }
         finally
         {
-            _judging.TryRemove(new KeyValuePair<string, ClickRun>(camera.Id, run));
+            _runningClicks.TryRemove(new KeyValuePair<string, ClickRun>(camera.Id, run));
         }
     }
 
@@ -298,8 +344,8 @@ public sealed partial class PtzService
         PtzStepsRecord seen = run.Seen;
         bool twice = seen.StepsMissed >= 1;
         PtzStepsRecord kept = twice
-            ? seen with { Steps = PtzStepVerdict.Ignored, WorkingStep = null, StepsMissed = 0, StepsSilent = false, SeenBy = run.SeenBy ?? seen.SeenBy }
-            : seen with { StepsMissed = seen.StepsMissed + 1, StepsSilent = run.Silent, SeenBy = run.SeenBy ?? seen.SeenBy };
+            ? seen with { Steps = PtzStepVerdict.Ignored, WorkingStep = null, StepsMissed = 0, SeenBy = run.SeenBy ?? seen.SeenBy }
+            : seen with { StepsMissed = seen.StepsMissed + 1, SeenBy = run.SeenBy ?? seen.SeenBy };
         Keep(cameraId, kept, begun, "steps", run.SeenBy ?? "time", twice ? "ignored" : "missed once");
         return twice;
     }
@@ -382,8 +428,8 @@ public sealed partial class PtzService
         }
 
         PtzStepsRecord kept = seen.StepsMissed >= 1
-            ? seen with { Steps = PtzStepVerdict.Ignored, WorkingStep = null, StepsMissed = 0, StepsSilent = false, SeenBy = by }
-            : seen with { StepsMissed = seen.StepsMissed + 1, StepsSilent = true, SeenBy = by };
+            ? seen with { Steps = PtzStepVerdict.Ignored, WorkingStep = null, StepsMissed = 0, SeenBy = by }
+            : seen with { StepsMissed = seen.StepsMissed + 1, SeenBy = by };
         bool nothing = seen.PulsesMissed >= 1;
         kept = nothing ? kept with { Pulses = PtzStepVerdict.Ignored, PulsesMissed = 0 } : kept with { PulsesMissed = seen.PulsesMissed + 1 };
         Keep(cameraId, kept, begun, "pulse", by, nothing ? "ignored" : "missed once");
@@ -425,6 +471,7 @@ public sealed partial class PtzService
             run.Pending = before is null ? null : "landing";
             long sendBegan = System.Diagnostics.Stopwatch.GetTimestamp();
             (PtzActionResult result, SentMove? late) = await RealStepAsync(camera, caps, ptz, kind, x, y, zoomStep, moved, cancellationToken).ConfigureAwait(false);
+            YieldToNewerClick(run, late);
             run.Method = result.Method;
             run.SendTook = late is null ? System.Diagnostics.Stopwatch.GetElapsedTime(sendBegan) : null;
             if (before is null)
@@ -443,7 +490,7 @@ public sealed partial class PtzService
             {
                 if (seen.Steps != PtzStepVerdict.Works || seen.WorkingStep != kind)
                 {
-                    Keep(id, seen with { Steps = PtzStepVerdict.Works, WorkingStep = kind, StepsMissed = 0, StepsSilent = false, SeenBy = by }, begun, "steps", by, "turned");
+                    Keep(id, seen with { Steps = PtzStepVerdict.Works, WorkingStep = kind, StepsMissed = 0, SeenBy = by }, begun, "steps", by, "turned");
                 }
 
                 return result with { SeenTurning = true };
@@ -470,6 +517,7 @@ public sealed partial class PtzService
                 try
                 {
                     (retried, lateAgain) = await RealStepAsync(camera, caps, ptz, other, x, y, zoomStep, moved, cancellationToken).ConfigureAwait(false);
+                    YieldToNewerClick(run, lateAgain);
                     run.Method = retried.Method;
                 }
                 catch (PtzProblemException refused) when (refused.Status == StatusCodes.Status422UnprocessableEntity)
@@ -482,7 +530,7 @@ public sealed partial class PtzService
                 (bool? turnedAgain, string againBy) = await JudgeStepAsync(id, ptz, caps, again, lateAgain, expected, run, mayStillLand, cancellationToken).ConfigureAwait(false);
                 if (turnedAgain == true)
                 {
-                    Keep(id, seen with { Steps = PtzStepVerdict.Works, WorkingStep = other, StepsMissed = 0, StepsSilent = false, SeenBy = againBy }, begun, "steps", againBy, "turned");
+                    Keep(id, seen with { Steps = PtzStepVerdict.Works, WorkingStep = other, StepsMissed = 0, SeenBy = againBy }, begun, "steps", againBy, "turned");
                     return retried with { SeenTurning = true };
                 }
 
@@ -500,11 +548,11 @@ public sealed partial class PtzService
                 run.Pending = null;
                 if (!confirmed)
                 {
-                    Keep(id, seen with { StepsMissed = seen.StepsMissed + 1, StepsSilent = false, SeenBy = by }, begun, "steps", by, "missed once");
+                    Keep(id, seen with { StepsMissed = seen.StepsMissed + 1, SeenBy = by }, begun, "steps", by, "missed once");
                     return result with { Note = NotSeenMoving, SeenTurning = false };
                 }
 
-                seen = seen with { Steps = PtzStepVerdict.Ignored, WorkingStep = null, StepsMissed = 0, StepsSilent = false, SeenBy = by };
+                seen = seen with { Steps = PtzStepVerdict.Ignored, WorkingStep = null, StepsMissed = 0, SeenBy = by };
                 run.Seen = seen;
                 Keep(id, seen, begun, "steps", by, "ignored");
                 if (node.ContinuousPan is null)
@@ -595,79 +643,145 @@ public sealed partial class PtzService
     }
 
     /// <summary>
-    /// Whether a step sent since <paramref name="before"/> turned the camera, judged from the send (2026-11-16, the fence after PR 328: it answers no step, and a
-    /// check that waited for the landing never came): the picture, or a position known to change, within the usual window. Seen turning, it works however late
-    /// it answers. Not seen turning while still unanswered, it is waited for up to <see cref="PtzOptions.StepSilence"/> from its send: one that answers is looked
-    /// at again (a second look that cannot tell is no verdict, PR 335 review); one that does not, and is still not seen to turn, is given up on
-    /// (<see cref="ClickRun.Silent"/>, 2026-11-18). After such a miss on record it is given only the send bound and one look, so the next click is quicker; it is
-    /// still sent, as only a second silence, and not the first one alone, may make a working camera's steps ignored. Nothing that can tell (no picture, no position)
-    /// is no verdict, however late it answers.
+    /// Whether a step sent since <paramref name="before"/> turned the camera, judged from the send (2026-11-16, the fence after PR 328: it answers no step). One
+    /// answered within the send bound is looked at as ever. While one is unanswered the picture is watched, and the camera is asked nothing, as it may serve nothing
+    /// until the step is over (2026-11-18). Seen turning, it works however late it answers; one that answers is looked at again. One still unanswered at the end of
+    /// its window is given up on (<see cref="ClickRun.Silent"/>), and a position that counts is read then, with the camera free again. The window is
+    /// <see cref="PtzOptions.StepSilence"/>, and the whole <see cref="PtzOptions.CallLimit"/> when this miss would make the steps ignored. Nothing that can tell
+    /// (no picture, no position) is no verdict, however late it answers.
     /// </summary>
     private async Task<(bool? Turned, string By)> JudgeStepAsync(string id, IPtz ptz, PtzCapabilities caps, MoveCheck before, SentMove? late, double expected, ClickRun run, Action<Task>? mayStillLand, CancellationToken cancellationToken)
     {
-        run.Pending = late is null ? "steps" : "landing";
-        run.Unanswered = late;
-        if (late is not null)
-        {
-            _judging[id] = run;
-        }
-
-        bool quick = late is not null && run.Seen.StepsSilent;
-        (bool? turned, string by) = await LookAsync(id, ptz, caps, before, quick ? TimeSpan.Zero : StepWait(caps), expected, late, cancellationToken).ConfigureAwait(false);
-        if (turned != false || late is null)
+        if (late is null)
         {
             run.Pending = "steps";
-            return (turned, by);
+            return await LookAsync(id, ptz, caps, before, StepWait(caps), expected, quiet: false, cancellationToken).ConfigureAwait(false);
         }
 
-        run.Pending = "unseen";
-        run.SeenBy = by;
-        TimeSpan left = quick ? TimeSpan.Zero : options.StepSilence - late.Age;
-        if (left > TimeSpan.Zero)
+        run.Pending = "landing";
+        run.Unanswered = late;
+        if (before.Picture is null && before.Position is null)
         {
-            try
-            {
-                await late.Sending.WaitAsync(left, TimeProvider.System, cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception) when (!cancellationToken.IsCancellationRequested)
-            {
-                // Not answered in that time, or its call failed: both are seen below.
-            }
+            run.Pending = "steps";
+            return (null, "position");
+        }
+
+        TimeSpan window = run.Seen.StepsMissed >= 1 ? options.CallLimit : options.StepSilence;
+        (bool? seen, string by) = await WatchStepAsync(id, ptz, caps, before with { Position = null }, late, window, expected, run, cancellationToken).ConfigureAwait(false);
+        if (seen == true)
+        {
+            run.Pending = "steps";
+            return (true, by);
         }
 
         if (late.Sending.IsCompletedSuccessfully)
         {
-            // It answered after all: it has landed now, so it is looked at once more.
-            (turned, by) = await LookAsync(id, ptz, caps, before, StepWait(caps), expected, null, cancellationToken).ConfigureAwait(false);
+            // It answered after all: it has landed now, so it is looked at once more (a second look that cannot tell is no verdict, PR 335 review).
             run.Pending = "steps";
-            return (turned, by);
+            return await LookAsync(id, ptz, caps, before, StepWait(caps), expected, quiet: false, cancellationToken).ConfigureAwait(false);
         }
 
-        // A last look, as it may have turned while it was waited for.
-        if (!quick)
+        if (seen is null && before.Position is null)
         {
-            (bool? last, string lastBy) = await LookAsync(id, ptz, caps, before, TimeSpan.Zero, expected, late, cancellationToken).ConfigureAwait(false);
-            if (last == true)
-            {
-                run.Pending = "steps";
-                return (true, lastBy);
-            }
+            run.Pending = "steps";
+            return (null, by);
         }
 
         GiveUp(id, late, mayStillLand);
+        if (seen is null)
+        {
+            (seen, by) = await PositionNowAsync(id, ptz, caps, before.Position!.Value, cancellationToken).ConfigureAwait(false);
+            if (seen != false)
+            {
+                run.Pending = "steps";
+                return (seen, by);
+            }
+
+            run.Pending = "unseen";
+            run.SeenBy = by;
+        }
+
         run.Silent = true;
         return (false, by);
     }
 
-    /// <summary>One look at whether the camera turned since <paramref name="before"/>. A camera that serves nothing while a step is open gives no position: that is "cannot tell".</summary>
-    private async Task<(bool? Turned, string By)> LookAsync(string id, IPtz ptz, PtzCapabilities caps, MoveCheck before, TimeSpan wait, double expected, SentMove? open, CancellationToken cancellationToken)
+    /// <summary>
+    /// Watches the picture while a step is unanswered, until it answers or <paramref name="window"/> from its send is over: true as soon as it is seen turning,
+    /// false when it was looked at and not seen turning, null when nothing could tell.
+    /// </summary>
+    private async Task<(bool? Seen, string By)> WatchStepAsync(string id, IPtz ptz, PtzCapabilities caps, MoveCheck picture, SentMove late, TimeSpan window, double expected, ClickRun run, CancellationToken cancellationToken)
+    {
+        bool? seen = null;
+        string by = "picture";
+        while (!late.Sending.IsCompleted && late.Age < window)
+        {
+            TimeSpan left = window - late.Age;
+            using var round = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            Task<(bool? Turned, string By)>? look = picture.Picture is null ? null : LookAsync(id, ptz, caps, picture, TimeSpan.Zero, expected, quiet: true, round.Token);
+            Task timer = Task.Delay(left, TimeProvider.System, round.Token);
+            Task ended = await Task.WhenAny(look is null ? [late.Sending, timer] : [look, late.Sending, timer]).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (look is not null && ReferenceEquals(ended, look) && look.IsCompletedSuccessfully)
+            {
+                (bool? turned, string lookedBy) = look.Result;
+                if (turned == true)
+                {
+                    return (true, lookedBy);
+                }
+
+                if (turned == false)
+                {
+                    seen = false;
+                    by = lookedBy;
+                    run.Pending = "unseen";
+                    run.SeenBy = lookedBy;
+                }
+            }
+
+            await round.CancelAsync().ConfigureAwait(false);
+            if (look is not null)
+            {
+                _ = look.ContinueWith(static task => _ = task.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                if (ReferenceEquals(ended, look))
+                {
+                    await options.Pause(options.VerifyPoll, cancellationToken).ConfigureAwait(false);
+                }
+            }
+        }
+
+        return (seen, by);
+    }
+
+    /// <summary>One look at whether the camera turned since <paramref name="before"/>; with <paramref name="quiet"/>, a camera that does not answer is "cannot tell", never a failure of the click.</summary>
+    private async Task<(bool? Turned, string By)> LookAsync(string id, IPtz ptz, PtzCapabilities caps, MoveCheck before, TimeSpan wait, double expected, bool quiet, CancellationToken cancellationToken)
     {
         try
         {
             (bool? turned, string by) = await TurnedAsync(id, ptz, before, wait, expected, cancellationToken).ConfigureAwait(false);
             return (Credible(turned, by, caps), by);
         }
-        catch (PtzProblemException) when (open is { Sending.IsCompleted: false })
+        catch (PtzProblemException) when (quiet)
+        {
+            return (null, "position");
+        }
+    }
+
+    /// <summary>Whether the camera now points elsewhere than <paramref name="start"/>, by one read within the send bound: a read that fails says nothing.</summary>
+    private async Task<(bool? Turned, string By)> PositionNowAsync(string id, IPtz ptz, PtzCapabilities caps, PtzPoint start, CancellationToken cancellationToken)
+    {
+        using var bound = new CancellationTokenSource(options.SendTimeout, TimeProvider.System);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(bound.Token, cancellationToken);
+        try
+        {
+            if (await TryStatusAsync(id, ptz, linked.Token).ConfigureAwait(false) is not { Position: { } now })
+            {
+                return (null, "position");
+            }
+
+            bool moved = !PtzGeometry.Within(Point(now), start, StillWithin, StillWithin);
+            return (Credible(moved, "position", caps), "position");
+        }
+        catch (Exception failure) when (failure is PtzProblemException || (failure is OperationCanceledException && !cancellationToken.IsCancellationRequested))
         {
             return (null, "position");
         }

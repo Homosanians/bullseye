@@ -574,14 +574,7 @@ public sealed partial class PtzService(
     {
         string cameraId = camera.Id;
 
-        // A click whose step the camera has not answered is still being judged: a newer click would cut that short (the fence camera, 2026-11-18), so it is told
-        // to wait. A click on a camera that answers in time is still taken over by a newer one, and a person's move or stop always is. So is a click of a holder
-        // this one took the lease from (a person over autotrack): theirs is being stopped, and is no reason to turn the new holder away.
-        if (_judging.TryGetValue(cameraId, out ClickRun? running) && (running.Holder is not { } judged || judged.SameOwner(holder)))
-        {
-            throw ClickStillRunning();
-        }
-
+        await WaitForRunningClickAsync(cameraId, holder, cancellationToken).ConfigureAwait(false);
         IPtz opened = await OpenAsync(camera, PtzOperation.Center, cancellationToken).ConfigureAwait(false);
         PtzMoveMode mode = MoveMode(cameraId);
         PtzStepKind kind = PtzStepChoice.Choose(mode, StepSpaces(cameraId, opened.Node, caps));
