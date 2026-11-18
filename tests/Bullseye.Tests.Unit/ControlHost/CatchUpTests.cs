@@ -2,9 +2,11 @@ using System.Diagnostics.Metrics;
 using System.Security.Cryptography;
 using Bullseye.Contracts.Ai;
 using Bullseye.Control.Domain.Analysis;
+using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Modules;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Domain.Tier2;
+using Bullseye.Control.Host.Alerts;
 using Bullseye.Control.Host.Analysis;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Modules;
@@ -52,6 +54,7 @@ public sealed class CatchUpTests : IDisposable
     private readonly Tier2Dispatcher _dispatcher;
     private bool _moduleOn = true;
     private (string Model, string Version)? _inUse = (Model, Version);
+    private TimeSpan _kept = TimeSpan.Zero;
 
     public CatchUpTests()
     {
@@ -100,7 +103,7 @@ public sealed class CatchUpTests : IDisposable
         string newer = Track(Hour.AddHours(1).AddMinutes(10));
         Track(Hour.AddHours(1).AddMinutes(20), vectorVersion: Version);
 
-        await _sweep.PassAsync(default);
+        await _sweep.ScanNowAsync(default);
 
         Tier2QueuedJob[] queued = Claimed();
         Assert.Equal([newer, older], queued.Select(job => job.ObjectId));
@@ -115,7 +118,7 @@ public sealed class CatchUpTests : IDisposable
         Track(Hour.AddMinutes(3), ended: false);
         Track(Now.AddMinutes(-5));
 
-        await _sweep.PassAsync(default);
+        await _sweep.ScanNowAsync(default);
 
         Assert.False(_jobs.Any());
     }
@@ -126,10 +129,10 @@ public sealed class CatchUpTests : IDisposable
         Track(Hour.AddMinutes(10));
         _moduleOn = false;
 
-        await _sweep.PassAsync(default);
+        await _sweep.ScanNowAsync(default);
 
         Assert.False(_jobs.Any());
-        Assert.Empty(_sweep.Status());
+        Assert.Empty(Status());
     }
 
     [Fact]
@@ -140,8 +143,8 @@ public sealed class CatchUpTests : IDisposable
             Track(Hour.AddSeconds(i * 10));
         }
 
-        await _sweep.PassAsync(default);
-        await _sweep.PassAsync(default);
+        await _sweep.ScanNowAsync(default);
+        await _sweep.ScanNowAsync(default);
 
         Assert.Equal(CatchUpSweep.QueueTarget, _jobs.CountOf(_module, Tier2Classes.Catchup));
     }
@@ -150,14 +153,14 @@ public sealed class CatchUpTests : IDisposable
     public async Task A_restart_goes_on_from_what_is_stored()
     {
         string first = Track(Hour.AddMinutes(10));
-        await _sweep.PassAsync(default);
+        await _sweep.ScanNowAsync(default);
         await _dispatcher.PassAsync(default);
         await _dispatcher.IdleAsync();
         string second = Track(Hour.AddMinutes(20));
 
         _sweep.Dispose();
         _sweep = NewSweep();
-        await _sweep.PassAsync(default);
+        await _sweep.ScanNowAsync(default);
 
         Assert.NotEmpty(_embeddings.ForOwner("object", first));
         Assert.Equal([second], Claimed().Select(job => job.ObjectId));
@@ -168,27 +171,41 @@ public sealed class CatchUpTests : IDisposable
     {
         string id = Track(Hour.AddMinutes(10), vectorVersion: "1");
 
-        await _sweep.PassAsync(default);
+        await _sweep.ScanNowAsync(default);
         await DrainAsync();
 
         Assert.Equal([Version], _embeddings.ForOwner("object", id).Select(vector => vector.ModelVersion));
-        Assert.Empty(_sweep.Status());
+        await _sweep.ScanNowAsync(default);
+        Assert.Empty(Status());
     }
 
     [Fact]
-    public async Task A_track_neither_stream_has_footage_for_is_marked_counted_and_costs_no_job()
+    public async Task A_track_neither_stream_has_footage_for_is_marked_counted_and_never_reaches_the_worker()
     {
         string id = Track(Hour.AddMinutes(10));
         Footage(main: [(Hour.AddHours(1), Now)], sub: [(Hour.AddHours(1), Now)]);
 
-        await _sweep.PassAsync(default);
-        await _sweep.PassAsync(default);
+        await _sweep.ScanNowAsync(default);
+        await DrainAsync();
+        await _sweep.ScanNowAsync(default);
 
         Assert.False(_jobs.Any());
-        CatchUpStatus status = Assert.Single(_sweep.Status());
+        CatchUpStatus status = Assert.Single(Status());
         Assert.Equal((0, 1), (status.Objects, status.NoFootage));
         Assert.Empty(_runner.Ran);
         Assert.Empty(_embeddings.ForOwner("object", id));
+    }
+
+    [Fact]
+    public async Task After_a_failed_look_at_the_footage_no_track_is_called_gone()
+    {
+        Track(Hour.AddMinutes(10));
+        _media.Coverage = _ => throw new Bullseye.Control.Host.Media.MediaUnavailableException();
+
+        await _sweep.ScanNowAsync(default);
+
+        Assert.True(_jobs.Any());
+        Assert.DoesNotContain(Status(), status => status.NoFootage > 0);
     }
 
     [Fact]
@@ -196,32 +213,160 @@ public sealed class CatchUpTests : IDisposable
     {
         Track(Hour.AddMinutes(10));
         _runner.State = "failed";
-        await _sweep.PassAsync(default);
+        await _sweep.ScanNowAsync(default);
         await DrainAsync();
         Assert.Equal(Tier2JobStore.MaxAttempts, _runner.Ran.Count);
 
-        await _sweep.PassAsync(default);
+        await _sweep.ScanNowAsync(default);
         Assert.False(_jobs.Any());
-        Assert.Equal(1, Assert.Single(_sweep.Status()).Failed);
+        Assert.Equal(1, Assert.Single(Status()).Failed);
 
         _logs.Time.Advance(CatchUpSweep.RetryFailed + TimeSpan.FromMinutes(1));
         Footage(main: [(Hour.AddHours(-1), _logs.Time.GetUtcNow())], sub: []);
-        await _sweep.PassAsync(default);
+        await _sweep.ScanNowAsync(default);
         Assert.True(_jobs.Any());
     }
 
     [Fact]
-    public async Task A_track_read_with_nothing_to_say_is_not_asked_again()
+    public async Task A_track_read_with_nothing_to_say_is_counted_and_waits()
     {
         Track(Hour.AddMinutes(10));
         _runner.Empty = true;
-        await _sweep.PassAsync(default);
+        await _sweep.ScanNowAsync(default);
         await DrainAsync();
 
-        await _sweep.PassAsync(default);
+        await _sweep.ScanNowAsync(default);
 
         Assert.False(_jobs.Any());
         Assert.Single(_runner.Ran);
+        Assert.Equal(1, Assert.Single(Status()).Failed);
+    }
+
+    [Fact]
+    public async Task An_answer_of_another_model_does_not_count_as_described()
+    {
+        Track(Hour.AddMinutes(10));
+        _runner.AnswerVersion = "old";
+        await _sweep.ScanNowAsync(default);
+        await DrainAsync();
+
+        await _sweep.ScanNowAsync(default);
+
+        Assert.False(_jobs.Any());
+        Assert.Equal(1, Assert.Single(Status()).Failed);
+    }
+
+    [Fact]
+    public async Task An_empty_answer_leaves_what_the_track_had()
+    {
+        string id = Track(Hour.AddMinutes(10), vectorVersion: "1");
+        _runner.Empty = true;
+
+        await _sweep.ScanNowAsync(default);
+        await DrainAsync();
+
+        Assert.Equal(["1"], _embeddings.ForOwner("object", id).Select(vector => vector.ModelVersion));
+    }
+
+    [Fact]
+    public async Task A_sub_read_never_replaces_what_the_main_stream_gave_this_model()
+    {
+        string id = Track(Hour.AddMinutes(10), vectorVersion: Version);
+        Footage(main: [], sub: [(Hour.AddHours(-1), Now)]);
+        _jobs.Enqueue(id, Camera, _module, Tier2Classes.Reindex, Hour.AddMinutes(10), Hour.AddMinutes(10).AddMilliseconds(1), [Hour.AddMinutes(10)]);
+        string before = Assert.Single(_embeddings.ForOwner("object", id)).Id;
+
+        await DrainAsync();
+
+        Assert.Equal(Tier2ReadWindows.Sub, Assert.Single(_runner.Ran).ReadStream);
+        Assert.Equal(before, Assert.Single(_embeddings.ForOwner("object", id)).Id);
+    }
+
+    [Fact]
+    public async Task With_main_holding_some_of_the_moments_the_job_reads_main()
+    {
+        Footage(main: [(Hour, Hour.AddSeconds(30))], sub: [(Hour, Now)]);
+        DateTimeOffset[] moments = [Hour.AddSeconds(10), Hour.AddSeconds(40), Hour.AddSeconds(50)];
+        _jobs.Enqueue(null, Camera, _module, Tier2Classes.Reindex, moments[0], moments[^1].AddMilliseconds(1), moments);
+
+        await DrainAsync();
+
+        Assert.Equal(string.Empty, Assert.Single(_runner.Ran).ReadStream);
+    }
+
+    [Fact]
+    public async Task A_track_read_from_the_sub_stream_is_read_again_from_main_when_main_holds_it()
+    {
+        string id = Track(Hour.AddMinutes(10));
+        Footage(main: [], sub: [(Hour.AddHours(-1), Now)]);
+        await _sweep.ScanNowAsync(default);
+        await DrainAsync();
+        Assert.Equal(Tier2ReadWindows.Sub, StreamOf(id));
+
+        Footage(main: [(Hour.AddHours(-1), Now)], sub: [(Hour.AddHours(-1), Now)]);
+        await _sweep.ScanNowAsync(default);
+        await DrainAsync();
+
+        Assert.Equal(Tier2ReadWindows.Main, StreamOf(id));
+        await _sweep.ScanNowAsync(default);
+        Assert.False(_jobs.Any());
+    }
+
+    [Fact]
+    public async Task Caught_up_a_pass_asks_the_media_core_nothing_until_a_look_is_due()
+    {
+        Track(Hour.AddMinutes(10), vectorVersion: Version);
+        int asked = 0;
+        Func<MediaWire.CoverageRequest, MediaWire.CoverageReply> coverage = _media.Coverage;
+        _media.Coverage = request =>
+        {
+            asked++;
+            return coverage(request);
+        };
+
+        await _sweep.PassAsync(default);
+        await _sweep.PassAsync(default);
+        await _sweep.PassAsync(default);
+
+        Assert.Equal(1, asked);
+        Assert.False(_jobs.Any());
+        Assert.Empty(Status());
+    }
+
+    [Fact]
+    public async Task One_scene_does_not_make_a_whole_hour_described()
+    {
+        Interval(TimeSpan.FromMinutes(20));
+        Footage(main: [(Hour, Hour.AddHours(1))], sub: []);
+        Assert.True(_scenes.Add(new Scene(_scenes.NewId(), Camera, Hour, Hour.AddSeconds(1), SceneTriggers.Interval, null, string.Empty, 1, Model, Version, Hour), new float[8] { 1, 0, 0, 0, 0, 0, 0, 0 }));
+
+        await _sweep.ScanNowAsync(default);
+
+        Assert.Equal([Hour.AddMinutes(20), Hour.AddMinutes(40)], Claimed().Select(job => job.Moments.Single()));
+    }
+
+    [Fact]
+    public async Task What_was_given_up_on_is_not_called_not_described_yet()
+    {
+        Track(Hour.AddMinutes(10));
+        Footage(main: [], sub: []);
+        await _sweep.ScanNowAsync(default);
+        await DrainAsync();
+        await _sweep.ScanNowAsync(default);
+
+        Assert.Empty(_store.NotDescribed(_module, Model, Version, [Camera], Hour.AddHours(-1), Now));
+    }
+
+    [Fact]
+    public async Task Hours_past_the_days_vectors_are_kept_are_not_listed()
+    {
+        _kept = TimeSpan.FromHours(1);
+        Track(Hour.AddMinutes(10));
+
+        await _sweep.ScanNowAsync(default);
+
+        Assert.Empty(_store.NotDescribed(_module, Model, Version, [Camera], Hour.AddHours(-1), Now));
+        Assert.False(_jobs.Any());
     }
 
     [Fact]
@@ -229,11 +374,11 @@ public sealed class CatchUpTests : IDisposable
     {
         Track(Hour.AddMinutes(10));
         _runner.Empty = true;
-        await _sweep.PassAsync(default);
+        await _sweep.ScanNowAsync(default);
         await DrainAsync();
 
         _inUse = (Model, "3");
-        await _sweep.PassAsync(default);
+        await _sweep.ScanNowAsync(default);
 
         Assert.True(_jobs.Any());
     }
@@ -244,7 +389,7 @@ public sealed class CatchUpTests : IDisposable
         string id = Track(Hour.AddMinutes(10));
         Footage(main: [(Hour.AddHours(1), Now)], sub: [(Hour.AddHours(-1), Now)]);
 
-        await _sweep.PassAsync(default);
+        await _sweep.ScanNowAsync(default);
         await DrainAsync();
 
         Tier2Job sent = Assert.Single(_runner.Ran);
@@ -264,7 +409,7 @@ public sealed class CatchUpTests : IDisposable
     {
         string id = Track(Hour.AddMinutes(10));
 
-        await _sweep.PassAsync(default);
+        await _sweep.ScanNowAsync(default);
         await DrainAsync();
 
         Assert.Equal(string.Empty, Assert.Single(_runner.Ran).ReadStream);
@@ -277,7 +422,7 @@ public sealed class CatchUpTests : IDisposable
         string id = Track(Hour.AddMinutes(10));
         _runner.MainHasNothing = true;
 
-        await _sweep.PassAsync(default);
+        await _sweep.ScanNowAsync(default);
         await DrainAsync();
 
         Assert.Equal([string.Empty, Tier2ReadWindows.Sub], _runner.Ran.Select(job => job.ReadStream));
@@ -316,10 +461,10 @@ public sealed class CatchUpTests : IDisposable
         Interval(TimeSpan.FromMinutes(20));
         Footage(main: [(Hour, Hour.AddHours(1))], sub: []);
 
-        await _sweep.PassAsync(default);
+        await _sweep.ScanNowAsync(default);
 
         Assert.Equal([Hour, Hour.AddMinutes(20), Hour.AddMinutes(40)], Claimed().Select(job => job.Moments.Single()));
-        Assert.Equal(1, Assert.Single(_sweep.Status()).Hours);
+        Assert.Equal(1, Assert.Single(Status()).Hours);
     }
 
     [Fact]
@@ -327,12 +472,12 @@ public sealed class CatchUpTests : IDisposable
     {
         Interval(TimeSpan.FromMinutes(20));
         Footage(main: [(Hour, Hour.AddHours(1))], sub: []);
-        Assert.True(_scenes.Add(new Scene(_scenes.NewId(), Camera, Hour.AddMinutes(1), Hour.AddMinutes(2), SceneTriggers.Interval, null, string.Empty, 1, Model, Version, Hour), new float[8] { 1, 0, 0, 0, 0, 0, 0, 0 }));
+        Assert.True(_scenes.Add(new Scene(_scenes.NewId(), Camera, Hour.AddMinutes(1), Hour.AddMinutes(59), SceneTriggers.Interval, null, string.Empty, 1, Model, Version, Hour), new float[8] { 1, 0, 0, 0, 0, 0, 0, 0 }));
 
-        await _sweep.PassAsync(default);
+        await _sweep.ScanNowAsync(default);
 
         Assert.False(_jobs.Any());
-        Assert.Empty(_sweep.Status());
+        Assert.Empty(Status());
     }
 
     [Fact]
@@ -341,16 +486,16 @@ public sealed class CatchUpTests : IDisposable
         Interval(TimeSpan.FromMinutes(30));
         Footage(main: [(Hour, Hour.AddHours(1))], sub: []);
 
-        await _sweep.PassAsync(default);
+        await _sweep.ScanNowAsync(default);
         await DrainAsync();
         Assert.Equal(2, _runner.Ran.Count);
 
         _logs.Time.Advance(CatchUpSweep.ScanEvery);
         Footage(main: [(Hour, Hour.AddHours(1))], sub: []);
-        await _sweep.PassAsync(default);
+        await _sweep.ScanNowAsync(default);
 
         Assert.False(_jobs.Any());
-        Assert.Empty(_sweep.Status());
+        Assert.Empty(Status());
     }
 
     [Fact]
@@ -361,14 +506,14 @@ public sealed class CatchUpTests : IDisposable
         _runner.State = "no_footage";
         _runner.Reason = "empty";
 
-        await _sweep.PassAsync(default);
+        await _sweep.ScanNowAsync(default);
         await DrainAsync();
         int asked = _runner.Ran.Count;
-        await _sweep.PassAsync(default);
+        await _sweep.ScanNowAsync(default);
 
         Assert.False(_jobs.Any());
         Assert.Equal(asked, _runner.Ran.Count);
-        Assert.Equal(1, Assert.Single(_sweep.Status()).NoFootage);
+        Assert.Equal(1, Assert.Single(Status()).NoFootage);
     }
 
     [Fact]
@@ -376,11 +521,11 @@ public sealed class CatchUpTests : IDisposable
     {
         Interval(TimeSpan.FromMinutes(30));
         Footage(main: [(Hour, Hour.AddHours(1))], sub: []);
-        await _sweep.PassAsync(default);
+        await _sweep.ScanNowAsync(default);
         int queued = _jobs.CountOf(_module, Tier2Classes.Catchup);
 
         _logs.Time.Advance(CatchUpSweep.RetryQueued + TimeSpan.FromMinutes(1));
-        await _sweep.PassAsync(default);
+        await _sweep.ScanNowAsync(default);
 
         Assert.Equal(queued, _jobs.CountOf(_module, Tier2Classes.Catchup));
     }
@@ -389,13 +534,13 @@ public sealed class CatchUpTests : IDisposable
     public async Task With_the_footage_not_known_an_hour_is_left_as_it_is()
     {
         Interval(TimeSpan.FromMinutes(30));
-        _store.SetHours(_module, Camera, Model, Version, [Hour.ToUnixTimeMilliseconds()]);
+        _store.SaveHours(_module, Camera, Model, Version, Hour.AddHours(-1), Hour, new Dictionary<long, CatchUpHourFacts> { [Hour.ToUnixTimeMilliseconds()] = new(0, 0, 2, 2) }, scenesKnown: true);
         _media.Coverage = _ => new MediaWire.CoverageReply();
 
-        await _sweep.PassAsync(default);
+        await _sweep.ScanNowAsync(default);
 
         Assert.False(_jobs.Any());
-        Assert.Equal((1, 0), (Assert.Single(_sweep.Status()).Hours, Assert.Single(_sweep.Status()).NoFootage));
+        Assert.Equal((1, 0), (Assert.Single(Status()).Hours, Assert.Single(Status()).NoFootage));
     }
 
     [Fact]
@@ -419,21 +564,46 @@ public sealed class CatchUpTests : IDisposable
     }
 
     [Fact]
-    public void Hours_not_described_come_from_the_stored_rows()
+    public async Task Hours_not_described_come_from_the_summary_of_the_stored_rows()
     {
-        var hours = new DescribedHours(_logs.Database, _module, _manifest.Tier2!.Labels, SceneStore.VectorKind, _logs.Time);
+        Interval(TimeSpan.FromMinutes(30));
+        Footage(main: [(Hour.AddHours(1), Hour.AddHours(2))], sub: []);
         Track(Hour.AddMinutes(1), vectorVersion: "1");
-        Track(Hour.AddHours(1).AddMinutes(1), vectorVersion: Version);
         Track(Hour.AddHours(2).AddMinutes(1), vectorVersion: Version);
         Track(Hour.AddHours(2).AddMinutes(2), vectorVersion: Version);
         Track(Hour.AddHours(2).AddMinutes(3));
-        Assert.True(_scenes.Add(new Scene(_scenes.NewId(), "yard", Hour, Hour.AddMinutes(1), SceneTriggers.Interval, null, string.Empty, 1, "old", "1", Hour), new float[8] { 1, 0, 0, 0, 0, 0, 0, 0 }));
-        _store.SetHours(_module, "yard", Model, Version, [Hour.AddHours(1).ToUnixTimeMilliseconds()]);
 
-        (string Camera, long Hour)[] found = [.. hours.In(Model, Version, new HashSet<string> { Camera, "yard" }, Hour.AddHours(-1), Now).OrderBy(each => each.Camera).ThenBy(each => each.Hour)];
+        await _sweep.ScanNowAsync(default);
 
-        // One of three undescribed is not the hour's story; a scene of another model, or footage with none, is.
-        Assert.Equal([(Camera, Hour.ToUnixTimeMilliseconds()), ("yard", Hour.ToUnixTimeMilliseconds()), ("yard", Hour.AddHours(1).ToUnixTimeMilliseconds())], found);
+        // One of three undescribed is not the hour's story; all of them, or footage with no scene, is.
+        Assert.Equal(
+            [(Camera, Hour.ToUnixTimeMilliseconds()), (Camera, Hour.AddHours(1).ToUnixTimeMilliseconds())],
+            _store.NotDescribed(_module, Model, Version, [Camera, "yard"], Hour.AddHours(-1), Now).OrderBy(each => each.Hour));
+        Assert.Empty(_store.NotDescribed(_module, Model, Version, ["yard"], Hour.AddHours(-1), Now));
+        Assert.Equal([(Camera, Hour.AddHours(1).ToUnixTimeMilliseconds())], _store.NotDescribed(_module, Model, Version, [Camera], Hour.AddHours(1), Hour.AddHours(1).AddMinutes(5)));
+    }
+
+    [Fact]
+    public void A_quiet_enrichment_is_never_read_by_the_rules()
+    {
+        BoxEvent quiet = Event(EventEnrichment.Json(new Dictionary<string, string>(), new Dictionary<string, double>(), [], 0, 1, quiet: true));
+        BoxEvent live = Event(EventEnrichment.Json(new Dictionary<string, string>(), new Dictionary<string, double>(), [], 0, 1));
+
+        Assert.False(EventRules.Reads(new EventChange(quiet, EventPhase.Updated) { Enrichment = true }));
+        Assert.True(EventRules.Reads(new EventChange(live, EventPhase.Updated) { Enrichment = true }));
+        Assert.True(EventRules.Reads(new EventChange(quiet, EventPhase.Updated)));
+        Assert.False(EventRules.Reads(new EventChange(live, EventPhase.Ended)));
+    }
+
+    private BoxEvent Event(string part) => new(
+        "01a1e4ebad649d096fd70880f657a8a5", AnalysisSources.ServerAnalytics, "person", Camera, default, Hour, null, string.Empty,
+        new Dictionary<string, string> { [EventEnrichment.KeyOf(_module)] = part });
+
+    /// <summary>The status as it is now: its short memory is waited out.</summary>
+    private IReadOnlyList<CatchUpStatus> Status()
+    {
+        _logs.Time.Advance(CatchUpSweep.PassEvery);
+        return _sweep.Status();
     }
 
     private CatchUpSweep NewSweep() => new(
@@ -442,8 +612,8 @@ public sealed class CatchUpTests : IDisposable
             SceneStore.VectorKind,
             () => _inUse,
             camera => SceneScheduler.IntervalOf(_manifest.Scenes!, _settings.Resolve(camera).Settings),
-            _ => TimeSpan.Zero,
-            (camera, model, version, from, to) => _scenes.HoursWith(camera, model, version, from, to))],
+            _ => _kept,
+            (camera, model, version, from, to) => _scenes.SpansOf(camera, model, version, from, to))],
         _store,
         _jobs,
         _media,
@@ -547,6 +717,8 @@ public sealed class CatchUpTests : IDisposable
 
         public bool MainHasNothing { get; set; }
 
+        public string AnswerVersion { get; set; } = Version;
+
         public Task<Tier2Reply> RunTier2Async(Tier2Job job, CancellationToken cancellation)
         {
             lock (Ran)
@@ -574,7 +746,7 @@ public sealed class CatchUpTests : IDisposable
                     AtUnixMs = job.MomentsUnixMs[0],
                     Vector = { 1f, 0f, 0f, 0f, 0f, 0f, 0f, 0f },
                     VectorModel = Model,
-                    VectorModelVersion = Version,
+                    VectorModelVersion = AnswerVersion,
                 });
             }
 

@@ -149,6 +149,10 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
         return job.ObjectId is not null || SceneRead(reply) is not null;
     }
 
+    /// <summary>Whether the object holds a vector of the model and version that was not read from the sub stream.</summary>
+    private bool HasMainVector(string objectId, string model, string version) =>
+        Embeddings?.ForOwner(OwnerKind, objectId, VectorKind).Any(vector => vector.Model == model && vector.ModelVersion == version && vector.Stream != Tier2ReadWindows.Sub) == true;
+
     /// <summary>The recorded stream an answer was read from, kept with its vectors; the main stream when the worker does not say.</summary>
     private static string StreamOf(Wire.Tier2Reply reply) => reply.StreamRead.Length > 0 ? reply.StreamRead : Tier2ReadWindows.Main;
 
@@ -250,11 +254,22 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
             .Take(CropsPerJob)
             .ToList();
         bool reindex = Tier2Classes.IsBackfill(job.Klass);
-        if (crops.Count == 0 && !reindex)
+        bool fromSub = reply.StreamRead == Tier2ReadWindows.Sub;
+        if (crops.Count == 0 && (job.Klass != Tier2Classes.Reindex || fromSub))
         {
-            // Nothing to add. A re-index still replaces: what the old model said is cleared.
+            // Nothing to add. Only an admin's re-index of the main stream clears what the old model said; the catch-up and a read of the sub
+            // stream never take away what is there.
             return;
         }
+
+        if (reindex && fromSub && crops.Select(crop => (crop.Read.VectorModel, crop.Read.VectorModelVersion)).Distinct().Any(made => HasMainVector(objectId, made.VectorModel, made.VectorModelVersion)))
+        {
+            // The smaller picture never replaces what the main stream gave this model.
+            return;
+        }
+
+        // Read from the small picture, a value counts only at the camera's own bar.
+        double floor = fromSub ? Math.Max(Floor, Tier2Enqueuer.LeastConfidence(_tier2, SettingsOf(job.CameraId))) : Floor;
 
         DateTimeOffset now = _time.GetUtcNow();
         var vectors = new List<Embedding>(crops.Count);
@@ -271,7 +286,7 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
 
             foreach ((string attribute, string value, double p) in Probabilities(read.ValueJson))
             {
-                if (p < Floor || p > 1 || attribute == Vocabulary.Direction || !Vocabulary.Knows(row.Label, attribute, value))
+                if (p < floor || p > 1 || attribute == Vocabulary.Direction || !Vocabulary.Knows(row.Label, attribute, value))
                 {
                     continue;
                 }

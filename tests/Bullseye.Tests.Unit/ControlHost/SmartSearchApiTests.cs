@@ -11,6 +11,7 @@ using Bullseye.Control.Domain.SmartSearch;
 using Bullseye.Control.Host.Analysis;
 using Bullseye.Control.Host.SmartSearch;
 using Bullseye.Control.Host.Store;
+using Bullseye.Control.Host.Tier2;
 using Bullseye.Security;
 using Bullseye.Tests.Unit.Media;
 using Microsoft.Data.Sqlite;
@@ -437,6 +438,7 @@ public sealed class SmartSearchApiTests
                 return 0;
             });
             host.Services.GetRequiredService<TextVectorCache>().Put(Walk, OldModel, OldVersion, Axis(0));
+            await host.Services.GetRequiredService<CatchUpSweep>().ScanNowAsync(default);
             await host.SignInAsync();
 
             JsonElement answer = await SearchAsync(host.Client, new { text = Walk });
@@ -461,6 +463,7 @@ public sealed class SmartSearchApiTests
                     ("$owner", ObjectIdOf(host, old)));
                 return 0;
             });
+            await host.Services.GetRequiredService<CatchUpSweep>().ScanNowAsync(default);
             await host.SignInAsync();
 
             JsonElement answer = await SearchAsync(host.Client, new { text = Walk });
@@ -509,6 +512,7 @@ public sealed class SmartSearchApiTests
             DateTimeOffset old = new(2026, 10, 12, 14, 20, 0, TimeSpan.Zero);
             Track(host, "gate", old, version: "2026-01-01-old", crops: [Near(0, 0.9)]);
             Track(host, "gate", old.AddHours(1), version: "2026-01-01-old", crops: [Near(0, 0.9)]);
+            await host.Services.GetRequiredService<CatchUpSweep>().ScanNowAsync(default);
             await host.SignInAsync();
 
             JsonElement answer = await SearchAsync(host.Client, new { text = Walk });

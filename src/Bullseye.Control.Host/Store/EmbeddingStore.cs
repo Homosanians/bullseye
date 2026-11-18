@@ -95,7 +95,7 @@ public sealed class EmbeddingStore(LogDatabase database, TimeProvider time)
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = $"""
-            SELECT {Columns} FROM embeddings WHERE owner_kind = $ownerKind AND owner_id = $owner AND ($kind IS NULL OR kind = $kind)
+            SELECT {Columns}, stream FROM embeddings WHERE owner_kind = $ownerKind AND owner_id = $owner AND ($kind IS NULL OR kind = $kind)
             ORDER BY created_ms, id;
             """;
         command.Parameters.AddWithValue("$ownerKind", ownerKind);
@@ -114,7 +114,10 @@ public sealed class EmbeddingStore(LogDatabase database, TimeProvider time)
                 reader.GetString(5),
                 reader.GetString(6),
                 EmbeddingVectors.Decode((byte[])reader.GetValue(8)),
-                DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(9))));
+                DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(9)))
+            {
+                Stream = reader.IsDBNull(10) ? null : reader.GetString(10),
+            });
         }
 
         return rows;

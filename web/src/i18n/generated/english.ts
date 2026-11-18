@@ -858,8 +858,7 @@ export const english = {
         done: '{module} has described all the footage it can.',
         noFootage:
           '{count, plural, one {# track or hour has} other {# tracks and hours have}} no footage left to read.',
-        failed:
-          '{count, plural, one {# could not be described and will be tried again} other {# could not be described and will be tried again}} tomorrow.',
+        failed: '{count} could not be described and will be tried again later.',
       },
     },
     reindex: {

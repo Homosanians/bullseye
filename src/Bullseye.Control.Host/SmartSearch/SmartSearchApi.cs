@@ -478,10 +478,9 @@ public static class SmartSearchApi
             }
 
             // What the model in use has really not described, from the stored rows, whichever sentences happen to be kept.
-            if ((read.Vectors is [{ } reading, ..] ? (reading.Model, reading.ModelVersion) : reader.ModelInUse()) is { } answering
-                && services.GetRequiredService<IReadOnlyList<DescribedHours>>().FirstOrDefault(hours => hours.Module == module.Id) is { } described)
+            if (to >= from && (read.Vectors is [{ } reading, ..] ? (reading.Model, reading.ModelVersion) : reader.ModelInUse()) is { } answering)
             {
-                notSearched.AddRange(Spans(described.In(answering.Item1, answering.Item2, scope, from, to), from, to, SentenceRead.NotIndexed));
+                notSearched.AddRange(Spans(services.GetRequiredService<Tier2.CatchUpStore>().NotDescribed(module.Id, answering.Item1, answering.Item2, scope, from, to), from, to, SentenceRead.NotIndexed));
             }
         }
 

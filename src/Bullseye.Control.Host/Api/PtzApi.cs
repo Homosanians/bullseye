@@ -101,7 +101,7 @@ public sealed record PtzCalibrationPointModel(string Axis, double Share, double 
 /// read back, the list read back). <paramref name="Note"/> says what really happened whenever that is not just "done". <paramref name="Superseded"/>:
 /// a newer move took the place of this one and this one was not sent.
 /// </summary>
-public sealed record PtzActionModel(bool Ok, bool Verified, string Note, PtzPresetModel? Preset, PtzPointModel? Position, bool Superseded, string? Method);
+public sealed record PtzActionModel(bool Ok, bool Verified, string Note, PtzPresetModel? Preset, PtzPointModel? Position, bool Superseded, string? Method, bool? SeenTurning);
 
 /// <summary>
 /// A preset. <paramref name="Key"/> is <c>slot:&lt;token&gt;</c> for a slot of the camera and <c>pos:&lt;id&gt;</c> for a position Bullseye keeps.
@@ -407,7 +407,7 @@ public static class PtzApi
         }
         catch (PtzSupersededException superseded)
         {
-            return Results.Ok(new PtzActionModel(false, false, superseded.Title, null, null, true, null));
+            return Results.Ok(new PtzActionModel(false, false, superseded.Title, null, null, true, null, null));
         }
         catch (PtzProblemException failure)
         {
@@ -972,7 +972,7 @@ public static class PtzApi
     private static PtzPresetModel Model(PtzPresetView preset) => new(preset.Key, preset.Name, preset.Kind, preset.Token, preset.Missing, preset.CameraName, Model(preset.Position), preset.LastSeen, preset.IsHome);
 
     private static PtzActionModel Model(PtzActionResult result) =>
-        new(result.Ok, result.Verified, result.Note, result.Preset is { } preset ? Model(preset) : null, Model(result.Position), result.Superseded, result.Method);
+        new(result.Ok, result.Verified, result.Note, result.Preset is { } preset ? Model(preset) : null, Model(result.Position), result.Superseded, result.Method, result.SeenTurning);
 
     private static PtzPresetsModel Model(PtzPresetList list) => new([.. list.Presets.Select(Model)], list.Imported, list.Vanished);
 
