@@ -1,9 +1,11 @@
+using System.Collections.Concurrent;
 using Bullseye.Control.Domain.Modules;
 using Bullseye.Control.Domain.Tier2;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Media;
 using Microsoft.Data.Sqlite;
 using Wire = Bullseye.Contracts.Media;
+using WireAi = Bullseye.Contracts.Ai;
 
 namespace Bullseye.Control.Host.Tier2;
 
@@ -14,29 +16,30 @@ namespace Bullseye.Control.Host.Tier2;
 /// <param name="ModelInUse">The model and version its search reads with now; null while there is none.</param>
 /// <param name="SceneInterval">How far apart a camera's scenes are read; zero for no scenes on it.</param>
 /// <param name="KeptFor">How long a camera's vectors are kept; zero for as long as what they describe.</param>
-/// <param name="SceneHours">The hours (their starts, in ms) of a camera holding a scene of the model and version, in the range.</param>
+/// <param name="SceneSpans">The spans (start and end, in ms) of a camera's scenes of the model and version in the range, by start.</param>
 public sealed record CatchUpSource(
     ModuleManifest Module,
     string VectorKind,
     Func<(string Model, string Version)?> ModelInUse,
     Func<string, TimeSpan> SceneInterval,
     Func<string, TimeSpan> KeptFor,
-    Func<string, string, string, DateTimeOffset, DateTimeOffset, IReadOnlySet<long>> SceneHours);
+    Func<string, string, string, DateTimeOffset, DateTimeOffset, IReadOnlyList<(long From, long To)>> SceneSpans);
 
 /// <summary>One module's catch-up as the Intelligence page shows it.</summary>
 public sealed record CatchUpStatus(string Module, int Objects, int Hours, int NoFootage, int Failed);
 
 /// <summary>
 /// The automatic catch-up (only the detector is real time, and nothing is silently left undone). For every module that
-/// declares it, finds the confirmed tracks and the hours of footage with no vector of the model the module's search reads with, and queues
-/// them as <see cref="Tier2Classes.Catchup"/>, the last class, newest hour first.
+/// declares it, keeps a per-camera summary of the hours whose tracks or scene slots have no vector of the model the module's search reads
+/// with, and queues them as <see cref="Tier2Classes.Catchup"/>, the last class, newest hour first.
 /// <list type="bullet">
-/// <item>It trickles: at most <see cref="QueueTarget"/> jobs of a module wait, topped up when half are gone, so live work and a re-index
-/// are never behind a wall of them and the queue stays small.</item>
-/// <item>It keeps no position. Each pass reads what is missing from the stored rows, so it goes on where it was after a restart.</item>
-/// <item>It stops by itself: nothing for a camera with the module off, a track or hour neither stream has footage for is marked and counted
-/// (<see cref="CatchUpStore.NoFootage"/>), and one that failed or gave nothing waits or is left, so nothing is tried for ever.</item>
-/// <item>Its jobs are read as a re-index reads (<see cref="Tier2Classes.IsBackfill"/>): they replace the old model's rows and tell no one.</item>
+/// <item>It trickles: at most <see cref="QueueTarget"/> jobs of a module wait, topped up when half are gone.</item>
+/// <item>It is near free once caught up: a camera is looked at every <see cref="ScanEvery"/>, and with nothing left only over the hours since its
+/// last look; the whole reach again every <see cref="FullEvery"/>. A pass with nothing due is one indexed read.</item>
+/// <item>It stops by itself: nothing for a camera with the module off; what neither stream has is marked and counted, what failed or
+/// gave nothing waits, and nothing is tried for ever.</item>
+/// <item>Its jobs are read as a re-index reads (<see cref="Tier2Classes.IsBackfill"/>) and tell no one. A track read from the sub stream is
+/// read again from the main stream if that turns out to hold it.</item>
 /// </list>
 /// </summary>
 public sealed class CatchUpSweep : BackgroundService
@@ -44,14 +47,20 @@ public sealed class CatchUpSweep : BackgroundService
     /// <summary>How often a pass looks at what waits.</summary>
     public static readonly TimeSpan PassEvery = TimeSpan.FromSeconds(30);
 
-    /// <summary>How often a camera's footage is compared with its scenes.</summary>
+    /// <summary>How often a camera is looked at.</summary>
     public static readonly TimeSpan ScanEvery = TimeSpan.FromMinutes(10);
+
+    /// <summary>How often a caught-up camera's whole reach is looked at again.</summary>
+    public static readonly TimeSpan FullEvery = TimeSpan.FromHours(24);
 
     /// <summary>How long after its end a track is left to the live jobs: the second pass may still be on its way.</summary>
     public static readonly TimeSpan Settle = TimeSpan.FromMinutes(10);
 
     /// <summary>How long a failed track or hour waits before it is tried again.</summary>
     public static readonly TimeSpan RetryFailed = TimeSpan.FromHours(24);
+
+    /// <summary>How long one that was read with nothing to say waits.</summary>
+    public static readonly TimeSpan RetryNothing = TimeSpan.FromDays(7);
 
     /// <summary>How long an hour whose moments were queued may wait for them before it counts as due again.</summary>
     public static readonly TimeSpan RetryQueued = TimeSpan.FromHours(6);
@@ -62,8 +71,13 @@ public sealed class CatchUpSweep : BackgroundService
     /// <summary>The most jobs of one module waiting at once.</summary>
     public const int QueueTarget = 64;
 
+    /// <summary>The most sub-stream tracks of a camera looked at for a main-stream read per look.</summary>
+    private const int UpgradesPerScan = 16;
+
     /// <summary>What a job that left the queue came to (<see cref="Settled"/>).</summary>
     public const string Described = "described";
+
+    private const string Again = "again";
 
     private static readonly TimeSpan HourSpan = TimeSpan.FromHours(1);
 
@@ -74,9 +88,11 @@ public sealed class CatchUpSweep : BackgroundService
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly Lock _gate = new();
-    private readonly Dictionary<(string Module, string Camera), DateTimeOffset> _scanned = [];
-    private readonly Dictionary<(string Module, string Camera), IReadOnlyList<(long From, long To)>> _footage = [];
+    private readonly SemaphoreSlim _oneAtATime = new(1, 1);
+    private readonly Dictionary<(string Module, string Camera), CameraLook> _looks = [];
+    private readonly Dictionary<string, (string Model, string Version)> _models = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (DateTimeOffset At, CatchUpStatus Status)> _status = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, byte> _mainOnly = new(StringComparer.Ordinal);
 
     public CatchUpSweep(IReadOnlyList<CatchUpSource> sources, CatchUpStore store, Tier2JobStore queue, IMediaCore media, TimeProvider time, ILoggerFactory loggers)
     {
@@ -94,7 +110,7 @@ public sealed class CatchUpSweep : BackgroundService
     /// <summary>Whether a module is on for a camera, by camera and module id. Without it, on everywhere.</summary>
     public Func<string, string, bool>? ModuleOn { get; init; }
 
-    /// <summary>Whether a module's models are all here. Without it, always.</summary>
+    /// <summary>Whether a module's models are all here, without which nothing is queued. Without it, always.</summary>
     public Func<ModuleManifest, bool>? ModelsPresent { get; init; }
 
     /// <summary>The camera's live scene moment for the module: a walk stays before it. Without it, none.</summary>
@@ -103,27 +119,16 @@ public sealed class CatchUpSweep : BackgroundService
     /// <summary>The clock the passes are paced by.</summary>
     public TimeProvider Pace { get; init; } = TimeProvider.System;
 
-    /// <summary>One look at every module: its gaps found, and its queue topped up.</summary>
-    public async Task PassAsync(CancellationToken cancellation)
-    {
-        foreach (CatchUpSource source in _sources)
-        {
-            if (Active(source) is not { } active)
-            {
-                continue;
-            }
+    /// <summary>One look at every module: the cameras due looked at, and its queue topped up.</summary>
+    public Task PassAsync(CancellationToken cancellation) => RunAsync(force: false, cancellation);
 
-            _store.ForgetOtherModels(source.Module.Id, active.Model, active.Version);
-            foreach (string camera in active.Cameras)
-            {
-                await ScanAsync(source, camera, active.Model, active.Version, cancellation).ConfigureAwait(false);
-            }
+    /// <summary>A pass that looks at every camera's whole reach now, whenever it was last looked at.</summary>
+    public Task ScanNowAsync(CancellationToken cancellation) => RunAsync(force: true, cancellation);
 
-            Fill(source, active.Cameras, active.Model, active.Version);
-        }
-    }
+    /// <summary>Whether the track's job is a read from the main stream of what the sub stream gave: it never falls back to the sub stream.</summary>
+    public bool MainOnly(string? objectId) => objectId is not null && _mainOnly.ContainsKey(objectId);
 
-    /// <summary>What is left of each module's catch-up, counted at most every <see cref="PassEvery"/>; a module with nothing left or known is not named.</summary>
+    /// <summary>What is left of each module's catch-up, from the summary, at most once per <see cref="PassEvery"/>; a module with nothing to say is not named.</summary>
     public IReadOnlyList<CatchUpStatus> Status()
     {
         DateTimeOffset now = _time.GetUtcNow();
@@ -138,7 +143,7 @@ public sealed class CatchUpSweep : BackgroundService
 
             if (status is null)
             {
-                status = Count(source, now);
+                status = Count(source);
                 lock (_gate)
                 {
                     _status[source.Module.Id] = (now, status);
@@ -155,22 +160,44 @@ public sealed class CatchUpSweep : BackgroundService
     }
 
     /// <summary>
-    /// A catch-up job left the queue: <see cref="Described"/>, or <see cref="CatchUpStore.NoFootage"/>, <see cref="CatchUpStore.Failed"/>
-    /// or <see cref="CatchUpStore.Nothing"/>. A track is marked at once; an hour when the last of its moments has come back.
+    /// A catch-up job's answer was taken. Described only when it holds a vector of the model in use that was kept. One let go because the masks
+    /// changed under it is looked for again; a vector of another model (the worker still had the old one) fails and waits; none at all waits long.
+    /// </summary>
+    public void Answered(Tier2QueuedJob job, WireAi.Tier2Reply reply, bool letGo)
+    {
+        ArgumentNullException.ThrowIfNull(job);
+        ArgumentNullException.ThrowIfNull(reply);
+        if (job.Klass != Tier2Classes.Catchup || InUse(job.Module) is not { } inUse)
+        {
+            return;
+        }
+
+        WireAi.Enrichment? read = reply.Enrichments.FirstOrDefault(each => each.Vector.Count > 0);
+        Settled(job, read is null ? CatchUpStore.Nothing
+            : read.VectorModel != inUse.Model || read.VectorModelVersion != inUse.Version ? CatchUpStore.Failed
+            : letGo ? Again
+            : Described);
+    }
+
+    /// <summary>
+    /// A catch-up job left the queue: <see cref="Described"/>, or <see cref="CatchUpStore.NoFootage"/>, <see cref="CatchUpStore.Failed"/> or
+    /// <see cref="CatchUpStore.Nothing"/>. A track is marked at once; an hour when the last of its moments has come back.
     /// </summary>
     public void Settled(Tier2QueuedJob job, string outcome)
     {
         ArgumentNullException.ThrowIfNull(job);
         ArgumentNullException.ThrowIfNull(outcome);
-        if (job.Klass != Tier2Classes.Catchup || _sources.FirstOrDefault(each => each.Module.Id == job.Module)?.ModelInUse() is not { } inUse)
+        if (job.Klass != Tier2Classes.Catchup || InUse(job.Module) is not { } inUse)
         {
             return;
         }
 
-        DateTimeOffset? retry = outcome == CatchUpStore.Failed ? _time.GetUtcNow() + RetryFailed : null;
+        DateTimeOffset now = _time.GetUtcNow();
+        DateTimeOffset? retry = outcome == CatchUpStore.Failed ? now + RetryFailed : outcome == CatchUpStore.Nothing ? now + RetryNothing : null;
         if (job.ObjectId is { } objectId)
         {
-            if (outcome != Described)
+            _mainOnly.TryRemove(objectId, out _);
+            if (outcome is not (Described or Again))
             {
                 _store.MarkObject(job.Module, job.CameraId, objectId, job.From, inUse.Model, inUse.Version, outcome, retry);
             }
@@ -179,10 +206,16 @@ public sealed class CatchUpSweep : BackgroundService
         }
 
         DateTimeOffset hour = DateTimeOffset.FromUnixTimeMilliseconds(CatchUpStore.HourOf(job.From));
-        if (outcome != Described && _queue.ScenesLeft(job.Module, Tier2Classes.Catchup, job.CameraId, hour, hour + HourSpan) == 0)
+        if (outcome is not (Described or Again) && _queue.ScenesLeft(job.Module, Tier2Classes.Catchup, job.CameraId, hour, hour + HourSpan) == 0)
         {
-            _store.MarkHour(job.Module, job.CameraId, hour, inUse.Model, inUse.Version, outcome, retry);
+            _store.MarkHour(job.Module, job.CameraId, hour, outcome, retry);
         }
+    }
+
+    public override void Dispose()
+    {
+        _oneAtATime.Dispose();
+        base.Dispose();
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -213,15 +246,24 @@ public sealed class CatchUpSweep : BackgroundService
         }
     }
 
-    private (string Model, string Version, IReadOnlyList<string> Cameras)? Active(CatchUpSource source)
+    /// <summary>Whether any of the joined, ordered ranges meets [from, to).</summary>
+    private static bool Touches(List<(long From, long To)> ranges, long from, long to)
     {
-        if (!(ModelsPresent?.Invoke(source.Module) ?? true) || source.ModelInUse() is not { } inUse)
+        int low = 0, high = ranges.Count;
+        while (low < high)
         {
-            return null;
+            int middle = (low + high) / 2;
+            if (ranges[middle].From < to)
+            {
+                low = middle + 1;
+            }
+            else
+            {
+                high = middle;
+            }
         }
 
-        string[] cameras = [.. (Cameras?.Invoke() ?? []).Where(camera => ModuleOn?.Invoke(camera, source.Module.Id) ?? true)];
-        return cameras.Length == 0 ? null : (inUse.Model, inUse.Version, cameras);
+        return low > 0 && ranges[low - 1].To > from;
     }
 
     private static DateTimeOffset FloorOf(CatchUpSource source, string camera, DateTimeOffset now)
@@ -230,71 +272,194 @@ public sealed class CatchUpSweep : BackgroundService
         return now - (kept > TimeSpan.Zero && kept < MaxReach ? kept : MaxReach);
     }
 
-    /// <summary>
-    /// A camera's footage over its reach, kept for the jobs' moments, and its hours with footage and no scene of the model remembered. The media
-    /// core not answering, or not knowing the camera's streams, leaves everything as it was.
-    /// </summary>
-    private async Task ScanAsync(CatchUpSource source, string camera, string model, string version, CancellationToken cancellation)
+    /// <summary>The track's moments in time order: where its box was largest, its best frame without one, its start without either; within one short read.</summary>
+    private static List<DateTimeOffset> Moments(CatchUpObject item, ModuleTier2 tier2)
     {
-        DateTimeOffset now = _time.GetUtcNow();
-        lock (_gate)
+        IReadOnlyList<DateTimeOffset> best = Tier2Moments.Largest(item.BoxPath, item.Start, tier2.Moments);
+        DateTimeOffset[] ordered = best.Count > 0 ? [.. best.Order()] : [item.BestFrame ?? item.Start];
+        return [.. ordered.Where(moment => moment - ordered[0] <= Tier2Tracks.PooledSpan)];
+    }
+
+    /// <summary>The start of each interval slot of the hour with footage and no scene of the model near it: half an interval either way, as scenes drift.</summary>
+    private static (int Slots, List<DateTimeOffset> Left) SceneSlots(long hour, TimeSpan interval, List<(long From, long To)> footage, List<(long From, long To)> scenes)
+    {
+        var left = new List<DateTimeOffset>();
+        int slots = 0;
+        long step = (long)interval.TotalMilliseconds, reach = step / 2;
+        for (long at = hour; at < hour + 3_600_000; at += step)
         {
-            if (_scanned.TryGetValue((source.Module.Id, camera), out DateTimeOffset last) && now - last < ScanEvery)
+            long end = Math.Min(at + step, hour + 3_600_000);
+            if (!Touches(footage, at, end))
             {
-                return;
+                continue;
+            }
+
+            slots++;
+            if (!Touches(scenes, at - reach, end + reach))
+            {
+                long first = footage.Where(range => range.To > at && range.From < end).Select(range => Math.Max(range.From, at)).Min();
+                left.Add(DateTimeOffset.FromUnixTimeMilliseconds(first));
             }
         }
 
-        DateTimeOffset floor = FloorOf(source, camera, now);
-        Wire.CoverageReply coverage;
+        return (slots, left);
+    }
+
+    /// <summary>The ranges joined where they meet, in order.</summary>
+    private static List<(long From, long To)> Ordered(IEnumerable<(long From, long To)> ranges)
+    {
+        var joined = new List<(long From, long To)>();
+        foreach ((long from, long to) in ranges.OrderBy(range => range.From))
+        {
+            if (joined.Count > 0 && from <= joined[^1].To)
+            {
+                joined[^1] = (joined[^1].From, Math.Max(joined[^1].To, to));
+            }
+            else
+            {
+                joined.Add((from, to));
+            }
+        }
+
+        return joined;
+    }
+
+    private async Task RunAsync(bool force, CancellationToken cancellation)
+    {
+        await _oneAtATime.WaitAsync(cancellation).ConfigureAwait(false);
         try
         {
-            coverage = await _media.GetCoverageAsync(
-                new Wire.CoverageRequest { CameraId = camera, FromUnixMs = floor.ToUnixTimeMilliseconds(), ToUnixMs = now.ToUnixTimeMilliseconds() },
-                cancellation).ConfigureAwait(false);
-        }
-        catch (Exception error) when (error is MediaUnavailableException or MediaRefusedException)
-        {
-            return;
-        }
+            foreach (CatchUpSource source in _sources)
+            {
+                if (source.ModelInUse() is not { } inUse)
+                {
+                    continue;
+                }
 
-        if (coverage.Streams.Count == 0)
-        {
-            return;
-        }
+                string[] cameras = [.. (Cameras?.Invoke() ?? []).Where(camera => ModuleOn?.Invoke(camera, source.Module.Id) ?? true)];
+                if (cameras.Length == 0)
+                {
+                    continue;
+                }
 
-        List<(long From, long To)> ranges = [.. coverage.Streams.SelectMany(stream => stream.Ranges).Select(range => (range.StartUnixMs, range.EndUnixMs)).OrderBy(range => range.StartUnixMs)];
+                NewModel(source.Module.Id, inUse);
+                foreach (string camera in cameras)
+                {
+                    await ScanAsync(source, camera, inUse.Model, inUse.Version, force, cancellation).ConfigureAwait(false);
+                }
+
+                if (ModelsPresent?.Invoke(source.Module) ?? true)
+                {
+                    Fill(source, cameras, inUse.Model, inUse.Version);
+                }
+            }
+        }
+        finally
+        {
+            _oneAtATime.Release();
+        }
+    }
+
+    private (string Model, string Version)? InUse(string module) => _sources.FirstOrDefault(each => each.Module.Id == module)?.ModelInUse();
+
+    private void NewModel(string module, (string Model, string Version) inUse)
+    {
+        bool changed;
         lock (_gate)
         {
-            _scanned[(source.Module.Id, camera)] = now;
-            _footage[(source.Module.Id, camera)] = ranges;
-        }
-
-        var wanted = new HashSet<long>();
-        if (source.SceneInterval(camera) > TimeSpan.Zero)
-        {
-            // Whole hours that ended a while ago: the live scenes are still filling the ones after.
-            long last = CatchUpStore.HourOf(now - Settle) - 3_600_000;
-            long first = CatchUpStore.HourOf(floor) + 3_600_000;
-            IReadOnlySet<long> described = source.SceneHours(camera, model, version, floor, now);
-            foreach ((long from, long to) in ranges)
+            changed = _models.TryGetValue(module, out var held) && held != inUse;
+            _models[module] = inUse;
+            if (changed)
             {
-                for (long hour = Math.Max(first, CatchUpStore.HourOf(DateTimeOffset.FromUnixTimeMilliseconds(from))); hour <= last && hour < to; hour += 3_600_000)
+                foreach ((string Module, string Camera) key in _looks.Keys.Where(key => key.Module == module).ToArray())
                 {
-                    if (!described.Contains(hour))
-                    {
-                        wanted.Add(hour);
-                    }
+                    _looks.Remove(key);
                 }
             }
         }
 
-        _store.SetHours(source.Module.Id, camera, model, version, wanted);
+        _store.ForgetOtherModels(module, inUse.Model, inUse.Version);
     }
 
     /// <summary>
-    /// Tops the module's queue up, once half of it has gone: the newest hours first, each hour's tracks then its scene moments. A track none of
-    /// whose moments has footage on either stream is marked here and costs no job.
+    /// A look at a camera, if one is due: the whole reach while it has anything left, on the first look and every <see cref="FullEvery"/>; else
+    /// only the hours since its last. The media core not answering leaves what is known of its scenes and footage as it was.
+    /// </summary>
+    private async Task ScanAsync(CatchUpSource source, string camera, string model, string version, bool force, CancellationToken cancellation)
+    {
+        string module = source.Module.Id;
+        DateTimeOffset now = _time.GetUtcNow();
+        CameraLook? last;
+        lock (_gate)
+        {
+            _looks.TryGetValue((module, camera), out last);
+        }
+
+        if (!force && last is not null && now - last.At < ScanEvery)
+        {
+            return;
+        }
+
+        DateTimeOffset floor = FloorOf(source, camera, now);
+        bool full = force || last is null || now - last.FullAt >= FullEvery || _store.HasHours(module, camera);
+        DateTimeOffset from = full ? floor : Later(floor, last!.At - TimeSpan.FromHours(2));
+        Wire.CoverageReply? coverage = null;
+        try
+        {
+            coverage = await _media.GetCoverageAsync(
+                new Wire.CoverageRequest { CameraId = camera, FromUnixMs = from.ToUnixTimeMilliseconds(), ToUnixMs = now.ToUnixTimeMilliseconds() },
+                cancellation).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is MediaUnavailableException or MediaRefusedException)
+        {
+            ControlLog.Tier2PassFailed(_logger, error.GetType().Name);
+        }
+
+        bool known = coverage is { Streams.Count: > 0 };
+        List<(long From, long To)> footage = known ? Ordered(coverage!.Streams.SelectMany(stream => stream.Ranges).Select(range => (range.StartUnixMs, range.EndUnixMs))) : [];
+        List<(long From, long To)> main = known
+            ? Ordered(coverage!.Streams.Where(stream => stream.Role == Wire.StreamRole.Main).SelectMany(stream => stream.Ranges).Select(range => (range.StartUnixMs, range.EndUnixMs)))
+            : [];
+
+        ModuleTier2 tier2 = source.Module.Tier2!;
+        var facts = new Dictionary<long, CatchUpHourFacts>();
+        foreach ((long hour, (int tracks, int left)) in _store.TrackHours(module, tier2.Labels, source.VectorKind, model, version, camera, from, now, now - Settle))
+        {
+            facts[hour] = new CatchUpHourFacts(tracks, left, 0, 0);
+        }
+
+        TimeSpan interval = source.SceneInterval(camera);
+        if (known && interval > TimeSpan.Zero)
+        {
+            // Whole hours that ended a while ago: the live scenes are still filling the ones after.
+            long lastHour = CatchUpStore.HourOf(now - Settle) - 3_600_000;
+            List<(long From, long To)> scenes = Ordered(source.SceneSpans(camera, model, version, from - HourSpan, now));
+            foreach ((long start, long end) in footage)
+            {
+                for (long hour = Math.Max(CatchUpStore.HourOf(from) + 3_600_000, CatchUpStore.HourOf(DateTimeOffset.FromUnixTimeMilliseconds(start))); hour <= lastHour && hour < end; hour += 3_600_000)
+                {
+                    (int slots, List<DateTimeOffset> left) = SceneSlots(hour, interval, footage, scenes);
+                    CatchUpHourFacts held = facts.GetValueOrDefault(hour);
+                    facts[hour] = held with { Slots = slots, SlotsLeft = left.Count };
+                }
+            }
+        }
+
+        _store.SaveHours(module, camera, model, version, floor, from, facts, known);
+        IReadOnlyList<CatchUpObject> upgrades = known
+            ? [.. _store.SubReadObjects(module, source.VectorKind, model, version, camera, UpgradesPerScan).Where(item => Moments(item, tier2).Any(moment => Touches(main, moment.ToUnixTimeMilliseconds(), moment.ToUnixTimeMilliseconds() + 1)))]
+            : [];
+        lock (_gate)
+        {
+            _looks[(module, camera)] = new CameraLook(now, full ? now : last!.FullAt, known ? footage : last?.Footage ?? [], known, upgrades);
+        }
+    }
+
+    private static DateTimeOffset Later(DateTimeOffset a, DateTimeOffset b) => a > b ? a : b;
+
+    /// <summary>
+    /// Tops the module's queue up, once half of it has gone: the newest hours first, each hour's tracks then its scene moments, then tracks to
+    /// read again from the main stream. Whether a track still has footage is settled when its job comes up, on what the media core says then.
     /// </summary>
     private void Fill(CatchUpSource source, IReadOnlyList<string> cameras, string model, string version)
     {
@@ -308,21 +473,10 @@ public sealed class CatchUpSweep : BackgroundService
         int room = QueueTarget - waiting;
         DateTimeOffset now = _time.GetUtcNow();
         ModuleTier2 tier2 = source.Module.Tier2!;
-        var objects = new List<CatchUpObject>();
-        foreach (string camera in cameras)
-        {
-            objects.AddRange(_store.MissingObjects(module, tier2.Labels, source.VectorKind, model, version, camera, FloorOf(source, camera, now), now, now - Settle, room));
-        }
-
-        IReadOnlyList<CatchUpHour> hours = _store.DueHours(module, cameras, room);
-        IEnumerable<(long Hour, string Camera)> keys = objects.Select(each => (CatchUpStore.HourOf(each.Start), each.CameraId))
-            .Concat(hours.Select(each => (each.Hour.ToUnixTimeMilliseconds(), each.CameraId)))
-            .Distinct().OrderByDescending(key => key.Item1).ThenBy(key => key.Item2, StringComparer.Ordinal);
-
         var jobs = new List<Tier2NewJob>();
-        var queuedHours = new List<CatchUpHour>();
+        var walked = new List<CatchUpHour>();
         int turn = 0;
-        foreach ((long hourMs, string camera) in keys)
+        foreach (CatchUpHour due in _store.DueHours(module, cameras, room))
         {
             if (jobs.Count >= room)
             {
@@ -330,122 +484,98 @@ public sealed class CatchUpSweep : BackgroundService
             }
 
             turn++;
-            IReadOnlyList<(long From, long To)> footage = FootageOf(module, camera);
-            foreach (CatchUpObject item in objects.Where(each => each.CameraId == camera && CatchUpStore.HourOf(each.Start) == hourMs).OrderByDescending(each => each.Start))
+            if (due.TracksLeft > 0)
             {
-                IReadOnlyList<DateTimeOffset> moments = Moments(item, tier2);
-                if (footage.Count > 0 && !moments.Any(moment => Covered(footage, moment)))
+                IReadOnlyList<CatchUpObject> tracks = _store.MissingObjects(
+                    module, tier2.Labels, source.VectorKind, model, version, due.CameraId, due.Hour, due.Hour + HourSpan, now - Settle, room - jobs.Count);
+                if (tracks.Count == 0)
                 {
-                    _store.MarkObject(module, camera, item.Id, item.Start, model, version, CatchUpStore.NoFootage, null);
-                    continue;
+                    _store.TracksQueued(module, due.CameraId, due.Hour);
                 }
 
-                jobs.Add(new Tier2NewJob(item.Id, camera, module, Tier2Classes.Catchup, moments[0], moments[^1].AddMilliseconds(1), moments) { Turn = turn });
+                foreach (CatchUpObject item in tracks)
+                {
+                    jobs.Add(JobOf(item, tier2, module, turn));
+                }
             }
 
-            DateTimeOffset hour = DateTimeOffset.FromUnixTimeMilliseconds(hourMs);
-
-            // Not walked while the camera's footage is not known (no answer since the start), or while moments of the hour still wait.
-            if (hours.Contains(new CatchUpHour(camera, hour)) && footage.Count > 0)
+            if (due.ScenesDue && Look(module, due.CameraId) is { FootageKnown: true } look)
             {
-                if (_queue.ScenesLeft(module, Tier2Classes.Catchup, camera, hour, hour + HourSpan) > 0)
+                if (_queue.ScenesLeft(module, Tier2Classes.Catchup, due.CameraId, due.Hour, due.Hour + HourSpan) > 0)
                 {
-                    queuedHours.Add(new CatchUpHour(camera, hour));
+                    walked.Add(due);
                     continue;
                 }
 
-                List<DateTimeOffset> scenes = SceneMoments(source, camera, hour, footage);
-                if (scenes.Count == 0)
+                List<DateTimeOffset> moments = SceneMoments(source, due, model, version, look);
+                jobs.AddRange(moments.Select(at => new Tier2NewJob(null, due.CameraId, module, Tier2Classes.Catchup, at, at.AddMilliseconds(1), [at]) { Turn = turn }));
+                if (moments.Count > 0)
                 {
-                    _store.MarkHour(module, camera, hour, model, version, CatchUpStore.NoFootage, null);
-                    continue;
+                    walked.Add(due);
                 }
+            }
+        }
 
-                jobs.AddRange(scenes.Select(at => new Tier2NewJob(null, camera, module, Tier2Classes.Catchup, at, at.AddMilliseconds(1), [at]) { Turn = turn }));
-                queuedHours.Add(new CatchUpHour(camera, hour));
+        foreach (string camera in cameras)
+        {
+            foreach (CatchUpObject item in Look(module, camera)?.Upgrades ?? [])
+            {
+                if (jobs.Count < room && _mainOnly.TryAdd(item.Id, 0))
+                {
+                    jobs.Add(JobOf(item, tier2, module, ++turn));
+                }
             }
         }
 
         _queue.EnqueueAll(jobs);
-        foreach (CatchUpHour hour in queuedHours)
+        foreach (CatchUpHour hour in walked)
         {
-            _store.MarkHour(module, hour.CameraId, hour.Hour, model, version, CatchUpStore.Queued, now + RetryQueued);
+            _store.MarkHour(module, hour.CameraId, hour.Hour, CatchUpStore.Queued, now + RetryQueued);
         }
     }
 
-    private IReadOnlyList<(long From, long To)> FootageOf(string module, string camera)
+    private static Tier2NewJob JobOf(CatchUpObject item, ModuleTier2 tier2, string module, int turn)
+    {
+        List<DateTimeOffset> moments = Moments(item, tier2);
+        return new Tier2NewJob(item.Id, item.CameraId, module, Tier2Classes.Catchup, moments[0], moments[^1].AddMilliseconds(1), moments) { Turn = turn };
+    }
+
+    private CameraLook? Look(string module, string camera)
     {
         lock (_gate)
         {
-            return _footage.TryGetValue((module, camera), out IReadOnlyList<(long From, long To)>? ranges) ? ranges : [];
+            return _looks.GetValueOrDefault((module, camera));
         }
     }
 
-    private static bool Covered(IReadOnlyList<(long From, long To)> ranges, DateTimeOffset at)
+    /// <summary>The hour's slots still without a scene, as moments, before the camera's live moment.</summary>
+    private List<DateTimeOffset> SceneMoments(CatchUpSource source, CatchUpHour due, string model, string version, CameraLook look)
     {
-        long ms = at.ToUnixTimeMilliseconds();
-        return ranges.Any(range => ms >= range.From && ms < range.To);
-    }
-
-    /// <summary>The track's moments in time order: where its box was largest, its best frame without one, its start without either; within one short read.</summary>
-    private static IReadOnlyList<DateTimeOffset> Moments(CatchUpObject item, ModuleTier2 tier2)
-    {
-        IReadOnlyList<DateTimeOffset> best = Tier2Moments.Largest(item.BoxPath, item.Start, tier2.Moments);
-        DateTimeOffset[] ordered = best.Count > 0 ? [.. best.Order()] : [item.BestFrame ?? item.Start];
-        return [.. ordered.Where(moment => moment - ordered[0] <= Tier2Tracks.PooledSpan)];
-    }
-
-    /// <summary>The hour's interval moments with footage, before the camera's live moment; the first footage of the hour when none falls on one.</summary>
-    private List<DateTimeOffset> SceneMoments(CatchUpSource source, string camera, DateTimeOffset hour, IReadOnlyList<(long From, long To)> footage)
-    {
-        TimeSpan interval = source.SceneInterval(camera);
-        var moments = new List<DateTimeOffset>();
+        TimeSpan interval = source.SceneInterval(due.CameraId);
         if (interval <= TimeSpan.Zero)
         {
-            return moments;
+            return [];
         }
 
-        DateTimeOffset end = hour + HourSpan;
-        if (LiveMoment?.Invoke(camera, source.Module.Id) is { } live && live < end)
-        {
-            end = live;
-        }
-
-        for (DateTimeOffset at = hour; at < end; at += interval)
-        {
-            if (Covered(footage, at))
-            {
-                moments.Add(at);
-            }
-        }
-
-        if (moments.Count == 0)
-        {
-            long from = hour.ToUnixTimeMilliseconds(), to = end.ToUnixTimeMilliseconds();
-            foreach ((long start, long stop) in footage)
-            {
-                if (stop > from && start < to)
-                {
-                    moments.Add(DateTimeOffset.FromUnixTimeMilliseconds(Math.Max(start, from)));
-                    break;
-                }
-            }
-        }
-
-        return moments;
+        List<(long From, long To)> scenes = Ordered(source.SceneSpans(due.CameraId, model, version, due.Hour - HourSpan, due.Hour + (2 * HourSpan)));
+        (_, List<DateTimeOffset> left) = SceneSlots(due.Hour.ToUnixTimeMilliseconds(), interval, look.Footage, scenes);
+        DateTimeOffset? live = LiveMoment?.Invoke(due.CameraId, source.Module.Id);
+        return [.. left.Where(moment => live is not { } end || moment < end)];
     }
 
-    private CatchUpStatus Count(CatchUpSource source, DateTimeOffset now)
+    private CatchUpStatus Count(CatchUpSource source)
     {
         string module = source.Module.Id;
-        if (Active(source) is not { } active)
+        string[] cameras = [.. (Cameras?.Invoke() ?? []).Where(camera => ModuleOn?.Invoke(camera, module) ?? true)];
+        if (cameras.Length == 0 || source.ModelInUse() is not { } inUse)
         {
             return new CatchUpStatus(module, 0, 0, 0, 0);
         }
 
-        int objects = active.Cameras.Sum(camera => _store.CountMissingObjects(
-            module, source.Module.Tier2!.Labels, source.VectorKind, active.Model, active.Version, camera, FloorOf(source, camera, now), now, now - Settle));
-        CatchUpCounts counts = _store.Count(module, active.Model, active.Version, active.Cameras, objects);
+        CatchUpCounts counts = _store.Count(module, inUse.Model, inUse.Version, cameras);
         return new CatchUpStatus(module, counts.Objects, counts.Hours, counts.NoFootage, counts.Failed);
     }
+
+    /// <summary>What the last look at a camera found; <paramref name="Footage"/> counts only while <paramref name="FootageKnown"/>.</summary>
+    private sealed record CameraLook(DateTimeOffset At, DateTimeOffset FullAt, List<(long From, long To)> Footage, bool FootageKnown, IReadOnlyList<CatchUpObject> Upgrades);
 }

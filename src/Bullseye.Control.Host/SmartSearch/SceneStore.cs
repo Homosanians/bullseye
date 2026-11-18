@@ -146,33 +146,28 @@ public sealed class SceneStore(LogDatabase database, TimeProvider time, string m
         return reader.Read() ? Read(reader) : null;
     }
 
-    /// <summary>The hours (each by its start, in ms) of the camera that a scene of the model and version touches, in the range.</summary>
-    public IReadOnlySet<long> HoursWith(string cameraId, string model, string modelVersion, DateTimeOffset from, DateTimeOffset to)
+    /// <summary>The spans (start and end, in ms) of the camera's scenes of the model and version that meet the range, by start.</summary>
+    public IReadOnlyList<(long From, long To)> SpansOf(string cameraId, string model, string modelVersion, DateTimeOffset from, DateTimeOffset to)
     {
-        const long Hour = 3_600_000;
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = """
-            SELECT from_ms, to_ms FROM smart_search_scenes WHERE camera_id = $camera AND model = $model AND model_version = $version
-                AND from_ms < $to AND to_ms >= $from;
+            SELECT from_ms, to_ms FROM smart_search_scenes WHERE camera_id = $camera AND from_ms < $to AND to_ms >= $from
+                AND model = $model AND model_version = $version ORDER BY from_ms;
             """;
         command.Parameters.AddWithValue("$camera", cameraId);
         command.Parameters.AddWithValue("$model", model);
         command.Parameters.AddWithValue("$version", modelVersion);
         command.Parameters.AddWithValue("$from", from.ToUnixTimeMilliseconds());
         command.Parameters.AddWithValue("$to", to.ToUnixTimeMilliseconds());
-        var hours = new HashSet<long>();
+        var spans = new List<(long, long)>();
         using SqliteDataReader reader = command.ExecuteReader();
         while (reader.Read())
         {
-            long end = reader.GetInt64(1);
-            for (long hour = reader.GetInt64(0) / Hour * Hour; hour <= end; hour += Hour)
-            {
-                hours.Add(hour);
-            }
+            spans.Add((reader.GetInt64(0), reader.GetInt64(1)));
         }
 
-        return hours;
+        return spans;
     }
 
     /// <summary>Moves a scene's end forward to <paramref name="to"/> (a still picture, D8); never back. False when the scene is gone.</summary>

@@ -1105,9 +1105,6 @@ public static class ControlApp
         });
         // The catch-up: every module whose manifest declares it, on the model its search reads with.
         builder.Services.AddSingleton(services => new Tier2.CatchUpStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
-        builder.Services.AddSingleton<IReadOnlyList<DescribedHours>>(services => [.. services.GetRequiredService<ModuleRegistry>().All
-            .Where(module => module.Tier2 is { CatchUp: true })
-            .Select(module => new DescribedHours(services.GetRequiredService<LogDatabase>(), module.Id, module.Tier2!.Labels, SceneStore.VectorKind, services.GetRequiredService<TimeProvider>()))]);
         builder.Services.AddSingleton(services => new Tier2.CatchUpSweep(
             [.. services.GetRequiredService<ModuleRegistry>().All.Where(module => module.Tier2 is { CatchUp: true }).Select(module => CatchUpSourceFor(services, module))],
             services.GetRequiredService<Tier2.CatchUpStore>(),
@@ -1846,7 +1843,6 @@ public static class ControlApp
             && conditions.Covers(camera) && ModuleGate.KindsOf(conditions).Any(kind => kinds.Contains(kind, StringComparer.Ordinal)));
     }
 
-    /// <summary>The control host's word on whether a module is on for a camera: its switch, not failed and available; the core always.</summary>
     /// <summary>What the catch-up needs of a module: its model in use, its scenes' interval and store, how long its vectors are kept.</summary>
     private static Tier2.CatchUpSource CatchUpSourceFor(IServiceProvider services, Domain.Modules.ModuleManifest module)
     {
@@ -1860,7 +1856,7 @@ public static class ControlApp
                 ? TimeSpan.FromDays(kept)
                 : TimeSpan.Zero,
             (camera, model, version, from, to) => services.GetRequiredService<IReadOnlyList<SceneStore>>().FirstOrDefault(store => store.Module == module.Id)
-                ?.HoursWith(camera, model, version, from, to) ?? new HashSet<long>());
+                ?.SpansOf(camera, model, version, from, to) ?? []);
     }
 
     /// <summary>Whether a camera's main or sub stream is arriving now; true while the media core has not said, so nothing stops for not knowing.</summary>
@@ -1875,6 +1871,7 @@ public static class ControlApp
         return own.Length == 0 || own.Any(stream => stream.State == Bullseye.Contracts.Media.StreamStatusState.Receiving);
     }
 
+    /// <summary>The control host's word on whether a module is on for a camera: its switch, not failed and available; the core always.</summary>
     private static bool ModuleOnFor(IServiceProvider services, string camera, string module)
     {
         if (module == Domain.Modules.ModuleTableRules.Core)

@@ -515,7 +515,7 @@ public sealed class Tier2Dispatcher : BackgroundService
         }
 
         if (reply.State == "no_footage" && reply.Reason is "empty" or "gone" or "start_gone" && reply.StreamRead != Tier2ReadWindows.Sub
-            && Tier2Classes.IsBackfill(job.Klass) && SubFallback?.Invoke(job.Module) == true && _subAsked.TryAdd(job.Id, 0))
+            && Tier2Classes.IsBackfill(job.Klass) && SubFallback?.Invoke(job.Module) == true && CatchUp?.MainOnly(job.ObjectId) != true && _subAsked.TryAdd(job.Id, 0))
         {
             // The main stream had nothing where the index said it would: the sub stream is asked before the job is given up.
             _queue.Retry(job, countAttempt: false, now);
@@ -544,7 +544,7 @@ public sealed class Tier2Dispatcher : BackgroundService
                 bool unchanged = !(ResultsOf(job)?.ReadAgain(job, reply) ?? reply.Enrichments.Count > 0);
                 Reindex?.Settled(job, unchanged ? ReindexJobs.Unchanged : ReindexJobs.Done,
                     reply.Enrichments.Select(read => read.ModelVersion).FirstOrDefault(version => version.Length > 0));
-                CatchUp?.Settled(job, !unchanged && reply.Enrichments.Any(read => read.Vector.Count > 0) ? CatchUpSweep.Described : CatchUpStore.Nothing);
+                CatchUp?.Answered(job, reply, unchanged);
                 break;
             case ("no_footage", "empty"):
                 // Nothing was recorded over the window: for a re-index, the object's footage is not there.
@@ -619,7 +619,7 @@ public sealed class Tier2Dispatcher : BackgroundService
     {
         ITier2Results? results = ResultsOf(job);
         // A re-index's answer is handed over even when empty: a re-index replaces, so what the old model said goes (1g Task 6).
-        if (results is null || (reply.Enrichments.Count == 0 && !Tier2Classes.IsBackfill(job.Klass)))
+        if (results is null || (reply.Enrichments.Count == 0 && job.Klass != Tier2Classes.Reindex))
         {
             return true;
         }
@@ -637,8 +637,8 @@ public sealed class Tier2Dispatcher : BackgroundService
     }
 
     /// <summary>
-    /// The stream a job reads. The main stream unless its module can work from the sub stream, the job is not live, and the media core says the
-    /// sub stream holds more of the job's moments than the main does (the main is gone there, by age or by a hole). Null for work on old footage
+    /// The stream a job reads. The main stream whenever it holds any of the job's moments; the sub stream only when the module can work from it,
+    /// the job is not live, and the main holds none of them (gone by age or by a hole) while the sub does. Null for work on old footage
     /// neither stream holds: nothing to read. Not knowing is the main stream, as ever.
     /// </summary>
     private async Task<string?> StreamOfAsync(Tier2QueuedJob job, CancellationToken cancellation)
@@ -649,7 +649,8 @@ public sealed class Tier2Dispatcher : BackgroundService
         }
 
         bool backfill = Tier2Classes.IsBackfill(job.Klass);
-        if (_media is null || job.Klass == Tier2Classes.Offset || SubFallback?.Invoke(job.Module) != true || (!backfill && _time.GetUtcNow() - job.To < NotLiveAfter))
+        if (_media is null || job.Klass == Tier2Classes.Offset || SubFallback?.Invoke(job.Module) != true || CatchUp?.MainOnly(job.ObjectId) == true
+            || (!backfill && _time.GetUtcNow() - job.To < NotLiveAfter))
         {
             return Tier2ReadWindows.Main;
         }
@@ -682,9 +683,10 @@ public sealed class Tier2Dispatcher : BackgroundService
             ? moments.Count(moment => ranges.Any(range => (moment + shift).ToUnixTimeMilliseconds() >= range.StartUnixMs && (moment + shift).ToUnixTimeMilliseconds() < range.EndUnixMs))
             : 0;
         int main = Held(MediaWire.StreamRole.Main, offset), sub = Held(MediaWire.StreamRole.Sub, TimeSpan.Zero);
-        return sub > main ? Tier2ReadWindows.Sub
-            : main > 0 || !backfill ? Tier2ReadWindows.Main
-            : null;
+        return main > 0 ? Tier2ReadWindows.Main
+            : sub > 0 ? Tier2ReadWindows.Sub
+            : backfill ? null
+            : Tier2ReadWindows.Main;
     }
 
     /// <summary>True when the start of the job's window is older than the camera's oldest footage kept (D7); unknown is not gone.</summary>

@@ -479,9 +479,10 @@ public sealed class LogDatabase : IDisposable
         """,
 
         // The catch-up. A vector says which recorded stream it was read from (NULL: before this column, the main stream).
-        // tier2_catchup is what the sweep must remember between its passes and across a restart, per module: an hour of a camera with footage
-        // and no scene of the model in use (owner_kind hour, owner_id its start), and an object or hour it gave up on for that model (no
-        // footage on either stream, failed, or read with nothing to say), with when it may be tried again (NULL: not for this model).
+        // tier2_catchup is what the sweep keeps between its passes and across a restart, per module: a small summary of the hours of a camera
+        // with tracks or scene slots the model in use has not described (owner_kind hour, owner_id its start, state that of its scene slots), which
+        // the search's "Not searched" and the status read instead of the objects; and the tracks it gave up on for that model (no footage on
+        // either stream, failed, or read with nothing to say), with when each may be tried again (NULL: not for this model).
         """
         ALTER TABLE embeddings ADD COLUMN stream TEXT;
         CREATE TABLE tier2_catchup (
@@ -492,12 +493,17 @@ public sealed class LogDatabase : IDisposable
             hour_ms INTEGER NOT NULL,
             model TEXT NOT NULL,
             model_version TEXT NOT NULL,
-            state TEXT NOT NULL CHECK (state IN ('missing', 'queued', 'no_footage', 'failed', 'nothing')),
+            state TEXT NOT NULL CHECK (state IN ('none', 'missing', 'queued', 'no_footage', 'failed', 'nothing')),
             retry_ms INTEGER,
             at_ms INTEGER NOT NULL,
+            tracks INTEGER NOT NULL DEFAULT 0,
+            tracks_left INTEGER NOT NULL DEFAULT 0,
+            slots INTEGER NOT NULL DEFAULT 0,
+            slots_left INTEGER NOT NULL DEFAULT 0,
             PRIMARY KEY (module, owner_kind, camera_id, owner_id)) WITHOUT ROWID;
         CREATE INDEX tier2_catchup_by_owner ON tier2_catchup (owner_id) WHERE owner_kind = 'object';
         CREATE INDEX tier2_catchup_by_hour ON tier2_catchup (module, hour_ms);
+        CREATE INDEX embeddings_from_sub ON embeddings (module, owner_id) WHERE stream = 'sub' AND owner_kind = 'object';
         """,
     ];
 

@@ -100,7 +100,7 @@ public sealed class LogDatabaseTests
                 "alert_marks", "alert_marks_by_user",
                 "alert_matches", "alert_matches_by_camera", "alert_matches_by_event", "alert_matches_by_rule", "alert_matches_by_time", "alert_matches_by_urgency",
                 "audit", "audit_by_action", "audit_by_actor", "audit_by_actor_id", "audit_by_time",
-                "embeddings", "embeddings_by_kind", "embeddings_by_module_time", "embeddings_by_owner",
+                "embeddings", "embeddings_by_kind", "embeddings_by_module_time", "embeddings_by_owner", "embeddings_from_sub",
                 "enrichment_text_rows", "enrichment_texts", "enrichment_texts_add", "enrichment_texts_config", "enrichment_texts_content",
                 "enrichment_texts_data", "enrichment_texts_docsize", "enrichment_texts_drop", "enrichment_texts_idx",
                 "enrichments", "enrichments_by_crop", "enrichments_by_key", "enrichments_by_module", "enrichments_by_object",
