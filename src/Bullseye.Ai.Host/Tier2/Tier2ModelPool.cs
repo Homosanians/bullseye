@@ -295,6 +295,9 @@ public sealed class Tier2ModelPool : IDisposable
     }
 
     /// <summary>How many jobs of the module run now.</summary>
+    /// <summary>How many jobs of any module run now.</summary>
+    public int RunningAll => _slots.Keys.Sum(RunningOf);
+
     public int RunningOf(string module)
     {
         if (!_slots.TryGetValue(module, out Slot? slot))

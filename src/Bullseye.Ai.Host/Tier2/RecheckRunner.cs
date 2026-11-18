@@ -1,0 +1,223 @@
+using Bullseye.Ai.Domain.Decode;
+using Bullseye.Ai.Domain.Pipeline;
+using Bullseye.Ai.Host.Replay;
+using Bullseye.Contracts.Ai;
+using Microsoft.Extensions.Logging;
+
+namespace Bullseye.Ai.Host.Tier2;
+
+/// <summary>What a second look came to: the state and reason of its answer, the tracks it found, the time the detector spent on it and on how many frames.</summary>
+public sealed record RecheckOutcome(string State, string Reason, IReadOnlyList<TrackChange> Found, TimeSpan InDetector, int Frames = 0);
+
+/// <summary>
+/// The second look at frames the detector skipped (<c>detection.recheck_skipped</c>): the job's window of the recording, read with the job's grant, through
+/// the camera's own pipeline (tracker, zones, object masks, least score and size), as an analysis replay runs it (<see cref="ReplayJob"/>). It does not
+/// depend on where the AI host runs: the footage comes through the recorded reads and the tracks go back in the answer.
+/// <list type="bullet">
+/// <item>The detector runs on every <see cref="MaxFps"/>-th of a second at most (or the camera's own rate, if lower), with no wake needed: the frames skipped
+/// had passed the camera's gate already.</item>
+/// <item>Its frames wait below every live camera and below an analysis replay (<see cref="DetectionPriority.Recheck"/>), and are never counted as the
+/// camera's. Its decoding runs at the lowest priority there is.</item>
+/// <item>Asked often whether it must give way (<c>mustYield</c>): it then stops and answers <c>yielded</c>, keeping nothing.</item>
+/// </list>
+/// </summary>
+public sealed class RecheckRunner
+{
+    /// <summary>The job class.</summary>
+    public const string Klass = "recheck";
+
+    /// <summary>What a job's <c>read_stream</c> says for the sub stream, and an answer's <c>stream_read</c>.</summary>
+    public const string SubStream = "sub";
+
+    /// <summary>The most frames a second the detector sees: enough for the tracker's three hits within a second, and a fixed cost per minute.</summary>
+    public const int MaxFps = 3;
+
+    /// <summary>The longest window a job may ask for: a span and its padding, well inside a job's read grant.</summary>
+    public static readonly TimeSpan MaxWindow = TimeSpan.FromSeconds(45);
+
+    private static readonly TimeSpan LookEvery = TimeSpan.FromMilliseconds(100);
+
+    private readonly InferenceWorker _worker;
+    private readonly IRecordedReader? _reader;
+    private readonly Func<string, IDecoder>? _decoders;
+    private readonly Func<BestFrameEncoder?> _encoders;
+    private readonly Func<int> _analysisWidth;
+    private readonly Func<string, StreamFormat?> _liveFormat;
+    private readonly TimeProvider _time;
+    private readonly ILogger _logger;
+
+    /// <param name="reader">The recorded reads; null when the feed is off (every job is refused <c>unavailable</c>).</param>
+    /// <param name="decoders">Makes a decoder for an <c>analysis.hw_decode</c> value; null without FFmpeg (the same).</param>
+    /// <param name="encoders">Makes the job's best-frame encoder; it may give none, and the tracks then come without a picture.</param>
+    /// <param name="analysisWidth">The width live analysis decodes at now.</param>
+    /// <param name="liveFormat">The format a camera's live sub stream runs at, null when it is not running.</param>
+    public RecheckRunner(InferenceWorker worker, IRecordedReader? reader, Func<string, IDecoder>? decoders, Func<BestFrameEncoder?> encoders, Func<int> analysisWidth,
+        Func<string, StreamFormat?> liveFormat, TimeProvider time, ILogger logger)
+    {
+        _worker = worker ?? throw new ArgumentNullException(nameof(worker));
+        _reader = reader;
+        _decoders = decoders;
+        _encoders = encoders ?? throw new ArgumentNullException(nameof(encoders));
+        _analysisWidth = analysisWidth ?? throw new ArgumentNullException(nameof(analysisWidth));
+        _liveFormat = liveFormat ?? throw new ArgumentNullException(nameof(liveFormat));
+        _time = time ?? throw new ArgumentNullException(nameof(time));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+    }
+
+    /// <summary>The camera's analysis as a second look runs it: at once awake, at the bounded rate, with no weak tracks, no lookback and no motion measured.</summary>
+    public static CameraAnalysis Sampled(CameraAnalysis camera)
+    {
+        ArgumentNullException.ThrowIfNull(camera);
+        CameraAnalysis sampled = camera.Clone();
+        sampled.Detector = true;
+        sampled.WakeAlways = true;
+        sampled.WakeMotion = false;
+        sampled.WakeCameraEvents = false;
+        sampled.WakeSound = false;
+        sampled.MeasureMotion = false;
+        sampled.Ptz = false;
+        sampled.WeakFloor = 0;
+        sampled.MotionLookbackSeconds = 0;
+        sampled.RateFps = Math.Min(camera.RateFps <= 0 ? MaxFps : camera.RateFps, MaxFps);
+        return sampled;
+    }
+
+    /// <summary>Runs the job to its answer. Every way it can end is the answer; only the caller's own cancellation is thrown.</summary>
+    /// <param name="bound">The longest it may take.</param>
+    public async Task<RecheckOutcome> RunAsync(Tier2Job job, CameraAnalysis camera, string siteId, string hwDecode, Func<bool> mustYield, TimeSpan bound, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(job);
+        ArgumentNullException.ThrowIfNull(camera);
+        ArgumentNullException.ThrowIfNull(mustYield);
+        if (_reader is null || _decoders is null || _worker.Status.Model.Length == 0)
+        {
+            return Ended(Tier2States.Refused, Tier2Reasons.Unavailable);
+        }
+
+        CameraAnalysis sampled = Sampled(camera);
+        if (AnalysisRuntime.Parse(sampled, out string? problem) is not { } settings)
+        {
+            AiLog.Tier2JobFailed(_logger, job.JobId, job.Module, Tier2Reasons.Invalid, problem ?? string.Empty);
+            return Ended(Tier2States.Refused, Tier2Reasons.Invalid);
+        }
+
+        bool sub = job.ReadStream == SubStream;
+        int live = _analysisWidth();
+        int width = sub ? live : _liveFormat(job.CameraId) is { Width: > 0 } format ? Math.Min(live, format.Width) : live;
+        var request = new ReplayRequest
+        {
+            ReplayId = job.JobId,
+            Camera = sampled,
+            HwDecode = hwDecode,
+            PrerollFromUnixMs = job.FromUnixMs,
+            FromUnixMs = job.FromUnixMs,
+            ToUnixMs = job.ToUnixMs,
+            Stream = sub ? ReplayJob.Sub : ReplayJob.MainScaled,
+            Grant = job.ReadGrant,
+        };
+
+        using BestFrameEncoder? encoder = _encoders();
+        var sink = new FoundTracks(encoder, siteId + ":" + job.JobId);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        using var replay = new ReplayJob(
+            request, settings, _reader, _decoders(hwDecode), _worker, width, sub ? RecordedRole.Sub : RecordedRole.Main, _time, _logger,
+            sink: sink, priority: DetectionPriority.Recheck, onDecodingThread: () => BackgroundPriority.LowerCurrentThread());
+        ReplayEnd? end = null;
+        Task run = replay.RunAsync(
+            batch =>
+            {
+                end = batch.End ?? end;
+                return Task.CompletedTask;
+            },
+            stop.Token);
+
+        long started = _time.GetTimestamp();
+        bool yielded = false, timedOut = false;
+        while (!run.IsCompleted)
+        {
+            try
+            {
+                await run.WaitAsync(LookEvery, _time, cancellation).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                yielded = mustYield();
+                timedOut = _time.GetElapsedTime(started) >= bound;
+                if (yielded || timedOut)
+                {
+                    await stop.CancelAsync().ConfigureAwait(false);
+                    break;
+                }
+            }
+        }
+
+        await run.ConfigureAwait(false);
+        cancellation.ThrowIfCancellationRequested();
+        TimeSpan inDetector = replay.Inferring;
+        if (yielded)
+        {
+            return new RecheckOutcome(Tier2States.Refused, Tier2Reasons.Yielded, [], inDetector, replay.Inferences);
+        }
+
+        if (timedOut)
+        {
+            return new RecheckOutcome(Tier2States.Failed, Tier2Reasons.Timeout, [], inDetector, replay.Inferences);
+        }
+
+        (string state, string reason) = Answer(end, replay.UnitsRead);
+        return new RecheckOutcome(state, reason, state == Tier2States.Done ? sink.Found : [], inDetector, replay.Inferences);
+    }
+
+    private static RecheckOutcome Ended(string state, string reason) => new(state, reason, [], TimeSpan.Zero);
+
+    /// <summary>The replay's end as a tier-2 answer. Footage partly gone is still a look at what was there.</summary>
+    private static (string State, string Reason) Answer(ReplayEnd? end, int units) => end switch
+    {
+        null => (Tier2States.Failed, Tier2Reasons.ModuleFailed),
+        { State: ReplayStates.Done } when units > 0 => (Tier2States.Done, string.Empty),
+        { State: ReplayStates.Done, Reason.Length: 0 } => (Tier2States.NoFootage, Tier2Reasons.Empty),
+        { Reason: "gone" or "start_gone" or "not_written" } => (Tier2States.NoFootage, end.Reason),
+        { Reason: ReplayReasons.ReadBusy } => (Tier2States.Refused, Tier2Reasons.ReadBusy),
+        { Reason: "not_allowed" } => (Tier2States.Refused, Tier2Reasons.ReadNotAllowed),
+        { Reason: ReplayReasons.Unavailable } => (Tier2States.Refused, Tier2Reasons.Unavailable),
+        { Reason: ReplayReasons.Decoder } => (Tier2States.Failed, Tier2Reasons.Decoder),
+        _ => (Tier2States.Failed, Tier2Reasons.ModuleFailed),
+    };
+
+    /// <summary>Keeps the job's tracks as they ended, each with the last best frame it was given; its motion goes nowhere.</summary>
+    private sealed class FoundTracks(BestFrameEncoder? encoder, string prefix) : IPipelineSink
+    {
+        private readonly Dictionary<long, byte[]> _best = [];
+        private readonly List<TrackChange> _found = [];
+
+        public IReadOnlyList<TrackChange> Found => _found;
+
+        public void Motion(string cameraId, Bullseye.Ai.Domain.Motion.MotionChange change)
+        {
+        }
+
+        public void Track(TrackReport report)
+        {
+            if (report.BestFrameJpeg.Length > 0)
+            {
+                _best[report.Number] = report.BestFrameJpeg;
+            }
+
+            if (report.Phase != TrackReportPhase.Ended || report.Weak)
+            {
+                return;
+            }
+
+            TrackChange change = CameraRunner.ToWire(report, prefix);
+            if (change.BestFrameJpeg.IsEmpty && _best.TryGetValue(report.Number, out byte[]? jpeg))
+            {
+                change.BestFrameJpeg = Google.Protobuf.ByteString.CopyFrom(jpeg);
+            }
+
+            _found.Add(change);
+            _best.Remove(report.Number);
+        }
+
+        public byte[] EncodeBestFrame(DecodedFrame frame) => encoder?.Encode(frame) ?? [];
+    }
+}

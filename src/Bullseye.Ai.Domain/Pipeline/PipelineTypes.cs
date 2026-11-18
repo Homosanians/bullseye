@@ -51,10 +51,12 @@ public readonly record struct DetectorIdentity(string Model, string Version);
 
 /// <summary>
 /// D11's order: the worker serves a camera with a track in an alert zone first, then one with a confirmed track, then one where only
-/// tier 0 fired. An analysis replay's frame comes after all of them (its own value below zero, so a default priority stays tier 0).
+/// tier 0 fired. An analysis replay's frame comes after all of them (its own value below zero, so a default priority stays tier 0), and a
+/// second look at skipped frames (<c>detection.recheck_skipped</c>) after that.
 /// </summary>
 public enum DetectionPriority
 {
+    Recheck = -2,
     Replay = -1,
     TierZero = 0,
     ConfirmedTrack = 1,

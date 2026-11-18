@@ -327,6 +327,15 @@ public static class AiComposition
                 services.GetRequiredService<Tier2.Tier2Metrics>())
             {
                 JobThreads = JobThreads(services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Ai.Host.Tier2")),
+                Recheck = services.GetService<AnalysisRuntime>() is not { } runtime ? null : new Tier2.RecheckRunner(
+                    runtime.Worker,
+                    reader,
+                    decoders,
+                    ffmpeg.Available ? BestFrameEncoder.Ffmpeg : () => null,
+                    () => runtime.AnalysisWidth,
+                    camera => runtime.Runner(camera)?.Format,
+                    services.GetRequiredService<TimeProvider>(),
+                    services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Ai.Host.Tier2")),
                 Capacity = new Tier2.Tier2Capacity(
                     () => services.GetService<AnalysisRuntime>()?.ShedFramesTotal ?? 0,
                     new Bullseye.Diagnostics.CpuMeter(services.GetRequiredService<TimeProvider>()) is var meter ? () => meter.Read().System : () => null,

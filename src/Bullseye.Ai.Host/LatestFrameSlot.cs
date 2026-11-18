@@ -95,7 +95,11 @@ public sealed class LatestFrameSlot
     /// frame not yet taken was replaced (and counted as shed).
     /// </summary>
     /// <param name="order">A number rising across every camera: of two frames of one priority, the worker takes the older first.</param>
-    public bool Offer(DecodedFrame frame, DetectionPriority priority, long order)
+    public bool Offer(DecodedFrame frame, DetectionPriority priority, long order) => Offer(frame, priority, order, out _);
+
+    /// <inheritdoc cref="Offer(DecodedFrame, DetectionPriority, long)"/>
+    /// <param name="shedAt">The time of the frame that was replaced; null when none was.</param>
+    public bool Offer(DecodedFrame frame, DetectionPriority priority, long order, out DateTimeOffset? shedAt)
     {
         ArgumentNullException.ThrowIfNull(frame);
         SlotFrame buffer;
@@ -116,6 +120,7 @@ public sealed class LatestFrameSlot
         {
             replaced = _waiting;
             _waiting = buffer;
+            shedAt = replaced?.Frame.At;
             if (replaced is not null)
             {
                 _spare.Push(replaced);

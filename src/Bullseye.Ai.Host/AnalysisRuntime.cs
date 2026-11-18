@@ -561,15 +561,19 @@ public sealed class AnalysisRuntime : IDisposable
                         running.ReplaceDecoder(_decoders(id, hardware));
                     }
 
-                    if (!source.Equals(_applied[id]))
+                    // Whether skipped frames are reported changes nothing of the analysis: the tracks go on.
+                    running.RecheckSkipped = source.RecheckSkipped;
+                    if (!SameAnalysis(source, _applied[id]))
                     {
                         running.Configure(settings);
-                        _applied[id] = source.Clone();
                     }
+
+                    _applied[id] = source.Clone();
                 }
                 else if (_decoders is not null && _feed.Feed(id) is { } feed)
                 {
                     CameraRunner runner = Start(settings, feed, _decoders(id, hardware));
+                    runner.RecheckSkipped = source.RecheckSkipped;
                     _runners[id] = runner;
                     _applied[id] = source.Clone();
                 }
@@ -584,6 +588,18 @@ public sealed class AnalysisRuntime : IDisposable
         return (stopped, restarts);
     }
 
+    private static bool SameAnalysis(CameraAnalysis a, CameraAnalysis b)
+    {
+        if (a.RecheckSkipped == b.RecheckSkipped)
+        {
+            return a.Equals(b);
+        }
+
+        CameraAnalysis other = b.Clone();
+        other.RecheckSkipped = a.RecheckSkipped;
+        return a.Equals(other);
+    }
+
     private void StartAgain(List<Restart> restarts)
     {
         foreach (Restart restart in restarts)
@@ -596,6 +612,7 @@ public sealed class AnalysisRuntime : IDisposable
                 if (!_disposed && _decoders is not null && !_runners.ContainsKey(id) && _feed.Feed(id) is { } feed)
                 {
                     _runners[id] = Start(restart.Settings, feed, _decoders(id, _hardware), restart.Old.Format);
+                    _runners[id].RecheckSkipped = restart.Source.RecheckSkipped;
                     _applied[id] = restart.Source;
                 }
             }
