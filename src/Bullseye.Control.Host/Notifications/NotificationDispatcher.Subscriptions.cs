@@ -277,8 +277,8 @@ public sealed partial class NotificationDispatcher
                 string trigger = found.Trigger;
                 NoticeDelivery decided = plan.Outcome;
 
-                // What a module added never makes a second push of one track: a channel that already told this user of the event is left out.
-                HashSet<string> toldOn = told == EventPhase.Enriched && change.Enrichment
+                // One push per track: what a module added, or a zone after it, never repeats one. A channel that already told this user of the event is left out.
+                HashSet<string> toldOn = told == EventPhase.Enriched
                     ? [.. _notices!.ForEvent(e.Id, user.Id, 200).Where(row => row.Result is DeliveryStates.Sent or DeliveryStates.Sending or DeliveryStates.Pending).Select(row => row.Channel)]
                     : [];
                 bool Reachable(INotificationChannel channel) =>
@@ -530,8 +530,8 @@ public sealed partial class NotificationDispatcher
     /// <summary>
     /// What a filter that asks for a module's results notices of an update of an event it passes now. Nothing for a re-index, or a result that
     /// came long after its track (<see cref="EventEnrichment.MayTell"/>), and nothing when the detection alone already passed at its start: that
-    /// was its notice, told then, or held then by a pause. Otherwise the enrichment tells it, or, once enriched, the zone the track has just
-    /// entered, a new match of its own.
+    /// was its notice, told then, or held then by a pause. Otherwise the enrichment tells it, or, once enriched, a zone the track has just
+    /// entered, when that zone is what made the filter pass.
     /// </summary>
     private Noticing? EnrichedNoticing(Filter filter, EventChange change, string trigger, (FilterEvent Event, FilterContext Context) read)
     {
@@ -542,9 +542,27 @@ public sealed partial class NotificationDispatcher
             return null;
         }
 
-        return change.Enrichment || change.NewFacts.Any(fact => fact.StartsWith(EventFacts.ZonePrefix, StringComparison.Ordinal))
+        return change.Enrichment || ZoneMadeTheMatch(filter, change, read)
             ? new Noticing(trigger, e, null) { Phase = EventPhase.Enriched }
             : null;
+    }
+
+    /// <summary>Whether the filter would not pass the event without the zones this update brought news of.</summary>
+    private static bool ZoneMadeTheMatch(Filter filter, EventChange change, (FilterEvent Event, FilterContext Context) read)
+    {
+        string[] facts = [.. change.NewFacts.Where(fact => fact.StartsWith(EventFacts.ZonePrefix, StringComparison.Ordinal))];
+        if (facts.Length == 0)
+        {
+            return false;
+        }
+
+        string[] zones = [.. facts.Select(fact => fact[EventFacts.ZonePrefix.Length..])];
+        FilterEvent without = read.Event with
+        {
+            Objects = [.. read.Event.Objects.Select(o => o with { ZonesEntered = [.. o.ZonesEntered.Except(zones, StringComparer.Ordinal)] })],
+            Data = read.Event.Data.Where(fact => !facts.Contains(fact.Key, StringComparer.Ordinal)).ToDictionary(fact => fact.Key, fact => fact.Value, StringComparer.Ordinal),
+        };
+        return !filter.Passes(without, FilterReader.Admin, read.Context);
     }
 
     /// <summary>

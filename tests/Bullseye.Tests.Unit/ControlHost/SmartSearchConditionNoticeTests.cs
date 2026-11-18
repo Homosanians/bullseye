@@ -33,7 +33,7 @@ public sealed class SmartSearchConditionNoticeTests
     private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
 
     /// <summary>The walk's box with Anna subscribed to a public filter of these conditions; her id and the filter's.</summary>
-    private static async Task<(AlertWalk Walk, string Anna, string Filter)> StartAsync(FilterConditions conditions, TimeSpan? pausedFor = null)
+    private static async Task<(AlertWalk Walk, string Anna, string Filter)> StartAsync(FilterConditions conditions, TimeSpan? pausedFor = null, bool alone = false)
     {
         AlertWalk walk = await AlertWalk.StartAsync(path: NotificationPath.Subscriptions);
         IServiceProvider services = walk.Host.Services;
@@ -57,6 +57,20 @@ public sealed class SmartSearchConditionNoticeTests
             FollowsLevel = true,
             Nudge = 0,
         }));
+        if (alone)
+        {
+            // Without the subscriptions day one gave her to the zones' rules, so no zone's own alert tells her first.
+            services.GetRequiredService<ControlDatabase>().Write((connection, transaction) =>
+            {
+                using SqliteCommand command = connection.CreateCommand();
+                command.Transaction = transaction;
+                command.CommandText = "DELETE FROM subscriptions WHERE user_id = $user AND filter_id <> $filter;";
+                command.Parameters.AddWithValue("$user", anna.Id);
+                command.Parameters.AddWithValue("$filter", filter.Id);
+                return command.ExecuteNonQuery();
+            });
+        }
+
         return (walk, anna.Id, filter.Id);
     }
 
@@ -147,6 +161,43 @@ public sealed class SmartSearchConditionNoticeTests
     }
 
     [Fact]
+    public async Task An_unrelated_zone_after_a_suppressed_enrichment_makes_no_second_push()
+    {
+        (AlertWalk walk, string anna, string person) = await StartAsync(new FilterConditions([new LabelCondition(Pick.Only("person"), null)]), alone: true);
+        await using AlertWalk _ = walk;
+        string red = AlsoSubscribed(walk, anna, "Person in red", RedTop);
+
+        await walk.WalkAsync(walk.Track("confirmed", 1));
+        await DescribedAsync(walk, 1, "red", 0.9);
+        walk.Host.Time.Advance(TimeSpan.FromMinutes(10));
+        await walk.WalkAsync(walk.Track("updated", 1, entered: [AlertWalk.PorchZone]));
+
+        BoxEvent detection = walk.EventOf(1);
+        Assert.Contains(detection.Data.Keys, key => key.StartsWith(EventFacts.ZonePrefix, StringComparison.Ordinal));
+        Assert.Equal((1, 0), (Told(walk, detection.Id, anna, person), Told(walk, detection.Id, anna, red)));
+        Assert.Single(walk.Host.Services.GetRequiredService<NoticeLogStore>().ForEvent(detection.Id, anna, 50));
+    }
+
+    [Fact]
+    public async Task An_unrelated_zone_does_not_tell_a_filter_that_zone_did_not_make_match()
+    {
+        // Described while the event was not yet its match by anything but the Gate: the Porch changes nothing.
+        (AlertWalk walk, string anna, string filter) = await StartAsync(new FilterConditions([
+            new AttributeCondition("upper_color", ["red"]),
+            new ZoneCondition(Pick.Only(ZonePick.ById(AlertWalk.GateZone))),
+        ]), alone: true);
+        await using AlertWalk _ = walk;
+        await walk.WalkAsync(walk.Track("confirmed", 1));
+        await DescribedAsync(walk, 1, "red", 0.9);
+
+        await walk.WalkAsync(walk.Track("updated", 1, entered: [AlertWalk.PorchZone]));
+        Assert.Equal(0, Told(walk, walk.EventOf(1).Id, anna, filter));
+
+        await walk.WalkAsync(walk.Track("updated", 1, entered: [AlertWalk.GateZone]));
+        Assert.Equal(1, Told(walk, walk.EventOf(1).Id, anna, filter));
+    }
+
+    [Fact]
     public async Task A_subscription_paused_at_the_start_that_needs_no_enrichment_is_not_told_by_one()
     {
         (AlertWalk walk, string anna, string filter) = await StartAsync(PersonOrRedTop, pausedFor: TimeSpan.FromSeconds(30));
@@ -225,7 +276,7 @@ public sealed class SmartSearchConditionNoticeTests
             new LabelCondition(Pick.Only("person"), null),
             new AttributeCondition("upper_color", ["red"]),
             new ZoneCondition(Pick.Only(ZonePick.ById(AlertWalk.GateZone))),
-        ]));
+        ]), alone: true);
         await using AlertWalk _ = walk;
 
         await walk.WalkAsync(walk.Track("confirmed", 1));
