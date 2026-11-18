@@ -79,6 +79,9 @@ public sealed class Tier2Executor
     /// <summary>Whether an analysis replay runs here: someone is waiting on it, and a second look gives way. Without it, none does.</summary>
     public Func<bool>? ReplayRunning { get; init; }
 
+    /// <summary>Counts the jobs computing now, for the detector's figures. Without it, none is counted.</summary>
+    public ComputingJobs? Computing { get; init; }
+
     /// <summary>Runs a job; the answer also says how much work the worker would take now, so the control host paces itself.</summary>
     public async Task<Tier2Reply> RunAsync(Tier2Job job, CancellationToken cancellation)
     {
@@ -506,7 +509,7 @@ public sealed class Tier2Executor
         string reason, kind;
         try
         {
-            return await StreamOffsetJob.MeasureAsync(job, _reader!, _decoders!, hwDecode, _time, cancellation).ConfigureAwait(false);
+            return await StreamOffsetJob.MeasureAsync(job, _reader!, _decoders!, hwDecode, _time, cancellation, Computing).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
@@ -647,11 +650,25 @@ public sealed class Tier2Executor
         {
             if (_thread is { } thread)
             {
-                return thread.RunAsync(piece, cancellation);
+                return thread.RunAsync(() => Counted(piece), cancellation);
             }
 
-            piece();
+            Counted(piece);
             return Task.CompletedTask;
+        }
+
+        // Counted while it really computes: not while it waits for its thread or for footage.
+        private void Counted(Action piece)
+        {
+            owner.Computing?.Enter();
+            try
+            {
+                piece();
+            }
+            finally
+            {
+                owner.Computing?.Exit();
+            }
         }
 
         private void InModels(TimeSpan spent)
@@ -973,6 +990,7 @@ public sealed class Tier2Executor
             try
             {
                 findings = _models!.Run(new Tier2Frame(frame, area, subMoment) { Settings = _settings, Target = target, Label = job.Label, Scene = IsScene(job) }, cancellation);
+                lease.ModelRan(owner._time.GetElapsedTime(started));
             }
             catch (OperationCanceledException)
             {

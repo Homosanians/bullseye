@@ -194,9 +194,26 @@ message AiStatusReply {
   repeated ModelInfo models = 11;    // the registry (D2)
   repeated CodecSupport hardware_decode = 12;  // what the driver decodes on VA-API, probed once at start; empty when not measured (no FFmpeg)
   optional double process_cpu_percent = 13;    // the AI host process, percent of the whole machine; unset until two readings
-  WorkerInfo worker = 50;            // 1f D17: what this worker has, probed once at start; unset from an older AI host (one CPU worker)
+  DetectorFrames detector_frames = 14;         // what each live frame took; unset from an older AI host and without a runtime
+  WorkerInfo worker = 50;           // 1f D17: what this worker has, probed once at start; unset from an older AI host (one CPU worker)
   repeated ModuleStatus modules = 51;  // 1f: per module this worker runs; empty until the tier-2 executor (1f Task 7)
   repeated SentModel sent_models = 52; // 1d Task 18b: the models of the library this AI host keeps; empty from an older one
+}
+// Durations as running totals since the counting started: the non-empty buckets of the layout both hosts share (Bullseye.Diagnostics.
+// TimeHistogram), each bucket's number at the same place as its count, and all the time counted. Unset: nothing counted, or not measured here.
+message TimeCounts {
+  repeated uint32 buckets = 1;
+  repeated uint64 counts = 2;
+  int64 sum_us = 3;
+}
+// The live frames the detector analysed since the AI host started (start_id), all cameras; replays and second looks are left out.
+message DetectorFrames {
+  TimeCounts wall = 1;               // the wall time of each detector call
+  TimeCounts thread_cpu = 2;         // the inference thread's CPU time in it; unset where the system has no such clock
+  TimeCounts run_queue_wait = 3;     // the time in it the thread was ready and waited for a CPU; unset likewise
+  // How many tier-2 jobs were computing as each frame started: frames with 0, 1, 2, and 3 or more; and those jobs added up over the frames.
+  repeated int64 frames_by_computing_jobs = 4;
+  int64 computing_jobs_sum = 5;
 }
 // The worker a module is placed on (1f D17): the AI host's machine, local or remote (deployment shape b).
 message WorkerInfo {
@@ -231,6 +248,7 @@ message ModuleStatus {
   double accelerator_seconds_total = 12;
   double job_ms_p50 = 13;            // whole-job wall time over the module's last 128 jobs that ran; 0 before the first
   double job_ms_p95 = 14;            // 0 below 5 jobs
+  TimeCounts model_run = 15;         // the wall time of each run of the module's models on a frame
 }
 // One tier-2 job (1f D5): an object of ours, one module, a window of the recording.
 message Tier2Job {
@@ -400,6 +418,10 @@ message CameraAnalysisStatus {
   int64 rate_skipped_frames_total = 15;
   double decode_ms_total = 16;
   double inference_ms_total = 17;
+  // Between analysed frames of one wake, by the frames' own times: what the tracker sees. A running total; lower after a restart.
+  TimeCounts frame_gap = 18;
+  // Server-motion wakes of a camera that keeps a lookback: what lookback_frames_total is divided by. A running total likewise.
+  int64 motion_wakes_total = 19;
 }
 
 // Analysis replay (RunReplay). The control host builds the request: the camera's settings as live gets them, the read grant, the

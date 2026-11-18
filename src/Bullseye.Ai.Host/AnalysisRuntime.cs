@@ -82,10 +82,11 @@ public sealed class AnalysisRuntime : IDisposable
     /// <param name="gpu">The GPU's figures for the status; null to report them unavailable.</param>
     /// <param name="hardwareDecode">What the codec probe found (<see cref="HardwareCodecs"/>); null, or not found yet, reports no codecs.</param>
     /// <param name="cpu">Reads this process's CPU for the status; null to leave it out.</param>
+    /// <param name="computingJobs">The tier-2 jobs computing now, counted at each live frame's start; none without it.</param>
     public AnalysisRuntime(
         IFeedSource feed, Func<string, HardwareDecode, IDecoder>? decoders, string? decoderProblem, Func<BestFrameEncoder?> encoders, IDetectorFactory factory,
         ResultQueue results, string startId, DecoderMetrics decoderMetrics, DetectorMetrics? detectorMetrics, TimeProvider time, ILogger logger, Meter? meter = null,
-        GpuFigures? gpu = null, HardwareCodecs? hardwareDecode = null, CpuMeter? cpu = null)
+        GpuFigures? gpu = null, HardwareCodecs? hardwareDecode = null, CpuMeter? cpu = null, ComputingJobs? computingJobs = null)
     {
         ArgumentNullException.ThrowIfNull(feed);
         ArgumentNullException.ThrowIfNull(encoders);
@@ -105,7 +106,7 @@ public sealed class AnalysisRuntime : IDisposable
         _decoderMetrics = decoderMetrics;
         _time = time;
         _logger = logger;
-        _worker = new InferenceWorker(factory, detectorMetrics, time, logger);
+        _worker = new InferenceWorker(factory, detectorMetrics, time, logger, computingJobs, LinuxThreadClock.TryOpen);
         _gpu = gpu;
         _hardwareDecode = hardwareDecode;
         _cpu = cpu;
@@ -334,6 +335,7 @@ public sealed class AnalysisRuntime : IDisposable
             ModelLoaded = worker.Loaded,
             ModelLoadMs = worker.LoadMs,
             StartId = StartId,
+            DetectorFrames = _worker.Frames.ToWire(),
         };
         GpuReading gpu = _gpu?.Read() ?? new GpuReading(GpuFigures.Unavailable, -1);
         reply.GpuBusy = gpu.Busy;

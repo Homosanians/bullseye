@@ -54,6 +54,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
 
     // The camera's thread, then the disposing one once that thread has ended.
     private readonly ShedCoalescer _skipped = new();
+    private readonly FrameGapMeter _frameGaps = new();
     private DateTimeOffset? _awayAt;
     private volatile bool _recheckSkipped;
 
@@ -281,6 +282,8 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
                 RateSkippedFramesTotal = Interlocked.Read(ref _rateSkipped),
                 DecodeMsTotal = _decoding.DecodeMsTotal,
                 InferenceMsTotal = _inferenceMsTotal,
+                FrameGap = DetectorFrameStats.ToWire(_frameGaps.Histogram),
+                MotionWakesTotal = _driver.Pipeline.MotionWakes,
                 Feed = _decoding.Failed ? "decoder failed" : _decoding.LastDecoderError is { } error ? _feedState + "; last decode error: " + error : _feedState,
                 Motion = _motion,
                 PtzAway = _ptzAway,
@@ -390,15 +393,16 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
 
         // Server motion woke the detector at this frame: the frames before it go first, oldest first (detection.motion_lookback_seconds).
         IReadOnlyList<DecodedFrame> lookback = _driver.Lookback;
+        long wake = _driver.Pipeline.Awake ? _driver.Pipeline.Wakes : 0;
         for (int i = 0; i < lookback.Count; i++)
         {
-            _slot.OfferLookback(lookback[i], verdict.Priority, _order());
+            _slot.OfferLookback(lookback[i], verdict.Priority, _order(), wake);
         }
 
         DateTimeOffset? shedAt = null;
         if (verdict.Due)
         {
-            _slot.Offer(frame, verdict.Priority, _order(), out shedAt);
+            _slot.Offer(frame, verdict.Priority, _order(), out shedAt, wake);
         }
         else if (verdict.RateCapped)
         {
@@ -511,6 +515,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
     {
         Drain();
         _driver.EndAll();
+        _driver.FeedEnded();
         lock (_gate)
         {
             _feedState = "ended: " + reason;
@@ -539,6 +544,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
             if (item is SlotFrame frame)
             {
                 _driver.OnDetections(frame.Frame, frame.Detections, frame.Model);
+                _frameGaps.Note(frame.Wake, frame.Frame.At);
                 lock (_gate)
                 {
                     _inferenceMs = _inferenceMs <= 0 ? frame.Elapsed.TotalMilliseconds : _inferenceMs + ((frame.Elapsed.TotalMilliseconds - _inferenceMs) / 16);

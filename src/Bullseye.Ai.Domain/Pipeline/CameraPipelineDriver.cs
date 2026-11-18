@@ -81,6 +81,7 @@ public sealed class CameraPipelineDriver
         }
 
         _paused = true;
+        Pipeline.AnalysisStopped();
         return null;
     }
 
@@ -111,6 +112,9 @@ public sealed class CameraPipelineDriver
 
     /// <summary>Ends every live track now (the feed ended, the camera stopped, a model switch).</summary>
     public void EndAll() => Pipeline.EndAll();
+
+    /// <summary>The camera's feed ended: the time until frames come again is no part of a wake.</summary>
+    public void FeedEnded() => Pipeline.AnalysisStopped();
 
     public void Apply(DriverCommand command)
     {

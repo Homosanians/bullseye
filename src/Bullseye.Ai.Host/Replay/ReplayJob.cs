@@ -56,6 +56,7 @@ public sealed class ReplayJob : IDisposable
     private readonly IPipelineSink? _sink;
     private readonly DetectionPriority _priority;
     private readonly Action? _onDecodingThread;
+    private readonly ComputingJobs? _computing;
     private readonly DateTimeOffset _prerollFrom;
     private readonly DateTimeOffset _from;
     private readonly DateTimeOffset _to;
@@ -84,10 +85,11 @@ public sealed class ReplayJob : IDisposable
     /// <param name="sink">Takes the pipeline's results in place of the replay's own sink, which keeps nothing (a second look at skipped frames keeps its tracks).</param>
     /// <param name="priority">Where its frames wait at the worker: below every live camera.</param>
     /// <param name="onDecodingThread">Run once, on the decoding thread, before its first unit.</param>
+    /// <param name="computing">Counts its decoding and its own work on each frame as a tier-2 job computing, never its waits: for a second look, which is such a job.</param>
     public ReplayJob(
         ReplayRequest request, CameraSettings settings, IRecordedReader reader, IDecoder decoder, InferenceWorker worker, int width, RecordedRole role,
         TimeProvider time, ILogger logger, IPipelineSink? watch = null, IPipelineSink? sink = null, DetectionPriority priority = DetectionPriority.Replay,
-        Action? onDecodingThread = null)
+        Action? onDecodingThread = null, ComputingJobs? computing = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(settings);
@@ -110,6 +112,7 @@ public sealed class ReplayJob : IDisposable
         _sink = sink;
         _priority = priority;
         _onDecodingThread = onDecodingThread;
+        _computing = computing;
         _prerollFrom = DateTimeOffset.FromUnixTimeMilliseconds(request.PrerollFromUnixMs);
         _from = DateTimeOffset.FromUnixTimeMilliseconds(request.FromUnixMs);
         _to = DateTimeOffset.FromUnixTimeMilliseconds(request.ToUnixMs);
@@ -138,7 +141,7 @@ public sealed class ReplayJob : IDisposable
         _feed = new RecordedFeed(_reader, window, buffer, _recorder, _to, stop.Token);
         _ = _feed.Completed.ContinueWith(_ => _batches.Writer.TryComplete(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         _slot = new ReplaySlot(_request.Camera.CameraId, _worker, _priority);
-        _decoding = new CameraDecoding(_feed, _decoder, _width, metrics: null, _time, _logger, OnFrame, OnEnded, initialFormat: null, DecodeFrom, buffer, ThreadPriority.Lowest);
+        _decoding = new CameraDecoding(_feed, _decoder, _width, metrics: null, _time, _logger, OnFrame, OnEnded, initialFormat: null, DecodeFrom, buffer, ThreadPriority.Lowest, _computing);
         Exception? writeFailed = null;
         long reached = _from.ToUnixTimeMilliseconds();
         try
@@ -302,6 +305,7 @@ public sealed class ReplayJob : IDisposable
             return;
         }
 
+        _computing?.Enter();
         try
         {
             _frameSize ??= (frame.Width, frame.Height);
@@ -340,13 +344,27 @@ public sealed class ReplayJob : IDisposable
         {
             Failed(error);
         }
+        finally
+        {
+            _computing?.Exit();
+        }
     }
 
-    // The decoding thread: a frame's detections, waited for. On main_full the frame goes whole and in tiles (Q1), merged.
-    private (IReadOnlyList<Detection> Found, DetectorIdentity Model) Detect(DecodedFrame frame, CancellationToken stop) =>
-        (_tiles is null
-            ? _slot!.DetectAsync(frame, stop)
-            : _tiles.DetectAsync(frame, tile => _slot!.DetectAsync(tile, stop), Nms.DefaultIoU)).GetAwaiter().GetResult();
+    // The decoding thread: a frame's detections, waited for. On main_full the frame goes whole and in tiles (Q1), merged. The wait is no computing of the job's.
+    private (IReadOnlyList<Detection> Found, DetectorIdentity Model) Detect(DecodedFrame frame, CancellationToken stop)
+    {
+        _computing?.Exit();
+        try
+        {
+            return (_tiles is null
+                ? _slot!.DetectAsync(frame, stop)
+                : _tiles.DetectAsync(frame, tile => _slot!.DetectAsync(tile, stop), Nms.DefaultIoU)).GetAwaiter().GetResult();
+        }
+        finally
+        {
+            _computing?.Enter();
+        }
+    }
 
     // A fault in the pipeline or the driver, not in the footage: said as such, never as the decoder's.
     private void Failed(Exception error)

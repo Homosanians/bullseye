@@ -39,6 +39,9 @@ internal sealed class FakeDetectorFactory : IDetectorFactory
     /// <summary>When set, every detection waits until it is set again: the worker stays on one frame.</summary>
     public ManualResetEventSlim? DetectGate { get; set; }
 
+    /// <summary>When set, runs inside every detection: a test's clock moves by what the frame took.</summary>
+    public Action? OnDetect { get; set; }
+
     public List<FakeDetector> Built { get; } = [];
 
     public IReadOnlyList<string> RefusedDevices => [];
@@ -68,7 +71,7 @@ internal sealed class FakeDetectorFactory : IDetectorFactory
                 throw new DetectorLoadException($"No device could load {modelName}.");
             }
 
-            var detector = new FakeDetector(entry) { Gate = DetectGate };
+            var detector = new FakeDetector(entry) { Gate = DetectGate, OnDetect = OnDetect };
             Built.Add(detector);
             return detector;
         }
@@ -111,6 +114,9 @@ internal sealed class FakeDetector(ModelEntry entry) : IDetector
     /// <summary>When set, each call waits for it.</summary>
     public ManualResetEventSlim? Gate { get; init; }
 
+    /// <summary>Runs inside each call.</summary>
+    public Action? OnDetect { get; init; }
+
     /// <summary>The time of each frame the detector was called with.</summary>
     public List<DateTimeOffset> Seen { get; } = [];
 
@@ -121,6 +127,7 @@ internal sealed class FakeDetector(ModelEntry entry) : IDetector
     {
         ObjectDisposedException.ThrowIf(Disposed, this);
         Gate?.Wait();
+        OnDetect?.Invoke();
         lock (Seen)
         {
             Seen.Add(frame.At);

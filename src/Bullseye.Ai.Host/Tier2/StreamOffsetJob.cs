@@ -36,7 +36,7 @@ public static class StreamOffsetJob
 
     /// <summary>The job's state, reason and reading; throws what the reads and the decoder throw, for the executor to name.</summary>
     public static async Task<(string State, string Reason, StreamOffsetReading? Reading)> MeasureAsync(
-        Tier2Job job, IRecordedReader reader, Func<string, IDecoder> decoders, string hwDecode, TimeProvider time, CancellationToken cancellation)
+        Tier2Job job, IRecordedReader reader, Func<string, IDecoder> decoders, string hwDecode, TimeProvider time, CancellationToken cancellation, ComputingJobs? computing = null)
     {
         ArgumentNullException.ThrowIfNull(job);
         ArgumentNullException.ThrowIfNull(reader);
@@ -47,7 +47,7 @@ public static class StreamOffsetJob
         string? grant = job.ReadGrant.Length > 0 ? job.ReadGrant : null;
 
         IReadOnlyList<(RecordedRole Role, DateTimeOffset From, DateTimeOffset To)> reads = Reads(from, to);
-        Changes sub = await ChangesAsync(Window(job.CameraId, reads[0].From, reads[0].To, grant, reads[0].Role, time), reader, decoders, hwDecode, cancellation).ConfigureAwait(false);
+        Changes sub = await ChangesAsync(Window(job.CameraId, reads[0].From, reads[0].To, grant, reads[0].Role, time), reader, decoders, hwDecode, computing, cancellation).ConfigureAwait(false);
         if (sub.Refusal() is { } refused)
         {
             return (Tier2States.Refused, refused, null);
@@ -59,7 +59,7 @@ public static class StreamOffsetJob
         }
 
         Changes main = await ChangesAsync(
-            Window(job.CameraId, reads[1].From, reads[1].To, grant, reads[1].Role, time), reader, decoders, hwDecode, cancellation)
+            Window(job.CameraId, reads[1].From, reads[1].To, grant, reads[1].Role, time), reader, decoders, hwDecode, computing, cancellation)
             .ConfigureAwait(false);
         if (main.Refusal() is { } mainRefused)
         {
@@ -95,7 +95,8 @@ public static class StreamOffsetJob
         return new RecordedWindow(camera, from, to, wait, grant, stream);
     }
 
-    private static async Task<Changes> ChangesAsync(RecordedWindow window, IRecordedReader reader, Func<string, IDecoder> decoders, string hwDecode, CancellationToken cancellation)
+    private static async Task<Changes> ChangesAsync(
+        RecordedWindow window, IRecordedReader reader, Func<string, IDecoder> decoders, string hwDecode, ComputingJobs? computing, CancellationToken cancellation)
     {
         var samples = new List<ChangeSample>();
         int frames = 0;
@@ -110,47 +111,56 @@ public static class StreamOffsetJob
         {
             await foreach (RecordedPart part in reader.ReadAsync(window, cancellation).ConfigureAwait(false))
             {
-                if (part.Format is { } format)
+                // Each part is worked through here, between the reads, which are waits.
+                computing?.Enter();
+                try
                 {
-                    decoder ??= decoders(hwDecode);
-                    decoder.Open(format, DecodeWidth);
-                    previousPlane = null;
+                    if (part.Format is { } format)
+                    {
+                        decoder ??= decoders(hwDecode);
+                        decoder.Open(format, DecodeWidth);
+                        previousPlane = null;
+                    }
+
+                    foreach (EncodedUnit unit in part.Units)
+                    {
+                        cancellation.ThrowIfCancellationRequested();
+                        if (unit.Keyframe)
+                        {
+                            keyframes.Add(unit.At);
+                        }
+
+                        if (decoder?.Decode(unit) is not { } frame)
+                        {
+                            continue;
+                        }
+
+                        frames++;
+
+                        // The frame is valid until the next decode: its grey plane is copied, two buffers taking turns.
+                        int size = frame.Grey.Width * frame.Grey.Height;
+                        if (current.Length < size)
+                        {
+                            current = new byte[size];
+                        }
+
+                        frame.Grey.Pixels.Span[..size].CopyTo(current);
+                        var plane = new GreyPlane(frame.Grey.Width, frame.Grey.Height, current.AsMemory(0, size));
+                        bool keyframe = keyframes.Remove(frame.At);
+                        if (previousPlane is { } before && StreamOffset.Change(previousAt, before, frame.At, plane, previousKeyframe || keyframe) is { } change)
+                        {
+                            samples.Add(change);
+                        }
+
+                        previousPlane = plane;
+                        previousAt = frame.At;
+                        previousKeyframe = keyframe;
+                        (previous, current) = (current, previous);
+                    }
                 }
-
-                foreach (EncodedUnit unit in part.Units)
+                finally
                 {
-                    cancellation.ThrowIfCancellationRequested();
-                    if (unit.Keyframe)
-                    {
-                        keyframes.Add(unit.At);
-                    }
-
-                    if (decoder?.Decode(unit) is not { } frame)
-                    {
-                        continue;
-                    }
-
-                    frames++;
-
-                    // The frame is valid until the next decode: its grey plane is copied, two buffers taking turns.
-                    int size = frame.Grey.Width * frame.Grey.Height;
-                    if (current.Length < size)
-                    {
-                        current = new byte[size];
-                    }
-
-                    frame.Grey.Pixels.Span[..size].CopyTo(current);
-                    var plane = new GreyPlane(frame.Grey.Width, frame.Grey.Height, current.AsMemory(0, size));
-                    bool keyframe = keyframes.Remove(frame.At);
-                    if (previousPlane is { } before && StreamOffset.Change(previousAt, before, frame.At, plane, previousKeyframe || keyframe) is { } change)
-                    {
-                        samples.Add(change);
-                    }
-
-                    previousPlane = plane;
-                    previousAt = frame.At;
-                    previousKeyframe = keyframe;
-                    (previous, current) = (current, previous);
+                    computing?.Exit();
                 }
 
                 if (part.End)

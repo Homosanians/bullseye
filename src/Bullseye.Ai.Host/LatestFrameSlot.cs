@@ -65,7 +65,8 @@ public sealed class LatestFrameSlot
     /// waiting frame, behind the lookback frames already queued. The camera's thread offers them oldest first, before the frame
     /// that woke the detector. It is the ring's until it comes back (<see cref="TryTakeLentReturn"/>).
     /// </summary>
-    public void OfferLookback(DecodedFrame frame, DetectionPriority priority, long order)
+    /// <param name="wake">The wake it goes to the detector for (<see cref="SlotFrame.Wake"/>).</param>
+    public void OfferLookback(DecodedFrame frame, DetectionPriority priority, long order, long wake = 0)
     {
         ArgumentNullException.ThrowIfNull(frame);
         lock (_gate)
@@ -75,7 +76,7 @@ public sealed class LatestFrameSlot
                 holder = new SlotFrame();
             }
 
-            holder.Lend(frame, priority, order);
+            holder.Lend(frame, priority, order, wake);
             _lane.Enqueue(holder);
             _lookbacks++;
         }
@@ -99,7 +100,8 @@ public sealed class LatestFrameSlot
 
     /// <inheritdoc cref="Offer(DecodedFrame, DetectionPriority, long)"/>
     /// <param name="shedAt">The time of the frame that was replaced; null when none was.</param>
-    public bool Offer(DecodedFrame frame, DetectionPriority priority, long order, out DateTimeOffset? shedAt)
+    /// <param name="wake">The wake the camera is in (<see cref="SlotFrame.Wake"/>); 0 when it is asleep.</param>
+    public bool Offer(DecodedFrame frame, DetectionPriority priority, long order, out DateTimeOffset? shedAt, long wake = 0)
     {
         ArgumentNullException.ThrowIfNull(frame);
         SlotFrame buffer;
@@ -113,7 +115,7 @@ public sealed class LatestFrameSlot
         }
 
         // The copy is outside the lock, so the worker never waits on it.
-        buffer.CopyFrom(frame, priority, order);
+        buffer.CopyFrom(frame, priority, order, wake);
         Interlocked.Increment(ref _copies);
         SlotFrame? replaced;
         lock (_gate)
@@ -196,6 +198,9 @@ public sealed class SlotFrame
 
     public long Order { get; private set; }
 
+    /// <summary>Which of the camera's wakes the frame was offered in; 0 when it was asleep. Its detections come back later, when the camera may be in another.</summary>
+    public long Wake { get; private set; }
+
     /// <summary>What the worker found on the copy, and with which model, once it has run.</summary>
     public IReadOnlyList<Detection> Detections { get; private set; } = [];
 
@@ -213,11 +218,12 @@ public sealed class SlotFrame
         Lent = false;
     }
 
-    internal void Lend(DecodedFrame frame, DetectionPriority priority, long order)
+    internal void Lend(DecodedFrame frame, DetectionPriority priority, long order, long wake = 0)
     {
         Frame = frame;
         Priority = priority;
         Order = order;
+        Wake = wake;
         Lent = true;
     }
 
@@ -228,8 +234,9 @@ public sealed class SlotFrame
         Elapsed = elapsed;
     }
 
-    internal void CopyFrom(DecodedFrame frame, DetectionPriority priority, long order)
+    internal void CopyFrom(DecodedFrame frame, DetectionPriority priority, long order, long wake = 0)
     {
+        Wake = wake;
         ReadOnlySpan<byte> bgr = frame.Bgr.Span[..(frame.Width * frame.Height * 3)];
         GreyPlane grey = frame.Grey;
         ReadOnlySpan<byte> pixels = grey.Pixels.Span[..Math.Min(grey.Pixels.Length, grey.Width * grey.Height)];

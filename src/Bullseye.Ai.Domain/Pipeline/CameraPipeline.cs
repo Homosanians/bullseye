@@ -111,6 +111,11 @@ public sealed class CameraPipeline
     private DateTimeOffset? _lastKeptAt;
     private bool _awake;
     private DateTimeOffset _awakeSince;
+    private long _wakes;
+    private long _motionWakes;
+
+    // Whether the analysis of the wake counted last still runs. Apart from _awake, which decides the lookback and stays as it was over a pause.
+    private bool _wakeOpen;
     private readonly List<DecodedFrame> _lookback = [];
 
     // Rings replaced by new settings with frames still lent: each is dropped once its last frame is back.
@@ -147,6 +152,18 @@ public sealed class CameraPipeline
 
     /// <summary>Server motion over the wake sensitivity is active now: it wakes the detector.</summary>
     public bool MotionActive => _motion?.Active ?? false;
+
+    /// <summary>Tier 0 was active at the last frame and the analysis has not stopped since: the detector runs at the camera's rate.</summary>
+    public bool Awake => _wakeOpen;
+
+    /// <summary>Stretches of awake analysis since the start: tier 0 became active, or came back after the analysis stopped (<see cref="AnalysisStopped"/>).</summary>
+    public long Wakes => _wakes;
+
+    /// <summary>No frames come for now (decoding paused, the feed ended): the next awake frame starts a new stretch. Changes nothing the pipeline decides.</summary>
+    public void AnalysisStopped() => _wakeOpen = false;
+
+    /// <summary>Those wakes that came from server motion with a lookback kept: the ones that send lookback frames. Read from any thread; it may lag a frame.</summary>
+    public long MotionWakes => Volatile.Read(ref _motionWakes);
 
     /// <summary>The motion detector, once the first frame has made it; null before, or with the camera's own motion.</summary>
     internal MotionDetector? Motion => _motion;
@@ -437,6 +454,7 @@ public sealed class CameraPipeline
 
         _lastKeptAt = null;
         _awake = false;
+        _wakeOpen = false;
     }
 
     private void Run(IFrameProcessor stage, in AnalysisFrame frame)
@@ -520,6 +538,12 @@ public sealed class CameraPipeline
         // 1k D3: a followed camera runs at its rate whatever motion says. The trace names no cause of its own (a replay never follows).
         bool tierZero = _settings.Always || MotionActive || at < _triggerUntil || _ptz is { IsPtz: true, Moving: true } || _follow is not null;
         bool woke = tierZero && !_awake;
+        if (tierZero && !_wakeOpen)
+        {
+            _wakes++;
+        }
+
+        _wakeOpen = tierZero;
         if (woke)
         {
             _awakeSince = at;
@@ -533,6 +557,7 @@ public sealed class CameraPipeline
         _awake = tierZero;
         if (woke && _ring is not null && TierZeroCause(at) == GateCause.Motion)
         {
+            Volatile.Write(ref _motionWakes, _motionWakes + 1);
             LendLookback(at);
         }
 

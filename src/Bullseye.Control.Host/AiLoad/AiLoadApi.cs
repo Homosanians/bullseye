@@ -4,8 +4,21 @@ using Bullseye.Control.Host.Store;
 
 namespace Bullseye.Control.Host.AiLoad;
 
-/// <summary>One camera's share of the detector's work now, by its name as the Devices page shows it. Null: not measured yet.</summary>
-public sealed record AiLoadCameraModel(string Id, string Name, double? AnalysedPerSecond, double? SkippedBusyPerMinute, double? SkippedRatePerMinute);
+/// <summary>
+/// One camera's share of the detector's work now, by its name as the Devices page shows it; since the last sample, the gaps in ms between its
+/// analysed frames while awake (the longest to within its histogram bucket) and the lookback frames sent for each motion wake. Null: not measured
+/// yet, or nothing of that kind since the last sample.
+/// </summary>
+public sealed record AiLoadCameraModel(
+    string Id,
+    string Name,
+    double? AnalysedPerSecond,
+    double? SkippedBusyPerMinute,
+    double? SkippedRatePerMinute,
+    double? FrameGapMsP50,
+    double? FrameGapMsP95,
+    double? FrameGapMsMax,
+    double? LookbackFramesPerWake);
 
 /// <summary>One of a module's own figures: <paramref name="Label"/> is a key of the module's text catalog (its namespace is the module id).</summary>
 public sealed record AiLoadFigureModel(string Id, string Label, string Unit, string Kind, double? Value);
@@ -14,7 +27,7 @@ public sealed record AiLoadFigureModel(string Id, string Label, string Unit, str
 /// One row of the AI load: the detector or a module. <paramref name="State"/>: <c>active</c>, <c>loaded</c>, <c>idle</c>, <c>failed</c>,
 /// <c>stuck</c>, or null while the AI host is away. CPU and accelerator in seconds of work a minute; <paramref name="RatePerSecond"/> in
 /// <paramref name="RateUnit"/> (<c>frames</c> or <c>jobs</c>) a second; skipped (the detector's frames, busy and rate cap) and errors a
-/// minute; job times in ms (the detector's is its mean time a frame). <paramref name="OverUsual"/>: its load of the last 10 minutes is
+/// minute; job times in ms (the detector's are the median and the 95th percentile of its frames since the last sample, all cameras). <paramref name="OverUsual"/>: its load of the last 10 minutes is
 /// far over its usual. <paramref name="Spark"/> is its CPU and accelerator load over the last 24 h, a point every
 /// <paramref name="SparkStepMs"/> from <paramref name="SparkStartUnixMs"/>. Null: not measured yet.
 /// </summary>
@@ -58,7 +71,10 @@ public static class AiLoadApi
 {
     /// <summary>The series a row may have, besides its own figures.</summary>
     public static readonly IReadOnlyList<string> Metrics =
-        ["load", "cpu", "accelerator", "memory", "rate", "skipped", "skipped_busy", "skipped_rate", "errors", "queue", "p50", "p95", "restarts"];
+    [
+        "load", "cpu", "accelerator", "memory", "rate", "skipped", "skipped_busy", "skipped_rate", "errors", "queue", "p50", "p95", "restarts",
+        .. AiLoadFrameWindow.DetectorMetrics.Except(["p50", "p95"]), .. AiLoadFrameWindow.ModuleMetrics,
+    ];
 
     public static void Map(RouteGroupBuilder api)
     {
@@ -131,7 +147,8 @@ public static class AiLoadApi
                 [.. source.Figures.Select(figure => new AiLoadFigureModel(figure.Id, figure.Label, figure.Unit, figure.Kind, figure.Value))],
                 [
                     .. source.Cameras.Where(camera => cameraNames.ContainsKey(camera.Id)).Select(camera => new AiLoadCameraModel(
-                        camera.Id, cameraNames[camera.Id], camera.AnalysedPerSecond, camera.SkippedBusyPerMinute, camera.SkippedRatePerMinute)),
+                        camera.Id, cameraNames[camera.Id], camera.AnalysedPerSecond, camera.SkippedBusyPerMinute, camera.SkippedRatePerMinute,
+                        camera.FrameGapMsP50, camera.FrameGapMsP95, camera.FrameGapMsMax, camera.LookbackFramesPerWake)),
                 ]));
         }
 

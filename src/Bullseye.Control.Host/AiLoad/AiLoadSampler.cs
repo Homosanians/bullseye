@@ -50,6 +50,7 @@ public sealed class AiLoadSampler(
 
     private readonly AiLoadBuilder _builder = new();
     private readonly Dictionary<string, (double Sum, int Count)> _minute = new(StringComparer.Ordinal);
+    private readonly AiLoadFrameWindow _minuteFrames = new();
     private long _openMinute = -1;
     private SystemFactsReading? _lastReading;
     private readonly HashSet<string> _over = new(StringComparer.Ordinal);
@@ -188,7 +189,10 @@ public sealed class AiLoadSampler(
         return troubles;
     }
 
-    /// <summary>Adds a sample to its minute; a sample of a later minute closes the open one into the ring as each series' mean.</summary>
+    /// <summary>
+    /// Adds a sample to its minute; a sample of a later minute closes the open one into the ring as each series' mean. The per-frame series are
+    /// not means of the samples: theirs are worked out from all the minute's frames together, whatever each sample held.
+    /// </summary>
     private void Add(long unixMs, Dictionary<string, double?> values)
     {
         long minute = unixMs / AiLoadRing.StepMs;
@@ -200,10 +204,13 @@ public sealed class AiLoadSampler(
                 means[key] = count > 0 ? sum / count : null;
             }
 
+            _minuteFrames.WriteTo(means);
             ring.Record(_openMinute * AiLoadRing.StepMs, means);
             _minute.Clear();
+            _minuteFrames.Clear();
         }
 
+        _minuteFrames.Add(_builder.LastWindow);
         _openMinute = minute;
         foreach ((string key, double? value) in values)
         {

@@ -2170,7 +2170,11 @@ const isAiLoadCamera = (value: unknown) =>
   isString(value.name) &&
   isNullable(isNumber)(value.analysedPerSecond) &&
   isNullable(isNumber)(value.skippedBusyPerMinute) &&
-  isNullable(isNumber)(value.skippedRatePerMinute);
+  isNullable(isNumber)(value.skippedRatePerMinute) &&
+  isNullable(isNumber)(value.frameGapMsP50) &&
+  isNullable(isNumber)(value.frameGapMsP95) &&
+  isNullable(isNumber)(value.frameGapMsMax) &&
+  isNullable(isNumber)(value.lookbackFramesPerWake);
 
 const isAiLoadFigure = (value: unknown) =>
   isRecord(value) &&
