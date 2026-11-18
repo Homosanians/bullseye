@@ -5,6 +5,7 @@ import { EventDetails } from './EventDetails';
 import type { ZoneClock } from '../zoneClock';
 
 vi.mock('../../modules/ModuleSearchFilters', () => ({
+  HitActions: () => null,
   HitRead: () => null,
   useModuleOwns: () => false,
 }));

@@ -28,6 +28,8 @@ import {
   type SmartSearchItem,
   type SmartSearchNotSearched,
   type SmartSearchReason,
+  type SmartSearchReasonWord,
+  type SmartSearchRequest,
   type SmartSearchSceneTrigger,
   type SmartSearchTextNotRead,
   type SmartSearchVocabularyEntry,
@@ -77,6 +79,10 @@ const BANDS = { good: 0.24, strong: 0.3 };
 const STRONG_CONFIDENCE = 0.8;
 const MIN_CONFIDENCE = 0.5;
 const MODEL = { image: 'image_embed-demo', version: '1' };
+/** The made-up model's image bands: least, how far under the best, and the words' scores. */
+const IMAGE_BANDS = { least: 0.875, margin: 0.05, good: 0.9, strong: 0.94 };
+/** The longest object id the box takes. */
+const OBJECT_ID_MAX = 64;
 
 const ok = <Body>(body: Body): Answer<Body> => ({ kind: 'ok', status: 200, body });
 const problem = (status: number, title: string, extra: Partial<ProblemDetails> = {}) =>
@@ -96,8 +102,12 @@ interface StoredObject {
   fromMs: number;
   toMs: number;
   attributes: { attribute: string; value: string; confidence: number }[];
-  /** The made-up words a sentence is scored against. */
+  /** The made-up words a sentence is scored against, and an example compared by. */
   words: string[];
+  /** It has no image vector: nothing can be compared with it. */
+  noVectors?: boolean;
+  /** Found only by an example, so the sentences' seed stays as it was. */
+  exampleOnly?: boolean;
 }
 
 interface StoredScene {
@@ -206,6 +216,51 @@ export function createSmartSearchMock(env: SmartSearchMockEnv): SmartSearchMock 
       ],
       words: ['car', 'vehicle', 'white', 'arriving', 'dune'],
     },
+    {
+      id: 'ss-object-4',
+      eventId: 'ss-event-4',
+      label: 'person',
+      camera: 'gate',
+      fromMs: env.now - 3 * HOUR,
+      toMs: env.now - 3 * HOUR + 20_000,
+      attributes: [],
+      words: [],
+      noVectors: true,
+      exampleOnly: true,
+    },
+    {
+      id: 'ss-object-5',
+      eventId: 'ss-event-5',
+      label: 'person',
+      camera: 'gate',
+      fromMs: env.now - 26 * HOUR,
+      toMs: env.now - 26 * HOUR + 30_000,
+      attributes: [],
+      words: ['person', 'man', 'woman', 'red', 'jacket', 'coat', 'black', 'gate'],
+      exampleOnly: true,
+    },
+    {
+      id: 'ss-object-6',
+      eventId: 'ss-event-6',
+      label: 'person',
+      camera: 'yard',
+      fromMs: env.now - 30 * HOUR,
+      toMs: env.now - 30 * HOUR + 25_000,
+      attributes: [],
+      words: ['person', 'man', 'red', 'coat', 'yard', 'bag'],
+      exampleOnly: true,
+    },
+    {
+      id: 'ss-object-7',
+      eventId: 'ss-event-7',
+      label: 'vehicle',
+      camera: 'dune',
+      fromMs: env.now - 8 * HOUR,
+      toMs: env.now - 8 * HOUR + 20_000,
+      attributes: [],
+      words: ['person', 'man', 'woman', 'red', 'jacket', 'coat', 'walking'],
+      exampleOnly: true,
+    },
   ];
   const seedScenes = (): StoredScene[] => [
     {
@@ -290,7 +345,95 @@ export function createSmartSearchMock(env: SmartSearchMockEnv): SmartSearchMock 
     return { rest: rest.replace(/\s+/g, ' ').trim(), chips: found.map((one) => one.chip) };
   };
 
+  /** A made-up cosine of two objects' pictures: how many of their words they share. */
+  const likeness = (a: StoredObject, b: StoredObject) => {
+    const shared = a.words.filter((word) => b.words.includes(word)).length;
+    const all = new Set([...a.words, ...b.words]).size;
+    return all === 0 ? 0 : Math.round((0.78 + 0.22 * (shared / all)) * 1000) / 1000;
+  };
+  const imageWord = (score: number): SmartSearchReasonWord =>
+    score >= IMAGE_BANDS.strong ? 'strong' : score >= IMAGE_BANDS.good ? 'good' : 'possible';
+
+  /** `similarTo`: the others most like the object, under the same scope as a sentence. */
+  const searchSimilar = (request: SmartSearchRequest, similarTo: string) => {
+    const source = objects.find((one) => one.id === similarTo);
+    if (!source || !env.mayPlayBack(source.camera)) return notFound('The object was not found');
+    const similar = {
+      objectId: source.id,
+      eventId: source.eventId,
+      cameraId: source.camera,
+      from: iso(source.fromMs),
+      to: iso(source.toMs),
+      label: source.label,
+      type: `server_analytics.${source.label}`,
+      notComparable: source.noVectors === true ? ('no_vectors' as const) : null,
+    };
+    const asked = new Set(request.cameras ?? []);
+    const scope = env
+      .cameraIds()
+      .filter((camera) => env.mayPlayBack(camera) && (asked.size === 0 || asked.has(camera)));
+    const on = scope.filter((camera) => env.isOnFor(camera));
+    const fromMs = request.from === undefined ? -Infinity : Date.parse(request.from);
+    const toMs = request.to === undefined ? Infinity : Date.parse(request.to);
+    const types = request.types ?? [];
+    const notSearched: SmartSearchNotSearched[] = scope
+      .filter((camera) => !on.includes(camera))
+      .map((camera) => ({
+        cameraId: camera,
+        from: iso(Number.isFinite(fromMs) ? fromMs : env.now - 30 * 24 * HOUR),
+        to: iso(Number.isFinite(toMs) ? toMs : env.now),
+        why: 'module_off' as const,
+      }));
+    if (source.noVectors === true) {
+      return ok({ items: [], notSearched, textNotRead: null, chips: [], similar });
+    }
+    // Other labels neither answer nor set the best, unless asked for; the floor is read before the
+    // type filter, so a filter only narrows.
+    const scored = objects
+      .filter(
+        (one) =>
+          one.id !== source.id &&
+          one.noVectors !== true &&
+          (request.anyLabel === true || one.label === source.label) &&
+          on.includes(one.camera) &&
+          one.fromMs >= fromMs &&
+          one.fromMs <= toMs,
+      )
+      .map((one) => ({ one, score: likeness(source, one) }))
+      .sort((a, b) => b.score - a.score);
+    const floor = Math.max(IMAGE_BANDS.least, (scored[0]?.score ?? 0) - IMAGE_BANDS.margin);
+    const items: SmartSearchItem[] = scored
+      .filter(
+        ({ one, score }) =>
+          score >= floor &&
+          (types.length === 0 || types.some((type) => type.endsWith(`.${one.label}`))),
+      )
+      .slice(0, request.limit ?? DEFAULT_LIMIT)
+      .map(({ one, score }) => ({
+        kind: 'event',
+        id: one.eventId,
+        cameraId: one.camera,
+        from: iso(one.fromMs),
+        to: iso(one.toMs),
+        score,
+        reasons: [{ kind: 'similar', label: source.id, score, word: imageWord(score) }],
+        label: one.label,
+        type: `server_analytics.${one.label}`,
+        objectId: one.id,
+      }));
+    return ok({ items, notSearched, textNotRead: null, chips: [], similar });
+  };
+
   const search: SmartSearchHandlers['POST smart-search/search'] = (request) => {
+    if (request.similarTo !== undefined) {
+      if (request.similarTo === '' || request.similarTo.length > OBJECT_ID_MAX) {
+        return invalid([{ path: 'similarTo', message: 'Give the id of an object.' }]);
+      }
+      if ((request.text ?? '') !== '' || (request.keep ?? []).length > 0) {
+        return invalid([{ path: 'similarTo', message: 'Ask for a description or an example.' }]);
+      }
+      return searchSimilar(request, request.similarTo);
+    }
     const errors: FieldError[] = [];
     const text = typeof request.text === 'string' ? request.text.trim() : '';
     const limit = request.limit ?? DEFAULT_LIMIT;
@@ -360,7 +503,13 @@ export function createSmartSearchMock(env: SmartSearchMockEnv): SmartSearchMock 
     const askedWords = read ? tokens(rest) : [];
 
     const objectItems: SmartSearchItem[] = objects
-      .filter((one) => on.includes(one.camera) && inSpan(one.fromMs) && typeOk(one.label))
+      .filter(
+        (one) =>
+          one.exampleOnly !== true &&
+          on.includes(one.camera) &&
+          inSpan(one.fromMs) &&
+          typeOk(one.label),
+      )
       .map((one): SmartSearchItem => {
         const reasons: SmartSearchReason[] = [];
         let score: number | undefined;
@@ -460,7 +609,12 @@ export function createSmartSearchMock(env: SmartSearchMockEnv): SmartSearchMock 
         model: attribute.attribute === 'direction' ? 'box_path' : MODEL.image,
         modelVersion: attribute.attribute === 'direction' ? '1' : MODEL.version,
       }));
-      return ok({ attributes, vector: { model: MODEL.image, modelVersion: MODEL.version } });
+      const comparable = one.noVectors !== true;
+      return ok({
+        attributes,
+        vector: comparable ? { model: MODEL.image, modelVersion: MODEL.version } : null,
+        canFindSimilar: comparable,
+      });
     },
 
     'GET smart-search/scenes/{id}': (_request, id) => {

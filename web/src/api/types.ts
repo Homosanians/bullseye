@@ -5389,8 +5389,8 @@ export type SmartSearchReasonWord = (typeof SMART_SEARCH_REASON_WORDS)[number];
 /** What a ranked item is: a tracked object's read event, or a scene. */
 export const SMART_SEARCH_ITEM_KINDS = ['event', 'scene'] as const;
 export type SmartSearchItemKind = (typeof SMART_SEARCH_ITEM_KINDS)[number];
-/** Why a reason matched: an attribute's value, or the sentence. */
-export const SMART_SEARCH_REASON_KINDS = ['attribute', 'describes'] as const;
+/** Why a reason matched: an attribute's value, the sentence, or its likeness to the object searched by. */
+export const SMART_SEARCH_REASON_KINDS = ['attribute', 'describes', 'similar'] as const;
 export type SmartSearchReasonKind = (typeof SMART_SEARCH_REASON_KINDS)[number];
 /**
  * Why a camera's span was not searched: Smart search is off there, the worker that reads it is
@@ -5410,6 +5410,12 @@ export type SmartSearchNotSearchedWhy = (typeof SMART_SEARCH_NOT_SEARCHED)[numbe
  */
 export const SMART_SEARCH_TEXT_NOT_READ = ['worker_away', 'refused'] as const;
 export type SmartSearchTextNotRead = (typeof SMART_SEARCH_TEXT_NOT_READ)[number];
+/**
+ * Why an object cannot be searched by: it has no image vector at all, only vectors of a model no
+ * longer in use, or the model in use has no measured image bands.
+ */
+export const SMART_SEARCH_NOT_COMPARABLE = ['no_vectors', 'other_model', 'not_measured'] as const;
+export type SmartSearchNotComparable = (typeof SMART_SEARCH_NOT_COMPARABLE)[number];
 /** Where a scene came from (D7). */
 export const SMART_SEARCH_SCENE_TRIGGERS = ['interval', 'event', 'motion', 'change'] as const;
 export type SmartSearchSceneTrigger = (typeof SMART_SEARCH_SCENE_TRIGGERS)[number];
@@ -5429,6 +5435,10 @@ export interface SmartSearchRequest {
   limit?: number;
   /** Phrases the user took back from the answer's chips (D16): they stay in the sentence. */
   keep?: string[];
+  /** An object to find others like ("Find similar"), in place of `text`; 404 when it cannot be seen. */
+  similarTo?: string;
+  /** With `similarTo`: also objects of other labels than its own. */
+  anyLabel?: boolean;
 }
 
 /** What a word lifted out of the sentence names (D16). */
@@ -5451,7 +5461,7 @@ export interface SmartSearchChip {
 /** Why an item ranks where it does: the attribute or the sentence, its score and its word ("strong, 0.31"). */
 export interface SmartSearchReason {
   kind: SmartSearchReasonKind;
-  /** `<attribute>:<value>` for an attribute, the sentence for `describes`. */
+  /** `<attribute>:<value>` for an attribute, the sentence for `describes`, the source object's id for `similar`. */
   label: string;
   score: number;
   word: SmartSearchReasonWord;
@@ -5488,6 +5498,19 @@ export interface SmartSearchNotSearched {
   why: SmartSearchNotSearchedWhy;
 }
 
+/** The object a "Find similar" search is by, as its chip says it. */
+export interface SmartSearchSimilar {
+  objectId: string;
+  eventId: string | null;
+  cameraId: string;
+  from: string;
+  to: string;
+  label: string | null;
+  type: string | null;
+  /** Why it cannot be searched by; null when it was. */
+  notComparable: SmartSearchNotComparable | null;
+}
+
 export interface SmartSearchAnswer {
   /** Best first. */
   items: SmartSearchItem[];
@@ -5496,6 +5519,8 @@ export interface SmartSearchAnswer {
   textNotRead: SmartSearchTextNotRead | null;
   /** The words lifted out of the sentence, in its order (add-only, Task 10). */
   chips?: SmartSearchChip[];
+  /** The object searched by, when `similarTo` was asked (add-only). */
+  similar?: SmartSearchSimilar;
 }
 
 export interface SmartSearchAttribute {
@@ -5511,6 +5536,8 @@ export interface SmartSearchAttribute {
 export interface SmartSearchObject {
   attributes: SmartSearchAttribute[];
   vector: { model: string; modelVersion: string } | null;
+  /** Whether it has a vector of the model in use, so "Find similar" can answer (add-only). */
+  canFindSimilar?: boolean;
 }
 
 /** `GET smart-search/scenes/{id}`. */

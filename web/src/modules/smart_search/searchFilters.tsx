@@ -8,12 +8,18 @@ import searchStyles from '../../screens/search/search.module.css';
 import type { ModuleSearch, SearchFilterProps, SearchFiltersModule } from '../searchFilters';
 import styles from './smart_search.module.css';
 
-/** The value with its sentence, or without one when none is asked; a new sentence keeps no phrase. */
+/**
+ * The value with its sentence, or without one when none is asked; a new sentence keeps no phrase,
+ * and takes the place of the object searched by.
+ */
 function withDescribe(value: ModuleSearch, describe: string): ModuleSearch {
   const rest = { ...value };
   delete rest.describe;
   delete rest.keep;
-  return describe === '' ? rest : { ...rest, describe };
+  if (describe === '') return rest;
+  delete rest.similar;
+  delete rest.anyLabel;
+  return { ...rest, describe };
 }
 
 /**
@@ -72,5 +78,5 @@ function Describe({ value, onChange }: SearchFilterProps) {
  * holds them (the filter editor's condition, Task 14). Choosing such a filter ranks its results.
  */
 export const SEARCH_FILTERS: SearchFiltersModule['SEARCH_FILTERS'] = {
-  describes: { Filter: Describe, fields: ['describe', 'keep'] },
+  describes: { Filter: Describe, fields: ['describe', 'keep', 'similar', 'anyLabel'] },
 };

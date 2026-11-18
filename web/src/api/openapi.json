@@ -22163,6 +22163,18 @@
                     "items": {
                       "type": "string"
                     }
+                  },
+                  "similarTo": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
+                  "anyLabel": {
+                    "type": [
+                      "null",
+                      "boolean"
+                    ]
                   }
                 }
               }
@@ -29892,6 +29904,16 @@
             "items": {
               "$ref": "#/components/schemas/SmartSearchChipModel"
             }
+          },
+          "similar": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SmartSearchSimilarModel"
+              }
+            ]
           }
         }
       },
@@ -30083,6 +30105,10 @@
                 "$ref": "#/components/schemas/SmartSearchVectorModel"
               }
             ]
+          },
+          "canFindSimilar": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -30140,6 +30166,59 @@
           },
           "stillUrl": {
             "type": "string"
+          }
+        }
+      },
+      "SmartSearchSimilarModel": {
+        "required": [
+          "objectId",
+          "eventId",
+          "cameraId",
+          "from",
+          "to",
+          "label",
+          "type",
+          "notComparable"
+        ],
+        "type": "object",
+        "properties": {
+          "objectId": {
+            "type": "string"
+          },
+          "eventId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cameraId": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "to": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "label": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "type": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "notComparable": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

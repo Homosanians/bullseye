@@ -212,6 +212,41 @@ function RankedSpecimen() {
   );
 }
 
+function SimilarSpecimen() {
+  return (
+    <DoDont
+      good={{
+        example: (
+          <Cards
+            lines={[
+              'Similar to Person, Gate, Nov 18, 10:00 AM (x)   [All kinds]',
+              'Best matches first',
+              'Gate 09:12:40, Person. Looks similar, strong 0.95',
+              'Yard 08:30:05, Person. Looks similar, good 0.91',
+            ]}
+          />
+        ),
+        why: 'the event searched by is one removable chip, kept in the address; results keep its label until All kinds is pressed; each says how alike in a word and a score on the image scale.',
+      }}
+      bad={{
+        example: (
+          <Cards
+            lines={[
+              'Find similar (on an event with nothing to compare)',
+              'Top colour: red, strong. Find similar (as if it were something read)',
+              'Similar to Person: Dune, Vehicle. Looks similar, good 0.91',
+              'Gate 10:00:00, Person. Looks similar, strong 1.00',
+              'Gate 09:12:40, Person. 95% match',
+              'Yard 08:30:05. Matches your words, strong 0.91',
+            ]}
+          />
+        ),
+        why: 'an action that can only fail, an action among the facts read, another kind of object unasked, the event itself as its own best match, a bare percentage, and the wording of a sentence on a picture comparison.',
+      }}
+    />
+  );
+}
+
 export const SPECIMENS: readonly Specimen[] = [
   {
     id: 'one-event-per-track',
@@ -236,5 +271,11 @@ export const SPECIMENS: readonly Specimen[] = [
     title: 'Ranked results and their reasons',
     rule: "Search (1g Task 13): while a sentence or a filter's attributes are asked, Smart search's results take the list's place: one result per object as its own event, a sentence's best first (\"Best matches first\", no day headings), each with its surest reason as a word and a score beside its press and the others behind an (i). A scene is a result whose kind word says Scene once, then its span; its player says Scene and the span, never a detector's tag. Attributes are matched through a saved filter's conditions, newest first, each still saying its attribute as a word and a score. Words lifted out of the sentence are removable chips; a sentence that could not be read is a warning Callout, and the other filters' results stay newest first, unranked, never a 0. The spans not searched are named under the list in words.",
     draw: () => <RankedSpecimen />,
+  },
+  {
+    id: 'find-similar',
+    title: 'Find similar',
+    rule: "An event's details offer Find similar in their actions (a module's EVENT_ACTION slot, apart from what it read) while its object has a picture vector of the model in use, and never otherwise. It opens the ranked results by that object: one removable chip says what it was, its camera and when, and the address keeps it (similar=). Results keep the object's label; the All kinds chip beside it widens them (anyLabel=1). The object itself is never a result. Each result says Looks similar with a word and a score from the model's image bands, which are not a sentence's. An object that cannot be compared says why in a warning Callout; one that is gone or hidden says it is no longer available.",
+    draw: () => <SimilarSpecimen />,
   },
 ];

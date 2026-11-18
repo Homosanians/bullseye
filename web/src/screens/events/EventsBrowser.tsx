@@ -439,7 +439,8 @@ export function EventsBrowser({
     (conditions.noCameras === true ? 1 : 0) +
     ((conditions.text ?? '') === '' ? 0 : 1) +
     ((conditions.lists ?? []).length === 0 ? 0 : 1) +
-    ((conditions.describe ?? '') === '' ? 0 : 1);
+    ((conditions.describe ?? '') === '' ? 0 : 1) +
+    ((conditions.similar ?? '') === '' ? 0 : 1);
   const clearFilters = () => {
     setConditions({
       ...withoutModules(withoutTimeOfDay(conditions)),
@@ -879,6 +880,12 @@ function ResultsColumns({
     resultsRegion,
   );
   const [opened, setOpened] = useState<EventHit | null>(null);
+  // Another search (a link from the player's own details) shows its results: the phone's sheet goes.
+  const [openedIn, setOpenedIn] = useState(selectionKey);
+  if (openedIn !== selectionKey) {
+    setOpenedIn(selectionKey);
+    setOpened(null);
+  }
 
   // A notice's event: once the results list it, it is selected (or opened) as any result is, its
   // row and its feed actions with it; until then the one read by its id plays. A feed row's id is

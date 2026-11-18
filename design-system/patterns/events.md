@@ -64,6 +64,20 @@ A module's results take the list's place while it asks (`RANKED`, a module's `ra
 
 **Do:** "Person" on the card and "Top colour: red, strong 0.91" under it, its other reasons behind (i). **Don't:** a percentage alone ("91%"); "Exact match"; a weak match called "good" to fill the list; a reason in a code ("upper_color: red"); a middle dot between the word and the score; a score of 0 on a result nobody ranked; "Scene" twice on one card; "Bullseye detections" on a scene.
 
+### Find similar
+
+An event's details offer **Find similar** in their actions, a row of its own under the facts and what was read. It comes through a module's **event action** slot (`EVENT_ACTION`, a module's `eventActions.tsx`, found by file like its filters; the core names no module), whose purpose is what the user can *do* with the event's object; `READ` is only what a module *read* of it. It shows while the object has an image vector of the model in use (`canFindSimilar`) and the module is on, and is hidden otherwise, never disabled.
+
+- **It opens the ranked results by that object** (`similar=<object id>`, so the address restores it; `POST smart-search/search` with `similarTo`). One `Chip` over the results says what it was, its camera and when ("Similar to Person, Gate, Nov 18, 10:00 AM"); removing it ends the search. A sentence typed takes its place. Types and a saved filter only narrow the results. Cameras and time set the scope the best match is read from, so a narrower scope can answer results a wider one held under its floor.
+- **Results keep the object's label.** Other labels neither answer nor set the floor. The `ToggleChip` **All kinds** beside the chip widens the search (`anyLabel=1`), and the address keeps that too.
+- **Each result reads "Looks similar, strong 0.95"**, best first, in the same cards. Picture-to-picture scores have their own scale: the words come from the model's `imageScoreBands`, never a sentence's bands. What is answered is near the best match in the scope (`margin`) and above the model's `least`. The object itself is never a result and never sets the floor. The bands were measured with main-stream crops as the example, so those are used when the object has any (at most 8, the newest); rows of either stream are compared.
+- **An object that cannot be compared** (no vector, or only an older model's) keeps its chip and says why in one `Callout` `warning`, in words. One that is gone, or on a camera the user may not see, reads the same "no longer available"; a saved filter that is gone says so instead.
+
+- **Nothing similar** says "Nothing looked similar enough". While the search keeps one label it says only that kind was compared and offers **Search all kinds**. It never suggests a longer time or fewer filters: the link already opens any time, with none.
+- **The actions row** gives every module's action a control's height, and `--size-touch` on a phone, one row gap under what was read, in the details and in the phone's sheet alike. A module draws a plain link or button and adds no size of its own.
+
+**Don't:** put Find similar among what was read, or any action in `READ`; size one module's action by hand; suggest a longer time on a search that already has any time; show it on an event it cannot answer for; answer other labels unless All kinds is on; list the event itself as its best match; reuse "Matches your words" or a sentence's bands for pictures; show "95%" alone; put the box's code (`no_vectors`) on screen.
+
 ## The player pane (E-R5)
 
 - **The selected result plays in the page**: `QuickPlayer` with `frame="pane"`, the same player as the dialog and the phone's sheet (`ClipPlayer`, [components.md](../components.md)): its clip window with the camera's pre- and post-roll round the whole event, played from the lead-in before it, the scrub bar with elapsed / length beside it, one playback row (play, frames, speed; sound and quality on the right), and in the pane's header previous and next (`[` `]`), the clip's download and "Open in timeline" (the camera at that moment): [components.md › Player controls](../components.md#player-controls), its Do and Don't on the page.
