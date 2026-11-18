@@ -239,7 +239,6 @@ public sealed partial class NotificationDispatcher
         string[] order = (e.Data.GetValueOrDefault(AlertData.Rules) ?? string.Empty).Split(',');
         int Rank(Subscription subscription) => Array.IndexOf(order, subscription.FilterId) is var at and >= 0 ? at : order.Length;
 
-        string phase = NoticeTexts.PhaseName(change.Phase);
         DateTimeOffset now = _time.GetUtcNow();
         TimeZoneInfo boxZone = _settings.ResolveGlobal().Settings.TimeZone;
         var built = new Dictionary<string, Notice>(StringComparer.Ordinal);
@@ -273,10 +272,23 @@ public sealed partial class NotificationDispatcher
             {
                 Filter filter = filters[subscription.FilterId];
                 Noticing found = noticing[subscription.FilterId];
+                EventPhase told = found.Phase ?? change.Phase;
+                string phase = NoticeTexts.PhaseName(told);
                 string trigger = found.Trigger;
                 NoticeDelivery decided = plan.Outcome;
-                bool Wanted(INotificationChannel channel) =>
+
+                // One push per track: what a module added, or a zone after it, never repeats one. A channel that already told this user of the event is left out.
+                HashSet<string> toldOn = told == EventPhase.Enriched
+                    ? [.. _notices!.ForEvent(e.Id, user.Id, 200).Where(row => row.Result is DeliveryStates.Sent or DeliveryStates.Sending or DeliveryStates.Pending).Select(row => row.Channel)]
+                    : [];
+                bool Reachable(INotificationChannel channel) =>
                     plan.Channels.Contains(channel.Name, StringComparer.Ordinal) && channel.UnavailableReason(user) is null;
+                bool Wanted(INotificationChannel channel) => Reachable(channel) && !toldOn.Contains(channel.Name);
+
+                if (_channels.Values.Any(Reachable) && !_channels.Values.Any(Wanted))
+                {
+                    continue;
+                }
 
                 if (!_channels.Values.Any(Wanted))
                 {
@@ -318,7 +330,7 @@ public sealed partial class NotificationDispatcher
 
                 if (!built.TryGetValue(subscription.FilterId, out Notice? baseNotice))
                 {
-                    baseNotice = await BuildNoticeAsync(trigger, found.Words, change.Phase, cancellation).ConfigureAwait(false);
+                    baseNotice = await BuildNoticeAsync(trigger, found.Words, told, cancellation).ConfigureAwait(false);
                     built[subscription.FilterId] = baseNotice;
                 }
 
@@ -456,6 +468,9 @@ public sealed partial class NotificationDispatcher
     {
         /// <summary>For a module's read told as its object (1g D4): its detection event, whose notice to a subscription stands for the read's.</summary>
         public string? Detection { get; init; }
+
+        /// <summary>The phase the notice is delivered under; null for the change's own.</summary>
+        public EventPhase? Phase { get; init; }
     }
 
     /// <summary>
@@ -496,7 +511,10 @@ public sealed partial class NotificationDispatcher
 
         if (NotificationTriggers.ForCameraEvent(e.Source, e.Kind) is { } row)
         {
-            return change.Phase == EventPhase.Started ? new Noticing(row, e, null) : null;
+            // A filter that needs nothing from a module is told at the event's start. One that asks what a module adds to the event is told at
+            // the first change it passes once the event has been enriched: the enrichment itself, or a zone entered after it. The notice log
+            // tells each subscription of one event once, so "person OR red top", told at the start, is not told again.
+            return change.Phase == EventPhase.Started ? new Noticing(row, e, null) : EnrichedNoticing(filter, change, row, read.Value);
         }
 
         // 1g D4: a module's read (one event per track, revised as surer reads come) passed by a filter that reads it is told as its object's
@@ -508,6 +526,56 @@ public sealed partial class NotificationDispatcher
             ? new Noticing(label, e, null) { Detection = DetectionOf(e) }
             : null;
     }
+
+    /// <summary>
+    /// What a filter that asks for a module's results notices of an update of an event it passes now. Nothing for a re-index, or a result that
+    /// came long after its track (<see cref="EventEnrichment.MayTell"/>), and nothing when the detection alone already passed at its start: that
+    /// was its notice, told then, or held then by a pause. Otherwise the enrichment tells it, or, once enriched, a zone the track has just
+    /// entered, when that zone is what made the filter pass.
+    /// </summary>
+    private Noticing? EnrichedNoticing(Filter filter, EventChange change, string trigger, (FilterEvent Event, FilterContext Context) read)
+    {
+        BoxEvent e = change.Event;
+        if (change.Phase != EventPhase.Updated || filter.Conditions is not { ReadsEnrichment: true } || !EventEnrichment.Has(e.Data)
+            || !EventEnrichment.MayTell(e, _time.GetUtcNow()) || filter.Passes(AtItsStart(read.Event), FilterReader.Admin, read.Context))
+        {
+            return null;
+        }
+
+        return change.Enrichment || ZoneMadeTheMatch(filter, change, read)
+            ? new Noticing(trigger, e, null) { Phase = EventPhase.Enriched }
+            : null;
+    }
+
+    /// <summary>Whether the filter would not pass the event without the zones this update brought news of.</summary>
+    private static bool ZoneMadeTheMatch(Filter filter, EventChange change, (FilterEvent Event, FilterContext Context) read)
+    {
+        string[] facts = [.. change.NewFacts.Where(fact => fact.StartsWith(EventFacts.ZonePrefix, StringComparison.Ordinal))];
+        if (facts.Length == 0)
+        {
+            return false;
+        }
+
+        string[] zones = [.. facts.Select(fact => fact[EventFacts.ZonePrefix.Length..])];
+        FilterEvent without = read.Event with
+        {
+            Objects = [.. read.Event.Objects.Select(o => o with { ZonesEntered = [.. o.ZonesEntered.Except(zones, StringComparer.Ordinal)] })],
+            Data = read.Event.Data.Where(fact => !facts.Contains(fact.Key, StringComparer.Ordinal)).ToDictionary(fact => fact.Key, fact => fact.Value, StringComparer.Ordinal),
+        };
+        return !filter.Passes(without, FilterReader.Admin, read.Context);
+    }
+
+    /// <summary>
+    /// The event as its detection stood at its start, as far as the log can say: no module's results, no facts gathered since and no zone
+    /// entered yet (the first step's zones may be those of a much later moment, so a zone is always taken as news).
+    /// </summary>
+    private static FilterEvent AtItsStart(FilterEvent e) =>
+        e with
+        {
+            ObjectId = null,
+            Objects = [.. e.Objects.Select(o => o with { ZonesEntered = [] })],
+            Data = e.Data.Where(fact => !EventEnrichment.IsKey(fact.Key) && !EventFacts.IsFact(fact.Key)).ToDictionary(fact => fact.Key, fact => fact.Value, StringComparer.Ordinal),
+        };
 
     /// <summary>The id of the detection event of the object a read is about; null when there is none apart from the read.</summary>
     private string? DetectionOf(BoxEvent read) =>
@@ -645,9 +713,11 @@ public static class FilterEvents
         ArgumentNullException.ThrowIfNull(e);
         ArgumentNullException.ThrowIfNull(settingsStore);
         var objects = new List<FilterObject>();
+        string? ownObject = null;
         if (objectStore?.FullByEvent(e.Id) is { } row)
         {
             objects.Add(new FilterObject(row.Label, row.MaxScore, row.ZonesEntered ?? [], row.PtzAway, row.Weak));
+            ownObject = row.Id;
         }
 
         var read = new List<FilterObject>();
@@ -665,7 +735,7 @@ public static class FilterEvents
         }
 
         var context = new FilterContext(zones, settingsStore.ResolveGlobal().Settings.TimeZone, cameras) { Alerting = alerting };
-        return (new FilterEvent(e.Id, e.CameraId, e.Source, e.Kind, e.StartUtc, objects, e.Data) { ReadObjects = read }, vectors?.Over(context) ?? context);
+        return (new FilterEvent(e.Id, e.CameraId, e.Source, e.Kind, e.StartUtc, objects, e.Data) { ReadObjects = read, ObjectId = ownObject }, vectors?.Over(context) ?? context);
     }
 
     /// <summary>

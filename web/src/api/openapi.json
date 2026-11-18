@@ -30015,6 +30015,12 @@
               "null",
               "string"
             ]
+          },
+          "objectId": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

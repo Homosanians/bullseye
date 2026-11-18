@@ -76,11 +76,16 @@ public sealed class SmartSearchApiTests
     }
 
     /// <summary>
-    /// A tracked object with its detection event, its read event (naming its attributes, D4), its attribute rows and its crop vectors; the
-    /// detection event's id.
+    /// A tracked object with its detection event (enriched with its attributes), its attribute rows and its crop vectors; the detection
+    /// event's id.
     /// </summary>
     private static string Track(ControlHostFixture host, string camera, DateTimeOffset at, string label = "person",
-        Dictionary<string, double>? attributes = null, string version = Version, params float[][] crops)
+        Dictionary<string, double>? attributes = null, string version = Version, params float[][] crops) =>
+        Track(host, camera, at, enriched: true, label, attributes, version, crops);
+
+    /// <summary>As above; not <paramref name="enriched"/>: described before results were kept on the event, so only its rows and vectors say so.</summary>
+    private static string Track(ControlHostFixture host, string camera, DateTimeOffset at, bool enriched, string label,
+        Dictionary<string, double>? attributes, string version, float[][] crops)
     {
         string objectId = GlobalIds.New(at, RandomNumberGenerator.Create());
         string detection = GlobalIds.New(at, RandomNumberGenerator.Create());
@@ -117,18 +122,11 @@ public sealed class SmartSearchApiTests
         });
 
         EventStore events = host.Events;
-        events.Insert(new BoxEvent(detection, "server_analytics", label, camera, EventSeverity.Info, at, at.AddSeconds(20), "Person", new Dictionary<string, string>()));
-        var values = (attributes ?? []).ToDictionary(pair => pair.Key.Split(':')[0], pair => pair.Key.Split(':')[1]);
-        var confidences = (attributes ?? []).ToDictionary(pair => pair.Key.Split(':')[0], pair => pair.Value);
-        events.Insert(new BoxEvent(AppearanceIngest.EventIdOf(Module, objectId), "server_analytics", "appearance", camera, EventSeverity.Info, at, at.AddSeconds(20),
-            "Smart search: read", new Dictionary<string, string>
-            {
-                ["objectId"] = objectId,
-                ["label"] = label,
-                [AttributeCondition.DataKey] = JsonSerializer.Serialize(values),
-                [AttributeCondition.ConfidencesKey] = JsonSerializer.Serialize(confidences),
-                [AttributeCondition.RowsKey] = JsonSerializer.Serialize(rows),
-            }));
+        var best = (attributes ?? []).OrderByDescending(pair => pair.Value).DistinctBy(pair => pair.Key.Split(':')[0]).ToList();
+        var values = best.ToDictionary(pair => pair.Key.Split(':')[0], pair => pair.Key.Split(':')[1]);
+        var confidences = best.ToDictionary(pair => pair.Key.Split(':')[0], pair => pair.Value);
+        events.Insert(new BoxEvent(detection, "server_analytics", label, camera, EventSeverity.Info, at, at.AddSeconds(20), "Person",
+            enriched ? new Dictionary<string, string> { [EnrichedEvents.Key] = EnrichedEvents.PartOf(values, confidences, rows, crops.Length) } : []));
         return detection;
     }
 
@@ -215,6 +213,26 @@ public sealed class SmartSearchApiTests
             Assert.Equal(("person", "server_analytics.person"), (person.GetProperty("label").GetString(), person.GetProperty("type").GetString()));
             JsonElement scene = Assert.Single(items, item => item.GetProperty("kind").GetString() == "scene");
             Assert.Equal((JsonValueKind.Null, JsonValueKind.Null), (scene.GetProperty("label").ValueKind, scene.GetProperty("type").ValueKind));
+        }
+    }
+
+    [Fact]
+    public async Task An_object_described_before_events_were_enriched_is_still_found_with_its_reason()
+    {
+        (ControlHostFixture host, Worker _) = await StartAsync("gate");
+        await using (host)
+        {
+            string old = Track(host, "gate", At(host, 30), enriched: false, "person", new() { ["upper_color:red"] = 0.9, ["upper_color:blue"] = 0.6 }, Version, [Near(0, 0.5)]);
+            Track(host, "gate", At(host, 20), enriched: false, "person", new() { ["upper_color:red"] = 0.3 }, Version, [Near(0, 0.05)]);
+            await host.SignInAsync();
+            using HttpResponseMessage saved = await SaveFilterAsync(host.Client, new AttributeCondition("upper_color", ["red"]));
+            string filter = (await saved.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+
+            JsonElement answer = await SearchAsync(host.Client, new { filter });
+
+            Assert.Equal([old], Ids(answer));
+            Assert.False(string.IsNullOrEmpty(answer.GetProperty("items")[0].GetProperty("objectId").GetString()));
+            Assert.Equal("upper_color:red", answer.GetProperty("items")[0].GetProperty("reasons")[0].GetProperty("label").GetString());
         }
     }
 
@@ -325,6 +343,159 @@ public sealed class SmartSearchApiTests
             Assert.All(answer.GetProperty("items").EnumerateArray(), item => Assert.Equal("gate", item.GetProperty("cameraId").GetString()));
             // A camera the user may not see is as one that does not exist.
             Assert.Empty(Ids(asked));
+        }
+    }
+
+    [Fact]
+    public async Task A_match_under_good_is_answered_as_possible_with_its_score()
+    {
+        (ControlHostFixture host, Worker _) = await StartAsync("gate");
+        await using (host)
+        {
+            string weak = Track(host, "gate", At(host, 30), crops: [Near(0, 0.12)]);
+            string sure = Track(host, "gate", At(host, 31), crops: [Near(0, 0.14)]);
+            Track(host, "gate", At(host, 32), crops: [Near(0, 0.02)]);
+            await host.SignInAsync();
+
+            JsonElement answer = await SearchAsync(host.Client, new { text = Walk });
+
+            Assert.Equal([sure, weak], Ids(answer));
+            JsonElement reason = answer.GetProperty("items")[1].GetProperty("reasons")[0];
+            Assert.Equal("possible", reason.GetProperty("word").GetString());
+            Assert.Equal(0.12, reason.GetProperty("score").GetDouble(), 2);
+        }
+    }
+
+    [Fact]
+    public async Task The_spread_is_of_everything_in_the_scope_not_of_the_page()
+    {
+        (ControlHostFixture host, Worker _) = await StartAsync("gate", "yard");
+        await using (host)
+        {
+            for (int n = 0; n < 40; n++)
+            {
+                Track(host, "gate", At(host, 30 + n), crops: [Near(0, 0.02 + (n * 0.001))]);
+            }
+
+            Track(host, "yard", At(host, 30), crops: [Near(0, 0.9)]);
+            Scene(host, "gate", At(host, 20), At(host, 10), Near(0, 0.1));
+            VectorSearch index = host.Services.GetRequiredService<IReadOnlyList<VectorSearch>>()[0];
+            var query = new VectorQuery(Axis(0), Model, Version, ["gate"], At(host, 120), At(host, 0), 2);
+
+            IReadOnlyList<KindAnswer> kinds = index.QueryByKind(query);
+
+            KindAnswer objects = Assert.Single(kinds, kind => kind.Kind == "object");
+            Assert.Equal(40, objects.Spread.Count);
+            Assert.Equal(2, objects.Best.Count);
+            Assert.Equal(1, Assert.Single(kinds, kind => kind.Kind == "scene").Spread.Count);
+        }
+    }
+
+    [Fact]
+    public async Task A_sentence_nothing_resembles_answers_nothing()
+    {
+        (ControlHostFixture host, Worker _) = await StartAsync("gate");
+        await using (host)
+        {
+            Track(host, "gate", At(host, 30), crops: [Near(0, 0.08)]);
+            await host.SignInAsync();
+
+            Assert.Empty(Ids(await SearchAsync(host.Client, new { text = Walk })));
+        }
+    }
+
+    [Fact]
+    public async Task Objects_and_scenes_of_one_word_are_ordered_by_score_alone()
+    {
+        (ControlHostFixture host, Worker _) = await StartAsync("gate");
+        await using (host)
+        {
+            string first = Track(host, "gate", At(host, 30), crops: [Near(0, 0.13)]);
+            string second = Track(host, "gate", At(host, 31), crops: [Near(0, 0.11)]);
+            string scene = Scene(host, "gate", At(host, 40), At(host, 35), Near(0, 0.12));
+            await host.SignInAsync();
+
+            Assert.Equal([first, scene, second], Ids(await SearchAsync(host.Client, new { text = Walk })));
+        }
+    }
+
+    [Fact]
+    public async Task A_kept_vector_of_a_model_not_in_use_does_not_answer_and_its_hours_are_named()
+    {
+        const string OldModel = "mobileclip2-s0", OldVersion = "2026-11-16-a3a6810b";
+        (ControlHostFixture host, Worker _) = await StartAsync("gate");
+        await using (host)
+        {
+            string current = Track(host, "gate", At(host, 30), crops: [Near(0, 0.14)]);
+            // The old set's crop scores far above anything of the current model, on that model's own scale.
+            string old = Track(host, "gate", At(host, 90), crops: [Near(0, 0.14)]);
+            LogDatabase logs = host.Services.GetRequiredService<LogDatabase>();
+            logs.Write((connection, transaction) =>
+            {
+                Run(connection, transaction, "UPDATE embeddings SET model = $model, model_version = $version, vector = $vector WHERE owner_id = $owner;",
+                    ("$model", OldModel), ("$version", OldVersion), ("$vector", EmbeddingVectors.Encode(Near(0, 0.9))), ("$owner", ObjectIdOf(host, old)));
+                return 0;
+            });
+            host.Services.GetRequiredService<TextVectorCache>().Put(Walk, OldModel, OldVersion, Axis(0));
+            await host.SignInAsync();
+
+            JsonElement answer = await SearchAsync(host.Client, new { text = Walk });
+
+            Assert.Equal([current], Ids(answer));
+            JsonElement hours = Assert.Single(answer.GetProperty("notSearched").EnumerateArray());
+            Assert.Equal("not_indexed", hours.GetProperty("why").GetString());
+        }
+    }
+
+    [Fact]
+    public async Task Hours_of_another_model_are_not_indexed_when_the_worker_answered_with_the_one_in_use()
+    {
+        (ControlHostFixture host, Worker _) = await StartAsync("gate");
+        await using (host)
+        {
+            string current = Track(host, "gate", At(host, 30), crops: [Near(0, 0.14)]);
+            string old = Track(host, "gate", At(host, 90), crops: [Near(0, 0.14)]);
+            host.Services.GetRequiredService<LogDatabase>().Write((connection, transaction) =>
+            {
+                Run(connection, transaction, "UPDATE embeddings SET model = 'mobileclip2-s0', model_version = '2026-11-16-a3a6810b' WHERE owner_id = $owner;",
+                    ("$owner", ObjectIdOf(host, old)));
+                return 0;
+            });
+            await host.SignInAsync();
+
+            JsonElement answer = await SearchAsync(host.Client, new { text = Walk });
+
+            Assert.Equal([current], Ids(answer));
+            Assert.Equal("not_indexed", Assert.Single(answer.GetProperty("notSearched").EnumerateArray()).GetProperty("why").GetString());
+        }
+    }
+
+    [Fact]
+    public async Task A_kept_vector_of_a_model_not_in_use_does_not_count_as_reading_the_sentence()
+    {
+        const string OldModel = "mobileclip2-s0", OldVersion = "2026-11-16-a3a6810b";
+        (ControlHostFixture host, Worker worker) = await StartAsync("gate");
+        await using (host)
+        {
+            string old = Track(host, "gate", At(host, 90), crops: [Near(0, 0.14)]);
+            host.Services.GetRequiredService<LogDatabase>().Write((connection, transaction) =>
+            {
+                Run(connection, transaction, "UPDATE embeddings SET model = $model, model_version = $version WHERE owner_id = $owner;",
+                    ("$model", OldModel), ("$version", OldVersion), ("$owner", ObjectIdOf(host, old)));
+                return 0;
+            });
+            host.Services.GetRequiredService<TextVectorCache>().Put(Walk, OldModel, OldVersion, Axis(0));
+            worker.Away = true;
+            var reader = new SentenceReader(
+                Module, host.Services.GetRequiredService<TextVectorCache>(), host.Services.GetRequiredService<IReadOnlyList<VectorSearch>>()[0], () => [(Model, Version)], () => worker);
+
+            SentenceRead read = await reader.ReadForSearchAsync(Walk, CancellationToken.None);
+
+            Assert.Equal(TextNotRead.WorkerAway, read.NotRead);
+            Assert.Empty(read.Vectors);
+            Assert.Contains((OldModel, OldVersion, SentenceRead.NotIndexed), read.Unread);
+            // A saved filter's reading of the sentence is as it was: its kept vector still counts.
+            Assert.Null((await reader.ReadAsync(Walk, CancellationToken.None)).NotRead);
         }
     }
 
@@ -593,6 +764,16 @@ public sealed class SmartSearchApiTests
 
         Assert.Contains(plan, step => step.Contains("objects_by_camera (camera_id=? AND id>? AND id<?)", StringComparison.Ordinal));
         Assert.DoesNotContain(plan, step => step.Contains("TEMP B-TREE", StringComparison.Ordinal));
+    }
+
+    /// <summary>The object of a detection event.</summary>
+    private static string ObjectIdOf(ControlHostFixture host, string detection)
+    {
+        using SqliteConnection connection = host.Services.GetRequiredService<LogDatabase>().Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT id FROM objects WHERE event_id = $event;";
+        command.Parameters.AddWithValue("$event", detection);
+        return (string)command.ExecuteScalar()!;
     }
 
     /// <summary>The objects' ids, oldest first.</summary>

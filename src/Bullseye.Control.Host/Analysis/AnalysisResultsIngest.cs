@@ -827,7 +827,7 @@ public sealed class AnalysisResultsIngest : IDisposable
 
     /// <summary>One of our objects as a filter reads it now.</summary>
     private static FilterEvent FilterEventOf(ObjectRow row) =>
-        new(row.EventId ?? row.Id, row.CameraId, row.Source, row.Label, row.Start, [new FilterObject(row.Label, row.MaxScore, row.ZonesEntered ?? [], row.PtzAway, row.Weak)]);
+        new(row.EventId ?? row.Id, row.CameraId, row.Source, row.Label, row.Start, [new FilterObject(row.Label, row.MaxScore, row.ZonesEntered ?? [], row.PtzAway, row.Weak)]) { ObjectId = row.Id };
 
     /// <summary>The camera's zones and the box's clock, as the live filters read them.</summary>
     private static FilterContext ContextOf(string camera, CameraAlerting setup) =>

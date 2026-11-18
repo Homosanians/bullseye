@@ -273,11 +273,11 @@ internal static class FilterGroup
     }
 
     /// <summary>
-    /// Whether the group reads a module's read (1g D4): it holds a condition on the read's own facts (its attributes, its likeness to a
-    /// sentence, its text or its lists), itself or in one of its OR groups ("person, and red top or blue bottom"). Such a group binds its
-    /// own object conditions to the object the read is about as well (<see cref="FilterEvent.ReadObjects"/>): "a person, red top, in the
-    /// Gate zone" is the read and its person. Its OR groups inherit the binding only from a read it holds itself (<see cref="InheritedBy"/>),
-    /// never from a sibling: in "(person in the Gate) OR (red top)" the first group is a detection's. No other group binds, so a filter
+    /// Whether the group reads a module's read event (1g D4): it holds a condition on the read's own facts (its text or its lists), itself or
+    /// in one of its OR groups ("vehicle, and plate A or on list B"). Such a group binds its own object conditions to the object the read is
+    /// about as well (<see cref="FilterEvent.ReadObjects"/>): "a vehicle, on the list, in the Gate zone" is the read and its vehicle. Results
+    /// kept on the object's own event need no binding (<see cref="ReadsEnrichment"/>). Its OR groups inherit the binding only from a read it
+    /// holds itself (<see cref="InheritedBy"/>), never from a sibling: in "(car in the Gate) OR (on list B)" the first group is a detection's. No other group binds, so a filter
     /// without such a condition matches what it matched before.
     /// </summary>
     public static bool Binds(IReadOnlyList<FilterCondition> group) =>
@@ -287,7 +287,14 @@ internal static class FilterGroup
     public static bool InheritedBy(IReadOnlyList<FilterCondition> group, bool bound) => bound || HoldsARead(group);
 
     private static bool HoldsARead(IReadOnlyList<FilterCondition> group) =>
-        group.Any(condition => condition is AttributeCondition or DescribesCondition or TextMatchCondition or ListMatchCondition);
+        group.Any(condition => condition is TextMatchCondition or ListMatchCondition);
+
+    /// <summary>
+    /// Whether the group asks something only a module's enrichment of the event can answer (its attributes, its likeness to a sentence), itself
+    /// or in one of its OR groups: such a filter may come to pass on an update of an event it did not pass at the start.
+    /// </summary>
+    public static bool ReadsEnrichment(IReadOnlyList<FilterCondition> group) =>
+        group.Any(condition => condition is AttributeCondition or DescribesCondition || (condition is AnyOfCondition anyOf && anyOf.Groups.Any(ReadsEnrichment)));
 
     /// <summary>The objects the group's object conditions are read against: the event's own, and its read's object when the group <see cref="Binds"/>.</summary>
     public static IEnumerable<FilterObject> ObjectsOf(IReadOnlyList<FilterCondition> group, FilterEvent e) => ObjectsOf(e, Binds(group));

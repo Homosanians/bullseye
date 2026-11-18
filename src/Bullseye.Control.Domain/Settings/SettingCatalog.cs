@@ -798,7 +798,9 @@ public static class EventRecordPaths
         TryShape(path, out source, out kind) && source switch
         {
             Analysis.AnalysisSources.ServerMotion => kind == Events.CameraEventKinds.Motion,
-            Analysis.AnalysisSources.ServerAnalytics => Analysis.DetectorLabels.IsKnown(kind) || ModuleKinds.Contains(kind, StringComparer.Ordinal),
+            Analysis.AnalysisSources.ServerAnalytics => Analysis.DetectorLabels.IsKnown(kind) || ModuleKinds.Contains(kind, StringComparer.Ordinal)
+                // A retired kind's stored switch stays readable: it does nothing now, and a box that holds one must still load and save.
+                || Events.RetiredEventKinds.Has(source, kind),
             _ => Events.EventClasses.Of(source, kind) == Events.EventClasses.Alarm,
         };
 

@@ -66,7 +66,7 @@ public sealed class SmartSearchReindexTests : IDisposable
         _scenes = new SceneStore(_logs.Database, _logs.Time, _module);
         _index = new VectorSearch(_logs.Database, _module, () => true);
         _jobs = new Tier2JobStore(_logs.Database, _logs.Time);
-        _appearance = new AppearanceIngest(manifest, _enrichments, objects, _logs.Events, _logs.Open, _settings, _logs.Time, _logs.Loggers)
+        _appearance = new AppearanceIngest(manifest, _enrichments, objects, _logs.Open, _settings, _logs.Time, _logs.Loggers)
         {
             Index = _index,
             Scenes = _scenes,

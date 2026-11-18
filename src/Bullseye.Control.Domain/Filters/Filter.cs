@@ -43,14 +43,20 @@ public sealed record Filter(
     {
         ArgumentNullException.ThrowIfNull(e);
         ArgumentNullException.ThrowIfNull(reader);
-        return Conditions is { } conditions && reader.Sees(e) && conditions.Passes(e, context);
+        return Conditions is { } conditions && !Events.RetiredEventKinds.Has(e.Source, e.Kind) && reader.Sees(e) && conditions.Passes(e, context);
     }
 
     /// <summary>The query form over the events alias <paramref name="e"/>, read through <paramref name="reader"/>'s scope.</summary>
     public string Sql(FilterSqlWriter sql, FilterReader reader, FilterContext context, string e = "e")
     {
         ArgumentNullException.ThrowIfNull(reader);
-        return Conditions is { } conditions ? $"{reader.Sql(sql, e)} AND {conditions.Sql(sql, context, e)}" : "0";
+        if (Conditions is not { } conditions)
+        {
+            return "0";
+        }
+
+        string retired = Events.RetiredEventKinds.NotRetired($"{e}.source", $"{e}.kind");
+        return (retired.Length > 0 ? retired + " AND " : string.Empty) + $"{reader.Sql(sql, e)} AND {conditions.Sql(sql, context, e)}";
     }
 }
 

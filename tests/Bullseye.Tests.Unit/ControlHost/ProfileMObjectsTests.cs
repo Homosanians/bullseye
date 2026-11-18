@@ -203,6 +203,19 @@ public sealed class ProfileMObjectsTests : IDisposable
     }
 
     [Fact]
+    public async Task A_modules_enrichment_is_no_sign_of_life_for_an_idle_object()
+    {
+        BoxEvent e = await StartAsync("a");
+        _harness.Time.Advance(TimeSpan.FromMinutes(11));
+        ObjectRow idle = _objects.ByEvent(e.Id)!;
+
+        _harness.Open.Enrich(e.Id, EnrichedEvents.Key, "{}");
+        await Handled();
+
+        Assert.Equal(idle, _objects.ByEvent(e.Id));
+    }
+
+    [Fact]
     public async Task An_idle_ended_object_gets_its_real_end_when_the_event_ends()
     {
         DateTimeOffset now = _harness.Time.GetUtcNow();

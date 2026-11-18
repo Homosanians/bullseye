@@ -395,6 +395,7 @@ export function createSmartSearchMock(env: SmartSearchMockEnv): SmartSearchMock 
           reasons,
           label: one.label,
           type: `server_analytics.${one.label}`,
+          objectId: one.id,
         };
       })
       .filter((item) => !read || (item.score ?? 0) >= BANDS.good);

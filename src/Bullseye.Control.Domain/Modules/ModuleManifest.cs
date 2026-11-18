@@ -33,6 +33,12 @@ public sealed record ModuleManifest(int Schema, string Id, string Version, strin
     public ModuleTier2? Tier2 { get; init; }
 
     /// <summary>
+    /// Event kinds, as <c>source.kind</c>, the module made once and makes no more (<see cref="Events.RetiredEventKinds"/>): rows of them wait
+    /// for retention, hidden from everything a person sees.
+    /// </summary>
+    public IReadOnlyList<string> RetiredEventKinds { get; init; } = [];
+
+    /// <summary>
     /// The known someones or somethings the module keeps and puts on lists (schema 2; 1f D13): the identity kind, the kind of
     /// member they are known by and the route its API serves them under. Null for a module without identities.
     /// </summary>
@@ -274,7 +280,8 @@ public static class ModuleIdentitiesRules
 /// <item><paramref name="Kind"/>: the enrichment kind of its reads.</item>
 /// <item><paramref name="Labels"/>: the track labels it reads (a label of the detector, or a sub-label a model reports as one); weak tracks
 /// never.</item>
-/// <item><paramref name="Event"/>: the <c>source.kind</c> each track's best read is, one of its <c>eventKinds</c>.</item>
+/// <item><paramref name="Event"/>: the <c>source.kind</c> each track's best read is, one of its <c>eventKinds</c>; null for a module whose
+/// results enrich the object's own event instead (<see cref="EnrichesObjectEvent"/>).</item>
 /// <item><paramref name="MinConfidence"/>: the setting, one of its own, below which a read is kept as low and never alerts; a track with no
 /// read at or above it gets the second pass.</item>
 /// <item><paramref name="Text"/>: its reads carry a <c>text</c> (in their value) that is normalized, folded into the search key
@@ -283,8 +290,14 @@ public static class ModuleIdentitiesRules
 /// <item><paramref name="CropCapMiB"/>: the most its crops take on the disk, oldest day first; 0 for no cap.</item>
 /// </list>
 /// </summary>
-public sealed record ModuleTier2(string Kind, IReadOnlyList<string> Labels, string Event, string MinConfidence, bool Text, int Moments, int CropCapMiB)
+public sealed record ModuleTier2(string Kind, IReadOnlyList<string> Labels, string? Event, string MinConfidence, bool Text, int Moments, int CropCapMiB)
 {
+    /// <summary>
+    /// The module's results are added to the object's own event (<see cref="Events.EventEnrichment"/>) and make no event of
+    /// their own, so one track stays one item. Then it declares no <see cref="Event"/>.
+    /// </summary>
+    public bool EnrichesObjectEvent { get; init; }
+
     /// <summary>
     /// The key of its reads' value that says whether the reader that made a read is calibrated (optional); a read where it is false is kept
     /// and searchable but alerts no one. Null: every read is calibrated.
@@ -340,9 +353,8 @@ public sealed record ModuleTier2(string Kind, IReadOnlyList<string> Labels, stri
         }
     }
 
-    /// <summary>The source and kind of <see cref="Event"/>.</summary>
-    public (string Source, string Kind) EventParts =>
-        Event.IndexOf('.', StringComparison.Ordinal) is int dot and > 0 ? (Event[..dot], Event[(dot + 1)..]) : (Event, string.Empty);
+    /// <summary>The source and kind of <see cref="Event"/>; both empty for a module that makes no event.</summary>
+    public (string Source, string Kind) EventParts => Event is null ? (string.Empty, string.Empty) : Events.RetiredEventKinds.Parts(Event);
 }
 
 /// <summary>The rules of a manifest's tier-2 block that a schema cannot state.</summary>
@@ -362,9 +374,22 @@ public static class ModuleTier2Rules
             yield return $"{who} declares tier-2 work, which comes with manifest schema 2.";
         }
 
-        if (!manifest.EventKinds.Contains(tier2.Event, StringComparer.Ordinal))
+        if (tier2.EnrichesObjectEvent && tier2.Event is not null)
         {
-            yield return $"{who}: its tier-2 event {tier2.Event} is not one of its eventKinds.";
+            yield return $"{who}: its tier-2 results enrich the object's event, so it declares no tier-2 event of its own.";
+        }
+        else if (!tier2.EnrichesObjectEvent && tier2.Event is null)
+        {
+            yield return $"{who}: its tier-2 work needs an event, or enrichesObjectEvent.";
+        }
+        else if (tier2.Event is { } made && !manifest.EventKinds.Contains(made, StringComparer.Ordinal))
+        {
+            yield return $"{who}: its tier-2 event {made} is not one of its eventKinds.";
+        }
+
+        foreach (string retired in manifest.RetiredEventKinds.Where(kind => manifest.EventKinds.Contains(kind, StringComparer.Ordinal)))
+        {
+            yield return $"{who}: {retired} cannot be both made and retired.";
         }
 
         if (!manifest.Settings.Contains(tier2.MinConfidence, StringComparer.Ordinal))

@@ -45,10 +45,16 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
     });
 
     /// <summary>
-    /// Whether some AND group of the filter reads a module's read (its attributes, a sentence, its text or lists; 1g D4): such a filter is
-    /// about a read event and binds it to its object, so it is told of the read, once, when it first passes.
+    /// Whether some AND group of the filter reads a module's read event (its text or lists; 1g D4): such a filter is about a read event and
+    /// binds it to its object, so it is told of the read, once, when it first passes.
     /// </summary>
     public bool ReadsARead => LiveFilters.Groups(All).Any(FilterGroup.Binds);
+
+    /// <summary>
+    /// Whether the filter asks something a module's enrichment of an event answers (<see cref="FilterGroup.ReadsEnrichment"/>): it can come to
+    /// pass after the event's start, and is then told once.
+    /// </summary>
+    public bool ReadsEnrichment => FilterGroup.ReadsEnrichment(All);
 
     /// <summary>The query form over the events alias <paramref name="e"/> ("1" when it asks nothing).</summary>
     public string Sql(FilterSqlWriter sql, FilterContext context, string e = "e")

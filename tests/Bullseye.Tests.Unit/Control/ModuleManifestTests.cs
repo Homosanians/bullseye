@@ -350,12 +350,15 @@ public class ModuleManifestTests
             smart.Settings);
         Assert.Equal("/api/v1/smart-search", smart.ApiPrefix);
         Assert.Equal(["image_embed", "text_embed"], smart.Models);
-        Assert.Equal(["server_analytics.appearance"], smart.EventKinds);
+        // Its results enrich the object's own event: it makes none, and the one it used to make is retired.
+        Assert.Empty(smart.EventKinds);
+        Assert.Equal(["server_analytics.appearance"], smart.RetiredEventKinds);
+        Assert.True(smart.Tier2!.EnrichesObjectEvent);
         Assert.Equal(["attribute", "describes"], smart.SearchFilters);
         // The two condition kinds, contributed since the core has them (Task 9).
         Assert.Equal(["attribute", "describes"], smart.Contributes.FilterConditions);
         ModuleTier2 tier2 = smart.Tier2!;
-        Assert.Equal(("appearance", "server_analytics.appearance", SettingPaths.SmartSearchMinConfidence, false, 3, 0), (tier2.Kind, tier2.Event, tier2.MinConfidence, tier2.Text, tier2.Moments, tier2.CropCapMiB));
+        Assert.Equal(("appearance", (string?)null, SettingPaths.SmartSearchMinConfidence, false, 3, 0), (tier2.Kind, tier2.Event, tier2.MinConfidence, tier2.Text, tier2.Moments, tier2.CropCapMiB));
         Assert.Equal(["person", "vehicle"], tier2.Labels);
         Assert.Equal(new ModuleScenes(SettingPaths.SmartSearchSceneInterval, SettingPaths.SmartSearchSceneEventGap, SettingPaths.SmartSearchSceneChange), smart.Scenes);
         Assert.Contains(smart.Tables, table => table is { Database: "logs", Table: "smart_search_scenes", Shared: false });

@@ -17,7 +17,8 @@
   ],
   "screens": [],
   "searchFilters": ["attribute", "describes"],
-  "eventKinds": ["server_analytics.appearance"],
+  "eventKinds": [],
+  "retiredEventKinds": ["server_analytics.appearance"],
   "api": { "prefix": "/api/v1/smart-search" },
   "tables": [
     { "database": "logs", "table": "embeddings", "shared": true },
@@ -43,7 +44,7 @@
   "tier2": {
     "kind": "appearance",
     "labels": ["person", "vehicle"],
-    "event": "server_analytics.appearance",
+    "enrichesObjectEvent": true,
     "minConfidence": "smart_search.min_confidence",
     "text": false,
     "moments": 3,

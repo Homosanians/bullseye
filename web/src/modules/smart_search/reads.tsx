@@ -1,15 +1,89 @@
-import type { ReadsModule } from '../searchFilters';
+import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useApi } from '../../api/context';
+import type { SmartSearchAttribute } from '../../api/types';
+import { KeyValueList } from '../../components/SidePanel';
+import type { ReadProps, ReadsModule } from '../searchFilters';
 import manifest from './manifest.json';
+import { attributeName, capital, strengthWord, valueName } from './words';
+import styles from './smart_search.module.css';
 
-/** The module's read event (`server_analytics.appearance`, 1g D4): one per track, about its object. */
-const OWN_EVENTS: ReadonlySet<string> = new Set(manifest.eventKinds);
+/** The labels of the tracks Smart search describes. */
+const READ_LABELS: ReadonlySet<string> = new Set(manifest.tier2.labels);
+
+/** The way a track went comes from its path, not from a model: there is no "how sure" to say of it. */
+const FROM_THE_PATH = 'box_path';
 
 /**
- * Smart search's read slot. It owns its appearance event, so the event's confidence is said in
- * words, never a percentage, and the feed folds the event into its track's card (1g Task 6). The
- * attributes themselves are drawn by Task 13; until then the slot draws nothing.
+ * What Smart search read of the event's object, in the event's details (its results
+ * are on the object's own event, never a card of their own; design-system/patterns/events.md › One
+ * event per track): each attribute's surest value at the camera's bar, with how sure in a word. It
+ * is read from the object, so a track described before then says it too. Nothing elsewhere, for a
+ * track it does not describe, or while it is asked.
+ */
+function DescriptionOfObject({ objectId, label, place }: ReadProps) {
+  const { t, i18n } = useTranslation('smart_search');
+  const api = useApi();
+  const wanted = place === 'details' && label !== null && READ_LABELS.has(label);
+  const [read, setRead] = useState<{
+    objectId: string;
+    attributes: readonly SmartSearchAttribute[];
+  } | null>(null);
+
+  useEffect(() => {
+    if (!wanted) return;
+    let live = true;
+    api.getSmartSearchObject(objectId).then(
+      (answer) => {
+        if (live) setRead({ objectId, attributes: answer.attributes });
+      },
+      () => {
+        if (live) setRead(null);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [api, objectId, wanted]);
+
+  if (!wanted || read?.objectId !== objectId) return null;
+
+  // The box lists the surest first: the first of each attribute that earned a word is what it says.
+  const shown = new Map<string, SmartSearchAttribute>();
+  for (const attribute of read.attributes) {
+    if (attribute.word !== null && !shown.has(attribute.attribute)) {
+      shown.set(attribute.attribute, attribute);
+    }
+  }
+  if (shown.size === 0) return null;
+
+  return (
+    <div className={styles.detailsRead} data-testid="module-read">
+      <KeyValueList
+        items={[...shown.values()].map(({ attribute, value, word, model }) => {
+          const said = capital(
+            valueName(t, attribute, value) ?? value.replaceAll('_', ' '),
+            i18n.language,
+          );
+          return {
+            key: attribute,
+            label: attributeName(t, attribute) ?? attribute.replaceAll('_', ' '),
+            value:
+              word === null || model === FROM_THE_PATH
+                ? said
+                : t('read.value', { value: said, word: strengthWord(t, word) }),
+          };
+        })}
+      />
+    </div>
+  );
+}
+
+/**
+ * Smart search's read slot. It owns no event: what it reads is added to the object's own detection
+ * event, so nothing is folded and the detection stays the one item of its track.
  */
 export const READ: ReadsModule['READ'] = {
-  Read: () => null,
-  owns: (source, kind) => OWN_EVENTS.has(`${source}.${kind}`),
+  Read: DescriptionOfObject,
+  owns: () => false,
 };

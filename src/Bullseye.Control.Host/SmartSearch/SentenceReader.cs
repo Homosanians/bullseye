@@ -53,6 +53,29 @@ public sealed class SentenceReader(
         return services.GetService(typeof(IReadOnlyList<SentenceReader>)) is IReadOnlyList<SentenceReader> { Count: > 0 } all ? all[0] : null;
     }
 
+    /// <summary>
+    /// The sentence as a ranked search reads it: by the one model that answers, the first in use with a vector of it. Two models' cosines
+    /// are not alike, so every other model's hours read <see cref="SentenceRead.NotIndexed"/>, whether a vector of the sentence is kept for
+    /// it or not, and when only such vectors are kept the sentence was not read. A saved filter's <c>describes</c> keeps <see cref="ReadAsync"/>.
+    /// </summary>
+    public async Task<SentenceRead> ReadForSearchAsync(string text, CancellationToken cancellation)
+    {
+        SentenceRead read = await ReadAsync(text, cancellation).ConfigureAwait(false);
+        IReadOnlyList<(string Model, string ModelVersion)> inUse = textModels();
+        TextVectorCache.KeptTextVector? answering = inUse
+            .Select(pair => read.Vectors.FirstOrDefault(row => row.Model == pair.Model && row.ModelVersion == pair.ModelVersion))
+            .FirstOrDefault(row => row is not null);
+        (string Model, string ModelVersion)? reader = answering is not null ? (answering.Model, answering.ModelVersion) : inUse.Count > 0 ? inUse[0] : null;
+        List<(string Model, string ModelVersion, string Why)> unread =
+        [
+            .. read.Unread.Select(pair => (pair.Model, pair.ModelVersion, (pair.Model, pair.ModelVersion) == reader ? pair.Why : SentenceRead.NotIndexed)),
+            .. read.Vectors.Where(row => row != answering).Select(row => (row.Model, row.ModelVersion, SentenceRead.NotIndexed)),
+        ];
+        return answering is null
+            ? new SentenceRead([], unread, read.NotRead ?? TextNotRead.WorkerAway)
+            : new SentenceRead([answering], unread, null);
+    }
+
     /// <summary>The sentence read: through the worker for every model whose vector of it is not kept yet.</summary>
     public async Task<SentenceRead> ReadAsync(string text, CancellationToken cancellation)
     {

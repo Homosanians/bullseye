@@ -219,7 +219,7 @@ public sealed class FeedApiTests
         await using ControlHostFixture host = await HostAsync();
         (string person, string objectId) = Seen(host, "gate", TimeSpan.FromSeconds(1), lasting: TimeSpan.FromSeconds(5));
         DateTimeOffset at = host.Time.GetUtcNow().AddSeconds(2);
-        var read = new BoxEvent(EventIds.New(at, Random), AnalysisSources.ServerAnalytics, "appearance", "gate", EventSeverity.Info, at, at.AddSeconds(4), "Smart search: seen",
+        var read = new BoxEvent(EventIds.New(at, Random), AnalysisSources.ServerAnalytics, "plate", "gate", EventSeverity.Info, at, at.AddSeconds(4), "Licence plates: seen",
             new Dictionary<string, string> { ["objectId"] = objectId });
         var motion = new BoxEvent(EventIds.New(at.AddSeconds(1), Random), "onvif_profile_s", "motion", "gate", EventSeverity.Info, at.AddSeconds(1), at.AddSeconds(3), "Motion", new Dictionary<string, string>());
         host.Events.Insert(read);
@@ -234,6 +234,24 @@ public sealed class FeedApiTests
         // The track's card carries its object's label, so the module's read slot knows the track is one it reads.
         Assert.Equal(new Dictionary<string, string?> { [motion.Id] = null, [read.Id] = "person", [person] = "person" },
             items.ToDictionary(item => Text(item, "id")!, item => Text(item, "label")));
+    }
+
+    [Fact]
+    public async Task A_retired_appearance_event_is_in_no_list_while_it_waits_for_retention()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        (string person, string objectId) = Seen(host, "gate", TimeSpan.FromSeconds(1), lasting: TimeSpan.FromSeconds(5));
+        DateTimeOffset at = host.Time.GetUtcNow().AddSeconds(2);
+        var old = new BoxEvent(EventIds.New(at, Random), AnalysisSources.ServerAnalytics, "appearance", "gate", EventSeverity.Info, at, at.AddSeconds(4), "Smart search: seen",
+            new Dictionary<string, string> { ["objectId"] = objectId });
+        host.Events.Insert(old);
+
+        JsonElement[] items = [.. (await GetAsync(host.Client, "?show=all")).GetProperty("items").EnumerateArray()];
+
+        Assert.Equal([person], items.Select(item => item.GetProperty("id").GetString()));
+        Assert.NotNull(host.Events.Find(old.Id));
+        Assert.DoesNotContain(host.Events.List(new EventQuery(null, null, null, null, null, null, 50)), e => e.Id == old.Id);
+        Assert.DoesNotContain(host.Events.Kinds(), kind => kind.Kind == "appearance");
     }
 
     [Fact]

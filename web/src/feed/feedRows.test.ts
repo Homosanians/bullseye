@@ -29,19 +29,19 @@ const eventRow = (id: string, objectId: string | null, kind: string): FeedRow =>
   zones: [],
 });
 
-test('an appearance read adds no second card to its track', () => {
+test('smart search owns no event: it enriches the track, so it has nothing to fold', () => {
   const track = eventRow('e-person', 'o-1', 'person');
-  const read = eventRow('e-appearance', 'o-1', 'appearance');
-  const other = eventRow('e-person-2', 'o-2', 'person');
-  expect(foldReads([read, track, other], SMART_SEARCH.owns)).toEqual([track, other]);
+  const old = eventRow('e-appearance', 'o-1', 'appearance');
+  expect(SMART_SEARCH.owns('server_analytics', 'appearance')).toBe(false);
+  expect(foldReads([old, track], SMART_SEARCH.owns)).toEqual([old, track]);
 });
 
 test('a read whose track is not listed keeps its card, and an alert row is never folded', () => {
-  const read = eventRow('e-appearance', 'o-1', 'appearance');
-  expect(foldReads([read], SMART_SEARCH.owns)).toEqual([read]);
+  const read = eventRow('e-plate', 'o-1', 'plate');
+  expect(foldReads([read], PLATES.owns)).toEqual([read]);
   const alert: FeedRow = { ...read, show: 'alert' };
-  const track = eventRow('e-person', 'o-1', 'person');
-  expect(foldReads([alert, track], SMART_SEARCH.owns)).toEqual([alert, track]);
+  const track = eventRow('e-vehicle', 'o-1', 'vehicle');
+  expect(foldReads([alert, track], PLATES.owns)).toEqual([alert, track]);
 });
 
 test('a plate read folds into its vehicle the same way', () => {

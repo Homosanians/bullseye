@@ -265,6 +265,7 @@ import {
   SMART_SEARCH_ITEM_KINDS,
   SMART_SEARCH_NOT_SEARCHED,
   SMART_SEARCH_REASON_KINDS,
+  SMART_SEARCH_REASON_WORDS,
   SMART_SEARCH_SCENE_TRIGGERS,
   SMART_SEARCH_TEXT_NOT_READ,
   SMART_SEARCH_WORDS,
@@ -3107,7 +3108,7 @@ const isSmartSearchReason = (value: unknown): value is SmartSearchReason =>
   isOneOf(SMART_SEARCH_REASON_KINDS, value.kind) &&
   isString(value.label) &&
   isNumber(value.score) &&
-  isOneOf(SMART_SEARCH_WORDS, value.word);
+  isOneOf(SMART_SEARCH_REASON_WORDS, value.word);
 
 const isSmartSearchItem = (value: unknown): value is SmartSearchItem =>
   isRecord(value) &&
@@ -3120,7 +3121,8 @@ const isSmartSearchItem = (value: unknown): value is SmartSearchItem =>
   Array.isArray(value.reasons) &&
   value.reasons.every(isSmartSearchReason) &&
   (value.label === undefined || value.label === null || isString(value.label)) &&
-  (value.type === undefined || value.type === null || isString(value.type));
+  (value.type === undefined || value.type === null || isString(value.type)) &&
+  (value.objectId === undefined || value.objectId === null || isString(value.objectId));
 
 export const isSmartSearchAnswer = (value: unknown): value is SmartSearchAnswer =>
   isRecord(value) &&

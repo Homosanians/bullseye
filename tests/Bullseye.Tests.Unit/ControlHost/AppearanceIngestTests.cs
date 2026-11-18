@@ -60,7 +60,7 @@ public sealed class AppearanceIngestTests : IDisposable
         {
             RulesOn = (_, module) => _rulesOn && module == Module,
         };
-        _appearance = new AppearanceIngest(registry.Find(Module)!, _enrichments, _objects, _harness.Events, _harness.Open, _settings,
+        _appearance = new AppearanceIngest(registry.Find(Module)!, _enrichments, _objects, _harness.Open, _settings,
             _harness.Time, _harness.Loggers);
         _ingest = new AnalysisResultsIngest(_objects, _harness.Open, new BestFrameStore(_harness.Directory.Path, _harness.Loggers), new FakeAiHost(),
             "0123456789abcdef", _harness.Time, _harness.Loggers, settings: _settings)
@@ -142,11 +142,53 @@ public sealed class AppearanceIngestTests : IDisposable
         return vector;
     }
 
+    /// <summary>The events the module has added to: only ever the tracks' own.</summary>
     private BoxEvent[] AppearanceEvents() =>
-        [.. _harness.Events.List(new EventQuery(null, null, AnalysisSources.ServerAnalytics, null, null, null, 100)).Where(e => e.Kind == "appearance")];
+        [.. _harness.Events.List(new EventQuery(null, null, AnalysisSources.ServerAnalytics, null, null, null, 100)).Where(e => e.Data.ContainsKey(EnrichedEvents.Key))];
 
-    private static Dictionary<string, string> Attributes(BoxEvent e) =>
-        JsonSerializer.Deserialize<Dictionary<string, string>>(e.Data[AppearanceIngest.AttributesData])!;
+    private static Dictionary<string, string> Attributes(BoxEvent e) => EnrichedEvents.Attributes(e);
+
+    [Fact]
+    public void The_module_makes_no_event_of_its_own_and_leaves_the_detections_own_facts_alone()
+    {
+        Tier2QueuedJob job = ConfirmedPerson();
+        BoxEvent before = _harness.Events.Find(_objects.Find(job.ObjectId!)!.EventId!)!;
+
+        _appearance.Accept(job, Reply(job, Crop(1, Unit(0), Top("red", 0.8))));
+
+        BoxEvent only = Assert.Single(_harness.Events.List(new EventQuery(null, null, AnalysisSources.ServerAnalytics, null, null, null, 100)));
+        Assert.Equal(before.Id, only.Id);
+        Assert.Equal((before.Source, before.Kind, before.StartUtc, before.EndUtc, before.Message), (only.Source, only.Kind, only.StartUtc, only.EndUtc, only.Message));
+        Assert.All(before.Data, fact => Assert.Equal(fact.Value, only.Data[fact.Key]));
+        Assert.Equal(1, EnrichedEvents.Vectors(only));
+    }
+
+    [Fact]
+    public void A_reindex_marks_what_it_writes_quiet_and_a_live_answer_does_not()
+    {
+        Tier2QueuedJob job = ConfirmedPerson();
+        _appearance.Accept(job, Reply(job, Crop(1, Unit(0), Top("red", 0.8))));
+        Assert.False(EventEnrichment.IsQuiet(Assert.Single(AppearanceEvents()).Data));
+
+        Tier2QueuedJob reindex = _jobs.Claim(_jobs.Enqueue(job.ObjectId, Camera, Module, Tier2Classes.Reindex, B, B.AddSeconds(5)).Id)!;
+        _appearance.Accept(reindex, Reply(reindex, Crop(2, Unit(3), Top("green", 0.7), version: "2")));
+
+        Assert.True(EventEnrichment.IsQuiet(Assert.Single(AppearanceEvents()).Data));
+    }
+
+    [Fact]
+    public void The_detectors_later_changes_keep_what_the_module_added()
+    {
+        Tier2QueuedJob job = ConfirmedPerson();
+        _appearance.Accept(job, Reply(job, Crop(1, Unit(0), Top("red", 0.8))));
+
+        Apply(Person("updated"));
+        Apply(Person("ended", end: B.AddSeconds(4), box: SmartSearchDirectionTests.Towards()));
+
+        BoxEvent e = Assert.Single(AppearanceEvents());
+        Assert.NotNull(e.EndUtc);
+        Assert.Equal("red", Attributes(e)["upper_color"]);
+    }
 
     private StoredEnrichment[] AttributeRows(string objectId) =>
         [.. _enrichments.ForObject(objectId, Module).Where(row => row.Kind == AppearanceIngest.AttributeKind)];
@@ -174,7 +216,7 @@ public sealed class AppearanceIngestTests : IDisposable
     }
 
     private AppearanceIngest WithIndex(VectorSearch index) =>
-        new(ModuleRegistry.Builtin().Find(Module)!, _enrichments, _objects, _harness.Events, _harness.Open, _settings, _harness.Time, _harness.Loggers)
+        new(ModuleRegistry.Builtin().Find(Module)!, _enrichments, _objects, _harness.Open, _settings, _harness.Time, _harness.Loggers)
         {
             Index = index,
         };
@@ -263,16 +305,15 @@ public sealed class AppearanceIngestTests : IDisposable
     }
 
     [Fact]
-    public void The_appearance_event_is_written_once_per_track_and_updated_by_reindex()
+    public void The_tracks_event_is_enriched_once_and_revised_by_reindex()
     {
         Tier2QueuedJob job = ConfirmedPerson();
         _appearance.Accept(job, Reply(job, Crop(1, Unit(0), Top("red", 0.8))));
         _appearance.Accept(job, Reply(job, Crop(1, Unit(0), Top("red", 0.8))));
 
         BoxEvent e = Assert.Single(AppearanceEvents());
-        Assert.Equal(AppearanceIngest.EventIdOf(Module, job.ObjectId!), e.Id);
-        Assert.Equal(job.ObjectId, e.Data[AppearanceIngest.ObjectData]);
-        Assert.Equal(DetectorLabels.Person, e.Data[AppearanceIngest.LabelData]);
+        Assert.Equal(_objects.Find(job.ObjectId!)!.EventId, e.Id);
+        Assert.Equal((AnalysisSources.ServerAnalytics, DetectorLabels.Person), (e.Source, e.Kind));
         Assert.Equal("red", Attributes(e)["upper_color"]);
         Assert.Single(_embeddings.ForOwner("object", job.ObjectId!));
 
@@ -285,7 +326,7 @@ public sealed class AppearanceIngestTests : IDisposable
         Assert.Equal(["upper_color:green"], AttributeRows(job.ObjectId!).Select(row => row.SearchKey));
         Embedding vector = Assert.Single(_embeddings.ForOwner("object", job.ObjectId!));
         Assert.Equal("2", vector.ModelVersion);
-        string[] ids = JsonSerializer.Deserialize<string[]>(e.Data[AppearanceIngest.EnrichmentsData])!;
+        string[] ids = EnrichedEvents.Rows(e);
         Assert.Equal(AttributeRows(job.ObjectId!).Select(row => row.Id), ids);
 
         // A re-index that finds nothing at the bar empties the event: it never names a row that is gone.
@@ -294,11 +335,11 @@ public sealed class AppearanceIngestTests : IDisposable
 
         e = Assert.Single(AppearanceEvents());
         Assert.Empty(Attributes(e));
-        Assert.Empty(JsonSerializer.Deserialize<string[]>(e.Data[AppearanceIngest.EnrichmentsData])!);
+        Assert.Empty(EnrichedEvents.Rows(e));
     }
 
     [Fact]
-    public void The_appearance_event_names_only_values_at_or_above_min_confidence()
+    public void The_enrichment_names_only_values_at_or_above_min_confidence()
     {
         Tier2QueuedJob job = ConfirmedPerson();
 
@@ -309,7 +350,7 @@ public sealed class AppearanceIngestTests : IDisposable
         Assert.Equal(3, AttributeRows(job.ObjectId!).Length);
         BoxEvent e = Assert.Single(AppearanceEvents());
         Assert.Equal(new Dictionary<string, string> { ["upper_color"] = "red" }, Attributes(e));
-        Assert.Equal("0.500", e.Data[AppearanceIngest.ConfidenceData]);
+        Assert.Equal(0.500, EnrichedEvents.Confidence(e), 3);
     }
 
     [Fact]
@@ -351,7 +392,7 @@ public sealed class AppearanceIngestTests : IDisposable
     }
 
     [Fact]
-    public void A_track_whose_jobs_all_fell_short_gets_an_event_naming_no_direction_alone()
+    public void A_track_whose_jobs_all_fell_short_names_no_direction_alone()
     {
         Tier2QueuedJob job = ConfirmedPerson();
         _appearance.Accept(job, Reply(job, Crop(1, Unit(0), Top("red", 0.3))));
@@ -363,7 +404,7 @@ public sealed class AppearanceIngestTests : IDisposable
     }
 
     [Fact]
-    public void A_track_with_only_its_direction_gets_no_event()
+    public void A_track_with_only_its_direction_adds_nothing_to_its_event()
     {
         Tier2QueuedJob job = ConfirmedPerson();
 
@@ -374,7 +415,7 @@ public sealed class AppearanceIngestTests : IDisposable
     }
 
     [Fact]
-    public void A_track_with_a_passing_colour_gets_an_event_naming_its_direction_at_the_colours_confidence()
+    public void A_track_with_a_passing_colour_names_its_direction_at_the_colours_confidence()
     {
         Tier2QueuedJob job = ConfirmedPerson();
         _appearance.Accept(job, Reply(job, Crop(1, Unit(0), Top("red", 0.7))));
@@ -383,7 +424,7 @@ public sealed class AppearanceIngestTests : IDisposable
 
         BoxEvent e = Assert.Single(AppearanceEvents());
         Assert.Equal(new Dictionary<string, string> { ["upper_color"] = "red", ["direction"] = "towards" }, Attributes(e));
-        Assert.Equal("0.700", e.Data[AppearanceIngest.ConfidenceData]);
+        Assert.Equal(0.700, EnrichedEvents.Confidence(e), 3);
     }
 
     [Fact]
@@ -397,7 +438,7 @@ public sealed class AppearanceIngestTests : IDisposable
 
         Assert.Empty(AttributeRows(job.ObjectId!));
         Assert.Empty(_embeddings.ForOwner("object", job.ObjectId!));
-        Assert.Empty(Attributes(Assert.Single(AppearanceEvents())));
+        Assert.Empty(AppearanceEvents());
     }
 
     [Fact]
@@ -484,7 +525,7 @@ public sealed class AppearanceIngestTests : IDisposable
     {
         Tier2QueuedJob first = ConfirmedPerson();
         _appearance.Accept(first, Reply(first, Crop(1, Unit(0), Top("red", 0.6)), Crop(2, Unit(1), Top("red", 0.55))));
-        Assert.Equal("0.600", Assert.Single(AppearanceEvents()).Data[AppearanceIngest.ConfidenceData]);
+        Assert.Equal(0.600, EnrichedEvents.Confidence(Assert.Single(AppearanceEvents())), 3);
 
         // A later job (the ended pass's moment) adds its own crops; a surer red revises the event, an unsure blue does not name it.
         Tier2QueuedJob second = _jobs.Claim(_jobs.Enqueue(first.ObjectId, Camera, Module, Tier2Classes.Detection, B.AddSeconds(3), B.AddSeconds(3.001), [B.AddSeconds(3)]).Id)!;
@@ -492,9 +533,9 @@ public sealed class AppearanceIngestTests : IDisposable
 
         Assert.Equal(3, _embeddings.ForOwner("object", first.ObjectId!).Count);
         BoxEvent e = Assert.Single(AppearanceEvents());
-        Assert.Equal("0.900", e.Data[AppearanceIngest.ConfidenceData]);
+        Assert.Equal(0.900, EnrichedEvents.Confidence(e), 3);
         Assert.Equal(new Dictionary<string, string> { ["upper_color"] = "red" }, Attributes(e));
-        string best = Assert.Single(JsonSerializer.Deserialize<string[]>(e.Data[AppearanceIngest.EnrichmentsData])!);
+        string best = Assert.Single(EnrichedEvents.Rows(e));
         Assert.Equal(0.9, AttributeRows(first.ObjectId!).Single(row => row.Id == best).Confidence!.Value, 3);
     }
 
