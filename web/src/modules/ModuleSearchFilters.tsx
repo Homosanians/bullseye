@@ -1,6 +1,7 @@
 import { useMemo, type ComponentType, createContext, useContext } from 'react';
 import type { EventHit, SavedFilter } from '../api/types';
 import {
+  eventActionsOn,
   objectOf,
   rankedOn,
   readsOn,
@@ -142,6 +143,24 @@ export function HitRead({
       cameraName={cameraName}
       place={place}
     />
+  );
+}
+
+/**
+ * What the modules that are on let the user do with an event's object (`EVENT_ACTION`), in a row of
+ * the event's details; the row is empty, and takes no room, when none applies.
+ */
+export function HitActions({ hit, className }: { hit: EventHit; className?: string }) {
+  const modules = useViewedModules();
+  const actions = useMemo(() => eventActionsOn(modules), [modules]);
+  const object = objectOf(hit);
+  if (object === null || actions.length === 0) return null;
+  return (
+    <div className={className}>
+      {actions.map(({ module, action: { Action } }) => (
+        <Action key={module} objectId={object.objectId} label={object.label} />
+      ))}
+    </div>
   );
 }
 

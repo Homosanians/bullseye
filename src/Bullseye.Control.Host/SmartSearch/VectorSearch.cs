@@ -5,6 +5,9 @@ using Microsoft.Data.Sqlite;
 
 namespace Bullseye.Control.Host.SmartSearch;
 
+/// <summary>One of an object's image vectors, with the model and version that made it and whether it was read from the sub stream.</summary>
+public sealed record ObjectCrop(string Model, string ModelVersion, float[] Vector, bool FromSub);
+
 /// <summary>
 /// The image vectors of one module (its objects' crops and its scenes, <c>embeddings</c> kind <c>image</c>) searched by vector (1g D12):
 /// a <see cref="QuantizedVectorIndex"/> of the newest rows, and the older hours read from the database.
@@ -25,6 +28,9 @@ namespace Bullseye.Control.Host.SmartSearch;
 public sealed class VectorSearch(LogDatabase logs, string module, Func<bool> moduleOn, long residentBytes = QuantizedVectorIndex.DefaultResidentBytes)
 {
     private const string Kind = SceneStore.VectorKind;
+
+    /// <summary>The <c>embeddings.stream</c> of a vector read from the sub stream; any other (or none) is the main stream's.</summary>
+    private const string SubStream = "sub";
 
     /// <summary>A row with its owner's camera and span: an object's camera through <c>objects</c>, a scene's through <c>smart_search_scenes</c>.</summary>
     private const string RowSelect = """
@@ -86,8 +92,8 @@ public sealed class VectorSearch(LogDatabase logs, string module, Func<bool> mod
         // about 0.005 of the float one, so the best twice k (at least k + RescoreMargin) are held and scored again, and the best k answered.
         var ranking = new VectorRanking(Math.Max(query.K * 2, query.K + RescoreMargin), query.Owners);
         DateTimeOffset? residentFrom = index.Scan(query, q, ranking);
-        Volatile.Write(ref _coldRowsRead, residentFrom is { } line ? ReadOlder(query, q, line, ranking) : 0);
-        return Rescore(query, q, ranking.Top());
+        Volatile.Write(ref _coldRowsRead, residentFrom is { } line ? ReadOlder(query, [q], line, ranking) : 0);
+        return Rescore(query, [q], ranking.Top());
     }
 
     /// <summary>
@@ -107,13 +113,77 @@ public sealed class VectorSearch(LogDatabase logs, string module, Func<bool> mod
 
         var ranking = new ScopedRanking(Math.Max(query.K * 2, query.K + RescoreMargin), query.Owners);
         DateTimeOffset? residentFrom = index.Scan(query, q, ranking);
-        Volatile.Write(ref _coldRowsRead, residentFrom is { } line ? ReadOlder(query, q, line, ranking) : 0);
+        Volatile.Write(ref _coldRowsRead, residentFrom is { } line ? ReadOlder(query, [q], line, ranking) : 0);
         VectorQuery whole = query with { K = Math.Max(query.K, RelativeFloor.BestFew) };
         return
         [
             .. ranking.Kinds.Order(StringComparer.Ordinal).Select(kind => new KindAnswer(
-                kind, ranking.Spread(kind), Rescore(query, q, ranking.Best(kind)), Rescore(whole, q, ranking.Top(kind)))),
+                kind, ranking.Spread(kind), Rescore(query, [q], ranking.Best(kind)), Rescore(whole, [q], ranking.Top(kind)))),
         ];
+    }
+
+    /// <summary>
+    /// The objects most like an example, by its own crops (<paramref name="crops"/>, of the query's model and version): each crop is compared
+    /// separately and an owner scores its best pair, never a mean of either side's. Objects only, and never the example itself, which
+    /// neither answers nor counts as the best (<see cref="ExampleSink"/>); so too any object outside <paramref name="allowed"/>, when given.
+    /// Rows of either stream are compared. Null while the module is off or no crop can be compared.
+    /// </summary>
+    /// <exception cref="ArgumentException">A crop is empty, not finite, or of another length than its model's rows.</exception>
+    public KindAnswer? QueryByExample(VectorQuery query, IReadOnlyList<IReadOnlyList<float>> crops, string example, IReadOnlySet<string>? allowed = null)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentNullException.ThrowIfNull(crops);
+        ArgumentNullException.ThrowIfNull(example);
+        float[][] qs = [.. crops.Select(crop => QuantizedVectorIndex.Unit(crop, nameof(crops))).Where(q => !QuantizedVectorIndex.IsZero(q))];
+        if (qs.Length == 0 || Index() is not { } index)
+        {
+            return null;
+        }
+
+        var ranking = new ScopedRanking(Math.Max(query.K * 2, query.K + RescoreMargin), query.Owners);
+        var sink = new ExampleSink(ranking, example, QuantizedVectorIndex.ObjectOwner, allowed);
+        DateTimeOffset? line = null;
+        foreach (float[] q in qs)
+        {
+            // The resident line only rises: rows between two scans' lines are read twice at worst, and an owner keeps its best.
+            if (index.Scan(query, q, sink) is { } held && (line is null || held > line))
+            {
+                line = held;
+            }
+        }
+
+        Volatile.Write(ref _coldRowsRead, line is { } older ? ReadOlder(query, qs, older, sink) : 0);
+        VectorQuery whole = query with { K = Math.Max(query.K, RelativeFloor.BestFew) };
+        const string Objects = QuantizedVectorIndex.ObjectOwner;
+        return new KindAnswer(Objects, ranking.Spread(Objects), Rescore(query, qs, ranking.Best(Objects)), Rescore(whole, qs, ranking.Top(Objects)));
+    }
+
+    /// <summary>
+    /// An object's own image vectors, of every model and version it has them of, newest first, read whether the module is on or not and
+    /// whatever a search's time; none when it has none.
+    /// </summary>
+    public IReadOnlyList<ObjectCrop> CropsOf(string objectId)
+    {
+        ArgumentNullException.ThrowIfNull(objectId);
+        var crops = new List<ObjectCrop>();
+        using SqliteConnection connection = logs.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT model, model_version, vector, stream FROM embeddings INDEXED BY embeddings_by_owner
+            WHERE owner_kind = 'object' AND owner_id = $id AND kind = $kind AND module = $module
+            ORDER BY created_ms DESC, id;
+            """;
+        command.Parameters.AddWithValue("$id", objectId);
+        command.Parameters.AddWithValue("$kind", Kind);
+        command.Parameters.AddWithValue("$module", _module);
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            crops.Add(new ObjectCrop(reader.GetString(0), reader.GetString(1), EmbeddingVectors.Decode((byte[])reader.GetValue(2)),
+                !reader.IsDBNull(3) && reader.GetString(3) == SubStream));
+        }
+
+        return crops;
     }
 
     /// <summary>
@@ -150,13 +220,15 @@ public sealed class VectorSearch(LogDatabase logs, string module, Func<bool> mod
     public IReadOnlyList<RankedOwner> Rescore(VectorQuery query, IReadOnlyList<RankedOwner> candidates)
     {
         ArgumentNullException.ThrowIfNull(query);
-        return Rescore(query, QuantizedVectorIndex.Unit(query.Vector, nameof(query)), candidates);
+        return Rescore(query, [QuantizedVectorIndex.Unit(query.Vector, nameof(query))], candidates);
     }
 
-    private IReadOnlyList<RankedOwner> Rescore(VectorQuery query, float[] q, IReadOnlyList<RankedOwner> candidates)
+    /// <summary>As the public one, each row scored against every query vector: an owner keeps its best pair.</summary>
+    private IReadOnlyList<RankedOwner> Rescore(VectorQuery query, float[][] qs, IReadOnlyList<RankedOwner> candidates)
     {
         ArgumentNullException.ThrowIfNull(candidates);
-        if (candidates.Count == 0 || QuantizedVectorIndex.IsZero(q))
+        qs = [.. qs.Where(q => !QuantizedVectorIndex.IsZero(q))];
+        if (candidates.Count == 0 || qs.Length == 0)
         {
             return [];
         }
@@ -190,9 +262,9 @@ public sealed class VectorSearch(LogDatabase logs, string module, Func<bool> mod
         using SqliteDataReader reader = command.ExecuteReader();
         while (reader.Read())
         {
-            if (reader.GetInt32(5) == q.Length)
+            if (reader.GetInt32(5) == qs[0].Length)
             {
-                ranking.Offer(reader.GetString(0), reader.GetString(1), reader.GetString(2), Cosine(q, (byte[])reader.GetValue(4)), reader.GetInt64(3));
+                Offer(ranking, qs, reader);
             }
         }
 
@@ -200,12 +272,28 @@ public sealed class VectorSearch(LogDatabase logs, string module, Func<bool> mod
     }
 
     /// <summary>
+    /// Offers a row of <c>(owner_kind, owner_id, camera, at_ms, vector, dim)</c> once per query vector, the row decoded once: the sink keeps
+    /// an owner's best.
+    /// </summary>
+    private static void Offer(IScoreSink sink, float[][] qs, SqliteDataReader reader)
+    {
+        string kind = reader.GetString(0), owner = reader.GetString(1), camera = reader.GetString(2);
+        long at = reader.GetInt64(3);
+        float[] row = QuantizedVectorIndex.Unit(EmbeddingVectors.Decode((byte[])reader.GetValue(4)), "row");
+        foreach (float[] q in qs)
+        {
+            sink.Offer(kind, owner, camera, Dot(q, row), at);
+        }
+    }
+
+    /// <summary>
     /// The cosine of a unit query and a stored vector, in float32: the one computation of a score from a stored vector, which the filters'
     /// <c>bullseye_cosine</c> (<see cref="FilterSqlFunctions"/>) calls as well, so a <c>describes</c> condition's two forms see the same number.
     /// </summary>
-    internal static float Cosine(float[] q, byte[] vector)
+    internal static float Cosine(float[] q, byte[] vector) => Dot(q, QuantizedVectorIndex.Unit(EmbeddingVectors.Decode(vector), "row"));
+
+    private static float Dot(float[] q, float[] row)
     {
-        float[] row = QuantizedVectorIndex.Unit(EmbeddingVectors.Decode(vector), "row");
         float score = 0;
         for (int n = 0; n < q.Length; n++)
         {
@@ -376,7 +464,7 @@ public sealed class VectorSearch(LogDatabase logs, string module, Func<bool> mod
     /// Scores the rows before <paramref name="line"/> from the database: objects whose moment is in the query's time, and scenes whose span
     /// meets it. Returns how many rows it read.
     /// </summary>
-    private int ReadOlder(VectorQuery query, float[] q, DateTimeOffset line, IScoreSink ranking)
+    private int ReadOlder(VectorQuery query, float[][] qs, DateTimeOffset line, IScoreSink ranking)
     {
         long from = query.From.ToUnixTimeMilliseconds(), to = query.To.ToUnixTimeMilliseconds(), before = line.ToUnixTimeMilliseconds();
         using SqliteConnection connection = logs.Connect();
@@ -396,13 +484,13 @@ public sealed class VectorSearch(LogDatabase logs, string module, Func<bool> mod
         using SqliteDataReader reader = command.ExecuteReader();
         while (reader.Read())
         {
-            if (reader.GetInt32(5) != q.Length)
+            if (reader.GetInt32(5) != qs[0].Length)
             {
                 continue;
             }
 
             read++;
-            ranking.Offer(reader.GetString(0), reader.GetString(1), reader.GetString(2), Cosine(q, (byte[])reader.GetValue(4)), reader.GetInt64(3));
+            Offer(ranking, qs, reader);
         }
 
         return read;

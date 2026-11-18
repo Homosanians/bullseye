@@ -271,6 +271,9 @@
     // spike on its public set at k = 3 (V3); the owner's own set (V9) replaces them. "sceneExtend" (1g D8, amended): the cosine at or
     // above which a new scene extends the camera's last one (V6). "dim": the vectors' length. "title": the model's name as people read it, the
     // same on both towers: the page names a set by it when the admin chooses one (2026-11-16).
+    // "imageScoreBands" ("Find similar", 2026-11-18): picture against picture, measured on the owner's box (each object by its best pair of
+    // crops, the example's from the main stream): "least" and "margin" under the query's best set the floor, "good" and "strong" the words.
+    // SigLIP 2: 2,049 objects, 400 sources. MobileCLIP2: 138 objects only, to measure again when a box holds more.
     //
     // SigLIP 2 B/16-224, fp32 (the only candidate with usable Russian: R@10 EN 0.670, RU 0.602 on the spike's set; dynamic int8 was
     // refused, -8 and -11 points). Its text tower is shrunk (Task 4): the vocabulary table keeps the 117,202 of 256,000 pieces made only
@@ -300,6 +303,7 @@
       "classes": [],
       "dim": 768,
       "scoreBands": { "en": { "good": 0.137, "strong": 0.153 }, "ru": { "good": 0.114, "strong": 0.133 } },
+      "imageScoreBands": { "least": 0.875, "margin": 0.05, "good": 0.90, "strong": 0.94 },
       "sceneExtend": 0.95,
       "licence": "Apache-2.0 (to verify)",
       "licenceUrl": "https://huggingface.co/google/siglip2-base-patch16-224",
@@ -356,6 +360,7 @@
       "classes": [],
       "dim": 512,
       "scoreBands": { "en": { "good": 0.285, "strong": 0.296 } },
+      "imageScoreBands": { "least": 0.85, "margin": 0.05, "good": 0.94, "strong": 0.96 },
       "sceneExtend": 0.95,
       "licence": "Apple ML research licence (weights), Apple sample-code licence (code) (to verify)",
       "licenceUrl": "https://github.com/apple/ml-mobileclip/blob/main/LICENSE_weights_data",

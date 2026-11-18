@@ -19,6 +19,8 @@ namespace Bullseye.Control.Host.SmartSearch;
 /// <summary>
 /// The ranked search's question (1g D15): a saved filter, or the query words of <c>search/events</c> (cameras, types), plus the sentence and
 /// the time. <paramref name="Keep"/> are phrases the user took back from the answer's chips (D16): they stay in the sentence.
+/// <paramref name="SimilarTo"/> is an object to find others like, in place of a sentence, among objects of its label unless
+/// <paramref name="AnyLabel"/> (add-only).
 /// </summary>
 public sealed record SmartSearchRequest(
     string? Filter,
@@ -28,7 +30,9 @@ public sealed record SmartSearchRequest(
     IReadOnlyList<string>? Cameras,
     IReadOnlyList<string>? Types,
     int? Limit,
-    IReadOnlyList<string>? Keep);
+    IReadOnlyList<string>? Keep,
+    string? SimilarTo = null,
+    bool? AnyLabel = null);
 
 /// <summary>Why an item ranks where it does: an attribute's value (<c>&lt;attribute&gt;:&lt;value&gt;</c>) or the sentence, its score and its word.</summary>
 public sealed record SmartSearchReasonModel(string Kind, string Label, double Score, string Word);
@@ -57,12 +61,14 @@ public sealed record SmartSearchChipModel(string Kind, string Phrase, string? Id
 /// <summary>
 /// The ranked answer, best first. <paramref name="TextNotRead"/> is null when the sentence was read or none was asked; otherwise the items are
 /// the other conditions' alone, newest first. <paramref name="Chips"/> are the words lifted out of the sentence (add-only, Task 10).
+/// <paramref name="Similar"/> is the object searched by, when one was asked (add-only).
 /// </summary>
 public sealed record SmartSearchAnswerModel(
     IReadOnlyList<SmartSearchItemModel> Items,
     IReadOnlyList<SmartSearchNotSearchedModel> NotSearched,
     string? TextNotRead,
-    IReadOnlyList<SmartSearchChipModel> Chips);
+    IReadOnlyList<SmartSearchChipModel> Chips,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] SmartSearchSimilarModel? Similar = null);
 
 /// <summary>An object's attribute value: its probability, its word (null below the camera's least confidence, so it passes nothing) and its model.</summary>
 public sealed record SmartSearchAttributeModel(string Attribute, string Value, double Confidence, string? Word, string Model, string ModelVersion);
@@ -70,8 +76,11 @@ public sealed record SmartSearchAttributeModel(string Attribute, string Value, d
 /// <summary>The model and version of an object's vectors.</summary>
 public sealed record SmartSearchVectorModel(string Model, string ModelVersion);
 
-/// <summary>An object as smart search read it: its attributes, surest first, and its vectors' model (null while it has none).</summary>
-public sealed record SmartSearchObjectModel(IReadOnlyList<SmartSearchAttributeModel> Attributes, SmartSearchVectorModel? Vector);
+/// <summary>
+/// An object as smart search read it: its attributes, surest first, and its vectors' model (null while it has none).
+/// <paramref name="CanFindSimilar"/>: it can be searched by, having a vector of the model in use (add-only).
+/// </summary>
+public sealed record SmartSearchObjectModel(IReadOnlyList<SmartSearchAttributeModel> Attributes, SmartSearchVectorModel? Vector, bool CanFindSimilar = false);
 
 /// <summary>A scene: its camera, span, what made it, and the still at its start.</summary>
 public sealed record SmartSearchSceneModel(string CameraId, DateTimeOffset From, DateTimeOffset To, string Trigger, string StillUrl);
@@ -108,7 +117,7 @@ public sealed record SmartSearchCaps(int Admitted);
 /// </list>
 /// A read: not audited. Its time goes to the module's <see cref="QueryMetric"/> figure.
 /// </summary>
-public static class SmartSearchApi
+public static partial class SmartSearchApi
 {
     /// <summary>The most items one answer holds (D15).</summary>
     public const int MaxLimit = 100;
@@ -270,7 +279,7 @@ public static class SmartSearchApi
             }
         }
 
-        return Results.Ok(new SmartSearchObjectModel(attributes, vector));
+        return Results.Ok(new SmartSearchObjectModel(attributes, vector, Compare(services, module, row.Id).NotComparable is null));
     }
 
     private static IResult SceneOf(HttpContext context, string id)
@@ -348,7 +357,8 @@ public static class SmartSearchApi
             errors.Add(new FieldError("text", $"At most {DescribesCondition.MaxLength.ToString(CultureInfo.InvariantCulture)} characters."));
         }
 
-        if (text.Length == 0 && string.IsNullOrEmpty(request.Filter) && askedCameras.Length == 0 && types.Count == 0)
+        CheckSimilar(request, text, errors);
+        if (text.Length == 0 && request.SimilarTo is null && string.IsNullOrEmpty(request.Filter) && askedCameras.Length == 0 && types.Count == 0)
         {
             errors.Add(new FieldError("text", "Describe what to find, or pick a filter."));
         }
@@ -364,6 +374,17 @@ public static class SmartSearchApi
         }
 
         IServiceProvider services = context.RequestServices;
+        // Before anything else is read, the module's being off included: an object not the viewer's to see is as one that does not exist.
+        SimilarSource? example = null;
+        if (request.SimilarTo is { } similarTo)
+        {
+            example = FindSimilar(services, module, viewer, similarTo);
+            if (example is null)
+            {
+                return Problems.Missing("The object");
+            }
+        }
+
         CameraStore cameraStore = services.GetRequiredService<CameraStore>();
         ZoneStore zones = services.GetRequiredService<ZoneStore>();
         SettingsStore settings = services.GetRequiredService<SettingsStore>();
@@ -433,7 +454,7 @@ public static class SmartSearchApi
         if (scope.Count == 0)
         {
             // Off costs nothing: no camera is left to search, so the sentence is not read and nothing else is asked.
-            return Answer(context, module, time, started, [], notSearched, null, split);
+            return Answer(context, module, time, started, [], notSearched, null, split, example?.Model);
         }
 
         Filter? savedFilter = string.IsNullOrEmpty(request.Filter) ? null : filters.Find(request.Filter);
@@ -455,7 +476,12 @@ public static class SmartSearchApi
 
         List<SmartSearchItemModel> items;
         string? notRead = null;
-        if (text.Length == 0)
+        if (example is not null)
+        {
+            items = to < from ? [] : search.Similar(example, limit, request.AnyLabel == true);
+            notSearched.AddRange(NotDescribedSpans(services, module, example.Comparison, scope, from, to));
+        }
+        else if (text.Length == 0)
         {
             items = to < from ? [] : search.Newest(limit);
         }
@@ -484,11 +510,11 @@ public static class SmartSearchApi
             }
         }
 
-        return Answer(context, module, time, started, items, notSearched, notRead, split);
+        return Answer(context, module, time, started, items, notSearched, notRead, split, example?.Model);
     }
 
     private static IResult Answer(HttpContext context, ModuleManifest module, TimeProvider time, long started, List<SmartSearchItemModel> items,
-        List<SmartSearchNotSearchedModel> notSearched, string? notRead, QuerySplit split)
+        List<SmartSearchNotSearchedModel> notSearched, string? notRead, QuerySplit split, SmartSearchSimilarModel? similar = null)
     {
         IServiceProvider services = context.RequestServices;
         double took = time.GetElapsedTime(started).TotalMilliseconds;
@@ -502,7 +528,8 @@ public static class SmartSearchApi
             items,
             notSearched,
             notRead,
-            [.. split.Chips.Select(chip => new SmartSearchChipModel(chip.Kind, chip.Phrase, chip.Id, chip.From, chip.To))]));
+            [.. split.Chips.Select(chip => new SmartSearchChipModel(chip.Kind, chip.Phrase, chip.Id, chip.From, chip.To))],
+            similar));
     }
 
     private static DateTimeOffset Max(DateTimeOffset a, DateTimeOffset b) => a > b ? a : b;
@@ -680,7 +707,7 @@ public static class SmartSearchApi
 
     /// <summary>One search's scope, time and other conditions, and how its items are made.</summary>
     /// <param name="admitted">The objects that pass the other conditions; null when there are none, so every object in the scope and time counts.</param>
-    private sealed class Search(
+    private sealed partial class Search(
         IServiceProvider services, ModuleManifest module, HashSet<string> scope, DateTimeOffset from, DateTimeOffset to,
         Dictionary<string, Owner>? admitted, AttributeCondition[] attributes)
     {

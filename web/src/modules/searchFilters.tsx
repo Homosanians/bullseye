@@ -14,6 +14,10 @@ import { isModuleOn } from './useModules';
  * - A module's `reads.tsx` exports `READ`: what it read of an event's object (a plate's text and
  *   format), drawn in a result's card, row and details and in the feed's rows, only while it is on.
  *
+ * - A module's `eventActions.tsx` exports `EVENT_ACTION`: something the user can do from an event
+ *   (`Find similar`), drawn with the event's details, under what was read, only while it is on. What
+ *   a module read of the object is `READ`; what can be done with it is this.
+ *
  * What a module asks is the filter in words the Search route takes (`text`, `list`): the
  * box reads them as the conditions a saved filter holds (`text_match`, `list_match`).
  */
@@ -33,6 +37,10 @@ export interface ModuleSearch {
   describe?: string;
   /** Phrases of the sentence the user kept in it: words its module would otherwise lift into chips. */
   keep?: readonly string[];
+  /** An object to find others like, ranked by a module's results in place of a sentence. */
+  similar?: string;
+  /** With `similar`: also objects of other labels than its own. */
+  anyLabel?: boolean;
 }
 
 export interface SearchFilterProps {
@@ -79,6 +87,21 @@ export interface ReadsModule {
     Read: ComponentType<ReadProps>;
     /** Whether the event is the module's own read event: its confidence is the module's, said in words, never a percentage. */
     owns: (source: string, kind: string) => boolean;
+  };
+}
+
+export interface EventActionProps {
+  /** The object the event is about. */
+  objectId: string;
+  /** Its label, so a module offers its action only for what it handles. */
+  label: string | null;
+}
+
+/** What a module's `eventActions.tsx` exports. */
+export interface EventActionsModule {
+  EVENT_ACTION: {
+    /** One link or button the user can act with on the event's object, or nothing when it could not work. */
+    Action: ComponentType<EventActionProps>;
   };
 }
 
@@ -147,6 +170,9 @@ const FILTER_FILES = byFolder(
 );
 const READ_FILES = byFolder(import.meta.glob<ReadsModule>('./*/reads.tsx', { eager: true }));
 const RANKED_FILES = byFolder(import.meta.glob<RankedModule>('./*/ranked.tsx', { eager: true }));
+const ACTION_FILES = byFolder(
+  import.meta.glob<EventActionsModule>('./*/eventActions.tsx', { eager: true }),
+);
 
 export interface PlacedSearchFilter {
   module: string;
@@ -199,6 +225,20 @@ export function rankedOn(
     .flatMap((module) => {
       const ranked = files.get(module.id)?.RANKED;
       return ranked === undefined ? [] : [{ module: module.id, ranked }];
+    });
+}
+
+/** The event actions of the modules that are on, by module id. */
+export function eventActionsOn(
+  modules: readonly ModuleInfo[],
+  files: ReadonlyMap<string, EventActionsModule> = ACTION_FILES,
+): { module: string; action: EventActionsModule['EVENT_ACTION'] }[] {
+  return modules
+    .filter((module) => isModuleOn(modules, module.id))
+    .toSorted((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .flatMap((module) => {
+      const action = files.get(module.id)?.EVENT_ACTION;
+      return action === undefined ? [] : [{ module: module.id, action }];
     });
 }
 

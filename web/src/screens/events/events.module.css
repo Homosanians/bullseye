@@ -241,6 +241,11 @@
   color: var(--color-text-secondary);
 }
 
+/* No module offers anything for this event: no row, and no gap for one. */
+.eventsDetailsActions:empty {
+  display: none;
+}
+
 /* ---------- Phone: 44 px targets and one column ---------- */
 @media (max-width: 599px) {
   .eventsResults {

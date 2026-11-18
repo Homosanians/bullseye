@@ -1313,6 +1313,7 @@ export const english = {
       tryAgain: 'Try again',
       reasonAttribute: '{attribute}: {value}, {strength} {score}',
       reasonDescribes: 'Matches your words, {strength} {score}',
+      reasonSimilar: 'Looks similar, {strength} {score}',
       reasonOther: 'Matches a condition of the filter, {strength} {score}',
       unranked: 'Not ranked: matches your other filters',
       moreReasons: 'Why this result',
@@ -1322,6 +1323,22 @@ export const english = {
       notSearched:
         '{camera}, {from} to {to}: {why, select, module_off {Smart search is off for this camera} not_indexed {not described yet, or being described again} worker_away {the AI worker that reads it is away} too_many {too many matches, so only the newer ones were ranked} other {not searched}}',
       sceneWhat: 'Scene, {from} to {to}',
+    },
+    similar: {
+      action: 'Find similar',
+      chips: 'Searching by example',
+      chip: 'Similar to {what}, {camera}, {when}',
+      chipGone: 'Similar to an event no longer available',
+      chipUnread: 'Similar to this event',
+      anyLabel: 'All kinds',
+      object: 'Object',
+      gone: 'This event is no longer available, so nothing can be compared with it.',
+      filterGone:
+        'The saved filter chosen is no longer available. Choose another to see similar events.',
+      notComparable:
+        '{why, select, no_vectors {This event has not been described by the current model yet, so nothing can be compared with it.} other_model {This event was described by a model no longer in use. Describe its footage again to compare it.} other {Similar events cannot be found with the current model.}}',
+      none: 'Nothing similar found',
+      noneHint: 'Try a longer time range or fewer filters.',
     },
   },
 } as const;
