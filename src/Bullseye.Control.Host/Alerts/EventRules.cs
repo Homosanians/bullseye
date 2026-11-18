@@ -111,13 +111,13 @@ public sealed class EventRules : IHostedService, IDisposable
     }
 
     /// <summary>
-    /// Whether a change of an event is checked against today's rules: not its end, and not what a re-index or the catch-up quietly added to
-    /// old footage, which must never give an old event a verdict and so keep its footage.
+    /// Whether a change of an event is checked against today's rules: not its end, not what a re-index or the catch-up quietly added to old
+    /// footage, which must never give an old event a verdict and so keep its footage, and not a module's part leaving the event.
     /// </summary>
     public static bool Reads(EventChange change)
     {
         ArgumentNullException.ThrowIfNull(change);
-        return change.Phase != EventPhase.Ended && !(change.Enrichment && EventEnrichment.IsQuiet(change.Event.Data));
+        return change.Phase != EventPhase.Ended && !(change.Enrichment && (EventEnrichment.IsQuiet(change.Event.Data) || !EventEnrichment.Has(change.Event.Data)));
     }
 
     public Task StopAsync(CancellationToken cancellationToken)

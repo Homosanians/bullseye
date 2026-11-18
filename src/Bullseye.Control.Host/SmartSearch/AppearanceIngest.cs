@@ -309,7 +309,8 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
         }
 
         // Rows and vectors in one transaction, the object's presence checked in it: false when it went while the answer was on its way.
-        if (!_enrichments.WriteAnswer(objectId, _module.Id, AttributeKind, rows, VectorKind, vectors, replace: reindex))
+        // A read of the sub stream only adds: what the main stream gave stays, of any model, until a main read replaces it.
+        if (!_enrichments.WriteAnswer(objectId, _module.Id, AttributeKind, rows, VectorKind, vectors, replace: reindex && !fromSub, replaceSubVectors: reindex && fromSub))
         {
             return;
         }
@@ -410,7 +411,7 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
     /// their vectors, and the index drops them. Scenes of events,
     /// motion or a picture change stay, with their event links.
     /// </summary>
-    private void ReplaceWalked(SceneStore scenes, Tier2QueuedJob job)
+    private void ReplaceWalked(SceneStore scenes, Tier2QueuedJob job, bool fromSub)
     {
         if (job.Moments.Count == 0 || IntervalOf(job.CameraId) is not { } interval || interval <= TimeSpan.Zero)
         {
@@ -427,6 +428,12 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
         }
 
         if (end <= moment)
+        {
+            return;
+        }
+
+        // A scene read from the sub stream never takes the place of one read from the main stream, of any model.
+        if (fromSub && scenes.HasMainSceneIn(job.CameraId, moment, end))
         {
             return;
         }
@@ -513,7 +520,7 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
 
         if (walked)
         {
-            ReplaceWalked(scenes, job);
+            ReplaceWalked(scenes, job, reply.StreamRead == Tier2ReadWindows.Sub);
         }
 
         if (MasksChangedSince(job.CameraId, reply, out string masks))

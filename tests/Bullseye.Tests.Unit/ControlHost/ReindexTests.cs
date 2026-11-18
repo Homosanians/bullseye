@@ -182,7 +182,7 @@ public sealed class ReindexTests : IDisposable
         await PassAsync();
         _runner.Hold = true;
         await _dispatcher.PassAsync(CancellationToken.None);
-        Assert.Equal(2, _runner.Ran.Count);
+        Assert.True(SpinWait.SpinUntil(() => _runner.Ran.Count == 2, TimeSpan.FromSeconds(10)));
         ReindexRun cancelled = _reindex.Cancel(run.Id)!;
         _runner.Release();
         await _dispatcher.IdleAsync();

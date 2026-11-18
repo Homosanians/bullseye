@@ -283,6 +283,53 @@ public sealed class CatchUpTests : IDisposable
     }
 
     [Fact]
+    public async Task After_a_model_change_a_sub_read_keeps_the_main_rows_of_the_old_model_beside_its_own()
+    {
+        string id = Track(Hour.AddMinutes(10), vectorVersion: "1");
+        Footage(main: [], sub: [(Hour.AddHours(-1), Now)]);
+
+        await _sweep.ScanNowAsync(default);
+        await DrainAsync();
+
+        Assert.Equal(["1", Version], _embeddings.ForOwner("object", id).Select(vector => vector.ModelVersion).Order());
+    }
+
+    [Fact]
+    public async Task A_sub_read_scene_leaves_a_main_scene_of_any_model_in_its_slot()
+    {
+        Interval(TimeSpan.FromMinutes(30));
+        Footage(main: [], sub: [(Hour, Hour.AddHours(1))]);
+        Scene old = OldScene(Hour.AddMinutes(1), "1", stream: null);
+        OldScene(Hour.AddHours(2), Version, stream: null); // the camera's live scene: the slot ends before it
+
+        await _sweep.ScanNowAsync(default);
+        await DrainAsync();
+
+        Assert.NotNull(_scenes.Find(old.Id));
+    }
+
+    [Fact]
+    public async Task A_sub_read_scene_replaces_an_older_sub_scene_of_its_slot()
+    {
+        Interval(TimeSpan.FromMinutes(30));
+        Footage(main: [], sub: [(Hour, Hour.AddHours(1))]);
+        Scene old = OldScene(Hour.AddMinutes(1), "1", stream: Tier2ReadWindows.Sub);
+        OldScene(Hour.AddHours(2), Version, stream: null); // the camera's live scene: the slot ends before it
+
+        await _sweep.ScanNowAsync(default);
+        await DrainAsync();
+
+        Assert.Null(_scenes.Find(old.Id));
+    }
+
+    private Scene OldScene(DateTimeOffset at, string version, string? stream)
+    {
+        var scene = new Scene(_scenes.NewId(), Camera, at, at.AddSeconds(1), SceneTriggers.Interval, null, string.Empty, 1, Model, version, at);
+        Assert.True(_scenes.Add(scene, new float[8] { 1, 0, 0, 0, 0, 0, 0, 0 }, stream));
+        return scene;
+    }
+
+    [Fact]
     public async Task With_main_holding_some_of_the_moments_the_job_reads_main()
     {
         Footage(main: [(Hour, Hour.AddSeconds(30))], sub: [(Hour, Now)]);
@@ -593,6 +640,8 @@ public sealed class CatchUpTests : IDisposable
         Assert.True(EventRules.Reads(new EventChange(live, EventPhase.Updated) { Enrichment = true }));
         Assert.True(EventRules.Reads(new EventChange(quiet, EventPhase.Updated)));
         Assert.False(EventRules.Reads(new EventChange(live, EventPhase.Ended)));
+        BoxEvent emptied = new("01a1e4ebad649d096fd70880f657a8a5", AnalysisSources.ServerAnalytics, "person", Camera, default, Hour, null, string.Empty, new Dictionary<string, string>());
+        Assert.False(EventRules.Reads(new EventChange(emptied, EventPhase.Updated) { Enrichment = true }));
     }
 
     private BoxEvent Event(string part) => new(
