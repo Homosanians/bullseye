@@ -477,10 +477,7 @@ public static partial class SmartSearchApi
         if (example is not null)
         {
             items = to < from ? [] : search.Similar(example, limit);
-            if (example.Comparison.NotComparable is null)
-            {
-                notSearched.AddRange(OtherModelSpans(services, module, example.Comparison, scope, from, to));
-            }
+            notSearched.AddRange(NotDescribedSpans(services, module, example.Comparison, scope, from, to));
         }
         else if (text.Length == 0)
         {

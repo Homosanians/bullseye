@@ -7,6 +7,7 @@ using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Domain.SmartSearch;
 using Bullseye.Control.Host.SmartSearch;
 using Bullseye.Control.Host.Store;
+using Bullseye.Control.Host.Tier2;
 using Bullseye.Security;
 using Bullseye.Tests.Unit.Media;
 using Microsoft.Data.Sqlite;
@@ -230,8 +231,10 @@ public sealed class SmartSearchSimilarTests
         await using ControlHostFixture host = await StartAsync();
         string source = Track(host, "gate", 60, Axis(0)).Object;
         string current = Track(host, "yard", 30, Near(0, 0.92)).Object;
-        Track(host, "yard", At(host, 29), "person", "2020-old", Model, Axis(0));
-        Track(host, "yard", At(host, 28), "person", Version, "another-model", Axis(0));
+        // Hours of their own, so that the model in use has not described them.
+        Track(host, "yard", At(host, 200), "person", "2020-old", Model, Axis(0));
+        Track(host, "yard", At(host, 199), "person", Version, "another-model", Axis(0));
+        await host.Services.GetRequiredService<CatchUpSweep>().ScanNowAsync(default);
 
         JsonElement answer = await SearchAsync(host.Client, new { similarTo = source });
 

@@ -107,19 +107,12 @@ public static partial class SmartSearchApi
         return new Comparison(null, null, [], null, OtherModel);
     }
 
-    /// <summary>The other models' hours in the scope: they were not compared, and are named as a sentence names them.</summary>
-    private static IEnumerable<SmartSearchNotSearchedModel> OtherModelSpans(
-        IServiceProvider services, ModuleManifest module, Comparison comparison, HashSet<string> scope, DateTimeOffset from, DateTimeOffset to)
-    {
-        if (services.GetRequiredService<IReadOnlyList<VectorSearch>>().FirstOrDefault(search => search.Module == module.Id) is not { } index)
-        {
-            return [];
-        }
-
-        return index.Pairs()
-            .Where(pair => pair != (comparison.Model, comparison.ModelVersion))
-            .SelectMany(pair => Spans(services, module.Id, pair.Model, pair.ModelVersion, scope, from, to, SentenceRead.NotIndexed));
-    }
+    /// <summary>The hours the compared model has not described yet: nothing there could be found, as a sentence's answer names them.</summary>
+    private static IEnumerable<SmartSearchNotSearchedModel> NotDescribedSpans(
+        IServiceProvider services, ModuleManifest module, Comparison comparison, HashSet<string> scope, DateTimeOffset from, DateTimeOffset to) =>
+        comparison is { Model: { } model, ModelVersion: { } version } && to >= from
+            ? Spans(services.GetRequiredService<Tier2.CatchUpStore>().NotDescribed(module.Id, model, version, scope, from, to), from, to, SentenceRead.NotIndexed)
+            : [];
 
     /// <summary>The model, version and crops an object is compared by, with the model's bands; or why it cannot be.</summary>
     private sealed record Comparison(string? Model, string? ModelVersion, float[][] Crops, ImageScoreBands? Bands, string? NotComparable);
