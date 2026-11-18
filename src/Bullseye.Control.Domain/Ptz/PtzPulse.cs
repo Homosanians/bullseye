@@ -58,6 +58,12 @@ public sealed record PtzStepsRecord
     /// <summary>A step not seen to turn the camera once, with nothing to confirm it in the same click: a second miss makes it <see cref="PtzStepVerdict.Ignored"/>.</summary>
     public int StepsMissed { get; init; }
 
+    /// <summary>
+    /// The step's last miss was one the camera neither answered nor was seen to turn on: the next click gives its step only the send bound before it goes on to a
+    /// short turn. A step that answers clears it.
+    /// </summary>
+    public bool StepsSilent { get; init; }
+
     /// <summary>A pulse not seen to turn the camera once: a second miss makes it <see cref="PtzStepVerdict.Ignored"/> (which hides click to move and Follow).</summary>
     public int PulsesMissed { get; init; }
 

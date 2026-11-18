@@ -533,7 +533,7 @@ public sealed partial class PtzService(
         Task renewal = RenewWhileAsync(cameraId, holder, priority, renewing.Token);
         try
         {
-            return await CenterLeasedAsync(camera, caps, x, y, zoomStep, leased, cancellationToken).ConfigureAwait(false);
+            return await CenterLeasedAsync(camera, holder, caps, x, y, zoomStep, leased, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -570,13 +570,14 @@ public sealed partial class PtzService(
         }
     }
 
-    private async Task<PtzActionResult> CenterLeasedAsync(CameraRecord camera, PtzCapabilities caps, double x, double y, double? zoomStep, long leased, CancellationToken cancellationToken)
+    private async Task<PtzActionResult> CenterLeasedAsync(CameraRecord camera, PtzHolder holder, PtzCapabilities caps, double x, double y, double? zoomStep, long leased, CancellationToken cancellationToken)
     {
         string cameraId = camera.Id;
 
         // A click whose step the camera has not answered is still being judged: a newer click would cut that short (the fence camera, 2026-11-18), so it is told
-        // to wait. A click on a camera that answers in time is still taken over by a newer one, and a person's move or stop always is.
-        if (_judging.ContainsKey(cameraId))
+        // to wait. A click on a camera that answers in time is still taken over by a newer one, and a person's move or stop always is. So is a click of a holder
+        // this one took the lease from (a person over autotrack): theirs is being stopped, and is no reason to turn the new holder away.
+        if (_judging.TryGetValue(cameraId, out ClickRun? running) && (running.Holder is not { } judged || judged.SameOwner(holder)))
         {
             throw ClickStillRunning();
         }
@@ -601,7 +602,7 @@ public sealed partial class PtzService(
         using PtzScriptHandle script = await ScriptAsync(cameraId, cancellationToken, options.ClickScriptLimit, yieldsToMoves: true).ConfigureAwait(false);
         IPtz ptz = await OpenAsync(camera, PtzOperation.Center, script.Token).ConfigureAwait(false);
         TimeSpan budget = options.ClickBudget - System.Diagnostics.Stopwatch.GetElapsedTime(leased);
-        return await ClickChainAsync(camera, caps, ptz, x, y, zoomStep, always: false, budget, script.Moved, script.MayStillLand, script.Token).ConfigureAwait(false);
+        return await ClickChainAsync(camera, caps, ptz, x, y, zoomStep, always: false, budget, holder, script.Moved, script.MayStillLand, script.Token).ConfigureAwait(false);
     }
 
     /// <summary>
