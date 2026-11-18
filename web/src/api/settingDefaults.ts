@@ -104,7 +104,7 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'analysis.overnight_to': '06:00',
   'analysis.overnight_seconds': 3600,
   // ("3 s for everyone"): an event opens 3 s before it starts.
-  'playback.event_lead_in': 3,
+  'playback.event_lead_in': 2,
   // The analysis replay: the longest span, and how far before it the replay starts.
   'analysis.replay_max_seconds': 120,
   'analysis.replay_preroll_seconds': 5,

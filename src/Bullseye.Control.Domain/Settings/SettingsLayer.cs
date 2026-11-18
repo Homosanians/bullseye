@@ -998,7 +998,7 @@ public static class BuiltInDefaults
         OvernightSeconds = 3600,
 
         // ("3 s for everyone"): an event opens 3 s before it starts.
-        EventLeadIn = TimeSpan.FromSeconds(3),
+        EventLeadIn = TimeSpan.FromSeconds(2),
 
         // The analysis replay: two minutes is a long look at one moment; five seconds warms the tracker (a track confirms in a few frames).
         ReplayMax = TimeSpan.FromSeconds(120),

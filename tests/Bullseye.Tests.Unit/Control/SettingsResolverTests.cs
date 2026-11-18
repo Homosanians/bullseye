@@ -142,7 +142,7 @@ public class SettingsResolverTests
         new(SettingCatalog.OvernightFrom, (l, n) => l with { OvernightFrom = $"0{n % 10}:15" }, s => s.OvernightFrom, n => $"0{n % 10}:15"),
         new(SettingCatalog.OvernightTo, (l, n) => l with { OvernightTo = $"1{n % 10}:45" }, s => s.OvernightTo, n => $"1{n % 10}:45"),
         new(SettingCatalog.OvernightSeconds, (l, n) => l with { OvernightSeconds = 1000 + n }, s => s.OvernightSeconds, n => 1000 + n),
-        new(SettingCatalog.EventLeadIn, (l, n) => l with { EventLeadIn = Seconds(1 + n) }, s => s.EventLeadIn, n => Seconds(1 + n)),
+        new(SettingCatalog.EventLeadIn, (l, n) => l with { EventLeadIn = Seconds(2 + n) }, s => s.EventLeadIn, n => Seconds(2 + n)),
         new(SettingCatalog.ReplayMaxSeconds, (l, n) => l with { ReplayMax = Seconds(100 + n) }, s => s.ReplayMax, n => Seconds(100 + n)),
         new(SettingCatalog.ReplayPrerollSeconds, (l, n) => l with { ReplayPreroll = Seconds(10 + n) }, s => s.ReplayPreroll, n => Seconds(10 + n)),
         new(SettingCatalog.ReplayLiveImpactPercent, (l, n) => l with { ReplayLiveImpactPercent = 20 + n }, s => s.ReplayLiveImpactPercent, n => 20 + n),
@@ -326,7 +326,7 @@ public class SettingsResolverTests
         Assert.Equal(HardwareDecodeMode.Auto, d.HardwareDecode);
         Assert.Equal(RegistryDefault(), d.DetectionModel);
         Assert.Equal(TimeSpan.FromSeconds(60), d.NotificationBreakTime);
-        Assert.Equal(TimeSpan.FromSeconds(3), d.EventLeadIn);
+        Assert.Equal(TimeSpan.FromSeconds(2), d.EventLeadIn);
         Assert.Equal((0.5, 80, MiddleTierMode.Auto, 14), (d.FaceMatchThreshold, d.FaceMinSize, d.FaceMiddleTier, d.FaceEmbeddingDays));
 
         // Nothing is switched off or added until someone does so.
