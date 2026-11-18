@@ -140,7 +140,7 @@ public sealed class AiHostClient : IAiHost, ITier2Runner, IAsyncDisposable
     }
 
     /// <summary>
-    /// One tier-2 job within <see cref="Tier2Timeout"/>: above the AI host's longest job (<c>Tier2Limits.JobBound</c>, 30 s, in
+    /// One tier-2 job within <see cref="Tier2Timeout"/>: above the AI host's longest job (<c>Tier2Limits.SlowJobBound</c>, 90 s, in
     /// <c>Bullseye.Ai.Host</c>; a unit test holds the two apart), so a slow job still answers "timeout" itself.
     /// </summary>
     /// <exception cref="Tier2MayHaveRunException">The job went out and no answer came (the time ran out, or the call broke after it started).</exception>
@@ -281,7 +281,7 @@ public sealed class AiHostClient : IAiHost, ITier2Runner, IAsyncDisposable
     }
 
     /// <summary>How long one tier-2 job may take before the AI host counts as not answering.</summary>
-    public static readonly TimeSpan Tier2Timeout = TimeSpan.FromSeconds(45);
+    public static readonly TimeSpan Tier2Timeout = TimeSpan.FromSeconds(100);
 
     public async Task TriggerAsync(string cameraId, DateTimeOffset until, string source, string kind, CancellationToken cancellation)
     {

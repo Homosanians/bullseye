@@ -130,4 +130,8 @@ internal static partial class AiLog
     /// <summary>A job that finished just as its time ran out: its answer stands, and where its time went is said for tuning.</summary>
     [LoggerMessage(EventId = 42, Level = LogLevel.Information, Message = "Tier-2 job {JobId} of module {Module} finished at its time limit after {LoadSeconds:0.0} s loading its models, {WaitSeconds:0.0} s waiting for footage, {Decoded} units decoded, {Run} frames run, {ModelSeconds:0.0} s in the models")]
     public static partial void Tier2JobAtLimit(ILogger logger, string jobId, string module, double loadSeconds, double waitSeconds, int decoded, int run, double modelSeconds);
+
+    /// <summary>The system would not lower a tier-2 thread: said once, as such work then competes with the detector.</summary>
+    [LoggerMessage(EventId = 43, Level = LogLevel.Warning, Message = "Tier-2 work could not be put below the detector: it runs at the priority of the AI host")]
+    public static partial void Tier2NotLowered(ILogger logger);
 }

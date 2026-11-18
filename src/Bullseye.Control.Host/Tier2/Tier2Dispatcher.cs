@@ -11,8 +11,10 @@ using Wire = Bullseye.Contracts.Ai;
 namespace Bullseye.Control.Host.Tier2;
 
 /// <summary>
-/// Hands the queue's jobs to the AI host (1f D5, D6, D6b, D7, D18, Q3). Every <see cref="PassInterval"/> it asks the scheduler for the
-/// next job of every module that has none in flight (one job in flight per module per worker), within the budget: alert work always,
+/// Hands the queue's jobs to the AI host (1f D5, D6, D6b, D7, D18, Q3). As soon as a job ends, and at least every <see cref="PassInterval"/>,
+/// it asks the scheduler for the next jobs: for each module as many as the worker last said it would take (one until it says more; never two
+/// of one camera at once, and with several the last place is kept for live work), spaced out while the detector is busy
+/// (<see cref="LiveSpacing"/>, <see cref="BackgroundSpacing"/>), within the budget: alert work always,
 /// other classes while the rolling hour has room for the box and the camera, else in the night window within the night's budget; the
 /// classes the box's budget holds are marked held for the backlog. A job's footage that is already gone is dropped and counted. Each job
 /// goes with a <c>job</c> read grant over exactly what it reads. The answer settles the job: done, dropped and counted, or retried (a
@@ -77,6 +79,12 @@ public sealed class Tier2Dispatcher : BackgroundService
     /// </summary>
     public Func<string, (int Width, int Height)?>? SubSize { get; init; }
 
+    /// <summary>While the detector is busy, a live job of a module waits this many times the last job's length after it.</summary>
+    public const double LiveSpacing = 1;
+
+    /// <summary>While the detector is busy, the module's background work waits this many times the last job's length: a quarter of the time at most.</summary>
+    public const double BackgroundSpacing = 3;
+
     /// <summary>How long a job the AI host called off waits while the control host still has its module on.</summary>
     public static readonly TimeSpan ModuleOffAfter = TimeSpan.FromSeconds(60);
 
@@ -112,7 +120,10 @@ public sealed class Tier2Dispatcher : BackgroundService
     private long _withoutPath;
     private readonly Tier2Budget _budget = new();
     private readonly Lock _gate = new();
-    private readonly Dictionary<string, Task> _inFlight = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (string Module, string Camera, string Klass, Task Run)> _inFlight = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> _parallel = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (DateTimeOffset Live, DateTimeOffset Background)> _spacing = new(StringComparer.Ordinal);
+    private readonly SemaphoreSlim _ended = new(0, 1);
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _notAllowed = new(StringComparer.Ordinal);
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _subAsked = new(StringComparer.Ordinal);
     private DateTimeOffset _lastWork = DateTimeOffset.MinValue;
@@ -157,10 +168,14 @@ public sealed class Tier2Dispatcher : BackgroundService
     }
 
     /// <summary>
-    /// One pass: starts the jobs the scheduler picks, at most one per module, and returns once they are started. <see cref="IdleAsync"/>
-    /// waits for them.
+    /// One pass: starts the jobs the scheduler picks, as many per module as the worker takes, and returns once they are started.
+    /// <see cref="IdleAsync"/> waits for them.
     /// </summary>
-    public async Task PassAsync(CancellationToken cancellation)
+    public Task PassAsync(CancellationToken cancellation) => PassAsync(markHeld: true, cancellation);
+
+    /// <param name="markHeld">Whether to write what the budget holds, for the backlog: each interval, not at every job's end.</param>
+    /// <param name="cancellation">Ends the pass and the jobs it starts.</param>
+    private async Task PassAsync(bool markHeld, CancellationToken cancellation)
     {
         DateTimeOffset now = _time.GetUtcNow();
         Tier2BudgetSettings settings = BudgetSettings();
@@ -193,47 +208,81 @@ public sealed class Tier2Dispatcher : BackgroundService
             CameraHourly = camera => cameraCaps.TryGetValue(camera, out TimeSpan cap) ? cap : cameraCaps[camera] = settings.CameraHourly(camera),
         };
 
-        // What the backlog shows as held: a class the box's cap holds everywhere, then a class a camera's own cap holds on that camera.
-        var boxHeld = new HashSet<string>(StringComparer.Ordinal);
-        foreach (string klass in Tier2Classes.InOrder.Where(Tier2Classes.IsHeldByCap))
+        // What the backlog shows as held, once per interval however often jobs end: a class the box's cap holds everywhere, then a class a
+        // camera's own cap holds on that camera.
+        IReadOnlyList<Tier2Candidate> ready;
+        if (markHeld)
         {
-            bool held = _budget.Allow(klass, null, now, settings) == Tier2Allowance.Held;
-            if (held)
+            var boxHeld = new HashSet<string>(StringComparer.Ordinal);
+            foreach (string klass in Tier2Classes.InOrder.Where(Tier2Classes.IsHeldByCap))
             {
-                boxHeld.Add(klass);
+                bool held = _budget.Allow(klass, null, now, settings) == Tier2Allowance.Held;
+                if (held)
+                {
+                    boxHeld.Add(klass);
+                }
+
+                _queue.SetHeld(klass, null, held);
             }
 
-            _queue.SetHeld(klass, null, held);
-        }
-
-        IReadOnlyList<Tier2Candidate> ready = _queue.Ready();
-        foreach ((string camera, string klass) in ready.Select(job => (job.CameraId, job.Klass)).Distinct())
-        {
-            if (Tier2Classes.IsHeldByCap(klass) && !boxHeld.Contains(klass) && _budget.Allow(klass, camera, now, cached) == Tier2Allowance.Held)
+            ready = _queue.Ready();
+            foreach ((string camera, string klass) in ready.Select(job => (job.CameraId, job.Klass)).Distinct())
             {
-                _queue.SetHeld(klass, camera, true);
+                if (Tier2Classes.IsHeldByCap(klass) && !boxHeld.Contains(klass) && _budget.Allow(klass, camera, now, cached) == Tier2Allowance.Held)
+                {
+                    _queue.SetHeld(klass, camera, true);
+                }
             }
         }
+        else
+        {
+            ready = _queue.Ready();
+        }
 
-        var busy = new HashSet<string>(StringComparer.Ordinal);
+        var running = new Dictionary<string, int>(StringComparer.Ordinal);
+        var background = new Dictionary<string, int>(StringComparer.Ordinal);
+        var cameras = new HashSet<(string Module, string Camera)>();
+        var liveCameras = new HashSet<(string Module, string Camera)>();
         lock (_gate)
         {
-            foreach ((string module, Task task) in _inFlight)
+            foreach ((string id, (string module, string camera, string klass, Task run)) in _inFlight.ToArray())
             {
-                if (!task.IsCompleted)
+                if (run.IsCompleted)
                 {
-                    busy.Add(module);
+                    _inFlight.Remove(id);
+                    continue;
+                }
+
+                running[module] = running.GetValueOrDefault(module) + 1;
+                background[module] = background.GetValueOrDefault(module) + (IsLive(klass) ? 0 : 1);
+                cameras.Add((module, camera));
+                if (IsLive(klass))
+                {
+                    liveCameras.Add((module, camera));
                 }
             }
         }
 
-        var left = ready.ToList();
+        // Background work on a camera never keeps a live job of that camera waiting.
+        var left = ready.Where(job => !(IsLive(job.Klass) ? liveCameras : cameras).Contains((job.Module, job.CameraId))).ToList();
         while (true)
         {
             Tier2Pick? pick;
             lock (_gate)
             {
-                pick = Tier2Scheduler.Next(left, busy, job => _budget.Allow(job.Klass, job.CameraId, now, cached), module => _budget.ModuleUsedInHour(now, module));
+                // Live work first, whatever background work is out: the worker makes room for it. Then the rest.
+                HashSet<string> fullForLive = [.. running.Where(each => !RoomForLive(each.Key, each.Value, background.GetValueOrDefault(each.Key))).Select(each => each.Key)];
+                HashSet<string> full = [.. running.Where(each => each.Value >= ParallelOf(each.Key)).Select(each => each.Key)];
+                pick = Tier2Scheduler.Next(
+                    left.Where(job => IsLive(job.Klass) && MayStart(job, running.GetValueOrDefault(job.Module), now)),
+                    fullForLive,
+                    job => _budget.Allow(job.Klass, job.CameraId, now, cached),
+                    module => _budget.ModuleUsedInHour(now, module))
+                    ?? Tier2Scheduler.Next(
+                        left.Where(job => !IsLive(job.Klass) && MayStart(job, running.GetValueOrDefault(job.Module), now)),
+                        full,
+                        job => _budget.Allow(job.Klass, job.CameraId, now, cached),
+                        module => _budget.ModuleUsedInHour(now, module));
             }
 
             if (pick is not { } chosen)
@@ -241,20 +290,68 @@ public sealed class Tier2Dispatcher : BackgroundService
                 return;
             }
 
-            busy.Add(chosen.Job.Module);
-            left.RemoveAll(job => job.Module == chosen.Job.Module);
+            running[chosen.Job.Module] = running.GetValueOrDefault(chosen.Job.Module) + 1;
+            background[chosen.Job.Module] = background.GetValueOrDefault(chosen.Job.Module) + (IsLive(chosen.Job.Klass) ? 0 : 1);
+            left.RemoveAll(job => job.Module == chosen.Job.Module && job.CameraId == chosen.Job.CameraId);
             if (_queue.Claim(chosen.Job.Id) is not { } job)
             {
+                running[chosen.Job.Module]--;
+                background[chosen.Job.Module] -= IsLive(chosen.Job.Klass) ? 0 : 1;
                 continue;
             }
 
             Task run = RunAsync(job, chosen.PaidFrom, cancellation);
             lock (_gate)
             {
-                _inFlight[job.Module] = run;
+                _inFlight[job.Id] = (job.Module, job.CameraId, job.Klass, run);
             }
 
             await Task.Yield();
+        }
+    }
+
+    private static bool IsLive(string klass) => klass is Tier2Classes.Alert or Tier2Classes.Detection;
+
+    /// <summary>Under the gate: whether a live job of the module may go out: background work does not count, as it gives way on the worker.</summary>
+    private bool RoomForLive(string module, int running, int background) => running - background < ParallelOf(module);
+
+    /// <summary>Under the gate: how many jobs of the module may be out at once, as the worker last said; one until it has.</summary>
+    private int ParallelOf(string module) => Math.Max(1, _parallel.GetValueOrDefault(module, 1));
+
+    /// <summary>
+    /// Under the gate: whether the job may start now. An alert always may. Other work waits out the spacing while the detector is busy, and work
+    /// on old footage leaves the module's last place to live work.
+    /// </summary>
+    private bool MayStart(Tier2Candidate job, int running, DateTimeOffset now)
+    {
+        if (job.Klass == Tier2Classes.Alert)
+        {
+            return true;
+        }
+
+        (DateTimeOffset live, DateTimeOffset background) = _spacing.GetValueOrDefault(job.Module);
+        if (job.Klass == Tier2Classes.Detection)
+        {
+            return now >= live;
+        }
+
+        int parallel = ParallelOf(job.Module);
+        return now >= background && (parallel == 1 || running < parallel - 1);
+    }
+
+    /// <summary>What the worker said with its answer: how much it takes now, and whether the detector needs the room.</summary>
+    private void Heard(Tier2QueuedJob job, Wire.Tier2Reply reply)
+    {
+        DateTimeOffset now = _time.GetUtcNow();
+        TimeSpan wall = TimeSpan.FromSeconds(Math.Max(0, reply.WallSeconds));
+        lock (_gate)
+        {
+            if (reply.ParallelJobs > 0)
+            {
+                _parallel[job.Module] = reply.ParallelJobs;
+            }
+
+            _spacing[job.Module] = reply.DetectorBusy ? (now + (wall * LiveSpacing), now + (wall * BackgroundSpacing)) : default;
         }
     }
 
@@ -263,7 +360,7 @@ public sealed class Tier2Dispatcher : BackgroundService
     {
         lock (_gate)
         {
-            return Task.WhenAll(_inFlight.Values.ToArray());
+            return Task.WhenAll(_inFlight.Values.Select(each => each.Run).ToArray());
         }
     }
 
@@ -276,6 +373,7 @@ public sealed class Tier2Dispatcher : BackgroundService
         }
 
         DateTimeOffset nextSweep = DateTimeOffset.MinValue;
+        DateTimeOffset nextHeld = DateTimeOffset.MinValue;
         while (!stoppingToken.IsCancellationRequested)
         {
             try
@@ -287,7 +385,13 @@ public sealed class Tier2Dispatcher : BackgroundService
                     nextSweep = _time.GetUtcNow() + TimeSpan.FromHours(1);
                 }
 
-                await PassAsync(stoppingToken).ConfigureAwait(false);
+                bool markHeld = _time.GetUtcNow() >= nextHeld;
+                if (markHeld)
+                {
+                    nextHeld = _time.GetUtcNow() + PassInterval;
+                }
+
+                await PassAsync(markHeld, stoppingToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -298,9 +402,15 @@ public sealed class Tier2Dispatcher : BackgroundService
                 ControlLog.Tier2PassFailed(_logger, error.GetType().Name);
             }
 
+            // The next pass comes when a job ends, or after the interval at the latest.
+            using var interval = new CancellationTokenSource(PassInterval, Pace);
+            using var either = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, interval.Token);
             try
             {
-                await Task.Delay(PassInterval, Pace, stoppingToken).ConfigureAwait(false);
+                await _ended.WaitAsync(either.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!stoppingToken.IsCancellationRequested)
+            {
             }
             catch (OperationCanceledException)
             {
@@ -309,6 +419,29 @@ public sealed class Tier2Dispatcher : BackgroundService
         }
 
         await IdleAsync().ConfigureAwait(false);
+    }
+
+    public override void Dispose()
+    {
+        _ended.Dispose();
+        base.Dispose();
+    }
+
+    /// <summary>A job ended: the loop looks for the next at once.</summary>
+    private void WakeLoop()
+    {
+        try
+        {
+            _ended.Release();
+        }
+        catch (SemaphoreFullException)
+        {
+            // A pass is already due.
+        }
+        catch (ObjectDisposedException)
+        {
+            // Stopped.
+        }
     }
 
     /// <summary>
@@ -428,6 +561,18 @@ public sealed class Tier2Dispatcher : BackgroundService
 
     private async Task RunAsync(Tier2QueuedJob job, Tier2Allowance paidFrom, CancellationToken cancellation)
     {
+        try
+        {
+            await RunJobAsync(job, paidFrom, cancellation).ConfigureAwait(false);
+        }
+        finally
+        {
+            WakeLoop();
+        }
+    }
+
+    private async Task RunJobAsync(Tier2QueuedJob job, Tier2Allowance paidFrom, CancellationToken cancellation)
+    {
         await Task.Yield();
         try
         {
@@ -458,6 +603,7 @@ public sealed class Tier2Dispatcher : BackgroundService
                 return;
             }
 
+            Heard(job, reply);
             Charge(job, paidFrom, reply.AcceleratorSeconds, reply.WallSeconds);
             if (reply.Figures.Count > 0)
             {

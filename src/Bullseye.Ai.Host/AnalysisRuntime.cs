@@ -733,6 +733,18 @@ public sealed class AnalysisRuntime : IDisposable
         }
     }
 
+    /// <summary>Every frame the running cameras' slots replaced before the worker took it: the detector's busy skips so far.</summary>
+    public long ShedFramesTotal
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _runners.Values.Sum(runner => runner.Slot.Shed);
+            }
+        }
+    }
+
     private List<Measurement<long>> ObserveShed()
     {
         lock (_gate)

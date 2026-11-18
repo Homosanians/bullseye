@@ -27,7 +27,7 @@ public sealed class AiHostClientCallTests
     [Fact]
     public void A_tier2_call_and_its_read_grant_outlast_the_ai_hosts_longest_job()
     {
-        TimeSpan longest = new Bullseye.Ai.Host.Tier2.Tier2Limits().JobBound;
+        TimeSpan longest = new Bullseye.Ai.Host.Tier2.Tier2Limits().SlowJobBound;
         Assert.True(AiHostClient.Tier2Timeout > longest);
         Assert.True(Bullseye.Control.Host.Tier2.ReadGrants.JobLifetime > AiHostClient.Tier2Timeout);
     }

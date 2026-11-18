@@ -18,6 +18,24 @@ public sealed record Tier2Limits
     /// </summary>
     public TimeSpan JobBound { get; init; } = TimeSpan.FromSeconds(30);
 
+    /// <summary>
+    /// The longest a job below the detector may take while it keeps getting on: on a busy box it waits its turn for the CPU, which is no
+    /// fault of its module. A job that made no progress over a whole <see cref="JobBound"/> still fails "timeout".
+    /// </summary>
+    public TimeSpan SlowJobBound { get; init; } = TimeSpan.FromSeconds(90);
+
+    /// <summary>
+    /// How long a job waits for its module's models to load, which no job limit counts: a load below the detector is slow, not stuck. Past it the
+    /// job is answered "unavailable", well inside the control host's call, asked again, and the load goes on.
+    /// </summary>
+    public TimeSpan LoadWait { get; init; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>How long after that a load still not back counts as stuck.</summary>
+    public TimeSpan LoadStuckAfter { get; init; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>How long a live job waits for background work on its module to give way, about one step of it.</summary>
+    public TimeSpan YieldWait { get; init; } = TimeSpan.FromSeconds(10);
+
     /// <summary>A project decision (2026-11-08): this many failures of a module in a row cut it off (its circuit breaker opens).</summary>
     public int BreakerFailures { get; init; } = 3;
 
@@ -276,11 +294,48 @@ public sealed class Tier2ModelPool : IDisposable
         }
     }
 
+    /// <summary>How many jobs of the module run now.</summary>
+    public int RunningOf(string module)
+    {
+        if (!_slots.TryGetValue(module, out Slot? slot))
+        {
+            return 0;
+        }
+
+        lock (slot)
+        {
+            return slot.Running;
+        }
+    }
+
     /// <summary>
-    /// Takes the module's slot for one job. Null with the reason when it cannot run one now: <c>busy</c> (one runs) or
-    /// <c>module_failed</c> (cut off). Past the breaker's time one job is let through to try it again.
+    /// The most jobs of the module that may run at once: its family's <see cref="ITier2Family.ConcurrentJobs"/> once its models are known to
+    /// run on the CPU runtime, where concurrent runs were measured; one before that and on any other device.
     /// </summary>
-    public (Lease? Lease, string Reason) TryTake(string module)
+    public int LimitOf(string module)
+    {
+        if (!_slots.TryGetValue(module, out Slot? slot))
+        {
+            return 1;
+        }
+
+        lock (slot)
+        {
+            return Limit(slot);
+        }
+    }
+
+    private static int Limit(Slot slot) => slot.Device is "cpu" or "fake" ? Math.Max(1, slot.Family.ConcurrentJobs) : 1;
+
+    /// <summary>
+    /// Takes one of the module's slots for one job: up to <paramref name="allowed"/> run at once, never more than <see cref="LimitOf"/>, all
+    /// on one copy of its models. Null with the reason when it cannot run one now: <c>busy</c> (they are taken, or its models are to be
+    /// dropped and the jobs on them must end first) or <c>module_failed</c> (cut off). Past the breaker's time one job is let through to try it again.
+    /// </summary>
+    /// <param name="module">The module.</param>
+    /// <param name="allowed">How many of its jobs may run at once now.</param>
+    /// <param name="background">Work that gives way to live jobs (<see cref="Lease.ShouldYield"/>); none is let in while one waits for it.</param>
+    public (Lease? Lease, string Reason) TryTake(string module, int allowed = 1, bool background = false)
     {
         if (!_slots.TryGetValue(module, out Slot? slot))
         {
@@ -295,15 +350,65 @@ public sealed class Tier2ModelPool : IDisposable
                 return (null, Tier2Reasons.ModuleFailed);
             }
 
-            if (slot.Running)
+            if (slot.Stale || (background && slot.YieldAsked) || slot.Running >= Math.Clamp(allowed, 1, Limit(slot)))
             {
                 return (null, Tier2Reasons.Busy);
             }
 
-            slot.Running = true;
+            slot.Running++;
+            slot.Background += background ? 1 : 0;
             slot.IdleTimer?.Dispose();
             slot.IdleTimer = null;
-            return (new Lease(this, slot), string.Empty);
+            return (new Lease(this, slot, background), string.Empty);
+        }
+    }
+
+    /// <summary>
+    /// For a live job that found the module's places taken: asks the background work on them to stop at its next step, and takes a place when one
+    /// is free. Null when only live work holds them, or none came free in <paramref name="wait"/>.
+    /// </summary>
+    public async Task<Lease?> TakeFromBackgroundAsync(string module, int allowed, TimeSpan wait, CancellationToken cancellation)
+    {
+        if (!_slots.TryGetValue(module, out Slot? slot))
+        {
+            return null;
+        }
+
+        long started = _time.GetTimestamp();
+        while (true)
+        {
+            Task freed;
+            lock (slot)
+            {
+                if (slot.Background == 0)
+                {
+                    return null;
+                }
+
+                slot.YieldAsked = true;
+                slot.BackgroundLeft ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                freed = slot.BackgroundLeft.Task;
+            }
+
+            TimeSpan left = wait - _time.GetElapsedTime(started);
+            if (left <= TimeSpan.Zero)
+            {
+                return null;
+            }
+
+            try
+            {
+                await freed.WaitAsync(left, _time, cancellation).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                return null;
+            }
+
+            if (TryTake(module, allowed).Lease is { } lease)
+            {
+                return lease;
+            }
         }
     }
 
@@ -340,7 +445,7 @@ public sealed class Tier2ModelPool : IDisposable
             ITier2Models? models = null;
             lock (slot)
             {
-                if (slot.Running)
+                if (slot.Running > 0)
                 {
                     // Always, even while its models are still loading: Models is null then, but the load may read the old cache.
                     slot.Stale = true;
@@ -367,7 +472,7 @@ public sealed class Tier2ModelPool : IDisposable
             lock (slot)
             {
                 string state = slot.StuckSince is not null || (slot.OpenUntil is { } until && _time.GetUtcNow() < until) ? "failed"
-                    : slot.Running ? "running"
+                    : slot.Running > 0 ? "running"
                     : slot.Models is not null ? "loaded"
                     : "idle";
                 list.Add(new ModuleStatus
@@ -475,7 +580,7 @@ public sealed class Tier2ModelPool : IDisposable
         // models and loads its own, so the ones disposed below are never the ones a job runs on.
         lock (slot)
         {
-            if (slot.Running || slot.Models is null || _time.GetUtcNow() - slot.LastJobAt < _limits.IdleUnload)
+            if (slot.Running > 0 || slot.Models is null || _time.GetUtcNow() - slot.LastJobAt < _limits.IdleUnload)
             {
                 return;
             }
@@ -517,12 +622,27 @@ public sealed class Tier2ModelPool : IDisposable
     {
         private readonly Tier2ModelPool _pool;
         private readonly Slot _slot;
+        private readonly bool _background;
         private int _disposed;
+        private bool _stuck;
 
-        internal Lease(Tier2ModelPool pool, Slot slot)
+        internal Lease(Tier2ModelPool pool, Slot slot, bool background)
         {
             _pool = pool;
             _slot = slot;
+            _background = background;
+        }
+
+        /// <summary>Whether this background job should stop at its next step, a live job waiting for its place.</summary>
+        public bool ShouldYield
+        {
+            get
+            {
+                lock (_slot)
+                {
+                    return _background && _slot.YieldAsked;
+                }
+            }
         }
 
         public ITier2Family Family => _slot.Family;
@@ -538,19 +658,31 @@ public sealed class Tier2ModelPool : IDisposable
                 }
             }
 
-            long before = _pool._residentBytes();
-            ITier2Models models = _slot.Family.Load(cancellation);
-            long grew = Math.Max(0, _pool._residentBytes() - before);
-            lock (_slot)
+            // One load at a time: a job that comes while another loads gets that copy, never a second one.
+            lock (_slot.LoadGate)
             {
-                _slot.Models = models;
-                _slot.ResidentBytes = grew;
-                _slot.Device = models.Device;
-            }
+                lock (_slot)
+                {
+                    if (_slot.Models is { } loaded)
+                    {
+                        return loaded;
+                    }
+                }
 
-            _pool._metrics?.Loaded(_slot.Family.ModuleId);
-            AiLog.Tier2Loaded(_pool._logger, _slot.Family.ModuleId, models.Model, models.Device);
-            return models;
+                long before = _pool._residentBytes();
+                ITier2Models models = _slot.Family.Load(cancellation);
+                long grew = Math.Max(0, _pool._residentBytes() - before);
+                lock (_slot)
+                {
+                    _slot.Models = models;
+                    _slot.ResidentBytes = grew;
+                    _slot.Device = models.Device;
+                }
+
+                _pool._metrics?.Loaded(_slot.Family.ModuleId);
+                AiLog.Tier2Loaded(_pool._logger, _slot.Family.ModuleId, models.Model, models.Device);
+                return models;
+            }
         }
 
         /// <summary>Adds a job's time: inside the models, and the rest (reading, decoding, cutting out).</summary>
@@ -637,10 +769,18 @@ public sealed class Tier2ModelPool : IDisposable
 
             if (restart)
             {
-                ITier2Models? models;
+                ITier2Models? models = null;
                 lock (_slot)
                 {
-                    models = Detach(_slot);
+                    // Another job may be inside these models: they go when the last of them ends.
+                    if (_slot.Running > 1)
+                    {
+                        _slot.Stale = true;
+                    }
+                    else
+                    {
+                        models = Detach(_slot);
+                    }
                 }
 
                 _pool.Unload(_slot, models, "failed");
@@ -662,6 +802,7 @@ public sealed class Tier2ModelPool : IDisposable
             int failures;
             lock (_slot)
             {
+                _stuck = true;
                 _slot.StuckSince = _pool._time.GetUtcNow();
                 _slot.Failures = Math.Max(_slot.Failures + 1, _pool._limits.BreakerFailures);
                 _slot.OpenUntil = _pool._time.GetUtcNow() + _pool._limits.BreakerOpenFor;
@@ -681,22 +822,36 @@ public sealed class Tier2ModelPool : IDisposable
             }
 
             ITier2Models? stale = null;
+            TaskCompletionSource? left = null;
             lock (_slot)
             {
-                _slot.Running = false;
-                _slot.StuckSince = null;
-                _slot.LastJobAt = _pool._time.GetUtcNow();
-                if (_slot.Stale)
+                _slot.Running--;
+                if (_background)
                 {
-                    // The cache changed while the job ran: its models go now, and the next job loads the new ones.
+                    _slot.Background--;
+                    _slot.YieldAsked = _slot.YieldAsked && _slot.Background > 0;
+                    left = _slot.BackgroundLeft;
+                    _slot.BackgroundLeft = null;
+                }
+
+                if (_stuck)
+                {
+                    _slot.StuckSince = null;
+                }
+
+                _slot.LastJobAt = _pool._time.GetUtcNow();
+                if (_slot.Stale && _slot.Running == 0)
+                {
+                    // The cache changed while the jobs ran, or one of them failed in the models: they go now, and the next job loads afresh.
                     _slot.Stale = false;
                     stale = Detach(_slot);
                 }
 
                 _slot.IdleTimer?.Dispose();
-                _slot.IdleTimer = _slot.Models is null ? null : _pool._time.CreateTimer(_ => _pool.IdleCheck(_slot), null, _pool._limits.IdleUnload, Timeout.InfiniteTimeSpan);
+                _slot.IdleTimer = _slot.Models is null || _slot.Running > 0 ? null : _pool._time.CreateTimer(_ => _pool.IdleCheck(_slot), null, _pool._limits.IdleUnload, Timeout.InfiniteTimeSpan);
             }
 
+            left?.TrySetResult();
             _pool.Unload(_slot, stale, "models_changed");
         }
     }
@@ -712,7 +867,20 @@ public sealed class Tier2ModelPool : IDisposable
 
         public long ResidentBytes { get; set; }
 
-        public bool Running { get; set; }
+        /// <summary>The jobs running on the module's models now.</summary>
+        public int Running { get; set; }
+
+        /// <summary>How many of the running jobs are background work, which gives way to live jobs.</summary>
+        public int Background { get; set; }
+
+        /// <summary>A live job waits for a place: background work stops at its next step, and none starts.</summary>
+        public bool YieldAsked { get; set; }
+
+        /// <summary>Done when a background job has left; made by whoever waits for that.</summary>
+        public TaskCompletionSource? BackgroundLeft { get; set; }
+
+        /// <summary>Held while its models load, so jobs that start together load one copy.</summary>
+        public Lock LoadGate { get; } = new();
 
         public int Failures { get; set; }
 
@@ -815,6 +983,9 @@ internal sealed class RecentTimes(int capacity)
 public static class Tier2Reasons
 {
     public const string Busy = "busy";
+
+    /// <summary>Background work that stopped between two steps to give its place to a live job.</summary>
+    public const string Yielded = "yielded";
     public const string ReadBusy = "read_busy";
     public const string ModuleOff = "module_off";
     public const string ModuleFailed = "module_failed";
