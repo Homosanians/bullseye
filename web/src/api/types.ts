@@ -5344,7 +5344,7 @@ export const SMART_SEARCH_TEXT_MAX = 200;
 /** How sure a reason is, in words (D13): `strong` at 0.8 and above, `good` at `smart_search.min_confidence`. */
 export const SMART_SEARCH_WORDS = ['good', 'strong'] as const;
 export type SmartSearchWord = (typeof SMART_SEARCH_WORDS)[number];
-/** The words of a ranked result: those, and `possible` for one under good that stands out of what its query scored. A filter never asks for it. */
+/** The words of a ranked result: those, and `possible` for one under good that passed its query's floor. A filter never asks for it. */
 export const SMART_SEARCH_REASON_WORDS = ['possible', ...SMART_SEARCH_WORDS] as const;
 export type SmartSearchReasonWord = (typeof SMART_SEARCH_REASON_WORDS)[number];
 /** What a ranked item is: a tracked object's read event, or a scene. */

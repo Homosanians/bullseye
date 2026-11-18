@@ -91,8 +91,9 @@ public sealed class VectorSearch(LogDatabase logs, string module, Func<bool> mod
     }
 
     /// <summary>
-    /// The query's best owners of each kind, best first and scored in float, each kind with the spread of every score of that kind in the
-    /// query's cameras and time (<see cref="ScopedRanking"/>); none while the module is off. An owner's rows count once, by its best.
+    /// The query's best owners of each kind, best first and scored in float, each kind with its very best and the spread of its scores in the
+    /// query's cameras and time, whatever the other conditions say (<see cref="ScopedRanking"/>); none while the module is off. An owner's
+    /// rows count once, by its best.
     /// </summary>
     /// <exception cref="ArgumentException">The query vector is empty, not finite, or of another length than its model's rows.</exception>
     public IReadOnlyList<KindAnswer> QueryByKind(VectorQuery query)
@@ -107,10 +108,11 @@ public sealed class VectorSearch(LogDatabase logs, string module, Func<bool> mod
         var ranking = new ScopedRanking(Math.Max(query.K * 2, query.K + RescoreMargin), query.Owners);
         DateTimeOffset? residentFrom = index.Scan(query, q, ranking);
         Volatile.Write(ref _coldRowsRead, residentFrom is { } line ? ReadOlder(query, q, line, ranking) : 0);
+        VectorQuery whole = query with { K = Math.Max(query.K, RelativeFloor.BestFew) };
         return
         [
-            .. ranking.Kinds.Order(StringComparer.Ordinal)
-                .Select(kind => new KindAnswer(kind, ranking.Spread(kind), Rescore(query, q, ranking.Top(kind)))),
+            .. ranking.Kinds.Order(StringComparer.Ordinal).Select(kind => new KindAnswer(
+                kind, ranking.Spread(kind), Rescore(query, q, ranking.Best(kind)), Rescore(whole, q, ranking.Top(kind)))),
         ];
     }
 

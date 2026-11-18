@@ -193,7 +193,7 @@ function RankedSpecimen() {
             ]}
           />
         ),
-        why: 'one result per object, surest words first, its reason as a word and a score, the others behind the (i). A match under good says "possible".',
+        why: 'one result per object, surest words first and by score within a word, its reason as a word and a score, the others behind the (i). A match under good says "possible".',
       }}
       bad={{
         example: (

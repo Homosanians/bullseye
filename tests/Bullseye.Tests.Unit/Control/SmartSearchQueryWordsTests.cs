@@ -85,8 +85,9 @@ public sealed class SmartSearchQueryWordsTests
 
     [Theory]
     [InlineData("a car parked in the dune", "a car parked")]
-    [InlineData("a car in front of the dune", "a car in front")]
-    [InlineData("a car next to dune yesterday", "a car next")]
+    [InlineData("a car in front of the dune", "a car")]
+    [InlineData("car next to the dune", "car")]
+    [InlineData("a car next to dune yesterday", "a car")]
     [InlineData("машина возле dune", "машина")]
     [InlineData("машина со стороны к dune", "машина со стороны")]
     public void A_lifted_name_leaves_no_preposition_or_article_hanging(string sentence, string rest)
@@ -97,8 +98,18 @@ public sealed class SmartSearchQueryWordsTests
         Assert.Contains(split.Chips, chip => chip.Id == "cam-drive");
     }
 
+    [Theory]
+    [InlineData("the red one yesterday", "the red one")]
+    [InlineData("person with her yesterday", "person with her")]
+    [InlineData("that one today", "that one")]
+    [InlineData("мой сегодня", "мой")]
+    public void A_lift_takes_no_word_of_the_sentence_with_it(string sentence, string rest)
+    {
+        Assert.Equal(rest, QueryWords.Split(sentence, Cameras, Zones, Now, Box).Rest);
+    }
+
     [Fact]
-    public void A_day_word_is_lifted_after_a_determiner_and_the_determiner_goes_with_it()
+    public void This_goes_with_the_day_it_names()
     {
         QuerySplit split = QueryWords.Split("a red car this monday", Cameras, Zones, Now, Box);
 

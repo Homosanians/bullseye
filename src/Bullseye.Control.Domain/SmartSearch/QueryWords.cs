@@ -25,7 +25,7 @@ public sealed record QuerySplit(string Rest, IReadOnlyList<QueryChip> Chips);
 /// name is lifted only as a whole word or words, any case, with a preposition or article just before it ("at the gate", "у калитки" is
 /// not a name and stays). A place's name right after "a", "this" and their like is an ordinary noun ("parked in an entrance"), not the
 /// camera, and stays: a lift narrows the search, so a wrong one hides results while a missed one only leaves a word to read. A preposition
-/// or determiner a lift leaves hanging goes with it. Nothing else is parsed. Pure.
+/// or article left right against a lifted phrase goes with it, and no other word ever does. Nothing else is parsed. Pure.
 /// </summary>
 public static partial class QueryWords
 {
@@ -49,9 +49,13 @@ public static partial class QueryWords
     private const string Determiners = "a|an|this|that|these|those|my|our|your|his|her|their|some|any|each|every|one|"
         + "этот|эта|это|эти|этой|этом|тот|та|те|мой|моя|моё|наш|наша|наше|ваш|ваша|какой|какая|какое|каждый|каждая|одна|один";
 
-    /// <summary>What may not hang before a lifted span: prepositions, articles and determiners.</summary>
-    private const string Hanging = "of|to|at|on|in|near|by|from|with|for|into|onto|behind|beside|the|" + Determiners
-        + "|в|во|на|у|возле|около|с|со|к|ко|из|от|по|за|под|над|при|для|перед";
+    /// <summary>What may not hang right before a lifted phrase: prepositions, the longest first, and articles.</summary>
+    private const string Hanging = "in front of|on top of|next to|close to|out of|рядом с|"
+        + "of|to|at|on|in|near|by|from|with|for|into|onto|behind|beside|the|a|an|"
+        + "в|во|на|у|возле|около|напротив|с|со|к|ко|из|от|по|за|под|над|при|для|перед";
+
+    /// <summary>What goes with a day word when it stands just before it, besides <see cref="Lead"/>: "this Monday", "эту пятницу".</summary>
+    private const string DayLead = @"(?:(?:this|этот|эта|эту|это)\s+)?";
 
     /// <summary>
     /// Lifts the camera and zone names and the day words out of <paramref name="text"/>. A weekday is the latest such day, today
@@ -84,7 +88,8 @@ public static partial class QueryWords
             }
 
             string noun = place ? $@"(?<!(?<![\p{{L}}\p{{N}}])(?:{Determiners})\s+)" : string.Empty;
-            var pattern = new Regex($@"(?<![\p{{L}}\p{{N}}]){noun}{Lead}(?<name>{Regex.Escape(word)})(?![\p{{L}}\p{{N}}])",
+            string lead = place ? Lead : Lead + DayLead;
+            var pattern = new Regex($@"(?<![\p{{L}}\p{{N}}]){noun}{lead}(?<name>{Regex.Escape(word)})(?![\p{{L}}\p{{N}}])",
                 RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
             rest = pattern.Replace(rest, match =>
             {
@@ -138,7 +143,7 @@ public static partial class QueryWords
     [GeneratedRegex("\u0001+")]
     private static partial Regex Lifted();
 
-    [GeneratedRegex(@"(?:(?<![\p{L}\p{N}])(?:" + Hanging + @")\s+)+\u0001", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?<![\p{L}\p{N}])(?:" + Hanging + @")\s+\u0001", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex HangingWords();
 
     [GeneratedRegex(@"\s+")]

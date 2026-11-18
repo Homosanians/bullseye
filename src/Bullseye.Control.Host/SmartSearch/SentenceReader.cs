@@ -55,25 +55,24 @@ public sealed class SentenceReader(
 
     /// <summary>
     /// The sentence as a ranked search reads it: by the one model that answers, the first in use with a vector of it. Two models' cosines
-    /// are not alike, so a vector kept from a set the admin switched away from ranks nothing: that set's hours read
-    /// <see cref="SentenceRead.NotIndexed"/>, and when it is all there is the sentence was not read. A saved filter's <c>describes</c> keeps
-    /// <see cref="ReadAsync"/>.
+    /// are not alike, so every other model's hours read <see cref="SentenceRead.NotIndexed"/>, whether a vector of the sentence is kept for
+    /// it or not, and when only such vectors are kept the sentence was not read. A saved filter's <c>describes</c> keeps <see cref="ReadAsync"/>.
     /// </summary>
     public async Task<SentenceRead> ReadForSearchAsync(string text, CancellationToken cancellation)
     {
         SentenceRead read = await ReadAsync(text, cancellation).ConfigureAwait(false);
-        if (read.NotRead is not null)
-        {
-            return read;
-        }
-
-        TextVectorCache.KeptTextVector? answering = textModels()
+        IReadOnlyList<(string Model, string ModelVersion)> inUse = textModels();
+        TextVectorCache.KeptTextVector? answering = inUse
             .Select(pair => read.Vectors.FirstOrDefault(row => row.Model == pair.Model && row.ModelVersion == pair.ModelVersion))
             .FirstOrDefault(row => row is not null);
-        var unread = new List<(string Model, string ModelVersion, string Why)>(read.Unread);
-        unread.AddRange(read.Vectors.Where(row => row != answering).Select(row => (row.Model, row.ModelVersion, SentenceRead.NotIndexed)));
+        (string Model, string ModelVersion)? reader = answering is not null ? (answering.Model, answering.ModelVersion) : inUse.Count > 0 ? inUse[0] : null;
+        List<(string Model, string ModelVersion, string Why)> unread =
+        [
+            .. read.Unread.Select(pair => (pair.Model, pair.ModelVersion, (pair.Model, pair.ModelVersion) == reader ? pair.Why : SentenceRead.NotIndexed)),
+            .. read.Vectors.Where(row => row != answering).Select(row => (row.Model, row.ModelVersion, SentenceRead.NotIndexed)),
+        ];
         return answering is null
-            ? new SentenceRead([], unread, TextNotRead.WorkerAway)
+            ? new SentenceRead([], unread, read.NotRead ?? TextNotRead.WorkerAway)
             : new SentenceRead([answering], unread, null);
     }
 

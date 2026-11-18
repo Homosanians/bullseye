@@ -102,7 +102,7 @@ public static class StrengthWords
     public const string Strong = "strong";
     public const string Good = "good";
 
-    /// <summary>A ranked result under good: it stands out of what its query scored (<see cref="RelativeFloor"/>), and is shown as the weaker match it is.</summary>
+    /// <summary>A ranked result under good that passed its query's floor (<see cref="RelativeFloor"/>), shown as the weaker match it is.</summary>
     public const string Possible = "possible";
 
     /// <summary>

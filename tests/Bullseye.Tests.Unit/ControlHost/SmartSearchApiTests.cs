@@ -387,14 +387,14 @@ public sealed class SmartSearchApiTests
     }
 
     [Fact]
-    public async Task An_object_and_a_scene_of_one_word_share_the_page()
+    public async Task Objects_and_scenes_of_one_word_are_ordered_by_score_alone()
     {
         (ControlHostFixture host, Worker _) = await StartAsync("gate");
         await using (host)
         {
             string first = Track(host, "gate", At(host, 30), crops: [Near(0, 0.13)]);
-            string second = Track(host, "gate", At(host, 31), crops: [Near(0, 0.125)]);
-            string scene = Scene(host, "gate", At(host, 40), At(host, 35), Near(0, 0.11));
+            string second = Track(host, "gate", At(host, 31), crops: [Near(0, 0.11)]);
+            string scene = Scene(host, "gate", At(host, 40), At(host, 35), Near(0, 0.12));
             await host.SignInAsync();
 
             Assert.Equal([first, scene, second], Ids(await SearchAsync(host.Client, new { text = Walk })));
@@ -426,6 +426,29 @@ public sealed class SmartSearchApiTests
             Assert.Equal([current], Ids(answer));
             JsonElement hours = Assert.Single(answer.GetProperty("notSearched").EnumerateArray());
             Assert.Equal("not_indexed", hours.GetProperty("why").GetString());
+        }
+    }
+
+    [Fact]
+    public async Task Hours_of_another_model_are_not_indexed_when_the_worker_answered_with_the_one_in_use()
+    {
+        (ControlHostFixture host, Worker _) = await StartAsync("gate");
+        await using (host)
+        {
+            string current = Track(host, "gate", At(host, 30), crops: [Near(0, 0.14)]);
+            string old = Track(host, "gate", At(host, 90), crops: [Near(0, 0.14)]);
+            host.Services.GetRequiredService<LogDatabase>().Write((connection, transaction) =>
+            {
+                Run(connection, transaction, "UPDATE embeddings SET model = 'mobileclip2-s0', model_version = '2026-11-16-a3a6810b' WHERE owner_id = $owner;",
+                    ("$owner", ObjectIdOf(host, old)));
+                return 0;
+            });
+            await host.SignInAsync();
+
+            JsonElement answer = await SearchAsync(host.Client, new { text = Walk });
+
+            Assert.Equal([current], Ids(answer));
+            Assert.Equal("not_indexed", Assert.Single(answer.GetProperty("notSearched").EnumerateArray()).GetProperty("why").GetString());
         }
     }
 

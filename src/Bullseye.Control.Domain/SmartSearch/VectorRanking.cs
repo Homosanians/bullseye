@@ -44,6 +44,12 @@ public sealed class VectorRanking(int capacity, Func<string, string, bool>? owne
             return;
         }
 
+        // Under the lowest held nothing can change: a held owner's best is above it, and any other owner does not get in.
+        if (_held.Count == Capacity && score < _held.Min!.Score)
+        {
+            return;
+        }
+
         (string, string) key = (ownerKind, ownerId);
         if (_byOwner.TryGetValue(key, out Entry? best))
         {

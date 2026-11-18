@@ -98,8 +98,8 @@ public sealed record SmartSearchCaps(int Admitted);
 /// <item><b>The sentence:</b> its camera, zone and day words are lifted into chips (D16, <see cref="QueryWords"/>) and narrow the search; the
 /// rest is read once per embedding model (<see cref="SentenceReader"/>), and each result's word is its model's band for the rest's language.
 /// A sentence the worker could not read leaves the other conditions alone, and says so (<c>textNotRead</c>).</item>
-/// <item><b>What is answered:</b> what stands out of the scores the sentence got in the scope, or is at least good (<see cref="RelativeFloor"/>);
-/// a result under good reads <see cref="StrengthWords.Possible"/>. Saved conditions, notices and rules keep the fixed bands.</item>
+/// <item><b>What is answered:</b> what passes the floor read from the scores the sentence got in the scope (<see cref="RelativeFloor"/>), at
+/// most the page's limit of each kind; a result under good reads <see cref="StrengthWords.Possible"/>. Saved conditions, notices and rules keep the fixed bands.</item>
 /// <item><b>One item per object:</b> an object is its detection event, its read event folded in (D4); scenes join only a sentence with no other
 /// condition (they have no attributes).</item>
 /// <item>Answers while the module is off, as reads of its kept data do: the cameras it is off for are named not searched.</item>
@@ -691,7 +691,7 @@ public static class SmartSearchApi
 
         /// <summary>
         /// The sentence's best, by the one model that read it (<see cref="SentenceReader.ReadForSearchAsync"/>): objects and scenes each ranked
-        /// and held to their own floor (<see cref="RelativeFloor"/>), then sharing the page, surer words first.
+        /// and held to their own floor (<see cref="RelativeFloor"/>), then one list, surer words first and by score within a word.
         /// </summary>
         public List<SmartSearchItemModel> Ranked(SentenceRead read, string sentence, int limit, bool scenes)
         {
@@ -708,9 +708,10 @@ public static class SmartSearchApi
                     : (kind, id) => kind == QuantizedVectorIndex.SceneOwner ? scenes : admitted is null || admitted.ContainsKey(id),
             };
             ScoreBand band = bands.For(sentence);
-            double plausible = RelativeFloor.Plausible(bands);
+            FloorScores floors = RelativeFloor.Scores(bands);
             var items = new List<SmartSearchItemModel>();
-            foreach (WordedOwner one in RelativeFloor.Merge([.. index.QueryByKind(query).Select(kind => RelativeFloor.Keep(kind.Best, kind.Spread, band, plausible))], band))
+            foreach (WordedOwner one in RelativeFloor.Merge(
+                [.. index.QueryByKind(query).Select(kind => RelativeFloor.Keep(kind, band, floors, classes: kind.Kind == QuantizedVectorIndex.ObjectOwner))], band))
             {
                 var describes = new SmartSearchReasonModel(DescribesReason, sentence, Math.Round(one.Owner.Score, 4), one.Word);
                 if (Item(one.Owner, describes) is { } item)
