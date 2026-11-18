@@ -393,15 +393,16 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
 
         // Server motion woke the detector at this frame: the frames before it go first, oldest first (detection.motion_lookback_seconds).
         IReadOnlyList<DecodedFrame> lookback = _driver.Lookback;
+        long wake = _driver.Pipeline.Awake ? _driver.Pipeline.Wakes : 0;
         for (int i = 0; i < lookback.Count; i++)
         {
-            _slot.OfferLookback(lookback[i], verdict.Priority, _order());
+            _slot.OfferLookback(lookback[i], verdict.Priority, _order(), wake);
         }
 
         DateTimeOffset? shedAt = null;
         if (verdict.Due)
         {
-            _slot.Offer(frame, verdict.Priority, _order(), out shedAt);
+            _slot.Offer(frame, verdict.Priority, _order(), out shedAt, wake);
         }
         else if (verdict.RateCapped)
         {
@@ -542,7 +543,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
             if (item is SlotFrame frame)
             {
                 _driver.OnDetections(frame.Frame, frame.Detections, frame.Model);
-                _frameGaps.Note(_driver.Pipeline.Wakes, _driver.Pipeline.Awake, frame.Frame.At);
+                _frameGaps.Note(frame.Wake, frame.Frame.At);
                 lock (_gate)
                 {
                     _inferenceMs = _inferenceMs <= 0 ? frame.Elapsed.TotalMilliseconds : _inferenceMs + ((frame.Elapsed.TotalMilliseconds - _inferenceMs) / 16);

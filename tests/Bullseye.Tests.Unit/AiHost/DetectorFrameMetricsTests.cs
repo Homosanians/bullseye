@@ -162,17 +162,17 @@ public sealed class DetectorFrameMetricsTests
     public void Gaps_are_counted_between_frames_of_one_wake_only()
     {
         var gaps = new FrameGapMeter();
-        gaps.Note(wakes: 1, awake: true, T0);
-        gaps.Note(wakes: 1, awake: true, T0.AddMilliseconds(200));
-        gaps.Note(wakes: 1, awake: true, T0.AddMilliseconds(600));
+        gaps.Note(wake: 1, T0);
+        gaps.Note(wake: 1, T0.AddMilliseconds(200));
+        gaps.Note(wake: 1, T0.AddMilliseconds(600));
 
         // The detector slept: a floor frame, then a new wake, whose first frame has no gap.
-        gaps.Note(wakes: 1, awake: false, T0.AddSeconds(5));
-        gaps.Note(wakes: 2, awake: true, T0.AddSeconds(30));
-        gaps.Note(wakes: 2, awake: true, T0.AddMilliseconds(30_200));
+        gaps.Note(wake: 0, T0.AddSeconds(5));
+        gaps.Note(wake: 2, T0.AddSeconds(30));
+        gaps.Note(wake: 2, T0.AddMilliseconds(30_200));
 
         // A wake with no frame delivered before it: the time before it is no gap either.
-        gaps.Note(wakes: 4, awake: true, T0.AddSeconds(60));
+        gaps.Note(wake: 4, T0.AddSeconds(60));
 
         TimeCounts counts = DetectorFrameStats.ToWire(gaps.Histogram)!;
         Assert.Equal(3, Total(counts));
@@ -183,10 +183,32 @@ public sealed class DetectorFrameMetricsTests
     public void A_frame_older_than_the_last_is_no_gap()
     {
         var gaps = new FrameGapMeter();
-        gaps.Note(wakes: 1, awake: true, T0.AddSeconds(1));
-        gaps.Note(wakes: 1, awake: true, T0);
+        gaps.Note(wake: 1, T0.AddSeconds(1));
+        gaps.Note(wake: 1, T0);
 
         Assert.Null(DetectorFrameStats.ToWire(gaps.Histogram));
+    }
+
+    [Fact]
+    public void A_frame_keeps_the_wake_it_was_offered_in_whenever_its_detections_come_back()
+    {
+        var slot = new LatestFrameSlot("gate");
+        slot.Offer(Frame(1), DetectionPriority.TierZero, order: 1, out _, wake: 0);
+        SlotFrame floor = slot.Take()!;
+        slot.OfferLookback(Frame(2), DetectionPriority.TierZero, order: 2, wake: 7);
+        SlotFrame lookback = slot.Take()!;
+        slot.Offer(Frame(3), DetectionPriority.TierZero, order: 3, out _, wake: 7);
+        SlotFrame woken = slot.Take()!;
+
+        // The floor frame's detections arrive after the camera woke: it is still no frame of that wake, so no gap reaches across.
+        var gaps = new FrameGapMeter();
+        gaps.Note(floor.Wake, floor.Frame.At);
+        gaps.Note(lookback.Wake, lookback.Frame.At);
+        gaps.Note(woken.Wake, woken.Frame.At);
+
+        TimeCounts counts = DetectorFrameStats.ToWire(gaps.Histogram)!;
+        Assert.Equal(1, Total(counts));
+        Assert.Equal(1_000_000, counts.SumUs);
     }
 
     [Fact]

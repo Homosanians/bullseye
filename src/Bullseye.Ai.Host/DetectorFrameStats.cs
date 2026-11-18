@@ -100,28 +100,27 @@ public sealed class DetectorFrameStats
 /// </summary>
 public sealed class FrameGapMeter
 {
-    private long _wakes = -1;
+    private long _wake;
     private DateTimeOffset? _last;
 
     public TimeHistogram Histogram { get; } = new();
 
-    /// <param name="wakes">The pipeline's count of wakes now.</param>
-    /// <param name="awake">Whether the pipeline is awake now.</param>
+    /// <param name="wake">The wake the frame was offered in (<see cref="SlotFrame.Wake"/>), fixed when it was offered, since its detections come back later; 0: the camera was asleep.</param>
     /// <param name="at">The analysed frame's time.</param>
-    public void Note(long wakes, bool awake, DateTimeOffset at)
+    public void Note(long wake, DateTimeOffset at)
     {
-        if (!awake)
+        if (wake == 0)
         {
             _last = null;
             return;
         }
 
-        if (wakes == _wakes && _last is { } last && at > last)
+        if (wake == _wake && _last is { } last && at > last)
         {
             Histogram.Record(at - last);
         }
 
-        _wakes = wakes;
+        _wake = wake;
         _last = at;
     }
 }
