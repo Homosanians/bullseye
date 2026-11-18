@@ -906,7 +906,8 @@ export function isPtzAction(value: unknown): value is PtzAction {
     isNullable(isPtzPreset)(value.preset) &&
     isNullable(isPtzPoint)(value.position) &&
     isBoolean(value.superseded) &&
-    isNullable(isString)(value.method)
+    isNullable(isString)(value.method) &&
+    (value.seenTurning === undefined || isNullable(isBoolean)(value.seenTurning))
   );
 }
 

@@ -17082,6 +17082,13 @@
                 "type": "string"
               }
             }
+          },
+          {
+            "name": "near",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -27348,6 +27355,16 @@
               "null",
               "string"
             ]
+          },
+          "part": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ModuleTextPart"
+              }
+            ]
           }
         }
       },
@@ -27438,6 +27455,31 @@
           },
           "shared": {
             "type": "boolean"
+          }
+        }
+      },
+      "ModuleTextPart": {
+        "required": [
+          "start",
+          "length"
+        ],
+        "type": "object",
+        "properties": {
+          "start": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "length": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -27933,7 +27975,8 @@
           "preset",
           "position",
           "superseded",
-          "method"
+          "method",
+          "seenTurning"
         ],
         "type": "object",
         "properties": {
@@ -27973,6 +28016,12 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "seenTurning": {
+            "type": [
+              "null",
+              "boolean"
             ]
           }
         }

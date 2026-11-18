@@ -728,6 +728,7 @@ export interface PtzPreset {
  * What an action came to. `ok`: the camera took it. `verified`: Bullseye then saw it happen (the position
  * read back, the list read back). `note` says what really happened whenever that is not just "done".
  * `superseded`: a newer move took this one's place and it was not sent. `method`, for a centering, is `fov` or `proportional`.
+ * `seenTurning`, for a centering that was checked: whether the camera was seen to turn; null when it was not checked or nothing could tell.
  */
 export interface PtzAction {
   ok: boolean;
@@ -737,6 +738,7 @@ export interface PtzAction {
   position: PtzPoint | null;
   superseded: boolean;
   method: string | null;
+  seenTurning?: boolean | null;
 }
 
 /** The camera's presets read now, and which keys are new to Bullseye or have vanished since the last read. */

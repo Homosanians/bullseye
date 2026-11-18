@@ -549,6 +549,37 @@ test('with Click to move on, one click centres the camera on the point, shows a 
   expect(center).toHaveBeenCalledTimes(2);
 });
 
+test('a click the box checked and did not see the camera turn on says so, and an unchecked one says nothing', async () => {
+  const { client } = await renderPtz('yard', (c) => capsWith(c, { center: true, zoom: true }));
+  await showPtz();
+  const done = { ok: true, verified: false, preset: null, position: null, superseded: false };
+  const center = vi.spyOn(client, 'centerPtz').mockResolvedValueOnce({
+    ...done,
+    note: 'The move used the camera field of view.',
+    method: 'fov',
+    seenTurning: null,
+  });
+  const region = screen.getByRole('group', { name: /^Picture of Yard/ });
+  region.getBoundingClientRect = () => new DOMRect(0, 0, 800, 450);
+
+  fireEvent.doubleClick(region, { clientX: 600, clientY: 225 });
+  await waitFor(() => {
+    expect(center).toHaveBeenCalledTimes(1);
+  });
+  expect(screen.queryByText('The move used the camera field of view.')).toBeNull();
+
+  center.mockResolvedValueOnce({
+    ...done,
+    note: 'The camera was not seen to move. The next click tries again.',
+    method: 'proportional',
+    seenTurning: false,
+  });
+  fireEvent.doubleClick(region, { clientX: 600, clientY: 225 });
+  expect(
+    await screen.findByText('The camera was not seen to move. The next click tries again.'),
+  ).toBeInTheDocument();
+});
+
 test('with PTZ hidden, a double-click zooms the picture as before', async () => {
   const { client } = await renderPtz('yard');
   await screen.findByRole('button', { name: 'PTZ' }, LATE);
