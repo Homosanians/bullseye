@@ -189,10 +189,11 @@ function RankedSpecimen() {
               'Gate 10:00:12, Person. Top colour: red, strong 0.91 (i)',
               'Yard 10:01:30. Matches your words, strong 0.30 (i)',
               'Dune, Scene. 07:01 to 09:30. Matches your words, good 0.25',
+              'Gate 10:04:51, Vehicle. Matches your words, possible 0.12',
             ]}
           />
         ),
-        why: 'one result per object, best first, its surest reason as a word and a score, the others behind the (i).',
+        why: 'one result per object, surest words first and by score within a word, its reason as a word and a score, the others behind the (i). A match under good says "possible".',
       }}
       bad={{
         example: (
@@ -201,10 +202,11 @@ function RankedSpecimen() {
               'Gate 10:00:12. 91%',
               'Yard 10:01:30. Exact match',
               'Dune. upper_color: red',
+              'Gate 10:04:51. Matches your words, good 0.12',
             ]}
           />
         ),
-        why: 'a percentage alone, "Exact match" (no score is exact), and a reason in its code.',
+        why: 'a percentage alone, "Exact match" (no score is exact), a reason in its code, and a weak match called good.',
       }}
     />
   );

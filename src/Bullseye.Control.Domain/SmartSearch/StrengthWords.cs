@@ -93,11 +93,17 @@ public static class QueryLanguage
     }
 }
 
-/// <summary>The word a vector score earns (1g D13): <see cref="Strong"/>, <see cref="Good"/>, or none; shown with the number.</summary>
+/// <summary>
+/// The word a vector score earns (1g D13): <see cref="Strong"/>, <see cref="Good"/>, or none; shown with the number. A ranked result under
+/// good that its query's floor let through reads <see cref="Possible"/> (<see cref="OfRanked"/>); a condition never does.
+/// </summary>
 public static class StrengthWords
 {
     public const string Strong = "strong";
     public const string Good = "good";
+
+    /// <summary>A ranked result under good that passed its query's floor (<see cref="RelativeFloor"/>), shown as the weaker match it is.</summary>
+    public const string Possible = "possible";
 
     /// <summary>
     /// The probability from which an attribute's value reads "strong" (D13, a constant of the plan); from the camera's least confidence it
@@ -123,4 +129,7 @@ public static class StrengthWords
         ArgumentNullException.ThrowIfNull(band);
         return score >= band.Strong ? Strong : score >= band.Good ? Good : null;
     }
+
+    /// <summary>The word of a ranked result: as <see cref="Of"/>, and <see cref="Possible"/> under good.</summary>
+    public static string OfRanked(double score, ScoreBand band) => Of(score, band) ?? Possible;
 }

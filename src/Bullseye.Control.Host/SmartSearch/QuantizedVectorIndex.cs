@@ -255,14 +255,14 @@ public sealed class QuantizedVectorIndex(long residentBytes = QuantizedVectorInd
     /// which every row was held while it scanned (<see cref="ResidentFrom"/>), so the caller reads only what is older from the database.
     /// </summary>
     /// <exception cref="ArgumentException">The query is empty, not finite, or of another length than its model and version's rows.</exception>
-    public DateTimeOffset? Scan(VectorQuery query, VectorRanking ranking)
+    public DateTimeOffset? Scan(VectorQuery query, IScoreSink ranking)
     {
         ArgumentNullException.ThrowIfNull(query);
         return Scan(query, Unit(query.Vector, nameof(query)), ranking);
     }
 
-    /// <summary>As <see cref="Scan(VectorQuery, VectorRanking)"/>, with the query's unit vector made once by the caller.</summary>
-    internal DateTimeOffset? Scan(VectorQuery query, float[] q, VectorRanking ranking)
+    /// <summary>As <see cref="Scan(VectorQuery, IScoreSink)"/>, with the query's unit vector made once by the caller.</summary>
+    internal DateTimeOffset? Scan(VectorQuery query, float[] q, IScoreSink ranking)
     {
         ArgumentNullException.ThrowIfNull(query);
         ArgumentNullException.ThrowIfNull(q);

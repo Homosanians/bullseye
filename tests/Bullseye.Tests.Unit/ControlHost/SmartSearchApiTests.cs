@@ -347,6 +347,159 @@ public sealed class SmartSearchApiTests
     }
 
     [Fact]
+    public async Task A_match_under_good_is_answered_as_possible_with_its_score()
+    {
+        (ControlHostFixture host, Worker _) = await StartAsync("gate");
+        await using (host)
+        {
+            string weak = Track(host, "gate", At(host, 30), crops: [Near(0, 0.12)]);
+            string sure = Track(host, "gate", At(host, 31), crops: [Near(0, 0.14)]);
+            Track(host, "gate", At(host, 32), crops: [Near(0, 0.02)]);
+            await host.SignInAsync();
+
+            JsonElement answer = await SearchAsync(host.Client, new { text = Walk });
+
+            Assert.Equal([sure, weak], Ids(answer));
+            JsonElement reason = answer.GetProperty("items")[1].GetProperty("reasons")[0];
+            Assert.Equal("possible", reason.GetProperty("word").GetString());
+            Assert.Equal(0.12, reason.GetProperty("score").GetDouble(), 2);
+        }
+    }
+
+    [Fact]
+    public async Task The_spread_is_of_everything_in_the_scope_not_of_the_page()
+    {
+        (ControlHostFixture host, Worker _) = await StartAsync("gate", "yard");
+        await using (host)
+        {
+            for (int n = 0; n < 40; n++)
+            {
+                Track(host, "gate", At(host, 30 + n), crops: [Near(0, 0.02 + (n * 0.001))]);
+            }
+
+            Track(host, "yard", At(host, 30), crops: [Near(0, 0.9)]);
+            Scene(host, "gate", At(host, 20), At(host, 10), Near(0, 0.1));
+            VectorSearch index = host.Services.GetRequiredService<IReadOnlyList<VectorSearch>>()[0];
+            var query = new VectorQuery(Axis(0), Model, Version, ["gate"], At(host, 120), At(host, 0), 2);
+
+            IReadOnlyList<KindAnswer> kinds = index.QueryByKind(query);
+
+            KindAnswer objects = Assert.Single(kinds, kind => kind.Kind == "object");
+            Assert.Equal(40, objects.Spread.Count);
+            Assert.Equal(2, objects.Best.Count);
+            Assert.Equal(1, Assert.Single(kinds, kind => kind.Kind == "scene").Spread.Count);
+        }
+    }
+
+    [Fact]
+    public async Task A_sentence_nothing_resembles_answers_nothing()
+    {
+        (ControlHostFixture host, Worker _) = await StartAsync("gate");
+        await using (host)
+        {
+            Track(host, "gate", At(host, 30), crops: [Near(0, 0.08)]);
+            await host.SignInAsync();
+
+            Assert.Empty(Ids(await SearchAsync(host.Client, new { text = Walk })));
+        }
+    }
+
+    [Fact]
+    public async Task Objects_and_scenes_of_one_word_are_ordered_by_score_alone()
+    {
+        (ControlHostFixture host, Worker _) = await StartAsync("gate");
+        await using (host)
+        {
+            string first = Track(host, "gate", At(host, 30), crops: [Near(0, 0.13)]);
+            string second = Track(host, "gate", At(host, 31), crops: [Near(0, 0.11)]);
+            string scene = Scene(host, "gate", At(host, 40), At(host, 35), Near(0, 0.12));
+            await host.SignInAsync();
+
+            Assert.Equal([first, scene, second], Ids(await SearchAsync(host.Client, new { text = Walk })));
+        }
+    }
+
+    [Fact]
+    public async Task A_kept_vector_of_a_model_not_in_use_does_not_answer_and_its_hours_are_named()
+    {
+        const string OldModel = "mobileclip2-s0", OldVersion = "2026-11-16-a3a6810b";
+        (ControlHostFixture host, Worker _) = await StartAsync("gate");
+        await using (host)
+        {
+            string current = Track(host, "gate", At(host, 30), crops: [Near(0, 0.14)]);
+            // The old set's crop scores far above anything of the current model, on that model's own scale.
+            string old = Track(host, "gate", At(host, 90), crops: [Near(0, 0.14)]);
+            LogDatabase logs = host.Services.GetRequiredService<LogDatabase>();
+            logs.Write((connection, transaction) =>
+            {
+                Run(connection, transaction, "UPDATE embeddings SET model = $model, model_version = $version, vector = $vector WHERE owner_id = $owner;",
+                    ("$model", OldModel), ("$version", OldVersion), ("$vector", EmbeddingVectors.Encode(Near(0, 0.9))), ("$owner", ObjectIdOf(host, old)));
+                return 0;
+            });
+            host.Services.GetRequiredService<TextVectorCache>().Put(Walk, OldModel, OldVersion, Axis(0));
+            await host.SignInAsync();
+
+            JsonElement answer = await SearchAsync(host.Client, new { text = Walk });
+
+            Assert.Equal([current], Ids(answer));
+            JsonElement hours = Assert.Single(answer.GetProperty("notSearched").EnumerateArray());
+            Assert.Equal("not_indexed", hours.GetProperty("why").GetString());
+        }
+    }
+
+    [Fact]
+    public async Task Hours_of_another_model_are_not_indexed_when_the_worker_answered_with_the_one_in_use()
+    {
+        (ControlHostFixture host, Worker _) = await StartAsync("gate");
+        await using (host)
+        {
+            string current = Track(host, "gate", At(host, 30), crops: [Near(0, 0.14)]);
+            string old = Track(host, "gate", At(host, 90), crops: [Near(0, 0.14)]);
+            host.Services.GetRequiredService<LogDatabase>().Write((connection, transaction) =>
+            {
+                Run(connection, transaction, "UPDATE embeddings SET model = 'mobileclip2-s0', model_version = '2026-11-16-a3a6810b' WHERE owner_id = $owner;",
+                    ("$owner", ObjectIdOf(host, old)));
+                return 0;
+            });
+            await host.SignInAsync();
+
+            JsonElement answer = await SearchAsync(host.Client, new { text = Walk });
+
+            Assert.Equal([current], Ids(answer));
+            Assert.Equal("not_indexed", Assert.Single(answer.GetProperty("notSearched").EnumerateArray()).GetProperty("why").GetString());
+        }
+    }
+
+    [Fact]
+    public async Task A_kept_vector_of_a_model_not_in_use_does_not_count_as_reading_the_sentence()
+    {
+        const string OldModel = "mobileclip2-s0", OldVersion = "2026-11-16-a3a6810b";
+        (ControlHostFixture host, Worker worker) = await StartAsync("gate");
+        await using (host)
+        {
+            string old = Track(host, "gate", At(host, 90), crops: [Near(0, 0.14)]);
+            host.Services.GetRequiredService<LogDatabase>().Write((connection, transaction) =>
+            {
+                Run(connection, transaction, "UPDATE embeddings SET model = $model, model_version = $version WHERE owner_id = $owner;",
+                    ("$model", OldModel), ("$version", OldVersion), ("$owner", ObjectIdOf(host, old)));
+                return 0;
+            });
+            host.Services.GetRequiredService<TextVectorCache>().Put(Walk, OldModel, OldVersion, Axis(0));
+            worker.Away = true;
+            var reader = new SentenceReader(
+                Module, host.Services.GetRequiredService<TextVectorCache>(), host.Services.GetRequiredService<IReadOnlyList<VectorSearch>>()[0], () => [(Model, Version)], () => worker);
+
+            SentenceRead read = await reader.ReadForSearchAsync(Walk, CancellationToken.None);
+
+            Assert.Equal(TextNotRead.WorkerAway, read.NotRead);
+            Assert.Empty(read.Vectors);
+            Assert.Contains((OldModel, OldVersion, SentenceRead.NotIndexed), read.Unread);
+            // A saved filter's reading of the sentence is as it was: its kept vector still counts.
+            Assert.Null((await reader.ReadAsync(Walk, CancellationToken.None)).NotRead);
+        }
+    }
+
+    [Fact]
     public async Task Hours_on_an_older_model_version_are_named_not_searched()
     {
         (ControlHostFixture host, Worker _) = await StartAsync("gate");
@@ -611,6 +764,16 @@ public sealed class SmartSearchApiTests
 
         Assert.Contains(plan, step => step.Contains("objects_by_camera (camera_id=? AND id>? AND id<?)", StringComparison.Ordinal));
         Assert.DoesNotContain(plan, step => step.Contains("TEMP B-TREE", StringComparison.Ordinal));
+    }
+
+    /// <summary>The object of a detection event.</summary>
+    private static string ObjectIdOf(ControlHostFixture host, string detection)
+    {
+        using SqliteConnection connection = host.Services.GetRequiredService<LogDatabase>().Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT id FROM objects WHERE event_id = $event;";
+        command.Parameters.AddWithValue("$event", detection);
+        return (string)command.ExecuteScalar()!;
     }
 
     /// <summary>The objects' ids, oldest first.</summary>

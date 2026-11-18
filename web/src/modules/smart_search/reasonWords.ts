@@ -13,8 +13,8 @@ import { attributeName, strengthWord, valueName, type SmartSearchT } from './wor
 
 /*
  * The words of a ranked result (1g D13, Task 13): why it is there, as a word and a score ("Top
- * colour: red, strong 0.91", "Matches your words, good 0.27"), never a bare percentage, a middle
- * dot or a code such as `upper_color`. An item with no score is unranked: it matches the other
+ * colour: red, strong 0.91", "Matches your words, good 0.27", and "possible 0.12" for a match
+ * under good), never a bare percentage, a middle dot or a code such as `upper_color`. An item with no score is unranked: it matches the other
  * filters only, and says so, never as 0.
  */
 
