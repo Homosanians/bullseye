@@ -173,6 +173,18 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
                     .Where(rule => rule.Acts(now) && rule.Params is PtzAutotrackParams target && string.Equals(target.CameraId, cameraId, StringComparison.Ordinal))
                     .OrderBy(rule => rule.FilterId, StringComparer.Ordinal),
             ];
+        if (change.Enrichment)
+        {
+            // A module's results move no track: they can only start a follow for a rule whose filter was waiting for them.
+            rules = everything
+                ? []
+                : [.. rules.Where(rule => snapshot.Filters.GetValueOrDefault(rule.FilterId)?.Conditions is { ReadsEnrichment: true })];
+            if (rules.Length == 0)
+            {
+                return ValueTask.CompletedTask;
+            }
+        }
+
         if (rules.Length == 0 && !everything)
         {
             // The rule is off its schedule or gone: what the starter keeps of an ended track goes all the same (its row read only when something is kept).

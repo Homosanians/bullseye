@@ -216,7 +216,8 @@ public sealed class MediaLink : BackgroundService
             // An event of a camera opened, ended or changed: the set is rebuilt at the next eligible pass, never at once.
             _eventSubscription = bus.Subscribe("media-link-event-footage", (change, _) =>
             {
-                if (change.Event.CameraId is not null)
+                // A module's results change no event's times or kind, so no footage to keep.
+                if (change.Event.CameraId is not null && !change.Enrichment)
                 {
                     EventFootageChanged();
                 }

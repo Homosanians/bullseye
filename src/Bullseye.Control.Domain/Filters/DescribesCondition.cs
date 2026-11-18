@@ -9,8 +9,8 @@ namespace Bullseye.Control.Domain.Filters;
 public sealed record TextVector(string Module, string Model, string ModelVersion, byte[] Vector, ScoreBands? Bands);
 
 /// <summary>
-/// An object that looks like a sentence (1g D14): a module's read event (<see cref="FilterEvent.ObjectKey"/> naming its object) whose object
-/// has an image vector, of the model and version of a kept vector of <see cref="Text"/>, whose cosine to it reaches the band of
+/// An object that looks like a sentence (1g D14): an event about an object (its own detection, <see cref="FilterEvent.ObjectId"/>,
+/// or a module's read naming it, <see cref="FilterEvent.ObjectKey"/>) that has an image vector, of the model and version of a kept vector of <see cref="Text"/>, whose cosine to it reaches the band of
 /// <see cref="Strength"/> (<see cref="StrengthWords.Good"/> or <see cref="StrengthWords.Strong"/>, the model's band for the text's language,
 /// <see cref="ScoreBands.For"/>). An object passes by its best crop, never by an average of its crops.
 /// <para>
@@ -19,7 +19,6 @@ public sealed record TextVector(string Module, string Model, string ModelVersion
 /// <see cref="FilterSqlWriter.CosineFunction"/>. A text with no kept vector (the worker away when it was asked) passes nothing in either
 /// form, and <see cref="FilterConditions.Check(FilterConditions, Func{string, bool}?)"/> reports it.
 /// </para>
-/// Label and zone conditions in the same AND group bind to the event's object (<see cref="FilterGroup.Binds"/>, D4).
 /// </summary>
 public sealed record DescribesCondition(string Text, string Strength) : EventCondition
 {
@@ -40,7 +39,7 @@ public sealed record DescribesCondition(string Text, string Strength) : EventCon
     {
         ArgumentNullException.ThrowIfNull(e);
         ArgumentNullException.ThrowIfNull(context);
-        if (!e.Data.TryGetValue(FilterEvent.ObjectKey, out string? objectId) || context.TextVectors is null || context.BestCosine is null)
+        if (ObjectOf(e) is not { } objectId || context.TextVectors is null || context.BestCosine is null)
         {
             return false;
         }
@@ -70,8 +69,10 @@ public sealed record DescribesCondition(string Text, string Strength) : EventCon
 
             string v = sql.NextObjectAlias();
             string o = sql.NextObjectAlias();
+            string own = sql.NextObjectAlias();
             any.Add($"EXISTS (SELECT 1 FROM embeddings {v} JOIN objects {o} ON {o}.id = {v}.owner_id WHERE {v}.owner_kind = {sql.Value(OwnerKind)}"
-                + $" AND {v}.owner_id = json_extract({e}.data, {sql.Value(EventFacts.PathOf(FilterEvent.ObjectKey))}) AND {v}.kind = {sql.Value(VectorKind)}"
+                + $" AND {v}.owner_id IN (SELECT {own}.id FROM objects {own} WHERE {own}.event_id = {e}.id UNION ALL SELECT json_extract({e}.data, {sql.Value(EventFacts.PathOf(FilterEvent.ObjectKey))}))"
+                + $" AND {v}.kind = {sql.Value(VectorKind)}"
                 + $" AND {v}.module = {sql.Value(vector.Module)} AND {v}.model = {sql.Value(vector.Model)} AND {v}.model_version = {sql.Value(vector.ModelVersion)}"
                 + $" AND {FilterSqlWriter.CosineFunction}({v}.vector, {sql.Value(vector.Vector)}) >= {sql.Value(least)})");
         }
@@ -92,7 +93,7 @@ public sealed record DescribesCondition(string Text, string Strength) : EventCon
     {
         ArgumentNullException.ThrowIfNull(e);
         ArgumentNullException.ThrowIfNull(context);
-        if (!e.Data.TryGetValue(FilterEvent.ObjectKey, out string? objectId) || context.TextVectors is null || context.BestCosine is null)
+        if (ObjectOf(e) is not { } objectId || context.TextVectors is null || context.BestCosine is null)
         {
             return null;
         }
@@ -114,6 +115,9 @@ public sealed record DescribesCondition(string Text, string Strength) : EventCon
 
         return best;
     }
+
+    /// <summary>The object the event is about: its own, or the one a module's read names.</summary>
+    private static string? ObjectOf(FilterEvent e) => e.ObjectId ?? e.Data.GetValueOrDefault(FilterEvent.ObjectKey);
 
     /// <summary>The cosine the condition asks of this vector: its model's band for the text's language, at the condition's strength.</summary>
     private double? Least(TextVector vector) => vector.Bands is { } bands ? StrengthWords.Least(Strength, bands.For(Text)) : null;

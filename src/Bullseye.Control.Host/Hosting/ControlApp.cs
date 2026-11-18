@@ -746,7 +746,13 @@ public static class ControlApp
             services.GetRequiredService<ModuleRegistry>().All
                     .FirstOrDefault(module => module.Contributes.FilterConditions.Contains(DescribesCondition.Name, StringComparer.Ordinal)) is { } describes
                 && services.GetRequiredService<IReadOnlyList<VectorSearch>>().FirstOrDefault(search => search.Module == describes.Id) is { } index
-                ? [new FilterVectors(describes.Id, services.GetRequiredService<TextVectorCache>(), index, services.GetRequiredService<Library.ModelLibrary>().Catalogue.ScoreBands)]
+                ? [new FilterVectors(describes.Id, services.GetRequiredService<TextVectorCache>(), index, services.GetRequiredService<Library.ModelLibrary>().Catalogue.ScoreBands)
+                {
+                    StoredAttributes = objectId => AppearanceAttributes.Stored(services.GetRequiredService<EnrichmentStore>().ForObject(objectId, describes.Id)),
+                    AttributeLeast = camera => describes.Tier2 is { } tier2
+                        ? Tier2.Tier2Enqueuer.LeastConfidence(tier2, services.GetRequiredService<SettingsStore>().Resolve(camera).Settings)
+                        : 1,
+                }]
                 : []);
         // 1g Task 10 (D11): the one reader of sentences, for the ranked search and for a filter's describes when it is saved, over the same
         // module's vectors. The worker is the AI host's link, unless a runner of its own is registered (tests).
@@ -907,10 +913,13 @@ public static class ControlApp
         // 1f Task 4: detection's data is our source's rows in the core's tables, deleted by its own owner.
         builder.Services.AddSingleton<IModuleDataOwner>(services => new DetectionData(services.GetRequiredService<EventStore>(), services.GetRequiredService<WrongDetectionStore>())
         {
-            // 1f Task 12: the modules' events of our source (their tier2.event) go with ours, counted as theirs.
+            // 1f Task 12: the modules' events of our source (their tier2.event, and those they retired) go with ours, counted as theirs.
             ModuleKinds = services.GetRequiredService<ModuleRegistry>().All
-                .Where(module => module.Tier2?.EventParts.Source == Domain.Analysis.AnalysisSources.ServerAnalytics)
-                .ToDictionary(module => module.Tier2!.EventParts.Kind, module => module.Id, StringComparer.Ordinal),
+                .SelectMany(module => module.RetiredEventKinds.Select(RetiredEventKinds.Parts)
+                    .Concat(module.Tier2?.Event is null ? Array.Empty<(string Source, string Kind)>() : [module.Tier2.EventParts])
+                    .Where(parts => parts.Source == Domain.Analysis.AnalysisSources.ServerAnalytics)
+                    .Select(parts => (parts.Kind, module.Id)))
+                .ToDictionary(pair => pair.Kind, pair => pair.Id, StringComparer.Ordinal),
         });
         builder.Services.AddSingleton(services => new ModuleData(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<LogDatabase>(), services.GetService<IEnrichmentCrops>(),
             services.GetServices<IModuleDataOwner>()));
@@ -941,15 +950,14 @@ public static class ControlApp
             return grants;
         });
         // 1f Task 12: the modules with tier-2 work (their manifests' tier2): their tracks' jobs are queued, and their reads stored.
-        // 1g Task 6: a module whose tier-2 kind is appearance has its answers stored as vectors, attributes and the appearance event,
-        // and its ended tracks get their direction. None when no manifest declares that kind.
+        // 1g Task 6: a module whose tier-2 kind is appearance has its answers stored as vectors and attributes, told on the object's own
+        // event, and its ended tracks get their direction. None when no manifest declares that kind.
         builder.Services.AddSingleton<IReadOnlyList<AppearanceIngest>>(services =>
             services.GetRequiredService<ModuleRegistry>().All.FirstOrDefault(module => module.Tier2?.Kind == AppearanceIngest.Tier2Kind) is { } smartSearch
                 ? [new AppearanceIngest(
                     smartSearch,
                     services.GetRequiredService<EnrichmentStore>(),
                     services.GetRequiredService<ObjectStore>(),
-                    services.GetRequiredService<EventStore>(),
                     services.GetRequiredService<OpenEvents>(),
                     services.GetRequiredService<SettingsStore>(),
                     services.GetRequiredService<TimeProvider>(),

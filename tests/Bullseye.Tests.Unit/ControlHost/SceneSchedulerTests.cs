@@ -78,7 +78,7 @@ public sealed class SceneSchedulerTests : IDisposable
         };
         _index = new VectorSearch(_harness.Database, Module, () => true);
         Action<string> refresh = AppearanceIngest.RefreshScene(_index, _harness.Loggers.CreateLogger("test"));
-        _appearance = new AppearanceIngest(registry.Find(Module)!, new EnrichmentStore(_harness.Database, _harness.Time), _objects, _harness.Events, _harness.Open,
+        _appearance = new AppearanceIngest(registry.Find(Module)!, new EnrichmentStore(_harness.Database, _harness.Time), _objects, _harness.Open,
             _settings, _harness.Time, _harness.Loggers)
         {
             Scenes = _scenes,

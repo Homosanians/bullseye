@@ -201,9 +201,13 @@ public sealed class ProfileMObjects(ObjectStore objects, EventStore events, IEve
     {
         try
         {
-            lock (_gate)
+            // A module's results say nothing of the track: an update here is the event's sign of life, and would open an idle object again.
+            if (!change.Enrichment)
             {
-                Apply(change.Event, change.Phase);
+                lock (_gate)
+                {
+                    Apply(change.Event, change.Phase);
+                }
             }
         }
         catch (Exception error) when (error is SqliteException or IOException or InvalidOperationException)

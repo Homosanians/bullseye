@@ -136,7 +136,7 @@ public static class SettingsApi
             .Select(label => EventRecordPaths.Of(AnalysisSources.ServerAnalytics, label))
             .Prepend(EventRecordPaths.ServerMotion)
             .Concat((modules ?? [])
-                .Where(module => module.Tier2 is not null && ModuleState.IsOnIn(module, settings))
+                .Where(module => module.Tier2?.Event is not null && ModuleState.IsOnIn(module, settings))
                 .Select(module => EventRecordPaths.Of(module.Tier2!.EventParts.Source, module.Tier2.EventParts.Kind)));
 
     /// <summary>

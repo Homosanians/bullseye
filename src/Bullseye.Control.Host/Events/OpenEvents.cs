@@ -236,6 +236,57 @@ public sealed class OpenEvents
         }
     }
 
+    /// <summary>
+    /// Sets or, with a null <paramref name="value"/>, removes a module's part of an event's data (<see cref="EventEnrichment"/>), open or ended,
+    /// and publishes it as an enrichment update. Nothing else of the event changes; an open event's held copy takes the part too, so what the
+    /// detector writes later keeps it. Nothing is written or published when the part is already so.
+    /// </summary>
+    /// <returns>The event as it is now; null when the log holds no such event.</returns>
+    public BoxEvent? Enrich(string eventId, string key, string? value)
+    {
+        ArgumentNullException.ThrowIfNull(eventId);
+        ArgumentNullException.ThrowIfNull(key);
+        if (!EventEnrichment.IsKey(key))
+        {
+            throw new ArgumentException("Only a module's part of an event can be written this way.", nameof(key));
+        }
+
+        lock (_gate)
+        {
+            var open = _open.FirstOrDefault(pair => pair.Value.Id == eventId);
+            bool isOpen = open.Value is not null;
+            if ((isOpen ? open.Value : _store.Find(eventId)) is not { } existing)
+            {
+                return null;
+            }
+
+            if (existing.Data.GetValueOrDefault(key) == value)
+            {
+                return existing;
+            }
+
+            var data = new Dictionary<string, string>(existing.Data);
+            if (value is null)
+            {
+                data.Remove(key);
+            }
+            else
+            {
+                data[key] = value;
+            }
+
+            BoxEvent enriched = existing with { Data = data };
+            if (isOpen)
+            {
+                _open[open.Key] = enriched;
+            }
+
+            Write(enriched, insert: false);
+            _bus.Publish(new EventChange(enriched, EventPhase.Updated) { NewFacts = value is null ? [] : [key], Enrichment = true });
+            return enriched;
+        }
+    }
+
     /// <summary>Moves the end of a recorded event out (a crash loop is one outage), with the severity, message and reason it now has, and publishes it as updated.</summary>
     /// <returns>The event as it is now.</returns>
     public BoxEvent Extend(BoxEvent e, DateTimeOffset endUtc, EventSeverity severity, string message, string reason)

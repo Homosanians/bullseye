@@ -451,6 +451,11 @@ public sealed partial class NotificationDispatcher : BackgroundService
     /// </summary>
     private bool MayAlert(BoxEvent e)
     {
+        if (RetiredEventKinds.Has(e.Source, e.Kind))
+        {
+            return false;
+        }
+
         if (!EventSourceNames.TryParse(e.Source, out _))
         {
             return true;

@@ -200,6 +200,11 @@ public sealed class EventSearchStore(LogDatabase database)
         string text = narrow is not null && new FilterSql(command, "$n").Where(narrow, "camera_id", "source", "kind", "o.event_id = events.id") is { Length: > 0 } conditions
             ? " AND " + conditions
             : string.Empty;
+        if (RetiredEventKinds.NotRetired("source", "kind") is { Length: > 0 } notRetired)
+        {
+            text += " AND " + notRetired;
+        }
+
         return saved is null ? text + " AND weak = 0" : text + " AND " + FeedStore.SavedFilter(command, saved, "events.id");
     }
 
@@ -284,7 +289,7 @@ public sealed class EventSearchStore(LogDatabase database)
             SELECT kind FROM k;
             """;
         command.Parameters.AddWithValue("$source", source);
-        return ReadStrings(command);
+        return [.. ReadStrings(command).Where(kind => !RetiredEventKinds.Has(source, kind))];
     }
 
     /// <summary>The distinct non-null camera ids of the log (a loose index scan).</summary>

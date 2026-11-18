@@ -59,6 +59,12 @@ public enum EventPhase
     Started,
     Updated,
     Ended,
+
+    /// <summary>
+    /// Only ever a notice's: told because what a module added to the event made a filter pass. Its own phase in the delivery log, so a notice
+    /// the track's own updates already sent (a zone's alert) never takes its place. No change on the bus has it.
+    /// </summary>
+    Enriched,
 }
 
 /// <summary>
@@ -94,6 +100,12 @@ public sealed record EventChange(BoxEvent Event, EventPhase Phase)
     /// (a message, a severity, an end moved out). A listener that acts on a fact acts once, on the update that brought it.
     /// </summary>
     public IReadOnlyCollection<string> NewFacts { get; init; } = [];
+
+    /// <summary>
+    /// True for an update that only changed what a module added to the event (<see cref="EventEnrichment"/>). Nothing of the event itself
+    /// moved: it is no sign that the track lives or changed, so a listener that acts on those lets it pass.
+    /// </summary>
+    public bool Enrichment { get; init; }
 }
 
 /// <summary>Event ids: they sort by the time the event started.</summary>

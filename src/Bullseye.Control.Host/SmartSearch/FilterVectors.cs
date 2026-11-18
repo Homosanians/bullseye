@@ -14,6 +14,12 @@ namespace Bullseye.Control.Host.SmartSearch;
 /// <param name="bands">The bands of an embedding model's vectors by model and version; null when the catalogue has none.</param>
 public sealed class FilterVectors(string module, TextVectorCache texts, VectorSearch search, Func<string, string, ScoreBands?> bands)
 {
+    /// <summary>An object's stored attribute values, for an event no module enriched; none is read without it.</summary>
+    public Func<string, IReadOnlyList<StoredAttributeValue>>? StoredAttributes { get; init; }
+
+    /// <summary>The module's least confidence on a camera, which a stored attribute value must reach.</summary>
+    public Func<string, double>? AttributeLeast { get; init; }
+
     /// <summary>The box's one, from its services; null when no module contributes <c>describes</c> (a sentence then passes nothing).</summary>
     public static FilterVectors? From(IServiceProvider services)
     {
@@ -55,10 +61,13 @@ public sealed class FilterVectors(string module, TextVectorCache texts, VectorSe
         }
     }
 
-    /// <summary>The context with the <c>describes</c> condition's lookups.</summary>
+    /// <summary>The context with the lookups of the module's conditions: a sentence's vectors and an object's stored attributes.</summary>
     public FilterContext Over(FilterContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        return context with { TextVectors = Of, BestCosine = Best };
+        FilterContext read = context with { TextVectors = Of, BestCosine = Best };
+        return StoredAttributes is { } stored && AttributeLeast is { } least
+            ? read with { StoredAttributes = stored, Cameras = [.. context.Cameras.Select(camera => camera with { AttributeLeast = least(camera.CameraId) })] }
+            : read;
     }
 }

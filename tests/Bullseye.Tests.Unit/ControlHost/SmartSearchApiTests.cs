@@ -76,8 +76,8 @@ public sealed class SmartSearchApiTests
     }
 
     /// <summary>
-    /// A tracked object with its detection event, its read event (naming its attributes, D4), its attribute rows and its crop vectors; the
-    /// detection event's id.
+    /// A tracked object with its detection event (enriched with its attributes), its attribute rows and its crop vectors; the detection
+    /// event's id.
     /// </summary>
     private static string Track(ControlHostFixture host, string camera, DateTimeOffset at, string label = "person",
         Dictionary<string, double>? attributes = null, string version = Version, params float[][] crops)
@@ -117,18 +117,10 @@ public sealed class SmartSearchApiTests
         });
 
         EventStore events = host.Events;
-        events.Insert(new BoxEvent(detection, "server_analytics", label, camera, EventSeverity.Info, at, at.AddSeconds(20), "Person", new Dictionary<string, string>()));
         var values = (attributes ?? []).ToDictionary(pair => pair.Key.Split(':')[0], pair => pair.Key.Split(':')[1]);
         var confidences = (attributes ?? []).ToDictionary(pair => pair.Key.Split(':')[0], pair => pair.Value);
-        events.Insert(new BoxEvent(AppearanceIngest.EventIdOf(Module, objectId), "server_analytics", "appearance", camera, EventSeverity.Info, at, at.AddSeconds(20),
-            "Smart search: read", new Dictionary<string, string>
-            {
-                ["objectId"] = objectId,
-                ["label"] = label,
-                [AttributeCondition.DataKey] = JsonSerializer.Serialize(values),
-                [AttributeCondition.ConfidencesKey] = JsonSerializer.Serialize(confidences),
-                [AttributeCondition.RowsKey] = JsonSerializer.Serialize(rows),
-            }));
+        events.Insert(new BoxEvent(detection, "server_analytics", label, camera, EventSeverity.Info, at, at.AddSeconds(20), "Person",
+            new Dictionary<string, string> { [EnrichedEvents.Key] = EnrichedEvents.PartOf(values, confidences, rows, crops.Length) }));
         return detection;
     }
 

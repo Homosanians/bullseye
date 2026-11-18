@@ -52,13 +52,14 @@ namespace Bullseye.Control.Host.SmartSearch;
 /// (<see cref="Direction"/>): model <see cref="DirectionModel"/>, version <see cref="DirectionModelVersion"/>, probability 1, source <see cref="Tier2Tracks.TrackSource"/> (no job's answer, so it never stands in for one at the track's end).
 /// </para>
 /// <para>
-/// <b>The appearance event</b> (D4): one per track, <see cref="EnrichmentIngest.EventIdOf"/>, made from all of the object's attribute rows:
-/// the best value of each attribute at or above the camera's value of the module's confidence setting (its tier-2 <c>minConfidence</c>). Its data: <see cref="ObjectData"/>,
-/// <see cref="LabelData"/>, <see cref="AttributesData"/> (a JSON object of attribute to value), <see cref="AttributeConfidencesData"/> (each
-/// value's probability, what a filter's least confidence reads in memory), <see cref="EnrichmentsData"/> (a JSON array of
-/// the rows named) and <see cref="ConfidenceData"/> (the surest model value's). It is rewritten whenever what it names changes. No value
-/// at the bar and no crop vector: no event, so no card that says nothing (a track with vectors has one, for a sentence to match); one made already is emptied (a re-index that found nothing), so it never names a
-/// row that is gone. Its kind is a decision-67 switch like every kind.
+/// <b>The object's own event is enriched</b> (the module's manifest says <c>enrichesObjectEvent</c>): this module makes no event.
+/// From all of the object's attribute rows, the best value of each attribute at or above the camera's value of the module's confidence
+/// setting (its tier-2 <c>minConfidence</c>) goes in the module's part of the detection event's data (<see cref="EventEnrichment"/>), with each
+/// value's probability, the rows named, the surest model value's probability and how many vectors the object has. The part is rewritten
+/// whenever any of that changes, so a surer answer revises it and a new crop is news to a sentence, and it is published as an update of the
+/// event. With no value at the bar and no crop vector there is nothing to say, and a part made earlier goes (a re-index that found nothing, a
+/// mask drawn later), so it never names a row that is gone. An object with no event of its own (its kind is switched off) keeps its rows and
+/// vectors and is found through them.
 /// </para>
 /// <para>
 /// <b>A scene job</b> (no object; 1g Task 7, D7, D8), queued by the <see cref="SceneScheduler"/>: its one <see cref="SceneKind"/>
@@ -87,10 +88,6 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
     /// <summary>The direction's maker: the box path, not a model.</summary>
     public const string DirectionModel = "box_path", DirectionModelVersion = "1";
 
-    /// <summary>The names of the appearance event's data: those the filters' <c>attribute</c> condition reads are its own (1g Task 9).</summary>
-    public const string ObjectData = EnrichmentIngest.ObjectData, LabelData = "label", AttributesData = AttributeCondition.DataKey,
-        AttributeConfidencesData = AttributeCondition.ConfidencesKey, EnrichmentsData = AttributeCondition.RowsKey, ConfidenceData = EnrichmentIngest.ConfidenceData;
-
     /// <summary>The kind of a scene job's one enrichment: the whole frame's vector, value <c>{}</c>.</summary>
     public const string SceneKind = "scene";
 
@@ -102,25 +99,21 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
     private readonly ModuleTier2 _tier2;
     private readonly EnrichmentStore _enrichments;
     private readonly ObjectStore _objects;
-    private readonly EventStore _events;
     private readonly OpenEvents _open;
     private readonly SettingsStore? _settings;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
-    private readonly Lock _gate = new();
     private readonly Lock _eventGate = new();
-    private readonly Dictionary<string, CameraEventRecording> _recording = new(StringComparer.Ordinal);
     private readonly Channel<ObjectRow> _ended = Channel.CreateUnbounded<ObjectRow>(new UnboundedChannelOptions { SingleReader = true });
 
     /// <param name="module">Smart search's manifest: a module whose manifest declares tier-2 work.</param>
-    public AppearanceIngest(ModuleManifest module, EnrichmentStore enrichments, ObjectStore objects, EventStore events,
+    public AppearanceIngest(ModuleManifest module, EnrichmentStore enrichments, ObjectStore objects,
         OpenEvents open, SettingsStore? settings, TimeProvider time, ILoggerFactory loggers)
     {
         _module = module ?? throw new ArgumentNullException(nameof(module));
         _tier2 = module.Tier2 ?? throw new ArgumentException("The module declares no tier-2 work.", nameof(module));
         _enrichments = enrichments ?? throw new ArgumentNullException(nameof(enrichments));
         _objects = objects ?? throw new ArgumentNullException(nameof(objects));
-        _events = events ?? throw new ArgumentNullException(nameof(events));
         _open = open ?? throw new ArgumentNullException(nameof(open));
         _settings = settings;
         _time = time ?? throw new ArgumentNullException(nameof(time));
@@ -223,12 +216,6 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
         };
     }
 
-    /// <summary>The event's message: what it names is in its data.</summary>
-    public string Message => $"{_module.Name}: seen";
-
-    /// <summary>The id of an object's appearance event: <see cref="EnrichmentIngest.EventIdOf"/>.</summary>
-    public static string EventIdOf(string moduleId, string objectId) => EnrichmentIngest.EventIdOf(moduleId, objectId);
-
     public void Accept(Tier2QueuedJob job, Wire.Tier2Reply reply)
     {
         ArgumentNullException.ThrowIfNull(job);
@@ -330,7 +317,7 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
 
         ObjectAnswerWritten?.Invoke(job.CameraId, reply.MaskRevision);
 
-        Event(row, reindex);
+        Enrich(row);
     }
 
     /// <summary>
@@ -372,7 +359,7 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
     }
 
     /// <summary>
-    /// Deletes the object's rows and vectors of the module, the index drops them, and its appearance event is emptied, so it names
+    /// Deletes the object's rows and vectors of the module, the index drops them, and the module's part leaves its event, so that names
     /// nothing that is gone (1g Task 11: the object lay under a mask drawn later). False when the object is gone.
     /// </summary>
     public bool Clear(string objectId)
@@ -394,7 +381,7 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
             ControlLog.VectorIndexNotRefreshed(_logger, error.GetType().Name);
         }
 
-        Event(row, reindex: true, clearing: true);
+        Enrich(row);
         return true;
     }
 
@@ -573,7 +560,7 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
 
         if (_enrichments.AddAll([direction]))
         {
-            Event(row, reindex: false);
+            Enrich(row);
         }
     }
 
@@ -591,120 +578,40 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
     }
 
     /// <summary>
-    /// Makes the track's event from its attribute rows, or rewrites it when what it names changed: the read and the write under one lock,
-    /// so of two answers at once the later read sees both. A re-index always rewrites it.
+    /// Writes the module's part of the object's own event from its attribute rows and vectors: the read and the write under one lock, so of
+    /// two answers at once the later read sees both.
     /// </summary>
-    private void Event(ObjectRow row, bool reindex, bool clearing = false)
+    private void Enrich(ObjectRow row)
     {
         lock (_eventGate)
         {
-            EventLocked(row, reindex, clearing);
-        }
-    }
-
-    private void EventLocked(ObjectRow row, bool reindex, bool clearing)
-    {
-        (string source, string kind) = _tier2.EventParts;
-        // Clearing empties an event made before its kind was switched off: what it names is gone either way.
-        if (!clearing && !Records(row.CameraId, source, kind))
-        {
-            return;
-        }
-
-        double least = Tier2Enqueuer.LeastConfidence(_tier2, _settings?.Resolve(row.CameraId).Settings ?? BuiltInDefaults.Settings);
-        var chosen = new SortedDictionary<string, (string Value, Enrichment Row)>(StringComparer.Ordinal);
-        foreach (Enrichment each in _enrichments.ForObject(row.Id, _module.Id))
-        {
-            if (each.Kind != AttributeKind || each.Confidence is not { } p || p < least || Parts(each.Value) is not { } parts)
+            if (row.EventId is not { } eventId)
             {
-                continue;
+                return;
             }
 
-            if (!chosen.TryGetValue(parts.Attribute, out var held) || p > held.Row.Confidence
-                || (p == held.Row.Confidence && string.CompareOrdinal(each.Id, held.Row.Id) < 0))
+            double least = Tier2Enqueuer.LeastConfidence(_tier2, SettingsOf(row.CameraId));
+            SortedDictionary<string, (string Value, Enrichment Row)> chosen =
+                AppearanceAttributes.Best(_enrichments.ForObject(row.Id, _module.Id), least, Vocabulary.Direction);
+            int vectors = _enrichments.VectorCount(row.Id, _module.Id, VectorKind);
+            string? part = null;
+            if (chosen.Count > 0 || vectors > 0)
             {
-                chosen[parts.Attribute] = (parts.Value, each);
-            }
-        }
-
-        if (!chosen.Keys.Any(attribute => attribute != Vocabulary.Direction))
-        {
-            // The direction alone is no model's finding: without a model-made value at the bar there is nothing to name.
-            chosen.Clear();
-        }
-
-        string id = EventIdOf(_module.Id, row.Id);
-        BoxEvent? existing = _events.Find(id);
-        if (chosen.Count == 0 && existing is null && !_enrichments.HasVectors(row.Id, _module.Id, VectorKind))
-        {
-            // Nothing at the bar, no crop's vector and no event yet: no card that says nothing (a direction alone is none). A track with
-            // vectors gets its event even with no value at the bar, so a filter's describes condition has a read to pass (1g Task 9). One
-            // already made is emptied below (a re-index that found nothing), so it never names rows that are gone.
-            return;
-        }
-
-        double confidence = chosen.Count == 0
-            ? 0
-            : chosen.Where(each => each.Key != Vocabulary.Direction).Max(each => each.Value.Row.Confidence ?? 0);
-        var data = new Dictionary<string, string>(StringComparer.Ordinal)
-        {
-            [ObjectData] = row.Id,
-            [LabelData] = row.Label,
-            [AttributesData] = JsonSerializer.Serialize(chosen.ToDictionary(each => each.Key, each => each.Value.Value, StringComparer.Ordinal)),
-            [AttributeConfidencesData] = JsonSerializer.Serialize(chosen.ToDictionary(each => each.Key, each => each.Value.Row.Confidence ?? 0, StringComparer.Ordinal)),
-            [EnrichmentsData] = JsonSerializer.Serialize(chosen.Values.Select(each => each.Row.Id)),
-            [ConfidenceData] = confidence.ToString("0.000", CultureInfo.InvariantCulture),
-        };
-
-        DateTimeOffset latest = chosen.Values.Select(each => each.Row.At ?? row.Start).DefaultIfEmpty(row.Start).Max();
-        DateTimeOffset end = row.End ?? (latest > row.Start ? latest : row.Start);
-        var made = new BoxEvent(id, source, kind, row.CameraId, EventSeverity.Info, row.Start, end, Message, data);
-        if (existing is not { } held2)
-        {
-            _open.Record(made);
-            return;
-        }
-
-        bool changed = data.Any(each => !held2.Data.TryGetValue(each.Key, out string? was) || was != each.Value);
-        if (reindex || changed)
-        {
-            _open.Revise(held2, made with { EndUtc = held2.EndUtc is { } heldEnd && heldEnd > end ? heldEnd : end });
-        }
-    }
-
-    private bool Records(string camera, string source, string kind)
-    {
-        lock (_gate)
-        {
-            if (!_recording.TryGetValue(camera, out CameraEventRecording? recording))
-            {
-                recording = new CameraEventRecording(_settings, camera, _logger);
-                _recording[camera] = recording;
+                double confidence = chosen.Where(each => each.Key != Vocabulary.Direction).Select(each => each.Value.Row.Confidence ?? 0).DefaultIfEmpty(0).Max();
+                part = EventEnrichment.Json(
+                    chosen.ToDictionary(each => each.Key, each => each.Value.Value, StringComparer.Ordinal),
+                    chosen.ToDictionary(each => each.Key, each => each.Value.Row.Confidence ?? 0, StringComparer.Ordinal),
+                    chosen.Values.Select(each => each.Row.Id),
+                    confidence,
+                    vectors);
             }
 
-            return recording.Records(source, kind);
+            _open.Enrich(eventId, EventEnrichment.KeyOf(_module.Id), part);
         }
     }
 
     /// <summary>A stored row's value: <c>{"attribute":…,"value":…}</c>.</summary>
     private static string ValueOf(string attribute, string value) => JsonSerializer.Serialize(new { attribute, value });
-
-    private static (string Attribute, string Value)? Parts(string valueJson)
-    {
-        try
-        {
-            using JsonDocument document = JsonDocument.Parse(valueJson);
-            return document.RootElement.ValueKind == JsonValueKind.Object
-                && document.RootElement.TryGetProperty("attribute", out JsonElement attribute) && attribute.ValueKind == JsonValueKind.String
-                && document.RootElement.TryGetProperty("value", out JsonElement value) && value.ValueKind == JsonValueKind.String
-                ? (attribute.GetString()!, value.GetString()!)
-                : null;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
 
     /// <summary>A crop's probabilities, from its <c>value_json</c>; none when it is not the shape the type's summary names.</summary>
     private static List<(string Attribute, string Value, double P)> Probabilities(string valueJson)

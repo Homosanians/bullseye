@@ -1,4 +1,6 @@
 using System.Text.RegularExpressions;
+using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Filters;
 using Bullseye.Control.Domain.Modules;
 using Bullseye.Control.Host.Store;
 using Microsoft.Data.Sqlite;
@@ -120,7 +122,8 @@ public sealed class ModuleData(ControlDatabase control, LogDatabase logs, IEnric
             dependents.AddRange(done.Dependents);
         }
 
-        // A module with tier-2 work also has its events in the log (its manifest's tier2.event, 1f D11): they go in the log's transaction.
+        // A module with tier-2 work also has its events in the log (its manifest's tier2.event, 1f D11, those it retired, and what it added
+        // to objects' own events): they go in the log's transaction.
         string[] databases = [.. module.Tables.Select(table => table.Database).Concat(module.Tier2 is null ? [] : [Logs]).Distinct(StringComparer.Ordinal)];
         foreach (string name in databases)
         {
@@ -146,7 +149,7 @@ public sealed class ModuleData(ControlDatabase control, LogDatabase logs, IEnric
                         StringComparer.Ordinal);
                     if (name == Logs && module.Tier2 is { } tier2)
                     {
-                        rows[$"{Logs}.events"] = DeleteEvents(connection, transaction, tier2);
+                        rows[$"{Logs}.events"] = DeleteEvents(connection, transaction, module, tier2);
                     }
 
                     if (born > 0)
@@ -206,16 +209,33 @@ public sealed class ModuleData(ControlDatabase control, LogDatabase logs, IEnric
         return deleted;
     }
 
-    /// <summary>The module's tier-2 events (its manifest's <c>tier2.event</c>): a read's text goes with the module's data.</summary>
-    private static int DeleteEvents(SqliteConnection connection, SqliteTransaction transaction, ModuleTier2 tier2)
+    /// <summary>
+    /// The module's tier-2 events (its manifest's <c>tier2.event</c>) and those it retired: a read's text goes with the module's data. What it
+    /// added to objects' own events goes too; those events are the detector's and stay. Returns the events deleted.
+    /// </summary>
+    private static int DeleteEvents(SqliteConnection connection, SqliteTransaction transaction, ModuleManifest module, ModuleTier2 tier2)
     {
-        (string source, string kind) = tier2.EventParts;
-        using SqliteCommand command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = "DELETE FROM events WHERE source = $source AND kind = $kind;";
-        command.Parameters.AddWithValue("$source", source);
-        command.Parameters.AddWithValue("$kind", kind);
-        return command.ExecuteNonQuery();
+        int deleted = 0;
+        foreach ((string source, string kind) in module.RetiredEventKinds.Select(RetiredEventKinds.Parts).Concat(tier2.Event is null ? Array.Empty<(string, string)>() : [tier2.EventParts]))
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "DELETE FROM events WHERE source = $source AND kind = $kind;";
+            command.Parameters.AddWithValue("$source", source);
+            command.Parameters.AddWithValue("$kind", kind);
+            deleted += command.ExecuteNonQuery();
+        }
+
+        if (tier2.EnrichesObjectEvent)
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "UPDATE events SET data = json_remove(data, $path) WHERE json_extract(data, $path) IS NOT NULL;";
+            command.Parameters.AddWithValue("$path", EventFacts.PathOf(EventEnrichment.KeyOf(module.Id)));
+            command.ExecuteNonQuery();
+        }
+
+        return deleted;
     }
 
     private static int DeleteFrom(SqliteConnection connection, SqliteTransaction transaction, ModuleTable table, string moduleId, List<string> files)

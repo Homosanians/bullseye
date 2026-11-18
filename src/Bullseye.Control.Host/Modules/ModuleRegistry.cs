@@ -242,14 +242,16 @@ public sealed partial class ModuleRegistry
                     ? [.. steps.EnumerateArray().Select(step => new ModuleDeliveryStep(Text(step, "id"), step.GetProperty("order").GetInt32(), Text(step, "permission")))]
                     : [],
                 Tier2 = root.TryGetProperty("tier2", out JsonElement tier2)
-                    ? new ModuleTier2(Text(tier2, "kind"), Texts(tier2, "labels"), Text(tier2, "event"), Text(tier2, "minConfidence"),
+                    ? new ModuleTier2(Text(tier2, "kind"), Texts(tier2, "labels"), tier2.TryGetProperty("event", out JsonElement made) ? made.GetString() : null, Text(tier2, "minConfidence"),
                         tier2.GetProperty("text").GetBoolean(), tier2.GetProperty("moments").GetInt32(), tier2.GetProperty("cropCapMiB").GetInt32())
                     {
+                        EnrichesObjectEvent = tier2.TryGetProperty("enrichesObjectEvent", out JsonElement enriches) && enriches.GetBoolean(),
                         CalibratedKey = tier2.TryGetProperty("calibratedKey", out JsonElement calibrated) ? calibrated.GetString() : null,
                         ConsensusKey = tier2.TryGetProperty("consensusKey", out JsonElement consensus) ? consensus.GetString() : null,
                         UnfittedKey = tier2.TryGetProperty("unfittedKey", out JsonElement unfitted) ? unfitted.GetString() : null,
                     }
                     : null,
+                RetiredEventKinds = root.TryGetProperty("retiredEventKinds", out _) ? Texts(root, "retiredEventKinds") : [],
                 Scenes = root.TryGetProperty("scenes", out JsonElement scenes)
                     ? new ModuleScenes(Text(scenes, "interval"), Text(scenes, "eventGap"), scenes.TryGetProperty("change", out JsonElement change) ? change.GetString() : null)
                     : null,

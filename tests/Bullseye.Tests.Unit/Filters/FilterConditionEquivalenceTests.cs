@@ -109,7 +109,13 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
         texts.Put(Sentence, EmbedModel, EmbedVersion, [1, 0, 0, 0]);
         var search = new Bullseye.Control.Host.SmartSearch.VectorSearch(_database, Module, () => true);
         _context = new Bullseye.Control.Host.SmartSearch.FilterVectors(Module, texts, search,
-            (model, version) => model == EmbedModel && version == EmbedVersion ? Bands : null).Over(Context);
+            (model, version) => model == EmbedModel && version == EmbedVersion ? Bands : null)
+        {
+            StoredAttributes = objectId => [.. AttributeRows
+                .Where(row => objectId == $"{row.Key.Split('-')[1]}-o0")
+                .Select(row => new StoredAttributeValue(row.Value.Key.Split(':')[0], row.Value.Key.Split(':')[1], row.Value.Confidence))],
+            AttributeLeast = camera => camera == "yard" ? 0.45 : 0.5,
+        }.Over(Context);
     }
 
     public void Dispose()
@@ -198,13 +204,13 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
                 [new AttributeCondition("upper_color", ["red"])],
                 [new AttributeCondition("lower_color", ["blue"])],
             ])), false),
-        ["person, red top, in either of two zones (OR groups inherit the binding)"] = (Of(new LabelCondition(Pick.Only("person"), null),
+        ["person, red top, in either of two zones"] = (Of(new LabelCondition(Pick.Only("person"), null),
             new AttributeCondition("upper_color", ["red"]), new AnyOfCondition(
             [
                 [new ZoneCondition(Pick.Only(ZonePick.ByName("Gate")))],
                 [new ZoneCondition(Pick.Only(ZonePick.ByName("Porch")))],
             ])), false),
-        ["(person in a zone) OR (red top): the sibling group never binds the read"] = (Of(new AnyOfCondition(
+        ["(person in a zone) OR (red top)"] = (Of(new AnyOfCondition(
             [
                 [new LabelCondition(Pick.Only("person"), null), new ZoneCondition(Pick.Only(ZonePick.ByName("Gate")))],
                 [new AttributeCondition("upper_color", ["red"])],
@@ -449,44 +455,60 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
         events.Add(new FilterEvent("w01", "yard", AnalysisSources.ServerAnalytics, "car", late.AddMinutes(47),
             [new("car", 0.15, [], Weak: true)], Weak(TrackFactsOf(6, late.AddMinutes(47), [], away: false))));
 
-        // 1g Task 9: a module's appearance events, one per track, each naming its object (whose event_id is its detection's, not this one's):
-        // the best value of each attribute at the camera's bar with its probability and row; one with no value at all; one unreadable.
-        FilterEvent Appearance(string id, string about, string? attributes, string? confidences, string? rows)
+        // A module's results are on the track's own event: the best value of each attribute at the camera's bar, with its
+        // probability and row; one with no value at all; one unreadable.
+        void Enrich(string id, string attributes, string confidences, string rows)
         {
-            FilterEvent track = events.Single(e => e.Id == about.Split('-')[0]);
-            var data = new Dictionary<string, string>(StringComparer.Ordinal) { [FilterEvent.ObjectKey] = about, ["label"] = track.Objects[0].Label };
-            if (attributes is not null)
+            int at = events.FindIndex(e => e.Id == id);
+            events[at] = events[at] with
             {
-                data[AttributeCondition.DataKey] = attributes;
-                data[AttributeCondition.ConfidencesKey] = confidences!;
-                data[AttributeCondition.RowsKey] = rows!;
-            }
-
-            return new FilterEvent(id, track.CameraId, AnalysisSources.ServerAnalytics, "appearance", track.Start.AddSeconds(5), [], data) { ReadObjects = [track.Objects[0]] };
+                Data = new Dictionary<string, string>(events[at].Data, StringComparer.Ordinal)
+                {
+                    [EventEnrichment.KeyOf(Module)] = attributes == "not json" ? attributes
+                        : $$"""{"{{AttributeCondition.DataKey}}":{{attributes}},"{{AttributeCondition.ConfidencesKey}}":{{confidences}},"{{AttributeCondition.RowsKey}}":{{rows}}}""",
+                },
+            };
         }
 
-        events.Add(Appearance("a00", "e00-o0", """{"upper_color":"red","lower_color":"blue"}""", """{"upper_color":0.9,"lower_color":0.6}""", """["r-a00-u","r-a00-l"]"""));
-        events.Add(Appearance("a01", "e05-o0", """{"upper_color":"red"}""", """{"upper_color":0.55}""", """["r-a01-u"]"""));
-        events.Add(Appearance("a02", "e10-o0", """{"upper_color":"blue"}""", """{"upper_color":0.7}""", """["r-a02-u"]"""));
-        events.Add(Appearance("a03", "e01-o0", """{"color":"white"}""", """{"color":0.85}""", """["r-a03-c"]"""));
-        events.Add(Appearance("a04", "e06-o0", """{"color":"red"}""", """{"color":0.65}""", """["r-a04-c"]"""));
-        events.Add(Appearance("a05", "e20-o0", null, null, null));
-        events.Add(Appearance("a06", "e25-o0", "not json", "not json", "not json"));
-        events.Add(Appearance("a07", "e30-o0", """{"upper_color":"red","direction":"left"}""", """{"upper_color":0.95,"direction":1}""", """["r-a07-u","r-a07-d"]"""));
+        Enrich("e00", """{"upper_color":"red","lower_color":"blue"}""", """{"upper_color":0.9,"lower_color":0.6}""", """["r-e00-u","r-e00-l"]""");
+        Enrich("e05", """{"upper_color":"red"}""", """{"upper_color":0.55}""", """["r-e05-u"]""");
+        Enrich("e10", """{"upper_color":"blue"}""", """{"upper_color":0.7}""", """["r-e10-u"]""");
+        Enrich("e01", """{"color":"white"}""", """{"color":0.85}""", """["r-e01-c"]""");
+        Enrich("e06", """{"color":"red"}""", """{"color":0.65}""", """["r-e06-c"]""");
+        Enrich("e20", "{}", "{}", "[]");
+        Enrich("e25", "not json", "not json", "not json");
+        Enrich("e30", """{"upper_color":"red","direction":"left"}""", """{"upper_color":0.95,"direction":1}""", """["r-e30-u","r-e30-d"]""");
+        // Every object's event knows its object, as the box reads it.
+        for (int i = 0; i < events.Count; i++)
+        {
+            if (events[i].Objects.Count > 0)
+            {
+                events[i] = events[i] with { ObjectId = $"{events[i].Id}-o0" };
+            }
+        }
+
         return events;
     }
 
-    /// <summary>The attribute rows the appearance events name, by id: the search key and the probability, as their data says.</summary>
+    /// <summary>
+    /// The attribute rows of the fixture's objects, by id (<c>r-&lt;event&gt;-…</c>): the search key and the probability. Those of e36, e33 and e09
+    /// are objects whose events were never enriched, read by the rows alone: its surest value counts, at its camera's bar (0.5, the yard's 0.45).
+    /// </summary>
     private static readonly Dictionary<string, (string Key, double Confidence)> AttributeRows = new(StringComparer.Ordinal)
     {
-        ["r-a00-u"] = ("upper_color:red", 0.9),
-        ["r-a00-l"] = ("lower_color:blue", 0.6),
-        ["r-a01-u"] = ("upper_color:red", 0.55),
-        ["r-a02-u"] = ("upper_color:blue", 0.7),
-        ["r-a03-c"] = ("color:white", 0.85),
-        ["r-a04-c"] = ("color:red", 0.65),
-        ["r-a07-u"] = ("upper_color:red", 0.95),
-        ["r-a07-d"] = ("direction:left", 1),
+        ["r-e00-u"] = ("upper_color:red", 0.9),
+        ["r-e00-l"] = ("lower_color:blue", 0.6),
+        ["r-e05-u"] = ("upper_color:red", 0.55),
+        ["r-e05-unnamed"] = ("lower_color:green", 0.3),
+        ["r-e10-u"] = ("upper_color:blue", 0.7),
+        ["r-e01-c"] = ("color:white", 0.85),
+        ["r-e06-c"] = ("color:red", 0.65),
+        ["r-e30-u"] = ("upper_color:red", 0.95),
+        ["r-e30-d"] = ("direction:left", 1),
+        ["r-e36-u"] = ("upper_color:red", 0.8),
+        ["r-e36-b"] = ("upper_color:blue", 0.6),
+        ["r-e33-u"] = ("upper_color:red", 0.4),
+        ["r-e09-u"] = ("upper_color:red", 0.47),
     };
 
     /// <summary>
@@ -605,30 +627,20 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
         command.Parameters.AddWithValue("$start", e.Start.ToUnixTimeMilliseconds());
         command.Parameters.AddWithValue("$data", JsonSerializer.Serialize(e.Data));
         command.ExecuteNonQuery();
-        if (e.Data.TryGetValue(FilterEvent.ObjectKey, out string? about))
+        foreach ((string rowId, (string key, double confidence)) in AttributeRows.Where(row => row.Key.StartsWith($"r-{e.Id}-", StringComparison.Ordinal)))
         {
-            // The rows the event names, and one below the camera's bar it does not name (a value a model was unsure of).
-            var rows = AttributeRows.Where(row => row.Key.StartsWith($"r-{e.Id}-", StringComparison.Ordinal)).ToList();
-            if (e.Id == "a01")
-            {
-                rows.Add(new("r-a01-unnamed", ("lower_color:green", 0.3)));
-            }
-
-            foreach ((string rowId, (string key, double confidence)) in rows)
-            {
-                using SqliteCommand attribute = connection.CreateCommand();
-                attribute.Transaction = transaction;
-                attribute.CommandText = """
-                    INSERT INTO enrichments (id, object_id, module, kind, source, model, model_version, value, confidence, search_key, at_ms, created_ms)
-                    VALUES ($id, $object, 'm', 'attribute', 'recorded', 'zero-shot', 'v1', '{}', $confidence, $key, $start, $start);
-                    """;
-                attribute.Parameters.AddWithValue("$id", rowId);
-                attribute.Parameters.AddWithValue("$object", about);
-                attribute.Parameters.AddWithValue("$confidence", confidence);
-                attribute.Parameters.AddWithValue("$key", key);
-                attribute.Parameters.AddWithValue("$start", e.Start.ToUnixTimeMilliseconds());
-                attribute.ExecuteNonQuery();
-            }
+            using SqliteCommand attribute = connection.CreateCommand();
+            attribute.Transaction = transaction;
+            attribute.CommandText = """
+                INSERT INTO enrichments (id, object_id, module, kind, source, model, model_version, value, confidence, search_key, at_ms, created_ms)
+                VALUES ($id, $object, 'm', 'attribute', 'recorded', 'zero-shot', 'v1', '{}', $confidence, $key, $start, $start);
+                """;
+            attribute.Parameters.AddWithValue("$id", rowId);
+            attribute.Parameters.AddWithValue("$object", $"{e.Id}-o0");
+            attribute.Parameters.AddWithValue("$confidence", confidence);
+            attribute.Parameters.AddWithValue("$key", key);
+            attribute.Parameters.AddWithValue("$start", e.Start.ToUnixTimeMilliseconds());
+            attribute.ExecuteNonQuery();
         }
 
         if (e.Data.TryGetValue(TextMatchCondition.ReadKey, out string? readId) && e.Data.TryGetValue(TextMatchCondition.DataKey, out string? text))

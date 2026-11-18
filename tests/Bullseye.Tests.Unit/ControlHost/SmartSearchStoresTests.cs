@@ -352,6 +352,7 @@ public sealed class SmartSearchStoresTests : IDisposable
             INSERT INTO tier2_jobs (id, object_id, camera_id, module, klass, from_ms, to_ms, state, enqueued_ms) VALUES ('j1', 'o', 'gate', 'smart_search', 'detection', 1, 2, 'queued', 1);
             INSERT INTO tier2_jobs (id, object_id, camera_id, module, klass, from_ms, to_ms, state, enqueued_ms) VALUES ('j2', 'o', 'gate', 'other', 'detection', 1, 2, 'queued', 1);
             INSERT INTO tier2_usage (hour_ms, camera_id, module, accelerator_s, wall_s) VALUES (0, 'gate', 'smart_search', 1, 1);
+            INSERT INTO events (id, source, kind, camera_id, severity, start_ms, end_ms, message, data, updated_ms) VALUES ('000000000002aaaa', 'server_analytics', 'person', 'gate', 'info', 1, 2, 'p', '{"enrichment.smart_search":"{}"}', 1);
             INSERT INTO events (id, source, kind, camera_id, severity, start_ms, end_ms, message, updated_ms) VALUES ('000000000001aaaa', 'server_analytics', 'appearance', 'gate', 'info', 1, 2, 'm', 2);
             """);
         Run(_control, """
@@ -369,6 +370,8 @@ public sealed class SmartSearchStoresTests : IDisposable
         }
 
         Assert.Equal("0", Scalar(_logs.Database, "SELECT COUNT(*) FROM events WHERE kind = 'appearance';"));
+        Assert.Equal("1", Scalar(_logs.Database, "SELECT COUNT(*) FROM events WHERE kind = 'person';"));
+        Assert.Equal("0", Scalar(_logs.Database, "SELECT COUNT(*) FROM events WHERE json_extract(data, '$.\"enrichment.smart_search\"') IS NOT NULL;"));
         Assert.Equal("1", Scalar(_logs.Database, "SELECT COUNT(*) FROM embeddings WHERE module = 'other';"));
         Assert.Equal("1", Scalar(_logs.Database, "SELECT COUNT(*) FROM tier2_jobs WHERE module = 'other';"));
     }
