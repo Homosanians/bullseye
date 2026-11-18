@@ -54,8 +54,8 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
-                INSERT INTO events (id, source, kind, camera_id, severity, start_ms, end_ms, message, data, updated_ms, weak)
-                VALUES ($id, $source, $kind, $camera, $severity, $start, $end, $message, $data, $updated, $weak)
+                INSERT INTO events (id, source, kind, camera_id, severity, start_ms, end_ms, message, data, updated_ms, weak, found_later)
+                VALUES ($id, $source, $kind, $camera, $severity, $start, $end, $message, $data, $updated, $weak, $foundLater)
                 ON CONFLICT (id) DO UPDATE SET severity = excluded.severity, end_ms = excluded.end_ms,
                     message = excluded.message, data = excluded.data, updated_ms = excluded.updated_ms;
                 """;
@@ -63,6 +63,9 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
 
             // F7: a weak detection is weak from its start; its data says so, and the column lets today's screens leave it out.
             command.Parameters.AddWithValue("$weak", Domain.Analysis.WeakDetections.Of(e.Data) ? 1 : 0);
+
+            // Found by a second look at skipped frames: kept and shown, and it never protects footage.
+            command.Parameters.AddWithValue("$foundLater", Domain.Analysis.FoundLater.Of(e.Data) ? 1 : 0);
             return command.ExecuteNonQuery();
         });
     }
@@ -163,12 +166,13 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
 
         // An event is an alert's when one of its objects is in a review item that alerted (objects_by_event, then the item's key).
         // A weak detection (F7) keeps no footage by its kind; a rule of a filter that asks for weak detections can still keep it, by its verdict.
+        // One found later keeps none at all: it was never live, and the recording it came from goes as it would have.
         string[] counting = pairs.Count > 0 ? [$"(({string.Join(" OR ", pairs)}) AND weak = 0)"] : [];
         command.CommandText = $"""
             SELECT camera_id, source, kind, start_ms, end_ms,
                 EXISTS (SELECT 1 FROM objects o JOIN review_items r ON r.id = o.review_item_id WHERE o.event_id = events.id AND r.severity = '{ObjectStore.Alert}'){(withIds ? ", id" : string.Empty)}
             FROM events WHERE ({string.Join(" OR ", [.. counting, .. keptToo ? ["id IN (SELECT event_id FROM event_verdicts WHERE keeps = 1)"] : Array.Empty<string>()])})
-                AND camera_id IS NOT NULL AND ({ended});
+                AND camera_id IS NOT NULL AND found_later = 0 AND ({ended});
             """;
         var names = new Dictionary<string, string>(StringComparer.Ordinal);
         string Shared(string name) => names.TryGetValue(name, out string? kept) ? kept : names[name] = name;

@@ -1169,6 +1169,20 @@ test('a camera lists Look back on motion only while its own motion wakes the det
   expect(within(group).queryByRole('spinbutton', { name: 'Look back on motion' })).toBeNull();
 });
 
+test('looking again at skipped moments is off by default, and a camera may have its own', async () => {
+  const user = userEvent.setup();
+  renderPage();
+  const card = await screen.findByRole('region', { name: 'Detection' });
+  expect(
+    await within(card).findByRole('switch', { name: 'Look again at skipped moments' }),
+  ).not.toBeChecked();
+
+  const { group } = await cameraDetection(user);
+  expect(
+    within(group).getByRole('switch', { name: 'Look again at skipped moments' }),
+  ).toBeInTheDocument();
+});
+
 test('a camera panel sets what wakes its own detector and resets it to the global value', async () => {
   const user = userEvent.setup();
   const { writes } = renderPage();

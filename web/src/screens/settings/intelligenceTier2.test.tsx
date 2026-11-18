@@ -132,6 +132,33 @@ test('the catch-up says in words how much is left and what can no longer be done
   ).toBeInTheDocument();
 });
 
+test('the second look at skipped moments says how much waits and what it came to', async () => {
+  await renderPage({
+    read: (target, body) =>
+      target === 'tier2/backlog'
+        ? {
+            ...(body as Tier2Backlog),
+            recheck: {
+              waiting: 12,
+              waitingSeconds: 180,
+              looked: 40,
+              found: 3,
+              covered: 5,
+              footageGone: 2,
+              tooMany: 0,
+              failed: 0,
+            },
+          }
+        : body,
+  });
+
+  expect(
+    await screen.findByText(
+      /Skipped moments waiting for a second look: 12 \(3 min of footage\)\. 3 detections found later\. 2 moments were deleted before the box could look\./,
+    ),
+  ).toBeInTheDocument();
+});
+
 test("the backlog shows the oldest item's age", async () => {
   await renderPage();
   const backlog = await screen.findByRole('table', { name: 'Backlog' });

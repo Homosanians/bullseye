@@ -128,6 +128,21 @@ public sealed class CatchUpSweep : BackgroundService
     /// <summary>Whether the track's job is a read from the main stream of what the sub stream gave: it never falls back to the sub stream.</summary>
     public bool MainOnly(string? objectId) => objectId is not null && _mainOnly.ContainsKey(objectId);
 
+    /// <summary>
+    /// Tracks were added to a camera's past (found by a second look at skipped frames): its next look covers its whole reach, so they are described with the
+    /// rest of what is missing and not a day later.
+    /// </summary>
+    public void TracksAdded(string camera)
+    {
+        lock (_gate)
+        {
+            foreach ((string Module, string Camera) key in _looks.Keys.Where(key => key.Camera == camera).ToArray())
+            {
+                _looks.Remove(key);
+            }
+        }
+    }
+
     /// <summary>What is left of each module's catch-up, from the summary, at most once per <see cref="PassEvery"/>; a module with nothing to say is not named.</summary>
     public IReadOnlyList<CatchUpStatus> Status()
     {

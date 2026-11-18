@@ -30,7 +30,7 @@ public sealed record AnalysisPlan(string SiteId, string Model, string HardwareDe
 /// <paramref name="MinBoxHeight"/> is a percent of the picture's height, 0 to 30, as the AI host takes it. <paramref name="WeakFloor"/> is
 /// <c>detection.weak_floor</c> when <c>detection.keep_weak</c> is on, and 0 when it is off: the AI host then keeps nothing weak (F7).
 /// <paramref name="MotionLookbackSeconds"/> is <c>detection.motion_lookback_seconds</c>: the seconds before a server-motion wake the
-/// detector also looks at, 0 off.
+/// detector also looks at, 0 off. <paramref name="RecheckSkipped"/> is <c>detection.recheck_skipped</c>: the AI host reports what the detector had no time for.
 /// </summary>
 public sealed record CameraAnalysisPlan(
     string CameraId,
@@ -48,7 +48,8 @@ public sealed record CameraAnalysisPlan(
     IReadOnlyList<ZoneAnalysisPlan> Zones,
     double WeakFloor = 0,
     IReadOnlyList<string>? Modules = null,
-    double MotionLookbackSeconds = 0)
+    double MotionLookbackSeconds = 0,
+    bool RecheckSkipped = false)
 {
     /// <summary>The modules switched on for the camera, by manifest id (1f): the AI host runs tier-2 jobs only for these.</summary>
     public IReadOnlyList<string> ModulesOn => Modules ?? [];
@@ -105,7 +106,8 @@ public static class AnalysisConfigurationBuilder
             detector ? [.. camera.Zones.Where(zone => zone.Kind != ZoneKind.PrivacyMask).Select(Zone)] : [],
             settings.DetectionKeepWeak ? settings.DetectionWeakFloor : 0,
             [.. modules.Where(module => ModuleState.IsOnIn(module, settings)).Select(module => module.Id).Order(StringComparer.Ordinal)],
-            settings.MotionLookbackSeconds);
+            settings.MotionLookbackSeconds,
+            detector && settings.DetectionRecheckSkipped);
     }
 
     /// <summary>

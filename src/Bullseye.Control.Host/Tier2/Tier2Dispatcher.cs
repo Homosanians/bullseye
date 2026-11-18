@@ -100,6 +100,12 @@ public sealed class Tier2Dispatcher : BackgroundService
     /// <summary>The catch-up: hears how each of its jobs ended, so what cannot be done is marked and not queued again. None: not told.</summary>
     public CatchUpSweep? CatchUp { get; init; }
 
+    /// <summary>The second look at skipped frames: takes what each of its jobs found and hears how it ended. None: its jobs are dropped as they end.</summary>
+    public RecheckResults? Recheck { get; init; }
+
+    /// <summary>How long a second look waits after it gave way, or after any answer said the detector is short of time.</summary>
+    public static readonly TimeSpan RecheckBackOff = TimeSpan.FromMinutes(1);
+
     /// <summary>
     /// Whether a module can work from the sub stream where the main stream is gone (its manifest's <c>tier2.subFallback</c>), by module id.
     /// Without it, none can: every job reads the main stream.
@@ -127,6 +133,7 @@ public sealed class Tier2Dispatcher : BackgroundService
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _notAllowed = new(StringComparer.Ordinal);
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _subAsked = new(StringComparer.Ordinal);
     private DateTimeOffset _lastWork = DateTimeOffset.MinValue;
+    private DateTimeOffset _recheckAfter = DateTimeOffset.MinValue;
     private bool _seeded;
 
     public Tier2Dispatcher(
@@ -265,6 +272,16 @@ public sealed class Tier2Dispatcher : BackgroundService
 
         // Background work on a camera never keeps a live job of that camera waiting.
         var left = ready.Where(job => !(IsLive(job.Klass) ? liveCameras : cameras).Contains((job.Module, job.CameraId))).ToList();
+
+        // The second look comes after everything: only with nothing else waiting or out, and the detector not short of time; one at a time.
+        lock (_gate)
+        {
+            if (running.Count > 0 || now < _recheckAfter || ready.Any(job => job.Klass != Tier2Classes.Recheck))
+            {
+                left.RemoveAll(job => job.Klass == Tier2Classes.Recheck);
+            }
+        }
+
         while (true)
         {
             Tier2Pick? pick;
@@ -292,7 +309,7 @@ public sealed class Tier2Dispatcher : BackgroundService
 
             running[chosen.Job.Module] = running.GetValueOrDefault(chosen.Job.Module) + 1;
             background[chosen.Job.Module] = background.GetValueOrDefault(chosen.Job.Module) + (IsLive(chosen.Job.Klass) ? 0 : 1);
-            left.RemoveAll(job => job.Module == chosen.Job.Module && job.CameraId == chosen.Job.CameraId);
+            left.RemoveAll(job => (job.Module == chosen.Job.Module && job.CameraId == chosen.Job.CameraId) || job.Klass == Tier2Classes.Recheck);
             if (_queue.Claim(chosen.Job.Id) is not { } job)
             {
                 running[chosen.Job.Module]--;
@@ -352,6 +369,10 @@ public sealed class Tier2Dispatcher : BackgroundService
             }
 
             _spacing[job.Module] = reply.DetectorBusy ? (now + (wall * LiveSpacing), now + (wall * BackgroundSpacing)) : default;
+            if (reply.DetectorBusy)
+            {
+                _recheckAfter = now + RecheckBackOff;
+            }
         }
     }
 
@@ -465,6 +486,13 @@ public sealed class Tier2Dispatcher : BackgroundService
         };
         wire.MomentsUnixMs.AddRange(job.Moments.Select(moment => moment.ToUnixTimeMilliseconds()));
 
+        if (job.Klass == Tier2Classes.Recheck)
+        {
+            // The core's own: the AI host has the camera's analysis, and the footage's own stream is read as it is, with no offset to apply.
+            wire.ReadGrant = _grants.ForJob(wire);
+            return wire;
+        }
+
         if (job.ObjectId is { Length: > 0 } objectId && job.Klass != Tier2Classes.Offset && Objects is not null)
         {
             Track(wire, objectId);
@@ -576,7 +604,9 @@ public sealed class Tier2Dispatcher : BackgroundService
         await Task.Yield();
         try
         {
-            string? stream = await StreamOfAsync(job, cancellation).ConfigureAwait(false);
+            string? stream = job.Klass == Tier2Classes.Recheck
+                ? await RecheckStreamAsync(job, cancellation).ConfigureAwait(false)
+                : await StreamOfAsync(job, cancellation).ConfigureAwait(false);
             if (stream is null || (stream == Tier2ReadWindows.Main && await FootageGoneAsync(job, cancellation).ConfigureAwait(false)))
             {
                 Drop(job, Tier2JobStore.FootageGone);
@@ -660,6 +690,12 @@ public sealed class Tier2Dispatcher : BackgroundService
             _notAllowed.TryRemove(job.Id, out _);
         }
 
+        if (job.Klass == Tier2Classes.Recheck)
+        {
+            SettleRecheck(job, reply, now);
+            return;
+        }
+
         if (reply.State == "no_footage" && reply.Reason is "empty" or "gone" or "start_gone" && reply.StreamRead != Tier2ReadWindows.Sub
             && Tier2Classes.IsBackfill(job.Klass) && SubFallback?.Invoke(job.Module) == true && CatchUp?.MainOnly(job.ObjectId) != true && _subAsked.TryAdd(job.Id, 0))
         {
@@ -734,11 +770,94 @@ public sealed class Tier2Dispatcher : BackgroundService
         }
     }
 
+    /// <summary>What the answer does to a second look. What it found is kept once and the job goes; footage gone is dropped and counted; a refusal only waits.</summary>
+    private void SettleRecheck(Tier2QueuedJob job, Wire.Tier2Reply reply, DateTimeOffset now)
+    {
+        switch (reply.State, reply.Reason)
+        {
+            case ("done", _):
+                try
+                {
+                    Recheck?.Accept(job, reply);
+                }
+                catch (Exception error) when (error is Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException)
+                {
+                    ControlLog.Tier2PassFailed(_logger, error.GetType().Name);
+                    Retry(job, countAttempt: true, now + RetryAfter);
+                    break;
+                }
+
+                _queue.Complete(job.Id);
+                Recheck?.Settled(job, RecheckStore.Looked);
+                break;
+            case ("no_footage", "gone" or "start_gone" or "empty"):
+                Drop(job, Tier2JobStore.FootageGone);
+                break;
+            case ("no_footage", _):
+                Retry(job, countAttempt: true, now + NotWrittenAfter);
+                break;
+            case ("refused", "yielded"):
+                _queue.Retry(job, countAttempt: false, now + RecheckBackOff);
+                lock (_gate)
+                {
+                    _recheckAfter = now + RecheckBackOff;
+                }
+
+                break;
+            case ("refused", "module_off" or "invalid" or "unknown_module"):
+                Drop(job, reply.Reason == "invalid" ? Tier2JobStore.Invalid : Tier2JobStore.ModuleOff);
+                break;
+            case ("refused", "read_not_allowed"):
+                Retry(job, countAttempt: !_notAllowed.TryAdd(job.Id, 0), now + RetryAfter);
+                break;
+            case ("refused", _):
+                _queue.Retry(job, countAttempt: false, now + RetryAfter);
+                break;
+            default:
+                Retry(job, countAttempt: true, now + RetryAfter);
+                break;
+        }
+    }
+
+    /// <summary>
+    /// The stream a second look reads: the sub stream, the one the detector saw, while it holds any of the window; else the main stream, scaled down on the AI
+    /// host. Null when neither does: the footage is gone. Not knowing is the sub stream, and the read says.
+    /// </summary>
+    private async Task<string?> RecheckStreamAsync(Tier2QueuedJob job, CancellationToken cancellation)
+    {
+        if (_media is null)
+        {
+            return Tier2ReadWindows.Sub;
+        }
+
+        MediaWire.CoverageReply coverage;
+        try
+        {
+            coverage = await _media.GetCoverageAsync(
+                new MediaWire.CoverageRequest { CameraId = job.CameraId, FromUnixMs = job.From.ToUnixTimeMilliseconds(), ToUnixMs = job.To.ToUnixTimeMilliseconds() },
+                cancellation).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is MediaUnavailableException or MediaRefusedException)
+        {
+            return Tier2ReadWindows.Sub;
+        }
+
+        if (coverage.Streams.Count == 0)
+        {
+            return Tier2ReadWindows.Sub;
+        }
+
+        bool Holds(MediaWire.StreamRole role) => coverage.Streams.Where(stream => stream.Role == role).SelectMany(stream => stream.Ranges)
+            .Any(range => range.StartUnixMs < job.To.ToUnixTimeMilliseconds() && range.EndUnixMs > job.From.ToUnixTimeMilliseconds());
+        return Holds(MediaWire.StreamRole.Sub) ? Tier2ReadWindows.Sub : Holds(MediaWire.StreamRole.Main) ? Tier2ReadWindows.Main : null;
+    }
+
     /// <summary>Drops and counts a job, and counts it on its re-index run.</summary>
     private void Drop(Tier2QueuedJob job, string reason)
     {
         _queue.Drop(job, reason);
         _droppedByModule.AddOrUpdate(job.Module, 1, (_, count) => count + 1);
+        Recheck?.Settled(job, reason == Tier2JobStore.FootageGone ? RecheckStore.FootageGone : RecheckStore.Failed);
         Reindex?.Settled(job, reason, null);
         if (reason != Tier2JobStore.ModuleOff)
         {
@@ -753,6 +872,7 @@ public sealed class Tier2Dispatcher : BackgroundService
         {
             Reindex?.Settled(job, Tier2JobStore.Failed, null);
             CatchUp?.Settled(job, CatchUpStore.Failed);
+            Recheck?.Settled(job, RecheckStore.Failed);
         }
     }
 

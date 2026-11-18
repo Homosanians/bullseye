@@ -3612,6 +3612,11 @@ export interface EventDetails {
    * track), so a module can show what it read of it. Absent for none and from an older box.
    */
   objectId?: string | null;
+  /**
+   * Add-only: true when the box found this on a second look at moments its detector was too busy
+   * for (`detection.recheck_skipped`). Absent otherwise and from an older box.
+   */
+  foundLater?: boolean;
 }
 export interface EventHit {
   event: BoxEventModel;
@@ -4690,6 +4695,21 @@ export interface Tier2CatchUp {
 }
 
 /**
+ * The second look at moments the detector was too busy for (`detection.recheck_skipped`, add-only): the
+ * moments waiting and the seconds of footage they hold, and in all what it came to.
+ */
+export interface Tier2Recheck {
+  waiting: number;
+  waitingSeconds: number;
+  looked: number;
+  found: number;
+  covered: number;
+  footageGone: number;
+  tooMany: number;
+  failed: number;
+}
+
+/**
  * `GET tier2/backlog` (1f Task 9): the backlog per camera and module, the rolling hour's use
  * against the box's cap (`analysis.tier2_hourly_seconds`), and tonight's extra budget.
  */
@@ -4705,6 +4725,8 @@ export interface Tier2Backlog {
   tonight: { from: string; to: string; budgetSeconds: number; usedSeconds: number };
   /** Each module's catch-up with anything to say. Absent from an older box. */
   catchUp?: Tier2CatchUp[];
+  /** The second look at skipped moments; absent while it has nothing to say and from an older box. */
+  recheck?: Tier2Recheck | null;
 }
 
 /** A list a plate read or a vehicle is on, by name. */

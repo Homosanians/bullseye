@@ -262,6 +262,15 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     check: between(0, 3, false, ' seconds'),
   },
   {
+    path: 'detection.recheck_skipped',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['detection.recheck_skipped'] ?? null,
+    unit: 'on/off',
+    description:
+      'When the detector is too busy for some frames, look at those moments again later from the recording, when the box has nothing else to do. What this finds is marked as found later: it never notifies, fires a rule or keeps footage. Costs about 14 seconds of detector time per skipped minute on a fast PC, more on a small box.',
+    check: onOff,
+  },
+  {
     path: 'detection.ptz_away_alerts',
     levels: BOTH,
     fallback: SETTING_DEFAULTS['detection.ptz_away_alerts'] ?? null,

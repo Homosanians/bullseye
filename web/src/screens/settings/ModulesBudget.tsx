@@ -271,6 +271,30 @@ interface ModuleBacklog {
  * its name leads). On a phone a summary per module, its cameras in a collapsible list under it.
  */
 /**
+ * The second look at moments the detector was too busy for, in plain words: how much waits for it, and what
+ * it came to. Nothing while it has nothing to say.
+ */
+function RecheckNote({ backlog }: { backlog: Tier2Backlog }) {
+  const { t } = useTranslation('core');
+  const recheck = backlog.recheck;
+  if (recheck === undefined || recheck === null) return null;
+  return (
+    <SettingNote>
+      {recheck.waiting > 0
+        ? t('tier2.recheck.waiting', {
+            count: recheck.waiting,
+            length: spanWords(t, recheck.waitingSeconds),
+          })
+        : t('tier2.recheck.none')}
+      {recheck.found > 0 && ` ${t('tier2.recheck.found', { count: recheck.found })}`}
+      {recheck.footageGone > 0 && ` ${t('tier2.recheck.gone', { count: recheck.footageGone })}`}
+      {recheck.tooMany > 0 && ` ${t('tier2.recheck.tooMany', { count: recheck.tooMany })}`}
+      {recheck.failed > 0 && ` ${t('tier2.recheck.failed', { count: recheck.failed })}`}
+    </SettingNote>
+  );
+}
+
+/**
  * What each module's catch-up has left, in plain words: older footage is described by itself, whenever
  * the box has compute to spare, so this says how far it is and what can no longer be done.
  */
@@ -334,6 +358,7 @@ export function BacklogCard({
     return (
       <SettingGroup title={t('tier2.backlog.title')}>
         <CatchUpNotes backlog={backlog} modules={modules} />
+        <RecheckNote backlog={backlog} />
         <SettingNote>{t('tier2.backlog.empty')}</SettingNote>
       </SettingGroup>
     );
@@ -355,6 +380,7 @@ export function BacklogCard({
     return (
       <SettingGroup title={t('tier2.backlog.title')} info={t('tier2.backlog.info')}>
         <CatchUpNotes backlog={backlog} modules={modules} />
+        <RecheckNote backlog={backlog} />
         {byModule.map((group) => (
           <div key={group.id} className={styles.backlogModule}>
             <h3 className={styles.backlogModuleName}>{group.name}</h3>
@@ -470,6 +496,7 @@ export function BacklogCard({
   return (
     <SettingGroup title={t('tier2.backlog.title')} info={t('tier2.backlog.info')}>
       <CatchUpNotes backlog={backlog} modules={modules} />
+      <RecheckNote backlog={backlog} />
       <Table
         label={t('tier2.backlog.title')}
         columns={columns}

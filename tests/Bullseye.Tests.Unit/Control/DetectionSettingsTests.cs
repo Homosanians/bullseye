@@ -19,6 +19,7 @@ public class DetectionSettingsTests
         SettingPaths.DetectionMinBoxHeight,
         SettingPaths.MotionLookbackSeconds,
         SettingPaths.PtzAwayAlerts,
+        SettingPaths.DetectionRecheckSkipped,
         SettingPaths.HardwareDecode,
         SettingPaths.DetectionModel,
         SettingPaths.DetectionKeepWeak,

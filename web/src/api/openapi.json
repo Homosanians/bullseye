@@ -24624,6 +24624,12 @@
               "null",
               "string"
             ]
+          },
+          "foundLater": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },
@@ -31495,6 +31501,16 @@
             "items": {
               "$ref": "#/components/schemas/Tier2CatchUpModel"
             }
+          },
+          "recheck": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Tier2RecheckModel"
+              }
+            ]
           }
         }
       },
@@ -31649,6 +31665,85 @@
               "string"
             ],
             "format": "date-time"
+          }
+        }
+      },
+      "Tier2RecheckModel": {
+        "required": [
+          "waiting",
+          "waitingSeconds",
+          "looked",
+          "found",
+          "covered",
+          "footageGone",
+          "tooMany",
+          "failed"
+        ],
+        "type": "object",
+        "properties": {
+          "waiting": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "waitingSeconds": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "looked": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "found": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "covered": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "footageGone": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "tooMany": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "failed": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },

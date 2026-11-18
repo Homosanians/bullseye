@@ -18,6 +18,10 @@ public sealed record EventDetailsModel(string? Rule, string? ObjectClass, double
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ObjectId { get; init; }
+
+    /// <summary>Add-only: true when a second look at frames the detector had no time for found it (<c>detection.recheck_skipped</c>); left out otherwise.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? FoundLater { get; init; }
 }
 
 /// <summary>
@@ -345,7 +349,11 @@ public sealed class EventSearch(EventSearchStore store, FootageExtents extents, 
         }
 
         string? timeSource = Text(row, "timeSource") is "camera" or "arrival" ? Text(row, "timeSource") : null;
-        return new EventDetailsModel(rule, objectClass, confidence, timeSource) { ObjectId = Text(row, "objectId") };
+        return new EventDetailsModel(rule, objectClass, confidence, timeSource)
+        {
+            ObjectId = Text(row, "objectId"),
+            FoundLater = Domain.Analysis.FoundLater.Of(row.Data) ? true : null,
+        };
     }
 
     private static string? Text(BoxEvent row, string key) =>

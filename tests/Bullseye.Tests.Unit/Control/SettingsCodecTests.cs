@@ -91,6 +91,7 @@ public class SettingsCodecTests
         [SettingPaths.DetectionMinBoxHeight] = "4.5",
         [SettingPaths.MotionLookbackSeconds] = "1.5",
         [SettingPaths.PtzAwayAlerts] = "true",
+        [SettingPaths.DetectionRecheckSkipped] = "true",
         [SettingPaths.HardwareDecode] = "\"vaapi\"",
         [SettingPaths.DetectionModel] = "\"dfine-n\"",
         [SettingPaths.NotificationBreakTime] = "120",

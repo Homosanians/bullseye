@@ -265,6 +265,67 @@ public class RecheckRunnerTests
         Assert.Equal((Tier2States.NoFootage, Tier2Reasons.Empty), (outcome.State, outcome.Reason));
     }
 
+    private static Tier2Executor Executor(ReplayRig rig, AnalysisConfiguration configuration, Tier2Capacity? capacity = null, Tier2ModelPool? pool = null) =>
+        new(pool ?? new Tier2ModelPool([], new Tier2Limits(), TimeProvider.System, NullLogger.Instance, residentBytes: () => 0), rig.Recording, _ => rig.NewDecoder(), null, () => configuration,
+            new Tier2Limits(), TimeProvider.System, NullLogger.Instance)
+        {
+            Recheck = Runner(rig),
+            Capacity = capacity,
+        };
+
+    [Fact]
+    public async Task The_executor_runs_a_second_look_with_the_cameras_applied_analysis_and_answers_what_it_found()
+    {
+        using var rig = new ReplayRig { Scene = s => RuntimeRig.Walking(s, 2, 7) };
+        rig.Recording.Add(0, 10);
+
+        Tier2Reply reply = await Executor(rig, RuntimeRig.Configuration(1, "blob-a", RuntimeRig.Camera("gate"))).RunAsync(Job(0, 10), default);
+
+        Assert.Equal(Tier2States.Done, reply.State);
+        Assert.Single(reply.Found);
+        Assert.Equal(RecheckRunner.SubStream, reply.StreamRead);
+        Assert.True(reply.WallSeconds > 0);
+    }
+
+    [Fact]
+    public async Task A_camera_the_detector_does_not_run_on_is_refused()
+    {
+        using var rig = new ReplayRig();
+        CameraAnalysis camera = RuntimeRig.Camera("gate");
+        camera.Detector = false;
+
+        Tier2Reply reply = await Executor(rig, RuntimeRig.Configuration(1, "blob-a", camera)).RunAsync(Job(0, 10), default);
+
+        Assert.Equal((Tier2States.Refused, Tier2Reasons.ModuleOff), (reply.State, reply.Reason));
+    }
+
+    [Fact]
+    public async Task A_window_longer_than_a_job_may_read_is_refused()
+    {
+        using var rig = new ReplayRig();
+
+        Tier2Reply reply = await Executor(rig, RuntimeRig.Configuration(1, "blob-a", RuntimeRig.Camera("gate"))).RunAsync(Job(0, RecheckRunner.MaxWindow.TotalSeconds + 1), default);
+
+        Assert.Equal((Tier2States.Refused, Tier2Reasons.Invalid), (reply.State, reply.Reason));
+    }
+
+    [Fact]
+    public async Task While_the_detector_is_short_of_time_nothing_is_read()
+    {
+        using var rig = new ReplayRig();
+        rig.Recording.Add(0, 10);
+        long shed = 0;
+        var capacity = new Tier2Capacity(() => shed, () => 0, 4, TimeProvider.System);
+        Assert.False(capacity.DetectorBusy);
+        SpinWait.SpinUntil(() => false, TimeSpan.FromMilliseconds(1100));
+        shed = 1;
+
+        Tier2Reply reply = await Executor(rig, RuntimeRig.Configuration(1, "blob-a", RuntimeRig.Camera("gate")), capacity).RunAsync(Job(0, 10), default);
+
+        Assert.Equal((Tier2States.Refused, Tier2Reasons.Yielded, true), (reply.State, reply.Reason, reply.DetectorBusy));
+        Assert.Empty(rig.Recording.Windows);
+    }
+
     [Fact]
     public async Task Its_frames_wait_behind_a_live_cameras_frame()
     {

@@ -651,6 +651,8 @@ public static class ControlApp
             services.GetRequiredService<SettingsStore>(),
             services.GetRequiredService<AlertMatchStore>())
         {
+            Skipped = span => services.GetRequiredService<Tier2.RecheckSweep>().Take(span),
+
             // 1f Task 12: a vehicle's plate jobs are queued as its track is stored. 1g Task 6: an ended track's direction is written.
             // 1g Task 7: a newly confirmed track is a scene trigger.
             Tracks = new TrackListeners([
@@ -1119,6 +1121,32 @@ public static class ControlApp
             LiveMoment = services.GetRequiredService<Tier2.SceneScheduler>().LiveMoment,
         });
         builder.Services.AddHostedService(services => services.GetRequiredService<Tier2.CatchUpSweep>());
+
+        // The second look at frames the detector had no time for (detection.recheck_skipped): off unless a camera asks for it.
+        builder.Services.AddSingleton(services => new Tier2.RecheckStore(services.GetRequiredService<LogDatabase>()));
+        builder.Services.AddSingleton(services => new Tier2.RecheckResults(
+            services.GetRequiredService<Tier2.RecheckStore>(),
+            services.GetRequiredService<Tier2.Tier2JobStore>(),
+            services.GetRequiredService<EventStore>(),
+            services.GetRequiredService<ObjectStore>(),
+            services.GetRequiredService<BestFrameStore>(),
+            services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>())
+        {
+            CatchUp = services.GetRequiredService<Tier2.CatchUpSweep>(),
+        });
+        builder.Services.AddSingleton(services => new Tier2.RecheckSweep(
+            services.GetRequiredService<Tier2.RecheckStore>(),
+            services.GetRequiredService<Tier2.Tier2JobStore>(),
+            services.GetRequiredService<ObjectStore>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>())
+        {
+            Cameras = () => [.. services.GetRequiredService<CameraStore>().List().Select(camera => camera.Id)
+                .Where(camera => services.GetRequiredService<SettingsStore>().Resolve(camera).Settings is { DetectionEnabled: true, DetectionRecheckSkipped: true })],
+        });
+        builder.Services.AddHostedService(services => services.GetRequiredService<Tier2.RecheckSweep>());
         builder.Services.AddSingleton(services => new Tier2.Tier2Dispatcher(
             services.GetRequiredService<Tier2.Tier2JobStore>(),
             services.GetRequiredService<IAiHost>() as ITier2Runner ?? new Tier2.NoTier2Runner(),
@@ -1137,6 +1165,7 @@ public static class ControlApp
             Results = services.GetRequiredService<IReadOnlyList<Tier2.ITier2Results>>(),
             Reindex = services.GetRequiredService<Tier2.ReindexJobs>(),
             CatchUp = services.GetRequiredService<Tier2.CatchUpSweep>(),
+            Recheck = services.GetRequiredService<Tier2.RecheckResults>(),
             SubFallback = module => services.GetRequiredService<ModuleRegistry>().Find(module)?.Tier2?.SubFallback == true,
             Figures = (module, figures) => services.GetRequiredService<AiLoad.ModuleFigureIntake>().Take(module, figures),
             Objects = id => services.GetRequiredService<ObjectStore>().Find(id),

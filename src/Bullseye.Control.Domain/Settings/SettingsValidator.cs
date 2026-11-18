@@ -496,6 +496,7 @@ public static class SettingsValidator
         check.Level(SettingCatalog.MotionLookbackSeconds, layer.MotionLookbackSeconds is not null);
         check.Number(SettingPaths.MotionLookbackSeconds, layer.MotionLookbackSeconds, SettingLimits.MinMotionLookbackSeconds, SettingLimits.MaxMotionLookbackSeconds, " seconds");
         check.Level(SettingCatalog.PtzAwayAlerts, layer.PtzAwayAlerts is not null);
+        check.Level(SettingCatalog.DetectionRecheckSkipped, layer.DetectionRecheckSkipped is not null);
         check.Level(SettingCatalog.HardwareDecode, layer.HardwareDecode is not null);
         check.Defined(SettingPaths.HardwareDecode, layer.HardwareDecode);
         check.Level(SettingCatalog.DetectionModel, layer.DetectionModel is not null);

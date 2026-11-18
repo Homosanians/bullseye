@@ -4,7 +4,8 @@ namespace Bullseye.Control.Domain.Tier2;
 /// The classes of tier-2 work, in the order the scheduler takes them (1f D5): <see cref="Alert"/>, <see cref="Detection"/>,
 /// <see cref="Offset"/> (Task 8's measurement: small, once a day per camera), <see cref="Reindex"/> (Task 15, an admin's run), then
 /// <see cref="Catchup"/> after every other class (what the sweep finds undescribed is done whenever nothing else
-/// wants the compute), so neither a long re-index nor the catch-up starves the rest. Alert work is never held by the hourly cap (Q3): it
+/// wants the compute), and last of all <see cref="Recheck"/> (a second look at frames the detector had no time for, only when nothing else
+/// waits or runs), so neither a long re-index nor the catch-up starves the rest. Alert work is never held by the hourly cap (Q3): it
 /// is counted against it and shown; every other class waits for the cap or the night.
 /// </summary>
 public static class Tier2Classes
@@ -14,9 +15,10 @@ public static class Tier2Classes
     public const string Catchup = "catchup";
     public const string Reindex = "reindex";
     public const string Offset = "offset";
+    public const string Recheck = "recheck";
 
     /// <summary>Every class, first taken first.</summary>
-    public static IReadOnlyList<string> InOrder { get; } = [Alert, Detection, Offset, Reindex, Catchup];
+    public static IReadOnlyList<string> InOrder { get; } = [Alert, Detection, Offset, Reindex, Catchup, Recheck];
 
     /// <summary>The place of a class in <see cref="InOrder"/>; an unknown one goes last.</summary>
     public static int Rank(string klass)

@@ -114,8 +114,9 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
     /// as <see cref="Place"/> places one; a known one (by id) is changed and its item settled. Nothing is written when the object's event
     /// is no longer in the log (a purge came between the caller's read and this write), so a purged object is never made again.
     /// </summary>
+    /// <param name="quiet">Tells no one of a review item it opened: an object found later is no reason for a scene at that moment.</param>
     /// <returns>The object as stored, with its review item; null when its event is gone.</returns>
-    public ObjectRow? UpsertDetector(ObjectRow row)
+    public ObjectRow? UpsertDetector(ObjectRow row, bool quiet = false)
     {
         ArgumentNullException.ThrowIfNull(row);
         ReviewItemRow? opened = null;
@@ -148,7 +149,11 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
 
             return kept;
         });
-        Opened(opened);
+        if (!quiet)
+        {
+            Opened(opened);
+        }
+
         return stored;
     }
 
@@ -307,6 +312,30 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
         command.CommandText = $"SELECT {FullColumns} FROM objects WHERE id >= $from AND id < $to AND source = '{AnalysisSources.ServerAnalytics}' AND weak = 0 ORDER BY id DESC LIMIT $limit;";
         command.Parameters.AddWithValue("$from", GlobalIds.Prefix(from));
         command.Parameters.AddWithValue("$to", GlobalIds.Prefix(to.AddMilliseconds(1)));
+        command.Parameters.AddWithValue("$limit", limit);
+        return ReadObjects(command, full: true);
+    }
+
+    /// <summary>
+    /// Our detector's objects of a camera, weak ones left out, that were in view at some time from <paramref name="from"/> to <paramref name="to"/>, open ones
+    /// included, with every column. Read by id, which sorts by start, from <paramref name="reach"/> before the span: a track longer than that is not found.
+    /// </summary>
+    public IReadOnlyList<ObjectRow> DetectorAround(string cameraId, DateTimeOffset from, DateTimeOffset to, TimeSpan reach, int limit)
+    {
+        ArgumentNullException.ThrowIfNull(cameraId);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = $"""
+            SELECT {FullColumns} FROM objects INDEXED BY objects_by_camera
+            WHERE camera_id = $camera AND id >= $low AND id < $high AND source = '{AnalysisSources.ServerAnalytics}' AND weak = 0
+                AND start_ms <= $to AND (end_ms IS NULL OR end_ms >= $from)
+            ORDER BY id LIMIT $limit;
+            """;
+        command.Parameters.AddWithValue("$camera", cameraId);
+        command.Parameters.AddWithValue("$low", GlobalIds.Prefix(from - reach));
+        command.Parameters.AddWithValue("$high", GlobalIds.Prefix(to.AddMilliseconds(1)));
+        command.Parameters.AddWithValue("$from", from.ToUnixTimeMilliseconds());
+        command.Parameters.AddWithValue("$to", to.ToUnixTimeMilliseconds());
         command.Parameters.AddWithValue("$limit", limit);
         return ReadObjects(command, full: true);
     }

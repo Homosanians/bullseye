@@ -505,6 +505,49 @@ public sealed class LogDatabase : IDisposable
         CREATE INDEX tier2_catchup_by_hour ON tier2_catchup (module, hour_ms);
         CREATE INDEX embeddings_from_sub ON embeddings (module, owner_id) WHERE stream = 'sub' AND owner_kind = 'object';
         """,
+
+        // A second look at skipped frames (detection.recheck_skipped). skipped_spans holds what each camera's detector had no time for
+        // until it was looked at (job_id: its job in the queue); recheck_counts what came of them, per camera. An event found that way says so in
+        // found_later, which keeps it out of what protects footage. The queue takes the new class: its table is made again, SQLite cannot change a CHECK.
+        """
+        ALTER TABLE events ADD COLUMN found_later INTEGER NOT NULL DEFAULT 0 CHECK (found_later IN (0, 1));
+        CREATE TABLE skipped_spans (
+            id INTEGER PRIMARY KEY,
+            camera_id TEXT NOT NULL,
+            from_ms INTEGER NOT NULL,
+            to_ms INTEGER NOT NULL,
+            frames INTEGER NOT NULL,
+            job_id TEXT);
+        CREATE INDEX skipped_spans_by_camera ON skipped_spans (camera_id, to_ms);
+        CREATE INDEX skipped_spans_by_job ON skipped_spans (job_id) WHERE job_id IS NOT NULL;
+        CREATE TABLE recheck_counts (
+            camera_id TEXT NOT NULL,
+            outcome TEXT NOT NULL,
+            count INTEGER NOT NULL,
+            PRIMARY KEY (camera_id, outcome)) WITHOUT ROWID;
+        CREATE TABLE tier2_jobs_new (
+            id TEXT PRIMARY KEY,
+            object_id TEXT,
+            camera_id TEXT NOT NULL,
+            module TEXT NOT NULL,
+            klass TEXT NOT NULL CHECK (klass IN ('alert', 'detection', 'catchup', 'reindex', 'offset', 'recheck')),
+            from_ms INTEGER NOT NULL,
+            to_ms INTEGER NOT NULL,
+            moments TEXT NOT NULL DEFAULT '[]',
+            state TEXT NOT NULL CHECK (state IN ('queued', 'running', 'held')),
+            attempts INTEGER NOT NULL DEFAULT 0,
+            reindex_id TEXT,
+            not_before_ms INTEGER NOT NULL DEFAULT 0,
+            enqueued_ms INTEGER NOT NULL) WITHOUT ROWID;
+        INSERT INTO tier2_jobs_new (id, object_id, camera_id, module, klass, from_ms, to_ms, moments, state, attempts, reindex_id, not_before_ms, enqueued_ms)
+            SELECT id, object_id, camera_id, module, klass, from_ms, to_ms, moments, state, attempts, reindex_id, not_before_ms, enqueued_ms FROM tier2_jobs;
+        DROP TABLE tier2_jobs;
+        ALTER TABLE tier2_jobs_new RENAME TO tier2_jobs;
+        CREATE INDEX tier2_jobs_next ON tier2_jobs (state, klass, module, enqueued_ms);
+        CREATE INDEX tier2_jobs_by_object ON tier2_jobs (object_id) WHERE object_id IS NOT NULL;
+        CREATE INDEX tier2_jobs_by_reindex ON tier2_jobs (reindex_id) WHERE reindex_id IS NOT NULL;
+        CREATE INDEX tier2_jobs_by_module ON tier2_jobs (module);
+        """,
     ];
 
     public static int SchemaVersion => Migrations.Count;

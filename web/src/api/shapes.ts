@@ -1802,7 +1802,8 @@ function isEventDetails(value: unknown): value is EventDetails {
     isNullable(isString)(value.objectClass) &&
     isNullable(isNumber)(value.confidence) &&
     (value.timeSource === null || isOneOf(EVENT_TIME_SOURCES, value.timeSource)) &&
-    (value.objectId === undefined || isNullable(isString)(value.objectId))
+    (value.objectId === undefined || isNullable(isString)(value.objectId)) &&
+    (value.foundLater === undefined || typeof value.foundLater === 'boolean')
   );
 }
 
@@ -2455,6 +2456,17 @@ const isTier2CatchUp = (value: unknown) =>
   isNumber(value.noFootage) &&
   isNumber(value.failed);
 
+const isTier2Recheck = (value: unknown) =>
+  isRecord(value) &&
+  isNumber(value.waiting) &&
+  isNumber(value.waitingSeconds) &&
+  isNumber(value.looked) &&
+  isNumber(value.found) &&
+  isNumber(value.covered) &&
+  isNumber(value.footageGone) &&
+  isNumber(value.tooMany) &&
+  isNumber(value.failed);
+
 export function isTier2Backlog(value: unknown): value is Tier2Backlog {
   return (
     isRecord(value) &&
@@ -2462,6 +2474,7 @@ export function isTier2Backlog(value: unknown): value is Tier2Backlog {
     value.rows.every(isTier2BacklogRow) &&
     (value.catchUp === undefined ||
       (Array.isArray(value.catchUp) && value.catchUp.every(isTier2CatchUp))) &&
+    (value.recheck === undefined || value.recheck === null || isTier2Recheck(value.recheck)) &&
     isRecord(value.hour) &&
     isNumber(value.hour.usedSeconds) &&
     isNumber(value.hour.capSeconds) &&
