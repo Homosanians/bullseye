@@ -13,7 +13,8 @@ namespace Bullseye.Control.Host.Ptz;
 
 /// <summary>What an action came to. <paramref name="Ok"/>: the camera took it. <paramref name="Verified"/>: Bullseye then read the camera and saw it happen.</summary>
 /// <param name="Note">What really happened, in plain words, whenever it is not simply "done and seen".</param>
-public sealed record PtzActionResult(bool Ok, bool Verified, string Note, PtzPresetView? Preset = null, PtzPoint? Position = null, bool Superseded = false, string? Method = null, PtzTiming? Timing = null);
+/// <param name="SeenTurning">For a click to move that was checked: whether the camera was seen to turn; null when it was not checked or nothing could tell.</param>
+public sealed record PtzActionResult(bool Ok, bool Verified, string Note, PtzPresetView? Preset = null, PtzPoint? Position = null, bool Superseded = false, string? Method = null, PtzTiming? Timing = null, bool? SeenTurning = null);
 
 /// <summary>
 /// Where the time of a move went (Task 89): <paramref name="Prepare"/> is the lease and the camera's session, <paramref name="Queue"/> the wait in the camera's queue, and
@@ -532,7 +533,7 @@ public sealed partial class PtzService(
         Task renewal = RenewWhileAsync(cameraId, holder, priority, renewing.Token);
         try
         {
-            return await CenterLeasedAsync(camera, caps, x, y, zoomStep, leased, cancellationToken).ConfigureAwait(false);
+            return await CenterLeasedAsync(camera, holder, caps, x, y, zoomStep, leased, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -569,9 +570,11 @@ public sealed partial class PtzService(
         }
     }
 
-    private async Task<PtzActionResult> CenterLeasedAsync(CameraRecord camera, PtzCapabilities caps, double x, double y, double? zoomStep, long leased, CancellationToken cancellationToken)
+    private async Task<PtzActionResult> CenterLeasedAsync(CameraRecord camera, PtzHolder holder, PtzCapabilities caps, double x, double y, double? zoomStep, long leased, CancellationToken cancellationToken)
     {
         string cameraId = camera.Id;
+
+        await WaitForRunningClickAsync(cameraId, holder, cancellationToken).ConfigureAwait(false);
         IPtz opened = await OpenAsync(camera, PtzOperation.Center, cancellationToken).ConfigureAwait(false);
         PtzMoveMode mode = MoveMode(cameraId);
         PtzStepKind kind = PtzStepChoice.Choose(mode, StepSpaces(cameraId, opened.Node, caps));
@@ -592,14 +595,14 @@ public sealed partial class PtzService(
         using PtzScriptHandle script = await ScriptAsync(cameraId, cancellationToken, options.ClickScriptLimit, yieldsToMoves: true).ConfigureAwait(false);
         IPtz ptz = await OpenAsync(camera, PtzOperation.Center, script.Token).ConfigureAwait(false);
         TimeSpan budget = options.ClickBudget - System.Diagnostics.Stopwatch.GetElapsedTime(leased);
-        return await ClickChainAsync(camera, caps, ptz, x, y, zoomStep, always: false, budget, script.Moved, script.MayStillLand, script.Token).ConfigureAwait(false);
+        return await ClickChainAsync(camera, caps, ptz, x, y, zoomStep, always: false, budget, holder, script.Moved, script.MayStillLand, script.Token).ConfigureAwait(false);
     }
 
     /// <summary>
     /// A click to move as an absolute move (the absolute mode): where the camera points now, plus the calibrated offset, in its absolute space; inside the
     /// caller's script. Late is the send still open when the camera did not answer it within <see cref="PtzOptions.SendTimeout"/>.
     /// </summary>
-    private async Task<(PtzActionResult Result, Task? Late)> AbsoluteStepCoreAsync(string cameraId, IPtz ptz, double x, double y, Action moved, CancellationToken cancellationToken)
+    private async Task<(PtzActionResult Result, SentMove? Late)> AbsoluteStepCoreAsync(string cameraId, IPtz ptz, double x, double y, Action moved, CancellationToken cancellationToken)
     {
         PtzNode node = ptz.Node;
         PtzStatus? status = await TryStatusAsync(cameraId, ptz, cancellationToken).ConfigureAwait(false);
@@ -614,8 +617,8 @@ public sealed partial class PtzService(
         PtzPoint target = PtzGeometry.Absolute(0.5 + right, 0.5 - up, Point(position), new PtzSpan(panRange.Min, panRange.Max), new PtzSpan(tiltRange.Min, tiltRange.Max), zoomLevel, panShare, tiltShare, ZoomCurve(cameraId))
             ?? throw PtzProblemException.Unsupported("This camera can't move to a worked-out position", "It does not report its pan and tilt.");
         ControlLog.PtzStepSent(_logger, cameraId, "absolute", target.Pan, target.Tilt, null, node.AbsolutePanTiltSpace ?? PtzMessages.PanTiltPositionGeneric);
-        Task sending = StartSend(cameraId, call => ptz.AbsoluteMoveAsync(new PtzPosition(target.Pan, target.Tilt, null), call));
-        bool answered = await AnsweredInTimeAsync(cameraId, "absolute", sending, cancellationToken).ConfigureAwait(false);
+        SentMove sending = StartStep(cameraId, call => ptz.AbsoluteMoveAsync(new PtzPosition(target.Pan, target.Tilt, null), call));
+        bool answered = await AnsweredInTimeAsync(cameraId, "absolute", sending.Sending, cancellationToken).ConfigureAwait(false);
         moved();
         return (new PtzActionResult(true, false, "The camera was sent to the position worked out from where it pointed; how far it goes varies by camera.", Position: target, Method: "absolute"), answered ? null : sending);
     }

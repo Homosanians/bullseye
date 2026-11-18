@@ -101,6 +101,11 @@ public sealed partial class OnvifResponder(SimulatedCamera camera, TimeProvider 
             return Fault("ter:WellFormed", "The request is not a SOAP envelope with a call in it");
         }
 
+        if (wait)
+        {
+            await BehindHeldMoveAsync(cancellation).ConfigureAwait(false);
+        }
+
         string name = call.Name.LocalName;
         if (name != "GetSystemDateAndTime" && camera.RequiresLogin && !IsAuthorized(envelope))
         {

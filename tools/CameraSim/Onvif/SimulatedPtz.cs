@@ -99,6 +99,12 @@ public sealed record SimulatedPtz
     /// </summary>
     public bool NeverAnswersRelativeMove { get; init; }
 
+    /// <summary>
+    /// True, with <see cref="NeverAnswersRelativeMove"/>: while a RelativeMove is held, every other ONVIF call waits behind it until its connection closes, as
+    /// the fence camera's service did (2026-11-18: not even a Stop was answered).
+    /// </summary>
+    public bool BlocksWhileMoveHeld { get; init; }
+
     /// <summary>True: a ContinuousMove goes on until a stop, whatever its Timeout says, so that a stop that came too early shows.</summary>
     public bool IgnoresMoveTimeout { get; init; }
 

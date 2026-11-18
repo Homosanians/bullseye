@@ -41,7 +41,22 @@ public sealed partial class OnvifResponder
         if (wait && name == "RelativeMove" && PtzState.Behaviour.NeverAnswersRelativeMove)
         {
             Interlocked.Increment(ref _heldMoves);
-            await Task.Delay(Timeout.InfiniteTimeSpan, cancellation).ConfigureAwait(false);
+            var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (PtzState.Behaviour.BlocksWhileMoveHeld)
+            {
+                Volatile.Write(ref _heldMove, held);
+            }
+
+            try
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellation).ConfigureAwait(false);
+            }
+            finally
+            {
+                // The caller closed the connection: the camera's service is free again.
+                Interlocked.CompareExchange(ref _heldMove, null, held);
+                held.TrySetResult();
+            }
         }
 
         if (wait && name is "ContinuousMove" or "RelativeMove" or "AbsoluteMove" && delay > TimeSpan.Zero)
@@ -66,6 +81,23 @@ public sealed partial class OnvifResponder
     private int _lateMovesLanded;
 
     private int _heldMoves;
+
+    private TaskCompletionSource? _heldMove;
+
+    /// <summary>Waits behind a held RelativeMove of a camera with <see cref="SimulatedPtz.BlocksWhileMoveHeld"/>, until its connection closes.</summary>
+    private async Task BehindHeldMoveAsync(CancellationToken cancellation)
+    {
+        while (Volatile.Read(ref _heldMove) is { } held)
+        {
+            Interlocked.Increment(ref _callsBlocked);
+            await held.Task.WaitAsync(cancellation).ConfigureAwait(false);
+        }
+    }
+
+    private int _callsBlocked;
+
+    /// <summary>How many calls had to wait behind a held RelativeMove. For a test.</summary>
+    public int CallsBlocked => Volatile.Read(ref _callsBlocked);
 
     /// <summary>How many RelativeMoves a camera with <see cref="SimulatedPtz.NeverAnswersRelativeMove"/> has held without an answer. For a test.</summary>
     public int HeldMoves => Volatile.Read(ref _heldMoves);

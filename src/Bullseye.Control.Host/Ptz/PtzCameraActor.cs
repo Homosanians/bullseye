@@ -79,8 +79,8 @@ public sealed class PtzScriptHandle : IDisposable
 
     /// <summary>
     /// A move this script gave up on (sent, not answered in time) may still land after the script's own stop; <paramref name="landing"/> completes when the
-    /// camera answers it. When the script ends with it still open, the camera loop stops the camera then and once more when it lands, unless the camera was
-    /// moved since.
+    /// camera answers it, or when it can no longer be expected. When the script ends with it still open, the camera loop stops the camera then and once more
+    /// when it completes, unless the camera was moved since. A script may hand over more than one.
     /// </summary>
     public void MayStillLand(Task landing) => _mayStillLand(landing);
 
@@ -366,7 +366,7 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
             throw;
         }
 
-        return new PtzScriptHandle(command.Cancel, command.Release, cancellationToken, () => command.TimedOut, () => command.Moved = true, landing => command.Landing = landing);
+        return new PtzScriptHandle(command.Cancel, command.Release, cancellationToken, () => command.TimedOut, () => command.Moved = true, command.Landings.Enqueue);
     }
 
     /// <summary>For tests: completes when every message posted before it has been handled and the camera reconciled.</summary>
@@ -1177,30 +1177,34 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
             _movesSent++;
         }
 
-        if (script.Landing is { IsCompleted: false } landing)
+        Task[] landings = [.. script.Landings];
+        if (landings.Length > 0)
         {
             // A move the script gave up on may still land after the script's own stop (a camera that takes a pulse seconds late, 2026-11-16): the camera is
-            // stopped now, and once more when the camera answers that move, unless something moved it since.
+            // stopped now, and once more when that move is over, unless something moved it since. One over already may have landed after the script's stop too.
             MarkMoving(true);
             _wantedStopped = true;
             _velocity = default;
             _retryAt = default;
             long since = _movesSent;
-            _ = landing.ContinueWith(
-                _ =>
-                {
-                    try
+            foreach (Task landing in landings)
+            {
+                _ = landing.ContinueWith(
+                    _ =>
                     {
-                        Post(new LandedCommand(since));
-                    }
-                    catch (PtzActorDeadException)
-                    {
-                        // The actor is gone; its last stop was sent on the way out.
-                    }
-                },
-                CancellationToken.None,
-                TaskContinuationOptions.ExecuteSynchronously,
-                TaskScheduler.Default);
+                        try
+                        {
+                            Post(new LandedCommand(since));
+                        }
+                        catch (PtzActorDeadException)
+                        {
+                            // The actor is gone; its last stop was sent on the way out.
+                        }
+                    },
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default);
+            }
         }
         else if (script.Cancel.IsCancellationRequested)
         {
@@ -1525,8 +1529,8 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
         /// <summary>The camera answered a move the script sent it (<see cref="PtzScriptHandle.Moved"/>).</summary>
         public volatile bool Moved;
 
-        /// <summary>A move the script gave up on that may still land (<see cref="PtzScriptHandle.MayStillLand"/>): completes when the camera answers it.</summary>
-        public Task? Landing;
+        /// <summary>The moves the script gave up on that may still land (<see cref="PtzScriptHandle.MayStillLand"/>).</summary>
+        public System.Collections.Concurrent.ConcurrentQueue<Task> Landings { get; } = new();
 
         public override void Fail(Exception error) => Started.TrySetException(error);
     }
