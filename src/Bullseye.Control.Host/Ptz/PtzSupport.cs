@@ -150,6 +150,14 @@ public sealed class PtzOptions
     public TimeSpan ClickScriptLimit { get; init; } = TimeSpan.FromSeconds(20);
 
     /// <summary>
+    /// How long after its send a step may stay both unanswered and not seen to turn before it is given up on (real time; 2026-11-18: the fence camera answers no
+    /// step and serves nothing else while one is open, so waiting for <see cref="CallLimit"/> left no time for anything). Its request is then cancelled, which
+    /// closes its connection, and the click goes on to a short turn. Longer than <see cref="SendTimeout"/>, for a camera that answers late and does turn. A click
+    /// whose miss would make the steps ignored gives its step the whole <see cref="CallLimit"/> instead: a slow camera that works must not lose them.
+    /// </summary>
+    public TimeSpan StepSilence { get; init; } = TimeSpan.FromSeconds(6);
+
+    /// <summary>
     /// The longest the picture check waits, after its wait, for a picture newer than the one there when the wait ended (real time): a camera the AI host decodes
     /// at under one frame a second still gives one, and a slow AI host (a picture call may take a second) cannot hold the click.
     /// </summary>

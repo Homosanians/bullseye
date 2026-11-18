@@ -251,6 +251,10 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "PTZ {Kind} move of device {Id} not answered in {Milliseconds} ms: counted as sent")]
     public static partial void PtzMoveUnanswered(ILogger logger, string id, string kind, long milliseconds);
 
+    // 2026-11-18: a step neither answered nor seen to turn is cancelled, which closes its connection, so that the camera can serve what comes next.
+    [LoggerMessage(Level = LogLevel.Information, Message = "PTZ step of device {Id} given up on after {Milliseconds} ms: no answer and no turn seen")]
+    public static partial void PtzStepAbandoned(ILogger logger, string id, long milliseconds);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "PTZ {Kind} move of device {Id} checked by its {SeenBy}: {Verdict}")]
     public static partial void PtzStepChecked(ILogger logger, string id, string kind, string seenBy, string verdict);
 

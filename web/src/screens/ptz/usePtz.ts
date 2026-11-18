@@ -427,8 +427,10 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
       api.centerPtz(deviceId, point).then(
         (result) => {
           setUnreachable(false);
-          // A click moves the camera: what kind of move it was is no news after every click. Only a move that did not happen is said (a newer one taking its place is not news either).
-          setNotice(result.ok || result.superseded ? null : result.note || null);
+          // A click moves the camera: what kind of move it was is no news after every click. Only a move that did not happen, or that the box checked and did
+          // not see, is said (a newer one taking its place is not news either).
+          const worthSaying = !result.superseded && (!result.ok || result.seenTurning === false);
+          setNotice(worthSaying ? result.note || null : null);
           // A click turned by a pulse may have changed what the box offers (its steps seen ignored, or nothing turning it): the offer is read again.
           if (result.method === 'pulse') setAttempt((count) => count + 1);
         },

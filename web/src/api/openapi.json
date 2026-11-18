@@ -27975,7 +27975,8 @@
           "preset",
           "position",
           "superseded",
-          "method"
+          "method",
+          "seenTurning"
         ],
         "type": "object",
         "properties": {
@@ -28015,6 +28016,12 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "seenTurning": {
+            "type": [
+              "null",
+              "boolean"
             ]
           }
         }

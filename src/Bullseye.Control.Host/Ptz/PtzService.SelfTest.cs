@@ -503,7 +503,7 @@ public sealed partial class PtzService
             for (int click = 0; click < 3; click++)
             {
                 PtzStepsRecord now = store.Capabilities(id)?.Steps ?? cleared;
-                await ClickChainAsync(camera, sofar with { Steps = now }, ptz, click % 2 == 0 ? 0.7 : 0.3, 0.5, null, always: click == 0, options.SelfTestBudget, () => { }, null, token).ConfigureAwait(false);
+                await ClickChainAsync(camera, sofar with { Steps = now }, ptz, click % 2 == 0 ? 0.7 : 0.3, 0.5, null, always: click == 0, options.SelfTestBudget, null, () => { }, null, token).ConfigureAwait(false);
                 if (store.Capabilities(id)?.Steps is not { } after || (after.StepsMissed == 0 && after.PulsesMissed == 0))
                 {
                     break;
