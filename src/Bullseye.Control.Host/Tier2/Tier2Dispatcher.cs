@@ -106,6 +106,12 @@ public sealed class Tier2Dispatcher : BackgroundService
     /// <summary>A camera's analysis as a second look runs it: what the control host would configure now. Without it, the AI host refuses the job.</summary>
     public Func<string, Wire.CameraAnalysis?>? RecheckCamera { get; init; }
 
+    /// <summary>
+    /// Whether a camera asks for second looks now: the option and its detector on. While it does not, its jobs are not sent and what they found is not kept; they
+    /// wait for <see cref="RecheckSweep"/> to remove them, so turning it straight back on loses nothing. Without it, every camera asks.
+    /// </summary>
+    public Func<string, bool>? RecheckOn { get; init; }
+
     /// <summary>How long a second look waits after it gave way, or after any answer said the detector is short of time.</summary>
     public static readonly TimeSpan RecheckBackOff = TimeSpan.FromMinutes(1);
 
@@ -617,6 +623,12 @@ public sealed class Tier2Dispatcher : BackgroundService
         await Task.Yield();
         try
         {
+            if (job.Klass == Tier2Classes.Recheck && RecheckOn?.Invoke(job.CameraId) == false)
+            {
+                _queue.Retry(job, countAttempt: false, _time.GetUtcNow() + RecheckBackOff);
+                return;
+            }
+
             string? stream = job.Klass == Tier2Classes.Recheck
                 ? await RecheckStreamAsync(job, cancellation).ConfigureAwait(false)
                 : await StreamOfAsync(job, cancellation).ConfigureAwait(false);
@@ -787,6 +799,12 @@ public sealed class Tier2Dispatcher : BackgroundService
     /// <summary>What the answer does to a second look. What it found is kept once and the job goes; footage gone is dropped and counted; a refusal only waits.</summary>
     private void SettleRecheck(Tier2QueuedJob job, Wire.Tier2Reply reply, DateTimeOffset now)
     {
+        if (RecheckOn?.Invoke(job.CameraId) == false)
+        {
+            _queue.Retry(job, countAttempt: false, now + RecheckBackOff);
+            return;
+        }
+
         switch (reply.State, reply.Reason)
         {
             case ("done", _):
