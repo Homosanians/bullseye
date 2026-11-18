@@ -161,6 +161,25 @@ describe('Search by an example', () => {
     );
   });
 
+  test('finding nothing says so and offers only what can help', async () => {
+    const { api, ranked } = await box();
+    const user = renderEvents(api, '?show=detections&similar=ss-object-3');
+
+    expect(await screen.findByText('Nothing looked similar enough')).toBeVisible();
+    expect(screen.getByText('Only the same kind of object was compared.')).toBeVisible();
+    expect(document.body.textContent).not.toMatch(/time range|fewer filters/);
+
+    await user.click(screen.getByRole('button', { name: 'Search all kinds' }));
+
+    await waitFor(() => {
+      expect(ranked.at(-1)?.anyLabel).toBe(true);
+    });
+    expect(
+      await screen.findByText('No other event came close enough to this one to show.'),
+    ).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Search all kinds' })).toBeNull();
+  });
+
   test('a saved filter that is gone is not said to be the event', async () => {
     const problem = { type: 'about:blank', title: 'The filter was not found', status: 404 };
     const stub = {

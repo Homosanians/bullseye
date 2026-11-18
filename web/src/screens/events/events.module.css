@@ -241,6 +241,14 @@
   color: var(--color-text-secondary);
 }
 
+/* Every module's action is a control's height, whatever it is drawn as: a link is no smaller. */
+.eventsDetailsActions > a,
+.eventsDetailsActions > button {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--size-control);
+}
+
 /* No module offers anything for this event: no row, and no gap for one. */
 .eventsDetailsActions:empty {
   display: none;
@@ -259,7 +267,9 @@
   }
 
   .eventsFilterButton,
-  .eventsTouch {
+  .eventsTouch,
+  .eventsDetailsActions > a,
+  .eventsDetailsActions > button {
     min-height: var(--size-touch);
   }
 
