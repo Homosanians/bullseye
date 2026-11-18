@@ -239,6 +239,9 @@ public sealed class SmartSearchConditionTests : IDisposable
         Assert.Empty(Found(Of(new AttributeCondition("upper_color", ["blue"]))));
         Assert.Empty(Found(Of(new AttributeCondition("lower_color", ["black"]))));
         Assert.Empty(Found(Of(new AttributeCondition("upper_color", ["red"], 0.9))));
+
+        // What can alert never reads the rows: it waits for the enrichment.
+        Assert.False(Of(new AttributeCondition("upper_color", ["red"])).Passes(FilterEvents.Read(_harness.Events.Find(detection)!, _objects, null, _settings).Event, context with { Alerting = true }));
     }
 
     [Fact]

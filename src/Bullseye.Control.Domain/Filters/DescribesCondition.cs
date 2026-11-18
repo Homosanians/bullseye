@@ -1,3 +1,4 @@
+using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.SmartSearch;
 
 namespace Bullseye.Control.Domain.Filters;
@@ -39,7 +40,9 @@ public sealed record DescribesCondition(string Text, string Strength) : EventCon
     {
         ArgumentNullException.ThrowIfNull(e);
         ArgumentNullException.ThrowIfNull(context);
-        if (ObjectOf(e) is not { } objectId || context.TextVectors is null || context.BestCosine is null)
+        // A reading that can alert asks only once the module has written to the object's event, so a live track's other updates cost nothing.
+        if (ObjectOf(e) is not { } objectId || context.TextVectors is null || context.BestCosine is null
+            || (context.Alerting && e.ObjectId is not null && !EventEnrichment.Has(e.Data)))
         {
             return false;
         }

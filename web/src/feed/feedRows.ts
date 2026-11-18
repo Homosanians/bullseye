@@ -22,7 +22,7 @@ export function rowEvent(row: FeedRow): BoxEventModel {
 
 /**
  * The event rows with a module's read event folded into its track's card (1g D4): an event row a
- * module owns as its read (`owns`, a plate or an appearance) is left out when another event row of
+ * module owns as its read (`owns`, a plate) is left out when another event row of
  * the list is about the same object, so a track never gains a second card. The track's card shows
  * the read through its module's read slot. A read whose track is not in the list (a filter that
  * found the read alone) stays. Alert and detection rows are never folded.

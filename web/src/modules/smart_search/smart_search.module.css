@@ -19,6 +19,11 @@
   border-top: 1px solid var(--color-border);
 }
 
+/* What Smart search read of the event's object, in the event's details. */
+.detailsRead {
+  margin-top: var(--space-3);
+}
+
 /* An appearance's values: a row of toggle chips that wraps, as the Objects card's. */
 .chips {
   display: flex;

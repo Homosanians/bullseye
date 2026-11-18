@@ -3119,7 +3119,8 @@ const isSmartSearchItem = (value: unknown): value is SmartSearchItem =>
   Array.isArray(value.reasons) &&
   value.reasons.every(isSmartSearchReason) &&
   (value.label === undefined || value.label === null || isString(value.label)) &&
-  (value.type === undefined || value.type === null || isString(value.type));
+  (value.type === undefined || value.type === null || isString(value.type)) &&
+  (value.objectId === undefined || value.objectId === null || isString(value.objectId));
 
 export const isSmartSearchAnswer = (value: unknown): value is SmartSearchAnswer =>
   isRecord(value) &&

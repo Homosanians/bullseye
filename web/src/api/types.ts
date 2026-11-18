@@ -5435,6 +5435,8 @@ export interface SmartSearchItem {
    */
   label?: string | null;
   type?: string | null;
+  /** Add-only: the object the result is about, so its details can say what was read of it; null for a scene. */
+  objectId?: string | null;
 }
 
 export interface SmartSearchNotSearched {

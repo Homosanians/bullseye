@@ -119,7 +119,8 @@ public sealed record AttributeCondition(string Attribute, IReadOnlyList<string> 
             return ValueOf(e.Data, attribute) is { } value ? [(value, ConfidenceOf(e.Data, attribute))] : [];
         }
 
-        if (context.StoredAttributes is not { } stored || e.ObjectId is not { } objectId
+        // A reading that can alert waits for the enrichment: an event being told is one the module has just written to.
+        if (context.Alerting || context.StoredAttributes is not { } stored || e.ObjectId is not { } objectId
             || context.Cameras.FirstOrDefault(camera => camera.CameraId == e.CameraId)?.AttributeLeast is not { } least)
         {
             return [];

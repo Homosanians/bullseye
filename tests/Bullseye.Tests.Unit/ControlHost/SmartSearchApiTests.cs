@@ -80,7 +80,12 @@ public sealed class SmartSearchApiTests
     /// event's id.
     /// </summary>
     private static string Track(ControlHostFixture host, string camera, DateTimeOffset at, string label = "person",
-        Dictionary<string, double>? attributes = null, string version = Version, params float[][] crops)
+        Dictionary<string, double>? attributes = null, string version = Version, params float[][] crops) =>
+        Track(host, camera, at, enriched: true, label, attributes, version, crops);
+
+    /// <summary>As above; not <paramref name="enriched"/>: described before results were kept on the event, so only its rows and vectors say so.</summary>
+    private static string Track(ControlHostFixture host, string camera, DateTimeOffset at, bool enriched, string label,
+        Dictionary<string, double>? attributes, string version, float[][] crops)
     {
         string objectId = GlobalIds.New(at, RandomNumberGenerator.Create());
         string detection = GlobalIds.New(at, RandomNumberGenerator.Create());
@@ -117,10 +122,11 @@ public sealed class SmartSearchApiTests
         });
 
         EventStore events = host.Events;
-        var values = (attributes ?? []).ToDictionary(pair => pair.Key.Split(':')[0], pair => pair.Key.Split(':')[1]);
-        var confidences = (attributes ?? []).ToDictionary(pair => pair.Key.Split(':')[0], pair => pair.Value);
+        var best = (attributes ?? []).OrderByDescending(pair => pair.Value).DistinctBy(pair => pair.Key.Split(':')[0]).ToList();
+        var values = best.ToDictionary(pair => pair.Key.Split(':')[0], pair => pair.Key.Split(':')[1]);
+        var confidences = best.ToDictionary(pair => pair.Key.Split(':')[0], pair => pair.Value);
         events.Insert(new BoxEvent(detection, "server_analytics", label, camera, EventSeverity.Info, at, at.AddSeconds(20), "Person",
-            new Dictionary<string, string> { [EnrichedEvents.Key] = EnrichedEvents.PartOf(values, confidences, rows, crops.Length) }));
+            enriched ? new Dictionary<string, string> { [EnrichedEvents.Key] = EnrichedEvents.PartOf(values, confidences, rows, crops.Length) } : []));
         return detection;
     }
 
@@ -207,6 +213,26 @@ public sealed class SmartSearchApiTests
             Assert.Equal(("person", "server_analytics.person"), (person.GetProperty("label").GetString(), person.GetProperty("type").GetString()));
             JsonElement scene = Assert.Single(items, item => item.GetProperty("kind").GetString() == "scene");
             Assert.Equal((JsonValueKind.Null, JsonValueKind.Null), (scene.GetProperty("label").ValueKind, scene.GetProperty("type").ValueKind));
+        }
+    }
+
+    [Fact]
+    public async Task An_object_described_before_events_were_enriched_is_still_found_with_its_reason()
+    {
+        (ControlHostFixture host, Worker _) = await StartAsync("gate");
+        await using (host)
+        {
+            string old = Track(host, "gate", At(host, 30), enriched: false, "person", new() { ["upper_color:red"] = 0.9, ["upper_color:blue"] = 0.6 }, Version, [Near(0, 0.5)]);
+            Track(host, "gate", At(host, 20), enriched: false, "person", new() { ["upper_color:red"] = 0.3 }, Version, [Near(0, 0.05)]);
+            await host.SignInAsync();
+            using HttpResponseMessage saved = await SaveFilterAsync(host.Client, new AttributeCondition("upper_color", ["red"]));
+            string filter = (await saved.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+
+            JsonElement answer = await SearchAsync(host.Client, new { filter });
+
+            Assert.Equal([old], Ids(answer));
+            Assert.False(string.IsNullOrEmpty(answer.GetProperty("items")[0].GetProperty("objectId").GetString()));
+            Assert.Equal("upper_color:red", answer.GetProperty("items")[0].GetProperty("reasons")[0].GetProperty("label").GetString());
         }
     }
 

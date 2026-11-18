@@ -38,7 +38,7 @@ function FoldSpecimen() {
     <DoDont
       good={{
         example: <Cards lines={['Person, Gate, 12 s', 'Vehicle, Dune, 40 s']} />,
-        why: "one card per track: its appearance read (and a plate read) is drawn in the track's card by its module.",
+        why: "one card per track: what Smart search read is on the detection itself, and shows in the event's details.",
       }}
       bad={{
         example: (
@@ -46,7 +46,7 @@ function FoldSpecimen() {
             lines={['Person, Gate, 12 s', 'Smart search: seen, Gate', 'Vehicle, Dune, 40 s']}
           />
         ),
-        why: 'a second card for the same person: the read event listed beside its track.',
+        why: 'a second event for the same person: it duplicates the detection and makes Search awkward.',
       }}
     />
   );
@@ -212,9 +212,9 @@ function RankedSpecimen() {
 
 export const SPECIMENS: readonly Specimen[] = [
   {
-    id: 'read-folds',
-    title: "A module's read folds into its track",
-    rule: "All events (1g D4): a module's read event about an object (smart search's appearance, a plate read) is not a card of its own when its track's event is in the list; the track's card shows the read through the module's read slot. A read whose track is not listed (a filter that found the read alone) keeps its card. Alerts and Detections are never folded.",
+    id: 'one-event-per-track',
+    title: 'One event per track',
+    rule: "Smart search enriches the object's own detection event and never makes a second one, so the feed, the timeline and Search show one item for one track, with its reasons, and the event's details say what Smart search read, in its words.",
     draw: () => <FoldSpecimen />,
   },
   {

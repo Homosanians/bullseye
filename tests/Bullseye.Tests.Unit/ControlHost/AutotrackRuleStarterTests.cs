@@ -314,6 +314,39 @@ public class AutotrackRuleStarterTests
         }
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task An_enrichment_starts_a_follow_only_for_a_filter_that_was_waiting_for_it(bool asksForIt, bool follows)
+    {
+        await using Rig rig = await RigAsync(withRule: false);
+        Assert.True(rig.Host.Services.GetRequiredService<SettingsStore>().SaveGlobal(new Bullseye.Control.Domain.Settings.SettingsLayer { SmartSearch = true }).IsSaved);
+        rig.Track("confirmed", 1);
+        await rig.Starter.SettledAsync();
+        FilterCondition condition = asksForIt ? new AttributeCondition("upper_color", ["red"]) : new LabelCondition(Pick.Only("person"), null);
+        Filter filter = rig.Host.Services.GetRequiredService<FilterStore>().AddPublic("admin", "People", new FilterConditions([condition])).Filter!;
+        using (HttpResponseMessage made = await rig.AddRuleAsync(filter.Id))
+        {
+            Assert.Equal(HttpStatusCode.Created, made.StatusCode);
+        }
+
+        ObjectRow row = rig.Host.Services.GetRequiredService<ObjectStore>().ByTrack("gate", rig.TrackId(1), rig.Start)!;
+        Bullseye.Control.Domain.Events.BoxEvent enriched = rig.Host.Services.GetRequiredService<Bullseye.Control.Host.Events.OpenEvents>().Enrich(row.EventId!, EnrichedEvents.Key,
+            EnrichedEvents.PartOf(new Dictionary<string, string> { ["upper_color"] = "red" }, new Dictionary<string, double> { ["upper_color"] = 0.9 }))!;
+
+        await rig.Starter.HandleAsync(new Bullseye.Control.Domain.Events.EventChange(enriched, Bullseye.Control.Domain.Events.EventPhase.Updated) { Enrichment = true }, CancellationToken.None);
+        await rig.Starter.SettledAsync();
+
+        if (follows)
+        {
+            await rig.FiredAsync(1);
+        }
+        else
+        {
+            Assert.Empty(rig.FiringsOf(1));
+        }
+    }
+
     [Fact]
     public async Task A_match_outside_the_filters_zone_starts_nothing()
     {

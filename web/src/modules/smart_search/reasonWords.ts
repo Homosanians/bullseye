@@ -63,7 +63,7 @@ const SCENE_CLIP_MS = 20 * 60_000;
  * A ranked item as a result (`clip`: as the player plays it, a scene from its start for at most
  * a clip's length; the result itself keeps its whole span): an object is its own event, by the type and label the answer gives (a
  * person reads "Person" as any other result of its event); a scene is the module's own result,
- * played from its start. An older box that sends no type leaves the object as the module's read.
+ * played from its start. An older box that sends no type leaves the object as a detection of its label.
  */
 export function hitOfItem(
   item: SmartSearchItem,
@@ -73,7 +73,7 @@ export function hitOfItem(
   const type =
     item.kind === 'scene'
       ? `${SCENE_SOURCE}.scene`
-      : (item.type ?? manifest.eventKinds[0] ?? 'server_analytics.appearance');
+      : (item.type ?? `server_analytics.${item.label ?? 'object'}`);
   const dot = type.indexOf('.');
   const start = Date.parse(item.from);
   const end =
@@ -96,6 +96,7 @@ export function hitOfItem(
       objectClass: item.label ?? null,
       confidence: null,
       timeSource: null,
+      objectId: item.objectId ?? null,
     },
     footage: mayPlay ? 'available' : 'not-allowed',
   };
