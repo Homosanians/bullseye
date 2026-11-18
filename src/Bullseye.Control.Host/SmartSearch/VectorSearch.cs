@@ -5,8 +5,8 @@ using Microsoft.Data.Sqlite;
 
 namespace Bullseye.Control.Host.SmartSearch;
 
-/// <summary>One of an object's image vectors, with the model and version that made it.</summary>
-public sealed record ObjectCrop(string Model, string ModelVersion, float[] Vector);
+/// <summary>One of an object's image vectors, with the model and version that made it and whether it was read from the sub stream.</summary>
+public sealed record ObjectCrop(string Model, string ModelVersion, float[] Vector, bool FromSub);
 
 /// <summary>
 /// The image vectors of one module (its objects' crops and its scenes, <c>embeddings</c> kind <c>image</c>) searched by vector (1g D12):
@@ -28,6 +28,9 @@ public sealed record ObjectCrop(string Model, string ModelVersion, float[] Vecto
 public sealed class VectorSearch(LogDatabase logs, string module, Func<bool> moduleOn, long residentBytes = QuantizedVectorIndex.DefaultResidentBytes)
 {
     private const string Kind = SceneStore.VectorKind;
+
+    /// <summary>The <c>embeddings.stream</c> of a vector read from the sub stream; any other (or none) is the main stream's.</summary>
+    private const string SubStream = "sub";
 
     /// <summary>A row with its owner's camera and span: an object's camera through <c>objects</c>, a scene's through <c>smart_search_scenes</c>.</summary>
     private const string RowSelect = """
@@ -122,10 +125,11 @@ public sealed class VectorSearch(LogDatabase logs, string module, Func<bool> mod
     /// <summary>
     /// The objects most like an example, by its own crops (<paramref name="crops"/>, of the query's model and version): each crop is compared
     /// separately and an owner scores its best pair, never a mean of either side's. Objects only, and never the example itself, which
-    /// neither answers nor counts as the best (<see cref="ExampleSink"/>). Null while the module is off or no crop can be compared.
+    /// neither answers nor counts as the best (<see cref="ExampleSink"/>); so too any object outside <paramref name="allowed"/>, when given.
+    /// Rows of either stream are compared. Null while the module is off or no crop can be compared.
     /// </summary>
     /// <exception cref="ArgumentException">A crop is empty, not finite, or of another length than its model's rows.</exception>
-    public KindAnswer? QueryByExample(VectorQuery query, IReadOnlyList<IReadOnlyList<float>> crops, string example)
+    public KindAnswer? QueryByExample(VectorQuery query, IReadOnlyList<IReadOnlyList<float>> crops, string example, IReadOnlySet<string>? allowed = null)
     {
         ArgumentNullException.ThrowIfNull(query);
         ArgumentNullException.ThrowIfNull(crops);
@@ -137,7 +141,7 @@ public sealed class VectorSearch(LogDatabase logs, string module, Func<bool> mod
         }
 
         var ranking = new ScopedRanking(Math.Max(query.K * 2, query.K + RescoreMargin), query.Owners);
-        var sink = new ExampleSink(ranking, example, QuantizedVectorIndex.ObjectOwner);
+        var sink = new ExampleSink(ranking, example, QuantizedVectorIndex.ObjectOwner, allowed);
         DateTimeOffset? line = null;
         foreach (float[] q in qs)
         {
@@ -155,8 +159,8 @@ public sealed class VectorSearch(LogDatabase logs, string module, Func<bool> mod
     }
 
     /// <summary>
-    /// An object's own image vectors, of every model and version it has them of, read whether the module is on or not and whatever a search's
-    /// time; none when it has none.
+    /// An object's own image vectors, of every model and version it has them of, newest first, read whether the module is on or not and
+    /// whatever a search's time; none when it has none.
     /// </summary>
     public IReadOnlyList<ObjectCrop> CropsOf(string objectId)
     {
@@ -165,8 +169,9 @@ public sealed class VectorSearch(LogDatabase logs, string module, Func<bool> mod
         using SqliteConnection connection = logs.Connect();
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = """
-            SELECT model, model_version, vector FROM embeddings INDEXED BY embeddings_by_owner
-            WHERE owner_kind = 'object' AND owner_id = $id AND kind = $kind AND module = $module;
+            SELECT model, model_version, vector, stream FROM embeddings INDEXED BY embeddings_by_owner
+            WHERE owner_kind = 'object' AND owner_id = $id AND kind = $kind AND module = $module
+            ORDER BY created_ms DESC, id;
             """;
         command.Parameters.AddWithValue("$id", objectId);
         command.Parameters.AddWithValue("$kind", Kind);
@@ -174,7 +179,8 @@ public sealed class VectorSearch(LogDatabase logs, string module, Func<bool> mod
         using SqliteDataReader reader = command.ExecuteReader();
         while (reader.Read())
         {
-            crops.Add(new ObjectCrop(reader.GetString(0), reader.GetString(1), EmbeddingVectors.Decode((byte[])reader.GetValue(2))));
+            crops.Add(new ObjectCrop(reader.GetString(0), reader.GetString(1), EmbeddingVectors.Decode((byte[])reader.GetValue(2)),
+                !reader.IsDBNull(3) && reader.GetString(3) == SubStream));
         }
 
         return crops;
@@ -265,15 +271,18 @@ public sealed class VectorSearch(LogDatabase logs, string module, Func<bool> mod
         return ranking.Top();
     }
 
-    /// <summary>Offers a row of <c>(owner_kind, owner_id, camera, at_ms, vector, dim)</c> once per query vector: the sink keeps an owner's best.</summary>
+    /// <summary>
+    /// Offers a row of <c>(owner_kind, owner_id, camera, at_ms, vector, dim)</c> once per query vector, the row decoded once: the sink keeps
+    /// an owner's best.
+    /// </summary>
     private static void Offer(IScoreSink sink, float[][] qs, SqliteDataReader reader)
     {
         string kind = reader.GetString(0), owner = reader.GetString(1), camera = reader.GetString(2);
         long at = reader.GetInt64(3);
-        byte[] vector = (byte[])reader.GetValue(4);
+        float[] row = QuantizedVectorIndex.Unit(EmbeddingVectors.Decode((byte[])reader.GetValue(4)), "row");
         foreach (float[] q in qs)
         {
-            sink.Offer(kind, owner, camera, Cosine(q, vector), at);
+            sink.Offer(kind, owner, camera, Dot(q, row), at);
         }
     }
 
@@ -281,9 +290,10 @@ public sealed class VectorSearch(LogDatabase logs, string module, Func<bool> mod
     /// The cosine of a unit query and a stored vector, in float32: the one computation of a score from a stored vector, which the filters'
     /// <c>bullseye_cosine</c> (<see cref="FilterSqlFunctions"/>) calls as well, so a <c>describes</c> condition's two forms see the same number.
     /// </summary>
-    internal static float Cosine(float[] q, byte[] vector)
+    internal static float Cosine(float[] q, byte[] vector) => Dot(q, QuantizedVectorIndex.Unit(EmbeddingVectors.Decode(vector), "row"));
+
+    private static float Dot(float[] q, float[] row)
     {
-        float[] row = QuantizedVectorIndex.Unit(EmbeddingVectors.Decode(vector), "row");
         float score = 0;
         for (int n = 0; n < q.Length; n++)
         {

@@ -7,6 +7,7 @@ using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Modules;
 using Bullseye.Control.Host.Store;
 using Bullseye.Security;
+using Microsoft.Data.Sqlite;
 
 namespace Bullseye.Control.Host.SmartSearch;
 
@@ -36,6 +37,12 @@ public static partial class SmartSearchApi
     /// <summary>The longest object id taken, as <c>objects/{id}</c> takes it.</summary>
     private const int MaxObjectId = 64;
 
+    /// <summary>
+    /// The most of an object's crops one search compares, its newest: each costs a scan of the scope. Objects measured hold 2 at the median, 5
+    /// at the 95th percentile and 9 at most.
+    /// </summary>
+    internal const int MaxExampleCrops = 8;
+
     /// <summary>The checks of <c>similarTo</c>, added to the request's.</summary>
     private static void CheckSimilar(SmartSearchRequest request, string text, List<FieldError> errors)
     {
@@ -49,14 +56,14 @@ public static partial class SmartSearchApi
             errors.Add(new FieldError("similarTo", "Give the id of an object."));
         }
 
-        if (text.Length > 0)
+        if (text.Length > 0 || request.Keep is { Count: > 0 })
         {
             errors.Add(new FieldError("similarTo", "Ask for a description or an example, not both."));
         }
     }
 
     /// <summary>
-    /// The object asked for, with the crops it is compared by: those of the first model in use it has any of, read whatever the search's time.
+    /// The object asked for, with the crops it is compared by (<see cref="Compare"/>), read whatever the search's time.
     /// Null when it does not exist or its camera's recordings are not the viewer's to see: the same answer for both.
     /// </summary>
     private static SimilarSource? FindSimilar(IServiceProvider services, ModuleManifest module, Principal viewer, string id)
@@ -73,10 +80,14 @@ public static partial class SmartSearchApi
             : null;
         return new SimilarSource(
             new SmartSearchSimilarModel(row.Id, row.EventId, row.CameraId, row.Start, row.End ?? row.Start, row.Label, type, comparison.NotComparable),
+            row.Source,
             comparison);
     }
 
-    /// <summary>What an object can be compared by, or why it cannot.</summary>
+    /// <summary>
+    /// What an object can be compared by, or why it cannot: its crops of the first model in use it has any of, those of the main stream when it
+    /// has any (the image bands were measured on them), at most <see cref="MaxExampleCrops"/>, the newest.
+    /// </summary>
     private static Comparison Compare(IServiceProvider services, ModuleManifest module, string objectId)
     {
         if (services.GetRequiredService<IReadOnlyList<VectorSearch>>().FirstOrDefault(search => search.Module == module.Id) is not { } index)
@@ -95,7 +106,9 @@ public static partial class SmartSearchApi
             library, services.GetRequiredService<ModuleRegistry>(), services.GetRequiredService<SettingsStore>());
         foreach ((string model, string version) in inUse)
         {
-            float[][] own = [.. crops.Where(crop => crop.Model == model && crop.ModelVersion == version).Select(crop => crop.Vector)];
+            ObjectCrop[] ofModel = [.. crops.Where(crop => crop.Model == model && crop.ModelVersion == version)];
+            ObjectCrop[] main = [.. ofModel.Where(crop => !crop.FromSub)];
+            float[][] own = [.. (main.Length > 0 ? main : ofModel).Take(MaxExampleCrops).Select(crop => crop.Vector)];
             if (own.Length > 0)
             {
                 return library.Catalogue.ImageScoreBands(model, version) is { } bands
@@ -117,16 +130,39 @@ public static partial class SmartSearchApi
     /// <summary>The model, version and crops an object is compared by, with the model's bands; or why it cannot be.</summary>
     private sealed record Comparison(string? Model, string? ModelVersion, float[][] Crops, ImageScoreBands? Bands, string? NotComparable);
 
-    /// <summary>An object searched by: what the answer says of it, and what it is compared by.</summary>
-    private sealed record SimilarSource(SmartSearchSimilarModel Model, Comparison Comparison);
+    /// <summary>An object searched by: what the answer says of it, its detector, and what it is compared by.</summary>
+    private sealed record SimilarSource(SmartSearchSimilarModel Model, string Source, Comparison Comparison);
+
+    /// <summary>
+    /// The objects of a detector and label that started by <paramref name="to"/>, through <c>objects_by_label</c> alone: who a search by an
+    /// example may answer. Read here, not through the other conditions' list, which is capped and which the floor's best does not obey.
+    /// </summary>
+    private static HashSet<string> OfLabel(IServiceProvider services, string source, string label, DateTimeOffset to)
+    {
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        using SqliteConnection connection = services.GetRequiredService<LogDatabase>().Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT id FROM objects INDEXED BY objects_by_label WHERE source = $source AND label = $label AND id < $high;";
+        command.Parameters.AddWithValue("$source", source);
+        command.Parameters.AddWithValue("$label", label);
+        command.Parameters.AddWithValue("$high", GlobalIds.Prefix(to.AddMilliseconds(1)));
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            ids.Add(reader.GetString(0));
+        }
+
+        return ids;
+    }
 
     private sealed partial class Search
     {
         /// <summary>
         /// The objects most like the example, each by its best pair of crops (<see cref="VectorSearch.QueryByExample"/>), held to the floor
-        /// read from the best in the scope (<see cref="ExampleFloor"/>): surer words first, and by score within a word.
+        /// read from the best in the scope (<see cref="ExampleFloor"/>): surer words first, and by score within a word. Only objects of the
+        /// example's label count, for the answer and for the best alike, unless <paramref name="anyLabel"/>.
         /// </summary>
-        public List<SmartSearchItemModel> Similar(SimilarSource source, int limit)
+        public List<SmartSearchItemModel> Similar(SimilarSource source, int limit, bool anyLabel)
         {
             Comparison comparison = source.Comparison;
             if (scope.Count == 0 || comparison is not { Model: { } model, ModelVersion: { } version, Bands: { } bands, Crops: [{ } first, ..] }
@@ -139,7 +175,8 @@ public static partial class SmartSearchApi
             {
                 Owners = admitted is null ? null : (_, id) => admitted.ContainsKey(id),
             };
-            if (index.QueryByExample(query, comparison.Crops, source.Model.ObjectId) is not { } answer)
+            IReadOnlySet<string>? allowed = anyLabel || string.IsNullOrEmpty(source.Model.Label) ? null : OfLabel(services, source.Source, source.Model.Label, to);
+            if (index.QueryByExample(query, comparison.Crops, source.Model.ObjectId, allowed) is not { } answer)
             {
                 return [];
             }

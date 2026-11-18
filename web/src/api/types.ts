@@ -5414,6 +5414,8 @@ export interface SmartSearchRequest {
   keep?: string[];
   /** An object to find others like ("Find similar"), in place of `text`; 404 when it cannot be seen. */
   similarTo?: string;
+  /** With `similarTo`: also objects of other labels than its own. */
+  anyLabel?: boolean;
 }
 
 /** What a word lifted out of the sentence names (D16). */

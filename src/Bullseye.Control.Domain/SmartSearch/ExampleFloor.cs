@@ -34,14 +34,15 @@ public sealed record ImageScoreBands(double Least, double Margin, double Good, d
 }
 
 /// <summary>
-/// What a search by an example is ranked from: objects only (a crop's score against a whole picture was not measured), and never the example
-/// itself. It is dropped here, before anything is held, so it neither answers nor counts as the best the floor is read from.
+/// What a search by an example is ranked from: objects only (a crop's score against a whole picture was not measured), never the example
+/// itself, and only those of <paramref name="allowed"/> when it is given (the example's own label, unless the user widened it). The others
+/// are dropped here, before anything is held, so they neither answer nor count as the best the floor is read from.
 /// </summary>
-public sealed class ExampleSink(IScoreSink inner, string example, string objectKind) : IScoreSink
+public sealed class ExampleSink(IScoreSink inner, string example, string objectKind, IReadOnlySet<string>? allowed = null) : IScoreSink
 {
     public void Offer(string ownerKind, string ownerId, string cameraId, float score, long atMs)
     {
-        if (ownerKind == objectKind && !string.Equals(ownerId, example, StringComparison.Ordinal))
+        if (ownerKind == objectKind && !string.Equals(ownerId, example, StringComparison.Ordinal) && allowed?.Contains(ownerId) != false)
         {
             inner.Offer(ownerKind, ownerId, cameraId, score, atMs);
         }
@@ -54,7 +55,10 @@ public sealed class ExampleSink(IScoreSink inner, string example, string objectK
 /// <para>
 /// Measured on the owner's box (2026-11-18, SigLIP 2, 2,049 objects, 400 sources, each owner by its best pair of crops). Scores are compressed
 /// and how high a source's best lies varies, so a fixed score alone is the weaker floor: at 0.90 it keeps 87% of the same label, near the best
-/// (with the page's 50) it keeps 94%; the least only stops a scope with nothing alike from answering its nearest.
+/// (with the page's 50) it keeps 94%; the least only stops a scope with nothing alike from answering its nearest. Results now keep the
+/// example's label by default: among them, those that share a described colour with it are 49% against 15% by chance (37% against 12% on
+/// other cameras only). The bands were measured with main-stream crops as the example; rows read from the sub stream are compared too, and
+/// were no worse (46 rows of 17 objects: 59% against 48%, too few to say more).
 /// </para>
 /// </summary>
 public static class ExampleFloor

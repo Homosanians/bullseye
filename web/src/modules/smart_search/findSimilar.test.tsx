@@ -1,8 +1,7 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import type { ApiClient } from '../../api/client';
-import { createApiClient, type Fetch } from '../../api/client';
+import { ApiError, createApiClient, type ApiClient, type Fetch } from '../../api/client';
 import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
 import type { SmartSearchObject, SmartSearchRequest } from '../../api/types';
@@ -13,6 +12,8 @@ import { ADMIN_ME, AsAdmin } from '../../test/asAdmin';
 import { stubViewportWidth } from '../../test/viewport';
 import { LiveSocketContext } from '../../video/context';
 import { fakeSockets } from '../../video/fakes';
+import { EVENT_ACTION } from './eventActions';
+import { RankedResults } from './RankedResults';
 import { READ } from './reads';
 
 /*
@@ -137,6 +138,57 @@ describe('Search by an example', () => {
     expect(screen.queryByText('no_vectors')).toBeNull();
   });
 
+  test('results keep the source label until All kinds is pressed, and the address keeps that', async () => {
+    const { api, ranked } = await box();
+    const user = renderEvents(api, '?show=detections&similar=ss-object-1');
+    const labelled = await results();
+    expect(labelled.some((one) => /Vehicle/i.test(one.textContent))).toBe(false);
+
+    await user.click(screen.getByRole('button', { name: 'All kinds' }));
+
+    await waitFor(() => {
+      expect(ranked.at(-1)?.anyLabel).toBe(true);
+    });
+    await waitFor(() => {
+      expect(address().get('anyLabel')).toBe('1');
+    });
+    await waitFor(() => {
+      expect(document.body.textContent).toMatch(/Dune/);
+    });
+    expect(screen.getByRole('button', { name: 'All kinds' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+  });
+
+  test('a saved filter that is gone is not said to be the event', async () => {
+    const problem = { type: 'about:blank', title: 'The filter was not found', status: 404 };
+    const stub = {
+      smartSearch: vi.fn(() => Promise.reject(new ApiError(problem))),
+      getSmartSearchObject: vi.fn(() =>
+        Promise.resolve({ attributes: [], vector: null, canFindSimilar: true }),
+      ),
+    };
+    render(
+      <ApiContext value={stub as unknown as ApiClient}>
+        <RankedResults
+          search={{ similar: 'o-1' }}
+          onSearchChange={() => undefined}
+          query={{ to: new Date(NOW).toISOString(), cameras: [], types: [], filter: 'f-1' }}
+          view="grid"
+          cameraName={(id) => id}
+          mayPlay
+          selectedId={null}
+          onOpen={() => undefined}
+          onShown={() => undefined}
+        />
+      </ApiContext>,
+    );
+
+    expect(await screen.findByText(/saved filter chosen is no longer available/)).toBeVisible();
+    expect(screen.queryByText(/This event is no longer available/)).toBeNull();
+  });
+
   test('a source that is gone, or on a hidden camera, is said once and can be removed', async () => {
     const { api } = await box();
     const user = renderEvents(api, '?show=detections&similar=no-such-object');
@@ -195,6 +247,13 @@ describe('the address', () => {
     expect(parseEvents(href.slice('#/events'.length)).conditions.similar).toBe('o-1');
   });
 
+  test('keeps All kinds only beside a source', () => {
+    const href = eventsHref('detections', { ...LIST_AS_IS, similar: 'o-1', anyLabel: true });
+    expect(href).toBe('#/events?show=detections&similar=o-1&anyLabel=1');
+    expect(parseEvents(href.slice('#/events'.length)).conditions.anyLabel).toBe(true);
+    expect(parseEvents('?anyLabel=1').conditions.anyLabel).toBeUndefined();
+  });
+
   test('an example wins over a sentence, and an id too long is no example', () => {
     const both = parseEvents('?similar=o-1&describe=a+red+car&keep=red').conditions;
     expect(both.similar).toBe('o-1');
@@ -211,18 +270,11 @@ describe('the action in the details', () => {
     canFindSimilar,
   });
 
-  function draw(answer: SmartSearchObject, place: 'details' | 'card' = 'details') {
+  function draw(answer: SmartSearchObject, label = 'person') {
     const api = { getSmartSearchObject: vi.fn(() => Promise.resolve(answer)) };
     render(
       <ApiContext.Provider value={api as unknown as ApiClient}>
-        <READ.Read
-          objectId="o-1"
-          label="person"
-          source="server_analytics"
-          kind="person"
-          cameraName="Gate"
-          place={place}
-        />
+        <EVENT_ACTION.Action objectId="o-1" label={label} />
       </ApiContext.Provider>,
     );
     return api;
@@ -243,9 +295,30 @@ describe('the action in the details', () => {
     expect(screen.queryByRole('link', { name: 'Find similar' })).toBeNull();
   });
 
-  test('is hidden in a result card: it belongs to the details', () => {
-    const api = draw(object(true), 'card');
+  test('is not asked for a track the module does not describe', () => {
+    const api = draw(object(true), 'animal');
     expect(api.getSmartSearchObject).not.toHaveBeenCalled();
+    expect(screen.queryByRole('link', { name: 'Find similar' })).toBeNull();
+  });
+
+  test('is no part of what was read', async () => {
+    const api = { getSmartSearchObject: vi.fn(() => Promise.resolve(object(true))) };
+    render(
+      <ApiContext.Provider value={api as unknown as ApiClient}>
+        <READ.Read
+          objectId="o-1"
+          label="person"
+          source="server_analytics"
+          kind="person"
+          cameraName="Gate"
+          place="details"
+        />
+      </ApiContext.Provider>,
+    );
+    await waitFor(() => {
+      expect(api.getSmartSearchObject).toHaveBeenCalled();
+    });
+    await Promise.resolve();
     expect(screen.queryByRole('link', { name: 'Find similar' })).toBeNull();
   });
 });

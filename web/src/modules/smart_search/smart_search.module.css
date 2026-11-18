@@ -24,11 +24,6 @@
   margin-top: var(--space-3);
 }
 
-/* "Find similar", under what was read of the object. */
-.detailsAction {
-  margin-top: var(--space-2);
-}
-
 /* An appearance's values: a row of toggle chips that wraps, as the Objects card's. */
 .chips {
   display: flex;

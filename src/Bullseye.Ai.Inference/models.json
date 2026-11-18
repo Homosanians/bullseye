@@ -272,8 +272,8 @@
     // above which a new scene extends the camera's last one (V6). "dim": the vectors' length. "title": the model's name as people read it, the
     // same on both towers: the page names a set by it when the admin chooses one (2026-11-16).
     // "imageScoreBands" ("Find similar", 2026-11-18): picture against picture, measured on the owner's box (each object by its best pair of
-    // crops): "least" and "margin" under the query's best set the floor, "good" and "strong" the words. SigLIP 2: 2,049 objects, 400 sources,
-    // 94% of what is answered has the source's label. MobileCLIP2: 138 objects only, to measure again when a box holds more.
+    // crops, the example's from the main stream): "least" and "margin" under the query's best set the floor, "good" and "strong" the words.
+    // SigLIP 2: 2,049 objects, 400 sources. MobileCLIP2: 138 objects only, to measure again when a box holds more.
     //
     // SigLIP 2 B/16-224, fp32 (the only candidate with usable Russian: R@10 EN 0.670, RU 0.602 on the spike's set; dynamic int8 was
     // refused, -8 and -11 points). Its text tower is shrunk (Task 4): the vocabulary table keeps the 117,202 of 256,000 pieces made only

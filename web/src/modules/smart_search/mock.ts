@@ -250,6 +250,17 @@ export function createSmartSearchMock(env: SmartSearchMockEnv): SmartSearchMock 
       words: ['person', 'man', 'red', 'coat', 'yard', 'bag'],
       exampleOnly: true,
     },
+    {
+      id: 'ss-object-7',
+      eventId: 'ss-event-7',
+      label: 'vehicle',
+      camera: 'dune',
+      fromMs: env.now - 8 * HOUR,
+      toMs: env.now - 8 * HOUR + 20_000,
+      attributes: [],
+      words: ['person', 'man', 'woman', 'red', 'jacket', 'coat', 'walking'],
+      exampleOnly: true,
+    },
   ];
   const seedScenes = (): StoredScene[] => [
     {
@@ -376,12 +387,14 @@ export function createSmartSearchMock(env: SmartSearchMockEnv): SmartSearchMock 
     if (source.noVectors === true) {
       return ok({ items: [], notSearched, textNotRead: null, chips: [], similar });
     }
-    // The floor is read before the type filter, so a filter only narrows.
+    // Other labels neither answer nor set the best, unless asked for; the floor is read before the
+    // type filter, so a filter only narrows.
     const scored = objects
       .filter(
         (one) =>
           one.id !== source.id &&
           one.noVectors !== true &&
+          (request.anyLabel === true || one.label === source.label) &&
           on.includes(one.camera) &&
           one.fromMs >= fromMs &&
           one.fromMs <= toMs,
@@ -416,7 +429,7 @@ export function createSmartSearchMock(env: SmartSearchMockEnv): SmartSearchMock 
       if (request.similarTo === '' || request.similarTo.length > OBJECT_ID_MAX) {
         return invalid([{ path: 'similarTo', message: 'Give the id of an object.' }]);
       }
-      if ((request.text ?? '') !== '') {
+      if ((request.text ?? '') !== '' || (request.keep ?? []).length > 0) {
         return invalid([{ path: 'similarTo', message: 'Ask for a description or an example.' }]);
       }
       return searchSimilar(request, request.similarTo);

@@ -51,6 +51,18 @@ public sealed class SmartSearchExampleFloorTests
         Assert.Equal("other", Assert.Single(ranking.Top()).OwnerId);
     }
 
+    [Fact]
+    public void The_sink_passes_only_the_objects_allowed()
+    {
+        var ranking = new VectorRanking(5);
+        var sink = new ExampleSink(ranking, "source", "object", new HashSet<string> { "same" });
+
+        sink.Offer("object", "other", "gate", 0.99f, 0);
+        sink.Offer("object", "same", "gate", 0.9f, 0);
+
+        Assert.Equal("same", Assert.Single(ranking.Top()).OwnerId);
+    }
+
     [Theory]
     [InlineData("""{ "least": 0.8, "margin": 0.05, "good": 0.9, "strong": 0.95 }""", true)]
     [InlineData("""{ "least": 0.8, "margin": 0.05, "good": 0.9 }""", false)]

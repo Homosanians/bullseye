@@ -18,6 +18,7 @@ function withDescribe(value: ModuleSearch, describe: string): ModuleSearch {
   delete rest.keep;
   if (describe === '') return rest;
   delete rest.similar;
+  delete rest.anyLabel;
   return { ...rest, describe };
 }
 
@@ -77,5 +78,5 @@ function Describe({ value, onChange }: SearchFilterProps) {
  * holds them (the filter editor's condition, Task 14). Choosing such a filter ranks its results.
  */
 export const SEARCH_FILTERS: SearchFiltersModule['SEARCH_FILTERS'] = {
-  describes: { Filter: Describe, fields: ['describe', 'keep', 'similar'] },
+  describes: { Filter: Describe, fields: ['describe', 'keep', 'similar', 'anyLabel'] },
 };

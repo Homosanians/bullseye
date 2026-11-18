@@ -190,14 +190,68 @@ public sealed class SmartSearchSimilarTests
         // Under the floor the best of all sets (0.90): a type that leaves only it does not lift it in.
         Track(host, "yard", 33, "vehicle", Near(0, 0.88));
 
-        JsonElement yard = await SearchAsync(host.Client, new { similarTo = source, cameras = Yard });
-        JsonElement hour = await SearchAsync(host.Client, new { similarTo = source, from = At(host, 100), to = At(host, 1) });
-        JsonElement vehicles = await SearchAsync(host.Client, new { similarTo = source, types = Vehicles });
+        JsonElement yard = await SearchAsync(host.Client, new { similarTo = source, anyLabel = true, cameras = Yard });
+        JsonElement hour = await SearchAsync(host.Client, new { similarTo = source, anyLabel = true, from = At(host, 100), to = At(host, 1) });
+        JsonElement vehicles = await SearchAsync(host.Client, new { similarTo = source, anyLabel = true, types = Vehicles });
 
         Assert.Equal([recent, early, vehicle], Ids(yard));
         Assert.Equal([recent, atGate, vehicle], Ids(hour));
         Assert.Equal([vehicle], Ids(vehicles));
     }
+
+    [Fact]
+    public async Task Other_labels_neither_answer_nor_set_the_floor_unless_asked_for()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        string source = Track(host, "gate", 60, Axis(0)).Object;
+        string person = Track(host, "yard", 30, Near(0, 0.91)).Object;
+        string vehicle = Track(host, "yard", 29, "vehicle", Near(0, 0.99));
+
+        JsonElement same = await SearchAsync(host.Client, new { similarTo = source });
+        JsonElement any = await SearchAsync(host.Client, new { similarTo = source, anyLabel = true });
+
+        // At 0.99 the vehicle would put the floor at 0.94, over the person.
+        Assert.Equal([person], Ids(same));
+        Assert.Equal([vehicle], Ids(any));
+    }
+
+    [Fact]
+    public async Task At_most_the_newest_crops_are_compared()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        float[][] crops = [Axis(0), .. Enumerable.Repeat(Axis(1), 9)];
+        string source = Track(host, "gate", 60, crops).Object;
+        Track(host, "yard", 30, Near(0, 0.99));
+        string newest = Track(host, "yard", 29, Near(1, 0.92)).Object;
+
+        Assert.Equal([newest], Ids(await SearchAsync(host.Client, new { similarTo = source })));
+    }
+
+    [Fact]
+    public async Task The_main_streams_crops_are_the_example_when_there_are_any_and_sub_rows_are_compared()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        string source = Track(host, "gate", 60, Axis(0), Axis(1)).Object;
+        MarkSub(host, source, onlyNewest: true);
+        string subOnly = Track(host, "gate", 59, Axis(2)).Object;
+        MarkSub(host, subOnly, onlyNewest: false);
+        string like = Track(host, "yard", 30, Near(0, 0.92)).Object;
+        MarkSub(host, like, onlyNewest: false);
+        Track(host, "yard", 29, Near(1, 0.99));
+        string likeSub = Track(host, "yard", 28, Near(2, 0.93)).Object;
+
+        Assert.Equal([like], Ids(await SearchAsync(host.Client, new { similarTo = source })));
+        Assert.Equal([likeSub], Ids(await SearchAsync(host.Client, new { similarTo = subOnly })));
+    }
+
+    private static void MarkSub(ControlHostFixture host, string owner, bool onlyNewest) =>
+        host.Services.GetRequiredService<LogDatabase>().Write((connection, transaction) =>
+        {
+            Run(connection, transaction, $"""
+                UPDATE embeddings SET stream = 'sub' WHERE owner_id = $owner{(onlyNewest ? " AND created_ms = (SELECT max(created_ms) FROM embeddings WHERE owner_id = $owner)" : string.Empty)};
+                """, ("$owner", owner));
+            return 0;
+        });
 
     private static string Track(ControlHostFixture host, string camera, int minutesAgo, string label, params float[][] crops) =>
         Track(host, camera, At(host, minutesAgo), label, Version, Model, crops).Object;
@@ -311,9 +365,11 @@ public sealed class SmartSearchSimilarTests
         string source = Track(host, "gate", 60, Axis(0)).Object;
 
         using HttpResponseMessage both = await host.Client.PostAsJsonAsync(Route, new { similarTo = source, text = "a person" });
+        using HttpResponseMessage kept = await host.Client.PostAsJsonAsync(Route, new { similarTo = source, keep = Yard });
         using HttpResponseMessage tooLong = await host.Client.PostAsJsonAsync(Route, new { similarTo = new string('a', 65) });
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, both.StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, kept.StatusCode);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, tooLong.StatusCode);
     }
 }

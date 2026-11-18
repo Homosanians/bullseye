@@ -2,9 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
 import type { SmartSearchAttribute } from '../../api/types';
-import { ActionLinks } from '../../components/ActionLinks';
 import { KeyValueList } from '../../components/SidePanel';
-import { eventsHref, LIST_AS_IS } from '../../screens/events/eventsAddress';
 import type { ReadProps, ReadsModule } from '../searchFilters';
 import manifest from './manifest.json';
 import { attributeName, capital, strengthWord, valueName } from './words';
@@ -20,9 +18,8 @@ const FROM_THE_PATH = 'box_path';
  * What Smart search read of the event's object, in the event's details (its results
  * are on the object's own event, never a card of their own; design-system/patterns/events.md › One
  * event per track): each attribute's surest value at the camera's bar, with how sure in a word. It
- * is read from the object, so a track described before then says it too. Under it, "Find similar"
- * while the object has a vector of the model in use. Nothing elsewhere, for a track it does not
- * describe, or while it is asked.
+ * is read from the object, so a track described before then says it too. Nothing elsewhere, for a
+ * track it does not describe, or while it is asked.
  */
 function DescriptionOfObject({ objectId, label, place }: ReadProps) {
   const { t, i18n } = useTranslation('smart_search');
@@ -31,7 +28,6 @@ function DescriptionOfObject({ objectId, label, place }: ReadProps) {
   const [read, setRead] = useState<{
     objectId: string;
     attributes: readonly SmartSearchAttribute[];
-    canFindSimilar: boolean;
   } | null>(null);
 
   useEffect(() => {
@@ -39,13 +35,7 @@ function DescriptionOfObject({ objectId, label, place }: ReadProps) {
     let live = true;
     api.getSmartSearchObject(objectId).then(
       (answer) => {
-        if (live) {
-          setRead({
-            objectId,
-            attributes: answer.attributes,
-            canFindSimilar: answer.canFindSimilar === true,
-          });
-        }
+        if (live) setRead({ objectId, attributes: answer.attributes });
       },
       () => {
         if (live) setRead(null);
@@ -65,35 +55,26 @@ function DescriptionOfObject({ objectId, label, place }: ReadProps) {
       shown.set(attribute.attribute, attribute);
     }
   }
-  if (shown.size === 0 && !read.canFindSimilar) return null;
+  if (shown.size === 0) return null;
 
   return (
     <div className={styles.detailsRead} data-testid="module-read">
-      {shown.size > 0 && (
-        <KeyValueList
-          items={[...shown.values()].map(({ attribute, value, word, model }) => {
-            const said = capital(
-              valueName(t, attribute, value) ?? value.replaceAll('_', ' '),
-              i18n.language,
-            );
-            return {
-              key: attribute,
-              label: attributeName(t, attribute) ?? attribute.replaceAll('_', ' '),
-              value:
-                word === null || model === FROM_THE_PATH
-                  ? said
-                  : t('read.value', { value: said, word: strengthWord(t, word) }),
-            };
-          })}
-        />
-      )}
-      {read.canFindSimilar && (
-        <ActionLinks className={styles.detailsAction}>
-          <a href={eventsHref('detections', { ...LIST_AS_IS, similar: objectId })}>
-            {t('similar.action')}
-          </a>
-        </ActionLinks>
-      )}
+      <KeyValueList
+        items={[...shown.values()].map(({ attribute, value, word, model }) => {
+          const said = capital(
+            valueName(t, attribute, value) ?? value.replaceAll('_', ' '),
+            i18n.language,
+          );
+          return {
+            key: attribute,
+            label: attributeName(t, attribute) ?? attribute.replaceAll('_', ' '),
+            value:
+              word === null || model === FROM_THE_PATH
+                ? said
+                : t('read.value', { value: said, word: strengthWord(t, word) }),
+          };
+        })}
+      />
     </div>
   );
 }

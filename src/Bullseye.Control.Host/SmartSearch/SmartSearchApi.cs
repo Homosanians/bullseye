@@ -19,7 +19,8 @@ namespace Bullseye.Control.Host.SmartSearch;
 /// <summary>
 /// The ranked search's question (1g D15): a saved filter, or the query words of <c>search/events</c> (cameras, types), plus the sentence and
 /// the time. <paramref name="Keep"/> are phrases the user took back from the answer's chips (D16): they stay in the sentence.
-/// <paramref name="SimilarTo"/> is an object to find others like, in place of a sentence (add-only).
+/// <paramref name="SimilarTo"/> is an object to find others like, in place of a sentence, among objects of its label unless
+/// <paramref name="AnyLabel"/> (add-only).
 /// </summary>
 public sealed record SmartSearchRequest(
     string? Filter,
@@ -30,7 +31,8 @@ public sealed record SmartSearchRequest(
     IReadOnlyList<string>? Types,
     int? Limit,
     IReadOnlyList<string>? Keep,
-    string? SimilarTo = null);
+    string? SimilarTo = null,
+    bool? AnyLabel = null);
 
 /// <summary>Why an item ranks where it does: an attribute's value (<c>&lt;attribute&gt;:&lt;value&gt;</c>) or the sentence, its score and its word.</summary>
 public sealed record SmartSearchReasonModel(string Kind, string Label, double Score, string Word);
@@ -476,7 +478,7 @@ public static partial class SmartSearchApi
         string? notRead = null;
         if (example is not null)
         {
-            items = to < from ? [] : search.Similar(example, limit);
+            items = to < from ? [] : search.Similar(example, limit, request.AnyLabel == true);
             notSearched.AddRange(NotDescribedSpans(services, module, example.Comparison, scope, from, to));
         }
         else if (text.Length == 0)

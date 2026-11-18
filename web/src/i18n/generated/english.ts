@@ -1329,8 +1329,12 @@ export const english = {
       chips: 'Searching by example',
       chip: 'Similar to {what}, {camera}, {when}',
       chipGone: 'Similar to an event no longer available',
+      chipUnread: 'Similar to this event',
+      anyLabel: 'All kinds',
       object: 'Object',
       gone: 'This event is no longer available, so nothing can be compared with it.',
+      filterGone:
+        'The saved filter chosen is no longer available. Choose another to see similar events.',
       notComparable:
         '{why, select, no_vectors {This event has not been described by the current model yet, so nothing can be compared with it.} other_model {This event was described by a model no longer in use. Describe its footage again to compare it.} other {Similar events cannot be found with the current model.}}',
       none: 'Nothing similar found',

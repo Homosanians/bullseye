@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiError } from '../../api/client';
 import { useApi } from '../../api/context';
+import type { ApiClient } from '../../api/client';
 import type { SmartSearchAnswer, SmartSearchChip, SmartSearchRequest } from '../../api/types';
 import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
@@ -33,7 +34,27 @@ const NOT_SEARCHED_SHOWN = 5;
 type Read =
   | { key: string; state: 'loading' }
   | { key: string; state: 'ready'; answer: SmartSearchAnswer }
-  | { key: string; state: 'failed'; error: unknown };
+  | { key: string; state: 'failed'; error: unknown; gone: Gone };
+
+/** What a search by an example found missing: its object, its saved filter, or neither. */
+type Gone = 'object' | 'filter' | null;
+
+/**
+ * A 404 of a search by an example is its object's or its saved filter's: with no filter asked it is
+ * the object's, and otherwise the object is asked after.
+ */
+async function goneOf(api: ApiClient, asked: SmartSearchRequest, error: unknown): Promise<Gone> {
+  if (asked.similarTo === undefined || !(error instanceof ApiError) || error.status !== 404) {
+    return null;
+  }
+  if (asked.filter === undefined) return 'object';
+  try {
+    await api.getSmartSearchObject(asked.similarTo);
+    return 'filter';
+  } catch {
+    return 'object';
+  }
+}
 
 /**
  * Search's ranked results (1g Task 13, D15): a sentence, or a saved filter's attributes, asked of
@@ -61,7 +82,7 @@ export function RankedResults({
     () => ({
       // An object searched by takes the sentence's place: the box takes one or the other.
       ...(similarTo !== ''
-        ? { similarTo }
+        ? { similarTo, ...(search.anyLabel === true ? { anyLabel: true } : {}) }
         : {
             ...((search.describe ?? '') === '' ? {} : { text: search.describe }),
             ...((search.keep ?? []).length === 0 ? {} : { keep: [...(search.keep ?? [])] }),
@@ -73,19 +94,22 @@ export function RankedResults({
       ...(query.filter === undefined ? {} : { filter: query.filter }),
       limit: LIMIT,
     }),
-    [search.describe, search.keep, similarTo, query],
+    [search.describe, search.keep, similarTo, search.anyLabel, query],
   );
   const key = JSON.stringify(request);
   const [attempt, setAttempt] = useState(0);
   const [read, setRead] = useState<Read>({ key, state: 'loading' });
   useEffect(() => {
     let live = true;
-    api.smartSearch(JSON.parse(key) as SmartSearchRequest).then(
+    const asked = JSON.parse(key) as SmartSearchRequest;
+    api.smartSearch(asked).then(
       (answer) => {
         if (live) setRead({ key, state: 'ready', answer });
       },
       (error: unknown) => {
-        if (live) setRead({ key, state: 'failed', error });
+        void goneOf(api, asked, error).then((gone) => {
+          if (live) setRead({ key, state: 'failed', error, gone });
+        });
       },
     );
     return () => {
@@ -124,22 +148,29 @@ export function RankedResults({
   const stopSimilar = () => {
     const rest = { ...search };
     delete rest.similar;
+    delete rest.anyLabel;
     onSearchChange(rest);
   };
+  const setAnyLabel = (next: boolean) => {
+    const rest = { ...search };
+    delete rest.anyLabel;
+    onSearchChange(next ? { ...rest, anyLabel: true } : rest);
+  };
 
-  // The object searched by is gone, or on a camera the user may not see: the box says the same of both.
-  if (
-    similarTo !== '' &&
-    read.state === 'failed' &&
-    read.key === key &&
-    read.error instanceof ApiError &&
-    read.error.status === 404
-  ) {
+  // The object searched by is gone or hidden (the box says the same of both), or the saved filter is.
+  if (read.state === 'failed' && read.key === key && read.gone !== null) {
     return (
       <div className={styles.ranked}>
-        <SimilarChip source={null} cameraName={cameraName} onRemove={stopSimilar} />
+        <SimilarChip
+          source={null}
+          gone={read.gone === 'object'}
+          cameraName={cameraName}
+          onRemove={stopSimilar}
+        />
         <div role="status">
-          <Callout tone="warning">{t('similar.gone')}</Callout>
+          <Callout tone="warning">
+            {read.gone === 'object' ? t('similar.gone') : t('similar.filterGone')}
+          </Callout>
         </div>
       </div>
     );
@@ -194,7 +225,13 @@ export function RankedResults({
   return (
     <div className={styles.ranked}>
       {similar !== null && (
-        <SimilarChip source={similar} cameraName={cameraName} onRemove={stopSimilar} />
+        <SimilarChip
+          source={similar}
+          cameraName={cameraName}
+          onRemove={stopSimilar}
+          anyLabel={search.anyLabel === true}
+          onAnyLabel={setAnyLabel}
+        />
       )}
       {chips.length > 0 && (
         <ul className={styles.rankedChips} aria-label={t('search.chips')}>

@@ -22169,6 +22169,12 @@
                       "null",
                       "string"
                     ]
+                  },
+                  "anyLabel": {
+                    "type": [
+                      "null",
+                      "boolean"
+                    ]
                   }
                 }
               }

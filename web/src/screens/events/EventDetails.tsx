@@ -1,6 +1,6 @@
 import type { EventHit } from '../../api/types';
 import { KeyValueList } from '../../components/SidePanel';
-import { HitRead, useModuleOwns } from '../../modules/ModuleSearchFilters';
+import { HitActions, HitRead, useModuleOwns } from '../../modules/ModuleSearchFilters';
 import { formatClock, formatDateWords } from '../../time/boxTime';
 import type { ZoneClock } from '../zoneClock';
 import { durationWords, kindTag, kindWords } from '../search/searchWords';
@@ -74,11 +74,21 @@ export function EventDetails({
   // What a module read of the event's object (a plate, and an administrator's Add to list): the
   // phone's sheet too, where the rest is already said.
   const read = <HitRead hit={hit} cameraName={event.cameraId ?? ''} place="details" />;
-  if (!full) return read;
+  // What a module lets the user do with the object: apart from what it read.
+  const actions = <HitActions hit={hit} className={styles.eventsDetailsActions} />;
+  if (!full) {
+    return (
+      <>
+        {read}
+        {actions}
+      </>
+    );
+  }
   return (
     <div className={styles.eventsDetails}>
       <KeyValueList items={items} />
       {read}
+      {actions}
     </div>
   );
 }

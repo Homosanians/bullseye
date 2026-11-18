@@ -63,6 +63,8 @@ export interface EventSearchState {
    * sentence: an address with both is this search. Kept and asked like the sentence.
    */
   similar?: string;
+  /** With `similar`: also objects of other labels than its own (`anyLabel=1`). */
+  anyLabel?: boolean;
 }
 
 /** The modules' part of a search: none asks nothing. */
@@ -83,6 +85,7 @@ export function withoutModules(state: EventSearchState): EventSearchState {
   delete rest.describe;
   delete rest.keep;
   delete rest.similar;
+  delete rest.anyLabel;
   return rest;
 }
 
@@ -107,6 +110,7 @@ export function moduleSearchOf(state: EventSearchState): ModuleSearch {
     ...(state.describe === undefined ? {} : { describe: state.describe }),
     ...(state.keep === undefined ? {} : { keep: state.keep }),
     ...(state.similar === undefined ? {} : { similar: state.similar }),
+    ...(state.anyLabel === true ? { anyLabel: true } : {}),
   };
 }
 
@@ -123,6 +127,9 @@ export function withModuleSearch(state: EventSearchState, next: ModuleSearch): E
       ? {}
       : { keep: [...next.keep] }),
     ...(next.similar === undefined || next.similar === '' ? {} : { similar: next.similar }),
+    ...(next.anyLabel === true && next.similar !== undefined && next.similar !== ''
+      ? { anyLabel: true }
+      : {}),
   };
 }
 
@@ -217,7 +224,10 @@ export function conditionsOf(
   const lists = unique(params.getAll('list'));
   if (lists.length > 0) events.lists = lists;
   const similar = params.get('similar')?.trim() ?? '';
-  if (similar !== '' && similar.length <= OBJECT_ID_MAX) events.similar = similar;
+  if (similar !== '' && similar.length <= OBJECT_ID_MAX) {
+    events.similar = similar;
+    if (params.get('anyLabel') === '1') events.anyLabel = true;
+  }
   const describe = events.similar === undefined ? (params.get('describe')?.trim() ?? '') : '';
   if (describe !== '') {
     events.describe = describe;
@@ -280,7 +290,10 @@ export function writeConditions(
     query.set('describe', events.describe);
     for (const phrase of events.keep ?? []) query.append('keep', phrase);
   }
-  if (events.similar !== undefined && events.similar !== '') query.set('similar', events.similar);
+  if (events.similar !== undefined && events.similar !== '') {
+    query.set('similar', events.similar);
+    if (events.anyLabel === true) query.set('anyLabel', '1');
+  }
 }
 
 /** The instants a preset means now, in `zone`: today and yesterday are days of the box. */
