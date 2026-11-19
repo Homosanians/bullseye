@@ -51,7 +51,7 @@ import { caption, choiceText, current } from './fields';
 import type { SettingsScope } from './useSettingsScope';
 import styles from './modelLibrary.module.css';
 
-/** How often the library is read while a download runs, and while none does. */
+/** How often the library is read while a download runs (or a chosen model waits to load), and otherwise. */
 export const MODEL_LIBRARY_FAST_MS = 1000;
 export const MODEL_LIBRARY_POLL_MS = 5000;
 
@@ -282,19 +282,23 @@ export function useModelLibrary() {
       },
     );
   }, [api]);
-  const downloading = library?.models.some((model) => model.state === 'downloading') === true;
+  // A download, or a model chosen that the AI host has not loaded yet (a switch takes a moment): read
+  // every second, so In use moves as soon as the AI host runs it.
+  const waiting =
+    library?.models.some((model) => model.state === 'downloading' || model.notLoadedByAiHost) ===
+    true;
   useEffect(() => {
     refresh();
     const timer = setInterval(
       () => {
         if (document.visibilityState !== 'hidden') refresh();
       },
-      downloading ? MODEL_LIBRARY_FAST_MS : MODEL_LIBRARY_POLL_MS,
+      waiting ? MODEL_LIBRARY_FAST_MS : MODEL_LIBRARY_POLL_MS,
     );
     return () => {
       clearInterval(timer);
     };
-  }, [refresh, downloading]);
+  }, [refresh, waiting]);
   return { library, failure, refresh };
 }
 
