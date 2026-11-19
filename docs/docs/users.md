@@ -147,6 +147,26 @@ The actions in a user's panel:
 - **Disable / Enable:** a disabled user cannot sign in until enabled again.
 - **Delete:** removes the user. This cannot be undone.
 
+## How long a sign-in lasts
+
+Under **Settings › System › Sign-in** (admins, for the whole box):
+
+| Setting | Default | Range |
+| --- | --- | --- |
+| **Sign out after inactivity** (`sessions.idle_limit`) | 30 days | 1 hour to 365 days |
+| **Longest session** (`sessions.longest`) | 90 days | 1 hour to 365 days |
+
+A device not used for the time of inactivity has to sign in again; every use starts that time
+again. However much it is used, it has to sign in again the longest session after it signed in.
+The time of inactivity is at most the longest session. A change applies to devices already signed
+in, at their next request. A user has at most 16 sessions: a 17th sign-in ends the one used longest ago.
+
+The app on a phone that has just woken, or is not on the network yet, keeps you signed in and asks
+the box again when it can; only the box saying you are signed out shows the sign-in form. Each
+request that came without a live session is logged at Information with the reason (no cookie,
+unknown session, idle, past the longest session, user not active) and counted in
+`bullseye.control.sessions.refused`.
+
 ## The last admin
 
 **There must always be at least one active admin.** The server refuses to delete, disable or

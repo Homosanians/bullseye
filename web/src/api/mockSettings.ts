@@ -850,6 +850,24 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     check: logDays(7),
   },
   {
+    path: 'sessions.idle_limit',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['sessions.idle_limit'] ?? null,
+    unit: 'seconds',
+    description:
+      'Sign out after inactivity: a session not used for this long ends; every use starts it again. 1 hour to 365 days, at most the longest session.',
+    check: seconds(3600, 31_536_000),
+  },
+  {
+    path: 'sessions.longest',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['sessions.longest'] ?? null,
+    unit: 'seconds',
+    description:
+      'Longest session: a session ends this long after the sign-in, however much it is used. 1 hour to 365 days, at least the time of inactivity.',
+    check: seconds(3600, 31_536_000),
+  },
+  {
     path: 'clock.sync',
     levels: BOTH,
     fallback: SETTING_DEFAULTS['clock.sync'] ?? null,

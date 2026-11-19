@@ -10,20 +10,39 @@ export const DURATION_UNITS = [
   { value: 'h', label: 'hours', seconds: 3600 },
 ] as const;
 
-export type DurationUnit = (typeof DURATION_UNITS)[number];
+/**
+ * The units a length counted in days is typed in (how long a session lasts): hours and days. A
+ * setting opts in (`DurationSetting` `units`); every other length keeps sec, min and hours.
+ */
+export const LONG_DURATION_UNITS = [
+  { value: 'h', label: 'hours', seconds: 3600 },
+  { value: 'd', label: 'days', seconds: 86_400 },
+] as const;
 
-/** The largest unit that shows a number of seconds whole: 600 is 10 min, 90 stays 90 sec. */
-export function durationUnitOf(seconds: number): DurationUnit {
-  for (let index = DURATION_UNITS.length - 1; index > 0; index--) {
-    const unit = DURATION_UNITS[index];
-    if (unit && seconds >= unit.seconds && seconds % unit.seconds === 0) return unit;
-  }
-  return DURATION_UNITS[0];
+export interface DurationUnit {
+  readonly value: string;
+  readonly label: string;
+  readonly seconds: number;
 }
 
-/** Seconds in words, in their largest whole unit: "10 min", "90 sec", "2 hours". */
-export function formatDuration(seconds: number): string {
-  const unit = durationUnitOf(seconds);
+/** A field's units, smallest first. */
+export type DurationUnits = readonly [DurationUnit, ...DurationUnit[]];
+
+/** The largest unit that shows a number of seconds whole: 600 is 10 min, 90 stays 90 sec. */
+export function durationUnitOf(
+  seconds: number,
+  units: DurationUnits = DURATION_UNITS,
+): DurationUnit {
+  for (let index = units.length - 1; index > 0; index--) {
+    const unit = units[index];
+    if (unit && seconds >= unit.seconds && seconds % unit.seconds === 0) return unit;
+  }
+  return units[0];
+}
+
+/** Seconds in words, in their largest whole unit: "10 min", "90 sec", "2 hours", "30 days". */
+export function formatDuration(seconds: number, units: DurationUnits = DURATION_UNITS): string {
+  const unit = durationUnitOf(seconds, units);
   return `${String(seconds / unit.seconds)} ${unit.label}`;
 }
 
@@ -41,6 +60,8 @@ export interface DurationFieldProps {
   invalid?: boolean;
   /** The label is read out only: a settings row's label names the field. */
   hideLabel?: boolean;
+  /** The units offered, smallest first: sec, min and hours unless the length is counted in days. */
+  units?: DurationUnits;
 }
 
 /**
@@ -58,9 +79,10 @@ export function DurationField({
   disabled,
   invalid,
   hideLabel = false,
+  units = DURATION_UNITS,
 }: DurationFieldProps) {
   const [unit, setUnit] = useState<DurationUnit>(() =>
-    seconds === null || seconds === 0 ? DURATION_UNITS[1] : durationUnitOf(seconds),
+    seconds === null || seconds === 0 ? (units[1] ?? units[0]) : durationUnitOf(seconds, units),
   );
   const [text, setText] = useState(seconds === null ? '' : String(seconds / unit.seconds));
   const set = (nextText: string, nextUnit: DurationUnit) => {
@@ -93,10 +115,10 @@ export function DurationField({
       <Select
         label={`${label} unit`}
         hideLabel
-        options={DURATION_UNITS}
+        options={units}
         value={unit.value}
         onChange={(event) => {
-          const next = DURATION_UNITS.find((one) => one.value === event.target.value);
+          const next = units.find((one) => one.value === event.target.value);
           if (next) set(text, next);
         }}
       />

@@ -34,6 +34,7 @@ import {
   LiveViewCard,
   GeneralPrivacyCard,
   LogsCard,
+  SessionLimitsCard,
   EventTypesCard,
   RecordingAdvancedCard,
   RecordingMainCard,
@@ -247,6 +248,8 @@ export function CardView({
       return <PublicAddressCard scope={scope} />;
     case 'system.logs':
       return <LogsCard scope={scope} />;
+    case 'system.sessions':
+      return <SessionLimitsCard scope={scope} />;
   }
 }
 

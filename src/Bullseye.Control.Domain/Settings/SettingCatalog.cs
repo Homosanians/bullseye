@@ -82,6 +82,8 @@ public static class SettingPaths
     public const string PublicUrl = "network.public_url";
     public const string LogsAuditDays = "logs.audit_days";
     public const string LogsEventDays = "logs.event_days";
+    public const string SessionIdleLimit = "sessions.idle_limit";
+    public const string SessionLongest = "sessions.longest";
     public const string ClockSync = "clock.sync";
     public const string ClockNtpServer = "clock.ntp_server";
     public const string TimeZone = "time.zone";
@@ -363,6 +365,12 @@ public static class SettingCatalog
     public static SettingInfo LogsEventDays { get; } = new(
         SettingPaths.LogsEventDays, GlobalOnly, "days", "How long the event log keeps events.");
 
+    public static SettingInfo SessionIdleLimit { get; } = new(
+        SettingPaths.SessionIdleLimit, GlobalOnly, "seconds", "Sign out after inactivity: a session not used for this long ends; every use starts it again. 1 hour to 365 days, at most the longest session.");
+
+    public static SettingInfo SessionLongest { get; } = new(
+        SettingPaths.SessionLongest, GlobalOnly, "seconds", "Longest session: a session ends this long after the sign-in, however much it is used. 1 hour to 365 days, at least the time of inactivity.");
+
     public static SettingInfo ClockSync { get; } = new(
         SettingPaths.ClockSync, GlobalAndCamera, "choice", "How the server keeps a camera's clock right: set it from the server, point it at an NTP server, or leave it alone.");
 
@@ -625,6 +633,8 @@ public static class SettingCatalog
         PublicUrl,
         LogsAuditDays,
         LogsEventDays,
+        SessionIdleLimit,
+        SessionLongest,
         ClockSync,
         ClockNtpServer,
         TimeZone,

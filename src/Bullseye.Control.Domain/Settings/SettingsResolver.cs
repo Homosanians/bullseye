@@ -113,6 +113,8 @@ public static class SettingsResolver
             PublicUrl = PublicUrlOf(pass.Reference(SettingCatalog.PublicUrl, layer => layer.PublicUrl, null)) ?? defaults.PublicUrl,
             LogsAuditDays = pass.Value(SettingCatalog.LogsAuditDays, layer => layer.LogsAuditDays, defaults.LogsAuditDays),
             LogsEventDays = pass.Value(SettingCatalog.LogsEventDays, layer => layer.LogsEventDays, defaults.LogsEventDays),
+            SessionIdleLimit = pass.Value(SettingCatalog.SessionIdleLimit, layer => layer.SessionIdleLimit, defaults.SessionIdleLimit),
+            SessionLongest = pass.Value(SettingCatalog.SessionLongest, layer => layer.SessionLongest, defaults.SessionLongest),
             ClockSync = pass.Value(SettingCatalog.ClockSync, layer => layer.ClockSync, defaults.ClockSync),
             ClockNtpServer = pass.Reference(SettingCatalog.ClockNtpServer, layer => layer.ClockNtpServer, defaults.ClockNtpServer),
             TimeZone = SettingTimeZones.Find(pass.Reference(SettingCatalog.TimeZone, layer => layer.TimeZone, null)) ?? defaults.TimeZone,

@@ -70,6 +70,36 @@ test('the system page shows how long the event and audit logs keep their entries
   expect(within(form).queryByText(/this camera/i)).not.toBeInTheDocument();
 });
 
+test('the system page says how long a sign-in lasts, in days, and saves it in seconds', async () => {
+  const user = userEvent.setup();
+  const { patches } = renderSystem();
+  const form = await systemForm();
+  const idle = within(form).getByRole('spinbutton', { name: 'Sign out after inactivity' });
+  const longest = within(form).getByRole('spinbutton', { name: 'Longest session' });
+  expect(idle).toHaveValue(30);
+  expect(longest).toHaveValue(90);
+  const unit = within(form).getByRole('combobox', { name: 'Sign out after inactivity unit' });
+  expect(unit).toHaveTextContent('days');
+  expect(longest).toHaveAttribute('max', '365');
+  expect(tipOf(form, 'Sign out after inactivity')).toContain('Every use starts the time again');
+  expect(tipOf(form, 'Longest session')).toContain('however much it is used');
+
+  await user.click(unit);
+  expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+    'hours',
+    'days',
+  ]);
+  await user.click(screen.getByRole('option', { name: 'hours' }));
+  await user.clear(idle);
+  await user.type(idle, '12');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  });
+  expect(patches.at(-1)).toContain('"sessions.idle_limit":43200');
+  expect(idle).toHaveValue(12);
+});
+
 test('a changed log retention is saved, refused below the server’s minimum, and reset to the default', async () => {
   const user = userEvent.setup();
   const { patches } = renderSystem();

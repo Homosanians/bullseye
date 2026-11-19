@@ -102,6 +102,8 @@ public static class SettingsCodec
         new Reference<string>(SettingPaths.PublicUrl, layer => layer.PublicUrl, (layer, value) => layer with { PublicUrl = value }, Kinds.PublicUrl, settings => settings.PublicUrl is null ? null : PublicUrlText(settings.PublicUrl)),
         new Plain<int>(SettingPaths.LogsAuditDays, layer => layer.LogsAuditDays, (layer, value) => layer with { LogsAuditDays = value }, Kinds.Int, settings => settings.LogsAuditDays),
         new Plain<int>(SettingPaths.LogsEventDays, layer => layer.LogsEventDays, (layer, value) => layer with { LogsEventDays = value }, Kinds.Int, settings => settings.LogsEventDays),
+        new Plain<TimeSpan>(SettingPaths.SessionIdleLimit, layer => layer.SessionIdleLimit, (layer, value) => layer with { SessionIdleLimit = value }, Kinds.Seconds, settings => settings.SessionIdleLimit),
+        new Plain<TimeSpan>(SettingPaths.SessionLongest, layer => layer.SessionLongest, (layer, value) => layer with { SessionLongest = value }, Kinds.Seconds, settings => settings.SessionLongest),
         new Plain<ClockSyncMode>(SettingPaths.ClockSync, layer => layer.ClockSync, (layer, value) => layer with { ClockSync = value }, Kinds.ClockSync, settings => settings.ClockSync),
         new Reference<string>(SettingPaths.ClockNtpServer, layer => layer.ClockNtpServer, (layer, value) => layer with { ClockNtpServer = value }, Kinds.Text, settings => settings.ClockNtpServer),
         new Reference<string>(SettingPaths.TimeZone, layer => layer.TimeZone, (layer, value) => layer with { TimeZone = value }, Kinds.Text, settings => SettingTimeZones.NameOf(settings.TimeZone)),

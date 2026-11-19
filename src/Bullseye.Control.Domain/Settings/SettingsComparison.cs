@@ -112,6 +112,8 @@ public static class SettingsComparison
         Live(SettingPaths.PublicUrl, before.PublicUrl == after.PublicUrl);
         Live(SettingPaths.LogsAuditDays, before.LogsAuditDays == after.LogsAuditDays);
         Live(SettingPaths.LogsEventDays, before.LogsEventDays == after.LogsEventDays);
+        Live(SettingPaths.SessionIdleLimit, before.SessionIdleLimit == after.SessionIdleLimit);
+        Live(SettingPaths.SessionLongest, before.SessionLongest == after.SessionLongest);
         Live(SettingPaths.ClockSync, before.ClockSync == after.ClockSync);
         Live(SettingPaths.ClockNtpServer, string.Equals(before.ClockNtpServer, after.ClockNtpServer, StringComparison.Ordinal));
         Live(SettingPaths.TimeZone, string.Equals(before.TimeZone.Id, after.TimeZone.Id, StringComparison.Ordinal));

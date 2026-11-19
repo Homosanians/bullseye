@@ -388,6 +388,123 @@ public sealed class AccountStoreTests : IDisposable
     }
 
     [Fact]
+    public void A_look_up_says_why_a_session_is_refused()
+    {
+        UserRecord admin = _accounts.CreateFirstAdmin("Admin", "sim-admin-1")!;
+
+        Assert.Equal(SessionRefusal.UnknownToken, _accounts.LookUpSession(null).Refusal);
+        Assert.Equal(SessionRefusal.UnknownToken, _accounts.LookUpSession("not a token of ours").Refusal);
+        Assert.Equal(SessionRefusal.UnknownToken, _accounts.LookUpSession(new string('a', 43)).Refusal);
+
+        string idle = _accounts.OpenSession(admin.Id);
+        _time.Advance(TimeSpan.FromDays(31));
+        SessionLookup idled = _accounts.LookUpSession(idle);
+        Assert.Equal((SessionRefusal.Idle, admin.Id, (UserRecord?)null), (idled.Refusal, idled.UserId, idled.User));
+        Assert.Equal(TimeSpan.FromDays(31), idled.IdleFor);
+
+        string good = _accounts.OpenSession(admin.Id);
+        SessionLookup found = _accounts.LookUpSession(good);
+        Assert.Equal((SessionRefusal.None, admin), (found.Refusal, found.User));
+        for (int week = 0; week < 12; week++)
+        {
+            _time.Advance(TimeSpan.FromDays(7));
+            Assert.Equal(SessionRefusal.None, _accounts.LookUpSession(good).Refusal);
+        }
+
+        _time.Advance(TimeSpan.FromDays(6));
+        SessionLookup old = _accounts.LookUpSession(good);
+        Assert.Equal(SessionRefusal.Lifetime, old.Refusal);
+        Assert.Equal(TimeSpan.FromDays(90), old.Age);
+
+        string ahead = _accounts.OpenSession(admin.Id);
+        long later = _time.GetUtcNow().ToUnixTimeMilliseconds();
+        Run("UPDATE sessions SET created_ms = $at, last_seen_ms = $at WHERE created_ms = $now;", ("$at", later + (long)TimeSpan.FromDays(365).TotalMilliseconds), ("$now", later));
+        Assert.Equal(SessionRefusal.ClockAhead, _accounts.LookUpSession(ahead).Refusal);
+
+        string kept = _accounts.OpenSession(admin.Id);
+        Run("UPDATE users SET status = 'disabled';");
+        SessionLookup inactive = _accounts.LookUpSession(kept);
+        Assert.Equal((SessionRefusal.UserNotActive, admin.Id), (inactive.Refusal, inactive.UserId));
+    }
+
+    [Fact]
+    public void A_refusal_is_counted_by_its_reason()
+    {
+        _accounts.CountRefusal(SessionRefusal.NoCookie);
+        _accounts.CountRefusal(SessionRefusal.Idle);
+        _accounts.CountRefusal(SessionRefusal.Idle);
+        _accounts.CountRefusal(SessionRefusal.None);
+
+        Assert.Equal(1, _measured.Sum("bullseye.control.sessions.refused", "reason", "no_cookie"));
+        Assert.Equal(2, _measured.Sum("bullseye.control.sessions.refused", "reason", "idle"));
+        Assert.Equal(3, _measured.Sum("bullseye.control.sessions.refused"));
+    }
+
+    [Fact]
+    public void Checking_a_session_counts_no_refusal_and_only_the_request_path_does()
+    {
+        UserRecord admin = _accounts.CreateFirstAdmin("Admin", "sim-admin-1")!;
+        string token = _accounts.OpenSession(admin.Id);
+        _time.Advance(TimeSpan.FromDays(31));
+
+        Assert.Null(_accounts.FindSession(token, touch: false));
+        Assert.Equal(SessionRefusal.Idle, _accounts.LookUpSession(token).Refusal);
+        Assert.Equal(0, _measured.Sum("bullseye.control.sessions.refused"));
+    }
+
+    [Fact]
+    public void The_limits_come_from_the_settings_and_apply_to_open_sessions_at_the_next_request()
+    {
+        var limits = new SessionLimits(AccountStore.SessionIdleLimit, AccountStore.SessionLifetime);
+        var accounts = new AccountStore(_database, _time, _meter, Cheap, limits: () => limits);
+        UserRecord admin = accounts.CreateFirstAdmin("Admin", "sim-admin-1")!;
+        string token = accounts.OpenSession(admin.Id);
+
+        _time.Advance(TimeSpan.FromHours(2));
+        Assert.NotNull(accounts.FindSession(token));
+
+        // Sign out after an hour of inactivity: the session last used two hours ago is out at once.
+        _time.Advance(TimeSpan.FromHours(2));
+        limits = new SessionLimits(TimeSpan.FromHours(1), AccountStore.SessionLifetime);
+        Assert.Equal(SessionRefusal.Idle, accounts.LookUpSession(token).Refusal);
+
+        // Longer limits let a session live past the built-in ones.
+        limits = new SessionLimits(TimeSpan.FromDays(200), TimeSpan.FromDays(365));
+        Assert.NotNull(accounts.FindSession(token));
+        for (int month = 0; month < 6; month++)
+        {
+            _time.Advance(TimeSpan.FromDays(31));
+            Assert.NotNull(accounts.FindSession(token));
+        }
+
+        Assert.Equal(limits, accounts.Limits);
+    }
+
+    [Fact]
+    public void The_sweep_ends_sessions_by_the_limits_of_the_settings()
+    {
+        var limits = SessionLimits.Default;
+        var accounts = new AccountStore(_database, _time, _meter, Cheap, limits: () => limits);
+        UserRecord admin = accounts.CreateFirstAdmin("Admin", "sim-admin-1")!;
+        accounts.OpenSession(admin.Id);
+        _time.Advance(TimeSpan.FromHours(2));
+
+        accounts.OpenSession(admin.Id);
+        Assert.Equal(2, Sessions());
+
+        limits = new SessionLimits(TimeSpan.FromHours(1), TimeSpan.FromDays(90));
+        accounts.OpenSession(admin.Id);
+        Assert.Equal(2, Sessions());
+    }
+
+    [Fact]
+    public void Without_settings_the_limits_are_thirty_days_idle_and_ninety_days_in_all()
+    {
+        Assert.Equal(new SessionLimits(TimeSpan.FromDays(30), TimeSpan.FromDays(90)), SessionLimits.Default);
+        Assert.Equal(SessionLimits.Default, _accounts.Limits);
+    }
+
+    [Fact]
     public void A_sign_in_makes_the_browser_a_known_one_and_signing_out_keeps_it_so()
     {
         UserRecord admin = _accounts.CreateFirstAdmin("Admin", "sim-admin-1")!;

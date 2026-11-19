@@ -124,7 +124,7 @@ public sealed class SessionTokens
 /// <para>
 /// A session is a random 256-bit token, given to the browser once and stored here only as its
 /// SHA-256, so a copy of the database signs nobody in. It ends when it is closed, when it was not
-/// used for <see cref="SessionIdleLimit"/>, <see cref="SessionLifetime"/> after it was opened
+/// used for the idle limit, the longest session's time after it was opened (<see cref="Limits"/>, the settings)
 /// however much it is used, when its user's password changes (every session but the one that
 /// changed it), or when its user opens more than <see cref="MaxSessionsPerUser"/> (the one used
 /// longest ago ends first). A session dated more than a day ahead of the clock is refused: it was
@@ -155,10 +155,16 @@ public sealed class SessionTokens
 /// </summary>
 public sealed class AccountStore
 {
-    /// <summary>A session that was not used for this long has ended.</summary>
+    /// <summary>
+    /// The built-in "sign out after inactivity": a session that was not used for this long has ended. The box's own value is
+    /// the setting <c>sessions.idle_limit</c> (<see cref="Limits"/>).
+    /// </summary>
     public static readonly TimeSpan SessionIdleLimit = TimeSpan.FromDays(30);
 
-    /// <summary>A session ends this long after it was opened, used or not.</summary>
+    /// <summary>
+    /// The built-in "longest session": a session ends this long after it was opened, used or not. The box's own value is the
+    /// setting <c>sessions.longest</c> (<see cref="Limits"/>).
+    /// </summary>
     public static readonly TimeSpan SessionLifetime = TimeSpan.FromDays(90);
 
     /// <summary>The time of last use is written at most this often, so a busy session is not a write per request.</summary>
@@ -214,20 +220,27 @@ public sealed class AccountStore
     private readonly Counter<long> _opened;
     private readonly Counter<long> _ended;
     private readonly Counter<long> _touchFailures;
+    private readonly Counter<long> _refused;
+    private readonly Func<SessionLimits> _limits;
 
     /// <param name="database">The control database.</param>
     /// <param name="time">The clock sessions are timed by.</param>
     /// <param name="meter">The process's <c>Bullseye.Control</c> meter, owned by the host; the store adds its instruments to it.</param>
     /// <param name="logger">Where a stored value that cannot be read is said (a damaged camera scope); none is fine.</param>
-    public AccountStore(ControlDatabase database, TimeProvider time, Meter meter, ILogger? logger = null)
-        : this(database, time, meter, PasswordHasher.Iterations, logger)
+    /// <param name="limits">
+    /// How long sessions last, asked at every look-up and sweep, so a change applies to open sessions at their next request.
+    /// Cheap: the host hands a value it keeps and renews when the settings change. None is the built-in limits.
+    /// </param>
+    public AccountStore(ControlDatabase database, TimeProvider time, Meter meter, ILogger? logger = null, Func<SessionLimits>? limits = null)
+        : this(database, time, meter, PasswordHasher.Iterations, logger, limits)
     {
     }
 
     /// <summary>A store that hashes at another cost: for the tests, which cannot afford the real one hundreds of times.</summary>
-    internal AccountStore(ControlDatabase database, TimeProvider time, Meter meter, int iterations, ILogger? logger = null)
+    internal AccountStore(ControlDatabase database, TimeProvider time, Meter meter, int iterations, ILogger? logger = null, Func<SessionLimits>? limits = null)
     {
         _logger = logger;
+        _limits = limits ?? (() => SessionLimits.Default);
         ArgumentNullException.ThrowIfNull(database);
         ArgumentNullException.ThrowIfNull(time);
         ArgumentNullException.ThrowIfNull(meter);
@@ -265,6 +278,22 @@ public sealed class AccountStore
             "bullseye.control.sessions.touch_failures",
             "{failure}",
             "Times the last use of a session could not be written. The request went on; a session that is never written ends as idle.");
+        _refused = meter.CreateCounter<long>(
+            "bullseye.control.sessions.refused",
+            "{request}",
+            "Requests that came with no live session, by reason: no_cookie (a request answered 401 that carried no session cookie), unknown_token (no such session: never one, or ended and removed), idle, lifetime (past the longest session), user_not_active (disabled or not yet active) or clock_ahead (dated ahead of the clock).");
+    }
+
+    /// <summary>How long sessions last now: the settings' values, or the built-in ones.</summary>
+    public SessionLimits Limits => _limits();
+
+    /// <summary>Counts one request that had no live session, by its reason. <see cref="SessionRefusal.None"/> counts nothing.</summary>
+    public void CountRefusal(SessionRefusal reason)
+    {
+        if (reason != SessionRefusal.None)
+        {
+            _refused.Add(1, new KeyValuePair<string, object?>("reason", SessionRefusals.Name(reason)));
+        }
     }
 
     public bool AnyUser()
@@ -502,42 +531,58 @@ public sealed class AccountStore
     /// whoever only checks that a session still opens (a live socket's watch), so that holding a socket open
     /// does not keep a session from lapsing.
     /// </summary>
-    public UserRecord? FindSession(string? token, bool touch)
+    public UserRecord? FindSession(string? token, bool touch) => LookUp(token, touch).User;
+
+    /// <summary>
+    /// <see cref="FindSession(string?)"/> for a request: the user, or why there is none, so the request can be logged and counted
+    /// (<see cref="CountRefusal"/>). Counts nothing itself: a socket's watch looks sessions up too, and is no request.
+    /// </summary>
+    public SessionLookup LookUpSession(string? token) => LookUp(token, touch: true);
+
+    private SessionLookup LookUp(string? token, bool touch)
     {
         if (!IsToken(token))
         {
-            return null;
+            return SessionLookup.Refused(SessionRefusal.UnknownToken);
         }
 
         byte[] hash = HashOf(token!);
         long now = Now();
-        UserRecord? user;
+        UserRecord user;
         long created;
         long lastSeen;
         using (SqliteConnection connection = _database.Connect())
         using (SqliteCommand command = connection.CreateCommand())
         {
             command.CommandText = $"""
-                SELECT {UserColumns}, sessions.created_ms, sessions.last_seen_ms
+                SELECT {UserColumns}, sessions.created_ms, sessions.last_seen_ms, sessions.user_id
                 FROM sessions JOIN users ON users.id = sessions.user_id WHERE sessions.token_hash = $hash;
                 """;
             command.Parameters.AddWithValue("$hash", hash);
             using SqliteDataReader reader = command.ExecuteReader();
-            if (!reader.Read() || ReadUser(reader) is not { Status: UserStatus.Active } found)
+            if (!reader.Read())
             {
-                return null;
+                return SessionLookup.Refused(SessionRefusal.UnknownToken);
+            }
+
+            created = reader.GetInt64(11);
+            lastSeen = reader.GetInt64(12);
+            if (ReadUser(reader) is not { Status: UserStatus.Active } found)
+            {
+                return SessionLookup.Refused(SessionRefusal.UserNotActive, reader.GetString(13), now - lastSeen, now - created);
             }
 
             user = found;
-            created = reader.GetInt64(11);
-            lastSeen = reader.GetInt64(12);
         }
 
-        if (now - lastSeen >= Milliseconds(SessionIdleLimit)
-            || now - created >= Milliseconds(SessionLifetime)
-            || created - now > Milliseconds(ClockTolerance))
+        SessionLimits limits = _limits();
+        SessionRefusal refusal = created - now > Milliseconds(ClockTolerance) ? SessionRefusal.ClockAhead
+            : now - created >= Milliseconds(limits.Lifetime) ? SessionRefusal.Lifetime
+            : now - lastSeen >= Milliseconds(limits.Idle) ? SessionRefusal.Idle
+            : SessionRefusal.None;
+        if (refusal != SessionRefusal.None)
         {
-            return null;
+            return SessionLookup.Refused(refusal, user.Id, now - lastSeen, now - created);
         }
 
         if (touch && now - lastSeen >= Milliseconds(TouchInterval))
@@ -545,7 +590,7 @@ public sealed class AccountStore
             Touch(hash, now);
         }
 
-        return user;
+        return new SessionLookup(user, SessionRefusal.None, user.Id, null, null);
     }
 
     /// <summary>Ends a session: its row is deleted. A token that names no session is ignored. The known browser stays.</summary>
@@ -1344,19 +1389,20 @@ public sealed class AccountStore
     /// inside a write that happens anyway.
     /// </summary>
     /// <returns>The sessions removed.</returns>
-    private static int Sweep(SqliteConnection connection, SqliteTransaction transaction, long now)
+    private int Sweep(SqliteConnection connection, SqliteTransaction transaction, long now)
     {
         Execute(
             connection,
             transaction,
             "DELETE FROM known_browsers WHERE last_seen_ms <= $oldest;",
             ("$oldest", now - Milliseconds(KnownBrowserLifetime)));
+        SessionLimits limits = _limits();
         return Execute(
             connection,
             transaction,
             "DELETE FROM sessions WHERE last_seen_ms <= $idle OR created_ms <= $oldest;",
-            ("$idle", now - Milliseconds(SessionIdleLimit)),
-            ("$oldest", now - Milliseconds(SessionLifetime)));
+            ("$idle", now - Milliseconds(limits.Idle)),
+            ("$oldest", now - Milliseconds(limits.Lifetime)));
     }
 
     private static int Execute(SqliteConnection connection, SqliteTransaction transaction, string sql, params (string Name, object Value)[] parameters)

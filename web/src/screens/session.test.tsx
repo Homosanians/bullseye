@@ -308,6 +308,130 @@ test('a call that answers 401 puts the sign-in form in place of the app and keep
   expect(window.location.hash).toBe('#/devices/gate');
 });
 
+/** A gate whose devices call answers 401, and whose later session questions `session` answers (after the first). */
+function gateWith401(session: (asked: number) => Response | Error | undefined) {
+  const box = createMockControlPlane();
+  const { fetch, calls } = intercept(box, (method, path, count) => {
+    if (method === 'GET' && path === 'devices') {
+      return problem(401, { type: PROBLEM_SESSION_REQUIRED, title: 'Sign in to go on' });
+    }
+    if (method === 'GET' && path === 'session' && count > 1) return session(count - 1);
+    return undefined;
+  });
+  renderGate(box, fetch);
+  return { calls, asked: () => calls.filter((call) => call === 'GET session').length - 1 };
+}
+
+const signedOut = () => Response.json({ state: 'signedOut', userName: null });
+
+test('a 401 while the server still says signed in keeps the user in the app', async () => {
+  const user = userEvent.setup();
+  const { asked } = gateWith401(() => undefined);
+  await screen.findByText('Signed in as Admin');
+
+  await user.click(screen.getByRole('button', { name: 'Load devices' }));
+
+  await waitFor(() => {
+    expect(asked()).toBe(1);
+  });
+  expect(screen.getByText('Signed in as Admin')).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Sign in' })).not.toBeInTheDocument();
+});
+
+test('a 401 when the session cannot be asked keeps the app and asks again with a growing wait', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const { asked } = gateWith401((count) =>
+      count < 3 ? new TypeError('Failed to fetch') : undefined,
+    );
+    await screen.findByText('Signed in as Admin');
+
+    await user.click(screen.getByRole('button', { name: 'Load devices' }));
+    await waitFor(() => {
+      expect(asked()).toBe(1);
+    });
+    expect(screen.getByText('Signed in as Admin')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(asked()).toBe(2);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(asked()).toBe(2);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(asked()).toBe(3);
+
+    expect(screen.getByText('Signed in as Admin')).toBeInTheDocument();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(asked()).toBe(3);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('coming back online asks at once, and only a plain signed out shows the sign-in form', async () => {
+  const user = userEvent.setup();
+  const { asked } = gateWith401((count) =>
+    count === 1 ? new TypeError('Failed to fetch') : signedOut(),
+  );
+  await screen.findByText('Signed in as Admin');
+
+  await user.click(screen.getByRole('button', { name: 'Load devices' }));
+  await waitFor(() => {
+    expect(asked()).toBe(1);
+  });
+  expect(screen.getByText('Signed in as Admin')).toBeInTheDocument();
+
+  window.dispatchEvent(new Event('online'));
+
+  expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+  expect(screen.getByRole('status')).toHaveTextContent('Your session ended. Sign in again.');
+  expect(asked()).toBe(2);
+});
+
+test('the page coming into view asks again at once', async () => {
+  const user = userEvent.setup();
+  const { asked } = gateWith401((count) =>
+    count === 1 ? new TypeError('Failed to fetch') : undefined,
+  );
+  await screen.findByText('Signed in as Admin');
+  await user.click(screen.getByRole('button', { name: 'Load devices' }));
+  await waitFor(() => {
+    expect(asked()).toBe(1);
+  });
+
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  try {
+    document.dispatchEvent(new Event('visibilitychange'));
+    await waitFor(() => {
+      expect(asked()).toBe(2);
+    });
+  } finally {
+    visibility.mockRestore();
+  }
+  expect(screen.getByText('Signed in as Admin')).toBeInTheDocument();
+
+  // Settled: another coming back asks nothing.
+  document.dispatchEvent(new Event('visibilitychange'));
+  window.dispatchEvent(new Event('online'));
+  expect(asked()).toBe(2);
+});
+
+test('a server error while asking is no sign-out either', async () => {
+  const user = userEvent.setup();
+  const { asked } = gateWith401((count) =>
+    count === 1 ? problem(503, { title: 'Busy' }) : undefined,
+  );
+  await screen.findByText('Signed in as Admin');
+  await user.click(screen.getByRole('button', { name: 'Load devices' }));
+  await waitFor(() => {
+    expect(asked()).toBe(1);
+  });
+
+  expect(screen.getByText('Signed in as Admin')).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Sign in' })).not.toBeInTheDocument();
+});
+
 test('signing out while the session is gone already still shows the form', async () => {
   const user = userEvent.setup();
   const box = createMockControlPlane();

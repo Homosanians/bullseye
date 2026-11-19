@@ -210,6 +210,12 @@ public sealed record SettingsLayer
     /// <summary><c>logs.event_days</c>: how long the event log is kept. Global only.</summary>
     public int? LogsEventDays { get; init; }
 
+    /// <summary><c>sessions.idle_limit</c>: a session not used for this long ends (sign out after inactivity). Global only.</summary>
+    public TimeSpan? SessionIdleLimit { get; init; }
+
+    /// <summary><c>sessions.longest</c>: a session ends this long after it was opened, however much it is used. Global only.</summary>
+    public TimeSpan? SessionLongest { get; init; }
+
     /// <summary><c>clock.sync</c>: how a camera's clock is kept right.</summary>
     public ClockSyncMode? ClockSync { get; init; }
 
@@ -539,6 +545,10 @@ public sealed record EffectiveSettings
 
     public required int LogsEventDays { get; init; }
 
+    public required TimeSpan SessionIdleLimit { get; init; }
+
+    public required TimeSpan SessionLongest { get; init; }
+
     public required ClockSyncMode ClockSync { get; init; }
 
     /// <summary>The NTP server, or null when none is set.</summary>
@@ -802,6 +812,8 @@ public sealed record EffectiveSettings
         PublicUrl = PublicUrl is null ? null : SettingsCodec.PublicUrlText(PublicUrl),
         LogsAuditDays = LogsAuditDays,
         LogsEventDays = LogsEventDays,
+        SessionIdleLimit = SessionIdleLimit,
+        SessionLongest = SessionLongest,
         ClockSync = ClockSync,
         ClockNtpServer = ClockNtpServer,
         TimeZone = SettingTimeZones.NameOf(TimeZone),
@@ -956,6 +968,9 @@ public static class BuiltInDefaults
         PublicUrl = null,
         LogsAuditDays = 365,
         LogsEventDays = 90,
+        // Sign out after 30 days without use, and after 90 days in all (the limits before they were settings).
+        SessionIdleLimit = TimeSpan.FromDays(30),
+        SessionLongest = TimeSpan.FromDays(90),
         ClockSync = ClockSyncMode.Box,
         ClockNtpServer = null,
         // The container's own zone, UTC when it has none the database knows.

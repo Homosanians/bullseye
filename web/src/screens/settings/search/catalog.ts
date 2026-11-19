@@ -95,6 +95,7 @@ export const CARD_IDS = [
   'network.facts',
   'network.public',
   'system.logs',
+  'system.sessions',
   'notifications.device',
   'notifications.email',
   'notifications.delivery',
@@ -260,6 +261,12 @@ export const SEARCH_CARDS: Readonly<Record<CardId, SearchCard>> = {
     href: `${settings}/network`,
   },
   'system.logs': { id: 'system.logs', page: ['System'], title: 'Logs', href: `${settings}/system` },
+  'system.sessions': {
+    id: 'system.sessions',
+    page: ['System'],
+    title: english.core.sessionLimits.title,
+    href: `${settings}/system`,
+  },
   'notifications.device': {
     id: 'notifications.device',
     page: ['Notifications'],
@@ -1475,6 +1482,20 @@ export const CATALOG: readonly CatalogEntry[] = [
     label: 'Keep the audit log for',
     help: AUDIT_LOG_DAYS_INFO,
     keywords: ['audit retention', 'ttl', 'delete after', 'who did what', 'purge'],
+  },
+  {
+    key: 'sessions.idle_limit',
+    card: 'system.sessions',
+    label: english.core.sessionLimits.idle,
+    help: english.core.sessionLimits.idleInfo,
+    keywords: ['session', 'sign out', 'log out', 'logout', 'timeout', 'idle', 'inactivity'],
+  },
+  {
+    key: 'sessions.longest',
+    card: 'system.sessions',
+    label: english.core.sessionLimits.longest,
+    help: english.core.sessionLimits.longestInfo,
+    keywords: ['session', 'sign out', 'log out', 'logout', 'lifetime', 'expiry', 'sign in again'],
   },
   // ---------- Notifications ----------
   {

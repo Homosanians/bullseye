@@ -77,6 +77,7 @@ import {
   choiceText,
   current,
   DurationSetting,
+  LONG_DURATION_UNITS,
   NumberSetting,
   OnOffSetting,
   parseNumber,
@@ -1684,6 +1685,7 @@ export function SystemSection({
       </SettingGroup>
       <SectionForm scope={scope} name="System">
         <LogsCard scope={scope} />
+        <SessionLimitsCard scope={scope} />
       </SectionForm>
     </>
   );
@@ -1716,6 +1718,42 @@ export function LogsCard({ scope }: SectionProps) {
         unit="days"
         min={AUDIT_LOG_MIN_DAYS}
         max={LOG_MAX_DAYS}
+      />
+    </SettingGroup>
+  );
+}
+
+/** How long a sign-in lasts (global only): sign out after inactivity, and the longest session. */
+export const SESSION_PATHS = ['sessions.idle_limit', 'sessions.longest'] as const;
+
+/** The shortest and longest either session setting takes, in seconds: 1 hour to 365 days. */
+export const SESSION_LIMIT_MIN = 3600;
+export const SESSION_LIMIT_MAX = 365 * 86_400;
+
+export function SessionLimitsCard({ scope }: SectionProps) {
+  const { t } = useTranslation('core');
+  if (SESSION_PATHS.every((path) => !scope.stored(path))) return null;
+  return (
+    <SettingGroup title={t('sessionLimits.title')}>
+      <DurationSetting
+        scope={scope}
+        layer="global"
+        path="sessions.idle_limit"
+        label={t('sessionLimits.idle')}
+        info={t('sessionLimits.idleInfo')}
+        min={SESSION_LIMIT_MIN}
+        max={SESSION_LIMIT_MAX}
+        units={LONG_DURATION_UNITS}
+      />
+      <DurationSetting
+        scope={scope}
+        layer="global"
+        path="sessions.longest"
+        label={t('sessionLimits.longest')}
+        info={t('sessionLimits.longestInfo')}
+        min={SESSION_LIMIT_MIN}
+        max={SESSION_LIMIT_MAX}
+        units={LONG_DURATION_UNITS}
       />
     </SettingGroup>
   );
@@ -1818,6 +1856,8 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'network.public_url': { label: 'Public address', ...NETWORK_WHERE },
   'logs.event_days': { label: 'Keep events for', ...SYSTEM_WHERE },
   'logs.audit_days': { label: 'Keep the audit log for', ...SYSTEM_WHERE },
+  'sessions.idle_limit': { label: english.core.sessionLimits.idle, ...SYSTEM_WHERE },
+  'sessions.longest': { label: english.core.sessionLimits.longest, ...SYSTEM_WHERE },
   ...Object.fromEntries(
     DETECTION_PATHS.map((path) => [path, { label: DETECTION_LABELS[path], ...INTELLIGENCE_WHERE }]),
   ),
@@ -1858,7 +1898,7 @@ export const SECTION_PATHS: Readonly<Record<string, readonly string[]>> = {
   notifications: NOTIFICATIONS_PATHS,
   time: TIME_PATHS,
   network: ['network.public_url'],
-  system: SYSTEM_PATHS,
+  system: [...SYSTEM_PATHS, ...SESSION_PATHS],
   // The motion event sensitivity is listed with detection but drawn on Events.
   intelligence: [
     ...DETECTION_PATHS.filter((path) => !(EVENTS_PATHS as readonly string[]).includes(path)),
