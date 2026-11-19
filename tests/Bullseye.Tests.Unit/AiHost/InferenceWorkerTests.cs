@@ -69,7 +69,9 @@ public sealed class InferenceWorkerTests : IDisposable
         Assert.Equal(-1, (int)DetectionPriority.Replay);
         Assert.Equal(0, (int)DetectionPriority.TierZero);
         Assert.Equal(0, (int)default(DetectionPriority));
-        Assert.All(Enum.GetValues<DetectionPriority>().Where(p => p != DetectionPriority.Replay), p => Assert.True(p > DetectionPriority.Replay));
+        // The second look's priority is below the replay's on purpose: every live one is above both.
+        Assert.All(Enum.GetValues<DetectionPriority>().Where(p => p is not DetectionPriority.Replay and not DetectionPriority.Recheck), p => Assert.True(p > DetectionPriority.Replay));
+        Assert.True(DetectionPriority.Recheck < DetectionPriority.Replay);
     }
 
     [Fact]

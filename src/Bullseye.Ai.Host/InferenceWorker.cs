@@ -21,6 +21,9 @@ namespace Bullseye.Ai.Host;
 public sealed class InferenceWorker : IDisposable
 {
     private int _rechecks;
+    private long _liveFrames;
+    private long _liveWaitTicks;
+
 
     /// <summary>D11: a model idle this long is unloaded.</summary>
     public static readonly TimeSpan IdleUnload = TimeSpan.FromMinutes(10);
@@ -183,8 +186,7 @@ public sealed class InferenceWorker : IDisposable
         _stop.Dispose();
     }
 
-    /// <summary>One turn of the worker: the model requests, the idle unload, then at most one frame. False when there was nothing to do.</summary>
-    /// <summary>Whether a second look at skipped frames is using the worker: what it makes live cameras skip is not worth a second look of its own.</summary>
+    /// <summary>Whether a second look at skipped frames is using the worker.</summary>
     public bool RecheckRunning => Volatile.Read(ref _rechecks) > 0;
 
     /// <summary>A second look starts.</summary>
@@ -192,6 +194,35 @@ public sealed class InferenceWorker : IDisposable
 
     /// <summary>A second look has ended.</summary>
     public void RecheckEnded() => Interlocked.Decrement(ref _rechecks);
+
+    /// <summary>
+    /// The live frames the worker took since it started, and the time they waited in their slots behind the second look, added up. A live frame's
+    /// share is the second look's detector time while it waited (<see cref="Rechecks"/>), at most its own wait: a frame queued behind live frames
+    /// that a second-look inference pushed back waited behind it too. What the second look's pace (<see cref="Tier2.RecheckPace"/>) reads.
+    /// </summary>
+    public (long Frames, TimeSpan WaitedBehindRecheck) LiveWait => (Interlocked.Read(ref _liveFrames), TimeSpan.FromTicks(Interlocked.Read(ref _liveWaitTicks)));
+
+    /// <summary>The second look's time in the detector, which live frames are stamped with as they go into their slots.</summary>
+    public RecheckLedger Rechecks { get; } = new();
+
+    /// <summary>
+    /// Whether a live frame replaced in its slot at <paramref name="now"/> (Stopwatch ticks) is a skip the second look caused: the second look held the
+    /// detector for at least half the frame's wait. (A replaced frame waited about one frame interval by construction, so "all but one interval" would
+    /// count any overlap at all.) From any thread.
+    /// </summary>
+    public bool CausedByRecheck(SlotFrame replaced, long now)
+    {
+        ArgumentNullException.ThrowIfNull(replaced);
+        if (replaced.OfferedAt == 0 || replaced.Recheck is not { } stamp)
+        {
+            return false;
+        }
+
+        long overlap = Rechecks.Overlap(replaced.OfferedAt, stamp, now);
+        return overlap > 0 && overlap * 2 >= now - replaced.OfferedAt;
+    }
+
+    /// <summary>One turn of the worker: the model requests, the idle unload, then at most one frame. False when there was nothing to do.</summary>
 
     internal bool Step()
     {
@@ -237,10 +268,18 @@ public sealed class InferenceWorker : IDisposable
             return true;
         }
 
+        long taken = System.Diagnostics.Stopwatch.GetTimestamp();
+
         // Read outside the detector's own time, which stays what it always was.
         int computingJobs = next.Measured ? _jobs?.Now ?? 0 : 0;
         ThreadClockReading clockBefore = next.Measured ? ReadClock() : default;
         long started = _time.GetTimestamp();
+        bool recheck = frame.Priority == DetectionPriority.Recheck;
+        if (recheck)
+        {
+            Rechecks.Began(taken);
+        }
+
         IReadOnlyList<Detection> detections;
         try
         {
@@ -258,9 +297,17 @@ public sealed class InferenceWorker : IDisposable
 
             return true;
         }
+        finally
+        {
+            if (recheck)
+            {
+                Rechecks.Ended(System.Diagnostics.Stopwatch.GetTimestamp());
+            }
+        }
 
         TimeSpan elapsed = _time.GetElapsedTime(started);
         _lastUse = _time.GetTimestamp();
+        NoteWait(next, frame, taken);
         if (next.Measured)
         {
             _metrics?.RecordInference(next.Slot.CameraId, elapsed);
@@ -269,6 +316,23 @@ public sealed class InferenceWorker : IDisposable
 
         next.Deliver(frame, detections, new DetectorIdentity(detector.Model, detector.ModelVersion), elapsed);
         return true;
+    }
+
+    // The worker's thread: a live frame's wait behind the second look, at most its own wait (see LiveWait).
+    private void NoteWait(Client client, SlotFrame frame, long taken)
+    {
+        if (frame.Priority == DetectionPriority.Recheck || !client.Measured || frame.OfferedAt == 0)
+        {
+            return;
+        }
+
+        long behind = frame.Recheck is { } stamp ? Math.Min(Math.Max(0, taken - frame.OfferedAt), Rechecks.Overlap(frame.OfferedAt, stamp, taken)) : 0;
+        if (behind > 0)
+        {
+            Interlocked.Add(ref _liveWaitTicks, System.Diagnostics.Stopwatch.GetElapsedTime(0, behind).Ticks);
+        }
+
+        Interlocked.Increment(ref _liveFrames);
     }
 
     // The worker's thread: the clocks belong to the thread that opens them.

@@ -104,7 +104,10 @@ public class RecheckRunnerTests
         Assert.Equal(T0, shed);
     }
 
-    private static async Task<List<ShedInterval>> ShedOf(bool on, bool rechecking = false)
+    private static Task<List<ShedInterval>> ShedOf(bool on, bool rechecking = false, bool recheckInDetector = false) =>
+        ShedOf(on, rechecking, recheckInDetector, _ => { });
+
+    private static async Task<List<ShedInterval>> ShedOf(bool on, bool rechecking, bool recheckInDetector, Action<LatestFrameSlot> slotAfter)
     {
         var gate = new ManualResetEventSlim(false);
         await using var rig = new RuntimeRig(factory: new FakeDetectorFactory { DetectGate = gate });
@@ -120,9 +123,20 @@ public class RecheckRunnerTests
                 rig.Runtime.Worker.RecheckStarted();
             }
 
+            if (recheckInDetector)
+            {
+                // A second-look frame goes into the detector first and stays there: every live frame waits behind it.
+                var recheck = new LatestFrameSlot("recheck");
+                rig.Runtime.Worker.Add(recheck, (frame, _, _, _) => recheck.Return(frame), dropped: null, measured: false);
+                recheck.Offer(Frame(0), DetectionPriority.Recheck, 0);
+                rig.Runtime.Worker.Wake();
+                RuntimeRig.Until(() => rig.Runtime.Worker.Rechecks.Stamp().RunningSince != 0, "the second-look frame to be in the detector");
+            }
+
             rig.PumpUnits("gate", 0, 3, waitForWorker: false);
             CameraRunner runner = rig.Runtime.Runner("gate")!;
             RuntimeRig.Until(() => runner.Slot.Shed > 0, "a frame to be shed");
+            slotAfter(runner.Slot);
             await rig.Runtime.ApplyAsync(RuntimeRig.Configuration(2, "blob-a"));
             rig.SettleResults();
             lock (rig.Received)
@@ -147,9 +161,17 @@ public class RecheckRunnerTests
     }
 
     [Fact]
-    public async Task What_a_running_second_look_makes_a_camera_skip_is_not_reported()
+    public async Task What_a_camera_skips_while_a_second_look_runs_is_still_reported_unless_the_second_look_caused_it()
     {
-        Assert.Empty(await ShedOf(on: true, rechecking: true));
+        // A skip of the box's own while a second look runs (no second-look frame in the detector): queued, and not the second look's.
+        long byRecheck = -1;
+        ShedInterval span = Assert.Single(await ShedOf(on: true, rechecking: true, recheckInDetector: false, slot => byRecheck = slot.ShedByRecheck));
+        Assert.True(span.Frames > 0);
+        Assert.Equal(0, byRecheck);
+
+        // Frames that waited behind a second-look frame and were replaced: the second look's, and not queued, or it would feed itself.
+        Assert.Empty(await ShedOf(on: true, rechecking: true, recheckInDetector: true, slot => byRecheck = slot.ShedByRecheck));
+        Assert.True(byRecheck > 0);
     }
 
     [Fact]
@@ -455,9 +477,9 @@ public class RecheckRunnerTests
     }
 
     [Fact]
-    public async Task While_the_detector_is_short_of_time_nothing_is_read()
+    public async Task A_detector_short_of_time_neither_refuses_a_second_look_nor_makes_it_give_way()
     {
-        using var rig = new ReplayRig();
+        using var rig = new ReplayRig { Scene = s => RuntimeRig.Walking(s, 2, 7) };
         rig.Recording.Add(0, 10);
         long shed = 0;
         var capacity = new Tier2Capacity(() => shed, () => 0, 4, TimeProvider.System);
@@ -467,8 +489,11 @@ public class RecheckRunnerTests
 
         Tier2Reply reply = await Executor(rig, capacity).RunAsync(WithCamera(Job(0, 10)), default);
 
-        Assert.Equal((Tier2States.Refused, Tier2Reasons.Yielded, true), (reply.State, reply.Reason, reply.DetectorBusy));
-        Assert.Empty(rig.Recording.Windows);
+        // The pace slows it for the live frames instead; the answer still says the detector is busy.
+        Assert.True(capacity.DetectorBusy);
+        Assert.Equal((Tier2States.Done, true), (reply.State, reply.DetectorBusy));
+        Assert.NotEmpty(rig.Recording.Windows);
+        Assert.Single(reply.Found);
     }
 
     [Fact]

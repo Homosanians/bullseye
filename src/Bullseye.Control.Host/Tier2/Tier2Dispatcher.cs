@@ -112,7 +112,7 @@ public sealed class Tier2Dispatcher : BackgroundService
     /// </summary>
     public Func<string, bool>? RecheckOn { get; init; }
 
-    /// <summary>How long a second look waits after it gave way, or after any answer said the detector is short of time.</summary>
+    /// <summary>How long a second look waits after it gave way (to a module's job, an analysis replay, or a pace that stayed paused).</summary>
     public static readonly TimeSpan RecheckBackOff = TimeSpan.FromMinutes(1);
 
     private long _recheckDetectorMicros;
@@ -290,7 +290,7 @@ public sealed class Tier2Dispatcher : BackgroundService
         // Background work on a camera never keeps a live job of that camera waiting.
         var left = ready.Where(job => !(IsLive(job.Klass) ? liveCameras : cameras).Contains((job.Module, job.CameraId))).ToList();
 
-        // The second look comes after everything: only with nothing else waiting or out, and the detector not short of time; one at a time.
+        // The second look comes after everything: only with nothing else waiting or out, and not right after it gave way; one at a time.
         lock (_gate)
         {
             if (running.Count > 0 || now < _recheckAfter || ready.Any(job => job.Klass != Tier2Classes.Recheck))
@@ -385,10 +385,11 @@ public sealed class Tier2Dispatcher : BackgroundService
                 _parallel[job.Module] = reply.ParallelJobs;
             }
 
-            _spacing[job.Module] = reply.DetectorBusy ? (now + (wall * LiveSpacing), now + (wall * BackgroundSpacing)) : default;
-            if (reply.DetectorBusy)
+            // The second look is not held back here, nor does its answer space anything out: the AI host paces it beside the live frames, so a busy
+            // detector is its usual answer, and its time is mostly that pace.
+            if (job.Klass != Tier2Classes.Recheck)
             {
-                _recheckAfter = now + RecheckBackOff;
+                _spacing[job.Module] = reply.DetectorBusy ? (now + (wall * LiveSpacing), now + (wall * BackgroundSpacing)) : default;
             }
         }
     }
@@ -667,7 +668,8 @@ public sealed class Tier2Dispatcher : BackgroundService
             }
 
             Heard(job, reply);
-            Charge(job, paidFrom, reply.AcceleratorSeconds, reply.WallSeconds);
+            // A second look's wait for its pace is no cost: only the rest of its time counts against the hour.
+            Charge(job, paidFrom, reply.AcceleratorSeconds, Math.Max(0, reply.WallSeconds - reply.PacedSeconds));
             if (reply.Figures.Count > 0)
             {
                 Figures?.Invoke(job.Module, reply.Figures);
@@ -837,10 +839,19 @@ public sealed class Tier2Dispatcher : BackgroundService
                 Retry(job, countAttempt: true, now + NotWrittenAfter);
                 break;
             case ("refused", "yielded"):
-                // What it saw is kept and the next run goes on from where it got to, so giving way never costs the work done.
-                if (reply.ResumeFromUnixMs > job.From.ToUnixTimeMilliseconds() && AcceptRecheck(job, reply))
+                // What it saw is kept and the next run goes on from where it got to, so giving way never costs the work done. A job that got
+                // somewhere goes on at once (its time ran out at its pace, or its answer was full): the AI host's pace already keeps it off the live
+                // frames. Only one that got nowhere, or whose pace stayed paused, waits.
+                bool movedOn = reply.ResumeFromUnixMs > job.From.ToUnixTimeMilliseconds() && AcceptRecheck(job, reply);
+                if (movedOn)
                 {
                     _queue.MoveStart(job.Id, DateTimeOffset.FromUnixTimeMilliseconds(reply.ResumeFromUnixMs));
+                }
+
+                if (movedOn && !reply.PacePaused)
+                {
+                    _queue.Retry(job, countAttempt: false, now);
+                    break;
                 }
 
                 _queue.Retry(job, countAttempt: false, now + RecheckBackOff);

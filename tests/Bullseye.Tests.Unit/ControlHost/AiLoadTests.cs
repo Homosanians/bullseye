@@ -567,6 +567,43 @@ public sealed class AiLoadTests
     }
 
     [Fact]
+    public void The_second_looks_pace_is_its_mean_over_the_time_a_job_ran_and_its_live_skips_a_minute()
+    {
+        using var directory = new TempDirectory();
+        var time = new ManualTimeProvider(T0);
+        var ring = new AiLoadRing(Path.Combine(directory.Path, "ai-load.bin"), NullLogger<AiLoadRing>.Instance);
+        ring.Load(T0.ToUnixTimeMilliseconds());
+        var facts = new SystemFacts();
+        var reading = new AiLoadRecheckReading(Moments(waiting: 1, added: 1, looked: 0), DetectorSeconds: 0);
+        AiLoadSampler sampler = RecheckSampler(ring, facts, time, () => reading);
+
+        void Sample(double running, long frames, long skips)
+        {
+            var ai = new AiWire.AiStatusReply { StartId = "s1", RecheckPacing = new AiWire.RecheckPacingTotals { RunningSeconds = running, Frames = frames, LiveSkips = skips } };
+            facts.Set(new SystemFactsReading(null, null, ai, null, null, time.GetUtcNow().ToUnixTimeMilliseconds(), Stamp: time.GetTimestamp()));
+            sampler.SampleOnce();
+        }
+
+        time.Advance(TimeSpan.FromSeconds(1));
+        Sample(100, 150, 4);
+
+        // 10 s later: a job ran 5 s of them at 2 frames a second, and 1 live frame was skipped: 6 a minute.
+        time.Advance(TimeSpan.FromSeconds(10));
+        Sample(105, 160, 5);
+
+        // The AI host started again: its totals are all new.
+        time.Advance(TimeSpan.FromSeconds(10));
+        Sample(4, 4, 0);
+
+        time.Advance(TimeSpan.FromSeconds(60));
+        Sample(4, 4, 0);
+        long minute = (T0.ToUnixTimeMilliseconds() / AiLoadRing.StepMs) * AiLoadRing.StepMs;
+        double? At(string key) => ring.Series(key, minute).Values[^1];
+        Assert.Equal(1.5, At("recheck.pace"));
+        Assert.Equal(3, At("recheck.live_skips"));
+    }
+
+    [Fact]
     public void A_second_look_that_cannot_be_read_leaves_the_rows_sampled_and_says_nothing_of_it()
     {
         using var directory = new TempDirectory();

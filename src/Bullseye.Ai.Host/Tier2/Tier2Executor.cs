@@ -369,8 +369,9 @@ public sealed class Tier2Executor
     }
 
     /// <summary>
-    /// The core's second look at skipped frames, with the camera's analysis the job brings: one at a time, never while the detector is short of time, a
-    /// module's job or an analysis replay runs. It gives way at once when one comes (<c>yielded</c>: asked again later, from where it got to).
+    /// The core's second look at skipped frames, with the camera's analysis the job brings: one at a time, beside the live cameras at the pace they leave
+    /// room for (<see cref="RecheckPacing"/>), never while a module's job or an analysis replay runs. It gives way at once when one comes, or when its pace
+    /// stays paused (<c>yielded</c>: asked again later, from where it got to).
     /// </summary>
     private async Task<Tier2Reply> RunRecheckAsync(Tier2Job job, CancellationToken cancellation)
     {
@@ -389,7 +390,8 @@ public sealed class Tier2Executor
             return Refuse(job, Tier2Reasons.Unavailable);
         }
 
-        bool MustYield() => Capacity?.DetectorBusy == true || _pool.RunningAll > 0 || ReplayRunning?.Invoke() == true;
+        // A detector short of time is not a reason: the pace (RecheckPacing) slows the job down for the live frames, and gives way if it stays paused.
+        bool MustYield() => _pool.RunningAll > 0 || ReplayRunning?.Invoke() == true;
         if (MustYield())
         {
             return Busy(Refuse(job, Tier2Reasons.Yielded));
@@ -416,6 +418,8 @@ public sealed class Tier2Executor
             reply.ResumeFromUnixMs = outcome.ResumeFromUnixMs;
             reply.AcceleratorSeconds = outcome.InDetector.TotalSeconds;
             reply.WallSeconds = _time.GetElapsedTime(started).TotalSeconds;
+            reply.PacedSeconds = outcome.Paced.TotalSeconds;
+            reply.PacePaused = outcome.PacePaused;
             _metrics?.Job(job.Module, reply.State, reply.AcceleratorSeconds, reply.WallSeconds);
             return reply;
         }

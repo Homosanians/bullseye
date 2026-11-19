@@ -61,7 +61,56 @@ function useRecheckSeries(): { series: MetricsSeries[] | null; failed: string | 
   return state;
 }
 
-function facts(t: TFunction, recheck: AiLoadRecheck, nowMs: number) {
+/** The pace is "now" while its newest measured minute is at most this old; older, it is not running. */
+export const PACE_FRESH_MS = 5 * 60_000;
+
+/** The newest point a series has measured, and its minute's start; null when it has none. */
+function newest(series: MetricsSeries): { value: number; atMs: number } | null {
+  for (let i = series.values.length - 1; i >= 0; i--) {
+    const value = series.values[i];
+    if (value !== null && value !== undefined) {
+      return { value, atMs: series.startUnixMs + i * series.stepMs };
+    }
+  }
+  return null;
+}
+
+/**
+ * What the pace series say: the pace of its newest minute while that is recent ('stale' when it is
+ * not running now), and the live frames it caused to be skipped over the day the ring keeps. Null:
+ * not measured yet.
+ */
+interface PaceFacts {
+  pace: number | 'stale' | null;
+  liveSkips: number | null;
+}
+
+function paceOf(series: MetricsSeries[] | null, nowMs: number): PaceFacts {
+  const of = (metric: string) => series?.find((each) => each.key === `recheck.${metric}`);
+  const pace = of('pace');
+  const skips = of('live_skips')?.values;
+  const latest = pace ? newest(pace) : null;
+  return {
+    pace:
+      pace === undefined
+        ? null
+        : latest !== null && nowMs - latest.atMs <= PACE_FRESH_MS
+          ? latest.value
+          : 'stale',
+    liveSkips:
+      skips && skips.some((value) => value !== null)
+        ? Math.round(skips.reduce<number>((sum, value) => sum + (value ?? 0), 0))
+        : null,
+  };
+}
+
+function paceWords(t: TFunction, pace: PaceFacts['pace']): string {
+  if (pace === null) return t('aiLoad.recheck.paceNone');
+  if (pace === 'stale') return t('aiLoad.recheck.paceStale');
+  return t('aiLoad.recheck.paceValue', { fps: figure(pace) });
+}
+
+function facts(t: TFunction, recheck: AiLoadRecheck, nowMs: number, pace: PaceFacts) {
   const count = (value: number) => figure(value);
   return [
     {
@@ -91,6 +140,16 @@ function facts(t: TFunction, recheck: AiLoadRecheck, nowMs: number) {
     { key: 'gone', label: t('aiLoad.recheck.gone'), value: count(recheck.footageGone) },
     { key: 'tooMany', label: t('aiLoad.recheck.tooMany'), value: count(recheck.tooMany) },
     { key: 'failed', label: t('aiLoad.recheck.failed'), value: count(recheck.failed) },
+    {
+      key: 'pace',
+      label: t('aiLoad.recheck.pace'),
+      value: paceWords(t, pace.pace),
+    },
+    {
+      key: 'liveSkips',
+      label: t('aiLoad.recheck.liveSkips'),
+      value: pace.liveSkips === null ? t('aiLoad.recheck.paceNone') : count(pace.liveSkips),
+    },
   ];
 }
 
@@ -119,9 +178,10 @@ function Behind({ recheck }: { recheck: AiLoadRecheck }): JSX.Element {
 
 /**
  * System's look at "Look again at skipped moments" while a camera has it on: whether it keeps up
- * (a warning line when it falls behind), what waits and what came of it since its counts began, and
- * over the page's range, moments added against moments looked at, the detector's time on it and
- * the moments waiting. The ring keeps a day, so 7 d shows the last 24 h and says so.
+ * (a warning line when it falls behind), what waits and what came of it since its counts began, its
+ * pace beside the live cameras and the live frames skipped while it looked, and over the page's
+ * range, moments added against moments looked at, the detector's time on it, its pace and the
+ * moments waiting. The ring keeps a day, so 7 d shows the last 24 h and says so.
  */
 export function RecheckView({
   recheck,
@@ -178,6 +238,14 @@ function RecheckCard({
       ],
     },
     {
+      key: 'pace',
+      title: t('aiLoad.recheck.chartPace'),
+      unit: 'fps',
+      areas: [
+        { key: 'pace', label: t('aiLoad.recheck.chartPace'), color: 5, values: values('pace') },
+      ],
+    },
+    {
       key: 'waiting',
       title: t('aiLoad.recheck.chartWaiting'),
       unit: '',
@@ -199,7 +267,7 @@ function RecheckCard({
     <Card title={t('aiLoad.recheck.title')}>
       <div className={styles.details}>
         {recheck.behind && <Behind recheck={recheck} />}
-        <KeyValueList items={facts(t, recheck, nowMs)} />
+        <KeyValueList items={facts(t, recheck, nowMs, paceOf(series, nowMs))} />
         <p className={styles.quiet}>{since}</p>
         {failed !== null && (
           <p role="alert" className={styles.error}>

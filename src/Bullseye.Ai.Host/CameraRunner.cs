@@ -83,7 +83,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
         _time = time;
         _logger = logger;
         _driver = new CameraPipelineDriver(settings, nextTrackNumber, this, trace);
-        _slot = new LatestFrameSlot(settings.CameraId);
+        _slot = new LatestFrameSlot(settings.CameraId, worker.Rechecks, worker.CausedByRecheck);
         _shedHour = new HourlyCount(time);
         _decoding = new CameraDecoding(feed, decoder, analysisWidth, metrics, time, logger, OnFrame, OnEnded, initialFormat, DecodeFrom, buffer);
     }
@@ -441,7 +441,8 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
 
     // The camera's thread: a frame the detector had no time for joins the camera's open span, and a span gone quiet is reported. While a PTZ camera
     // is away or moving its picture is not the one its zones and masks belong to: the open span ends there, and nothing of that time is looked at again.
-    // What a second look itself made the live cameras skip is left out, or the looks would feed themselves.
+    // A frame skipped while a second look runs is reported too, unless the second look caused it (the frame waited while a second-look frame was in
+    // the detector): each such span would cost the second look more frames than it took, and its queue would feed itself. The pace halves at those.
     private void NoteSkipped(DateTimeOffset? shedAt, DateTimeOffset now)
     {
         if (!_recheckSkipped)
@@ -457,7 +458,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
             return;
         }
 
-        if (shedAt is { } at && !_worker.RecheckRunning && (_awayAt is not { } away || at > away))
+        if (shedAt is { } at && !_slot.LastShedByRecheck && (_awayAt is not { } away || at > away))
         {
             Report(_skipped.Note(at), cutAfter: false);
         }
