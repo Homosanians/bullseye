@@ -130,7 +130,7 @@ public class RecheckRunnerTests
                 rig.Runtime.Worker.Add(recheck, (frame, _, _, _) => recheck.Return(frame), dropped: null, measured: false);
                 recheck.Offer(Frame(0), DetectionPriority.Recheck, 0);
                 rig.Runtime.Worker.Wake();
-                RuntimeRig.Until(() => rig.Runtime.Worker.HeldUpByRecheck(1), "the second-look frame to be in the detector");
+                RuntimeRig.Until(() => rig.Runtime.Worker.Rechecks.Stamp().RunningSince != 0, "the second-look frame to be in the detector");
             }
 
             rig.PumpUnits("gate", 0, 3, waitForWorker: false);

@@ -23,19 +23,23 @@ public sealed class LatestFrameSlot
     private SlotFrame? _waiting;
     private long _shed;
     private long _shedByRecheck;
-    private readonly Func<long, bool>? _heldUpByRecheck;
+    private readonly RecheckLedger? _rechecks;
+    private readonly Func<SlotFrame, long, bool>? _causedByRecheck;
     private long _copies;
     private long _lookbacks;
     private int _buffers;
     private readonly Queue<DecodedFrame> _lentReturns = new();
 
-    /// <param name="heldUpByRecheck">Whether a frame put in the slot at the given time waited there while a second-look frame was in the detector
-    /// (<see cref="InferenceWorker.HeldUpByRecheck"/>); none: no skip is the second look's.</param>
-    public LatestFrameSlot(string cameraId, Func<long, bool>? heldUpByRecheck = null)
+    /// <param name="rechecks">The second look's time in the detector, each frame stamped with it as it goes in (<see cref="InferenceWorker.Rechecks"/>);
+    /// none: no frame's wait is the second look's.</param>
+    /// <param name="causedByRecheck">Whether a frame replaced at the given time (Stopwatch ticks) is a skip the second look caused
+    /// (<see cref="InferenceWorker.CausedByRecheck"/>); none: none is.</param>
+    public LatestFrameSlot(string cameraId, RecheckLedger? rechecks = null, Func<SlotFrame, long, bool>? causedByRecheck = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(cameraId);
         CameraId = cameraId;
-        _heldUpByRecheck = heldUpByRecheck;
+        _rechecks = rechecks;
+        _causedByRecheck = causedByRecheck;
     }
 
     public string CameraId { get; }
@@ -127,6 +131,7 @@ public sealed class LatestFrameSlot
 
         // The copy is outside the lock, so the worker never waits on it.
         buffer.CopyFrom(frame, priority, order, wake);
+        buffer.Recheck = _rechecks?.Stamp();
         buffer.OfferedAt = System.Diagnostics.Stopwatch.GetTimestamp();
         Interlocked.Increment(ref _copies);
         SlotFrame? replaced;
@@ -138,7 +143,7 @@ public sealed class LatestFrameSlot
             shedAt = replaced?.Frame.At;
             if (replaced is not null)
             {
-                byRecheck = _heldUpByRecheck?.Invoke(replaced.OfferedAt) == true;
+                byRecheck = _causedByRecheck?.Invoke(replaced, System.Diagnostics.Stopwatch.GetTimestamp()) == true;
                 _spare.Push(replaced);
                 _shed++;
                 _shedByRecheck += byRecheck ? 1 : 0;
@@ -231,6 +236,9 @@ public sealed class SlotFrame
     /// <summary>When the copy went into the slot (<see cref="System.Diagnostics.Stopwatch"/> ticks); 0 for a lookback frame, old by design.</summary>
     public long OfferedAt { get; internal set; }
 
+    /// <summary>Where the second look's detector time stood as the copy went into the slot; null from a slot that does not stamp.</summary>
+    public RecheckStamp? Recheck { get; internal set; }
+
     internal void Release()
     {
         Frame = null!;
@@ -246,6 +254,7 @@ public sealed class SlotFrame
         Wake = wake;
         Lent = true;
         OfferedAt = 0;
+        Recheck = null;
     }
 
     internal void Detected(IReadOnlyList<Detection> detections, DetectorIdentity model, TimeSpan elapsed)

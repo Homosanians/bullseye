@@ -24,13 +24,6 @@ public sealed class InferenceWorker : IDisposable
     private long _liveFrames;
     private long _liveWaitTicks;
 
-    // Written by the worker's thread, read by the cameras' (Stopwatch ticks): since when a second-look frame is in the detector (0: none is), and
-    // when the last one came out.
-    private long _recheckRunningSince;
-    private long _lastRecheckEnded;
-
-    // The worker's thread: the second look's detector time since the worker last ran out of frames (its busy period).
-    private long _busyRecheckTicks;
 
     /// <summary>D11: a model idle this long is unloaded.</summary>
     public static readonly TimeSpan IdleUnload = TimeSpan.FromMinutes(10);
@@ -204,18 +197,29 @@ public sealed class InferenceWorker : IDisposable
 
     /// <summary>
     /// The live frames the worker took since it started, and the time they waited in their slots behind the second look, added up. A live frame's
-    /// share is the second look's detector time since the worker last ran out of frames, at most the frame's own wait: a frame queued behind live
-    /// frames that a second-look inference pushed back waited behind it too. What the second look's pace (<see cref="Tier2.RecheckPace"/>) reads.
+    /// share is the second look's detector time while it waited (<see cref="Rechecks"/>), at most its own wait: a frame queued behind live frames
+    /// that a second-look inference pushed back waited behind it too. What the second look's pace (<see cref="Tier2.RecheckPace"/>) reads.
     /// </summary>
     public (long Frames, TimeSpan WaitedBehindRecheck) LiveWait => (Interlocked.Read(ref _liveFrames), TimeSpan.FromTicks(Interlocked.Read(ref _liveWaitTicks)));
 
+    /// <summary>The second look's time in the detector, which live frames are stamped with as they go into their slots.</summary>
+    public RecheckLedger Rechecks { get; } = new();
+
     /// <summary>
-    /// Whether a live frame put in its slot at <paramref name="offeredAt"/> (<see cref="SlotFrame.OfferedAt"/>) waited there while a second-look frame was
-    /// in the detector: one is now, or the last one came out after it was put there. A frame replaced in its slot so is a skip the second look caused.
-    /// From any thread.
+    /// Whether a live frame replaced in its slot at <paramref name="now"/> (Stopwatch ticks) is a skip the second look caused: the second look held the
+    /// detector for at least the frame's wait less one frame interval of its camera, so without it the frame would have been taken. From any thread.
     /// </summary>
-    public bool HeldUpByRecheck(long offeredAt) =>
-        offeredAt != 0 && (Volatile.Read(ref _recheckRunningSince) != 0 || Volatile.Read(ref _lastRecheckEnded) > offeredAt);
+    public bool CausedByRecheck(SlotFrame replaced, long now, TimeSpan frameInterval)
+    {
+        ArgumentNullException.ThrowIfNull(replaced);
+        if (replaced.OfferedAt == 0 || replaced.Recheck is not { } stamp)
+        {
+            return false;
+        }
+
+        long overlap = Rechecks.Overlap(replaced.OfferedAt, stamp, now);
+        return overlap > 0 && overlap >= now - replaced.OfferedAt - RecheckLedger.Ticks(frameInterval);
+    }
 
     /// <summary>One turn of the worker: the model requests, the idle unload, then at most one frame. False when there was nothing to do.</summary>
 
@@ -242,8 +246,6 @@ public sealed class InferenceWorker : IDisposable
         Client? next = Next();
         if (next is null)
         {
-            // Out of frames: the busy period ends, and with it what the second look held up.
-            _busyRecheckTicks = 0;
             return worked;
         }
 
@@ -274,7 +276,7 @@ public sealed class InferenceWorker : IDisposable
         bool recheck = frame.Priority == DetectionPriority.Recheck;
         if (recheck)
         {
-            Volatile.Write(ref _recheckRunningSince, taken);
+            Rechecks.Began(taken);
         }
 
         IReadOnlyList<Detection> detections;
@@ -284,7 +286,6 @@ public sealed class InferenceWorker : IDisposable
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
-            EndRecheck(recheck, taken);
             Drop(next, frame);
 
             // A replay's failure is its own (it ends unavailable): never in the camera's live count or log.
@@ -295,10 +296,16 @@ public sealed class InferenceWorker : IDisposable
 
             return true;
         }
+        finally
+        {
+            if (recheck)
+            {
+                Rechecks.Ended(System.Diagnostics.Stopwatch.GetTimestamp());
+            }
+        }
 
         TimeSpan elapsed = _time.GetElapsedTime(started);
         _lastUse = _time.GetTimestamp();
-        EndRecheck(recheck, taken);
         NoteWait(next, frame, taken);
         if (next.Measured)
         {
@@ -310,20 +317,6 @@ public sealed class InferenceWorker : IDisposable
         return true;
     }
 
-    // The worker's thread: a second-look frame came out of the detector; its time counts in the busy period.
-    private void EndRecheck(bool recheck, long taken)
-    {
-        if (!recheck)
-        {
-            return;
-        }
-
-        long ended = System.Diagnostics.Stopwatch.GetTimestamp();
-        _busyRecheckTicks += System.Diagnostics.Stopwatch.GetElapsedTime(taken, ended).Ticks;
-        Volatile.Write(ref _lastRecheckEnded, ended);
-        Volatile.Write(ref _recheckRunningSince, 0);
-    }
-
     // The worker's thread: a live frame's wait behind the second look, at most its own wait (see LiveWait).
     private void NoteWait(Client client, SlotFrame frame, long taken)
     {
@@ -332,11 +325,10 @@ public sealed class InferenceWorker : IDisposable
             return;
         }
 
-        long waited = System.Diagnostics.Stopwatch.GetElapsedTime(frame.OfferedAt, taken).Ticks;
-        long behind = Math.Min(Math.Max(0, waited), _busyRecheckTicks);
+        long behind = frame.Recheck is { } stamp ? Math.Min(Math.Max(0, taken - frame.OfferedAt), Rechecks.Overlap(frame.OfferedAt, stamp, taken)) : 0;
         if (behind > 0)
         {
-            Interlocked.Add(ref _liveWaitTicks, behind);
+            Interlocked.Add(ref _liveWaitTicks, System.Diagnostics.Stopwatch.GetElapsedTime(0, behind).Ticks);
         }
 
         Interlocked.Increment(ref _liveFrames);

@@ -180,9 +180,10 @@ public sealed class RecheckPacing
             {
                 granted = _granted - _grantedBefore;
                 _grantedBefore = _granted;
-                if (!flush)
+                // The last part-window is too short to judge the pace by its wait, but a skip it caused still counts.
+                if (!flush || newSkips > 0)
                 {
-                    _pace.Observe(meanWait < TimeSpan.Zero ? TimeSpan.Zero : meanWait, newSkips);
+                    _pace.Observe(flush || meanWait < TimeSpan.Zero ? TimeSpan.Zero : meanWait, newSkips);
                 }
             }
 

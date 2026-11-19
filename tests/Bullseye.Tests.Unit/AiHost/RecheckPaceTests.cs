@@ -329,7 +329,7 @@ public class RecheckPaceTests
             },
         };
         using var worker = new InferenceWorker(factory, null, TimeProvider.System, NullLogger.Instance);
-        var live = new LatestFrameSlot("live");
+        var live = new LatestFrameSlot("live", worker.Rechecks);
         var recheck = new LatestFrameSlot("recheck");
         liveSlot = live;
         worker.Add(live, (frame, _, _, _) => live.Return(frame));
@@ -356,23 +356,28 @@ public class RecheckPaceTests
     }
 
     [Fact]
-    public void A_live_frame_queued_behind_one_a_second_look_pushed_back_waited_behind_it_too()
+    public void A_long_live_backlog_behind_one_early_second_look_inference_is_credited_with_that_inference_only()
     {
-        LatestFrameSlot? first = null, second = null;
+        LatestFrameSlot? a = null, b = null, c = null;
         int calls = 0;
         var factory = new FakeDetectorFactory
         {
             OnDetect = () =>
             {
-                // The second look's frame: a live frame comes meanwhile. That frame: another comes behind it, after the second look's ended.
                 switch (++calls)
                 {
                     case 1:
-                        first!.Offer(RecheckRunnerTestsFrame(1), DetectionPriority.TierZero, 2);
+                        // The second look's frame: two live frames come meanwhile.
+                        a!.Offer(RecheckRunnerTestsFrame(1), DetectionPriority.TierZero, 2);
+                        b!.Offer(RecheckRunnerTestsFrame(1), DetectionPriority.TierZero, 3);
                         Thread.Sleep(30);
                         break;
                     case 2:
-                        second!.Offer(RecheckRunnerTestsFrame(1), DetectionPriority.TierZero, 3);
+                        // The first live frame: a third comes behind the backlog, after the second look's inference ended.
+                        c!.Offer(RecheckRunnerTestsFrame(1), DetectionPriority.TierZero, 4);
+                        Thread.Sleep(20);
+                        break;
+                    case 3:
                         Thread.Sleep(20);
                         break;
                 }
@@ -380,22 +385,69 @@ public class RecheckPaceTests
         };
         using var worker = new InferenceWorker(factory, null, TimeProvider.System, NullLogger.Instance);
         var recheck = new LatestFrameSlot("recheck");
-        first = new LatestFrameSlot("first");
-        second = new LatestFrameSlot("second");
+        a = new LatestFrameSlot("a", worker.Rechecks);
+        b = new LatestFrameSlot("b", worker.Rechecks);
+        c = new LatestFrameSlot("c", worker.Rechecks);
         worker.Add(recheck, (frame, _, _, _) => recheck.Return(frame), dropped: null, measured: false);
-        worker.Add(first, (frame, _, _, _) => first.Return(frame));
-        worker.Add(second, (frame, _, _, _) => second.Return(frame));
-        _ = worker.UseModelAsync("blob-a");
+        foreach (LatestFrameSlot slot in (LatestFrameSlot[])[a, b, c])
+        {
+            worker.Add(slot, (frame, _, _, _) => slot.Return(frame));
+        }
 
+        _ = worker.UseModelAsync("blob-a");
         recheck.Offer(RecheckRunnerTestsFrame(0), DetectionPriority.Recheck, 1);
         while (worker.Step())
         {
         }
 
-        // About 30 ms for the first and about 20 for the second, whose wait the second look's 30 ms caps; not 0 for it.
+        // The first two waited through the second look's inference: each is credited with it, the second though it waited longer. The third came
+        // after it ended: nothing, though it waited about 40 ms behind the backlog.
+        TimeSpan inference = System.Diagnostics.Stopwatch.GetElapsedTime(0, worker.Rechecks.Stamp().Total);
         (long frames, TimeSpan waited) = worker.LiveWait;
-        Assert.Equal(2, frames);
-        Assert.InRange(waited, TimeSpan.FromMilliseconds(45), TimeSpan.FromSeconds(5));
+        Assert.Equal(3, frames);
+        Assert.InRange(inference, TimeSpan.FromMilliseconds(29), TimeSpan.FromSeconds(5));
+        Assert.InRange(waited, (2 * inference) - TimeSpan.FromMilliseconds(5), (2 * inference) + TimeSpan.FromMilliseconds(1));
+    }
+
+    [Fact]
+    public void A_skip_is_the_second_looks_only_when_its_inference_took_up_all_but_one_frame_interval_of_the_wait()
+    {
+        var worker = new InferenceWorker(new FakeDetectorFactory(), null, TimeProvider.System, NullLogger.Instance);
+        try
+        {
+            long ms = System.Diagnostics.Stopwatch.Frequency / 1000;
+            const long T = 1_000_000_000;
+            TimeSpan interval = TimeSpan.FromMilliseconds(100);
+            RecheckLedger ledger = worker.Rechecks;
+
+            // A frame put in at T waits 150 ms; a second-look inference holds the detector 60 ms of it: 150 - 100 = 50 or more, so its doing.
+            var frame = new SlotFrame { OfferedAt = T, Recheck = ledger.Stamp() };
+            ledger.Began(T + (10 * ms));
+            ledger.Ended(T + (70 * ms));
+            Assert.True(worker.CausedByRecheck(frame, T + (150 * ms), interval));
+
+            // Another waits 150 ms with 40 ms of a second look in it: it would have been replaced without it too.
+            long t = T + (1000 * ms);
+            var other = new SlotFrame { OfferedAt = t, Recheck = ledger.Stamp() };
+            ledger.Began(t + (10 * ms));
+            ledger.Ended(t + (50 * ms));
+            Assert.False(worker.CausedByRecheck(other, t + (150 * ms), interval));
+
+            // One put in while an inference ran, which still runs: all its wait is the second look's.
+            long u = T + (2000 * ms);
+            ledger.Began(u - (20 * ms));
+            var during = new SlotFrame { OfferedAt = u, Recheck = ledger.Stamp() };
+            Assert.True(worker.CausedByRecheck(during, u + (150 * ms), interval));
+            Assert.Equal(150 * ms, ledger.Overlap(u, during.Recheck!.Value, u + (150 * ms)));
+
+            // It ended 30 ms after the frame went in: its 20 ms before do not count.
+            ledger.Ended(u + (30 * ms));
+            Assert.Equal(30 * ms, ledger.Overlap(u, during.Recheck!.Value, u + (150 * ms)));
+        }
+        finally
+        {
+            worker.Dispose();
+        }
     }
 
     [Fact]
@@ -416,7 +468,7 @@ public class RecheckPaceTests
             },
         };
         using var worker = new InferenceWorker(factory, null, TimeProvider.System, NullLogger.Instance);
-        live = new LatestFrameSlot("live", worker.HeldUpByRecheck);
+        live = new LatestFrameSlot("live", worker.Rechecks, (replaced, now) => worker.CausedByRecheck(replaced, now, TimeSpan.FromMilliseconds(100)));
         var recheck = new LatestFrameSlot("recheck");
         worker.Add(live, (frame, _, _, _) => live.Return(frame));
         worker.Add(recheck, (frame, _, _, _) => recheck.Return(frame), dropped: null, measured: false);
@@ -510,6 +562,22 @@ public class RecheckPaceTests
         }
 
         Assert.Equal((0.5, 1L), (pacing.ToWire().RunningSeconds, pacing.ToWire().Frames));
+    }
+
+    [Fact]
+    public void A_skip_it_caused_in_a_jobs_last_part_window_still_slows_the_next_job()
+    {
+        long skips = 0;
+        var pacing = new RecheckPacing(() => (0, TimeSpan.Zero), () => skips, _time);
+        using (pacing.Begin())
+        {
+            _time.Advance(TimeSpan.FromMilliseconds(500));
+            skips = 1;
+        }
+
+        using RecheckPacing.Session next = pacing.Begin();
+        Assert.Equal(0, next.Rate);
+        Assert.Equal(1L, pacing.ToWire().LiveSkips);
     }
 
     private static Bullseye.Ai.Domain.Decode.DecodedFrame RecheckRunnerTestsFrame(double seconds) =>
