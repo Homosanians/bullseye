@@ -120,6 +120,51 @@ public sealed class OnnxDetectorTests : IDisposable
         Assert.Contains("cache", Assert.Single(((IDeviceReport)detector).RefusedDevices), StringComparison.Ordinal);
     }
 
+    [ModelsFact(needsClips: true)]
+    public void The_default_runs_a_sixteen_by_nine_frame_at_640_by_384_and_finds_the_person_where_640_by_640_does()
+    {
+        // The same file both ways: its input is dynamic, so the entry without a stride is today's 640 x 640 letterbox.
+        ModelEntry entry = DetectorRig.Entry("yolo26n");
+        Assert.Equal(32, entry.Stride);
+        DecodedFrame frame = ClipFrame();
+        Assert.Equal((640, 384), Letterbox.InputFor(frame.Width, frame.Height, entry.InputWidth, entry.InputHeight, entry.Stride));
+        var family = new OnnxDetectorFamily(new DetectorOptions { DeviceOrder = [InferenceRuntimes.Cpu] }, NullLogger.Instance);
+        using IDetector rect = family.Create(entry, DetectorRig.ModelsDirectory!, CancellationToken.None);
+        using IDetector square = family.Create(entry with { Stride = 0 }, DetectorRig.ModelsDirectory!, CancellationToken.None);
+
+        Detection expected = Assert.Single(square.Detect(frame, 0.1f), d => d.Label == "person" && d.Score >= 0.5f);
+        Detection actual = Assert.Single(rect.Detect(frame, 0.1f), d => d.Label == "person" && d.Score >= 0.5f);
+
+        Assert.True(Box.IoU(expected.Box, actual.Box) > 0.9f, $"{expected.Box} against {actual.Box}");
+        Assert.Equal(expected.Score, actual.Score, 0.1f);
+
+        // A frame of another size between two of this one: each size keeps its own input, and the first gives the same again.
+        var portrait = new DecodedFrame(frame.At, 360, 640, new byte[360 * 640 * 3], frame.Grey);
+        _ = rect.Detect(portrait, 0.1f);
+
+        // 704 x 576 runs at 640 x 544, a square frame at 640 x 640; more sizes than are kept drop the oldest and still run.
+        Assert.Equal((640, 544), Letterbox.InputFor(704, 576, entry.InputWidth, entry.InputHeight, entry.Stride));
+        Assert.All(rect.Detect(new DecodedFrame(frame.At, 704, 576, new byte[704 * 576 * 3], frame.Grey), 0.1f), d => Assert.InRange(d.Box.Y2, 0f, 1f));
+        _ = rect.Detect(new DecodedFrame(frame.At, 640, 640, new byte[640 * 640 * 3], frame.Grey), 0.1f);
+        for (int extra = 0; extra < 20; extra++)
+        {
+            _ = rect.Detect(new DecodedFrame(frame.At, 320 + (extra * 8), 240, new byte[(320 + (extra * 8)) * 240 * 3], frame.Grey), 0.1f);
+        }
+
+        Assert.Equal(actual, Assert.Single(rect.Detect(frame, 0.1f), d => d.Label == "person" && d.Score >= 0.5f));
+    }
+
+    [ModelsFact]
+    public void A_stride_on_a_model_of_one_fixed_input_size_is_refused_at_load()
+    {
+        ModelEntry fixedSize = DetectorRig.Entry("yolo26s");
+        var family = new OnnxDetectorFamily(new DetectorOptions { DeviceOrder = [InferenceRuntimes.Cpu] }, NullLogger.Instance);
+
+        DetectorLoadException refused = Assert.Throws<DetectorLoadException>(() => family.Create(fixedSize with { Stride = 32 }, DetectorRig.ModelsDirectory!, CancellationToken.None));
+
+        Assert.Contains("needs a dynamic height and width", refused.Message, StringComparison.Ordinal);
+    }
+
     /// <summary>The frame at 4 s of the owner's person-only clip: one person, crossing the garden.</summary>
     private static DecodedFrame ClipFrame() => DetectorRig.Frames(Path.Combine(DetectorRig.ClipsDirectory, PersonClip), 5).Skip(20).First();
 }

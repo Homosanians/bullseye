@@ -18,10 +18,15 @@ public interface IDeviceReport
 /// letterbox bring them to our labels in fractions of the frame. Generic for every family: the one input the entry names as
 /// <see cref="ModelEntry.SizeInput"/> (int64 <c>[1, 2]</c>, the DETR deploy exports' <c>orig_target_sizes</c>) is fed the model's
 /// own input size as (width, height), so their boxes come back in input pixels like every other family's; any other extra
-/// input refuses the model. Not thread-safe: one call at a time.
+/// input refuses the model. An entry with a <see cref="ModelEntry.Stride"/> runs a model with a dynamic input: each frame size gets its
+/// own input size (<see cref="Letterbox.InputFor"/>), its letterbox and its tensor over the front of the one buffer, kept per frame size.
+/// Not thread-safe: one call at a time.
 /// </summary>
 public sealed class OnnxDetector : IDetector, IDeviceReport
 {
+    /// <summary>How many frame sizes a detector with a stride keeps the letterbox and tensor of.</summary>
+    private const int MaxShapes = 16;
+
     private readonly InferenceSession _session;
     private readonly ModelEntry _entry;
     private readonly IOutputDecoder _decoder;
@@ -34,6 +39,10 @@ public sealed class OnnxDetector : IDetector, IDeviceReport
     private readonly (long[] Source, float[] Target)[] _integerOutputs;
     private readonly OutputTensor[] _outputs;
     private readonly List<RawDetection> _raw = [];
+    private readonly Dictionary<(int Width, int Height), (Letterbox Letterbox, OrtValue Input)> _shapes = [];
+    private readonly Queue<(int Width, int Height)> _shapeOrder = new();
+    private readonly List<OrtValue> _runValues = [];
+    private int _imageIndex = -1;
     private Letterbox? _letterbox;
     private bool _disposed;
 
@@ -50,6 +59,7 @@ public sealed class OnnxDetector : IDetector, IDeviceReport
         {
             _image = new float[3 * entry.InputWidth * entry.InputHeight];
             BindInputs();
+            _runValues.AddRange(_inputValues);
             (_outputs, _integerOutputs) = BindOutputs();
         }
         catch
@@ -78,13 +88,27 @@ public sealed class OnnxDetector : IDetector, IDeviceReport
     {
         ArgumentNullException.ThrowIfNull(frame);
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (_letterbox is null || _letterbox.SourceWidth != frame.Width || _letterbox.SourceHeight != frame.Height)
+        Letterbox letterbox;
+        IReadOnlyCollection<OrtValue> inputs;
+        if (_entry.Stride > 0)
         {
-            _letterbox = Letterbox.For(frame.Width, frame.Height, _entry.InputWidth, _entry.InputHeight, _entry.Resize);
+            (letterbox, OrtValue image) = ShapeFor(frame.Width, frame.Height);
+            _runValues[_imageIndex] = image;
+            inputs = _runValues;
+        }
+        else
+        {
+            if (_letterbox is null || _letterbox.SourceWidth != frame.Width || _letterbox.SourceHeight != frame.Height)
+            {
+                _letterbox = Letterbox.For(frame.Width, frame.Height, _entry.InputWidth, _entry.InputHeight, _entry.Resize);
+            }
+
+            letterbox = _letterbox;
+            inputs = _inputValues;
         }
 
-        _letterbox.Fill(frame.Bgr.Span, _image, _entry.ChannelOrder, _entry.Scale, _entry.Mean, _entry.Std);
-        _session.Run(_run, _inputNames, _inputValues, _entry.OutputNames, _outputValues);
+        letterbox.Fill(frame.Bgr.Span, _image, _entry.ChannelOrder, _entry.Scale, _entry.Mean, _entry.Std);
+        _session.Run(_run, _inputNames, inputs, _entry.OutputNames, _outputValues);
         foreach ((long[] source, float[] target) in _integerOutputs)
         {
             for (int i = 0; i < source.Length; i++)
@@ -96,7 +120,7 @@ public sealed class OnnxDetector : IDetector, IDeviceReport
         _raw.Clear();
         _decoder.Decode(_outputs, _entry, floor, _raw);
         var detections = new List<Detection>(_raw.Count);
-        _labels.MapInto(_raw, _letterbox, detections);
+        _labels.MapInto(_raw, letterbox, detections);
         return detections;
     }
 
@@ -113,8 +137,46 @@ public sealed class OnnxDetector : IDetector, IDeviceReport
         _session.Dispose();
     }
 
+    /// <summary>
+    /// The letterbox and the image tensor of a frame size, for an entry with a stride: made on its first frame and kept. A box sees a
+    /// handful of sizes (one per camera stream's shape); past <see cref="MaxShapes"/> the oldest is dropped.
+    /// </summary>
+    private (Letterbox Letterbox, OrtValue Input) ShapeFor(int width, int height)
+    {
+        if (_shapes.TryGetValue((width, height), out (Letterbox Letterbox, OrtValue Input) shape))
+        {
+            return shape;
+        }
+
+        if (_shapes.Count >= MaxShapes && _shapeOrder.TryDequeue(out (int Width, int Height) oldest) && _shapes.Remove(oldest, out (Letterbox Letterbox, OrtValue Input) dropped))
+        {
+            dropped.Input.Dispose();
+        }
+
+        _shapeOrder.Enqueue((width, height));
+
+        (int inputWidth, int inputHeight) = Letterbox.InputFor(width, height, _entry.InputWidth, _entry.InputHeight, _entry.Stride);
+        Letterbox letterbox = Letterbox.For(width, height, inputWidth, inputHeight, _entry.Resize);
+        OrtValue input = OrtValue.CreateTensorValueFromMemory(OrtMemoryInfo.DefaultInstance, _image.AsMemory(0, 3 * inputWidth * inputHeight), [1, 3, inputHeight, inputWidth]);
+        shape = (letterbox, input);
+        _shapes.Add((width, height), shape);
+        return shape;
+    }
+
+    private void DisposeShapes()
+    {
+        foreach ((Letterbox _, OrtValue input) in _shapes.Values)
+        {
+            input.Dispose();
+        }
+
+        _shapes.Clear();
+        _shapeOrder.Clear();
+    }
+
     private void DisposeValues()
     {
+        DisposeShapes();
         foreach (OrtValue value in _inputValues)
         {
             value.Dispose();
@@ -147,6 +209,13 @@ public sealed class OnnxDetector : IDetector, IDeviceReport
                     throw new DetectorLoadException($"The model {_entry.Name} takes [{string.Join(", ", dims)}], not the entry's 3 x {_entry.InputHeight} x {_entry.InputWidth}.");
                 }
 
+                // A stride sizes the input per frame, which only a model whose height and width are dynamic takes.
+                if (_entry.Stride > 0 && (dims[2] > 0 || dims[3] > 0))
+                {
+                    throw new DetectorLoadException($"The model {_entry.Name} takes a fixed [{string.Join(", ", dims)}], and its entry gives a stride of {_entry.Stride}, which needs a dynamic height and width.");
+                }
+
+                _imageIndex = _inputNames.Count;
                 _inputNames.Add(name);
                 _inputValues.Add(OrtValue.CreateTensorValueFromMemory(_image, [1, 3, _entry.InputHeight, _entry.InputWidth]));
                 image = true;
