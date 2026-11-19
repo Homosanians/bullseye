@@ -130,7 +130,8 @@ public static class ControlApp
             services.GetRequiredService<ControlDatabase>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<Meter>(),
-            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory),
+            SessionLimitsSource.Follow(services.GetRequiredService<SettingsStore>())));
         builder.Services.AddSingleton(services => new SignInThrottle(services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(_ => new SetupCode());
         builder.Services.AddSingleton(services => new SignInService(

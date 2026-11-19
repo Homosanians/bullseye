@@ -9,7 +9,7 @@ namespace Bullseye.Control.Host.Hosting;
 /// Finds who is asking, and refuses changes that another site asks for.
 /// <para>
 /// Two cookies. The session cookie (<see cref="CookieName"/>) is the session: <c>Path=/</c>, at
-/// most <see cref="AccountStore.SessionLifetime"/>. The known-browser cookie
+/// most the longest session the settings allow when it is set (<see cref="AccountStore.Limits"/>). The known-browser cookie
 /// (<see cref="BrowserCookieName"/>) gives no access at all; it only lets the sign-in throttle
 /// tell a browser that has signed in before from a guesser on the same address, so it goes to the
 /// sign-in route only (<see cref="BrowserCookiePath"/>) and lives
@@ -158,14 +158,18 @@ public static class SessionMiddleware
             return;
         }
 
+        AccountStore accounts = context.RequestServices.GetRequiredService<AccountStore>();
         if (SessionToken(context) is { } token)
         {
-            if (context.RequestServices.GetRequiredService<AccountStore>().FindSession(token) is { } user)
+            SessionLookup found = accounts.LookUpSession(token);
+            if (found.User is { } user)
             {
                 context.Items[UserKey] = user;
             }
             else
             {
+                Refused(context, accounts, found);
+
                 // The cookie names no live session: drop it, unless the route sets a new one.
                 context.Response.OnStarting(() =>
                 {
@@ -177,10 +181,116 @@ public static class SessionMiddleware
                     return Task.CompletedTask;
                 });
             }
+
+            await next(context).ConfigureAwait(false);
+            return;
         }
 
         await next(context).ConfigureAwait(false);
+
+        // No cookie at all says something only where a session was wanted: cameras' notifications, shares and health
+        // probes come without one every time.
+        if (context.Response.StatusCode == StatusCodes.Status401Unauthorized)
+        {
+            Refused(context, accounts, new SessionLookup(null, SessionRefusal.NoCookie, null, null, null));
+        }
     });
+
+    /// <summary>
+    /// Says once for the request why it had no live session, and counts it (<c>bullseye.control.sessions.refused</c>): the
+    /// evidence for a user who is signed out sooner than the settings say. Never the token, nor any address.
+    /// </summary>
+    private static void Refused(HttpContext context, AccountStore accounts, SessionLookup found)
+    {
+        accounts.CountRefusal(found.Refusal);
+        ILogger logger = context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.ApiCategory);
+        var path = new PathString(CameraNotifyApi.LoggedPath(context.Request.Path));
+
+        // No cookie is every signed-out page, probe and script, and an unknown token is anyone's to make up: counted, and said
+        // only at Debug. The rest end a real session, said at Information once per session in RepeatWindow.
+        if (found.Refusal is SessionRefusal.NoCookie or SessionRefusal.UnknownToken)
+        {
+            string missing = SessionRefusals.Name(found.Refusal);
+            ControlLog.SessionMissing(logger, context.Request.Method, path, missing);
+            return;
+        }
+
+        if (!logger.IsEnabled(LogLevel.Information)
+            || !Said.FirstIn($"{found.UserId}:{found.OpenedMs}", context.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow()))
+        {
+            return;
+        }
+
+        SessionLimits limits = accounts.Limits;
+        string reason = SessionRefusals.Name(found.Refusal);
+        string idleFor = Words(found.IdleFor);
+        string age = Words(found.Age);
+        string idleLimit = Words(limits.Idle);
+        string longest = Words(limits.Lifetime);
+        ControlLog.SessionRefused(logger, context.Request.Method, path, reason, found.UserId ?? "-", idleFor, age, idleLimit, longest);
+    }
+
+    /// <summary>A session's refusal is said at most once in this long (a burst of requests with an ended cookie is one line).</summary>
+    internal static readonly TimeSpan RepeatWindow = TimeSpan.FromMinutes(10);
+
+    private static readonly RecentKeys Said = new(RepeatWindow, 1024);
+
+    /// <summary>
+    /// The keys seen within a window, at most a bounded number of them: when full, the ones past the window go, and if none
+    /// has, all go (a flood then says a line again, never grows the memory).
+    /// </summary>
+    internal sealed class RecentKeys(TimeSpan window, int capacity)
+    {
+        private readonly Dictionary<string, DateTimeOffset> _seen = new(StringComparer.Ordinal);
+        private readonly Lock _gate = new();
+
+        /// <summary>True when the key was not seen within the window before <paramref name="now"/>; it is seen now.</summary>
+        public bool FirstIn(string key, DateTimeOffset now)
+        {
+            lock (_gate)
+            {
+                if (_seen.TryGetValue(key, out DateTimeOffset at) && now - at < window)
+                {
+                    return false;
+                }
+
+                if (_seen.Count >= capacity)
+                {
+                    foreach (string old in _seen.Where(pair => now - pair.Value >= window).Select(pair => pair.Key).ToList())
+                    {
+                        _seen.Remove(old);
+                    }
+
+                    if (_seen.Count >= capacity)
+                    {
+                        _seen.Clear();
+                    }
+                }
+
+                _seen[key] = now;
+                return true;
+            }
+        }
+
+        public int Count
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _seen.Count;
+                }
+            }
+        }
+    }
+
+    /// <summary>A length of time in a log line: whole days from a day up, else hours and minutes; "-" for none.</summary>
+    internal static string Words(TimeSpan? span) => span switch
+    {
+        null => "-",
+        { TotalDays: >= 1 } days => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{days.TotalDays:0.#} days"),
+        { } hours => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{(int)hours.TotalHours} h {hours.Minutes} min"),
+    };
 
     /// <summary>The session cookie's value as the request carried it, or null.</summary>
     public static string? SessionToken(HttpContext context)
@@ -203,7 +313,9 @@ public static class SessionMiddleware
         ArgumentException.ThrowIfNullOrEmpty(sessionToken);
         ArgumentException.ThrowIfNullOrEmpty(browserToken);
         context.Items[CookieWrittenKey] = true;
-        context.Response.Cookies.Append(CookieName, sessionToken, Options(context, "/", AccountStore.SessionLifetime));
+        // The cookie lives as long as the session can: the longest session the settings allow now.
+        TimeSpan longest = context.RequestServices.GetRequiredService<AccountStore>().Limits.Lifetime;
+        context.Response.Cookies.Append(CookieName, sessionToken, Options(context, "/", longest));
         context.Response.Cookies.Append(BrowserCookieName, browserToken, Options(context, BrowserCookiePath, AccountStore.KnownBrowserLifetime));
     }
 

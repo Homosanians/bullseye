@@ -72,6 +72,8 @@ public class SettingsComparisonTests
         [SettingPaths.PublicUrl] = s => s with { PublicUrl = new Uri("https://nvr.example") },
         [SettingPaths.LogsAuditDays] = s => s with { LogsAuditDays = 730 },
         [SettingPaths.LogsEventDays] = s => s with { LogsEventDays = 30 },
+        [SettingPaths.SessionIdleLimit] = s => s with { SessionIdleLimit = TimeSpan.FromHours(12) },
+        [SettingPaths.SessionLongest] = s => s with { SessionLongest = TimeSpan.FromDays(14) },
         [SettingPaths.ClockSync] = s => s with { ClockSync = ClockSyncMode.Off },
         [SettingPaths.ClockNtpServer] = s => s with { ClockNtpServer = "ntp.example" },
         [SettingPaths.TimeZone] = s => s with { TimeZone = TimeZoneInfo.FindSystemTimeZoneById(s.TimeZone.Id == "Asia/Tokyo" ? "UTC" : "Asia/Tokyo") },

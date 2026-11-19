@@ -82,6 +82,13 @@
     "daysInfo": "How long detections below the least score are kept, from 1 day up to as long as the event log keeps events. They never count toward the event log's limit.",
     "daysUnit": "days"
   },
+  "sessionLimits": {
+    "title": "Sign-in",
+    "idle": "Sign out after inactivity",
+    "idleInfo": "A device not used for this long has to sign in again. Every use starts the time again. 1 hour to 365 days, and at most the longest session.",
+    "longest": "Longest session",
+    "longestInfo": "A device has to sign in again this long after it signed in, however much it is used. 1 hour to 365 days, and at least the time of inactivity. A change applies to devices already signed in."
+  },
   "signIn": {
     "title": "Sign in",
     "createTitle": "Create the admin account",

@@ -22,6 +22,7 @@ import {
   durationUnitOf,
   formatDuration,
   type DurationUnit,
+  type DurationUnits,
 } from '../../components/DurationField';
 import {
   SettingMark,
@@ -946,13 +947,16 @@ export function RevealedNumber({
 // One duration's units and words, shared with the controlled `DurationField` (components).
 export {
   DURATION_UNITS,
+  LONG_DURATION_UNITS,
   durationUnitOf,
   formatDuration,
   type DurationUnit,
+  type DurationUnits,
 } from '../../components/DurationField';
 
 /**
- * A duration kept in seconds, typed as a number and a unit (sec, min, hours). The
+ * A duration kept in seconds, typed as a number and a unit (sec, min, hours; hours and days for a
+ * length counted in days, `units={LONG_DURATION_UNITS}`). The
  * unit shown is the largest that shows the value whole; while it is being edited the unit picked
  * stays, and picking another unit keeps the number, so "10" and "sec" is ten seconds.
  */
@@ -965,11 +969,14 @@ export function DurationSetting({
   badge,
   min,
   max,
+  units = DURATION_UNITS,
   children,
 }: FieldProps & {
   /** The shortest and longest the server takes, in seconds. */
   min: number;
   max: number;
+  /** The units offered, smallest first: sec, min and hours unless the length is counted in days. */
+  units?: DurationUnits;
 }) {
   const [picked, setPicked] = useState<DurationUnit | null>(null);
   const stored = scope.stored(path);
@@ -982,7 +989,8 @@ export function DurationSetting({
   const shown = edit?.inherit ? edit.wire : stored.value;
   const seconds = typeof shown === 'number' ? shown : null;
   const unit =
-    (typing ? picked : null) ?? (seconds === null ? DURATION_UNITS[1] : durationUnitOf(seconds));
+    (typing ? picked : null) ??
+    (seconds === null ? (units[1] ?? units[0]) : durationUnitOf(seconds, units));
   const text =
     (typing ? edit.text : undefined) ?? (seconds === null ? '' : String(seconds / unit.seconds));
   const set = (nextText: string, nextUnit: DurationUnit) => {
@@ -996,11 +1004,11 @@ export function DurationSetting({
   };
   // The steppers and arrow keys roll into the next unit: 1 min down is 59 sec,
   // 1 hour down is 59 min, and 59 up is 1 of the larger unit. Typing never rolls.
-  const index = DURATION_UNITS.indexOf(unit);
+  const index = units.indexOf(unit);
   const rollTo = (direction: 1 | -1): { text: string; unit: DurationUnit } | null => {
     const value = parseNumber(text);
-    const smaller = DURATION_UNITS[index - 1];
-    const larger = DURATION_UNITS[index + 1];
+    const smaller = units[index - 1];
+    const larger = units[index + 1];
     if (direction === -1 && value === 1 && smaller) {
       const next = unit.seconds / smaller.seconds - 1;
       return next * smaller.seconds >= min ? { text: String(next), unit: smaller } : null;
@@ -1016,7 +1024,7 @@ export function DurationSetting({
     return next !== null;
   };
   const format = (value: SettingData | null) =>
-    typeof value === 'number' ? formatDuration(value) : describeValue(value, stored.unit);
+    typeof value === 'number' ? formatDuration(value, units) : describeValue(value, stored.unit);
   return (
     <>
       <SettingRow
@@ -1047,11 +1055,11 @@ export function DurationSetting({
             <Select
               label={`${label} unit`}
               hideLabel
-              options={DURATION_UNITS}
+              options={units}
               value={unit.value}
               describedBy={ids.describedBy}
               onChange={(event) => {
-                const next = DURATION_UNITS.find((one) => one.value === event.target.value);
+                const next = units.find((one) => one.value === event.target.value);
                 if (next) set(text, next);
               }}
             />

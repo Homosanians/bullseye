@@ -255,6 +255,87 @@ public class SessionApiTests
     }
 
     [Fact]
+    public async Task A_request_without_a_live_session_is_logged_once_and_counted_by_why()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        using var measured = new MeterReadings(host.Services.GetRequiredService<System.Diagnostics.Metrics.Meter>());
+        const string Refused = "bullseye.control.sessions.refused";
+
+        // No cookie and an answer that is not a 401 (the sign-in screen asking who is signed in): nothing to say.
+        Assert.Equal("signedOut", await StateOf(host.Client));
+        Assert.Equal(0, measured.Sum(Refused));
+
+        // No cookie and a 401.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await host.Client.GetAsync("api/v1/devices")).StatusCode);
+        Assert.Equal(1, measured.Sum(Refused, "reason", "no_cookie"));
+
+        // Counted, never said at Information: every signed-out page and probe comes without a cookie.
+        Assert.DoesNotContain("had no live session", host.Logs.Text, StringComparison.Ordinal);
+
+        // An hour of inactivity, so the clock moves little (a long move runs every timer of the host many times).
+        Assert.True(host.Services.GetRequiredService<SettingsStore>().UpdateGlobal(JsonSerializer.Deserialize<Dictionary<string, JsonElement>>("""{ "sessions.idle_limit": 3600 }""")!).IsSaved);
+        await host.SignInAsync();
+        string token = host.CookieValue(host.Cookies, Session)!;
+        host.Time.Advance(TimeSpan.FromMinutes(61));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await host.Client.GetAsync("api/v1/devices")).StatusCode);
+
+        Assert.Equal(1, measured.Sum(Refused, "reason", "idle"));
+        Assert.Equal(2, measured.Sum(Refused));
+        string line = Assert.Single(host.Logs.Text.Split('\n'), text => text.Contains("had no live session: idle", StringComparison.Ordinal));
+        Assert.Contains("/api/v1/devices", line, StringComparison.Ordinal);
+        Assert.Contains("last used 1 h 1 min ago", line, StringComparison.Ordinal);
+        Assert.Contains("sign out after inactivity 1 h 0 min", line, StringComparison.Ordinal);
+
+        // The same ended session again (a burst before the cookie is dropped) is counted, and not said again.
+        using var again = new HttpRequestMessage(HttpMethod.Get, "api/v1/devices");
+        again.Headers.Add("Cookie", $"{Session}={token}");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await host.Client.SendAsync(again)).StatusCode);
+        Assert.Equal(2, measured.Sum(Refused, "reason", "idle"));
+        Assert.Single(host.Logs.Text.Split('\n'), text => text.Contains("had no live session", StringComparison.Ordinal));
+
+        // A made-up token is anyone's to send: counted, never said at Information.
+        using var invented = new HttpRequestMessage(HttpMethod.Get, "api/v1/devices");
+        invented.Headers.Add("Cookie", $"{Session}=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await host.Client.SendAsync(invented)).StatusCode);
+        Assert.Equal(1, measured.Sum(Refused, "reason", "unknown_token"));
+        Assert.Single(host.Logs.Text.Split('\n'), text => text.Contains("had no live session", StringComparison.Ordinal));
+        Assert.DoesNotContain(token, host.Logs.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_refusal_is_said_once_per_session_in_the_window_and_the_memory_stays_bounded()
+    {
+        var at = new DateTimeOffset(2026, 11, 19, 8, 0, 0, TimeSpan.Zero);
+        var said = new SessionMiddleware.RecentKeys(TimeSpan.FromMinutes(10), 4);
+
+        Assert.True(said.FirstIn("ann:1", at));
+        Assert.False(said.FirstIn("ann:1", at.AddMinutes(9)));
+        Assert.True(said.FirstIn("ann:1", at.AddMinutes(10)));
+
+        for (int i = 0; i < 100; i++)
+        {
+            said.FirstIn($"flood:{i}", at.AddMinutes(10));
+            Assert.True(said.Count <= 4);
+        }
+    }
+
+    [Fact]
+    public async Task The_session_settings_end_open_sessions_at_their_next_request_and_set_the_cookies_life()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        SettingsStore settings = host.Services.GetRequiredService<SettingsStore>();
+        Assert.True(settings.UpdateGlobal(JsonSerializer.Deserialize<Dictionary<string, JsonElement>>("""{ "sessions.idle_limit": 3600, "sessions.longest": 604800 }""")!).IsSaved);
+
+        using HttpResponseMessage signedIn = await SignIn(host.Client, "Admin", ControlHostFixture.AdminPassword);
+        Assert.Equal("604800", SetCookie.Named(signedIn, Session)!["max-age"]);
+
+        host.Time.Advance(TimeSpan.FromMinutes(59));
+        Assert.Equal("signedIn", await StateOf(host.Client));
+        host.Time.Advance(TimeSpan.FromMinutes(61));
+        Assert.Equal("signedOut", await StateOf(host.Client));
+    }
+
+    [Fact]
     public async Task An_invented_session_cookie_signs_nobody_in()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();

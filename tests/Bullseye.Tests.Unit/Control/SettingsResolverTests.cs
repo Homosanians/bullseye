@@ -114,6 +114,8 @@ public class SettingsResolverTests
         new(SettingCatalog.PublicUrl, (l, n) => l with { PublicUrl = $"https://nvr{n}.example" }, s => s.PublicUrl, n => new Uri($"https://nvr{n}.example")),
         new(SettingCatalog.LogsAuditDays, (l, n) => l with { LogsAuditDays = 400 + n }, s => s.LogsAuditDays, n => 400 + n),
         new(SettingCatalog.LogsEventDays, (l, n) => l with { LogsEventDays = 20 + n }, s => s.LogsEventDays, n => 20 + n),
+        new(SettingCatalog.SessionIdleLimit, (l, n) => l with { SessionIdleLimit = TimeSpan.FromHours(n + 1) }, s => s.SessionIdleLimit, n => TimeSpan.FromHours(n + 1)),
+        new(SettingCatalog.SessionLongest, (l, n) => l with { SessionLongest = TimeSpan.FromDays(n + 1) }, s => s.SessionLongest, n => TimeSpan.FromDays(n + 1)),
         new(SettingCatalog.ClockSync, (l, n) => l with { ClockSync = Syncs[n - 1] }, s => s.ClockSync, n => Syncs[n - 1]),
         new(SettingCatalog.ClockNtpServer, (l, n) => l with { ClockNtpServer = $"ntp{n}.example" }, s => s.ClockNtpServer, n => $"ntp{n}.example"),
         new(SettingCatalog.TimeZone, (l, n) => l with { TimeZone = Zones[n - 1] }, s => SettingTimeZones.NameOf(s.TimeZone), n => Zones[n - 1]),

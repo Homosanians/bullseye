@@ -76,7 +76,7 @@ import { DoDont } from './DoDont';
 import { PushUnavailable } from '../screens/settings/NotificationsSection';
 import notificationStyles from '../screens/settings/notifications.module.css';
 import { SortableList } from '../components/SortableList';
-import { DurationField } from '../components/DurationField';
+import { DurationField, LONG_DURATION_UNITS } from '../components/DurationField';
 import { KindGlyphSlot } from '../events/EventGlyph';
 import { filterLists, type FilterLists } from '../filters/useFilters';
 import { SubscriptionForm } from '../filters/SubscriptionForm';
@@ -3801,6 +3801,24 @@ function FiltersDoDontPattern() {
           </SettingRow>
         }
         bad={bad([<span key="a">Describe the whole picture every [ 300 ] s</span>])}
+      />
+      <FilterDoDont
+        title="A length counted in days"
+        why="How long a sign-in lasts is weeks, so sec, min and hours made 30 days read as 720 hours. A length counted in days offers hours and days (units={LONG_DURATION_UNITS}); every other length keeps sec, min and hours."
+        good={
+          <SettingRow label="Sign out after inactivity" labelFor="group">
+            <DurationField
+              label="Sign out after inactivity"
+              hideLabel
+              min={3600}
+              max={31_536_000}
+              seconds={2_592_000}
+              units={LONG_DURATION_UNITS}
+              onChange={() => undefined}
+            />
+          </SettingRow>
+        }
+        bad={bad([<span key="a">Sign out after inactivity [ 720 ] hours</span>])}
       />
       <FilterDoDont
         title="One segmented look"

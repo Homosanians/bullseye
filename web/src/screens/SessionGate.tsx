@@ -11,6 +11,10 @@ import { ErrorAlert } from './ErrorAlert';
 import styles from './screens.module.css';
 import { SignIn } from './SignIn';
 
+/** The first wait before the session is asked again after no answer; it doubles up to the last. */
+const FIRST_RETRY_MS = 1_000;
+const LAST_RETRY_MS = 30_000;
+
 type State =
   | { kind: 'asking' }
   | { kind: 'failed'; text: string }
@@ -63,41 +67,81 @@ export function SessionGate({ children }: SessionGateProps) {
     load(null);
   }, [load]);
 
-  // A call somewhere in the app answered 401: the session is gone, whatever this component believed.
-  useEffect(
-    () =>
-      sessionLost.subscribe(() => {
-        // The question below can itself be answered 401, which raises this again: one at a time.
-        if (asking.current) return;
-        asking.current = true;
-        // A 403 "change your password first" leaves the session alive: ask who is signed in, and a user who must
-        // change the password gets that screen. Anything else is a session that ended.
-        const ended = () => {
-          setState((current) =>
-            current.kind === 'known' && current.session.state === 'signedIn'
-              ? {
-                  kind: 'known',
-                  session: { state: 'signedOut', userName: null, me: null },
-                  notice: 'Your session ended. Sign in again.',
-                }
-              : current,
-          );
-        };
-        api.getSession().then(
-          (session) => {
-            asking.current = false;
-            if (session.state === 'signedIn' && session.me?.mustChangePassword) {
-              setState({ kind: 'known', session, notice: null });
-            } else ended();
-          },
-          () => {
-            asking.current = false;
-            ended();
-          },
+  // A call somewhere in the app answered 401 (or 403 "change your password first"). That alone does not say the session
+  // ended: a phone that just woke may not reach the box yet. The server is asked who is signed in, and only its plain
+  // "signed out" shows the sign-in form. No answer is asked again, sooner when the device comes back online or into view;
+  // meanwhile the app stays as it was.
+  useEffect(() => {
+    let stopped = false;
+    let inFlight = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let delay = FIRST_RETRY_MS;
+    const clearTimer = () => {
+      if (timer !== null) clearTimeout(timer);
+      timer = null;
+    };
+    const stopListening = () => {
+      window.removeEventListener('online', askNow);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+    const settle = (session: Session) => {
+      asking.current = false;
+      clearTimer();
+      stopListening();
+      delay = FIRST_RETRY_MS;
+      if (session.state === 'signedOut') {
+        setState((current) =>
+          current.kind === 'known' && current.session.state === 'signedIn'
+            ? { kind: 'known', session, notice: 'Your session ended. Sign in again.' }
+            : current,
         );
-      }),
-    [api],
-  );
+      } else if (session.state === 'signedIn' && !session.me?.mustChangePassword) {
+        // Still signed in: keep what is shown, unless it is someone else now.
+        setState((current) =>
+          current.kind === 'known' &&
+          current.session.state === 'signedIn' &&
+          current.session.userName === session.userName
+            ? current
+            : { kind: 'known', session, notice: null },
+        );
+      } else setState({ kind: 'known', session, notice: null });
+    };
+    function askNow() {
+      if (stopped || inFlight) return;
+      clearTimer();
+      inFlight = true;
+      api.getSession().then(
+        (session) => {
+          inFlight = false;
+          if (!stopped) settle(session);
+        },
+        () => {
+          inFlight = false;
+          if (stopped) return;
+          timer = setTimeout(askNow, delay);
+          delay = Math.min(delay * 2, LAST_RETRY_MS);
+        },
+      );
+    }
+    function onVisible() {
+      if (document.visibilityState === 'visible') askNow();
+    }
+    const unsubscribe = sessionLost.subscribe(() => {
+      // The question can itself be answered 401, which raises this again: one at a time.
+      if (asking.current) return;
+      asking.current = true;
+      window.addEventListener('online', askNow);
+      document.addEventListener('visibilitychange', onVisible);
+      askNow();
+    });
+    return () => {
+      stopped = true;
+      unsubscribe();
+      clearTimer();
+      stopListening();
+      asking.current = false;
+    };
+  }, [api]);
 
   const signOut = useCallback(() => {
     api.signOut().then(

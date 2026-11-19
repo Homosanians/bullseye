@@ -49,6 +49,13 @@ public static class SettingLimits
 
     public const int MaxLogDays = 3650;
 
+    /// <summary><c>sessions.idle_limit</c> and <c>sessions.longest</c>: 1 hour to 365 days.</summary>
+    public static TimeSpan MinSessionLimit { get; } = TimeSpan.FromHours(1);
+
+    public static TimeSpan MaxSessionLimit { get; } = TimeSpan.FromDays(365);
+
+    public static bool IsSessionLimit(TimeSpan value) => value >= MinSessionLimit && value <= MaxSessionLimit;
+
     /// <summary>A camera counts as offline after 10 seconds to an hour of silence.</summary>
     public static TimeSpan MinOfflineAfter { get; } = TimeSpan.FromSeconds(10);
 
@@ -462,6 +469,28 @@ public static class SettingsValidator
 
         check.Level(SettingCatalog.LogsEventDays, layer.LogsEventDays is not null);
         check.LogDays(SettingPaths.LogsEventDays, layer.LogsEventDays, SettingLimits.MinEventLogDays);
+
+        check.Level(SettingCatalog.SessionIdleLimit, layer.SessionIdleLimit is not null);
+        check.SessionLimit(SettingPaths.SessionIdleLimit, layer.SessionIdleLimit);
+        check.Level(SettingCatalog.SessionLongest, layer.SessionLongest is not null);
+        check.SessionLimit(SettingPaths.SessionLongest, layer.SessionLongest);
+
+        // A session cannot last longer than the longest session, so the time of inactivity is at most it: this layer's or the built-in one.
+        // Said under each of the two the layer holds (the saved one and the edited one may be either), and only of values in range.
+        TimeSpan idleLimit = layer.SessionIdleLimit ?? BuiltInDefaults.Settings.SessionIdleLimit;
+        TimeSpan longest = layer.SessionLongest ?? BuiltInDefaults.Settings.SessionLongest;
+        if (idleLimit > longest && SettingLimits.IsSessionLimit(idleLimit) && SettingLimits.IsSessionLimit(longest))
+        {
+            if (layer.SessionIdleLimit is not null)
+            {
+                check.Problems.Add(new SettingProblem(SettingPaths.SessionIdleLimit, "Must be at most the longest session (sessions.longest)."));
+            }
+
+            if (layer.SessionLongest is not null)
+            {
+                check.Problems.Add(new SettingProblem(SettingPaths.SessionLongest, "Must be at least the time of inactivity (sessions.idle_limit)."));
+            }
+        }
 
         check.Level(SettingCatalog.ClockSync, layer.ClockSync is not null);
         check.Defined(SettingPaths.ClockSync, layer.ClockSync);
@@ -1295,6 +1324,14 @@ public static class SettingsValidator
             if (range is { Length: > 0 } && (!IsTrimmedName(range) || range.Length > SettingLimits.MaxNetworkScanRangeLength))
             {
                 Add(SettingPaths.NetworkScanRange, NetworkScanRangeRule);
+            }
+        }
+
+        public void SessionLimit(string path, TimeSpan? value)
+        {
+            if (value is TimeSpan given && !SettingLimits.IsSessionLimit(given))
+            {
+                Add(path, "Must be between 1 hour and 365 days.");
             }
         }
 
