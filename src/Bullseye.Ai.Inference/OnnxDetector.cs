@@ -40,6 +40,7 @@ public sealed class OnnxDetector : IDetector, IDeviceReport
     private readonly OutputTensor[] _outputs;
     private readonly List<RawDetection> _raw = [];
     private readonly Dictionary<(int Width, int Height), (Letterbox Letterbox, OrtValue Input)> _shapes = [];
+    private readonly Queue<(int Width, int Height)> _shapeOrder = new();
     private readonly List<OrtValue> _runValues = [];
     private int _imageIndex = -1;
     private Letterbox? _letterbox;
@@ -138,7 +139,7 @@ public sealed class OnnxDetector : IDetector, IDeviceReport
 
     /// <summary>
     /// The letterbox and the image tensor of a frame size, for an entry with a stride: made on its first frame and kept. A box sees a
-    /// handful of sizes (one per camera stream's shape); past <see cref="MaxShapes"/> the kept ones are dropped and made again.
+    /// handful of sizes (one per camera stream's shape); past <see cref="MaxShapes"/> the oldest is dropped.
     /// </summary>
     private (Letterbox Letterbox, OrtValue Input) ShapeFor(int width, int height)
     {
@@ -147,10 +148,12 @@ public sealed class OnnxDetector : IDetector, IDeviceReport
             return shape;
         }
 
-        if (_shapes.Count >= MaxShapes)
+        if (_shapes.Count >= MaxShapes && _shapeOrder.TryDequeue(out (int Width, int Height) oldest) && _shapes.Remove(oldest, out (Letterbox Letterbox, OrtValue Input) dropped))
         {
-            DisposeShapes();
+            dropped.Input.Dispose();
         }
+
+        _shapeOrder.Enqueue((width, height));
 
         (int inputWidth, int inputHeight) = Letterbox.InputFor(width, height, _entry.InputWidth, _entry.InputHeight, _entry.Stride);
         Letterbox letterbox = Letterbox.For(width, height, inputWidth, inputHeight, _entry.Resize);
@@ -168,6 +171,7 @@ public sealed class OnnxDetector : IDetector, IDeviceReport
         }
 
         _shapes.Clear();
+        _shapeOrder.Clear();
     }
 
     private void DisposeValues()

@@ -141,6 +141,16 @@ public sealed class OnnxDetectorTests : IDisposable
         // A frame of another size between two of this one: each size keeps its own input, and the first gives the same again.
         var portrait = new DecodedFrame(frame.At, 360, 640, new byte[360 * 640 * 3], frame.Grey);
         _ = rect.Detect(portrait, 0.1f);
+
+        // 704 x 576 runs at 640 x 544, a square frame at 640 x 640; more sizes than are kept drop the oldest and still run.
+        Assert.Equal((640, 544), Letterbox.InputFor(704, 576, entry.InputWidth, entry.InputHeight, entry.Stride));
+        Assert.All(rect.Detect(new DecodedFrame(frame.At, 704, 576, new byte[704 * 576 * 3], frame.Grey), 0.1f), d => Assert.InRange(d.Box.Y2, 0f, 1f));
+        _ = rect.Detect(new DecodedFrame(frame.At, 640, 640, new byte[640 * 640 * 3], frame.Grey), 0.1f);
+        for (int extra = 0; extra < 20; extra++)
+        {
+            _ = rect.Detect(new DecodedFrame(frame.At, 320 + (extra * 8), 240, new byte[(320 + (extra * 8)) * 240 * 3], frame.Grey), 0.1f);
+        }
+
         Assert.Equal(actual, Assert.Single(rect.Detect(frame, 0.1f), d => d.Label == "person" && d.Score >= 0.5f));
     }
 
