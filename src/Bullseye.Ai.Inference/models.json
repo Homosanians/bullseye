@@ -32,7 +32,7 @@
 // "inputWidth" and "inputHeight" are the model's one input size, or with "stride" the largest. "stride" (2026-11-19, owner-approved):
 // the file takes a dynamic input, and each frame size gets its own, as Ultralytics' rect inference sizes it: the frame letterboxed to fit
 // inputWidth x inputHeight, then each side rounded up to a multiple of the stride. A 16:9 sub-stream runs at 640 x 384, a 704 x 576 one at
-// 640 x 544, instead of 640 x 640 with grey bands (same weights; tracks found as at 640 and about 40 % less CPU a frame on the box:
+// 640 x 544, instead of 640 x 640 with grey bands (same weights; tracks found as at 640 and about 43 % less CPU a frame on the box:
 // deploy/licenses/models/yolo26n/MODEL.md). Only the yolo-e2e family takes one; an entry without it runs at its one size, as before.
 {
   "default": "yolo26n",

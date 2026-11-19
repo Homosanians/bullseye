@@ -120,13 +120,25 @@ public sealed class OnnxDetectorFamily : IDetectorFamily
         ? decoder
         : throw new DetectorLoadException($"The ONNX families have no decoder for '{family}'.");
 
-    /// <summary>One inference on a grey frame of the input's size: a device that loads but cannot run is refused here.</summary>
+    /// <summary>
+    /// One inference on a grey frame of the input's size: a device that loads but cannot run is refused here. An entry with a stride
+    /// also runs a 16:9 frame, so a device that cannot take the dynamic input at another size is refused at load, not on the first frame.
+    /// </summary>
     private static void WarmUp(OnnxDetector detector, ModelEntry entry)
     {
-        var bgr = new byte[entry.InputWidth * entry.InputHeight * 3];
-        Array.Fill(bgr, (byte)114);
-        var frame = new DecodedFrame(DateTimeOffset.UnixEpoch, entry.InputWidth, entry.InputHeight, bgr, new GreyPlane(0, 0, ReadOnlyMemory<byte>.Empty));
-        _ = detector.Detect(frame, 1f);
+        Run(entry.InputWidth, entry.InputHeight);
+        if (entry.Stride > 0)
+        {
+            Run(entry.InputWidth, Math.Max(1, entry.InputWidth * 9 / 16));
+        }
+
+        void Run(int width, int height)
+        {
+            var bgr = new byte[width * height * 3];
+            Array.Fill(bgr, (byte)114);
+            var frame = new DecodedFrame(DateTimeOffset.UnixEpoch, width, height, bgr, new GreyPlane(0, 0, ReadOnlyMemory<byte>.Empty));
+            _ = detector.Detect(frame, 1f);
+        }
     }
 
     private void Refuse(ModelEntry entry, string device, string reason, List<string> refused)
