@@ -5,7 +5,8 @@ namespace Bullseye.Ai.Host.Tier2;
 /// what the live frames leave and gives it back at the first sign of harm. Once a <see cref="Window"/> it hears what the live frames went through, and
 /// sets the rate (<see cref="Rate"/>, frames a second, from 0 to <see cref="MaxFps"/>):
 /// <list type="bullet">
-/// <item>A live frame skipped for want of time (a busy skip) halves the rate, and the rate does not rise again for <see cref="Cooldown"/>.</item>
+/// <item>A live frame skipped for want of time because it waited behind the second look (a busy skip it caused) halves the rate, and the rate
+/// does not rise again for <see cref="Cooldown"/>. The box's own skips, which it did not cause, are not its business.</item>
 /// <item>Otherwise the rate moves by <see cref="Gain"/> times how far the live frames' wait behind the second look is under <see cref="TargetWait"/>, as a
 /// share of it: up when under, down when over. With no wait at all it goes from 0 to the most in about 30 clean windows.</item>
 /// <item>Below <see cref="FloorFps"/> it pauses; after <see cref="Cooldown"/> it tries again at the floor. It starts at the floor too, never at the most.</item>
@@ -68,7 +69,10 @@ public sealed class RecheckPace
     /// <summary>The rate has not been above the floor for <see cref="StarvedAfter"/> (tries at the floor that failed count as paused).</summary>
     public bool Starved => _time.GetElapsedTime(_aboveFloorAt) >= StarvedAfter;
 
-    /// <summary>One window's figures from the live frames: their mean wait behind the second look (zero with no live frames), and their busy skips.</summary>
+    /// <summary>A new job takes the pace over: its starving is counted from now, not from before the gap between the jobs.</summary>
+    public void Resumed() => _aboveFloorAt = _time.GetTimestamp();
+
+    /// <summary>One window's figures from the live frames: their mean wait behind the second look (zero with no live frames), and the busy skips it caused.</summary>
     public void Observe(TimeSpan meanLiveWait, long liveSkips)
     {
         long now = _time.GetTimestamp();

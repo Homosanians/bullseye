@@ -1198,6 +1198,7 @@ export const english = {
         pace: 'Pace',
         paceValue: '{fps} frames a second',
         paceNone: 'Not measured yet',
+        paceStale: 'Not running now',
         liveSkips: 'Live frames skipped while it looked, last 24 h',
         dayOnly: 'These charts keep a day: 7 d shows the last 24 h.',
       },

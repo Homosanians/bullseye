@@ -113,3 +113,36 @@ test('it shows its pace beside the live cameras and the live frames skipped whil
     screen.getByText('Live frames skipped while it looked, last 24 h', { selector: 'dt' }),
   ).toBeInTheDocument();
 });
+
+test('a pace whose newest minute is over 5 min old is not running now', async () => {
+  render(
+    <ApiContext value={mockClient()}>
+      <RecheckView recheck={recheckOf(NOW)} range="1h" nowMs={NOW + 10 * 60_000} />
+    </ApiContext>,
+  );
+  expect(await screen.findByText('Not running now')).toBeInTheDocument();
+  expect(screen.queryByText(/frames a second$/)).toBeNull();
+});
+
+test('skipped live frames never measured say so, not 0', async () => {
+  const series = (key: string, value: number | null) => ({
+    key,
+    startUnixMs: NOW - 59 * 60_000,
+    stepMs: 60_000,
+    values: Array.from({ length: 60 }, () => value),
+  });
+  const client: ApiClient = {
+    ...mockClient(),
+    getAiLoadSeries: () =>
+      Promise.resolve({
+        series: [series('recheck.pace', 1.5), series('recheck.live_skips', null)],
+      }),
+  };
+  render(
+    <ApiContext value={client}>
+      <RecheckView recheck={recheckOf(NOW)} range="1h" nowMs={NOW} />
+    </ApiContext>,
+  );
+  expect(await screen.findByText('1.5 frames a second')).toBeInTheDocument();
+  expect(screen.getAllByText('Not measured yet')).toHaveLength(1);
+});

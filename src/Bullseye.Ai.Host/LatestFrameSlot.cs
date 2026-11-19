@@ -22,21 +22,32 @@ public sealed class LatestFrameSlot
     private readonly Stack<SlotFrame> _lentSpare = new();
     private SlotFrame? _waiting;
     private long _shed;
+    private long _shedByRecheck;
+    private readonly Func<long, bool>? _heldUpByRecheck;
     private long _copies;
     private long _lookbacks;
     private int _buffers;
     private readonly Queue<DecodedFrame> _lentReturns = new();
 
-    public LatestFrameSlot(string cameraId)
+    /// <param name="heldUpByRecheck">Whether a frame put in the slot at the given time waited there while a second-look frame was in the detector
+    /// (<see cref="InferenceWorker.HeldUpByRecheck"/>); none: no skip is the second look's.</param>
+    public LatestFrameSlot(string cameraId, Func<long, bool>? heldUpByRecheck = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(cameraId);
         CameraId = cameraId;
+        _heldUpByRecheck = heldUpByRecheck;
     }
 
     public string CameraId { get; }
 
     /// <summary>Frames replaced in the slot before the worker took them (D11's shed metric).</summary>
     public long Shed => Interlocked.Read(ref _shed);
+
+    /// <summary>Of <see cref="Shed"/>, the frames replaced after waiting while a second-look frame was in the detector: the skips the second look caused.</summary>
+    public long ShedByRecheck => Interlocked.Read(ref _shedByRecheck);
+
+    /// <summary>Whether the frame the last <see cref="Offer(DecodedFrame, DetectionPriority, long)"/> replaced was a skip the second look caused. The camera's thread.</summary>
+    public bool LastShedByRecheck { get; private set; }
 
     /// <summary>Frames copied into the slot.</summary>
     public long Copies => Interlocked.Read(ref _copies);
@@ -119,6 +130,7 @@ public sealed class LatestFrameSlot
         buffer.OfferedAt = System.Diagnostics.Stopwatch.GetTimestamp();
         Interlocked.Increment(ref _copies);
         SlotFrame? replaced;
+        bool byRecheck = false;
         lock (_gate)
         {
             replaced = _waiting;
@@ -126,10 +138,14 @@ public sealed class LatestFrameSlot
             shedAt = replaced?.Frame.At;
             if (replaced is not null)
             {
+                byRecheck = _heldUpByRecheck?.Invoke(replaced.OfferedAt) == true;
                 _spare.Push(replaced);
                 _shed++;
+                _shedByRecheck += byRecheck ? 1 : 0;
             }
         }
+
+        LastShedByRecheck = byRecheck;
 
         return replaced is not null;
     }

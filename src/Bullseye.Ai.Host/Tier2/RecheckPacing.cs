@@ -4,10 +4,11 @@ namespace Bullseye.Ai.Host.Tier2;
 
 /// <summary>
 /// The AI host's one <see cref="RecheckPace"/> and what feeds it: each second-look job runs a <see cref="Session"/>, which every
-/// <see cref="RecheckPace.Window"/> reads the live frames' wait behind the second look (<see cref="InferenceWorker.LiveWait"/>) and the live cameras'
-/// busy skips, and lets a frame of the job into the detector at most every 1/rate seconds, or at once while the pace is
+/// <see cref="RecheckPace.Window"/> reads the live frames' wait behind the second look (<see cref="InferenceWorker.LiveWait"/>) and the live busy
+/// skips it caused (<see cref="LatestFrameSlot.ShedByRecheck"/>; the box's own skips, which it did not cause, do not slow it), and lets a frame of the job into the detector at most every 1/rate seconds, or at once while the pace is
 /// <see cref="RecheckPace.Unpaced"/>. The pace carries over from one job to the next unless the
-/// detector went without a second look for <see cref="FreshAfter"/>; then it starts at the floor again. Its running totals go out with the AI host's status.
+/// detector went without a second look for <see cref="FreshAfter"/>; then it starts at the floor again. So does the spacing of its frames: a job's first
+/// frame keeps its distance from the last job's. Its running totals go out with the AI host's status.
 /// </summary>
 public sealed class RecheckPacing
 {
@@ -26,9 +27,10 @@ public sealed class RecheckPacing
     private double _runningSeconds;
     private long _frames;
     private long _skipsWhileRunning;
+    private long? _lastEntry;
 
     /// <param name="liveWait">The live frames taken and their wait behind the second look, as running totals.</param>
-    /// <param name="liveSkips">The live cameras' busy skips, as a running total (it may fall when a camera goes).</param>
+    /// <param name="liveSkips">The live busy skips the second look caused, as a running total (it may fall when a camera goes).</param>
     public RecheckPacing(Func<(long Frames, TimeSpan Waited)> liveWait, Func<long> liveSkips, TimeProvider time)
     {
         _liveWait = liveWait ?? throw new ArgumentNullException(nameof(liveWait));
@@ -36,7 +38,7 @@ public sealed class RecheckPacing
         _time = time ?? throw new ArgumentNullException(nameof(time));
     }
 
-    /// <summary>The totals since the AI host started, for its status: the time a job ran, the frames it let in, and the live busy skips in it.</summary>
+    /// <summary>The totals since the AI host started, for its status: the time a job ran, the frames it let in, and the live busy skips it caused.</summary>
     public RecheckPacingTotals ToWire()
     {
         lock (_gate)
@@ -54,6 +56,11 @@ public sealed class RecheckPacing
             {
                 _pace = new RecheckPace(_time);
             }
+            else
+            {
+                // The pace carries over; the time it went without a job is no time it was starved.
+                _pace.Resumed();
+            }
 
             return new Session(this, _pace);
         }
@@ -64,6 +71,25 @@ public sealed class RecheckPacing
         lock (_gate)
         {
             _endedAt = _time.GetTimestamp();
+        }
+    }
+
+    private long? LastEntry
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _lastEntry;
+            }
+        }
+    }
+
+    private void Entered(long at)
+    {
+        lock (_gate)
+        {
+            _lastEntry = at;
         }
     }
 
@@ -87,7 +113,6 @@ public sealed class RecheckPacing
         private long _lastFrames;
         private TimeSpan _lastWaited;
         private long _lastSkips;
-        private long? _lastEntry;
         private long _pacedTicks;
         private long _granted;
         private long _grantedBefore;
@@ -130,11 +155,14 @@ public sealed class RecheckPacing
         }
 
         /// <summary>Closes the window once it is <see cref="RecheckPace.Window"/> long: its figures go to the pace, and its time into the totals.</summary>
-        public void Tick()
+        public void Tick() => Close(flush: false);
+
+        // The window's figures. A part-window (the job's last) only goes into the totals: too short to judge the pace by.
+        private void Close(bool flush)
         {
             long now = _owner._time.GetTimestamp();
             TimeSpan ran = _owner._time.GetElapsedTime(_windowFrom, now);
-            if (ran < RecheckPace.Window)
+            if (ran < RecheckPace.Window && !flush)
             {
                 return;
             }
@@ -152,7 +180,10 @@ public sealed class RecheckPacing
             {
                 granted = _granted - _grantedBefore;
                 _grantedBefore = _granted;
-                _pace.Observe(meanWait < TimeSpan.Zero ? TimeSpan.Zero : meanWait, newSkips);
+                if (!flush)
+                {
+                    _pace.Observe(meanWait < TimeSpan.Zero ? TimeSpan.Zero : meanWait, newSkips);
+                }
             }
 
             _owner.Add(ran, granted, newSkips);
@@ -184,7 +215,7 @@ public sealed class RecheckPacing
                     double rate = _pace.Rate;
                     if (_pace.Unpaced)
                     {
-                        _lastEntry = now;
+                        _owner.Entered(now);
                         _granted++;
                         return;
                     }
@@ -195,11 +226,11 @@ public sealed class RecheckPacing
                     }
                     else
                     {
-                        TimeSpan since = _lastEntry is { } last ? _owner._time.GetElapsedTime(last, now) : TimeSpan.MaxValue;
+                        TimeSpan since = _owner.LastEntry is { } last ? _owner._time.GetElapsedTime(last, now) : TimeSpan.MaxValue;
                         TimeSpan every = TimeSpan.FromSeconds(1 / rate);
                         if (since >= every)
                         {
-                            _lastEntry = now;
+                            _owner.Entered(now);
                             _granted++;
                             return;
                         }
@@ -220,6 +251,7 @@ public sealed class RecheckPacing
             }
 
             _disposed = true;
+            Close(flush: true);
             _owner.Ended();
         }
     }

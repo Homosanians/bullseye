@@ -221,7 +221,7 @@ message DetectorFrames {
 message RecheckPacingTotals {
   double running_seconds = 1;        // the time a job ran
   int64 frames = 2;                  // the frames it let into the detector in that time (its pace is frames / running_seconds)
-  int64 live_skips = 3;              // live frames skipped for want of time (busy skips) while a job ran
+  int64 live_skips = 3;              // live frames skipped for want of time (busy skips) because they waited behind a job's frame
 }
 // The worker a module is placed on (1f D17): the AI host's machine, local or remote (deployment shape b).
 message WorkerInfo {

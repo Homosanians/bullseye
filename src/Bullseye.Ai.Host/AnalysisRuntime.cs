@@ -108,7 +108,7 @@ public sealed class AnalysisRuntime : IDisposable
         _time = time;
         _logger = logger;
         _worker = new InferenceWorker(factory, detectorMetrics, time, logger, computingJobs, LinuxThreadClock.TryOpen);
-        RecheckPacing = new Tier2.RecheckPacing(() => _worker.LiveWait, () => ShedFramesTotal, time);
+        RecheckPacing = new Tier2.RecheckPacing(() => _worker.LiveWait, () => ShedByRecheckTotal, time);
         _gpu = gpu;
         _hardwareDecode = hardwareDecode;
         _cpu = cpu;
@@ -758,6 +758,18 @@ public sealed class AnalysisRuntime : IDisposable
         lock (_gate)
         {
             return [.. _runners.Values.Select(runner => new Measurement<long>(runner.TooSmall, new KeyValuePair<string, object?>("camera", runner.CameraId)))];
+        }
+    }
+
+    /// <summary>Of <see cref="ShedFramesTotal"/>, the skips the second look caused (<see cref="LatestFrameSlot.ShedByRecheck"/>): what its pace halves at.</summary>
+    public long ShedByRecheckTotal
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _runners.Values.Sum(runner => runner.Slot.ShedByRecheck);
+            }
         }
     }
 

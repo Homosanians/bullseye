@@ -22,7 +22,7 @@ public sealed record AiLoadRecheckNow(RecheckStatus Status, AiLoadRecheckTrend T
 /// The second look's series in the AI load's ring, kept under <see cref="Source"/> a point a
 /// minute like the rows': the moments waiting, the moments added and looked at a minute, those let go because too many waited a minute, the
 /// detector's seconds a minute on its jobs, and from the AI host its pace (frames a second, the mean over the time a job ran; none in a minute
-/// no job ran) and the live frames skipped for want of time a minute while a job ran. Kept only while some camera has the option on. Not
+/// no job ran) and the live frames a minute skipped for want of time because they waited behind its frames. Kept only while some camera has the option on. Not
 /// thread-safe: one sampler calls it.
 /// </summary>
 public sealed class AiLoadRecheck

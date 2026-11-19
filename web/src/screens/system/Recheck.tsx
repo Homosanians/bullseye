@@ -61,34 +61,53 @@ function useRecheckSeries(): { series: MetricsSeries[] | null; failed: string | 
   return state;
 }
 
-/** The newest point a series has measured; null when it has none. */
-function newest(values: readonly (number | null)[]): number | null {
-  for (let i = values.length - 1; i >= 0; i--) {
-    const value = values[i];
-    if (value !== null && value !== undefined) return value;
+/** The pace is "now" while its newest measured minute is at most this old; older, it is not running. */
+export const PACE_FRESH_MS = 5 * 60_000;
+
+/** The newest point a series has measured, and its minute's start; null when it has none. */
+function newest(series: MetricsSeries): { value: number; atMs: number } | null {
+  for (let i = series.values.length - 1; i >= 0; i--) {
+    const value = series.values[i];
+    if (value !== null && value !== undefined) {
+      return { value, atMs: series.startUnixMs + i * series.stepMs };
+    }
   }
   return null;
 }
 
 /**
- * What the pace series say: the newest minute's pace, and the live frames skipped while it looked,
- * over the day the ring keeps.
+ * What the pace series say: the pace of its newest minute while that is recent ('stale' when it is
+ * not running now), and the live frames it caused to be skipped over the day the ring keeps. Null:
+ * not measured yet.
  */
 interface PaceFacts {
-  pace: number | null;
+  pace: number | 'stale' | null;
   liveSkips: number | null;
 }
 
-function paceOf(series: MetricsSeries[] | null): PaceFacts {
-  const of = (metric: string) => series?.find((each) => each.key === `recheck.${metric}`)?.values;
+function paceOf(series: MetricsSeries[] | null, nowMs: number): PaceFacts {
+  const of = (metric: string) => series?.find((each) => each.key === `recheck.${metric}`);
   const pace = of('pace');
-  const skips = of('live_skips');
+  const skips = of('live_skips')?.values;
+  const latest = pace ? newest(pace) : null;
   return {
-    pace: pace ? newest(pace) : null,
-    liveSkips: skips
-      ? Math.round(skips.reduce<number>((sum, value) => sum + (value ?? 0), 0))
-      : null,
+    pace:
+      pace === undefined
+        ? null
+        : latest !== null && nowMs - latest.atMs <= PACE_FRESH_MS
+          ? latest.value
+          : 'stale',
+    liveSkips:
+      skips && skips.some((value) => value !== null)
+        ? Math.round(skips.reduce<number>((sum, value) => sum + (value ?? 0), 0))
+        : null,
   };
+}
+
+function paceWords(t: TFunction, pace: PaceFacts['pace']): string {
+  if (pace === null) return t('aiLoad.recheck.paceNone');
+  if (pace === 'stale') return t('aiLoad.recheck.paceStale');
+  return t('aiLoad.recheck.paceValue', { fps: figure(pace) });
 }
 
 function facts(t: TFunction, recheck: AiLoadRecheck, nowMs: number, pace: PaceFacts) {
@@ -124,10 +143,7 @@ function facts(t: TFunction, recheck: AiLoadRecheck, nowMs: number, pace: PaceFa
     {
       key: 'pace',
       label: t('aiLoad.recheck.pace'),
-      value:
-        pace.pace === null
-          ? t('aiLoad.recheck.paceNone')
-          : t('aiLoad.recheck.paceValue', { fps: figure(pace.pace) }),
+      value: paceWords(t, pace.pace),
     },
     {
       key: 'liveSkips',
@@ -251,7 +267,7 @@ function RecheckCard({
     <Card title={t('aiLoad.recheck.title')}>
       <div className={styles.details}>
         {recheck.behind && <Behind recheck={recheck} />}
-        <KeyValueList items={facts(t, recheck, nowMs, paceOf(series))} />
+        <KeyValueList items={facts(t, recheck, nowMs, paceOf(series, nowMs))} />
         <p className={styles.quiet}>{since}</p>
         {failed !== null && (
           <p role="alert" className={styles.error}>

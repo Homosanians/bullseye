@@ -355,6 +355,163 @@ public class RecheckPaceTests
         Assert.InRange(waited, TimeSpan.FromMilliseconds(25), TimeSpan.FromSeconds(5));
     }
 
+    [Fact]
+    public void A_live_frame_queued_behind_one_a_second_look_pushed_back_waited_behind_it_too()
+    {
+        LatestFrameSlot? first = null, second = null;
+        int calls = 0;
+        var factory = new FakeDetectorFactory
+        {
+            OnDetect = () =>
+            {
+                // The second look's frame: a live frame comes meanwhile. That frame: another comes behind it, after the second look's ended.
+                switch (++calls)
+                {
+                    case 1:
+                        first!.Offer(RecheckRunnerTestsFrame(1), DetectionPriority.TierZero, 2);
+                        Thread.Sleep(30);
+                        break;
+                    case 2:
+                        second!.Offer(RecheckRunnerTestsFrame(1), DetectionPriority.TierZero, 3);
+                        Thread.Sleep(20);
+                        break;
+                }
+            },
+        };
+        using var worker = new InferenceWorker(factory, null, TimeProvider.System, NullLogger.Instance);
+        var recheck = new LatestFrameSlot("recheck");
+        first = new LatestFrameSlot("first");
+        second = new LatestFrameSlot("second");
+        worker.Add(recheck, (frame, _, _, _) => recheck.Return(frame), dropped: null, measured: false);
+        worker.Add(first, (frame, _, _, _) => first.Return(frame));
+        worker.Add(second, (frame, _, _, _) => second.Return(frame));
+        _ = worker.UseModelAsync("blob-a");
+
+        recheck.Offer(RecheckRunnerTestsFrame(0), DetectionPriority.Recheck, 1);
+        while (worker.Step())
+        {
+        }
+
+        // About 30 ms for the first and about 20 for the second, whose wait the second look's 30 ms caps; not 0 for it.
+        (long frames, TimeSpan waited) = worker.LiveWait;
+        Assert.Equal(2, frames);
+        Assert.InRange(waited, TimeSpan.FromMilliseconds(45), TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public void Only_the_skips_the_second_look_caused_slow_it_and_the_boxs_own_do_not()
+    {
+        bool inRecheck = false;
+        LatestFrameSlot? live = null;
+        var factory = new FakeDetectorFactory
+        {
+            OnDetect = () =>
+            {
+                if (inRecheck)
+                {
+                    // Two live frames come while the second look's frame is in the detector: the first is replaced.
+                    live!.Offer(RecheckRunnerTestsFrame(1), DetectionPriority.TierZero, 10);
+                    live.Offer(RecheckRunnerTestsFrame(2), DetectionPriority.TierZero, 11);
+                }
+            },
+        };
+        using var worker = new InferenceWorker(factory, null, TimeProvider.System, NullLogger.Instance);
+        live = new LatestFrameSlot("live", worker.HeldUpByRecheck);
+        var recheck = new LatestFrameSlot("recheck");
+        worker.Add(live, (frame, _, _, _) => live.Return(frame));
+        worker.Add(recheck, (frame, _, _, _) => recheck.Return(frame), dropped: null, measured: false);
+        _ = worker.UseModelAsync("blob-a");
+        var pacing = new RecheckPacing(() => worker.LiveWait, () => live.ShedByRecheck, _time);
+        using RecheckPacing.Session session = pacing.Begin();
+
+        // The box's own skip: two live frames, no second look in the detector. Not the second look's; the pace rises.
+        live.Offer(RecheckRunnerTestsFrame(0), DetectionPriority.TierZero, 1);
+        Assert.True(live.Offer(RecheckRunnerTestsFrame(0.5), DetectionPriority.TierZero, 2));
+        Assert.False(live.LastShedByRecheck);
+        while (worker.Step())
+        {
+        }
+
+        _time.Advance(RecheckPace.Window);
+        session.Tick();
+        Assert.Equal((1L, 0L), (live.Shed, live.ShedByRecheck));
+        Assert.Equal(RecheckPace.FloorFps + RecheckPace.Gain, session.Rate, 6);
+
+        // One it caused: the pace halves, below its floor here, so it pauses.
+        inRecheck = true;
+        recheck.Offer(RecheckRunnerTestsFrame(1), DetectionPriority.Recheck, 3);
+        worker.Step();
+        inRecheck = false;
+        Assert.True(live.LastShedByRecheck);
+        while (worker.Step())
+        {
+        }
+
+        _time.Advance(RecheckPace.Window);
+        session.Tick();
+        Assert.Equal((2L, 1L), (live.Shed, live.ShedByRecheck));
+        Assert.Equal(0, session.Rate);
+        Assert.Equal(1L, pacing.ToWire().LiveSkips);
+    }
+
+    [Fact]
+    public void A_pace_taken_over_by_the_next_job_does_not_start_starved()
+    {
+        long skips = 0;
+        var pacing = new RecheckPacing(() => (0, TimeSpan.Zero), () => skips, _time);
+        using (RecheckPacing.Session first = pacing.Begin())
+        {
+            for (int i = 0; i < 25; i++)
+            {
+                skips++;
+                _time.Advance(RecheckPace.Window);
+                first.Tick();
+            }
+
+            Assert.False(first.Starved);
+        }
+
+        _time.Advance(TimeSpan.FromSeconds(8));
+        using RecheckPacing.Session next = pacing.Begin();
+        Assert.False(next.Starved);
+    }
+
+    [Fact]
+    public async Task A_jobs_first_frame_keeps_its_distance_from_the_last_jobs_last()
+    {
+        var pacing = new RecheckPacing(() => (0, TimeSpan.Zero), () => 0, _time);
+        using (RecheckPacing.Session first = pacing.Begin())
+        {
+            await first.TurnAsync(default).WaitAsync(TimeSpan.FromSeconds(5));
+        }
+
+        _time.Advance(TimeSpan.FromSeconds(1));
+        using RecheckPacing.Session next = pacing.Begin();
+        Task turn = next.TurnAsync(default);
+        await _time.UntilAsync(t => t.ActiveTimers > 0);
+        Assert.False(turn.IsCompleted);
+        _time.Advance(TimeSpan.FromSeconds(2.9));
+        await _time.UntilAsync(t => t.ActiveTimers > 0);
+        Assert.False(turn.IsCompleted);
+        _time.Advance(TimeSpan.FromMilliseconds(100));
+
+        await turn.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(TimeSpan.FromSeconds(3), next.Paced);
+    }
+
+    [Fact]
+    public async Task A_short_jobs_last_part_window_counts_in_the_totals()
+    {
+        var pacing = new RecheckPacing(() => (0, TimeSpan.Zero), () => 0, _time);
+        using (RecheckPacing.Session session = pacing.Begin())
+        {
+            await session.TurnAsync(default).WaitAsync(TimeSpan.FromSeconds(5));
+            _time.Advance(TimeSpan.FromMilliseconds(500));
+        }
+
+        Assert.Equal((0.5, 1L), (pacing.ToWire().RunningSeconds, pacing.ToWire().Frames));
+    }
+
     private static Bullseye.Ai.Domain.Decode.DecodedFrame RecheckRunnerTestsFrame(double seconds) =>
         new(T0.AddSeconds(seconds), 64, 36, new byte[64 * 36 * 3], new Bullseye.Ai.Domain.Frames.GreyPlane(160, 90, new byte[160 * 90]));
 }
