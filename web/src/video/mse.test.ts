@@ -677,6 +677,42 @@ test('stalls while steering widen the cushion each time, up to the ordinary one:
   expect(mse.lowLatency).toBe(true);
 });
 
+test('steering never adds delay: a camera of three frames a second keeps its ordinary edge', async () => {
+  const frame = 1 / 3;
+  const ordinary = await steerable();
+  const steering = await steerable();
+  playAtRate(ordinary, frame, 10);
+  playAtRate(steering, frame, 10);
+  steering.mse.setLowLatency(true);
+
+  for (let index = 0; index < 30; index++) {
+    playAtRate(ordinary, frame, 1);
+    playAtRate(steering, frame, 1);
+    expect(aheadOf(steering)).toBeLessThanOrEqual(aheadOf(ordinary) + 1e-9);
+  }
+  expect(steering.video.seeks).toEqual([]);
+});
+
+test('a burst while steering is no lag: nothing is said', async () => {
+  const made = await steerable();
+  const { mse, video, buffer } = made;
+  playAtRate(made, 0.04, 50);
+  mse.setLowLatency(true);
+  playAtRate(made, 0.04, 100);
+  const rate = video.playbackRate;
+
+  // Frames the connection held back arrive at once: 0.6 s buffered ahead.
+  while (aheadOf(made) < 0.6 - 1e-9) {
+    mse.append(bytes(1));
+    buffer().finish([0, (buffer().ranges[0]?.[1] ?? 0) + 0.04]);
+  }
+
+  expect(made.said).toEqual({ catchingUp: 0, caughtUp: 0 });
+  expect(mse.catchingUp).toBe(false);
+  expect(video.playbackRate).toBe(rate);
+  expect(video.seeks).toEqual([]);
+});
+
 test('a player that is not steering keeps the ordinary edge', async () => {
   const made = await steerable();
   playAtRate(made, 0.04, 150);

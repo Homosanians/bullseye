@@ -26,7 +26,8 @@
  *   frames, and the limit at least one frame more than the edge. At 5 frames a second and
  *   above nothing changes.
  * - Low latency (`setLowLatency`, while a person steers the camera's PTZ): the edge is
- *   PTZ_EDGE_SECONDS, but never under PTZ_EDGE_FRAMES frames, and the limit PTZ_LAG_LIMIT_SECONDS. On
+ *   PTZ_EDGE_SECONDS, but never under PTZ_EDGE_FRAMES frames nor over the ordinary edge (it never
+ *   adds delay); the limit keeps its ordinary margin above that edge, so a burst is no lag. On
  *   the way in the player gets there by speed, as a gentle let-go does (GENTLE_RATE), and says
  *   nothing: it is not catching up. Each stall meanwhile widens that edge (PTZ_STALL_STEP_SECONDS),
  *   so stalls cannot repeat for ever. On the way out it never seeks back: it plays at
@@ -93,11 +94,11 @@ export const PTZ_EDGE_SECONDS = 0.2;
 /**
  * The steering edge is at least this many frames. A browser stops where the last buffered frame begins and the next one
  * comes a frame later, so under two frames it stalls before every frame; half a frame more is for the network. At 25
- * frames a second that is 0.1 s (PTZ_EDGE_SECONDS rules); at 5 a second it is the ordinary edge, and steering changes nothing.
+ * frames a second that is 0.1 s (PTZ_EDGE_SECONDS rules). It is capped at the ordinary edge: at 5 frames a second and
+ * slower steering changes nothing, and never adds delay. The lag limit keeps its ordinary margin above the steering
+ * edge: a narrower one would start a patient catch-up, said as catching up, at every burst.
  */
 export const PTZ_EDGE_FRAMES = 2.5;
-/** The lag limit while steering: the edge plus as much again, scaled as LIVE_LAG_LIMIT_SECONDS is to its edge. */
-export const PTZ_LAG_LIMIT_SECONDS = PTZ_EDGE_SECONDS + 0.2;
 /** Every stall while steering widens the steering edge by this much, up to LIVE_EDGE_SECONDS: stalls cannot loop. */
 export const PTZ_STALL_STEP_SECONDS = 0.1;
 /**
@@ -880,18 +881,23 @@ export class MsePlayer {
    */
   private edgeSeconds(): number {
     const frame = this.frameSeconds();
-    // Steering never goes under PTZ_EDGE_FRAMES: a cushion that thin stalls before every frame.
-    if (this.lowEdge !== null) return Math.max(this.lowEdge, PTZ_EDGE_FRAMES * frame, 1.5 * frame);
-    return Math.max(LIVE_EDGE_SECONDS, 1.5 * frame);
+    const ordinary = Math.max(LIVE_EDGE_SECONDS, 1.5 * frame);
+    // Steering never goes under PTZ_EDGE_FRAMES (a cushion that thin stalls before every frame), nor over the
+    // ordinary edge: it never adds delay.
+    if (this.lowEdge !== null) {
+      return Math.min(ordinary, Math.max(this.lowEdge, PTZ_EDGE_FRAMES * frame));
+    }
+    return ordinary;
   }
 
-  /** With more than this buffered ahead, jump: the edge plus half a second (in low latency, as much as the edge), or plus a frame if that is more. */
+  /**
+   * With more than this buffered ahead, jump: the edge plus half a second, or plus a frame if that is more. Steering
+   * keeps the same margin: a narrower one would start a patient catch-up, said as catching up, at every burst.
+   */
   private lagLimitSeconds(): number {
-    const margin =
-      this.lowEdge === null
-        ? LIVE_LAG_LIMIT_SECONDS - LIVE_EDGE_SECONDS
-        : (this.lowEdge * (PTZ_LAG_LIMIT_SECONDS - PTZ_EDGE_SECONDS)) / PTZ_EDGE_SECONDS;
-    return this.edgeSeconds() + Math.max(margin, this.frameSeconds());
+    return (
+      this.edgeSeconds() + Math.max(LIVE_LAG_LIMIT_SECONDS - LIVE_EDGE_SECONDS, this.frameSeconds())
+    );
   }
 
   private edge(): number | null {
