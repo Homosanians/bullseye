@@ -197,14 +197,17 @@ function stateWords(t: T, model: ModelCard): string {
 /** Not tested yet: a state that needs a look, as a warning Badge wherever the row is drawn. */
 const untestedBadge = (t: T) => <Badge tone="warning">{t('modelLibrary.stateUnconfirmed')}</Badge>;
 
-/** The state in the row: Not tested yet as a warning Badge, others in words; the AI host's refusal under it. */
+/**
+ * The state in the row: Not tested yet as a warning Badge, others in words; under it, Not loaded when
+ * the AI host did not keep it, or runs another though it is the one chosen.
+ */
 function StateCell({ model }: { model: ModelCard }) {
   const { t } = useTranslation('core');
   return (
     <CellStack
       value={model.state === 'unconfirmed' ? untestedBadge(t) : stateWords(t, model)}
       detail={
-        model.notTakenByAiHost ? (
+        model.notTakenByAiHost || model.notLoadedByAiHost ? (
           <StatusText tone="warning">{t('modelLibrary.notLoaded')}</StatusText>
         ) : undefined
       }
@@ -447,7 +450,7 @@ function ModelActions({ model }: { model: ModelCard }) {
   const detector = model.task === 'detect';
   const choosable = !unchoosable.has(model.name);
   const offersUse =
-    (model.offered && !model.inUse && detector) ||
+    (model.offered && !model.inUse && !model.notLoadedByAiHost && detector) ||
     (!detector && model.choice !== null && choosable);
   const acts =
     model.state === 'not_installed' ||
@@ -571,7 +574,11 @@ function ModelDetails({ model }: { model: ModelCard }) {
         ]
       : []),
   ];
-  const removable = (model.state === 'installed' || model.state === 'unconfirmed') && !model.inUse;
+  // The model chosen stays while the AI host has not loaded it: the box refuses its removal.
+  const removable =
+    (model.state === 'installed' || model.state === 'unconfirmed') &&
+    !model.inUse &&
+    !model.notLoadedByAiHost;
   return (
     <div className={styles.details}>
       <KeyValueList items={facts} />

@@ -87,9 +87,17 @@ internal sealed class FakeAiHost : IAiHost
 
     private int _putAttempts;
 
+    /// <summary>When set, every model sent waits for it before it is taken: a large file still on its way.</summary>
+    public TaskCompletionSource? PutGate { get; set; }
+
     public async Task<PutModelReply> PutModelAsync(ModelPart first, Stream? file, CancellationToken cancellation)
     {
         Interlocked.Increment(ref _putAttempts);
+        if (PutGate is { } gate)
+        {
+            await gate.Task.WaitAsync(cancellation);
+        }
+
         if (RefusePut)
         {
             return new PutModelReply { Refused = "The AI host's model cache is full." };

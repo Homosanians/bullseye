@@ -33,6 +33,9 @@ internal sealed class FakeDetectorFactory : IDetectorFactory
 
     public string? DefaultModel { get; set; } = EntryA.Name;
 
+    /// <summary>Raised by a test as a registry read again (a model sent or taken away) raises it.</summary>
+    public long Generation { get; set; }
+
     /// <summary>Loads of these names wait until their gate is set, as a slow first load does.</summary>
     public Dictionary<string, ManualResetEventSlim> LoadGates { get; } = [];
 

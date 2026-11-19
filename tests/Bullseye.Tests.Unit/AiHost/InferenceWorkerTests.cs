@@ -152,6 +152,39 @@ public sealed class InferenceWorkerTests : IDisposable
         Assert.True(_worker.Status.Loaded);
     }
 
+    [Fact]
+    public async Task A_refused_name_is_tried_again_once_the_registry_is_read_again()
+    {
+        var slot = new LatestFrameSlot("cam");
+        _worker.Add(slot, (frame, _, _, _) => slot.Return(frame));
+        _ = _worker.UseModelAsync("blob-a");
+        slot.Offer(Frame(1), DetectionPriority.TierZero, 1);
+        while (_worker.Step())
+        {
+        }
+
+        // Its file is not there yet: refused, and asked again it is not tried (every try ends the live tracks).
+        _factory.Refused.Add("blob-b");
+        Task<string?> first = _worker.UseModelAsync("blob-b");
+        _worker.Step();
+        Task<string?> again = _worker.UseModelAsync("blob-b");
+        _worker.Step();
+        Assert.NotNull(await first);
+        Assert.NotNull(await again);
+        Assert.Equal(1, _factory.Loads.Count(name => name == "blob-b"));
+
+        // The file came: the registry is read again, and the next request for the name loads it.
+        _factory.Refused.Remove("blob-b");
+        _factory.Generation++;
+        Task<string?> sent = _worker.UseModelAsync("blob-b");
+        _worker.Step();
+
+        Assert.Null(await sent);
+        Assert.Equal("blob-b", _worker.Status.Model);
+        Assert.True(_worker.Status.Loaded);
+        Assert.Equal(string.Empty, _worker.Status.Refused);
+    }
+
     private static byte[] MemoryMarshalArray(ReadOnlyMemory<byte> memory) =>
         System.Runtime.InteropServices.MemoryMarshal.TryGetArray(memory, out ArraySegment<byte> segment) ? segment.Array! : throw new InvalidOperationException();
 }

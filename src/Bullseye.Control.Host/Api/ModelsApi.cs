@@ -18,10 +18,11 @@ namespace Bullseye.Control.Host.Api;
 /// <param name="State"><c>built_in</c>, <c>installed</c>, <c>not_installed</c>, <c>downloading</c> or <c>unconfirmed</c> (a custom model waiting for its confirmation).</param>
 /// <param name="Downloadable">The catalogue has a public address for its file; otherwise it comes only as an upload.</param>
 /// <param name="Offered"><c>detection.model</c> may name it.</param>
-/// <param name="InUse"><c>detection.model</c> names it now.</param>
+/// <param name="InUse">The detector runs it now: the model the AI host reports, or the one <c>detection.model</c> names while the AI host is not asked.</param>
 /// <param name="Done">The bytes downloaded so far, while it downloads.</param>
 /// <param name="InferenceMs">The time of one inference on this box, measured while the cameras use it; null otherwise.</param>
 /// <param name="NotTakenByAiHost">The AI host did not take the model at its last send; it is sent again after a backoff.</param>
+/// <param name="NotLoadedByAiHost"><c>detection.model</c> names it, but the AI host runs another: it refused it, or its file is still on its way.</param>
 /// <param name="Usage">How it is used (<see cref="ModelUsage"/>): <c>in_use</c>, <c>fallback</c>, <c>when_needed</c> or <c>not_used</c>; a module's model too.</param>
 /// <param name="Choice">What "Use this model" writes for a module's fallback: its module's choice setting and the set's name. Null otherwise.</param>
 public sealed record ModelCardModel(
@@ -42,6 +43,7 @@ public sealed record ModelCardModel(
     long? Done,
     double? InferenceMs,
     bool NotTakenByAiHost,
+    bool NotLoadedByAiHost,
     string Usage,
     ModelChoice? Choice);
 
@@ -217,6 +219,8 @@ public static class ModelsApi
             }
         }
 
+        // What runs, not what was asked for: a model the AI host refused keeps the one it had (record truth).
+        string? running = status is { Model.Length: > 0 } ? status.Model : inForce;
         double? speed = null;
         if (status is { ModelLoaded: true } && status.Model == inForce)
         {
@@ -250,10 +254,11 @@ public static class ModelsApi
                 entry.Custom,
                 model.Source is not null,
                 entry.Offered,
-                model.Name == inForce,
+                model.Name == running,
                 progress?.Done,
                 model.Name == inForce ? speed : null,
                 notTaken?.Contains(model.Name) == true,
+                model.Name == inForce && running != inForce,
                 roles.TryGetValue(model.Name, out ModelRole? role) ? role.Usage : ModelUsage.NotUsed,
                 role?.Choice));
         }

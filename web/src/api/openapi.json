@@ -26714,6 +26714,7 @@
           "done",
           "inferenceMs",
           "notTakenByAiHost",
+          "notLoadedByAiHost",
           "usage",
           "choice"
         ],
@@ -26791,6 +26792,9 @@
             "format": "double"
           },
           "notTakenByAiHost": {
+            "type": "boolean"
+          },
+          "notLoadedByAiHost": {
             "type": "boolean"
           },
           "usage": {
