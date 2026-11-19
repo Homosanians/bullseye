@@ -8,7 +8,11 @@ namespace Bullseye.Ai.Host.Tier2;
 
 /// <summary>What a second look came to: the state and reason of its answer, the tracks it found, the time the detector spent on it and on how many frames.</summary>
 /// <param name="ResumeFromUnixMs">A job stopped early: where the next run goes on from, on the job's timeline; 0 for its start.</param>
-public sealed record RecheckOutcome(string State, string Reason, IReadOnlyList<TrackChange> Found, TimeSpan InDetector, int Frames = 0, long ResumeFromUnixMs = 0);
+/// <param name="Paced">The time its frames waited for their turn at the pace (<see cref="RecheckPacing"/>).</param>
+public sealed record RecheckOutcome(string State, string Reason, IReadOnlyList<TrackChange> Found, TimeSpan InDetector, int Frames = 0, long ResumeFromUnixMs = 0)
+{
+    public TimeSpan Paced { get; init; }
+}
 
 /// <summary>
 /// The second look at frames the detector skipped (<c>detection.recheck_skipped</c>): the job's window of the recording, read with the job's grant, through
@@ -19,6 +23,8 @@ public sealed record RecheckOutcome(string State, string Reason, IReadOnlyList<T
 /// had passed the camera's gate already.</item>
 /// <item>Its frames wait below every live camera and below an analysis replay (<see cref="DetectionPriority.Recheck"/>), and are never counted as the
 /// camera's. Its decoding runs at the lowest priority there is.</item>
+/// <item>It runs beside the live cameras, paced (<see cref="RecheckPacing"/>): its frames go to the detector only as fast as the live frames let them
+/// without being skipped, and a pace that stays paused gives way.</item>
 /// <item>Its reads go in the media core's background lane, so they take no read from anyone.</item>
 /// <item>Asked often whether it must give way (<c>mustYield</c>): it then stops and answers <c>yielded</c> with what it saw and where to go on from. So does a job
 /// that ran out of time having got somewhere, or whose answer has grown as large as one may be.</item>
@@ -58,6 +64,7 @@ public sealed class RecheckRunner
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly ComputingJobs? _computing;
+    private readonly RecheckPacing? _pacing;
 
     /// <param name="reader">The recorded reads; null when the feed is off (every job is refused <c>unavailable</c>).</param>
     /// <param name="decoders">Makes a decoder for an <c>analysis.hw_decode</c> value; null without FFmpeg (the same).</param>
@@ -65,10 +72,12 @@ public sealed class RecheckRunner
     /// <param name="analysisWidth">The width live analysis decodes at now.</param>
     /// <param name="liveFormat">The format a camera's live sub stream runs at, null when it is not running.</param>
     /// <param name="computing">Counts the moments a second look really computes; none counted without it.</param>
+    /// <param name="pacing">The pace its frames go to the detector at; without it, as fast as the detector takes them.</param>
     public RecheckRunner(InferenceWorker worker, IRecordedReader? reader, Func<string, IDecoder>? decoders, Func<BestFrameEncoder?> encoders, Func<int> analysisWidth,
-        Func<string, StreamFormat?> liveFormat, TimeProvider time, ILogger logger, ComputingJobs? computing = null)
+        Func<string, StreamFormat?> liveFormat, TimeProvider time, ILogger logger, ComputingJobs? computing = null, RecheckPacing? pacing = null)
     {
         _computing = computing;
+        _pacing = pacing;
         _worker = worker ?? throw new ArgumentNullException(nameof(worker));
         _reader = reader;
         _decoders = decoders;
@@ -141,9 +150,11 @@ public sealed class RecheckRunner
         using BestFrameEncoder? encoder = _encoders();
         var sink = new FoundTracks(encoder, $"recheck:{job.JobId}:{job.FromUnixMs}", -offset);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        using RecheckPacing.Session? pace = _pacing?.Begin();
         using var replay = new ReplayJob(
             request, settings, _reader, _decoders(hwDecode), _worker, width, sub ? RecordedRole.Sub : RecordedRole.Main, _time, _logger,
-            sink: sink, priority: DetectionPriority.Recheck, onDecodingThread: () => BackgroundPriority.LowerCurrentThread(), computing: _computing);
+            sink: sink, priority: DetectionPriority.Recheck, onDecodingThread: () => BackgroundPriority.LowerCurrentThread(), computing: _computing,
+            turn: pace is null ? null : pace.TurnAsync);
         ReplayEnd? end = null;
         _worker.RecheckStarted();
         bool stopped = false, timedOut = false;
@@ -166,8 +177,9 @@ public sealed class RecheckRunner
                 }
                 catch (TimeoutException)
                 {
+                    pace?.Tick();
                     timedOut = _time.GetElapsedTime(started) >= bound;
-                    stopped = timedOut || sink.Enough || mustYield();
+                    stopped = timedOut || sink.Enough || mustYield() || pace?.Starved == true;
                     if (stopped)
                     {
                         await stop.CancelAsync().ConfigureAwait(false);
@@ -184,6 +196,12 @@ public sealed class RecheckRunner
         }
 
         cancellation.ThrowIfCancellationRequested();
+        TimeSpan paced = pace?.Paced ?? TimeSpan.Zero;
+        return Outcome(job, replay, sink, end, stopped, timedOut, offset) with { Paced = paced };
+    }
+
+    private static RecheckOutcome Outcome(Tier2Job job, ReplayJob replay, FoundTracks sink, ReplayEnd? end, bool stopped, bool timedOut, long offset)
+    {
         TimeSpan inDetector = replay.Inferring;
         if (stopped)
         {

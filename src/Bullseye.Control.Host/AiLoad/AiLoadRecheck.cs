@@ -1,3 +1,4 @@
+using Bullseye.Contracts.Ai;
 using Bullseye.Control.Host.Tier2;
 
 namespace Bullseye.Control.Host.AiLoad;
@@ -19,8 +20,10 @@ public sealed record AiLoadRecheckNow(RecheckStatus Status, AiLoadRecheckTrend T
 
 /// <summary>
 /// The second look's series in the AI load's ring, kept under <see cref="Source"/> a point a
-/// minute like the rows': the moments waiting, the moments added and looked at a minute, those let go because too many waited a minute, and
-/// the detector's seconds a minute on its jobs. Kept only while some camera has the option on. Not thread-safe: one sampler calls it.
+/// minute like the rows': the moments waiting, the moments added and looked at a minute, those let go because too many waited a minute, the
+/// detector's seconds a minute on its jobs, and from the AI host its pace (frames a second, the mean over the time a job ran; none in a minute
+/// no job ran) and the live frames skipped for want of time a minute while a job ran. Kept only while some camera has the option on. Not
+/// thread-safe: one sampler calls it.
 /// </summary>
 public sealed class AiLoadRecheck
 {
@@ -38,20 +41,25 @@ public sealed class AiLoadRecheck
 
     public const int EndMinutes = 10;
 
-    public static readonly IReadOnlyList<string> Metrics = ["waiting", "added", "looked", "too_many", "detector"];
+    public static readonly IReadOnlyList<string> Metrics = ["waiting", "added", "looked", "too_many", "detector", "pace", "live_skips"];
 
     private RecheckStatus? _before;
     private double _beforeSeconds;
+    private RecheckPacingTotals? _beforePacing;
 
     /// <summary>Adds the sample's series to <paramref name="values"/>; <paramref name="elapsedSeconds"/> is the time since the previous sample.</summary>
-    public void Sample(AiLoadRecheckReading? reading, double? elapsedSeconds, Dictionary<string, double?> values)
+    /// <param name="pacing">The AI host's pace totals in the same sample; null from an older AI host or none.</param>
+    public void Sample(AiLoadRecheckReading? reading, double? elapsedSeconds, Dictionary<string, double?> values, RecheckPacingTotals? pacing = null)
     {
         ArgumentNullException.ThrowIfNull(values);
         if (reading is null)
         {
             _before = null;
+            _beforePacing = null;
             return;
         }
+
+        SamplePacing(pacing, elapsedSeconds, values);
 
         RecheckStatus now = reading.Status;
         values[$"{Source}.waiting"] = now.Waiting;
@@ -62,6 +70,24 @@ public sealed class AiLoadRecheck
         values[$"{Source}.detector"] = Rate(Grew(reading.DetectorSeconds, _before is null ? null : _beforeSeconds));
         _before = now;
         _beforeSeconds = reading.DetectorSeconds;
+    }
+
+    // The pace over the time a job ran since the last sample, and the live busy skips in it a minute. AI host totals lower than before: it started again.
+    private void SamplePacing(RecheckPacingTotals? now, double? elapsedSeconds, Dictionary<string, double?> values)
+    {
+        RecheckPacingTotals? before = _beforePacing;
+        _beforePacing = now;
+        if (now is null || before is null || elapsedSeconds is not > 0)
+        {
+            return;
+        }
+
+        bool restarted = now.RunningSeconds < before.RunningSeconds;
+        double ran = restarted ? now.RunningSeconds : now.RunningSeconds - before.RunningSeconds;
+        double frames = restarted ? now.FrameSeconds : now.FrameSeconds - before.FrameSeconds;
+        long skips = restarted ? now.LiveSkips : now.LiveSkips - before.LiveSkips;
+        values[$"{Source}.pace"] = ran > 0 ? Math.Round(Math.Max(0, frames) / ran, 3) : null;
+        values[$"{Source}.live_skips"] = Math.Round(Math.Max(0, skips) / elapsedSeconds.Value * 60, 3);
     }
 
     /// <summary>Whether it keeps up, from the ring's last <see cref="BehindHours"/> hours.</summary>

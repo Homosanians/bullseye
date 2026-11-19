@@ -61,7 +61,37 @@ function useRecheckSeries(): { series: MetricsSeries[] | null; failed: string | 
   return state;
 }
 
-function facts(t: TFunction, recheck: AiLoadRecheck, nowMs: number) {
+/** The newest point a series has measured; null when it has none. */
+function newest(values: readonly (number | null)[]): number | null {
+  for (let i = values.length - 1; i >= 0; i--) {
+    const value = values[i];
+    if (value !== null && value !== undefined) return value;
+  }
+  return null;
+}
+
+/**
+ * What the pace series say: the newest minute's pace, and the live frames skipped while it looked,
+ * over the day the ring keeps.
+ */
+interface PaceFacts {
+  pace: number | null;
+  liveSkips: number | null;
+}
+
+function paceOf(series: MetricsSeries[] | null): PaceFacts {
+  const of = (metric: string) => series?.find((each) => each.key === `recheck.${metric}`)?.values;
+  const pace = of('pace');
+  const skips = of('live_skips');
+  return {
+    pace: pace ? newest(pace) : null,
+    liveSkips: skips
+      ? Math.round(skips.reduce<number>((sum, value) => sum + (value ?? 0), 0))
+      : null,
+  };
+}
+
+function facts(t: TFunction, recheck: AiLoadRecheck, nowMs: number, pace: PaceFacts) {
   const count = (value: number) => figure(value);
   return [
     {
@@ -91,6 +121,19 @@ function facts(t: TFunction, recheck: AiLoadRecheck, nowMs: number) {
     { key: 'gone', label: t('aiLoad.recheck.gone'), value: count(recheck.footageGone) },
     { key: 'tooMany', label: t('aiLoad.recheck.tooMany'), value: count(recheck.tooMany) },
     { key: 'failed', label: t('aiLoad.recheck.failed'), value: count(recheck.failed) },
+    {
+      key: 'pace',
+      label: t('aiLoad.recheck.pace'),
+      value:
+        pace.pace === null
+          ? t('aiLoad.recheck.paceNone')
+          : t('aiLoad.recheck.paceValue', { fps: figure(pace.pace) }),
+    },
+    {
+      key: 'liveSkips',
+      label: t('aiLoad.recheck.liveSkips'),
+      value: pace.liveSkips === null ? t('aiLoad.recheck.paceNone') : count(pace.liveSkips),
+    },
   ];
 }
 
@@ -119,9 +162,10 @@ function Behind({ recheck }: { recheck: AiLoadRecheck }): JSX.Element {
 
 /**
  * System's look at "Look again at skipped moments" while a camera has it on: whether it keeps up
- * (a warning line when it falls behind), what waits and what came of it since its counts began, and
- * over the page's range, moments added against moments looked at, the detector's time on it and
- * the moments waiting. The ring keeps a day, so 7 d shows the last 24 h and says so.
+ * (a warning line when it falls behind), what waits and what came of it since its counts began, its
+ * pace beside the live cameras and the live frames skipped while it looked, and over the page's
+ * range, moments added against moments looked at, the detector's time on it, its pace and the
+ * moments waiting. The ring keeps a day, so 7 d shows the last 24 h and says so.
  */
 export function RecheckView({
   recheck,
@@ -178,6 +222,14 @@ function RecheckCard({
       ],
     },
     {
+      key: 'pace',
+      title: t('aiLoad.recheck.chartPace'),
+      unit: 'fps',
+      areas: [
+        { key: 'pace', label: t('aiLoad.recheck.chartPace'), color: 5, values: values('pace') },
+      ],
+    },
+    {
       key: 'waiting',
       title: t('aiLoad.recheck.chartWaiting'),
       unit: '',
@@ -199,7 +251,7 @@ function RecheckCard({
     <Card title={t('aiLoad.recheck.title')}>
       <div className={styles.details}>
         {recheck.behind && <Behind recheck={recheck} />}
-        <KeyValueList items={facts(t, recheck, nowMs)} />
+        <KeyValueList items={facts(t, recheck, nowMs, paceOf(series))} />
         <p className={styles.quiet}>{since}</p>
         {failed !== null && (
           <p role="alert" className={styles.error}>

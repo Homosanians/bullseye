@@ -195,6 +195,7 @@ message AiStatusReply {
   repeated CodecSupport hardware_decode = 12;  // what the driver decodes on VA-API, probed once at start; empty when not measured (no FFmpeg)
   optional double process_cpu_percent = 13;    // the AI host process, percent of the whole machine; unset until two readings
   DetectorFrames detector_frames = 14;         // what each live frame took; unset from an older AI host and without a runtime
+  RecheckPacingTotals recheck_pacing = 15;     // the second look's pace; unset from an older AI host and without a runtime
   WorkerInfo worker = 50;           // 1f D17: what this worker has, probed once at start; unset from an older AI host (one CPU worker)
   repeated ModuleStatus modules = 51;  // 1f: per module this worker runs; empty until the tier-2 executor (1f Task 7)
   repeated SentModel sent_models = 52; // 1d Task 18b: the models of the library this AI host keeps; empty from an older one
@@ -214,6 +215,13 @@ message DetectorFrames {
   // How many tier-2 jobs were computing as each frame started: frames with 0, 1, 2, and 3 or more; and those jobs added up over the frames.
   repeated int64 frames_by_computing_jobs = 4;
   int64 computing_jobs_sum = 5;
+}
+// The second look at skipped frames (detection.recheck_skipped), paced so live frames are not skipped for it: running totals since the AI host
+// started (start_id), over the time a second-look job ran.
+message RecheckPacingTotals {
+  double running_seconds = 1;        // the time a job ran
+  double frame_seconds = 2;          // its pace over that time, added up: frames a second times seconds
+  int64 live_skips = 3;              // live frames skipped for want of time (busy skips) while a job ran
 }
 // The worker a module is placed on (1f D17): the AI host's machine, local or remote (deployment shape b).
 message WorkerInfo {
@@ -330,6 +338,9 @@ message Tier2Reply {
   repeated TrackChange found = 13;
   // A recheck job stopped before its end (reason yielded): where to go on from, on the job's timeline; found holds what it saw until then. 0: from its start.
   int64 resume_from_unix_ms = 14;
+  // A recheck job: the part of wall_seconds its frames waited for their turn at the pace that keeps live frames from being skipped. Waiting
+  // costs nothing, so the hourly cap does not count it.
+  double paced_seconds = 15;
 }
 message ModuleFigure { string id = 1; double value = 2; }
 // The sub-to-main offset measured over one window: main = sub + offset_ms, searched within 3 s either way (the main stream is read

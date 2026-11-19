@@ -116,6 +116,7 @@ public sealed class LatestFrameSlot
 
         // The copy is outside the lock, so the worker never waits on it.
         buffer.CopyFrom(frame, priority, order, wake);
+        buffer.OfferedAt = System.Diagnostics.Stopwatch.GetTimestamp();
         Interlocked.Increment(ref _copies);
         SlotFrame? replaced;
         lock (_gate)
@@ -211,6 +212,9 @@ public sealed class SlotFrame
     /// <summary>A lookback frame: the ring's own picture, lent and not copied; its holder has no buffers.</summary>
     public bool Lent { get; private set; }
 
+    /// <summary>When the copy went into the slot (<see cref="System.Diagnostics.Stopwatch"/> ticks); 0 for a lookback frame, old by design.</summary>
+    public long OfferedAt { get; internal set; }
+
     internal void Release()
     {
         Frame = null!;
@@ -225,6 +229,7 @@ public sealed class SlotFrame
         Order = order;
         Wake = wake;
         Lent = true;
+        OfferedAt = 0;
     }
 
     internal void Detected(IReadOnlyList<Detection> detections, DetectorIdentity model, TimeSpan elapsed)

@@ -1090,6 +1090,11 @@
       "lookedAt": "Looked at",
       "chartDetector": "Detector time",
       "chartWaiting": "Moments waiting",
+      "chartPace": "Pace",
+      "pace": "Pace",
+      "paceValue": "{fps} frames a second",
+      "paceNone": "Not measured yet",
+      "liveSkips": "Live frames skipped while it looked, last 24 h",
       "dayOnly": "These charts keep a day: 7 d shows the last 24 h."
     }
   },

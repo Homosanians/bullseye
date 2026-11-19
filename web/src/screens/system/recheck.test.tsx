@@ -99,5 +99,17 @@ test('the mock serves its series under the recheck source', async () => {
     'recheck.looked',
     'recheck.too_many',
     'recheck.detector',
+    'recheck.pace',
+    'recheck.live_skips',
   ]);
+});
+
+test('it shows its pace beside the live cameras and the live frames skipped while it looked', async () => {
+  renderView(recheckOf(NOW), '1h');
+  expect(await screen.findByRole('img', { name: /^Pace, / })).toBeInTheDocument();
+  expect(screen.getByText('Pace', { selector: 'dt' })).toBeInTheDocument();
+  expect(screen.getByText(/^[\d.]+ frames a second$/)).toBeInTheDocument();
+  expect(
+    screen.getByText('Live frames skipped while it looked, last 24 h', { selector: 'dt' }),
+  ).toBeInTheDocument();
 });

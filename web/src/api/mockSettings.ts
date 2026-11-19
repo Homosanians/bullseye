@@ -267,7 +267,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['detection.recheck_skipped'] ?? null,
     unit: 'on/off',
     description:
-      'When the detector is too busy for some frames, look at those moments again later from the recording, when the box has nothing else to do. What this finds is marked as found later: it never notifies, fires a rule or keeps footage. Costs about 14 seconds of detector time per skipped minute on a fast PC, more on a small box.',
+      'When the detector is too busy for some frames, look at those moments again later from the recording, alongside the live cameras and slowing down whenever live frames would be skipped for it. What this finds is marked as found later: it never notifies, fires a rule or keeps footage. Costs about 14 seconds of detector time per skipped minute on a fast PC, more on a small box.',
     check: onOff,
   },
   {

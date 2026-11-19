@@ -112,7 +112,7 @@ public sealed class AiLoadSampler(
 
             // The second look at skipped moments, while some camera has it on: its series beside the rows', and whether it keeps up.
             AiLoadRecheckReading? second = ReadRecheck();
-            _recheck.Sample(second, elapsed, values);
+            _recheck.Sample(second, elapsed, values, ai?.RecheckPacing);
             Add(at, values);
             if (second is not null)
             {

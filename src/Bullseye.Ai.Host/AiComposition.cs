@@ -338,7 +338,8 @@ public static class AiComposition
                     camera => runtime.Runner(camera)?.Format,
                     services.GetRequiredService<TimeProvider>(),
                     services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Ai.Host.Tier2"),
-                    services.GetRequiredService<ComputingJobs>()),
+                    services.GetRequiredService<ComputingJobs>(),
+                    runtime.RecheckPacing),
                 ReplayRunning =() => services.GetService<Replay.ReplayService>()?.Running == true,
                 Computing = services.GetRequiredService<ComputingJobs>(),
                 Capacity = new Tier2.Tier2Capacity(

@@ -455,9 +455,9 @@ public class RecheckRunnerTests
     }
 
     [Fact]
-    public async Task While_the_detector_is_short_of_time_nothing_is_read()
+    public async Task A_detector_short_of_time_neither_refuses_a_second_look_nor_makes_it_give_way()
     {
-        using var rig = new ReplayRig();
+        using var rig = new ReplayRig { Scene = s => RuntimeRig.Walking(s, 2, 7) };
         rig.Recording.Add(0, 10);
         long shed = 0;
         var capacity = new Tier2Capacity(() => shed, () => 0, 4, TimeProvider.System);
@@ -467,8 +467,11 @@ public class RecheckRunnerTests
 
         Tier2Reply reply = await Executor(rig, capacity).RunAsync(WithCamera(Job(0, 10)), default);
 
-        Assert.Equal((Tier2States.Refused, Tier2Reasons.Yielded, true), (reply.State, reply.Reason, reply.DetectorBusy));
-        Assert.Empty(rig.Recording.Windows);
+        // The pace slows it for the live frames instead; the answer still says the detector is busy.
+        Assert.True(capacity.DetectorBusy);
+        Assert.Equal((Tier2States.Done, true), (reply.State, reply.DetectorBusy));
+        Assert.NotEmpty(rig.Recording.Windows);
+        Assert.Single(reply.Found);
     }
 
     [Fact]

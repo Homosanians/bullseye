@@ -308,7 +308,15 @@ export function recheckOf(now: number): AiLoadRecheck {
   };
 }
 
-const RECHECK_METRICS = ['waiting', 'added', 'looked', 'too_many', 'detector'];
+const RECHECK_METRICS = [
+  'waiting',
+  'added',
+  'looked',
+  'too_many',
+  'detector',
+  'pace',
+  'live_skips',
+];
 
 function recheckSeriesOf(metric: string, now: number): MetricsSeries {
   const last = Math.floor(now / MINUTE);
@@ -317,10 +325,12 @@ function recheckSeriesOf(metric: string, now: number): MetricsSeries {
     const minute = first + i;
     if (metric === 'waiting') return Math.round(520 - (SLOTS - 1 - i) * 0.3);
     if (metric === 'too_many') return 0;
+    if (metric === 'live_skips') return minute % 53 === 0 ? 1 : 0;
     const busy = wave(11, 1, minute);
     if (busy === null) return null;
     if (metric === 'added') return Math.round(busy * 2.6 * 100) / 100;
     if (metric === 'looked') return Math.round(busy * 2.3 * 100) / 100;
+    if (metric === 'pace') return Math.min(3, Math.round((3.2 - busy * 2) * 100) / 100);
     return Math.round(busy * 9 * 100) / 100;
   });
   return { key: `recheck.${metric}`, startUnixMs: first * MINUTE, stepMs: MINUTE, values };

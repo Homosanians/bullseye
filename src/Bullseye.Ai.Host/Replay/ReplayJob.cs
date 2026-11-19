@@ -55,6 +55,7 @@ public sealed class ReplayJob : IDisposable
     private readonly IPipelineSink? _watch;
     private readonly IPipelineSink? _sink;
     private readonly DetectionPriority _priority;
+    private readonly Func<CancellationToken, Task>? _turn;
     private readonly Action? _onDecodingThread;
     private readonly ComputingJobs? _computing;
     private readonly DateTimeOffset _prerollFrom;
@@ -86,10 +87,11 @@ public sealed class ReplayJob : IDisposable
     /// <param name="priority">Where its frames wait at the worker: below every live camera.</param>
     /// <param name="onDecodingThread">Run once, on the decoding thread, before its first unit.</param>
     /// <param name="computing">Counts its decoding and its own work on each frame as a tier-2 job computing, never its waits: for a second look, which is such a job.</param>
+    /// <param name="turn">Waited for before each frame goes to the detector: a second look's pace (<see cref="Tier2.RecheckPacing"/>). None: at once.</param>
     public ReplayJob(
         ReplayRequest request, CameraSettings settings, IRecordedReader reader, IDecoder decoder, InferenceWorker worker, int width, RecordedRole role,
         TimeProvider time, ILogger logger, IPipelineSink? watch = null, IPipelineSink? sink = null, DetectionPriority priority = DetectionPriority.Replay,
-        Action? onDecodingThread = null, ComputingJobs? computing = null)
+        Action? onDecodingThread = null, ComputingJobs? computing = null, Func<CancellationToken, Task>? turn = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(settings);
@@ -113,6 +115,7 @@ public sealed class ReplayJob : IDisposable
         _priority = priority;
         _onDecodingThread = onDecodingThread;
         _computing = computing;
+        _turn = turn;
         _prerollFrom = DateTimeOffset.FromUnixTimeMilliseconds(request.PrerollFromUnixMs);
         _from = DateTimeOffset.FromUnixTimeMilliseconds(request.FromUnixMs);
         _to = DateTimeOffset.FromUnixTimeMilliseconds(request.ToUnixMs);
@@ -350,12 +353,14 @@ public sealed class ReplayJob : IDisposable
         }
     }
 
-    // The decoding thread: a frame's detections, waited for. On main_full the frame goes whole and in tiles (Q1), merged. The wait is no computing of the job's.
+    // The decoding thread: a frame's detections, waited for, after its turn when the job is paced. On main_full the frame goes whole and in tiles (Q1),
+    // merged. The waits are no computing of the job's.
     private (IReadOnlyList<Detection> Found, DetectorIdentity Model) Detect(DecodedFrame frame, CancellationToken stop)
     {
         _computing?.Exit();
         try
         {
+            _turn?.Invoke(stop).GetAwaiter().GetResult();
             return (_tiles is null
                 ? _slot!.DetectAsync(frame, stop)
                 : _tiles.DetectAsync(frame, tile => _slot!.DetectAsync(tile, stop), Nms.DefaultIoU)).GetAwaiter().GetResult();

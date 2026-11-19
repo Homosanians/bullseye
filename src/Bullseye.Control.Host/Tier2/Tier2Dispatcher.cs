@@ -112,7 +112,7 @@ public sealed class Tier2Dispatcher : BackgroundService
     /// </summary>
     public Func<string, bool>? RecheckOn { get; init; }
 
-    /// <summary>How long a second look waits after it gave way, or after any answer said the detector is short of time.</summary>
+    /// <summary>How long a second look waits after it gave way (to a module's job, an analysis replay, or a pace that stayed paused).</summary>
     public static readonly TimeSpan RecheckBackOff = TimeSpan.FromMinutes(1);
 
     private long _recheckDetectorMicros;
@@ -385,11 +385,8 @@ public sealed class Tier2Dispatcher : BackgroundService
                 _parallel[job.Module] = reply.ParallelJobs;
             }
 
+            // The second look is not held back here: the AI host paces it beside the live frames.
             _spacing[job.Module] = reply.DetectorBusy ? (now + (wall * LiveSpacing), now + (wall * BackgroundSpacing)) : default;
-            if (reply.DetectorBusy)
-            {
-                _recheckAfter = now + RecheckBackOff;
-            }
         }
     }
 
@@ -667,7 +664,8 @@ public sealed class Tier2Dispatcher : BackgroundService
             }
 
             Heard(job, reply);
-            Charge(job, paidFrom, reply.AcceleratorSeconds, reply.WallSeconds);
+            // A second look's wait for its pace is no cost: only the rest of its time counts against the hour.
+            Charge(job, paidFrom, reply.AcceleratorSeconds, Math.Max(0, reply.WallSeconds - reply.PacedSeconds));
             if (reply.Figures.Count > 0)
             {
                 Figures?.Invoke(job.Module, reply.Figures);

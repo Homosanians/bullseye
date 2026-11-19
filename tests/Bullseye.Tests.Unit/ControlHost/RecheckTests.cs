@@ -365,6 +365,17 @@ public sealed class RecheckTests : IDisposable
     }
 
     [Fact]
+    public async Task Its_wait_for_its_pace_is_not_charged_to_the_hour()
+    {
+        QueuedSpan();
+        _runner.Answer = job => new Tier2Reply { JobId = job.JobId, State = "done", WallSeconds = 40, PacedSeconds = 30, StreamRead = "sub" };
+
+        await DispatchAsync();
+
+        Assert.Equal(TimeSpan.FromSeconds(10), _dispatcher.Budget.RecheckInHour(_logs.Time.GetUtcNow()));
+    }
+
+    [Fact]
     public void A_span_still_settling_is_not_queued()
     {
         _sweep.Take(new ShedInterval { CameraId = Camera, FromUnixMs = Now.AddSeconds(-30).ToUnixTimeMilliseconds(), ToUnixMs = Now.AddSeconds(-20).ToUnixTimeMilliseconds(), Frames = 1 });
@@ -597,17 +608,13 @@ public sealed class RecheckTests : IDisposable
     }
 
     [Fact]
-    public async Task While_the_detector_is_short_of_time_it_does_not_start()
+    public async Task A_detector_short_of_time_does_not_hold_it_back_since_the_ai_host_paces_it()
     {
         _jobs.Enqueue("obj", "yard", "smart_search", Tier2Classes.Detection, T0, T0.AddSeconds(1));
         _runner.Answer = job => new Tier2Reply { JobId = job.JobId, State = "done", DetectorBusy = true };
         await DispatchAsync();
         QueuedSpan();
 
-        await DispatchAsync();
-        Assert.DoesNotContain(_runner.Ran, job => job.Klass == Tier2Classes.Recheck);
-
-        _logs.Time.Advance(Tier2Dispatcher.RecheckBackOff);
         Reply();
         await DispatchAsync();
         Assert.Contains(_runner.Ran, job => job.Klass == Tier2Classes.Recheck);
