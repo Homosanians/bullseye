@@ -222,6 +222,8 @@ public sealed class AccountStore
     private readonly Counter<long> _touchFailures;
     private readonly Counter<long> _refused;
     private readonly Func<SessionLimits> _limits;
+    private readonly Lock _limitsGate = new();
+    private SessionLimits _applied;
 
     /// <param name="database">The control database.</param>
     /// <param name="time">The clock sessions are timed by.</param>
@@ -241,6 +243,7 @@ public sealed class AccountStore
     {
         _logger = logger;
         _limits = limits ?? (() => SessionLimits.Default);
+        _applied = _limits();
         ArgumentNullException.ThrowIfNull(database);
         ArgumentNullException.ThrowIfNull(time);
         ArgumentNullException.ThrowIfNull(meter);
@@ -287,6 +290,39 @@ public sealed class AccountStore
     /// <summary>How long sessions last now: the settings' values, or the built-in ones.</summary>
     public SessionLimits Limits => _limits();
 
+    /// <summary>
+    /// The settings' limits, once every session that had ended by the limits it was judged by before is removed: a limit raised
+    /// later never brings back a session that was already past it (it may not have been swept yet, as reads write nothing).
+    /// </summary>
+    private SessionLimits CurrentLimits()
+    {
+        SessionLimits now = _limits();
+        if (now == Volatile.Read(ref _applied))
+        {
+            return now;
+        }
+
+        lock (_limitsGate)
+        {
+            SessionLimits before = _applied;
+            if (now != before)
+            {
+                long at = Now();
+                int swept = _database.Write((connection, transaction) => Execute(
+                    connection,
+                    transaction,
+                    "DELETE FROM sessions WHERE last_seen_ms <= $idle OR created_ms <= $oldest;",
+                    ("$idle", at - Milliseconds(before.Idle)),
+                    ("$oldest", at - Milliseconds(before.Lifetime))));
+                Count(swept, EndedByTime);
+                Volatile.Write(ref _applied, now);
+            }
+        }
+
+        return now;
+    }
+
+    private static TimeSpan Min(TimeSpan one, TimeSpan other) => one < other ? one : other;
     /// <summary>Counts one request that had no live session, by its reason. <see cref="SessionRefusal.None"/> counts nothing.</summary>
     public void CountRefusal(SessionRefusal reason)
     {
@@ -546,6 +582,8 @@ public sealed class AccountStore
             return SessionLookup.Refused(SessionRefusal.UnknownToken);
         }
 
+        // First, so a session that ended by the limits before a raise is gone before it is read.
+        SessionLimits limits = CurrentLimits();
         byte[] hash = HashOf(token!);
         long now = Now();
         UserRecord user;
@@ -569,20 +607,19 @@ public sealed class AccountStore
             lastSeen = reader.GetInt64(12);
             if (ReadUser(reader) is not { Status: UserStatus.Active } found)
             {
-                return SessionLookup.Refused(SessionRefusal.UserNotActive, reader.GetString(13), now - lastSeen, now - created);
+                return SessionLookup.Refused(SessionRefusal.UserNotActive, reader.GetString(13), now - lastSeen, now - created, created);
             }
 
             user = found;
         }
 
-        SessionLimits limits = _limits();
         SessionRefusal refusal = created - now > Milliseconds(ClockTolerance) ? SessionRefusal.ClockAhead
             : now - created >= Milliseconds(limits.Lifetime) ? SessionRefusal.Lifetime
             : now - lastSeen >= Milliseconds(limits.Idle) ? SessionRefusal.Idle
             : SessionRefusal.None;
         if (refusal != SessionRefusal.None)
         {
-            return SessionLookup.Refused(refusal, user.Id, now - lastSeen, now - created);
+            return SessionLookup.Refused(refusal, user.Id, now - lastSeen, now - created, created);
         }
 
         if (touch && now - lastSeen >= Milliseconds(TouchInterval))
@@ -1396,7 +1433,11 @@ public sealed class AccountStore
             transaction,
             "DELETE FROM known_browsers WHERE last_seen_ms <= $oldest;",
             ("$oldest", now - Milliseconds(KnownBrowserLifetime)));
-        SessionLimits limits = _limits();
+        // The stricter of the limits sessions were last judged by and the settings' now: a raise not yet taken in by a look-up
+        // (CurrentLimits) must not keep a session that had already ended.
+        SessionLimits current = _limits();
+        SessionLimits applied = Volatile.Read(ref _applied);
+        var limits = new SessionLimits(Min(current.Idle, applied.Idle), Min(current.Lifetime, applied.Lifetime));
         return Execute(
             connection,
             transaction,

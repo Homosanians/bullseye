@@ -468,9 +468,10 @@ public sealed class AccountStoreTests : IDisposable
         limits = new SessionLimits(TimeSpan.FromHours(1), AccountStore.SessionLifetime);
         Assert.Equal(SessionRefusal.Idle, accounts.LookUpSession(token).Refusal);
 
-        // Longer limits let a session live past the built-in ones.
+        // Longer limits let a session live past the built-in ones; the one that ended stays ended.
         limits = new SessionLimits(TimeSpan.FromDays(200), TimeSpan.FromDays(365));
-        Assert.NotNull(accounts.FindSession(token));
+        Assert.Null(accounts.FindSession(token));
+        token = accounts.OpenSession(admin.Id);
         for (int month = 0; month < 6; month++)
         {
             _time.Advance(TimeSpan.FromDays(31));
@@ -478,6 +479,46 @@ public sealed class AccountStoreTests : IDisposable
         }
 
         Assert.Equal(limits, accounts.Limits);
+    }
+
+    [Fact]
+    public void A_raised_limit_never_brings_back_a_session_that_had_already_ended()
+    {
+        var limits = SessionLimits.Default;
+        var accounts = new AccountStore(_database, _time, _meter, Cheap, limits: () => limits);
+        UserRecord admin = accounts.CreateFirstAdmin("Admin", "sim-admin-1")!;
+        string idle = accounts.OpenSession(admin.Id);
+        string used = accounts.OpenSession(admin.Id);
+        _time.Advance(TimeSpan.FromDays(20));
+        Assert.NotNull(accounts.FindSession(used));
+        _time.Advance(TimeSpan.FromDays(11));
+
+        // Idle past thirty days, and not swept: no write but a touch happened since it ended.
+        Assert.Equal(SessionRefusal.Idle, accounts.LookUpSession(idle).Refusal);
+        Assert.Equal(2, Sessions());
+
+        limits = new SessionLimits(TimeSpan.FromDays(60), TimeSpan.FromDays(365));
+
+        Assert.NotEqual(SessionRefusal.None, accounts.LookUpSession(idle).Refusal);
+        Assert.Null(accounts.FindSession(idle));
+        Assert.Equal(1, Sessions());
+        Assert.NotNull(accounts.FindSession(used));
+    }
+
+    [Fact]
+    public void A_write_before_any_look_up_sweeps_by_the_stricter_of_the_old_and_new_limits()
+    {
+        var limits = SessionLimits.Default;
+        var accounts = new AccountStore(_database, _time, _meter, Cheap, limits: () => limits);
+        UserRecord admin = accounts.CreateFirstAdmin("Admin", "sim-admin-1")!;
+        string idle = accounts.OpenSession(admin.Id);
+        _time.Advance(TimeSpan.FromDays(31));
+
+        limits = new SessionLimits(TimeSpan.FromDays(60), TimeSpan.FromDays(365));
+        accounts.OpenSession(admin.Id);
+
+        Assert.Equal(1, Sessions());
+        Assert.Null(accounts.FindSession(idle));
     }
 
     [Fact]

@@ -78,8 +78,8 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "A {Method} request to {Path} from {Source} was refused: it did not come from this site (origin {Origin}, fetch site {FetchSite})")]
     public static partial void CrossOrigin(ILogger logger, string method, PathString path, IPAddress? source, string origin, string fetchSite);
 
-    [LoggerMessage(Level = LogLevel.Debug, Message = "A {Method} request to {Path} was answered 401: it carried no session cookie")]
-    public static partial void SessionMissing(ILogger logger, string method, PathString path);
+    [LoggerMessage(Level = LogLevel.Debug, Message = "A {Method} request to {Path} had no session: {Reason}")]
+    public static partial void SessionMissing(ILogger logger, string method, PathString path, string reason);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "A {Method} request to {Path} had no live session: {Reason} (user {UserId}, last used {IdleFor} ago, opened {Age} ago; sign out after inactivity {IdleLimit}, longest session {Longest})")]
     public static partial void SessionRefused(ILogger logger, string method, PathString path, string reason, string userId, string idleFor, string age, string idleLimit, string longest);

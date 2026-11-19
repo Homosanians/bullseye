@@ -54,14 +54,15 @@ public static class SessionRefusals
 
 /// <summary>
 /// What a session token came to: the user, or why there is none. For a session that was found and refused, whose it was
-/// (<see cref="UserId"/>), how long ago it was last used (<see cref="IdleFor"/>) and how old it is (<see cref="Age"/>); never the token.
+/// (<see cref="UserId"/>), how long ago it was last used (<see cref="IdleFor"/>), how old it is (<see cref="Age"/>) and when it was opened
+/// (<see cref="OpenedMs"/>, which with the user tells one session from another in a log); never the token.
 /// </summary>
-public sealed record SessionLookup(UserRecord? User, SessionRefusal Refusal, string? UserId, TimeSpan? IdleFor, TimeSpan? Age)
+public sealed record SessionLookup(UserRecord? User, SessionRefusal Refusal, string? UserId, TimeSpan? IdleFor, TimeSpan? Age, long? OpenedMs = null)
 {
     internal static SessionLookup Refused(SessionRefusal reason) => new(null, reason, null, null, null);
 
-    internal static SessionLookup Refused(SessionRefusal reason, string userId, long idleMs, long ageMs) =>
-        new(null, reason, userId, TimeSpan.FromMilliseconds(idleMs), TimeSpan.FromMilliseconds(ageMs));
+    internal static SessionLookup Refused(SessionRefusal reason, string userId, long idleMs, long ageMs, long openedMs) =>
+        new(null, reason, userId, TimeSpan.FromMilliseconds(idleMs), TimeSpan.FromMilliseconds(ageMs), openedMs);
 }
 
 /// <summary>The session limits the settings say, read once and again after each save: never per request.</summary>

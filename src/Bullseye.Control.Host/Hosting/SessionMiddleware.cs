@@ -206,14 +206,17 @@ public static class SessionMiddleware
         ILogger logger = context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.ApiCategory);
         var path = new PathString(CameraNotifyApi.LoggedPath(context.Request.Path));
 
-        // No cookie is every signed-out page, probe and script: counted, and said only at Debug. The rest end a real session.
-        if (found.Refusal == SessionRefusal.NoCookie)
+        // No cookie is every signed-out page, probe and script, and an unknown token is anyone's to make up: counted, and said
+        // only at Debug. The rest end a real session, said at Information once per session in RepeatWindow.
+        if (found.Refusal is SessionRefusal.NoCookie or SessionRefusal.UnknownToken)
         {
-            ControlLog.SessionMissing(logger, context.Request.Method, path);
+            string missing = SessionRefusals.Name(found.Refusal);
+            ControlLog.SessionMissing(logger, context.Request.Method, path, missing);
             return;
         }
 
-        if (!logger.IsEnabled(LogLevel.Information))
+        if (!logger.IsEnabled(LogLevel.Information)
+            || !Said.FirstIn($"{found.UserId}:{found.OpenedMs}", context.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow()))
         {
             return;
         }
@@ -225,6 +228,60 @@ public static class SessionMiddleware
         string idleLimit = Words(limits.Idle);
         string longest = Words(limits.Lifetime);
         ControlLog.SessionRefused(logger, context.Request.Method, path, reason, found.UserId ?? "-", idleFor, age, idleLimit, longest);
+    }
+
+    /// <summary>A session's refusal is said at most once in this long (a burst of requests with an ended cookie is one line).</summary>
+    internal static readonly TimeSpan RepeatWindow = TimeSpan.FromMinutes(10);
+
+    private static readonly RecentKeys Said = new(RepeatWindow, 1024);
+
+    /// <summary>
+    /// The keys seen within a window, at most a bounded number of them: when full, the ones past the window go, and if none
+    /// has, all go (a flood then says a line again, never grows the memory).
+    /// </summary>
+    internal sealed class RecentKeys(TimeSpan window, int capacity)
+    {
+        private readonly Dictionary<string, DateTimeOffset> _seen = new(StringComparer.Ordinal);
+        private readonly Lock _gate = new();
+
+        /// <summary>True when the key was not seen within the window before <paramref name="now"/>; it is seen now.</summary>
+        public bool FirstIn(string key, DateTimeOffset now)
+        {
+            lock (_gate)
+            {
+                if (_seen.TryGetValue(key, out DateTimeOffset at) && now - at < window)
+                {
+                    return false;
+                }
+
+                if (_seen.Count >= capacity)
+                {
+                    foreach (string old in _seen.Where(pair => now - pair.Value >= window).Select(pair => pair.Key).ToList())
+                    {
+                        _seen.Remove(old);
+                    }
+
+                    if (_seen.Count >= capacity)
+                    {
+                        _seen.Clear();
+                    }
+                }
+
+                _seen[key] = now;
+                return true;
+            }
+        }
+
+        public int Count
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _seen.Count;
+                }
+            }
+        }
     }
 
     /// <summary>A length of time in a log line: whole days from a day up, else hours and minutes; "-" for none.</summary>

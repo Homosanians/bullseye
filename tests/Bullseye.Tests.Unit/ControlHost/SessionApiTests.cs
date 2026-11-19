@@ -285,7 +285,38 @@ public class SessionApiTests
         Assert.Contains("/api/v1/devices", line, StringComparison.Ordinal);
         Assert.Contains("last used 1 h 1 min ago", line, StringComparison.Ordinal);
         Assert.Contains("sign out after inactivity 1 h 0 min", line, StringComparison.Ordinal);
+
+        // The same ended session again (a burst before the cookie is dropped) is counted, and not said again.
+        using var again = new HttpRequestMessage(HttpMethod.Get, "api/v1/devices");
+        again.Headers.Add("Cookie", $"{Session}={token}");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await host.Client.SendAsync(again)).StatusCode);
+        Assert.Equal(2, measured.Sum(Refused, "reason", "idle"));
+        Assert.Single(host.Logs.Text.Split('\n'), text => text.Contains("had no live session", StringComparison.Ordinal));
+
+        // A made-up token is anyone's to send: counted, never said at Information.
+        using var invented = new HttpRequestMessage(HttpMethod.Get, "api/v1/devices");
+        invented.Headers.Add("Cookie", $"{Session}=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await host.Client.SendAsync(invented)).StatusCode);
+        Assert.Equal(1, measured.Sum(Refused, "reason", "unknown_token"));
+        Assert.Single(host.Logs.Text.Split('\n'), text => text.Contains("had no live session", StringComparison.Ordinal));
         Assert.DoesNotContain(token, host.Logs.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_refusal_is_said_once_per_session_in_the_window_and_the_memory_stays_bounded()
+    {
+        var at = new DateTimeOffset(2026, 11, 19, 8, 0, 0, TimeSpan.Zero);
+        var said = new SessionMiddleware.RecentKeys(TimeSpan.FromMinutes(10), 4);
+
+        Assert.True(said.FirstIn("ann:1", at));
+        Assert.False(said.FirstIn("ann:1", at.AddMinutes(9)));
+        Assert.True(said.FirstIn("ann:1", at.AddMinutes(10)));
+
+        for (int i = 0; i < 100; i++)
+        {
+            said.FirstIn($"flood:{i}", at.AddMinutes(10));
+            Assert.True(said.Count <= 4);
+        }
     }
 
     [Fact]
