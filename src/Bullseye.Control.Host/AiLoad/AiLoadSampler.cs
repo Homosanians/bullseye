@@ -19,7 +19,8 @@ public sealed class AiLoadSampler(
     Func<IReadOnlyDictionary<string, int>> queue,
     TimeProvider time,
     ILogger<AiLoadSampler> log,
-    Func<string, long>? dropped = null) : BackgroundService
+    Func<string, long>? dropped = null,
+    Func<AiLoadRecheckReading?>? recheck = null) : BackgroundService
 {
     public static readonly TimeSpan Interval = TimeSpan.FromSeconds(10);
 
@@ -49,6 +50,7 @@ public sealed class AiLoadSampler(
     public const int SparkPoints = 144;
 
     private readonly AiLoadBuilder _builder = new();
+    private readonly AiLoadRecheck _recheck = new();
     private readonly Dictionary<string, (double Sum, int Count)> _minute = new(StringComparer.Ordinal);
     private readonly AiLoadFrameWindow _minuteFrames = new();
     private long _openMinute = -1;
@@ -106,7 +108,16 @@ public sealed class AiLoadSampler(
             ModuleManifest[] modules = [.. registry.All.Where(module => module.Tier2 is not null || module.Metrics.Count > 0)];
             string detectorName = registry.Find(AiLoadBuilder.Detector)?.Name ?? "Detection";
             (AiLoadNow now, Dictionary<string, double?> values) = _builder.Sample(ai, at, detectorName, modules, queue(), figures.Latest, dropped, elapsed);
+
+            // The second look at skipped moments, while some camera has it on: its series beside the rows', and whether it keeps up.
+            AiLoadRecheckReading? second = recheck?.Invoke();
+            _recheck.Sample(second, elapsed, values);
             Add(at, values);
+            if (second is not null)
+            {
+                now = now with { Recheck = new AiLoadRecheckNow(second.Status, RecheckTrend(at)) };
+            }
+
             Volatile.Write(ref _now, now);
             Volatile.Write(ref _troubles, Judge(now, at));
             _failing = false;
@@ -135,6 +146,9 @@ public sealed class AiLoadSampler(
 
         return (start, per * AiLoadRing.StepMs, points);
     }
+
+    /// <summary>Whether the second look at skipped moments keeps up over its last hours (<see cref="AiLoadRecheck.Trend"/>).</summary>
+    public AiLoadRecheckTrend RecheckTrend(long nowUnixMs) => AiLoadRecheck.Trend(ring, nowUnixMs);
 
     /// <summary>
     /// Whether the source's load of the last <see cref="RecentMinutes"/> minutes is far over its usual: more than <see cref="OverFactor"/>

@@ -61,15 +61,37 @@ public sealed record AiLoadSourceModel(
     IReadOnlyList<AiLoadFigureModel> Figures,
     IReadOnlyList<AiLoadCameraModel> Cameras);
 
-/// <summary>The AI load now: a row for the detector, then one per module.</summary>
-public sealed record AiLoadModel(long NowUnixMs, IReadOnlyList<AiLoadSourceModel> Sources);
+/// <summary>
+/// The second look at skipped moments (<c>detection.recheck_skipped</c>) now: the moments waiting, the footage they hold in seconds and when the
+/// oldest began; what came of them since <paramref name="CountsSinceUnixMs"/> (null: counted since before the box dated its counts); and whether
+/// it falls behind over the last <paramref name="BehindHours"/> hours: <paramref name="GrewBy"/> more moments wait than then (null: not measured
+/// then), <paramref name="Dropped"/> were let go because too many waited.
+/// </summary>
+public sealed record AiLoadRecheckModel(
+    int Waiting,
+    double WaitingSeconds,
+    long? OldestUnixMs,
+    int Looked,
+    int Found,
+    int FootageGone,
+    int TooMany,
+    int Failed,
+    long? CountsSinceUnixMs,
+    bool Behind,
+    int? GrewBy,
+    int Dropped,
+    int BehindHours);
+
+/// <summary>The AI load now: a row for the detector, then one per module; the second look at skipped moments while some camera has it on.</summary>
+public sealed record AiLoadModel(long NowUnixMs, IReadOnlyList<AiLoadSourceModel> Sources, AiLoadRecheckModel? Recheck = null);
 
 /// <summary>A row's series over the last 24 h, a point a minute, each keyed <c>{source}.{metric}</c> (own figures <c>{source}.own.{id}</c>).</summary>
 public sealed record AiLoadSeriesModel(IReadOnlyList<SeriesModel> Series);
 
 /// <summary>
 /// <c>GET system/ai-load</c>: every row of the AI load now, with its day's sparkline; <c>GET system/ai-load/series?source=…[&amp;metric=…]</c>:
-/// one row's series over the last 24 h at one point a minute (all of them without <c>metric</c>). Admins only, as the System page.
+/// one row's series over the last 24 h at one point a minute (all of them without <c>metric</c>); <c>source=recheck</c> is the second look at
+/// skipped moments' (<see cref="AiLoadRecheck.Metrics"/>). Admins only, as the System page.
 /// </summary>
 public static class AiLoadApi
 {
@@ -93,16 +115,17 @@ public static class AiLoadApi
         api.MapGet("system/ai-load/series", (string? source, string? metric, AiLoadSampler sampler, TimeProvider time) =>
         {
             // A row of the last sample, else (right after a restart, before the first sample) a row the ring still keeps a day of.
-            AiLoadSourceNow? row = sampler.Now.Sources.FirstOrDefault(each => each.Id == source);
+            bool recheck = source == AiLoadRecheck.Source;
+            AiLoadSourceNow? row = recheck ? null : sampler.Now.Sources.FirstOrDefault(each => each.Id == source);
             string prefix = $"{source}.";
             string[] kept = [.. sampler.Ring.Keys.Where(key => key.StartsWith(prefix, StringComparison.Ordinal)).Select(key => key[prefix.Length..])];
-            if (row is null && kept.Length == 0)
+            if (row is null && kept.Length == 0 && !(recheck && sampler.Now.Recheck is not null))
             {
                 return Problems.Of(StatusCodes.Status404NotFound, Problems.NotFound, "There is no such row of the AI load");
             }
 
-            string[] metrics = row is null
-                ? [.. Metrics.Where(kept.Contains), .. kept.Where(each => each.StartsWith("own.", StringComparison.Ordinal))]
+            string[] metrics = recheck ? [.. AiLoadRecheck.Metrics]
+                : row is null ? [.. Metrics.Where(kept.Contains), .. kept.Where(each => each.StartsWith("own.", StringComparison.Ordinal))]
                 : [.. Metrics, .. row.Figures.Select(figure => "own." + figure.Id)];
             string id = row?.Id ?? source!;
             if (metric is not null && !metrics.Contains(metric, StringComparer.Ordinal))
@@ -157,6 +180,10 @@ public static class AiLoadApi
                 ]));
         }
 
-        return new AiLoadModel(nowUnixMs, rows);
+        AiLoadRecheckModel? recheck = now.Recheck is { Status: var status, Trend: var trend }
+            ? new AiLoadRecheckModel(status.Waiting, status.WaitingSeconds, status.Oldest?.ToUnixTimeMilliseconds(), status.Looked, status.Found, status.FootageGone,
+                status.TooMany, status.Failed, status.Since?.ToUnixTimeMilliseconds(), trend.Behind, trend.GrewBy, trend.Dropped, AiLoadRecheck.BehindHours)
+            : null;
+        return new AiLoadModel(nowUnixMs, rows, recheck);
     }
 }

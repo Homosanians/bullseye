@@ -247,7 +247,13 @@ public static class ControlApp
                 .ToDictionary(group => group.Key, group => group.Sum(row => row.Count), StringComparer.Ordinal),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILogger<AiLoad.AiLoadSampler>>(),
-            module => services.GetRequiredService<Tier2.Tier2Dispatcher>().DroppedOf(module)));
+            module => services.GetRequiredService<Tier2.Tier2Dispatcher>().DroppedOf(module),
+            // The second look at skipped moments, while some camera has it on: where it stands and the detector time its jobs took.
+            () => services.GetRequiredService<Tier2.RecheckSweep>().Cameras?.Invoke().Count > 0
+                ? new AiLoad.AiLoadRecheckReading(
+                    services.GetRequiredService<Tier2.RecheckStore>().Status(),
+                    services.GetRequiredService<Tier2.Tier2Dispatcher>().RecheckDetectorSeconds)
+                : null));
         builder.Services.AddHostedService(services => services.GetRequiredService<AiLoad.AiLoadSampler>());
         builder.Services.AddSingleton(_ => new ViewAuditThrottle());
         builder.Services.AddSingleton(_ => new RefusedSignInFold());
@@ -1125,7 +1131,7 @@ public static class ControlApp
         builder.Services.AddHostedService(services => services.GetRequiredService<Tier2.CatchUpSweep>());
 
         // The second look at frames the detector had no time for (detection.recheck_skipped): off unless a camera asks for it.
-        builder.Services.AddSingleton(services => new Tier2.RecheckStore(services.GetRequiredService<LogDatabase>()));
+        builder.Services.AddSingleton(services => new Tier2.RecheckStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new Tier2.RecheckResults(
             services.GetRequiredService<Tier2.RecheckStore>(),
             services.GetRequiredService<Tier2.Tier2JobStore>(),

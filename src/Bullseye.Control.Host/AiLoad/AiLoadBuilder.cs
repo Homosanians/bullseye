@@ -63,6 +63,9 @@ public sealed record AiLoadSourceNow(
 public sealed record AiLoadNow(long UnixMs, IReadOnlyList<AiLoadSourceNow> Sources)
 {
     public static AiLoadNow Empty { get; } = new(0, []);
+
+    /// <summary>The second look at skipped moments; null while no camera has it on.</summary>
+    public AiLoadRecheckNow? Recheck { get; init; }
 }
 
 /// <summary>

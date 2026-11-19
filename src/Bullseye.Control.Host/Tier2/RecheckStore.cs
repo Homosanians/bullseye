@@ -9,15 +9,24 @@ namespace Bullseye.Control.Host.Tier2;
 /// <param name="CutAfter">Nothing after it may be read with it: a PTZ camera left right after.</param>
 public sealed record SkippedSpan(long Id, string CameraId, DateTimeOffset From, DateTimeOffset To, int Frames, bool CutBefore = false, bool CutAfter = false);
 
-/// <summary>Where the second look stands: what waits, and what came of it so far.</summary>
-public sealed record RecheckStatus(int Waiting, double WaitingSeconds, int Looked, int Found, int FootageGone, int TooMany, int Failed);
+/// <summary>
+/// Where the second look stands: what waits, and what came of it so far. <paramref name="Added"/>: the moments that ever began to wait (a span joined
+/// to the one before is not a new one); <paramref name="Oldest"/>: when the oldest waiting moment began; <paramref name="Since"/>: since when the counts
+/// run (null: counted before the box dated them).
+/// </summary>
+public sealed record RecheckStatus(
+    int Waiting, double WaitingSeconds, int Looked, int Found, int FootageGone, int TooMany, int Failed, int Added = 0, DateTimeOffset? Oldest = null, DateTimeOffset? Since = null);
 
 /// <summary>
 /// What the second look at skipped frames remembers in <c>logs.sqlite</c> (<c>detection.recheck_skipped</c>): each camera's spans, joined as they come and kept across a
-/// restart, at most <see cref="MaxPerCamera"/> a camera with the oldest let go and counted; and how many came to what. May be used from several threads at once.
+/// restart, at most <see cref="MaxPerCamera"/> a camera with the oldest let go and counted; and how many came to what, since the first count (kept in
+/// <c>meta</c>). May be used from several threads at once.
 /// </summary>
-public sealed class RecheckStore(LogDatabase database)
+public sealed class RecheckStore(LogDatabase database, TimeProvider? time = null)
 {
+    /// <summary>The <c>meta</c> key that holds when the first count was made, in Unix ms.</summary>
+    public const string SinceKey = "recheck_counts_since";
+
     /// <summary>The most spans a camera keeps: months of a busy camera's would otherwise wait for footage long gone.</summary>
     public const int MaxPerCamera = 1000;
 
@@ -29,6 +38,9 @@ public sealed class RecheckStore(LogDatabase database)
 
     /// <summary>What became of a span.</summary>
     public const string Looked = "looked", Found = "found", FootageGone = "footage_gone", TooMany = "too_many", Failed = "failed";
+
+    /// <summary>A moment that began to wait: counted beside the outcomes, so the System page can set what comes in against what is looked at.</summary>
+    public const string Added = "added";
 
     /// <summary>Keeps a span: joined to the camera's newest waiting one when they meet, stay within <see cref="LongestSpan"/> and no PTZ trip lies between them.</summary>
     public void Add(string camera, DateTimeOffset from, DateTimeOffset to, int frames, bool cutBefore = false, bool cutAfter = false)
@@ -58,6 +70,7 @@ public sealed class RecheckStore(LogDatabase database)
 
             Run(connection, transaction, "INSERT INTO skipped_spans (camera_id, from_ms, to_ms, frames, cut_before, cut_after) VALUES ($camera, $from, $to, $frames, $cutBefore, $cutAfter);",
                 ("$camera", camera), ("$from", start), ("$to", end), ("$frames", frames), ("$cutBefore", cutBefore ? 1 : 0), ("$cutAfter", cutAfter ? 1 : 0));
+            AddCount(connection, transaction, camera, Added, 1);
             int gone = Run(connection, transaction, """
                 DELETE FROM skipped_spans WHERE id IN (
                     SELECT id FROM skipped_spans WHERE camera_id = $camera AND job_id IS NULL ORDER BY to_ms
@@ -134,11 +147,22 @@ public sealed class RecheckStore(LogDatabase database)
         using SqliteConnection connection = database.Connect();
         int waiting;
         double seconds;
-        using (SqliteCommand command = Command(connection, null, "SELECT count(*), coalesce(sum(to_ms - from_ms), 0) FROM skipped_spans;"))
+        DateTimeOffset? oldest;
+        using (SqliteCommand command = Command(connection, null, "SELECT count(*), coalesce(sum(to_ms - from_ms), 0), min(from_ms) FROM skipped_spans;"))
         using (SqliteDataReader reader = command.ExecuteReader())
         {
             reader.Read();
             (waiting, seconds) = (reader.GetInt32(0), reader.GetInt64(1) / 1000.0);
+            oldest = reader.IsDBNull(2) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(2));
+        }
+
+        DateTimeOffset? since = null;
+        using (SqliteCommand command = Command(connection, null, "SELECT value FROM meta WHERE key = $key;", ("$key", SinceKey)))
+        {
+            if (command.ExecuteScalar() is string value && long.TryParse(value, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out long ms))
+            {
+                since = DateTimeOffset.FromUnixTimeMilliseconds(ms);
+            }
         }
 
         var counts = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -152,13 +176,16 @@ public sealed class RecheckStore(LogDatabase database)
         }
 
         int Of(string outcome) => counts.GetValueOrDefault(outcome);
-        return new RecheckStatus(waiting, seconds, Of(Looked), Of(Found), Of(FootageGone), Of(TooMany), Of(Failed));
+        return new RecheckStatus(waiting, seconds, Of(Looked), Of(Found), Of(FootageGone), Of(TooMany), Of(Failed), Of(Added), oldest, since);
     }
 
-    private static void AddCount(SqliteConnection connection, SqliteTransaction transaction, string camera, string outcome, int count)
+    private void AddCount(SqliteConnection connection, SqliteTransaction transaction, string camera, string outcome, int count)
     {
         if (count > 0)
         {
+            // The first count ever dates them all; counts kept before the box dated them leave the date unknown rather than wrong.
+            Run(connection, transaction, "INSERT OR IGNORE INTO meta (key, value) SELECT $key, $now WHERE NOT EXISTS (SELECT 1 FROM recheck_counts);",
+                ("$key", SinceKey), ("$now", (time ?? TimeProvider.System).GetUtcNow().ToUnixTimeMilliseconds().ToString(System.Globalization.CultureInfo.InvariantCulture)));
             Run(connection, transaction, """
                 INSERT INTO recheck_counts (camera_id, outcome, count) VALUES ($camera, $outcome, $count)
                 ON CONFLICT (camera_id, outcome) DO UPDATE SET count = count + excluded.count;

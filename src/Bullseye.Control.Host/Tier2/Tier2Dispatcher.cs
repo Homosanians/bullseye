@@ -115,6 +115,14 @@ public sealed class Tier2Dispatcher : BackgroundService
     /// <summary>How long a second look waits after it gave way, or after any answer said the detector is short of time.</summary>
     public static readonly TimeSpan RecheckBackOff = TimeSpan.FromMinutes(1);
 
+    private long _recheckDetectorMicros;
+
+    /// <summary>
+    /// The detector's seconds on the second look's jobs since the control host started, as the AI host measured them around the detector
+    /// (<c>Tier2Reply.accelerator_seconds</c>): what the System page shows a minute of.
+    /// </summary>
+    public double RecheckDetectorSeconds => Interlocked.Read(ref _recheckDetectorMicros) / 1_000_000.0;
+
     /// <summary>
     /// Whether a module can work from the sub stream where the main stream is gone (its manifest's <c>tier2.subFallback</c>), by module id.
     /// Without it, none can: every job reads the main stream.
@@ -703,6 +711,11 @@ public sealed class Tier2Dispatcher : BackgroundService
         }
 
         bool recheck = job.Klass == Tier2Classes.Recheck;
+        if (recheck && acceleratorSeconds > 0)
+        {
+            Interlocked.Add(ref _recheckDetectorMicros, (long)Math.Round(acceleratorSeconds * 1_000_000));
+        }
+
         _budget.Record(new Tier2Spend(_time.GetUtcNow(), job.CameraId, job.Module, TimeSpan.FromSeconds(wallSeconds), paidFrom, recheck));
         _queue.RecordUsage(job.CameraId, recheck ? Tier2Classes.RecheckUsage : job.Module, acceleratorSeconds, wallSeconds);
     }
