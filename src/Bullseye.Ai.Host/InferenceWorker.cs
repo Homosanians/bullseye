@@ -47,6 +47,7 @@ public sealed class InferenceWorker : IDisposable
     private string _modelName = string.Empty;
     private string? _refusedName;
     private string _refusedReason = string.Empty;
+    private long _refusedGeneration;
     private long _lastUse;
     private int _idleCheck;
     private long _loadMs;
@@ -218,7 +219,7 @@ public sealed class InferenceWorker : IDisposable
             return worked;
         }
 
-        if (_detector is null && _modelName.Length > 0 && _modelName != _refusedName)
+        if (_detector is null && _modelName.Length > 0 && _modelName != StandingRefusal)
         {
             Load();
         }
@@ -336,6 +337,9 @@ public sealed class InferenceWorker : IDisposable
         return best;
     }
 
+    /// <summary>The refused name while it stands: until another name is asked for, or the registry is read again (a model sent or taken away).</summary>
+    private string? StandingRefusal => _refusedGeneration == _factory.Generation ? _refusedName : null;
+
     private void Handle(ModelRequest request)
     {
         if (request.Name == _modelName && _refusedName != request.Name)
@@ -344,8 +348,9 @@ public sealed class InferenceWorker : IDisposable
             return;
         }
 
-        // Refused while another model runs: not tried again (it would end every live track) until another name is asked for.
-        if (request.Name == _refusedName && _detector is not null)
+        // Refused while another model runs: not tried again (it would end every live track) until another name is asked for, or the
+        // registry is read again: its file may have come since.
+        if (request.Name == StandingRefusal && _detector is not null)
         {
             request.Done.TrySetResult(_refusedReason);
             return;
@@ -384,11 +389,13 @@ public sealed class InferenceWorker : IDisposable
 
         // Refused: the old model again, and the new name reported.
         string refusal = _refusedReason;
+        long generation = _refusedGeneration;
         _modelName = old;
         _refusedName = null;
         Load();
         _refusedName = request.Name;
         _refusedReason = refusal;
+        _refusedGeneration = generation;
         Publish();
         request.Done.TrySetResult(refusal);
     }
@@ -410,6 +417,7 @@ public sealed class InferenceWorker : IDisposable
             _detector = null;
             _refusedName = _modelName;
             _refusedReason = error.Message;
+            _refusedGeneration = _factory.Generation;
         }
 
         Publish();

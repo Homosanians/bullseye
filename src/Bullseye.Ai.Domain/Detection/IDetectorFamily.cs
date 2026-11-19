@@ -30,6 +30,12 @@ public interface IDetectorFactory
 
     /// <summary>The registry's default entry, run when <c>detection.model</c> names none; null when it has none.</summary>
     string? DefaultModel => null;
+
+    /// <summary>
+    /// Grows each time the registry is read again (a model sent or taken away): a name refused under an older registry may load now,
+    /// and is tried again at its next request.
+    /// </summary>
+    long Generation => 0;
 }
 
 /// <summary>A model that could not be loaded. The message says why, and names no path outside the models directory.</summary>

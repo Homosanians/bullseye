@@ -269,6 +269,9 @@ public class SessionApiTests
         Assert.Equal(HttpStatusCode.Unauthorized, (await host.Client.GetAsync("api/v1/devices")).StatusCode);
         Assert.Equal(1, measured.Sum(Refused, "reason", "no_cookie"));
 
+        // Counted, never said at Information: every signed-out page and probe comes without a cookie.
+        Assert.DoesNotContain("had no live session", host.Logs.Text, StringComparison.Ordinal);
+
         // An hour of inactivity, so the clock moves little (a long move runs every timer of the host many times).
         Assert.True(host.Services.GetRequiredService<SettingsStore>().UpdateGlobal(JsonSerializer.Deserialize<Dictionary<string, JsonElement>>("""{ "sessions.idle_limit": 3600 }""")!).IsSaved);
         await host.SignInAsync();

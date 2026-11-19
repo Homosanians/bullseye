@@ -501,6 +501,8 @@ const modelOf = (model: Partial<ModelCard> & Pick<ModelCard, 'name'>): ModelCard
   done: null,
   inferenceMs: null,
   notTakenByAiHost: false,
+  notLoadedByAiHost: false,
+  refusedByAiHost: false,
   usage: 'not_used',
   choice: null,
   ...model,
@@ -585,6 +587,49 @@ test('a model the AI host did not keep says so in its row', async () => {
     libraryOf(modelOf({ name: 'yolo26n', state: 'built_in', inUse: true, notTakenByAiHost: true })),
   );
   expect(await modelRow('yolo26n')).toHaveTextContent('Not loaded');
+});
+
+test('while a chosen model is not loaded, the model that runs offers Use this model to go back', async () => {
+  renderPage(
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    libraryOf(
+      modelOf({ name: 'yolo26n', state: 'built_in', inUse: true }),
+      modelOf({ name: 'yolo26s', notLoadedByAiHost: true, refusedByAiHost: true }),
+    ),
+  );
+  const running = await modelRow('yolo26n');
+  expect(running).toHaveTextContent('In use');
+  expect(within(running).getByRole('button', { name: /use this model/i })).toBeEnabled();
+  expect(
+    within(await modelRow('yolo26s')).queryByRole('button', { name: /use this model/i }),
+  ).toBeNull();
+});
+
+test('a chosen model the AI host does not run says Not loaded, and the one it runs stays In use', async () => {
+  // The tests' class names are not scoped: another sheet's `.chevron` takes the pointer away.
+  const user = userEvent.setup({ pointerEventsCheck: 0 });
+  renderPage(
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    libraryOf(
+      modelOf({ name: 'yolo26n', state: 'built_in', inUse: true }),
+      modelOf({ name: 'yolo26s', notLoadedByAiHost: true }),
+    ),
+  );
+  const chosen = await modelRow('yolo26s');
+  expect(chosen).toHaveTextContent('Not loaded');
+  expect(chosen).not.toHaveTextContent('In use');
+  // Chosen already: nothing to use again, and the box keeps it, so no Remove.
+  expect(within(chosen).queryByRole('button', { name: /use this model/i })).toBeNull();
+  expect(
+    within(await modelDetails(user, 'yolo26s')).queryByRole('button', { name: 'Remove' }),
+  ).toBeNull();
+  expect(await modelRow('yolo26n')).toHaveTextContent('In use');
 });
 
 test('a download says Installing once: the state in words, the figure on its button', async () => {

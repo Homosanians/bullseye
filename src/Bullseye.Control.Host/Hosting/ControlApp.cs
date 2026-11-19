@@ -785,6 +785,7 @@ public static class ControlApp
             services.GetRequiredService<Library.ModelLibrary>().Catalogue)
         {
             Autotrack = services.GetRequiredService<Autotrack.AutotrackSignals>(),
+            Models = services.GetRequiredService<Library.ModelLibrary>(),
         });
         builder.Services.AddHostedService(services => services.GetRequiredService<AnalysisConfigurationPusher>());
 

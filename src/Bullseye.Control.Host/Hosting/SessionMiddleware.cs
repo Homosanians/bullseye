@@ -204,13 +204,21 @@ public static class SessionMiddleware
     {
         accounts.CountRefusal(found.Refusal);
         ILogger logger = context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.ApiCategory);
+        var path = new PathString(CameraNotifyApi.LoggedPath(context.Request.Path));
+
+        // No cookie is every signed-out page, probe and script: counted, and said only at Debug. The rest end a real session.
+        if (found.Refusal == SessionRefusal.NoCookie)
+        {
+            ControlLog.SessionMissing(logger, context.Request.Method, path);
+            return;
+        }
+
         if (!logger.IsEnabled(LogLevel.Information))
         {
             return;
         }
 
         SessionLimits limits = accounts.Limits;
-        var path = new PathString(CameraNotifyApi.LoggedPath(context.Request.Path));
         string reason = SessionRefusals.Name(found.Refusal);
         string idleFor = Words(found.IdleFor);
         string age = Words(found.Age);

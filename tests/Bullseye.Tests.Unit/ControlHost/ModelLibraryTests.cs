@@ -499,6 +499,82 @@ public sealed class ModelLibraryTests : IDisposable
     }
 
     [Fact]
+    public async Task A_chosen_model_is_named_to_the_ai_host_only_once_its_file_is_there()
+    {
+        await using ControlHostFixture host = await StartAsync(new ModelSourceStub(), new CapturedAudit());
+        var ai = (FakeAiHost)host.Services.GetRequiredService<IAiHost>();
+        ai.Status = new AiStatusReply { Model = "base", ModelLoaded = true };
+        Assert.Equal(LibraryOutcome.Done, await host.Services.GetRequiredService<ModelLibrary>().InstallAsync("beta", new MemoryStream(BetaBytes), null, CancellationToken.None));
+        MediaLinkTests.AddCamera(host, "gate");
+        SettingsStore settings = host.Services.GetRequiredService<SettingsStore>();
+        settings.SaveCamera("gate", new SettingsLayer { DetectionEnabled = true });
+        await ai.NextAsync(pushed => pushed.Cameras.Any(camera => camera.Detector));
+
+        // The file is on its way (a large one takes a while): the configuration does not name the model yet.
+        ai.PutGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        settings.SaveGlobal(new SettingsLayer { DetectionModel = "beta" });
+        await ClockRig.UntilAsync(() => ai.PutAttempts >= 1);
+        await host.Services.GetRequiredService<AnalysisConfigurationPusher>().SyncOnceAsync(CancellationToken.None);
+        Assert.DoesNotContain(ai.Applied, pushed => pushed.Model == "beta");
+
+        // Taken by the AI host: then the configuration names it.
+        ai.PutGate.SetResult();
+        AnalysisConfiguration named = await ai.NextAsync(pushed => pushed.Model == "beta");
+        Assert.Equal(BetaBytes, ai.Models["beta"].File);
+        Assert.Contains(named.Cameras, camera => camera.CameraId == "gate" && camera.Detector);
+    }
+
+    [Fact]
+    public async Task In_use_is_the_model_the_ai_host_runs_and_a_chosen_one_it_does_not_run_is_marked_not_loaded()
+    {
+        using ModelLibrary library = Library();
+        Assert.Equal(LibraryOutcome.Done, await library.InstallAsync("beta", new MemoryStream(BetaBytes), null, CancellationToken.None));
+        var none = new Dictionary<string, DownloadProgress>();
+
+        // beta is chosen, but the AI host refused it (or its file is still on its way): base still runs.
+        ModelLibraryModel refused = ModelsApi.Build(library, none, "beta", new AiStatusReply { Model = "base", ModelLoaded = true }, null);
+        ModelCardModel beta = refused.Models.Single(model => model.Name == "beta");
+        Assert.False(beta.InUse);
+        Assert.True(beta.NotLoadedByAiHost);
+        Assert.True(refused.Models.Single(model => model.Name == "base").InUse);
+
+        // It runs: in use, nothing to say.
+        ModelLibraryModel running = ModelsApi.Build(library, none, "beta", new AiStatusReply { Model = "beta", ModelLoaded = true }, null);
+        Assert.True(running.Models.Single(model => model.Name == "beta").InUse);
+        Assert.False(running.Models.Single(model => model.Name == "beta").NotLoadedByAiHost);
+        Assert.False(running.Models.Single(model => model.Name == "base").InUse);
+
+        // No AI host to ask (no camera on the detector): the setting is what is in use.
+        ModelLibraryModel away = ModelsApi.Build(library, none, "beta", null, null);
+        Assert.True(away.Models.Single(model => model.Name == "beta").InUse);
+        Assert.False(away.Models.Single(model => model.Name == "beta").NotLoadedByAiHost);
+
+        // Refused while its file is still on its way: not refused for good, the page keeps reading every second.
+        Assert.False(beta.RefusedByAiHost);
+        AiStatusReply sentAndRefused = new() { Model = "base", ModelLoaded = true };
+        sentAndRefused.Models.Add(new ModelInfo { Name = "beta", Refused = "The model cannot be read." });
+        sentAndRefused.SentModels.Add(new SentModel { Name = "beta", Sha256 = Sha(BetaBytes) });
+        ModelCardModel forGood = ModelsApi.Build(library, none, "beta", sentAndRefused, null).Models.Single(model => model.Name == "beta");
+        Assert.True(forGood.NotLoadedByAiHost);
+        Assert.True(forGood.RefusedByAiHost);
+    }
+
+    [Fact]
+    public async Task A_first_model_the_ai_host_refused_is_not_in_use()
+    {
+        using ModelLibrary library = Library();
+        Assert.Equal(LibraryOutcome.Done, await library.InstallAsync("beta", new MemoryStream(BetaBytes), null, CancellationToken.None));
+
+        // Nothing ran before: the AI host names beta, has not loaded it, and refused it.
+        var status = new AiStatusReply { Model = "beta", ModelLoaded = false };
+        status.Models.Add(new ModelInfo { Name = "beta", Refused = "The model cannot be read." });
+        ModelLibraryModel built = ModelsApi.Build(library, new Dictionary<string, DownloadProgress>(), "beta", status, null);
+
+        Assert.DoesNotContain(built.Models, model => model.InUse);
+        Assert.True(built.Models.Single(model => model.Name == "beta").NotLoadedByAiHost);
+    }
+
+    [Fact]
     public async Task A_stopped_download_deletes_its_partial_file()
     {
         var source = new ModelSourceStub();

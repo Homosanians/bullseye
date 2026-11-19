@@ -163,9 +163,10 @@ in, at their next request. A user has at most 16 sessions: a 17th sign-in ends t
 
 The app on a phone that has just woken, or is not on the network yet, keeps you signed in and asks
 the box again when it can; only the box saying you are signed out shows the sign-in form. Each
-request that came without a live session is logged at Information with the reason (no cookie,
-unknown session, idle, past the longest session, user not active) and counted in
-`bullseye.control.sessions.refused`.
+request that came without a live session is counted in `bullseye.control.sessions.refused` by its
+reason. A session that ended (unknown session, idle, past the longest session, user not active, dated
+ahead of the clock) is also logged at Information with the reason; a request with no session cookie
+at all is logged only at Debug.
 
 ## The last admin
 
