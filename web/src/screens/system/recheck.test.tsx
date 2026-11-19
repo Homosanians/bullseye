@@ -5,6 +5,7 @@ import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
 import { recheckOf } from '../../api/mockAiLoad';
 import type { AiLoadRecheck, MetricsRange } from '../../api/types';
+import { formatDateTime, setBoxFormat } from '../../time/boxTime';
 import { RecheckView } from './Recheck';
 
 const NOW = Date.UTC(2026, 10, 19, 12, 0);
@@ -34,8 +35,22 @@ test('it says what waits, how old the oldest is and what came of it since its co
   expect(screen.getByText('7 detections')).toBeInTheDocument();
   expect(screen.getByText('Looked at', { selector: 'dt' })).toBeInTheDocument();
   expect(screen.getByText('39')).toBeInTheDocument();
-  expect(screen.getByText(/^Counted since /)).toBeInTheDocument();
+  // In the box's time zone and format, as every time the app shows.
+  const since = recheckOf(NOW).countsSinceUnixMs ?? 0;
+  expect(screen.getByText(`Counted since ${formatDateTime(since)}.`)).toBeInTheDocument();
   expect(screen.queryByText(/·/)).toBeNull();
+});
+
+test("the counts' date is the box's, in its zone and its clock, not the browser's", () => {
+  setBoxFormat({ zone: 'Asia/Tokyo', clockFormat: '24h', dateFormat: 'dmy' });
+  try {
+    renderView({ ...recheckOf(NOW), countsSinceUnixMs: Date.UTC(2026, 10, 18, 18, 15) });
+    const shown = formatDateTime(Date.UTC(2026, 10, 18, 18, 15));
+    expect(shown).toMatch(/03:15/);
+    expect(screen.getByText(`Counted since ${shown}.`)).toBeInTheDocument();
+  } finally {
+    setBoxFormat(null);
+  }
 });
 
 test('counts from before the box dated them say so without a date', () => {

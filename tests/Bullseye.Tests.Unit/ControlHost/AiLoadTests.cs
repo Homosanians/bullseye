@@ -566,6 +566,23 @@ public sealed class AiLoadTests
         Assert.DoesNotContain(ring.Keys, key => key.StartsWith("recheck.", StringComparison.Ordinal) && !AiLoadRecheck.Metrics.Contains(key["recheck.".Length..]));
     }
 
+    [Fact]
+    public void A_second_look_that_cannot_be_read_leaves_the_rows_sampled_and_says_nothing_of_it()
+    {
+        using var directory = new TempDirectory();
+        var time = new ManualTimeProvider(T0);
+        var ring = new AiLoadRing(Path.Combine(directory.Path, "ai-load.bin"), NullLogger<AiLoadRing>.Instance);
+        ring.Load(T0.ToUnixTimeMilliseconds());
+        var facts = new SystemFacts();
+        AiLoadSampler sampler = RecheckSampler(ring, facts, time, () => throw new InvalidOperationException("database is locked"));
+        time.Advance(TimeSpan.FromSeconds(1));
+        facts.Set(new SystemFactsReading(null, null, new AiWire.AiStatusReply { StartId = "s1" }, null, null, time.GetUtcNow().ToUnixTimeMilliseconds(), Stamp: time.GetTimestamp()));
+        sampler.SampleOnce();
+
+        Assert.NotEmpty(sampler.Now.Sources);
+        Assert.Null(sampler.Now.Recheck);
+    }
+
     private static void Waiting(AiLoadRing ring, long start, int minutes, Func<int, double?> waiting, Func<int, double?>? dropped = null)
     {
         for (int minute = 0; minute < minutes; minute++)

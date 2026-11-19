@@ -251,7 +251,7 @@ public static class ControlApp
             // The second look at skipped moments, while some camera has it on: where it stands and the detector time its jobs took.
             () => services.GetRequiredService<Tier2.RecheckSweep>().Cameras?.Invoke().Count > 0
                 ? new AiLoad.AiLoadRecheckReading(
-                    services.GetRequiredService<Tier2.RecheckStore>().Status(),
+                    services.GetRequiredService<Tier2.RecheckStore>().Status(TimeSpan.FromMinutes(1)),
                     services.GetRequiredService<Tier2.Tier2Dispatcher>().RecheckDetectorSeconds)
                 : null));
         builder.Services.AddHostedService(services => services.GetRequiredService<AiLoad.AiLoadSampler>());

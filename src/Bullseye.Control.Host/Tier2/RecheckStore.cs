@@ -27,6 +27,8 @@ public sealed class RecheckStore(LogDatabase database, TimeProvider? time = null
     /// <summary>The <c>meta</c> key that holds when the first count was made, in Unix ms.</summary>
     public const string SinceKey = "recheck_counts_since";
 
+    private SpansRead? _spans;
+
     /// <summary>The most spans a camera keeps: months of a busy camera's would otherwise wait for footage long gone.</summary>
     public const int MaxPerCamera = 1000;
 
@@ -142,19 +144,27 @@ public sealed class RecheckStore(LogDatabase database, TimeProvider? time = null
     }
 
     /// <summary>What waits and what came of it, over every camera.</summary>
-    public RecheckStatus Status()
+    public RecheckStatus Status() => Status(TimeSpan.Zero);
+
+    /// <summary>
+    /// What waits and what came of it, the waiting spans as read at most <paramref name="spansMaxAge"/> ago: reading them scans every camera's
+    /// spans, which a caller every few seconds (the System page's sampler) need not pay each time. The counts are always read: a small table.
+    /// </summary>
+    public RecheckStatus Status(TimeSpan spansMaxAge)
     {
         using SqliteConnection connection = database.Connect();
-        int waiting;
-        double seconds;
-        DateTimeOffset? oldest;
-        using (SqliteCommand command = Command(connection, null, "SELECT count(*), coalesce(sum(to_ms - from_ms), 0), min(from_ms) FROM skipped_spans;"))
-        using (SqliteDataReader reader = command.ExecuteReader())
+        DateTimeOffset readAt = (time ?? TimeProvider.System).GetUtcNow();
+        SpansRead? spans = Volatile.Read(ref _spans);
+        if (spans is null || spansMaxAge <= TimeSpan.Zero || readAt - spans.At >= spansMaxAge || readAt < spans.At)
         {
+            using SqliteCommand command = Command(connection, null, "SELECT count(*), coalesce(sum(to_ms - from_ms), 0), min(from_ms) FROM skipped_spans;");
+            using SqliteDataReader reader = command.ExecuteReader();
             reader.Read();
-            (waiting, seconds) = (reader.GetInt32(0), reader.GetInt64(1) / 1000.0);
-            oldest = reader.IsDBNull(2) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(2));
+            spans = new SpansRead(readAt, reader.GetInt32(0), reader.GetInt64(1) / 1000.0, reader.IsDBNull(2) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(2)));
+            Volatile.Write(ref _spans, spans);
         }
+
+        (_, int waiting, double seconds, DateTimeOffset? oldest) = spans;
 
         DateTimeOffset? since = null;
         using (SqliteCommand command = Command(connection, null, "SELECT value FROM meta WHERE key = $key;", ("$key", SinceKey)))
@@ -213,4 +223,7 @@ public sealed class RecheckStore(LogDatabase database, TimeProvider? time = null
     }
 
     private void Execute(string sql, params (string Name, object Value)[] parameters) => database.Write((connection, transaction) => Run(connection, transaction, sql, parameters));
+
+    /// <summary>The waiting spans as last read: when, how many, their seconds of footage and when the oldest began.</summary>
+    private sealed record SpansRead(DateTimeOffset At, int Waiting, double Seconds, DateTimeOffset? Oldest);
 }

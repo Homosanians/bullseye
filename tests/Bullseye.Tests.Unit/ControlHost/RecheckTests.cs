@@ -261,6 +261,26 @@ public sealed class RecheckTests : IDisposable
     }
 
     [Fact]
+    public void A_caller_every_few_seconds_reads_the_waiting_spans_at_most_once_a_minute_and_the_counts_each_time()
+    {
+        _store.Add(Camera, T0, T0.AddSeconds(2), 3);
+        Assert.Equal(1, _store.Status(TimeSpan.FromMinutes(1)).Waiting);
+
+        _store.Add(Camera, T0.AddSeconds(60), T0.AddSeconds(62), 2);
+        _store.Count(Camera, RecheckStore.Looked, 1);
+        RecheckStatus held = _store.Status(TimeSpan.FromMinutes(1));
+        Assert.Equal((1, 2, 1), (held.Waiting, held.Added, held.Looked));
+        Assert.Equal(2, _store.Status().Waiting);
+
+        // A fresh read also serves the next minute's callers; then the spans are read again.
+        _logs.Time.Advance(TimeSpan.FromSeconds(30));
+        _store.Add(Camera, T0.AddSeconds(120), T0.AddSeconds(122), 2);
+        Assert.Equal(2, _store.Status(TimeSpan.FromMinutes(1)).Waiting);
+        _logs.Time.Advance(TimeSpan.FromSeconds(30));
+        Assert.Equal(3, _store.Status(TimeSpan.FromMinutes(1)).Waiting);
+    }
+
+    [Fact]
     public void Counts_kept_before_the_box_dated_them_have_no_since()
     {
         _store.Count(Camera, RecheckStore.Looked, 4);

@@ -30,7 +30,7 @@ public sealed class AiLoadRecheck
     /// <summary>The hours the "falls behind" check looks back over.</summary>
     public const int BehindHours = 3;
 
-    /// <summary>Fewer more moments waiting than this is not falling behind: spans come in bursts.</summary>
+    /// <summary>This many more moments waiting, or more, is falling behind; fewer is not: spans come in bursts.</summary>
     public const int BehindMoments = 10;
 
     /// <summary>The waiting count of the window's start is read from its first this many minutes, and the end's from its last <see cref="EndMinutes"/>.</summary>

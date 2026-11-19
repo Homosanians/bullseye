@@ -18,6 +18,9 @@ internal static partial class AiLoadLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Module {Module} sent figures the AI load does not keep: {Count} dropped (undeclared, not a finite number, too large, or sooner than 10 s after the last)")]
     public static partial void FiguresDropped(ILogger logger, string module, int count);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The second look at skipped moments could not be read for the AI load; its figures wait for the next sample: {Problem}")]
+    public static partial void RecheckFailed(ILogger logger, string problem);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "An AI load sample failed; the next one tries again: {Problem}")]
     public static partial void SampleFailed(ILogger logger, string problem);
 }

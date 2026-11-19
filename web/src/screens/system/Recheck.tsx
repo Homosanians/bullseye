@@ -8,6 +8,7 @@ import { cx } from '../../components/cx';
 import { KeyValueList } from '../../components/SidePanel';
 import { StatusDot } from '../../components/StatusDot';
 import { TimeChart, type ChartSeries } from '../../components/TimeChart';
+import { formatDateTime } from '../../time/boxTime';
 import { describeError } from '../errors';
 import { spanWords } from '../settings/spanWords';
 import { RANGE_MS } from './useSystemMetrics';
@@ -193,14 +194,7 @@ function RecheckCard({
   const since =
     recheck.countsSinceUnixMs === null
       ? t('aiLoad.recheck.sinceUnknown')
-      : t('aiLoad.recheck.since', {
-          date: new Date(recheck.countsSinceUnixMs).toLocaleString(undefined, {
-            day: 'numeric',
-            month: 'short',
-            hour: '2-digit',
-            minute: '2-digit',
-          }),
-        });
+      : t('aiLoad.recheck.since', { date: formatDateTime(recheck.countsSinceUnixMs) });
   return (
     <Card title={t('aiLoad.recheck.title')}>
       <div className={styles.details}>

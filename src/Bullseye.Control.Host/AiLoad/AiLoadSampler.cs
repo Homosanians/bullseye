@@ -59,6 +59,7 @@ public sealed class AiLoadSampler(
     private AiLoadNow _now = AiLoadNow.Empty;
     private IReadOnlyList<AiLoadTrouble> _troubles = [];
     private bool _failing;
+    private bool _recheckFailing;
 
     /// <summary>The last sample's rows.</summary>
     public AiLoadNow Now => Volatile.Read(ref _now);
@@ -110,7 +111,7 @@ public sealed class AiLoadSampler(
             (AiLoadNow now, Dictionary<string, double?> values) = _builder.Sample(ai, at, detectorName, modules, queue(), figures.Latest, dropped, elapsed);
 
             // The second look at skipped moments, while some camera has it on: its series beside the rows', and whether it keeps up.
-            AiLoadRecheckReading? second = recheck?.Invoke();
+            AiLoadRecheckReading? second = ReadRecheck();
             _recheck.Sample(second, elapsed, values);
             Add(at, values);
             if (second is not null)
@@ -145,6 +146,27 @@ public sealed class AiLoadSampler(
         }
 
         return (start, per * AiLoadRing.StepMs, points);
+    }
+
+    /// <summary>The second look's reading; null, logged once until it reads again, when it cannot be read (a busy log database), so the rows are still sampled.</summary>
+    private AiLoadRecheckReading? ReadRecheck()
+    {
+        try
+        {
+            AiLoadRecheckReading? reading = recheck?.Invoke();
+            _recheckFailing = false;
+            return reading;
+        }
+        catch (Exception error)
+        {
+            if (!_recheckFailing)
+            {
+                _recheckFailing = true;
+                AiLoadLog.RecheckFailed(log, error.Message);
+            }
+
+            return null;
+        }
     }
 
     /// <summary>Whether the second look at skipped moments keeps up over its last hours (<see cref="AiLoadRecheck.Trend"/>).</summary>
