@@ -88,6 +88,31 @@ public sealed class Letterbox
     }
 
     /// <summary>
+    /// The input a frame gets from a model with a dynamic input (<see cref="ModelEntry.Stride"/>), as Ultralytics' rect inference
+    /// sizes it: the frame scaled to fit <paramref name="maxWidth"/> x <paramref name="maxHeight"/> keeping its aspect, then each
+    /// side rounded up to a multiple of <paramref name="stride"/>, never past the maximum. 640 x 360 gives 640 x 384, 704 x 576
+    /// gives 640 x 544 and 360 x 640 gives 384 x 640 (with a maximum of 640 x 640 and a stride of 32). Exact in integers, so a
+    /// side that scales to a multiple of the stride stays that multiple.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">A size or the stride is not positive.</exception>
+    public static (int Width, int Height) InputFor(int sourceWidth, int sourceHeight, int maxWidth, int maxHeight, int stride)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sourceWidth);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sourceHeight);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxWidth);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxHeight);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(stride);
+
+        // The scale is maxWidth / sourceWidth when the width limits (sourceWidth * maxHeight >= sourceHeight * maxWidth), else
+        // maxHeight / sourceHeight; each side is ceil(side * scale / stride) * stride, here as one integer division.
+        long w = sourceWidth;
+        long h = sourceHeight;
+        (long numerator, long denominator) = w * maxHeight >= h * maxWidth ? (maxWidth, w) : (maxHeight, h);
+        int Side(long side, int max) => (int)Math.Clamp(((side * numerator) + (denominator * stride) - 1) / (denominator * stride) * stride, stride, Math.Max(stride, max));
+        return (Side(w, maxWidth), Side(h, maxHeight));
+    }
+
+    /// <summary>
     /// Fills a planar (CHW) float input from a packed BGR24 frame: bilinear scaling, the channel order, then
     /// <c>(value × scale − mean) / std</c> per channel. The padding gets <see cref="PadValue"/> through the same arithmetic.
     /// </summary>

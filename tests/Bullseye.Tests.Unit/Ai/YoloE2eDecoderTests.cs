@@ -60,7 +60,8 @@ public class YoloE2eDecoderTests
     [InlineData("yolo26s")]
     public void A_shipped_yolo26_entry_is_this_family_and_its_output_decodes_as_640_letterboxed_boxes(string name)
     {
-        // Both exports: images [1,3,640,640] letterboxed, output0 [1,300,6] (deploy/licenses/models/<name>/MODEL.md).
+        // Both exports: images letterboxed into at most 640 x 640 (yolo26n's input is dynamic, sized per frame), output0 [1,300,6]
+        // at every input size (deploy/licenses/models/<name>/MODEL.md).
         ModelEntry shipped = Assert.Single(LabelMapTests.BuiltIn(), e => e.Name == name);
         Assert.Equal(YoloE2eDecoder.FamilyName, shipped.Family);
         Assert.Equal(["output0"], shipped.OutputNames);

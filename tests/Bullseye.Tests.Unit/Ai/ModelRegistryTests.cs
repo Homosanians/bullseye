@@ -241,6 +241,44 @@ public sealed class ModelRegistryTests : IDisposable
         Assert.All(LabelMapTests.BuiltIn().Where(e => e.Family != "detr-post"), e => Assert.Null(e.SizeInput));
     }
 
+    [Fact]
+    public void Only_the_shipped_default_has_a_dynamic_input_and_every_other_entry_keeps_its_one_size()
+    {
+        ModelEntry yolo26n = Assert.Single(LabelMapTests.BuiltIn(), e => e.Name == "yolo26n");
+
+        Assert.Equal((640, 640, 32), (yolo26n.InputWidth, yolo26n.InputHeight, yolo26n.Stride));
+        Assert.All(LabelMapTests.BuiltIn().Where(e => e.Name != "yolo26n"), e => Assert.Equal(0, e.Stride));
+        Assert.Null(ModelRegistry.StrideRefusal(yolo26n));
+    }
+
+    [Fact]
+    public void A_stride_loads_on_a_letterboxed_yolo_e2e_entry_and_is_refused_elsewhere()
+    {
+        string hash = ModelFile(_builtIn, "m.onnx", "bytes");
+        Registry(
+            _builtIn,
+            Strided(Entry("rect", "yolo-e2e", "m.onnx", hash), 32),
+            Strided(Entry("anchors", "yolo", "m.onnx", hash), 32),
+            Strided(Entry("stretched", "yolo-e2e", "m.onnx", hash).Replace("\"letterbox\"", "\"stretch\"", StringComparison.Ordinal), 32),
+            Strided(Entry("uneven", "yolo-e2e", "m.onnx", hash), 48),
+            Strided(Entry("negative", "yolo-e2e", "m.onnx", hash), -32),
+            Entry("fixed", "yolo-e2e", "m.onnx", hash));
+
+        ModelRegistry registry = ModelRegistry.Load(_builtIn, null, Families, NullLogger.Instance);
+
+        Assert.True(registry.TryGet("rect", out RegisteredModel rect), registry.RefusalOf("rect")?.Reason);
+        Assert.Equal(32, rect.Entry.Stride);
+        Assert.True(registry.TryGet("fixed", out RegisteredModel fixedSize));
+        Assert.Equal(0, fixedSize.Entry.Stride);
+        Assert.Contains("yolo-e2e family only", registry.RefusalOf("anchors")!.Reason, StringComparison.Ordinal);
+        Assert.Contains("letterbox", registry.RefusalOf("stretched")!.Reason, StringComparison.Ordinal);
+        Assert.Contains("whole number of strides", registry.RefusalOf("uneven")!.Reason, StringComparison.Ordinal);
+        Assert.Contains("negative", registry.RefusalOf("negative")!.Reason, StringComparison.Ordinal);
+    }
+
+    private static string Strided(string entry, int stride) =>
+        entry.Replace("\"inputHeight\": 640,", $"\"inputHeight\": 640, \"stride\": {stride},", StringComparison.Ordinal);
+
     private static string ModelFile(string directory, string name, string content)
     {
         string path = Path.Combine(directory, name);

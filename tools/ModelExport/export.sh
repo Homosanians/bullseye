@@ -18,8 +18,12 @@ cd /tmp/w
 # No curl in the Python image: the weights come down through Python's own HTTPS client.
 fetch() { python -c "import sys, urllib.request; urllib.request.urlretrieve(sys.argv[2], sys.argv[1])" "$1" "$2"; }
 
-# fetch_checked <file> <url> <sha256>: downloads and refuses a file that does not match.
-fetch_checked() { fetch "$1" "$2"; echo "$3  $1" | sha256sum -c -; }
+# fetch_checked <file> <url> <sha256>: downloads and refuses a file that does not match. A file already in the working folder
+# (mounted at /tmp/w) is used as it is when its hash matches, so an export can run with no network at all.
+fetch_checked() {
+  if [ -f "$1" ] && echo "$3  $1" | sha256sum -c --status -; then echo "$1: present, hash matches"; return; fi
+  fetch "$1" "$2"; echo "$3  $1" | sha256sum -c -
+}
 
 export_yolo11() {
   local size="$1"
@@ -42,7 +46,12 @@ export_yolo26() {
     *) echo "export_yolo26: no checked weights for size '$size' (n or s)" >&2; exit 2 ;;
   esac
   # end2end=True: the one-to-one head ([1, 300, 6]); without it this Ultralytics exports the one-to-many head with NMS left to us.
-  yolo export model="yolo26${size}.pt" format=onnx opset=$OPSET imgsz=640 simplify=True dynamic=False end2end=True
+  # YOLO26n, the built-in default, is exported with a dynamic input (dynamic=True, 2026-11-19): the detector letterboxes each
+  # camera to 640 on its longer side and the other side rounded up to 32 (640x384 for 16:9), as Ultralytics' own rect inference
+  # does, instead of padding every frame to 640x640. YOLO26s stays a fixed 640x640 export.
+  local dynamic=False
+  [ "$size" = n ] && dynamic=True
+  yolo export model="yolo26${size}.pt" format=onnx opset=$OPSET imgsz=640 simplify=True dynamic=$dynamic end2end=True
   mv "yolo26${size}.onnx" "$OUT/yolo26${size}.onnx"
 }
 

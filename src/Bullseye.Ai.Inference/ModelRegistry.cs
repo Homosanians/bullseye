@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using Bullseye.Ai.Domain.Detection;
+using Bullseye.Ai.Domain.Detection.Decoders;
 using Microsoft.Extensions.Logging;
 
 namespace Bullseye.Ai.Inference;
@@ -275,6 +276,38 @@ public sealed class ModelRegistry
         };
     }
 
+    /// <summary>
+    /// Why an entry's stride (a dynamic input sized per frame) cannot be used, or null. Only the yolo-e2e family takes one: its
+    /// output, [1, 300, 6] of boxes in input pixels, is the same at every input size, and its decoder reads no input size from the
+    /// entry. The frame is letterboxed, and the maximum input is a whole number of strides each way.
+    /// </summary>
+    internal static string? StrideRefusal(ModelEntry entry)
+    {
+        if (entry.Stride == 0)
+        {
+            return null;
+        }
+
+        if (entry.Stride < 0)
+        {
+            return $"The stride {entry.Stride} is negative.";
+        }
+
+        if (entry.Family != YoloE2eDecoder.FamilyName)
+        {
+            return $"A stride (a dynamic input) is supported for the {YoloE2eDecoder.FamilyName} family only, not {entry.Family}.";
+        }
+
+        if (entry.Resize != ModelEntry.LetterboxResize)
+        {
+            return $"A stride needs the resize mode '{ModelEntry.LetterboxResize}'.";
+        }
+
+        return entry.InputWidth % entry.Stride != 0 || entry.InputHeight % entry.Stride != 0
+            ? $"The input size {entry.InputWidth} x {entry.InputHeight} is not a whole number of strides of {entry.Stride}."
+            : null;
+    }
+
     /// <summary>Why the entry cannot be used, or null. Licence and training data are never a reason.</summary>
     private static string? Check(ModelEntry entry, string directory, Dictionary<string, bool> usesFile)
     {
@@ -311,6 +344,11 @@ public sealed class ModelRegistry
         if (entry.Classes.GroupBy(c => c.Index).Any(group => group.Count() > 1))
         {
             return "A class index is mapped twice.";
+        }
+
+        if (StrideRefusal(entry) is { } stride)
+        {
+            return stride;
         }
 
         if (entry.File is null)

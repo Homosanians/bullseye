@@ -195,6 +195,12 @@ internal sealed class ModelsTheoryAttribute : TheoryAttribute
     }
 }
 
+/// <summary>A test of one shipped model, skipped as <see cref="ModelsTheoryAttribute"/> is.</summary>
+internal sealed class ModelsFactAttribute : FactAttribute
+{
+    public ModelsFactAttribute(bool needsClips = false) => Skip = new ModelsTheoryAttribute(needsClips: needsClips).Skip;
+}
+
 /// <summary>Log lines kept for a test to read.</summary>
 internal sealed class ListLogger : ILogger
 {

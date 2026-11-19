@@ -28,21 +28,28 @@
 // Every other file is downloaded from its "source" or uploaded, by an admin's action only, checked against "sha256" before it is
 // kept, and sent to the AI host over its link. Nothing is downloaded at start, on a setting change or on a schedule.
 // Preprocessing and output conventions: the same document, "Each family's convention".
+//
+// "inputWidth" and "inputHeight" are the model's one input size, or with "stride" the largest. "stride" (2026-11-19, owner-approved):
+// the file takes a dynamic input, and each frame size gets its own, as Ultralytics' rect inference sizes it: the frame letterboxed to fit
+// inputWidth x inputHeight, then each side rounded up to a multiple of the stride. A 16:9 sub-stream runs at 640 x 384, a 704 x 576 one at
+// 640 x 544, instead of 640 x 640 with grey bands (same weights; tracks found as at 640 and about 40 % less CPU a frame on the box:
+// deploy/licenses/models/yolo26n/MODEL.md). Only the yolo-e2e family takes one; an entry without it runs at its one size, as before.
 {
   "default": "yolo26n",
   "models": [
     {
       "name": "yolo26n",
-      "version": "2026-11-02-88690e11",
+      "version": "2026-11-19-8402eae9",
       "family": "yolo-e2e",
       "file": "yolo26n.onnx",
-      "sha256": "88690e11fc4a9018a2b3ddad571099e84312ac36484399cce09d26d2c46c2ed0",
+      "sha256": "8402eae99c37568d0816364766c780ce1c2a63665cbb66b099a9807512c7b9ca",
       "task": "detect",
-      "size": 9942036,
+      "size": 10079458,
       "source": null,
       "builtIn": true,
       "inputWidth": 640,
       "inputHeight": 640,
+      "stride": 32,
       "resize": "letterbox",
       "channelOrder": "rgb",
       "scale": 0.003921569,
@@ -62,7 +69,7 @@
       ],
       "licence": "Ultralytics licence (licenceUrl), or the Ultralytics Enterprise licence",
       "licenceUrl": "https://github.com/ultralytics/ultralytics/blob/v8.4.188/LICENSE",
-      "trainingData": "COCO train2017 (80 classes); weights yolo26n.pt by Ultralytics, assets v8.4.0; exported end to end (end2end=True) with ultralytics 8.4.188 at opset 17",
+      "trainingData": "COCO train2017 (80 classes); weights yolo26n.pt by Ultralytics, assets v8.4.0; exported end to end (end2end=True) with a dynamic input (dynamic=True) with ultralytics 8.4.188 at opset 17",
       "runtimes": [ "onnx" ]
     },
     {

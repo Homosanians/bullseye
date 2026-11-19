@@ -21,6 +21,70 @@ public class LetterboxTests
         Assert.Equal(0.5f, box.Y2, 4);
     }
 
+    [Theory]
+    [InlineData(640, 360, 640, 384)] // 16:9 sub stream
+    [InlineData(1920, 1080, 640, 384)]
+    [InlineData(640, 480, 640, 480)] // 4:3, already a multiple of 32
+    [InlineData(1440, 1080, 640, 480)] // scales to exactly 480: not rounded past it
+    [InlineData(704, 576, 640, 544)] // D1 / PAL
+    [InlineData(360, 640, 384, 640)] // portrait
+    [InlineData(640, 512, 640, 512)] // a multiple of 32 stays
+    [InlineData(640, 640, 640, 640)]
+    [InlineData(320, 180, 640, 384)] // a smaller frame is scaled up, as by the fixed letterbox
+    [InlineData(640, 20, 640, 32)] // never under one stride
+    public void A_dynamic_input_is_the_frame_scaled_to_640_with_each_side_rounded_up_to_32(int width, int height, int inputWidth, int inputHeight)
+    {
+        Assert.Equal((inputWidth, inputHeight), Letterbox.InputFor(width, height, 640, 640, 32));
+    }
+
+    [Fact]
+    public void A_sixteen_by_nine_frame_at_640_by_384_has_12_px_bands_and_boxes_map_back()
+    {
+        (int w, int h) = Letterbox.InputFor(640, 360, 640, 640, 32);
+        var letterbox = Letterbox.For(640, 360, w, h, ModelEntry.LetterboxResize);
+
+        Assert.Equal((1f, 0f, 12f), (letterbox.ScaleY, letterbox.PadX, letterbox.PadY));
+
+        // A box from (64, 36) to (320, 180) in the frame sits 12 px lower in the model's input.
+        Box box = letterbox.ToFrame(64f, 48f, 320f, 192f);
+        Assert.Equal(0.1f, box.X1, 4);
+        Assert.Equal(0.1f, box.Y1, 4);
+        Assert.Equal(0.5f, box.X2, 4);
+        Assert.Equal(0.5f, box.Y2, 4);
+    }
+
+    [Theory]
+    [InlineData(704, 576)]
+    [InlineData(360, 640)]
+    [InlineData(1440, 1080)]
+    public void A_box_in_a_dynamic_input_maps_back_to_the_same_place_in_the_frame(int width, int height)
+    {
+        (int w, int h) = Letterbox.InputFor(width, height, 640, 640, 32);
+        var letterbox = Letterbox.For(width, height, w, h, ModelEntry.LetterboxResize);
+
+        // The frame fills the input's longer side; the bands are only on the other, and smaller than one stride.
+        Assert.True(letterbox.PadX < 16 && letterbox.PadY < 16, $"{letterbox.PadX}, {letterbox.PadY}");
+        Assert.True(letterbox.PadX == 0 || letterbox.PadY == 0);
+
+        // The frame's (0.1, 0.2)-(0.6, 0.9), carried into the input and back.
+        float X(float f) => (f * width * letterbox.ScaleX) + letterbox.PadX;
+        float Y(float f) => (f * height * letterbox.ScaleY) + letterbox.PadY;
+        Box box = letterbox.ToFrame(X(0.1f), Y(0.2f), X(0.6f), Y(0.9f));
+        Assert.Equal(0.1f, box.X1, 4);
+        Assert.Equal(0.2f, box.Y1, 4);
+        Assert.Equal(0.6f, box.X2, 4);
+        Assert.Equal(0.9f, box.Y2, 4);
+    }
+
+    [Fact]
+    public void A_704_by_576_frame_is_padded_10_px_top_and_bottom_at_640_by_544()
+    {
+        var letterbox = Letterbox.For(704, 576, 640, 544, ModelEntry.LetterboxResize);
+
+        Assert.Equal(640f / 704f, letterbox.ScaleX, 5);
+        Assert.Equal((0f, 10f), (letterbox.PadX, letterbox.PadY));
+    }
+
     [Fact]
     public void A_letterboxed_input_holds_the_frame_between_grey_bands()
     {

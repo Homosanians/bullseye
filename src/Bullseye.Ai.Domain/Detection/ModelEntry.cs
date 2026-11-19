@@ -9,8 +9,8 @@ namespace Bullseye.Ai.Domain.Detection;
 /// <param name="Family">yolox | yolo | yolo-e2e | detr | detr-post | colorblob.</param>
 /// <param name="File">The model file, relative to its models directory; null for a family that has none (colorblob).</param>
 /// <param name="Sha256">The file's SHA-256 in hex; the registry refuses a file that differs.</param>
-/// <param name="InputWidth">The model's input width in pixels.</param>
-/// <param name="InputHeight">The model's input height in pixels.</param>
+/// <param name="InputWidth">The model's input width in pixels; with a <paramref name="Stride"/>, the widest input it is given.</param>
+/// <param name="InputHeight">The model's input height in pixels; with a <paramref name="Stride"/>, the tallest input it is given.</param>
 /// <param name="Resize">letterbox (centred, padded with grey 114) | stretch.</param>
 /// <param name="ChannelOrder">rgb | bgr: the order of the input's three planes.</param>
 /// <param name="Scale">Each 0..255 value is multiplied by it (1/255 or 1).</param>
@@ -47,6 +47,12 @@ namespace Bullseye.Ai.Domain.Detection;
 /// </param>
 /// <param name="TextOrder">A CTC plate reader's output order: <c>ltr</c> (its frames read left to right) or <c>rtl</c>; null for other models.</param>
 /// <param name="GateCalibrated">Whether a CTC plate reader's <see cref="Gate"/> was calibrated on real plates; until it is, its reads never alert.</param>
+/// <param name="Stride">
+/// 0 for a model of one fixed input size, <see cref="InputWidth"/> x <see cref="InputHeight"/>. Positive for a detector exported with a
+/// dynamic input (2026-11-19, Ultralytics' rect inference): each frame size gets its own input, the frame letterboxed to fit
+/// <see cref="InputWidth"/> x <see cref="InputHeight"/> and each side then rounded up to a multiple of the stride
+/// (<see cref="Letterbox.InputFor"/>), so a 16:9 frame runs at 640 x 384 instead of 640 x 640 with grey bands.
+/// </param>
 public sealed record ModelEntry(
     string Name, string Version, string Family,
     string? File, string? Sha256,
@@ -64,7 +70,8 @@ public sealed record ModelEntry(
     string? EmbedModel = null,
     double Gate = 0,
     string? TextOrder = null,
-    bool GateCalibrated = false)
+    bool GateCalibrated = false,
+    int Stride = 0)
 {
     /// <summary>The task of the detector, and of an entry that names none.</summary>
     public const string DetectTask = "detect";
