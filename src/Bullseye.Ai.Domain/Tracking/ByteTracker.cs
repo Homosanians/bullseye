@@ -58,6 +58,7 @@ public sealed class ByteTracker
 
     private readonly Options _options;
     private readonly Func<long> _nextTrackNumber;
+    private readonly ShadowConfirmCounts? _shadow;
     private readonly TimeSpan _lostAfter;
     private readonly TimeSpan _removeAfter;
     private readonly List<Track> _tracks = [];
@@ -74,13 +75,18 @@ public sealed class ByteTracker
     private Association[] _outcomes = new Association[8];
     private long[] _outcomeTracks = new long[8];
 
-    public ByteTracker(Options options, Func<long> nextTrackNumber)
+    /// <param name="shadow">
+    /// Where to count what confirming at hit 2 would have done (see <see cref="ShadowConfirmCounts"/>); null counts nothing. It never
+    /// changes a decision of the tracker.
+    /// </param>
+    public ByteTracker(Options options, Func<long> nextTrackNumber, ShadowConfirmCounts? shadow = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(nextTrackNumber);
         Validate(options);
         _options = options;
         _nextTrackNumber = nextTrackNumber;
+        _shadow = options.ConfirmHits > ShadowConfirmCounts.Hits ? shadow : null;
         _lostAfter = options.LostAfter ?? TimeSpan.FromSeconds(1.5);
         _removeAfter = options.RemoveAfter ?? DefaultRemoveAfter;
     }
@@ -207,6 +213,11 @@ public sealed class ByteTracker
                 TimeSpan unseen = at - track.LastSeen;
                 if (!track.IsConfirmed)
                 {
+                    if (track.ShadowAt is not null)
+                    {
+                        _shadow!.AddRescued();
+                    }
+
                     continue;
                 }
 
@@ -278,6 +289,10 @@ public sealed class ByteTracker
             if (track.IsConfirmed)
             {
                 (changes ??= []).Add(Report(track, TrackPhase.Ended, track.LastBox, at, matched: false));
+            }
+            else if (track.ShadowAt is not null)
+            {
+                _shadow!.AddRescued();
             }
         }
 
@@ -369,8 +384,20 @@ public sealed class ByteTracker
         track.LastBox = detection.Box;
         if (!track.IsConfirmed)
         {
+            // The shadow rule: a tentative track whose second hit is at or over the new-track score (min_score + 0.1) would be
+            // confirmed now. Only noted: the decision below is the tracker's own.
+            if (_shadow is not null && track.Hits == ShadowConfirmCounts.Hits && detection.Score >= _options.NewTrack)
+            {
+                track.ShadowAt = at;
+            }
+
             if (track.Hits >= _options.ConfirmHits)
             {
+                if (track.ShadowAt is DateTimeOffset shadowAt)
+                {
+                    _shadow!.AddEarly(at - shadowAt);
+                }
+
                 Confirm(track, at, ref changes);
             }
 
@@ -431,6 +458,9 @@ public sealed class ByteTracker
         public bool IsLost { get; set; }
 
         public bool MatchedNow { get; set; }
+
+        /// <summary>When the shadow rule would have confirmed it (its second hit), while tentative; null when it would not.</summary>
+        public DateTimeOffset? ShadowAt { get; set; }
     }
 
     /// <summary>The tracker's thresholds and timings.</summary>

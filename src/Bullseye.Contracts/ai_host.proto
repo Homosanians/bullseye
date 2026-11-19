@@ -422,6 +422,12 @@ message CameraAnalysisStatus {
   TimeCounts frame_gap = 18;
   // Server-motion wakes of a camera that keeps a lookback: what lookback_frames_total is divided by. A running total likewise.
   int64 motion_wakes_total = 19;
+  // A shadow of confirming a track at its second hit when that hit scores at least min_score + 0.1 (the tracker confirms at the third):
+  // counted, never applied. Running totals likewise. early: tracks it would have confirmed that were confirmed later anyway, and the ms
+  // sooner added up; rescued: tracks it would have confirmed that ended tentative.
+  int64 shadow_early_total = 20;
+  int64 shadow_early_ms_total = 21;
+  int64 shadow_rescued_total = 22;
 }
 
 // Analysis replay (RunReplay). The control host builds the request: the camera's settings as live gets them, the read grant, the

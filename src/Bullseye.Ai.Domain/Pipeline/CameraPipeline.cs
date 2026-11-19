@@ -165,6 +165,9 @@ public sealed class CameraPipeline
     /// <summary>Those wakes that came from server motion with a lookback kept: the ones that send lookback frames. Read from any thread; it may lag a frame.</summary>
     public long MotionWakes => Volatile.Read(ref _motionWakes);
 
+    /// <summary>What confirming at hit 2 would have done with the camera's tracks (counted, never applied), across new settings. Read from any thread.</summary>
+    public ShadowConfirmCounts ShadowConfirm { get; } = new();
+
     /// <summary>The motion detector, once the first frame has made it; null before, or with the camera's own motion.</summary>
     internal MotionDetector? Motion => _motion;
 
@@ -423,7 +426,7 @@ public sealed class CameraPipeline
         _masks = [.. settings.Zones.Where(z => ZoneKinds.IsMotionMask(z.Kind)).Select(z => z.Shape)];
         _size = new SizeFilter(settings.MinBoxHeight, settings.Zones);
         _zones = new ZoneTracker(settings.Zones);
-        _tracker = new ByteTracker(ByteTracker.Options.FromMinScore(settings.MinScore), _nextTrackNumber);
+        _tracker = new ByteTracker(ByteTracker.Options.FromMinScore(settings.MinScore), _nextTrackNumber, ShadowConfirm);
         _weakTracker = settings.WeakFloor > 0 ? new ByteTracker(ByteTracker.Options.Weak(settings.WeakFloor), () => ++_weakNumbers) : null;
         _motion?.Configure(settings.MotionSensitivity, settings.MotionEventSensitivity, MotionMask.From(_masks, 160, 90));
         _lastDueAt = null;

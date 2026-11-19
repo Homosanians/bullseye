@@ -24,6 +24,9 @@ public sealed class AiLoadFrameSeriesTests
     private readonly TimeHistogram _run = new();
     private long _lookback;
     private long _wakes;
+    private long _shadowEarly;
+    private long _shadowEarlyMs;
+    private long _shadowRescued;
     private string _startId = "s1";
 
     private static void Add(TimeHistogram histogram, double ms, int times)
@@ -51,6 +54,9 @@ public sealed class AiLoadFrameSeriesTests
             InferenceMs = 999,
             LookbackFramesTotal = _lookback,
             MotionWakesTotal = _wakes,
+            ShadowEarlyTotal = _shadowEarly,
+            ShadowEarlyMsTotal = _shadowEarlyMs,
+            ShadowRescuedTotal = _shadowRescued,
             FrameGap = DetectorFrameStats.ToWire(_gap),
         });
         ai.Modules.Add(new AiWire.ModuleStatus { Module = "plates", State = "loaded", ModelRun = DetectorFrameStats.ToWire(_run) });
@@ -159,6 +165,57 @@ public sealed class AiLoadFrameSeriesTests
         (AiLoadNow later, _) = Sample(builder, Status(), 20_000);
         Assert.Null(later.Sources[0].Cameras[0].LookbackFramesPerWake);
         Assert.Null(later.Sources[0].Cameras[0].FrameGapMsP50);
+    }
+
+    [Fact]
+    public void The_shadow_confirm_counts_are_the_windows_growth_with_the_camera_row_a_minute()
+    {
+        var builder = new AiLoadBuilder();
+        (AiLoadNow first, Dictionary<string, double?> none) = Sample(builder, Status(), 0);
+        Assert.Null(first.Sources[0].Cameras[0].ShadowEarlyPerMinute);
+        Assert.Null(none["detection.shadow_early"]);
+        Assert.Null(none["detection.shadow_rescued"]);
+
+        _shadowEarly = 3;
+        _shadowEarlyMs = 900;
+        _shadowRescued = 1;
+        (AiLoadNow now, Dictionary<string, double?> values) = Sample(builder, Status(), 10_000);
+
+        Assert.Equal(3, values["detection.shadow_early"]);
+        Assert.Equal(300, values["detection.shadow_early_ms"]);
+        Assert.Equal(1, values["detection.shadow_rescued"]);
+        AiLoadCameraNow camera = Assert.Single(now.Sources[0].Cameras);
+        Assert.Equal(18, camera.ShadowEarlyPerMinute);
+        Assert.Equal(300, camera.ShadowEarlyMs);
+        Assert.Equal(6, camera.ShadowRescuedPerMinute);
+
+        // Nothing new: zero, not absent; no mean of no tracks.
+        (AiLoadNow later, Dictionary<string, double?> quiet) = Sample(builder, Status(), 20_000);
+        Assert.Equal(0, quiet["detection.shadow_early"]);
+        Assert.Null(quiet["detection.shadow_early_ms"]);
+        Assert.Equal(0, quiet["detection.shadow_rescued"]);
+        Assert.Equal(0, later.Sources[0].Cameras[0].ShadowEarlyPerMinute);
+        Assert.Null(later.Sources[0].Cameras[0].ShadowEarlyMs);
+    }
+
+    [Fact]
+    public void A_minutes_shadow_counts_add_up_its_samples()
+    {
+        var minute = new AiLoadFrameWindow();
+        var first = new AiLoadFrameWindow();
+        first.AddCameraShadow(2, 400, 1);
+        var second = new AiLoadFrameWindow();
+        second.AddCameraShadow(1, 500, 0);
+        second.AddCameraShadow(0, 0, 2);
+        minute.Add(first);
+        minute.Add(second);
+
+        var values = new Dictionary<string, double?>();
+        minute.WriteTo(values);
+
+        Assert.Equal(3, values["detection.shadow_early"]);
+        Assert.Equal(300, values["detection.shadow_early_ms"]);
+        Assert.Equal(3, values["detection.shadow_rescued"]);
     }
 
     [Fact]

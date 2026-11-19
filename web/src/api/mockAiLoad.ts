@@ -77,6 +77,9 @@ const AWAKE_GAPS = {
   frameGapMsP95: 262,
   frameGapMsMax: 410,
   lookbackFramesPerWake: 4,
+  shadowEarlyPerMinute: 0.5,
+  shadowEarlyMs: 400,
+  shadowRescuedPerMinute: 0.2,
 };
 
 function rows(now: number): MockAiLoadRow[] {

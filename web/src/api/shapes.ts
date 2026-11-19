@@ -2174,7 +2174,10 @@ const isAiLoadCamera = (value: unknown) =>
   isNullable(isNumber)(value.frameGapMsP50) &&
   isNullable(isNumber)(value.frameGapMsP95) &&
   isNullable(isNumber)(value.frameGapMsMax) &&
-  isNullable(isNumber)(value.lookbackFramesPerWake);
+  isNullable(isNumber)(value.lookbackFramesPerWake) &&
+  isNullable(isNumber)(value.shadowEarlyPerMinute) &&
+  isNullable(isNumber)(value.shadowEarlyMs) &&
+  isNullable(isNumber)(value.shadowRescuedPerMinute);
 
 const isAiLoadFigure = (value: unknown) =>
   isRecord(value) &&
