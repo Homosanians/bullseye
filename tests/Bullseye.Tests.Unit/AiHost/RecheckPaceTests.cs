@@ -245,15 +245,13 @@ public class RecheckPaceTests
 
         // At the floor, the next one is 4 s later.
         Task next = session.TurnAsync(default);
+        await _time.UntilAsync(t => t.ActiveTimers > 0);
         _time.Advance(TimeSpan.FromSeconds(3.9));
-        await Task.Delay(20);
-        Assert.False(next.IsCompleted);
-        for (int i = 0; i < 3 && !next.IsCompleted; i++)
-        {
-            _time.Advance(TimeSpan.FromMilliseconds(100));
-            await Task.Delay(20);
-        }
 
+        // It looked again, found its turn not yet come, and waits on.
+        await _time.UntilAsync(t => t.ActiveTimers > 0);
+        Assert.False(next.IsCompleted);
+        _time.Advance(TimeSpan.FromMilliseconds(100));
         await next.WaitAsync(TimeSpan.FromSeconds(5));
 
         // Paused: none goes, however long it waits, and a stop ends the wait.
@@ -262,8 +260,9 @@ public class RecheckPaceTests
         session.Tick();
         using var stop = new CancellationTokenSource();
         Task paused = session.TurnAsync(stop.Token);
+        await _time.UntilAsync(t => t.ActiveTimers > 0);
         _time.Advance(TimeSpan.FromSeconds(2));
-        await Task.Delay(20);
+        await _time.UntilAsync(t => t.ActiveTimers > 0);
         Assert.False(paused.IsCompleted);
         await stop.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => paused.WaitAsync(TimeSpan.FromSeconds(5)));
