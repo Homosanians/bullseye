@@ -7,6 +7,7 @@ using Bullseye.Control.Host.AiLoad;
 using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Modules;
 using Bullseye.Control.Host.SystemHealth;
+using Bullseye.Control.Host.Tier2;
 using Bullseye.Tests.Unit.Control;
 using Bullseye.Tests.Unit.Media;
 using Bullseye.Tests.Unit.Storage;
@@ -510,5 +511,149 @@ public sealed class AiLoadTests
         Assert.Equal(["detection.load", "detection.cpu"], all.GetProperty("series").EnumerateArray().Select(series => series.GetProperty("key").GetString()));
         using HttpResponseMessage unknown = await host.Client.GetAsync("api/v1/system/ai-load/series?source=ghost");
         Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+    }
+    // ----- The second look at skipped moments -----
+
+    private static AiLoadSampler RecheckSampler(AiLoadRing ring, SystemFacts facts, ManualTimeProvider time, Func<AiLoadRecheckReading?> recheck) =>
+        new(facts, ring, Registry(ModuleManifestTests.Plates()), new ModuleFigureIntake(Registry(), time, NullLogger<ModuleFigureIntake>.Instance),
+            () => new Dictionary<string, int>(), time, NullLogger<AiLoadSampler>.Instance, recheck: recheck);
+
+    private static RecheckStatus Moments(int waiting, int added, int looked, int tooMany = 0) =>
+        new(waiting, waiting * 5.0, looked, 0, 0, tooMany, 0, added, DateTimeOffset.FromUnixTimeMilliseconds(1), null);
+
+    [Fact]
+    public void The_second_look_is_sampled_only_while_it_is_on_as_moments_a_minute_and_detector_seconds_a_minute()
+    {
+        using var directory = new TempDirectory();
+        var time = new ManualTimeProvider(T0);
+        var ring = new AiLoadRing(Path.Combine(directory.Path, "ai-load.bin"), NullLogger<AiLoadRing>.Instance);
+        ring.Load(T0.ToUnixTimeMilliseconds());
+        var facts = new SystemFacts();
+        AiLoadRecheckReading? reading = null;
+        AiLoadSampler sampler = RecheckSampler(ring, facts, time, () => reading);
+
+        void Sample()
+        {
+            facts.Set(new SystemFactsReading(null, null, new AiWire.AiStatusReply { StartId = "s1" }, null, null, time.GetUtcNow().ToUnixTimeMilliseconds(), Stamp: time.GetTimestamp()));
+            sampler.SampleOnce();
+        }
+
+        // Off: nothing is said and nothing kept.
+        time.Advance(TimeSpan.FromSeconds(1));
+        Sample();
+        Assert.Null(sampler.Now.Recheck);
+
+        reading = new AiLoadRecheckReading(Moments(waiting: 10, added: 100, looked: 20), DetectorSeconds: 50);
+        time.Advance(TimeSpan.FromSeconds(10));
+        Sample();
+        Assert.Equal(10, sampler.Now.Recheck!.Status.Waiting);
+
+        // 10 s later: 5 more moments, 1 more looked at, 7 s more of the detector: 30 and 6 a minute, 42 s a minute.
+        reading = new AiLoadRecheckReading(Moments(waiting: 14, added: 105, looked: 21), DetectorSeconds: 57);
+        time.Advance(TimeSpan.FromSeconds(10));
+        Sample();
+
+        // The next minute closes this one.
+        time.Advance(TimeSpan.FromSeconds(60));
+        Sample();
+        long minute = (T0.ToUnixTimeMilliseconds() / AiLoadRing.StepMs) * AiLoadRing.StepMs;
+        double? At(string key) => ring.Series(key, minute).Values[^1];
+        Assert.Equal(30, At("recheck.added"));
+        Assert.Equal(6, At("recheck.looked"));
+        Assert.Equal(42, At("recheck.detector"));
+        Assert.Equal(12, At("recheck.waiting"));
+        Assert.Equal(0, At("recheck.too_many"));
+        Assert.DoesNotContain(ring.Keys, key => key.StartsWith("recheck.", StringComparison.Ordinal) && !AiLoadRecheck.Metrics.Contains(key["recheck.".Length..]));
+    }
+
+    [Fact]
+    public void A_second_look_that_cannot_be_read_leaves_the_rows_sampled_and_says_nothing_of_it()
+    {
+        using var directory = new TempDirectory();
+        var time = new ManualTimeProvider(T0);
+        var ring = new AiLoadRing(Path.Combine(directory.Path, "ai-load.bin"), NullLogger<AiLoadRing>.Instance);
+        ring.Load(T0.ToUnixTimeMilliseconds());
+        var facts = new SystemFacts();
+        AiLoadSampler sampler = RecheckSampler(ring, facts, time, () => throw new InvalidOperationException("database is locked"));
+        time.Advance(TimeSpan.FromSeconds(1));
+        facts.Set(new SystemFactsReading(null, null, new AiWire.AiStatusReply { StartId = "s1" }, null, null, time.GetUtcNow().ToUnixTimeMilliseconds(), Stamp: time.GetTimestamp()));
+        sampler.SampleOnce();
+
+        Assert.NotEmpty(sampler.Now.Sources);
+        Assert.Null(sampler.Now.Recheck);
+    }
+
+    private static void Waiting(AiLoadRing ring, long start, int minutes, Func<int, double?> waiting, Func<int, double?>? dropped = null)
+    {
+        for (int minute = 0; minute < minutes; minute++)
+        {
+            ring.Record(start + (minute * 60_000L), new Dictionary<string, double?>
+            {
+                ["recheck.waiting"] = waiting(minute),
+                ["recheck.too_many"] = dropped?.Invoke(minute) ?? 0,
+            });
+        }
+    }
+
+    [Fact]
+    public void It_falls_behind_when_more_moments_wait_than_hours_ago_or_some_were_dropped_for_too_many()
+    {
+        using var directory = new TempDirectory();
+        var time = new ManualTimeProvider(T0);
+        var ring = new AiLoadRing(Path.Combine(directory.Path, "ai-load.bin"), NullLogger<AiLoadRing>.Instance);
+        long start = T0.ToUnixTimeMilliseconds();
+        ring.Load(start);
+        AiLoadSampler sampler = RecheckSampler(ring, new SystemFacts(), time, () => null);
+        int minutes = AiLoadRecheck.BehindHours * 60;
+        long now = start + ((minutes - 1) * 60_000L);
+
+        // Growing from 100 to 300 over the hours: behind, by 200.
+        Waiting(ring, start, minutes, minute => 100 + (200.0 * minute / (minutes - 1)));
+        AiLoadRecheckTrend grows = sampler.RecheckTrend(now);
+        Assert.True(grows.Behind);
+        Assert.Equal(200, grows.GrewBy);
+
+        // Flat, or worked off: keeping up.
+        Waiting(ring, start, minutes, _ => 100);
+        Assert.False(sampler.RecheckTrend(now).Behind);
+        Waiting(ring, start, minutes, minute => 300 - minute);
+        Assert.False(sampler.RecheckTrend(now).Behind);
+
+        // A few more is not falling behind.
+        Waiting(ring, start, minutes, minute => minute == minutes - 1 ? 104 : 100);
+        Assert.False(sampler.RecheckTrend(now).Behind);
+
+        // Flat at the cap but dropping the oldest: behind all the same.
+        Waiting(ring, start, minutes, _ => 1000, minute => minute % 30 == 0 ? 2 : 0);
+        AiLoadRecheckTrend dropping = sampler.RecheckTrend(now);
+        Assert.True(dropping.Behind);
+        Assert.Equal(12, dropping.Dropped);
+
+        // Not measured at the start of the hours (just turned on): nothing to judge.
+        Waiting(ring, start, minutes, minute => minute < minutes - 30 ? null : 100 + (minute * 10.0));
+        AiLoadRecheckTrend young = sampler.RecheckTrend(now);
+        Assert.False(young.Behind);
+        Assert.Null(young.GrewBy);
+    }
+
+    [Fact]
+    public async Task The_ai_load_says_the_second_look_and_serves_its_series()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        AiLoadSampler sampler = host.Services.GetRequiredService<AiLoadSampler>();
+        await host.SignInAsync();
+
+        // Off on every camera: nothing said, and no series.
+        JsonElement off = await host.Client.GetFromJsonAsync<JsonElement>("api/v1/system/ai-load");
+        Assert.Equal(JsonValueKind.Null, off.GetProperty("recheck").ValueKind);
+        using HttpResponseMessage none = await host.Client.GetAsync("api/v1/system/ai-load/series?source=recheck");
+        Assert.Equal(HttpStatusCode.NotFound, none.StatusCode);
+
+        long now = host.Time.GetUtcNow().ToUnixTimeMilliseconds();
+        sampler.Ring.Record(now, new Dictionary<string, double?> { ["recheck.waiting"] = 12, ["recheck.added"] = 3 });
+        JsonElement all = await host.Client.GetFromJsonAsync<JsonElement>("api/v1/system/ai-load/series?source=recheck");
+        Assert.Equal(["recheck.waiting", "recheck.added"], all.GetProperty("series").EnumerateArray().Select(series => series.GetProperty("key").GetString()));
+        JsonElement one = await host.Client.GetFromJsonAsync<JsonElement>("api/v1/system/ai-load/series?source=recheck&metric=detector");
+        Assert.Equal("recheck.detector", Assert.Single(one.GetProperty("series").EnumerateArray()).GetProperty("key").GetString());
     }
 }

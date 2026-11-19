@@ -16,6 +16,7 @@ import { AiLoadView, useAiLoad } from './system/AiLoad';
 import { CameraFiguresView } from './system/CameraFigures';
 import { Charts } from './system/Charts';
 import { CodecsCard, Hardware } from './system/Hardware';
+import { RecheckView } from './system/Recheck';
 import { useSystemMetrics } from './system/useSystemMetrics';
 import { Verdicts, type VerdictName } from './system/Verdicts';
 import { cameras as camerasWords } from './system/systemWords';
@@ -143,6 +144,11 @@ function SystemPage(): JSX.Element {
             data={aiLoad.data}
             error={aiLoad.error}
             layout={phone ? 'phone' : tablet ? 'tablet' : 'wide'}
+          />
+          <RecheckView
+            recheck={aiLoad.data?.recheck}
+            range={range}
+            nowMs={aiLoad.data?.nowUnixMs ?? 0}
           />
           <Hardware hardware={data.hardware} cameras={data.cameras} />
         </ChartCrosshair>

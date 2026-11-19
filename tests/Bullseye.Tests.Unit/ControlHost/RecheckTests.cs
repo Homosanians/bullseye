@@ -62,7 +62,7 @@ public sealed class RecheckTests : IDisposable
         _jobs = new Tier2JobStore(_logs.Database, _logs.Time);
         _objects = new ObjectStore(_logs.Database, _logs.Time);
         _frames = new BestFrameStore(_logs.Directory.Path, _logs.Loggers);
-        _store = new RecheckStore(_logs.Database);
+        _store = new RecheckStore(_logs.Database, _logs.Time);
         _results = new RecheckResults(_store, _jobs, _logs.Database, _logs.Events, _objects, _frames, _settings, _logs.Time, _logs.Loggers) { Active = () => _on.Count > 0 };
         _sweep = new RecheckSweep(_store, _jobs, _logs.Time, _logs.Loggers) { Cameras = () => _on };
         string keys = Path.Combine(_logs.Directory.Path, "keys");
@@ -237,6 +237,76 @@ public sealed class RecheckTests : IDisposable
         Assert.Equal(RecheckStore.MaxPerCamera, status.Waiting);
         Assert.Equal(5, status.TooMany);
         Assert.Equal(T0.AddSeconds(50), _store.Due([Camera], Now, RecheckStore.MaxPerCamera).Min(span => span.From));
+    }
+
+    // ----- The System page -----
+
+    [Fact]
+    public void It_counts_each_new_moment_and_says_the_oldest_waiting_and_since_when_it_counts()
+    {
+        Assert.Null(_store.Status().Since);
+        _store.Add(Camera, T0, T0.AddSeconds(2), 3);
+        _store.Add(Camera, T0.AddSeconds(3), T0.AddSeconds(4), 2);
+        _store.Add(Camera, T0.AddSeconds(60), T0.AddSeconds(62), 2);
+        _logs.Time.Advance(TimeSpan.FromMinutes(5));
+        _store.Add("cam-2", T0.AddSeconds(-30), T0.AddSeconds(-28), 2);
+
+        RecheckStatus status = _store.Status();
+        Assert.Equal(3, status.Waiting);
+        Assert.Equal(3, status.Added);
+        Assert.Equal(T0.AddSeconds(-30), status.Oldest);
+
+        // The counts run from the first moment ever counted, not from a later one.
+        Assert.Equal(Now, status.Since);
+    }
+
+    [Fact]
+    public void A_caller_every_few_seconds_reads_the_waiting_spans_at_most_once_a_minute_and_the_counts_each_time()
+    {
+        _store.Add(Camera, T0, T0.AddSeconds(2), 3);
+        Assert.Equal(1, _store.Status(TimeSpan.FromMinutes(1)).Waiting);
+
+        _store.Add(Camera, T0.AddSeconds(60), T0.AddSeconds(62), 2);
+        _store.Count(Camera, RecheckStore.Looked, 1);
+        RecheckStatus held = _store.Status(TimeSpan.FromMinutes(1));
+        Assert.Equal((1, 2, 1), (held.Waiting, held.Added, held.Looked));
+        Assert.Equal(2, _store.Status().Waiting);
+
+        // A fresh read also serves the next minute's callers; then the spans are read again.
+        _logs.Time.Advance(TimeSpan.FromSeconds(30));
+        _store.Add(Camera, T0.AddSeconds(120), T0.AddSeconds(122), 2);
+        Assert.Equal(2, _store.Status(TimeSpan.FromMinutes(1)).Waiting);
+        _logs.Time.Advance(TimeSpan.FromSeconds(30));
+        Assert.Equal(3, _store.Status(TimeSpan.FromMinutes(1)).Waiting);
+    }
+
+    [Fact]
+    public void Counts_kept_before_the_box_dated_them_have_no_since()
+    {
+        _store.Count(Camera, RecheckStore.Looked, 4);
+        _logs.Database.Write((connection, transaction) =>
+        {
+            using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "DELETE FROM meta WHERE key = 'recheck_counts_since';";
+            return command.ExecuteNonQuery();
+        });
+
+        _store.Add(Camera, T0, T0.AddSeconds(2), 3);
+        RecheckStatus status = _store.Status();
+        Assert.Equal(4, status.Looked);
+        Assert.Null(status.Since);
+    }
+
+    [Fact]
+    public async Task The_detector_time_of_its_jobs_is_kept_apart_as_a_running_total()
+    {
+        QueuedSpan();
+        _runner.Answer = job => new Tier2Reply { JobId = job.JobId, State = "done", WallSeconds = 3, AcceleratorSeconds = 1.25, StreamRead = "sub" };
+        await DispatchAsync();
+
+        Assert.Equal(1.25, _dispatcher.RecheckDetectorSeconds, 3);
+        Assert.Equal(1, _store.Status().Looked);
     }
 
     [Fact]

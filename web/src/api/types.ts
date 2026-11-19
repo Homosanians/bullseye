@@ -3575,9 +3575,33 @@ export interface AiLoadSource {
   cameras: AiLoadCamera[];
 }
 
+/**
+ * The second look at skipped moments (`detection.recheck_skipped`) on the System page: what waits,
+ * what came of it since `countsSinceUnixMs` (null: counted before the box dated its counts), and
+ * whether it falls behind over the last `behindHours` hours (`grewBy` more moments wait than then,
+ * null when not measured then; `dropped` let go because too many waited).
+ */
+export interface AiLoadRecheck {
+  waiting: number;
+  waitingSeconds: number;
+  oldestUnixMs: number | null;
+  looked: number;
+  found: number;
+  footageGone: number;
+  tooMany: number;
+  failed: number;
+  countsSinceUnixMs: number | null;
+  behind: boolean;
+  grewBy: number | null;
+  dropped: number;
+  behindHours: number;
+}
+
 export interface AiLoad {
   nowUnixMs: number;
   sources: AiLoadSource[];
+  /** Null while no camera has the second look on; absent from an older box. */
+  recheck?: AiLoadRecheck | null;
 }
 
 // ---------- Phase 1c: search, footage days and the still ----------
