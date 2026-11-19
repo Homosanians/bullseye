@@ -278,7 +278,20 @@ export class LivePlayer {
   /** The switch already said to be slow, so that it is said once. */
   private saidSlow: Line | null = null;
 
+  /** Low latency (`setLowLatency`): every player of this tile follows it, the ones made later too. */
+  private lowLatency = false;
+
   constructor(private readonly options: LivePlayerOptions) {}
+
+  /**
+   * Low latency on while a person steers the camera's PTZ from this tab, off otherwise (mse.ts, PTZ_EDGE_SECONDS): the
+   * picture sits closer behind the newest frame. The player on screen, the one behind it and any made later.
+   */
+  setLowLatency(on: boolean): void {
+    this.lowLatency = on;
+    this.current?.player.setLowLatency(on);
+    this.next?.player.setLowLatency(on);
+  }
 
   /** The address whose picture shows, or that is starting. */
   get showing(): string | null {
@@ -666,6 +679,7 @@ export class LivePlayer {
         attached.audio?.keepUp(edge, video.currentTime);
       },
     });
+    player.setLowLatency(this.lowLatency);
     const attached: Attached = {
       player,
       index,

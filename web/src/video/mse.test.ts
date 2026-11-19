@@ -10,6 +10,9 @@ import {
   HOLD_RELEASE_MS,
   PATIENT_MAX_MS,
   PATIENT_RATE,
+  PTZ_EDGE_SECONDS,
+  PTZ_LEAVE_RATE,
+  PTZ_STALL_STEP_SECONDS,
   MsePlayer,
   type MediaSourceClass,
 } from './mse';
@@ -542,6 +545,143 @@ test('a camera that slows down is stepped, and one that speeds up again plays ag
   video.seeks.length = 0;
   expect(playFrames(made, 0.2, 50)).toEqual({ waiting: 0, heldFrames: 0 });
   expect(video.seeks).toEqual([]);
+});
+
+// ---------- Low latency, while a person steers the PTZ ----------
+
+/** A live player that counts what it says, opened. */
+async function steerable() {
+  const video = new FakeVideo();
+  const { Source, made } = fakeSourceClass();
+  const said = { catchingUp: 0, caughtUp: 0 };
+  const mse = new MsePlayer(video, Source, {
+    live: true,
+    onCatchingUp: () => (said.catchingUp += 1),
+    onCaughtUp: () => (said.caughtUp += 1),
+  });
+  const started = mse.start(H264);
+  const source = made[0];
+  if (!source) throw new Error('the player made no media source');
+  source.open();
+  await started;
+  return { video, mse, buffer: () => source.buffer, said };
+}
+
+/** As `playFrames`, with the clock moving at the video's own rate; also notes every rate it played at. */
+function playAtRate(made: Awaited<ReturnType<typeof steerable>>, seconds: number, count: number) {
+  const { mse, video, buffer } = made;
+  const seen = { waiting: 0, rates: new Set<number>() };
+  for (let index = 0; index < count; index++) {
+    const edge = (buffer().ranges[0]?.[1] ?? 0) + seconds;
+    mse.append(bytes(1));
+    buffer().finish([0, edge]);
+    seen.rates.add(video.playbackRate);
+    if (video.advance(seconds * video.playbackRate, edge, seconds)) seen.waiting += 1;
+  }
+  return seen;
+}
+
+const aheadOf = (made: Awaited<ReturnType<typeof steerable>>) =>
+  (made.buffer().ranges[0]?.[1] ?? 0) - made.video.currentTime;
+
+test('steering: the player reaches its nearer edge by speed, says nothing and never seeks', async () => {
+  const made = await steerable();
+  playAtRate(made, 0.04, 50);
+  expect(aheadOf(made)).toBeGreaterThan(0.4);
+  made.video.seeks.length = 0;
+
+  made.mse.setLowLatency(true);
+  const seen = playAtRate(made, 0.04, 100);
+
+  expect(seen.rates.has(GENTLE_RATE)).toBe(true);
+  expect(seen.waiting).toBe(0);
+  expect(made.video.seeks).toEqual([]);
+  expect(made.video.playbackRate).toBe(1);
+  expect(aheadOf(made)).toBeLessThanOrEqual(PTZ_EDGE_SECONDS + 0.05 + 1e-9);
+  expect(made.said).toEqual({ catchingUp: 0, caughtUp: 0 });
+  expect(made.mse.catchingUp).toBe(false);
+});
+
+test('steering keeps at least two and a half frames: cameras of five and ten frames a second do not stall', async () => {
+  const ten = await steerable();
+  playAtRate(ten, 0.1, 20);
+  ten.mse.setLowLatency(true);
+  expect(playAtRate(ten, 0.1, 60).waiting).toBe(0);
+  expect(ten.video.seeks).toEqual([]);
+
+  const made = await steerable();
+  playAtRate(made, 0.2, 20);
+  made.video.seeks.length = 0;
+
+  made.mse.setLowLatency(true);
+  const seen = playAtRate(made, 0.2, 60);
+
+  expect(seen.waiting).toBe(0);
+  expect(made.video.seeks).toEqual([]);
+  expect(made.said).toEqual({ catchingUp: 0, caughtUp: 0 });
+});
+
+test('steering over: the cushion grows back by playing slower, never by a seek back', async () => {
+  const made = await steerable();
+  playAtRate(made, 0.04, 50);
+  made.mse.setLowLatency(true);
+  playAtRate(made, 0.04, 100);
+  made.video.seeks.length = 0;
+
+  made.mse.setLowLatency(false);
+  const seen = playAtRate(made, 0.04, 150);
+
+  expect(made.video.seeks).toEqual([]);
+  expect(seen.waiting).toBe(0);
+  expect(seen.rates.has(PTZ_LEAVE_RATE)).toBe(true);
+  expect([...seen.rates].every((rate) => rate <= 1)).toBe(true);
+  expect(made.video.playbackRate).toBe(1);
+  // Read after the clock moved on by a frame: the cushion is that frame more when the next one comes.
+  expect(aheadOf(made) + 0.04).toBeGreaterThanOrEqual(LIVE_EDGE_SECONDS - 0.05 - 1e-9);
+  expect(made.said).toEqual({ catchingUp: 0, caughtUp: 0 });
+});
+
+test('stalls while steering widen the cushion each time, up to the ordinary one: they cannot loop', async () => {
+  const made = await steerable();
+  const { mse, video, buffer } = made;
+  playAtRate(made, 0.04, 50);
+  mse.setLowLatency(true);
+  playAtRate(made, 0.04, 100);
+  video.seeks.length = 0;
+
+  const cushions: number[] = [];
+  for (let stall = 0; stall < 4; stall++) {
+    // The network hiccups: the playhead reaches the newest frame.
+    video.playTo(buffer().ranges[0]?.[1] ?? 0);
+    video.emit('waiting');
+    expect(video.paused).toBe(true);
+    while (video.paused) {
+      mse.append(bytes(1));
+      buffer().finish([0, (buffer().ranges[0]?.[1] ?? 0) + 0.04]);
+    }
+    cushions.push(aheadOf(made));
+  }
+
+  const wanted = [
+    PTZ_EDGE_SECONDS + PTZ_STALL_STEP_SECONDS,
+    PTZ_EDGE_SECONDS + 2 * PTZ_STALL_STEP_SECONDS,
+    LIVE_EDGE_SECONDS,
+    LIVE_EDGE_SECONDS,
+  ];
+  cushions.forEach((cushion, index) => {
+    expect(cushion).toBeGreaterThanOrEqual((wanted[index] ?? 0) - 1e-9);
+    expect(cushion).toBeLessThan((wanted[index] ?? 0) + 0.04 + 1e-9);
+  });
+  expect(video.seeks).toEqual([]);
+  expect(made.said).toEqual({ catchingUp: 0, caughtUp: 0 });
+  expect(mse.lowLatency).toBe(true);
+});
+
+test('a player that is not steering keeps the ordinary edge', async () => {
+  const made = await steerable();
+  playAtRate(made, 0.04, 150);
+  expect(made.mse.lowLatency).toBe(false);
+  expect(aheadOf(made)).toBeGreaterThanOrEqual(LIVE_EDGE_SECONDS - 0.04 - 1e-9);
 });
 
 test('a pace near the border does not flap between the two ways of showing', async () => {

@@ -17,6 +17,7 @@ import { ADMIN_ME, AsAdmin } from '../test/asAdmin';
 import { twoCameras } from '../test/twoCameras';
 import { FetchBytesContext, LiveSocketContext } from '../video/context';
 import { fakeSockets, fakeSourceClass, type FakeSocket } from '../video/fakes';
+import { LivePlayer } from '../video/livePlayer';
 import { RecordingsUnavailable } from '../video/recordedPlayer';
 import { Live, liveHref } from './Live';
 import { forgetFollowRule, forgetFollowRules, noteFollowRule } from './ptz/followRules';
@@ -239,6 +240,20 @@ test('a click with Follow on starts a follow and shows the bracket on the target
     screen.getByRole('img', { name: 'This camera is following a person' }),
   ).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
+});
+
+test('a follow moves the camera without low latency: only steering by hand turns it on', async () => {
+  const lowLatency = vi.spyOn(LivePlayer.prototype, 'setLowLatency');
+  const { client, sockets } = await renderYard();
+  const socket = await startFollow(sockets, client);
+  say(socket, boxMessage());
+  await screen.findByRole('img', { name: 'The person followed' });
+
+  // The player was told, and told only the ordinary cushion.
+  await waitFor(() => {
+    expect(lowLatency).toHaveBeenCalledWith(false);
+  }, LATE);
+  expect(lowLatency).not.toHaveBeenCalledWith(true);
 });
 
 test('a target not seen for a moment keeps its bracket, dashed', async () => {
