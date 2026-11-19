@@ -48,6 +48,12 @@ function writeOpen(open: boolean): void {
 export const BLOCKED_POLL_MS = 4000;
 /** How long the target ring of a click to move stays on the picture. */
 export const TARGET_MS = 900;
+/**
+ * A person is steering for this long after this tab's last PTZ command (a held move is resent every RESEND_MS, so a hold
+ * counts throughout): the picture plays with low latency meanwhile (mse.ts, PTZ_EDGE_SECONDS). Long enough to look and
+ * steer again without the cushion going and coming back between two presses.
+ */
+export const STEERING_LINGER_MS = 5000;
 /** How long the pad stays off when the server does not say. */
 const BLOCKED_DEFAULT_S = 5;
 
@@ -203,6 +209,12 @@ export interface PtzControl {
   deviceId: string;
   /** While on (a click-to-move calibration holds the camera), no Stop or let-go is sent, whatever closes or blurs. */
   setCalibrating: (on: boolean) => void;
+  /**
+   * True while the person steers the camera by hand from this tab: a move, a step, a click to move or home, and for
+   * STEERING_LINGER_MS after the last one. The live picture then plays with low latency. Nothing else turns it on (owner,
+   * 2026-11-19): a follow, a preset, a rule, the box's own moves or another user's.
+   */
+  steering: boolean;
 }
 
 /**
@@ -305,6 +317,26 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
     failRef.current = fail;
   }, [fail]);
 
+  // This tab's own commands, and only those, are steering (see `PtzControl.steering`): one timer, rearmed by each.
+  const [steered, setSteered] = useState(false);
+  const steerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const noteSteering = useCallback(() => {
+    setSteered(true);
+    if (steerTimer.current !== null) clearTimeout(steerTimer.current);
+    steerTimer.current = setTimeout(() => {
+      steerTimer.current = null;
+      setSteered(false);
+    }, STEERING_LINGER_MS);
+  }, []);
+  useEffect(
+    () => () => {
+      if (steerTimer.current !== null) clearTimeout(steerTimer.current);
+      steerTimer.current = null;
+      setSteered(false);
+    },
+    [deviceId, enabled],
+  );
+
   const hold = useMemo(
     () =>
       new PtzHold({
@@ -313,6 +345,9 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
       }),
     [api, deviceId],
   );
+  useEffect(() => {
+    hold.onMove(noteSteering);
+  }, [hold, noteSteering]);
   useEffect(() => {
     hold.onFailure((error) => {
       failRef.current(error);
@@ -424,6 +459,7 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
   const centerAt = useCallback(
     (point: { x: number; y: number }, client?: { x: number; y: number }) => {
       if (client) showTarget(client);
+      noteSteering();
       api.centerPtz(deviceId, point).then(
         (result) => {
           setUnreachable(false);
@@ -439,11 +475,12 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
         },
       );
     },
-    [api, deviceId, showTarget],
+    [api, deviceId, showTarget, noteSteering],
   );
 
   const nudge = useCallback(
     (direction: PtzNudgeRequest) => {
+      noteSteering();
       api.nudgePtz(deviceId, direction).then(
         () => {
           setUnreachable(false);
@@ -453,7 +490,7 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
         },
       );
     },
-    [api, deviceId],
+    [api, deviceId, noteSteering],
   );
 
   /** True while a go home is on its way: a second press (or the key repeating) does nothing. */
@@ -461,6 +498,7 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
   const goHome = useCallback(() => {
     if (goingHome.current) return;
     goingHome.current = true;
+    noteSteering();
     api.goPtzHome(deviceId).then(
       (result) => {
         goingHome.current = false;
@@ -472,7 +510,7 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
         failRef.current(error);
       },
     );
-  }, [api, deviceId]);
+  }, [api, deviceId, noteSteering]);
 
   return {
     caps: enabled && usable ? caps : null,
@@ -509,5 +547,6 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
     setCalibrating: (on: boolean) => {
       hold.mute(on);
     },
+    steering: steered && active,
   };
 }

@@ -1052,6 +1052,15 @@ export function LiveTile({
     deviceNow.current = deviceId;
   }, [deviceId]);
 
+  // A person steering the camera's PTZ from here: the picture sits closer to the newest frame meanwhile (mse.ts,
+  // PTZ_EDGE_SECONDS). Before the player below, so that a player made in the same commit starts with it.
+  const steering = ptz.steering;
+  const steeringNow = useRef(steering);
+  useEffect(() => {
+    steeringNow.current = steering;
+    playerRef.current?.setLowLatency(steering);
+  }, [steering]);
+
   useEffect(() => {
     const videos = [first.current, second.current] as const;
     if (!plays || !videos[0] || !videos[1]) return;
@@ -1121,6 +1130,7 @@ export function LiveTile({
       },
     });
     playerRef.current = player;
+    player.setLowLatency(steeringNow.current);
     player.start();
     return () => {
       player.stop();

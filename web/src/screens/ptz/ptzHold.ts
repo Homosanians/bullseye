@@ -112,6 +112,13 @@ export class PtzHold {
     this.onError = handler;
   }
 
+  private onSent: () => void = () => undefined;
+
+  /** Who hears of every move sent (a person steering: usePtz's `steering`). */
+  onMove(handler: () => void): void {
+    this.onSent = handler;
+  }
+
   /** Who hears of a move the camera took. */
   onSuccess(handler: () => void): void {
     this.onOk = handler;
@@ -191,6 +198,7 @@ export class PtzHold {
       // A tap shorter than the rate: its move had not gone out. It goes now, and the Stop after the shortest move.
       this.firstSentAt = Date.now();
       this.lastMoveAt = this.firstSentAt;
+      this.onSent();
       // Its Stop waits for its answer too (a first move that opens the camera's session can take longer than the shortest move), so that it cannot overtake it.
       this.tapMove = this.sender
         .move(
@@ -292,6 +300,7 @@ export class PtzHold {
       }
     };
     const sent = this.sender.move({ ...vector, timeoutMs: MOVE_TIMEOUT_MS }, signal);
+    this.onSent();
     // The let-go Stop of the hold waits for its first move to answer (a quick tap's Stop must not reach the box before its move does, or the
     // box would stop a camera at rest and then start it), but never past that move's own abort.
     if (first) {

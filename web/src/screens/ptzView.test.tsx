@@ -31,7 +31,15 @@ import styles from './screens.module.css';
 import { HOME_LABEL, PHONE_HIDE_MS } from './ptz/PtzOverlay';
 import { defaultPresetName } from './ptz/PtzPanel';
 import { UNREACHABLE_LABEL } from './ptz/ptzText';
-import { BLOCKED_POLL_MS, BUSY_NOTICE, UNAVAILABLE_NOTICE, busyNotice, usePtz } from './ptz/usePtz';
+import {
+  BLOCKED_POLL_MS,
+  BUSY_NOTICE,
+  STEERING_LINGER_MS,
+  UNAVAILABLE_NOTICE,
+  busyNotice,
+  usePtz,
+} from './ptz/usePtz';
+import { LivePlayer } from '../video/livePlayer';
 
 /*
  * PTZ in the one-camera view (Task 66): what the capabilities gate, the pad and its Stops, the lens buttons,
@@ -455,6 +463,40 @@ test('the optical zoom buttons move the lens while pressed and stop on release, 
   expect(move.mock.calls.at(-1)?.[1].zoom).toBeLessThan(0);
   fireEvent.pointerCancel(outButton, { pointerId: 3 });
   expect(stop).toHaveBeenCalledTimes(2);
+});
+
+// ---------- low latency while steering ----------
+
+test('steering with the pad puts the picture in low latency, until a while after the last command', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const lowLatency = vi.spyOn(LivePlayer.prototype, 'setLowLatency');
+  const { client } = await renderPtz('yard');
+  await showPtz();
+  await waitFor(() => {
+    expect(lowLatency).toHaveBeenCalledWith(false);
+  }, LATE);
+  // Showing the controls is not steering.
+  expect(lowLatency).not.toHaveBeenCalledWith(true);
+
+  const move = vi.spyOn(client, 'movePtz');
+  const element = sizedPad();
+  fireEvent.pointerDown(element, { pointerId: 1, clientX: 72 + 60, clientY: 72, button: 0 });
+  await waitFor(() => {
+    expect(move).toHaveBeenCalled();
+  });
+  await waitFor(() => {
+    expect(lowLatency).toHaveBeenLastCalledWith(true);
+  });
+  fireEvent.pointerUp(element, { pointerId: 1, clientX: 72 + 60, clientY: 72 });
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(STEERING_LINGER_MS - 1000);
+  });
+  expect(lowLatency).toHaveBeenLastCalledWith(true);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(2000);
+  });
+  expect(lowLatency).toHaveBeenLastCalledWith(false);
 });
 
 // ---------- someone else has the camera ----------
