@@ -410,34 +410,33 @@ public class RecheckPaceTests
     }
 
     [Fact]
-    public void A_skip_is_the_second_looks_only_when_its_inference_took_up_all_but_one_frame_interval_of_the_wait()
+    public void A_skip_is_the_second_looks_only_when_its_inference_took_up_half_the_wait_or_more()
     {
         var worker = new InferenceWorker(new FakeDetectorFactory(), null, TimeProvider.System, NullLogger.Instance);
         try
         {
             long ms = System.Diagnostics.Stopwatch.Frequency / 1000;
             const long T = 1_000_000_000;
-            TimeSpan interval = TimeSpan.FromMilliseconds(100);
             RecheckLedger ledger = worker.Rechecks;
 
-            // A frame put in at T waits 150 ms; a second-look inference holds the detector 60 ms of it: 150 - 100 = 50 or more, so its doing.
+            // A frame put in at T waits 150 ms; a second-look inference holds the detector 80 ms of it: half or more, so its doing.
             var frame = new SlotFrame { OfferedAt = T, Recheck = ledger.Stamp() };
             ledger.Began(T + (10 * ms));
-            ledger.Ended(T + (70 * ms));
-            Assert.True(worker.CausedByRecheck(frame, T + (150 * ms), interval));
+            ledger.Ended(T + (90 * ms));
+            Assert.True(worker.CausedByRecheck(frame, T + (150 * ms)));
 
-            // Another waits 150 ms with 40 ms of a second look in it: it would have been replaced without it too.
+            // Another waits 150 ms with 60 ms of a second look in it: under half, it would most likely have been replaced without it too.
             long t = T + (1000 * ms);
             var other = new SlotFrame { OfferedAt = t, Recheck = ledger.Stamp() };
             ledger.Began(t + (10 * ms));
-            ledger.Ended(t + (50 * ms));
-            Assert.False(worker.CausedByRecheck(other, t + (150 * ms), interval));
+            ledger.Ended(t + (70 * ms));
+            Assert.False(worker.CausedByRecheck(other, t + (150 * ms)));
 
             // One put in while an inference ran, which still runs: all its wait is the second look's.
             long u = T + (2000 * ms);
             ledger.Began(u - (20 * ms));
             var during = new SlotFrame { OfferedAt = u, Recheck = ledger.Stamp() };
-            Assert.True(worker.CausedByRecheck(during, u + (150 * ms), interval));
+            Assert.True(worker.CausedByRecheck(during, u + (150 * ms)));
             Assert.Equal(150 * ms, ledger.Overlap(u, during.Recheck!.Value, u + (150 * ms)));
 
             // It ended 30 ms after the frame went in: its 20 ms before do not count.
@@ -468,7 +467,7 @@ public class RecheckPaceTests
             },
         };
         using var worker = new InferenceWorker(factory, null, TimeProvider.System, NullLogger.Instance);
-        live = new LatestFrameSlot("live", worker.Rechecks, (replaced, now) => worker.CausedByRecheck(replaced, now, TimeSpan.FromMilliseconds(100)));
+        live = new LatestFrameSlot("live", worker.Rechecks, worker.CausedByRecheck);
         var recheck = new LatestFrameSlot("recheck");
         worker.Add(live, (frame, _, _, _) => live.Return(frame));
         worker.Add(recheck, (frame, _, _, _) => recheck.Return(frame), dropped: null, measured: false);

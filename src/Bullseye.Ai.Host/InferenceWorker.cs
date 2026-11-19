@@ -207,9 +207,10 @@ public sealed class InferenceWorker : IDisposable
 
     /// <summary>
     /// Whether a live frame replaced in its slot at <paramref name="now"/> (Stopwatch ticks) is a skip the second look caused: the second look held the
-    /// detector for at least the frame's wait less one frame interval of its camera, so without it the frame would have been taken. From any thread.
+    /// detector for at least half the frame's wait. (A replaced frame waited about one frame interval by construction, so "all but one interval" would
+    /// count any overlap at all.) From any thread.
     /// </summary>
-    public bool CausedByRecheck(SlotFrame replaced, long now, TimeSpan frameInterval)
+    public bool CausedByRecheck(SlotFrame replaced, long now)
     {
         ArgumentNullException.ThrowIfNull(replaced);
         if (replaced.OfferedAt == 0 || replaced.Recheck is not { } stamp)
@@ -218,7 +219,7 @@ public sealed class InferenceWorker : IDisposable
         }
 
         long overlap = Rechecks.Overlap(replaced.OfferedAt, stamp, now);
-        return overlap > 0 && overlap >= now - replaced.OfferedAt - RecheckLedger.Ticks(frameInterval);
+        return overlap > 0 && overlap * 2 >= now - replaced.OfferedAt;
     }
 
     /// <summary>One turn of the worker: the model requests, the idle unload, then at most one frame. False when there was nothing to do.</summary>

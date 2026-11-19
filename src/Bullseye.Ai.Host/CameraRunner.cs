@@ -83,7 +83,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
         _time = time;
         _logger = logger;
         _driver = new CameraPipelineDriver(settings, nextTrackNumber, this, trace);
-        _slot = new LatestFrameSlot(settings.CameraId, worker.Rechecks, (replaced, now) => worker.CausedByRecheck(replaced, now, FrameInterval()));
+        _slot = new LatestFrameSlot(settings.CameraId, worker.Rechecks, worker.CausedByRecheck);
         _shedHour = new HourlyCount(time);
         _decoding = new CameraDecoding(feed, decoder, analysisWidth, metrics, time, logger, OnFrame, OnEnded, initialFormat, DecodeFrom, buffer);
     }
@@ -465,9 +465,6 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
 
         Report(_skipped.Due(now), cutAfter: false);
     }
-
-    // One frame interval of the camera at its rate now; none at no rate.
-    private TimeSpan FrameInterval() => _driver.Pipeline.Settings.RateFps is var rate && rate > 0 ? TimeSpan.FromSeconds(1.0 / rate) : TimeSpan.Zero;
 
     private void Report(ShedSpan? span, bool cutAfter)
     {

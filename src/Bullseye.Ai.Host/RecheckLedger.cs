@@ -1,5 +1,3 @@
-using System.Diagnostics;
-
 namespace Bullseye.Ai.Host;
 
 /// <summary>Where the second look's detector time stood when a live frame went into its slot: what <see cref="RecheckLedger.Overlap"/> counts from.</summary>
@@ -18,16 +16,33 @@ public sealed class RecheckLedger
     private long _total;
     private long _runningSince;
 
-    /// <summary>Where it stands now. Any thread.</summary>
+    // A seqlock over the two: the one writer makes it odd before it writes them and even after.
+    private long _version;
+
+    /// <summary>Where it stands now: the total and the running start of one moment, never one from before an inference ended and one from after. Any thread.</summary>
     public RecheckStamp Stamp()
     {
-        // Not atomic: a read racing an inference's very end may be off by that inference's part before the stamp, a moment at most.
-        long running = Volatile.Read(ref _runningSince);
-        return new RecheckStamp(Interlocked.Read(ref _total), running);
+        // Read the version, both fields, the version again: a version that was odd, or changed, means the writer was in between; read again.
+        var spin = default(SpinWait);
+        while (true)
+        {
+            long before = Volatile.Read(ref _version);
+            if ((before & 1) == 0)
+            {
+                long total = Volatile.Read(ref _total);
+                long running = Volatile.Read(ref _runningSince);
+                if (Volatile.Read(ref _version) == before)
+                {
+                    return new RecheckStamp(total, running);
+                }
+            }
+
+            spin.SpinOnce();
+        }
     }
 
     /// <summary>A second-look inference begins. The worker's thread.</summary>
-    public void Began(long at) => Volatile.Write(ref _runningSince, at);
+    public void Began(long at) => Write(Volatile.Read(ref _total), at);
 
     /// <summary>It ended. The worker's thread.</summary>
     public void Ended(long at)
@@ -38,8 +53,16 @@ public sealed class RecheckLedger
             return;
         }
 
-        Interlocked.Add(ref _total, at - since);
-        Volatile.Write(ref _runningSince, 0);
+        Write(Volatile.Read(ref _total) + (at - since), 0);
+    }
+
+    // The one writer: odd version, both fields, even version.
+    private void Write(long total, long runningSince)
+    {
+        Interlocked.Increment(ref _version);
+        Volatile.Write(ref _total, total);
+        Volatile.Write(ref _runningSince, runningSince);
+        Interlocked.Increment(ref _version);
     }
 
     /// <summary>
@@ -49,8 +72,7 @@ public sealed class RecheckLedger
     /// </summary>
     public long Overlap(long offeredAt, RecheckStamp stamp, long now)
     {
-        long total = Interlocked.Read(ref _total);
-        long running = Volatile.Read(ref _runningSince);
+        (long total, long running) = Stamp();
         long overlap = total - stamp.Total;
         if (stamp.RunningSince != 0)
         {
@@ -69,7 +91,4 @@ public sealed class RecheckLedger
 
         return Math.Max(0, overlap);
     }
-
-    /// <summary>Stopwatch ticks for a span.</summary>
-    public static long Ticks(TimeSpan span) => (long)(span.TotalSeconds * Stopwatch.Frequency);
 }
