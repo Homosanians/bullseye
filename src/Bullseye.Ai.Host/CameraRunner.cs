@@ -441,7 +441,9 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
 
     // The camera's thread: a frame the detector had no time for joins the camera's open span, and a span gone quiet is reported. While a PTZ camera
     // is away or moving its picture is not the one its zones and masks belong to: the open span ends there, and nothing of that time is looked at again.
-    // What a second look itself made the live cameras skip is left out, or the looks would feed themselves.
+    // A frame skipped while a second look runs is reported too: the second look now runs beside the live cameras much of the day, and leaving those
+    // out would lose them. It cannot feed itself: its pace halves at each such skip and pauses below its floor, so the skips it causes stay rare and
+    // join the spans of skips around them, and the queue's own limit drops the oldest moments if they ever came faster than it looks.
     private void NoteSkipped(DateTimeOffset? shedAt, DateTimeOffset now)
     {
         if (!_recheckSkipped)
@@ -457,7 +459,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
             return;
         }
 
-        if (shedAt is { } at && !_worker.RecheckRunning && (_awayAt is not { } away || at > away))
+        if (shedAt is { } at && (_awayAt is not { } away || at > away))
         {
             Report(_skipped.Note(at), cutAfter: false);
         }

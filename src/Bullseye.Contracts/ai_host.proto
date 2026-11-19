@@ -220,7 +220,7 @@ message DetectorFrames {
 // started (start_id), over the time a second-look job ran.
 message RecheckPacingTotals {
   double running_seconds = 1;        // the time a job ran
-  double frame_seconds = 2;          // its pace over that time, added up: frames a second times seconds
+  int64 frames = 2;                  // the frames it let into the detector in that time (its pace is frames / running_seconds)
   int64 live_skips = 3;              // live frames skipped for want of time (busy skips) while a job ran
 }
 // The worker a module is placed on (1f D17): the AI host's machine, local or remote (deployment shape b).
@@ -341,6 +341,9 @@ message Tier2Reply {
   // A recheck job: the part of wall_seconds its frames waited for their turn at the pace that keeps live frames from being skipped. Waiting
   // costs nothing, so the hourly cap does not count it.
   double paced_seconds = 15;
+  // A recheck job that answered yielded because its pace stayed paused (the live cameras left it no room): the control host waits before asking
+  // again. Any other yielded with a resume point (its time ran out, its answer was full, a module's job came) goes on at once.
+  bool pace_paused = 16;
 }
 message ModuleFigure { string id = 1; double value = 2; }
 // The sub-to-main offset measured over one window: main = sub + offset_ms, searched within 3 s either way (the main stream is read

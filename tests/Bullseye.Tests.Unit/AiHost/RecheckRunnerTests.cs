@@ -147,9 +147,11 @@ public class RecheckRunnerTests
     }
 
     [Fact]
-    public async Task What_a_running_second_look_makes_a_camera_skip_is_not_reported()
+    public async Task What_a_camera_skips_while_a_second_look_runs_is_still_reported()
     {
-        Assert.Empty(await ShedOf(on: true, rechecking: true));
+        // The second look runs beside the live cameras, paced; leaving these out would lose them.
+        ShedInterval span = Assert.Single(await ShedOf(on: true, rechecking: true));
+        Assert.True(span.Frames > 0);
     }
 
     [Fact]

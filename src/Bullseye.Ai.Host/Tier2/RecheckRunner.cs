@@ -9,9 +9,12 @@ namespace Bullseye.Ai.Host.Tier2;
 /// <summary>What a second look came to: the state and reason of its answer, the tracks it found, the time the detector spent on it and on how many frames.</summary>
 /// <param name="ResumeFromUnixMs">A job stopped early: where the next run goes on from, on the job's timeline; 0 for its start.</param>
 /// <param name="Paced">The time its frames waited for their turn at the pace (<see cref="RecheckPacing"/>).</param>
+/// <param name="PacePaused">It gave way because its pace stayed paused: the live cameras left it no room.</param>
 public sealed record RecheckOutcome(string State, string Reason, IReadOnlyList<TrackChange> Found, TimeSpan InDetector, int Frames = 0, long ResumeFromUnixMs = 0)
 {
     public TimeSpan Paced { get; init; }
+
+    public bool PacePaused { get; init; }
 }
 
 /// <summary>
@@ -157,7 +160,7 @@ public sealed class RecheckRunner
             turn: pace is null ? null : pace.TurnAsync);
         ReplayEnd? end = null;
         _worker.RecheckStarted();
-        bool stopped = false, timedOut = false;
+        bool stopped = false, timedOut = false, starved = false;
         try
         {
             Task run = replay.RunAsync(
@@ -179,7 +182,8 @@ public sealed class RecheckRunner
                 {
                     pace?.Tick();
                     timedOut = _time.GetElapsedTime(started) >= bound;
-                    stopped = timedOut || sink.Enough || mustYield() || pace?.Starved == true;
+                    starved = !timedOut && pace?.Starved == true;
+                    stopped = timedOut || sink.Enough || mustYield() || starved;
                     if (stopped)
                     {
                         await stop.CancelAsync().ConfigureAwait(false);
@@ -197,7 +201,7 @@ public sealed class RecheckRunner
 
         cancellation.ThrowIfCancellationRequested();
         TimeSpan paced = pace?.Paced ?? TimeSpan.Zero;
-        return Outcome(job, replay, sink, end, stopped, timedOut, offset) with { Paced = paced };
+        return Outcome(job, replay, sink, end, stopped, timedOut, offset) with { Paced = paced, PacePaused = starved };
     }
 
     private static RecheckOutcome Outcome(Tier2Job job, ReplayJob replay, FoundTracks sink, ReplayEnd? end, bool stopped, bool timedOut, long offset)

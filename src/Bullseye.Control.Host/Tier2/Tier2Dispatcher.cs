@@ -839,10 +839,19 @@ public sealed class Tier2Dispatcher : BackgroundService
                 Retry(job, countAttempt: true, now + NotWrittenAfter);
                 break;
             case ("refused", "yielded"):
-                // What it saw is kept and the next run goes on from where it got to, so giving way never costs the work done.
-                if (reply.ResumeFromUnixMs > job.From.ToUnixTimeMilliseconds() && AcceptRecheck(job, reply))
+                // What it saw is kept and the next run goes on from where it got to, so giving way never costs the work done. A job that got
+                // somewhere goes on at once (its time ran out at its pace, or its answer was full): the AI host's pace already keeps it off the live
+                // frames. Only one that got nowhere, or whose pace stayed paused, waits.
+                bool movedOn = reply.ResumeFromUnixMs > job.From.ToUnixTimeMilliseconds() && AcceptRecheck(job, reply);
+                if (movedOn)
                 {
                     _queue.MoveStart(job.Id, DateTimeOffset.FromUnixTimeMilliseconds(reply.ResumeFromUnixMs));
+                }
+
+                if (movedOn && !reply.PacePaused)
+                {
+                    _queue.Retry(job, countAttempt: false, now);
+                    break;
                 }
 
                 _queue.Retry(job, countAttempt: false, now + RecheckBackOff);

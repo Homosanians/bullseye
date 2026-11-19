@@ -577,9 +577,9 @@ public sealed class AiLoadTests
         var reading = new AiLoadRecheckReading(Moments(waiting: 1, added: 1, looked: 0), DetectorSeconds: 0);
         AiLoadSampler sampler = RecheckSampler(ring, facts, time, () => reading);
 
-        void Sample(double running, double frames, long skips)
+        void Sample(double running, long frames, long skips)
         {
-            var ai = new AiWire.AiStatusReply { StartId = "s1", RecheckPacing = new AiWire.RecheckPacingTotals { RunningSeconds = running, FrameSeconds = frames, LiveSkips = skips } };
+            var ai = new AiWire.AiStatusReply { StartId = "s1", RecheckPacing = new AiWire.RecheckPacingTotals { RunningSeconds = running, Frames = frames, LiveSkips = skips } };
             facts.Set(new SystemFactsReading(null, null, ai, null, null, time.GetUtcNow().ToUnixTimeMilliseconds(), Stamp: time.GetTimestamp()));
             sampler.SampleOnce();
         }

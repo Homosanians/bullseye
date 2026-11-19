@@ -190,7 +190,7 @@ public sealed class InferenceWorker : IDisposable
     }
 
     /// <summary>One turn of the worker: the model requests, the idle unload, then at most one frame. False when there was nothing to do.</summary>
-    /// <summary>Whether a second look at skipped frames is using the worker: what it makes live cameras skip is not worth a second look of its own.</summary>
+    /// <summary>Whether a second look at skipped frames is using the worker.</summary>
     public bool RecheckRunning => Volatile.Read(ref _rechecks) > 0;
 
     /// <summary>A second look starts.</summary>

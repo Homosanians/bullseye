@@ -84,7 +84,7 @@ public sealed class AiLoadRecheck
 
         bool restarted = now.RunningSeconds < before.RunningSeconds;
         double ran = restarted ? now.RunningSeconds : now.RunningSeconds - before.RunningSeconds;
-        double frames = restarted ? now.FrameSeconds : now.FrameSeconds - before.FrameSeconds;
+        double frames = restarted ? now.Frames : now.Frames - before.Frames;
         long skips = restarted ? now.LiveSkips : now.LiveSkips - before.LiveSkips;
         values[$"{Source}.pace"] = ran > 0 ? Math.Round(Math.Max(0, frames) / ran, 3) : null;
         values[$"{Source}.live_skips"] = Math.Round(Math.Max(0, skips) / elapsedSeconds.Value * 60, 3);

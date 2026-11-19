@@ -419,6 +419,7 @@ public sealed class Tier2Executor
             reply.AcceleratorSeconds = outcome.InDetector.TotalSeconds;
             reply.WallSeconds = _time.GetElapsedTime(started).TotalSeconds;
             reply.PacedSeconds = outcome.Paced.TotalSeconds;
+            reply.PacePaused = outcome.PacePaused;
             _metrics?.Job(job.Module, reply.State, reply.AcceleratorSeconds, reply.WallSeconds);
             return reply;
         }

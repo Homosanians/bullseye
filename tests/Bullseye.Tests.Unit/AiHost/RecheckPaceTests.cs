@@ -192,7 +192,7 @@ public class RecheckPaceTests
         _time.Advance(TimeSpan.FromMilliseconds(500));
         session.Tick();
         Assert.Equal(0, session.Rate);
-        Assert.Equal((1.0, RecheckPace.FloorFps, 3L), (pacing.ToWire().RunningSeconds, pacing.ToWire().FrameSeconds, pacing.ToWire().LiveSkips));
+        Assert.Equal((1.0, 0L, 3L), (pacing.ToWire().RunningSeconds, pacing.ToWire().Frames, pacing.ToWire().LiveSkips));
 
         // A camera that went takes its skips out of the total: not a skip. Live frames that waited 10 ms each behind it: under the target.
         skips = 1;
@@ -206,6 +206,47 @@ public class RecheckPaceTests
 
         Assert.Equal(RecheckPace.FloorFps, session.Rate);
         Assert.Equal(3L, pacing.ToWire().LiveSkips);
+    }
+
+    [Fact]
+    public void At_the_most_with_no_live_frame_held_up_it_is_unpaced_and_the_first_one_held_up_closes_it()
+    {
+        RecheckPace pace = AtMost();
+        Assert.True(pace.Unpaced);
+
+        // A live frame waited a little behind it: paced again, at the most.
+        Window(pace, waitMs: 5);
+        Assert.False(pace.Unpaced);
+        Assert.Equal(RecheckPace.MaxFps, pace.Rate);
+
+        Window(pace);
+        Assert.True(pace.Unpaced);
+
+        Window(pace, skips: 1);
+        Assert.False(pace.Unpaced);
+    }
+
+    [Fact]
+    public async Task Unpaced_frames_go_in_back_to_back_far_faster_than_the_most_and_are_counted()
+    {
+        var pacing = new RecheckPacing(() => (0, TimeSpan.Zero), () => 0, _time);
+        using RecheckPacing.Session session = pacing.Begin();
+        for (int i = 0; i < 30; i++)
+        {
+            _time.Advance(RecheckPace.Window);
+            session.Tick();
+        }
+
+        // A quiet box at night: 100 frames with no time passing at all, where 3 a second would take 33 s.
+        for (int i = 0; i < 100; i++)
+        {
+            await session.TurnAsync(default).WaitAsync(TimeSpan.FromSeconds(5));
+        }
+
+        _time.Advance(RecheckPace.Window);
+        session.Tick();
+        Assert.Equal(100L, pacing.ToWire().Frames);
+        Assert.Equal(TimeSpan.Zero, session.Paced);
     }
 
     [Fact]

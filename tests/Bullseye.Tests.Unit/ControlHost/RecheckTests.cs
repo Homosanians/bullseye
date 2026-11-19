@@ -590,6 +590,37 @@ public sealed class RecheckTests : IDisposable
     }
 
     [Fact]
+    public async Task A_second_look_whose_time_ran_out_at_its_pace_goes_on_at_once_from_where_it_got_to()
+    {
+        QueuedSpan(10, 30);
+        _runner.Answer = job => new Tier2Reply { JobId = job.JobId, State = "refused", Reason = "yielded", StreamRead = "sub", ResumeFromUnixMs = T0.AddSeconds(20).ToUnixTimeMilliseconds(), WallSeconds = 90, PacedSeconds = 70 };
+        await DispatchAsync();
+
+        Reply();
+        Tier2Job next = (await DispatchAsync())[^1];
+
+        Assert.Equal(2, _runner.Ran.Count);
+        Assert.Equal(T0.AddSeconds(20).ToUnixTimeMilliseconds(), next.FromUnixMs);
+    }
+
+    [Fact]
+    public async Task A_second_look_whose_pace_stayed_paused_waits_even_if_it_got_somewhere()
+    {
+        QueuedSpan(10, 30);
+        _runner.Answer = job => new Tier2Reply { JobId = job.JobId, State = "refused", Reason = "yielded", StreamRead = "sub", ResumeFromUnixMs = T0.AddSeconds(20).ToUnixTimeMilliseconds(), PacePaused = true };
+        await DispatchAsync();
+
+        Reply();
+        await DispatchAsync();
+        Assert.Single(_runner.Ran);
+
+        _logs.Time.Advance(Tier2Dispatcher.RecheckBackOff);
+        Tier2Job next = (await DispatchAsync())[^1];
+        Assert.Equal(2, _runner.Ran.Count);
+        Assert.Equal(T0.AddSeconds(20).ToUnixTimeMilliseconds(), next.FromUnixMs);
+    }
+
+    [Fact]
     public async Task An_ai_host_that_cannot_run_it_is_asked_again_a_while_later_and_not_for_ever()
     {
         QueuedSpan();

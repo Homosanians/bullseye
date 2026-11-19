@@ -5,7 +5,8 @@ namespace Bullseye.Ai.Host.Tier2;
 /// <summary>
 /// The AI host's one <see cref="RecheckPace"/> and what feeds it: each second-look job runs a <see cref="Session"/>, which every
 /// <see cref="RecheckPace.Window"/> reads the live frames' wait behind the second look (<see cref="InferenceWorker.LiveWait"/>) and the live cameras'
-/// busy skips, and lets a frame of the job into the detector at most every 1/rate seconds. The pace carries over from one job to the next unless the
+/// busy skips, and lets a frame of the job into the detector at most every 1/rate seconds, or at once while the pace is
+/// <see cref="RecheckPace.Unpaced"/>. The pace carries over from one job to the next unless the
 /// detector went without a second look for <see cref="FreshAfter"/>; then it starts at the floor again. Its running totals go out with the AI host's status.
 /// </summary>
 public sealed class RecheckPacing
@@ -23,7 +24,7 @@ public sealed class RecheckPacing
     private RecheckPace? _pace;
     private long _endedAt;
     private double _runningSeconds;
-    private double _frameSeconds;
+    private long _frames;
     private long _skipsWhileRunning;
 
     /// <param name="liveWait">The live frames taken and their wait behind the second look, as running totals.</param>
@@ -35,12 +36,12 @@ public sealed class RecheckPacing
         _time = time ?? throw new ArgumentNullException(nameof(time));
     }
 
-    /// <summary>The totals since the AI host started, for its status: the time a job ran, the pace over it, and the live busy skips in it.</summary>
+    /// <summary>The totals since the AI host started, for its status: the time a job ran, the frames it let in, and the live busy skips in it.</summary>
     public RecheckPacingTotals ToWire()
     {
         lock (_gate)
         {
-            return new RecheckPacingTotals { RunningSeconds = _runningSeconds, FrameSeconds = _frameSeconds, LiveSkips = _skipsWhileRunning };
+            return new RecheckPacingTotals { RunningSeconds = _runningSeconds, Frames = _frames, LiveSkips = _skipsWhileRunning };
         }
     }
 
@@ -66,12 +67,12 @@ public sealed class RecheckPacing
         }
     }
 
-    private void Add(TimeSpan ran, double rate, long skips)
+    private void Add(TimeSpan ran, long frames, long skips)
     {
         lock (_gate)
         {
             _runningSeconds += ran.TotalSeconds;
-            _frameSeconds += rate * ran.TotalSeconds;
+            _frames += frames;
             _skipsWhileRunning += skips;
         }
     }
@@ -88,6 +89,8 @@ public sealed class RecheckPacing
         private long _lastSkips;
         private long? _lastEntry;
         private long _pacedTicks;
+        private long _granted;
+        private long _grantedBefore;
         private bool _disposed;
 
         internal Session(RecheckPacing owner, RecheckPace pace)
@@ -144,17 +147,18 @@ public sealed class RecheckPacing
             // A camera that went takes its skips out of the total: nothing was skipped then.
             long newSkips = Math.Max(0, skips - _lastSkips);
             (_lastFrames, _lastWaited, _lastSkips, _windowFrom) = (frames, waited, skips, now);
-            double rate;
+            long granted;
             lock (_gate)
             {
-                rate = _pace.Rate;
+                granted = _granted - _grantedBefore;
+                _grantedBefore = _granted;
                 _pace.Observe(meanWait < TimeSpan.Zero ? TimeSpan.Zero : meanWait, newSkips);
             }
 
-            _owner.Add(ran, rate, newSkips);
+            _owner.Add(ran, granted, newSkips);
         }
 
-        /// <summary>Waits for the job's next frame's turn: at most one every 1/rate seconds, none while paused.</summary>
+        /// <summary>Waits for the job's next frame's turn: at most one every 1/rate seconds, none while paused, at once while unpaced.</summary>
         public async Task TurnAsync(CancellationToken cancellation)
         {
             long asked = _owner._time.GetTimestamp();
@@ -178,6 +182,13 @@ public sealed class RecheckPacing
                 lock (_gate)
                 {
                     double rate = _pace.Rate;
+                    if (_pace.Unpaced)
+                    {
+                        _lastEntry = now;
+                        _granted++;
+                        return;
+                    }
+
                     if (rate <= 0)
                     {
                         wait = LookEvery;
@@ -189,6 +200,7 @@ public sealed class RecheckPacing
                         if (since >= every)
                         {
                             _lastEntry = now;
+                            _granted++;
                             return;
                         }
 

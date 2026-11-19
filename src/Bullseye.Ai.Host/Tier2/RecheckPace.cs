@@ -9,12 +9,14 @@ namespace Bullseye.Ai.Host.Tier2;
 /// <item>Otherwise the rate moves by <see cref="Gain"/> times how far the live frames' wait behind the second look is under <see cref="TargetWait"/>, as a
 /// share of it: up when under, down when over. With no wait at all it goes from 0 to the most in about 30 clean windows.</item>
 /// <item>Below <see cref="FloorFps"/> it pauses; after <see cref="Cooldown"/> it tries again at the floor. It starts at the floor too, never at the most.</item>
+/// <item>At the most, after a window in which no live frame waited behind it at all, it is <see cref="Unpaced"/>: the gate opens fully and the job runs as
+/// fast as the detector takes its frames, as on a quiet box at night. The first live frame held up closes it again.</item>
 /// </list>
 /// Not thread-safe: one caller at a time.
 /// </summary>
 public sealed class RecheckPace
 {
-    /// <summary>The most frames a second: the second look's own rate.</summary>
+    /// <summary>The most frames a second while paced; past it, with no live frame held up, it is <see cref="Unpaced"/>.</summary>
     public const double MaxFps = RecheckRunner.MaxFps;
 
     /// <summary>The least rate it runs at; below it, it pauses. One frame every 4 s still moves a job on.</summary>
@@ -44,6 +46,7 @@ public sealed class RecheckPace
     private readonly TimeProvider _time;
     private double _rate = FloorFps;
     private bool _paused;
+    private bool _open;
     private long? _cooledFrom;
     private long _aboveFloorAt;
 
@@ -56,6 +59,9 @@ public sealed class RecheckPace
     /// <summary>Frames a second the second look may send now; 0 while paused.</summary>
     public double Rate => _paused ? 0 : _rate;
 
+    /// <summary>At the most, and the last window held no live frame up: no pace at all.</summary>
+    public bool Unpaced => _open && !_paused;
+
     /// <summary>Paused: below the floor, until the cooldown ends and it tries again.</summary>
     public bool Paused => _paused;
 
@@ -66,6 +72,7 @@ public sealed class RecheckPace
     public void Observe(TimeSpan meanLiveWait, long liveSkips)
     {
         long now = _time.GetTimestamp();
+        _open = false;
         if (liveSkips > 0)
         {
             _rate = _paused ? 0 : _rate / 2;
@@ -114,5 +121,7 @@ public sealed class RecheckPace
         {
             _aboveFloorAt = now;
         }
+
+        _open = _rate >= MaxFps && meanLiveWait <= TimeSpan.Zero;
     }
 }
