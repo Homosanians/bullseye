@@ -365,6 +365,21 @@ public sealed class RecheckTests : IDisposable
     }
 
     [Fact]
+    public async Task Its_own_answer_that_the_detector_is_busy_does_not_hold_the_next_one_back()
+    {
+        _sweep.Take(Span(10, 12));
+        _sweep.Take(Span(40, 42));
+        _sweep.Pass();
+        Assert.Equal(2, _jobs.CountOf(Core, Tier2Classes.Recheck));
+        _runner.Answer = job => new Tier2Reply { JobId = job.JobId, State = "done", DetectorBusy = true, WallSeconds = 60, PacedSeconds = 50, StreamRead = "sub" };
+
+        await DispatchAsync();
+        await DispatchAsync();
+
+        Assert.Equal(2, _runner.Ran.Count(job => job.Klass == Tier2Classes.Recheck));
+    }
+
+    [Fact]
     public async Task Its_wait_for_its_pace_is_not_charged_to_the_hour()
     {
         QueuedSpan();

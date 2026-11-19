@@ -290,7 +290,7 @@ public sealed class Tier2Dispatcher : BackgroundService
         // Background work on a camera never keeps a live job of that camera waiting.
         var left = ready.Where(job => !(IsLive(job.Klass) ? liveCameras : cameras).Contains((job.Module, job.CameraId))).ToList();
 
-        // The second look comes after everything: only with nothing else waiting or out, and the detector not short of time; one at a time.
+        // The second look comes after everything: only with nothing else waiting or out, and not right after it gave way; one at a time.
         lock (_gate)
         {
             if (running.Count > 0 || now < _recheckAfter || ready.Any(job => job.Klass != Tier2Classes.Recheck))
@@ -385,8 +385,12 @@ public sealed class Tier2Dispatcher : BackgroundService
                 _parallel[job.Module] = reply.ParallelJobs;
             }
 
-            // The second look is not held back here: the AI host paces it beside the live frames.
-            _spacing[job.Module] = reply.DetectorBusy ? (now + (wall * LiveSpacing), now + (wall * BackgroundSpacing)) : default;
+            // The second look is not held back here, nor does its answer space anything out: the AI host paces it beside the live frames, so a busy
+            // detector is its usual answer, and its time is mostly that pace.
+            if (job.Klass != Tier2Classes.Recheck)
+            {
+                _spacing[job.Module] = reply.DetectorBusy ? (now + (wall * LiveSpacing), now + (wall * BackgroundSpacing)) : default;
+            }
         }
     }
 
