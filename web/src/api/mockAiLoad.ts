@@ -11,7 +11,7 @@
  * - each module's own row, from its folder (`modules/<id>/mockAiLoad.ts`), found by file so the core
  *   mock names no module.
  */
-import type { AiLoad, AiLoadSource, MetricsSeries } from './types';
+import type { AiLoad, AiLoadRecheck, AiLoadSource, MetricsSeries } from './types';
 
 const MINUTE = 60_000;
 const SLOTS = 1440;
@@ -286,10 +286,51 @@ const MODULE_METRICS = [
   'restarts',
 ];
 
+/**
+ * The second look at skipped moments, on and falling behind: about 2 more moments come in a minute
+ * than it looks at, so the waiting count climbs through the day.
+ */
+export function recheckOf(now: number): AiLoadRecheck {
+  return {
+    waiting: 520,
+    waitingSeconds: 2659,
+    oldestUnixMs: now - 31 * 60 * MINUTE,
+    looked: 39,
+    found: 7,
+    footageGone: 2,
+    tooMany: 0,
+    failed: 1,
+    countsSinceUnixMs: now - 26 * 60 * MINUTE,
+    behind: true,
+    grewBy: 96,
+    dropped: 0,
+    behindHours: 3,
+  };
+}
+
+const RECHECK_METRICS = ['waiting', 'added', 'looked', 'too_many', 'detector'];
+
+function recheckSeriesOf(metric: string, now: number): MetricsSeries {
+  const last = Math.floor(now / MINUTE);
+  const first = last - SLOTS + 1;
+  const values = Array.from({ length: SLOTS }, (_, i) => {
+    const minute = first + i;
+    if (metric === 'waiting') return Math.round(520 - (SLOTS - 1 - i) * 0.3);
+    if (metric === 'too_many') return 0;
+    const busy = wave(11, 1, minute);
+    if (busy === null) return null;
+    if (metric === 'added') return Math.round(busy * 2.6 * 100) / 100;
+    if (metric === 'looked') return Math.round(busy * 2.3 * 100) / 100;
+    return Math.round(busy * 9 * 100) / 100;
+  });
+  return { key: `recheck.${metric}`, startUnixMs: first * MINUTE, stepMs: MINUTE, values };
+}
+
 /** The rows now, each with its day's sparkline in ten-minute means. */
 export function aiLoadOf(now: number): AiLoad {
   return {
     nowUnixMs: now,
+    recheck: recheckOf(now),
     sources: rows(now).map((row) => {
       const day = seriesOf(row, 'load', now);
       const per = SLOTS / SPARK;
@@ -312,6 +353,10 @@ export function aiLoadSeriesOf(
   source: string,
   metric: string | null,
 ): MetricsSeries[] | null {
+  if (source === 'recheck') {
+    if (metric !== null && !RECHECK_METRICS.includes(metric)) return null;
+    return (metric === null ? RECHECK_METRICS : [metric]).map((each) => recheckSeriesOf(each, now));
+  }
   const row = rows(now).find((each) => each.source.id === source);
   if (!row) return null;
   const metrics = [

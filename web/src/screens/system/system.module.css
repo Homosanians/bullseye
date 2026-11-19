@@ -57,6 +57,13 @@
   font-weight: var(--font-weight-bold);
 }
 
+/* A verdict line with its dot: the words wrap beside the dot on a narrow card. */
+.behind {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-1-5);
+}
+
 .evidence {
   margin: 0;
   color: var(--color-text-secondary);
