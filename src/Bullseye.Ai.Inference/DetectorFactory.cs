@@ -17,6 +17,7 @@ public sealed class DetectorFactory : IDetectorFactory
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private IReadOnlyList<string> _refused = [];
+    private long _generation;
 
     /// <exception cref="ArgumentException">Two families claim one family name.</exception>
     public DetectorFactory(ModelRegistry registry, IEnumerable<IDetectorFamily> families, DetectorMetrics? metrics, TimeProvider time, ILogger logger)
@@ -59,7 +60,10 @@ public sealed class DetectorFactory : IDetectorFactory
     {
         ArgumentNullException.ThrowIfNull(registry);
         Volatile.Write(ref _registry, registry);
+        Interlocked.Increment(ref _generation);
     }
+
+    public long Generation => Interlocked.Read(ref _generation);
 
     /// <summary>
     /// A detector of the entry for a one-off use (a model's test on a picture, 1d Task 18b): made by its family like

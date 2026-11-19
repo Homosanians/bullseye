@@ -3318,7 +3318,7 @@ export interface ModelCard {
   downloadable: boolean;
   /** `detection.model` may name it. */
   offered: boolean;
-  /** `detection.model` names it now. */
+  /** The detector runs it now: the model the AI host reports, or the one `detection.model` names while the AI host is not asked. */
   inUse: boolean;
   /** Bytes downloaded so far, while it downloads. */
   done: number | null;
@@ -3326,6 +3326,10 @@ export interface ModelCard {
   inferenceMs: number | null;
   /** The AI host did not take it at its last send; it is sent again after a while. */
   notTakenByAiHost: boolean;
+  /** `detection.model` names it, but the AI host runs another: it refused it, or its file is still on its way. */
+  notLoadedByAiHost: boolean;
+  /** Not loaded, and the AI host refused it with its file there: it will not load by waiting. */
+  refusedByAiHost: boolean;
   /** How it is used, a module's model too (2026-11-16). */
   usage: ModelUsage;
   /** What "Use this model" writes for a module's fallback: its module's choice setting and the set's name. */

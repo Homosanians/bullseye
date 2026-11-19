@@ -1916,6 +1916,8 @@ interface DsModel {
   state: string;
   size: string;
   action: ReactNode;
+  /** Under its state: the AI host's word on it, as Not loaded. */
+  note?: ReactNode;
 }
 
 function dsUseBadge(use: DsModel['use']) {
@@ -1976,6 +1978,7 @@ const DS_MODEL_COLUMNS: readonly TableColumn<DsModel>[] = [
         >
           {model.state}, {model.size}
         </span>
+        {model.note}
         {model.action !== null && (
           <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
             {model.action}
@@ -2082,6 +2085,41 @@ function ModelRows({ modules = true }: { modules?: boolean }) {
         </>
       )}
     </div>
+  );
+}
+
+/**
+ * A detector chosen that the AI host does not run (it refused it, or its file is still on its way):
+ * In use stays on the model that runs, and the chosen one says Not loaded under its state. `truthful`
+ * false is the Don't the owner met: In use on the chosen model while the old one still ran.
+ */
+function ChosenModelRows({ truthful }: { truthful: boolean }) {
+  const rows: readonly DsModel[] = [
+    {
+      name: 'yolo26n',
+      line: '2026-11-02-88690e11',
+      use: truthful ? 'in_use' : 'fallback',
+      state: 'Built in',
+      size: '9.94 MB',
+      action: truthful ? <Button>Use this model</Button> : null,
+    },
+    {
+      name: 'yolo26s',
+      line: '2026-11-11-8263eba6',
+      use: truthful ? null : 'in_use',
+      state: 'Installed',
+      size: '38.3 MB',
+      action: null,
+      note: truthful ? <StatusText tone="warning">Not loaded</StatusText> : undefined,
+    },
+  ];
+  return (
+    <Table
+      label="Object detection models"
+      columns={DS_MODEL_COLUMNS}
+      rows={rows}
+      rowKey={(model) => model.name}
+    />
   );
 }
 
@@ -2380,6 +2418,16 @@ function SettingsPattern() {
         bad={{
           example: <ModuleModelRows said={false} />,
           why: '"I don\'t understand how to choose the working one": every model of a module "Installed", with no word of which one runs and no way to choose.',
+        }}
+      />
+      <DoDont
+        good={{
+          example: <ChosenModelRows truthful />,
+          why: 'In use is the model the AI host runs (record truth): a chosen one it refused, or has not loaded yet, says Not loaded under its state, with no Use this model and no Remove; the model that runs offers Use this model to go back.',
+        }}
+        bad={{
+          example: <ChosenModelRows truthful={false} />,
+          why: 'In use on the model the settings name while the AI host refused it and the old one still runs: the page says what was asked for, not what runs.',
         }}
       />
       <DoDont

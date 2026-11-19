@@ -51,7 +51,7 @@ import { caption, choiceText, current } from './fields';
 import type { SettingsScope } from './useSettingsScope';
 import styles from './modelLibrary.module.css';
 
-/** How often the library is read while a download runs, and while none does. */
+/** How often the library is read while a download runs (or a chosen model waits to load), and otherwise. */
 export const MODEL_LIBRARY_FAST_MS = 1000;
 export const MODEL_LIBRARY_POLL_MS = 5000;
 
@@ -197,14 +197,17 @@ function stateWords(t: T, model: ModelCard): string {
 /** Not tested yet: a state that needs a look, as a warning Badge wherever the row is drawn. */
 const untestedBadge = (t: T) => <Badge tone="warning">{t('modelLibrary.stateUnconfirmed')}</Badge>;
 
-/** The state in the row: Not tested yet as a warning Badge, others in words; the AI host's refusal under it. */
+/**
+ * The state in the row: Not tested yet as a warning Badge, others in words; under it, Not loaded when
+ * the AI host did not keep it, or runs another though it is the one chosen.
+ */
 function StateCell({ model }: { model: ModelCard }) {
   const { t } = useTranslation('core');
   return (
     <CellStack
       value={model.state === 'unconfirmed' ? untestedBadge(t) : stateWords(t, model)}
       detail={
-        model.notTakenByAiHost ? (
+        model.notTakenByAiHost || model.notLoadedByAiHost ? (
           <StatusText tone="warning">{t('modelLibrary.notLoaded')}</StatusText>
         ) : undefined
       }
@@ -279,19 +282,25 @@ export function useModelLibrary() {
       },
     );
   }, [api]);
-  const downloading = library?.models.some((model) => model.state === 'downloading') === true;
+  // A download, or a model chosen that the AI host has not loaded yet (a switch takes a moment): read
+  // every second, so In use moves as soon as the AI host runs it. One it refused for good waits no more.
+  const waiting =
+    library?.models.some(
+      (model) =>
+        model.state === 'downloading' || (model.notLoadedByAiHost && !model.refusedByAiHost),
+    ) === true;
   useEffect(() => {
     refresh();
     const timer = setInterval(
       () => {
         if (document.visibilityState !== 'hidden') refresh();
       },
-      downloading ? MODEL_LIBRARY_FAST_MS : MODEL_LIBRARY_POLL_MS,
+      waiting ? MODEL_LIBRARY_FAST_MS : MODEL_LIBRARY_POLL_MS,
     );
     return () => {
       clearInterval(timer);
     };
-  }, [refresh, downloading]);
+  }, [refresh, waiting]);
   return { library, failure, refresh };
 }
 
@@ -327,6 +336,8 @@ interface ModelRowActions {
   onTest: (model: ModelCard) => void;
   /** The other models of a set whose first row already offers "Use this model": one button per set. */
   unchoosable: ReadonlySet<string>;
+  /** A detector is chosen that the AI host does not run: the one it runs offers "Use this model" to go back. */
+  chosenNotLoaded: boolean;
   /** True while the list stacks its rows: the version and output format are then in the details. */
   stacked: boolean;
   /** Runs one of a model's actions (`install`, `stop`, `remove`): busy until the library shows its outcome. */
@@ -438,7 +449,16 @@ function useModelActionState(
 function ModelActions({ model }: { model: ModelCard }) {
   const { t } = useTranslation('core');
   const api = useApi();
-  const { onUse, onTest, unchoosable, act, upload: send, busyOn, failureOf } = useRowActions();
+  const {
+    onUse,
+    onTest,
+    unchoosable,
+    chosenNotLoaded,
+    act,
+    upload: send,
+    busyOn,
+    failureOf,
+  } = useRowActions();
   const upload = useFilePicker('.onnx', (file) => {
     send(model, file);
   });
@@ -447,7 +467,8 @@ function ModelActions({ model }: { model: ModelCard }) {
   const detector = model.task === 'detect';
   const choosable = !unchoosable.has(model.name);
   const offersUse =
-    (model.offered && !model.inUse && detector) ||
+    // The chosen one never offers it; the one running does while another is chosen, to go back.
+    (model.offered && !model.notLoadedByAiHost && (!model.inUse || chosenNotLoaded) && detector) ||
     (!detector && model.choice !== null && choosable);
   const acts =
     model.state === 'not_installed' ||
@@ -571,7 +592,11 @@ function ModelDetails({ model }: { model: ModelCard }) {
         ]
       : []),
   ];
-  const removable = (model.state === 'installed' || model.state === 'unconfirmed') && !model.inUse;
+  // The model chosen stays while the AI host has not loaded it: the box refuses its removal.
+  const removable =
+    (model.state === 'installed' || model.state === 'unconfirmed') &&
+    !model.inUse &&
+    !model.notLoadedByAiHost;
   return (
     <div className={styles.details}>
       <KeyValueList items={facts} />
@@ -1141,6 +1166,7 @@ export function ModelLibrarySection({
     onUse: ask,
     onTest: setAdding,
     unchoosable,
+    chosenNotLoaded: models.some((model) => model.notLoadedByAiHost),
     stacked,
     act: actions.act,
     upload: actions.upload,

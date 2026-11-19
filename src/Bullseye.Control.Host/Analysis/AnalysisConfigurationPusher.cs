@@ -37,6 +37,13 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
 
     /// <summary>Where a followed target's boxes and the watch's end go (1k): autotrack's loop, which must hear them from this one watch.</summary>
     public Autotrack.AutotrackSignals? Autotrack { get; init; }
+
+    /// <summary>
+    /// The model library (1d Task 18b): a model of it is named to the AI host only once its file is there, so the AI host never refuses a
+    /// model whose file is still on its way. Without it, the model is named as the settings say.
+    /// </summary>
+    public Library.ModelLibrary? Models { get; init; }
+
     private readonly SemaphoreSlim _wake = new(0, 1);
     private readonly SemaphoreSlim _pass = new(1, 1);
     private Wire.AnalysisConfiguration? _content;
@@ -110,6 +117,12 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
 
             Wire.AnalysisConfiguration sending = content.Clone();
             sending.Version = _version;
+            if (await HeldModelAsync(sending.Model, cancellation).ConfigureAwait(false) is { } running)
+            {
+                // Its file is not on the AI host yet: the model it runs stays named, and the library's sync pushes again once it is taken.
+                sending.Model = running;
+            }
+
             await PushAsync(sending, retry: true, limit: null, cancellation).ConfigureAwait(false);
         }
         finally
@@ -147,6 +160,37 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
             // Whatever the final push came to, the marker goes: no module has work.
             _marker.Update(false);
         }
+    }
+
+    /// <summary>
+    /// The model the AI host runs, when <paramref name="model"/> is one of the library's that it has not been sent yet (or has under another
+    /// file): naming it before its file is there makes the AI host refuse it. Null to name <paramref name="model"/>: no library, a model the
+    /// library does not send (the image's own), the AI host not reached or running none, or the file already there.
+    /// </summary>
+    private async Task<string?> HeldModelAsync(string model, CancellationToken cancellation)
+    {
+        if (Models is not { } library || library.ToSend().FirstOrDefault(item => item.Name == model) is not { } item)
+        {
+            return null;
+        }
+
+        Wire.AiStatusReply? status;
+        try
+        {
+            status = await _ai.StatusAsync(cancellation).ConfigureAwait(false);
+        }
+        catch (AiHostUnavailableException)
+        {
+            return null;
+        }
+
+        if (status is not { Model.Length: > 0 } || status.Model == model
+            || status.SentModels.Any(sent => sent.Name == model && sent.Sha256 == item.Sha256))
+        {
+            return null;
+        }
+
+        return status.Model;
     }
 
     private void NewVersion(Wire.AnalysisConfiguration content)

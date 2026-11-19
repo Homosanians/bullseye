@@ -70,6 +70,7 @@ public sealed class AnalysisRuntime : IDisposable
     private string _siteId = string.Empty;
     private string _requestedModel = string.Empty;
     private string _refusedModel = string.Empty;
+    private long _refusedGeneration;
     private long _trackNumbers;
     private long _followTokens;
     private int _analysisWidth;
@@ -661,8 +662,9 @@ public sealed class AnalysisRuntime : IDisposable
             }
         }
 
-        // A refused name is not tried again (each try ends every live track) until another name is pushed.
-        if (model == _refusedModel && _worker.Status.Model != model)
+        // A refused name is not tried again (each try ends every live track) until another name is pushed, or the registry is read
+        // again (a model sent or taken away): the file it lacked may have come.
+        if (model == _refusedModel && _refusedGeneration == _factory.Generation && _worker.Status.Model != model)
         {
             reply.RefusedModel = model;
             return;
@@ -673,6 +675,7 @@ public sealed class AnalysisRuntime : IDisposable
             return;
         }
 
+        long generation = _factory.Generation;
         Task<string?> switched = _worker.UseModelAsync(model, EndAllTracks);
         string? refusal;
         try
@@ -696,6 +699,7 @@ public sealed class AnalysisRuntime : IDisposable
         else
         {
             _refusedModel = model;
+            _refusedGeneration = generation;
             reply.RefusedModel = model;
         }
     }

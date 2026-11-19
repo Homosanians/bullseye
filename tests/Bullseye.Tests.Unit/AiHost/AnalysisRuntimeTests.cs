@@ -432,6 +432,24 @@ public class AnalysisRuntimeTests
     }
 
     [Fact]
+    public async Task A_model_refused_for_want_of_its_file_loads_when_the_configuration_comes_again_after_the_file()
+    {
+        await using var rig = new RuntimeRig(factory: new FakeDetectorFactory("blob-b"));
+        await rig.Runtime.ApplyAsync(RuntimeRig.Configuration(1, "blob-a", RuntimeRig.Camera("gate")));
+        Walk(rig, "gate", 0);
+        ApplyAnalysisReply refused = await rig.Runtime.ApplyAsync(RuntimeRig.Configuration(2, "blob-b", RuntimeRig.Camera("gate")));
+
+        // The control host sent the file (the registry is read again), then the same configuration again.
+        rig.Factory.Refused.Remove("blob-b");
+        rig.Factory.Generation++;
+        ApplyAnalysisReply again = await rig.Runtime.ApplyAsync(RuntimeRig.Configuration(2, "blob-b", RuntimeRig.Camera("gate")));
+
+        Assert.Equal("blob-b", refused.RefusedModel);
+        Assert.Equal(string.Empty, again.RefusedModel);
+        Assert.Equal("blob-b", rig.Runtime.GetStatus().Model);
+    }
+
+    [Fact]
     public async Task Too_small_detections_are_counted_per_camera_on_the_meter()
     {
         await using var rig = new RuntimeRig();
