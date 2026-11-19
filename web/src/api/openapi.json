@@ -26715,6 +26715,7 @@
           "inferenceMs",
           "notTakenByAiHost",
           "notLoadedByAiHost",
+          "refusedByAiHost",
           "usage",
           "choice"
         ],
@@ -26795,6 +26796,9 @@
             "type": "boolean"
           },
           "notLoadedByAiHost": {
+            "type": "boolean"
+          },
+          "refusedByAiHost": {
             "type": "boolean"
           },
           "usage": {

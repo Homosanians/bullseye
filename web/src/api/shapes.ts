@@ -1999,6 +1999,7 @@ export function isModelCard(value: unknown): value is ModelCard {
     isNullable(isNumber)(value.inferenceMs) &&
     isBoolean(value.notTakenByAiHost) &&
     isBoolean(value.notLoadedByAiHost) &&
+    isBoolean(value.refusedByAiHost) &&
     (value.usage === 'in_use' ||
       value.usage === 'fallback' ||
       value.usage === 'when_needed' ||

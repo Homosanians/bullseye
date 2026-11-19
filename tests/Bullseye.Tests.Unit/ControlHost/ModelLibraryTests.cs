@@ -548,6 +548,30 @@ public sealed class ModelLibraryTests : IDisposable
         ModelLibraryModel away = ModelsApi.Build(library, none, "beta", null, null);
         Assert.True(away.Models.Single(model => model.Name == "beta").InUse);
         Assert.False(away.Models.Single(model => model.Name == "beta").NotLoadedByAiHost);
+
+        // Refused while its file is still on its way: not refused for good, the page keeps reading every second.
+        Assert.False(beta.RefusedByAiHost);
+        AiStatusReply sentAndRefused = new() { Model = "base", ModelLoaded = true };
+        sentAndRefused.Models.Add(new ModelInfo { Name = "beta", Refused = "The model cannot be read." });
+        sentAndRefused.SentModels.Add(new SentModel { Name = "beta", Sha256 = Sha(BetaBytes) });
+        ModelCardModel forGood = ModelsApi.Build(library, none, "beta", sentAndRefused, null).Models.Single(model => model.Name == "beta");
+        Assert.True(forGood.NotLoadedByAiHost);
+        Assert.True(forGood.RefusedByAiHost);
+    }
+
+    [Fact]
+    public async Task A_first_model_the_ai_host_refused_is_not_in_use()
+    {
+        using ModelLibrary library = Library();
+        Assert.Equal(LibraryOutcome.Done, await library.InstallAsync("beta", new MemoryStream(BetaBytes), null, CancellationToken.None));
+
+        // Nothing ran before: the AI host names beta, has not loaded it, and refused it.
+        var status = new AiStatusReply { Model = "beta", ModelLoaded = false };
+        status.Models.Add(new ModelInfo { Name = "beta", Refused = "The model cannot be read." });
+        ModelLibraryModel built = ModelsApi.Build(library, new Dictionary<string, DownloadProgress>(), "beta", status, null);
+
+        Assert.DoesNotContain(built.Models, model => model.InUse);
+        Assert.True(built.Models.Single(model => model.Name == "beta").NotLoadedByAiHost);
     }
 
     [Fact]

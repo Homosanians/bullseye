@@ -2101,7 +2101,7 @@ function ChosenModelRows({ truthful }: { truthful: boolean }) {
       use: truthful ? 'in_use' : 'fallback',
       state: 'Built in',
       size: '9.94 MB',
-      action: null,
+      action: truthful ? <Button>Use this model</Button> : null,
     },
     {
       name: 'yolo26s',
@@ -2423,7 +2423,7 @@ function SettingsPattern() {
       <DoDont
         good={{
           example: <ChosenModelRows truthful />,
-          why: 'In use is the model the AI host runs (record truth): a chosen one it refused, or has not loaded yet, says Not loaded under its state, with no Use this model and no Remove.',
+          why: 'In use is the model the AI host runs (record truth): a chosen one it refused, or has not loaded yet, says Not loaded under its state, with no Use this model and no Remove; the model that runs offers Use this model to go back.',
         }}
         bad={{
           example: <ChosenModelRows truthful={false} />,

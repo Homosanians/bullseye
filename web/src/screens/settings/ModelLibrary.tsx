@@ -283,10 +283,12 @@ export function useModelLibrary() {
     );
   }, [api]);
   // A download, or a model chosen that the AI host has not loaded yet (a switch takes a moment): read
-  // every second, so In use moves as soon as the AI host runs it.
+  // every second, so In use moves as soon as the AI host runs it. One it refused for good waits no more.
   const waiting =
-    library?.models.some((model) => model.state === 'downloading' || model.notLoadedByAiHost) ===
-    true;
+    library?.models.some(
+      (model) =>
+        model.state === 'downloading' || (model.notLoadedByAiHost && !model.refusedByAiHost),
+    ) === true;
   useEffect(() => {
     refresh();
     const timer = setInterval(
@@ -334,6 +336,8 @@ interface ModelRowActions {
   onTest: (model: ModelCard) => void;
   /** The other models of a set whose first row already offers "Use this model": one button per set. */
   unchoosable: ReadonlySet<string>;
+  /** A detector is chosen that the AI host does not run: the one it runs offers "Use this model" to go back. */
+  chosenNotLoaded: boolean;
   /** True while the list stacks its rows: the version and output format are then in the details. */
   stacked: boolean;
   /** Runs one of a model's actions (`install`, `stop`, `remove`): busy until the library shows its outcome. */
@@ -445,7 +449,16 @@ function useModelActionState(
 function ModelActions({ model }: { model: ModelCard }) {
   const { t } = useTranslation('core');
   const api = useApi();
-  const { onUse, onTest, unchoosable, act, upload: send, busyOn, failureOf } = useRowActions();
+  const {
+    onUse,
+    onTest,
+    unchoosable,
+    chosenNotLoaded,
+    act,
+    upload: send,
+    busyOn,
+    failureOf,
+  } = useRowActions();
   const upload = useFilePicker('.onnx', (file) => {
     send(model, file);
   });
@@ -454,7 +467,8 @@ function ModelActions({ model }: { model: ModelCard }) {
   const detector = model.task === 'detect';
   const choosable = !unchoosable.has(model.name);
   const offersUse =
-    (model.offered && !model.inUse && !model.notLoadedByAiHost && detector) ||
+    // The chosen one never offers it; the one running does while another is chosen, to go back.
+    (model.offered && !model.notLoadedByAiHost && (!model.inUse || chosenNotLoaded) && detector) ||
     (!detector && model.choice !== null && choosable);
   const acts =
     model.state === 'not_installed' ||
@@ -1152,6 +1166,7 @@ export function ModelLibrarySection({
     onUse: ask,
     onTest: setAdding,
     unchoosable,
+    chosenNotLoaded: models.some((model) => model.notLoadedByAiHost),
     stacked,
     act: actions.act,
     upload: actions.upload,

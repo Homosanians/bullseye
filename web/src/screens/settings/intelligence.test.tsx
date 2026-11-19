@@ -502,6 +502,7 @@ const modelOf = (model: Partial<ModelCard> & Pick<ModelCard, 'name'>): ModelCard
   inferenceMs: null,
   notTakenByAiHost: false,
   notLoadedByAiHost: false,
+  refusedByAiHost: false,
   usage: 'not_used',
   choice: null,
   ...model,
@@ -586,6 +587,25 @@ test('a model the AI host did not keep says so in its row', async () => {
     libraryOf(modelOf({ name: 'yolo26n', state: 'built_in', inUse: true, notTakenByAiHost: true })),
   );
   expect(await modelRow('yolo26n')).toHaveTextContent('Not loaded');
+});
+
+test('while a chosen model is not loaded, the model that runs offers Use this model to go back', async () => {
+  renderPage(
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    libraryOf(
+      modelOf({ name: 'yolo26n', state: 'built_in', inUse: true }),
+      modelOf({ name: 'yolo26s', notLoadedByAiHost: true, refusedByAiHost: true }),
+    ),
+  );
+  const running = await modelRow('yolo26n');
+  expect(running).toHaveTextContent('In use');
+  expect(within(running).getByRole('button', { name: /use this model/i })).toBeEnabled();
+  expect(
+    within(await modelRow('yolo26s')).queryByRole('button', { name: /use this model/i }),
+  ).toBeNull();
 });
 
 test('a chosen model the AI host does not run says Not loaded, and the one it runs stays In use', async () => {
