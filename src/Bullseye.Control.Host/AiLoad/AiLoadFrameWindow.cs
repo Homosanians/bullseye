@@ -12,10 +12,15 @@ public sealed class AiLoadFrameWindow
 {
     /// <summary>
     /// The detector's series: per-frame milliseconds, but for the two about jobs (mean jobs computing as a frame started, percent of frames with
-    /// any). <c>frame_cpu</c> and <c>frame_wait</c> are the inference thread's only, not those of any helper threads of a model.
+    /// any) and the three of the shadow confirm rule (tracks it would have confirmed sooner and those it would have added, all cameras, as
+    /// counts over the stretch; and the mean ms sooner). <c>frame_cpu</c> and <c>frame_wait</c> are the inference thread's only, not those of
+    /// any helper threads of a model.
     /// </summary>
     public static readonly IReadOnlyList<string> DetectorMetrics =
-        ["p50", "p95", "p99", "frame_mean", "frame_cpu", "frame_wait", "frame_wait_p95", "gap_p95", "jobs_at_frame", "frames_with_jobs"];
+    [
+        "p50", "p95", "p99", "frame_mean", "frame_cpu", "frame_wait", "frame_wait_p95", "gap_p95", "jobs_at_frame", "frames_with_jobs",
+        "shadow_early", "shadow_early_ms", "shadow_rescued",
+    ];
 
     /// <summary>A module's series: the milliseconds of one run of its models.</summary>
     public static readonly IReadOnlyList<string> ModuleMetrics = ["run_p50", "run_p95"];
@@ -27,6 +32,12 @@ public sealed class AiLoadFrameWindow
     private readonly Dictionary<string, Part> _runs = new(StringComparer.Ordinal);
     private readonly long[] _jobs = new long[4];
     private long _jobsSum;
+
+    // The shadow confirm rule's counts over the stretch, all cameras; whether any camera's were counted (else its series are absent, not 0).
+    private bool _shadowCounted;
+    private long _shadowEarly;
+    private long _shadowEarlyMs;
+    private long _shadowRescued;
 
     // Scratch for one difference, so a sample allocates no more of these.
     private readonly long[] _now = new long[TimeHistogram.Buckets];
@@ -43,6 +54,8 @@ public sealed class AiLoadFrameWindow
         _runs.Clear();
         Array.Clear(_jobs);
         _jobsSum = 0;
+        _shadowCounted = false;
+        _shadowEarly = _shadowEarlyMs = _shadowRescued = 0;
     }
 
     /// <summary>What the detector's totals grew by since <paramref name="before"/> (null: there was no count yet, so all of it is new).</summary>
@@ -71,6 +84,15 @@ public sealed class AiLoadFrameWindow
         long sum = Grow(now, before);
         Add(_gaps, sum);
         return (Rounded(TimeHistogram.PercentileMs(_grown, 0.5)), Rounded(TimeHistogram.PercentileMs(_grown, 0.95)), Rounded(TimeHistogram.MaxMs(_grown)));
+    }
+
+    /// <summary>What a camera's shadow confirm counts grew by over the stretch: tracks confirmed sooner, the ms sooner added up, and tracks added.</summary>
+    public void AddCameraShadow(long early, long earlyMs, long rescued)
+    {
+        _shadowCounted = true;
+        _shadowEarly += early;
+        _shadowEarlyMs += earlyMs;
+        _shadowRescued += rescued;
     }
 
     /// <summary>What a module's model runs grew by.</summary>
@@ -115,6 +137,10 @@ public sealed class AiLoadFrameWindow
         }
 
         _jobsSum += other._jobsSum;
+        _shadowCounted |= other._shadowCounted;
+        _shadowEarly += other._shadowEarly;
+        _shadowEarlyMs += other._shadowEarlyMs;
+        _shadowRescued += other._shadowRescued;
     }
 
     /// <summary>The median and the 95th percentile of the frames' wall time.</summary>
@@ -136,6 +162,9 @@ public sealed class AiLoadFrameWindow
         long frames = _jobs.Sum();
         values[$"{d}.jobs_at_frame"] = frames > 0 ? Math.Round((double)_jobsSum / frames, 3) : null;
         values[$"{d}.frames_with_jobs"] = frames > 0 ? Math.Round(100.0 * (frames - _jobs[0]) / frames, 3) : null;
+        values[$"{d}.shadow_early"] = _shadowCounted ? _shadowEarly : null;
+        values[$"{d}.shadow_early_ms"] = _shadowEarly > 0 ? Math.Round((double)_shadowEarlyMs / _shadowEarly, 3) : null;
+        values[$"{d}.shadow_rescued"] = _shadowCounted ? _shadowRescued : null;
         foreach ((string module, Part part) in _runs)
         {
             values[$"{module}.run_p50"] = Rounded(part.Percentile(0.5));

@@ -22468,7 +22468,10 @@
           "frameGapMsP50",
           "frameGapMsP95",
           "frameGapMsMax",
-          "lookbackFramesPerWake"
+          "lookbackFramesPerWake",
+          "shadowEarlyPerMinute",
+          "shadowEarlyMs",
+          "shadowRescuedPerMinute"
         ],
         "type": "object",
         "properties": {
@@ -22533,6 +22536,33 @@
             "format": "double"
           },
           "lookbackFramesPerWake": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "shadowEarlyPerMinute": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "shadowEarlyMs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "shadowRescuedPerMinute": {
             "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
             "type": [
               "null",

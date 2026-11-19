@@ -6,7 +6,9 @@ namespace Bullseye.Control.Host.AiLoad;
 /// <summary>
 /// One camera's share of the detector's work now: frames analysed a second, frames skipped a minute because the detector was busy or the rate cap
 /// was not due; since the last sample, the gaps between its analysed frames while awake (the longest known to its histogram bucket), and the
-/// lookback frames sent for each motion wake. Null: nothing of that kind in the window.
+/// lookback frames sent for each motion wake. The shadow confirm rule (confirm at hit 2 at min_score + 0.1, counted, never applied): tracks a
+/// minute it would have confirmed sooner, by how many ms on average, and tracks a minute it would have added. Null: nothing of that kind in the
+/// window.
 /// </summary>
 public sealed record AiLoadCameraNow(
     string Id,
@@ -16,7 +18,10 @@ public sealed record AiLoadCameraNow(
     double? FrameGapMsP50 = null,
     double? FrameGapMsP95 = null,
     double? FrameGapMsMax = null,
-    double? LookbackFramesPerWake = null);
+    double? LookbackFramesPerWake = null,
+    double? ShadowEarlyPerMinute = null,
+    double? ShadowEarlyMs = null,
+    double? ShadowRescuedPerMinute = null);
 
 /// <summary>One of a module's own figures now: a gauge's value, or a counter's rate a second; null until it reports one.</summary>
 public sealed record AiLoadFigureNow(string Id, string Label, string Unit, string Kind, double? Value);
@@ -161,7 +166,20 @@ public sealed class AiLoadBuilder
                 (double? gapP50, double? gapP95, double? gapMax) = before is null ? (null, null, null) : LastWindow.AddCameraGaps(camera.FrameGap, before.FrameGap);
                 double wakes = Grew(camera.MotionWakesTotal, before?.MotionWakesTotal);
                 double? perWake = wakes > 0 ? Round(Grew(camera.LookbackFramesTotal, before?.LookbackFramesTotal) / wakes) : null;
-                cameras.Add(new AiLoadCameraNow(camera.CameraId, Round(dAnalysed / s), Round(dBusy / s * 60), Round(dCapped / s * 60), gapP50, gapP95, gapMax, perWake));
+                double? early = null, earlyMs = null, rescued = null;
+                if (before is not null)
+                {
+                    double dEarly = Grew(camera.ShadowEarlyTotal, before.ShadowEarlyTotal);
+                    double dEarlyMs = Grew(camera.ShadowEarlyMsTotal, before.ShadowEarlyMsTotal);
+                    double dRescued = Grew(camera.ShadowRescuedTotal, before.ShadowRescuedTotal);
+                    LastWindow.AddCameraShadow((long)dEarly, (long)dEarlyMs, (long)dRescued);
+                    early = Round(dEarly / s * 60);
+                    earlyMs = dEarly > 0 ? Round(dEarlyMs / dEarly) : null;
+                    rescued = Round(dRescued / s * 60);
+                }
+
+                cameras.Add(new AiLoadCameraNow(camera.CameraId, Round(dAnalysed / s), Round(dBusy / s * 60), Round(dCapped / s * 60), gapP50, gapP95, gapMax, perWake,
+                    early, earlyMs, rescued));
             }
             else
             {

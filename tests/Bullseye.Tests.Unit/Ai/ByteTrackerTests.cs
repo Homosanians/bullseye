@@ -485,4 +485,152 @@ public sealed class ByteTrackerTests
             Assert.Equal(i == 4, tracker.Took(i));
         }
     }
+
+    private static ByteTracker ShadowTracker(ShadowConfirmCounts? shadow, float minScore = 0.5f)
+    {
+        long number = 0;
+        return new ByteTracker(ByteTracker.Options.FromMinScore(minScore), () => ++number, shadow);
+    }
+
+    [Fact]
+    public void The_shadow_counts_a_track_it_would_confirm_at_hit_two_and_how_much_sooner()
+    {
+        // min_score 0.5: the shadow line is 0.6. The second hit scores 0.9, so the shadow confirms 200 ms before the third hit does.
+        var shadow = new ShadowConfirmCounts();
+        ByteTracker tracker = ShadowTracker(shadow);
+        var confirmedAt = new List<int>();
+        for (int step = 0; step < 5; step++)
+        {
+            if (tracker.Step(T(0.2 * step), [Person(0.3f)]).Any(u => u.Phase == TrackPhase.Confirmed))
+            {
+                confirmedAt.Add(step);
+            }
+        }
+
+        Assert.Equal([2], confirmedAt);
+        Assert.Equal(1, shadow.Early);
+        Assert.Equal(200, shadow.EarlyMsTotal);
+        Assert.Equal(0, shadow.Rescued);
+    }
+
+    [Fact]
+    public void The_shadow_counts_a_track_it_would_confirm_that_died_tentative_as_rescued()
+    {
+        var shadow = new ShadowConfirmCounts();
+        ByteTracker tracker = ShadowTracker(shadow);
+
+        Assert.Empty(tracker.Step(T(0), [Person(0.3f)]));
+        Assert.Empty(tracker.Step(T(0.2), [Person(0.3f, score: 0.8f)]));
+        Assert.Empty(tracker.Step(T(0.4), []));
+        Assert.Empty(tracker.Step(T(0.6), []));
+
+        Assert.Equal(0, shadow.Early);
+        Assert.Equal(1, shadow.Rescued);
+    }
+
+    [Fact]
+    public void The_shadow_counts_a_tentative_track_ended_by_end_all_as_rescued()
+    {
+        var shadow = new ShadowConfirmCounts();
+        ByteTracker tracker = ShadowTracker(shadow);
+        tracker.Step(T(0), [Person(0.3f)]);
+        tracker.Step(T(0.2), [Person(0.3f)]);
+
+        Assert.Empty(tracker.EndAll(T(0.3)));
+        Assert.Equal(1, shadow.Rescued);
+    }
+
+    [Fact]
+    public void A_second_hit_under_min_score_plus_a_tenth_is_not_counted()
+    {
+        // 0.55 is over min_score 0.5 (the track goes on) but under the shadow line 0.6.
+        var shadow = new ShadowConfirmCounts();
+        ByteTracker confirmed = ShadowTracker(shadow);
+        confirmed.Step(T(0), [Person(0.3f)]);
+        confirmed.Step(T(0.2), [Person(0.3f, score: 0.55f)]);
+        Assert.Contains(confirmed.Step(T(0.4), [Person(0.3f)]), u => u.Phase == TrackPhase.Confirmed);
+
+        ByteTracker died = ShadowTracker(shadow);
+        died.Step(T(0), [Person(0.3f)]);
+        died.Step(T(0.2), [Person(0.3f, score: 0.55f)]);
+        died.Step(T(0.4), []);
+
+        Assert.Equal(0, shadow.Early);
+        Assert.Equal(0, shadow.Rescued);
+    }
+
+    [Fact]
+    public void The_shadow_counts_nothing_when_the_tracker_already_confirms_at_hit_two()
+    {
+        var shadow = new ShadowConfirmCounts();
+        long number = 0;
+        var tracker = new ByteTracker(new ByteTracker.Options(High: 0.5f, NewTrack: 0.6f, ConfirmHits: 2), () => ++number, shadow);
+        tracker.Step(T(0), [Person(0.3f)]);
+        tracker.Step(T(0.2), [Person(0.3f)]);
+        tracker.Step(T(0.4), [Person(0.7f)]);
+        tracker.Step(T(0.6), [Person(0.7f)]);
+        tracker.EndAll(T(0.8));
+
+        Assert.Equal(0, shadow.Early);
+        Assert.Equal(0, shadow.Rescued);
+    }
+
+    [Fact]
+    public void The_shadow_never_changes_what_the_tracker_decides()
+    {
+        // A busy scene: people and cars coming and going, scores on both sides of every line, frames missed and steps unevenly spaced. The
+        // tracker with the shadow and the one without must give the same changes, track numbers and outcomes at every step.
+        var random = new Random(355);
+        var shadow = new ShadowConfirmCounts();
+        ByteTracker with = ShadowTracker(shadow);
+        ByteTracker without = ShadowTracker(null);
+        var objects = new List<(float X, float Y, float Vx, bool Car)>();
+        double at = 0;
+        for (int step = 0; step < 600; step++)
+        {
+            at += random.Next(2) == 0 ? 0.2 : 0.5 + random.NextDouble();
+            if (objects.Count < 5 && random.NextDouble() < 0.15)
+            {
+                objects.Add(((float)random.NextDouble() * 0.8f + 0.1f, (float)random.NextDouble() * 0.6f + 0.2f, (float)(random.NextDouble() - 0.5) * 0.04f, random.Next(3) == 0));
+            }
+
+            var detections = new List<Detection>();
+            for (int i = objects.Count - 1; i >= 0; i--)
+            {
+                (float x, float y, float vx, bool car) = objects[i];
+                x += vx;
+                if (x < 0.05f || x > 0.95f || random.NextDouble() < 0.02)
+                {
+                    objects.RemoveAt(i);
+                    continue;
+                }
+
+                objects[i] = (x, y, vx, car);
+                if (random.NextDouble() < 0.25)
+                {
+                    continue;
+                }
+
+                float score = (float)(0.15 + random.NextDouble() * 0.8);
+                detections.Add(car ? Car(x, score) : Person(x, score, y));
+            }
+
+            if (random.NextDouble() < 0.1)
+            {
+                detections.Add(Person((float)random.NextDouble() * 0.8f + 0.1f, (float)(0.3 + random.NextDouble() * 0.6)));
+            }
+
+            Assert.Equal(without.Step(T(at), detections), with.Step(T(at), detections));
+            for (int i = 0; i < detections.Count; i++)
+            {
+                Assert.Equal(without.Outcome(i), with.Outcome(i));
+                Assert.Equal(without.TrackOf(i), with.TrackOf(i));
+                Assert.Equal(without.Took(i), with.Took(i));
+            }
+        }
+
+        Assert.Equal(without.EndAll(T(at + 1)), with.EndAll(T(at + 1)));
+        Assert.True(shadow.Early > 0, "the scene confirms some tracks the shadow saw first");
+        Assert.True(shadow.Rescued > 0, "the scene loses some tentative tracks the shadow would have kept");
+    }
 }

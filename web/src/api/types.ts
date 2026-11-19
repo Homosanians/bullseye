@@ -3518,6 +3518,10 @@ export interface AiLoadCamera {
   frameGapMsP95: number | null;
   frameGapMsMax: number | null;
   lookbackFramesPerWake: number | null;
+  /** Shadow of confirming a track at hit 2 (min_score + 0.1), counted, never applied: tracks a minute confirmed sooner, mean ms sooner, tracks a minute added. */
+  shadowEarlyPerMinute: number | null;
+  shadowEarlyMs: number | null;
+  shadowRescuedPerMinute: number | null;
 }
 
 /** One of a module's own figures, declared in its manifest. `label` is a key of the module's text catalog (namespace: the module id). */
