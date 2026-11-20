@@ -22,7 +22,7 @@ export function CameraSwipe({
   ids: string[];
   current: string;
   enabled: boolean;
-  onSwitch: (id: string) => void;
+  onSwitch: (id: string) => boolean;
 }) {
   const root = useRef<HTMLSpanElement>(null);
   const picture = useRef<HTMLElement | null>(null);
@@ -93,9 +93,29 @@ export function CameraDots({
   visible: boolean;
 }) {
   const { t } = useTranslation();
-  if (count < 2 || index < 0) return null;
   const position = t('cameraDots.position', { index: index + 1, count });
-  if (count > MAX_CAMERA_DOTS) return <span className="sr-only">{position}</span>;
+  const spoken = count > MAX_CAMERA_DOTS && index >= 0;
+  // A new camera mounts these dots anew: the live region comes empty and its words a moment
+  // after, so that a screen reader hears them as a change.
+  const [said, setSaid] = useState('');
+  useEffect(() => {
+    if (!spoken) return;
+    const timer = setTimeout(() => {
+      setSaid(position);
+    }, 0);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [spoken, position]);
+  if (count < 2 || index < 0) return null;
+  // Past nine, said as the camera changes (a polite live region), never drawn.
+  if (spoken) {
+    return (
+      <span className="sr-only" role="status" aria-live="polite">
+        {said}
+      </span>
+    );
+  }
   return (
     <ol className={styles.cameraDots} aria-label={position} data-shown={visible ? '' : undefined}>
       {Array.from({ length: count }, (_, at) => (

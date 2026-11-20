@@ -123,6 +123,10 @@ export function useStageZoom(
     let lastMove: { at: number; point: Point } | null = null;
     let toggledAt = 0;
     let dragged = false;
+    /** Where the one finger went down: at 1× a drag past the slop (a swipe, a scroll) is no tap. */
+    let downAt: Point | null = null;
+    /** The finger travelled past the slop: its lift is no half of a double tap (the click stays). */
+    let travelled = false;
 
     const two = (): [Point, Point] | null => {
       const [a, b] = [...pointers.values()];
@@ -143,6 +147,7 @@ export function useStageZoom(
       gesture = isZoomed(store.get())
         ? { kind: 'pan', id, last: at, start: at, moved: false }
         : { kind: 'none' };
+      downAt = at;
     };
 
     /** A double-click or double-tap: the camera is centred there when PTZ asks for it, else the picture zooms. */
@@ -175,6 +180,7 @@ export function useStageZoom(
         dragged = true;
       } else {
         dragged = false;
+        travelled = false;
         startPan(event.pointerId, at);
       }
     };
@@ -195,6 +201,14 @@ export function useStageZoom(
           );
         }
         return;
+      }
+      if (
+        !travelled &&
+        downAt !== null &&
+        pointers.size === 1 &&
+        Math.hypot(at.x - downAt.x, at.y - downAt.y) >= DRAG_SLOP
+      ) {
+        travelled = true;
       }
       if (gesture.kind === 'pan' && gesture.id === event.pointerId) {
         if (!gesture.moved) {
@@ -223,7 +237,8 @@ export function useStageZoom(
         event.type === 'pointerup' &&
         event.pointerType !== 'mouse' &&
         pointers.size === 0 &&
-        !dragged;
+        !dragged &&
+        !travelled;
       if (pointers.size === 1) {
         // One finger of a pinch is left: it pans on from where it is.
         const [id, rest] = [...pointers.entries()][0] ?? [0, at];

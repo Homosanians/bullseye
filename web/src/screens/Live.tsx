@@ -1852,7 +1852,9 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                                       }
                                       onSwitch={(id) => {
                                         const next = devices.find((one) => one.id === id);
-                                        if (next) pickThumbnail(next);
+                                        if (!next) return false;
+                                        pickThumbnail(next);
+                                        return true;
                                       }}
                                     />
                                   ) : undefined,

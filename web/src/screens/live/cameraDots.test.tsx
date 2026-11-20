@@ -17,9 +17,12 @@ test('hidden dots stay in place, unshown', () => {
   expect(screen.getByRole('list')).not.toHaveAttribute('data-shown');
 });
 
-test('past nine cameras no dots are drawn and the position is spoken', () => {
+test('past nine cameras no dots are drawn and the position is spoken', async () => {
   render(<CameraDots count={12} index={2} visible />);
   expect(screen.queryByRole('list')).toBeNull();
   expect(screen.queryAllByRole('listitem')).toHaveLength(0);
-  expect(screen.getByText('Camera 3 of 12')).toHaveClass('sr-only');
+  const status = screen.getByRole('status');
+  expect(status).toHaveAttribute('aria-live', 'polite');
+  expect(status).toHaveClass('sr-only');
+  expect(await screen.findByText('Camera 3 of 12')).toBe(status);
 });

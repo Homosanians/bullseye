@@ -65,11 +65,18 @@ type Drag = { id: number; x: number; y: number; dx: number; dy: number; axis: 'o
  * The swipe between cameras on the picture of a phone held upright. The
  * picture follows the finger (`offset`, px) and on release goes out to the side over
  * `--motion-switch-fade` before `onSwitch`, or springs back; under reduced motion it cuts. A zoomed
- * picture (its pan owns the drag), PTZ click to move, a pinch and a mostly vertical drag never swipe.
+ * picture (its pan owns the drag), PTZ click to move or a pick, a pinch and a mostly vertical drag
+ * never swipe.
  */
 export function useCameraSwipe(
   el: RefObject<HTMLElement | null>,
-  opts: { ids: string[]; current: string; enabled: boolean; onSwitch: (id: string) => void },
+  opts: {
+    ids: string[];
+    current: string;
+    enabled: boolean;
+    /** Shows that camera; false when it could not (it is gone from the list). */
+    onSwitch: (id: string) => boolean;
+  },
 ): { offset: number; settling: boolean } {
   const { ids, current, enabled, onSwitch } = opts;
   const [offset, setOffset] = useState(0);
@@ -93,6 +100,21 @@ export function useCameraSwipe(
       setOffset(0);
     };
 
+    /** Back in its place: sliding there, or at once under reduced motion. */
+    const springBack = () => {
+      if (reducedMotion()) {
+        setSettling(false);
+        setOffset(0);
+        return;
+      }
+      setSettling(true);
+      setOffset(0);
+      timer = setTimeout(() => {
+        timer = undefined;
+        setSettling(false);
+      }, settleMs());
+    };
+
     const onDown = (event: PointerEvent) => {
       // The first finger down: nothing left from a touch whose lift was never heard.
       if (event.isPrimary) pointers.clear();
@@ -104,7 +126,11 @@ export function useCameraSwipe(
       }
       if (event.pointerType === 'mouse' && event.button !== 0) return;
       if (timer !== undefined) return;
-      if (region.hasAttribute('data-zoomed') || region.hasAttribute('data-click-to-move')) return;
+      if (
+        ['data-zoomed', 'data-click-to-move', 'data-picking'].some((at) => region.hasAttribute(at))
+      ) {
+        return;
+      }
       if (onControl(event.target, region)) return;
       drag = {
         id: event.pointerId,
@@ -148,29 +174,20 @@ export function useCameraSwipe(
       const width = region.clientWidth;
       const step = event.type === 'pointerup' ? swipeTarget(dx, dy, width, index, order.length) : 0;
       const next = step === 0 ? undefined : order[index + step];
-      const reduced = reducedMotion();
       if (next === undefined) {
-        if (reduced) {
-          setOffset(0);
-          return;
-        }
-        setSettling(true);
-        setOffset(0);
-        timer = setTimeout(() => {
-          timer = undefined;
-          setSettling(false);
-        }, settleMs());
+        springBack();
         return;
       }
-      if (reduced) {
-        latest.current.onSwitch(next);
+      if (reducedMotion()) {
+        if (!latest.current.onSwitch(next)) setOffset(0);
         return;
       }
       setSettling(true);
       setOffset(-step * width);
       timer = setTimeout(() => {
         timer = undefined;
-        latest.current.onSwitch(next);
+        // The camera went from the list while the picture slid out: it comes back.
+        if (!latest.current.onSwitch(next)) springBack();
       }, settleMs());
     };
 

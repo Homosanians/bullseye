@@ -1461,6 +1461,8 @@ export function LiveTile({
             : undefined
         }
         data-click-to-move={ptz.clickToMove ? '' : undefined}
+        // PTZ's Pick a target, or calibration's pick: a touch of the picture picks, never swipes.
+        data-picking={ptz.followMode || calibration.picking ? '' : undefined}
         // A pan takes the pointer from the button, which then never sees it lift: the press ends here.
         onPointerUp={endPress}
         onPointerCancel={endPress}
