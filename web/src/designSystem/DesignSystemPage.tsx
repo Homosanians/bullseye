@@ -124,6 +124,7 @@ import { UserFeaturesSpecimen } from './UserFeaturesSpecimen';
 import { InfoBesideSpecimen } from './InfoBesideSpecimen';
 import { LiveGridFillSpecimen } from './LiveGridFillSpecimen';
 import { LiveStepSpecimen } from './LiveStepSpecimen';
+import { CameraSwipeSpecimen } from './CameraSwipeSpecimen';
 import { StreamFallbackSpecimen } from './StreamFallbackSpecimen';
 import { TrickPlaySpecimen } from './TrickPlaySpecimen';
 import { Tier2Specimen } from './Tier2Specimen';
@@ -436,6 +437,7 @@ const NAV: readonly { group: string; items: readonly [string, string][] }[] = [
       ['analysis-replay-panel', 'Analysis replay panel'],
       ['stream-fallback', 'Stream fallback'],
       ['live-step-back', 'Step back from live'],
+      ['camera-swipe', 'Swipe between cameras'],
       ['live-grid-tiles', 'Live grid tiles'],
       ['case-clips', "A case's clips"],
       ['info-beside', 'An (i) beside what it explains'],
@@ -787,6 +789,7 @@ export function DesignSystemPage() {
         <StreamFallbackPattern />
         <FollowPattern />
         <LiveStepPattern />
+        <CameraSwipePattern />
         <LiveGridFillPattern />
         <CaseClipsPattern />
         <UserFeaturesPattern />
@@ -3227,6 +3230,18 @@ function LiveStepPattern() {
       rule="The wide live bar of the one-camera view has Playback's back step button right after play/pause. A click plays the recording that far back (10 s at first); resting on it, holding it or Up opens the steps, 1 s to 10 min, without the frame (a remembered frame step is 10 s live). The step is Playback's own, its memory shared. The left arrow steps back the same way, Shift and the left arrow a minute; the right arrow does nothing live, and the wide bar has no forward step. The phone's one row keeps its own step back and dimmed forward step."
     >
       <LiveStepSpecimen />
+    </Block>
+  );
+}
+
+function CameraSwipePattern() {
+  return (
+    <Block
+      id="camera-swipe"
+      title="Swipe between cameras"
+      rule="On a phone held upright one camera's picture swipes to the next camera, live and in Playback (option A). A drag left goes to the next camera in the grid's order, right to the previous; it stops at the first and the last with a rubber-band, never wrapping, as Photos does. Only a drag past a quarter of the width and within 30 degrees of horizontal switches; a steeper one is the page scrolling. The picture follows the finger and slides out over --motion-switch-fade, cut under reduced motion. Zoomed in, in full screen, with one camera, or while a panel or calibration is open, a drag is not a swipe. Playback keeps its moment, live stays live. Dots at the picture's foot show where the camera is for 1.5 s after a switch or a drag; past nine cameras only a screen reader hears the position."
+    >
+      <CameraSwipeSpecimen />
     </Block>
   );
 }

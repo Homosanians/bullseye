@@ -254,6 +254,8 @@ export interface TileStage {
   zones?: ZoneStage;
   /** An analysis replay's overlay (`ReplayPicture`), laid over the picture's drawn frame while its panel is open. */
   replay?: ReactNode;
+  /** The phone's swipe between cameras and its dots (`CameraSwipe` in Live), at the picture's foot. */
+  swipe?: ReactNode;
 }
 
 /** What a tile can be doing: the stream's states, or not playing because of where the tile is. */
@@ -1591,6 +1593,7 @@ export function LiveTile({
         </ReplayStageHost>
       )}
       {(staged || zoomable) && <ZoomMinimap store={zoomStore} compact={!staged} />}
+      {staged && stage.swipe}
       {zoomable && !staged && (
         <ZoomBadge
           store={zoomStore}
