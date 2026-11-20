@@ -367,11 +367,7 @@ export function StageControls({
                 {ptzBar}
                 {why !== undefined && (
                   // The switch's description says it to a screen reader: once, not twice.
-                  <span
-                    className={styles.qualityWhy}
-                    aria-hidden="true"
-                    data-testid="quality-why"
-                  >
+                  <span className={styles.qualityWhy} aria-hidden="true" data-testid="quality-why">
                     {why}
                   </span>
                 )}
