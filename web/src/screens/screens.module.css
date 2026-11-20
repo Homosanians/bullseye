@@ -2234,7 +2234,8 @@ a.cardStorage:hover {
   position: absolute;
   z-index: 2;
   right: var(--space-2);
-  bottom: calc(var(--stage-bar) + var(--space-2));
+  /* Above what stands over the picture right above a phone's row (StageRow), while it is there. */
+  bottom: calc(var(--stage-bar) + var(--stage-over, 0px) + var(--space-2));
   border: var(--border-width) solid var(--color-text-on-inverse);
   background: var(--color-thumb-overlay);
   touch-action: none;
@@ -3793,7 +3794,8 @@ a.cardStorage:hover {
   overflow-y: hidden;
   overscroll-behavior-x: contain;
   scroll-snap-type: x proximity;
-  scroll-padding-inline: var(--space-1);
+  /* A control reached by the keyboard stops clear of the fade at the right edge. */
+  scroll-padding-inline: var(--space-1) var(--size-touch);
   scrollbar-width: none;
 }
 
@@ -3832,7 +3834,8 @@ a.cardStorage:hover {
   right: 0;
   bottom: 0;
   width: var(--size-touch);
-  background: linear-gradient(to right, transparent, var(--bar-bg));
+  /* Into the bar's own fill: the opaque bar, or full screen's see-through one. */
+  background: linear-gradient(to right, transparent, var(--bar-fill, var(--bar-bg)));
   opacity: 0;
   pointer-events: none;
 }
@@ -5329,7 +5332,9 @@ a.cardStorage:hover {
 
 .tileStaged[data-full] .stageBar,
 .tileStaged[data-full] .stageCaption {
-  background: color-mix(in srgb, var(--color-surface-inverse) 72%, transparent);
+  /* The bar's fill, which the fade at a phone row's right edge goes into too (StageRow). */
+  --bar-fill: color-mix(in srgb, var(--color-surface-inverse) 72%, transparent);
+  background: var(--bar-fill);
   transition: opacity var(--motion-base) var(--ease-standard);
 }
 

@@ -82,7 +82,7 @@ test('phone bar scrolls sideways, with the event filter slot last in the row', (
   const { container } = render(<Bar quality={QUALITY} />);
   const bar = screen.getByRole('toolbar', { name: 'Controls of Gate' });
   expect(bar).toHaveAttribute('data-scroll');
-  const row = bar.firstElementChild;
+  const row = bar.querySelector(':scope > [data-row]');
   expect(row).not.toBeNull();
   // The scroller's event filter goes in the last place of the row, not in a tray.
   expect(row?.lastElementChild?.tagName).toBe('SPAN');
@@ -100,13 +100,13 @@ test('fallback marks LQ/HQ', () => {
   const line = screen.getByTestId('quality-why');
   expect(line).toHaveTextContent(REASON);
   expect(line).toHaveAttribute('aria-hidden', 'true');
-  expect(bar.firstElementChild?.contains(line)).toBe(false);
+  expect(bar.querySelector(':scope > [data-row]')?.contains(line)).toBe(false);
 });
 
 test('PTZ toggle in the row opens PTZ', () => {
   render(<Bar ptz />);
   const bar = screen.getByRole('toolbar', { name: 'Controls of Gate' });
-  const row = bar.firstElementChild as HTMLElement;
+  const row = bar.querySelector<HTMLElement>(':scope > [data-row]') as HTMLElement;
   const toggle = within(row).getByRole('button', { name: 'PTZ' });
   expect(toggle).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Click to move' })).toBeNull();
@@ -125,7 +125,9 @@ test('PTZ is the first control after full screen', () => {
     Reflect.deleteProperty(document, 'fullscreenEnabled');
   });
   render(<Bar ptz quality={QUALITY} />);
-  const row = screen.getByRole('toolbar', { name: 'Controls of Gate' }).firstElementChild;
+  const row = screen
+    .getByRole('toolbar', { name: 'Controls of Gate' })
+    .querySelector(':scope > [data-row]');
   const names = Array.from(row?.querySelectorAll('button[aria-label]') ?? []).map((button) =>
     button.getAttribute('aria-label'),
   );

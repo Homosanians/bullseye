@@ -178,7 +178,7 @@ for (const size of SIZES) {
       await expect(controls).toHaveAttribute('data-scroll', '');
       await expect(controls.getByRole('button', { name: /More controls/ })).toHaveCount(0);
       const order = await controls.evaluate((toolbar) =>
-        [...(toolbar.firstElementChild?.children ?? [])]
+        [...(toolbar.querySelector(':scope > [data-row]')?.children ?? [])]
           .filter(
             (child) =>
               (child as HTMLElement).offsetParent !== null && !child.className.includes('sr-only'),
@@ -279,9 +279,11 @@ for (const size of SIZES) {
       await expect(speed).toBeVisible();
       await expect(speed).toHaveText('1×');
 
+      // The controls of the row (it scrolls sideways): each a 44 px target, all on one line, and
+      // the bar itself inside the screen.
       const rowOf = () =>
         controls.evaluate((toolbar) =>
-          [...toolbar.children]
+          [...(toolbar.querySelector(':scope > [data-row]')?.children ?? [])]
             .filter(
               (child) =>
                 (child as HTMLElement).offsetParent !== null &&
@@ -291,14 +293,14 @@ for (const size of SIZES) {
             .map((rect) => ({
               middle: Math.round(rect.top + rect.height / 2),
               height: rect.height,
-              right: rect.right,
             })),
         );
-      for (const each of await rowOf()) {
-        expect(each.height).toBeGreaterThanOrEqual(44);
-        expect(each.right).toBeLessThanOrEqual(size.width);
-      }
-      expect(new Set((await rowOf()).map((each) => each.middle)).size).toBe(1);
+      const controlsOfRow = await rowOf();
+      expect(controlsOfRow.length).toBeGreaterThan(6);
+      for (const each of controlsOfRow) expect(each.height).toBeGreaterThanOrEqual(44);
+      expect(new Set(controlsOfRow.map((each) => each.middle)).size).toBe(1);
+      const barBox = await controls.boundingBox();
+      expect((barBox?.x ?? 0) + (barBox?.width ?? 0)).toBeLessThanOrEqual(size.width);
 
       // A tap opens the menu (it does not toggle a speed), with the phone's four speeds only.
       await speed.tap();
@@ -355,7 +357,7 @@ for (const size of SIZES) {
       await expect(controls.getByRole('button', { name: 'Turn sound on' })).toBeVisible();
       // The row is the toolbar's first child, and scrolls sideways inside the screen's width.
       const order = await controls.evaluate((toolbar) =>
-        [...(toolbar.firstElementChild?.children ?? [])]
+        [...(toolbar.querySelector(':scope > [data-row]')?.children ?? [])]
           .filter(
             (child) =>
               (child as HTMLElement).offsetParent !== null && !child.className.includes('sr-only'),
@@ -976,7 +978,10 @@ for (const size of SIZES) {
       expect((presetsBox?.y ?? 0) + (presetsBox?.height ?? 0)).toBeLessThanOrEqual(row.y);
       const inRow = await presets.evaluate(
         (button) =>
-          button.closest('[role="toolbar"]')?.firstElementChild?.contains(button) ?? false,
+          button
+            .closest('[role="toolbar"]')
+            ?.querySelector(':scope > [data-row]')
+            ?.contains(button) ?? false,
       );
       expect(inRow).toBe(false);
       await expectNoSidewaysScroll(page, 'PTZ shown');

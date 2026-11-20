@@ -6,7 +6,8 @@
 .ptzOverlay {
   position: absolute;
   z-index: 3;
-  bottom: calc(var(--stage-bar, 48px) + var(--space-3));
+  /* Above what stands over the picture right above a phone's row (StageRow), while it is there. */
+  bottom: calc(var(--stage-bar, 48px) + var(--stage-over, 0px) + var(--space-3));
   left: var(--space-3);
   display: flex;
   flex-direction: column;
@@ -15,7 +16,8 @@
   max-width: calc(100% - var(--space-6));
   /* Never up over the heading, whatever the text size: what does not fit is cut. */
   max-height: calc(
-    100% - var(--stage-bar, 48px) - var(--space-3) - var(--size-control) - var(--space-6)
+    100% - var(--stage-bar, 48px) - var(--stage-over, 0px) - var(--space-3) - var(--size-control) -
+      var(--space-6)
   );
   overflow: hidden;
   pointer-events: none;
@@ -697,7 +699,7 @@
   }
 
   .ptzOverlay {
-    bottom: calc(var(--stage-bar, 48px) + var(--space-2));
+    bottom: calc(var(--stage-bar, 48px) + var(--stage-over, 0px) + var(--space-2));
     left: var(--space-2);
   }
 
