@@ -148,8 +148,9 @@ export async function boxOf(locator: Locator) {
 }
 
 /**
- * On a phone held upright the bar's rarer controls (add to case, debug, help, zoom, LQ/HQ) are
- * behind "⋯" (StageOverflow): opens it if it is there and shut, so that they can be pressed.
+ * On a phone held upright the grid's bar keeps its rarer controls behind "⋯" (StageOverflow); one
+ * camera's bar has them in its row, which scrolls sideways. Opens "⋯" if it is
+ * there and shut, so that they can be pressed.
  */
 export async function openMoreControls(toolbar: Locator): Promise<void> {
   await expect(toolbar).toBeVisible();
@@ -159,8 +160,8 @@ export async function openMoreControls(toolbar: Locator): Promise<void> {
 }
 
 /**
- * Presses the bar's PTZ button. On a phone held upright it is in the tray of "⋯" (owner,
- * 2026-10-30: one row of controls): the tray is opened for it, then shut again.
+ * Presses the bar's PTZ button: in the row on a phone held upright; a tray of
+ * "⋯", if any, is opened for it, then shut again.
  */
 export async function pressPtz(toolbar: Locator): Promise<void> {
   await openMoreControls(toolbar);

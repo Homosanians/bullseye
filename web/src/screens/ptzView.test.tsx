@@ -1567,7 +1567,7 @@ test('on a phone the controls fade after five seconds without use, and the PTZ b
 test('on a phone the presets are a sheet behind the Presets button, not docked', async () => {
   phone();
   await renderPtz('yard');
-  // On a phone held upright PTZ and Presets are in the tray of "⋯" (StageOverflow), left open.
+  // On a phone held upright PTZ is in the scrolling row, and Presets over the picture above it.
   const user = await showPtz();
   expect(screen.queryByTestId('ptz-panel')).toBeNull();
   await user.click(screen.getByRole('button', { name: /^Presets$/ }));

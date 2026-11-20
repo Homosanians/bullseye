@@ -934,6 +934,8 @@ export const english = {
       stepBack: 'Back {step} (hold or press Up for steps)',
       stepBackTitle: 'Back {step} (←)',
       stepMenu: 'Back step',
+      controlsOf: 'Controls of {name}',
+      qualityMarked: 'Picture quality, {why}',
     },
     cases: {
       viewLabel: 'Show clips as',

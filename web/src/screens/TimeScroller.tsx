@@ -1969,7 +1969,7 @@ export function TimeScroller({
       scale={scale}
     />
   );
-  // A phone held upright: the event filter is in the bar's "⋯" (its slot), the
+  // A phone held upright: the event filter ends the bar's row (its slot), the
   // zoom behind one small button at the top right, the calendar a button under it (2026-10-30).
   const menuSlot = useContext(StageMenuSlotContext);
   const [zoomOpen, setZoomOpen] = useState(false);

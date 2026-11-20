@@ -17,12 +17,14 @@ export async function shareOf(handle: Locator, picture: Locator) {
   };
 }
 
-/** Opens Gate's camera view, its settings from the bar (`⋯` first on a phone), on the Zones tab. */
-export async function openZonesOnTheView(page: Page, viaTray: boolean) {
+/**
+ * Opens Gate's camera view, its settings from the bar (in the row that scrolls sideways on a
+ * phone), on the Zones tab.
+ */
+export async function openZonesOnTheView(page: Page) {
   await page.goto('./#/live/gate');
   const figure = page.locator('figure[data-device="gate"][data-mode="live"]');
   const bar = figure.getByRole('toolbar', { name: 'Controls of Gate' });
-  if (viaTray) await bar.getByRole('button', { name: 'More controls' }).click();
   await bar.getByRole('button', { name: 'Camera settings' }).click();
   const panel = page.getByRole('complementary', { name: 'Gate' });
   await panel.getByRole('tab', { name: 'Zones' }).click();

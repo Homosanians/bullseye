@@ -1,35 +1,31 @@
 import { Ellipsis } from 'lucide-react';
-import { useCallback, useContext, useId, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useId, useRef, useState, type ReactNode } from 'react';
 import { PHONE_UPRIGHT_QUERY } from '../breakpoints';
 import { Icon } from '../components/Icon';
 import { StatusDot } from '../components/StatusDot';
 import { useMediaQuery } from '../components/useMediaQuery';
 import styles from './screens.module.css';
-import { StageMenuSlotContext } from './timeline/stageMenuSlot';
 import { useDismiss } from './useDismiss';
 
 /**
- * The end of the one-camera view's control bar. On a phone held upright the bar is one row: the
- * time, play/pause, the steps and the speed stay in it, and the rest (add to case, debug, help,
- * zoom, LQ/HQ, full screen) moves behind a "⋯" into a tray that opens over the picture. The
+ * The end of a wide control bar, and of the camera grid's bar on a phone held upright. There the
+ * bar is one row: the time, play/pause, the steps and the speed stay in it, and the rest (add to
+ * case, debug, help, zoom, LQ/HQ) moves behind a "⋯" into a tray that opens over the picture. The
  * controls are the same elements in both places and stay mounted while the tray is shut, so
- * their keys, their state and what they opened go on as they were.
+ * their keys, their state and what they opened go on as they were. One camera's phone bar has no
+ * "⋯": its row scrolls sideways instead (`StageRow`).
  */
 export function StageOverflow({
   children,
-  menuSlot = false,
   mark,
 }: {
   children: ReactNode;
-  /** One camera's bar: the tray has a place for the scroller's event filter (`StageMenuSlot`). */
-  menuSlot?: boolean;
   /**
    * Something in the tray needs a look (a stream that fell back): "⋯" carries
    * the warning dot, and its name says why ("More controls, main stream couldn't start").
    */
   mark?: string;
 }) {
-  const setSlot = useContext(StageMenuSlotContext)?.set;
   const compact = useMediaQuery(PHONE_UPRIGHT_QUERY);
   const trayId = useId();
   const root = useRef<HTMLSpanElement>(null);
@@ -77,7 +73,6 @@ export function StageOverflow({
         tabIndex={-1}
       >
         {children}
-        {menuSlot && setSlot && <span ref={setSlot} className={styles.stageMenuSlot} />}
       </span>
     </span>
   );

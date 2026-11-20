@@ -1,9 +1,8 @@
-import { Ellipsis } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Button } from '../components/Button';
-import { Icon } from '../components/Icon';
 import { StatusDot } from '../components/StatusDot';
-import { fallbackShort, QualitySwitch } from '../screens/StageControls';
+import { fallbackWhy, QualitySwitch, type StageQuality } from '../screens/StageControls';
+import { StageRow } from '../screens/StageRow';
 import tile from '../screens/screens.module.css';
 import { DoDont } from './DoDont';
 import styles from './designSystem.module.css';
@@ -12,6 +11,12 @@ const noop = () => undefined;
 
 /** The reason, as `switchNote` words it for a main stream that gave up. */
 const REASON = "Main stream couldn't start. Showing the sub stream.";
+
+const PHONE_QUALITY: StageQuality = {
+  value: 'main',
+  onChange: noop,
+  fallback: { reason: REASON, retry: noop },
+};
 
 /** A tile's name and status, as `LiveTile` draws its caption. */
 function Caption({ children }: { children?: ReactNode }) {
@@ -43,31 +48,19 @@ function RightFallback() {
         </div>
       </figure>
       <figure className={tile.tile} aria-label="Bakery, one camera on a phone">
-        {/* A phone held upright: "⋯" carries the dot, and its tray says the reason under LQ/HQ. */}
-        <div className={tile.stageBar}>
-          <span className={tile.stageBarEnd} data-compact="">
-            <button
-              type="button"
-              className={tile.stageButton}
-              aria-label={`More controls, ${fallbackShort(REASON)}`}
-              aria-expanded="true"
-              data-marked=""
-            >
-              <Icon icon={Ellipsis} />
-              <StatusDot tone="warning" className={tile.stageButtonMark} />
-            </button>
-            <span className={tile.stageTray} role="group" aria-label="More controls">
-              <QualitySwitch
-                inTray
-                quality={{
-                  value: 'main',
-                  onChange: noop,
-                  fallback: { reason: REASON, retry: noop },
-                }}
-              />
+        {/* A phone held upright: LQ/HQ in the row carries the dot, the reason a line over it. */}
+        <StageRow
+          name="Bakery"
+          over={
+            <span className={tile.stageTray} data-over="">
+              <span className={tile.qualityWhy} aria-hidden="true">
+                {fallbackWhy(PHONE_QUALITY)}
+              </span>
             </span>
-          </span>
-        </div>
+          }
+        >
+          <QualitySwitch inTray={false} mark quality={PHONE_QUALITY} />
+        </StageRow>
       </figure>
       <figure className={tile.tile} aria-label="Bakery, in the grid">
         <span
@@ -103,7 +96,7 @@ export function StreamFallbackSpecimen() {
     <DoDont
       good={{
         example: <RightFallback />,
-        why: 'the choice stays with a warning dot, the reason on its tooltip and to a screen reader; picked again it retries. On a phone "⋯" carries the dot and the tray has the reason as a muted line under LQ/HQ. A grid tile shows a small LQ badge with the same reason.',
+        why: 'the choice stays with a warning dot, the reason on its tooltip and to a screen reader; picked again it retries. On one camera's phone row LQ/HQ carries the dot and says why in its name, and the reason is a muted line over the picture. A grid tile shows a small LQ badge with the same reason.',
       }}
       bad={{
         example: <WrongFallback />,

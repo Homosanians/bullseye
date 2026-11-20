@@ -1,5 +1,6 @@
 import { Joystick, Maximize, Minimize, Pause, Play } from 'lucide-react';
 import { useState, type ReactNode, type RefObject } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { StreamRole } from '../api/types';
 import { PHONE_UPRIGHT_QUERY } from '../breakpoints';
 import { Icon } from '../components/Icon';
@@ -9,6 +10,7 @@ import type { ZoomStore } from '../video/zoomStore';
 import styles from './screens.module.css';
 import { ShortcutsHelp } from './ShortcutsHelp';
 import { StageOverflow } from './StageOverflow';
+import { StageRow } from './StageRow';
 import { StatsButton } from './StatsOverlay';
 import { useStageKeys } from './stageKeys';
 import { PtzBarControls } from './ptz/PtzBarControls';
@@ -39,30 +41,45 @@ export interface StageFallback {
   retry?: () => void;
 }
 
-/** The LQ/HQ switch of the bar, the same in the live bar and its phone tray. */
+/** A fallback's reason as the switch says it: the reason, and how to retry where a retry can help. */
+export function fallbackWhy(quality: StageQuality): string | undefined {
+  const { fallback } = quality;
+  if (fallback === undefined) return undefined;
+  return fallback.retry
+    ? `${fallback.reason} Pick ${STREAM_SHORT[quality.value]} again to retry.`
+    : fallback.reason;
+}
+
+/** The LQ/HQ switch of the bar, the same in the wide live bar and one camera's phone row. */
 export function QualitySwitch({
   quality,
   inTray,
+  mark = false,
 }: {
   quality: StageQuality;
   /** Drawn as in the tray (true) or in the bar (false) whatever the screen: the design system's specimens. */
   inTray?: boolean;
+  /**
+   * In one camera's phone row: the switch itself says why it is marked, in its
+   * name ("Picture quality, main stream couldn't start"), as "⋯" used to.
+   */
+  mark?: boolean;
 }) {
+  const { t } = useTranslation();
   const { fallback } = quality;
   // A touch screen has no tooltip: in the tray of a phone held upright the reason is a line under
   // the switch, never in the tile's caption.
   const phone = useMediaQuery(PHONE_UPRIGHT_QUERY);
   const compact = inTray ?? phone;
-  const why =
-    fallback === undefined
-      ? undefined
-      : fallback.retry
-        ? `${fallback.reason} Pick ${STREAM_SHORT[quality.value]} again to retry.`
-        : fallback.reason;
+  const why = fallbackWhy(quality);
   const marked = (role: StreamRole) => why !== undefined && quality.value === role;
   const control = (
     <SegmentedControl
-      label="Picture quality"
+      label={
+        mark && fallback !== undefined
+          ? t('liveBar.qualityMarked', { why: fallbackShort(fallback.reason) })
+          : 'Picture quality'
+      }
       options={(['sub', 'main'] as const).map((role) => ({
         value: role,
         label: STREAM_SHORT[role],
@@ -157,13 +174,13 @@ export interface StageControlsProps {
    */
   talk?: ReactNode;
   /**
-   * "Talk settings" (`TalkSettingsButton`), with `talk`: right after it on a wide bar, in the tray of
-   * "⋯" on a phone held upright, where a ninth button in the row would not fit at 360 px.
+   * "Talk settings" (`TalkSettingsButton`), with `talk`: right after it on a wide bar, after LQ/HQ in
+   * the scrolling row of a phone held upright.
    */
   talkSettings?: ReactNode;
   /**
    * "Camera settings" (admins, `CameraSettingsButton`): at the right end of a wide bar, next to full
-   * screen; in the tray of "⋯" on a phone held upright, which has no room.
+   * screen; near the end of the scrolling row on a phone held upright.
    */
   settings?: ReactNode;
 }
@@ -250,7 +267,8 @@ export function StageControls({
   talkSettings,
   settings,
 }: StageControlsProps) {
-  // A fallback said on LQ/HQ is said on "⋯" too, where the tray hides the switch (a phone held upright).
+  // A fallback said on LQ/HQ is said on "⋯" too where a tray hides the switch, and in the switch's
+  // own name in one camera's phone row.
   const overflowMark = quality?.fallback ? fallbackShort(quality.fallback.reason) : undefined;
   const clock = useZoneClock();
   const now = useNow();
@@ -303,9 +321,10 @@ export function StageControls({
   // ahead of the picture by the live latency (a fraction of a second on a LAN).
   const time = pausedAt ?? now;
 
-  // On a phone held upright the PTZ button and the rarer ones go behind "⋯": the one row has no room.
+  // A phone held upright: one row that scrolls sideways (StageRow).
   const compact = useMediaQuery(PHONE_UPRIGHT_QUERY);
-  // Click to move and Presets: in the row on a wide bar, in the tray of "⋯" on a phone held upright.
+  // Click to move and Presets: in the row on a wide bar, over the picture above the row on a phone
+  // held upright.
   const ptzBar = ptz?.shown === true && ptz.control && <PtzBarControls control={ptz.control} />;
   const ptzToggle = ptz && (
     <button
@@ -332,16 +351,33 @@ export function StageControls({
     // A phone held upright: one
     // row under the picture, with no name row: back a step into Playback, play/pause, forward
     // (nothing is later than live), the speed (live plays at 1×; there, dimmed, so that the row is
-    // the same in Playback), full screen, never in "⋯", and "⋯" at the end. PTZ is in its tray: a
-    // ninth target would not fit at 360 px. The zoom button is not shown (a pinch zooms) but stays
-    // mounted, so that the level is still said.
+    // the same in Playback), talk, the speaker, full screen. Then, with no "⋯" (
+    // "option A"), the rest in the same row, which scrolls sideways: PTZ, LQ/HQ (marked where the
+    // stream fell back), talk settings, stats, help, camera settings, and the event filter last.
+    // The zoom button is not shown (a pinch zooms) but stays mounted, so that the level is still
+    // said. The PTZ bar and a fallback's reason stand over the picture, outside the scrolling row.
+    const why = quality ? fallbackWhy(quality) : undefined;
     return (
       <>
-        <div
-          className={styles.stageBar}
-          role="toolbar"
-          aria-label={`Controls of ${name}`}
-          data-overlay=""
+        <StageRow
+          name={name}
+          over={
+            (ptzBar || why !== undefined) && (
+              <span className={styles.stageTray} data-over="">
+                {ptzBar}
+                {why !== undefined && (
+                  // The switch's description says it to a screen reader: once, not twice.
+                  <span
+                    className={styles.qualityWhy}
+                    aria-hidden="true"
+                    data-testid="quality-why"
+                  >
+                    {why}
+                  </span>
+                )}
+              </span>
+            )
+          }
         >
           <span hidden>
             <ZoomControl
@@ -421,16 +457,15 @@ export function StageControls({
               <Icon icon={full ? Minimize : Maximize} />
             </button>
           )}
-          <StageOverflow menuSlot mark={overflowMark}>
-            {talkSettings}
-            {ptzToggle}
-            {ptzBar}
-            <StatsButton mode="live" />
-            <ShortcutsHelp mode="live" />
-            {quality && <QualitySwitch quality={quality} />}
-            {settings}
-          </StageOverflow>
-        </div>
+          {ptzToggle}
+          {quality && (
+            <QualitySwitch quality={quality} inTray={false} mark={overflowMark !== undefined} />
+          )}
+          {talkSettings}
+          <StatsButton mode="live" />
+          <ShortcutsHelp mode="live" />
+          {settings}
+        </StageRow>
       </>
     );
   }

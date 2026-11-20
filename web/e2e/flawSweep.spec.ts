@@ -95,7 +95,7 @@ const EXTRA: readonly Screen[] = [
     ready: (page) => page.getByRole('group', { name: 'Clip' }),
     opens: async (page) => {
       await page.goto(`./#/live/gate?at=${String(THREE_HOURS_AGO)}`);
-      // On an upright phone "Add to case" is behind the bar's "More controls" (PR 248).
+      // In the row on an upright phone; a "More controls" is opened if any.
       const bar = page.getByRole('toolbar', { name: 'Controls of Gate' });
       await openMoreControls(bar);
       await bar.getByRole('button', { name: 'Add to case' }).click();

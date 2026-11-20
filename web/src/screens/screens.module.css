@@ -3707,9 +3707,75 @@ a.cardStorage:hover {
 }
 
 /*
+ * The one row (one row that scrolls sideways, nothing behind
+ * "⋯"). The bar stays put and holds the row (StageRow): a menu that opens from a control of the
+ * row is placed against the bar, over the picture, and never cut off by the scrolling box. The
+ * row snaps to its controls, shows no scrollbar, and does not hand a sideways fling on to the
+ * page.
+ */
+.stageBar[data-scroll] {
+  gap: 0;
+  height: var(--size-touch);
+  padding: 0;
+}
+
+.stageBar[data-scroll] .stageRow {
+  display: flex;
+  flex: 1;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-1);
+  min-width: 0;
+  height: 100%;
+  padding: 0 var(--space-1);
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: var(--space-1);
+  scrollbar-width: none;
+}
+
+.stageBar[data-scroll] .stageRow::-webkit-scrollbar {
+  display: none;
+}
+
+.stageBar[data-scroll] .stageRow > *,
+.stageBar[data-scroll] .stageMenuSlot > * {
+  flex: none;
+  scroll-snap-align: start;
+}
+
+/* The menus of the row's controls (the steps, the speed, the event filter) hang from the bar. */
+.stageBar[data-scroll] .stageRow .menuGroup {
+  position: static;
+}
+
+/*
+ * More of the row is hidden past its right edge: that edge fades into the bar. A layer over the
+ * row, not a mask: a mask would hide the menus that open from the row too.
+ */
+.stageBar[data-scroll]::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: var(--size-touch);
+  background: linear-gradient(to right, transparent, var(--bar-bg));
+  opacity: 0;
+  pointer-events: none;
+}
+
+.stageBar[data-scroll][data-more]::after {
+  opacity: 1;
+}
+
+/*
  * One camera on a phone held upright, v3: the picture at the top at the full width, then one row of controls (back a step,
- * play/pause, forward a step, the speed, full screen, "⋯"), then the time scroller standing in the
- * rest of the height. No name row. The other cameras are left out unless View options show them.
+ * play/pause, forward a step, the speed, full screen and the rest, scrolling sideways), then the
+ * time scroller standing in the rest of the height. No name row. The other cameras are left out unless View options show them.
  */
 @media (max-width: 599px) and (orientation: portrait) {
   .liveStagedPage,
@@ -3740,31 +3806,17 @@ a.cardStorage:hover {
     cursor: default;
   }
 
-  /*
-   * The one row. Live with "Hold to talk" and the speaker it holds eight controls, "⋯" the last,
-   * the steps at their widest ("−10m"): --space-1 at its ends, the room between them spread evenly
-   * (no fixed gap) and the steps' text as small as the speed's keep eight 44 px targets on one row
-   * at 360 px.
-   */
-  .liveStagedPage .tileStaged .stageBar {
-    flex-wrap: nowrap;
-    justify-content: space-evenly;
-    gap: 0;
-    height: var(--size-touch);
-    padding: 0 var(--space-1);
-  }
-
   .liveStagedPage .tileStaged .stageBar .stageStep {
     min-width: var(--size-control);
     padding: 0 var(--space-0-5);
     font-size: var(--font-size-sm);
   }
 
-  .liveStagedPage .tileStaged .stageBar .stageBarEnd {
-    margin-left: 0;
-  }
-
-  /* The tray of "⋯" opens over the picture from the row's right end, as wide as the screen allows. */
+  /*
+   * Over the picture right above the row, at its right end, as wide as the screen allows: the PTZ
+   * bar (Click to move, Pick a target, Presets) and a fallback's reason, which a touch screen
+   * cannot give as a tooltip. Outside the scrolling row, so it never scrolls away with it.
+   */
   .liveStagedPage .tileStaged .stageBar .stageTray {
     right: var(--space-2);
     width: max-content;
@@ -3960,7 +4012,7 @@ a.cardStorage:hover {
   cursor: default;
 }
 
-/* The event filter, given a place in the tray of "⋯": a control of the dark tray. */
+/* The event filter, given the last place of one camera's phone row: a control of the dark bar. */
 .stageMenuSlot > button {
   color: var(--bar-fg);
 }
