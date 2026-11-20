@@ -82,7 +82,13 @@ function useRowLayout(
         tile?.style.removeProperty('--stage-over');
       }
     };
-    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    const relayout = () => {
+      const gap = peekGap(bar, row);
+      if (gap === null) row.style.removeProperty('--row-gap');
+      else row.style.setProperty('--row-gap', `${gap.toFixed(2)}px`);
+      measure();
+    };
+    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(relayout);
     // Each control, and the controls in a `display: contents` box (the event filter's slot), which
     // has no box of its own to report.
     const observeAll = () => {
@@ -101,7 +107,7 @@ function useRowLayout(
     };
     const changed = () => {
       observeAll();
-      measure();
+      relayout();
     };
     const mutations =
       typeof MutationObserver === 'undefined' ? null : new MutationObserver(changed);
@@ -116,4 +122,57 @@ function useRowLayout(
     };
   }, [barRef, rowRef]);
   return more;
+}
+
+/** How much of the first control the row cannot show is on the screen: its glyph's middle and more. */
+const PEEK = 0.6;
+
+/** The controls laid out in the row, in order: a `display: contents` box gives its own. */
+function controlsOf(row: HTMLElement): HTMLElement[] {
+  const found: HTMLElement[] = [];
+  for (const child of Array.from(row.children) as HTMLElement[]) {
+    const style = getComputedStyle(child);
+    if (style.display === 'contents') found.push(...controlsOf(child));
+    else if (style.display !== 'none' && style.position !== 'absolute' && !child.hidden) {
+      found.push(child);
+    }
+  }
+  return found;
+}
+
+/** A length a custom property of `element` gives in pixels, or `fallback`. */
+function pixels(element: HTMLElement, property: string, fallback: number): number {
+  const value = Number.parseFloat(getComputedStyle(element).getPropertyValue(property));
+  return Number.isFinite(value) ? value : fallback;
+}
+
+/**
+ * The gap that makes the first control the row cannot show peek out by 60 %, cut by the screen's
+ * edge (a row that ends on a whole control does not look as if
+ * it scrolls; Apple's rows show part of the next item). The short fade lies on that part only,
+ * never on a control shown whole. The controls before it are packed with one fixed gap, at least
+ * `--space-1`, as many as fit. Null where everything fits, or nothing is measured (no layout): the
+ * row keeps its plain gap.
+ */
+function peekGap(bar: HTMLElement, row: HTMLElement): number | null {
+  const widths = controlsOf(row)
+    .map((control) => control.getBoundingClientRect().width)
+    .filter((width) => width > 0);
+  if (widths.length < 2) return null;
+  const minGap = pixels(row, '--space-1', 4);
+  const fade = pixels(bar, '--row-fade', 16);
+  const start = Number.parseFloat(getComputedStyle(row).paddingLeft) || 0;
+  const room = row.clientWidth;
+  const total = widths.reduce((sum, width) => sum + width, 0);
+  if (start + total + minGap * (widths.length - 1) <= room) return null;
+  let before = total;
+  for (let shown = widths.length - 1; shown >= 1; shown -= 1) {
+    const next = widths[shown] ?? 0;
+    before -= next;
+    // On the screen: 60 % of the next control, and never less than the fade over it.
+    const peek = Math.max(next * PEEK, fade + minGap);
+    const gap = (room - peek - start - before) / shown;
+    if (gap >= minGap) return gap;
+  }
+  return null;
 }

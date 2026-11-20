@@ -3775,6 +3775,9 @@ a.cardStorage:hover {
  * page.
  */
 .stageBar[data-scroll] {
+  /* The fade at the right edge: short, so it never dims a control shown whole (StageRow). */
+  --row-fade: var(--space-4);
+
   gap: 0;
   height: var(--size-touch);
   padding: 0;
@@ -3786,7 +3789,8 @@ a.cardStorage:hover {
   flex-wrap: nowrap;
   align-items: center;
   justify-content: flex-start;
-  gap: var(--space-1);
+  /* One fixed gap (StageRow sets it) so that the first control not shown peeks out. */
+  gap: var(--row-gap, var(--space-1));
   min-width: 0;
   height: 100%;
   padding: 0 var(--space-1);
@@ -3833,7 +3837,7 @@ a.cardStorage:hover {
   top: 0;
   right: 0;
   bottom: 0;
-  width: var(--size-touch);
+  width: var(--row-fade);
   /* Into the bar's own fill: the opaque bar, or full screen's see-through one. */
   background: linear-gradient(to right, transparent, var(--bar-fill, var(--bar-bg)));
   opacity: 0;
