@@ -3747,9 +3747,18 @@ a.cardStorage:hover {
   scroll-snap-align: start;
 }
 
-/* The menus of the row's controls (the steps, the speed, the event filter) hang from the bar. */
+/*
+ * The menus of the row's controls (the steps and the speed, at the row's start) hang from the bar,
+ * from its left end: as wide as their items, never the whole bar's width. The event filter's popup
+ * is in a portal of its own.
+ */
 .stageBar[data-scroll] .stageRow .menuGroup {
   position: static;
+}
+
+.stageBar[data-scroll] .stageRow .menuGroup [role='menu'] {
+  left: var(--space-1);
+  min-width: 0;
 }
 
 /*
