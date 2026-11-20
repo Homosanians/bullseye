@@ -1,0 +1,84 @@
+/* The camera's name and a ▾ in the top bar's title place: as wide as the room, cut with an ellipsis. */
+.button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 100%;
+  min-width: 0;
+  height: var(--size-touch);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+  cursor: pointer;
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Every camera in two columns. */
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-2) 0 0;
+  list-style: none;
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  width: 100%;
+  min-height: var(--size-touch);
+  padding: var(--space-1);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-md);
+  text-align: start;
+  cursor: pointer;
+}
+
+.tile:hover {
+  background: var(--color-surface-hover);
+}
+
+/* The camera open now. */
+.tile[aria-current='true'] {
+  border-color: var(--color-accent);
+  background: var(--color-surface-selected);
+  box-shadow: inset 0 0 0 var(--border-width) var(--color-accent);
+}
+
+.tileName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tile[aria-current='true'] .tileName {
+  font-weight: var(--font-weight-bold);
+}
+
+/* An offline camera, as the grid marks it: muted, with its dot and "Offline". */
+.tile[data-offline] {
+  color: var(--color-text-tertiary);
+}
+
+.tileState {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--font-size-sm);
+}

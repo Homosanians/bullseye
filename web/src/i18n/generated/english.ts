@@ -940,6 +940,12 @@ export const english = {
     cameraDots: {
       position: 'Camera {index} of {count}',
     },
+    cameraPicker: {
+      choose: '{name}. Choose a camera',
+      title: 'Cameras',
+      offline: 'Offline',
+      offlineName: '{name}, offline',
+    },
     cases: {
       viewLabel: 'Show clips as',
       viewGrid: 'Grid',

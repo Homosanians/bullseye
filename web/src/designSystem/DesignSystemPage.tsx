@@ -124,6 +124,7 @@ import { UserFeaturesSpecimen } from './UserFeaturesSpecimen';
 import { InfoBesideSpecimen } from './InfoBesideSpecimen';
 import { LiveGridFillSpecimen } from './LiveGridFillSpecimen';
 import { LiveStepSpecimen } from './LiveStepSpecimen';
+import { CameraPickerSpecimen } from './CameraPickerSpecimen';
 import { CameraSwipeSpecimen } from './CameraSwipeSpecimen';
 import { StreamFallbackSpecimen } from './StreamFallbackSpecimen';
 import { TrickPlaySpecimen } from './TrickPlaySpecimen';
@@ -440,6 +441,7 @@ const NAV: readonly { group: string; items: readonly [string, string][] }[] = [
       ['stream-fallback', 'Stream fallback'],
       ['live-step-back', 'Step back from live'],
       ['camera-swipe', 'Swipe between cameras'],
+      ['camera-picker', 'Camera picker'],
       ['live-grid-tiles', 'Live grid tiles'],
       ['case-clips', "A case's clips"],
       ['info-beside', 'An (i) beside what it explains'],
@@ -793,6 +795,7 @@ export function DesignSystemPage() {
         <FollowPattern />
         <LiveStepPattern />
         <CameraSwipePattern />
+        <CameraPickerPattern />
         <LiveGridFillPattern />
         <CaseClipsPattern />
         <UserFeaturesPattern />
@@ -3257,6 +3260,18 @@ function CameraSwipePattern() {
       rule="On a phone held upright one camera's picture swipes to the next camera, live and in Playback (option A). A drag left goes to the next camera in the grid's order, right to the previous; it stops at the first and the last with a rubber-band, never wrapping, as Photos does. Only a drag past a quarter of the width and within 30 degrees of horizontal switches; a steeper one is the page scrolling. The picture follows the finger and slides out over --motion-switch-fade, cut under reduced motion. Zoomed in, in full screen, with one camera, or while a panel or calibration is open, a drag is not a swipe. Playback keeps its moment, live stays live. Dots at the picture's foot show where the camera is for 1.5 s after a switch or a drag; past nine cameras only a screen reader hears the position."
     >
       <CameraSwipeSpecimen />
+    </Block>
+  );
+}
+
+function CameraPickerPattern() {
+  return (
+    <Block
+      id="camera-picker"
+      title="Camera picker"
+      rule="On a phone held upright one camera's name stands in the top bar with a ▾, in the title's place, live and in Playback (option A): never a row of its own over the picture. A press opens a bottom sheet, Cameras, with every camera in the grid's order as a tile in two columns, its latest still over its name, the current one marked. A press on another closes the sheet and switches as a swipe does: Playback keeps its moment, live stays live. Escape gives the focus back to the name. The tablet, the desktop and a phone held sideways keep the page's title."
+    >
+      <CameraPickerSpecimen />
     </Block>
   );
 }
