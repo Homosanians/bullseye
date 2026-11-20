@@ -96,7 +96,7 @@ export function StreamFallbackSpecimen() {
     <DoDont
       good={{
         example: <RightFallback />,
-        why: 'the choice stays with a warning dot, the reason on its tooltip and to a screen reader; picked again it retries. On one camera's phone row LQ/HQ carries the dot and says why in its name, and the reason is a muted line over the picture. A grid tile shows a small LQ badge with the same reason.',
+        why: 'the choice stays with a warning dot, the reason on its tooltip and to a screen reader; picked again it retries. On one camera’s phone row LQ/HQ carries the dot and says why in its name, and the reason is a muted line over the picture. A grid tile shows a small LQ badge with the same reason.',
       }}
       bad={{
         example: <WrongFallback />,
