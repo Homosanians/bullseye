@@ -3182,7 +3182,7 @@ function PhoneRowPattern() {
     <Block
       id="phone-row"
       title="One camera's phone row"
-      rule="One camera's bar on a phone held upright is one row that scrolls sideways; nothing is hidden behind “⋯” (“option A”). After back a step, play/pause, forward a step, the speed, talk, the speaker and full screen come PTZ, LQ/HQ, Talk settings, clip and add to case, debug, help, camera settings and the event filter, each a 44 px target. The row snaps to its controls, shows no scrollbar, and its right edge fades while more is hidden. The PTZ bar and a fallback's reason stand over the picture above the row, never inside it. patterns/live-timeline.md, The row of controls."
+      rule="One camera's bar on a phone held upright is one row that scrolls sideways; nothing is hidden behind “⋯” (“option A”). After back a step, play/pause, forward a step, the speed, talk and the speaker come PTZ, LQ/HQ, Talk settings, clip and add to case, debug, help, camera settings and the event filter, each a 44 px target. The row snaps to its controls, shows no scrollbar, and the next control peeks out under a short fade while more is hidden. Full screen is an icon at the picture's bottom-right corner («In the video corner»), never cut in half at the row's edge. The PTZ bar and a fallback's reason stand over the picture above the row, never inside it. patterns/live-timeline.md, The row of controls."
     >
       <PhoneRowSpecimen />
     </Block>

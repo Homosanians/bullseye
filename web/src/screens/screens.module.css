@@ -3849,6 +3849,53 @@ a.cardStorage:hover {
 }
 
 /*
+ * Full screen on one camera's phone bar («In the video corner», as YouTube
+ * and Apple do it): an icon over the picture's bottom right corner, right above the row, on the
+ * picture's dark chip with its blur, a 44 px target. Part of the bar: it fades with it in full
+ * screen and is there again with a touch, to leave.
+ */
+.stageCorner {
+  position: absolute;
+  z-index: 4;
+  right: var(--space-2);
+  bottom: calc(100% + var(--space-2));
+  display: flex;
+}
+
+.stageCorner > .stageButton {
+  width: var(--size-touch);
+  height: var(--size-touch);
+  background: var(--color-thumb-overlay);
+  color: var(--color-text-on-inverse);
+}
+
+@supports (backdrop-filter: blur(1px)) {
+  .stageCorner > .stageButton {
+    backdrop-filter: blur(var(--blur-chrome));
+  }
+}
+
+/*
+ * The room the corner's button takes at the picture's right edge, for what else lies at the
+ * picture's foot: the zoom minimap stands above it, the PTZ pad stops short of it.
+ */
+.tile:has(.stageCorner) {
+  --stage-corner: calc(var(--size-touch) + var(--space-2));
+}
+
+.tile:has(.stageCorner) .zoomMinimap {
+  bottom: calc(
+    var(--stage-bar) + max(var(--stage-over, 0px), var(--stage-corner)) + var(--space-2)
+  );
+}
+
+/* The PTZ bar and a fallback's reason stand left of the corner's button, on its line. */
+.stageBar[data-scroll]:has(> .stageCorner) > .stageTray[data-over] {
+  right: calc(var(--space-2) + var(--stage-corner));
+  max-width: calc(100% - 2 * var(--space-2) - var(--stage-corner));
+}
+
+/*
  * One camera on a phone held upright, v3: the picture at the top at the full width, then one row of controls (back a step,
  * play/pause, forward a step, the speed, full screen and the rest, scrolling sideways), then the
  * time scroller standing in the rest of the height. No name row. The other cameras are left out unless View options show them.

@@ -158,17 +158,28 @@ for (const size of SIZES) {
       expect((await name.boundingBox())?.width ?? 0).toBeLessThanOrEqual(1);
       const controls = page.getByRole('toolbar', { name: 'Controls of Gate' });
       const full = await controls.getByRole('button', { name: 'Full screen' }).boundingBox();
+      const speedBox = await controls
+        .getByRole('button', { name: 'Playback speed, 1×' })
+        .boundingBox();
       const row = await controls.getByRole('button', { name: /^Back / }).boundingBox();
       const time = await box(page, 'section[aria-label="Time"]');
       const nav = await page.getByRole('navigation', { name: 'Main' }).boundingBox();
-      if (!full || !row || !nav) throw new Error('no boxes');
+      if (!full || !speedBox || !row || !nav) throw new Error('no boxes');
 
       // Top to bottom: the picture at the full width, the one row of controls, then the scroller
       // down to the bottom bar.
       expect(figure.width).toBe(size.width);
       expect(Math.round(picture.width)).toBe(size.width);
       expect(row.y).toBeGreaterThanOrEqual(picture.y + picture.height - 1);
-      expect(Math.abs(row.y + row.height / 2 - (full.y + full.height / 2))).toBeLessThan(4);
+      expect(Math.abs(row.y + row.height / 2 - (speedBox.y + speedBox.height / 2))).toBeLessThan(4);
+      // Full screen is an icon over the picture's bottom right corner, a 44 px target (owner,
+      // 2026-11-20: «In the video corner»), never in the row.
+      expect(full.y + full.height).toBeLessThanOrEqual(row.y);
+      expect(full.y).toBeGreaterThanOrEqual(picture.y);
+      expect(full.x + full.width).toBeLessThanOrEqual(size.width);
+      expect(full.x + full.width).toBeGreaterThan(size.width - 24);
+      expect(full.width).toBeGreaterThanOrEqual(44);
+      expect(full.height).toBeGreaterThanOrEqual(44);
       expect(time.y).toBeGreaterThanOrEqual(row.y + row.height - 1);
       expect(time.y + time.height).toBeLessThanOrEqual(nav.y);
       expect(time.height).toBeGreaterThan(200);
@@ -198,12 +209,12 @@ for (const size of SIZES) {
       expect(order[0]?.name).toMatch(/^Back /);
       // Play stands second even with nothing to play (disabled), so the row never has a hole.
       expect(order[1]?.name).toBe('Play');
-      // The speed stands before full screen, on the row.
+      // The speed stands on the row.
       expect(order[3]?.name).toBe('Playback speed, 1×');
-      // Gate keeps sound: the speaker stands before full screen (Task 13), a 44 px target.
+      // Gate keeps sound: the speaker follows the speed (Task 13), a 44 px target.
       expect(order[4]?.name).toBe('Turn sound on');
-      expect(order[5]?.name).toBe('Full screen');
-      expect(order.length).toBeGreaterThan(6);
+      expect(order.map((each) => each.name)).not.toContain('Full screen');
+      expect(order.length).toBeGreaterThan(5);
       // The picture's zoom button is not shown: a pinch zooms.
       await expect(controls.getByRole('button', { name: 'Zoom', exact: true })).toBeHidden();
       const speakerBox = await controls
@@ -341,7 +352,7 @@ for (const size of SIZES) {
       await expectNoSidewaysScroll(page, 'one camera, the speed menu');
     });
 
-    test('live, the one row has "Hold to talk" before the speaker and full screen, then the rest, 44 px targets that never wrap', async ({
+    test('live, the one row has "Hold to talk" before the speaker, then the rest, 44 px targets that never wrap', async ({
       page,
     }) => {
       // Gate takes the voice (its ONVIF backchannel) and the mocked user is an administrator. The
@@ -375,18 +386,19 @@ for (const size of SIZES) {
           }),
       );
       expect(new Set(order.map((each) => each.middle)).size).toBe(1);
-      expect(order.slice(0, 7).map((each) => each.name)).toEqual([
+      expect(order.slice(0, 6).map((each) => each.name)).toEqual([
         expect.stringMatching(/^Back /),
         expect.stringMatching(/^(Play|Pause)$/),
         expect.stringMatching(/^Forward /),
         'Playback speed, 1×',
         'Hold to talk',
         'Turn sound on',
-        'Full screen',
       ]);
-      // Nothing behind "⋯": the rest follows full screen in the same row.
+      // Nothing behind "⋯": the rest follows the speaker in the same row, and
+      // Full screen is at the picture's corner («In the video corner»).
       expect(order.map((each) => each.name)).not.toContain('More controls');
-      expect(order.length).toBeGreaterThan(7);
+      expect(order.map((each) => each.name)).not.toContain('Full screen');
+      expect(order.length).toBeGreaterThan(6);
       for (const each of order) expect(each.width).toBeGreaterThanOrEqual(44);
       const bar = await controls.boundingBox();
       expect((bar?.x ?? 0) + (bar?.width ?? 0)).toBeLessThanOrEqual(size.width);
@@ -1000,7 +1012,7 @@ for (const size of SIZES) {
       await page.keyboard.press('Escape');
       await expect(help).toHaveAttribute('aria-expanded', 'false');
       await expect(page).toHaveURL(/#\/live\/gate$/);
-      // Full screen is on the row of controls.
+      // Full screen is at the picture's corner, in the bar.
       await expect(controls.getByRole('button', { name: 'Full screen' })).toBeAttached();
     });
 

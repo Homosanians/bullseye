@@ -19,18 +19,25 @@ import { StageMenuSlotContext } from './timeline/stageMenuSlot';
  * `over` is what stands over the picture right above the row (the PTZ bar, a fallback's reason):
  * outside the scrolling box, so that it neither scrolls away nor is cut off by it. It comes first
  * in the bar, so that Click to move and Presets follow the PTZ toggle in the focus order. While it
- * is there, its height (`--stage-over`, on the tile) lifts what lies at the picture's foot (the
- * zoom minimap, the PTZ pad) above it, so that nothing overlaps. The bar itself does not scroll: a
+ * is there, its height (`--stage-over`, on the tile) lifts the zoom minimap above it, and the PTZ
+ * pad too where the box reaches into the picture's left half (`--stage-over-left`), so that
+ * nothing overlaps. The bar itself does not scroll: a
  * menu that opens from a control of the row is placed against it, not cut off.
+ *
+ * `corner` is Full screen («In the video corner», as YouTube and Apple do
+ * it): an icon over the picture's bottom right corner, never in the row, where the row's edge cut
+ * it in half. It is part of the bar, so it fades with it in full screen and stays there to leave.
  */
 export function StageRow({
   name,
   children,
   over,
+  corner,
 }: {
   name: string;
   children: ReactNode;
   over?: ReactNode;
+  corner?: ReactNode;
 }) {
   const { t } = useTranslation();
   const setSlot = useContext(StageMenuSlotContext)?.set;
@@ -52,6 +59,7 @@ export function StageRow({
         {children}
         {setSlot && <span ref={setSlot} className={styles.stageMenuSlot} />}
       </div>
+      {corner && <span className={styles.stageCorner}>{corner}</span>}
     </div>
   );
 }
@@ -75,12 +83,20 @@ function useRowLayout(
     const measure = () => {
       // A pixel of slack: a fractional width never leaves a fade on a row scrolled to its end.
       setMore(row.scrollLeft + row.clientWidth < row.scrollWidth - 1);
-      const height = bar.querySelector<HTMLElement>(':scope > [data-over]')?.offsetHeight ?? 0;
-      if (height > 0) {
-        tile?.style.setProperty('--stage-over', `calc(${String(height)}px + var(--space-2))`);
-      } else {
-        tile?.style.removeProperty('--stage-over');
-      }
+      const over = bar.querySelector<HTMLElement>(':scope > [data-over]');
+      const height = over?.offsetHeight ?? 0;
+      const lift = `calc(${String(height)}px + var(--space-2))`;
+      if (height > 0) tile?.style.setProperty('--stage-over', lift);
+      else tile?.style.removeProperty('--stage-over');
+      // The PTZ pad, at the picture's bottom left, is lifted only by a box that reaches into the
+      // picture's left half (a long reason line): the PTZ bar alone stands right of it, and a pad
+      // lifted for nothing is cut at a short picture's top.
+      const box = over?.getBoundingClientRect();
+      const frame = tile?.getBoundingClientRect();
+      const wide =
+        box !== undefined && frame !== undefined && box.left < frame.left + frame.width / 2;
+      if (height > 0 && wide) tile?.style.setProperty('--stage-over-left', lift);
+      else tile?.style.removeProperty('--stage-over-left');
     };
     const relayout = () => {
       const gap = peekGap(bar, row);
@@ -119,6 +135,7 @@ function useRowLayout(
       mutations?.disconnect();
       resize?.disconnect();
       tile?.style.removeProperty('--stage-over');
+      tile?.style.removeProperty('--stage-over-left');
     };
   }, [barRef, rowRef]);
   return more;

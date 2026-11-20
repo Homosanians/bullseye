@@ -119,19 +119,21 @@ test('PTZ toggle in the row opens PTZ', () => {
   expect(row.contains(clickToMove)).toBe(false);
 });
 
-test('PTZ is the first control after full screen', () => {
+test('Full screen is an icon at the picture corner, not in the row, and PTZ follows the speed', () => {
   Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: true });
   onTestFinished(() => {
     Reflect.deleteProperty(document, 'fullscreenEnabled');
   });
   render(<Bar ptz quality={QUALITY} />);
-  const row = screen
-    .getByRole('toolbar', { name: 'Controls of Gate' })
-    .querySelector(':scope > [data-row]');
+  const bar = screen.getByRole('toolbar', { name: 'Controls of Gate' });
+  const row = bar.querySelector(':scope > [data-row]');
+  const full = within(bar).getByRole('button', { name: 'Full screen' });
+  // («In the video corner»): over the picture's corner, never cut by the row's edge.
+  expect(row?.contains(full)).toBe(false);
+  expect(full.closest('[role="toolbar"]')).toBe(bar);
   const names = Array.from(row?.querySelectorAll('button[aria-label]') ?? []).map((button) =>
     button.getAttribute('aria-label'),
   );
-  const full = names.indexOf('Full screen');
-  expect(full).toBeGreaterThan(-1);
-  expect(names[full + 1]).toBe('PTZ');
+  expect(names).not.toContain('Full screen');
+  expect(names[names.indexOf('Playback speed, 1×') + 1]).toBe('PTZ');
 });

@@ -351,9 +351,9 @@ export function StageControls({
     // A phone held upright: one
     // row under the picture, with no name row: back a step into Playback, play/pause, forward
     // (nothing is later than live), the speed (live plays at 1×; there, dimmed, so that the row is
-    // the same in Playback), talk, the speaker, full screen. Then, with no "⋯" (
-    // "option A"), the rest in the same row, which scrolls sideways: PTZ, LQ/HQ (marked where the
-    // stream fell back), talk settings, stats, help, camera settings, and the event filter last.
+    // the same in Playback), talk, the speaker. Then, with no "⋯", the rest in the same row, which scrolls sideways: PTZ, LQ/HQ (marked where the stream
+    // fell back), talk settings, stats, help, camera settings, and the event filter last. Full
+    // screen is an icon at the picture's bottom right corner («In the video corner»).
     // The zoom button is not shown (a pinch zooms) but stays mounted, so that the level is still
     // said. The PTZ bar and a fallback's reason stand over the picture, outside the scrolling row.
     const why = quality ? fallbackWhy(quality) : undefined;
@@ -361,6 +361,19 @@ export function StageControls({
       <>
         <StageRow
           name={name}
+          corner={
+            fullscreen && (
+              <button
+                type="button"
+                className={styles.stageButton}
+                aria-label={full ? 'Leave full screen' : 'Full screen'}
+                title={full ? 'Leave full screen' : 'Full screen'}
+                onClick={toggleFull}
+              >
+                <Icon icon={full ? Minimize : Maximize} />
+              </button>
+            )
+          }
           over={
             (ptzBar || why !== undefined) && (
               <span className={styles.stageTray} data-over="">
@@ -442,17 +455,6 @@ export function StageControls({
           </button>
           {talk}
           {speaker}
-          {fullscreen && (
-            <button
-              type="button"
-              className={styles.stageButton}
-              aria-label={full ? 'Leave full screen' : 'Full screen'}
-              title={full ? 'Leave full screen' : 'Full screen'}
-              onClick={toggleFull}
-            >
-              <Icon icon={full ? Minimize : Maximize} />
-            </button>
-          )}
           {ptzToggle}
           {quality && (
             <QualitySwitch quality={quality} inTray={false} mark={overflowMark !== undefined} />

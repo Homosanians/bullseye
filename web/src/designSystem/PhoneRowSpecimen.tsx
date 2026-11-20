@@ -1,4 +1,14 @@
-import { Activity, Ellipsis, Joystick, Layers2, Maximize, Pause, Settings } from 'lucide-react';
+import {
+  Activity,
+  Ellipsis,
+  Joystick,
+  Layers2,
+  Maximize,
+  Mic,
+  Pause,
+  Settings,
+  VolumeX,
+} from 'lucide-react';
 import { Icon } from '../components/Icon';
 import { StatusDot } from '../components/StatusDot';
 import {
@@ -55,7 +65,6 @@ function Lead() {
       >
         <span aria-hidden="true">1×</span>
       </button>
-      <BarButton label="Full screen" icon={Maximize} />
     </>
   );
 }
@@ -65,6 +74,7 @@ function RightRow() {
     <figure className={tile.tile} style={PHONE} aria-label="Bakery, one camera on a phone">
       <StageRow
         name="Bakery"
+        corner={<BarButton label="Full screen" icon={Maximize} />}
         over={
           <span className={tile.stageTray} data-over="">
             <span className={tile.qualityWhy} aria-hidden="true">
@@ -84,12 +94,32 @@ function RightRow() {
   );
 }
 
+/**
+ * A row that scrolls with Full screen in it (the first build of 2026-11-20): at 360 px the row's
+ * edge cuts it in half, so it looks like a broken button.
+ */
+function WrongCutFullScreen() {
+  return (
+    <figure className={tile.tile} style={PHONE} aria-label="Bakery, Full screen in the row">
+      <StageRow name="Bakery">
+        <Lead />
+        <BarButton label="Hold to talk" icon={Mic} />
+        <BarButton label="Turn sound on" icon={VolumeX} />
+        <BarButton label="Full screen" icon={Maximize} />
+        <BarButton label="PTZ" icon={Joystick} />
+        <QualitySwitch quality={QUALITY} inTray={false} mark />
+      </StageRow>
+    </figure>
+  );
+}
+
 /** The bar before 2026-11-20: the rest behind "⋯", its tray open over the picture. */
 function WrongTray() {
   return (
     <figure className={tile.tile} style={PHONE} aria-label="Bakery, the old tray">
       <div className={tile.stageBar} role="toolbar" aria-label="Controls of Bakery">
         <Lead />
+        <BarButton label="Full screen" icon={Maximize} />
         <span className={tile.stageBarEnd} data-compact="">
           <button
             type="button"
@@ -114,16 +144,26 @@ function WrongTray() {
 }
 
 export function PhoneRowSpecimen() {
+  const good = {
+    example: <RightRow />,
+    why: 'every control one swipe of the row away, the next one peeking out under a short fade; Full screen an icon at the picture’s bottom-right corner («In the video corner»); LQ/HQ carries the fallback dot itself and the reason stands over the picture.',
+  };
   return (
-    <DoDont
-      good={{
-        example: <RightRow />,
-        why: 'every control one swipe of the row away, its right edge fading while more is hidden; LQ/HQ carries the fallback dot itself and the reason stands over the picture.',
-      }}
-      bad={{
-        example: <WrongTray />,
-        why: 'a "⋯" tray on one camera\'s phone bar hides the controls one tap away and covers the picture.',
-      }}
-    />
+    <>
+      <DoDont
+        good={good}
+        bad={{
+          example: <WrongTray />,
+          why: 'a "⋯" tray on one camera’s phone bar hides the controls one tap away and covers the picture.',
+        }}
+      />
+      <DoDont
+        good={good}
+        bad={{
+          example: <WrongCutFullScreen />,
+          why: 'a Full screen button cut in half at the row’s edge reads as broken, and it is the control people look for first.',
+        }}
+      />
+    </>
   );
 }

@@ -428,10 +428,11 @@ export function PlaybackControls({
   );
   /**
    * One camera on a phone held upright: one row of controls under the picture,
-   * with no name row: back a step, play/pause, forward a step, the speed, the speaker, full screen,
-   * then, with no "⋯", LQ/HQ, clip, case, stats, help and the
-   * event filter in the same row, which scrolls sideways (StageRow). The zoom button is not shown
-   * (a pinch zooms) but stays mounted, so that the level is still said.
+   * with no name row: back a step, play/pause, forward a step, the speed, the speaker, then, with
+   * no "⋯", LQ/HQ, clip, case, stats, help and the event filter
+   * in the same row, which scrolls sideways (StageRow). Full screen is an icon at the picture's
+   * bottom right corner («In the video corner»). The zoom button is not shown (a pinch
+   * zooms) but stays mounted, so that the level is still said.
    */
   const phoneStage = compact && caseCamera !== undefined;
 
@@ -457,7 +458,7 @@ export function PlaybackControls({
         />
       )}
       {phoneStage ? (
-        <StageRow name={name}>
+        <StageRow name={name} corner={fullButton}>
           {zoomControl && <span hidden>{zoomControl}</span>}
           <span className="sr-only">{time}</span>
           {stepButton('back')}
@@ -465,7 +466,6 @@ export function PlaybackControls({
           {stepButton('forward')}
           {phoneSpeedButton}
           {speaker}
-          {fullButton}
           {qualityControl}
           {caseButtons}
           {zoom !== undefined && <StatsButton mode="playback" />}
