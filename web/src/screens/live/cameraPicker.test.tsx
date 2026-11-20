@@ -75,6 +75,33 @@ test('the current camera only closes the sheet', async () => {
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
+test('an offline camera is marked as the grid marks it', async () => {
+  render(
+    <Providers>
+      <CameraPicker
+        cameras={[...CAMERAS, { id: 'shed', name: 'Shed', status: 'unreachable' }]}
+        currentId="drive"
+        onPick={vi.fn()}
+      />
+    </Providers>,
+  );
+  await userEvent.click(screen.getByRole('button', { name: 'Dune. Choose a camera' }));
+  const sheet = screen.getByRole('dialog', { name: 'Cameras' });
+  const shed = within(sheet).getByRole('button', { name: 'Shed, offline' });
+  expect(shed).toHaveAttribute('data-offline');
+  expect(shed).toHaveTextContent('Offline');
+  expect(within(sheet).getByRole('button', { name: 'Gate' })).not.toHaveAttribute('data-offline');
+});
+
+test('no switching while a panel is open: the button is disabled', () => {
+  render(
+    <Providers>
+      <CameraPicker cameras={CAMERAS} currentId="drive" onPick={vi.fn()} disabled />
+    </Providers>,
+  );
+  expect(screen.getByRole('button', { name: 'Dune. Choose a camera' })).toBeDisabled();
+});
+
 test('Escape closes the sheet and gives the focus back to the button', async () => {
   renderPicker();
   const button = screen.getByRole('button', { name: 'Dune. Choose a camera' });

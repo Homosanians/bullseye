@@ -70,3 +70,15 @@
 .tile[aria-current='true'] .tileName {
   font-weight: var(--font-weight-bold);
 }
+
+/* An offline camera, as the grid marks it: muted, with its dot and "Offline". */
+.tile[data-offline] {
+  color: var(--color-text-tertiary);
+}
+
+.tileState {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--font-size-sm);
+}

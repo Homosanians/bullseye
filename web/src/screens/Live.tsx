@@ -1133,6 +1133,15 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   // asked for while one camera is large, so that it goes back to the grid, not out of full screen.
   const wall = useWallFullscreen(page, stagedMode);
   const wallOn = wall.active;
+  // Whether one camera may give way to another (the swipe and the picker): never while a panel,
+  // a replay or calibration is open over it, where unsaved edits would be lost.
+  const canSwitch =
+    deviceIds.length > 1 &&
+    !stageFull &&
+    !wallOn &&
+    !calibrating &&
+    cameraSettings.tab === null &&
+    !replay.open;
   // The phone's compact block over the grid's standing scale: not on the full screen wall, which
   // keeps its own layout. Above the block nothing but the cameras: "System status" is in the
   // header's "⋯" and opens in a sheet, and the "Cameras N" heading is read out, not shown.
@@ -1532,6 +1541,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                     <CameraPicker
                       cameras={devices}
                       currentId={stagedId}
+                      disabled={!canSwitch}
                       onPick={(id) => {
                         const next = devices.find((one) => one.id === id);
                         if (next) pickThumbnail(next);
@@ -1859,14 +1869,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                                     <CameraSwipe
                                       ids={deviceIds}
                                       current={device.id}
-                                      enabled={
-                                        deviceIds.length > 1 &&
-                                        !stageFull &&
-                                        !wallOn &&
-                                        !calibrating &&
-                                        cameraSettings.tab === null &&
-                                        !replay.open
-                                      }
+                                      enabled={canSwitch}
                                       onSwitch={(id) => {
                                         const next = devices.find((one) => one.id === id);
                                         if (!next) return false;

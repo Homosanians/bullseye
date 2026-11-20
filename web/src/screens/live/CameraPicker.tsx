@@ -2,23 +2,40 @@ import { ChevronDown } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
+import type { DeviceStatus } from '../../api/types';
 import { BottomSheet } from '../../components/BottomSheet';
 import { Icon } from '../../components/Icon';
+import { StatusDot } from '../../components/StatusDot';
 import { StillImage } from '../../search/StillImage';
 import { formatClock } from '../../time/boxTime';
+import { isUnreachable, statusDot } from '../deviceLook';
 import styles from './CameraPicker.module.css';
+
+/** A camera of the picker: its status, where the list knows it, marks it offline as the grid does. */
+export interface PickerCamera {
+  id: string;
+  name: string;
+  status?: DeviceStatus;
+}
 
 export interface CameraPickerProps {
   /** Every camera, in the grid's order. */
-  cameras: { id: string; name: string }[];
+  cameras: PickerCamera[];
   /** The camera open now. */
   currentId: string;
   /** Another camera is picked: the screen opens it as a swipe does. */
   onPick: (id: string) => void;
+  /** No switching now (a panel, a replay or calibration is open): the button is disabled. */
+  disabled?: boolean;
 }
 
 /** The still's width: two tiles side by side on a phone. */
 const STILL_WIDTH = 320;
+/**
+ * The stills are asked again once a minute at most: a sheet opened again within the minute shows
+ * the ones the loader keeps, rather than asking the box for every camera each time.
+ */
+const STILL_FRESH_MS = 60_000;
 
 /**
  * The camera's name with a ▾ in the top bar of one camera's phone view, in the title's place
@@ -26,7 +43,7 @@ const STILL_WIDTH = 320;
  * sheet of every camera as a tile, its name and its latest still, in two columns, the current
  * one marked; a press on another switches to it.
  */
-export function CameraPicker({ cameras, currentId, onPick }: CameraPickerProps) {
+export function CameraPicker({ cameras, currentId, onPick, disabled = false }: CameraPickerProps) {
   const { t } = useTranslation();
   /** When the sheet opened (null while it is shut): each opening asks for the latest stills. */
   const [openedAt, setOpenedAt] = useState<number | null>(null);
@@ -44,6 +61,7 @@ export function CameraPicker({ cameras, currentId, onPick }: CameraPickerProps) 
         aria-label={t('cameraPicker.choose', { name })}
         aria-haspopup="dialog"
         aria-expanded={openedAt !== null}
+        disabled={disabled}
         onClick={() => {
           setOpenedAt(Date.now());
         }}
@@ -80,25 +98,36 @@ function CameraTile({
   atMs,
   onPress,
 }: {
-  camera: { id: string; name: string };
+  camera: PickerCamera;
   current: boolean;
   atMs: number;
   onPress: () => void;
 }) {
+  const { t } = useTranslation();
   const api = useApi();
   const base = api.snapshotUrl(camera.id, STILL_WIDTH);
-  // A new address for each opening, as the zone editor's Refresh: the still is the latest.
-  const url = `${base}${base.includes('?') ? '&' : '?'}fresh=${String(atMs)}`;
+  // A new address each minute, as the zone editor's Refresh: the still is the latest.
+  const minute = Math.floor(atMs / STILL_FRESH_MS);
+  const url = `${base}${base.includes('?') ? '&' : '?'}fresh=${String(minute)}`;
+  const offline = camera.status !== undefined && isUnreachable(camera.status);
   return (
     <button
       type="button"
       className={styles.tile}
-      aria-label={camera.name}
+      aria-label={offline ? t('cameraPicker.offlineName', { name: camera.name }) : camera.name}
       aria-current={current ? 'true' : undefined}
+      data-offline={offline ? '' : undefined}
       onClick={onPress}
     >
-      <StillImage cameraName={camera.name} time={formatClock(atMs)} still={{ url, atMs }} />
+      {/* The name is written under the slot: an empty slot does not say it again. */}
+      <StillImage cameraName="" time={formatClock(atMs)} still={{ url, atMs }} />
       <span className={styles.tileName}>{camera.name}</span>
+      {offline && camera.status !== undefined && (
+        <span className={styles.tileState}>
+          <StatusDot tone={statusDot(camera.status)} />
+          {t('cameraPicker.offline')}
+        </span>
+      )}
     </button>
   );
 }
