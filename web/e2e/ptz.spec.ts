@@ -17,7 +17,7 @@ async function showPtz(page: Page) {
   await page.goto('./#/live/yard');
   const ptz = page.getByRole('button', { name: 'PTZ', exact: true });
   await expect(page.getByRole('button', { name: 'Full screen' })).toBeVisible();
-  // On a phone held upright PTZ is in the bar's "⋯" tray (StageOverflow).
+  // On a phone held upright PTZ is in the row that scrolls sideways; a "⋯" is opened if any.
   if (!(await ptz.isVisible())) {
     await page.locator('button[aria-label="More controls"]:visible').first().click();
   }

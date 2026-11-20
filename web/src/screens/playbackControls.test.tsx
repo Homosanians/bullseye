@@ -59,8 +59,9 @@ afterEach(() => {
 /** The box has no files to play: the player is left waiting, as in the other Playback tests. */
 const pending = () => new Promise<ArrayBuffer>(() => undefined);
 
-function renderAt(at: number) {
-  window.location.hash = `#/live/gate?at=${at}`;
+/** One camera's Playback at `at`, or the grid's with `camera` null. */
+function renderAt(at: number, camera: string | null = 'gate') {
+  window.location.hash = camera === null ? `#/live?at=${at}` : `#/live/${camera}?at=${at}`;
   const sockets = fakeSockets();
   vi.stubGlobal('MediaSource', fakeSourceClass().Source);
   const box = createMockControlPlane(NOW);
@@ -815,4 +816,33 @@ test('a finger that slides away while held opens no menu', async () => {
   await new Promise((resolve) => setTimeout(resolve, LONG_PRESS_MS + 200));
 
   expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+});
+
+/** A phone held upright: `PHONE_UPRIGHT_QUERY` matches, and so does every narrower query. */
+function phoneUpright() {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query.includes('max-width: 599px'),
+    media: query,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+}
+
+test('phone playback bar has no More controls button', async () => {
+  phoneUpright();
+  const bar = await openBar();
+  expect(within(bar).queryByRole('button', { name: /More controls/ })).toBeNull();
+  // One row that scrolls sideways: every control seen without a press.
+  expect(bar).toHaveAttribute('data-scroll');
+  for (const name of ['Add to case', 'Debug', 'Keyboard shortcuts']) {
+    expect(within(bar).getByRole('button', { name })).toBeVisible();
+  }
+});
+
+test('grid bar on a phone keeps More controls', async () => {
+  phoneUpright();
+  renderAt(AT, null);
+  const grid = await screen.findByRole('toolbar', { name: 'Controls of all cameras' });
+  expect(within(grid).getByRole('button', { name: 'More controls' })).toBeInTheDocument();
+  expect(grid).not.toHaveAttribute('data-scroll');
 });

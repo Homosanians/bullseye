@@ -132,6 +132,7 @@ import { AiLoadSpecimen } from './AiLoadSpecimen';
 import { AutotrackSpecimen } from './AutotrackSpecimen';
 import { ZonesSpecimen } from './ZonesSpecimen';
 import { PrivacyMaskSpecimen } from './PrivacyMaskSpecimen';
+import { PhoneRowSpecimen } from './PhoneRowSpecimen';
 import { PtzStepsSpecimen } from './PtzStepsSpecimen';
 import { FollowPickSpecimen, FollowSpecimen } from './FollowSpecimen';
 
@@ -435,6 +436,7 @@ const NAV: readonly { group: string; items: readonly [string, string][] }[] = [
       ['player-controls', 'Player controls'],
       ['analysis-replay', 'Analysis replay'],
       ['analysis-replay-panel', 'Analysis replay panel'],
+      ['phone-row', "One camera's phone row"],
       ['stream-fallback', 'Stream fallback'],
       ['live-step-back', 'Step back from live'],
       ['camera-swipe', 'Swipe between cameras'],
@@ -786,6 +788,7 @@ export function DesignSystemPage() {
         <PlayerControlsPattern />
         <AnalysisReplayPattern />
         <AnalysisReplayPanelPattern />
+        <PhoneRowPattern />
         <StreamFallbackPattern />
         <FollowPattern />
         <LiveStepPattern />
@@ -3174,12 +3177,24 @@ function FollowPattern() {
   );
 }
 
+function PhoneRowPattern() {
+  return (
+    <Block
+      id="phone-row"
+      title="One camera's phone row"
+      rule="One camera's bar on a phone held upright is one row that scrolls sideways; nothing is hidden behind “⋯” (“option A”). After back a step, play/pause, forward a step, the speed, talk and the speaker come PTZ, LQ/HQ, Talk settings, clip and add to case, debug, help, camera settings and the event filter, each a 44 px target. The row snaps to its controls, shows no scrollbar, and the next control peeks out under a short fade while more is hidden. Full screen is an icon at the picture's bottom-right corner («In the video corner»), never cut in half at the row's edge. The PTZ bar and a fallback's reason stand over the picture above the row, never inside it. patterns/live-timeline.md, The row of controls."
+    >
+      <PhoneRowSpecimen />
+    </Block>
+  );
+}
+
 function StreamFallbackPattern() {
   return (
     <Block
       id="stream-fallback"
       title="Stream fallback"
-      rule="A stream fallback is shown on the quality switch, never as a caption sentence. The caption keeps the name and the status. In the one-camera view the chosen HQ or LQ stays selected with a warning dot; its tooltip and description give the reason in one plain sentence, and picked again it retries (“Pick HQ again to retry” is part of the description). On a phone held upright “⋯” carries the same dot and says why in its name (“More controls, main stream couldn't start”), and its tray has the reason as one short muted line directly under LQ/HQ: a touch screen has no tooltip. A grid tile shows a small LQ badge at its top right with the same reason as its tooltip and name."
+      rule="A stream fallback is shown on the quality switch, never as a caption sentence. The caption keeps the name and the status. In the one-camera view the chosen HQ or LQ stays selected with a warning dot; its tooltip and description give the reason in one plain sentence, and picked again it retries (“Pick HQ again to retry” is part of the description). On one camera's phone row LQ/HQ itself carries the dot and says why in its name (“Picture quality, main stream couldn't start”), and the reason is one short muted line over the picture right above the row: a touch screen has no tooltip. A grid tile shows a small LQ badge at its top right with the same reason as its tooltip and name."
     >
       <StreamFallbackSpecimen />
     </Block>

@@ -134,7 +134,7 @@ test('Cancel and Escape put the scale back as it was', async ({ page }) => {
   await openMoreControls(bar(page));
   await bar(page).getByRole('button', { name: 'Add to case' }).click();
   await expect(clipBar).toBeVisible();
-  // On a phone held upright the tray of "⋯" is still open: the first Escape shuts it, the clip stays.
+  // Where a tray of "⋯" is still open, the first Escape shuts it and the clip stays.
   const more = bar(page).getByRole('button', { name: 'More controls' });
   if ((await more.count()) > 0 && (await more.getAttribute('aria-expanded')) === 'true') {
     await page.keyboard.press('Escape');

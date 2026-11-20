@@ -13,7 +13,7 @@ test.use({ viewport: { width: 1280, height: 800 } });
 test('an admin drags a zone corner on the big picture, saves, and Devices shows the same corner', async ({
   page,
 }) => {
-  const { figure, panel, picture } = await openZonesOnTheView(page, false);
+  const { figure, panel, picture } = await openZonesOnTheView(page);
   // The picture stays large beside the docked panel, and the canvas is the bigger by far.
   const stage = await figure.boundingBox();
   const docked = await panel.boundingBox();

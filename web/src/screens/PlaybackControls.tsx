@@ -36,6 +36,7 @@ import {
   type StepId,
 } from './stepping';
 import { StageOverflow } from './StageOverflow';
+import { StageRow } from './StageRow';
 import { StatsButton } from './StatsOverlay';
 import { NO_FIGURE, useFullscreen, type FullscreenControl } from './useFullscreen';
 import { useZoneClock } from './useZoneClock';
@@ -427,9 +428,11 @@ export function PlaybackControls({
   );
   /**
    * One camera on a phone held upright: one row of controls under the picture,
-   * with no name row: back a step, play/pause, forward a step, the speed, full screen (never in
-   * "⋯"), then "⋯" with clip, case, stats, help and LQ/HQ in its tray. The zoom button is not shown
-   * (a pinch zooms) but stays mounted, so that the level is still said.
+   * with no name row: back a step, play/pause, forward a step, the speed, the speaker, then, with
+   * no "⋯", LQ/HQ, clip, case, stats, help and the event filter
+   * in the same row, which scrolls sideways (StageRow). Full screen is an icon at the picture's
+   * bottom right corner («In the video corner»). The zoom button is not shown (a pinch
+   * zooms) but stays mounted, so that the level is still said.
    */
   const phoneStage = compact && caseCamera !== undefined;
 
@@ -455,29 +458,19 @@ export function PlaybackControls({
         />
       )}
       {phoneStage ? (
-        <>
-          <div
-            className={styles.stageBar}
-            role="toolbar"
-            aria-label={`Controls of ${name}`}
-            data-overlay=""
-          >
-            {zoomControl && <span hidden>{zoomControl}</span>}
-            <span className="sr-only">{time}</span>
-            {stepButton('back')}
-            {phonePlayButton}
-            {stepButton('forward')}
-            {phoneSpeedButton}
-            {speaker}
-            {fullButton}
-            <StageOverflow menuSlot>
-              {caseButtons}
-              {zoom !== undefined && <StatsButton mode="playback" />}
-              <ShortcutsHelp mode="playback" />
-              {qualityControl}
-            </StageOverflow>
-          </div>
-        </>
+        <StageRow name={name} corner={fullButton}>
+          {zoomControl && <span hidden>{zoomControl}</span>}
+          <span className="sr-only">{time}</span>
+          {stepButton('back')}
+          {phonePlayButton}
+          {stepButton('forward')}
+          {phoneSpeedButton}
+          {speaker}
+          {qualityControl}
+          {caseButtons}
+          {zoom !== undefined && <StatsButton mode="playback" />}
+          <ShortcutsHelp mode="playback" />
+        </StageRow>
       ) : (
         <div
           className={styles.stageBar}

@@ -157,26 +157,39 @@ for (const size of SIZES) {
       await expect(name).toBeFocused();
       expect((await name.boundingBox())?.width ?? 0).toBeLessThanOrEqual(1);
       const controls = page.getByRole('toolbar', { name: 'Controls of Gate' });
-      const more = controls.getByRole('button', { name: 'More controls' });
-      const actions = await more.boundingBox();
+      const full = await controls.getByRole('button', { name: 'Full screen' }).boundingBox();
+      const speedBox = await controls
+        .getByRole('button', { name: 'Playback speed, 1×' })
+        .boundingBox();
       const row = await controls.getByRole('button', { name: /^Back / }).boundingBox();
       const time = await box(page, 'section[aria-label="Time"]');
       const nav = await page.getByRole('navigation', { name: 'Main' }).boundingBox();
-      if (!actions || !row || !nav) throw new Error('no boxes');
+      if (!full || !speedBox || !row || !nav) throw new Error('no boxes');
 
-      // Top to bottom: the picture at the full width, the one row of controls with "⋯" at its
-      // end, then the scroller down to the bottom bar.
+      // Top to bottom: the picture at the full width, the one row of controls, then the scroller
+      // down to the bottom bar.
       expect(figure.width).toBe(size.width);
       expect(Math.round(picture.width)).toBe(size.width);
       expect(row.y).toBeGreaterThanOrEqual(picture.y + picture.height - 1);
-      expect(Math.abs(row.y + row.height / 2 - (actions.y + actions.height / 2))).toBeLessThan(4);
+      expect(Math.abs(row.y + row.height / 2 - (speedBox.y + speedBox.height / 2))).toBeLessThan(4);
+      // Full screen is an icon over the picture's bottom right corner, a 44 px target (owner,
+      // 2026-11-20: «In the video corner»), never in the row.
+      expect(full.y + full.height).toBeLessThanOrEqual(row.y);
+      expect(full.y).toBeGreaterThanOrEqual(picture.y);
+      expect(full.x + full.width).toBeLessThanOrEqual(size.width);
+      expect(full.x + full.width).toBeGreaterThan(size.width - 24);
+      expect(full.width).toBeGreaterThanOrEqual(44);
+      expect(full.height).toBeGreaterThanOrEqual(44);
       expect(time.y).toBeGreaterThanOrEqual(row.y + row.height - 1);
       expect(time.y + time.height).toBeLessThanOrEqual(nav.y);
       expect(time.height).toBeGreaterThan(200);
 
-      // One row: back, play, forward, the speed, the speaker, full screen and "⋯", none wrapped.
+      // One row that scrolls sideways: back, play, forward, the
+      // speed, the speaker, full screen, then the rest, none wrapped and nothing behind "⋯".
+      await expect(controls).toHaveAttribute('data-scroll', '');
+      await expect(controls.getByRole('button', { name: /More controls/ })).toHaveCount(0);
       const order = await controls.evaluate((toolbar) =>
-        [...toolbar.children]
+        [...(toolbar.querySelector(':scope > [data-row]')?.children ?? [])]
           .filter(
             (child) =>
               (child as HTMLElement).offsetParent !== null && !child.className.includes('sr-only'),
@@ -196,13 +209,12 @@ for (const size of SIZES) {
       expect(order[0]?.name).toMatch(/^Back /);
       // Play stands second even with nothing to play (disabled), so the row never has a hole.
       expect(order[1]?.name).toBe('Play');
-      // The speed stands before full screen, on the row.
+      // The speed stands on the row.
       expect(order[3]?.name).toBe('Playback speed, 1×');
-      // Gate keeps sound: the speaker stands before full screen (Task 13), a 44 px target.
+      // Gate keeps sound: the speaker follows the speed (Task 13), a 44 px target.
       expect(order[4]?.name).toBe('Turn sound on');
-      expect(order).toHaveLength(7);
-      expect(order.at(-2)?.name).toBe('Full screen');
-      expect(order.at(-1)?.name).toBe('More controls');
+      expect(order.map((each) => each.name)).not.toContain('Full screen');
+      expect(order.length).toBeGreaterThan(5);
       // The picture's zoom button is not shown: a pinch zooms.
       await expect(controls.getByRole('button', { name: 'Zoom', exact: true })).toBeHidden();
       const speakerBox = await controls
@@ -211,18 +223,17 @@ for (const size of SIZES) {
       expect(speakerBox?.width).toBeGreaterThanOrEqual(44);
       expect(speakerBox?.height).toBeGreaterThanOrEqual(44);
 
-      // The rarer controls are behind "⋯", with the event filter; the speed is not among them.
-      await expect(controls.getByRole('radio', { name: /High quality/ })).toBeHidden();
-      await more.tap();
-      await expect(controls.getByRole('radio', { name: /High quality/ })).toBeVisible();
+      // The rest is in the same row, the event filter last: the row scrolls to it, the page never
+      // scrolls sideways, and the speed is there once.
+      const filter = controls.getByRole('button', { name: /^Event marks/ });
+      await filter.scrollIntoViewIfNeeded();
+      await expect(filter).toBeVisible();
+      await expect(controls.getByRole('radio', { name: /High quality/ })).toBeAttached();
       await expect(controls.getByRole('button', { name: /^Playback speed/ })).toHaveCount(1);
-      await expect(controls.getByRole('button', { name: /^Event marks/ })).toBeVisible();
-      await expectNoSidewaysScroll(page, 'one camera, the tray open');
+      await expectNoSidewaysScroll(page, 'one camera, the row scrolled to its end');
       if (SHOTS) {
-        await page.screenshot({ path: `${SHOTS}/one-camera-tray-${String(size.width)}.png` });
+        await page.screenshot({ path: `${SHOTS}/one-camera-row-end-${String(size.width)}.png` });
       }
-      await page.mouse.click(size.width / 2, time.y + time.height / 2);
-      await expect(controls.getByRole('radio', { name: /High quality/ })).toBeHidden();
 
       // The calendar is a button under the scale's zoom, not in the top bar;
       // the scale runs to the scroller's foot, the round Live button over its bottom right.
@@ -279,9 +290,11 @@ for (const size of SIZES) {
       await expect(speed).toBeVisible();
       await expect(speed).toHaveText('1×');
 
+      // The controls of the row (it scrolls sideways): each a 44 px target, all on one line, and
+      // the bar itself inside the screen.
       const rowOf = () =>
         controls.evaluate((toolbar) =>
-          [...toolbar.children]
+          [...(toolbar.querySelector(':scope > [data-row]')?.children ?? [])]
             .filter(
               (child) =>
                 (child as HTMLElement).offsetParent !== null &&
@@ -291,14 +304,14 @@ for (const size of SIZES) {
             .map((rect) => ({
               middle: Math.round(rect.top + rect.height / 2),
               height: rect.height,
-              right: rect.right,
             })),
         );
-      for (const each of await rowOf()) {
-        expect(each.height).toBeGreaterThanOrEqual(44);
-        expect(each.right).toBeLessThanOrEqual(size.width);
-      }
-      expect(new Set((await rowOf()).map((each) => each.middle)).size).toBe(1);
+      const controlsOfRow = await rowOf();
+      expect(controlsOfRow.length).toBeGreaterThan(6);
+      for (const each of controlsOfRow) expect(each.height).toBeGreaterThanOrEqual(44);
+      expect(new Set(controlsOfRow.map((each) => each.middle)).size).toBe(1);
+      const barBox = await controls.boundingBox();
+      expect((barBox?.x ?? 0) + (barBox?.width ?? 0)).toBeLessThanOrEqual(size.width);
 
       // A tap opens the menu (it does not toggle a speed), with the phone's four speeds only.
       await speed.tap();
@@ -339,7 +352,7 @@ for (const size of SIZES) {
       await expectNoSidewaysScroll(page, 'one camera, the speed menu');
     });
 
-    test('live, the one row has "Hold to talk" before the speaker and "⋯" last, eight 44 px targets that never wrap', async ({
+    test('live, the one row has "Hold to talk" before the speaker, then the rest, 44 px targets that never wrap', async ({
       page,
     }) => {
       // Gate takes the voice (its ONVIF backchannel) and the mocked user is an administrator. The
@@ -353,8 +366,9 @@ for (const size of SIZES) {
       const talk = controls.getByRole('button', { name: 'Hold to talk' });
       await expect(talk).toBeVisible();
       await expect(controls.getByRole('button', { name: 'Turn sound on' })).toBeVisible();
+      // The row is the toolbar's first child, and scrolls sideways inside the screen's width.
       const order = await controls.evaluate((toolbar) =>
-        [...toolbar.children]
+        [...(toolbar.querySelector(':scope > [data-row]')?.children ?? [])]
           .filter(
             (child) =>
               (child as HTMLElement).offsetParent !== null && !child.className.includes('sr-only'),
@@ -363,7 +377,6 @@ for (const size of SIZES) {
             const rect = child.getBoundingClientRect();
             return {
               middle: Math.round(rect.top + rect.height / 2),
-              right: rect.right,
               width: rect.width,
               name:
                 child.getAttribute('aria-label') ??
@@ -373,20 +386,22 @@ for (const size of SIZES) {
           }),
       );
       expect(new Set(order.map((each) => each.middle)).size).toBe(1);
-      expect(order.map((each) => each.name)).toEqual([
+      expect(order.slice(0, 6).map((each) => each.name)).toEqual([
         expect.stringMatching(/^Back /),
         expect.stringMatching(/^(Play|Pause)$/),
         expect.stringMatching(/^Forward /),
         'Playback speed, 1×',
         'Hold to talk',
         'Turn sound on',
-        'Full screen',
-        'More controls',
       ]);
-      for (const each of order) {
-        expect(each.right).toBeLessThanOrEqual(size.width);
-        expect(each.width).toBeGreaterThanOrEqual(44);
-      }
+      // Nothing behind "⋯": the rest follows the speaker in the same row, and
+      // Full screen is at the picture's corner («In the video corner»).
+      expect(order.map((each) => each.name)).not.toContain('More controls');
+      expect(order.map((each) => each.name)).not.toContain('Full screen');
+      expect(order.length).toBeGreaterThan(6);
+      for (const each of order) expect(each.width).toBeGreaterThanOrEqual(44);
+      const bar = await controls.boundingBox();
+      expect((bar?.x ?? 0) + (bar?.width ?? 0)).toBeLessThanOrEqual(size.width);
       const talkBox = await talk.boundingBox();
       expect(talkBox?.width).toBeGreaterThanOrEqual(44);
       expect(talkBox?.height).toBeGreaterThanOrEqual(44);
@@ -396,20 +411,15 @@ for (const size of SIZES) {
       }
     });
 
-    test('a tap on LQ in "⋯" chooses it and leaves the tray open', async ({ page }) => {
-      // A tap moves the focus late (with the compatibility mousedown, after the touch ends): the
-      // tray takes it, so it is not shut before the tap chooses (once it went to the grid).
+    test('a tap on LQ in the row chooses it', async ({ page }) => {
       await page.goto('./#/live/gate');
-      const more = page
-        .getByRole('toolbar', { name: 'Controls of Gate' })
-        .getByRole('button', { name: 'More controls' });
-      await more.tap();
-      await expect(more).toHaveAttribute('aria-expanded', 'true');
-      const low = page.getByRole('radio', { name: /^Low quality/ });
+      const controls = page.getByRole('toolbar', { name: 'Controls of Gate' });
+      const low = controls.getByRole('radio', { name: /^Low quality/ });
       await expect(low).not.toBeChecked();
-      await page.locator('label', { has: low }).tap();
+      const label = page.locator('label', { has: low });
+      await label.scrollIntoViewIfNeeded();
+      await label.tap();
       await expect(low).toBeChecked();
-      await expect(more).toHaveAttribute('aria-expanded', 'true');
     });
 
     test('no name is shown; live and not yet live, a small label at the picture’s top left says the state in words', async ({
@@ -570,14 +580,17 @@ for (const size of SIZES) {
       await expectNoSidewaysScroll(page, 'one camera, the pictures beside the scale');
     });
 
-    test('the event filter in "⋯" takes a kind’s marks off the scale', async ({ page }) => {
+    test('the event filter at the end of the row takes a kind’s marks off the scale', async ({
+      page,
+    }) => {
       await page.goto(`./#/live/gate?at=${String(Date.now() - 2 * 3_600_000)}`);
       const marks = page.getByTestId('event-mark');
       await expect(marks.first()).toBeVisible();
       const before = await marks.count();
       const controls = page.getByRole('toolbar', { name: 'Controls of Gate' });
-      await controls.getByRole('button', { name: 'More controls' }).tap();
-      await controls.getByRole('button', { name: /^Event marks/ }).tap();
+      const filter = controls.getByRole('button', { name: /^Event marks/ });
+      await filter.scrollIntoViewIfNeeded();
+      await filter.tap();
       const menu = page.getByRole('dialog', { name: 'Event marks' });
       await expect(menu).toBeVisible();
       // Each source is a group of its own with its "Show all" (camera events and Bullseye's
@@ -955,65 +968,63 @@ for (const size of SIZES) {
       await expectNoSidewaysScroll(page, 'another camera from the strip');
     });
 
-    test('a PTZ camera has its PTZ button and its Presets in the tray, the row still one row', async ({
+    test('a PTZ camera has its PTZ button first after full screen, and its Presets over the picture, the row still one row', async ({
       page,
     }) => {
       await page.goto('./#/live/yard');
       const controls = page.getByRole('toolbar', { name: 'Controls of Yard' });
       const ptz = controls.getByRole('button', { name: 'PTZ', exact: true });
-      const more = controls.getByRole('button', { name: 'More controls' });
-      // Not on the row: a ninth target would not fit at 360 px (one row).
-      await expect(ptz).toBeHidden();
-      await more.tap();
+      await expect(controls.getByRole('button', { name: /More controls/ })).toHaveCount(0);
+      // In the row that scrolls sideways, on the row's line.
+      await ptz.scrollIntoViewIfNeeded();
+      const row = await controls.getByRole('button', { name: /^Back / }).boundingBox();
+      const ptzBox = await ptz.boundingBox();
+      if (!row || !ptzBox) throw new Error('no boxes');
+      expect(Math.abs(row.y + row.height / 2 - (ptzBox.y + ptzBox.height / 2))).toBeLessThan(4);
       await ptz.tap();
       await expect(page.getByTestId('ptz-overlay')).toBeVisible();
-      await expect(controls.getByRole('button', { name: 'Presets', exact: true })).toBeVisible();
-      await more.tap();
-      await expect(controls.getByRole('button', { name: 'Presets', exact: true })).toBeHidden();
-      // "⋯" stays on the row's line, at its end.
-      const row = await controls.getByRole('button', { name: /^Back / }).boundingBox();
-      const moreBox = await more.boundingBox();
-      if (!row || !moreBox) throw new Error('no boxes');
-      expect(Math.abs(row.y + row.height / 2 - (moreBox.y + moreBox.height / 2))).toBeLessThan(4);
-      expect(moreBox.x + moreBox.width).toBeLessThanOrEqual(size.width);
-      await expectNoSidewaysScroll(page, 'PTZ shown, tray shut');
-      await more.tap();
-      await expect(controls.getByRole('button', { name: 'Presets', exact: true })).toBeVisible();
-      await expectNoSidewaysScroll(page, 'PTZ shown, tray open');
+      // Presets stand over the picture above the row, outside the scrolling row.
+      const presets = controls.getByRole('button', { name: 'Presets', exact: true });
+      await expect(presets).toBeVisible();
+      const presetsBox = await presets.boundingBox();
+      expect((presetsBox?.y ?? 0) + (presetsBox?.height ?? 0)).toBeLessThanOrEqual(row.y);
+      const inRow = await presets.evaluate(
+        (button) =>
+          button
+            .closest('[role="toolbar"]')
+            ?.querySelector(':scope > [data-row]')
+            ?.contains(button) ?? false,
+      );
+      expect(inRow).toBe(false);
+      await expectNoSidewaysScroll(page, 'PTZ shown');
       if (SHOTS && size.width === 390) {
         await page.screenshot({ path: `${SHOTS}/one-camera-ptz-${String(size.width)}.png` });
       }
     });
 
-    test('Escape in the help of the tray shuts the help, and the next one the tray', async ({
-      page,
-    }) => {
+    test('Escape in the help of the row shuts the help, and the view stays', async ({ page }) => {
       await page.goto('./#/live/gate');
       const controls = page.getByRole('toolbar', { name: 'Controls of Gate' });
-      const more = controls.getByRole('button', { name: 'More controls' });
-      await more.tap();
       const help = controls.getByRole('button', { name: 'Keyboard shortcuts' }).first();
+      await help.scrollIntoViewIfNeeded();
       await help.tap();
       await expect(help).toHaveAttribute('aria-expanded', 'true');
       await page.keyboard.press('Escape');
       await expect(help).toHaveAttribute('aria-expanded', 'false');
-      await expect(more).toHaveAttribute('aria-expanded', 'true');
-      await page.keyboard.press('Escape');
-      await expect(more).toHaveAttribute('aria-expanded', 'false');
-      // Full screen is on the row of controls, never in the tray.
-      await expect(controls.getByRole('button', { name: 'Full screen' })).toBeVisible();
+      await expect(page).toHaveURL(/#\/live\/gate$/);
+      // Full screen is at the picture's corner, in the bar.
+      await expect(controls.getByRole('button', { name: 'Full screen' })).toBeAttached();
     });
 
-    test('the help and the stats opened from "⋯" stay inside the screen, and a tap in the help keeps both open', async ({
+    test('the help and the stats opened from the row stay inside the screen, and a tap in the help keeps it open', async ({
       page,
     }) => {
       // The owner (2026-10-30): the help ran off the screen's left edge, its text cut.
       const at = Date.now() - 2 * 3_600_000;
       await page.goto(`./#/live/gate?at=${String(at)}`);
       const controls = page.getByRole('toolbar', { name: 'Controls of Gate' });
-      const more = controls.getByRole('button', { name: 'More controls' });
-      await more.tap();
       const help = controls.getByRole('button', { name: 'Keyboard shortcuts' }).first();
+      await help.scrollIntoViewIfNeeded();
       await help.tap();
       const panel = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
       await expect(panel).toBeVisible();
@@ -1039,10 +1050,9 @@ for (const size of SIZES) {
       );
       await expectNoSidewaysScroll(page, 'one camera, the help open');
 
-      // A tap in the help is inside it and inside the tray: both stay open.
+      // A tap in the help is inside it: it stays open.
       await panel.getByRole('heading', { name: 'Keyboard shortcuts' }).tap();
       await expect(help).toHaveAttribute('aria-expanded', 'true');
-      await expect(more).toHaveAttribute('aria-expanded', 'true');
       if (SHOTS) {
         await page.screenshot({ path: `${SHOTS}/one-camera-help-${String(size.width)}.png` });
       }

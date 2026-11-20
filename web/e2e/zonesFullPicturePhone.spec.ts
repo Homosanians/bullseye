@@ -13,7 +13,7 @@ test.use({ viewport: { width: 360, height: 780 } });
 test('on a phone the panel is a sheet under the picture, whose corners are dragged', async ({
   page,
 }) => {
-  const { panel, picture } = await openZonesOnTheView(page, true);
+  const { panel, picture } = await openZonesOnTheView(page);
   // The sheet leaves the picture uncovered.
   const frame = await picture.boundingBox();
   const sheet = await panel.boundingBox();

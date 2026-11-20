@@ -38,8 +38,8 @@ function showing(tile: Locator) {
 
 /**
  * Presses a quality in the tile's bar, then samples the tile for `steps` steps of 20 ms of the
- * page's clock. On a phone held upright LQ/HQ is behind the bar's "More controls" (9ed3b11f): the
- * tray is opened first, each time, as a person would.
+ * page's clock. Where LQ/HQ is behind a bar's "More controls" the tray is opened first, each time,
+ * as a person would; one camera's phone row has it in the row.
  */
 async function switchAndSample(page: Page, tile: Locator, quality: RegExp, steps = 15) {
   const seen: boolean[] = [];
