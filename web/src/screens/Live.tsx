@@ -80,6 +80,7 @@ import { useFeedState } from '../feed/useFeedState';
 import { StageMenuSlotContext } from './timeline/stageMenuSlot';
 import { useCameraSettings } from './live/LiveCameraSettings';
 import { CameraSwipe } from './live/CameraDots';
+import { CameraPicker } from './live/CameraPicker';
 import { LiveHeader } from './live/LiveHeader';
 import { liveLayout } from './live/phoneLayout';
 import { timelineChoice, useLivePrefs } from './live/livePrefs';
@@ -1523,6 +1524,22 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
           // before the focus is put on it.
           <LiveHeader
             enterButton={enterButton}
+            {...(phoneUpright && stagedId !== null
+              ? {
+                  // The camera's name with a ▾ in the title's place: another
+                  // camera opens as a swipe opens it, Playback keeping its moment.
+                  start: (
+                    <CameraPicker
+                      cameras={devices}
+                      currentId={stagedId}
+                      onPick={(id) => {
+                        const next = devices.find((one) => one.id === id);
+                        if (next) pickThumbnail(next);
+                      }}
+                    />
+                  ),
+                }
+              : {})}
             {...(statusInMenu ? { systemStatus: openStatusSheet } : {})}
             {...(layout.alertsOverGrid && !stagedMode && todayAlerts.types.length > 0
               ? { menuTop: <AlertTypeChips show={phoneFeed.show} today={todayAlerts} /> }
