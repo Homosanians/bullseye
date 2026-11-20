@@ -79,6 +79,7 @@ import { useFeedMarks } from '../feed/useFeedMarks';
 import { useFeedState } from '../feed/useFeedState';
 import { StageMenuSlotContext } from './timeline/stageMenuSlot';
 import { useCameraSettings } from './live/LiveCameraSettings';
+import { CameraSwipe } from './live/CameraDots';
 import { LiveHeader } from './live/LiveHeader';
 import { liveLayout } from './live/phoneLayout';
 import { timelineChoice, useLivePrefs } from './live/livePrefs';
@@ -1834,6 +1835,29 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                                   panelOpen: cameraSettings.tab !== null || replay.open,
                                   replay: replay.overlay,
                                   zones: cameraSettings.zoneStage,
+                                  // A phone held upright swipes the picture to the next camera in
+                                  // the grid's order, as the strip picks one:
+                                  // Playback keeps its moment, live stays live.
+                                  swipe: phoneUpright ? (
+                                    <CameraSwipe
+                                      ids={deviceIds}
+                                      current={device.id}
+                                      enabled={
+                                        deviceIds.length > 1 &&
+                                        !stageFull &&
+                                        !wallOn &&
+                                        !calibrating &&
+                                        cameraSettings.tab === null &&
+                                        !replay.open
+                                      }
+                                      onSwitch={(id) => {
+                                        const next = devices.find((one) => one.id === id);
+                                        if (!next) return false;
+                                        pickThumbnail(next);
+                                        return true;
+                                      }}
+                                    />
+                                  ) : undefined,
                                   // Zoomed in past 1.5× on auto: the main stream, the point of
                                   // zooming. A hand-over like the LQ/HQ button's, once; low keeps sub.
                                   onZoomedIn: () => {

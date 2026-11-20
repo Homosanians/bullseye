@@ -935,6 +935,9 @@ export const english = {
       stepBackTitle: 'Back {step} (←)',
       stepMenu: 'Back step',
     },
+    cameraDots: {
+      position: 'Camera {index} of {count}',
+    },
     cases: {
       viewLabel: 'Show clips as',
       viewGrid: 'Grid',
