@@ -1816,6 +1816,66 @@ a.cardStorage:hover {
   touch-action: none;
 }
 
+/*
+ * The swipe between cameras on a phone held upright (live/useCameraSwipe.ts):
+ * the picture follows the finger with no delay, then goes out to the side or springs back. Under
+ * reduced motion it cuts.
+ */
+.tilePicture[data-swipe] {
+  transition: translate var(--motion-switch-fade) ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tilePicture[data-swipe] {
+    transition: none;
+  }
+}
+
+.cameraSwipe {
+  display: contents;
+}
+
+/* The dots at the picture's foot, centred: a dot per camera, the current one filled. */
+.cameraDots {
+  position: absolute;
+  z-index: 2;
+  bottom: calc(var(--stage-bar, 0px) + var(--space-2));
+  left: 50%;
+  display: flex;
+  gap: var(--space-1-5);
+  margin: 0;
+  padding: var(--space-1-5) var(--space-2);
+  border-radius: var(--radius-round);
+  background: var(--color-thumb-overlay);
+  list-style: none;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-base) linear;
+  translate: -50% 0;
+}
+
+.cameraDots[data-shown] {
+  opacity: 1;
+}
+
+.cameraDot {
+  width: var(--size-dot);
+  height: var(--size-dot);
+  border-radius: var(--radius-round);
+  background: var(--color-text-on-overlay);
+  opacity: 0.45;
+}
+
+.cameraDot[aria-current='true'] {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cameraDots {
+    transition: none;
+  }
+}
+
 .tilePicture[data-zoomable][data-zoomed]:active,
 .tilePicture[data-zoomable][data-zoomed]:active .tileOpen {
   cursor: grabbing;

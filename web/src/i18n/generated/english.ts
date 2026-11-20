@@ -937,6 +937,9 @@ export const english = {
       controlsOf: 'Controls of {name}',
       qualityMarked: 'Picture quality, {why}',
     },
+    cameraDots: {
+      position: 'Camera {index} of {count}',
+    },
     cases: {
       viewLabel: 'Show clips as',
       viewGrid: 'Grid',
