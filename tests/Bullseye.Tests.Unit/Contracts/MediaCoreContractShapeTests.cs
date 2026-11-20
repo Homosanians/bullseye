@@ -435,6 +435,7 @@ public partial class MediaCoreContractShapeTests
           3 from_unix_ms int64
           4 to_unix_ms int64
           5 wait_ms int32
+          6 background bool
         message RecordedBatch
           1 codec string
           2 parameter_sets bytes
