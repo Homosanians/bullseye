@@ -37,7 +37,7 @@ public class AutotrackSlowTurnTests
     /// the camera did not make creeps into it (logged 0.07 to 0.10). Returns each sighting's seen x and the command sent on it.
     /// </summary>
     private static List<(double Seconds, double SeenX, AutotrackCommand? Command)> Replay(
-        AutotrackController controller, double turnShare, double pace, double startX, double seconds, double creep = 0.05)
+        AutotrackController controller, double turnShare, double pace, double startX, double seconds, double creep = 0.05, int missEvery = 0)
     {
         var log = new List<(double, double, AutotrackCommand?)>();
         TimeSpan frame = TimeSpan.FromMilliseconds(200);
@@ -74,7 +74,9 @@ public class AutotrackSlowTurnTests
                 double seenX = startX + (pace * t) - shifts.Last(entry => entry.At <= taken).Shift;
                 firstMotion ??= cameraSpeed != 0 ? taken : null;
                 double vx = pace + (firstMotion is { } moved ? creep * Math.Min(1, (taken - moved).TotalSeconds / 1.4) : 0);
-                AutotrackCommand? sent = controller.Next(Person(seenX, vx, taken), now);
+                // Every missEvery-th frame the detector missed the box: the tracker coasts it (unmatched, not lost).
+                bool missed = missEvery > 0 && log.Count % missEvery == missEvery - 1;
+                AutotrackCommand? sent = controller.Next(Person(seenX, vx, taken) with { Matched = !missed }, now);
                 DateTimeOffset reaches = now + controller.Tuning.CommandDelay;
                 switch (sent)
                 {
@@ -282,6 +284,43 @@ public class AutotrackSlowTurnTests
         // The right edge out of the safe area (past 0.925): a pan right is planned. 0.7 s on the edge is further out, the aim carried inside by the plan.
         Assert.True(Assert.IsType<AutotrackVelocity>(controller.Next(Box(0.86, 0.35, 0.08, 0.3, T(0)), T(0))).Pan > 0);
         AutotrackCommand? next = controller.Next(Box(0.88, 0.35, 0.08, 0.3, T(0.7)), T(0.7));
+
+        Assert.True(Assert.IsType<AutotrackVelocity>(next).Pan > 0);
+    }
+
+    [Fact]
+    public void A_coasted_frame_does_not_drop_the_guard()
+    {
+        var controller = new AutotrackController(Tuning);
+
+        // The replay at 5 frames a second with every fifth frame missed (a fifth of them coasted by the tracker): still no stop while the box creeps out.
+        var log = Replay(controller, Slow, Pace, 0.845, 4, missEvery: 5);
+
+        Assert.True(log[^1].SeenX > 0.85, $"the box ended at {log[^1].SeenX:F3}");
+        Assert.DoesNotContain(log, entry => entry.Command is AutotrackStop);
+    }
+
+    [Fact]
+    public void At_the_smallest_dead_zone_jitter_alone_does_not_arm_the_guard()
+    {
+        var controller = new AutotrackController(Guarded with { DeadZone = 0.05 });
+
+        // A box out at 0.62 that does not move: a pan right is planned and the aim, carried by it, reads 0.53, inside. 0.6 s on the jitter has put it 0.008
+        // further out (about 0.013 a second): that is noise, so the camera stops as the aim says.
+        Assert.IsType<AutotrackVelocity>(controller.Next(At(0.62, 0.5, T(0)), T(0)));
+
+        Assert.IsType<AutotrackStop>(controller.Next(At(0.628, 0.5, T(0.6)), T(0.6)));
+    }
+
+    [Fact]
+    public void At_the_largest_dead_zone_the_logged_creep_arms_the_guard()
+    {
+        var controller = new AutotrackController(Guarded with { DeadZone = 0.4 });
+
+        // Out at 0.92, past a dead zone of 0.4: pan 1 is planned. 0.7 s on the box has crept out 0.023 a second, as logged, while the aim, carried by the
+        // planned pan, reads 0.76, inside: the camera keeps turning.
+        Assert.IsType<AutotrackVelocity>(controller.Next(At(0.92, 0.5, T(0)), T(0)));
+        AutotrackCommand? next = controller.Next(At(0.92 + (0.023 * 0.7), 0.5, T(0.7)), T(0.7));
 
         Assert.True(Assert.IsType<AutotrackVelocity>(next).Pan > 0);
     }}
