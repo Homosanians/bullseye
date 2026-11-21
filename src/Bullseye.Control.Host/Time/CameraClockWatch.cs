@@ -170,18 +170,18 @@ public sealed class CameraClockWatch : BackgroundService
         }
 
         Entry entry = EntryOf(camera.Id);
-        lock (_gate)
-        {
-            // The user's own try: a camera the sets were stopped for is set once more.
-            entry.QuietSets = 0;
-            entry.SetStopped = false;
-        }
 
         // A sync the user asked for is not held to the cap of MaxLooks: it is one click on one camera, and must not wait behind a
         // pass of other cameras. It still waits for that camera's own look to end, so two looks never overlap on one camera.
         await entry.Busy.WaitAsync(cancellation).ConfigureAwait(false);
         try
         {
+            lock (_gate)
+            {
+                // The user's own try (taken under Busy, so no pass sets in between): one more quiet write stops the sets again.
+                TryOnceMore(entry);
+            }
+
             StoredSettings stored = _settings.Snapshot();
             await LookAsync(camera, entry, stored.Resolve(camera.Id).Settings, forceSet: true, cancellation).ConfigureAwait(false);
         }
@@ -445,14 +445,26 @@ public sealed class CameraClockWatch : BackgroundService
             {
                 // The settings changed: a mode that writes sets at once (a camera the sets were stopped for too), and off reads at once.
                 entry.Fingerprint = fingerprint;
-                entry.QuietSets = 0;
-                entry.SetStopped = false;
+                TryOnceMore(entry);
                 entry.NextSet = now;
                 entry.NextMeasure = now;
             }
 
             set = effective.ClockSync != ClockSyncMode.Off && !entry.SetStopped && entry.NextSet <= now;
             return set || entry.NextMeasure <= now;
+        }
+    }
+
+    /// <summary>
+    /// Lets a camera the sets were stopped for be set once more. It keeps one quiet write against it, so that if this one goes quiet too the
+    /// sets stop again at once and the status stays true; a write that reads back clears it all.
+    /// </summary>
+    private static void TryOnceMore(Entry entry)
+    {
+        if (entry.SetStopped)
+        {
+            entry.SetStopped = false;
+            entry.QuietSets = QuietSetsBeforeStop - 1;
         }
     }
 
