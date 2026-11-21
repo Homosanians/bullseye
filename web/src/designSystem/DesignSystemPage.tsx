@@ -1492,10 +1492,55 @@ function Organisms() {
           <FlowPath title="Detection path" stages={FLOW} max={5} />
         </Card>
         <StillSpecimen />
+        <h3 className={styles.sub}>A state and its reason</h3>
+        <DoDont
+          good={{
+            example: (
+              <div className={styles.panel}>
+                <KeyValueList
+                  items={[
+                    {
+                      key: 'status',
+                      label: 'Status',
+                      value: <StatusText tone="warning">Connecting</StatusText>,
+                      detail: DS_STATUS_REASON,
+                    },
+                    { key: 'model', label: 'Model', value: 'Turret HD' },
+                  ]}
+                />
+              </div>
+            ),
+            why: "The word alone, its reason on the row's muted second line (KeyValueList's detail).",
+          }}
+          bad={{
+            example: (
+              <div className={styles.panel}>
+                <KeyValueList
+                  items={[
+                    {
+                      key: 'status',
+                      label: 'Status',
+                      value: (
+                        <>
+                          <StatusText tone="warning">Connecting</StatusText>: {DS_STATUS_REASON}
+                        </>
+                      ),
+                    },
+                    { key: 'model', label: 'Model', value: 'Turret HD' },
+                  ]}
+                />
+              </div>
+            ),
+            why: 'the word and its reason joined by a colon after the label’s own break: a sub-label and one long right-aligned sentence.',
+          }}
+        />
       </div>
     </Block>
   );
 }
+
+const DS_STATUS_REASON =
+  'This camera was sending video and stopped. Bullseye keeps trying to reconnect.';
 
 /** A moment on a keyframe of the demo stills (every 2 s), so that its picture is of it. */
 const STILL_SPECIMEN_MS = Date.UTC(2026, 10, 3, 13, 41, 54);

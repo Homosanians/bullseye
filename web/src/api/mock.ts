@@ -122,6 +122,8 @@ function seedDevices(): Device[] {
     device('dune', 'Dune', 'Bullet 2K', '192.0.2.27'),
     device('cellar', 'Cellar', 'Turret HD', '192.0.2.28', {
       status: 'connecting',
+      statusReason:
+        'This camera was sending video and stopped. Bullseye keeps trying to reconnect.',
       recordingMode: 'never',
     }),
     device('stairs', 'Stairs', 'Dome HD', '192.0.2.29', { recordingMode: 'never' }),
