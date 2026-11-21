@@ -454,6 +454,8 @@ public sealed record AutotrackStop : AutotrackCommand
 /// back.</item>
 /// <item><b>Speeds at zoom:</b> zoomed in, the camera's speeds turn the picture faster by the narrowing (<see cref="AutotrackTuning.Narrowing"/>), with zoom on
 /// or off, where the zoom read is trusted and the curve was measured (<see cref="Scaled"/>).</item>
+/// <item><b>The guard</b> (2026-11-21), every mode: a box seen outside the dead zone and moving out is never stopped on, stepped short of or zoomed on,
+/// whatever the aim predicts (the aim carries the box by the motion planned, which a camera turning far slower than its speeds never makes).</item>
 /// </list>
 /// Pure: the caller gives the time.
 /// </summary>
@@ -480,6 +482,12 @@ public sealed class AutotrackController
 
     /// <summary>What the controller knows of the zoom (1k Task 12), kept and put back with the rest on <see cref="Revert"/>.</summary>
     private ZoomState _zoom;
+
+    /// <summary>The matched sightings of the last <see cref="AutotrackFigures.SteadyWindow"/>, as seen: whether the box is moving out (<see cref="_escaping"/>).</summary>
+    private readonly Queue<TargetSighting> _seen = new();
+
+    /// <summary>On each axis, the box as seen is outside the dead zone and moving out: the camera does not stop that way, whatever the aim says.</summary>
+    private (bool Pan, bool Tilt) _escaping;
 
     public AutotrackController(AutotrackTuning tuning)
     {
@@ -598,12 +606,66 @@ public sealed class AutotrackController
     /// </summary>
     public (double Pan, double Tilt) Turned => _turned;
 
+    /// <summary>
+    /// The guard (2026-11-21), in every mode: on each axis, whether the box as seen (its aim point, no lead, no carry by the motion planned) is outside the dead
+    /// zone and has moved further out over the last <see cref="AutotrackFigures.SteadyWindow"/>. The camera is then neither stopped that way nor zoomed,
+    /// whatever the aim predicts. Matched sightings only: a predicted box is the tracker's, shifted by the motion planned.
+    /// </summary>
+    private (bool Pan, bool Tilt) Escaping(TargetSighting target)
+    {
+        if (!target.Matched)
+        {
+            return (false, false);
+        }
+
+        if (_seen.Count > 0 && _seen.Peek().TrackId != target.TrackId)
+        {
+            _seen.Clear();
+        }
+
+        _seen.Enqueue(target);
+        while (_seen.Count > 2 && target.At - _seen.Peek().At > AutotrackFigures.SteadyWindow)
+        {
+            _seen.Dequeue();
+        }
+
+        TargetSighting then = _seen.Peek();
+        if (ReferenceEquals(then, target))
+        {
+            return (false, false);
+        }
+
+        (double x0, double y0) = MotionPredictor.Aim(then, _tuning.Aim);
+        (double x1, double y1) = MotionPredictor.Aim(target, _tuning.Aim);
+        double right = x1 - 0.5;
+        double up = 0.5 - y1;
+        bool pan = Math.Abs(right) > _tuning.DeadZone && (x1 - x0) * right > 0;
+        bool tilt = Math.Abs(up) > _tuning.DeadZone && (y0 - y1) * up > 0;
+        return (pan, tilt);
+    }
+
+    /// <summary>
+    /// A velocity on an axis the box is escaping on (<see cref="Escaping"/>): kept when it turns toward the box as seen (<paramref name="seen"/>, its offset);
+    /// else the move the seen offset asks, and no less than the slowest speed that way.
+    /// </summary>
+    private double Toward(double velocity, double seen, double pace, double? moved, IReadOnlyList<SpeedStep> steps)
+    {
+        if (Math.Sign(velocity) == Math.Sign(seen) || steps.Count == 0)
+        {
+            return velocity;
+        }
+
+        double asked = Axis(seen, true, pace, moved, steps);
+        return Math.Sign(asked) == Math.Sign(seen) ? asked : Math.Sign(seen) * steps.MinBy(step => step.ImageSpeed).Velocity;
+    }
+
     /// <summary>The move for a fresh sighting of the target at <paramref name="now"/>, or null when the camera should carry on as it is.</summary>
     public AutotrackCommand? Next(TargetSighting target, DateTimeOffset now)
     {
         Save();
         LastPlan = null;
         ArgumentNullException.ThrowIfNull(target);
+        _escaping = Escaping(target);
         return _tuning.Mode == AutotrackMoveKind.Continuous ? NextVelocity(target, now) : NextStep(target, now);
     }
 
@@ -687,8 +749,12 @@ public sealed class AutotrackController
 
         AimPoint aim = AimAt(target, now);
         (double x, double y) = (aim.X, aim.Y);
-        bool panOut = aim.PanOut && !Blocked.Pan(x - 0.5);
-        bool tiltOut = aim.TiltOut && !Blocked.Tilt(0.5 - y);
+        // The guard: a box seen out and moving out is stepped to as seen, whatever the aim says.
+        (double seenX, double seenY) = MotionPredictor.Aim(target, _tuning.Aim);
+        x = _escaping.Pan && !(aim.PanOut && Math.Sign(x - 0.5) == Math.Sign(seenX - 0.5)) ? seenX : x;
+        y = _escaping.Tilt && !(aim.TiltOut && Math.Sign(y - 0.5) == Math.Sign(seenY - 0.5)) ? seenY : y;
+        bool panOut = (aim.PanOut || _escaping.Pan) && !Blocked.Pan(x - 0.5);
+        bool tiltOut = (aim.TiltOut || _escaping.Tilt) && !Blocked.Tilt(0.5 - y);
         double wide = Widening();
         bool panCapped = panOut && Capped(_turned.Pan, (x - 0.5) / wide, target, pan: true);
         bool tiltCapped = tiltOut && Capped(_turned.Tilt, (0.5 - y) / wide, target, pan: false);
@@ -763,6 +829,9 @@ public sealed class AutotrackController
         IReadOnlyList<SpeedStep> tiltSpeeds = Scaled(_tuning.TiltSpeeds);
         double pan = Axis(right, aim.PanOut, target.Vx, movedRight, panSpeeds);
         double tilt = Axis(up, aim.TiltOut, -target.Vy, movedUp, tiltSpeeds);
+        (double seenX, double seenY) = MotionPredictor.Aim(target, _tuning.Aim);
+        pan = _escaping.Pan ? Toward(pan, seenX - 0.5, target.Vx, movedRight, panSpeeds) : pan;
+        tilt = _escaping.Tilt ? Toward(tilt, 0.5 - seenY, -target.Vy, movedUp, tiltSpeeds) : tilt;
         pan = Blocked.Pan(pan) ? 0 : pan;
         tilt = Blocked.Tilt(tilt) ? 0 : tilt;
         if (!_tuning.CanMoveDiagonally)
@@ -885,7 +954,7 @@ public sealed class AutotrackController
     /// </summary>
     private AutotrackZoom? Size(TargetSighting target, AimPoint aim, DateTimeOffset now)
     {
-        if (!_tuning.Zoom || _zoom.Frozen || ZoomLevel is not { } level || !Still(now, target.At) || !aim.Inside)
+        if (!_tuning.Zoom || _zoom.Frozen || ZoomLevel is not { } level || !Still(now, target.At) || !aim.Inside || _escaping.Pan || _escaping.Tilt)
         {
             return null;
         }
