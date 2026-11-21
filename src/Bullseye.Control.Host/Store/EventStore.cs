@@ -84,10 +84,13 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
-                UPDATE events SET severity = $severity, end_ms = $end, message = $message, data = $data, updated_ms = $updated
+                UPDATE events SET severity = $severity, end_ms = $end, message = $message, data = $data, updated_ms = $updated, found_later = $foundLater
                 WHERE id = $id;
                 """;
             Bind(command, e);
+
+            // The column follows the data as on insert: a detection found later that a late-kept track joined is found later no more.
+            command.Parameters.AddWithValue("$foundLater", Domain.Analysis.FoundLater.Of(e.Data) ? 1 : 0);
             return command.ExecuteNonQuery();
         });
     }

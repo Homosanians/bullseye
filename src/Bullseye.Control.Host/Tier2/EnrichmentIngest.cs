@@ -195,8 +195,13 @@ public sealed class EnrichmentIngest : ITier2Results
         }
 
         // A read of a detection found later is as old as it is: its event says so too, and tells no one and keeps no footage.
-        bool foundLater = row.EventId is { } eventId && _events.Find(eventId) is { } track && FoundLater.Of(track.Data);
-        Event(row, chosen, reads[best].Text, low, reindex: Tier2Classes.IsBackfill(job.Klass), Uncalibrated(reads[best].Value), frames[best], foundLater);
+        BoxEvent? track = row.EventId is { } eventId ? _events.Find(eventId) : null;
+        bool foundLater = FoundLater.Of(track?.Data);
+
+        // A read of a track kept late (reported only as it ended) is kept as the track is: its footage as any event's, its list matches as any read's, but it
+        // tells no one and takes no critical urgency, as its track does not.
+        bool lateKept = LateKept.Of(track?.Data);
+        Event(row, chosen, reads[best].Text, low, reindex: Tier2Classes.IsBackfill(job.Klass), Uncalibrated(reads[best].Value), frames[best], foundLater, lateKept);
     }
 
     /// <summary>Whether two reads of a job show one picture: the same moment and the same crop.</summary>
@@ -229,11 +234,11 @@ public sealed class EnrichmentIngest : ITier2Results
     /// over a low one, then the one of more frames (<paramref name="frames"/>), a tie to the later. So a smaller, lower or unknown-format
     /// consensus never replaces a better one. Without consensus reads, the surer read.
     /// </summary>
-    private void Event(ObjectRow row, Enrichment read, string? text, bool low, bool reindex, bool uncalibrated, int frames, bool foundLater)
+    private void Event(ObjectRow row, Enrichment read, string? text, bool low, bool reindex, bool uncalibrated, int frames, bool foundLater, bool lateKept)
     {
         lock (_eventGate)
         {
-            EventLocked(row, read, text, low, reindex, uncalibrated, frames, foundLater);
+            EventLocked(row, read, text, low, reindex, uncalibrated, frames, foundLater, lateKept);
         }
     }
 
@@ -243,7 +248,7 @@ public sealed class EnrichmentIngest : ITier2Results
             ? 0
             : _enrichments.ForObject(objectId, _module.Id).FirstOrDefault(each => each.Id == id) is { } read ? _tier2.ConsensusOf(read.Value) : 0;
 
-    private void EventLocked(ObjectRow row, Enrichment read, string? text, bool low, bool reindex, bool uncalibrated, int frames, bool foundLater)
+    private void EventLocked(ObjectRow row, Enrichment read, string? text, bool low, bool reindex, bool uncalibrated, int frames, bool foundLater, bool lateKept)
     {
         (string source, string kind) = _tier2.EventParts;
         if (!Records(row.CameraId, source, kind))
@@ -278,6 +283,12 @@ public sealed class EnrichmentIngest : ITier2Results
         if (foundLater)
         {
             data[FoundLater.Data] = FoundLater.Yes;
+        }
+
+        if (lateKept)
+        {
+            // Not quiet: the lists' footage keeping applies as to any read; the mark alone keeps it from notices and critical urgency.
+            data[LateKept.Data] = LateKept.Yes;
         }
 
         if (low)

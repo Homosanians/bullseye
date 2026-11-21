@@ -60,6 +60,12 @@ public sealed class CameraPipeline
     /// </summary>
     public const string KeptAtPtzEnd = "person";
 
+    /// <summary>
+    /// A confirmed track seen this long without passing D23's moved test stands (a person seated in view): a PTZ move that ends it does not keep it. Far longer
+    /// than someone who walks in and is caught by a move, far shorter than a patrol's stop.
+    /// </summary>
+    public static readonly TimeSpan StandingAfter = TimeSpan.FromSeconds(10);
+
     private readonly Func<long> _nextTrackNumber;
     private readonly IPipelineSink _sink;
 
@@ -1056,8 +1062,15 @@ public sealed class CameraPipeline
     /// or a confirmed person a PTZ move ended. Never a weak track (F7), nor one an exclusion zone held back at its last step at home: a step away from home
     /// reads no zone, so it does not clear that.
     /// </summary>
-    private static bool Kept(TrackState track, bool byPtz) =>
-        !track.Weak && !track.HomeExcluded && (track.Followed || byPtz && string.Equals(track.Label, KeptAtPtzEnd, StringComparison.Ordinal));
+    private bool Kept(TrackState track, bool byPtz) =>
+        !track.Weak && !track.HomeExcluded
+        && (track.Followed || byPtz && string.Equals(track.Label, KeptAtPtzEnd, StringComparison.Ordinal) && !Standing(track));
+
+    /// <summary>
+    /// D23's standing person, not kept at a PTZ end: seen in place for <see cref="StandingAfter"/> or longer, or on a box the stationary memory holds (read before the
+    /// move clears it). Someone seated in view would otherwise make an event at every patrol stop or manual move; someone who came and went around the move is kept.
+    /// </summary>
+    private bool Standing(TrackState track) => track.LastMatchedAt - track.Start >= StandingAfter || _stationary.Holds(track.LastBox);
 
     /// <summary>For the trace: why an ending track is as it is: ended by a PTZ move, seen away from home, or what held it back from the report.</summary>
     private static TrackHold EndHold(TrackState track, bool byPtz) =>

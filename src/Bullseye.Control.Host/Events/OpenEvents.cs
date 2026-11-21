@@ -346,6 +346,9 @@ public sealed class OpenEvents
         }
     }
 
+    /// <summary>An event of the log by id, open or ended; null when there is none.</summary>
+    public BoxEvent? FindRecorded(string id) => _store.Find(id);
+
     /// <summary>The open event for (source, kind, cameraId, key); null when none is open.</summary>
     public BoxEvent? Find(string source, string kind, string? cameraId, string key)
     {

@@ -718,6 +718,41 @@ public sealed class RecheckTests : IDisposable
     }
 
     [Fact]
+    public async Task A_late_kept_track_the_second_look_found_already_joins_it_and_someone_elsewhere_is_their_own()
+    {
+        // The second look found a person in skipped frames while their live track was still short of the moved test; the move then ended that track,
+        // reported late. One person, one event: the found-later one is now kept late, so its footage counts and search does not call it found later.
+        _sweep.Take(Span(10, 10.2));
+        _sweep.Pass();
+        Reply(Found());
+        await DispatchAsync();
+        ObjectRow found = Assert.Single(FoundObjects());
+
+        using var ingest = new AnalysisResultsIngest(_objects, _logs.Open, _frames, new FakeAiHost(), "0123456789abcdef", _logs.Time, _logs.Loggers, settings: _settings);
+        TrackChange late = AnalysisResultsIngestTests.Track("ended", start: T0.AddSeconds(9), end: T0.AddSeconds(14), box: PathAt(Here, 5));
+        late.LateKept = true;
+        ingest.Apply(new AnalysisResult { Track = late });
+
+        Assert.Single(FoundObjects());
+        BoxEvent joined = _logs.Events.Find(found.EventId!)!;
+        Assert.True(LateKept.Of(joined.Data));
+        Assert.False(FoundLater.Of(joined.Data));
+        using (Microsoft.Data.Sqlite.SqliteConnection connection = _logs.Database.Connect())
+        using (Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand())
+        {
+            command.CommandText = "SELECT found_later FROM events WHERE id = $id;";
+            command.Parameters.AddWithValue("$id", joined.Id);
+            Assert.Equal(0L, (long)command.ExecuteScalar()!);
+        }
+
+        // Someone elsewhere in the picture at the same time is a person of their own.
+        TrackChange other = AnalysisResultsIngestTests.Track("ended", trackId: $"0123456789abcdef:{AnalysisResultsIngestTests.S1}:2", start: T0.AddSeconds(9), end: T0.AddSeconds(14), box: PathAt(There, 5));
+        other.LateKept = true;
+        ingest.Apply(new AnalysisResult { Track = other });
+        Assert.Equal(2, FoundObjects().Count);
+    }
+
+    [Fact]
     public async Task Someone_else_during_a_tracked_moment_is_found()
     {
         Live(8, 16, box: There);

@@ -148,6 +148,29 @@ public class PtzPipelineTests
     }
 
     [Fact]
+    public void A_person_seated_in_view_is_not_kept_at_each_move_unless_followed()
+    {
+        // Seated for 15 s, then a patrol's move: D23's standing person, no event at every stop.
+        PipelineRig rig = Ptz();
+        rig.Pipeline.Trigger(PipelineRig.At(60));
+        rig.Run(0, 15, _ => [PipelineRig.Walker(0.3)]);
+        rig.Pipeline.SetPtz(atHome: false, moving: true);
+        rig.Pipeline.SetPtz(atHome: false, moving: false);
+        Assert.Empty(rig.Tracks);
+        Assert.Equal(0, rig.Pipeline.LiveTracks);
+
+        // The same seated person, once followed by autotrack: the camera turned for them, so they are kept.
+        PipelineRig followed = Ptz();
+        followed.Pipeline.Trigger(PipelineRig.At(60));
+        followed.Run(0, 15, _ => [PipelineRig.Walker(0.3)]);
+        followed.Pipeline.Follow(0.34f, 0.6f, ["person"]);
+        followed.Pipeline.StopFollow();
+        followed.Pipeline.SetPtz(atHome: false, moving: true);
+        followed.Pipeline.SetPtz(atHome: false, moving: false);
+        Assert.True(Assert.Single(followed.Tracks).Report.LateKept);
+    }
+
+    [Fact]
     public void A_late_kept_report_says_so_and_a_live_report_does_not()
     {
         PipelineRig rig = Ptz();

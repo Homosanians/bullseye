@@ -37,6 +37,9 @@ public sealed class StationaryMemory
         return true;
     }
 
+    /// <summary>Whether <paramref name="box"/> lies on a remembered box (IoU &gt;= 0.7): something stood there before. Nothing is changed.</summary>
+    public bool Holds(Box box) => Find(box) >= 0;
+
     /// <summary>Remembers the box of a track that ended without moving. A box that matches one already held refreshes it.</summary>
     public void Remember(Box box, DateTimeOffset at)
     {

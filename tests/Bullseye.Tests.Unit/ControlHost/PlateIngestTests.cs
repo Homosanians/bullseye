@@ -217,6 +217,27 @@ public sealed class PlateIngestTests : IDisposable
     }
 
     [Fact]
+    public void A_plate_read_of_a_track_kept_late_is_marked_so_and_stays_read_by_the_rules()
+    {
+        // The track was reported only as it ended: its read tells no one and takes no critical urgency (the mark), but its lists are not quiet and the
+        // rules still read it, so a list's footage keeping applies as to any read. Not found later.
+        (string banned, _) = Listed(Plate);
+        Apply(Car("confirmed"));
+        Tier2QueuedJob job = Assert.Single(Jobs());
+        BoxEvent track = _harness.Events.Find(_objects.Find(job.ObjectId!)!.EventId!)!;
+        _harness.Events.Update(track with { Data = new Dictionary<string, string>(track.Data) { [LateKept.Data] = LateKept.Yes } });
+
+        _plates.Accept(job, Reply(job, (Plate, 0.9)));
+
+        BoxEvent read = Assert.Single(PlateEvents());
+        Assert.True(LateKept.Of(read.Data));
+        Assert.False(FoundLater.Of(read.Data));
+        Assert.Contains(banned, read.Data[EnrichmentIngest.ListsData], StringComparison.Ordinal);
+        Assert.False(read.Data.ContainsKey(Bullseye.Control.Domain.Filters.ListMatchCondition.QuietKey));
+        Assert.True(Bullseye.Control.Host.Alerts.EventRules.Reads(new EventChange(read, EventPhase.Started)));
+    }
+
+    [Fact]
     public void A_camera_with_plates_off_enqueues_nothing()
     {
         Assert.True(_settings.SaveGlobal(new SettingsLayer { Plates = false }).IsSaved);

@@ -527,6 +527,10 @@ public sealed class AnalysisResultsIngest : IDisposable
             // Reported only as it ended (a track autotrack followed, or a person a PTZ move ended, short of the moved test): kept, and its footage as any
             // event's, but its path was never read live and autotrack's own moves are in it: it tells no one and starts no autotrack (LateKept).
             data[LateKept.Data] = LateKept.Yes;
+            if (JoinFoundLater(change, start, EndOf(change, start)))
+            {
+                return;
+            }
         }
 
         BoxEvent e = _events.Ensure(AnalysisSources.ServerAnalytics, change.Label, camera, change.TrackId, EventSeverity.Info, $"Detector: {CameraEventKinds.PlainWords(change.Label)}", start, data);
@@ -563,6 +567,31 @@ public sealed class AnalysisResultsIngest : IDisposable
                 _objects.LinkSameMoment(stored);
             }
         }
+    }
+
+    /// <summary>
+    /// A late-kept track that a second look at skipped frames found already (<c>detection.recheck_skipped</c>: the same object as <see cref="FoundLater.SameObject"/>
+    /// tells, as the sweep's own dedupe does the other way round) joins that detection rather than making a second event of one person: its event is found
+    /// later no more but kept late, so its footage is kept as any event's and it still tells no one, and it lasts to the track's end. True when it joined one.
+    /// </summary>
+    private bool JoinFoundLater(TrackChange change, DateTimeOffset start, DateTimeOffset end)
+    {
+        byte[] path = change.BoxPath.ToByteArray();
+        foreach (ObjectRow other in _objects.DetectorAround(change.CameraId, start - FoundLater.SameMoment, end + FoundLater.SameMoment, Tier2.RecheckResults.MostTracks))
+        {
+            if (other.EventId is not { } eventId || !FoundLater.SameClass(other.Label, change.Label) || !FoundLater.SameObject(path, start, other.BoxPath, other.Start)
+                || _events.FindRecorded(eventId) is not { } held || !FoundLater.Of(held.Data))
+            {
+                continue;
+            }
+
+            var data = new Dictionary<string, string>(held.Data, StringComparer.Ordinal) { [LateKept.Data] = LateKept.Yes };
+            data.Remove(FoundLater.Data);
+            _events.Revise(held, held with { Data = data, EndUtc = held.EndUtc is { } heldEnd && heldEnd > end ? heldEnd : end });
+            return true;
+        }
+
+        return false;
     }
 
     /// <summary>Changes the object of a known track; nothing is written when the change tells nothing new.</summary>
