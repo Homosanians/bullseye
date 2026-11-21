@@ -97,6 +97,13 @@ public static class AutotrackFigures
     /// </summary>
     public const double MostViewsAway = 1.0;
 
+    /// <summary>
+    /// The guard (2026-11-21): the least the box as seen must move further out over <see cref="SteadyWindow"/>, as a share of the dead zone, before the camera
+    /// is held from stopping on it: 0.015 of the picture at the default dead zone, about four times the tracker's box jitter (about 0.004), so the guard does
+    /// not flip on the detector's noise. The logged escape crept out about 0.023 of the picture a second. No setting of its own: nothing in the catalog fits.
+    /// </summary>
+    public const double EscapeLeast = 0.1;
+
     /// <summary>A target not matched for this long is lost: the camera stops and holds, and a new track near the prediction may be taken.</summary>
     public static readonly TimeSpan MissedForLost = TimeSpan.FromSeconds(1);
 
@@ -454,7 +461,7 @@ public sealed record AutotrackStop : AutotrackCommand
 /// back.</item>
 /// <item><b>Speeds at zoom:</b> zoomed in, the camera's speeds turn the picture faster by the narrowing (<see cref="AutotrackTuning.Narrowing"/>), with zoom on
 /// or off, where the zoom read is trusted and the curve was measured (<see cref="Scaled"/>).</item>
-/// <item><b>The guard</b> (2026-11-21), every mode: a box seen outside the dead zone and moving out is never stopped on, stepped short of or zoomed on,
+/// <item><b>The guard</b> (2026-11-21), every mode: a box seen out (the aim's own test) and moving out is never stopped on, stepped short of or zoomed on,
 /// whatever the aim predicts (the aim carries the box by the motion planned, which a camera turning far slower than its speeds never makes).</item>
 /// </list>
 /// Pure: the caller gives the time.
@@ -486,8 +493,11 @@ public sealed class AutotrackController
     /// <summary>The matched sightings of the last <see cref="AutotrackFigures.SteadyWindow"/>, as seen: whether the box is moving out (<see cref="_escaping"/>).</summary>
     private readonly Queue<TargetSighting> _seen = new();
 
-    /// <summary>On each axis, the box as seen is outside the dead zone and moving out: the camera does not stop that way, whatever the aim says.</summary>
+    /// <summary>On each axis, the box as seen is out and moving out (<see cref="Escaping"/>): the camera does not stop that way, whatever the aim says.</summary>
     private (bool Pan, bool Tilt) _escaping;
+
+    /// <summary>The point the guard turns toward on an escaping axis: the seen box's aim point, or framing by the edges, the seen box's framing point.</summary>
+    private (double X, double Y) _seenPoint;
 
     public AutotrackController(AutotrackTuning tuning)
     {
@@ -607,14 +617,19 @@ public sealed class AutotrackController
     public (double Pan, double Tilt) Turned => _turned;
 
     /// <summary>
-    /// The guard (2026-11-21), in every mode: on each axis, whether the box as seen (its aim point, no lead, no carry by the motion planned) is outside the dead
-    /// zone and has moved further out over the last <see cref="AutotrackFigures.SteadyWindow"/>. The camera is then neither stopped that way nor zoomed,
-    /// whatever the aim predicts. Matched sightings only: a predicted box is the tracker's, shifted by the motion planned.
+    /// The guard (2026-11-21), in every mode: on each axis, whether the box as seen (no lead, no carry by the motion planned) is out and has moved further out
+    /// by at least <see cref="AutotrackFigures.EscapeLeast"/> of the dead zone since the oldest sighting of the last
+    /// <see cref="AutotrackFigures.SteadyWindow"/>. Out is the aim's own test on the seen box: head and body or centre, its point outside the dead zone;
+    /// edges, an edge outside the safe area (<see cref="EdgeFraming"/>), measured by that edge (by the other one where it is cut off at the picture's end).
+    /// The camera is then neither stopped that way nor zoomed, and turns toward the seen point (<see cref="_seenPoint"/>), whatever the aim predicts. Only
+    /// matched sightings, of the same track, spanning most of the window (as <see cref="Moved"/> asks), count: a predicted box is the tracker's, shifted by the
+    /// motion planned, and a track found again after a gap is not compared with where it was before it.
     /// </summary>
     private (bool Pan, bool Tilt) Escaping(TargetSighting target)
     {
-        if (!target.Matched)
+        if (!target.Matched || target.Lost)
         {
+            _seen.Clear();
             return (false, false);
         }
 
@@ -624,24 +639,52 @@ public sealed class AutotrackController
         }
 
         _seen.Enqueue(target);
-        while (_seen.Count > 2 && target.At - _seen.Peek().At > AutotrackFigures.SteadyWindow)
+        while (target.At - _seen.Peek().At > AutotrackFigures.SteadyWindow)
         {
             _seen.Dequeue();
         }
 
         TargetSighting then = _seen.Peek();
-        if (ReferenceEquals(then, target))
+        if ((target.At - then.At).TotalSeconds < AutotrackFigures.SteadyWindow.TotalSeconds * 0.6)
         {
             return (false, false);
         }
 
+        double least = _tuning.DeadZone * AutotrackFigures.EscapeLeast;
+        if (_tuning.Aim == AutotrackAim.Edges)
+        {
+            PictureBox box = target.Box;
+            AimPoint seen = EdgeFraming.Aim(target, (box.Left, box.Top, box.Left + box.Width, box.Top + box.Height), _tuning.DeadZone);
+            _seenPoint = (seen.X, seen.Y);
+            bool panOut = seen.PanOut && EdgeOutward(then.Box.Left, then.Box.Width, box.Left, box.Width, seen.X - 0.5) >= least;
+            bool tiltOut = seen.TiltOut && EdgeOutward(then.Box.Top, then.Box.Height, box.Top, box.Height, seen.Y - 0.5) >= least;
+            return (panOut, tiltOut);
+        }
+
         (double x0, double y0) = MotionPredictor.Aim(then, _tuning.Aim);
         (double x1, double y1) = MotionPredictor.Aim(target, _tuning.Aim);
+        _seenPoint = (x1, y1);
         double right = x1 - 0.5;
-        double up = 0.5 - y1;
-        bool pan = Math.Abs(right) > _tuning.DeadZone && (x1 - x0) * right > 0;
-        bool tilt = Math.Abs(up) > _tuning.DeadZone && (y0 - y1) * up > 0;
+        double down = y1 - 0.5;
+        bool pan = Math.Abs(right) > _tuning.DeadZone && Math.Sign(right) * (x1 - x0) >= least;
+        bool tilt = Math.Abs(down) > _tuning.DeadZone && Math.Sign(down) * (y1 - y0) >= least;
         return (pan, tilt);
+    }
+
+    /// <summary>
+    /// How far a box's edge on the side of <paramref name="shift"/> (positive toward the high end: the right or the bottom) moved that way, from a box starting
+    /// at <paramref name="low0"/> of size <paramref name="size0"/> to one at <paramref name="low1"/> of <paramref name="size1"/>; an edge cut off at the
+    /// picture's end does not move, so the other edge is measured instead.
+    /// </summary>
+    private static double EdgeOutward(double low0, double size0, double low1, double size1, double shift)
+    {
+        double high0 = low0 + size0;
+        double high1 = low1 + size1;
+        bool highCut = high1 >= 1 - AutotrackFigures.EdgeTouch;
+        bool lowCut = low1 <= AutotrackFigures.EdgeTouch;
+        return shift > 0
+            ? (highCut ? low1 - low0 : high1 - high0)
+            : (lowCut ? high0 - high1 : low0 - low1);
     }
 
     /// <summary>
@@ -677,6 +720,8 @@ public sealed class AutotrackController
     {
         Save();
         LastPlan = null;
+        _seen.Clear();
+        _escaping = (false, false);
         if (Moving(now))
         {
             return Stop(now);
@@ -750,7 +795,7 @@ public sealed class AutotrackController
         AimPoint aim = AimAt(target, now);
         (double x, double y) = (aim.X, aim.Y);
         // The guard: a box seen out and moving out is stepped to as seen, whatever the aim says.
-        (double seenX, double seenY) = MotionPredictor.Aim(target, _tuning.Aim);
+        (double seenX, double seenY) = _seenPoint;
         x = _escaping.Pan && !(aim.PanOut && Math.Sign(x - 0.5) == Math.Sign(seenX - 0.5)) ? seenX : x;
         y = _escaping.Tilt && !(aim.TiltOut && Math.Sign(y - 0.5) == Math.Sign(seenY - 0.5)) ? seenY : y;
         bool panOut = (aim.PanOut || _escaping.Pan) && !Blocked.Pan(x - 0.5);
@@ -829,7 +874,7 @@ public sealed class AutotrackController
         IReadOnlyList<SpeedStep> tiltSpeeds = Scaled(_tuning.TiltSpeeds);
         double pan = Axis(right, aim.PanOut, target.Vx, movedRight, panSpeeds);
         double tilt = Axis(up, aim.TiltOut, -target.Vy, movedUp, tiltSpeeds);
-        (double seenX, double seenY) = MotionPredictor.Aim(target, _tuning.Aim);
+        (double seenX, double seenY) = _seenPoint;
         pan = _escaping.Pan ? Toward(pan, seenX - 0.5, target.Vx, movedRight, panSpeeds) : pan;
         tilt = _escaping.Tilt ? Toward(tilt, 0.5 - seenY, -target.Vy, movedUp, tiltSpeeds) : tilt;
         pan = Blocked.Pan(pan) ? 0 : pan;

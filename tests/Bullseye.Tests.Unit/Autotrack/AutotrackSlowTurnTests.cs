@@ -1,5 +1,7 @@
 using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Autotrack;
+using Bullseye.Control.Domain.Ptz;
+using Bullseye.Control.Domain.Settings;
 
 namespace Bullseye.Tests.Unit.Autotrack;
 
@@ -23,8 +25,8 @@ public class AutotrackSlowTurnTests
     /// <summary>The camera's real turn for pan 1: 0.04 of the picture a second.</summary>
     private const double Slow = 0.04 / 0.30;
 
-    /// <summary>The person's own pace: a little faster than the camera really turns, so the box creeps out.</summary>
-    private const double Pace = 0.05;
+    /// <summary>The person's own pace: faster than the camera really turns, so the box creeps out about 0.02 a second (logged: about 0.023).</summary>
+    private const double Pace = 0.06;
 
     private static TargetSighting Person(double x, double vx, DateTimeOffset at) =>
         new(7, DetectorLabels.Person, new PictureBox(x - 0.04, 0.5 - (0.3 * AutotrackFigures.PersonAim), 0.08, 0.3), vx, 0, at);
@@ -101,7 +103,7 @@ public class AutotrackSlowTurnTests
     {
         var controller = new AutotrackController(Tuning);
 
-        // On main: stopped at 1.2 s with the box at 0.905 moving out, the aim carried near the middle by a turn that never happened.
+        // On main: stopped at 1.4 s with the box at 0.929 moving out, the aim carried near the middle by a turn that never happened.
         var log = Replay(controller, Slow, Pace, 0.845, 4);
 
         Assert.True(log[^1].SeenX > 0.85, $"the replay should keep the box at the edge, it ended at {log[^1].SeenX:F3}");
@@ -139,4 +141,147 @@ public class AutotrackSlowTurnTests
         Assert.True(run.PanSignChanges <= 2, $"{run.PanSignChanges} pan reversals");
         Assert.True(run.MiddleThirdShare >= 0.9, $"middle third {run.MiddleThirdShare:P1}");
         Assert.Equal(FollowState.Following, run.Session.State);
+    }
+
+    /// <summary>A person whose aim point (0.35 of the box from its top) is at <paramref name="x"/>, <paramref name="y"/>, <paramref name="height"/> tall.</summary>
+    private static TargetSighting At(double x, double y, DateTimeOffset at, double height = 0.3) =>
+        new(7, DetectorLabels.Person, new PictureBox(x - 0.04, y - (height * AutotrackFigures.PersonAim), 0.08, height), 0, 0, at);
+
+    private static TargetSighting Box(double left, double top, double width, double height, DateTimeOffset at) =>
+        new(7, DetectorLabels.Person, new PictureBox(left, top, width, height), 0, 0, at);
+
+    private static AutotrackTuning Guarded => new() { Mode = AutotrackMoveKind.Continuous, PanSpeeds = Measured, TiltSpeeds = Measured };
+
+    private static DateTimeOffset T(double seconds) => T0 + TimeSpan.FromSeconds(seconds);
+
+    [Fact]
+    public void A_box_moving_out_below_keeps_the_tilt_going()
+    {
+        var controller = new AutotrackController(Guarded);
+
+        // Down by 0.2: a tilt down is planned. 0.7 s on the box is further down, but the aim, carried by the planned tilt, reads it inside the dead zone.
+        Assert.True(Assert.IsType<AutotrackVelocity>(controller.Next(At(0.5, 0.70, T(0)), T(0))).Tilt < 0);
+        AutotrackCommand? next = controller.Next(At(0.5, 0.72, T(0.7)), T(0.7));
+
+        AutotrackVelocity velocity = Assert.IsType<AutotrackVelocity>(next);
+        Assert.True(velocity.Tilt < 0, $"tilt {velocity.Tilt}");
+        Assert.Equal(0, velocity.Pan);
+    }
+
+    [Fact]
+    public void The_detectors_jitter_does_not_flip_the_guard()
+    {
+        // A box out at 0.78 that does not move, a pan right planned on it, and the aim, carried by that pan, inside at 0.6 s and 0.7 s (it walks back out as
+        // the stop cuts the plan short). Read with and without ±0.008 of jitter, the same commands: with no least change, the frame the jitter put further
+        // out sent a move instead of the stop.
+        List<string?> Run(double jitter)
+        {
+            var controller = new AutotrackController(Guarded);
+            var commands = new List<string?> { controller.Next(At(0.78, 0.5, T(0)), T(0))?.GetType().Name };
+            commands.Add(controller.Next(At(0.78 + jitter, 0.5, T(0.6)), T(0.6))?.GetType().Name);
+            commands.Add(controller.Next(At(0.78 - jitter, 0.5, T(0.7)), T(0.7))?.GetType().Name);
+            return commands;
+        }
+
+        Assert.Equal(["AutotrackVelocity", "AutotrackStop", null], Run(0));
+        Assert.Equal(Run(0), Run(0.008));
+        Assert.Equal(Run(0), Run(-0.008));
+    }
+    [Fact]
+    public void After_the_target_was_lost_the_box_is_not_compared_with_before()
+    {
+        var controller = new AutotrackController(Guarded);
+
+        controller.Next(At(0.70, 0.5, T(0)), T(0));
+        Assert.IsType<AutotrackStop>(controller.Hold(T(0.65)));
+        AutotrackCommand? next = controller.Next(At(0.72, 0.5, T(0.7)), T(0.7));
+
+        // Found again further out than when it was lost: no reading of moving out from one sighting, so the aim (inside, by the turn planned before the stop)
+        // decides.
+        Assert.IsNotType<AutotrackVelocity>(next);
+    }
+
+    [Theory]
+    [InlineData(AutotrackMoveKind.Steps)]
+    [InlineData(AutotrackMoveKind.Pulses)]
+    public void Steps_and_pulses_turn_only_the_axis_out(AutotrackMoveKind mode)
+    {
+        var controller = new AutotrackController(new AutotrackTuning { Mode = mode });
+
+        Assert.Null(controller.Next(At(0.52, 0.60, T(0)), T(0)));
+        AutotrackCommand? next = controller.Next(At(0.52, 0.72, T(0.7)), T(0.7));
+
+        // Down and out on tilt, inside on pan: tilt only, to the box as seen.
+        if (mode == AutotrackMoveKind.Steps)
+        {
+            Assert.Equal(new AutotrackStep(0.5, 0.72), next);
+        }
+        else
+        {
+            PtzPulsePlan plan = Assert.IsType<AutotrackPulse>(next).Plan;
+            Assert.Equal(0, plan.Pan);
+            Assert.True(plan.Tilt < 0, $"tilt {plan.Tilt}");
+        }
+    }
+
+    [Fact]
+    public void A_blocked_axis_is_not_turned_and_the_guard_holds_the_zoom()
+    {
+        var controller = new AutotrackController(Guarded with { Zoom = true }) { ZoomLevel = 0.3 };
+
+        // A small person out to the right: a pan right is planned and runs out. A late sighting (taken at 1.0 s, acted on at 1.7 s) shows the box further out,
+        // and the camera now at the end of its range that way: the aim, carried by the planned pan, reads it inside, where a zoom in would follow.
+        controller.Next(At(0.70, 0.5, T(0), height: 0.15), T(0));
+        controller.Blocked = new AxisBlocks(Right: true, Left: false, Up: false, Down: false);
+        AutotrackCommand? next = controller.Next(At(0.73, 0.5, T(1.0), height: 0.15), T(1.7));
+
+        Assert.Null(next);
+    }
+
+    [Fact]
+    public void A_one_axis_camera_keeps_the_pan_going()
+    {
+        var controller = new AutotrackController(Guarded with { CanMoveDiagonally = false });
+
+        controller.Next(At(0.70, 0.62, T(0)), T(0));
+        AutotrackCommand? next = controller.Next(At(0.72, 0.62, T(0.7)), T(0.7));
+
+        AutotrackVelocity velocity = Assert.IsType<AutotrackVelocity>(next);
+        Assert.True(velocity.Pan > 0, $"pan {velocity.Pan}");
+        Assert.Equal(0, velocity.Tilt);
+    }
+
+    [Fact]
+    public void Framing_by_the_edges_does_not_move_for_a_box_inside_the_safe_area()
+    {
+        var controller = new AutotrackController(Guarded with { Aim = AutotrackAim.Edges });
+
+        // The head and body point goes from 0.64 to 0.66, past the dead zone and moving out, but the box's edges stay inside the safe area.
+        Assert.Null(controller.Next(Box(0.60, 0.35, 0.08, 0.3, T(0)), T(0)));
+        Assert.Null(controller.Next(Box(0.62, 0.35, 0.08, 0.3, T(0.7)), T(0.7)));
+    }
+
+    [Fact]
+    public void Framing_by_the_edges_zooms_out_of_a_person_walking_closer()
+    {
+        var controller = new AutotrackController(Guarded with { Aim = AutotrackAim.Edges, Zoom = true });
+
+        // Growing as it comes closer, its head rising past the dead zone, but its edges inside the safe area: the zoom out goes ahead, no tilt.
+        Assert.Null(controller.Next(Box(0.46, 0.14, 0.08, 0.66, T(0)), T(0)));
+        controller.ZoomLevel = 0.5;
+        AutotrackCommand? next = controller.Next(Box(0.46, 0.10, 0.08, 0.70, T(0.7)), T(0.7));
+
+        Assert.True(Assert.IsType<AutotrackZoom>(next).Velocity < 0);
+    }
+
+    [Fact]
+    public void Framing_by_the_edges_keeps_turning_while_an_edge_moves_out_of_the_safe_area()
+    {
+        var controller = new AutotrackController(Guarded with { Aim = AutotrackAim.Edges });
+
+        // The right edge out of the safe area (past 0.925): a pan right is planned. 0.7 s on the edge is further out, the aim carried inside by the plan.
+        Assert.True(Assert.IsType<AutotrackVelocity>(controller.Next(Box(0.86, 0.35, 0.08, 0.3, T(0)), T(0))).Pan > 0);
+        AutotrackCommand? next = controller.Next(Box(0.88, 0.35, 0.08, 0.3, T(0.7)), T(0.7));
+
+        Assert.True(Assert.IsType<AutotrackVelocity>(next).Pan > 0);
     }}
