@@ -5,6 +5,7 @@ using Bullseye.Control.Domain.Time;
 using Bullseye.Control.Host.Adoption;
 using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Hosting;
+using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Onvif;
 using Bullseye.Security;
@@ -214,6 +215,12 @@ public sealed class CameraClockWatch : BackgroundService
         ArgumentNullException.ThrowIfNull(userName);
         ArgumentNullException.ThrowIfNull(password);
         Entry entry = EntryOf(cameraId);
+        lock (_gate)
+        {
+            // Not stored yet: kept out of Forget until the adoption stores it, so what this look learns reaches the stored camera.
+            entry.AdoptingSince = _time.GetUtcNow();
+        }
+
         string outcome = "not looked at";
         try
         {
@@ -420,7 +427,10 @@ public sealed class CameraClockWatch : BackgroundService
                 {
                     DateTimeOffset now = _time.GetUtcNow();
                     Settle(entry, offlineAfter, now);
-                    if (entry.GoodWriteAt is not null)
+
+                    // The event starts when video was last seen, which the media link notes every 5 s: an offline whose video stopped
+                    // before the write was not caused by it.
+                    if (entry.GoodWriteAt is { } wrote && change.Event.StartUtc >= wrote - MediaLink.Interval)
                     {
                         entry.GoodWriteAt = null;
                         stoppedNow = Strike(entry);
@@ -956,14 +966,25 @@ public sealed class CameraClockWatch : BackgroundService
         }
     }
 
+    /// <summary>How long the entry of a camera being adopted is kept before the camera is stored; an adoption that failed is forgotten after it.</summary>
+    public static readonly TimeSpan AdoptionHold = TimeSpan.FromMinutes(5);
+
     private void Forget(IReadOnlyList<CameraRecord> cameras)
     {
         HashSet<string> ids = [.. cameras.Select(camera => camera.Id)];
+        DateTimeOffset now = _time.GetUtcNow();
         lock (_gate)
         {
-            foreach (string gone in _entries.Keys.Where(id => !ids.Contains(id)).ToList())
+            foreach ((string id, Entry entry) in _entries.ToList())
             {
-                _entries.Remove(gone);
+                if (ids.Contains(id))
+                {
+                    entry.AdoptingSince = null;
+                }
+                else if (entry.AdoptingSince is not { } since || now - since > AdoptionHold)
+                {
+                    _entries.Remove(id);
+                }
             }
         }
     }
@@ -1029,6 +1050,9 @@ public sealed class CameraClockWatch : BackgroundService
 
         /// <summary>When the last write that read back was made, while its window for an offline start is open; null otherwise.</summary>
         public DateTimeOffset? GoodWriteAt { get; set; }
+
+        /// <summary>When the adoption first looked at the camera, until the camera is seen stored; null otherwise.</summary>
+        public DateTimeOffset? AdoptingSince { get; set; }
 
         /// <summary>True when the last look got no answer, so what the status shows is the last reading.</summary>
         public bool Unanswered { get; set; }

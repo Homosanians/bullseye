@@ -23,8 +23,9 @@ public sealed class CameraClockWatchTests
     private static SimulatedCamera Behind(int seconds, bool refuses = false) =>
         SimulatedCamera.Cam1 with { ClockOffset = TimeSpan.FromSeconds(seconds), RefuseClockSet = refuses };
 
-    private static EventChange OfflineStarted(string camera, DateTimeOffset at) => new(
-        new BoxEvent("e1", EventSources.System, SystemEventKinds.CameraOffline, camera, EventSeverity.Warning, at.AddMinutes(-1), null, "Gate stopped sending video.", new Dictionary<string, string>()),
+    /// <summary>An offline that opens at <paramref name="at"/>; its video was last seen <paramref name="lastSeen"/>, by default the default <c>events.offline_after</c> (60 s) before.</summary>
+    private static EventChange OfflineStarted(string camera, DateTimeOffset at, DateTimeOffset? lastSeen = null) => new(
+        new BoxEvent("e1", EventSources.System, SystemEventKinds.CameraOffline, camera, EventSeverity.Warning, lastSeen ?? at.AddMinutes(-1), null, "Gate stopped sending video.", new Dictionary<string, string>()),
         EventPhase.Started);
 
     /// <summary>Past the window after a write that read back: the default <c>events.offline_after</c> (60 s) and the slack.</summary>
@@ -695,13 +696,22 @@ public sealed class CameraClockWatchTests
         // The adoption's bound cuts the look off after the write went out; the adoption still goes on.
         Task adopting = rig.Watch.SyncNewAsync("gate", ClockRig.DeviceService(Port), ClockRig.Login, ClockRig.Password, TimeSpan.FromSeconds(10), CancellationToken.None);
         await ClockRig.UntilAsync(() => rig.Hangs == 1);
-        rig.Time.Advance(TimeSpan.FromSeconds(10));
+        rig.Time.Advance(TimeSpan.FromSeconds(4));
+        await rig.PassAsync();
+        rig.Time.Advance(TimeSpan.FromSeconds(6));
         await adopting.WaitAsync(TimeSpan.FromSeconds(20));
+
+        // Passes run while the camera is not stored yet, during the look and before the adoption stores it: they keep its entry.
+        await rig.PassAsync();
         rig.AddCamera("gate", "Gate", Behind(12), Port);
         Assert.Single(rig.Writes);
         Assert.Null(rig.Watch.StatusOf("gate")!.Problem);
 
-        // The set five seconds after it comes back hangs too, and is cut off at the look's limit: the second in a row.
+        // Stored, it is not set at once as a camera never seen: it waits for its retry. The set five seconds after it comes back hangs too,
+        // and is cut off at the look's limit: the second in a row.
+        await rig.StartPassAsync();
+        await rig.Watch.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Single(rig.Writes);
         await rig.Watch.OnEventAsync(OfflineEnded("gate", rig.Time.GetUtcNow()), CancellationToken.None);
         rig.Time.Advance(CameraClockWatch.AfterOffline);
         await rig.StartPassAsync();
@@ -710,5 +720,27 @@ public sealed class CameraClockWatchTests
         await rig.Watch.WhenIdleAsync();
         Assert.Equal(2, rig.Writes.Count);
         Assert.Equal(ClockProblems.SetRestartsCamera, rig.Watch.StatusOf("gate")!.Problem);
+    }
+
+    [Fact]
+    public async Task An_offline_whose_video_stopped_before_the_set_does_not_count_against_it()
+    {
+        await using ClockRig rig = await ClockRig.StartAsync();
+        rig.AddCamera("gate", "Gate", Behind(12), Port);
+
+        for (int round = 0; round < 2; round++)
+        {
+            // Video stopped 50 s before the set; the set still reads back, and the offline opens 10 s after it, inside the window.
+            DateTimeOffset videoStopped = rig.Time.GetUtcNow() - TimeSpan.FromSeconds(50);
+            await rig.PassAsync();
+            rig.Time.Advance(TimeSpan.FromSeconds(10));
+            await rig.Watch.OnEventAsync(OfflineStarted("gate", rig.Time.GetUtcNow(), videoStopped), CancellationToken.None);
+            await rig.Watch.OnEventAsync(OfflineEnded("gate", rig.Time.GetUtcNow()), CancellationToken.None);
+            rig.Time.Advance(CameraClockWatch.AfterOffline);
+        }
+
+        await rig.PassAsync();
+        Assert.Equal(3, rig.Writes.Count);
+        Assert.Null(rig.Watch.StatusOf("gate")!.Problem);
     }
 }
