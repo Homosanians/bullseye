@@ -69,6 +69,9 @@ public class AutotrackRuleStarterTests
 
         public string LabelOf(string trackId) => Labels.GetValueOrDefault(trackId, "person");
 
+        /// <summary>When a track began, where not at the rig's start.</summary>
+        public ConcurrentDictionary<int, DateTimeOffset> Starts { get; } = new();
+
         public void Set(Dictionary<string, object> values)
         {
             SettingsSaveResult saved = Host.Services.GetRequiredService<SettingsStore>().UpdateCamera("gate", values.ToDictionary(pair => pair.Key, pair => JsonSerializer.SerializeToElement(pair.Value)));
@@ -87,7 +90,7 @@ public class AutotrackRuleStarterTests
                 Phase = phase,
                 Label = label,
                 MaxScore = 0.8,
-                StartUnixMs = Start.ToUnixTimeMilliseconds(),
+                StartUnixMs = Starts.GetValueOrDefault(n, Start).ToUnixTimeMilliseconds(),
                 EndUnixMs = ended ? now.ToUnixTimeMilliseconds() : 0,
                 BoxPath = ByteString.CopyFrom(BoxPathAt(0.6, 0.4, 0.7, 0.8)),
                 GroundPointPath = ByteString.CopyFrom(ground ?? [9]),
@@ -930,6 +933,42 @@ public class AutotrackRuleStarterTests
 
         Assert.Equal(rig.TrackId(2), rig.Last("started")!.TrackId);
         Assert.DoesNotContain(rig.Ai.Follows, request => request.TrackId == rig.TrackId(1));
+    }
+
+    [Fact]
+    public async Task A_lost_follow_gives_way_at_once_to_a_new_person()
+    {
+        // Dune, 2026-11-22: track 33 followed and never seen again; a new confirmed person about 8 s on was skipped, "already following track 33".
+        await using Rig rig = await AnythingRigAsync();
+        rig.Track("confirmed", 1);
+        await rig.UntilAsync(() => rig.Last("started") is not null, "the first person followed");
+
+        rig.Host.Time.Advance(TimeSpan.FromSeconds(8));
+        rig.Starts[2] = rig.Host.Time.GetUtcNow();
+        await rig.FireAsync(2);
+        await rig.UntilAsync(() => rig.Autotrack.State("gate").TrackId == rig.TrackId(2), "the new person took the lost follow");
+
+        Assert.Equal((rig.TrackId(1), "stopped"), (rig.Last("ended")!.TrackId, rig.Last("ended")!.Reason));
+        Assert.Equal(PtzLeases.AutotrackPriority, rig.Host.Services.GetRequiredService<PtzLeases>().Current("gate")!.Priority);
+    }
+
+    [Fact]
+    public async Task A_lost_persons_follow_is_not_taken_by_a_new_car()
+    {
+        await using Rig rig = await AnythingRigAsync();
+        rig.Track("confirmed", 1);
+        await rig.UntilAsync(() => rig.Last("started") is not null, "the person followed");
+
+        rig.Host.Time.Advance(TimeSpan.FromSeconds(8));
+        rig.Starts[2] = rig.Host.Time.GetUtcNow();
+        rig.Track("confirmed", 2, "vehicle");
+        rig.Track("updated", 2, "vehicle", Drive);
+
+        // A later change of a person there before the loss, standing, closes the check: it takes nothing either.
+        await rig.FireAsync(3);
+
+        Assert.Equal(rig.TrackId(1), rig.Autotrack.State("gate").TrackId);
+        Assert.DoesNotContain(rig.Ai.Follows, request => request.TrackId == rig.TrackId(2));
     }
 
     [Fact]

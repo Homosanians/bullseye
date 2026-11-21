@@ -69,11 +69,13 @@ public static class MotionPredictor
     /// Where the whole box will be at <paramref name="at"/>, as <see cref="Predict"/> carries its aim point: each corner carried by the target's velocity and
     /// moved against the camera's own motion (a zoom grows the box about the middle of the picture, so the corners are carried, not the middle and the size).
     /// </summary>
-    public static (double Left, double Top, double Right, double Bottom) PredictBox(TargetSighting target, DateTimeOffset at, IReadOnlyList<ImageMotion>? own = null)
+    /// <remarks><paramref name="maxLead"/>, when given, caps how far the target's own velocity carries it, as in <see cref="Predict"/>.</remarks>
+    public static (double Left, double Top, double Right, double Bottom) PredictBox(
+        TargetSighting target, DateTimeOffset at, IReadOnlyList<ImageMotion>? own = null, TimeSpan? maxLead = null)
     {
         ArgumentNullException.ThrowIfNull(target);
         PictureBox box = target.Box;
-        double seconds = Lead(target, at, null);
+        double seconds = Lead(target, at, maxLead);
         double dx = target.Vx * seconds;
         double dy = target.Vy * seconds;
         (double left, double top) = Carry(box.Left + dx, box.Top + dy, target.At, at, own);

@@ -112,6 +112,20 @@ public static class AutotrackFigures
     /// </summary>
     public const double BoxJitter = 0.01;
 
+    /// <summary>
+    /// The camera's turn learnt from its continuous moves (2026-11-22, <see cref="AutotrackController.Turn"/>): the least turn planned, as a share of the
+    /// picture, a move must have for its outcome to be read (a little under a third of the picture at full speed is about 0.33; the detector's jitter, about
+    /// 0.008, is then under a tenth of it), and the least and the most the learnt figure may be, as one sighting may not tell more. No settings of their own:
+    /// nothing in the catalog fits.
+    /// </summary>
+    public const double TurnLearnLeast = 0.1;
+
+    /// <inheritdoc cref="TurnLearnLeast"/>
+    public const double TurnLeast = 0.5;
+
+    /// <inheritdoc cref="TurnLearnLeast"/>
+    public const double TurnMost = 2;
+
     /// <summary>A target not matched for this long is lost: the camera stops and holds, and a new track near the prediction may be taken.</summary>
     public static readonly TimeSpan MissedForLost = TimeSpan.FromSeconds(1);
 
@@ -227,6 +241,12 @@ public sealed record AutotrackTuning
     public bool CanMoveDiagonally { get; init; } = true;
 
     public double Gain { get; init; } = AutotrackFigures.Gain;
+
+    /// <summary>
+    /// How much more the camera turns the picture than its continuous speeds say, pan and tilt: what its follows before learnt
+    /// (<see cref="AutotrackController.Turn"/>); 1 is as the speeds say.
+    /// </summary>
+    public (double Pan, double Tilt) Turn { get; init; } = (1, 1);
 
     /// <summary>
     /// Zoom to keep the target's size (<c>autotrack.zoom</c>, 1k Task 12): on only where the setting is and the camera zooms continuously and says how far it is
@@ -453,7 +473,9 @@ public sealed record AutotrackStop : AutotrackCommand
 
 /// <summary>
 /// The controller of one follow (1k D7): turns the target's offset from the middle of the picture into moves. It aims at where the target will be when the
-/// command takes effect: its last sighting carried forward by its age plus the camera's command delay, with the camera's own motion taken away.
+/// command takes effect: its last sighting carried forward by its own velocity for its age, or the command delay when it is younger (2026-11-22: never both),
+/// with the camera's own motion to then taken away. Only a box the tracker matched is moved on (2026-11-22), and after a continuous move or a stop nothing more
+/// but a stop is sent until a sighting taken once it took effect arrives: a box from before shows a picture the move has not reached yet.
 /// <list type="bullet">
 /// <item><b>Steps</b> (and pulses): outside the dead zone, one step to the box's aim point as seen, with no lead by the tracker's velocity (2026-11-16: the
 /// AI host shifts its boxes by the motion planned, so on a camera that turns less than planned that velocity is a phantom against the turn), the axes inside
@@ -492,6 +514,21 @@ public sealed class AutotrackController
     private (double Pan, double Tilt)? _sent;
     private DateTimeOffset _sentAt;
 
+    /// <summary>
+    /// When the last continuous move or stop takes effect (sent plus the command delay): no move (a stop apart) is sent on a sighting taken before it (2026-11-22, Dune:
+    /// a tilt down built on a sighting 1.7 s old arrived after the person was back at the top).
+    /// </summary>
+    private DateTimeOffset? _effectAt;
+
+    /// <summary>The camera's turn as learnt (<see cref="Turn"/>).</summary>
+    private (double Pan, double Tilt) _turn;
+
+    /// <summary>
+    /// The sighting a continuous move from rest was sent on, and on which axes the target stood still then: the first sighting once the camera is still again
+    /// tells how far that move really turned the picture (<see cref="Learn"/>).
+    /// </summary>
+    private (TargetSighting Before, bool Pan, bool Tilt)? _learnFrom;
+
     /// <summary>When the camera is still after the last stop: the stop takes the command delay to reach it.</summary>
     private DateTimeOffset? _stillFrom;
 
@@ -512,7 +549,18 @@ public sealed class AutotrackController
         ArgumentNullException.ThrowIfNull(tuning);
         _tuning = tuning;
         _zoom = new ZoomState { Rate = tuning.ZoomRate };
+        _turn = tuning.Turn;
     }
+
+    /// <summary>
+    /// How much more the camera turns the picture than its continuous speeds say, pan and tilt (2026-11-22, Dune: a tilt planned to move the picture 0.327
+    /// moved it about 0.41). The continuous speeds are taken times it. It starts at the tuning's (<see cref="AutotrackTuning.Turn"/>) and is learnt from a move
+    /// sent with the camera at rest on a target standing still that way: the first sighting once the camera is still again shows how far the picture really
+    /// moved against how far the move planned it, and the figure goes halfway there (in proportion), within <see cref="AutotrackFigures.TurnLeast"/> and
+    /// <see cref="AutotrackFigures.TurnMost"/>. A walking target is never read: through the AI host's tracker a walker who speeds up looks just like a camera
+    /// turning short (<c>AutotrackSlowTurnTests</c>).
+    /// </summary>
+    public (double Pan, double Tilt) Turn => _turn;
 
     /// <summary>
     /// The zoom's state: the last zoom's end, direction and what it should reach (for the read-back), the speed the zooms are timed by (corrected by the
@@ -724,6 +772,12 @@ public sealed class AutotrackController
         LastPlan = null;
         ArgumentNullException.ThrowIfNull(target);
         _escaping = Escaping(target);
+        if (!target.Matched)
+        {
+            // A box the tracker only predicted says nothing new of the target (2026-11-22: a tilt 1 sent on one): the camera carries on as it is.
+            return null;
+        }
+
         return _tuning.Mode == AutotrackMoveKind.Continuous ? NextVelocity(target, now) : NextStep(target, now);
     }
 
@@ -737,6 +791,7 @@ public sealed class AutotrackController
         LastPlan = null;
         _seen.Clear();
         _escaping = (false, false);
+        _learnFrom = null;
         if (Moving(now))
         {
             return Stop(now);
@@ -783,6 +838,8 @@ public sealed class AutotrackController
         _stepDone = saved.StepDone;
         _sent = saved.Sent;
         _sentAt = saved.SentAt;
+        _effectAt = saved.EffectAt;
+        _learnFrom = saved.LearnFrom;
         _stillFrom = saved.StillFrom;
         _zoom = saved.Zoom;
         ZoomLevel = saved.ZoomLevel;
@@ -792,9 +849,9 @@ public sealed class AutotrackController
         _saved = null;
     }
 
-    private (ImageMotion[] Own, DateTimeOffset? StepDone, (double Pan, double Tilt)? Sent, DateTimeOffset SentAt, DateTimeOffset? StillFrom, ZoomState Zoom, double? ZoomLevel, TimeSpan Settle, (double Pan, double Tilt) Turned)? _saved;
+    private (ImageMotion[] Own, DateTimeOffset? StepDone, (double Pan, double Tilt)? Sent, DateTimeOffset SentAt, DateTimeOffset? EffectAt, (TargetSighting Before, bool Pan, bool Tilt)? LearnFrom, DateTimeOffset? StillFrom, ZoomState Zoom, double? ZoomLevel, TimeSpan Settle, (double Pan, double Tilt) Turned)? _saved;
 
-    private void Save() => _saved = ([.. _own], _stepDone, _sent, _sentAt, _stillFrom, _zoom, ZoomLevel, _settle, _turned);
+    private void Save() => _saved = ([.. _own], _stepDone, _sent, _sentAt, _effectAt, _learnFrom, _stillFrom, _zoom, ZoomLevel, _settle, _turned);
 
     /// <summary>A zoom is under way, or the sighting was taken before it was over (it shows the picture mid-zoom).</summary>
     private bool Zooming(DateTimeOffset now, DateTimeOffset seen) => _zoom.Done is { } done && (now < done || seen < done);
@@ -885,8 +942,14 @@ public sealed class AutotrackController
         double right = aim.X - 0.5;
         double up = 0.5 - aim.Y;
         (double? movedRight, double? movedUp) = Moved(target);
-        IReadOnlyList<SpeedStep> panSpeeds = Scaled(_tuning.PanSpeeds);
-        IReadOnlyList<SpeedStep> tiltSpeeds = Scaled(_tuning.TiltSpeeds);
+        bool stale = _effectAt is { } effect && target.At < effect;
+        if (!stale)
+        {
+            Learn(target);
+        }
+
+        IReadOnlyList<SpeedStep> panSpeeds = Scaled(_tuning.PanSpeeds, _turn.Pan);
+        IReadOnlyList<SpeedStep> tiltSpeeds = Scaled(_tuning.TiltSpeeds, _turn.Tilt);
         double pan = Axis(right, aim.PanOut, target.Vx, movedRight, panSpeeds);
         double tilt = Axis(up, aim.TiltOut, -target.Vy, movedUp, tiltSpeeds);
         (double seenX, double seenY) = _seenPoint;
@@ -904,9 +967,26 @@ public sealed class AutotrackController
             return Moving(now) ? Stop(now) : Size(target, aim, now);
         }
 
+        if (stale)
+        {
+            // Taken before the last move or stop reached the camera: the picture it shows is not the one that move leads to, so no move is built on it (a
+            // stop still goes: it never overshoots).
+            return null;
+        }
+
         if (_sent == (pan, tilt) && Moving(now) && now - _sentAt < AutotrackFigures.ContinuousTimeout / 2)
         {
             return null;
+        }
+
+        if (_sent != (pan, tilt))
+        {
+            // A new move: the next one waits for a sighting that shows it. Sent again as it is, it changes nothing the picture shows. Sent from rest, it
+            // measures the camera's turn; a second move before that is read spoils the reading.
+            _effectAt = now + _tuning.CommandDelay;
+            _learnFrom = _learnFrom is null && StillSince(target.At)
+                ? (target, Standing(target.Vx, movedRight, panSpeeds), Standing(-target.Vy, movedUp, tiltSpeeds))
+                : null;
         }
 
         _sent = (pan, tilt);
@@ -941,11 +1021,78 @@ public sealed class AutotrackController
             // The way the view shifts in the picture: a pan right toward its right, a tilt up toward its top.
             (double Pan, double Tilt) turning = Moving(now) && _sent is { } sent ? sent : (0, 0);
             return EdgeFraming.Aim(
-                target, MotionPredictor.PredictBox(target, at, _own), _tuning.DeadZone, Math.Sign(turning.Pan), -Math.Sign(turning.Tilt));
+                target, MotionPredictor.PredictBox(target, at, _own, Age(target, now)), _tuning.DeadZone, Math.Sign(turning.Pan), -Math.Sign(turning.Tilt));
         }
 
-        (double x, double y) = MotionPredictor.Predict(target, at, _own, aim: _tuning.Aim);
+        (double x, double y) = MotionPredictor.Predict(target, at, _own, Age(target, now), _tuning.Aim);
         return new AimPoint(x, y, Math.Abs(x - 0.5) > _tuning.DeadZone, Math.Abs(y - 0.5) > _tuning.DeadZone);
+    }
+
+    /// <summary>
+    /// Reads the camera's turn (<see cref="Turn"/>) on the first sighting of the same track once the move from rest is over (no motion of the camera's own
+    /// planned past it): on each axis the target stood still on, the box's shift against the shift the move planned, when that is at least
+    /// <see cref="AutotrackFigures.TurnLearnLeast"/>.
+    /// </summary>
+    private void Learn(TargetSighting target)
+    {
+        if (_learnFrom is not { } from || !StillSince(target.At))
+        {
+            return;
+        }
+
+        _learnFrom = null;
+        if (from.Before.TrackId != target.TrackId)
+        {
+            return;
+        }
+
+        (double pan, double tilt) = MotionPredictor.OwnShift(from.Before.At, target.At, _own);
+        (double x0, double y0) = MotionPredictor.Aim(from.Before, _tuning.Aim);
+        (double x1, double y1) = MotionPredictor.Aim(target, _tuning.Aim);
+
+        // A turn right moves what stands still left; a turn up moves it down.
+        _turn = (from.Pan ? Learnt(_turn.Pan, x0 - x1, pan) : _turn.Pan, from.Tilt ? Learnt(_turn.Tilt, y1 - y0, tilt) : _turn.Tilt);
+    }
+
+    /// <summary>The turn learnt from a box that moved <paramref name="seen"/> for a move that planned <paramref name="planned"/>: halfway there, in proportion, within the bounds.</summary>
+    private static double Learnt(double turn, double seen, double planned)
+    {
+        if (Math.Abs(planned) < AutotrackFigures.TurnLearnLeast || Math.Sign(seen) != Math.Sign(planned))
+        {
+            return turn;
+        }
+
+        double ratio = Math.Clamp(seen / planned, AutotrackFigures.TurnLeast, AutotrackFigures.TurnMost);
+        return Math.Clamp(turn * Math.Sqrt(ratio), AutotrackFigures.TurnLeast, AutotrackFigures.TurnMost);
+    }
+
+    /// <summary>No motion of the camera's own is planned past <paramref name="at"/>: the camera was still from then on, and nothing sent is still to come.</summary>
+    private bool StillSince(DateTimeOffset at) => !_own.Any(motion => motion.To > at && (motion.Pan != 0 || motion.Tilt != 0));
+
+    /// <summary>
+    /// The target stands still on an axis: the box's real shift over the window (<paramref name="moved"/>), or, before the window is full, the tracker's
+    /// <paramref name="pace"/> (clean with the camera at rest), under half the slowest speed.
+    /// </summary>
+    private static bool Standing(double pace, double? moved, IReadOnlyList<SpeedStep> steps)
+    {
+        if (steps.Count == 0)
+        {
+            return false;
+        }
+
+        double slowest = steps.Min(step => step.ImageSpeed);
+        return Math.Abs(moved ?? pace) < slowest / 2;
+    }
+
+    /// <summary>
+    /// The most a sighting's own velocity carries it at <paramref name="now"/> (2026-11-22): its real age, and no less than the command delay. Carried for its
+    /// age and the delay on top, a box 1.7 s old was led by 2.3 s of a velocity the camera's own overshoot had put in it. The floor keeps the lead a fresh
+    /// sighting needs to meet a walker when the command takes effect: capped at the age alone, a walker kept to 55 to 67% of frames in the middle third.
+    /// </summary>
+    private TimeSpan Age(TargetSighting target, DateTimeOffset now)
+    {
+        TimeSpan age = now > target.At ? now - target.At : TimeSpan.Zero;
+        return age > _tuning.CommandDelay ? age : _tuning.CommandDelay;
     }
 
     /// <summary>
@@ -1092,9 +1239,10 @@ public sealed class AutotrackController
     /// </list>
     /// Else, and for a camera with no zoom (no zoom range, so no read), the widest zoom's speeds as they are.
     /// </summary>
-    private IReadOnlyList<SpeedStep> Scaled(IReadOnlyList<SpeedStep> steps)
+    /// <remarks><paramref name="turn"/>: the camera's turn learnt on the axis (<see cref="Turn"/>), for continuous moves.</remarks>
+    private IReadOnlyList<SpeedStep> Scaled(IReadOnlyList<SpeedStep> steps, double turn = 1)
     {
-        double narrowing = Widening();
+        double narrowing = Widening() * turn;
         return narrowing == 1 ? steps : [.. steps.Select(step => step with { ImageSpeed = step.ImageSpeed * narrowing })];
     }
 
@@ -1158,6 +1306,7 @@ public sealed class AutotrackController
         _sent = null;
         DateTimeOffset from = now + _tuning.CommandDelay;
         _stillFrom = from;
+        _effectAt = from;
         Record(new ImageMotion(from, from, 0, 0), now);
         return AutotrackStop.Instance;
     }

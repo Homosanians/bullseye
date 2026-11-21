@@ -45,4 +45,17 @@ public static class AutotrackTargets
         && Outranks(candidate, followed)
         && sightings >= SightingsToSwitch
         && now - startedAt >= MinOnTarget;
+
+    /// <summary>
+    /// Whether a filter's follow whose target is lost moves at once to a <paramref name="candidate"/> the filter matched (2026-11-22, Dune: a new person
+    /// skipped for a follow unseen for 8 s). Lost is the session's own test: not matched for <see cref="AutotrackFigures.MissedForLost"/> since
+    /// <paramref name="lastMatchedAt"/>. The candidate is of the followed label or one that outranks it (a vehicle or an animal never takes a lost person's
+    /// follow), and new: its track began after the target was last matched. A track that was there all along, standing or walking, never takes it this way
+    /// (the session's own retake near the lost path is the way back to the same object), so the retake's standing-track trouble is not widened.
+    /// </summary>
+    public static bool MayTakeOverLost(string? followed, DateTimeOffset lastMatchedAt, string? candidate, DateTimeOffset? candidateStart, DateTimeOffset now) =>
+        candidate is not null
+        && now - lastMatchedAt >= AutotrackFigures.MissedForLost
+        && !Outranks(followed, candidate)
+        && candidateStart is { } start && start > lastMatchedAt;
 }

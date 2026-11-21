@@ -259,7 +259,10 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
             if (any)
             {
                 int sightings = open.TryGetValue(trackId, out Candidate? before) ? before.Sightings + 1 : 1;
-                chosen = new Candidate(trackId, row.Label, row.SubLabel ?? row.Label, x, y, sightings, before?.First ?? now, matched, everything);
+                chosen = new Candidate(trackId, row.Label, row.SubLabel ?? row.Label, x, y, sightings, before?.First ?? now, matched, everything)
+                {
+                    Start = row.Start,
+                };
                 open[trackId] = chosen;
             }
             else
@@ -320,7 +323,7 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
                 : target.Matched.Select(filter => ((string?)filter.Id, AutotrackStarter.Filter(filter.Id, filter.Name)));
             foreach ((string? filterId, AutotrackStarter starter) in starters)
             {
-                AutotrackRuleStart start = await _autotrack.StartRuleAsync(cameraId, trackId, target.X, target.Y, starter, cancellationToken, target.Label, sightings).ConfigureAwait(false);
+                AutotrackRuleStart start = await _autotrack.StartRuleAsync(cameraId, trackId, target.X, target.Y, starter, cancellationToken, target.Label, sightings, target.Start).ConfigureAwait(false);
                 Note(new AutotrackRuleFiring(cameraId, filterId, trackId, start.Outcome, start.FollowedTrackId, _time.GetUtcNow()), target.Words);
                 if (start.Outcome == AutotrackRuleOutcome.NothingThere)
                 {
@@ -550,5 +553,9 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
     /// An open track of a camera that its filter matched: its detector label (for the rank), its words for the log, its last box centre, how many of its changes
     /// passed the filter, when it first did, and the filters it passed last.
     /// </summary>
-    private sealed record Candidate(string TrackId, string Label, string Words, double X, double Y, int Sightings, DateTimeOffset First, Filter[] Matched, bool Everything = false);
+    private sealed record Candidate(string TrackId, string Label, string Words, double X, double Y, int Sightings, DateTimeOffset First, Filter[] Matched, bool Everything = false)
+    {
+        /// <summary>When the track began: a lost target's follow is taken only by a track new since it was last seen.</summary>
+        public DateTimeOffset? Start { get; init; }
+    }
 }

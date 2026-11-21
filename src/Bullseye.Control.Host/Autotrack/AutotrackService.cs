@@ -127,6 +127,9 @@ public sealed class AutotrackService : BackgroundService
     private readonly ConcurrentDictionary<string, Runner> _runners = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _cameraLocks = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, AutoStartCooldown> _cooldowns = new(StringComparer.Ordinal);
+
+    /// <summary>Each camera's turn as its follows learnt it (<see cref="AutotrackController.Turn"/>), for its next follow; kept while the box runs.</summary>
+    private readonly ConcurrentDictionary<string, (double Pan, double Tilt)> _turns = new(StringComparer.Ordinal);
     private readonly Lock _listenersGate = new();
     private readonly List<Action<AutotrackChangeModel>> _changes = [];
     private readonly Dictionary<string, List<Action<object>>> _streams = new(StringComparer.Ordinal);
@@ -254,7 +257,10 @@ public sealed class AutotrackService : BackgroundService
     /// <param name="y">The same from the top.</param>
     /// <param name="label">The track's detector label, for a person first (<c>autotrack.prefer_people</c>); null never moves a running follow.</param>
     /// <param name="sightings">How many of the track's changes passed the filter; 0 never moves a running follow (<see cref="AutotrackTargets.MaySwitch"/>).</param>
-    public async Task<AutotrackRuleStart> StartRuleAsync(string cameraId, string trackId, double x, double y, AutotrackStarter starter, CancellationToken cancellationToken, string? label = null, int sightings = 0)
+    /// <param name="trackStart">When the track began: a track new since a lost target was last matched takes its follow (<see cref="AutotrackTargets.MayTakeOverLost"/>).</param>
+    public async Task<AutotrackRuleStart> StartRuleAsync(
+        string cameraId, string trackId, double x, double y, AutotrackStarter starter, CancellationToken cancellationToken, string? label = null, int sightings = 0,
+        DateTimeOffset? trackStart = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(cameraId);
         ArgumentException.ThrowIfNullOrEmpty(trackId);
@@ -270,9 +276,12 @@ public sealed class AutotrackService : BackgroundService
             {
                 AutotrackFollow follow = running.Follow;
 
-                // A person first: a filter's follow of a vehicle moves to a person who came into view. A person's click is never left.
+                // A person first: a filter's follow of a vehicle moves to a person who came into view. A filter's follow whose target is
+                // lost moves at once to a track new since, of its label or a better one (2026-11-22). A person's click is never left.
+                DateTimeOffset now = _time.GetUtcNow();
                 if (follow.Starter.ByPerson || running.Finishing || string.Equals(follow.TrackId, trackId, StringComparison.Ordinal)
-                    || !AutotrackTargets.MaySwitch(follow.Label, follow.Session.StartedAt, label, sightings, _time.GetUtcNow()))
+                    || !(AutotrackTargets.MaySwitch(follow.Label, follow.Session.StartedAt, label, sightings, now)
+                        || AutotrackTargets.MayTakeOverLost(follow.Label, follow.Session.LastMatchedAt, label, trackStart, now)))
                 {
                     return new AutotrackRuleStart(AutotrackRuleOutcome.Running, follow.TrackId);
                 }
@@ -503,7 +512,9 @@ public sealed class AutotrackService : BackgroundService
     {
         await _ptz.HoldAsync(cameraId, holder, PtzLeases.AutotrackPriority, cancellationToken).ConfigureAwait(false);
         DateTimeOffset now = _time.GetUtcNow();
-        var follow = new AutotrackFollow(cameraId, reply, now, AutotrackFollow.TuningFor(settings, _store.Capabilities(cameraId), route), AutotrackFollow.LimitsFor(settings), starter);
+        AutotrackTuning tuning = AutotrackFollow.TuningFor(settings, _store.Capabilities(cameraId), route);
+        tuning = _turns.TryGetValue(cameraId, out (double Pan, double Tilt) turn) ? tuning with { Turn = turn } : tuning;
+        var follow = new AutotrackFollow(cameraId, reply, now, tuning, AutotrackFollow.LimitsFor(settings), starter);
         var runner = new Runner(follow, holder, CancellationTokenSource.CreateLinkedTokenSource(_stopping.Token));
         _runners[cameraId] = runner;
         runner.Renewing = Task.Run(() => RenewAsync(runner), CancellationToken.None);
@@ -1349,6 +1360,7 @@ public sealed class AutotrackService : BackgroundService
             }
         }
 
+        _turns[cameraId] = follow.Controller.Turn;
         string wire = Reason(reason);
         ControlLog.AutotrackEnded(_logger, cameraId, follow.TrackId, wire, follow.Session.Retakes, (long)(now - follow.Session.StartedAt).TotalSeconds);
         if (end.Stopper is { ByPerson: true } stopper)
