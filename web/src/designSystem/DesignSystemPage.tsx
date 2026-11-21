@@ -174,6 +174,34 @@ const DS_LISTS: FilterLists = {
     places: [{ filterId: 'footage', position: 0, pinned: true, hidden: false }],
   }),
 };
+/** A saved filter of some cameras, for the one-camera feed's specimen. */
+const dsCameraFilter = (id: string, name: string, cameras: string[]): SavedFilter => ({
+  ...dsFilter(id, name, 'private'),
+  conditions: { version: 1, all: [{ kind: 'camera', include: cameras, leaveOut: [] }] },
+});
+/** Pantry's feed: Dune's filter leaves Pantry out, so it is not listed. */
+const DS_CAMERA_LISTS: FilterLists = {
+  ...filterLists({
+    loaded: true,
+    failed: false,
+    filters: [
+      dsCameraFilter('dune', 'Dune', ['dune']),
+      dsCameraFilter('pantry', 'Pantry cars', ['pantry']),
+      dsFilter('alarms', 'Camera alarms', 'public'),
+    ],
+    others: [],
+    places: [],
+  }),
+};
+/** Pantry's feed as it was: every filter offered, the remembered Dune chosen, nothing shown. */
+const DS_CAMERA_BAD = [
+  'All events',
+  'Detections',
+  'Dune (chosen)',
+  'Pantry cars',
+  'Camera alarms',
+  "Pantry's events hidden",
+];
 /** The unsorted picker the owner saw (2026-11-08): drawn as it was, for the Don't. */
 const DS_UNSORTED = [
   'Bullseye detections, footage kept',
@@ -3711,6 +3739,20 @@ function FiltersDoDontPattern() {
           <FeedPicker chips choice="filter:dune" onChoose={() => undefined} lists={DS_LISTS} />
         }
         bad={bad(DS_UNSORTED.map((name) => <span key={name}>{name}</span>))}
+      />
+      <FilterDoDont
+        title="A one-camera feed"
+        why="Every saved filter offered beside one camera: the remembered Dune stays chosen, and Pantry's feed is empty."
+        good={
+          <FeedPicker
+            chips
+            choice="detections"
+            onChoose={() => undefined}
+            lists={DS_CAMERA_LISTS}
+            cameraId="pantry"
+          />
+        }
+        bad={bad(DS_CAMERA_BAD.map((name) => <span key={name}>{name}</span>))}
       />
       <FilterDoDont
         title="Order"
