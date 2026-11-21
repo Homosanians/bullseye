@@ -48,6 +48,31 @@ public sealed class AlertFlowTests
     }
 
     [Fact]
+    public async Task A_track_kept_only_as_it_ended_makes_its_object_and_event_and_alerts_no_one()
+    {
+        // The AI host reported it only at its end (followed by autotrack, or a person a PTZ move ended, short of the moved test): its path holds
+        // autotrack's own moves, so neither its zone nor the whole frame away from home may push for someone long gone.
+        await using AlertWalk walk = await AlertWalk.StartAsync(ptzAwayAlerts: true);
+        TrackChange late = walk.Track("ended", 1, entered: [AlertWalk.GateZone], ended: true, ptzAway: true);
+        late.LateKept = true;
+
+        await walk.WalkAsync(late);
+
+        Assert.Empty(walk.Push.Calls);
+        ObjectRow kept = walk.ObjectOf(1);
+        Assert.NotNull(kept.End);
+        BoxEvent e = walk.EventOf(1);
+        Assert.True(FoundLater.Of(e.Data));
+        Assert.NotNull(e.EndUtc);
+        Assert.False(e.Data.ContainsKey(AlertData.Rule));
+        Assert.NotEqual(ObjectStore.Alert, walk.SeverityOf(1));
+
+        // The same end reported as an ordinary one pushes.
+        await walk.WalkAsync(walk.Track("ended", 2, entered: [AlertWalk.GateZone], ended: true, ptzAway: true));
+        Assert.NotEmpty(walk.Push.Calls);
+    }
+
+    [Fact]
     public async Task A_user_who_switched_the_detectors_person_row_off_gets_no_push_and_the_others_still_do()
     {
         await using AlertWalk walk = await AlertWalk.StartAsync();

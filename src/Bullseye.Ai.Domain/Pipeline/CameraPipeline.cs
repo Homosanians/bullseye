@@ -368,6 +368,11 @@ public sealed class CameraPipeline
 
         _follow = target.Number;
         _followToken = token;
+        if (_tracks.TryGetValue(target.Number, out TrackState? followed))
+        {
+            followed.Followed = true;
+        }
+
         return new FollowOutcome(target.Number, target.Label, target.SubLabel, target.Box, Refused: null);
     }
 
@@ -909,6 +914,7 @@ public sealed class CameraPipeline
         {
             ZoneStep step = _zones.Step(track.Number, at, update.Box, track.Label);
             track.Excluded = step.Excluded;
+            track.HomeExcluded = step.Excluded;
             foreach (string zone in step.Entered)
             {
                 track.Entered.Add(zone);
@@ -1012,16 +1018,17 @@ public sealed class CameraPipeline
     /// <param name="merged">F7: a weak track ended because it lay over a live track (the trace's reason).</param>
     private void End(TrackState track, bool remember, DateTimeOffset at, bool byPtz = false, bool merged = false)
     {
-        bool followed = !track.Weak && _follow == track.Number;
-        if (!track.Reported && Kept(track, byPtz, followed))
+        bool lateKept = !track.Reported && Kept(track, byPtz);
+        if (lateKept)
         {
-            // A track autotrack followed, or a person a PTZ move ended, is reported now, whole (the ended report makes its object and event at once): the
-            // camera turned for it, or away from it, before D23's moved test passed, and nothing of it would be left otherwise.
+            // A track autotrack followed at any time, or a person a PTZ move ended, is reported now, whole (the ended report makes its object and event at
+            // once): the camera turned for it, or away from it, before D23's moved test passed, and nothing of it would be left otherwise. Its path was not
+            // read live, so the report says it is late: it alerts no one.
             track.Reported = true;
             _trace?.Track(at, track.Number, TrackEvent.Reported, byPtz ? TrackHold.EndedByPtz : TrackHold.None, track.Weak);
         }
 
-        if (followed)
+        if (!track.Weak && _follow == track.Number)
         {
             // 1k D2: the followed track ended (unseen, a move not ours, new settings, the feed's end): its last box, lost, ends the follow.
             _follow = null;
@@ -1033,7 +1040,7 @@ public sealed class CameraPipeline
         bool remembered = false;
         if (track.Reported)
         {
-            Send(track, TrackReportPhase.Ended, track.LastMatchedAt, _ptz.ZonesApply ? visits : [], end: track.LastMatchedAt);
+            Send(track, TrackReportPhase.Ended, track.LastMatchedAt, _ptz.ZonesApply ? visits : [], end: track.LastMatchedAt, lateKept);
         }
         else if (remember && !track.Moved)
         {
@@ -1045,11 +1052,12 @@ public sealed class CameraPipeline
     }
 
     /// <summary>
-    /// Whether an unreported track is kept as it ends: one autotrack followed (the camera turned for it), or a confirmed person a PTZ move ended. Never a weak
-    /// track (F7), nor one an exclusion zone holds back.
+    /// Whether an unreported track is kept as it ends: one autotrack followed at any time (the camera turned for it, whether or not that follow is still on),
+    /// or a confirmed person a PTZ move ended. Never a weak track (F7), nor one an exclusion zone held back at its last step at home: a step away from home
+    /// reads no zone, so it does not clear that.
     /// </summary>
-    private static bool Kept(TrackState track, bool byPtz, bool followed) =>
-        !track.Weak && !track.Excluded && (followed || byPtz && string.Equals(track.Label, KeptAtPtzEnd, StringComparison.Ordinal));
+    private static bool Kept(TrackState track, bool byPtz) =>
+        !track.Weak && !track.HomeExcluded && (track.Followed || byPtz && string.Equals(track.Label, KeptAtPtzEnd, StringComparison.Ordinal));
 
     /// <summary>For the trace: why an ending track is as it is: ended by a PTZ move, seen away from home, or what held it back from the report.</summary>
     private static TrackHold EndHold(TrackState track, bool byPtz) =>
@@ -1059,7 +1067,8 @@ public sealed class CameraPipeline
         : track.Excluded ? TrackHold.Excluded
         : TrackHold.None;
 
-    private void Send(TrackState track, TrackReportPhase phase, DateTimeOffset at, IReadOnlyList<ZoneVisit> zones, DateTimeOffset? end)
+    /// <param name="lateKept">The track is reported only as it ends (<see cref="Kept"/>): its report says so.</param>
+    private void Send(TrackState track, TrackReportPhase phase, DateTimeOffset at, IReadOnlyList<ZoneVisit> zones, DateTimeOffset? end, bool lateKept = false)
     {
         bool whole = phase != TrackReportPhase.Updated;
         byte[] boxes = whole ? track.Path.Boxes() : PathCodec.WriteBoxes(track.Tail);
@@ -1067,7 +1076,7 @@ public sealed class CameraPipeline
         IReadOnlyList<string> entered = track.Entered.Count > 0 ? [.. track.Entered] : [];
         var report = new TrackReport(
             CameraId, track.Number, phase, track.Label, track.SubLabel, track.MaxScore, track.Start, end, boxes, ground,
-            zones, entered, track.BestAt, track.PendingJpeg, track.Model, track.PtzAway, track.Weak);
+            zones, entered, track.BestAt, track.PendingJpeg, track.Model, track.PtzAway, track.Weak, lateKept);
         track.Entered.Clear();
         track.Tail.Clear();
         track.ZoneChanged = false;
@@ -1123,6 +1132,12 @@ public sealed class CameraPipeline
         public bool Moved { get; set; }
 
         public bool Excluded { get; set; }
+
+        /// <summary>An exclusion zone held the track back at its last step at home; steps away from home, which read no zone, leave it as it was.</summary>
+        public bool HomeExcluded { get; set; }
+
+        /// <summary>Autotrack followed the track at some time (1k D2): it stays so after the follow ends, which clears the follow before the track ends.</summary>
+        public bool Followed { get; set; }
 
         public bool Reported { get; set; }
 

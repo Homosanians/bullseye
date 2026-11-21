@@ -146,4 +146,60 @@ public class PtzPipelineTests
         Assert.Empty(rig.Tracks);
         Assert.Equal(1, rig.Pipeline.LiveTracks);
     }
+
+    [Fact]
+    public void A_late_kept_report_says_so_and_a_live_report_does_not()
+    {
+        PipelineRig rig = Ptz();
+        rig.Pipeline.Trigger(PipelineRig.At(60));
+        rig.Run(0, 3, _ => [PipelineRig.Walker(0.3)]);
+        rig.Pipeline.SetPtz(atHome: false, moving: true);
+        rig.Pipeline.SetPtz(atHome: false, moving: false);
+        Assert.True(Assert.Single(rig.Tracks).Report.LateKept);
+
+        // A walker reported live, then ended by a move: an ordinary end.
+        PipelineRig walked = Ptz();
+        walked.Run(0, 5, s => Walking(s));
+        walked.Pipeline.SetPtz(atHome: false, moving: true);
+        walked.Pipeline.SetPtz(atHome: false, moving: false);
+        Assert.NotEmpty(walked.Phase(TrackReportPhase.Ended));
+        Assert.All(walked.Tracks, t => Assert.False(t.Report.LateKept));
+    }
+
+    [Fact]
+    public void A_vehicle_once_followed_is_kept_when_the_return_move_ends_it_after_the_follow_stopped()
+    {
+        // Autotrack ends a follow (Stop: the follow is cleared on the AI host) and then sends the camera back; that move, not its own, ends the track.
+        Func<DecodedFrame, float, IReadOnlyList<Detection>> blob = PipelineRig.ColorBlob();
+        var rig = new PipelineRig(PipelineRig.Settings(ptz: true), (frame, floor) => [.. blob(frame, floor).Select(d => d with { Label = "vehicle", SubLabel = "car" })]);
+        rig.Pipeline.Trigger(PipelineRig.At(60));
+        rig.Run(0, 3, _ => [PipelineRig.Walker(0.3)]);
+        long number = rig.Pipeline.Follow(0.34f, 0.6f, ["vehicle"]).Number;
+        rig.Run(3, 4, _ => [PipelineRig.Walker(0.3)]);
+        rig.Pipeline.StopFollow();
+        Assert.Null(rig.Pipeline.Followed);
+
+        rig.Pipeline.SetPtz(atHome: false, moving: true);
+        rig.Pipeline.SetPtz(atHome: true, moving: false);
+
+        TrackReport ended = Assert.Single(rig.Tracks).Report;
+        Assert.Equal((number, TrackReportPhase.Ended, true), (ended.Number, ended.Phase, ended.LateKept));
+    }
+
+    [Fact]
+    public void A_person_held_back_by_a_home_exclusion_zone_stays_unreported_though_seen_during_a_foreign_move()
+    {
+        // The person stands inside an exclusion zone at home; a move not ours starts, and they are matched while it runs (no zone is read then).
+        PipelineRig rig = new(PipelineRig.Settings([PipelineRig.Zone("x", "exclude", 0f, 0f, 0.5f, 1f)], ptz: true));
+        rig.Pipeline.Trigger(PipelineRig.At(60));
+        rig.Run(0, 3, _ => [PipelineRig.Walker(0.3)]);
+        rig.Pipeline.SetPtz(atHome: false, moving: true);
+        rig.Run(3, 4, _ => [PipelineRig.Walker(0.3)]);
+        Assert.Equal(1, rig.Pipeline.LiveTracks);
+
+        rig.Pipeline.SetPtz(atHome: false, moving: false);
+
+        Assert.Empty(rig.Tracks);
+        Assert.Equal(0, rig.Pipeline.LiveTracks);
+    }
 }

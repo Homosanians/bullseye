@@ -97,6 +97,10 @@ public enum TrackReportPhase
 /// <param name="BestFrameJpeg">The best frame's JPEG when it changed since the previous change; empty otherwise.</param>
 /// <param name="PtzAway">The track was seen while its PTZ camera was moving or away from home (D26).</param>
 /// <param name="Weak">F7: a track of the weak tracker, every detection of it below the camera's least score.</param>
+/// <param name="LateKept">
+/// Reported only as it ended, short of D23's moved test: a track autotrack followed, or a person a PTZ move ended. Its object and event are kept, but its path
+/// was never read live (autotrack's own moves are in it), so it alerts no one.
+/// </param>
 public sealed record TrackReport(
     string CameraId,
     long Number,
@@ -114,7 +118,8 @@ public sealed record TrackReport(
     byte[] BestFrameJpeg,
     DetectorIdentity Model,
     bool PtzAway,
-    bool Weak = false);
+    bool Weak = false,
+    bool LateKept = false);
 
 /// <summary>Where a camera's pipeline hands its results, and the one thing it asks of the host: a JPEG of the frame it holds now.</summary>
 public interface IPipelineSink

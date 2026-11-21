@@ -371,6 +371,9 @@ public sealed class AnalysisResultsIngest : IDisposable
     private static bool IsStartId(string startId) =>
         startId.Length == GlobalIds.Length && startId.All(c => c is (>= '0' and <= '9') or (>= 'a' and <= 'f'));
 
+    /// <summary>A track the AI host reported only as it ended, short of the moved test (<c>late_kept</c>): kept, alerting no one.</summary>
+    private static bool LateKept(TrackChange change) => change.LateKept && change.Phase == "ended";
+
     private void ApplyMotion(MotionChange change)
     {
         string camera = change.CameraId;
@@ -518,6 +521,14 @@ public sealed class AnalysisResultsIngest : IDisposable
             data[WeakDetections.Data] = WeakDetections.Yes;
         }
 
+        bool late = LateKept(change);
+        if (late)
+        {
+            // Reported only as it ended (a track autotrack followed, or a person a PTZ move ended, short of the moved test): kept, but its path was never read
+            // live and autotrack's own moves are in it. Like a detection found later it tells no one, fires no rule, starts no autotrack and protects no footage.
+            data[FoundLater.Data] = FoundLater.Yes;
+        }
+
         BoxEvent e = _events.Ensure(AnalysisSources.ServerAnalytics, change.Label, camera, change.TrackId, EventSeverity.Info, $"Detector: {CameraEventKinds.PlainWords(change.Label)}", start, data);
         DateTimeOffset? end = ended ? EndOf(change, start) : null;
         var row = new ObjectRow(id, camera, AnalysisSources.ServerAnalytics, change.Label, change.SubLabel.Length > 0 ? change.SubLabel : null,
@@ -532,7 +543,11 @@ public sealed class AnalysisResultsIngest : IDisposable
             // Before the end: the alert is an update of the open event. The track is seen for the first time, confirmed: the rules without
             // zones match at the first step it moves, which is this one when its path cannot tell.
             bool seenMoving = Follow(stored, change, made: true);
-            Alert(stored, change, firstSeen: seenMoving);
+            if (!late)
+            {
+                Alert(stored, change, firstSeen: seenMoving);
+            }
+
             KeepAwake(stored, change);
             WriteFacts(stored, change, seenMoving, end);
             Tracks?.Stored(stored, change.Phase);

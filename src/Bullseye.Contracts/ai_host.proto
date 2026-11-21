@@ -175,6 +175,9 @@ message TrackChange {
   // F7: a track of the weak tracker: every detection of it was below min_score (only with weak_floor). Its best frame is one small
   // thumbnail.
   bool weak = 18;
+  // Reported only as it ended, short of D23's moved test (a track autotrack followed, or a person a PTZ move ended): its object and event are
+  // kept, but it alerts no one. Only on an ended change.
+  bool late_kept = 19;
 }
 message ZoneVisit { string zone_id = 1; int64 in_unix_ms = 2; int64 out_unix_ms = 3; }
 message FeedState { string camera_id = 1; string state = 2; string reason = 3; }  // open | closed | refused | slow

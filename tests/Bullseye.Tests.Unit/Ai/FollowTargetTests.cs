@@ -235,6 +235,26 @@ public class FollowTargetTests
         TrackReport ended = Assert.Single(rig.Tracks).Report;
         Assert.Equal((outcome.Number, TrackReportPhase.Ended), (ended.Number, ended.Phase));
         Assert.NotNull(ended.End);
+        Assert.True(ended.LateKept);
+    }
+
+    [Fact]
+    public void A_person_once_followed_is_kept_when_their_track_ends_after_the_follow_did()
+    {
+        // The follow session ended first (lost, timed out, or stopped: autotrack's Stop clears the follow), and the track went on and then ended unseen.
+        PipelineRig rig = Standing(0.3);
+        FollowOutcome outcome = rig.Pipeline.Follow(0.34f, 0.6f, ["person"]);
+        rig.Run(2, 3, _ => [PipelineRig.Walker(0.3)]);
+        rig.Pipeline.StopFollow();
+        rig.Pipeline.Trigger(PipelineRig.At(20));
+        rig.Run(3, 4, _ => [PipelineRig.Walker(0.3)]);
+        Assert.Empty(rig.Tracks);
+        Assert.Null(rig.Pipeline.Followed);
+
+        rig.Run(4, 10, _ => []);
+
+        TrackReport ended = Assert.Single(rig.Tracks).Report;
+        Assert.Equal((outcome.Number, TrackReportPhase.Ended, true), (ended.Number, ended.Phase, ended.LateKept));
     }
 
     [Fact]
