@@ -3,15 +3,18 @@ import type { FilterCondition, SavedFilter } from '../api/types';
 /**
  * Whether conditions can pass an event of the camera: every camera condition takes it (an empty
  * include list is every camera, a camera left out never passes), and each OR group in one of its
- * branches. An include list emptied by cameras the reader may not see (`hidden`) is those cameras,
- * never "any", so a camera the reader sees is not in it.
+ * branches. The box strips the cameras a reader may not see from both lists into one `hidden`
+ * count, so an empty include list with `hidden` cannot tell "all except a hidden camera" from
+ * "only hidden cameras": it is kept, as a filter this release cannot read is (the server says).
  */
 function conditionsInclude(conditions: readonly FilterCondition[], cameraId: string): boolean {
   return conditions.every((condition) => {
     if (condition.kind === 'camera') {
       if (condition.leaveOut.includes(cameraId)) return false;
       if (condition.include.length > 0) return condition.include.includes(cameraId);
-      return condition.leaveOut.length > 0 || (condition.hidden ?? 0) === 0;
+      // An empty include list is every camera, or, cut by cameras the reader may not see
+      // (`hidden`, counted from both lists at once), possibly only those: undecided, so kept.
+      return true;
     }
     if (condition.kind === 'any_of') {
       return condition.groups.some((group) => conditionsInclude(group, cameraId));

@@ -53,8 +53,20 @@ test('an OR group includes the camera when one of its branches does', () => {
   expect(filterIncludesCamera(filter([places]), 'door')).toBe(false);
 });
 
-test("an include list emptied of cameras I can't see is those cameras, not every camera", () => {
-  expect(filterIncludesCamera(filter([camera([], [], 2)]), 'gate')).toBe(false);
+// The box strips cameras I can't see from both lists into one count: undecided is kept.
+test("all except a camera I can't see keeps every camera I see", () => {
+  // "All cameras except Gantry", read by someone who can't see Gantry.
+  expect(filterIncludesCamera(filter([camera([], [], 1)]), 'gate')).toBe(true);
+  expect(filterIncludesCamera(filter([camera([], ['yard'], 1)]), 'gate')).toBe(true);
+  expect(filterIncludesCamera(filter([camera([], ['gate'], 1)]), 'gate')).toBe(false);
+});
+
+test("only cameras I can't see is kept too: the lists left cannot decide", () => {
+  // "Only Gantry", read by someone who can't see Gantry: the same stripped form.
+  expect(filterIncludesCamera(filter([camera([], [], 2)]), 'gate')).toBe(true);
+  // A camera I see in the include list still decides.
+  expect(filterIncludesCamera(filter([camera(['yard'], [], 1)]), 'gate')).toBe(false);
+  expect(filterIncludesCamera(filter([camera(['gate'], [], 1)]), 'gate')).toBe(true);
 });
 
 test('a filter this release cannot read is kept', () => {
