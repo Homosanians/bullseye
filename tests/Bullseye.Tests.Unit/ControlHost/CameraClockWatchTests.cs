@@ -23,6 +23,13 @@ public sealed class CameraClockWatchTests
     private static SimulatedCamera Behind(int seconds, bool refuses = false) =>
         SimulatedCamera.Cam1 with { ClockOffset = TimeSpan.FromSeconds(seconds), RefuseClockSet = refuses };
 
+    private static EventChange OfflineStarted(string camera, DateTimeOffset at) => new(
+        new BoxEvent("e1", EventSources.System, SystemEventKinds.CameraOffline, camera, EventSeverity.Warning, at.AddMinutes(-1), null, "Gate stopped sending video.", new Dictionary<string, string>()),
+        EventPhase.Started);
+
+    /// <summary>Past the window after a write that read back: the default <c>events.offline_after</c> (60 s) and the slack.</summary>
+    private static readonly TimeSpan PastWindow = TimeSpan.FromSeconds(61) + CameraClockWatch.OfflineSlack;
+
     private static EventChange OfflineEnded(string camera, DateTimeOffset at) => new(
         new BoxEvent("e1", EventSources.System, SystemEventKinds.CameraOffline, camera, EventSeverity.Warning, at.AddMinutes(-3), at, "Gate stopped sending video.", new Dictionary<string, string>()),
         EventPhase.Ended);
@@ -579,6 +586,10 @@ public sealed class CameraClockWatchTests
         await rig.PassAsync();
         Assert.Equal(2, rig.Writes.Count);
 
+        // No offline follows it within the window, so it clears the count.
+        rig.Time.Advance(PastWindow);
+        await rig.PassAsync();
+
         rig.RestartOnSet(Port);
         await rig.Watch.OnEventAsync(OfflineEnded("gate", rig.Time.GetUtcNow()), CancellationToken.None);
         rig.Time.Advance(CameraClockWatch.AfterOffline);
@@ -605,6 +616,8 @@ public sealed class CameraClockWatchTests
         Assert.Equal(3, rig.Writes.Count);
         Assert.Equal((ClockState.InSync, (string?)null), (synced.State, synced.Problem));
         Assert.Equal(TimeSpan.Zero, sim.CameraClock.Offset);
+        rig.Time.Advance(PastWindow);
+        await rig.PassAsync();
 
         // Stopped again, a change of the time zone sets it at the next pass.
         rig.RestartOnSet(Port);
@@ -620,5 +633,82 @@ public sealed class CameraClockWatchTests
         rig.SetGlobal(InBerlin);
         await rig.PassAsync();
         Assert.Equal(6, rig.Writes.Count);
+    }
+
+    [Fact]
+    public async Task A_camera_that_takes_the_set_and_goes_offline_soon_after_is_not_set_again_after_the_second()
+    {
+        await using ClockRig rig = await ClockRig.StartAsync();
+        rig.AddCamera("gate", "Gate", Behind(12), Port);
+        await rig.PassAsync();
+        Assert.Single(rig.Writes);
+
+        // It read back, then stopped sending video: its offline starts within the window, and the set counts as one that lost it.
+        rig.Time.Advance(TimeSpan.FromSeconds(60));
+        await rig.Watch.OnEventAsync(OfflineStarted("gate", rig.Time.GetUtcNow()), CancellationToken.None);
+        Assert.Null(rig.Watch.StatusOf("gate")!.Problem);
+
+        await rig.Watch.OnEventAsync(OfflineEnded("gate", rig.Time.GetUtcNow()), CancellationToken.None);
+        rig.Time.Advance(CameraClockWatch.AfterOffline);
+        await rig.PassAsync();
+        Assert.Equal(2, rig.Writes.Count);
+        rig.Time.Advance(TimeSpan.FromSeconds(60));
+        await rig.Watch.OnEventAsync(OfflineStarted("gate", rig.Time.GetUtcNow()), CancellationToken.None);
+        Assert.Equal(ClockProblems.SetRestartsCamera, rig.Watch.StatusOf("gate")!.Problem);
+
+        // Back again, it is only read.
+        await rig.Watch.OnEventAsync(OfflineEnded("gate", rig.Time.GetUtcNow()), CancellationToken.None);
+        rig.Time.Advance(CameraClockWatch.AfterOffline);
+        await rig.PassAsync();
+        Assert.Equal(2, rig.Writes.Count);
+        CameraClockStatus status = rig.Watch.StatusOf("gate")!;
+        Assert.Equal((ClockState.Refused, ClockProblems.SetRestartsCamera), (status.State, status.Problem));
+    }
+
+    [Fact]
+    public async Task An_offline_that_starts_after_the_window_does_not_count_against_the_set()
+    {
+        await using ClockRig rig = await ClockRig.StartAsync();
+        rig.AddCamera("gate", "Gate", Behind(12), Port);
+        await rig.PassAsync();
+
+        for (int round = 0; round < 2; round++)
+        {
+            rig.Time.Advance(PastWindow);
+            await rig.Watch.OnEventAsync(OfflineStarted("gate", rig.Time.GetUtcNow()), CancellationToken.None);
+            await rig.Watch.OnEventAsync(OfflineEnded("gate", rig.Time.GetUtcNow()), CancellationToken.None);
+            rig.Time.Advance(CameraClockWatch.AfterOffline);
+            await rig.PassAsync();
+        }
+
+        Assert.Equal(3, rig.Writes.Count);
+        Assert.Null(rig.Watch.StatusOf("gate")!.Problem);
+    }
+
+    [Fact]
+    public async Task A_camera_that_hangs_on_the_adoption_set_counts_it_as_a_set_that_lost_it()
+    {
+        await using ClockRig rig = await ClockRig.StartAsync();
+        rig.Simulate(Behind(12), Port);
+        rig.HangOnSet(Port);
+
+        // The adoption's bound cuts the look off after the write went out; the adoption still goes on.
+        Task adopting = rig.Watch.SyncNewAsync("gate", ClockRig.DeviceService(Port), ClockRig.Login, ClockRig.Password, TimeSpan.FromSeconds(10), CancellationToken.None);
+        await ClockRig.UntilAsync(() => rig.Hangs == 1);
+        rig.Time.Advance(TimeSpan.FromSeconds(10));
+        await adopting.WaitAsync(TimeSpan.FromSeconds(20));
+        rig.AddCamera("gate", "Gate", Behind(12), Port);
+        Assert.Single(rig.Writes);
+        Assert.Null(rig.Watch.StatusOf("gate")!.Problem);
+
+        // The set five seconds after it comes back hangs too, and is cut off at the look's limit: the second in a row.
+        await rig.Watch.OnEventAsync(OfflineEnded("gate", rig.Time.GetUtcNow()), CancellationToken.None);
+        rig.Time.Advance(CameraClockWatch.AfterOffline);
+        await rig.StartPassAsync();
+        await ClockRig.UntilAsync(() => rig.Hangs == 2);
+        rig.Time.Advance(CameraClockWatch.OperationLimit);
+        await rig.Watch.WhenIdleAsync();
+        Assert.Equal(2, rig.Writes.Count);
+        Assert.Equal(ClockProblems.SetRestartsCamera, rig.Watch.StatusOf("gate")!.Problem);
     }
 }

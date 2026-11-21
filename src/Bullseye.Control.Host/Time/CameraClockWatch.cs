@@ -53,10 +53,11 @@ public static class ClockProblems
 /// the box's UTC time and its time zone as a POSIX string. In mode <see cref="ClockSyncMode.Ntp"/> the camera is pointed at the NTP server
 /// and told to follow it. In mode <see cref="ClockSyncMode.Off"/> the box only measures: <b>nothing is ever written in that mode</b>.</item>
 /// <item>A change of <c>clock.sync</c>, <c>clock.ntp_server</c> or <c>time.zone</c> is seen at the next tick (2 s); a mode that writes sets at once.</item>
-/// <item>A camera that goes quiet after a write (the set or the read after it gets no answer, or the look is cut off) <see cref="QuietSetsBeforeStop"/>
-/// times in a row is taken as one that restarts when its time is set: the box stops setting it and only reads it, and the camera is
+/// <item>A camera that goes quiet after a write (the set or the read after it gets no answer, or the look is cut off), or whose
+/// <c>camera_offline</c> event starts within <c>events.offline_after</c> plus <see cref="OfflineSlack"/> of a write that read back,
+/// <see cref="QuietSetsBeforeStop"/> times in a row is taken as one that restarts when its time is set: the box stops setting it and only reads it, and the camera is
 /// <see cref="ClockState.Refused"/> with <see cref="ClockProblems.SetRestartsCamera"/>. Sync now, or a change of the settings above, tries again.
-/// The count is kept in memory, so after a restart of the box the camera may restart up to that many times more before the sets stop.</item>
+/// A write that reads back clears the count only once that window has passed with no offline. The count is kept in memory, so after a restart of the box the camera may restart up to that many times more before the sets stop.</item>
 /// </list>
 /// A camera that refuses a set is <see cref="ClockState.Refused"/> with a reason in fixed words; it never stops anything else (adoption included). The
 /// box's clock and the media core's are not touched: recordings stay timed by the box. Logs and statuses name a camera by its id and never hold
@@ -81,6 +82,14 @@ public sealed class CameraClockWatch : BackgroundService
 
     /// <summary>The longest one look at a camera, all its ONVIF calls together.</summary>
     public static readonly TimeSpan OperationLimit = TimeSpan.FromSeconds(20);
+
+    /// <summary>
+    /// Added to the camera's <c>events.offline_after</c> to make the window after a write that read back in which a <c>camera_offline</c> start
+    /// counts against it. The event starts that long after the last frame is seen; the slack covers the media link's 5 s polls of the last
+    /// frame and of the offline check (up to 10 s), the media core noticing a stalled stream, and a camera that takes a few seconds to go
+    /// down after the write.
+    /// </summary>
+    public static readonly TimeSpan OfflineSlack = TimeSpan.FromSeconds(30);
 
     /// <summary>How many writes in a row that lose the camera stop the sets to it.</summary>
     public const int QuietSetsBeforeStop = 2;
@@ -211,8 +220,6 @@ public sealed class CameraClockWatch : BackgroundService
             await entry.Busy.WaitAsync(cancellation).ConfigureAwait(false);
             try
             {
-                using var bound = new CancellationTokenSource(limit, _time);
-                using var linked = CancellationTokenSource.CreateLinkedTokenSource(bound.Token, cancellation);
                 EffectiveSettings effective = _settings.Snapshot().Resolve(cameraId).Settings;
 
                 // The settings this look follows are the ones a later change is told from: a change made before the first pass sees the
@@ -222,7 +229,10 @@ public sealed class CameraClockWatch : BackgroundService
                     entry.Fingerprint = Fingerprint(effective);
                 }
 
-                await LookAsync(cameraId, deviceService, new CameraLogin(userName, password), entry, effective, forceSet: true, linked.Token).ConfigureAwait(false);
+                // The adoption's bound is the look's own limit, so a look it cuts off is applied like any other: a camera that hangs on
+                // the set counts that write as a quiet one.
+                TimeSpan lookLimit = limit < OperationLimit ? limit : OperationLimit;
+                await LookAsync(cameraId, deviceService, new CameraLogin(userName, password), entry, effective, forceSet: true, lookLimit, cancellation).ConfigureAwait(false);
                 outcome = Describe(entry);
             }
             finally
@@ -394,9 +404,42 @@ public sealed class CameraClockWatch : BackgroundService
         }
     }
 
-    /// <summary>A camera that was offline and is back: its clock is set again five seconds later.</summary>
+    /// <summary>
+    /// A camera that was offline and is back: its clock is set again five seconds later. A camera that goes offline soon after a write that
+    /// read back: that write counts as a quiet one, as from a camera that took the time and then restarted.
+    /// </summary>
     internal ValueTask OnEventAsync(EventChange change, CancellationToken cancellation)
     {
+        if (change is { Phase: EventPhase.Started, Event: { Source: EventSources.System, Kind: SystemEventKinds.CameraOffline, CameraId: { } gone } })
+        {
+            TimeSpan offlineAfter = _settings.Snapshot().Resolve(gone).Settings.OfflineAfter;
+            bool stoppedNow = false;
+            lock (_gate)
+            {
+                if (_entries.TryGetValue(gone, out Entry? entry))
+                {
+                    DateTimeOffset now = _time.GetUtcNow();
+                    Settle(entry, offlineAfter, now);
+                    if (entry.GoodWriteAt is not null)
+                    {
+                        entry.GoodWriteAt = null;
+                        stoppedNow = Strike(entry);
+                        if (entry.SetStopped)
+                        {
+                            entry.SetRefused = true;
+                            entry.Problem = ClockProblems.SetRestartsCamera;
+                            entry.State = ClockState.Refused;
+                        }
+                    }
+                }
+            }
+
+            if (stoppedNow)
+            {
+                ControlLog.CameraClockSetsStopped(_logger, gone, QuietSetsBeforeStop);
+            }
+        }
+
         if (change is { Phase: EventPhase.Ended, Event: { Source: EventSources.System, Kind: SystemEventKinds.CameraOffline, CameraId: { } camera } })
         {
             lock (_gate)
@@ -450,6 +493,7 @@ public sealed class CameraClockWatch : BackgroundService
                 entry.NextMeasure = now;
             }
 
+            Settle(entry, effective.OfflineAfter, now);
             set = effective.ClockSync != ClockSyncMode.Off && !entry.SetStopped && entry.NextSet <= now;
             return set || entry.NextMeasure <= now;
         }
@@ -457,7 +501,7 @@ public sealed class CameraClockWatch : BackgroundService
 
     /// <summary>
     /// Lets a camera the sets were stopped for be set once more. It keeps one quiet write against it, so that if this one goes quiet too the
-    /// sets stop again at once and the status stays true; a write that reads back clears it all.
+    /// sets stop again at once and the status stays true; a write that reads back clears it once its window passes with no offline.
     /// </summary>
     private static void TryOnceMore(Entry entry)
     {
@@ -466,6 +510,29 @@ public sealed class CameraClockWatch : BackgroundService
             entry.SetStopped = false;
             entry.QuietSets = QuietSetsBeforeStop - 1;
         }
+    }
+
+    /// <summary>A write that read back and saw no offline start within the window is good: the count of quiet writes is cleared.</summary>
+    private static void Settle(Entry entry, TimeSpan offlineAfter, DateTimeOffset now)
+    {
+        if (entry.GoodWriteAt is { } wrote && now > wrote + offlineAfter + OfflineSlack)
+        {
+            entry.GoodWriteAt = null;
+            entry.QuietSets = 0;
+        }
+    }
+
+    /// <summary>One more quiet write. True when it is the one that stops the sets.</summary>
+    private static bool Strike(Entry entry)
+    {
+        entry.QuietSets++;
+        if (entry.QuietSets >= QuietSetsBeforeStop && !entry.SetStopped)
+        {
+            entry.SetStopped = true;
+            return true;
+        }
+
+        return false;
     }
 
     private static string Fingerprint(EffectiveSettings effective) =>
@@ -490,7 +557,7 @@ public sealed class CameraClockWatch : BackgroundService
             login = CameraLogin.None;
         }
 
-        return LookAsync(camera.Id, service, login, entry, effective, forceSet, cancellation);
+        return LookAsync(camera.Id, service, login, entry, effective, forceSet, OperationLimit, cancellation);
     }
 
     /// <summary>The login of a camera for one look. Not a record: a record prints every member.</summary>
@@ -507,7 +574,7 @@ public sealed class CameraClockWatch : BackgroundService
         public override string ToString() => nameof(CameraLogin);
     }
 
-    private async Task LookAsync(string cameraId, Uri service, CameraLogin login, Entry entry, EffectiveSettings effective, bool forceSet, CancellationToken cancellation)
+    private async Task LookAsync(string cameraId, Uri service, CameraLogin login, Entry entry, EffectiveSettings effective, bool forceSet, TimeSpan lookLimit, CancellationToken cancellation)
     {
         ClockSyncMode mode = effective.ClockSync;
         string? ntpServer = string.IsNullOrWhiteSpace(effective.ClockNtpServer) ? null : effective.ClockNtpServer.Trim();
@@ -522,7 +589,7 @@ public sealed class CameraClockWatch : BackgroundService
         try
         {
             using HttpClient http = CameraNetwork.Client(_connect(service));
-            using var limit = new CancellationTokenSource(OperationLimit, _time);
+            using var limit = new CancellationTokenSource(lookLimit, _time);
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(limit.Token, cancellation);
             var client = new OnvifClient(http, service, _time, _loggers.CreateLogger<OnvifClient>());
             result = await OperateAsync(client, login, effective, mode, ntpServer, write, progress, linked.Token).ConfigureAwait(false);
@@ -538,7 +605,7 @@ public sealed class CameraClockWatch : BackgroundService
             result = Result.Unanswered with { QuietAfterWrite = progress.WriteSent };
         }
 
-        Apply(cameraId, entry, mode, result, noServer, attempt);
+        Apply(cameraId, entry, mode, effective.OfflineAfter, result, noServer, attempt);
     }
 
     /// <summary>How far one look got: whether a write to the camera's clock went out.</summary>
@@ -703,7 +770,7 @@ public sealed class CameraClockWatch : BackgroundService
         public static Result Read(ClockReading reading, bool wrote) => new(reading, wrote, null, null, false);
     }
 
-    private void Apply(string cameraId, Entry entry, ClockSyncMode mode, Result result, string? noServer, bool attempted)
+    private void Apply(string cameraId, Entry entry, ClockSyncMode mode, TimeSpan offlineAfter, Result result, string? noServer, bool attempted)
     {
         if (Volatile.Read(ref _stopped))
         {
@@ -760,18 +827,16 @@ public sealed class CameraClockWatch : BackgroundService
                 entry.Problem = null;
             }
 
+            Settle(entry, offlineAfter, now);
             if (result.QuietAfterWrite)
             {
-                entry.QuietSets++;
-                if (entry.QuietSets >= QuietSetsBeforeStop && !entry.SetStopped)
-                {
-                    entry.SetStopped = true;
-                    stoppedNow = true;
-                }
+                entry.GoodWriteAt = null;
+                stoppedNow = Strike(entry);
             }
             else if (result.Wrote)
             {
-                entry.QuietSets = 0;
+                // Not cleared yet: a camera that takes the time, reads back and then restarts is told by its offline start (OnEventAsync).
+                entry.GoodWriteAt = now;
                 entry.SetStopped = false;
             }
 
@@ -961,6 +1026,9 @@ public sealed class CameraClockWatch : BackgroundService
 
         /// <summary>True when the camera went quiet after <see cref="QuietSetsBeforeStop"/> writes in a row: it is only read until Sync now or a change of the settings.</summary>
         public bool SetStopped { get; set; }
+
+        /// <summary>When the last write that read back was made, while its window for an offline start is open; null otherwise.</summary>
+        public DateTimeOffset? GoodWriteAt { get; set; }
 
         /// <summary>True when the last look got no answer, so what the status shows is the last reading.</summary>
         public bool Unanswered { get; set; }

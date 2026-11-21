@@ -43,6 +43,7 @@ internal sealed class ClockRig : IAsyncDisposable
     private readonly ConcurrentDictionary<int, bool> _silent = new();
     private readonly ConcurrentDictionary<int, bool> _hung = new();
     private readonly ConcurrentDictionary<int, bool> _restarts = new();
+    private readonly ConcurrentDictionary<int, bool> _hangOnSet = new();
     private int _hangs;
 
     /// <summary>How many requests have reached a camera that hangs.</summary>
@@ -135,6 +136,9 @@ internal sealed class ClockRig : IAsyncDisposable
     /// <summary>A camera that drops the connection on every write to its clock, as one that restarts when its time is set; reads still answer.</summary>
     public void RestartOnSet(int port, bool restarts = true) => _restarts[port] = restarts;
 
+    /// <summary>A camera that answers reads but takes a write to its clock and never answers it, until the look is cut off. It counts in <see cref="Hangs"/>.</summary>
+    public void HangOnSet(int port, bool hangs = true) => _hangOnSet[port] = hangs;
+
     /// <summary>A camera that takes the request and never answers, until the look is cut off.</summary>
     public void Hang(int port, bool hung = true) => _hung[port] = hung;
 
@@ -183,7 +187,7 @@ internal sealed class ClockRig : IAsyncDisposable
         }
 
         HttpMessageHandler camera = new SimulatedCameraHandler(responder) { Unreachable = _silent.TryGetValue(deviceService.Port, out bool silent) && silent };
-        return new HookedHandler(camera, (body, _) =>
+        return new HookedHandler(camera, async (body, cancellation) =>
         {
             if (body.Contains("<SetSystemDateAndTime", StringComparison.Ordinal) || body.Contains("<SetNTP", StringComparison.Ordinal))
             {
@@ -192,9 +196,15 @@ internal sealed class ClockRig : IAsyncDisposable
                 {
                     throw new HttpRequestException("Connection reset");
                 }
+
+                if (_hangOnSet.TryGetValue(deviceService.Port, out bool hangs) && hangs)
+                {
+                    Interlocked.Increment(ref _hangs);
+                    await Task.Delay(Timeout.Infinite, cancellation);
+                }
             }
 
-            return Task.FromResult<HttpResponseMessage?>(null);
+            return null;
         });
     }
 }
