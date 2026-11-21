@@ -8,6 +8,7 @@ import { ZoneClock } from '../screens/zoneClock';
 import { LiveSocketContext } from '../video/context';
 import { fakeSockets } from '../video/fakes';
 import { FAKE_FILTERS, FAKE_NOW, fakeFeedBox } from './feedFakeBox';
+import { readFeedChoice, rememberFeedChoice } from './feedChoice';
 import { FeedPanel } from './FeedPanel';
 import { useFeedState } from './useFeedState';
 
@@ -40,7 +41,8 @@ const CAMERAS = [
 ];
 
 function Harness({ cameras }: { cameras: readonly { id: string; name: string }[] }) {
-  const state = useFeedState(true);
+  // As the scroller does: one camera's feed is told its camera, the grid's is not.
+  const state = useFeedState(true, null, cameras.length === 1 ? (cameras[0]?.id ?? null) : null);
   return (
     <FeedPanel
       state={state}
@@ -166,4 +168,79 @@ test('an empty list names the filter and offers all events', async () => {
   await screen.findByRole('list', { name: 'All events' });
   expect(box.feedAsks().at(-1)?.query.get('show')).toBe('all');
   expect(box.feedAsks().at(-1)?.query.get('filter')).toBeNull();
+});
+
+/** Filters scoped by camera, every form: some cameras, all except, and the places' OR groups. */
+const scoped = (id: string, name: string, all: NonNullable<SavedFilter['conditions']>['all']) => ({
+  ...(FAKE_FILTERS[3] as SavedFilter),
+  id,
+  name,
+  conditions: { version: 1, all },
+});
+const SCOPED: SavedFilter[] = [
+  ...FAKE_FILTERS,
+  scoped('yard-only', 'Yard only', [{ kind: 'camera', include: ['yard'], leaveOut: [] }]),
+  scoped('not-gate', 'Not the gate', [{ kind: 'camera', include: [], leaveOut: ['gate'] }]),
+  scoped('gate-zones', 'Gate path', [
+    {
+      kind: 'any_of',
+      groups: [
+        [{ kind: 'camera', include: ['yard'], leaveOut: [] }],
+        [
+          { kind: 'camera', include: ['gate'], leaveOut: [] },
+          { kind: 'zone', include: [{ id: 'path' }], leaveOut: [] },
+        ],
+      ],
+    },
+  ]),
+  scoped('gate-quiet', 'Gate at night', [{ kind: 'camera', include: ['gate'], leaveOut: [] }]),
+];
+
+test("one camera's picker lists only the filters that include it, an empty one too", async () => {
+  show(fakeFeedBox({ filters: SCOPED }));
+  await screen.findByRole('list', { name: 'Detections' });
+  await userEvent.click(picker());
+  await waitFor(async () => {
+    const names = (await screen.findAllByRole('option')).map((option) => option.textContent);
+    expect(names).toEqual([
+      'All events',
+      'Detections',
+      'My cars',
+      'Gate path',
+      'Gate at night',
+      'Front door people',
+    ]);
+  });
+});
+
+test('a remembered filter that leaves the camera out shows detections there, and stays remembered', async () => {
+  const box = fakeFeedBox({ filters: SCOPED });
+  rememberFeedChoice('u1', 'filter:yard-only');
+  show(box);
+  await screen.findByRole('list', { name: 'Detections' });
+  await waitFor(() => {
+    expect(box.feedAsks().at(-1)?.query.get('show')).toBe('detections');
+  });
+  expect(box.feedAsks().at(-1)?.query.get('filter')).toBeNull();
+  expect(picker()).toHaveTextContent('Detections');
+  expect(readFeedChoice('u1')).toBe('filter:yard-only');
+});
+
+test("the grid's feed lists every filter and shows the remembered one as it is", async () => {
+  const box = fakeFeedBox({ filters: SCOPED });
+  rememberFeedChoice('u1', 'filter:yard-only');
+  show(box, 'u1', CAMERAS);
+  await waitFor(() => {
+    expect(box.feedAsks().at(-1)?.query.get('filter')).toBe('yard-only');
+  });
+  await userEvent.click(picker());
+  const names = (await screen.findAllByRole('option')).map((option) => option.textContent);
+  expect(names).toEqual(expect.arrayContaining(['Yard only', 'Not the gate', 'Gate path']));
+});
+
+test("choosing a list in one camera's feed remembers it as before", async () => {
+  show(fakeFeedBox({ filters: SCOPED }));
+  await screen.findByRole('list', { name: 'Detections' });
+  await choose('Gate at night');
+  expect(readFeedChoice('u1')).toBe('filter:gate-quiet');
 });

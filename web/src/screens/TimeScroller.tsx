@@ -941,7 +941,13 @@ export function TimeScroller({
   const markFilter = useMarkFilter();
   // Beside its Feed tab, one camera's marks follow the feed's picker and filter.
   const feedTabs = singleMarks && !phone;
-  const feedState = useFeedState(feedTabs || (cameras !== undefined && gridDetections !== null));
+  // One camera's feed offers only the filters that include it, and shows Detections for a
+  // remembered one that leaves it out; the grid's shows the choice as it is.
+  const feedState = useFeedState(
+    feedTabs || (cameras !== undefined && gridDetections !== null),
+    null,
+    cameras === undefined ? deviceId : null,
+  );
   const followsFeed =
     feedTabs &&
     (feedState.show !== 'all' ||

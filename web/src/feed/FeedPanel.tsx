@@ -78,6 +78,7 @@ export function FeedPanel({
           onChoose={state.choose}
           lists={state.filters.lists}
           chips={chips}
+          cameraId={state.cameraId}
         />
       </div>
       <FeedList
