@@ -38,7 +38,7 @@
   "filters/SubscriptionForm.tsx": 6,
   "modules/ModuleSettings.tsx": 1,
   "screens/AdoptMany.tsx": 25,
-  "screens/AdoptModal.tsx": 84,
+  "screens/AdoptModal.tsx": 83,
   "screens/AdoptProblem.tsx": 3,
   "screens/audio/AudioEncoderCard.tsx": 13,
   "screens/audio/CameraAudioCard.tsx": 3,
