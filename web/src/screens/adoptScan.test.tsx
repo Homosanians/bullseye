@@ -75,10 +75,11 @@ test('the help of the fields is in tips beside their labels, not in paragraphs u
     'A port may be given here or as address:port.',
   );
   expect(within(find).getByRole('button', { name: 'More about scanning' })).toBeVisible();
-  // Two sections with a heading; adding without ONVIF is a small action, not a section.
-  for (const name of ['Found', 'By address']) {
-    expect(within(find).getByRole('region', { name })).toBeVisible();
-  }
+  // The list under a heading that names the place; the address part is named once, by its field
+  // (no "By address" heading over "Add by address"); adding without ONVIF is a small action.
+  expect(within(find).getByRole('region', { name: 'On your network' })).toBeVisible();
+  expect(within(find).getByRole('textbox', { name: 'Add by address' })).toBeVisible();
+  expect(within(find).queryByRole('heading', { name: 'By address' })).toBeNull();
   expect(within(find).queryByRole('region', { name: 'Without ONVIF' })).toBeNull();
   expect(within(find).getByRole('button', { name: 'Add without ONVIF' })).toBeVisible();
 });

@@ -89,6 +89,8 @@ function setup(override: (real: ApiClient) => Partial<ApiClient> = () => ({})) {
 async function selectAll(user: ReturnType<typeof userEvent.setup>, label: string) {
   const find = await screen.findByRole('dialog', { name: 'Add camera' });
   await within(find).findByRole('list', { name: 'Cameras found' });
+  // With cameras to choose, the choose-or-tick line is said.
+  expect(find).toHaveTextContent('tick several to adopt them together');
   await user.click(within(find).getByRole('checkbox', { name: 'Select all' }));
   await user.click(within(find).getByRole('button', { name: label }));
 }

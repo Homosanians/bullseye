@@ -244,8 +244,11 @@ test('find: with no camera found, the focus goes to the address field', async ()
 
   const find = await openFind(user);
 
-  expect(await within(find).findByText('No new cameras were found.')).toBeInTheDocument();
+  expect(await within(find).findByText('No new cameras found')).toBeInTheDocument();
   expect(within(find).getByLabelText('Add by address')).toHaveFocus();
+  // Nothing to choose: the heading names the place, and the choose-or-tick line waits for a camera.
+  expect(within(find).getByRole('heading', { name: 'On your network' })).toBeVisible();
+  expect(find).not.toHaveTextContent('tick several');
 });
 
 test.each([
@@ -270,7 +273,7 @@ test.each([
 
   const alert = await within(find).findByRole('alert');
   expect(alert).toHaveTextContent(message);
-  expect(within(find).queryByText('No new cameras were found.')).not.toBeInTheDocument();
+  expect(within(find).queryByText('No new cameras found')).not.toBeInTheDocument();
 });
 
 test('find: a camera on another subnet is added by its address', async () => {

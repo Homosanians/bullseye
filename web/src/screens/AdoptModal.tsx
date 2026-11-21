@@ -32,6 +32,7 @@ import {
 } from '../api/types';
 import { Button } from '../components/Button';
 import { Checkbox } from '../components/Checkbox';
+import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/Icon';
 import { InfoTip } from '../components/InfoTip';
 import { Modal, ModalActions } from '../components/Modal';
@@ -827,7 +828,6 @@ function FindStep({
   );
   const namesWrong = [...nameProblems.values()].some((problem) => problem !== null);
   const foundHeading = useId();
-  const addressHeading = useId();
 
   if (confirming !== null) {
     const addresses = listAddresses(range) ?? 0;
@@ -930,12 +930,16 @@ function FindStep({
 
   return (
     <Modal title="Add camera" onClose={onClose} initialFocus="dialog">
-      <p className={`${styles.intro} ${styles.textSm}`}>
-        Choose a camera found on your network to adopt it, or tick several to adopt them together.
-      </p>
+      {/* Said only once there is something to choose. */}
+      {cameras && cameras.length > 0 && (
+        <p className={`${styles.intro} ${styles.textSm}`}>
+          Choose a camera found on your network to adopt it, or tick several to adopt them together.
+        </p>
+      )}
+      {/* The heading names the place, never a result: an empty list under "Found" contradicts it. */}
       <section className={styles.wizardSection} aria-labelledby={foundHeading}>
         <h3 id={foundHeading} className={styles.wizardHeading}>
-          Found
+          On your network
         </h3>
         {/* A first load nobody started (it starts with the window): the rows' skeleton (README rule 24). */}
         {discovery.status === 'looking' && (
@@ -949,7 +953,7 @@ function FindStep({
           </SkeletonGroup>
         )}
         {discovery.status === 'failed' && <Problem message={describeError(discovery.error)} />}
-        {cameras?.length === 0 && <p className={styles.message}>No new cameras were found.</p>}
+        {cameras?.length === 0 && <EmptyState icon={Cctv}>No new cameras found</EmptyState>}
         {noneByMulticast && (
           <p className={`${styles.wizardNote} ${styles.textSm}`}>{NO_MULTICAST}</p>
         )}
@@ -1049,10 +1053,8 @@ function FindStep({
       </section>
 
       {/* Discovery is multicast and stops at the subnet (and at a container's bridge); an address reaches further. */}
-      <section className={styles.wizardSection} aria-labelledby={addressHeading}>
-        <h3 id={addressHeading} className={styles.wizardHeading}>
-          By address
-        </h3>
+      {/* The field's label names this part: a "By address" heading over it said it twice. */}
+      <section className={styles.wizardSection}>
         <form className={styles.addByAddress} onSubmit={probe}>
           <TextInput
             ref={addressField}

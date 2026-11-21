@@ -3,6 +3,7 @@ import {
   Bell,
   BellOff,
   Camera,
+  Cctv,
   Check,
   Clock,
   CircleCheck,
@@ -3010,6 +3011,27 @@ function FeedPattern() {
                 </div>
               ),
               why: 'A bare line: which list, since when, and what now?',
+            }}
+          />
+          <h3 className={styles.sub}>A heading over a list that can be empty</h3>
+          <DoDont
+            good={{
+              example: (
+                <div className={styles.feedDemoNarrow}>
+                  <h4 style={{ margin: 0 }}>On your network</h4>
+                  <EmptyState icon={Cctv}>No new cameras found</EmptyState>
+                </div>
+              ),
+              why: 'The heading names the place, so its empty state reads on from it (Add camera).',
+            }}
+            bad={{
+              example: (
+                <div className={styles.feedDemoNarrow}>
+                  <h4 style={{ margin: 0 }}>Found</h4>
+                  <p className={styles.caption}>No new cameras were found.</p>
+                </div>
+              ),
+              why: 'a heading that names a result its empty state contradicts ("Found" feels strange).',
             }}
           />
         </Block>
