@@ -591,6 +591,21 @@ test('a camera health speaks about says why, in words', async () => {
   expect(cellar).toHaveTextContent('no codec it knows');
 });
 
+test('the Status row says the word alone, and its reason on a second line without a colon', async () => {
+  const user = userEvent.setup();
+  renderDevices();
+  await user.click(within(await table()).getByRole('button', { name: 'Cellar' }));
+  const cellar = await screen.findByRole('complementary', { name: 'Cellar' });
+
+  const label = within(cellar).getByText('Status', { selector: 'dt' });
+  const [word, reason] = Array.from(label.parentElement?.querySelectorAll('dd') ?? []);
+  expect(word).toHaveTextContent(/^Connecting$/);
+  expect(reason).toHaveTextContent(
+    /^This camera was sending video and stopped\. Bullseye keeps trying to reconnect\.$/,
+  );
+  expect(label.parentElement?.textContent).not.toContain(':');
+});
+
 test('another row swaps the panel, and Escape closes it and returns the focus to the row', async () => {
   const user = userEvent.setup();
   renderDevices();

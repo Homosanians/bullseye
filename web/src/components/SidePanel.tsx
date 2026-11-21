@@ -252,9 +252,17 @@ export interface KeyValueItem {
   key: string;
   label: string;
   value: ReactNode;
+  /**
+   * Why the value is what it is, on a muted second line under the row ("This camera was sending
+   * video and stopped."): never joined to a state word with a colon.
+   */
+  detail?: ReactNode;
 }
 
-/** Label left in the muted grey, value right-aligned: the facts of a device or a volume. */
+/**
+ * Label left in the muted grey, value right-aligned: the facts of a device or a volume. A row's
+ * `detail` is a muted second line across the whole row, under its label and value.
+ */
 export function KeyValueList({
   items,
   className,
@@ -264,12 +272,19 @@ export function KeyValueList({
 }) {
   return (
     <dl className={className ? `${styles.kv} ${className}` : styles.kv}>
-      {items.map((item) => (
-        <div key={item.key} className={styles.kvRow}>
-          <dt>{item.label}</dt>
-          <dd>{item.value}</dd>
-        </div>
-      ))}
+      {items.map((item) => {
+        const detail = item.detail != null && item.detail !== '';
+        return (
+          <div
+            key={item.key}
+            className={detail ? `${styles.kvRow} ${styles.kvRowWithDetail}` : styles.kvRow}
+          >
+            <dt>{item.label}</dt>
+            <dd>{item.value}</dd>
+            {detail && <dd className={styles.kvDetail}>{item.detail}</dd>}
+          </div>
+        );
+      })}
     </dl>
   );
 }

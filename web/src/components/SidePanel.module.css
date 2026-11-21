@@ -147,7 +147,7 @@
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--space-4);
+  gap: var(--space-0-5) var(--space-4);
   min-height: var(--size-row);
   padding: var(--space-1-5) 0;
 }
@@ -163,4 +163,20 @@
   overflow-wrap: anywhere;
   text-align: right;
   color: var(--color-text-primary);
+}
+
+/*
+ * A value's reason: a muted second line across the whole row, under the label and the value. Only
+ * a row with one wraps: a long value without one keeps shrinking beside its label.
+ */
+.kvRowWithDetail {
+  flex-wrap: wrap;
+}
+
+.kvRow dd.kvDetail {
+  flex-basis: 100%;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  text-align: start;
+  color: var(--color-text-secondary);
 }
