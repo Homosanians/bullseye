@@ -54,6 +54,12 @@ public sealed class CameraPipeline
     /// <summary>A detection overlapping a live track of its label at least this much (the tracker's matching IoU) belongs to it.</summary>
     private const float LiveTrackIoU = 0.2f;
 
+    /// <summary>
+    /// The label whose confirmed track is never dropped unreported when a PTZ move ends it: a person in the picture when the camera turned away was seen,
+    /// whether or not D23's moved test had passed yet (a person always leaves an object and an event). A parked car stays D23's.
+    /// </summary>
+    public const string KeptAtPtzEnd = "person";
+
     private readonly Func<long> _nextTrackNumber;
     private readonly IPipelineSink _sink;
 
@@ -1006,7 +1012,16 @@ public sealed class CameraPipeline
     /// <param name="merged">F7: a weak track ended because it lay over a live track (the trace's reason).</param>
     private void End(TrackState track, bool remember, DateTimeOffset at, bool byPtz = false, bool merged = false)
     {
-        if (!track.Weak && _follow == track.Number)
+        bool followed = !track.Weak && _follow == track.Number;
+        if (!track.Reported && Kept(track, byPtz, followed))
+        {
+            // A track autotrack followed, or a person a PTZ move ended, is reported now, whole (the ended report makes its object and event at once): the
+            // camera turned for it, or away from it, before D23's moved test passed, and nothing of it would be left otherwise.
+            track.Reported = true;
+            _trace?.Track(at, track.Number, TrackEvent.Reported, byPtz ? TrackHold.EndedByPtz : TrackHold.None, track.Weak);
+        }
+
+        if (followed)
         {
             // 1k D2: the followed track ended (unseen, a move not ours, new settings, the feed's end): its last box, lost, ends the follow.
             _follow = null;
@@ -1028,6 +1043,13 @@ public sealed class CameraPipeline
 
         _trace?.Track(at, track.Number, remembered ? TrackEvent.Remembered : TrackEvent.Ended, merged ? TrackHold.MergedIntoLive : EndHold(track, byPtz), track.Weak);
     }
+
+    /// <summary>
+    /// Whether an unreported track is kept as it ends: one autotrack followed (the camera turned for it), or a confirmed person a PTZ move ended. Never a weak
+    /// track (F7), nor one an exclusion zone holds back.
+    /// </summary>
+    private static bool Kept(TrackState track, bool byPtz, bool followed) =>
+        !track.Weak && !track.Excluded && (followed || byPtz && string.Equals(track.Label, KeptAtPtzEnd, StringComparison.Ordinal));
 
     /// <summary>For the trace: why an ending track is as it is: ended by a PTZ move, seen away from home, or what held it back from the report.</summary>
     private static TrackHold EndHold(TrackState track, bool byPtz) =>

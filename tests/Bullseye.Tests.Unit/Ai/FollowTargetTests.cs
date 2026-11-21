@@ -221,6 +221,35 @@ public class FollowTargetTests
     }
 
     [Fact]
+    public void A_followed_track_never_seen_moving_is_reported_as_it_ends()
+    {
+        // Autotrack can follow a person still short of D23's moved test (a click, or a retake near the lost target's path). The camera turned for
+        // them: their track ending leaves an object and an event, not nothing.
+        PipelineRig rig = Standing(0.3);
+        FollowOutcome outcome = rig.Pipeline.Follow(0.34f, 0.6f, ["person"]);
+        rig.Run(2, 3, _ => [PipelineRig.Walker(0.3)]);
+        Assert.Empty(rig.Tracks);
+
+        rig.Run(3, 9, _ => []);
+
+        TrackReport ended = Assert.Single(rig.Tracks).Report;
+        Assert.Equal((outcome.Number, TrackReportPhase.Ended), (ended.Number, ended.Phase));
+        Assert.NotNull(ended.End);
+    }
+
+    [Fact]
+    public void An_unfollowed_person_never_seen_moving_who_leaves_is_still_not_reported()
+    {
+        // D23 as before, off a PTZ move and off a follow: a standing detection that goes is no object.
+        PipelineRig rig = Standing(0.3);
+
+        rig.Run(2, 9, _ => []);
+
+        Assert.Empty(rig.Tracks);
+        Assert.Equal(0, rig.Pipeline.LiveTracks);
+    }
+
+    [Fact]
     public void Stop_follow_drops_back_to_the_normal_gate()
     {
         PipelineRig rig = Standing(0.3);

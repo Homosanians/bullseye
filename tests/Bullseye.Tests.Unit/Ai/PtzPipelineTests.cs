@@ -1,3 +1,4 @@
+using Bullseye.Ai.Domain.Decode;
 using Bullseye.Ai.Domain.Detection;
 using Bullseye.Ai.Domain.Pipeline;
 
@@ -96,5 +97,53 @@ public class PtzPipelineTests
         Assert.All(rig.Tracks.Where(t => t.Report.Number == 1), t => Assert.False(t.Report.PtzAway));
         Assert.All(rig.Tracks.Where(t => t.Report.Number == 2), t => Assert.True(t.Report.PtzAway));
         Assert.Contains(rig.Tracks, t => t.Report.Number == 2 && t.Report.Phase == TrackReportPhase.Ended);
+    }
+
+    [Fact]
+    public void A_person_not_yet_seen_moving_is_reported_when_a_move_not_ours_ends_their_track()
+    {
+        // Fence, 2026-11-18: a person confirmed but short of D23's moved test when the camera turned away; the move's end ended their track, and it
+        // left no object and no event.
+        PipelineRig rig = Ptz();
+        rig.Pipeline.Trigger(PipelineRig.At(60));
+        rig.Run(0, 3, _ => [PipelineRig.Walker(0.3)]);
+        Assert.Equal(1, rig.Pipeline.LiveTracks);
+        Assert.Empty(rig.Tracks);
+
+        rig.Pipeline.SetPtz(atHome: false, moving: true);
+        rig.Pipeline.SetPtz(atHome: false, moving: false);
+
+        TrackReport ended = Assert.Single(rig.Tracks).Report;
+        Assert.Equal(TrackReportPhase.Ended, ended.Phase);
+        Assert.Equal(CameraPipeline.KeptAtPtzEnd, ended.Label);
+        Assert.NotNull(ended.End);
+        Assert.NotEmpty(ended.BoxPath);
+        Assert.NotEmpty(ended.BestFrameJpeg);
+        Assert.Equal(0, rig.Pipeline.LiveTracks);
+    }
+
+    [Fact]
+    public void A_standing_vehicle_ended_by_a_move_stays_unreported_and_autotracks_own_move_ends_no_track()
+    {
+        Func<DecodedFrame, float, IReadOnlyList<Detection>> blob = PipelineRig.ColorBlob();
+        var cars = new PipelineRig(PipelineRig.Settings(ptz: true), (frame, floor) => [.. blob(frame, floor).Select(d => d with { Label = "vehicle", SubLabel = "car" })]);
+        cars.Pipeline.Trigger(PipelineRig.At(60));
+        cars.Run(0, 3, _ => [PipelineRig.Walker(0.3)]);
+        Assert.Equal(1, cars.Pipeline.LiveTracks);
+        cars.Pipeline.SetPtz(atHome: false, moving: true);
+        cars.Pipeline.SetPtz(atHome: false, moving: false);
+
+        // D23 for a parked car: no event at each move.
+        Assert.Empty(cars.Tracks);
+        Assert.Equal(0, cars.Pipeline.LiveTracks);
+
+        // Autotrack's own move keeps the person's track: nothing ends, nothing is reported yet.
+        PipelineRig rig = Ptz();
+        rig.Pipeline.Trigger(PipelineRig.At(60));
+        rig.Run(0, 3, _ => [PipelineRig.Walker(0.3)]);
+        rig.Pipeline.SetPtz(atHome: false, moving: true, ownMove: true);
+        rig.Pipeline.SetPtz(atHome: false, moving: false, ownMove: true);
+        Assert.Empty(rig.Tracks);
+        Assert.Equal(1, rig.Pipeline.LiveTracks);
     }
 }
