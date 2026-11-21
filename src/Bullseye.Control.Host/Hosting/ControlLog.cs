@@ -786,6 +786,9 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera}: the clock was set once when the camera was adopted: {Outcome}")]
     public static partial void CameraClockAtAdoption(ILogger logger, string camera, string outcome);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Camera {Camera}: the camera went quiet after {Sets} sets of its clock in a row, so the box stopped setting it and only reads it")]
+    public static partial void CameraClockSetsStopped(ILogger logger, string camera, int sets);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Camera {Camera}: looking at the clock failed ({ErrorType})")]
     public static partial void CameraClockPassFailed(ILogger logger, string camera, string errorType);
 

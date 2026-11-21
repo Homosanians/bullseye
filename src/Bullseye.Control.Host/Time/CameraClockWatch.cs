@@ -41,6 +41,7 @@ public static class ClockProblems
     public const string NoNtpServer = "No NTP server is set.";
     public const string NoOnvif = "This camera was added by its stream addresses, so the server cannot reach its clock.";
     public const string LoginClosed = "The server cannot open this camera's login.";
+    public const string SetRestartsCamera = "The camera restarts when the server sets its time, so the server stopped setting it. Sync now tries once more.";
 }
 
 /// <summary>
@@ -52,6 +53,10 @@ public static class ClockProblems
 /// the box's UTC time and its time zone as a POSIX string. In mode <see cref="ClockSyncMode.Ntp"/> the camera is pointed at the NTP server
 /// and told to follow it. In mode <see cref="ClockSyncMode.Off"/> the box only measures: <b>nothing is ever written in that mode</b>.</item>
 /// <item>A change of <c>clock.sync</c>, <c>clock.ntp_server</c> or <c>time.zone</c> is seen at the next tick (2 s); a mode that writes sets at once.</item>
+/// <item>A camera that goes quiet after a write (the set or the read after it gets no answer, or the look is cut off) <see cref="QuietSetsBeforeStop"/>
+/// times in a row is taken as one that restarts when its time is set: the box stops setting it and only reads it, and the camera is
+/// <see cref="ClockState.Refused"/> with <see cref="ClockProblems.SetRestartsCamera"/>. Sync now, or a change of the settings above, tries again.
+/// The count is kept in memory, so after a restart of the box the camera may restart up to that many times more before the sets stop.</item>
 /// </list>
 /// A camera that refuses a set is <see cref="ClockState.Refused"/> with a reason in fixed words; it never stops anything else (adoption included). The
 /// box's clock and the media core's are not touched: recordings stay timed by the box. Logs and statuses name a camera by its id and never hold
@@ -76,6 +81,9 @@ public sealed class CameraClockWatch : BackgroundService
 
     /// <summary>The longest one look at a camera, all its ONVIF calls together.</summary>
     public static readonly TimeSpan OperationLimit = TimeSpan.FromSeconds(20);
+
+    /// <summary>How many writes in a row that lose the camera stop the sets to it.</summary>
+    public const int QuietSetsBeforeStop = 2;
 
     /// <summary>The most cameras looked at at once.</summary>
     public const int MaxLooks = 8;
@@ -162,6 +170,13 @@ public sealed class CameraClockWatch : BackgroundService
         }
 
         Entry entry = EntryOf(camera.Id);
+        lock (_gate)
+        {
+            // The user's own try: a camera the sets were stopped for is set once more.
+            entry.QuietSets = 0;
+            entry.SetStopped = false;
+        }
+
         // A sync the user asked for is not held to the cap of MaxLooks: it is one click on one camera, and must not wait behind a
         // pass of other cameras. It still waits for that camera's own look to end, so two looks never overlap on one camera.
         await entry.Busy.WaitAsync(cancellation).ConfigureAwait(false);
@@ -428,13 +443,15 @@ public sealed class CameraClockWatch : BackgroundService
             }
             else if (!string.Equals(entry.Fingerprint, fingerprint, StringComparison.Ordinal))
             {
-                // The settings changed: a mode that writes sets at once, and off reads at once.
+                // The settings changed: a mode that writes sets at once (a camera the sets were stopped for too), and off reads at once.
                 entry.Fingerprint = fingerprint;
+                entry.QuietSets = 0;
+                entry.SetStopped = false;
                 entry.NextSet = now;
                 entry.NextMeasure = now;
             }
 
-            set = effective.ClockSync != ClockSyncMode.Off && entry.NextSet <= now;
+            set = effective.ClockSync != ClockSyncMode.Off && !entry.SetStopped && entry.NextSet <= now;
             return set || entry.NextMeasure <= now;
         }
     }
@@ -489,13 +506,14 @@ public sealed class CameraClockWatch : BackgroundService
         bool write = attempt && noServer is null;
 
         Result result;
+        var progress = new LookProgress();
         try
         {
             using HttpClient http = CameraNetwork.Client(_connect(service));
             using var limit = new CancellationTokenSource(OperationLimit, _time);
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(limit.Token, cancellation);
             var client = new OnvifClient(http, service, _time, _loggers.CreateLogger<OnvifClient>());
-            result = await OperateAsync(client, login, effective, mode, ntpServer, write, linked.Token).ConfigureAwait(false);
+            result = await OperateAsync(client, login, effective, mode, ntpServer, write, progress, linked.Token).ConfigureAwait(false);
         }
         catch (CameraAddressRefusedException)
         {
@@ -504,13 +522,20 @@ public sealed class CameraClockWatch : BackgroundService
         }
         catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
         {
-            result = Result.Unanswered;
+            // Cut off by the operation limit: after a write went out, the camera went quiet on it.
+            result = Result.Unanswered with { QuietAfterWrite = progress.WriteSent };
         }
 
         Apply(cameraId, entry, mode, result, noServer, attempt);
     }
 
-    private async Task<Result> OperateAsync(OnvifClient client, CameraLogin login, EffectiveSettings effective, ClockSyncMode mode, string? ntpServer, bool write, CancellationToken cancellation)
+    /// <summary>How far one look got: whether a write to the camera's clock went out.</summary>
+    private sealed class LookProgress
+    {
+        public bool WriteSent { get; set; }
+    }
+
+    private async Task<Result> OperateAsync(OnvifClient client, CameraLogin login, EffectiveSettings effective, ClockSyncMode mode, string? ntpServer, bool write, LookProgress progress, CancellationToken cancellation)
     {
         ClockReading before;
         try
@@ -534,6 +559,7 @@ public sealed class CameraClockWatch : BackgroundService
 
         client.SetCredentials(login.UserName!, login.Password!);
         string zoneTakenAs;
+        progress.WriteSent = true;
         try
         {
             zoneTakenAs = mode == ClockSyncMode.Ntp
@@ -546,7 +572,8 @@ public sealed class CameraClockWatch : BackgroundService
         }
         catch (OnvifException)
         {
-            return Result.Unanswered;
+            // The camera answered the read, then not the write: it may have restarted on it.
+            return Result.Unanswered with { QuietAfterWrite = true };
         }
 
         try
@@ -557,7 +584,7 @@ public sealed class CameraClockWatch : BackgroundService
         }
         catch (OnvifException)
         {
-            return Result.Unanswered with { ZoneTakenAs = zoneTakenAs, Wrote = true };
+            return Result.Unanswered with { ZoneTakenAs = zoneTakenAs, Wrote = true, QuietAfterWrite = true };
         }
     }
 
@@ -656,6 +683,9 @@ public sealed class CameraClockWatch : BackgroundService
     /// <summary>What one look at a camera came to.</summary>
     private sealed record Result(ClockReading? Reading, bool Wrote, string? ZoneTakenAs, string? Problem, bool Refused)
     {
+        /// <summary>The camera answered the first read, then went quiet once a write had gone out, as one that restarts on it.</summary>
+        public bool QuietAfterWrite { get; init; }
+
         public static Result Unanswered { get; } = new(null, false, null, null, false);
 
         public static Result Read(ClockReading reading, bool wrote) => new(reading, wrote, null, null, false);
@@ -673,6 +703,8 @@ public sealed class CameraClockWatch : BackgroundService
         ClockState was;
         ClockState state;
         TimeSpan? offset = null;
+        bool stoppedNow = false;
+        string? problem;
         lock (_gate)
         {
             was = entry.State;
@@ -716,6 +748,28 @@ public sealed class CameraClockWatch : BackgroundService
                 entry.Problem = null;
             }
 
+            if (result.QuietAfterWrite)
+            {
+                entry.QuietSets++;
+                if (entry.QuietSets >= QuietSetsBeforeStop && !entry.SetStopped)
+                {
+                    entry.SetStopped = true;
+                    stoppedNow = true;
+                }
+            }
+            else if (result.Wrote)
+            {
+                entry.QuietSets = 0;
+                entry.SetStopped = false;
+            }
+
+            if (entry.SetStopped)
+            {
+                // Only read from now on, and said as a refusal so that the status and its alert carry why.
+                entry.SetRefused = true;
+                entry.Problem = ClockProblems.SetRestartsCamera;
+            }
+
             if (noServer is not null)
             {
                 entry.Problem = noServer;
@@ -731,6 +785,7 @@ public sealed class CameraClockWatch : BackgroundService
                     ? ClockState.Unknown
                     : entry.SetRefused ? ClockState.Refused : ClockRules.Classify(offset!.Value);
             entry.State = state;
+            problem = entry.Problem;
 
             // What is due next.
             if (result.Reading is null)
@@ -749,10 +804,15 @@ public sealed class CameraClockWatch : BackgroundService
             }
         }
 
-        Note(cameraId, mode, was, state, offset, result);
+        if (stoppedNow)
+        {
+            ControlLog.CameraClockSetsStopped(_logger, cameraId, QuietSetsBeforeStop);
+        }
+
+        Note(cameraId, mode, was, state, offset, result, problem);
     }
 
-    private void Note(string cameraId, ClockSyncMode mode, ClockState was, ClockState state, TimeSpan? offset, Result result)
+    private void Note(string cameraId, ClockSyncMode mode, ClockState was, ClockState state, TimeSpan? offset, Result result, string? problem)
     {
         if (result.Wrote)
         {
@@ -774,7 +834,7 @@ public sealed class CameraClockWatch : BackgroundService
                 ControlLog.CameraClockDrifting(_logger, cameraId, offset?.TotalSeconds ?? 0, ClockRules.DriftLimit.TotalSeconds);
                 break;
             case ClockState.Refused:
-                ControlLog.CameraClockRefused(_logger, cameraId, Kind(result));
+                ControlLog.CameraClockRefused(_logger, cameraId, Kind(problem));
                 break;
             case ClockState.InSync when was is ClockState.Drifting or ClockState.Refused:
                 ControlLog.CameraClockInSync(_logger, cameraId, ClockRules.DriftLimit.TotalSeconds);
@@ -782,7 +842,7 @@ public sealed class CameraClockWatch : BackgroundService
         }
     }
 
-    private static string Kind(Result result) => result.Problem switch
+    private static string Kind(string? problem) => problem switch
     {
         ClockProblems.LoginNotAllowed => "login not allowed",
         ClockProblems.LoginRejected => "login rejected",
@@ -790,6 +850,7 @@ public sealed class CameraClockWatch : BackgroundService
         ClockProblems.ZoneRefused => "time zone",
         ClockProblems.NtpRefused => "NTP server",
         ClockProblems.LoginClosed => "login closed",
+        ClockProblems.SetRestartsCamera => "restarts when set",
         _ => "refused",
     };
 
@@ -882,6 +943,12 @@ public sealed class CameraClockWatch : BackgroundService
         public string? Problem { get; set; }
 
         public bool SetRefused { get; set; }
+
+        /// <summary>Writes in a row after which the camera went quiet.</summary>
+        public int QuietSets { get; set; }
+
+        /// <summary>True when the camera went quiet after <see cref="QuietSetsBeforeStop"/> writes in a row: it is only read until Sync now or a change of the settings.</summary>
+        public bool SetStopped { get; set; }
 
         /// <summary>True when the last look got no answer, so what the status shows is the last reading.</summary>
         public bool Unanswered { get; set; }

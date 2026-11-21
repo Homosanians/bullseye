@@ -42,6 +42,7 @@ internal sealed class ClockRig : IAsyncDisposable
     private readonly ConcurrentDictionary<int, OnvifResponder> _responders = new();
     private readonly ConcurrentDictionary<int, bool> _silent = new();
     private readonly ConcurrentDictionary<int, bool> _hung = new();
+    private readonly ConcurrentDictionary<int, bool> _restarts = new();
     private int _hangs;
 
     /// <summary>How many requests have reached a camera that hangs.</summary>
@@ -131,6 +132,9 @@ internal sealed class ClockRig : IAsyncDisposable
     /// <summary>A pass of the watch that does not wait for the looks.</summary>
     public Task StartPassAsync() => Watch.PassAsync(CancellationToken.None);
 
+    /// <summary>A camera that drops the connection on every write to its clock, as one that restarts when its time is set; reads still answer.</summary>
+    public void RestartOnSet(int port, bool restarts = true) => _restarts[port] = restarts;
+
     /// <summary>A camera that takes the request and never answers, until the look is cut off.</summary>
     public void Hang(int port, bool hung = true) => _hung[port] = hung;
 
@@ -184,6 +188,10 @@ internal sealed class ClockRig : IAsyncDisposable
             if (body.Contains("<SetSystemDateAndTime", StringComparison.Ordinal) || body.Contains("<SetNTP", StringComparison.Ordinal))
             {
                 _writes.Enqueue(body);
+                if (_restarts.TryGetValue(deviceService.Port, out bool restarts) && restarts)
+                {
+                    throw new HttpRequestException("Connection reset");
+                }
             }
 
             return Task.FromResult<HttpResponseMessage?>(null);
