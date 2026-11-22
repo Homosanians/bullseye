@@ -50,7 +50,14 @@ public sealed class CameraHealthPass
     private readonly Dictionary<string, long> _openedAt = new(StringComparer.Ordinal);
     private readonly Dictionary<string, long> _clearedAt = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (CameraProblem Verdict, long Since)> _pending = new(StringComparer.Ordinal);
+
+    /// <summary>Lost seconds not written yet, by event, and when the event's count was last written: written at most every <see cref="LostWriteEvery"/>.</summary>
+    private readonly Dictionary<string, (long Pending, long WrittenAt)> _lost = new(StringComparer.Ordinal);
     private long? _lastRun;
+    private long _stamp;
+
+    /// <summary>How often an open problem's lost seconds are written while it holds; they are written too as it clears or ends.</summary>
+    public static readonly TimeSpan LostWriteEvery = TimeSpan.FromMinutes(1);
 
     public CameraHealthPass(StreamFactsTracker facts, OpenEvents events, TimeProvider time, ILoggerFactory loggers)
     {
@@ -76,6 +83,7 @@ public sealed class CameraHealthPass
         lock (_gate)
         {
             long stamp = _time.GetTimestamp();
+            _stamp = stamp;
             TimeSpan sinceLast = _lastRun is { } last ? Min(_time.GetElapsedTime(last, stamp), LongestPass) : TimeSpan.Zero;
             _lastRun = stamp;
             _facts.Observe(status);
@@ -110,10 +118,15 @@ public sealed class CameraHealthPass
                     if (open.CameraId is { } camera && !present.Contains(camera))
                     {
                         EndNotExpected(open, key);
-                        _facts.Forget(camera);
-                        _pending.Remove(camera);
                     }
                 }
+            }
+
+            // What is known of a deleted camera goes too, whether or not it had a problem open.
+            foreach (string camera in _facts.KnownCameras().Where(camera => !present.Contains(camera)))
+            {
+                _facts.Forget(camera);
+                _pending.Remove(camera);
             }
         }
     }
@@ -232,14 +245,7 @@ public sealed class CameraHealthPass
             if (_time.GetElapsedTime(pending.Since, stamp) >= settings.GroupWindow)
             {
                 _pending.Remove(camera.Id);
-                _events.Mark(EventSources.System, current.Event.Kind, camera.Id, current.Key, new Dictionary<string, string>(StringComparer.Ordinal)
-                {
-                    [HealthData.EndedBecause] = HealthData.Superseded,
-                });
-                BoxEvent? superseded = _events.Close(EventSources.System, current.Event.Kind, camera.Id, current.Key, now);
-                Forget(current.Event.Id);
-                ControlLog.HealthProblemEnded(_logger, camera.Id, current.Event.Kind, HealthData.Superseded);
-                Open(camera, verdict, facts.Select(item => (item.Duty.Stream, item.Facts.SinceLastFrame)).ToList(), now, stamp, superseded ?? current.Event);
+                Supersede(camera, current.Key, current.Event, verdict, facts.Select(item => (item.Duty.Stream, item.Facts.SinceLastFrame)).ToList(), now, stamp);
             }
             else if (!IsCleared(current.Event))
             {
@@ -249,9 +255,48 @@ public sealed class CameraHealthPass
             return;
         }
 
-        // Narrower, or nothing: the open problem clears, and ends by the merge rule.
         _pending.Remove(camera.Id);
+        if (current.Event.Kind == SystemEventKinds.CameraOffline && verdict is not null && CameraHealth.Rank(verdict.Kind, verdict.Severity) is 2 or 3)
+        {
+            // Offline, and now a stream is back while the recording still lacks one: the camera's problem is that one, from now. It takes the
+            // place of offline at once, so the camera is never shown as fine, nor told as back, before it.
+            Supersede(camera, current.Key, current.Event, verdict, facts.Select(item => (item.Duty.Stream, item.Facts.SinceLastFrame)).ToList(), now, stamp);
+            return;
+        }
+
+        // Narrower, or nothing: the open problem clears, and ends by the merge rule.
         Clear(current.Event, current.Key, settings, now, stamp);
+    }
+
+    private void Supersede(CameraRecord camera, string key, BoxEvent current, CameraProblem verdict, IReadOnlyList<(StreamRole Stream, TimeSpan SinceLastFrame)> facts, DateTimeOffset now, long stamp)
+    {
+        FlushLost(current.Kind, camera.Id, key, current.Id);
+        _events.Mark(EventSources.System, current.Kind, camera.Id, key, new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [HealthData.EndedBecause] = HealthData.Superseded,
+        });
+        BoxEvent? superseded = _events.Close(EventSources.System, current.Kind, camera.Id, key, now);
+        Forget(current.Id);
+        ControlLog.HealthProblemEnded(_logger, camera.Id, current.Kind, HealthData.Superseded);
+        Open(camera, verdict, facts, now, stamp, superseded ?? current);
+    }
+
+    /// <summary>Writes the lost seconds counted since they were last written.</summary>
+    private void FlushLost(string kind, string? cameraId, string key, string eventId)
+    {
+        if (!_lost.TryGetValue(eventId, out var lost))
+        {
+            return;
+        }
+
+        _lost[eventId] = (0, _stamp);
+        if (lost.Pending <= 0 || _events.Find(EventSources.System, kind, cameraId, key) is not { } e)
+        {
+            return;
+        }
+
+        long held = long.TryParse(e.Data.GetValueOrDefault(HealthData.LostSeconds), NumberStyles.Integer, CultureInfo.InvariantCulture, out long stored) ? stored : 0;
+        _events.Note(EventSources.System, kind, cameraId, key, HealthData.LostSeconds, (held + lost.Pending).ToString(CultureInfo.InvariantCulture));
     }
 
     /// <summary>An offline event opened before the health rules: counted once and marked as told before, published to no one.</summary>
@@ -274,8 +319,13 @@ public sealed class CameraHealthPass
 
         if (sinceLast > TimeSpan.Zero && streams.Any(stream => stream.Duty.Recorded && stream.Down))
         {
-            long lost = long.TryParse(e.Data.GetValueOrDefault(HealthData.LostSeconds), NumberStyles.Integer, CultureInfo.InvariantCulture, out long held) ? held : 0;
-            _events.Note(EventSources.System, e.Kind, e.CameraId, key, HealthData.LostSeconds, (lost + (long)Math.Round(sinceLast.TotalSeconds)).ToString(CultureInfo.InvariantCulture));
+            // Counted each pass, written at most once a minute: a camera down for hours is not a write every 5 seconds.
+            (long pending, long writtenAt) = _lost.TryGetValue(e.Id, out var lost) ? lost : (0, stamp);
+            _lost[e.Id] = (pending + (long)Math.Round(sinceLast.TotalSeconds), writtenAt);
+            if (_time.GetElapsedTime(writtenAt, stamp) >= LostWriteEvery)
+            {
+                FlushLost(e.Kind, e.CameraId, key, e.Id);
+            }
         }
 
         if (e.Data.ContainsKey(HealthData.Told) || e.Data.ContainsKey(HealthData.Group))
@@ -296,6 +346,7 @@ public sealed class CameraHealthPass
     {
         if (!IsCleared(e))
         {
+            FlushLost(e.Kind, e.CameraId, key, e.Id);
             _events.Note(EventSources.System, e.Kind, e.CameraId, key, HealthData.ClearedAt, now.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture));
             _clearedAt[e.Id] = stamp;
             return;
@@ -353,6 +404,7 @@ public sealed class CameraHealthPass
 
         BoxEvent opened = _events.Ensure(EventSources.System, verdict.Kind, camera.Id, key, verdict.Severity, Message(camera, verdict), startUtc: now - silent, data: data);
         _openedAt[opened.Id] = stamp;
+        _lost[opened.Id] = (0, stamp);
         ControlLog.HealthProblemStarted(_logger, camera.Id, verdict.Kind);
         if (verdict.Kind == SystemEventKinds.CameraOffline)
         {
@@ -368,6 +420,7 @@ public sealed class CameraHealthPass
 
     private void EndNotExpected(BoxEvent e, string key)
     {
+        FlushLost(e.Kind, e.CameraId, key, e.Id);
         _events.Mark(EventSources.System, e.Kind, e.CameraId, key, new Dictionary<string, string>(StringComparer.Ordinal) { [HealthData.EndedBecause] = HealthData.NotExpected });
         _events.Close(EventSources.System, e.Kind, e.CameraId, key);
         Forget(e.Id);
@@ -378,6 +431,7 @@ public sealed class CameraHealthPass
     {
         _openedAt.Remove(eventId);
         _clearedAt.Remove(eventId);
+        _lost.Remove(eventId);
     }
 
     private List<(string Key, BoxEvent Event)> OpenOf(string cameraId) =>

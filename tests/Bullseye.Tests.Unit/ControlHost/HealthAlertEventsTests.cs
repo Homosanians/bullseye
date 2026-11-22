@@ -142,4 +142,90 @@ public sealed class HealthAlertEventsTests
             Assert.Equal(kind, SystemEventKinds.OfHealthAlert(kind.Replace('_', '-')));
         }
     }
+
+    [Fact]
+    public void AnEventFromBeforeARestartEndsOnlyOnceItsSourceMeasuredAgain()
+    {
+        using var logs = new LogsHarness();
+        var bus = new ListBus();
+        var before = new OpenEvents(logs.Events, bus, logs.Time, logs.Loggers);
+        before.Ensure(EventSources.System, "camera_clock_drift", "gate", AlertKinds.CameraClockDrift, EventSeverity.Warning, "The clock of Gate is 12 s off.",
+            data: new Dictionary<string, string> { ["from_alert"] = AlertKinds.CameraClockDrift });
+
+        // A new process: the drift is not measured yet, so no alert is raised, and that says nothing.
+        var events = new OpenEvents(logs.Events, bus, logs.Time, logs.Loggers);
+        bool measured = false;
+        var watch = new HealthAlertEvents(() => [], () => true, events, (kind, camera) => measured, logs.Time, logs.Loggers);
+        watch.Pass();
+        logs.Time.Advance(HealthAlertEvents.SettleTime);
+        watch.Pass();
+        logs.Time.Advance(TimeSpan.FromMinutes(10));
+        watch.Pass();
+        Assert.Single(events.Open());
+
+        // Measured again and clear: the event ends.
+        measured = true;
+        watch.Pass();
+        Assert.Empty(events.Open());
+    }
+
+    [Fact]
+    public void AMessageThatChangesAtTheSameSeverityIsRewrittenAtMostHourly()
+    {
+        using var logs = new LogsHarness();
+        var bus = new ListBus();
+        var events = new OpenEvents(logs.Events, bus, logs.Time, logs.Loggers);
+        HealthAlertModel drift = new(AlertKinds.CameraClockDrift, "warning", "The clock of Gate is 12 s off.", "gate", logs.Time.GetUtcNow());
+        var watch = new HealthAlertEvents(() => [drift], () => true, events, (_, _) => true, logs.Time, logs.Loggers);
+        watch.Pass();
+        logs.Time.Advance(HealthAlertEvents.SettleTime);
+        watch.Pass();
+        Assert.Equal(1, bus.Count);
+
+        // Read again 10 minutes later, a second further off: nothing is written or published.
+        drift = drift with { Message = "The clock of Gate is 13 s off." };
+        logs.Time.Advance(TimeSpan.FromMinutes(10));
+        watch.Pass();
+        Assert.Equal(1, bus.Count);
+        Assert.Equal("The clock of Gate is 12 s off.", Assert.Single(events.Open()).Message);
+
+        // An hour on, the message is brought up to date once.
+        logs.Time.Advance(TimeSpan.FromMinutes(50));
+        watch.Pass();
+        watch.Pass();
+        Assert.Equal(2, bus.Count);
+        Assert.Equal("The clock of Gate is 13 s off.", Assert.Single(events.Open()).Message);
+
+        // A change of severity is written at once.
+        drift = drift with { Severity = "error" };
+        watch.Pass();
+        Assert.Equal(3, bus.Count);
+    }
+
+    [Fact]
+    public void MailIsKnownAgainOnceAMailWent()
+    {
+        using var logs = new LogsHarness();
+        var mail = new Bullseye.Control.Host.Notifications.MailFailureAlerts();
+        var known = new AlertSourcesKnown(logs.Time, mail: mail);
+
+        Assert.False(known.Known(AlertKinds.MailFailing, null));
+        mail.Succeeded();
+        Assert.True(known.Known(AlertKinds.MailFailing, null));
+        Assert.True(known.Known(AlertKinds.CameraNotRecorded, "gate"));
+        Assert.False(known.Known(AlertKinds.AiModuleStuck, null));
+        logs.Time.Advance(AlertSourcesKnown.AiLoadSettle);
+        Assert.True(known.Known(AlertKinds.AiModuleStuck, null));
+    }
+
+    private sealed class ListBus : IEventBus
+    {
+        private readonly List<EventChange> _changes = [];
+
+        public int Count => _changes.Count;
+
+        public void Publish(EventChange change) => _changes.Add(change);
+
+        public IDisposable Subscribe(string name, Func<EventChange, CancellationToken, ValueTask> handler) => throw new NotSupportedException();
+    }
 }

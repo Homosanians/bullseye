@@ -1240,11 +1240,18 @@ public static class ControlApp
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>()));
         // The health alerts kept as system events, run with the log services.
+        builder.Services.AddSingleton(services => new Bullseye.Control.Host.Health.AlertSourcesKnown(
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<CameraClockWatch>(),
+            services.GetRequiredService<MailFailureAlerts>(),
+            services.GetRequiredService<PtzRoundTrips>(),
+            () => services.GetRequiredService<AnalysisConfigurationPusher>().Last));
         builder.Services.AddSingleton(services => new Bullseye.Control.Host.Health.HealthAlertEvents(
             services.GetRequiredService<HealthReport>(),
             services.GetRequiredService<MediaLink>(),
             services.GetRequiredService<OpenEvents>(),
             () => services.GetRequiredService<AnalysisConfigurationPusher>().Last,
+            services.GetRequiredService<Bullseye.Control.Host.Health.AlertSourcesKnown>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>()));
         builder.Services.AddSingleton(services => new SystemEventWatch(

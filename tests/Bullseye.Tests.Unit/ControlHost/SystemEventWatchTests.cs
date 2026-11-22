@@ -252,6 +252,10 @@ public sealed class SystemEventWatchTests
         rig.AddCamera("yard", "Yard");
         rig.Receiving("gate", "yard");
         await rig.PassAsync();
+        await rig.ForAsync(TimeSpan.FromSeconds(10));
+
+        // The recorder goes away for 5 minutes, and no frame is counted meanwhile.
+        rig.Receiving();
         rig.Media.Down = true;
         await rig.PassAsync();
         rig.Advance(TimeSpan.FromMinutes(5));

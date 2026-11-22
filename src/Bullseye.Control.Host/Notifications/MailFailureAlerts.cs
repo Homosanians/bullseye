@@ -13,6 +13,19 @@ public sealed class MailFailureAlerts
     private int _failures;
     private MailFailure _last;
     private DateTimeOffset? _since;
+    private bool _sent;
+
+    /// <summary>True once a mail went, or the mail server was changed, since the box started: what the alert says is measured again.</summary>
+    public bool SentSinceStart
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _sent;
+            }
+        }
+    }
 
     /// <summary>Counts a failure. True when this one raised the alert.</summary>
     public bool Failed(MailFailure failure, DateTimeOffset now)
@@ -37,6 +50,7 @@ public sealed class MailFailureAlerts
         lock (_gate)
         {
             bool raised = _since is not null;
+            _sent = true;
             _failures = 0;
             _since = null;
             return raised;

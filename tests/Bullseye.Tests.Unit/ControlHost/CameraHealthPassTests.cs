@@ -99,7 +99,8 @@ public sealed class CameraHealthPassTests : IDisposable
         _rig.Camera("gate");
         _rig.Receive(TimeSpan.FromMinutes(1), Main);
 
-        // The media core restarts: its counters begin again and no stream has a frame yet.
+        // The media core is away for 2 minutes, then restarts: its counters begin again and no stream has a frame yet.
+        _rig.Time.Advance(TimeSpan.FromMinutes(2));
         _rig.NewLifetime();
         _rig.Pass.Restart();
         _rig.For(TimeSpan.FromSeconds(25));
@@ -159,9 +160,13 @@ public sealed class CameraHealthPassTests : IDisposable
     {
         _rig.Camera("gate");
         _rig.Receive(TimeSpan.FromMinutes(1), Main);
+
+        // Each step of the wall clock comes in a 20-second gap without frames: a tracker on the wall clock would call the stream down.
         _rig.Time.StepWallClock(TimeSpan.FromHours(1));
+        _rig.For(TimeSpan.FromSeconds(20));
         _rig.Receive(TimeSpan.FromMinutes(1), Main);
         _rig.Time.StepWallClock(TimeSpan.FromHours(-2));
+        _rig.For(TimeSpan.FromSeconds(20));
         _rig.Receive(TimeSpan.FromMinutes(1), Main);
 
         Assert.Empty(_rig.Logged());
@@ -298,9 +303,55 @@ public sealed class CameraHealthPassTests : IDisposable
         _rig.For(TimeSpan.FromSeconds(30));
         Assert.Single(_rig.OpenHealth());
 
+        // Counted each pass, written once a minute.
         _rig.For(TimeSpan.FromSeconds(50));
+        Assert.False(Assert.Single(_rig.OpenHealth()).Data.ContainsKey(HealthData.LostSeconds));
+        _rig.For(TimeSpan.FromSeconds(10));
 
-        Assert.Equal("50", Assert.Single(_rig.OpenHealth()).Data[HealthData.LostSeconds]);
+        Assert.Equal("60", Assert.Single(_rig.OpenHealth()).Data[HealthData.LostSeconds]);
+    }
+
+    [Fact]
+    public void LostSecondsAreWrittenWhenTheProblemEnds()
+    {
+        _rig.Camera("gate");
+        _rig.Receive(Step, Main);
+        _rig.For(TimeSpan.FromSeconds(30));
+        _rig.For(TimeSpan.FromSeconds(20));
+
+        _rig.Set("gate", new SettingsLayer { Mode = RecordingMode.Never });
+        _rig.For(Step);
+
+        Assert.Equal("20", Assert.Single(_rig.Logged()).Data[HealthData.LostSeconds]);
+    }
+
+    [Fact]
+    public void OfflineThenTheSubStreamBackIsLowQualityAtOnce()
+    {
+        _rig.Camera("gate", withSub: true);
+        _rig.Receive(Step, Main, Sub);
+        _rig.For(TimeSpan.FromSeconds(40));
+        Assert.Equal(SystemEventKinds.CameraOffline, Assert.Single(_rig.OpenHealth()).Kind);
+
+        // The sub stream comes back, the main one does not: low quality only, from this pass, and offline ends without being "back".
+        _rig.For(Step, receiving: [Sub]);
+
+        Assert.Equal(SystemEventKinds.RecordingDegraded, Assert.Single(_rig.OpenHealth()).Kind);
+        BoxEvent offline = Assert.Single(_rig.Logged(), e => e.Kind == SystemEventKinds.CameraOffline);
+        Assert.NotNull(offline.EndUtc);
+        Assert.Equal(HealthData.Superseded, offline.Data[HealthData.EndedBecause]);
+    }
+
+    [Fact]
+    public void ADeletedCameraIsForgottenWithoutAProblem()
+    {
+        _rig.Camera("gate");
+        _rig.Receive(TimeSpan.FromSeconds(20), Main);
+        Assert.Contains("gate", _rig.Facts.KnownCameras());
+
+        _rig.Pass.EndDeleted(new HashSet<string>(StringComparer.Ordinal));
+
+        Assert.DoesNotContain("gate", _rig.Facts.KnownCameras());
     }
 
     private static StreamRole Main => StreamRole.Main;

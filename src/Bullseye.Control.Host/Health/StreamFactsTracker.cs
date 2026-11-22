@@ -122,6 +122,15 @@ public sealed class StreamFactsTracker(TimeProvider time)
         }
     }
 
+    /// <summary>The cameras something is known of.</summary>
+    public IReadOnlyList<string> KnownCameras()
+    {
+        lock (_gate)
+        {
+            return [.. _streams.Keys.Select(key => key.Camera).Distinct(StringComparer.Ordinal)];
+        }
+    }
+
     /// <summary>True when a sub stream of the camera was seen in this media-core lifetime.</summary>
     public bool HasSub(string cameraId)
     {

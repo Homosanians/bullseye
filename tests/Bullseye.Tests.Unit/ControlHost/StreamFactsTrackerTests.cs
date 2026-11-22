@@ -99,14 +99,22 @@ public sealed class StreamFactsTrackerTests
         _time.Advance(Pass);
         _tracker.Observe(Status(frames: 125));
 
+        // The wall clock jumps an hour on, and 10 seconds pass without a frame: 10 seconds, not an hour and 10 seconds.
         _time.StepWallClock(TimeSpan.FromHours(1));
         _time.Advance(Pass);
-        _tracker.Observe(Status(frames: 150));
-        Assert.True(Facts().SinceLastFrame <= Pass);
+        _tracker.Observe(Status(frames: 125));
+        _time.Advance(Pass);
+        _tracker.Observe(Status(frames: 125));
+        Assert.Equal(TimeSpan.FromSeconds(10), Facts().SinceLastFrame);
 
+        // It jumps two hours back, and 5 more seconds pass: 15 seconds, never less than nothing.
         _time.StepWallClock(TimeSpan.FromHours(-2));
         _time.Advance(Pass);
-        _tracker.Observe(Status(frames: 175));
+        _tracker.Observe(Status(frames: 125));
+        Assert.Equal(TimeSpan.FromSeconds(15), Facts().SinceLastFrame);
+
+        _time.Advance(Pass);
+        _tracker.Observe(Status(frames: 150));
         Assert.True(Facts().SinceLastFrame <= Pass);
         Assert.Equal(0, Facts().SessionEndsInWindow);
     }

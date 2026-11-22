@@ -63,7 +63,9 @@ When Bullseye is updated or restarted, its streams reconnect. This is not counte
 ## Problems are kept
 
 Every problem is kept as a **server event** in **Events**, with its start, its end, how many times
-it came back and how many seconds of recorded video were lost while it lasted. The health indicator
+it came back and how many seconds of recorded video were lost while it lasted. Lost time is counted
+from when the problem opens, that is after the down delay: the first 30 seconds of a gap are not in
+it. The health indicator
 in the top bar lists the problems that hold now. Other things the health indicator reports (a camera
 the recorder has nothing of, a camera clock that drifts, a refused setting) are kept as server
 events too, from when they appear until they are gone.

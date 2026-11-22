@@ -13,15 +13,23 @@ namespace Bullseye.Control.Host.Health;
 /// Keeps the health alerts as system events, so a problem that has cleared still leaves a trace: every <see cref="MediaLink.Interval"/>
 /// it reads <see cref="HealthReport.Now"/> as <c>GET health</c> does, and each alert of a kind and camera is one open event (kind
 /// <see cref="SystemEventKinds.OfHealthAlert"/>, keyed by the alert kind), ended when the alert is gone. These events tell no one.
-/// <para>
-/// Nothing is opened or ended while the media core does not answer, nor until it has answered for <see cref="SettleTime"/>: a deploy or a
-/// restart of the media core makes alerts come and go, and they would be kept as a burst of short events.
-/// </para>
+/// <list type="bullet">
+/// <item>Nothing is opened or ended while the media core does not answer, nor until it has answered for <see cref="SettleTime"/>: a deploy or a
+/// restart of the media core makes alerts come and go, and they would be kept as a burst of short events.</item>
+/// <item>An alert that is gone ends its event only once its source has measured again since this process started
+/// (<see cref="AlertSourcesKnown"/>): much of what the alerts say is held in memory and refills slowly after a restart (a camera's clock is
+/// read minutes later, mail fails only when one is sent), and an event must not be split by every deploy.</item>
+/// <item>An open event is written and published again only when its severity changes. A message that changes with the same severity
+/// (a drifting clock's offset, read every 10 minutes) is brought up to date at most once an hour.</item>
+/// </list>
 /// </summary>
 public sealed class HealthAlertEvents : BackgroundService
 {
     /// <summary>How long the media core must have answered before its alerts are kept: the recorder's own grace.</summary>
     public static readonly TimeSpan SettleTime = SystemEventWatch.RecorderGrace;
+
+    /// <summary>The longest an open event's message lags behind its alert's while the severity stays.</summary>
+    public static readonly TimeSpan MessageRefresh = TimeSpan.FromHours(1);
 
     /// <summary>The name in <see cref="BoxEvent.Data"/> that marks an event as kept from an alert: what this service ends.</summary>
     internal const string FromAlert = "from_alert";
@@ -44,27 +52,45 @@ public sealed class HealthAlertEvents : BackgroundService
             AlertKinds.CameraReconnecting,
         ]);
 
-    private readonly HealthReport _report;
-    private readonly MediaLink _link;
+    private readonly Func<IReadOnlyList<HealthAlertModel>> _alerts;
+    private readonly Func<bool> _reachable;
     private readonly OpenEvents _events;
-    private readonly Func<ApplyOutcome?> _analysis;
+    private readonly Func<string, string?, bool> _known;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly Lock _gate = new();
+    private readonly Dictionary<(string Kind, string? Camera), long> _messageAt = [];
     private long? _answeringSince;
 
-    public HealthAlertEvents(HealthReport report, MediaLink link, OpenEvents events, Func<ApplyOutcome?> analysis, TimeProvider time, ILoggerFactory loggers)
+    public HealthAlertEvents(HealthReport report, MediaLink link, OpenEvents events, Func<ApplyOutcome?> analysis, AlertSourcesKnown known, TimeProvider time, ILoggerFactory loggers)
+        : this(
+            () => (report ?? throw new ArgumentNullException(nameof(report))).Now((analysis ?? throw new ArgumentNullException(nameof(analysis)))()).Alerts,
+            () => (link ?? throw new ArgumentNullException(nameof(link))).Snapshot.Reachable,
+            events,
+            (known ?? throw new ArgumentNullException(nameof(known))).Known,
+            time,
+            loggers)
     {
-        ArgumentNullException.ThrowIfNull(report);
-        ArgumentNullException.ThrowIfNull(link);
+    }
+
+    /// <param name="alerts">The alerts now, as <c>GET health</c> has them.</param>
+    /// <param name="reachable">Whether the media core answers.</param>
+    /// <param name="events">Where the events are kept.</param>
+    /// <param name="known">Whether the source of an alert of this kind and camera has measured again since this process started.</param>
+    /// <param name="time">The clock.</param>
+    /// <param name="loggers">The loggers.</param>
+    public HealthAlertEvents(Func<IReadOnlyList<HealthAlertModel>> alerts, Func<bool> reachable, OpenEvents events, Func<string, string?, bool> known, TimeProvider time, ILoggerFactory loggers)
+    {
+        ArgumentNullException.ThrowIfNull(alerts);
+        ArgumentNullException.ThrowIfNull(reachable);
         ArgumentNullException.ThrowIfNull(events);
-        ArgumentNullException.ThrowIfNull(analysis);
+        ArgumentNullException.ThrowIfNull(known);
         ArgumentNullException.ThrowIfNull(time);
         ArgumentNullException.ThrowIfNull(loggers);
-        _report = report;
-        _link = link;
+        _alerts = alerts;
+        _reachable = reachable;
         _events = events;
-        _analysis = analysis;
+        _known = known;
         _time = time;
         _logger = loggers.CreateLogger(ControlLog.HostCategory);
     }
@@ -75,7 +101,7 @@ public sealed class HealthAlertEvents : BackgroundService
         lock (_gate)
         {
             long now = _time.GetTimestamp();
-            if (!_link.Snapshot.Reachable)
+            if (!_reachable())
             {
                 _answeringSince = null;
                 return;
@@ -88,36 +114,21 @@ public sealed class HealthAlertEvents : BackgroundService
             }
 
             HashSet<(string Kind, string? Camera)> present = [];
-            foreach (HealthAlertModel alert in _report.Now(_analysis()).Alerts.Where(alert => !Skipped.Contains(alert.Kind)))
+            foreach (HealthAlertModel alert in _alerts().Where(alert => !Skipped.Contains(alert.Kind)))
             {
-                if (!present.Add((alert.Kind, alert.CameraId)))
+                if (present.Add((alert.Kind, alert.CameraId)))
                 {
-                    continue;
+                    Keep(alert, now);
                 }
-
-                EventSeverity severity = alert.Severity switch
-                {
-                    "error" => EventSeverity.Error,
-                    "info" => EventSeverity.Info,
-                    _ => EventSeverity.Warning,
-                };
-                _events.Ensure(
-                    EventSources.System,
-                    SystemEventKinds.OfHealthAlert(alert.Kind),
-                    alert.CameraId,
-                    alert.Kind,
-                    severity,
-                    alert.Message,
-                    startUtc: alert.Since,
-                    data: new Dictionary<string, string>(StringComparer.Ordinal) { [FromAlert] = alert.Kind });
             }
 
             foreach (BoxEvent open in _events.Open().Where(e => e.Source == EventSources.System && e.Data.ContainsKey(FromAlert)))
             {
                 string kind = open.Data[FromAlert];
-                if (!present.Contains((kind, open.CameraId)))
+                if (!present.Contains((kind, open.CameraId)) && _known(kind, open.CameraId))
                 {
                     _events.Close(EventSources.System, open.Kind, open.CameraId, kind);
+                    _messageAt.Remove((kind, open.CameraId));
                 }
             }
         }
@@ -158,5 +169,40 @@ public sealed class HealthAlertEvents : BackgroundService
         {
             return false;
         }
+    }
+
+    private static EventSeverity SeverityOf(HealthAlertModel alert) => alert.Severity switch
+    {
+        "error" => EventSeverity.Error,
+        "info" => EventSeverity.Info,
+        _ => EventSeverity.Warning,
+    };
+
+    /// <summary>Opens the alert's event, or brings an open one up to date when its severity changed or its message is an hour behind.</summary>
+    private void Keep(HealthAlertModel alert, long now)
+    {
+        string kind = SystemEventKinds.OfHealthAlert(alert.Kind);
+        EventSeverity severity = SeverityOf(alert);
+        var key = (alert.Kind, alert.CameraId);
+        if (_events.Find(EventSources.System, kind, alert.CameraId, alert.Kind) is { } open)
+        {
+            long since = _messageAt.TryGetValue(key, out long at) ? at : _messageAt[key] = now;
+            bool stale = open.Message != alert.Message && _time.GetElapsedTime(since, now) >= MessageRefresh;
+            if (open.Severity == severity && !stale)
+            {
+                return;
+            }
+        }
+
+        _events.Ensure(
+            EventSources.System,
+            kind,
+            alert.CameraId,
+            alert.Kind,
+            severity,
+            alert.Message,
+            startUtc: alert.Since,
+            data: new Dictionary<string, string>(StringComparer.Ordinal) { [FromAlert] = alert.Kind });
+        _messageAt[key] = now;
     }
 }
