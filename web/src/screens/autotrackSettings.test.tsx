@@ -793,7 +793,13 @@ describe('Return to (autotrack.return_preset)', () => {
           ...caps,
           homeWorks: false,
           home: { supported: false, settable: false },
-          offer: { ...caps.offer, presets: false, goHome: false },
+          offer: {
+            ...caps.offer,
+            presets: false,
+            savePreset: false,
+            goHome: false,
+            setHome: false,
+          },
         };
       });
       return Promise.resolve();
@@ -802,6 +808,81 @@ describe('Return to (autotrack.return_preset)', () => {
     expect(picker).toBeDisabled();
     expect(picker).toHaveTextContent('Home');
     expect(picker).toHaveAccessibleDescription(/This camera can't keep a home or presets/);
+  });
+
+  test('a camera that can keep a home or presets but has none set yet says where to set them', async () => {
+    viewport(1440);
+    const { form } = await openCamera('yard', 'Yard', (client) => {
+      const real = client.getPtzCapabilities.bind(client);
+      vi.spyOn(client, 'getPtzCapabilities').mockImplementation(async (id) => {
+        const caps = await real(id);
+        return {
+          ...caps,
+          homeWorks: false,
+          home: { supported: false, settable: true },
+          offer: { ...caps.offer, presets: true, savePreset: true, goHome: false, setHome: true },
+        };
+      });
+      const list = client.listPtzPresets.bind(client);
+      vi.spyOn(client, 'listPtzPresets').mockImplementation(async (id) => ({
+        ...(await list(id)),
+        presets: [],
+      }));
+      return Promise.resolve();
+    });
+    const picker = await returnPicker(form);
+    await waitFor(() => {
+      expect(picker).toBeDisabled();
+    });
+    expect(picker).toHaveTextContent('Home');
+    expect(picker).toHaveAccessibleDescription(
+      /No home or presets set yet. Set them in the Presets panel on Live./,
+    );
+    expect(picker).not.toHaveAccessibleDescription(/can't keep/);
+  });
+
+  test('a saved key on a camera that lists no presets is Missing preset', async () => {
+    viewport(1440);
+    const { form } = await openCamera('yard', 'Yard', async (client) => {
+      await client.updateCameraSettings('yard', {
+        values: { 'autotrack.return_preset': 'slot:9' },
+      });
+      const real = client.getPtzCapabilities.bind(client);
+      vi.spyOn(client, 'getPtzCapabilities').mockImplementation(async (id) => {
+        const caps = await real(id);
+        return { ...caps, offer: { ...caps.offer, presets: false } };
+      });
+    });
+    const picker = await returnPicker(form);
+    await waitFor(() => {
+      expect(picker).toHaveTextContent('Missing preset');
+    });
+    expect(picker).not.toHaveTextContent('slot:9');
+    expect(picker).not.toBeDisabled();
+  });
+
+  test('Save with Return to untouched keeps the missing preset', async () => {
+    viewport(1440);
+    const { user, form, client } = await openCamera('yard', 'Yard', async (api) => {
+      await api.updateCameraSettings('yard', { values: { 'autotrack.return_preset': 'slot:9' } });
+    });
+    const picker = await returnPicker(form);
+    await waitFor(() => {
+      expect(picker).toHaveTextContent('Missing preset');
+    });
+    // Another row of the card changes; Return to is left as it is.
+    const group = await within(form).findByRole('region', { name: 'Autotrack' });
+    await user.click(within(group).getByRole('switch', { name: 'Autotrack' }));
+    await save(user);
+    await waitFor(async () => {
+      const enabled = (await client.getCameraSettings('yard')).values.find(
+        (value) => value.path === 'autotrack.enabled',
+      );
+      expect(enabled?.source).toBe('camera');
+    });
+    const own = await returnValue(client);
+    expect(own?.source).toBe('camera');
+    expect(own?.value).toBe('slot:9');
   });
 
   test('a camera with no working home but with presets keeps it enabled', async () => {

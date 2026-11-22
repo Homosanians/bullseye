@@ -346,17 +346,22 @@ function ReturnPresetSetting({
     { value: '', label: t('autotrackSettings.home') },
     ...usable.map((preset) => ({ value: preset.key, label: preset.name })),
   ];
-  // Gone only once the list came and lacks it; until then the saved key shows as it is.
-  const gone = value !== '' && presets !== null && !usable.some((preset) => preset.key === value);
+  // Gone once the list came and lacks it, or when the camera lists no presets at all; while the list is on its way the saved key shows as it is.
+  const known = presets !== null || !caps.offer.presets;
+  const gone = value !== '' && known && !usable.some((preset) => preset.key === value);
   if (value !== '' && !options.some((option) => option.value === value)) {
     options.push({ value, label: gone ? t('autotrackSettings.presetGone') : value });
   }
   const noHome = !caps.homeWorks && !caps.home.supported;
   const noPresets = !caps.offer.presets || (presets !== null && usable.length === 0);
-  // Nothing to choose, and nothing saved to clear: off, with why.
+  // Nothing to choose, and nothing saved to clear: off, with why. Why depends on what the camera can do, not only on what is set:
+  // a camera that can keep a home or presets has none set yet, and the Presets panel sets them.
   const unavailable = noHome && noPresets && value === '';
+  const canKeep = caps.home.settable || caps.offer.setHome || caps.offer.savePreset;
   const note = unavailable
-    ? t('autotrackSettings.returnUnavailable')
+    ? canKeep
+      ? t('autotrackSettings.returnNothingSet')
+      : t('autotrackSettings.returnUnavailable')
     : gone
       ? t('autotrackSettings.presetGoneNote')
       : undefined;
