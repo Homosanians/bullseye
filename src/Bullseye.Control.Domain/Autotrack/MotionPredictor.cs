@@ -61,14 +61,28 @@ public static class MotionPredictor
     /// Where the aim point will be in the picture at <paramref name="at"/>: carried by the target's velocity from its sighting, and moved against each stretch
     /// of the camera's own motion (<paramref name="own"/>) that falls between the sighting and <paramref name="at"/>.
     /// </summary>
-    /// <remarks><paramref name="maxLead"/>, when given, caps how far the target's own velocity carries it; the camera's motion is taken away in full.</remarks>
+    /// <remarks>
+    /// <paramref name="maxLead"/>, when given, caps how long the target's own velocity carries it; the camera's motion is taken away in full.
+    /// <paramref name="within"/>, when given, keeps the point the velocity carries inside that box, before the camera's motion is taken away: the controller
+    /// passes the box as sighted, widened only where it was seen to move, so the aim is never led off the target by a velocity alone (2026-11-22, Dune:
+    /// a velocity read from a box shrinking led the aim 0.375 above its middle). A lost target's path is not held so.
+    /// </remarks>
     public static (double X, double Y) Predict(
-        TargetSighting target, DateTimeOffset at, IReadOnlyList<ImageMotion>? own = null, TimeSpan? maxLead = null, AutotrackAim aim = AutotrackAim.HeadBody)
+        TargetSighting target, DateTimeOffset at, IReadOnlyList<ImageMotion>? own = null, TimeSpan? maxLead = null, AutotrackAim aim = AutotrackAim.HeadBody,
+        PictureBox? within = null)
     {
         ArgumentNullException.ThrowIfNull(target);
         (double x, double y) = Aim(target, aim);
         double seconds = Lead(target, at, maxLead);
-        return Carry(x + (target.Vx * seconds), y + (target.Vy * seconds), target.At, at, own);
+        double ledX = x + (target.Vx * seconds);
+        double ledY = y + (target.Vy * seconds);
+        if (within is { } box)
+        {
+            ledX = Math.Clamp(ledX, box.Left, box.Left + box.Width);
+            ledY = Math.Clamp(ledY, box.Top, box.Top + box.Height);
+        }
+
+        return Carry(ledX, ledY, target.At, at, own);
     }
 
     /// <summary>

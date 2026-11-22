@@ -127,27 +127,29 @@ public class AutotrackDuneTests
     /// <paramref name="turnShare"/> of what its speeds say: how many times the fast tilts or pans (0.6 and up) changed way, and where the person ended, for a
     /// person near the top walking up at each speed and one walking out sideways. Main (a1a6be6) at 1.25: 0, 3, 3, 0, 0 and 0 reversals, the person ending at
     /// 0.93 at 0.02 and 0.05; at 1.0: 0, 1, 2, 0, 0, 0; at 0.8: 0, 1, 2, 0, 0, 0. The guard chased the box as seen in frames older than the turn, past the
-    /// aim that had already taken the turn away.
+    /// aim that had already taken the turn away. The lead fix (2026-11-22, a velocity read from a box changing size) keeps every reversal count and moves
+    /// some ends by up to 0.04, all well inside the dead zone: the table's boxes near the top reach above the picture, so their tilt pace is held to what
+    /// the bottom edge shows, and a led aim stays within the box widened by where it was seen to move.
     /// </summary>
     [Theory]
     [InlineData(1.25, true, 0.00, 0, 0.41)]
     [InlineData(1.25, true, 0.02, 2, 0.43)]
     [InlineData(1.25, true, 0.05, 0, 0.42)]
-    [InlineData(1.25, true, 0.08, 0, 0.43)]
-    [InlineData(1.25, true, 0.10, 0, 0.44)]
-    [InlineData(1.25, false, 0.06, 0, 0.57)]
+    [InlineData(1.25, true, 0.08, 0, 0.44)]
+    [InlineData(1.25, true, 0.10, 0, 0.45)]
+    [InlineData(1.25, false, 0.06, 0, 0.59)]
     [InlineData(1.0, true, 0.00, 0, 0.35)]
     [InlineData(1.0, true, 0.02, 0, 0.35)]
-    [InlineData(1.0, true, 0.05, 0, 0.37)]
+    [InlineData(1.0, true, 0.05, 0, 0.38)]
     [InlineData(1.0, true, 0.08, 0, 0.37)]
     [InlineData(1.0, true, 0.10, 0, 0.38)]
     [InlineData(1.0, false, 0.06, 0, 0.62)]
-    [InlineData(0.8, true, 0.00, 0, 0.42)]
-    [InlineData(0.8, true, 0.02, 0, 0.38)]
+    [InlineData(0.8, true, 0.00, 0, 0.43)]
+    [InlineData(0.8, true, 0.02, 0, 0.42)]
     [InlineData(0.8, true, 0.05, 0, 0.42)]
-    [InlineData(0.8, true, 0.08, 0, 0.39)]
-    [InlineData(0.8, true, 0.10, 0, 0.40)]
-    [InlineData(0.8, false, 0.06, 0, 0.60)]
+    [InlineData(0.8, true, 0.08, 0, 0.37)]
+    [InlineData(0.8, true, 0.10, 0, 0.38)]
+    [InlineData(0.8, false, 0.06, 0, 0.61)]
     public void The_simulated_dune_camera_does_not_swing(double turnShare, bool upward, double speed, int reversals, double end)
     {
         var run = upward
@@ -253,5 +255,100 @@ public class AutotrackDuneTests
         // The known retake bug (a standing person near the lost path holding the follow) is not widened: a takeover needs a track new since the loss.
         Assert.False(AutotrackTargets.MayTakeOverLost(DetectorLabels.Person, T(2), T(2), DetectorLabels.Person, T(0), 2, T(8)));
         Assert.False(AutotrackTargets.MayTakeOverLost(DetectorLabels.Person, T(2), T(2), DetectorLabels.Person, null, 2, T(8)));
+    }
+
+    /// <summary>A box <paramref name="width"/> wide from <paramref name="top"/> to <paramref name="bottom"/>, centred at <paramref name="x"/>, labelled car.</summary>
+    private static TargetSighting Car(double top, double bottom, DateTimeOffset at, double vy, double x = 0.5, double width = 0.28) =>
+        new(7, DetectorLabels.Vehicle, new PictureBox(x - (width / 2), top, width, bottom - top), 0, vy, at);
+
+    [Fact]
+    public void A_shrinking_box_with_its_middle_still_sends_no_tilt()
+    {
+        // Dune 13:03 (2026-11-22): a box labelled car shrank from 0.80 to 0.66 tall about a middle that stayed at 0.50, and the tracker read 0.146 a second
+        // up out of it. Led by it over the 1.7 s from a frame to the controller and the 0.6 s command delay, the aim went to 0.125 and the camera tilted up
+        // past an object that had not moved. The velocity stays in the tracker's report a while after the box stops shrinking (its filter decays).
+        var controller = new AutotrackController(Tuning);
+        double[] heights = [0.80, 0.80, 0.80, 0.80, 0.75, 0.70, 0.66, 0.66, 0.66, 0.66, 0.66, 0.66];
+        double[] vy = [0, 0, 0, 0, -0.06, -0.12, -0.146, -0.13, -0.11, -0.09, -0.07, -0.05];
+        var sent = new List<AutotrackCommand>();
+        for (int i = 0; i < heights.Length; i++)
+        {
+            double taken = 0.2 * i;
+            if (controller.Next(Car(0.5 - (heights[i] / 2), 0.5 + (heights[i] / 2), T(taken), vy[i]), T(taken + 1.7)) is { } command)
+            {
+                sent.Add(command);
+            }
+        }
+
+        Assert.DoesNotContain(sent, command => command is AutotrackVelocity { Tilt: not 0 });
+    }
+
+    [Fact]
+    public void A_box_cut_off_at_the_top_reads_no_velocity_from_its_cut_edge()
+    {
+        // An object standing at the top of the picture, its box cut off there: the detector's top edge sits on the picture's end and the box's middle moves
+        // with what of it shows, which the tracker reads as velocity. Its bottom edge stays put: no pace is used.
+        var controller = new AutotrackController(Tuning);
+        AutotrackPlan? plan = null;
+        for (int i = 0; i < 8; i++)
+        {
+            double taken = 0.2 * i;
+            controller.Next(Car(0, 0.40, T(taken), vy: -0.05), T(taken + 1.7));
+            plan = controller.LastPlan;
+
+            // As if each move never reached the camera: every sighting is then sent its own move, its plan showing the pace used.
+            controller.Revert();
+        }
+
+        Assert.NotNull(plan);
+        Assert.Equal(0, plan.PaceUp, 6);
+    }
+
+    [Fact]
+    public void A_box_cut_off_at_the_top_is_held_to_the_velocity_of_the_edge_that_shows()
+    {
+        // Walking up out of the top at 0.05 a second, its bottom edge with it: a tracker reading 0.10 is held to what that edge shows.
+        var controller = new AutotrackController(Tuning);
+        AutotrackPlan? plan = null;
+        for (int i = 0; i < 8; i++)
+        {
+            double taken = 0.2 * i;
+            controller.Next(Car(0, 0.40 - (0.05 * taken), T(taken), vy: -0.10), T(taken + 1.7));
+            plan = controller.LastPlan;
+            controller.Revert();
+        }
+
+        Assert.NotNull(plan);
+        Assert.Equal(0.05, plan.PaceUp, 3);
+    }
+
+    [Theory]
+    [InlineData(AutotrackAim.Centre)]
+    [InlineData(AutotrackAim.HeadBody)]
+    public void The_lead_never_takes_the_aim_out_of_the_box(AutotrackAim aim)
+    {
+        // A fast velocity over a long lead (1.7 s from the frame and the 0.6 s delay): unbounded it would aim 1.15 above the box's middle, off the picture.
+        var controller = new AutotrackController(Tuning with { Aim = aim });
+        var box = new PictureBox(0.70, 0.65, 0.1, 0.2);
+
+        controller.Next(new TargetSighting(1, DetectorLabels.Person, box, -0.5, -0.5, T(0)), T(1.7));
+
+        AutotrackPlan plan = Assert.IsType<AutotrackPlan>(controller.LastPlan);
+        Assert.InRange(plan.AimX, box.Left - 1e-9, box.Left + box.Width + 1e-9);
+        Assert.InRange(plan.AimY, box.Top - 1e-9, box.Top + box.Height + 1e-9);
+    }
+
+    [Fact]
+    public void After_a_late_or_failed_command_a_box_older_than_a_command_delay_moves_nothing()
+    {
+        // Dune 13:03: a tilt down failed (the camera did not answer) and went out 2.5 s late on a box from before it. The next decision waits for a box
+        // taken no earlier than one command delay before the answer.
+        var controller = new AutotrackController(Tuning);
+        Assert.NotNull(controller.Next(Person(0.5, 0.80, T(0)), T(1.7)));
+        controller.Revert();
+        controller.AnsweredLate(T(4.2));
+
+        Assert.Null(controller.Next(Person(0.5, 0.80, T(2.5)), T(4.3)));
+        Assert.NotNull(controller.Next(Person(0.5, 0.80, T(3.6)), T(5.3)));
     }
 }

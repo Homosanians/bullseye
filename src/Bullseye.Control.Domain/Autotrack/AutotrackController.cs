@@ -919,8 +919,28 @@ public sealed class AutotrackController
             return null;
         }
 
+        if (_freshFrom is { } fresh && target.At < fresh)
+        {
+            // A box from before a late or failed command's answer, less one command delay (AnsweredLate): the camera may have moved on it since.
+            return null;
+        }
+
         return _tuning.Mode == AutotrackMoveKind.Continuous ? NextVelocity(target, now) : NextStep(target, now);
     }
+
+    /// <summary>
+    /// The last command failed or was answered late, at <paramref name="answered"/> (later than one command delay after it was decided): the next decision
+    /// is made on no box taken earlier than one command delay before the answer (2026-11-22, Dune: a tilt down the camera did not answer went out 2.5 s
+    /// late, and the decision after it would have stood on a box as old). The PR 379 guard (frames older than the turn) acts only on an axis the box is
+    /// escaping on; the logged tilt came from the aim, so this gate stands on its own, as a step's settle does (<see cref="NextStep"/>).
+    /// </summary>
+    public void AnsweredLate(DateTimeOffset answered)
+    {
+        DateTimeOffset fresh = answered - _tuning.CommandDelay;
+        _freshFrom = _freshFrom is { } earlier && earlier > fresh ? earlier : fresh;
+    }
+
+    private DateTimeOffset? _freshFrom;
 
     /// <summary>
     /// The target is lost: the camera stops and holds. A stop for a continuous move under way; then, with zoom on, a zoom out to the widest (in one or more
@@ -1076,10 +1096,11 @@ public sealed class AutotrackController
             return null;
         }
 
-        AimPoint aim = AimAt(target, now);
+        target = Paced(target);
+        (double? movedRight, double? movedUp) = Moved(target);
+        AimPoint aim = AimAt(target, now, (movedRight, movedUp));
         double right = aim.X - 0.5;
         double up = 0.5 - aim.Y;
-        (double? movedRight, double? movedUp) = Moved(target);
         IReadOnlyList<SpeedStep> panSpeeds = Scaled(_tuning.PanSpeeds);
         IReadOnlyList<SpeedStep> tiltSpeeds = Scaled(_tuning.TiltSpeeds);
         double pan = Axis(right, aim.PanOut, target.Vx, movedRight, panSpeeds);
@@ -1117,11 +1138,77 @@ public sealed class AutotrackController
     }
 
     /// <summary>
+    /// The sighting with the velocity the camera may lead and keep pace by, on each axis (2026-11-22, Dune: a box labelled car shrank about a still middle,
+    /// the tracker read 0.146 a second up out of it, and the aim led by it sent tilt 1 past an object that had not moved). The tracker's velocity is its box
+    /// middle's, so a change of the box's size moves it as much as the object does:
+    /// <list type="bullet">
+    /// <item>A box cut off at one end of the picture on the axis (within <see cref="AutotrackFigures.EdgeTouch"/>, in any matched sighting of the window):
+    /// the cut edge moves with what of the object shows, so the velocity is held to what the other edge shows over the window
+    /// (<see cref="AutotrackFigures.SteadyWindow"/>, the camera's own motion taken away): no faster than that edge moved, and none where it moved the other way
+    /// or not at all, or until the window is long enough (as <see cref="Moved"/> asks); cut off at both ends, none. Held to it, not replaced by it: the
+    /// edge reads a camera's turn beyond its plan at once where the tracker's filter lags it, and taking it whole made the simulated Dune camera swing.</item>
+    /// <item>Else, a box whose size on the axis changed between two matched sightings of the window by more than twice
+    /// <see cref="AutotrackFigures.BoxJitter"/> (its size is the gap between two edges, each with that jitter; the camera's own zoom taken away): none. The
+    /// tracker's filter keeps such a velocity for a while after the change, so the whole window is distrusted, not the one pair.</item>
+    /// <item>Else the tracker's.</item>
+    /// </list>
+    /// </summary>
+    private TargetSighting Paced(TargetSighting target)
+    {
+        TargetSighting[] window = _seen.Count > 0 && _seen.Last() == target ? [.. _seen] : [target];
+        double vx = AxisPace(window, target.Vx, box => (box.Left, box.Width), pan: true);
+        double vy = AxisPace(window, target.Vy, box => (box.Top, box.Height), pan: false);
+        return vx == target.Vx && vy == target.Vy ? target : target with { Vx = vx, Vy = vy };
+    }
+
+    /// <summary>One axis of <see cref="Paced"/>: <paramref name="reported"/>, the tracker's velocity on it (right or down positive), or what replaces it.</summary>
+    private double AxisPace(TargetSighting[] window, double reported, Func<PictureBox, (double Low, double Size)> axis, bool pan)
+    {
+        TargetSighting then = window[0];
+        TargetSighting last = window[^1];
+        bool lowCut = window.Any(sighting => axis(sighting.Box).Low <= AutotrackFigures.EdgeTouch);
+        bool highCut = window.Any(sighting => axis(sighting.Box).Low + axis(sighting.Box).Size >= 1 - AutotrackFigures.EdgeTouch);
+        if (lowCut || highCut)
+        {
+            double seconds = (last.At - then.At).TotalSeconds;
+            if ((lowCut && highCut) || seconds < AutotrackFigures.SteadyWindow.TotalSeconds * 0.6)
+            {
+                return 0;
+            }
+
+            // The edge that shows, carried from the oldest sighting to the last by the camera's own motion, as a still point of the scene would be.
+            (double low0, double size0) = axis(then.Box);
+            (double low1, double size1) = axis(last.Box);
+            double edge0 = lowCut ? low0 + size0 : low0;
+            double edge1 = lowCut ? low1 + size1 : low1;
+            (double carriedX, double carriedY) = MotionPredictor.Carry(pan ? edge0 : 0.5, pan ? 0.5 : edge0, then.At, last.At, _own);
+            double shown = (edge1 - (pan ? carriedX : carriedY)) / seconds;
+            return Math.Sign(shown) == Math.Sign(reported) ? Math.Sign(reported) * Math.Min(Math.Abs(reported), Math.Abs(shown)) : 0;
+        }
+
+        for (int i = 1; i < window.Length; i++)
+        {
+            double before = axis(window[i - 1].Box).Size * Math.Exp(MotionPredictor.OwnScale(window[i - 1].At, window[i].At, _own));
+            if (Math.Abs(axis(window[i].Box).Size - before) > 2 * AutotrackFigures.BoxJitter)
+            {
+                return 0;
+            }
+        }
+
+        return reported;
+    }
+
+    /// <summary>
     /// Where the camera aims for a sighting (<c>autotrack.aim</c>): the target carried to when a command sent now takes effect. Head and body or centre: that
     /// point, out on an axis more than the dead zone off the middle. Edges: the predicted box framed by <see cref="EdgeFraming"/>, an axis the camera is turning
     /// on now held to the smaller band.
     /// </summary>
-    private AimPoint AimAt(TargetSighting target, DateTimeOffset now)
+    /// <remarks>
+    /// The lead (2026-11-22, Dune) keeps the point within the box as sighted, widened on each side only by how far the box was seen to move that way
+    /// (<paramref name="moved"/>, <see cref="Moved"/>) over the lead: a walker keeps its lead over the pipeline's delay, and a velocity the box's own place does
+    /// not show (a box changing size about a still middle, one sighting) never takes the aim off the target.
+    /// </remarks>
+    private AimPoint AimAt(TargetSighting target, DateTimeOffset now, (double? Right, double? Up) moved = default)
     {
         if (_tuning.Mode != AutotrackMoveKind.Continuous)
         {
@@ -1139,8 +1226,23 @@ public sealed class AutotrackController
                 target, MotionPredictor.PredictBox(target, at, _own), _tuning.DeadZone, Math.Sign(turning.Pan), -Math.Sign(turning.Tilt));
         }
 
-        (double x, double y) = MotionPredictor.Predict(target, at, _own, aim: _tuning.Aim);
+        (double x, double y) = MotionPredictor.Predict(target, at, _own, aim: _tuning.Aim, within: Reach(target, at, moved));
         return new AimPoint(x, y, Math.Abs(x - 0.5) > _tuning.DeadZone, Math.Abs(y - 0.5) > _tuning.DeadZone);
+    }
+
+    /// <summary>
+    /// The box a led aim stays in (<see cref="AimAt"/>): the box as sighted, widened toward each way it was seen to move (<paramref name="moved"/>, right and up
+    /// positive) by that speed over the lead to <paramref name="at"/>.
+    /// </summary>
+    private static PictureBox Reach(TargetSighting target, DateTimeOffset at, (double? Right, double? Up) moved)
+    {
+        double seconds = Math.Max(0, (at - target.At).TotalSeconds);
+        double right = (moved.Right ?? 0) * seconds;
+        double up = (moved.Up ?? 0) * seconds;
+        PictureBox box = target.Box;
+        double left = box.Left + Math.Min(0, right);
+        double top = box.Top - Math.Max(0, up);
+        return new PictureBox(left, top, box.Width + Math.Abs(right), box.Height + Math.Abs(up));
     }
 
     /// <summary>
