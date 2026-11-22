@@ -229,7 +229,7 @@ public static class DeviceApi
         else
         {
             // Nothing receives: connecting until it has been so for the offline delay, then unreachable.
-            state = input.NotReceivingSince is { } since && input.Now - since >= input.OfflineAfter ? "unreachable" : "connecting";
+            state = input.NotReceivingSince is { } since && input.Now - since >= input.StreamDownAfter ? "unreachable" : "connecting";
             if (input.WasConnected)
             {
                 dropped = true;

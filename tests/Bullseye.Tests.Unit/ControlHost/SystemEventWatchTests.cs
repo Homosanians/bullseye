@@ -19,7 +19,7 @@ namespace Bullseye.Tests.Unit.ControlHost;
 /// </summary>
 public sealed class SystemEventWatchTests
 {
-    private static readonly TimeSpan Delay = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan Delay = TimeSpan.FromSeconds(30);
 
     [Fact]
     public async Task A_camera_that_sends_nothing_for_the_offline_delay_starts_one_offline_event_dated_when_it_was_last_seen()
@@ -31,10 +31,10 @@ public sealed class SystemEventWatchTests
         DateTimeOffset lastSeen = rig.Now;
 
         rig.Receiving();
-        rig.Advance(TimeSpan.FromSeconds(30));
+        rig.Advance(TimeSpan.FromSeconds(15));
         await rig.PassAsync();
         Assert.Empty(rig.Open());
-        rig.Advance(TimeSpan.FromSeconds(30));
+        rig.Advance(TimeSpan.FromSeconds(15));
         await rig.PassAsync();
         rig.Advance(TimeSpan.FromSeconds(5));
         await rig.PassAsync();
@@ -55,13 +55,13 @@ public sealed class SystemEventWatchTests
         await rig.PassAsync();
 
         rig.Receiving();
-        rig.Advance(TimeSpan.FromSeconds(55));
+        rig.Advance(TimeSpan.FromSeconds(25));
         await rig.PassAsync();
         rig.Receiving("gate");
         rig.Advance(TimeSpan.FromSeconds(5));
         await rig.PassAsync();
         rig.Receiving();
-        rig.Advance(TimeSpan.FromSeconds(55));
+        rig.Advance(TimeSpan.FromSeconds(25));
         await rig.PassAsync();
 
         Assert.Empty(rig.Open());
@@ -95,7 +95,7 @@ public sealed class SystemEventWatchTests
         using var rig = new Rig();
         rig.AddCamera("gate", "Gate");
         rig.AddCamera("yard", "Yard");
-        Assert.True(rig.Settings.UpdateCamera("gate", JsonSerializer.Deserialize<Dictionary<string, JsonElement>>("""{ "events.offline_after": 15 }""")!).IsSaved);
+        Assert.True(rig.Settings.UpdateCamera("gate", JsonSerializer.Deserialize<Dictionary<string, JsonElement>>("""{ "health.stream_down_after": 15 }""")!).IsSaved);
         rig.Receiving("gate", "yard");
         await rig.PassAsync();
 
@@ -257,7 +257,7 @@ public sealed class SystemEventWatchTests
         rig.Receiving();
         await rig.PassAsync();
         Assert.Empty(rig.Open());
-        rig.Advance(TimeSpan.FromSeconds(55));
+        rig.Advance(TimeSpan.FromSeconds(25));
         await rig.PassAsync();
         Assert.Empty(rig.Open());
 
@@ -271,7 +271,7 @@ public sealed class SystemEventWatchTests
     {
         using var rig = new Rig();
         rig.AddCamera("gate", "Gate");
-        Assert.True(rig.Settings.UpdateCamera("gate", JsonSerializer.Deserialize<Dictionary<string, JsonElement>>("""{ "events.offline_after": 10 }""")!).IsSaved);
+        Assert.True(rig.Settings.UpdateCamera("gate", JsonSerializer.Deserialize<Dictionary<string, JsonElement>>("""{ "health.stream_down_after": 10 }""")!).IsSaved);
         rig.Receiving("gate");
         await rig.PassAsync();
 

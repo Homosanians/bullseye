@@ -808,12 +808,66 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     check: oneOf(['auto', 'camera', 'arrival']),
   },
   {
-    path: 'events.offline_after',
+    path: 'health.stream_down_after',
     levels: BOTH,
-    fallback: SETTING_DEFAULTS['events.offline_after'] ?? null,
+    fallback: SETTING_DEFAULTS['health.stream_down_after'] ?? null,
     unit: 'seconds',
-    description: 'How long a camera sends nothing before it counts as offline.',
+    description:
+      'How long a stream sends no video before it counts as down, 10 to 3600; a camera whose streams are all down is offline. Replaces events.offline_after.',
     check: seconds(10, 3600),
+  },
+  {
+    path: 'health.flap_count',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['health.flap_count'] ?? null,
+    unit: 'count',
+    description:
+      "How many times a stream's connection may drop within the flapping window before the stream counts as flapping, 2 to 100.",
+    check: between(2, 100, true),
+  },
+  {
+    path: 'health.flap_window',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['health.flap_window'] ?? null,
+    unit: 'seconds',
+    description: 'The window the flapping count is taken over, 60 to 3600 seconds.',
+    check: seconds(60, 3600),
+  },
+  {
+    path: 'health.lost_minutes_per_hour',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['health.lost_minutes_per_hour'] ?? null,
+    unit: 'minutes',
+    description:
+      'How many minutes of expected recording may be missing within a rolling hour before it is a problem, 1 to 59.',
+    check: between(1, 59, true, ' minutes'),
+  },
+  {
+    path: 'health.group_count',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['health.group_count'] ?? null,
+    unit: 'count',
+    description:
+      'How many cameras going down together count as one network problem, 2 to 1000; half of all cameras when that is fewer, never below 2.',
+    check: between(2, 1000, true),
+  },
+  {
+    path: 'health.group_window',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['health.group_window'] ?? null,
+    unit: 'seconds',
+    description:
+      "How close together cameras must go down to count as going down together, 10 to 600 seconds. A camera's own problem is told once this has passed without a group.",
+    check: seconds(10, 600),
+  },
+  {
+    path: 'health.merge_within',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['health.merge_within'] ?? null,
+    unit: 'seconds',
+    description:
+      'A problem that clears and comes back within this long is the same problem, counted once more, 0 to 3600 seconds; it ends only once it has stayed clear this long.',
+    check: seconds(0, 3600),
   },
   {
     path: 'notifications.break_time',

@@ -108,7 +108,13 @@ public static class SettingsComparison
         Live(SettingPaths.PtzViewPanShare, before.PtzViewPanShare == after.PtzViewPanShare);
         Live(SettingPaths.PtzViewTiltShare, before.PtzViewTiltShare == after.PtzViewTiltShare);
         Live(SettingPaths.Timestamps, before.Timestamps == after.Timestamps);
-        Live(SettingPaths.OfflineAfter, before.OfflineAfter == after.OfflineAfter);
+        Live(SettingPaths.HealthStreamDownAfter, before.StreamDownAfter == after.StreamDownAfter);
+        Live(SettingPaths.HealthFlapCount, before.FlapCount == after.FlapCount);
+        Live(SettingPaths.HealthFlapWindow, before.FlapWindow == after.FlapWindow);
+        Live(SettingPaths.HealthLostMinutesPerHour, before.LostMinutesPerHour == after.LostMinutesPerHour);
+        Live(SettingPaths.HealthGroupCount, before.GroupCount == after.GroupCount);
+        Live(SettingPaths.HealthGroupWindow, before.GroupWindow == after.GroupWindow);
+        Live(SettingPaths.HealthMergeWithin, before.MergeWithin == after.MergeWithin);
         Live(SettingPaths.PublicUrl, before.PublicUrl == after.PublicUrl);
         Live(SettingPaths.LogsAuditDays, before.LogsAuditDays == after.LogsAuditDays);
         Live(SettingPaths.LogsEventDays, before.LogsEventDays == after.LogsEventDays);

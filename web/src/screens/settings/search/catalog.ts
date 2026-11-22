@@ -1537,11 +1537,13 @@ export const CATALOG: readonly CatalogEntry[] = [
     keywords: ['pause', 'mute', 'snooze', 'do not disturb', 'vacation', 'resume'],
   },
   {
-    key: 'events.offline_after',
+    key: 'health.stream_down_after',
     card: 'notifications.offline',
-    label: 'Camera counts as offline after',
-    help: 'How long a camera sends nothing before it counts as offline, and the offline notice goes out.',
+    label: 'Stream counts as down after',
+    help: 'How long a stream sends no video before it counts as down.',
     keywords: [
+      'down',
+      'stream down',
       'offline',
       'camera offline',
       'disconnected',

@@ -37,7 +37,7 @@ public class CameraStateTests
         DeviceApi.Model(camera, status, BuiltInDefaults.Settings with { Mode = mode }, input);
 
     private static CameraStateInput Input(TimeSpan notReceivingFor, TimeSpan? offlineAfter = null, bool needsLogin = false) =>
-        new(Start, offlineAfter ?? CameraStates.DefaultOfflineAfter, needsLogin, Start - notReceivingFor);
+        new(Start, offlineAfter ?? CameraStates.DefaultStreamDownAfter, needsLogin, Start - notReceivingFor);
 
     [Fact]
     public void A_camera_the_media_core_does_not_list_yet_is_connecting()
@@ -53,8 +53,8 @@ public class CameraStateTests
 
     [Theory]
     [InlineData(0, "connecting")]
-    [InlineData(59, "connecting")]
-    [InlineData(60, "unreachable")]
+    [InlineData(29, "connecting")]
+    [InlineData(30, "unreachable")]
     [InlineData(600, "unreachable")]
     public void A_camera_that_is_reconnecting_is_connecting_until_the_offline_delay_and_unreachable_from_it(int seconds, string expected)
     {
@@ -113,7 +113,7 @@ public class CameraStateTests
         Wire.StatusReply down = Status(Wire.StreamStatusState.Reconnecting);
 
         Assert.Equal("connecting", DeviceApi.Model(Gate, down, BuiltInDefaults.Settings, states.InputOf(Gate, down, false)).Status);
-        time.Advance(TimeSpan.FromSeconds(59));
+        time.Advance(TimeSpan.FromSeconds(29));
         Assert.Equal("connecting", DeviceApi.Model(Gate, down, BuiltInDefaults.Settings, states.InputOf(Gate, down, false)).Status);
         time.Advance(TimeSpan.FromSeconds(1));
         Assert.Equal("unreachable", DeviceApi.Model(Gate, down, BuiltInDefaults.Settings, states.InputOf(Gate, down, false)).Status);
@@ -135,7 +135,7 @@ public class CameraStateTests
         _ = states.InputOf(Gate, up, false);
         DeviceModel dropped = DeviceApi.Model(Gate, down, BuiltInDefaults.Settings, states.InputOf(Gate, down, false));
         Assert.Equal(("connecting", true), (dropped.Status, dropped.Dropped));
-        time.Advance(TimeSpan.FromSeconds(60));
+        time.Advance(TimeSpan.FromSeconds(30));
         dropped = DeviceApi.Model(Gate, down, BuiltInDefaults.Settings, states.InputOf(Gate, down, false));
         Assert.Equal(("unreachable", true), (dropped.Status, dropped.Dropped));
         Assert.False(DeviceApi.Model(Gate, up, BuiltInDefaults.Settings, states.InputOf(Gate, up, false)).Dropped);
@@ -147,7 +147,7 @@ public class CameraStateTests
         var time = new ManualTimeProvider(Start);
         var states = new CameraStates(time);
         Wire.StatusReply down = Status(Wire.StreamStatusState.Reconnecting);
-        EffectiveSettings quick = BuiltInDefaults.Settings with { OfflineAfter = TimeSpan.FromSeconds(10) };
+        EffectiveSettings quick = BuiltInDefaults.Settings with { StreamDownAfter = TimeSpan.FromSeconds(10) };
 
         _ = states.Model(Gate, new MediaLinkSnapshot(true, down, null, null, System.Collections.Frozen.FrozenSet<string>.Empty, null), quick);
         time.Advance(TimeSpan.FromSeconds(10));

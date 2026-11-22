@@ -17,7 +17,7 @@ namespace Bullseye.Control.Host.Events;
 /// it last said is old, and every camera would look the same. When it answers again, every camera gets a fresh
 /// delay, so an outage of the recorder is one event and never one per camera.</item>
 /// <item><b>A camera</b> is seen when any of its streams receives. Not seen for its own offline delay
-/// (<c>events.offline_after</c>, global with a per-camera override, read at every pass), it has one
+/// (<c>health.stream_down_after</c>, global with a per-camera override, read at every pass), it has one
 /// <c>camera_offline</c> event, dated when it was last seen; seen again, the event ends. The delay is
 /// the camera's own: nothing is shared between cameras. A camera that is deleted has its event ended.
 /// At start every camera counts as seen now, and an offline event left open by a restart ends when the camera is seen.</item>
@@ -230,7 +230,7 @@ public sealed class SystemEventWatch : BackgroundService
             }
 
             DateTimeOffset seen = _lastSeen[camera.Id];
-            TimeSpan delay = stored.Resolve(camera.Id).Settings.OfflineAfter;
+            TimeSpan delay = stored.Resolve(camera.Id).Settings.StreamDownAfter;
             if (now - seen >= delay)
             {
                 _events.Ensure(EventSources.System, SystemEventKinds.CameraOffline, camera.Id, CameraKey, EventSeverity.Warning, $"{camera.Name} stopped sending video.", startUtc: seen);

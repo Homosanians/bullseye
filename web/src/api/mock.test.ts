@@ -620,7 +620,7 @@ test('each scope lists only what may be set there, and a camera inherits until i
   const paths = (settings: Settings) => settings.values.map((value) => value.path);
 
   // The catalog's 114 box-wide settings (with the two session limits, smart search's seven, the detection group with its motion lookback and second look, the plates module's five, the analysis budget's four, the analysis replay's three, the event lead-in, face recognition's four, F7's three weaker-detection settings and autotrack's eight that are not per camera only, less the decoder the mock does not list, and less the retired `events.counted`), then a row per camera event type the server's cameras have sent (`events.record.<source>.<kind>`).
-  expect(paths(global).filter((path) => !path.startsWith('events.record.'))).toHaveLength(114);
+  expect(paths(global).filter((path) => !path.startsWith('events.record.'))).toHaveLength(120);
   expect(paths(global)).not.toContain('events.counted');
   // The plate formats, an ordered list, are a box's setting a camera can override.
   expect(paths(global)).toContain('plates.formats');
@@ -674,8 +674,11 @@ test('each scope lists only what may be set there, and a camera inherits until i
   expect(paths(camera)).toContain('ptz.return_home_after');
   expect(paths(camera)).not.toContain('storage.space_limit_percent');
   expect(paths(camera)).not.toContain('recording.segment_length');
-  // Phase 1b: the offline delay and the camera clock have a camera override; the rest is global only.
-  expect(paths(camera)).toContain('events.offline_after');
+  // Phase 1b: the down delay and the camera clock have a camera override; the rest is global only.
+  expect(paths(camera)).toContain('health.stream_down_after');
+  // Recording health: the group thresholds are global only.
+  expect(paths(camera)).not.toContain('health.group_count');
+  expect(paths(camera)).not.toContain('health.group_window');
   expect(paths(camera)).toContain('clock.sync');
   for (const global_only of [
     'network.public_url',
@@ -1028,7 +1031,7 @@ test('the Phase 1b settings keep the server levels and refuse what the server re
   const paths = (await client.getSettings()).values.map((value) => value.path);
   expect(paths).toEqual(
     expect.arrayContaining([
-      'events.offline_after',
+      'health.stream_down_after',
       'network.public_url',
       'logs.audit_days',
       'logs.event_days',
@@ -1041,7 +1044,7 @@ test('the Phase 1b settings keep the server levels and refuse what the server re
   );
 
   for (const [path, value] of [
-    ['events.offline_after', 9],
+    ['health.stream_down_after', 9],
     ['logs.audit_days', 29],
     ['logs.event_days', 6],
     ['sessions.idle_limit', 3599],

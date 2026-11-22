@@ -110,10 +110,10 @@ public static class AlertKinds
     /// </summary>
     public const string CameraEventsFailing = "camera-events-failing";
 
-    /// <summary>Error, for a camera: it is unreachable, no stream has received for its <c>events.offline_after</c> (the same moment the <c>camera_offline</c> system event opens). The Devices page shows the same camera as unreachable.</summary>
+    /// <summary>Error, for a camera: it is unreachable, no stream has received for its <c>health.stream_down_after</c> (the same moment the <c>camera_offline</c> system event opens). The Devices page shows the same camera as unreachable.</summary>
     public const string CameraOffline = "camera-offline";
 
-    /// <summary>Warning, for a camera: it was sending video since the host started and has stopped, within <c>events.offline_after</c>. A camera that never connected is only connecting and raises nothing until the delay passes.</summary>
+    /// <summary>Warning, for a camera: it was sending video since the host started and has stopped, within <c>health.stream_down_after</c>. A camera that never connected is only connecting and raises nothing until the delay passes.</summary>
     public const string CameraReconnecting = "camera-reconnecting";
 
     // ----- Raised by the media core (media_core.proto, Alert.kind) and passed on -----

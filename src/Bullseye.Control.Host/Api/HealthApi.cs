@@ -220,7 +220,7 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
         }
 
         // A camera that is not coming through, by the state the Devices page shows (one source): one that was sending and
-        // stopped is a problem at once (a warning, then an error after events.offline_after); one that never connected
+        // stopped is a problem at once (a warning, then an error after health.stream_down_after); one that never connected
         // is only starting up until that delay passes, then it is offline as well.
         if (states is not null && status is not null)
         {

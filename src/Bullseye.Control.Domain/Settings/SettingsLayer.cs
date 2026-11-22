@@ -198,8 +198,26 @@ public sealed record SettingsLayer
     /// <summary><c>cameras.timestamps</c>: whose timestamps the footage gets.</summary>
     public CameraTimestamps? Timestamps { get; init; }
 
-    /// <summary><c>events.offline_after</c>: how long a camera sends nothing before it counts as offline.</summary>
-    public TimeSpan? OfflineAfter { get; init; }
+    /// <summary><c>health.stream_down_after</c>: how long a stream sends no video before it counts as down. Read from <c>events.offline_after</c> when a stored layer still has the old name.</summary>
+    public TimeSpan? StreamDownAfter { get; init; }
+
+    /// <summary><c>health.flap_count</c>: how many session ends within <see cref="FlapWindow"/> make a stream flapping.</summary>
+    public int? FlapCount { get; init; }
+
+    /// <summary><c>health.flap_window</c>: the window <see cref="FlapCount"/> is counted over.</summary>
+    public TimeSpan? FlapWindow { get; init; }
+
+    /// <summary><c>health.lost_minutes_per_hour</c>: missing minutes of expected recording within a rolling hour that make a problem.</summary>
+    public int? LostMinutesPerHour { get; init; }
+
+    /// <summary><c>health.group_count</c>: cameras down together that make one network problem. Global only.</summary>
+    public int? GroupCount { get; init; }
+
+    /// <summary><c>health.group_window</c>: how close together they go down. Global only.</summary>
+    public TimeSpan? GroupWindow { get; init; }
+
+    /// <summary><c>health.merge_within</c>: a problem that comes back within this long is the same problem.</summary>
+    public TimeSpan? MergeWithin { get; init; }
 
     /// <summary><c>network.public_url</c>: the https address people outside the box open it by, without a trailing slash. Global only.</summary>
     public string? PublicUrl { get; init; }
@@ -536,7 +554,19 @@ public sealed record EffectiveSettings
 
     public required CameraTimestamps Timestamps { get; init; }
 
-    public required TimeSpan OfflineAfter { get; init; }
+    public required TimeSpan StreamDownAfter { get; init; }
+
+    public required int FlapCount { get; init; }
+
+    public required TimeSpan FlapWindow { get; init; }
+
+    public required int LostMinutesPerHour { get; init; }
+
+    public required int GroupCount { get; init; }
+
+    public required TimeSpan GroupWindow { get; init; }
+
+    public required TimeSpan MergeWithin { get; init; }
 
     /// <summary>The address people outside the box open it by, or null when none is set.</summary>
     public required Uri? PublicUrl { get; init; }
@@ -808,7 +838,13 @@ public sealed record EffectiveSettings
         PtzViewPanShare = PtzViewPanShare,
         PtzViewTiltShare = PtzViewTiltShare,
         Timestamps = Timestamps,
-        OfflineAfter = OfflineAfter,
+        StreamDownAfter = StreamDownAfter,
+        FlapCount = FlapCount,
+        FlapWindow = FlapWindow,
+        LostMinutesPerHour = LostMinutesPerHour,
+        GroupCount = GroupCount,
+        GroupWindow = GroupWindow,
+        MergeWithin = MergeWithin,
         PublicUrl = PublicUrl is null ? null : SettingsCodec.PublicUrlText(PublicUrl),
         LogsAuditDays = LogsAuditDays,
         LogsEventDays = LogsEventDays,
@@ -963,8 +999,16 @@ public static class BuiltInDefaults
         PtzMoveMode = Bullseye.Control.Domain.Settings.PtzMoveMode.Auto,
         // Task 69: the camera's own timestamps, corrected only when its clock is found plainly off.
         Timestamps = CameraTimestamps.Auto,
-        // Task 11 of Phase 1b: a camera is offline after a minute of silence; no public address and no NTP server until given.
-        OfflineAfter = TimeSpan.FromSeconds(60),
+        // Recording health: a stream is down after 30 s without video, flapping at 3 drops in 10 min, recording
+        // has gaps past 2 lost minutes an hour, 2 cameras down within a minute are one network problem, and a problem back within
+        // 5 min is the same problem. No public address and no NTP server until given.
+        StreamDownAfter = TimeSpan.FromSeconds(30),
+        FlapCount = 3,
+        FlapWindow = TimeSpan.FromSeconds(600),
+        LostMinutesPerHour = 2,
+        GroupCount = 2,
+        GroupWindow = TimeSpan.FromSeconds(60),
+        MergeWithin = TimeSpan.FromSeconds(300),
         PublicUrl = null,
         LogsAuditDays = 365,
         LogsEventDays = 90,

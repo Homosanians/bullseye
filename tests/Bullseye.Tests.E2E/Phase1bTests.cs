@@ -27,7 +27,7 @@ public class Phase1bTests(ITestOutputHelper output)
 
     private const string AdminEmail = "admin@example.com";
 
-    private static readonly string[] OfflineAfterPath = ["events.offline_after"];
+    private static readonly string[] StreamDownAfterPath = ["health.stream_down_after"];
 
     private static readonly string[] ClockSyncPath = ["clock.sync"];
 
@@ -204,7 +204,7 @@ public class Phase1bTests(ITestOutputHelper output)
             Step("a camera of the check's own records; a camera counts as offline after 10 s");
             id = await AdoptAsync(admin, Box.Camera, name);
             await WaitOnlineAsync(admin, id);
-            await admin.SendAsync(HttpMethod.Patch, "settings", new { values = new Dictionary<string, object> { ["events.offline_after"] = 10 } });
+            await admin.SendAsync(HttpMethod.Patch, "settings", new { values = new Dictionary<string, object> { ["health.stream_down_after"] = 10 } });
 
             Step("the camera's stream stops: its streams are pointed at a path CameraSim does not serve");
             // CameraSim has no control that stops one camera's stream, and its streams are shared with every run that uses it;
@@ -225,7 +225,7 @@ public class Phase1bTests(ITestOutputHelper output)
         }
         finally
         {
-            using (HttpResponseMessage _ = await admin.Http.PatchAsJsonAsync("settings", new { inherit = OfflineAfterPath }))
+            using (HttpResponseMessage _ = await admin.Http.PatchAsJsonAsync("settings", new { inherit = StreamDownAfterPath }))
             {
             }
 
