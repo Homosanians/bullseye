@@ -16,7 +16,10 @@ e-mail. The rows are in three groups, and the groups are never merged:
   signal.
 - **Camera analytics:** what the camera's own analytics report: Person, Vehicle, Face, Plate,
   Line crossing and Intrusion.
-- **Server:** Camera offline, Camera back online, Recorder not answering and Storage problem.
+- **Server:** Camera offline, Camera back online, Recorder not answering and Storage problem,
+  and the camera health notices: Camera stream down, Camera stream keeps dropping, Recording low
+  quality only, Recording has gaps and Cameras down together, each with a row of its own for when
+  it is over.
 
 **For cameras** under the matrix says which cameras may send you notices (All, All except, or
 Only). Whatever you choose, only cameras you may watch can send you anything.
@@ -35,10 +38,15 @@ Until a user changes their matrix:
 | Camera back online | push | off |
 | Recorder not answering | push and e-mail | off |
 | Storage problem | push and e-mail | (not listed) |
+| Camera stream down, Cameras down together | push and e-mail | off |
+| Camera stream keeps dropping, Recording low quality only, Recording has gaps | push | off |
+| Each health problem's "over" row | push | off |
 | Tamper, and every camera analytics row | push | push |
 | Motion, Audio alarm, Input signal | off | off |
 
-Motion is off because many cameras report it all day. Storage problem is listed for admins only.
+Motion is off because many cameras report it all day. Storage problem and Cameras down together
+are listed for admins only. A box that already had its notices moved to subscriptions gets the
+health rows once, at the first start of this version, with every admin subscribed as above.
 
 ### How often you are told
 
@@ -48,14 +56,15 @@ Motion is off because many cameras report it all day. Storage problem is listed 
   apart, so a busy scene cannot hold back a camera going offline. When the cap first holds a
   notice back, one summary goes out in its place.
 
-### Stream counts as down after
+### Camera health
 
-Admins set **Stream counts as down after** (`health.stream_down_after`) on the same page: how long
-a stream may send no video before it counts as down. A camera whose streams are all down is
-offline. The default is 30 seconds, from 10 to 3600, and a camera can have its own value. It
+Admins set the **Camera health** thresholds on the same page, among them **Stream counts as down
+after** (`health.stream_down_after`): how long a stream may send no video before it counts as down.
+A camera whose streams are all down is offline. The default is 30 seconds, from 10 to 3600. It
 replaced **Camera counts as offline after** (`events.offline_after`): a value you set there is
-kept and read as the new setting. See [Camera and recording health](./health.md) for what happens
-next.
+kept and read as the new setting. A camera's **Notifications** tab holds its own values of five of
+them; the two about cameras going down together are for the whole server. See
+[Camera and recording health](./health.md) for each threshold and for when the notices go out.
 
 ## How notices reach you
 
