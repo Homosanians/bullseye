@@ -1,11 +1,14 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import i18next from 'i18next';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
-import { mockReplayMessages } from '../../api/mockReplay';
+import { MOCK_REPLAY_ZONE, mockReplayMessages } from '../../api/mockReplay';
 import type { ReplayValues } from '../../api/types';
+import { ZoneClock } from '../zoneClock';
 import { ReplayStrip } from './ReplayStrip';
 import { ReplayTrace } from './replayTrace';
 import { layoutStrip } from './stripLayout';
+import { trackTip } from './stripTips';
 
 const T0 = Date.UTC(2026, 10, 9, 12, 0, 0);
 const VALUES: ReplayValues = {
@@ -31,6 +34,217 @@ function mockTrace(seconds = Infinity): ReplayTrace {
 }
 
 const leftOf = (element: Element) => Number.parseFloat((element as HTMLElement).style.left);
+
+const CLOCK = new ZoneClock('UTC', { clockFormat: '24h', dateFormat: 'dmy' });
+const ZONES = [{ id: MOCK_REPLAY_ZONE, name: 'Dune', kind: 'zone' as const, points: [] }];
+
+/** The strip's lanes, each 300 px wide from x 100, as a browser lays them out. */
+function laneWidths() {
+  for (const lane of document.querySelectorAll<HTMLElement>('[data-lane]')) {
+    lane.getBoundingClientRect = () => ({
+      x: 100,
+      y: 0,
+      left: 100,
+      top: 0,
+      right: 400,
+      bottom: 20,
+      width: 300,
+      height: 20,
+      toJSON: () => ({}),
+    });
+  }
+}
+
+/** The strip's chart tooltip (the lanes' (i) tips are tooltips too). */
+const tipText = () => document.querySelector('.tooltip')?.textContent ?? null;
+
+test('hovering a track bar shows its label, number, scores, times, state and zones', () => {
+  render(
+    <ReplayStrip
+      series={mockTrace().series()}
+      span={SPAN}
+      playheadMs={T0}
+      onSeek={() => undefined}
+      clock={CLOCK}
+      zones={ZONES}
+    />,
+  );
+  laneWidths();
+  const bar = screen.getByRole('img', { name: 'Track 1, Confirmed, Reported' });
+  // 6 s into the span: a fifth of the way along the 300 px lane, past x 100.
+  fireEvent.pointerMove(bar, { clientX: 160 });
+  expect(tipText()).toBe(
+    [
+      'Person, Track 1',
+      'Best score0.65',
+      'At 12:00:060.65',
+      'Start12:00:02',
+      'End12:00:09',
+      'Length6.4 s',
+      'StateConfirmed',
+      'EventReported',
+      'Entered Dune12:00:05',
+    ].join(''),
+  );
+  fireEvent.pointerLeave(bar.closest('[data-lane]') as Element);
+  expect(tipText()).toBeNull();
+});
+
+test('a clicked bar seeks and focuses the slider, its tip gone once the pointer leaves, and the arrows go on from there', async () => {
+  const user = userEvent.setup();
+  const onSeek = vi.fn();
+  render(
+    <ReplayStrip
+      series={mockTrace().series()}
+      span={SPAN}
+      playheadMs={T0}
+      onSeek={onSeek}
+      clock={CLOCK}
+    />,
+  );
+  laneWidths();
+  const bar = screen.getByRole('img', { name: 'Track 1, Confirmed, Reported' });
+  const slider = screen.getByRole('slider', { name: 'Analysis replay, along the span' });
+  fireEvent.pointerDown(bar, { clientX: 160 });
+  fireEvent.click(bar, { clientX: 160 });
+  expect(onSeek).toHaveBeenLastCalledWith(T0 + 6_000);
+  expect(slider).toHaveFocus();
+  // The focus came from the pointer: no tip stays behind once it leaves.
+  fireEvent.pointerLeave(bar.closest('[data-lane]') as Element);
+  expect(tipText()).toBeNull();
+  // The arrows work straight after the click, and the keyboard now shows its tip.
+  await user.keyboard('{ArrowRight}');
+  expect(onSeek).toHaveBeenLastCalledWith(T0 + 1_000);
+  expect(tipText()).toMatch(/^12:00:00/);
+});
+
+test('a tap shows the tip and seeks; the tip stays when the finger lifts and clears after a tap outside', () => {
+  const onSeek = vi.fn();
+  render(
+    <ReplayStrip
+      series={mockTrace().series()}
+      span={SPAN}
+      playheadMs={T0}
+      onSeek={onSeek}
+      clock={CLOCK}
+    />,
+  );
+  laneWidths();
+  const bar = screen.getByRole('img', { name: 'Track 1, Confirmed, Reported' });
+  fireEvent.pointerDown(bar, { clientX: 160, pointerType: 'touch' });
+  fireEvent.click(bar, { clientX: 160 });
+  expect(onSeek).toHaveBeenLastCalledWith(T0 + 6_000);
+  expect(tipText()).toMatch(/^Person, Track 1/);
+  fireEvent.pointerLeave(bar.closest('[data-lane]') as Element, { pointerType: 'touch' });
+  expect(tipText()).toMatch(/^Person, Track 1/);
+  fireEvent.pointerDown(document.body);
+  expect(tipText()).toBeNull();
+});
+
+test('the strip is one tab stop: the bars are not, and Up and Down pick the tracks at the playhead', async () => {
+  const user = userEvent.setup();
+  render(
+    <>
+      <ReplayStrip
+        series={mockTrace().series()}
+        span={SPAN}
+        playheadMs={T0 + 6_000}
+        onSeek={() => undefined}
+        clock={CLOCK}
+        zones={ZONES}
+      />
+      <button type="button">After</button>
+    </>,
+  );
+  const slider = screen.getByRole('slider', { name: 'Analysis replay, along the span' });
+  for (const bar of document.querySelectorAll('[data-track]')) {
+    expect(bar).not.toHaveAttribute('tabindex');
+    expect(bar.tagName).not.toBe('BUTTON');
+  }
+  // From the slider, Tab leaves the strip: no bar is a stop.
+  slider.focus();
+  await user.tab();
+  expect(screen.getByRole('button', { name: 'After' })).toHaveFocus();
+  slider.focus();
+  await user.keyboard('{ArrowDown}');
+  expect(tipText()).toMatch(/^Person, Track 1Best score0\.65At 12:00:060\.65/);
+  expect(document.querySelector('[data-picked]')).toHaveAttribute('data-track', '1');
+  expect(slider).toHaveAccessibleDescription(/Person, Track 1/);
+  // Escape goes back to the playhead's moment.
+  await user.keyboard('{Escape}');
+  expect(tipText()).toMatch(/^12:00:06Motion/);
+  expect(document.querySelector('[data-picked]')).toBeNull();
+});
+
+test('zones since deleted are said once, as a deleted zone', () => {
+  const track = mockTrace().series().tracks[0];
+  if (track === undefined) throw new Error('no track');
+  const zones = [
+    { zoneId: 'gone-1', atMs: T0 + 5_000 },
+    { zoneId: MOCK_REPLAY_ZONE, atMs: T0 + 6_000 },
+    { zoneId: 'gone-2', atMs: T0 + 7_000 },
+  ];
+  const tip = trackTip({ ...track, zones }, T0 + 6_000, {
+    t: i18next.getFixedT(null, 'core'),
+    clock: CLOCK,
+    zones: ZONES,
+  });
+  expect(tip.rows.filter((row) => row.name.startsWith('Entered'))).toEqual([
+    { key: 'zone-', name: 'Entered a deleted zone', value: '12:00:05' },
+    { key: `zone-${MOCK_REPLAY_ZONE}`, name: 'Entered Dune', value: '12:00:06' },
+  ]);
+});
+
+test('hovering the score, detector and motion lanes shows the moment and its state', () => {
+  render(
+    <ReplayStrip
+      series={mockTrace().series()}
+      span={SPAN}
+      playheadMs={T0}
+      onSeek={() => undefined}
+      clock={CLOCK}
+    />,
+  );
+  laneWidths();
+  const lane = (name: string) => document.querySelector(`[data-lane="${name}"]`) as Element;
+  // 6 s in: track 1 walking past a parked vehicle, the detector woken by motion.
+  fireEvent.pointerMove(lane('score'), { clientX: 160 });
+  expect(tipText()).toBe('12:00:06Best score0.82LabelVehicle');
+  fireEvent.pointerMove(lane('detector'), { clientX: 160 });
+  expect(tipText()).toBe('12:00:06DetectorAwakeWoken byMotion');
+  fireEvent.pointerMove(lane('motion'), { clientX: 160 });
+  expect(tipText()).toBe('12:00:06MotionOver the wake line');
+  // 26 s in: asleep, motion under the line.
+  fireEvent.pointerMove(lane('detector'), { clientX: 360 });
+  expect(tipText()).toBe('12:00:26DetectorAsleep');
+  fireEvent.pointerMove(lane('motion'), { clientX: 360 });
+  expect(tipText()).toBe('12:00:26MotionUnder the wake line');
+  // In the gap (10 to 12 s): no footage.
+  fireEvent.pointerMove(lane('score'), { clientX: 210 });
+  expect(tipText()).toBe('12:00:11Best scoreNo footage');
+  // Words only: never a middle dot, never a code.
+  expect(tipText()).not.toMatch(/Â·|_/);
+});
+
+test('the strip with the keyboard shows the playhead moment in the same tooltip', () => {
+  render(
+    <ReplayStrip
+      series={mockTrace().series()}
+      span={SPAN}
+      playheadMs={T0 + 6_000}
+      onSeek={() => undefined}
+      clock={CLOCK}
+    />,
+  );
+  const strip = screen.getByRole('slider', { name: 'Analysis replay, along the span' });
+  act(() => {
+    strip.focus();
+  });
+  expect(tipText()).toBe(
+    '12:00:06MotionOver the wake lineDetectorAwakeWoken byMotionBest score0.82LabelVehicle',
+  );
+  expect(strip).toHaveAccessibleDescription(/Best score 0\.82, Label Vehicle/);
+});
 
 test('the strip draws motion against the wake line, detector ticks, the best score against Least score, and track bars with confirm and report marks', () => {
   const series = mockTrace().series();
@@ -96,7 +310,7 @@ test('the strip fills in as batches arrive, with no words about it', () => {
     />,
   );
   expect(document.querySelectorAll('[data-tick]').length).toBeGreaterThan(early);
-  expect(document.body.textContent).not.toMatch(/Loading|Waiting|…|\.\.\.|%/);
+  expect(document.body.textContent).not.toMatch(/Loading|Waiting|â€¦|\.\.\.|%/);
 });
 
 test('tapping the strip seeks the player', async () => {
@@ -104,19 +318,9 @@ test('tapping the strip seeks the player', async () => {
   const onSeek = vi.fn();
   render(<ReplayStrip series={mockTrace().series()} span={SPAN} playheadMs={T0} onSeek={onSeek} />);
   const strip = screen.getByRole('slider', { name: 'Analysis replay, along the span' });
-  strip.getBoundingClientRect = () => ({
-    x: 100,
-    y: 0,
-    left: 100,
-    top: 0,
-    right: 400,
-    bottom: 120,
-    width: 300,
-    height: 120,
-    toJSON: () => ({}),
-  });
-  // A third of the way along: 10 s into the span.
-  fireEvent.click(strip, { clientX: 200 });
+  laneWidths();
+  // A third of the way along a lane: 10 s into the span.
+  fireEvent.click(document.querySelector('[data-lane="detector"]') as Element, { clientX: 200 });
   expect(onSeek).toHaveBeenLastCalledWith(T0 + 10_000);
 
   // The keyboard: a second either way, Home and End the span's ends.
