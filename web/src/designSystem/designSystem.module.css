@@ -625,3 +625,22 @@
   align-items: center;
   gap: var(--space-1) var(--space-3);
 }
+
+/* The error messages' Don'ts (patterns/feedback.md, Error): the raw red text the owner flagged, drawn on purpose. */
+.dontError {
+  color: var(--color-text-danger);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+.dontError ul {
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-4);
+  color: var(--color-text-secondary);
+}
+
+.dontRedLine {
+  margin: 0;
+  color: var(--color-text-danger);
+  font-size: var(--font-size-sm);
+}

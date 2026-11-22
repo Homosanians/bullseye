@@ -154,8 +154,13 @@ test('a coverage call that fails is asked again, and the bar comes when it works
   );
   await run(3000);
   expect(screen.queryAllByTestId('track')).toHaveLength(0);
-  // The failure is told, not left as an empty track.
-  expect(screen.getByTestId('coverage-note')).toBeInTheDocument();
+  // The failure is told, not left as an empty track: a muted status line with its mark, not red
+  // text, since it retries by itself.
+  const note = screen.getByTestId('coverage-note');
+  expect(note).toHaveTextContent('The footage could not be loaded. Trying again.');
+  expect(note).toHaveAttribute('role', 'status');
+  expect(note).toHaveAttribute('data-tone', 'muted');
+  expect(note.querySelector('svg')).not.toBeNull();
   broken = false;
   // Well inside the minute: it is the retry that asks again, not the next minute's window.
   await run(20_000);

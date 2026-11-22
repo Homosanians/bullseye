@@ -1,22 +1,4 @@
-/* The same alert as the wizard's other failures (screens.module.css: .alert, .textSm). */
-.alert {
-  margin-top: var(--space-2);
-  color: var(--color-status-danger);
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height-sm);
-}
-
-.alert ul {
-  margin: var(--space-1) 0 0;
-  padding-left: var(--space-4);
-  color: var(--color-text-secondary);
-}
-
-.details {
-  margin-top: var(--space-2);
-  color: var(--color-text-secondary);
-}
-
+/* The disclosure under an adding failure's block error (components/ErrorBlock). */
 .details summary {
   cursor: pointer;
   color: var(--color-text-primary);
