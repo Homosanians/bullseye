@@ -20,6 +20,7 @@ import {
   type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
 import { SpeakerButton } from '../../audio/SpeakerButton';
 import { useRecordedSound } from '../../audio/useRecordedSound';
@@ -34,6 +35,7 @@ import { Modal } from '../../components/Modal';
 import { usePictureBusy } from '../../components/PictureBusy';
 import { Status } from '../../components/Status';
 import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
+import { useSettledSay } from '../../components/useWheelNotches';
 import type { PlaybackState } from '../../video/recordedPlayer';
 import type { Point, View } from '../../video/zoom';
 import { FILL_WORDS } from '../holeFill';
@@ -41,7 +43,7 @@ import { liveHref } from '../liveAddress';
 import type { LoadedCoverage } from '../nextFootage';
 import { usePlayback, useTime } from '../playback';
 import { rememberRecordedChoice, wantedRecordedRole } from '../recordedQuality';
-import { footageOf, speedText, type PlaybackSpeed } from '../stepping';
+import { footageOf, nextSpeed, speedText, type PlaybackSpeed } from '../stepping';
 import { holdFrame } from '../StageControls';
 import { usePictureHold } from '../usePictureHold';
 import { StageMenuButton } from '../StageMenuButton';
@@ -559,6 +561,16 @@ function PlayerBody({
     writeClipSpeed(value);
     view.setSpeed(value as PlaybackSpeed);
   };
+  const { t } = useTranslation();
+  /** What the wheel over the speed left it on, said once it rests. */
+  const [wheelWords, setWheelWords] = useState<string | null>(null);
+  const sayWheel = useSettledSay(setWheelWords);
+  const wheelSpeed = (direction: 1 | -1) => {
+    const next = nextSpeed(speed, direction, CLIP_SPEEDS);
+    if (next === speed) return;
+    setSpeed(next);
+    sayWheel(t('playerWheel.clipSpeed', { speed: speedText(next) }));
+  };
   const setQuality = (role: StreamRole) => {
     if (cameraId !== null) rememberRecordedChoice(cameraId, role);
     setWanted(role);
@@ -774,6 +786,7 @@ function PlayerBody({
             onChoose={(picked) => {
               setSpeed(Number(picked));
             }}
+            onWheelStep={wheelSpeed}
           >
             {speedText(speed)}
           </StageMenuButton>
@@ -811,6 +824,7 @@ function PlayerBody({
             <ZoomControl name={title} store={zoom} announce={setZoomWords} />
           </span>
           <Status className="sr-only">{zoomWords}</Status>
+          <Status className="sr-only">{wheelWords}</Status>
         </>
       )}
       {playable && (
