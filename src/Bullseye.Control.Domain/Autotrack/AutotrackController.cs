@@ -470,7 +470,8 @@ public sealed record AutotrackStop : AutotrackCommand
 /// <item><b>Speeds at zoom:</b> zoomed in, the camera's speeds turn the picture faster by the narrowing (<see cref="AutotrackTuning.Narrowing"/>), with zoom on
 /// or off, where the zoom read is trusted and the curve was measured (<see cref="Scaled"/>).</item>
 /// <item><b>The guard</b> (2026-11-21), every mode: a box seen out (the aim's own test) and moving out is never stopped on, stepped short of or zoomed on,
-/// whatever the aim predicts (the aim carries the box by the motion planned, which a camera turning far slower than its speeds never makes).</item>
+/// whatever the aim predicts (the aim carries the box by the motion planned, which a camera turning far slower than its speeds never makes). A continuous
+/// move chases the seen box only once the frames compared show the turn toward it; on older frames it creeps (2026-11-22).</item>
 /// </list>
 /// Pure: the caller gives the time.
 /// </summary>
@@ -506,6 +507,14 @@ public sealed class AutotrackController
 
     /// <summary>The point the guard turns toward on an escaping axis: the seen box's aim point, or framing by the edges, the seen box's framing point.</summary>
     private (double X, double Y) _seenPoint;
+
+    /// <summary>
+    /// On each axis the guard is armed on, whether the camera was planned to turn toward the box between the frames it compared. Continuous moves chase the
+    /// seen box only then. Before it (frames older than the turn's first effect, as with a long pipeline) the aim, the box carried by the motion planned since
+    /// its frame, decides, and where it asks for nothing the camera creeps toward the box at the slowest speed instead of stopping (2026-11-22, Dune: the
+    /// chase on 1.7 s old frames ran the camera past the person and swung it back).
+    /// </summary>
+    private (bool Pan, bool Tilt) _turnSeen;
 
     public AutotrackController(AutotrackTuning tuning)
     {
@@ -636,6 +645,11 @@ public sealed class AutotrackController
     /// </summary>
     private (bool Pan, bool Tilt) Escaping(TargetSighting target)
     {
+        if (target.Matched)
+        {
+            _turnSeen = (false, false);
+        }
+
         if (target.Lost)
         {
             _seen.Clear();
@@ -666,6 +680,11 @@ public sealed class AutotrackController
         }
 
         bool Arms(double outward) => outward >= AutotrackFigures.BoxJitter && outward / span >= AutotrackFigures.EscapeSpeed;
+
+        // Whether the camera was planned to turn toward the box between the two frames: only then does the box moving out show the turn falling short.
+        (double ownPan, double ownTilt) = MotionPredictor.OwnShift(then.At, target.At, _own);
+        bool PanTurning(double right) => right != 0 && Math.Sign(ownPan) == Math.Sign(right);
+        bool TiltTurning(double down) => down != 0 && Math.Sign(-ownTilt) == Math.Sign(down);
         if (_tuning.Aim == AutotrackAim.Edges)
         {
             PictureBox box = target.Box;
@@ -673,6 +692,7 @@ public sealed class AutotrackController
             _seenPoint = (seen.X, seen.Y);
             bool panOut = seen.PanOut && Arms(EdgeOutward(then.Box.Left, then.Box.Width, box.Left, box.Width, seen.X - 0.5));
             bool tiltOut = seen.TiltOut && Arms(EdgeOutward(then.Box.Top, then.Box.Height, box.Top, box.Height, seen.Y - 0.5));
+            _turnSeen = (panOut && PanTurning(seen.X - 0.5), tiltOut && TiltTurning(seen.Y - 0.5));
             return (panOut, tiltOut);
         }
 
@@ -683,6 +703,7 @@ public sealed class AutotrackController
         double down = y1 - 0.5;
         bool pan = Math.Abs(right) > _tuning.DeadZone && Arms(Math.Sign(right) * (x1 - x0));
         bool tilt = Math.Abs(down) > _tuning.DeadZone && Arms(Math.Sign(down) * (y1 - y0));
+        _turnSeen = (pan && PanTurning(right), tilt && TiltTurning(down));
         return (pan, tilt);
     }
 
@@ -716,6 +737,15 @@ public sealed class AutotrackController
         double asked = Axis(seen, true, pace, moved, steps);
         return Math.Sign(asked) == Math.Sign(seen) ? asked : Math.Sign(seen) * steps.MinBy(step => step.ImageSpeed).Velocity;
     }
+
+    /// <summary>
+    /// A velocity on an axis the box is escaping on in frames older than the turn toward it (<see cref="_turnSeen"/>): the aim's, when it asks for a move,
+    /// even one away from the box as seen; else the slowest speed toward the box, so the camera is not stopped on a box moving out before its turn could
+    /// show. Keeping an aim that points away from the box while the frames are stale is on purpose: the aim has the turn already sent taken away, the stale
+    /// box has not, and turning toward it is the Dune swing (2026-11-22).
+    /// </summary>
+    private static double Creep(double velocity, double seen, IReadOnlyList<SpeedStep> steps) =>
+        velocity != 0 || steps.Count == 0 ? velocity : Math.Sign(seen) * steps.MinBy(step => step.ImageSpeed).Velocity;
 
     /// <summary>The move for a fresh sighting of the target at <paramref name="now"/>, or null when the camera should carry on as it is.</summary>
     public AutotrackCommand? Next(TargetSighting target, DateTimeOffset now)
@@ -897,8 +927,8 @@ public sealed class AutotrackController
         double pan = Axis(right, aim.PanOut, target.Vx, movedRight, panSpeeds);
         double tilt = Axis(up, aim.TiltOut, -target.Vy, movedUp, tiltSpeeds);
         (double seenX, double seenY) = _seenPoint;
-        pan = _escaping.Pan ? Toward(pan, seenX - 0.5, target.Vx, movedRight, panSpeeds) : pan;
-        tilt = _escaping.Tilt ? Toward(tilt, 0.5 - seenY, -target.Vy, movedUp, tiltSpeeds) : tilt;
+        pan = !_escaping.Pan ? pan : _turnSeen.Pan ? Toward(pan, seenX - 0.5, target.Vx, movedRight, panSpeeds) : Creep(pan, seenX - 0.5, panSpeeds);
+        tilt = !_escaping.Tilt ? tilt : _turnSeen.Tilt ? Toward(tilt, 0.5 - seenY, -target.Vy, movedUp, tiltSpeeds) : Creep(tilt, 0.5 - seenY, tiltSpeeds);
         pan = Blocked.Pan(pan) ? 0 : pan;
         tilt = Blocked.Tilt(tilt) ? 0 : tilt;
         if (!_tuning.CanMoveDiagonally)

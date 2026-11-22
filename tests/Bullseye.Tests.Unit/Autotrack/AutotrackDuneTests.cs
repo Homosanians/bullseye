@@ -7,8 +7,7 @@ namespace Bullseye.Tests.Unit.Autotrack;
 /// <summary>
 /// The Dune follow (2026-11-22): a Dahua PTZ in continuous mode, aim centre. A full speed tilt up of 0.6, planned to move the picture by 0.327, moved it
 /// about 0.41, a tilt down built on a sighting 1.7 s old swung it back, and a tilt 1 went out on a box the tracker had not matched; then the follow of track
-/// 33, unseen, kept a new person out. The swing (bug 1) moves to a follow-up; this holds its baseline on a simulated camera, the unmatched-box defence and the
-/// lost follow's takeover.
+/// 33, unseen, kept a new person out. This holds the swing's fix on a simulated camera, the unmatched-box defence and the lost follow's takeover.
 /// </summary>
 public class AutotrackDuneTests
 {
@@ -124,26 +123,93 @@ public class AutotrackDuneTests
     }
 
     /// <summary>
-    /// The baseline of bug 1 (2026-11-22, main a0196ec): on the simulated Dune camera (a quarter more turn than its speeds say, 0.6 s from a command to
-    /// the camera, 1.7 s from a frame to the controller), how many times the fast tilts or pans (0.6 and up) changed way, and where the person ended, for a
-    /// person near the top walking up at each speed and one walking out sideways. Not a target: the follow-up's fix shows its gain against these numbers.
+    /// The swing (bug 1, 2026-11-22) on the simulated Dune camera (0.6 s from a command to the camera, 1.7 s from a frame to the controller), turning
+    /// <paramref name="turnShare"/> of what its speeds say: how many times the fast tilts or pans (0.6 and up) changed way, and where the person ended, for a
+    /// person near the top walking up at each speed and one walking out sideways. Main (a1a6be6) at 1.25: 0, 3, 3, 0, 0 and 0 reversals, the person ending at
+    /// 0.93 at 0.02 and 0.05; at 1.0: 0, 1, 2, 0, 0, 0; at 0.8: 0, 1, 2, 0, 0, 0. The guard chased the box as seen in frames older than the turn, past the
+    /// aim that had already taken the turn away.
     /// </summary>
     [Theory]
-    [InlineData(true, 0.00, 0, 0.41)]
-    [InlineData(true, 0.02, 3, 0.93)]
-    [InlineData(true, 0.05, 3, 0.93)]
-    [InlineData(true, 0.08, 0, 0.43)]
-    [InlineData(true, 0.10, 0, 0.44)]
-    [InlineData(false, 0.06, 0, 0.50)]
-    public void The_simulated_dune_camera_matches_the_baseline(bool upward, double speed, int reversals, double end)
+    [InlineData(1.25, true, 0.00, 0, 0.41)]
+    [InlineData(1.25, true, 0.02, 2, 0.43)]
+    [InlineData(1.25, true, 0.05, 0, 0.42)]
+    [InlineData(1.25, true, 0.08, 0, 0.43)]
+    [InlineData(1.25, true, 0.10, 0, 0.44)]
+    [InlineData(1.25, false, 0.06, 0, 0.57)]
+    [InlineData(1.0, true, 0.00, 0, 0.35)]
+    [InlineData(1.0, true, 0.02, 0, 0.35)]
+    [InlineData(1.0, true, 0.05, 0, 0.37)]
+    [InlineData(1.0, true, 0.08, 0, 0.37)]
+    [InlineData(1.0, true, 0.10, 0, 0.38)]
+    [InlineData(1.0, false, 0.06, 0, 0.62)]
+    [InlineData(0.8, true, 0.00, 0, 0.42)]
+    [InlineData(0.8, true, 0.02, 0, 0.38)]
+    [InlineData(0.8, true, 0.05, 0, 0.42)]
+    [InlineData(0.8, true, 0.08, 0, 0.39)]
+    [InlineData(0.8, true, 0.10, 0, 0.40)]
+    [InlineData(0.8, false, 0.06, 0, 0.60)]
+    public void The_simulated_dune_camera_does_not_swing(double turnShare, bool upward, double speed, int reversals, double end)
     {
         var run = upward
-            ? Loop(tilt: true, latency: 1.7, turnShare: 1.25, start: 0.12, pace: -speed, seconds: 12)
-            : Loop(tilt: false, latency: 1.7, turnShare: 1.25, start: 0.8, pace: speed, seconds: 12);
+            ? Loop(tilt: true, latency: 1.7, turnShare: turnShare, start: 0.12, pace: -speed, seconds: 12)
+            : Loop(tilt: false, latency: 1.7, turnShare: turnShare, start: 0.8, pace: speed, seconds: 12);
 
         List<int> ways = [.. run.Commands.Select(c => c.Command).OfType<AutotrackVelocity>().Select(v => upward ? v.Tilt : v.Pan).Where(v => Math.Abs(v) >= 0.6).Select(Math.Sign)];
         Assert.Equal(reversals, ways.Zip(ways.Skip(1)).Count(pair => pair.First != pair.Second));
         Assert.Equal(end, run.Seen[^1], 2);
+    }
+
+    [Fact]
+    public void The_logged_tilt_replayed_step_by_step_does_not_swing()
+    {
+        // Dune 01:30, step by step: the person near the top and still walking up a little, 1.7 s from a frame to the controller, and a camera that turns
+        // a quarter more than its speeds say, its overshoot in the tracker's velocity. On main the tilt up overshot, a tilt down built on a sighting from
+        // before it swung the camera back, and it went on swinging, the person ending at 0.80. One fast correction back is the overshoot's.
+        var run = Loop(tilt: true, latency: 1.7, turnShare: 1.25, start: 0.12, pace: -0.03, seconds: 12);
+
+        // The fast tilts (0.6 and up) only: a slow nudge of 0.2 once the person is in the dead zone is keeping pace, not a swing.
+        List<int> ways = [.. run.Commands.Select(c => c.Command).OfType<AutotrackVelocity>().Where(v => Math.Abs(v.Tilt) >= 0.6).Select(v => Math.Sign(v.Tilt))];
+        int reversals = ways.Zip(ways.Skip(1)).Count(pair => pair.First != pair.Second);
+        Assert.True(ways.Count > 0 && ways[0] > 0, "the first tilt should go up to the person");
+        Assert.True(reversals <= 1, $"{reversals} reversals: {string.Join(" ", ways)}");
+        Assert.True(Math.Abs(run.Seen[^1] - 0.5) <= AutotrackFigures.DeadZone, $"the person ended at {run.Seen[^1]:F3}");
+    }
+
+    [Fact]
+    public void A_box_seen_moving_out_in_frames_older_than_the_turn_is_crept_toward_not_chased()
+    {
+        var controller = new AutotrackController(Tuning);
+
+        // Frames every 0.2 s, 1.7 s late, of a person at the top walking up 0.02 a second: none shows the tilt up sent at 1.7 s and 2.3 s (it reaches the
+        // camera at 2.3 s). From 2.7 s the aim, the box carried by that tilt, is inside; the box as seen is still out and moving out. On main the guard sent
+        // tilt 0.6 on it at 2.9 s, the camera ran on past the person, and a tilt down swung it back. Now the camera creeps up at the slowest speed.
+        var later = new List<AutotrackVelocity>();
+        for (int i = 0; i <= 6; i++)
+        {
+            double now = 1.7 + (0.2 * i);
+            double taken = now - 1.7;
+            AutotrackCommand? sent = controller.Next(Person(0.5, 0.12 - (0.02 * taken), T(taken), vy: -0.02), T(now));
+            if (now > 2.6 && sent is AutotrackVelocity velocity)
+            {
+                later.Add(velocity);
+            }
+        }
+
+        Assert.NotEmpty(later);
+        Assert.All(later, velocity => Assert.True(velocity.Tilt > 0 && velocity.Tilt < 0.6, $"tilt {velocity.Tilt}"));
+    }
+
+    [Theory]
+    [InlineData(1.0)]
+    [InlineData(0.8)]
+    public void A_camera_that_reports_no_position_is_kept_turning_while_its_frames_lag(double turnShare)
+    {
+        // A Fence-like camera: no position read, so no room, no ends and no zoom level for the controller. A person walking out sideways, frames 1.7 s late:
+        // the camera never stands still for want of a move, and the person ends in the dead zone.
+        var run = Loop(tilt: false, latency: 1.7, turnShare: turnShare, start: 0.8, pace: 0.06, seconds: 12);
+
+        Assert.True(run.Still < 0.5, $"stood still {run.Still:F1} s");
+        Assert.True(Math.Abs(run.Seen[^1] - 0.5) <= AutotrackFigures.DeadZone, $"the person ended at {run.Seen[^1]:F3}");
     }
 
     [Fact]
