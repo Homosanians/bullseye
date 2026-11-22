@@ -398,6 +398,33 @@ public class AutotrackServiceTests
     }
 
     [Fact]
+    public async Task A_standing_person_already_there_near_the_lost_path_is_no_pickup_even_through_the_send_back_pick()
+    {
+        // The target is gone; every pick, the retake at the path and the send-back at where it was last seen, lands on a person seated near it since long
+        // before, and the AI host then streams that person's boxes. The follow ends lost at lost_after, not at max_duration.
+        await using Rig rig = await FollowingAsync(before: rig => rig.Set(new() { ["autotrack.lost_after"] = 3, ["autotrack.max_duration"] = 30 }));
+        long seatedSince = rig.Host.Time.GetUtcNow().AddMinutes(-5).ToUnixTimeMilliseconds();
+        var seated = new FrameBox { X1 = 0.48f, Y1 = 0.395f, X2 = 0.56f, Y2 = 0.695f };
+        rig.Ai.FollowReply = request => request.Stop
+            ? new FollowReply()
+            : new FollowReply { TrackId = "gate:9", Label = "person", Box = seated, Unmoved = true, StartUnixMs = seatedSince };
+
+        await rig.UntilAsync(
+            () =>
+            {
+                rig.Ai.Send(new AnalysisResult
+                {
+                    Target = new TargetBox { CameraId = "gate", TrackId = "gate:9", Box = seated, AtUnixMs = rig.Host.Time.GetUtcNow().ToUnixTimeMilliseconds(), Matched = true },
+                });
+                return Ended(rig) is not null;
+            },
+            "the follow's end");
+
+        Assert.Equal("lost", Ended(rig)!.Reason);
+        Assert.True(rig.Ai.Follows.Count(request => !request.Stop) >= 3, $"{rig.Ai.Follows.Count} picks, the send-back among them");
+    }
+
+    [Fact]
     public async Task Lost_target_holds_then_returns_to_the_return_preset()
     {
         await using Rig rig = await FollowingAsync(before: rig =>

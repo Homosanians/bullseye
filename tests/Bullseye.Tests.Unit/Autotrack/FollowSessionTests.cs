@@ -134,26 +134,47 @@ public class FollowSessionTests
     }
 
     [Fact]
-    public void A_standing_person_near_the_lost_path_is_taken_and_holds_the_follow_to_max_duration()
+    public void A_standing_track_already_there_near_the_lost_path_is_not_taken_and_the_follow_ends_lost()
     {
-        // Fence, 2026-11-18: the target walked out of the picture; a person-labelled track standing near where it was last seen (a person who stopped, or
-        // a shape the detector takes for one) is taken in the lost window and matched at every step, so lost_after never runs out and the camera holds
-        // still until autotrack.max_duration.
+        // Fence, 2026-11-18: the target walked out of the picture; a person-labelled track standing near where it was last seen (a person seated there, or
+        // a shape the detector takes for one), there before the target went and never moved, was taken and matched at every step, so lost_after never ran
+        // out and the camera stared at it until autotrack.max_duration. It is no pickup: the follow ends lost at lost_after.
         var limits = new FollowLimits(TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(300));
         var session = new FollowSession(Box(1, 0.5, 0.5, T0), T0, limits);
+
+        Unseen(session, T0, TimeSpan.FromSeconds(300), now => [Box(9, 0.55, 0.5, now) with { Unmoved = true, Start = T0 - TimeSpan.FromMinutes(5) }]);
+
+        Assert.Equal(FollowEnd.Lost, session.End);
+        Assert.Equal(T0 + TimeSpan.FromSeconds(10), session.EndedAt);
+        Assert.Equal(1, session.Target.TrackId);
+        Assert.Equal(0, session.Retakes);
+    }
+
+    [Fact]
+    public void A_standing_track_that_began_after_the_target_was_last_seen_is_taken()
+    {
+        // The tracker broke the track of a target that stopped: the new track stands, but it began after the target was last seen.
+        var session = new FollowSession(Box(1, 0.5, 0.5, T0), T0, FollowLimits.Default);
         DateTimeOffset now = Unseen(session, T0, TimeSpan.FromSeconds(1.2));
+
         now += Frame;
-        session.Observe(now, null, [Box(9, 0.55, 0.5, now)]);
+        session.Observe(now, null, [Box(9, 0.55, 0.5, now) with { Unmoved = true, Start = T0 + TimeSpan.FromSeconds(1) }]);
+
+        Assert.Equal(FollowState.Following, session.State);
         Assert.Equal(9, session.Target.TrackId);
+    }
 
-        while (session.State != FollowState.Ended)
-        {
-            now += Frame;
-            session.Observe(now, Box(9, 0.55, 0.5, now), []);
-        }
+    [Fact]
+    public void A_track_already_there_that_has_moved_is_taken()
+    {
+        var session = new FollowSession(Box(1, 0.5, 0.5, T0), T0, FollowLimits.Default);
+        DateTimeOffset now = Unseen(session, T0, TimeSpan.FromSeconds(1.2));
 
-        Assert.Equal(FollowEnd.Timeout, session.End);
-        Assert.Equal(T0 + TimeSpan.FromSeconds(300), session.EndedAt);
+        now += Frame;
+        session.Observe(now, null, [Box(9, 0.55, 0.5, now) with { Start = T0 - TimeSpan.FromMinutes(5) }]);
+
+        Assert.Equal(FollowState.Following, session.State);
+        Assert.Equal(9, session.Target.TrackId);
     }
 
     [Fact]

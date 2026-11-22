@@ -273,7 +273,15 @@ public sealed class AnalysisRuntime : IDisposable
 
         return outcome.Refused is { } refused
             ? new FollowReply { Refused = refused }
-            : new FollowReply { TrackId = runner.TrackId(outcome.Number), Label = outcome.Label, SubLabel = outcome.SubLabel ?? string.Empty, Box = CameraRunner.ToWire(outcome.Box) };
+            : new FollowReply
+            {
+                TrackId = runner.TrackId(outcome.Number),
+                Label = outcome.Label,
+                SubLabel = outcome.SubLabel ?? string.Empty,
+                Box = CameraRunner.ToWire(outcome.Box),
+                Unmoved = outcome.Unmoved,
+                StartUnixMs = outcome.Start?.ToUnixTimeMilliseconds() ?? 0,
+            };
     }
 
     /// <summary>

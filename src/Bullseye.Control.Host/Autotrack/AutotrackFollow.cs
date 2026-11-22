@@ -180,7 +180,7 @@ public sealed class AutotrackFollow
 
     /// <summary>
     /// The AI host's answer to a new pick for the lost target: the track it picked is taken as the target when the session takes it (the same label, near the
-    /// lost target's path, D9). True when taken; the AI host then streams the new track's boxes.
+    /// lost target's path, D9, and moved or begun since the target was last seen). True when taken; the AI host then streams the new track's boxes.
     /// </summary>
     public bool Offer(FollowReply reply, DateTimeOffset now)
     {
@@ -196,7 +196,12 @@ public sealed class AutotrackFollow
             return true;
         }
 
-        TargetSighting other = Sighting(reply.TrackId, reply.Box, 0, 0, now) with { Label = reply.Label };
+        TargetSighting other = Sighting(reply.TrackId, reply.Box, 0, 0, now) with
+        {
+            Label = reply.Label,
+            Unmoved = reply.Unmoved,
+            Start = reply.StartUnixMs > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(reply.StartUnixMs) : null,
+        };
         Session.Observe(now, null, [other], Controller.OwnMotion);
         if (Session.Target.TrackId != other.TrackId)
         {

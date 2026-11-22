@@ -79,6 +79,11 @@ public class FollowRuntimeTests
         Assert.Equal(right, reply.TrackId);
         Assert.InRange(reply.Box.X1, 0.59f, 0.61f);
 
+        // A standing person has not passed D23's moved test; the reply says so, and when the track began, for a lost follow's pickup.
+        Assert.True(reply.Unmoved);
+        Assert.InRange(reply.StartUnixMs, RuntimeRig.Start.ToUnixTimeMilliseconds(), RuntimeRig.Start.AddSeconds(2).ToUnixTimeMilliseconds());
+        Assert.Equal((6, 7), (FollowReply.Descriptor.FindFieldByName("unmoved").FieldNumber, FollowReply.Descriptor.FindFieldByName("start_unix_ms").FieldNumber));
+
         // An id of another start of the AI host, or no id of ours, is nothing there at once.
         Assert.Equal(FollowTarget.NothingThere, (await rig.Runtime.FollowAsync(new FollowRequest { CameraId = "gate", TrackId = "site:another:1" })).Refused);
         Assert.Equal(FollowTarget.NothingThere, (await rig.Runtime.FollowAsync(new FollowRequest { CameraId = "gate", TrackId = "nonsense" })).Refused);

@@ -11,6 +11,12 @@ public readonly record struct FollowCandidate(long Number, string Label, string?
 /// </summary>
 public sealed record FollowOutcome(long Number, string Label, string? SubLabel, Box Box, string? Refused)
 {
+    /// <summary>The track picked has not passed D23's moved test: it stands where it was confirmed.</summary>
+    public bool Unmoved { get; init; }
+
+    /// <summary>When the track picked began (a frame's time); null on a refusal.</summary>
+    public DateTimeOffset? Start { get; init; }
+
     public static FollowOutcome Refuse(string code) => new(0, string.Empty, null, default, code);
 }
 
