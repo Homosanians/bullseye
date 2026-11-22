@@ -7,7 +7,8 @@ title: PTZ cameras
 A camera that pans, tilts or zooms (PTZ) gets its controls in Live: a pad or buttons, its presets,
 click to move, and **Pick a target** for autotrack. Bullseye asks the camera over ONVIF what it can do
 when the camera is added, and its **PTZ** card (the camera's settings panel, **Settings** tab) shows
-the answer, the self-test and the camera's own PTZ settings.
+the answer, the self-test and the camera's own PTZ settings. How the camera follows people by itself
+is on its own page: [Autotrack](autotrack.md).
 
 ## Home and away
 
@@ -33,7 +34,48 @@ camera with PTZ controls switched off is never away, so its zones always apply. 
 [Zones and masks](zones.md#while-a-camera-is-turned).
 
 **Return home after idle** sends the camera home after that many seconds without anyone controlling it
-(0, the default, never does).
+(0, the default, never does). The key is `ptz.return_home_after`, 0 to 3600 seconds, for all cameras
+or per camera. The move home gives way to anyone else: it never interrupts a person or a follow.
+
+## Who controls the camera
+
+Several things can move a PTZ camera: a person in Live, a rule, autotrack and the move home after
+idle. One of them holds the camera at a time, in this order, first wins:
+
+1. a person in Live;
+2. a rule;
+3. autotrack;
+4. the move home after idle.
+
+Something of the same or a higher rank takes the camera over; a lower one waits. A person's hold
+lasts while they use the controls and a moment after; when a hold ends, the camera is stopped,
+unless someone else has taken it since. Any press of a PTZ control ends a follow. The idle time of
+**Return home after idle** counts from when the last hold ended.
+
+## Cameras that can't say where they point
+
+Some cameras turn by steps but never report where they point, and their own home does not work.
+Bullseye finds this in the camera's self-test. For such a camera it keeps a list of the moves it sent
+itself, and goes home by sending them again backwards, last first: a step by the same amount the
+other way, a continuous turn for as long at the same speed the other way. This is approximate: it
+can never be confirmed that the camera arrived.
+
+**Position unknown.** Some moves can't be undone this way: a move to a preset, a move to a position,
+the camera's own home, a move whose answer could not be read, or a way back that did not finish.
+Moves made outside Bullseye, such as in the camera's own app or by its patrol, are not seen at all.
+After such a move Live shows "Position unknown, zones paused": the camera can't find its way home,
+and its zones stay paused (see [Home and away](#home-and-away)).
+
+**Camera is home.** Turn the camera to its home view first, in its own app if need be, then press
+**Camera is home** in Live. Bullseye sends the camera nothing; it counts the camera as home, its
+zones apply again and the list of moves starts afresh. Autotrack's pause after a follow also counts
+from then.
+
+**Autotrack is experimental on such a camera.** Its autotrack switch carries an **Experimental**
+badge: it follows by steps with no position to read back, and returns only by undoing its moves.
+It follows only when **Autotrack** is switched on in that camera's own settings, never from the
+setting for all cameras. Live shows no **Pick a target** for it otherwise. More in
+[Autotrack](autotrack.md).
 
 ## PTZ controls: switching PTZ off
 
