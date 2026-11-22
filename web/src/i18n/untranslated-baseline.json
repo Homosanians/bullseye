@@ -98,7 +98,7 @@
   "screens/settings/MailServerCard.tsx": 27,
   "screens/settings/ModulesSection.tsx": 22,
   "screens/settings/NetworkSection.tsx": 44,
-  "screens/settings/NotificationsSection.tsx": 29,
+  "screens/settings/NotificationsSection.tsx": 26,
   "screens/settings/PermissionTree.tsx": 2,
   "screens/settings/PtzSettings.tsx": 4,
   "screens/settings/RetentionAutomatic.tsx": 20,

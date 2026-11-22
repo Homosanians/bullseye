@@ -1885,7 +1885,16 @@ export const BUDGET_PATHS = [
 ] as const;
 
 /** The settings of the Notifications page. */
-export const NOTIFICATIONS_PATHS = ['notifications.break_time', 'health.stream_down_after'] as const;
+export const NOTIFICATIONS_PATHS = [
+  'notifications.break_time',
+  'health.stream_down_after',
+  'health.flap_count',
+  'health.flap_window',
+  'health.lost_minutes_per_hour',
+  'health.merge_within',
+  'health.group_count',
+  'health.group_window',
+] as const;
 
 /** The settings of the global layer's rows, by the section that shows them. */
 export const SECTION_PATHS: Readonly<Record<string, readonly string[]>> = {

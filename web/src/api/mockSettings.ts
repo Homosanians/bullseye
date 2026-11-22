@@ -831,7 +831,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['health.flap_count'] ?? null,
     unit: 'count',
     description:
-      "How many times a stream's connection may drop within the flapping window before the stream counts as flapping, 2 to 100.",
+      "How many times a stream's connection may break off within the flapping window before the stream counts as flapping, 2 to 100.",
     check: between(2, 100, true),
   },
   {
