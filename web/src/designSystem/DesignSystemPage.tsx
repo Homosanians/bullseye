@@ -33,6 +33,8 @@ import { Button, useConfirmation } from '../components/Button';
 import { CopyButton } from '../components/CopyButton';
 import { NameChip } from '../components/NameChip';
 import { Callout } from '../components/Callout';
+import { ErrorBlock } from '../components/ErrorBlock';
+import { StatusLine } from '../components/StatusLine';
 import { Card } from '../components/Card';
 import { Checkbox } from '../components/Checkbox';
 import { CheckboxTree } from '../components/CheckboxTree';
@@ -478,6 +480,7 @@ const NAV: readonly { group: string; items: readonly [string, string][] }[] = [
       ['trick-play', 'Drag preview'],
       ['alert-rules', 'Alert rules'],
       ['feedback', 'Feedback'],
+      ['error-messages', 'Error messages'],
       ...MODULE_SPECIMENS.map((specimen): [string, string] => [specimen.id, specimen.title]),
     ],
   },
@@ -833,6 +836,7 @@ export function DesignSystemPage() {
         <TrickPlayPattern />
         <TalkPattern />
         <FeedbackPattern />
+        <ErrorMessagesPattern />
         <ModuleSpecimens />
       </main>
     </div>
@@ -3425,6 +3429,83 @@ function FeedbackPattern() {
         <div className={styles.panel}>
           <EmptyState>No detections today</EmptyState>
         </div>
+      </div>
+    </Block>
+  );
+}
+
+/** The two shapes of an error (patterns/feedback.md, Error), each against the way the owner flagged (2026-11-22). */
+function ErrorMessagesPattern() {
+  return (
+    <Block
+      id="error-messages"
+      title="Error messages"
+      rule="Two shapes, never raw red text. A block error (a form, a dialog, a finder) is an ErrorBlock: a danger icon and one short title in the danger colour, then the reason and the hint as secondary text under the title's words; one hint is a sentence, a list only for two or more steps. A status line (under a timeline, in a player or a bar) is a StatusLine: one muted line with a small warning mark, red only when the person must act. A Callout stays a soft box of one sentence and a link."
+    >
+      <div className={styles.stack}>
+        <DoDont
+          good={{
+            example: (
+              <ErrorBlock
+                title="No camera answered at that address"
+                detail="Nothing answered on port 8080."
+                hints={[
+                  'Check the address and the port, that ONVIF is switched on in the camera, and that this server can reach it.',
+                ]}
+              />
+            ),
+            why: 'one red title; the reason and the hint read as normal text under its words.',
+          }}
+          bad={{
+            example: (
+              <div className={styles.dontError}>
+                <strong>No camera answered at that address</strong>
+                <div>Nothing answered on port 8080.</div>
+                <ul>
+                  <li>
+                    Check the address and the port, that ONVIF is switched on in the camera, and
+                    that this server can reach it.
+                  </li>
+                </ul>
+              </div>
+            ),
+            why: 'two red lines in a row, then a bulleted list of one item, each with its own indent.',
+          }}
+        />
+        <DoDont
+          good={{
+            example: (
+              <ErrorBlock
+                title="Recording cannot start yet"
+                hints={['Main stream: The stream did not connect.']}
+              />
+            ),
+            why: 'a single hint is a sentence.',
+          }}
+          bad={{
+            example: (
+              <div className={styles.dontError}>
+                <strong>Recording cannot start yet</strong>
+                <ul>
+                  <li>Main stream: The stream did not connect.</li>
+                </ul>
+              </div>
+            ),
+            why: 'a one-item bulleted list.',
+          }}
+        />
+        <DoDont
+          good={{
+            example: <StatusLine>The footage could not be loaded. Trying again.</StatusLine>,
+            why: 'under a timeline, a muted line with a small mark: the app is already trying again.',
+          }}
+          bad={{
+            example: (
+              <p className={styles.dontRedLine}>The footage could not be loaded. Trying again.</p>
+            ),
+            why: 'raw red text under a player, for a state nobody has to act on.',
+          }}
+        />
       </div>
     </Block>
   );
