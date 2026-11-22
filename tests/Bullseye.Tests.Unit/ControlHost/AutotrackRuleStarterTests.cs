@@ -945,6 +945,10 @@ public class AutotrackRuleStarterTests
 
         rig.Host.Time.Advance(TimeSpan.FromSeconds(8));
         rig.Starts[2] = rig.Host.Time.GetUtcNow();
+
+        // Seen once: not yet, as for a switch. Seen twice: it takes the follow.
+        await rig.FireAsync(2);
+        Assert.Equal(rig.TrackId(1), rig.Autotrack.State("gate").TrackId);
         await rig.FireAsync(2);
         await rig.UntilAsync(() => rig.Autotrack.State("gate").TrackId == rig.TrackId(2), "the new person took the lost follow");
 

@@ -964,14 +964,22 @@ public sealed class AutotrackController
 
         if (pan == 0 && tilt == 0)
         {
-            return Moving(now) ? Stop(now) : Size(target, aim, now);
+            // A stop goes on a stale sighting too (it never overshoots); a zoom does not: the picture it would size is not the one the camera shows.
+            return Moving(now) ? Stop(now) : stale ? null : Size(target, aim, now);
         }
 
         if (stale)
         {
-            // Taken before the last move or stop reached the camera: the picture it shows is not the one that move leads to, so no move is built on it (a
-            // stop still goes: it never overshoots).
-            return null;
+            // Taken before the last move or stop reached the camera: the picture it shows is not the one that move leads to, so no new move is built on it.
+            // Once the move under way is due to be sent again, it is kept alive as it is while the sighting still asks the same way on each axis (PR 377
+            // review: with 1.7 s of latency it ran out and the camera stood still after every change); else it runs on as it is.
+            if (!Moving(now) || _sent is not { } keep || now - _sentAt < AutotrackFigures.ContinuousTimeout / 2
+                || Math.Sign(pan) != Math.Sign(keep.Pan) || Math.Sign(tilt) != Math.Sign(keep.Tilt))
+            {
+                return null;
+            }
+
+            (pan, tilt) = keep;
         }
 
         if (_sent == (pan, tilt) && Moving(now) && now - _sentAt < AutotrackFigures.ContinuousTimeout / 2)
@@ -1041,8 +1049,9 @@ public sealed class AutotrackController
         }
 
         _learnFrom = null;
-        if (from.Before.TrackId != target.TrackId)
+        if (from.Before.TrackId != target.TrackId || MotionPredictor.OwnScale(from.Before.At, target.At, _own) != 0)
         {
+            // Another track, or a zoom between the two sightings: the boxes are not in the same picture.
             return;
         }
 

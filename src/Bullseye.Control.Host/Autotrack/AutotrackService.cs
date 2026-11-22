@@ -257,10 +257,11 @@ public sealed class AutotrackService : BackgroundService
     /// <param name="y">The same from the top.</param>
     /// <param name="label">The track's detector label, for a person first (<c>autotrack.prefer_people</c>); null never moves a running follow.</param>
     /// <param name="sightings">How many of the track's changes passed the filter; 0 never moves a running follow (<see cref="AutotrackTargets.MaySwitch"/>).</param>
-    /// <param name="trackStart">When the track began: a track new since a lost target was last matched takes its follow (<see cref="AutotrackTargets.MayTakeOverLost"/>).</param>
+    /// <param name="trackStart">When the track began (a frame's time): a track new since a lost target was last seen takes its follow (<see cref="AutotrackTargets.MayTakeOverLost"/>).</param>
+    /// <param name="seen">How many of the track's changes passed the filter, whatever <c>autotrack.prefer_people</c> says, for that take-over.</param>
     public async Task<AutotrackRuleStart> StartRuleAsync(
         string cameraId, string trackId, double x, double y, AutotrackStarter starter, CancellationToken cancellationToken, string? label = null, int sightings = 0,
-        DateTimeOffset? trackStart = null)
+        DateTimeOffset? trackStart = null, int seen = 0)
     {
         ArgumentException.ThrowIfNullOrEmpty(cameraId);
         ArgumentException.ThrowIfNullOrEmpty(trackId);
@@ -281,7 +282,7 @@ public sealed class AutotrackService : BackgroundService
                 DateTimeOffset now = _time.GetUtcNow();
                 if (follow.Starter.ByPerson || running.Finishing || string.Equals(follow.TrackId, trackId, StringComparison.Ordinal)
                     || !(AutotrackTargets.MaySwitch(follow.Label, follow.Session.StartedAt, label, sightings, now)
-                        || AutotrackTargets.MayTakeOverLost(follow.Label, follow.Session.LastMatchedAt, label, trackStart, now)))
+                        || AutotrackTargets.MayTakeOverLost(follow.Label, follow.Session.LastMatchedAt, follow.Session.Target.At, label, trackStart, seen, now)))
                 {
                     return new AutotrackRuleStart(AutotrackRuleOutcome.Running, follow.TrackId);
                 }

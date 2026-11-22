@@ -323,7 +323,7 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
                 : target.Matched.Select(filter => ((string?)filter.Id, AutotrackStarter.Filter(filter.Id, filter.Name)));
             foreach ((string? filterId, AutotrackStarter starter) in starters)
             {
-                AutotrackRuleStart start = await _autotrack.StartRuleAsync(cameraId, trackId, target.X, target.Y, starter, cancellationToken, target.Label, sightings, target.Start).ConfigureAwait(false);
+                AutotrackRuleStart start = await _autotrack.StartRuleAsync(cameraId, trackId, target.X, target.Y, starter, cancellationToken, target.Label, sightings, target.Start, target.Sightings).ConfigureAwait(false);
                 Note(new AutotrackRuleFiring(cameraId, filterId, trackId, start.Outcome, start.FollowedTrackId, _time.GetUtcNow()), target.Words);
                 if (start.Outcome == AutotrackRuleOutcome.NothingThere)
                 {

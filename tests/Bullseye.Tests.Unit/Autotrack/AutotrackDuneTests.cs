@@ -36,11 +36,122 @@ public class AutotrackDuneTests
         Assert.Equal(0.6, Assert.IsType<AutotrackVelocity>(controller.Next(Person(0.5, 0.17, T(0)), T(1.7))).Tilt);
 
         // A sighting taken at 0.7 s, before the tilt reached the camera, its velocity already down: on main, carried by the tilt planned and led by 2.3 s of
-        // that velocity, it read the person far below the middle and sent tilt down 0.6.
-        Assert.Null(controller.Next(Person(0.5, 0.15, T(0.7), vy: 0.13), T(2.4)));
+        // that velocity, it read the person far below the middle and sent tilt down 0.6. Now the tilt up under way is only kept alive as it is.
+        Assert.Equal(new AutotrackVelocity(0, 0.6, AutotrackFigures.ContinuousTimeout), controller.Next(Person(0.5, 0.15, T(0.7), vy: 0.13), T(2.4)));
 
         // Once a sighting taken after the tilt took effect comes, the camera acts on it.
         Assert.NotNull(controller.Next(Person(0.5, 0.75, T(2.4)), T(3.1)));
+    }
+
+    /// <summary>
+    /// A closed loop on one axis: the camera reaches a command the command delay after it is sent, runs a continuous move for its timeout and turns
+    /// <paramref name="turnShare"/> of what its speeds say; frames go out every 0.2 s and reach the controller <paramref name="latency"/> later. The target
+    /// starts at <paramref name="start"/> on the axis (the middle on the other) and moves <paramref name="pace"/> a second in the scene (right or down).
+    /// Returns each command with the time it was sent, the target's place as seen on each sighting, and how long the camera stood still after its first move
+    /// because a move ran out (not because a stop was sent).
+    /// </summary>
+    private static (List<(double At, AutotrackCommand Command)> Commands, List<double> Seen, double Still) Loop(
+        bool tilt, double latency, double turnShare, double start, double pace, double seconds)
+    {
+        var controller = new AutotrackController(Tuning);
+        var commands = new List<(double, AutotrackCommand)>();
+        var seen = new List<double>();
+        var shifts = new List<(double At, double Shift)>();
+        var pending = new List<(double At, double Speed, double Until)>();
+        double shift = 0;
+        double speed = 0;
+        double until = double.MinValue;
+        double still = 0;
+        bool moved = false;
+        bool stopped = false;
+        double nextFrame = latency;
+        const double Step = 0.01;
+        for (int i = 0; i * Step <= seconds; i++)
+        {
+            double t = i * Step;
+            foreach (var command in pending.Where(command => command.At <= t + 1e-9).ToList())
+            {
+                speed = command.Speed;
+                until = command.Until;
+                stopped = command.Speed == 0;
+                pending.Remove(command);
+            }
+
+            if (t >= until - 1e-9)
+            {
+                speed = 0;
+            }
+
+            moved |= speed != 0;
+            still += moved && speed == 0 && !stopped ? Step : 0;
+            shifts.Add((t, shift));
+            if (t >= nextFrame - 1e-9)
+            {
+                // The frame was taken the latency ago: what stands still in the scene moved against the camera's turn up to then (down for a tilt up, left
+                // for a pan right).
+                double taken = t - latency;
+                double at = start + (pace * taken) + ((tilt ? 1 : -1) * shifts.Last(entry => entry.At <= taken + 1e-9).Shift);
+                seen.Add(at);
+                TargetSighting sighting = tilt ? Person(0.5, at, T(taken), vy: pace) : Person(at, 0.5, T(taken)) with { Vx = pace };
+                AutotrackCommand? sent = controller.Next(sighting, T(t));
+                double reaches = t + Tuning.CommandDelay.TotalSeconds;
+                switch (sent)
+                {
+                    case AutotrackVelocity velocity:
+                        double v = tilt ? velocity.Tilt : velocity.Pan;
+                        double planned = v == 0 ? 0 : Measured.MinBy(s => Math.Abs(s.Velocity - Math.Abs(v))).ImageSpeed;
+                        pending.Add((reaches, Math.Sign(v) * planned * turnShare, reaches + velocity.Timeout.TotalSeconds));
+                        commands.Add((t, sent));
+                        break;
+                    case AutotrackStop:
+                        pending.Add((reaches, 0, reaches));
+                        commands.Add((t, sent));
+                        break;
+                }
+
+                nextFrame += 0.2;
+            }
+
+            shift += speed * Step;
+        }
+
+        return (commands, seen, still);
+    }
+
+    [Fact]
+    public void With_a_long_pipeline_a_walker_is_followed_without_the_move_running_out_between_sightings()
+    {
+        // PR 377 review: 1.7 s from a frame to the controller. The gate kept every sighting from the keep-alive, so each move ran out a second after it took
+        // effect and the camera stood still until a fresh sighting came.
+        var run = Loop(tilt: false, latency: 1.7, turnShare: 1, start: 0.8, pace: 0.15, seconds: 12);
+
+        Assert.True(run.Still < 0.3, $"a move ran out and the camera stood still {run.Still:F1} s");
+    }
+
+    [Fact]
+    public void The_logged_tilt_replayed_step_by_step_does_not_swing()
+    {
+        // Dune 01:30, step by step: the person standing at the top, 1.7 s from a frame to the controller, and a camera that turns a quarter more than
+        // its speeds say. On main the tilt up overshot and a tilt down, built on a sighting from before it, swung the camera back.
+        var run = Loop(tilt: true, latency: 1.7, turnShare: 1.25, start: 0.17, pace: 0, seconds: 10);
+
+        List<double> tilts = [.. run.Commands.Select(c => c.Command).OfType<AutotrackVelocity>().Select(v => v.Tilt).Where(v => v != 0)];
+        Assert.True(tilts.Count > 0, "no tilt was sent");
+        Assert.All(tilts, v => Assert.True(v > 0, $"tilt {v} after tilting up: the camera swung back"));
+        Assert.True(Math.Abs(run.Seen[^1] - 0.5) <= AutotrackFigures.DeadZone, $"the person ended at {run.Seen[^1]:F3}");
+    }
+
+    [Fact]
+    public void A_stale_sighting_inside_the_dead_zone_zooms_nothing()
+    {
+        // PR 377 review: a move ran out, and a sighting from before it took effect, inside the dead zone once carried by the move, reached the zoom.
+        var controller = new AutotrackController(Tuning with { Zoom = true });
+        controller.ReadZoom(0.3, settled: false);
+        var small = new TargetSighting(33, DetectorLabels.Person, new PictureBox(0.78, 0.45, 0.04, 0.1), 0, 0, T(0));
+        Assert.IsType<AutotrackVelocity>(controller.Next(small, T(0)));
+
+        // Taken at 0.5 s (the pan took effect at 0.6 s), handled at 1.7 s with the pan over: carried by the pan it reads inside.
+        Assert.Null(controller.Next(small with { Box = small.Box with { Left = 0.81 }, At = T(0.5) }, T(1.7)));
     }
 
     [Theory]
@@ -110,27 +221,41 @@ public class AutotrackDuneTests
     {
         // Track 33 unseen from 0 s; track 34, a new confirmed person, at about 8 s, 0.27 from the lost path: on main it was skipped for track 33 until
         // lost_after (10 s) ran out, and by then it had left.
-        Assert.True(AutotrackTargets.MayTakeOverLost(DetectorLabels.Person, T(0), DetectorLabels.Person, T(7.5), T(8)));
+        Assert.True(AutotrackTargets.MayTakeOverLost(DetectorLabels.Person, T(0), T(0), DetectorLabels.Person, T(7.5), 2, T(8)));
+    }
+
+    [Fact]
+    public void A_new_person_takes_a_lost_follow_only_once_seen_as_often_as_a_switch_asks()
+    {
+        Assert.False(AutotrackTargets.MayTakeOverLost(DetectorLabels.Person, T(0), T(0), DetectorLabels.Person, T(7.5), 1, T(8)));
+    }
+
+    [Fact]
+    public void New_is_against_the_targets_last_frame_not_the_hosts_clock()
+    {
+        // The last matched frame was taken at 0.5 s and handled at 2 s; a track begun in a frame at 1 s is new, though it began before the handling.
+        Assert.True(AutotrackTargets.MayTakeOverLost(DetectorLabels.Person, T(2), T(0.5), DetectorLabels.Person, T(1), 2, T(8)));
+        Assert.False(AutotrackTargets.MayTakeOverLost(DetectorLabels.Person, T(2), T(1.5), DetectorLabels.Person, T(1), 2, T(8)));
     }
 
     [Fact]
     public void A_target_not_yet_lost_keeps_its_follow()
     {
-        Assert.False(AutotrackTargets.MayTakeOverLost(DetectorLabels.Person, T(7.5), DetectorLabels.Person, T(7.6), T(8)));
+        Assert.False(AutotrackTargets.MayTakeOverLost(DetectorLabels.Person, T(7.5), T(7.5), DetectorLabels.Person, T(7.6), 2, T(8)));
     }
 
     [Fact]
     public void A_vehicle_never_takes_a_lost_persons_follow_but_a_person_takes_a_lost_vehicles()
     {
-        Assert.False(AutotrackTargets.MayTakeOverLost(DetectorLabels.Person, T(0), DetectorLabels.Vehicle, T(7.5), T(8)));
-        Assert.True(AutotrackTargets.MayTakeOverLost(DetectorLabels.Vehicle, T(0), DetectorLabels.Person, T(7.5), T(8)));
+        Assert.False(AutotrackTargets.MayTakeOverLost(DetectorLabels.Person, T(0), T(0), DetectorLabels.Vehicle, T(7.5), 2, T(8)));
+        Assert.True(AutotrackTargets.MayTakeOverLost(DetectorLabels.Vehicle, T(0), T(0), DetectorLabels.Person, T(7.5), 2, T(8)));
     }
 
     [Fact]
     public void A_track_that_was_there_before_the_loss_does_not_take_the_follow()
     {
         // The known retake bug (a standing person near the lost path holding the follow) is not widened: a takeover needs a track new since the loss.
-        Assert.False(AutotrackTargets.MayTakeOverLost(DetectorLabels.Person, T(2), DetectorLabels.Person, T(0), T(8)));
-        Assert.False(AutotrackTargets.MayTakeOverLost(DetectorLabels.Person, T(2), DetectorLabels.Person, null, T(8)));
+        Assert.False(AutotrackTargets.MayTakeOverLost(DetectorLabels.Person, T(2), T(2), DetectorLabels.Person, T(0), 2, T(8)));
+        Assert.False(AutotrackTargets.MayTakeOverLost(DetectorLabels.Person, T(2), T(2), DetectorLabels.Person, null, 2, T(8)));
     }
 }
