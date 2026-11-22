@@ -4,6 +4,7 @@ using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Events;
+using Bullseye.Control.Host.Health;
 using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Store;
 using Bullseye.Security;
@@ -40,7 +41,7 @@ public sealed class SystemEventWatchTests
         await rig.PassAsync();
 
         BoxEvent offline = Assert.Single(rig.Open());
-        Assert.Equal((EventSources.System, SystemEventKinds.CameraOffline, "gate", EventSeverity.Warning), (offline.Source, offline.Kind, offline.CameraId, offline.Severity));
+        Assert.Equal((EventSources.System, SystemEventKinds.CameraOffline, "gate", EventSeverity.Error), (offline.Source, offline.Kind, offline.CameraId, offline.Severity));
         Assert.Equal(lastSeen, offline.StartUtc);
         Assert.Equal("Gate stopped sending video.", offline.Message);
         Assert.Null(offline.EndUtc);
@@ -69,7 +70,7 @@ public sealed class SystemEventWatchTests
     }
 
     [Fact]
-    public async Task A_camera_that_comes_back_ends_its_offline_event()
+    public async Task A_camera_that_comes_back_ends_its_offline_event_where_it_came_back_once_it_stays_back()
     {
         using var rig = new Rig();
         rig.AddCamera("gate", "Gate");
@@ -83,10 +84,15 @@ public sealed class SystemEventWatchTests
         rig.Advance(TimeSpan.FromSeconds(20));
         rig.Receiving("gate");
         await rig.PassAsync();
+        DateTimeOffset back = rig.Now;
+
+        // Still open while it may come back within health.merge_within (5 min), then ended where it came back.
+        Assert.Single(rig.Open());
+        await rig.ForAsync(TimeSpan.FromMinutes(5));
 
         Assert.Empty(rig.Open());
         BoxEvent ended = Assert.Single(rig.Logs.Events.List(new EventQuery(null, null, null, null, null, null, 100)));
-        Assert.Equal(rig.Now, ended.EndUtc);
+        Assert.Equal(back, ended.EndUtc);
     }
 
     [Fact]
@@ -347,6 +353,8 @@ public sealed class SystemEventWatchTests
         Assert.Single(restarted.Open());
         restarted.Receiving("gate");
         await restarted.PassAsync();
+        await restarted.PassAsync();
+        await restarted.ForAsync(TimeSpan.FromMinutes(5));
 
         Assert.Empty(restarted.Open());
         Assert.NotNull(Assert.Single(restarted.Logs.Events.List(new EventQuery(null, null, null, null, null, null, 100))).EndUtc);
@@ -447,7 +455,7 @@ public sealed class SystemEventWatchTests
             Settings = new SettingsStore(_control, Logs.Time, _meter);
             Media = new FakeMediaCore();
             Link = new MediaLink(Media, _control, Cameras, Settings, Logs.Time, Logs.Loggers, _meter);
-            Watch = new SystemEventWatch(Link, Cameras, Settings, Logs.Open, new OutageRecorder(Link, Logs.Events, Logs.Open, Logs.Time, Logs.Loggers), Logs.Time, Logs.Loggers);
+            Watch = new SystemEventWatch(Link, Cameras, Settings, Logs.Open, new OutageRecorder(Link, Logs.Events, Logs.Open, Logs.Time, Logs.Loggers), new CameraHealthPass(new StreamFactsTracker(Logs.Time), Logs.Open, Logs.Time, Logs.Loggers), Logs.Time, Logs.Loggers);
             Started = Logs.Time.GetUtcNow();
         }
 
@@ -463,7 +471,7 @@ public sealed class SystemEventWatchTests
             Link = before.Link;
             var reopened = new OpenEvents(Logs.Events, Logs.Bus, Logs.Time, Logs.Loggers);
             Reopened = reopened;
-            Watch = new SystemEventWatch(Link, Cameras, Settings, reopened, new OutageRecorder(Link, Logs.Events, reopened, Logs.Time, Logs.Loggers), Logs.Time, Logs.Loggers);
+            Watch = new SystemEventWatch(Link, Cameras, Settings, reopened, new OutageRecorder(Link, Logs.Events, reopened, Logs.Time, Logs.Loggers), new CameraHealthPass(new StreamFactsTracker(Logs.Time), reopened, Logs.Time, Logs.Loggers), Logs.Time, Logs.Loggers);
             Started = Logs.Time.GetUtcNow();
         }
 
@@ -495,9 +503,13 @@ public sealed class SystemEventWatchTests
                 new CameraRecord(id, name, "CameraSim", "H264 Dual", "192.0.2.10", null, null, null, Now),
                 new CameraSecret(string.Empty, string.Empty, new Uri($"rtsp://192.0.2.10/{id}"), null));
 
-        /// <summary>The streams the media core says are receiving: exactly these cameras', and the rest are connecting.</summary>
+        /// <summary>
+        /// The streams the media core says are receiving: exactly these cameras', and the rest are connecting. A receiving stream has
+        /// frames arriving: its counter rises before every pass, and the others' stay as they were.
+        /// </summary>
         public void Receiving(params string[] receiving)
         {
+            Dictionary<string, long> frames = Media.Status.Streams.ToDictionary(stream => stream.CameraId, stream => stream.FramesReceived, StringComparer.Ordinal);
             Media.Status.Streams.Clear();
             foreach (CameraRecord camera in Cameras.List())
             {
@@ -506,14 +518,30 @@ public sealed class SystemEventWatchTests
                     CameraId = camera.Id,
                     Role = Wire.StreamRole.Main,
                     State = receiving.Contains(camera.Id) ? Wire.StreamStatusState.Receiving : Wire.StreamStatusState.Connecting,
+                    FramesReceived = frames.GetValueOrDefault(camera.Id, 100),
                 });
             }
         }
 
         public void Advance(TimeSpan by) => Logs.Time.Advance(by);
 
+        /// <summary>A pass every 5 s for <paramref name="span"/>.</summary>
+        public async Task ForAsync(TimeSpan span)
+        {
+            for (TimeSpan spent = TimeSpan.Zero; spent < span; spent += MediaLink.Interval)
+            {
+                Advance(MediaLink.Interval);
+                await PassAsync();
+            }
+        }
+
         public async Task PassAsync()
         {
+            foreach (Wire.StreamStatus stream in Media.Status.Streams.Where(stream => stream.State == Wire.StreamStatusState.Receiving))
+            {
+                stream.FramesReceived += 125;
+            }
+
             await Link.SyncOnceAsync(CancellationToken.None);
             Watch.Pass();
         }

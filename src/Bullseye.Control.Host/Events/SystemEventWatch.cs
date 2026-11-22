@@ -1,6 +1,7 @@
 using System.Collections.Frozen;
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Host.Api;
+using Bullseye.Control.Host.Health;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Store;
@@ -15,12 +16,12 @@ namespace Bullseye.Control.Host.Events;
 /// <item><b>The recorder.</b> Once the media core has not answered for <see cref="RecorderGrace"/>, one
 /// <c>recorder_unreachable</c> event is open. While the media core does not answer at all, no camera is judged: what
 /// it last said is old, and every camera would look the same. When it answers again, every camera gets a fresh
-/// delay, so an outage of the recorder is one event and never one per camera.</item>
-/// <item><b>A camera</b> is seen when any of its streams receives. Not seen for its own offline delay
-/// (<c>health.stream_down_after</c>, global with a per-camera override, read at every pass), it has one
-/// <c>camera_offline</c> event, dated when it was last seen; seen again, the event ends. The delay is
-/// the camera's own: nothing is shared between cameras. A camera that is deleted has its event ended.
-/// At start every camera counts as seen now, and an offline event left open by a restart ends when the camera is seen.</item>
+/// delay (<see cref="CameraHealthPass.Restart"/>), so an outage of the recorder is one event and never one per camera.</item>
+/// <item><b>Cameras</b> are judged by <see cref="CameraHealthPass"/>: each stream's frames and session ends, the down rule
+/// (<c>health.stream_down_after</c>, global with a per-camera override, read at every pass), and at most one open problem a
+/// camera (<c>camera_offline</c> when every stream is down), merged within <c>health.merge_within</c>. A camera that is deleted
+/// has its problems ended without a word. At start every stream gets a fresh delay, and a problem left open by a restart is
+/// cleared only by a frame that really arrives.</item>
 /// <item><b>Storage.</b> Each of the media core's storage alerts is one <c>storage_problem</c> event, kept as long as the alert is.</item>
 /// <item><b>Outages.</b> Each outage of the recorder the media core reports becomes one finished <c>bullseye_offline</c> event (<see cref="OutageRecorder"/>),
 /// before the <c>recorder_unreachable</c> event is ended, so that one the outage covers ends where the outage did.</item>
@@ -44,18 +45,16 @@ public sealed class SystemEventWatch : BackgroundService
         AlertKinds.IndexIncomplete);
 
     private const string RecorderKey = "recorder";
-    private const string CameraKey = "camera";
 
     private readonly MediaLink _link;
     private readonly CameraStore _cameras;
     private readonly SettingsStore _settings;
     private readonly OpenEvents _events;
     private readonly OutageRecorder _outages;
+    private readonly CameraHealthPass _health;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly Lock _gate = new();
-    private readonly Dictionary<string, DateTimeOffset> _lastSeen = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _announced = new(StringComparer.Ordinal);
     private DateTimeOffset? _unreachableFrom;
     private bool _wasUnreachable;
 
@@ -68,13 +67,14 @@ public sealed class SystemEventWatch : BackgroundService
     /// <summary>True once the media core has answered since this process started.</summary>
     private bool _answered;
 
-    public SystemEventWatch(MediaLink link, CameraStore cameras, SettingsStore settings, OpenEvents events, OutageRecorder outages, TimeProvider time, ILoggerFactory loggers)
+    public SystemEventWatch(MediaLink link, CameraStore cameras, SettingsStore settings, OpenEvents events, OutageRecorder outages, CameraHealthPass health, TimeProvider time, ILoggerFactory loggers)
     {
         ArgumentNullException.ThrowIfNull(link);
         ArgumentNullException.ThrowIfNull(cameras);
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(events);
         ArgumentNullException.ThrowIfNull(outages);
+        ArgumentNullException.ThrowIfNull(health);
         ArgumentNullException.ThrowIfNull(time);
         ArgumentNullException.ThrowIfNull(loggers);
         _link = link;
@@ -82,6 +82,7 @@ public sealed class SystemEventWatch : BackgroundService
         _settings = settings;
         _events = events;
         _outages = outages;
+        _health = health;
         _time = time;
         _logger = loggers.CreateLogger(ControlLog.HostCategory);
         _started = time.GetTimestamp();
@@ -200,69 +201,23 @@ public sealed class SystemEventWatch : BackgroundService
         HashSet<string> ids = [.. cameras.Select(camera => camera.Id)];
         if (_wasUnreachable)
         {
-            // The outage was the recorder's, not the cameras': each one starts its delay again.
-            foreach (string id in _lastSeen.Keys.ToList())
-            {
-                _lastSeen[id] = now;
-            }
-
+            // The outage was the recorder's, not the cameras': each stream starts its delay again, and nothing open clears on the wait alone.
+            _health.Restart();
             _wasUnreachable = false;
         }
 
+        // No status yet: nothing is known of the streams, so no camera is judged (and none is taken for missing).
         Wire.StatusReply? status = snapshot.Status;
-        HashSet<string> receiving = status is null
-            ? []
-            : [.. status.Streams.Where(stream => stream.State == Wire.StreamStatusState.Receiving).Select(stream => stream.CameraId)];
-        foreach (CameraRecord camera in cameras)
+        if (status is not null)
         {
-            // A camera first met (the start, or one just added) counts as seen now.
-            _lastSeen.TryAdd(camera.Id, now);
-            if (receiving.Contains(camera.Id))
-            {
-                _lastSeen[camera.Id] = now;
-                if (_events.Close(EventSources.System, SystemEventKinds.CameraOffline, camera.Id, CameraKey) is not null)
-                {
-                    _announced.Remove(camera.Id);
-                    ControlLog.CameraCameBack(_logger, camera.Id);
-                }
-
-                continue;
-            }
-
-            DateTimeOffset seen = _lastSeen[camera.Id];
-            TimeSpan delay = stored.Resolve(camera.Id).Settings.StreamDownAfter;
-            if (now - seen >= delay)
-            {
-                _events.Ensure(EventSources.System, SystemEventKinds.CameraOffline, camera.Id, CameraKey, EventSeverity.Warning, $"{camera.Name} stopped sending video.", startUtc: seen);
-                if (_announced.Add(camera.Id))
-                {
-                    ControlLog.CameraWentOffline(_logger, camera.Id, (int)(now - seen).TotalSeconds);
-                }
-            }
+            _health.Run(now, status, cameras, stored);
         }
 
-        EndEventsOfDeletedCameras(ids);
+        // Also a problem a restart left open for a camera that was deleted meanwhile.
+        _health.EndDeleted(ids);
         if (status is not null)
         {
             Storage(status);
-        }
-    }
-
-    private void EndEventsOfDeletedCameras(HashSet<string> ids)
-    {
-        foreach (string id in _lastSeen.Keys.Where(id => !ids.Contains(id)).ToList())
-        {
-            _lastSeen.Remove(id);
-            _announced.Remove(id);
-        }
-
-        // Also an event a restart left open for a camera that was deleted meanwhile, which never was in _lastSeen.
-        foreach ((string key, BoxEvent open) in _events.OpenOf(EventSources.System, SystemEventKinds.CameraOffline))
-        {
-            if (open.CameraId is null || !ids.Contains(open.CameraId))
-            {
-                _events.Close(EventSources.System, SystemEventKinds.CameraOffline, open.CameraId, key);
-            }
         }
     }
 

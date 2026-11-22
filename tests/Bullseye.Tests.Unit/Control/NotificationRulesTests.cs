@@ -41,6 +41,25 @@ public sealed class NotificationRulesTests
 
     private static BoxEvent CameraEvent(string source, string kind, string? camera = "gate") => Event(kind, camera) with { Source = source, Severity = EventSeverity.Info };
 
+    [Fact]
+    public void An_offline_camera_set_to_record_nothing_or_deleted_is_not_told_as_back()
+    {
+        BoxEvent offline = Event(SystemEventKinds.CameraOffline, "gate") with { EndUtc = Start.AddMinutes(9) };
+        BoxEvent quiet = offline with { Data = new Dictionary<string, string>(offline.Data) { [HealthData.EndedBecause] = HealthData.NotExpected } };
+
+        Assert.Equal(NotificationTriggers.CameraOnline, NotificationRules.TriggerOf(new EventChange(offline, EventPhase.Ended)));
+        Assert.Null(NotificationRules.TriggerOf(new EventChange(quiet, EventPhase.Ended)));
+    }
+
+    [Fact]
+    public void The_new_health_kinds_tell_no_one_yet()
+    {
+        foreach (string kind in new[] { SystemEventKinds.CameraStreamDown, SystemEventKinds.CameraStreamFlapping, SystemEventKinds.RecordingDegraded })
+        {
+            Assert.Null(NotificationRules.TriggerOf(new EventChange(Event(kind, "gate"), EventPhase.Started)));
+        }
+    }
+
     private static readonly string[] CameraEventPushDefaults =
     [
         "onvif_profile_t.tamper",

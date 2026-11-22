@@ -22,6 +22,71 @@ public static class SystemEventKinds
 
     /// <summary>The recorder was not running: one finished event per outage the media core reports (<see cref="OutageData"/>).</summary>
     public const string BullseyeOffline = "bullseye_offline";
+
+    /// <summary>One of a camera's streams sends no video: an error when nothing of the camera is recorded any more, a warning for a stream that is not recorded.</summary>
+    public const string CameraStreamDown = "camera_stream_down";
+
+    /// <summary>One of a camera's streams keeps dropping its connection, though each session got some video.</summary>
+    public const string CameraStreamFlapping = "camera_stream_flapping";
+
+    /// <summary>The main stream is down or flapping while the sub stream carries the recording: low quality only.</summary>
+    public const string RecordingDegraded = "recording_degraded";
+
+    /// <summary>More of the expected recording is missing within a rolling hour than <c>health.lost_minutes_per_hour</c>.</summary>
+    public const string RecordingGaps = "recording_gaps";
+
+    /// <summary>Several cameras lost their streams at once: the network between the box and the cameras is the likely cause.</summary>
+    public const string CamerasDownTogether = "cameras_down_together";
+
+    /// <summary>The kinds of camera and recording health, kept as system events with <see cref="HealthData"/>.</summary>
+    public static IReadOnlyList<string> Health { get; } =
+        [CameraOffline, CameraStreamDown, CameraStreamFlapping, RecordingDegraded, RecordingGaps, CamerasDownTogether];
+}
+
+/// <summary>The names in <see cref="BoxEvent.Data"/> of a health event (<see cref="SystemEventKinds.Health"/>).</summary>
+public static class HealthData
+{
+    /// <summary>How many episodes the event stands for: one when it opens, one more each time it comes back within <c>health.merge_within</c>.</summary>
+    public const string Count = "count";
+
+    /// <summary>Seconds the recorded stream had no video while the problem was open.</summary>
+    public const string LostSeconds = "lost_seconds";
+
+    /// <summary>When the problem last cleared, in unix milliseconds; empty while it holds. The event ends there once it stays clear for <c>health.merge_within</c>.</summary>
+    public const string ClearedAt = "cleared_at";
+
+    /// <summary>"true" once the problem was told, or <see cref="Before"/> for an event older than the health rules, which is never told again.</summary>
+    public const string Told = "told";
+
+    /// <summary>The stream it is about: <c>main</c> or <c>sub</c>.</summary>
+    public const string Role = "role";
+
+    /// <summary>The <c>cameras_down_together</c> event a camera's problem folded into.</summary>
+    public const string Group = "group";
+
+    /// <summary>The cameras of a <c>cameras_down_together</c> event.</summary>
+    public const string Members = "cameras";
+
+    /// <summary>What each camera of a group lost.</summary>
+    public const string MemberLost = "member_lost";
+
+    /// <summary>Why the event ended without recovering: <see cref="NotExpected"/> or <see cref="Superseded"/>.</summary>
+    public const string EndedBecause = "ended_because";
+
+    /// <summary>The camera was set to record nothing, or deleted: nothing was expected of it any more.</summary>
+    public const string NotExpected = "not_expected";
+
+    /// <summary>A wider problem of the same camera took its place.</summary>
+    public const string Superseded = "superseded";
+
+    /// <summary>Who dismissed a warning.</summary>
+    public const string DismissedBy = "dismissed_by";
+
+    /// <summary>When a warning was dismissed.</summary>
+    public const string DismissedAt = "dismissed_at";
+
+    /// <summary>The value of <see cref="Told"/> for an event opened before the health rules.</summary>
+    public const string Before = "before";
 }
 
 /// <summary>The names in <see cref="BoxEvent.Data"/> of a <see cref="SystemEventKinds.BullseyeOffline"/> event.</summary>

@@ -1225,12 +1225,20 @@ public static class ControlApp
             services.GetRequiredService<OpenEvents>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>()));
+        // Recording health: per-stream facts from the media link's status, and each camera's one problem as a system event.
+        builder.Services.AddSingleton(services => new Bullseye.Control.Host.Health.StreamFactsTracker(services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new Bullseye.Control.Host.Health.CameraHealthPass(
+            services.GetRequiredService<Bullseye.Control.Host.Health.StreamFactsTracker>(),
+            services.GetRequiredService<OpenEvents>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
         builder.Services.AddSingleton(services => new SystemEventWatch(
             services.GetRequiredService<MediaLink>(),
             services.GetRequiredService<CameraStore>(),
             services.GetRequiredService<SettingsStore>(),
             services.GetRequiredService<OpenEvents>(),
             services.GetRequiredService<OutageRecorder>(),
+            services.GetRequiredService<Bullseye.Control.Host.Health.CameraHealthPass>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>()));
         // The UI text catalogs: the shipped layer only; a language pack or an admin override is one more ICatalogLayer.

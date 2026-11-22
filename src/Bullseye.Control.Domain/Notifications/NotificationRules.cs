@@ -232,7 +232,8 @@ public static class NotificationRules
         return (e.Kind, change.Phase) switch
         {
             (SystemEventKinds.CameraOffline, EventPhase.Started) when e.CameraId is not null => NotificationTriggers.CameraOffline,
-            (SystemEventKinds.CameraOffline, EventPhase.Ended) when e.CameraId is not null => NotificationTriggers.CameraOnline,
+            // A camera set to record nothing, or deleted, is not back: its offline event ends without a word.
+            (SystemEventKinds.CameraOffline, EventPhase.Ended) when e.CameraId is not null && !e.Data.ContainsKey(HealthData.EndedBecause) => NotificationTriggers.CameraOnline,
             (SystemEventKinds.RecorderUnreachable, EventPhase.Started) when e.Data.GetValueOrDefault(OutageData.Quiet) != "true" => NotificationTriggers.RecorderUnreachable,
             (SystemEventKinds.StorageProblem, EventPhase.Started) => NotificationTriggers.StorageProblem,
             // Only an outage nobody planned is told: a stop or an update is recorded in Events, never pushed.
