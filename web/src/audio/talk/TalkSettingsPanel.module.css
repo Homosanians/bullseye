@@ -8,16 +8,11 @@
   min-width: 0;
 }
 
-.note,
-.problem {
+.note {
   margin: 0;
   font-size: var(--font-size-sm);
   line-height: var(--line-height-sm);
   color: var(--color-text-secondary);
-}
-
-.problem {
-  color: var(--color-status-danger);
 }
 
 /* Two rows on one grid, so both labels take the width of the longer and the bars line up. */

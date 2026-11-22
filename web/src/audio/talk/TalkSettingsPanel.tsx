@@ -6,6 +6,7 @@ import { SettingRow, SettingSubheading } from '../../components/SettingRow';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { Select } from '../../components/Select';
 import { Slider } from '../../components/Slider';
+import { ErrorBlock } from '../../components/ErrorBlock';
 import { Switch } from '../../components/Switch';
 import {
   MicError,
@@ -436,7 +437,7 @@ export function TalkSettingsPanel({
     </>
   );
   const aiStatus = testing && denoise !== null && (
-    <p className={denoise === 'failed' ? styles.problem : styles.note} role="status">
+    <p className={styles.note} role="status">
       {denoise === 'loading'
         ? AI_LOADING
         : denoise === 'failed'
@@ -546,11 +547,7 @@ export function TalkSettingsPanel({
   const meterView = <VoiceMeter meter={meter} voice={voice} />;
   const actions = (
     <>
-      {problem !== null && (
-        <p className={styles.problem} role="status">
-          {problem}
-        </p>
-      )}
+      {problem !== null && <ErrorBlock title={problem} />}
       <div className={styles.actions}>
         {testing ? (
           <Button variant="secondary" onClick={stopTest}>
