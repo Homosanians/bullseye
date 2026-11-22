@@ -60,13 +60,46 @@ public static class PtzCommandKinds
 /// A continuous move carries the camera's own timeout, so that a held joystick reads as one move. A stop ends one, so it is reported only once the camera took it:
 /// a stop that fails leaves the camera moving until its own timeout, and the AI host must not hear "stopped" before that.
 /// </summary>
-internal sealed class ReportingPtz(IPtz inner, Action<PtzCommandKind, TimeSpan?> report, Action? beforeMove = null) : IPtz
+internal sealed class ReportingPtz(IPtz inner, Action<PtzCommandKind, TimeSpan?> report, Action? beforeMove = null, PtzMoveLedger? ledger = null, Func<DateTimeOffset>? now = null) : IPtz
 {
     /// <summary>Reports a move after the gate (a camera with a privacy mask does not turn: it throws) has let it through.</summary>
     private void Moving(TimeSpan? holds)
     {
         beforeMove?.Invoke();
         report(PtzCommandKind.Move, holds);
+    }
+
+    private DateTimeOffset Now => now?.Invoke() ?? DateTimeOffset.UtcNow;
+
+    /// <summary>
+    /// Sends a move and notes it in the camera's ledger once the camera took it (<see cref="PtzMoveLedger"/>). A send that fails or is given up on may have
+    /// moved the camera all the same: its position is unknown from there.
+    /// </summary>
+    private async Task Sent(Func<Task> send, Action<DateTimeOffset>? taken, string? breaks = null)
+    {
+        try
+        {
+            await send().ConfigureAwait(false);
+        }
+        catch (Exception) when (ledger is not null)
+        {
+            ledger.Break("a move the camera may or may not have taken");
+            throw;
+        }
+
+        if (ledger is null)
+        {
+            return;
+        }
+
+        if (breaks is not null)
+        {
+            ledger.Break(breaks);
+        }
+        else
+        {
+            taken?.Invoke(Now);
+        }
     }
 
     public PtzNode Node => inner.Node;
@@ -77,30 +110,34 @@ internal sealed class ReportingPtz(IPtz inner, Action<PtzCommandKind, TimeSpan?>
         {
             // A stop: reported once the camera took it.
             await inner.ContinuousMoveAsync(pan, tilt, zoom, timeout, cancellationToken).ConfigureAwait(false);
+            ledger?.Stopped(Now);
             report(PtzCommandKind.Stop, null);
             return;
         }
 
-        Moving(PtzMessages.CameraTimeout(timeout));
-        await inner.ContinuousMoveAsync(pan, tilt, zoom, timeout, cancellationToken).ConfigureAwait(false);
+        TimeSpan holds = PtzMessages.CameraTimeout(timeout);
+        Moving(holds);
+        await Sent(() => inner.ContinuousMoveAsync(pan, tilt, zoom, timeout, cancellationToken), at => ledger!.Continuous(at, pan, tilt, zoom, holds)).ConfigureAwait(false);
     }
 
     public async Task StopAsync(bool panTilt, bool zoom, CancellationToken cancellationToken)
     {
+        // A stop that fails leaves a continuous move to the camera's own timeout, which the ledger already counts with.
         await inner.StopAsync(panTilt, zoom, cancellationToken).ConfigureAwait(false);
+        ledger?.Stopped(Now);
         report(PtzCommandKind.Stop, null);
     }
 
     public Task RelativeMoveAsync(PtzRelativeMove move, CancellationToken cancellationToken)
     {
         Moving(null);
-        return inner.RelativeMoveAsync(move, cancellationToken);
+        return Sent(() => inner.RelativeMoveAsync(move, cancellationToken), at => ledger!.Relative(at, move.Pan, move.Tilt, move.Zoom, move.Fov));
     }
 
     public Task AbsoluteMoveAsync(PtzPosition position, CancellationToken cancellationToken)
     {
         Moving(null);
-        return inner.AbsoluteMoveAsync(position, cancellationToken);
+        return Sent(() => inner.AbsoluteMoveAsync(position, cancellationToken), null, "a move to a position");
     }
 
     public Task<PtzStatus> GetStatusAsync(CancellationToken cancellationToken) => inner.GetStatusAsync(cancellationToken);
@@ -110,7 +147,7 @@ internal sealed class ReportingPtz(IPtz inner, Action<PtzCommandKind, TimeSpan?>
     public Task GotoPresetAsync(string token, CancellationToken cancellationToken)
     {
         Moving(null);
-        return inner.GotoPresetAsync(token, cancellationToken);
+        return Sent(() => inner.GotoPresetAsync(token, cancellationToken), null, "a move to a preset");
     }
 
     public Task<string?> SetPresetAsync(string? name, string? token, CancellationToken cancellationToken) => inner.SetPresetAsync(name, token, cancellationToken);
@@ -120,7 +157,9 @@ internal sealed class ReportingPtz(IPtz inner, Action<PtzCommandKind, TimeSpan?>
     public Task GotoHomeAsync(CancellationToken cancellationToken)
     {
         Moving(null);
-        return inner.GotoHomeAsync(cancellationToken);
+
+        // Where the camera's own home works, the go-home that follows resets the ledger; elsewhere it leads nowhere known.
+        return Sent(() => inner.GotoHomeAsync(cancellationToken), null, "the camera's own home");
     }
 
     public Task SetHomeAsync(CancellationToken cancellationToken) => inner.SetHomeAsync(cancellationToken);
