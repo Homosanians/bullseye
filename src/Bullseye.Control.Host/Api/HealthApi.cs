@@ -203,7 +203,7 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
 
             if (clock is { State: ClockState.Drifting, Offset: { } offset })
             {
-                alerts.Add((AlertKinds.CameraClockDrift, false, $"The clock of {camera.Name} is {TimeApi.Describe(offset)} the server's. Set the camera's clock from its panel.", camera.Id, null));
+                alerts.Add((AlertKinds.CameraClockDrift, false, Time.ClockWords.DriftAlert(camera.Name, offset, clock.MeasuredAt), camera.Id, null));
             }
             else if (clock.State == ClockState.Refused)
             {

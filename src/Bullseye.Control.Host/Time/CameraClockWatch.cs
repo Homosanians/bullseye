@@ -43,6 +43,12 @@ public static class ClockProblems
     public const string NoOnvif = "This camera was added by its stream addresses, so the server cannot reach its clock.";
     public const string LoginClosed = "The server cannot open this camera's login.";
     public const string SetRestartsCamera = "The camera restarts when the server sets its time, so the server stopped setting it. Sync now tries once more.";
+
+    /// <summary>
+    /// What to do about a camera whose clock resets, said when its clock is not set or a Sync now fails. The web panel says the same words
+    /// (<c>CLOCK_RESETS_HINT</c> in <c>clockWords.ts</c>).
+    /// </summary>
+    public const string ClockResetsHint = "If this camera loses its time when it restarts, set an NTP server in the camera's own web page, or use Keep cameras on time in the server's Time settings.";
 }
 
 /// <summary>

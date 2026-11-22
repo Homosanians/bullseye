@@ -1,4 +1,3 @@
-using System.Globalization;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Domain.Time;
@@ -137,12 +136,4 @@ public static class TimeApi
         status.Problem);
 
     private static long Milliseconds(TimeSpan span) => (long)Math.Round(span.TotalMilliseconds, MidpointRounding.AwayFromZero);
-
-    /// <summary>The offset as a sentence for an alert: "12 seconds ahead of" or "3 seconds behind".</summary>
-    internal static string Describe(TimeSpan offset)
-    {
-        double seconds = Math.Round(Math.Abs(offset.TotalSeconds), MidpointRounding.AwayFromZero);
-        string unit = seconds == 1 ? "second" : "seconds";
-        return string.Create(CultureInfo.InvariantCulture, $"{seconds:0} {unit} {(offset >= TimeSpan.Zero ? "ahead of" : "behind")}");
-    }
 }
