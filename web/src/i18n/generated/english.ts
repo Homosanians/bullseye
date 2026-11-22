@@ -1304,6 +1304,11 @@ export const english = {
     table: {
       showDetails: 'Show details for {row}',
     },
+    timeScroller: {
+      marksFailed: 'Event marks could not be loaded.',
+      marksTooMany: 'Too many events to mark; narrow the time.',
+      footageFailed: 'The footage could not be loaded. Trying again.',
+    },
   },
   smart_search: {
     metrics: {

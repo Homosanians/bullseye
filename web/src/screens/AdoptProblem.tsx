@@ -1,4 +1,5 @@
 import type { Ref } from 'react';
+import { ErrorBlock } from '../components/ErrorBlock';
 import type { ErrorMessage } from './errors';
 import styles from './AdoptProblem.module.css';
 
@@ -20,7 +21,7 @@ export const reasonWords = (reason: string): string => REASONS[reason] ?? reason
 /**
  * A failure of adding a camera, with its explanation and, when the camera answered but nothing
  * could be used, a "Details" disclosure of every profile that was left out and the check it failed.
- * The same alert as the wizard's other failures, so the window can show it in their place:
+ * The same block error as the wizard's other failures (`ErrorBlock`), so the window can show it in their place:
  * `<AdoptProblem message={…} />` where it shows `<Problem message={…} />` for the start of an adoption.
  */
 export function AdoptProblem({
@@ -35,16 +36,13 @@ export function AdoptProblem({
 }) {
   const profiles = message.profiles ?? [];
   return (
-    <div id={id} ref={ref} tabIndex={ref ? -1 : undefined} role="alert" className={styles.alert}>
-      <strong>{message.title}</strong>
-      {message.detail && <div>{message.detail}</div>}
-      {message.hints && message.hints.length > 0 && (
-        <ul>
-          {message.hints.map((hint) => (
-            <li key={hint}>{hint}</li>
-          ))}
-        </ul>
-      )}
+    <ErrorBlock
+      id={id}
+      ref={ref}
+      title={message.title}
+      detail={message.detail}
+      hints={message.hints ?? []}
+    >
       {profiles.length > 0 && (
         <details className={styles.details}>
           <summary>Details</summary>
@@ -62,6 +60,6 @@ export function AdoptProblem({
           </ul>
         </details>
       )}
-    </div>
+    </ErrorBlock>
   );
 }
