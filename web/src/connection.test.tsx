@@ -104,7 +104,7 @@ test('a screen that holds data keeps it while the box is away, and reads it agai
 
   down = true;
   act(() => {
-    made.report(false);
+    made.report('unreachable');
   });
   expect(screen.getByTestId('connection-bar')).toBeVisible();
   expect(screen.getByRole('table', { name: 'Devices' })).toBeInTheDocument();
@@ -147,7 +147,7 @@ test('a box that comes back updated offers a reload, and does not reload by itse
 
   down = true;
   act(() => {
-    made.report(false);
+    made.report('unreachable');
   });
   down = false;
   await act(async () => {
@@ -228,7 +228,43 @@ test('a 4xx is a real error: shown as before, not as the box being away', async 
   });
 
   const alert = await screen.findByRole('alert');
-  expect(alert).toHaveTextContent('The devices could not be loaded. Not allowed.');
+  expect(alert).toHaveTextContent('The devices could not be loaded');
+  expect(alert).toHaveTextContent('Not allowed');
   expect(screen.queryByText("Can't reach the box")).not.toBeInTheDocument();
   expect(screen.queryByTestId('connection-bar')).not.toBeInTheDocument();
+});
+
+test("a 504 on one heavy request, with the light probe answering, stays that request's own error", async () => {
+  const { connection: made } = renderApp({
+    down: () => false,
+    reply: (path) =>
+      path === 'devices' ? new Response('Gateway timeout', { status: 504 }) : undefined,
+  });
+
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('The devices could not be loaded');
+  await waitFor(() => {
+    expect(made.getState().reachable).toBe(true);
+  });
+  expect(screen.queryByTestId('connection-bar')).not.toBeInTheDocument();
+  expect(screen.queryByText("Can't reach the box")).not.toBeInTheDocument();
+});
+
+test('recovery reads a failed screen again once, not in a storm', async () => {
+  let down = true;
+  const { connection: made, calls } = renderApp({ down: () => down });
+  expect(await screen.findByText("Can't reach the box")).toBeInTheDocument();
+  const before = calls.filter((call) => call === 'GET devices').length;
+
+  down = false;
+  await act(async () => {
+    made.retryNow();
+    await Promise.resolve();
+  });
+  expect(await screen.findByRole('table', { name: 'Devices' })).toBeInTheDocument();
+  // Give any second ask the time to go out.
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+  expect(calls.filter((call) => call === 'GET devices').length - before).toBe(1);
 });

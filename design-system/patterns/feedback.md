@@ -85,7 +85,7 @@ A list with nothing in it is an `EmptyState`: a muted icon, one plain line namin
 
 ## Connection
 
-While the box cannot be reached (a restart after a deploy or an update, the network going), the app says so once, calmly, and tries again by itself. One connection state for the whole app (`api/connection.ts`): set when a call gets no answer, or a gateway's 502/503/504 with no answer of the box behind it, or when the events socket drops; cleared by the first answer. It tries again 1, 2, 5 and 10 s apart, then every 10 s; when the box answers, every screen reads its data again.
+While the box cannot be reached (a restart after a deploy or an update, the network going), the app says so once, calmly, and tries again by itself. One connection state for the whole app (`api/connection.ts`): set when a call gets no answer, or when the events socket drops; a gateway's 502/503/504 with no answer of the box behind it sets it only when the light probe (the health) fails right after, so one slow request a proxy timed out stays that request's own error (an ErrorBlock). Cleared by the first answer. It tries again 1, 2, 5 and 10 s apart, then every 10 s; when the box answers, every screen reads its data again.
 
 - **The bar:** a muted pill at the top of the app (`ConnectionBar`), a spinner and "Reconnecting to the box…"; never a status colour. The top bar's health says "Reconnecting", never "unknown".
 - **What a screen holds stays** on screen, stale, with no message of its own. A part that sits beside it ("Load more", marks on the scroller, a strip) says nothing while the bar is up (`LoadFailure quiet`).

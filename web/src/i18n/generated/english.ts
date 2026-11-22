@@ -1337,6 +1337,14 @@ export const english = {
       reload: 'Reload',
       health: 'Reconnecting',
     },
+    loadFailure: {
+      devices: 'The devices could not be loaded',
+      cameras: 'The cameras could not be loaded',
+      tryAgain: 'Try again',
+    },
+    player: {
+      failed: 'Playback failed.',
+    },
     timeScroller: {
       marksFailed: 'Event marks could not be loaded.',
       marksTooMany: 'Too many events to mark; narrow the time.',

@@ -3265,15 +3265,15 @@ const DS_RULES_API = createApiClient({ fetch: createMockControlPlane().fetch });
 
 /** The Connection rule's specimens: a box that is away (never answers), and one back updated. */
 const DS_RECONNECTING = createConnection({ probe: () => new Promise<boolean>(() => undefined) });
-DS_RECONNECTING.report(false);
+DS_RECONNECTING.report('unreachable');
 const DS_UPDATED = createConnection({
   probe: () => Promise.resolve(true),
   version: 'old',
   readVersion: () => Promise.resolve('new'),
   reload: () => undefined,
 });
-DS_UPDATED.report(false);
-DS_UPDATED.report(true);
+DS_UPDATED.report('unreachable');
+DS_UPDATED.report('reached');
 const DS_ADMIN: Me = {
   id: 'admin',
   name: 'Admin',

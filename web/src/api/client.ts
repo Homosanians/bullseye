@@ -333,6 +333,7 @@ import type {
   SavedFilterDraft,
   SavedFilterList,
 } from './types';
+import type { Reachability } from './connection';
 
 /*
  * A call fails in exactly one of three ways, so callers can tell them apart:
@@ -407,6 +408,11 @@ function isCalledOff(cause: unknown, signal: AbortSignal | null | undefined): bo
  * The app shows this as the box reconnecting (`api/connection.ts`), never as a red error; a
  * request the app called off is not it.
  */
+/** No answer arrived at all (not a request the app called off): the box is away, no doubt. */
+export function isNoAnswer(error: unknown): boolean {
+  return error instanceof NetworkError && !isCalledOff(error.cause, null);
+}
+
 export function isUnreachable(error: unknown): boolean {
   if (error instanceof NetworkError) return !isCalledOff(error.cause, null);
   return error instanceof ApiError && error.fromGateway;
@@ -954,11 +960,11 @@ export interface ApiClientOptions {
   /** Called when the server answers 401: the session ended. The call still fails with its ApiError. */
   onSessionLost?: () => void;
   /**
-   * Told for every answer whether the box was reached (`api/connection.ts`): false for no answer
-   * or a gateway's 502/503/504 with no answer of the box behind it, true for any other answer.
-   * A request the app called off tells nothing.
+   * Told for every answer what it says of the box (`api/connection.ts`): 'unreachable' for no
+   * answer, 'gateway' for a gateway's 502/503/504 with no answer of the box behind it (the probe
+   * confirms it), 'reached' for any other answer. A request the app called off tells nothing.
    */
-  onReachability?: (reached: boolean) => void;
+  onReachability?: (found: Reachability) => void;
 }
 
 /** How to check each route's 2xx body; null where the answer has none. */
@@ -1306,7 +1312,7 @@ function createCaller(
   baseUrl: string,
   headers: Readonly<Record<string, string>>,
   onSessionLost?: () => void,
-  onReachability?: (reached: boolean) => void,
+  onReachability?: (found: Reachability) => void,
 ) {
   return async function call<Key extends RouteKey>(
     route: Key,
@@ -1348,7 +1354,7 @@ function createCaller(
         ...(route === 'POST devices/{id}/ptz/stop' ? { keepalive: true } : {}),
       });
     } catch (cause) {
-      if (!isCalledOff(cause, signal)) onReachability?.(false);
+      if (!isCalledOff(cause, signal)) onReachability?.('unreachable');
       throw new NetworkError(cause);
     }
 
@@ -1357,14 +1363,14 @@ function createCaller(
       if (response.status === 401 || (response.status === 403 && isPasswordChangeRequired(parsed)))
         onSessionLost?.();
       const gateway = isGatewayAnswer(response.status, parsed);
-      onReachability?.(!gateway);
+      onReachability?.(gateway ? 'gateway' : 'reached');
       throw new ApiError(
         toProblem(parsed, response.status),
         retryAfterOf(response.headers.get('Retry-After')),
         gateway,
       );
     }
-    onReachability?.(true);
+    onReachability?.('reached');
 
     const isExpected: Guard<ApiRoutes[Key]['response']> | null = SHAPES[route];
     if (isExpected === null) return undefined;
@@ -1881,21 +1887,21 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
           signal,
         });
       } catch (cause) {
-        if (!isCalledOff(cause, signal)) options.onReachability?.(false);
+        if (!isCalledOff(cause, signal)) options.onReachability?.('unreachable');
         throw new NetworkError(cause);
       }
       if (!response.ok) {
         const parsed: unknown = await response.json().catch(() => null);
         if (response.status === 401) options.onSessionLost?.();
         const gateway = isGatewayAnswer(response.status, parsed);
-        options.onReachability?.(!gateway);
+        options.onReachability?.(gateway ? 'gateway' : 'reached');
         throw new ApiError(
           toProblem(parsed, response.status),
           retryAfterOf(response.headers.get('Retry-After')),
           gateway,
         );
       }
-      options.onReachability?.(true);
+      options.onReachability?.('reached');
       const named = /filename="?([^";]+)"?/.exec(
         response.headers.get('Content-Disposition') ?? '',
       )?.[1];

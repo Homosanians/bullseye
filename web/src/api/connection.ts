@@ -3,11 +3,18 @@ import { createContext, useContext, useEffect, useRef, useSyncExternalStore } fr
 /*
  * Whether the box answers, for the whole app. While the box restarts (a deploy,
  * an update) every request fails at once; each screen saying so in red was alarming and told the
- * user nothing they could do. Instead the client reports here (`onReachability`): no answer, or a
- * gateway's 502/503/504 with no answer of the box behind it, is "unreachable"; any answer of the
- * box, a 4xx included, is "reached". While unreachable the app asks again by itself, 1, 2, 5 and
- * 10 s apart, then every 10 s; the first answer clears it and every screen reads its data again.
+ * user nothing they could do. Instead the client reports here (`onReachability`):
+ * - no answer at all is "unreachable", at once;
+ * - a gateway's 502/503/504 with no answer of the box behind it is only a doubt: one heavy request
+ *   a proxy timed out, or an empty 503 under load, says little. The light probe is asked at once,
+ *   and only if it fails too is the box unreachable; otherwise that request's error is its own;
+ * - any answer of the box, a 4xx included, is "reached".
+ * While unreachable the app asks again by itself, 1, 2, 5 and 10 s apart, then every 10 s; the
+ * first answer clears it and every screen reads its data again, once.
  */
+
+/** What one request found: an answer, no answer, or a gateway's 5xx that the probe must confirm. */
+export type Reachability = 'reached' | 'unreachable' | 'gateway';
 
 /** The waits between tries; the last one repeats until the box answers. */
 export const RETRY_DELAYS_MS = [1_000, 2_000, 5_000, 10_000] as const;
@@ -20,7 +27,7 @@ export interface ConnectionState {
 }
 
 export interface ConnectionOptions {
-  /** One try: resolves true when the box answered (whatever it said), false when it did not. */
+  /** One light try (the health): resolves true when the box answered (whatever it said), false when it did not. */
   probe: () => Promise<boolean>;
   /** The version this page runs (its module script); null or absent: never compared. */
   version?: string | null;
@@ -34,7 +41,7 @@ export interface Connection {
   getState: () => ConnectionState;
   subscribe: (listener: () => void) => () => void;
   /** What a request found: the client calls it for every answer, or for the lack of one. */
-  report: (reached: boolean) => void;
+  report: (found: Reachability) => void;
   /** Tries at once (the "Try now" button); the waits go on from where they were. */
   retryNow: () => void;
   /** Called once each time the box answers again after it was unreachable. */
@@ -50,6 +57,7 @@ export function createConnection(options: ConnectionOptions): Connection {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let step = 0;
   let trying = false;
+  let checking = false;
   let disposed = false;
 
   const set = (next: Partial<ConnectionState>) => {
@@ -79,7 +87,7 @@ export function createConnection(options: ConnectionOptions): Connection {
     options.probe().then(
       (answered) => {
         trying = false;
-        if (answered) report(true);
+        if (answered) report('reached');
         else schedule();
       },
       () => {
@@ -100,8 +108,28 @@ export function createConnection(options: ConnectionOptions): Connection {
     );
   };
 
-  function report(reached: boolean) {
-    if (disposed || reached === state.reachable) return;
+  /** A gateway's 5xx while all seemed well: the probe says whether the box is really away. */
+  const confirm = () => {
+    if (checking || disposed || !state.reachable) return;
+    checking = true;
+    const away = () => {
+      checking = false;
+      report('unreachable');
+    };
+    options.probe().then((answered) => {
+      if (answered) checking = false;
+      else away();
+    }, away);
+  };
+
+  function report(found: Reachability) {
+    if (disposed) return;
+    if (found === 'gateway') {
+      confirm();
+      return;
+    }
+    const reached = found === 'reached';
+    if (reached === state.reachable) return;
     if (!reached) {
       step = 0;
       set({ reachable: false });

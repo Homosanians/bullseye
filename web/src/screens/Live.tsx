@@ -12,6 +12,8 @@ import {
 } from 'react';
 import { Camera, Minimize } from 'lucide-react';
 import { useApi } from '../api/context';
+import { useTranslation } from 'react-i18next';
+import { ErrorBlock } from '../components/ErrorBlock';
 import { sessionLost } from '../api/sessionLost';
 import type { Device, StreamRole } from '../api/types';
 import { Button } from '../components/Button';
@@ -236,6 +238,7 @@ type Load =
  */
 export function Live({ path = '' }: Partial<ScreenProps>) {
   const api = useApi();
+  const { t } = useTranslation('core');
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   /** The streams the user chose, by device id. A tile without a choice plays the sub stream. */
@@ -1507,17 +1510,16 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
               setAttempt((count) => count + 1);
             }}
           >
-            <div role="alert" className={`${styles.message} ${styles.messageError}`}>
-              <span>The cameras could not be loaded. {describeError(load.error).title}.</span>
+            <ErrorBlock title={t('loadFailure.cameras')} detail={describeError(load.error).title}>
               <Button
                 onClick={() => {
                   setLoad({ status: 'loading' });
                   setAttempt((count) => count + 1);
                 }}
               >
-                Try again
+                {t('loadFailure.tryAgain')}
               </Button>
-            </div>
+            </ErrorBlock>
           </LoadFailure>
         )}
         {unknown && (

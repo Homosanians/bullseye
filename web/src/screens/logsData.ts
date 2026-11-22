@@ -238,7 +238,7 @@ export function useEventStream(
       let wasOpen = false;
       opened.onopen = () => {
         wasOpen = true;
-        connection?.report(true);
+        connection?.report('reached');
         failures = 0;
         if (dropped) {
           dropped = false;
@@ -297,7 +297,7 @@ export function useEventStream(
         }
         // An open socket the box dropped (it stops, restarts, or the network went): the app
         // reconnects (api/connection.ts). A close the box chose, as 4002, is an answer of the box.
-        if (wasOpen && BOX_GONE_CODES.has(code)) connection?.report(false);
+        if (wasOpen && BOX_GONE_CODES.has(code)) connection?.report('unreachable');
         dropped = true;
         // 4002 (too slow) and any other close alike: connect again after a growing wait.
         const delay = Math.min(FIRST_DELAY_MS * 2 ** failures, MAX_DELAY_MS);

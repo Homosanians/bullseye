@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react';
-import { isUnreachable } from '../../api/client';
+import { isNoAnswer } from '../../api/client';
 import { useReconnected } from '../../api/connection';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
@@ -32,7 +32,7 @@ export function useDevices(): Device[] | null {
       },
       (error: unknown) => {
         // A box that is away is not a box without cameras: still unread, until it answers.
-        if (live && !isUnreachable(error)) setDevices([]);
+        if (live && !isNoAnswer(error)) setDevices([]);
       },
     );
     return () => {

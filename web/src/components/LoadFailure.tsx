@@ -1,8 +1,8 @@
 import { CloudOff } from 'lucide-react';
 import { useContext, useEffect, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { isUnreachable } from '../api/client';
-import { ConnectionContext, useReconnected } from '../api/connection';
+import { isNoAnswer, isUnreachable } from '../api/client';
+import { ConnectionContext, useConnectionState, useReconnected } from '../api/connection';
 import { EmptyState } from './EmptyState';
 import styles from './LoadFailure.module.css';
 
@@ -24,7 +24,8 @@ export interface LoadFailureProps {
 }
 
 /**
- * A load that failed (patterns/feedback.md, Connection). When the box could not be reached, a
+ * A load that failed (patterns/feedback.md, Connection). When the box could not be reached (no
+ * answer, or a gateway's 5xx the probe confirmed), a
  * centred EmptyState says so calmly ("Can't reach the box"), or nothing at all where `quiet`, and
  * it loads again by itself as soon as the box answers; the bar at the top says the rest. Any
  * other failure is the screen's own message, `children`, unchanged.
@@ -36,20 +37,24 @@ export function LoadFailure({
   quiet = false,
   inline = false,
 }: LoadFailureProps) {
-  const unreachable = isUnreachable(error);
+  const connection = useContext(ConnectionContext);
+  const { reachable } = useConnectionState();
+  // No answer at all is the box away. A gateway's 5xx is the box away only once the probe agreed
+  // (the connection is unreachable); alone it is this request's own error, shown as one.
+  const noAnswer = isNoAnswer(error);
+  const unreachable = noAnswer || (isUnreachable(error) && connection !== null && !reachable);
   useReconnected(() => {
     if (unreachable) onRetry();
   });
   // The box answered again before this was shown (another call got through first): the recovery
-  // already passed, so the load is asked again at once rather than waiting on one that is over.
-  const connection = useContext(ConnectionContext);
+  // already passed, so the load is asked again once rather than waiting on one that is over.
   const retry = useRef(onRetry);
   useEffect(() => {
     retry.current = onRetry;
   });
   useEffect(() => {
-    if (unreachable && connection !== null && connection.getState().reachable) retry.current();
-  }, [unreachable, connection, error]);
+    if (noAnswer && connection !== null && connection.getState().reachable) retry.current();
+  }, [noAnswer, connection, error]);
   if (!unreachable) return <>{children}</>;
   if (quiet) return null;
   return <Unreachable onRetry={onRetry} inline={inline} />;

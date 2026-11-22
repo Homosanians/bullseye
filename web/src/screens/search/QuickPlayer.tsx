@@ -554,7 +554,7 @@ function PlayerBody({
       : state === 'failed' && !reachable
         ? tCore('connection.unreachable')
         : state === 'failed'
-          ? (view.detail ?? 'Playback failed.')
+          ? (view.detail ?? tCore('player.failed'))
           : (STATE_WORDS[state] ?? '');
   const shownMs = dragMs ?? timeMs;
 
