@@ -88,14 +88,17 @@ test('a speed the phone does not offer is shown as the nearest one it does', () 
 
 test('back and forward share one step, remembered in the browser, and the default is 10 s', () => {
   expect(readStep()).toBe('10s');
-  // The back button's own step from before is the start.
+  // The back button's own step from before moves over once, and the old keys go.
   window.localStorage.setItem('bullseye.playback.step.back', '5s');
+  window.localStorage.setItem('bullseye.playback.step.forward', '1m');
   expect(readStep()).toBe('5s');
+  expect(window.localStorage.getItem('bullseye.playback.step')).toBe('5s');
+  expect(window.localStorage.getItem('bullseye.playback.step.back')).toBeNull();
+  expect(window.localStorage.getItem('bullseye.playback.step.forward')).toBeNull();
   writeStep('1m');
   expect(readStep()).toBe('1m');
   // A value this build does not know is not trusted.
   window.localStorage.setItem('bullseye.playback.step', '3h');
-  window.localStorage.removeItem('bullseye.playback.step.back');
   expect(readStep()).toBe('10s');
 });
 

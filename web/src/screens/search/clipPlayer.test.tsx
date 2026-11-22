@@ -147,6 +147,12 @@ function renderPlayer(
 /** The quality chip: one small button that shows the quality played and toggles it. */
 const quality = () => screen.getByRole('button', { name: /^Picture quality/ });
 
+/** The pointer moves onto 	arget, then the wheel turns there; false when the default was prevented. */
+function wheelOver(target: Element, init: WheelEventInit): boolean {
+  fireEvent.pointerMove(target);
+  return fireEvent.wheel(target, init);
+}
+
 test('Auto plays high quality: HQ is chosen, from the window start, and the frame step is a main frame', async () => {
   renderPlayer();
   await waitFor(() => {
@@ -283,13 +289,13 @@ test('with a mouse, the wheel over the speed goes to the next speed up and the o
   renderPlayer();
   const speed = () => screen.getByRole('button', { name: /^Playback speed, / });
 
-  expect(fireEvent.wheel(speed(), { deltaY: -100 })).toBe(false);
+  expect(wheelOver(speed(), { deltaY: -100 })).toBe(false);
   expect(speed()).toHaveTextContent('2×');
   expect(setRate).toHaveBeenLastCalledWith(2);
-  fireEvent.wheel(speed(), { deltaY: -100 });
-  fireEvent.wheel(speed(), { deltaY: -100 });
+  wheelOver(speed(), { deltaY: -100 });
+  wheelOver(speed(), { deltaY: -100 });
   expect(speed()).toHaveTextContent('4×');
-  for (let i = 0; i < 4; i += 1) fireEvent.wheel(speed(), { deltaY: 100 });
+  for (let i = 0; i < 4; i += 1) wheelOver(speed(), { deltaY: 100 });
   expect(speed()).toHaveTextContent('0.5×');
   // Said once, where the wheel stopped.
   expect(await screen.findByText('Speed 0.5×.')).toBeInTheDocument();

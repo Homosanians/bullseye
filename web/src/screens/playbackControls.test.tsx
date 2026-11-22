@@ -190,7 +190,11 @@ function finePointer(fine = true) {
 }
 
 /** One wheel notch up (`deltaY` < 0) or down over `target`; false when the default was prevented. */
-const notch = (target: Element, deltaY: number) => fireEvent.wheel(target, { deltaY });
+const notch = (target: Element, deltaY: number) => {
+  // The pointer moves onto the control first: a control scrolled under a still pointer takes nothing.
+  fireEvent.pointerMove(target);
+  return fireEvent.wheel(target, { deltaY });
+};
 
 test('the wheel over either step button changes only the shared step, larger up, smaller down, kept at both ends', async () => {
   finePointer();

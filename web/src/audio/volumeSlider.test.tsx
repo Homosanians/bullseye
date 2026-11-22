@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { useState } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { TIP_CLOSE_DELAY_MS } from '../components/InfoTip';
+import { SCROLL_QUIET_MS } from '../components/useWheelNotches';
 import { SpeakerButton, FINE_POINTER_QUERY } from './SpeakerButton';
 import type { TileSound } from './useTileAudio';
 import { currentVolume, resetVolumeForTests, setVolume, useVolume } from './volume';
@@ -51,6 +52,12 @@ function Speaker({ start = 'muted', onToggle }: { start?: TileSound; onToggle?: 
       volume={{ value: volume, onChange: setVolume }}
     />
   );
+}
+
+/** The pointer moves onto 	arget, then the wheel turns there; false when the default was prevented. */
+function wheelOver(target: Element, init: WheelEventInit): boolean {
+  fireEvent.pointerMove(target);
+  return fireEvent.wheel(target, init);
 }
 
 test('with a mouse, resting on the speaker opens an upright volume slider that closes soon after the pointer leaves', async () => {
@@ -194,14 +201,14 @@ test('the wheel over the speaker changes the volume by 5% a notch, shows the sli
   const speaker = screen.getByRole('button', { name: 'Turn sound off' });
   expect(screen.queryByRole('slider', { name: 'Volume' })).toBeNull();
 
-  expect(fireEvent.wheel(speaker, { deltaY: -100 })).toBe(false);
+  expect(wheelOver(speaker, { deltaY: -100 })).toBe(false);
   expect(currentVolume()).toBe(0.55);
   // The slider shows while the wheel turns, as on a hover.
   const slider = screen.getByRole('slider', { name: 'Volume' });
   expect(slider).toHaveValue('55');
   // Over the slider too.
-  fireEvent.wheel(slider, { deltaY: 100 });
-  fireEvent.wheel(slider, { deltaY: 100 });
+  wheelOver(slider, { deltaY: 100 });
+  wheelOver(slider, { deltaY: 100 });
   expect(currentVolume()).toBe(0.45);
 });
 
@@ -209,10 +216,10 @@ test('the wheel stops the volume at 100% and at 0%, where the glyph is the muted
   setVolume(0.95);
   render(<Speaker start="on" />);
   const speaker = screen.getByRole('button', { name: 'Turn sound off' });
-  fireEvent.wheel(speaker, { deltaY: -100 });
-  fireEvent.wheel(speaker, { deltaY: -100 });
+  wheelOver(speaker, { deltaY: -100 });
+  wheelOver(speaker, { deltaY: -100 });
   expect(currentVolume()).toBe(1);
-  for (let i = 0; i < 25; i += 1) fireEvent.wheel(speaker, { deltaY: 100 });
+  for (let i = 0; i < 25; i += 1) wheelOver(speaker, { deltaY: 100 });
   expect(currentVolume()).toBe(0);
   expect(speaker.querySelector('.lucide-volume-x')).not.toBeNull();
   // The tile keeps its turn at nothing.
@@ -223,17 +230,17 @@ test('a trackpad over the speaker adds its small deltas up to one notch', () => 
   setVolume(0.5);
   render(<Speaker start="on" />);
   const speaker = screen.getByRole('button', { name: 'Turn sound off' });
-  fireEvent.wheel(speaker, { deltaY: -40 });
-  fireEvent.wheel(speaker, { deltaY: -40 });
+  wheelOver(speaker, { deltaY: -40 });
+  wheelOver(speaker, { deltaY: -40 });
   expect(currentVolume()).toBe(0.5);
-  fireEvent.wheel(speaker, { deltaY: -40 });
+  wheelOver(speaker, { deltaY: -40 });
   expect(currentVolume()).toBe(0.55);
 });
 
 test('raising the volume from nothing with the wheel on a muted tile turns its sound on', () => {
   setVolume(0);
   render(<Speaker />);
-  fireEvent.wheel(screen.getByRole('button', { name: 'Turn sound on' }), { deltaY: -100 });
+  wheelOver(screen.getByRole('button', { name: 'Turn sound on' }), { deltaY: -100 });
   expect(currentVolume()).toBe(0.05);
   expect(screen.getByRole('button', { name: 'Turn sound off' })).toBeInTheDocument();
 });
@@ -242,8 +249,59 @@ test('on a touch screen the wheel over the speaker changes nothing and the page 
   pointer(false);
   setVolume(0.5);
   render(<Speaker start="on" />);
-  expect(
-    fireEvent.wheel(screen.getByRole('button', { name: 'Turn sound off' }), { deltaY: -100 }),
-  ).toBe(true);
+  expect(wheelOver(screen.getByRole('button', { name: 'Turn sound off' }), { deltaY: -100 })).toBe(
+    true,
+  );
   expect(currentVolume()).toBe(0.5);
+});
+
+test('a speaker scrolled under a still pointer takes no wheel: the page goes on scrolling', () => {
+  setVolume(0.5);
+  render(<Speaker start="on" />);
+  const speaker = screen.getByRole('button', { name: 'Turn sound off' });
+  // No move of the pointer onto it: the page's scroll brought it there.
+  expect(fireEvent.wheel(speaker, { deltaY: -100 })).toBe(true);
+  expect(currentVolume()).toBe(0.5);
+});
+
+test('while the page is scrolling, the wheel over the speaker passes through, and is the speaker’s once the page rests', async () => {
+  setVolume(0.5);
+  render(<Speaker start="on" />);
+  const speaker = screen.getByRole('button', { name: 'Turn sound off' });
+  fireEvent.pointerMove(speaker);
+  fireEvent.scroll(document);
+  expect(fireEvent.wheel(speaker, { deltaY: -100 })).toBe(true);
+  // A wheel that went to the page counts as a scroll too.
+  fireEvent.wheel(document.body, { deltaY: -100 });
+  expect(fireEvent.wheel(speaker, { deltaY: -100 })).toBe(true);
+  expect(currentVolume()).toBe(0.5);
+
+  await act(() => new Promise<void>((resolve) => setTimeout(resolve, SCROLL_QUIET_MS + 50)));
+  expect(fireEvent.wheel(speaker, { deltaY: -100 })).toBe(false);
+  expect(currentVolume()).toBe(0.55);
+});
+
+test('a grid tile’s speaker that is not shown (opacity 0) ignores the wheel', () => {
+  setVolume(0.5);
+  render(
+    <span style={{ opacity: 0 }}>
+      <Speaker start="muted" />
+    </span>,
+  );
+  expect(wheelOver(screen.getByRole('button', { name: 'Turn sound on' }), { deltaY: -100 })).toBe(
+    true,
+  );
+  expect(currentVolume()).toBe(0.5);
+});
+
+test('the pointer leaving the speaker forgets a trackpad’s part of a notch', () => {
+  setVolume(0.5);
+  render(<Speaker start="on" />);
+  const speaker = screen.getByRole('button', { name: 'Turn sound off' });
+  wheelOver(speaker, { deltaY: -60 });
+  fireEvent.pointerLeave(speaker.parentElement as Element);
+  wheelOver(speaker, { deltaY: -60 });
+  expect(currentVolume()).toBe(0.5);
+  wheelOver(speaker, { deltaY: -60 });
+  expect(currentVolume()).toBe(0.55);
 });

@@ -69,6 +69,12 @@ function renderLive() {
 
 const hashAt = () => Number(new URLSearchParams(window.location.hash.split('?')[1]).get('at'));
 
+/** The pointer moves onto 	arget, then the wheel turns there; false when the default was prevented. */
+function wheelOver(target: Element, init: WheelEventInit): boolean {
+  fireEvent.pointerMove(target);
+  return fireEvent.wheel(target, init);
+}
+
 test('the live bar steps back into Playback by the step: 10 s at first', async () => {
   renderLive();
   const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
@@ -150,13 +156,13 @@ test('the wheel over the live step changes the step only, from 1 s to 10 min, an
   const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
   const back = () => within(bar).getByRole('button', { name: /^Back / });
 
-  expect(fireEvent.wheel(back(), { deltaY: -100 })).toBe(false);
+  expect(wheelOver(back(), { deltaY: -100 })).toBe(false);
   expect(back()).toHaveTextContent('−30s');
   expect(window.localStorage.getItem('bullseye.playback.step')).toBe('30s');
   expect(window.location.hash).toBe('#/live/gate');
   // Live has no frame step: down stops at 1 s.
-  for (let i = 0; i < 6; i += 1) fireEvent.wheel(back(), { deltaY: 100 });
+  for (let i = 0; i < 6; i += 1) wheelOver(back(), { deltaY: 100 });
   expect(back()).toHaveTextContent('−1s');
-  for (let i = 0; i < 9; i += 1) fireEvent.wheel(back(), { deltaY: -100 });
+  for (let i = 0; i < 9; i += 1) wheelOver(back(), { deltaY: -100 });
   expect(back()).toHaveTextContent('−10m');
 });

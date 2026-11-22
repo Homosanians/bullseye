@@ -57,19 +57,28 @@ function isStepId(value: unknown): value is StepId {
 }
 
 const STORAGE_KEY = 'bullseye.playback.step';
-/** Where the back button kept its own step before both buttons shared one: read once, as a start. */
+/** Where each button kept its own step before both shared one: the back one's moves over once. */
 const OLD_BACK_KEY = 'bullseye.playback.step.back';
+const OLD_FORWARD_KEY = 'bullseye.playback.step.forward';
 
 /**
  * The one step that back and forward share, as this browser remembers it,
- * or the default. Storage may be missing or full.
+ * or the default. The back button's old step becomes the shared one, once, and the old keys go.
+ * Storage may be missing or full.
  */
 export function readStep(): StepId {
   try {
-    const stored = window.localStorage.getItem(STORAGE_KEY);
-    if (isStepId(stored)) return stored;
-    const old = window.localStorage.getItem(OLD_BACK_KEY);
-    return isStepId(old) ? old : DEFAULT_STEP;
+    const storage = window.localStorage;
+    const old = storage.getItem(OLD_BACK_KEY);
+    if (old !== null || storage.getItem(OLD_FORWARD_KEY) !== null) {
+      if (isStepId(old) && !isStepId(storage.getItem(STORAGE_KEY))) {
+        storage.setItem(STORAGE_KEY, old);
+      }
+      storage.removeItem(OLD_BACK_KEY);
+      storage.removeItem(OLD_FORWARD_KEY);
+    }
+    const stored = storage.getItem(STORAGE_KEY);
+    return isStepId(stored) ? stored : DEFAULT_STEP;
   } catch {
     return DEFAULT_STEP;
   }
