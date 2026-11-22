@@ -1067,6 +1067,15 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Error, Message = "Notifications: the system filters that could never notify were removed, but writing its audit entry failed ({ErrorType})")]
     public static partial void RetiredFiltersAuditFailed(ILogger logger, string errorType);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Notifications: made {Filters} system filters for camera and recording health, and {Subscriptions} admin subscriptions to them")]
+    public static partial void HealthFiltersMade(ILogger logger, int filters, int subscriptions);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Notifications: making the health system filters failed ({ErrorType}); nothing was changed, and the next start tries again")]
+    public static partial void HealthFiltersFailed(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Notifications: the health system filters were made, but writing its audit entry failed ({ErrorType})")]
+    public static partial void HealthFiltersAuditFailed(ILogger logger, string errorType);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Lists: {Count} lists made before their filters were given one, every admin subscribed")]
     public static partial void ListFiltersMade(ILogger logger, int count);
 
