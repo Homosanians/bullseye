@@ -3143,7 +3143,8 @@ export interface FeedRow {
   postRollMs?: number;
   // Found on a second look at moments the detector was too busy for; left out otherwise.
   foundLater?: boolean;
-  // Seen while its PTZ camera was turned away from home: the zones were not checked; left out otherwise.
+  // Seen while its PTZ camera was turned away from home, listed under a filter whose zone stood for
+  // the whole picture then: the zone was not checked. Left out otherwise.
   ptzAway?: boolean;
 }
 export interface FeedGroup {
@@ -3694,8 +3695,9 @@ export interface EventDetails {
    */
   foundLater?: boolean;
   /**
-   * Add-only: true when its object was seen while its PTZ camera was turned away from home (or where
-   * it pointed was not known), so its zones were not checked. Absent otherwise and from an older box.
+   * True when its object was seen while its PTZ camera was turned away from home (or where it
+   * pointed was not known) and the filter it is listed under let a zone stand for the whole picture
+   * (from its feed row; the search route never sends it). Absent otherwise.
    */
   ptzAway?: boolean;
 }

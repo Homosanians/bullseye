@@ -56,6 +56,21 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
     /// </summary>
     public bool ReadsEnrichment => FilterGroup.ReadsEnrichment(All);
 
+    /// <summary>
+    /// Whether some zone of the filter stands for its camera's whole picture while the camera is turned (a zone or "entered moving" condition with
+    /// zones, not silent while turned), in an OR group too: the events it lists carry the note "Camera was turned; the zone was not checked".
+    /// </summary>
+    public bool CountsWholePictureWhenTurned => WholePicture(All);
+
+    private static bool WholePicture(IReadOnlyList<FilterCondition> group) =>
+        group.Any(condition => condition switch
+        {
+            ZoneCondition zone => zone.WholeFrameWhenPtzAway && zone.Zones.Include.Count > 0,
+            MovingCondition moving => moving.WholeFrameWhenPtzAway && moving.Zones.Count > 0,
+            AnyOfCondition any => any.Groups.Any(WholePicture),
+            _ => false,
+        });
+
     /// <summary>The query form over the events alias <paramref name="e"/> ("1" when it asks nothing).</summary>
     public string Sql(FilterSqlWriter sql, FilterContext context, string e = "e")
     {

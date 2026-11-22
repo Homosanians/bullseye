@@ -25037,12 +25037,6 @@
               "null",
               "boolean"
             ]
-          },
-          "ptzAway": {
-            "type": [
-              "null",
-              "boolean"
-            ]
           }
         }
       },

@@ -160,6 +160,14 @@ public sealed record ZoneCondition(Pick<ZonePick> Zones, bool WholeFrameWhenPtzA
     {
         ArgumentNullException.ThrowIfNull(o);
         ArgumentNullException.ThrowIfNull(context);
+
+        // Turned now, on a camera that owns an included zone: the whole picture, and nothing left out (the whole picture left out would silence all).
+        if (WholeFrameWhenPtzAway && Zones.Include.Count > 0 && o.PtzAway && o.CameraId is { } camera
+            && context.CamerasOf(Zones.Include).Contains(camera, StringComparer.Ordinal))
+        {
+            return true;
+        }
+
         IReadOnlyList<string> leaveOut = context.ZoneIds(Zones.LeaveOut);
         if (o.ZonesEntered.Any(zone => leaveOut.Contains(zone, StringComparer.Ordinal)))
         {
@@ -172,8 +180,7 @@ public sealed record ZoneCondition(Pick<ZonePick> Zones, bool WholeFrameWhenPtzA
         }
 
         IReadOnlyList<string> include = context.ZoneIds(Zones.Include);
-        return o.ZonesEntered.Any(zone => include.Contains(zone, StringComparer.Ordinal))
-            || WholeFrameWhenPtzAway && o.PtzAway && o.CameraId is { } camera && context.CamerasOf(Zones.Include).Contains(camera, StringComparer.Ordinal);
+        return o.ZonesEntered.Any(zone => include.Contains(zone, StringComparer.Ordinal));
     }
 
     public override string Sql(FilterSqlWriter sql, FilterContext context, string o)
@@ -184,9 +191,7 @@ public sealed record ZoneCondition(Pick<ZonePick> Zones, bool WholeFrameWhenPtzA
         if (Zones.Include.Count > 0)
         {
             IReadOnlyList<string> include = context.ZoneIds(Zones.Include);
-            string entered = include.Count == 0 ? "0" : $"EXISTS (SELECT 1 FROM json_each({o}.zones_entered) WHERE value IN ({sql.List(include)}))";
-            IReadOnlyList<string> cameras = WholeFrameWhenPtzAway ? context.CamerasOf(Zones.Include) : [];
-            parts.Add(cameras.Count > 0 ? $"({entered} OR ({o}.ptz_away = 1 AND {o}.camera_id IN ({sql.List(cameras)})))" : entered);
+            parts.Add(include.Count == 0 ? "0" : $"EXISTS (SELECT 1 FROM json_each({o}.zones_entered) WHERE value IN ({sql.List(include)}))");
         }
 
         IReadOnlyList<string> leaveOut = context.ZoneIds(Zones.LeaveOut);
@@ -195,7 +200,9 @@ public sealed record ZoneCondition(Pick<ZonePick> Zones, bool WholeFrameWhenPtzA
             parts.Add($"NOT EXISTS (SELECT 1 FROM json_each({o}.zones_entered) WHERE value IN ({sql.List(leaveOut)}))");
         }
 
-        return FilterGroup.And(parts);
+        string zoned = FilterGroup.And(parts);
+        IReadOnlyList<string> cameras = WholeFrameWhenPtzAway && Zones.Include.Count > 0 ? context.CamerasOf(Zones.Include) : [];
+        return cameras.Count == 0 ? zoned : $"(({o}.ptz_away = 1 AND {o}.camera_id IN ({sql.List(cameras)})) OR {zoned})";
     }
 }
 

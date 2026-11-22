@@ -433,7 +433,7 @@ public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdi
         command.CommandText = $"""
             SELECT d.id, d.camera_id, d.start_ms, d.end_ms, d.event_id, d.review_item_id, d.source, (SELECT kind FROM events WHERE id = d.event_id),
                    d.label, d.max_score, d.zones_entered, d.best_frame_ref,
-                   coalesce((SELECT found_later FROM events WHERE id = d.event_id), 0), d.ptz_away
+                   coalesce((SELECT found_later FROM events WHERE id = d.event_id), 0), coalesce((SELECT json_extract(data, '$.ptzAway') FROM events WHERE id = d.event_id), '') = 'true'
             FROM objects d WHERE {(where.Count == 0 ? "1" : string.Join(" AND ", where))} ORDER BY d.id DESC LIMIT $take;
             """;
         command.Parameters.AddWithValue("$take", query.Limit);

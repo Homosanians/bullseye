@@ -106,10 +106,22 @@ public sealed record FilterContext(IReadOnlyList<FilterZone> Zones, TimeZoneInfo
     /// <summary>The module whose rows <see cref="StoredAttributes"/> gives: the query form reads the same ones.</summary>
     public string? StoredAttributesModule { get; init; }
 
+    /// <summary>
+    /// Whether a zone may stand for its camera's whole picture while the camera is turned (the default). Off for a reader that must act only on a
+    /// real zone entry at home: the autotrack rule starter, so a follow never starts another follow from what was seen while the camera turned.
+    /// Both forms read it.
+    /// </summary>
+    public bool WholePictureWhenTurned { get; init; } = true;
+
     /// <summary>The cameras that own a zone the picks name, by id or by name, each once: where a PTZ whole picture stands for the zones.</summary>
     public IReadOnlyList<string> CamerasOf(IReadOnlyList<ZonePick> picks)
     {
         ArgumentNullException.ThrowIfNull(picks);
+        if (!WholePictureWhenTurned)
+        {
+            return [];
+        }
+
         return
         [
             .. Zones.Where(zone => picks.Any(pick => pick.Id is { } id

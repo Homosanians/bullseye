@@ -19,7 +19,7 @@ namespace Bullseye.Control.Host.Api;
 /// <paramref name="PostRollMs"/>: the camera's effective pre-roll and post-roll, the clip window the event player shows round the row, as a
 /// search result has them; absent for a row of no camera. <paramref name="FoundLater"/>: true when a second look at frames the detector had no time for found it
 /// (<c>detection.recheck_skipped</c>); absent otherwise. <paramref name="PtzAway"/>: true when its object was seen while its PTZ camera was turned away
-/// from home, so the zones were not checked; absent otherwise.
+/// from home and the filter listed (<c>filter</c>) let a zone stand for the whole picture, so the zone was not checked; absent otherwise.
 /// </summary>
 public sealed record FeedRowModel(
     string Id,
@@ -342,9 +342,13 @@ public static class FeedApi
         (IReadOnlyList<FeedRow> rows, string? next) = feed.Page(asked!.Value, query);
         // Each row's clip window is its camera's pre-roll and post-roll, read once for the page (as the search's results have them).
         var rolls = new CameraRolls(settings.Snapshot());
+        // "Camera was turned; the zone was not checked" only under a filter whose zone stood for the whole picture (PR 396 review), never on every
+        // turned event of Detections or of a filter with no zone.
+        bool turnedNote = saved is not null && filter is not null && filters.Find(filter)?.Conditions is { CountsWholePictureWhenTurned: true };
         FeedRowModel[] items =
         [
-            .. rows.Select(row => rolls.Of(row.CameraId) is { } own ? Model(row) with { PreRollMs = own.Pre, PostRollMs = own.Post } : Model(row)),
+            .. rows.Select(row => rolls.Of(row.CameraId) is { } own ? Model(row) with { PreRollMs = own.Pre, PostRollMs = own.Post } : Model(row))
+                .Select(model => turnedNote ? model : model with { PtzAway = null }),
         ];
         if (asked != FeedShow.Alerts || query.Before is not null)
         {

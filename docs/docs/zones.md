@@ -45,15 +45,21 @@ cover the wrong place, so Bullseye does not check zones. Detection goes on.
   Walkway" still makes an event for a person anywhere in that camera's picture, and its
   notifications and rules run as usual. The whole picture is only that zone's own camera's: a turned
   camera never lets in events from another camera.
-- **The event says so.** Its card and its details show "Camera was turned; the zone was not checked"
-  on a muted line, so it is not mistaken for someone seen in the zone.
+- **The event says so.** Listed under such a filter, its card and its details show "Camera was
+  turned; the zone was not checked" on a muted line, so it is not mistaken for someone seen in the
+  zone.
+- **Zones left out don't apply.** A filter that leaves a zone out ("not in the Street") excludes
+  nothing while the camera is turned: the whole picture left out would silence everything.
+- **Autotrack is not started by it.** A follow rule starts only on a real zone entry at home, so a
+  follow never starts the next one from what it saw while turning, and a track followed once is not
+  followed again while it lasts.
 - **To stay silent instead,** open the filter on **Events** and, under **Where** with a zone picked,
   switch on **While the camera is turned: stay silent**. That filter then makes no event on a turned
   camera, as before.
 - **Lines still pause.** A line has no whole-picture meaning, so a filter about a line crossing makes
   no event while the camera is turned.
-- **Back home, zones apply again** to everyone seen from then on. Someone already seen while the
-  camera was turned keeps the note.
+- **Back home, zones apply again.** From the moment the camera is home, everyone in view, someone
+  first seen while it was turned included, is judged by the zone again.
 
 A camera without PTZ, or one whose PTZ is switched off, is never turned, so its zones always apply.
 
