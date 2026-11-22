@@ -278,11 +278,14 @@ export function TimeChart({
     const v = series.values[i] ?? null;
     return v === null ? 'Not measured yet' : withUnit(format(v), unit);
   };
+  // A stack is read from its top down, as it is drawn; overlapping areas keep the given order.
+  // The drawing order stays `areas`: the first area is the bottom of the stack.
+  const listed = stacked ? [...areas].reverse() : areas;
   const tipRows =
     shown === null
       ? []
       : [
-          ...areas.map((series) => ({
+          ...listed.map((series) => ({
             series,
             dashed: false,
             text: value(series, leftUnit, shown),
@@ -422,7 +425,7 @@ export function TimeChart({
           : ''}
       </div>
       <ul className={styles.legend}>
-        {areas.map((series) => (
+        {listed.map((series) => (
           <li key={series.key} className={styles.legendItem}>
             <span className={cx(styles.dot, styles[`s${series.color}`])} />
             {series.label}
