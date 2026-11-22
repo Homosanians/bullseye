@@ -886,6 +886,8 @@ export interface PtzCapabilities {
    * is offered. Older boxes leave it out.
    */
   switchedOff?: boolean;
+  /** The camera has a privacy mask, so it does not turn: no move, zoom or click to move is offered, and Live says why. Older boxes leave it out. */
+  masked?: boolean;
 }
 
 /** One speed of a camera's axis: the velocity sent (0..1) and the picture's speed it makes, in shares of the widest picture a second. */

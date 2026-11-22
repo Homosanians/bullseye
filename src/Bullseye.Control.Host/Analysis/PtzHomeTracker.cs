@@ -79,6 +79,19 @@ public sealed class PtzHomeTracker : BackgroundService
         // A camera whose detection is switched on while the link is up gets its state on this wake, with no reconnection; one deleted is forgotten.
         _settings.Changed += Restudy;
         _cameras.Changed += Restudy;
+        if (_ptz.Parking is { } parking)
+        {
+            parking.Changed += Restudy;
+        }
+    }
+
+    /// <summary>Whether the box knows the camera is away from home or moving now: what switching its PTZ controls off has to undo first.</summary>
+    public bool Away(string cameraId)
+    {
+        lock (_gate)
+        {
+            return _states.TryGetValue(cameraId, out PtzHomeState? state) && state.At(_time.GetUtcNow()) is not (true, false);
+        }
     }
 
     /// <summary>
@@ -437,7 +450,7 @@ public sealed class PtzHomeTracker : BackgroundService
             StoredSettings stored = _settings.Snapshot();
             IReadOnlyList<CameraRecord> all = _cameras.List();
             HashSet<string> relevant = new(
-                all.Where(camera => _store.Capabilities(camera.Id)?.CanMove == true && stored.Resolve(camera.Id).Settings is { DetectionEnabled: true, PtzEnabled: true }).Select(camera => camera.Id),
+                all.Where(camera => _store.Capabilities(camera.Id)?.CanMove == true && stored.Resolve(camera.Id).Settings is { DetectionEnabled: true } resolved && (resolved.PtzEnabled || _ptz.SwitchingOff(camera.Id))).Select(camera => camera.Id),
                 StringComparer.Ordinal);
             var present = new HashSet<string>(all.Select(camera => camera.Id), StringComparer.Ordinal);
             _storesRead?.Invoke();

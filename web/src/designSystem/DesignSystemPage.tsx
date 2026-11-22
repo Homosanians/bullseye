@@ -3248,7 +3248,7 @@ function PtzSwitchPattern() {
     <Block
       id="ptz-switch"
       title="A camera that can't move has no PTZ controls"
-      rule="PTZ controls (ptz.enabled, per camera only; patterns/settings.md, A camera that can't move has no PTZ controls): the first row of a camera's PTZ card wherever the camera reports PTZ, an OnOffSetting saved with the panel's save bar, on by default. Saved off, the camera counts as fixed everywhere: the PTZ and Autotrack cards give way to the switch and one line, PTZ is off for this camera; Live has no PTZ button, pad, presets, Pick a target or follow chip; no autotrack, follow rule or move home runs, and its zones never pause as away. The camera's Overview says Reports PTZ (switched off). Don't: PTZ controls on a camera that can't move."
+      rule="PTZ controls (ptz.enabled, per camera only; patterns/settings.md, A camera that can't move has no PTZ controls): the first row of a camera's PTZ card wherever the camera reports PTZ, an OnOffSetting saved with the panel's save bar, on by default. Saved off, the camera counts as fixed everywhere: the PTZ and Autotrack cards give way to the switch and one line, PTZ is off for this camera; Live has no PTZ button, pad, presets, Pick a target or follow chip; no autotrack, follow rule or move home runs, and its zones never pause as away. The camera's Overview says Reports PTZ (switched off). Switched off away from home, it goes home first, or stays position unknown with Camera is home; every move of it is refused. A camera with a privacy mask can't be switched on again, and shows No PTZ with a privacy mask over its picture instead of a pad. Don't: PTZ controls on a camera that can't move."
     >
       <PtzSwitchSpecimen />
     </Block>

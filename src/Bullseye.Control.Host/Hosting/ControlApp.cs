@@ -792,6 +792,7 @@ public static class ControlApp
         {
             Autotrack = services.GetRequiredService<Autotrack.AutotrackSignals>(),
             Models = services.GetRequiredService<Library.ModelLibrary>(),
+            Parking = services.GetRequiredService<PtzParking>(),
         });
         builder.Services.AddHostedService(services => services.GetRequiredService<AnalysisConfigurationPusher>());
 
@@ -827,6 +828,7 @@ public static class ControlApp
         builder.Services.AddSingleton<IPtzPresetUsers>(services => new HomePresetUsers(services.GetRequiredService<SettingsStore>()));
         builder.Services.AddSingleton<IPtzPresetUsers>(services => new Autotrack.AutotrackPresetUsers(services.GetRequiredService<SettingsStore>()));
         builder.Services.AddSingleton<IPtzQuirkProfiles, NoPtzQuirkProfiles>();
+        builder.Services.AddSingleton<PtzParking>();
         builder.Services.AddSingleton<PtzService>();
         builder.Services.AddSingleton<IPtzSessionEnds>(services => services.GetRequiredService<PtzService>());
         builder.Services.AddSingleton<PtzIdleHome>();
@@ -845,6 +847,10 @@ public static class ControlApp
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.AiCategory)));
         builder.Services.AddHostedService(services => services.GetRequiredService<PtzHomeTracker>());
+
+        // PTZ controls switched off away from home: home first, fixed then.
+        builder.Services.AddSingleton<PtzSwitchWatch>();
+        builder.Services.AddHostedService(services => services.GetRequiredService<PtzSwitchWatch>());
 
         // 1k Task 8: autotrack, one loop per followed camera, fed the AI host's target boxes by the pusher's watch through its signals.
         builder.Services.AddSingleton<Autotrack.AutotrackSignals>();

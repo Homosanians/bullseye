@@ -204,6 +204,36 @@ test('a camera with its PTZ controls switched off has no PTZ button, no pad and 
   expect(screen.queryByRole('button', { name: /Presets/ })).toBeNull();
 });
 
+test('a camera with a privacy mask has no pad and says why instead', async () => {
+  await renderPtz('yard', async (client) => {
+    const real = await client.getPtzCapabilities('yard');
+    vi.spyOn(client, 'getPtzCapabilities').mockResolvedValue({
+      ...real,
+      masked: true,
+      offer: offer({ move: false, nudge: false, presets: true }),
+    });
+  });
+  const badge = await screen.findByRole('img', { name: /has a privacy mask/ }, LATE);
+  expect(badge).toHaveTextContent('No PTZ with a privacy mask');
+  expect(ptzButton()).toBeNull();
+  expect(screen.queryByRole('application', { name: 'PTZ pad' })).toBeNull();
+});
+
+test('a camera switched off away from home that could not go there offers Camera is home, and nothing to move', async () => {
+  await renderPtz('yard', async (client) => {
+    const real = await client.getPtzCapabilities('yard');
+    vi.spyOn(client, 'getPtzCapabilities').mockResolvedValue({
+      ...real,
+      hasPtz: false,
+      switchedOff: true,
+      positionUnknown: true,
+      offer: offer({ move: false }),
+    });
+  });
+  expect(await screen.findByRole('button', { name: 'Camera is home' }, LATE)).toBeInTheDocument();
+  expect(ptzButton()).toBeNull();
+});
+
 test('a user who may not control the camera sees nothing of PTZ', async () => {
   await renderPtz('yard', (client) => {
     vi.spyOn(client, 'getPtzCapabilities').mockRejectedValue(problem(PROBLEM_FORBIDDEN, 403));

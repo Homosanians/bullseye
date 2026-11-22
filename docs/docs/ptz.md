@@ -34,6 +34,15 @@ controls** off in its **PTZ** card and save. The camera then counts as a fixed c
 - Its PTZ and Autotrack cards give way to the switch and one line, "PTZ is off for this camera".
 - It can have a privacy mask, like any fixed camera (see [Privacy masks](zones.md#privacy-masks)).
 
+A camera switched off while it is away from home goes home first, the way it always goes home (its
+own home, the home Bullseye keeps, or by undoing Bullseye's moves), and its zones stay paused until
+it is there. If it can't go home, Live says its position is unknown and its zones stay paused until
+you turn it to its home view and press **Camera is home**. Once switched off, nothing moves it: a move
+from another Live tab, a rule or autotrack is refused.
+
+A camera with a privacy mask does not turn, so PTZ controls can't be switched on again while it has
+one: remove the mask on its **Zones** tab first. Such a camera shows no pad in Live, and says why.
+
 Bullseye still asks the camera what it can do; the camera's **Overview** says "Reports PTZ (switched
 off)". Switch **PTZ controls** on again and save to bring everything back. The switch is per camera
 only, and on by default, so a camera that reports PTZ has its controls unless you switch them off.

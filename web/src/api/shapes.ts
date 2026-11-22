@@ -1015,7 +1015,8 @@ export function isPtzCapabilities(value: unknown): value is PtzCapabilities {
     (value.moveUnchecked === undefined || isBoolean(value.moveUnchecked)) &&
     (value.positionUnknown === undefined || isBoolean(value.positionUnknown)) &&
     (value.autotrackExperimental === undefined || isBoolean(value.autotrackExperimental)) &&
-    (value.switchedOff === undefined || isBoolean(value.switchedOff))
+    (value.switchedOff === undefined || isBoolean(value.switchedOff)) &&
+    (value.masked === undefined || isBoolean(value.masked))
   );
 }
 

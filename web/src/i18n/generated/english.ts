@@ -1133,6 +1133,9 @@ export const english = {
       off: 'PTZ is off for this camera',
       row: 'PTZ',
       reportsOff: 'Reports PTZ (switched off)',
+      masked: 'No PTZ with a privacy mask',
+      maskedHint:
+        'This camera has a privacy mask, so it does not turn. Remove the mask on its Zones tab to use PTZ.',
     },
     liveFollow: {
       positionUnknown: 'Position unknown, zones paused',
