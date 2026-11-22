@@ -79,7 +79,7 @@ A reported track sends its changes at once when it enters or leaves a zone, othe
 ## Stationary objects
 
 A confirmed track that ends without ever moving is remembered as a stationary object: its box is
-kept. A later box that lies over it (overlapping it by 70 % or more) is dropped before the tracker,
+kept. A later box that lies almost exactly on it is dropped before the tracker,
 unless it matches a track that is already alive. Up to 64 such boxes are kept per camera; one not
 seen for 24 hours is forgotten. A PTZ move clears them all, since every box jumps when the camera
 turns.
@@ -101,9 +101,9 @@ and leave over and over.
 While a PTZ camera is away from home, zones and masks are not checked (see
 [While a camera is turned](zones.md#while-a-camera-is-turned)).
 
-Bullseye draws no lines of its own today. Line crossings come from the camera's own analytics (see
-[Camera events](camera-events.md)); a filter can pick them by the line's name and the way it was
-crossed. While a PTZ camera is away, a filter about a line crossing makes nothing.
+Bullseye does not detect line crossings itself today. The line crossings a filter can pick come
+from the camera's own analytics (see [Camera events](camera-events.md)), by the line's name and the
+way it was crossed. While a PTZ camera is away, a filter about a line crossing makes nothing.
 
 ## Weak detections
 

@@ -58,8 +58,9 @@ set in use, at the same version. So a switch changes what search can find:
 - **Right after it,** search finds only what the new set has described: new footage from the moment
   of the switch. Older hours are listed under **Not searched**, with the reason that they are not
   described yet, or being described again. The old descriptions are kept, but not searched.
-- **As the re-index runs,** older footage comes back hour by hour, oldest first per camera. The card
-  shows "Older footage is found by this module only after reindexing" with a percentage.
+- **As the re-index runs,** older footage comes back as the re-index (and the catch-up, below)
+  reach it. The card shows "Older footage is found by this module only after reindexing" with a
+  percentage.
 - **After it,** search finds the older footage again, described by the new set.
 
 When you choose another set, the dialog offers **Switch and reindex**. It saves the choice and

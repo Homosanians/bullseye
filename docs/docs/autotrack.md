@@ -43,7 +43,7 @@ There are three ways, and only the first is started by a person.
 Some rules hold for the automatic starts (Everything or a filter), not for a click:
 
 - **A track is followed once.** A track that was followed is not started again while it lasts.
-- **No start while the camera is turned.** A filter's zone that counts as the whole picture while
+- **No start from a zone while the camera is turned.** A filter's zone that counts as the whole picture while
   the camera is away (see [While a camera is turned](zones.md#while-a-camera-is-turned)) never
   starts a follow. A follow starts only on a real zone entry at home.
 - **No start while someone holds the camera.** A person moving it from Live, or a rule, comes
@@ -54,8 +54,8 @@ Some rules hold for the automatic starts (Everything or a filter), not for a cli
   pressing **Camera is home**). So after **Stop**, or after a person took the camera, nothing starts
   by itself until the camera is sent home. The card then says "The camera is not back yet".
 - **People first** (`autotrack.prefer_people`, on by default). When people and vehicles match at
-  once, the follow starts on a person. A follow of a vehicle moves to a person who has been in view
-  for at least 3 seconds and matched the filter twice. A follow of a person never moves to another
+  once, the follow starts on a person. A follow of a vehicle moves to a person once the vehicle has
+  been followed for at least 3 seconds and the person has matched the filter twice. A follow of a person never moves to another
   person, and a click is never moved.
 
 Live shows what starts follows by itself ("Auto-follow: off", "Auto-follow: everything" or the
@@ -135,7 +135,7 @@ for the whole follow.
 
 A pan that is seen passing its seam (from one end of its range straight to the other) turns all the
 way round, as 360° cameras do, and never has an end. What autotrack learns of a camera's ends is
-kept for later follows, until the box restarts.
+kept for later follows.
 
 ## When the target is lost
 
