@@ -79,20 +79,22 @@ error, with one notice: "3 cameras lost their streams at once". The cameras' own
 still open and are kept, but none of them is told on its own:
 
 - A camera that goes down while the group is open joins it.
-- The group clears once fewer than 2 of its cameras are still down, and ends there once it has
-  stayed clear for **5 minutes**, like a camera's problem. If the cameras go down together again
-  sooner, it is the same group, counted once more: a network that keeps failing for an hour is one
-  notice when it starts and one when it is over.
-- Its notice "3 cameras are back" names what each camera lost: "Gate lost 1 h 28 min, Yard lost 4
-  min."
-- A camera still down when the group ends is told on its own from then.
+- The group clears once fewer than 2 of its cameras are still down. A camera of it still down then
+  is not the network any more: it is told on its own at once, as **Camera offline**.
+- The group ends where it cleared once it has stayed clear for **5 minutes**, like a camera's
+  problem. If cameras of it go down together again sooner, it is the same group, counted once more:
+  a network that keeps failing for an hour is one notice when it starts and one when it is over.
+  Other cameras going down together meanwhile are another outage, a group of their own.
+- Its end, "2 cameras are back", counts and names only the cameras that came back, with what each
+  lost: "Gate lost 1 h 28 min, Yard lost 4 min."
 
 On a server with few cameras, half of the cameras is enough, but never fewer than 2. An update or a
 restart of Bullseye is never a group: no group opens in the first 5 minutes after Bullseye starts,
 nor in the first minute after the recorder restarts, and only a stream that had video since the
-recorder last started can count towards one. After a restart of the recorder, a camera that is dark
-only until its video comes back is not offline again either: a problem not told yet waits its full
-minute again, and one that had cleared comes back only for a camera seen working since the restart.
+recorder last started can count towards one. After a restart of the recorder, a camera with a
+problem is not judged until its video comes back, or until it has been dark for the down delay and
+the group window together (90 seconds): its problems stay as they were, so a dark spell that ends
+with the restart tells nothing, and a camera that never comes back is never told as back.
 
 ## Who is told
 
@@ -114,14 +116,22 @@ much of its recording was lost and, if it dropped more than once, how many times
 
 Each of them is a row you can switch on or off for yourself under **Events › Notifications**.
 Everyone else can turn on the notices about the cameras they may watch. The Cameras down together
-rows are listed for admins only, but someone else who gets **Camera offline** is told of a group
-through it, at its start and at its end, when they may see at least one of its cameras. Their
-notice names only those cameras: "Gate lost its stream", "Gate is back".
+rows are listed for admins only. Anyone who gets **Camera offline** and would not get a group's
+notice by its own row (everyone but admins, and an admin who turned that row off) is told of the
+group through Camera offline, when they may see at least one of its cameras:
+
+- at its start, or as the first camera they may see joins it;
+- at its end, when one of the cameras they may see came back.
+
+Their notice names only those cameras: "Gate lost its stream", "Gate is back".
+
+These group notices through Camera offline need a server whose notices run on subscriptions, as
+they do once it has moved from the old notification matrix. On a server still on that matrix, cameras
+in a group send no Camera offline notice of their own.
 
 No recovery is told for a problem that was never told, for one a wider problem of the same camera
 took over, or for a camera that is deleted or set to record nothing. A camera's problems fold into
-a group's while it is open, so only the group says they are back, to admins and to everyone told
-of it through Camera offline.
+a group's while it holds, so only the group says they are back.
 
 ## Offline events from before
 

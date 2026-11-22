@@ -57,6 +57,9 @@ public sealed class CameraHealthPass
     private readonly Dictionary<string, (long Pending, long WrittenAt)> _lost = new(StringComparer.Ordinal);
     private readonly List<(string Kind, string Camera, string Key)> _toTell = [];
     private long? _lastRun;
+
+    /// <summary>When this process, or the media core's present lifetime, started: a problem older than this is held while its camera has had no frame since.</summary>
+    private long _lifetimeStart;
     private long _stamp;
 
     /// <summary>How often an open problem's lost seconds are written while it holds; they are written too as it clears or ends.</summary>
@@ -73,6 +76,7 @@ public sealed class CameraHealthPass
         _time = time;
         _logger = loggers.CreateLogger(ControlLog.HostCategory);
         Groups = new CameraGroups(events, time);
+        _lifetimeStart = time.GetTimestamp();
     }
 
     /// <summary>The cameras that go down together: told down only through them, as one problem.</summary>
@@ -96,6 +100,8 @@ public sealed class CameraHealthPass
             {
                 // A new lifetime of the media core while the link stayed: as much a restart as one after an outage.
                 Groups.Restart();
+                _openedAt.Clear();
+                _lifetimeStart = stamp;
             }
 
             int expected = 0;
@@ -142,6 +148,7 @@ public sealed class CameraHealthPass
             Groups.Restart();
 
             // A problem not told yet waits its group window again from now: what went dark with the restart has a fresh delay first.
+            _lifetimeStart = _time.GetTimestamp();
             _openedAt.Clear();
         }
     }
@@ -232,13 +239,13 @@ public sealed class CameraHealthPass
         List<Seen> seen = [.. facts.Zip(streams, (item, health) => new Seen(item.Duty, item.Facts, health))];
         open = OpenOf(camera.Id);
 
-        // An offline that cleared is resumed only by a camera seen working since the media core last started: one that has merely started its
-        // delay again after a restart (a deploy, a crash) is not offline again. If it really stays dark, its old offline ends by the merge
-        // rule and a new one opens, told as any other.
-        if (verdict?.Kind == SystemEventKinds.CameraOffline && !facts.Any(item => item.Facts.ReceivedThisLifetime)
-            && open.Exists(item => item.Event.Kind == SystemEventKinds.CameraOffline && IsCleared(item.Event)))
+        // No frame since the media core last started (a deploy, a crash): the camera is not judged yet, fine or not. Its problems, open or
+        // cleared, stay exactly as they are: a dark spell that ends when the video comes back is the restart's, and nothing clears or ends
+        // on a delay that merely started again. Dark for the down delay and the group window together, it is judged as any camera.
+        if (!facts.Any(item => item.Facts.ReceivedThisLifetime) && open.Exists(item => !_openedAt.TryGetValue(item.Event.Id, out long at) || at < _lifetimeStart)
+            && facts.Min(item => item.Facts.SinceLastFrame) < settings.StreamDownAfter + settings.GroupWindow)
         {
-            verdict = null;
+            return;
         }
 
         // The camera's problem is the widest that still holds. An offline that cleared because a stream came back (and handed over to a

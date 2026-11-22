@@ -187,6 +187,75 @@ public sealed class NotificationDispatcherTests
         Assert.Single(push.Calls, call => call.UserId == AdminId(host) && call.Notice.Phase == "started");
     }
 
+    /// <summary>A group of the Gate and the Yard, in the log, started now.</summary>
+    private static BoxEvent Group(ControlHostFixture host, string members = "gate,yard")
+    {
+        DateTimeOffset now = host.Time.GetUtcNow();
+        var group = new BoxEvent(EventIds.New(now, Random), EventSources.System, SystemEventKinds.CamerasDownTogether, null, EventSeverity.Error, now, null,
+            "Cameras lost their streams at once.", new Dictionary<string, string> { [HealthData.Members] = members, [HealthData.Count] = "1" });
+        host.Events.Insert(group);
+        return group;
+    }
+
+    [Fact]
+    public async Task A_viewer_whose_cameras_are_all_still_down_hears_of_no_cameras_back()
+    {
+        (ControlHostFixture host, FakeNotificationChannel push, NotificationDispatcher dispatcher, _) = await SubscribedAsync();
+        await using ControlHostFixture owned = host;
+        AddCamera(host, "yard", "Yard");
+        UserRecord yan = AddUser(host, "Yan", Role.Viewer, CameraScope.NoneExcept("yard"));
+        BoxEvent group = Group(host);
+        await dispatcher.HandleAsync(new EventChange(group, EventPhase.Started), CancellationToken.None);
+
+        // Only the Gate came back; the Yard, still down, was told on its own as the group cleared.
+        BoxEvent ended = group with
+        {
+            EndUtc = host.Time.GetUtcNow(),
+            Data = new Dictionary<string, string>(group.Data) { [HealthData.MemberLost] = "gate:600" },
+        };
+        host.Events.Update(ended);
+        await dispatcher.HandleAsync(new EventChange(ended, EventPhase.Ended), CancellationToken.None);
+
+        Assert.Equal(["Yard lost its stream"], push.Calls.Where(call => call.UserId == yan.Id).Select(call => call.Notice.Title));
+        Assert.Contains(push.Calls, call => call.UserId == AdminId(host) && call.Notice.Title == "Gate is back");
+    }
+
+    [Fact]
+    public async Task An_admin_who_turned_the_group_row_off_hears_of_it_through_camera_offline()
+    {
+        (ControlHostFixture host, FakeNotificationChannel push, NotificationDispatcher dispatcher, _) = await SubscribedAsync();
+        await using ControlHostFixture owned = host;
+        AddCamera(host, "yard", "Yard");
+        SubscriptionStore subscriptions = host.Services.GetRequiredService<SubscriptionStore>();
+        Subscription row = subscriptions.Of(AdminId(host), SystemFilters.IdOf(NotificationTriggers.CamerasDownTogether))!;
+        Assert.True(subscriptions.Remove(row.Id));
+
+        await dispatcher.HandleAsync(new EventChange(Group(host), EventPhase.Started), CancellationToken.None);
+
+        FakeNotificationChannel.Call call = Assert.Single(push.Calls);
+        Assert.Equal((AdminId(host), "2 cameras lost their streams at once"), (call.UserId, call.Notice.Title));
+    }
+
+    [Fact]
+    public async Task A_viewer_hears_of_a_group_as_their_camera_joins_it()
+    {
+        (ControlHostFixture host, FakeNotificationChannel push, NotificationDispatcher dispatcher, _) = await SubscribedAsync();
+        await using ControlHostFixture owned = host;
+        AddCamera(host, "yard", "Yard");
+        AddCamera(host, "door", "Door");
+        UserRecord dora = AddUser(host, "Dora", Role.Viewer, CameraScope.NoneExcept("door"));
+        BoxEvent group = Group(host);
+        await dispatcher.HandleAsync(new EventChange(group, EventPhase.Started), CancellationToken.None);
+        Assert.DoesNotContain(push.Calls, call => call.UserId == dora.Id);
+
+        BoxEvent joined = group with { Data = new Dictionary<string, string>(group.Data) { [HealthData.Members] = "gate,yard,door" } };
+        host.Events.Update(joined);
+        await dispatcher.HandleAsync(new EventChange(joined, EventPhase.Updated) { NewFacts = [HealthData.Members] }, CancellationToken.None);
+        await dispatcher.HandleAsync(new EventChange(joined, EventPhase.Updated) { NewFacts = [HealthData.Members] }, CancellationToken.None);
+
+        Assert.Equal(["Door lost its stream"], push.Calls.Where(call => call.UserId == dora.Id).Select(call => call.Notice.Title));
+    }
+
     [Fact]
     public async Task CountUpdateDeliversNothing()
     {

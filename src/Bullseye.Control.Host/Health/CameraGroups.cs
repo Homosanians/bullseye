@@ -15,9 +15,9 @@ namespace Bullseye.Control.Host.Health;
 /// still offline, open one group event (error, key <c>network</c>, <see cref="HealthData.Members"/> the cameras). Each member's offline is
 /// noted with <see cref="HealthData.Group"/> and is not told on its own.</item>
 /// <item><b>Joining:</b> a camera that goes down while the group is open joins it.</item>
-/// <item><b>Ending:</b> once fewer than the threshold of its members are still offline, the group clears, and it ends where it cleared once it
-/// stays clear for <c>health.merge_within</c>, noting <see cref="HealthData.MemberLost"/>; down together again sooner, it is the same group once more
-/// (count + 1). A member still offline as it ends is told on its own (<see cref="HealthData.AfterGroup"/>).</item>
+/// <item><b>Ending:</b> once fewer than the threshold of its members are still offline, the group clears and a member still offline is told on
+/// its own at once (<see cref="HealthData.AfterGroup"/>). It ends where it cleared once it stays clear for <c>health.merge_within</c>, noting
+/// <see cref="HealthData.MemberLost"/> of the cameras that came back; down together again sooner with one of its own, it is the same group (count + 1).</item>
 /// <item><b>Restarts:</b> no group opens within <see cref="SystemEventWatch.PlannedStartLimit"/> of this process starting, nor within the group
 /// window after the media core came back or started a new lifetime. Only a stream that had a frame since then reports going down
 /// (<see cref="CameraHealthPass"/>), so a deploy, whose streams all start a fresh delay, is never a group.</item>
@@ -84,8 +84,9 @@ public sealed class CameraGroups
         return wasGrouped || _downs.Any(other => other.Key != cameraId && Math.Abs(other.Value.At - down.At) <= span);
     }
 
-    /// <summary>True while the group of this id is open.</summary>
-    public bool IsOpen(string groupId) => _events.Find(EventSources.System, SystemEventKinds.CamerasDownTogether, null, Key) is { } open && open.Id == groupId;
+    /// <summary>True while the group of this id holds: open and not clear. A member down while it is clear is not the network any more, and is told on its own.</summary>
+    public bool IsOpen(string groupId) => _events.Find(EventSources.System, SystemEventKinds.CamerasDownTogether, null, Key) is { } open && open.Id == groupId
+        && open.Data.GetValueOrDefault(HealthData.ClearedAt, string.Empty).Length == 0;
 
     /// <summary>One pass, after every camera was judged: a group opens, takes in, or ends.</summary>
     /// <param name="now">The wall time of the pass.</param>
@@ -104,9 +105,9 @@ public sealed class CameraGroups
             _downs.Remove(camera);
         }
 
-        if (_events.Find(EventSources.System, SystemEventKinds.CamerasDownTogether, null, Key) is { } group)
+        if (_events.Find(EventSources.System, SystemEventKinds.CamerasDownTogether, null, Key) is { } group
+            && !Hold(group, now, stamp, threshold, global.MergeWithin))
         {
-            Hold(group, now, stamp, threshold, global.MergeWithin);
             return;
         }
 
@@ -162,21 +163,32 @@ public sealed class CameraGroups
     private bool StillDown(string camera) => OfflineOf(camera) is { } offline && offline.Data.GetValueOrDefault(HealthData.ClearedAt, string.Empty).Length == 0;
 
     /// <summary>
-    /// The group is open: cameras that went down since join it, and what each member lost is kept. Once too few are still down it clears, and
-    /// it ends where it cleared once it stays clear for <c>health.merge_within</c>; down together again sooner, it is the same group once more
-    /// (count + 1), so a network that keeps failing is one notice, as a camera that does is.
+    /// The group is open: cameras that went down since join it, and what each member lost is kept. Once too few are still down it clears: a
+    /// member still down is told on its own at once, and the group ends where it cleared once it stays clear for <c>health.merge_within</c>,
+    /// naming only the cameras that came back. Down together again sooner, with one of its own cameras among them, it is the same group once
+    /// more (count + 1), so a network that keeps failing is one notice, as a camera that does is. Cameras that are none of its own are another
+    /// outage: the clear group ends where it cleared, and they may make a group of their own.
     /// </summary>
-    private void Hold(BoxEvent group, DateTimeOffset now, long stamp, int threshold, TimeSpan mergeWithin)
+    /// <returns>True when the group ended this pass and a new one may open.</returns>
+    private bool Hold(BoxEvent group, DateTimeOffset now, long stamp, int threshold, TimeSpan mergeWithin)
     {
         List<string> members = MembersOf(group);
         bool cleared = group.Data.GetValueOrDefault(HealthData.ClearedAt, string.Empty).Length > 0;
+        List<string> down = [.. members.Where(StillDown)];
 
         // A group found open at start takes any camera that goes down from then; one opened here, those that went down since it opened.
         List<string> joining = [.. _downs.Where(pair => !members.Contains(pair.Key, StringComparer.Ordinal) && pair.Value.Reported >= (_groupOpened ?? long.MinValue))
             .Select(pair => pair.Key).Order(StringComparer.Ordinal)];
 
-        // While it is clear, a camera joins only when it makes the group down together again; one dropping alone is told on its own.
-        if (cleared && members.Count(StillDown) + joining.Count < threshold)
+        if (cleared && down.Count == 0 && joining.Count >= threshold)
+        {
+            // Down together, but none of them this group's: another outage. This one ends where it cleared; theirs may open now.
+            End(group, members, now, stamp, mergeWithin, force: true);
+            return true;
+        }
+
+        // While it is clear, a camera joins only with one of the group's own down and enough to make it down together again.
+        if (cleared && (down.Count == 0 || down.Count + joining.Count < threshold))
         {
             joining = [];
         }
@@ -184,7 +196,18 @@ public sealed class CameraGroups
         if (joining.Count > 0)
         {
             members.AddRange(joining);
-            _events.Note(EventSources.System, SystemEventKinds.CamerasDownTogether, null, Key, HealthData.Members, string.Join(",", members));
+            down.AddRange(joining.Where(StillDown));
+            if (cleared)
+            {
+                // They join only as it holds again: no longer clear before they are published as members.
+                _events.Note(EventSources.System, SystemEventKinds.CamerasDownTogether, null, Key, HealthData.ClearedAt, string.Empty);
+            }
+
+            // Published, so someone told of the group through a camera of theirs hears of it as their camera joins.
+            _events.Mark(EventSources.System, SystemEventKinds.CamerasDownTogether, null, Key, new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                [HealthData.Members] = string.Join(",", members),
+            });
             foreach (string camera in joining)
             {
                 _events.Note(EventSources.System, SystemEventKinds.CameraOffline, camera, CameraKey, HealthData.Group, group.Id);
@@ -199,7 +222,6 @@ public sealed class CameraGroups
             }
         }
 
-        List<string> down = [.. members.Where(StillDown)];
         if (down.Count >= threshold)
         {
             if (cleared)
@@ -213,16 +235,36 @@ public sealed class CameraGroups
                 _groupCleared = null;
             }
 
-            return;
+            return false;
         }
 
         if (!cleared)
         {
             _events.Note(EventSources.System, SystemEventKinds.CamerasDownTogether, null, Key, HealthData.ClearedAt, now.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture));
             _groupCleared = stamp;
-            return;
+
+            // Still offline as the group clears: not the network any more, so told on its own at once.
+            foreach (string camera in down)
+            {
+                if (OfflineOf(camera) is { } offline && !offline.Data.ContainsKey(HealthData.Told))
+                {
+                    _events.Mark(EventSources.System, SystemEventKinds.CameraOffline, camera, CameraKey,
+                        new Dictionary<string, string>(StringComparer.Ordinal) { [HealthData.Told] = HealthData.AfterGroup });
+                }
+            }
+
+            return false;
         }
 
+        return End(group, members, now, stamp, mergeWithin, force: false);
+    }
+
+    /// <summary>
+    /// Ends the clear group where it cleared once it stayed clear for the merge window (or at once, <paramref name="force"/>), noting what each
+    /// camera that came back lost: its end names only those.
+    /// </summary>
+    private bool End(BoxEvent group, List<string> members, DateTimeOffset now, long stamp, TimeSpan mergeWithin, bool force)
+    {
         // When it cleared, on the monotonic clock; after a restart of this process, read back from the wall clock and held within the window.
         long clearedMs = long.TryParse(group.Data[HealthData.ClearedAt], NumberStyles.Integer, CultureInfo.InvariantCulture, out long ms) ? ms : now.ToUnixTimeMilliseconds();
         DateTimeOffset clearedUtc = DateTimeOffset.FromUnixTimeMilliseconds(clearedMs);
@@ -233,13 +275,14 @@ public sealed class CameraGroups
             _groupCleared = stamp - (long)(ago.TotalSeconds * _time.TimestampFrequency);
         }
 
-        if (_time.GetElapsedTime(_groupCleared.Value, stamp) < mergeWithin)
+        if (!force && _time.GetElapsedTime(_groupCleared.Value, stamp) < mergeWithin)
         {
-            return;
+            return false;
         }
 
+        IEnumerable<string> back = members.Where(camera => !StillDown(camera));
         _events.Note(EventSources.System, SystemEventKinds.CamerasDownTogether, null, Key, HealthData.MemberLost,
-            string.Join(",", members.Select(camera => string.Create(CultureInfo.InvariantCulture, $"{camera}:{_lost.GetValueOrDefault(camera)}"))));
+            string.Join(",", back.Select(camera => string.Create(CultureInfo.InvariantCulture, $"{camera}:{_lost.GetValueOrDefault(camera)}"))));
         _events.Close(EventSources.System, SystemEventKinds.CamerasDownTogether, null, Key, clearedUtc);
         _groupOpened = null;
         _groupCleared = null;
@@ -249,14 +292,6 @@ public sealed class CameraGroups
             _downs.Remove(camera);
         }
 
-        // Still offline as the group ends: told on its own from now.
-        foreach (string camera in down)
-        {
-            if (OfflineOf(camera) is { } offline && !offline.Data.ContainsKey(HealthData.Told))
-            {
-                _events.Mark(EventSources.System, SystemEventKinds.CameraOffline, camera, CameraKey,
-                    new Dictionary<string, string>(StringComparer.Ordinal) { [HealthData.Told] = HealthData.AfterGroup });
-            }
-        }
+        return true;
     }
 }

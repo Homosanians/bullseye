@@ -1,6 +1,7 @@
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Host.Events;
+using Bullseye.Control.Host.Notifications;
 using Bullseye.Media.Domain;
 using Rig = Bullseye.Tests.Unit.ControlHost.CameraHealthPassTests.Rig;
 
@@ -157,6 +158,49 @@ public sealed class CameraGroupsTests : IDisposable
         Assert.NotNull(Assert.Single(Groups()).EndUtc);
         Assert.Empty(ToldChanges("a"));
         Assert.Single(ToldChanges("b"));
+    }
+
+    [Fact]
+    public void AnotherOutageSoonAfterIsAGroupOfItsOwn()
+    {
+        Cameras("a", "b", "c", "d", "e");
+        _rig.Dead.UnionWith(["a", "b"]);
+        _rig.For(TimeSpan.FromMinutes(2), Main);
+        _rig.Dead.Clear();
+        _rig.For(TimeSpan.FromMinutes(1), Main);
+
+        // Within the first group's merge window, two other cameras drop together and stay down.
+        _rig.Dead.UnionWith(["d", "e"]);
+        _rig.For(TimeSpan.FromMinutes(10), Main);
+
+        Assert.Equal(2, Groups().Count);
+        BoxEvent first = Groups().Single(group => group.Data[HealthData.Members] == "a,b");
+        BoxEvent second = Groups().Single(group => group.Data[HealthData.Members] == "d,e");
+        Assert.NotNull(first.EndUtc);
+        Assert.Equal("1", first.Data[HealthData.Count]);
+        Assert.Null(second.EndUtc);
+        Assert.Equal(2, _rig.Bus.Changes.Count(change => NotificationRules.TriggerOf(change) == NotificationTriggers.CamerasDownTogether));
+    }
+
+    [Fact]
+    public void AMemberStillDownIsToldAsTheGroupClearsAndTheEndNamesOnlyThoseBack()
+    {
+        Cameras("a", "b", "c", "d");
+        _rig.Dead.UnionWith(["a", "b", "c"]);
+        _rig.For(TimeSpan.FromMinutes(3), Main);
+
+        // a and b come back: the group clears, and c, still down, is told on its own at once.
+        _rig.Dead.Remove("a");
+        _rig.Dead.Remove("b");
+        _rig.For(TimeSpan.FromSeconds(10), Main);
+        Assert.Single(ToldChanges("c"));
+        Assert.Null(Assert.Single(Groups()).EndUtc);
+
+        _rig.For(TimeSpan.FromMinutes(6), Main);
+        BoxEvent group = Assert.Single(Groups());
+        Assert.NotNull(group.EndUtc);
+        Assert.Equal(["a", "b"], NoticeTexts.BackOf(group));
+        Assert.Single(ToldChanges("c"));
     }
 
     [Fact]

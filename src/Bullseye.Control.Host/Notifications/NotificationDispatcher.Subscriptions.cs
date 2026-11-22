@@ -260,7 +260,7 @@ public sealed partial class NotificationDispatcher
                 Filter filter = filters[subscription.FilterId];
                 Noticing about = noticing[subscription.FilterId];
                 bool may = about.ForCameraViewers
-                    ? MayTellViewer(user, about.Words)
+                    ? MayTellViewer(user, about, subscriptions, filters)
                     : MayTell(user, filter, about.Trigger, e.CameraId);
 
                 // A camera offline subscription tells a viewer of a group's start and of its end: once each, not once for the event.
@@ -486,15 +486,35 @@ public sealed partial class NotificationDispatcher
         public EventPhase? Phase { get; init; }
 
         /// <summary>
-        /// Cameras down together noticed by the camera offline filter: for someone who is not an admin and may see one of its cameras, who would
-        /// have been told each camera's offline before groups (owner's review of PR 398). Admins hear of it through its own filter.
+        /// Cameras down together noticed by the camera offline filter (owner's review of PR 398): for anyone, admin or not, told of camera offline
+        /// who would not be told of the group by its own row, as they were told of each camera before groups. Worded with only the cameras they
+        /// may see.
         /// </summary>
         public bool ForCameraViewers { get; init; }
     }
 
-    /// <summary>A viewer told of cameras down together: active, not an admin, and allowed to see at least one of its cameras they hear about.</summary>
-    private bool MayTellViewer(UserRecord user, BoxEvent group) =>
-        user.Status == UserStatus.Active && user.Role != Role.Admin && VisibleMembers(user, group).Count > 0;
+    /// <summary>
+    /// Someone told of cameras down together through their camera offline subscription: active; with no subscription of their own to the group's
+    /// row for this notice; and allowed to see at least one camera the notice names (its end: one that came back).
+    /// </summary>
+    private bool MayTellViewer(UserRecord user, Noticing about, IReadOnlyList<Subscription> subscriptions, IReadOnlyDictionary<string, Filter> filters)
+    {
+        if (user.Status != UserStatus.Active)
+        {
+            return false;
+        }
+
+        string own = SystemFilters.IdOf(about.Trigger);
+        if (filters.ContainsKey(own) && subscriptions.Any(subscription => subscription.UserId == user.Id && subscription.FilterId == own))
+        {
+            return false;
+        }
+
+        List<string> visible = VisibleMembers(user, about.Words);
+        return about.Trigger == NotificationTriggers.CamerasDownTogetherEnded
+            ? NoticeTexts.BackOf(about.Words).Exists(camera => visible.Contains(camera, StringComparer.Ordinal))
+            : visible.Count > 0;
+    }
 
     /// <summary>The group's cameras the user may be told an offline of: those they may see, among the cameras they hear about.</summary>
     private List<string> VisibleMembers(UserRecord user, BoxEvent group)
@@ -530,9 +550,19 @@ public sealed partial class NotificationDispatcher
         BoxEvent e = change.Event;
         if (SystemFilters.TriggerOf(filter.BuiltIn) is { } system)
         {
-            if (system == NotificationTriggers.CameraOffline && changeTrigger is NotificationTriggers.CamerasDownTogether or NotificationTriggers.CamerasDownTogetherEnded)
+            if (system == NotificationTriggers.CameraOffline && e.Source == EventSources.System && e.Kind == SystemEventKinds.CamerasDownTogether)
             {
-                return new Noticing(changeTrigger, e, null) { ForCameraViewers = true };
+                // A group, told through camera offline: its start; a camera joining it (as the start, for whom it is their first camera); its end.
+                bool cleared = e.Data.GetValueOrDefault(HealthData.ClearedAt, string.Empty).Length > 0;
+                return change.Phase switch
+                {
+                    EventPhase.Started => new Noticing(NotificationTriggers.CamerasDownTogether, e, null) { ForCameraViewers = true },
+                    EventPhase.Updated when change.NewFacts.Contains(HealthData.Members) && !cleared =>
+                        new Noticing(NotificationTriggers.CamerasDownTogether, e, null) { ForCameraViewers = true, Phase = EventPhase.Started },
+                    EventPhase.Ended when changeTrigger == NotificationTriggers.CamerasDownTogetherEnded =>
+                        new Noticing(NotificationTriggers.CamerasDownTogetherEnded, e, null) { ForCameraViewers = true },
+                    _ => null,
+                };
             }
 
             return system == changeTrigger ? new Noticing(system, e, null) : null;

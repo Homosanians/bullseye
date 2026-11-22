@@ -1,5 +1,6 @@
 using System.Globalization;
 using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Health;
@@ -442,6 +443,61 @@ public sealed class CameraHealthPassTests : IDisposable
         BoxEvent ended = Assert.Single(_rig.Logged());
         Assert.NotNull(ended.EndUtc);
         Assert.Equal("1", ended.Data[HealthData.Count]);
+    }
+
+    private IReadOnlyList<string?> Told() => [.. _rig.Bus.Changes.Select(NotificationRules.TriggerOf).Where(trigger => trigger is not null)];
+
+    [Fact]
+    public void ACameraToldOfflineThatStaysDarkAfterARestartIsNeverBack()
+    {
+        // Told offline, back, then the recorder restarts within the merge window and the camera never sends again.
+        _rig.Camera("gate");
+        _rig.Receive(Step, Main);
+        _rig.For(TimeSpan.FromMinutes(2));
+        _rig.Receive(TimeSpan.FromMinutes(1), Main);
+        _rig.NewLifetime();
+        _rig.Pass.Restart();
+        _rig.For(TimeSpan.FromMinutes(15));
+
+        Assert.Equal([NotificationTriggers.CameraOffline], Told());
+        BoxEvent offline = Assert.Single(_rig.Logged());
+        Assert.Null(offline.EndUtc);
+        Assert.Equal(string.Empty, offline.Data.GetValueOrDefault(HealthData.ClearedAt, string.Empty));
+    }
+
+    [Fact]
+    public void LowQualityOnlyHoldsThroughARestart()
+    {
+        // Low quality only, told; the recorder restarts and the sub stream is back 50 s later, the main one still dead.
+        _rig.Camera("gate", withSub: true);
+        _rig.Receive(Step, Main, Sub);
+        _rig.For(TimeSpan.FromSeconds(100), receiving: [Sub]);
+        BoxEvent degraded = Assert.Single(_rig.OpenHealth());
+        _rig.NewLifetime();
+        _rig.Pass.Restart();
+        _rig.For(TimeSpan.FromSeconds(50));
+        _rig.For(TimeSpan.FromMinutes(10), receiving: [Sub]);
+
+        BoxEvent still = Assert.Single(_rig.OpenHealth());
+        Assert.Equal(degraded.Id, still.Id);
+        Assert.Equal([NotificationTriggers.RecordingDegraded], Told());
+    }
+
+    [Fact]
+    public void LowQualityOnlyThenARestartAndDarkIsNeverFullQualityAgain()
+    {
+        // Offline and told, the sub stream back (low quality only, offline clear), then a restart and the camera dark for good.
+        _rig.Camera("gate", withSub: true);
+        _rig.Receive(Step, Main, Sub);
+        _rig.For(TimeSpan.FromMinutes(2));
+        _rig.For(TimeSpan.FromMinutes(2), receiving: [Sub]);
+        _rig.NewLifetime();
+        _rig.Pass.Restart();
+        _rig.For(TimeSpan.FromMinutes(15));
+
+        Assert.DoesNotContain(Told(), trigger => trigger is NotificationTriggers.RecordingDegradedEnded or NotificationTriggers.CameraOnline);
+        Assert.Single(Told(), trigger => trigger == NotificationTriggers.CameraOffline);
+        Assert.Equal(SystemEventKinds.CameraOffline, Assert.Single(_rig.OpenHealth()).Kind);
     }
 
     [Fact]

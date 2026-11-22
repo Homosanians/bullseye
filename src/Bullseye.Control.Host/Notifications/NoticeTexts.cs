@@ -67,7 +67,7 @@ public static class NoticeTexts
                 device,
                 e.StartUtc),
             NotificationTriggers.CamerasDownTogether => (
-                GroupTitle(e, nameOf, "lost their streams at once", "lost its stream"),
+                GroupTitle(MembersOf(e), nameOf, "lost their streams at once", "lost its stream"),
                 "The network between the box and the cameras is the likely cause.",
                 "#/system",
                 e.StartUtc),
@@ -77,7 +77,7 @@ public static class NoticeTexts
             NotificationTriggers.CameraStreamDownEnded or NotificationTriggers.CameraStreamFlappingEnded => (
                 $"{cameraName}: the {RoleWords(e)} stream is back", Recovery(e, end), device, end),
             NotificationTriggers.CamerasDownTogetherEnded => (
-                GroupTitle(e, nameOf, "are back", "is back"), MembersLost(e, nameOf), "#/system", end),
+                GroupTitle(BackOf(e), nameOf, "are back", "is back"), MembersLost(e, nameOf), "#/system", end),
             NotificationTriggers.RecorderUnreachable => ("The recorder is not answering", $"Since {Clock(e.StartUtc, zone, clock)}. Recording may still be running.", "#/live", e.StartUtc),
             NotificationTriggers.StorageProblem => ("Storage needs attention", e.Message, "#/settings/storage", e.StartUtc),
             NotificationTriggers.BullseyeOffline => ("Bullseye was down", $"{Clock(e.StartUtc, zone, clock)}–{Clock(end, zone, clock)}: {OutageWhy(e)}.", "#/live", end),
@@ -192,13 +192,21 @@ public static class NoticeTexts
         return count > 1 ? words + string.Create(CultureInfo.InvariantCulture, $" It dropped {count} times.") : words;
     }
 
-    // "3 cameras lost their streams at once"; one camera (all of a group a viewer may see) by its name: "Gate lost its stream".
-    private static string GroupTitle(BoxEvent e, Func<string, string>? nameOf, string many, string one)
+    // "3 cameras lost their streams at once"; one camera (all of a group a viewer may see) by its name: "Gate lost its stream". The end
+    // counts and names only the cameras that came back (member_lost); one still down was told on its own.
+    private static string GroupTitle(List<string> members, Func<string, string>? nameOf, string many, string one)
     {
-        List<string> members = MembersOf(e);
         return members.Count == 1
             ? $"{nameOf?.Invoke(members[0]) ?? members[0]} {one}"
             : string.Create(CultureInfo.InvariantCulture, $"{members.Count} cameras {many}");
+    }
+
+    /// <summary>The cameras a group's end says are back: those of <see cref="HealthData.MemberLost"/>.</summary>
+    public static List<string> BackOf(BoxEvent e)
+    {
+        ArgumentNullException.ThrowIfNull(e);
+        return [.. (e.Data.GetValueOrDefault(HealthData.MemberLost) ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(item => item.LastIndexOf(':') is var colon and > 0 ? item[..colon] : item)];
     }
 
     private static List<string> MembersOf(BoxEvent e) =>
