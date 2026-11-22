@@ -60,7 +60,13 @@ public static class PtzCommandKinds
 /// A continuous move carries the camera's own timeout, so that a held joystick reads as one move. A stop ends one, so it is reported only once the camera took it:
 /// a stop that fails leaves the camera moving until its own timeout, and the AI host must not hear "stopped" before that.
 /// </summary>
-internal sealed class ReportingPtz(IPtz inner, Action<PtzCommandKind, TimeSpan?> report, Action? beforeMove = null, PtzMoveLedger? ledger = null, Func<DateTimeOffset>? now = null) : IPtz
+internal sealed class ReportingPtz(
+    IPtz inner,
+    Action<PtzCommandKind, TimeSpan?> report,
+    Action? beforeMove = null,
+    PtzMoveLedger? ledger = null,
+    Func<DateTimeOffset>? now = null,
+    Func<bool>? stepsIgnored = null) : IPtz
 {
     /// <summary>Reports a move after the gate (a camera with a privacy mask does not turn: it throws) has let it through.</summary>
     private void Moving(TimeSpan? holds)
@@ -72,8 +78,10 @@ internal sealed class ReportingPtz(IPtz inner, Action<PtzCommandKind, TimeSpan?>
     private DateTimeOffset Now => now?.Invoke() ?? DateTimeOffset.UtcNow;
 
     /// <summary>
-    /// Sends a move and notes it in the camera's ledger once the camera took it (<see cref="PtzMoveLedger"/>). A send that fails or is given up on may have
-    /// moved the camera all the same: its position is unknown from there.
+    /// Sends a move and notes it in the camera's ledger once the camera took it (<see cref="PtzMoveLedger"/>). What a send that did not answer well means
+    /// follows the box's rules for every move: a camera that refused it with a fault did not move; one given up on (no answer in time) counts as sent, as
+    /// the camera loop's moves and the click's steps count it (the fence camera lands its steps seconds late); anything else (an answer that can't be read)
+    /// leaves the position unknown. A move that leads somewhere the ledger can't follow (<paramref name="breaks"/>) breaks it whenever it may have gone.
     /// </summary>
     private async Task Sent(Func<Task> send, Action<DateTimeOffset>? taken, string? breaks = null)
     {
@@ -81,12 +89,23 @@ internal sealed class ReportingPtz(IPtz inner, Action<PtzCommandKind, TimeSpan?>
         {
             await send().ConfigureAwait(false);
         }
-        catch (Exception) when (ledger is not null)
+        catch (Exception error) when (ledger is not null)
         {
-            ledger.Break("a move the camera may or may not have taken");
+            bool refused = error is OnvifException { Failure: OnvifFailure.Fault or OnvifFailure.LoginRejected or OnvifFailure.HttpStatus };
+            bool givenUp = error is OperationCanceledException or TimeoutException or OnvifException { Failure: OnvifFailure.Unreachable };
+            if (!refused)
+            {
+                Took(givenUp ? taken : null, breaks ?? (givenUp ? null : "a move whose answer could not be read"));
+            }
+
             throw;
         }
 
+        Took(taken, breaks);
+    }
+
+    private void Took(Action<DateTimeOffset>? taken, string? breaks)
+    {
         if (ledger is null)
         {
             return;
@@ -131,7 +150,16 @@ internal sealed class ReportingPtz(IPtz inner, Action<PtzCommandKind, TimeSpan?>
     public Task RelativeMoveAsync(PtzRelativeMove move, CancellationToken cancellationToken)
     {
         Moving(null);
-        return Sent(() => inner.RelativeMoveAsync(move, cancellationToken), at => ledger!.Relative(at, move.Pan, move.Tilt, move.Zoom, move.Fov));
+        // A camera whose steps were seen not to turn it (PtzStepsRecord) does not move on one, answered or not: nothing to undo.
+        return Sent(
+            () => inner.RelativeMoveAsync(move, cancellationToken),
+            at =>
+            {
+                if (stepsIgnored?.Invoke() != true)
+                {
+                    ledger!.Relative(at, move.Pan, move.Tilt, move.Zoom, move.Fov);
+                }
+            });
     }
 
     public Task AbsoluteMoveAsync(PtzPosition position, CancellationToken cancellationToken)

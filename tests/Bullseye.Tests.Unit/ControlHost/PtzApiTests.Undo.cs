@@ -163,4 +163,66 @@ public partial class PtzApiTests
         Assert.False(caps.GetProperty("positionUnknown").GetBoolean());
         Assert.False(caps.GetProperty("autotrackExperimental").GetBoolean());
     }
+
+    [Fact]
+    public async Task A_step_the_camera_never_answers_counts_as_sent_and_the_way_back_still_runs()
+    {
+        // The fence camera's steps (2026-11-16): taken, landing late or never answered until the box gives up. Given up on counts as sent, as everywhere.
+        var options = new PtzOptions
+        {
+            MinInterval = TimeSpan.Zero,
+            MinMove = TimeSpan.Zero,
+            DirectionGap = TimeSpan.Zero,
+            HeldCameraTimeout = TimeSpan.Zero,
+            HeldRefresh = TimeSpan.Zero,
+            VerifyPoll = TimeSpan.FromMilliseconds(15),
+            VerifyAttempts = 40,
+            IdleHomeTimer = false,
+            ReadInterval = TimeSpan.Zero,
+            SessionIdle = TimeSpan.FromSeconds(5),
+            SendTimeout = TimeSpan.FromMilliseconds(300),
+            CallLimit = TimeSpan.FromSeconds(1),
+            Pause = (span, token) => Task.Delay(span < TimeSpan.FromMilliseconds(100) ? span : TimeSpan.FromMilliseconds(100), token),
+        };
+        await using StepRig rig = await StepRigAsync(NoHomeSteps with { FovTranslation = false, NeverAnswersRelativeMove = true }, tested: FenceTested, options: options);
+        PtzService service = rig.Host.Services.GetRequiredService<PtzService>();
+        ConcurrentQueue<PtzCommandFact> facts = Facts(rig);
+        SimulatedPosition start = rig.Responder.PtzHead!.Value;
+        PtzHolder follow = PtzHolder.Autotrack("gate");
+
+        // Given up on by its caller (the host's clock stands still here, so the give-up is the caller's own, in real time).
+        using (var giveUp = new CancellationTokenSource(TimeSpan.FromSeconds(1)))
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.NudgeAsync("gate", follow, 1, 0, 0, giveUp.Token));
+        }
+
+        SimulatedPosition away = await SettledHeadAsync(rig);
+        rig.Forget();
+        PtzActionResult back = await service.GoHomeAsync("gate", follow, PtzLeases.AutotrackPriority, CancellationToken.None);
+
+        Assert.NotEqual(start, away);
+        Assert.True(back.Ok);
+        Assert.Equal(1, rig.Count("RelativeMove"));
+        AssertHead(start, await SettledHeadAsync(rig));
+        Assert.Equal(PtzCommandKind.HomeReached, facts.Last().Kind);
+        Assert.False((await CapsAsync(rig)).GetProperty("positionUnknown").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Steps_the_camera_was_seen_to_ignore_leave_nothing_to_undo()
+    {
+        await using StepRig rig = await StepRigAsync(
+            NoHomeSteps with { IgnoresRelativeMove = true },
+            tested: FenceTested with { Steps = new PtzStepsRecord { Steps = PtzStepVerdict.Ignored } },
+            options: UndoOptions);
+        PtzService service = rig.Host.Services.GetRequiredService<PtzService>();
+        PtzHolder person = PtzHolder.Session("alice");
+        await service.NudgeAsync("gate", person, 1, 0, 0, CancellationToken.None);
+        rig.Forget();
+
+        PtzActionResult back = await service.GoHomeAsync("gate", person, PtzLeases.ManualPriority, CancellationToken.None);
+
+        Assert.True(back.Ok);
+        Assert.Equal(0, rig.Count("RelativeMove"));
+    }
 }

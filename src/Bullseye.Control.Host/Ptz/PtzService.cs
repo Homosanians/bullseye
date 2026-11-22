@@ -1397,7 +1397,13 @@ public sealed partial class PtzService(
             IPtz? session = await sessions.GetAsync(camera.Id, target, cancellationToken).ConfigureAwait(false);
             string cameraId = camera.Id;
             // Every move through it is refused for a camera with a privacy mask, whoever sends it (a rule, a follow, the return home).
-            return session is null ? null : new ReportingPtz(session, (kind, holds) => Report(cameraId, kind, operation, holds: holds), () => RefuseTurningMasked(cameraId, PtzOperation.Move), Ledger(cameraId), time.GetUtcNow);
+            return session is null ? null : new ReportingPtz(
+                session,
+                (kind, holds) => Report(cameraId, kind, operation, holds: holds),
+                () => RefuseTurningMasked(cameraId, PtzOperation.Move),
+                Ledger(cameraId),
+                time.GetUtcNow,
+                () => store.Capabilities(cameraId)?.Steps?.Steps == PtzStepVerdict.Ignored);
         }
         catch (Exception error) when (error is OnvifException or OperationCanceledException && !cancellationToken.IsCancellationRequested)
         {

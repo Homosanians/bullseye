@@ -35,6 +35,16 @@ public sealed partial class PtzService
     }
 
     /// <summary>
+    /// One move of the way back, as the click's steps send theirs (<see cref="StartSend"/>): its answer is waited for no longer than the send timeout, and one
+    /// not answered by then counts as sent, as the ledger counts it. Returns the send still under way then; null when it was answered. A refusal is thrown.
+    /// </summary>
+    private async Task<Task?> SendBackAsync(string cameraId, Func<CancellationToken, Task> send, CancellationToken cancellationToken)
+    {
+        SentMove sent = StartSend(cameraId, send);
+        return await AnsweredInTimeAsync(cameraId, "undo", sent.Sending, cancellationToken).ConfigureAwait(false) ? null : sent.Sending;
+    }
+
+    /// <summary>
     /// Sends the moves since home backwards, last first, through the camera's session (the values as the camera got them, so the axis corrections and the
     /// scaling are not applied twice), each relative step given the camera's step time and each continuous one timed here and stopped. Once all ran and the
     /// camera settled, it is home. The way back is itself noted like any move: a person who takes the camera half way leaves a ledger that still adds up.
@@ -61,13 +71,16 @@ public sealed partial class PtzService
         {
             if (step.Kind == PtzUndoKind.Relative)
             {
-                await CallAsync(cameraId, PtzOperation.GoHome, call => ptz.RelativeMoveAsync(new PtzRelativeMove(step.Pan, step.Tilt, step.Zoom, step.Fov), call), cancellationToken).ConfigureAwait(false);
+                Task? late = await SendBackAsync(cameraId, call => ptz.RelativeMoveAsync(new PtzRelativeMove(step.Pan, step.Tilt, step.Zoom, step.Fov), call), cancellationToken).ConfigureAwait(false);
                 script.Moved();
+
+                // A step given up on still lands (the fence camera's come seconds late): the next one goes after it, as the click's steps do.
+                await LandedAsync(late, cancellationToken).ConfigureAwait(false);
                 await options.Pause(StepWait(caps), cancellationToken).ConfigureAwait(false);
                 continue;
             }
 
-            await CallAsync(cameraId, PtzOperation.GoHome, call => ptz.ContinuousMoveAsync(step.Pan, step.Tilt, step.Zoom ?? 0, step.Length, call), cancellationToken).ConfigureAwait(false);
+            _ = await SendBackAsync(cameraId, call => ptz.ContinuousMoveAsync(step.Pan, step.Tilt, step.Zoom ?? 0, step.Length, call), cancellationToken).ConfigureAwait(false);
             script.Moved();
             try
             {
