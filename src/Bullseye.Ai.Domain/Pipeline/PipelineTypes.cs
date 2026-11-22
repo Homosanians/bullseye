@@ -95,7 +95,8 @@ public enum TrackReportPhase
 /// <param name="EnteredNow">The zones entered since the previous change.</param>
 /// <param name="BestFrameAt">The exact time of the best frame so far (D15).</param>
 /// <param name="BestFrameJpeg">The best frame's JPEG when it changed since the previous change; empty otherwise.</param>
-/// <param name="PtzAway">The track was seen while its PTZ camera was moving or away from home (D26).</param>
+/// <param name="PtzAway">The track was seen while its PTZ camera was moving or away from home (D26), and the camera still is at this change; a late-kept
+/// report says whether it ever was.</param>
 /// <param name="Weak">F7: a track of the weak tracker, every detection of it below the camera's least score.</param>
 /// <param name="LateKept">
 /// Reported only as it ended, short of D23's moved test: a track autotrack followed, or a person a PTZ move ended. Its object and event are kept, but its path

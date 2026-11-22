@@ -6,8 +6,9 @@ title: Zones and masks
 
 A camera's **Zones** tab (in its settings panel, for users who may edit the camera) draws places and
 masks on the camera's picture. A PTZ camera's zones belong to its home view: use **Go home and take
-the picture** before drawing, and away from home its zones and masks pause. A PTZ camera cannot have a
-privacy mask yet (see below).
+the picture** before drawing. Away from home its zones and masks pause, and a filter's zone counts as
+the whole picture instead (see [While a camera is turned](#while-a-camera-is-turned)). A PTZ camera
+cannot have a privacy mask yet (see below).
 
 ## The kinds
 
@@ -33,6 +34,34 @@ chosen; it is saved only when you save it. A zone you have just drawn needs savi
 Saving zones never adds, changes or removes a filter. A filter that names a zone you remove later
 finds nothing through it until a zone of that name is drawn again. A filter can pick a zone by name
 across cameras: "Street" picks every zone called Street on the cameras the filter covers.
+
+## While a camera is turned
+
+A PTZ camera's zones are drawn on its home view. While the camera is turned away from it (following
+someone, moved by hand, after a patrol, or when Bullseye cannot tell where it points), a zone would
+cover the wrong place, so Bullseye does not check zones. Detection goes on.
+
+- **By default, a filter's zone counts as the whole picture.** A filter "a person enters the
+  Walkway" still makes an event for a person anywhere in that camera's picture, and its
+  notifications and rules run as usual. The whole picture is only that zone's own camera's: a turned
+  camera never lets in events from another camera.
+- **The event says so.** Listed under such a filter, its card and its details show "Camera was
+  turned; the zone was not checked" on a muted line, so it is not mistaken for someone seen in the
+  zone.
+- **Zones left out don't apply.** A filter that leaves a zone out ("not in the Street") excludes
+  nothing while the camera is turned: the whole picture left out would silence everything.
+- **Autotrack is not started by it.** A follow rule starts only on a real zone entry at home, so a
+  follow never starts the next one from what it saw while turning, and a track followed once is not
+  followed again while it lasts.
+- **To stay silent instead,** open the filter on **Events** and, under **Where** with a zone picked,
+  switch on **While the camera is turned: stay silent**. That filter then makes no event on a turned
+  camera, as before.
+- **Lines still pause.** A line has no whole-picture meaning, so a filter about a line crossing makes
+  no event while the camera is turned.
+- **Back home, zones apply again.** From the moment the camera is home, everyone in view, someone
+  first seen while it was turned included, is judged by the zone again.
+
+A camera without PTZ, or one whose PTZ is switched off, is never turned, so its zones always apply.
 
 ## Drawing
 

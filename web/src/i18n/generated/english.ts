@@ -77,6 +77,7 @@ export const english = {
     eventDetails: {
       noticed: 'Noticed',
       foundLater: 'Found later, when the box looked at the recording again',
+      ptzAway: 'Camera was turned; the zone was not checked',
     },
     detectionRecheck: {
       info: 'When the detector is too busy for some frames, the box looks at those moments again later from the recording, when nothing else needs the compute. Anyone it finds shows up as found later: no notification, no rule, and no footage is kept for it. It costs about 14 seconds of detector time for each skipped minute on a fast PC, and more on a small box. Skipped footage already deleted is not looked at.',
@@ -222,6 +223,9 @@ export const english = {
       leastDefault: "Camera's default",
       percent: '{value}%',
       sameObjectAdded: 'Now the object in a zone must be the one with the label.',
+      turnedSilent: 'While the camera is turned: stay silent',
+      turnedSilentInfo:
+        "A PTZ camera turned away from its home view cannot check its zones. Off: an object anywhere in that camera's picture counts, and the event says the camera was turned. On: nothing counts on it until it is home again.",
       tooMany: 'Too many conditions to save: at most {max}. Pick fewer cameras or zones.',
     },
     moduleAvailability: {

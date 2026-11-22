@@ -134,6 +134,7 @@ import { StreamFallbackSpecimen } from './StreamFallbackSpecimen';
 import { TrickPlaySpecimen } from './TrickPlaySpecimen';
 import { Tier2Specimen } from './Tier2Specimen';
 import { AiLoadSpecimen } from './AiLoadSpecimen';
+import { TurnedEventSpecimen } from './TurnedEventSpecimen';
 import { AutotrackSpecimen } from './AutotrackSpecimen';
 import { ZonesSpecimen } from './ZonesSpecimen';
 import { PrivacyMaskSpecimen } from './PrivacyMaskSpecimen';
@@ -818,6 +819,7 @@ export function DesignSystemPage() {
         <PtzSwitchPattern />
         <OptionsPattern />
         <FeedPattern />
+        <TurnedEventPattern />
         <FiltersPattern />
         <FiltersDoDontPattern />
         <NotificationsTabPattern />
@@ -3401,6 +3403,18 @@ function AnalysisBudgetPattern() {
       rule="Settings › Intelligence, while a module of recorded footage is on (1f Task 19): the budget as meters of used and left with its settings, a camera's own hourly budget in its panel, the backlog per camera and module, and re-analysing footage in a card with its runs and a two-step dialog. A module's switch, state and resources are in its panel on Settings › Modules, whose rows are compact (patterns/settings.md, Budget meters; a module's own hint is in its specimens)."
     >
       <Tier2Specimen />
+    </Block>
+  );
+}
+
+function TurnedEventPattern() {
+  return (
+    <Block
+      id="camera-turned"
+      title="Camera was turned"
+      rule="An event seen while its PTZ camera was turned away from home (patterns/events.md, Camera was turned): a filter's zone stood for the whole picture, so its card, its row and its details say “Camera was turned; the zone was not checked” on a muted line of its own (the details: the What row's detail). Don't: a turned-camera event that looks like a zone event, a zone name, a badge, or a middle dot."
+    >
+      <TurnedEventSpecimen />
     </Block>
   );
 }

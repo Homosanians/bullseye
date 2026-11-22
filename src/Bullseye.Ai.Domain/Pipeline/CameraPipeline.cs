@@ -1090,9 +1090,12 @@ public sealed class CameraPipeline
         byte[] boxes = whole ? track.Path.Boxes() : PathCodec.WriteBoxes(track.Tail);
         byte[] ground = whole ? track.Path.Ground() : PathCodec.WriteGround([.. track.Tail.Select(r => (r.Ms, r.Box.GroundPoint.X, r.Box.GroundPoint.Y))]);
         IReadOnlyList<string> entered = track.Entered.Count > 0 ? [.. track.Entered] : [];
+        // The camera's state at this change (PR 396 review: a filter's zone stands for the whole picture only while it is turned); a track reported only
+        // as it ends says whether it was ever seen turned, all there is.
+        bool away = lateKept ? track.PtzAway : track.PtzAway && _ptz.Away;
         var report = new TrackReport(
             CameraId, track.Number, phase, track.Label, track.SubLabel, track.MaxScore, track.Start, end, boxes, ground,
-            zones, entered, track.BestAt, track.PendingJpeg, track.Model, track.PtzAway, track.Weak, lateKept);
+            zones, entered, track.BestAt, track.PendingJpeg, track.Model, away, track.Weak, lateKept);
         track.Entered.Clear();
         track.Tail.Clear();
         track.ZoneChanged = false;

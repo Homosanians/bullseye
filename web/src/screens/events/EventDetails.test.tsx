@@ -49,3 +49,20 @@ test('any other detection says nothing of it', () => {
 
   expect(screen.queryByText('Noticed')).toBeNull();
 });
+
+test('an event seen while the PTZ camera was turned says the zone was not checked, as a muted second line', () => {
+  const turned = hit();
+  details({ ...turned, details: { ...turned.details, ptzAway: true } });
+
+  const note = screen.getByText('Camera was turned; the zone was not checked');
+  // KeyValueList's detail: the muted second line under the What row, never joined to its value.
+  expect(note.tagName).toBe('DD');
+  expect(note.closest('div')?.textContent).toContain('Person');
+  expect(note.textContent).not.toContain('·');
+});
+
+test('an event seen at home says nothing of the camera', () => {
+  details(hit());
+
+  expect(screen.queryByText('Camera was turned; the zone was not checked')).toBeNull();
+});

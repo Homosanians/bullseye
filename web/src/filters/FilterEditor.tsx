@@ -29,6 +29,7 @@ import { NumberField } from '../components/NumberField';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Select } from '../components/Select';
 import { CompactRows, SettingGroup, SettingNote, SettingRow } from '../components/SettingRow';
+import { Switch } from '../components/Switch';
 import { useSaveFailures } from '../components/saveFailure';
 import { TextInput } from '../components/TextInput';
 import { ALL_WEEK, WeekScheduleField } from '../components/WeekScheduleField';
@@ -644,6 +645,25 @@ export function FilterEditor({
           admin={isAdmin}
           onChange={putPlaces}
         />
+        {/* While a PTZ camera is turned its zones count as its whole picture, unless this says so. */}
+        {(Object.keys(places.zoned).length > 0 || places.silentWhileTurned === true) && (
+          <SettingRow
+            label={t('filterWhere.turnedSilent')}
+            info={t('filterWhere.turnedSilentInfo')}
+          >
+            {(ids) => (
+              <Switch
+                id={ids.controlId}
+                label={t('filterWhere.turnedSilent')}
+                hideLabel
+                checked={places.silentWhileTurned === true}
+                onChange={(on) => {
+                  putPlaces({ ...places, silentWhileTurned: on });
+                }}
+              />
+            )}
+          </SettingRow>
+        )}
         {/* Groups saved without the object condition get it with an edit of Where: said once. */}
         {placesWithoutLabel(base.conditions.all) && placesCarryLabel(all) && (
           <SettingNote>{t('filterWhere.sameObjectAdded')}</SettingNote>

@@ -1809,7 +1809,8 @@ function isEventDetails(value: unknown): value is EventDetails {
     isNullable(isNumber)(value.confidence) &&
     (value.timeSource === null || isOneOf(EVENT_TIME_SOURCES, value.timeSource)) &&
     (value.objectId === undefined || isNullable(isString)(value.objectId)) &&
-    (value.foundLater === undefined || typeof value.foundLater === 'boolean')
+    (value.foundLater === undefined || typeof value.foundLater === 'boolean') &&
+    (value.ptzAway === undefined || typeof value.ptzAway === 'boolean')
   );
 }
 
@@ -2275,6 +2276,7 @@ function isFeedRow(value: unknown): value is FeedRow {
   return (
     isRecord(value) &&
     (value.foundLater === undefined || typeof value.foundLater === 'boolean') &&
+    (value.ptzAway === undefined || typeof value.ptzAway === 'boolean') &&
     isString(value.id) &&
     isOneOf(FEED_ROW_SHOWS, value.show) &&
     isNullable(isString)(value.cameraId) &&

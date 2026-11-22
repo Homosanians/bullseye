@@ -6,7 +6,11 @@ namespace Bullseye.Control.Domain.Filters;
 /// One object of an event as a filter reads it (<c>objects</c>): its label, best score, the zone ids it entered, D26's PTZ flag, and whether it
 /// is a weak detection (F7, <see cref="Analysis.WeakDetections"/>).
 /// </summary>
-public sealed record FilterObject(string Label, double? Score, IReadOnlyList<string> ZonesEntered, bool PtzAway = false, bool Weak = false);
+public sealed record FilterObject(string Label, double? Score, IReadOnlyList<string> ZonesEntered, bool PtzAway = false, bool Weak = false)
+{
+    /// <summary>The camera it was seen on: its event's, filled in as a filter reads the event. A PTZ whole picture counts on the zones' own cameras only.</summary>
+    public string? CameraId { get; init; }
+}
 
 /// <summary>
 /// One event as a filter's in-memory form reads it: the columns of <c>events</c> its query form reads, its objects, and its data
@@ -101,6 +105,32 @@ public sealed record FilterContext(IReadOnlyList<FilterZone> Zones, TimeZoneInfo
 
     /// <summary>The module whose rows <see cref="StoredAttributes"/> gives: the query form reads the same ones.</summary>
     public string? StoredAttributesModule { get; init; }
+
+    /// <summary>
+    /// Whether a zone may stand for its camera's whole picture while the camera is turned (the default). Off for a reader that must act only on a
+    /// real zone entry at home: the autotrack rule starter, so a follow never starts another follow from what was seen while the camera turned.
+    /// Both forms read it.
+    /// </summary>
+    public bool WholePictureWhenTurned { get; init; } = true;
+
+    /// <summary>The cameras that own a zone the picks name, by id or by name, each once: where a PTZ whole picture stands for the zones.</summary>
+    public IReadOnlyList<string> CamerasOf(IReadOnlyList<ZonePick> picks)
+    {
+        ArgumentNullException.ThrowIfNull(picks);
+        if (!WholePictureWhenTurned)
+        {
+            return [];
+        }
+
+        return
+        [
+            .. Zones.Where(zone => picks.Any(pick => pick.Id is { } id
+                    ? string.Equals(zone.ZoneId, id, StringComparison.Ordinal)
+                    : string.Equals(zone.Name, pick.Name, StringComparison.OrdinalIgnoreCase)))
+                .Select(zone => zone.CameraId)
+                .Distinct(StringComparer.Ordinal),
+        ];
+    }
 
     /// <summary>The ids of the zones the picks name, each once.</summary>
     public IReadOnlyList<string> ZoneIds(IReadOnlyList<ZonePick> picks)
