@@ -175,6 +175,13 @@ public static class AutotrackFigures
     /// <summary>A zoom change smaller than this share of the range is not sent: at the end of the range nothing is planned that the camera cannot do.</summary>
     public const double ZoomLeast = 0.01;
 
+    /// <summary>
+    /// How long an end of the range learnt from the camera's reads holds that way of the axis back (<see cref="PtzRangeWatch"/>): after it the camera is sent
+    /// that way again, and a real end is learnt again from its next stop, so one wrong reading never takes an axis away for a whole follow (2026-11-22,
+    /// Dune). A plain constant.
+    /// </summary>
+    public static readonly TimeSpan EndHoldLasts = TimeSpan.FromSeconds(5);
+
     /// <summary>The height band of a label: a person's, else a vehicle's.</summary>
     public static (double Low, double High) HeightBand(string label) =>
         label == DetectorLabels.Person ? (PersonHeightLow, PersonHeightHigh) : (VehicleHeightLow, VehicleHeightHigh);
@@ -357,21 +364,64 @@ public readonly record struct AxisRoom(double Right, double Left, double Up, dou
 }
 
 /// <summary>
+/// When a read of the camera's position was taken: <paramref name="Sent"/> the command it follows went out, <paramref name="Read"/> the position came back,
+/// and <paramref name="Delay"/> the camera's command delay (from a command to its first motion).
+/// </summary>
+public readonly record struct PtzReadTimes(DateTimeOffset Sent, DateTimeOffset Read, TimeSpan Delay);
+
+/// <summary>An end of the range a read just learnt: the camera's axis (<c>pan</c> or <c>tilt</c>), its end (1 the top, -1 the bottom) and the position read.</summary>
+public sealed record PtzEndLearnt(string Axis, int End, double At);
+
+/// <summary>
 /// What the camera's reported positions say of the ends of its range (1k Task 8), read after each command: the directions it is held at an end
 /// (<see cref="Blocked"/>), and how far it can still turn each way (<see cref="Room"/>). An axis has room only once a read showed it held at one of its ends:
 /// until then it may be a pan that turns all the way round, which passes its seam instead, and must not be held back near it.
 /// </summary>
+/// <remarks>
+/// 2026-11-22 (Dune, pan never moved): an end is learnt only from a real stop. The axis was asked that way, without a break, for longer than the command
+/// delay, and two reads taken after it, a delay apart, show it still at the end. A read right after a command shows the camera before it has started, which
+/// is no stop. A pan seen crossing its seam turns all the way round (<see cref="PanWraps"/>) and never has an end. A held end lets go after
+/// <see cref="AutotrackFigures.EndHoldLasts"/>, so a wrong one cannot take an axis away for the rest of the follow.
+/// </remarks>
 public sealed class PtzRangeWatch
 {
+    /// <summary>How near each end, as a share of the range, a read counts as at the seam for <see cref="Crossed"/>.</summary>
+    private const double SeamShare = 0.1;
+
     private PtzPoint? _last;
-    private bool _panEnds;
-    private bool _tiltEnds;
-    private int _panHeld;
-    private int _tiltHeld;
+    private PtzAxes _axes = PtzAxes.None;
+    private (PtzSpan Pan, PtzSpan Tilt) _spans;
+    private (double Pan, double Tilt) _shares;
+    private readonly AxisWatch _pan = new();
+    private readonly AxisWatch _tilt = new();
 
     public AxisBlocks Blocked { get; private set; }
 
     public AxisRoom Room { get; private set; } = AxisRoom.None;
+
+    /// <summary>The camera's pan was seen crossing its seam (an earlier follow's reads count too, <see cref="KnowPanWraps"/>): it turns all the way round.</summary>
+    public bool PanWraps { get; private set; }
+
+    /// <summary>The camera's pan is known to turn all the way round (seen by an earlier follow): no pan end is learnt. Called before the follow's first read.</summary>
+    public void KnowPanWraps()
+    {
+        PanWraps = true;
+        _pan.Forget();
+        Blocked = AxisBlocks.Of(_pan.Held, _tilt.Held, _axes);
+    }
+
+    /// <summary>Lets go of a held end that has held for <see cref="AutotrackFigures.EndHoldLasts"/>; the caller checks before each decision, as a held axis sends no command and so no read.</summary>
+    public void Expire(DateTimeOffset now)
+    {
+        if (_pan.Expire(now) | _tilt.Expire(now))
+        {
+            Blocked = AxisBlocks.Of(_pan.Held, _tilt.Held, _axes);
+            if (_last is { } last)
+            {
+                Room = AxisRoom.At(last, _spans.Pan, _spans.Tilt, _shares.Pan, _shares.Tilt, _axes, _pan.Ends, _tilt.Ends);
+            }
+        }
+    }
 
     /// <summary>The way of the picture a command asked the camera to turn (right and up positive, 0 for an axis left alone): a step's offset, a pulse's or a continuous move's speeds, nothing for a stop.</summary>
     public static (double Right, double Up) Asked(AutotrackCommand? command) => command switch
@@ -382,37 +432,145 @@ public sealed class PtzRangeWatch
         _ => (0, 0),
     };
 
-    /// <summary>One read: where the camera points on its ranges, with the person's axis corrections and the view shares in use (<c>ptz.view_*_share</c>).</summary>
+    /// <summary>
+    /// One read: where the camera points on its ranges, with the person's axis corrections, the view shares in use (<c>ptz.view_*_share</c>), the way the
+    /// command just sent asked it to turn (<paramref name="asked"/>, the picture's right and up) and when it was sent and read (<paramref name="times"/>).
+    /// The end this read learnt, for the log, or null.
+    /// </summary>
     /// <remarks>
-    /// An axis is taken as held at an end only when the command just sent (<paramref name="asked"/>, the picture's right and up) asked it to turn that way and
-    /// it did not: an axis left alone does not change either, and a pan resting at its seam during tilt-only steps is no end. Once held, it stays held while
-    /// it does not move, whatever the commands after ask of the other axis.
+    /// An axis is taken as held at an end only when it was asked that way and did not go: an axis left alone does not change either, and a pan resting at its
+    /// seam during tilt-only steps is no end. Once held, it stays held while it stays at that end, whatever the commands after ask of the other axis, until
+    /// <see cref="Expire"/> lets it go.
     /// </remarks>
-    public void Read(PtzPoint now, PtzSpan pan, PtzSpan tilt, PtzAxes axes, double panShare, double tiltShare, (double Right, double Up) asked)
+    public PtzEndLearnt? Read(PtzPoint now, PtzSpan pan, PtzSpan tilt, PtzAxes axes, double panShare, double tiltShare, (double Right, double Up) asked, PtzReadTimes times)
     {
+        _axes = axes;
+        _spans = (pan, tilt);
+        _shares = (panShare, tiltShare);
         (double cameraPan, double cameraTilt) = axes.Apply(asked.Right, asked.Up);
-        _panHeld = Held(AxisBlocks.End(now.Pan, _last?.Pan, pan), _last?.Pan is not null, cameraPan, _panHeld, ref _panEnds);
-        _tiltHeld = Held(AxisBlocks.End(now.Tilt, _last?.Tilt, tilt), _last?.Tilt is not null, cameraTilt, _tiltHeld, ref _tiltEnds);
-        Blocked = AxisBlocks.Of(_panHeld, _tiltHeld, axes);
-        Room = AxisRoom.At(now, pan, tilt, panShare, tiltShare, axes, _panEnds, _tiltEnds);
+        if (!PanWraps && Crossed(_last?.Pan, now.Pan, pan))
+        {
+            PanWraps = true;
+            _pan.Forget();
+        }
+
+        int panLearnt = PanWraps ? 0 : _pan.Read(now.Pan, pan, cameraPan, times);
+        int tiltLearnt = _tilt.Read(now.Tilt, tilt, cameraTilt, times);
+        _pan.Expire(times.Read);
+        _tilt.Expire(times.Read);
+        Blocked = AxisBlocks.Of(_pan.Held, _tilt.Held, axes);
+        Room = AxisRoom.At(now, pan, tilt, panShare, tiltShare, axes, _pan.Ends, _tilt.Ends);
         _last = now;
+        return panLearnt != 0 ? new PtzEndLearnt("pan", panLearnt, now.Pan!.Value)
+            : tiltLearnt != 0 ? new PtzEndLearnt("tilt", tiltLearnt, now.Tilt!.Value)
+            : null;
     }
 
-    // The end an axis is held at after a read: the one it sits at unmoved, when the command asked it that way (an end learnt) or it was held there already.
-    private static int Held(int end, bool readBefore, double asked, int held, ref bool ends)
+    /// <summary>
+    /// The pan went from near one end of the generic -1..1 space to near the other between two reads: it passed its seam, which only a pan that turns all the
+    /// way round does (ONVIF says nothing of an endless pan, so the reads tell).
+    /// </summary>
+    private static bool Crossed(double? before, double? now, PtzSpan span)
     {
-        if (end == 0 || !readBefore)
+        if (before is not { } from || now is not { } to || Math.Abs(span.Min + 1) > 1e-6 || Math.Abs(span.Max - 1) > 1e-6)
         {
-            return 0;
+            return false;
         }
 
-        if (asked != 0 && Math.Sign(asked) == end)
+        double near = span.Width * SeamShare;
+        return (from >= span.Max - near && to <= span.Min + near) || (from <= span.Min + near && to >= span.Max - near);
+    }
+
+    /// <summary>One axis of the camera: the run of commands asking it one way, the read it is watched from, and the end it is held at.</summary>
+    private sealed class AxisWatch
+    {
+        private int _sign;
+        private DateTimeOffset _since;
+        private double? _anchor;
+        private DateTimeOffset _anchorAt;
+        private DateTimeOffset _heldAt;
+
+        /// <summary>A read showed this axis has ends: its room near them is what is left.</summary>
+        public bool Ends { get; private set; }
+
+        /// <summary>The end it is held at: 1 its top, -1 its bottom, 0 none.</summary>
+        public int Held { get; private set; }
+
+        public void Forget()
         {
-            ends = true;
-            return end;
+            Ends = false;
+            Held = 0;
+            _anchor = null;
         }
 
-        return held == end ? end : 0;
+        /// <summary>Lets go of an end held for <see cref="AutotrackFigures.EndHoldLasts"/>; true when it did.</summary>
+        public bool Expire(DateTimeOffset now)
+        {
+            if (Held == 0 || now - _heldAt < AutotrackFigures.EndHoldLasts)
+            {
+                return false;
+            }
+
+            // Let go, its room with it: a wrong end would otherwise clamp every step that way to nothing, and an endless pan near its seam would never cross
+            // it to show it wraps. A new run of commands that way, a delay long and still at the end, is what learns it again.
+            Held = 0;
+            Ends = false;
+            _sign = 0;
+            _anchor = null;
+            return true;
+        }
+
+        /// <summary>One read of the axis at <paramref name="at"/>, asked <paramref name="asked"/> (the camera's own way); the end it learnt now, or 0.</summary>
+        public int Read(double? at, PtzSpan span, double asked, PtzReadTimes times)
+        {
+            int sign = Math.Sign(asked);
+            if (sign != _sign)
+            {
+                // A new run of commands: the camera was not asked this way before it was sent.
+                _sign = sign;
+                _since = times.Sent;
+                _anchor = null;
+            }
+
+            int end = AxisBlocks.End(at, null, span);
+            if (Held != 0 && end != Held)
+            {
+                // It left the end it was held at.
+                Held = 0;
+            }
+
+            if (sign == 0 || end != sign || at is not { } value)
+            {
+                _anchor = null;
+                return 0;
+            }
+
+            if (times.Read < _since + times.Delay)
+            {
+                // Asked that way for less than the delay: the camera may not have started yet.
+                return 0;
+            }
+
+            if (_anchor is not { } anchor || Math.Abs(value - anchor) > span.Width * AxisBlocks.EndMargin)
+            {
+                _anchor = value;
+                _anchorAt = times.Read;
+                return 0;
+            }
+
+            if (times.Read - _anchorAt < times.Delay)
+            {
+                return 0;
+            }
+
+            // Asked this way throughout, a delay and more past its start, and still at the end: a real stop.
+            Ends = true;
+            int learnt = Held == sign ? 0 : sign;
+            Held = sign;
+            _heldAt = times.Read;
+            _anchor = null;
+            return learnt;
+        }
     }
 }
 

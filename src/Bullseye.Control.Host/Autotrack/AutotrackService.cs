@@ -127,6 +127,9 @@ public sealed class AutotrackService : BackgroundService
     private readonly ConcurrentDictionary<string, Runner> _runners = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _cameraLocks = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, AutoStartCooldown> _cooldowns = new(StringComparer.Ordinal);
+
+    /// <summary>The cameras whose pan a follow saw crossing its seam (it turns all the way round), so later follows never learn a pan end on them either.</summary>
+    private readonly ConcurrentDictionary<string, bool> _panWraps = new(StringComparer.Ordinal);
     private readonly Lock _listenersGate = new();
     private readonly List<Action<AutotrackChangeModel>> _changes = [];
     private readonly Dictionary<string, List<Action<object>>> _streams = new(StringComparer.Ordinal);
@@ -512,6 +515,11 @@ public sealed class AutotrackService : BackgroundService
         DateTimeOffset now = _time.GetUtcNow();
         var follow = new AutotrackFollow(cameraId, reply, now, AutotrackFollow.TuningFor(settings, _store.Capabilities(cameraId), route), AutotrackFollow.LimitsFor(settings), starter);
         var runner = new Runner(follow, holder, CancellationTokenSource.CreateLinkedTokenSource(_stopping.Token));
+        if (_panWraps.ContainsKey(cameraId))
+        {
+            runner.Range.KnowPanWraps();
+        }
+
         _runners[cameraId] = runner;
         runner.Renewing = Task.Run(() => RenewAsync(runner), CancellationToken.None);
         runner.Loop = Task.Run(() => LoopAsync(runner), CancellationToken.None);
@@ -920,6 +928,8 @@ public sealed class AutotrackService : BackgroundService
         }
 
         DateTimeOffset now = _time.GetUtcNow();
+        // A held end lets go after a while: a held axis sends no command, so no read would let it go.
+        runner.Range.Expire(now);
         follow.Controller.Blocked = runner.Range.Blocked;
         follow.Controller.Room = runner.Range.Room;
         AutotrackDecision decision = input is Input.Box box ? follow.Target(box.Target, now) : follow.Tick(now);
@@ -1036,6 +1046,7 @@ public sealed class AutotrackService : BackgroundService
     {
         string cameraId = runner.Follow.CameraId;
         CancellationToken token = runner.Cancel.Token;
+        DateTimeOffset sentAt = default;
         try
         {
             switch (command)
@@ -1104,6 +1115,8 @@ public sealed class AutotrackService : BackgroundService
                     break;
             }
 
+            // When the camera took it: its delay counts from here, not from before a slow send.
+            sentAt = _time.GetUtcNow();
             runner.CommandFailures = 0;
         }
         catch (PtzProblemException problem) when (problem.Type == Problems.PtzBusy)
@@ -1142,14 +1155,27 @@ public sealed class AutotrackService : BackgroundService
             return gone;
         }
 
-        // Where the camera points now, for the end of its range: a move that way would turn nothing (own motion comes from the reported position there).
+        // Where the camera points now, for the end of its range: a move that way would turn nothing (own motion comes from the reported position there). Taken
+        // right after the command, before its delay has passed: the watch learns an end only from reads a delay past the asking (2026-11-22, Dune).
         if (await _ptz.ReadPlaceAsync(cameraId, token).ConfigureAwait(false) is { } place)
         {
             // And how far it is zoomed: zoomed in, its speeds turn the picture faster, and a zoom goes no further than the range (1k Task 12).
             runner.Follow.Controller.ReadZoom(place.ZoomLevel, settled: command is AutotrackZoom);
             EffectiveSettings settings = _settings.Resolve(cameraId).Settings;
             var axes = new PtzAxes(settings.PtzSwapAxes, settings.PtzInvertPan, settings.PtzInvertTilt);
-            runner.Range.Read(place.Position, place.Pan, place.Tilt, axes, settings.PtzViewPanShare ?? PtzGeometry.WidePanShare, settings.PtzViewTiltShare ?? PtzGeometry.WideTiltShare, PtzRangeWatch.Asked(command));
+            var times = new PtzReadTimes(sentAt, _time.GetUtcNow(), runner.Follow.Controller.Tuning.CommandDelay);
+            PtzEndLearnt? learnt = runner.Range.Read(
+                place.Position, place.Pan, place.Tilt, axes, settings.PtzViewPanShare ?? PtzGeometry.WidePanShare, settings.PtzViewTiltShare ?? PtzGeometry.WideTiltShare, PtzRangeWatch.Asked(command), times);
+            if (learnt is not null && runner.EndsLogged.Add((learnt.Axis, learnt.End)))
+            {
+                // Once a follow for each end: the next time an axis will not move, the box's log says where it was held.
+                ControlLog.AutotrackEndHeld(_logger, cameraId, learnt.Axis, learnt.End > 0 ? "top" : "bottom", learnt.At, (long)AutotrackFigures.EndHoldLasts.TotalSeconds);
+            }
+
+            if (runner.Range.PanWraps && _panWraps.TryAdd(cameraId, true))
+            {
+                ControlLog.AutotrackPanWraps(_logger, cameraId);
+            }
         }
 
         return null;
@@ -1548,6 +1574,9 @@ public sealed class AutotrackService : BackgroundService
 
         /// <summary>What the camera's reported positions say of the ends of its range.</summary>
         public PtzRangeWatch Range { get; } = new();
+
+        /// <summary>The ends already logged in this follow (the camera's axis and end), so each is logged once.</summary>
+        public HashSet<(string Axis, int End)> EndsLogged { get; } = [];
 
         /// <summary>The zoom was read once at the start of a follow that zooms (1k Task 12): a target small in the middle asks for no move to read it after.</summary>
         public bool ZoomRead { get; set; }

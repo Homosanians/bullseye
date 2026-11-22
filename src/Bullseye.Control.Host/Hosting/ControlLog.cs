@@ -300,6 +300,13 @@ internal static partial class ControlLog
     [LoggerMessage(Message = "Autotrack on device {Id} sends {Command}")]
     public static partial void AutotrackCommandSent(ILogger logger, LogLevel level, string id, AutotrackCommand command);
 
+    // 2026-11-22 (Dune): an axis held at an end of its range sends no move that way, so it shows here once a follow, with where the camera was read.
+    [LoggerMessage(Level = LogLevel.Information, Message = "Autotrack on device {Id} holds its {Axis} at the {End} end of its range, read at {At:F3}: no move that way for {Seconds} s")]
+    public static partial void AutotrackEndHeld(ILogger logger, string id, string axis, string end, double at, long seconds);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Autotrack on device {Id} saw its pan cross its seam: it turns all the way round, and no pan end is learnt on it")]
+    public static partial void AutotrackPanWraps(ILogger logger, string id);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Autotrack ended on device {Id}: track {TrackId}, reason {Reason}, {Retakes} retakes, after {Seconds} s")]
     public static partial void AutotrackEnded(ILogger logger, string id, string trackId, string reason, int retakes, long seconds);
 

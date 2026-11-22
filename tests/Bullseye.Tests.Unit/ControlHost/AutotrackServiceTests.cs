@@ -945,4 +945,37 @@ public class AutotrackServiceTests
         Assert.Equal(0, rig.Count("GotoHomePosition") + rig.Count("GotoPreset"));
         Assert.DoesNotContain(rig.Ai.Motions, motion => motion.Segments.Any(segment => segment.ToUnixMs > segment.FromUnixMs));
     }
+
+    [Fact]
+    public async Task A_pan_held_at_its_end_is_logged_once_and_let_go_on_the_clock_before_a_later_decision()
+    {
+        // 2026-11-22 (Dune): a camera at the right end of its pan whose steps are known to work. Steps right show no turn a delay past the asking, so the
+        // end is held and logged; a held axis sends no step, and the clock alone lets the end go, after which the steps right are sent again. The end learnt
+        // again is not logged a second time in the same follow.
+        await using Rig rig = await FollowingAsync(new SimulatedPtz { StartPosition = new SimulatedPosition(1, 0.1, 0) }, before: rig =>
+        {
+            PtzStore store = rig.Host.Services.GetRequiredService<PtzStore>();
+            store.SaveCapabilities("gate", store.Capabilities("gate")! with
+            {
+                Steps = new PtzStepsRecord { Steps = PtzStepVerdict.Works, WorkingStep = PtzStepKind.Fov, SeenBy = "position", At = rig.Host.Time.GetUtcNow() },
+            });
+        });
+        const string held = "holds its pan at the top end";
+        int Logged() => rig.Host.Logs.Lines.Count(line => line.Message.Contains(held, StringComparison.Ordinal));
+        int Steps() => rig.Count("RelativeMove") + rig.Count("AbsoluteMove");
+
+        await rig.UntilAsync(() => { rig.Box(0.85, 0.5); return Logged() > 0; }, "the end held and logged");
+        DateTimeOffset heldAt = rig.Host.Time.GetUtcNow();
+        int stepsWhenHeld = Steps();
+
+        // Held: boxes out to the right send no step that way until the hold has run its time.
+        await rig.UntilAsync(() => { rig.Box(0.85, 0.5); return rig.Host.Time.GetUtcNow() - heldAt >= Bullseye.Control.Domain.Autotrack.AutotrackFigures.EndHoldLasts - TimeSpan.FromMilliseconds(500); }, "most of the hold");
+        Assert.Equal(stepsWhenHeld, Steps());
+
+        await rig.UntilAsync(() => { rig.Box(0.85, 0.5); return Steps() > stepsWhenHeld; }, "a step right once the hold let go");
+        await rig.UntilAsync(() => { rig.Box(0.85, 0.5); return rig.Host.Time.GetUtcNow() - heldAt >= TimeSpan.FromSeconds(9); }, "the end learnt again");
+
+        Assert.Equal(1, Logged());
+        Assert.Null(Ended(rig));
+    }
 }
