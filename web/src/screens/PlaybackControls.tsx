@@ -1,10 +1,12 @@
 import { Maximize, Minimize, Pause, Play, Scissors } from 'lucide-react';
 import { useMemo, useState, type ReactNode, type RefObject } from 'react';
+import { useTranslation } from 'react-i18next';
 import { usePermissions } from '../api/permissions';
 import type { StreamRole } from '../api/types';
 import { PHONE_UPRIGHT_QUERY } from '../breakpoints';
 import { Icon } from '../components/Icon';
 import { useMediaQuery } from '../components/useMediaQuery';
+import { useSettledSay } from '../components/useWheelNotches';
 import { AddedToast, AddToCaseButton } from './cases/AddToCaseDialog';
 import { ClipBar } from './timeline/ClipBar';
 import clipStyles from './timeline/clipBar.module.css';
@@ -27,7 +29,9 @@ import {
   readStep,
   SPEEDS,
   speedText,
+  stepAlong,
   stepOf,
+  wheelSpeedOf,
   STEPS,
   writeStep,
   type Neighbours,
@@ -114,9 +118,10 @@ export interface PlaybackControlsProps {
 
 /**
  * The control bar in Playback: the time of the picture in its capsule, play and pause, the
- * step back and forward (each with a menu of steps: a frame to ten minutes, and its own memory
- * of the one chosen), the speed (a menu from 0.25× to 128×), LQ/HQ for the recorded stream, the
- * keys' help and full screen. A place is left after the speed for "Download a clip". The keys
+ * step back and forward (each with a menu of steps: a frame to ten minutes; the two share one
+ * step, remembered in this browser), the speed (a menu from 0.25× to 128×), LQ/HQ for the recorded
+ * stream, the keys' help and full screen. With a mouse, the wheel over the speed or a step button
+ * changes it, one value a notch. A place is left after the speed for "Download a clip". The keys
  * of the view (Space, the arrows, comma and full stop, brackets, L, N, P) act here.
  */
 export function PlaybackControls({
@@ -157,10 +162,14 @@ export function PlaybackControls({
   const picture = PAUSABLE.has(playback.state);
   const paused = playback.paused;
 
-  const [steps, setSteps] = useState<Record<StepDirection, StepId>>(() => ({
-    back: readStep('back'),
-    forward: readStep('forward'),
-  }));
+  const { t } = useTranslation();
+  /** Back and forward share one step, remembered in this browser. */
+  const [step, setStep] = useState<StepId>(readStep);
+  const chooseStep = (id: StepId) => {
+    setStep(id);
+    writeStep(id);
+  };
+  const sayWheel = useSettledSay(announce);
 
   /** A step by an option of the menu, or by the one the button has. */
   const stepBy = (direction: StepDirection, id: StepId) => {
@@ -175,7 +184,8 @@ export function PlaybackControls({
   const lastSpeed = speeds.some((each) => each === remembered)
     ? remembered
     : nextSpeed(remembered, 1, speeds);
-  const setSpeed = (speed: number) => {
+  /** A new speed, said at once, or (`settled`) once the wheel has rested. */
+  const setSpeed = (speed: number, settled = false) => {
     const next = speeds.find((each) => each === speed);
     if (next === undefined) return;
     if (next !== 1) {
@@ -183,7 +193,24 @@ export function PlaybackControls({
       writeLastSpeed(next);
     }
     playback.setSpeed(next);
-    announce?.(`${name}: speed ${speedText(next)}.`);
+    const said = t('playerWheel.speed', { name, speed: speedText(next) });
+    if (settled) sayWheel(said);
+    else announce?.(said);
+  };
+  /**
+   * The wheel over a speed button: the next speed of its list, kept at the ends. A speed the list
+   * does not have (16× on the phone's list) goes to the nearest listed one that way, so no notch is lost.
+   */
+  const wheelSpeed = (list: readonly PlaybackSpeed[]) => (direction: 1 | -1) => {
+    const next = wheelSpeedOf(playback.speed, direction, list);
+    if (next !== playback.speed) setSpeed(next, true);
+  };
+  /** The wheel over either step button: the shared step one size larger (up) or smaller. */
+  const wheelStep = (direction: 1 | -1) => {
+    const next = stepAlong(step, direction);
+    if (next === step) return;
+    chooseStep(next);
+    sayWheel(t('playerWheel.step', { name, step: stepOf(next).spoken }));
   };
 
   useStageKeys('playback', (action: StageKeyAction) => {
@@ -197,7 +224,7 @@ export function PlaybackControls({
         onLive();
         return true;
       case 'step':
-        stepBy(action.direction, steps[action.direction]);
+        stepBy(action.direction, step);
         return true;
       case 'stepMinute':
         playback.step((action.direction === 'back' ? -1 : 1) * MINUTE);
@@ -231,7 +258,7 @@ export function PlaybackControls({
   });
 
   const stepButton = (direction: StepDirection) => {
-    const id = steps[direction];
+    const id = step;
     const option = stepOf(id);
     const back = direction === 'back';
     return (
@@ -247,10 +274,10 @@ export function PlaybackControls({
         onChoose={(picked) => {
           const chosen = STEPS.find((each) => each.id === picked);
           if (!chosen) return;
-          setSteps((was) => ({ ...was, [direction]: chosen.id }));
-          writeStep(direction, chosen.id);
+          chooseStep(chosen.id);
           stepBy(direction, chosen.id);
         }}
+        onWheelStep={wheelStep}
       >
         {back ? '−' : '+'}
         {option.short}
@@ -272,6 +299,7 @@ export function PlaybackControls({
       onChoose={(picked) => {
         setSpeed(Number(picked));
       }}
+      onWheelStep={wheelSpeed(speeds)}
     >
       {speedText(playback.speed)}
     </StageMenuButton>
@@ -295,6 +323,7 @@ export function PlaybackControls({
       onChoose={(picked) => {
         setSpeed(Number(picked));
       }}
+      onWheelStep={wheelSpeed(PHONE_SPEEDS)}
     >
       {speedText(phoneSpeed)}
     </StageMenuButton>

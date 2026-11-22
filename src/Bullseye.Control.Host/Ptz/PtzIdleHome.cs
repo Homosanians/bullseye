@@ -1,4 +1,5 @@
 using Bullseye.Control.Domain.Ptz;
+using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Store;
@@ -66,8 +67,10 @@ public sealed class PtzIdleHome(PtzLeases leases, PtzService service, PtzSession
                     continue;
                 }
 
-                TimeSpan after = settings.Resolve(camera).Settings.PtzReturnHomeAfter;
-                if (after <= TimeSpan.Zero)
+                // PTZ controls switched off (ptz.enabled): a fixed camera has no home to go to.
+                EffectiveSettings resolved = settings.Resolve(camera).Settings;
+                TimeSpan after = resolved.PtzReturnHomeAfter;
+                if (after <= TimeSpan.Zero || !resolved.PtzEnabled)
                 {
                     leases.ClearIdle(camera);
                     continue;

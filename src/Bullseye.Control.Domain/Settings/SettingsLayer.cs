@@ -168,6 +168,9 @@ public sealed record SettingsLayer
 
     /// <summary><c>liveview.fit</c>: how a picture fills its tile.</summary>
     public PictureFit? LiveFit { get; init; }
+    /// <summary><c>ptz.enabled</c>: off, a camera that reports PTZ counts as fixed. Camera only.</summary>
+    public bool? PtzEnabled { get; init; }
+
     /// <summary><c>ptz.return_home_after</c>: idle time after which a PTZ camera goes home; zero means never.</summary>
     public TimeSpan? PtzReturnHomeAfter { get; init; }
 
@@ -520,6 +523,7 @@ public sealed record EffectiveSettings
     public required bool ThumbnailsFollowPlayback { get; init; }
 
     public required PictureFit LiveFit { get; init; }
+    public required bool PtzEnabled { get; init; }
     public required TimeSpan PtzReturnHomeAfter { get; init; }
     public required bool PtzSwapAxes { get; init; }
     public required bool PtzInvertPan { get; init; }
@@ -798,6 +802,7 @@ public sealed record EffectiveSettings
         DimWhenCatchingUp = DimWhenCatchingUp,
         ThumbnailsFollowPlayback = ThumbnailsFollowPlayback,
         LiveFit = LiveFit,
+        PtzEnabled = PtzEnabled,
         PtzReturnHomeAfter = PtzReturnHomeAfter,
         PtzSwapAxes = PtzSwapAxes,
         PtzInvertPan = PtzInvertPan,
@@ -953,6 +958,8 @@ public static class BuiltInDefaults
         // Fit by default, now that the Live grid's cells are any shape (the cells
         // fill the screen): the whole picture, never distorted. A stored value stays as it is.
         LiveFit = PictureFit.Contain,
+        // A camera that reports PTZ has its controls, as before the switch; off only for a fixed camera that says it has PTZ.
+        PtzEnabled = true,
         PtzReturnHomeAfter = TimeSpan.Zero,
         // Task 89: a PTZ camera goes the way it says, with the joystick; a held button moves at half speed.
         PtzSwapAxes = false,

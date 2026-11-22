@@ -1,5 +1,6 @@
 import { Clock, Film, Video } from 'lucide-react';
 import { useContext, useEffect, useId, useRef, useState, type SubmitEvent } from 'react';
+import { useTranslation } from 'react-i18next';
 import { ApiError } from '../../api/client';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
@@ -95,8 +96,25 @@ export function DeviceOverview({
     offered !== null &&
     (health.certificateRefused !== null || offered.sha256 === (trusted?.sha256 ?? null));
   // A changed certificate the camera's saved setting would refuse to trust: no trust offered.
-  const requiresTrusted =
-    useContext(CameraSettingsContext)?.stored('cameras.tls_trust')?.value === 'require_trusted';
+  const cameraSettings = useContext(CameraSettingsContext);
+  const requiresTrusted = cameraSettings?.stored('cameras.tls_trust')?.value === 'require_trusted';
+  // PTZ controls switched off (`ptz.enabled`): the box still asks the camera what it can do, and a camera that reports PTZ says so here.
+  const { t } = useTranslation('core');
+  const ptzOff = cameraSettings?.stored('ptz.enabled')?.value === false;
+  const [reportsPtz, setReportsPtz] = useState(false);
+  useEffect(() => {
+    if (!ptzOff) return;
+    let current = true;
+    api.getPtzCapabilities(device.id).then(
+      (caps) => {
+        if (current) setReportsPtz(caps.switchedOff === true);
+      },
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [api, device.id, ptzOff]);
   const [removeFailure, setRemoveFailure] = useState<ErrorMessage | null>(null);
   const [removing, setRemoving] = useState(false);
   const main = device.streams.find((stream) => stream.role === 'main');
@@ -151,6 +169,9 @@ export function DeviceOverview({
     { key: 'main', label: 'Main stream', value: streamFacts(main) },
     ...(sub ? [{ key: 'sub', label: 'Sub stream', value: streamFacts(sub) }] : []),
     { key: 'mode', label: 'Recording', value: RECORDING_MODE_LABEL[device.recordingMode] },
+    ...(ptzOff && reportsPtz
+      ? [{ key: 'ptz', label: t('ptzSwitch.row'), value: t('ptzSwitch.reportsOff') }]
+      : []),
     recorder,
     ...(trusted !== null
       ? [

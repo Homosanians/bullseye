@@ -65,6 +65,7 @@ export const CAMERA_PANEL_PATHS = [
   ...CAMERA_RETENTION_PATHS,
   'cameras.tls_trust',
   'liveview.quality',
+  'ptz.enabled',
   'ptz.return_home_after',
   'ptz.swap_axes',
   'ptz.invert_pan',

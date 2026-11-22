@@ -84,6 +84,19 @@ public class PtzPipelineTests
     }
 
     [Fact]
+    public void A_camera_sent_as_fixed_PTZ_switched_off_included_is_never_away_so_a_filters_zone_never_counts_the_whole_picture()
+    {
+        // PR 391: PTZ controls switched off send the camera as fixed (ptz false). A stray away word changes nothing: no track is flagged, so the
+        // filters' "whole picture while turned" never applies to it.
+        var rig = new PipelineRig(PipelineRig.Settings([PipelineRig.Zone("z", "alert", 0.4f, 0f, 0.6f, 1f)], ptz: false));
+        rig.Pipeline.SetPtz(atHome: false, moving: false);
+        rig.Run(0, 15, s => Walking(s));
+
+        Assert.NotEmpty(rig.Tracks);
+        Assert.All(rig.Tracks, t => Assert.False(t.Report.PtzAway));
+    }
+
+    [Fact]
     public void Track_changes_seen_away_from_home_are_flagged()
     {
         PipelineRig rig = Ptz();

@@ -397,6 +397,7 @@ public static class SettingsValidator
 
         check.Level(SettingCatalog.LiveQuality, layer.LiveQuality is not null);
         check.Defined(SettingPaths.LiveQuality, layer.LiveQuality);
+        check.Level(SettingCatalog.PtzEnabled, layer.PtzEnabled is not null);
         check.Level(SettingCatalog.PtzReturnHomeAfter, layer.PtzReturnHomeAfter is not null);
         check.Range(SettingPaths.PtzReturnHomeAfter, layer.PtzReturnHomeAfter, TimeSpan.Zero, SettingLimits.MaxReturnHomeAfter);
         check.Level(SettingCatalog.PtzSwapAxes, layer.PtzSwapAxes is not null);

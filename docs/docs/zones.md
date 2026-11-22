@@ -96,6 +96,8 @@ What it does not do, in this release:
   playback and downloads. A camera whose PTZ Bullseye cannot check is refused too. If a camera with a
   privacy mask turns out to turn, Bullseye does not move it at all, home included, until the mask is
   removed.
+  A camera with its [PTZ controls](ptz.md#ptz-controls-switching-ptz-off) switched off counts as
+  fixed and can have one.
 - **The masks are drawn on the sub stream's picture and laid over the main stream's as the same share
   of the picture.** This holds when both streams show the same view, as cameras do, also when the sub
   stream is squeezed to another shape (704 × 576 under a 16:9 main stream).

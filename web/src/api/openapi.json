@@ -28709,6 +28709,14 @@
           "autotrackExperimental": {
             "type": "boolean",
             "default": false
+          },
+          "switchedOff": {
+            "type": "boolean",
+            "default": false
+          },
+          "masked": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
