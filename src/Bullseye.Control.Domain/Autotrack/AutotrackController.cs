@@ -739,8 +739,10 @@ public sealed class AutotrackController
     }
 
     /// <summary>
-    /// A velocity on an axis the box is escaping on in frames older than the turn toward it (<see cref="_turnSeen"/>): the aim's, when it asks for a move;
-    /// else the slowest speed toward the box as seen, so the camera is not stopped on a box moving out before its turn could show.
+    /// A velocity on an axis the box is escaping on in frames older than the turn toward it (<see cref="_turnSeen"/>): the aim's, when it asks for a move,
+    /// even one away from the box as seen; else the slowest speed toward the box, so the camera is not stopped on a box moving out before its turn could
+    /// show. Keeping an aim that points away from the box while the frames are stale is on purpose: the aim has the turn already sent taken away, the stale
+    /// box has not, and turning toward it is the Dune swing (2026-11-22).
     /// </summary>
     private static double Creep(double velocity, double seen, IReadOnlyList<SpeedStep> steps) =>
         velocity != 0 || steps.Count == 0 ? velocity : Math.Sign(seen) * steps.MinBy(step => step.ImageSpeed).Velocity;

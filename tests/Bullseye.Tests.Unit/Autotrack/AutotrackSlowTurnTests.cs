@@ -119,6 +119,23 @@ public class AutotrackSlowTurnTests
     }
 
     [Fact]
+    public void Once_the_frames_show_the_short_turn_the_box_is_chased_faster_than_a_creep()
+    {
+        // A camera whose speeds say up to 0.6 of the picture a second, and a dead zone of 0.3.
+        IReadOnlyList<SpeedStep> fast = [new(0.25, 0.15), new(0.5, 0.3), new(0.75, 0.45), new(1.0, 0.6)];
+        var controller = new AutotrackController(Guarded with { PanSpeeds = fast, TiltSpeeds = fast, DeadZone = 0.3 });
+
+        // Out to the right at 0.80: a pan right is planned, reaching the camera at 0.6 s. At 0.7 s the box is at 0.94, escaping 0.2 a second though the
+        // frames now span the pan's first effect, so the camera turns short; the aim, carried by the planned pan, reads it inside at 0.76. The pan goes
+        // toward the box as seen faster than the slowest speed (PR 374's guard): a creep there loses the target.
+        Assert.True(Assert.IsType<AutotrackVelocity>(controller.Next(At(0.80, 0.5, T(0)), T(0))).Pan > 0);
+        AutotrackCommand? next = controller.Next(At(0.94, 0.5, T(0.7)), T(0.7));
+
+        AutotrackVelocity velocity = Assert.IsType<AutotrackVelocity>(next);
+        Assert.True(velocity.Pan > Measured[0].Velocity, $"pan {velocity.Pan}, aim {controller.LastPlan?.AimX:F3}");
+    }
+
+    [Fact]
     public void A_box_at_the_edge_moving_in_still_lets_the_camera_stop()
     {
         var controller = new AutotrackController(Tuning);
