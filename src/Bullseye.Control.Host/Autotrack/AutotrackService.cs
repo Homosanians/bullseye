@@ -1046,6 +1046,9 @@ public sealed class AutotrackService : BackgroundService
     {
         string cameraId = runner.Follow.CameraId;
         CancellationToken token = runner.Cancel.Token;
+        // From when the camera could take it: a command queued behind a zoom under way is not late for that wait.
+        DateTimeOffset asked = _time.GetUtcNow();
+        asked = runner.Follow.Controller.ZoomDone is { } zoomDone && zoomDone > asked ? zoomDone : asked;
         DateTimeOffset sentAt = default;
         try
         {
@@ -1118,6 +1121,12 @@ public sealed class AutotrackService : BackgroundService
             // When the camera took it: its delay counts from here, not from before a slow send.
             sentAt = _time.GetUtcNow();
             runner.CommandFailures = 0;
+            if (command is AutotrackVelocity or AutotrackStop && sentAt - asked > runner.Follow.Controller.Tuning.CommandDelay)
+            {
+                // A move or a stop answered late (a zoom, a pulse or a step's click chain runs on before it answers, on purpose): the camera took it on a box
+                // older than the decision knew, so the next decision waits for a box from about its answer.
+                runner.Follow.Controller.AnsweredLate(sentAt);
+            }
         }
         catch (PtzProblemException problem) when (problem.Type == Problems.PtzBusy)
         {
@@ -1131,13 +1140,13 @@ public sealed class AutotrackService : BackgroundService
         catch (PtzProblemException problem)
         {
             ControlLog.AutotrackCommandFailed(_logger, cameraId, problem.Type, problem.Title);
-            return Failed(runner);
+            return Failed(runner, _time.GetUtcNow());
         }
         catch (PtzActorDeadException)
         {
             // The camera's PTZ loop ended; the service makes it again at the next command unless the camera is gone.
             ControlLog.AutotrackCommandFailed(_logger, cameraId, nameof(PtzActorDeadException), "The camera's PTZ loop ended");
-            return Failed(runner);
+            return Failed(runner, _time.GetUtcNow());
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         {
@@ -1181,11 +1190,15 @@ public sealed class AutotrackService : BackgroundService
         return null;
     }
 
-    /// <summary>A command the camera did not take: counted, and <see cref="CommandFailuresToEnd"/> in a row end the follow as the camera gone.</summary>
-    private static Input.End? Failed(Runner runner)
+    /// <summary>
+    /// A command the camera did not take, by <paramref name="answered"/>: counted, and <see cref="CommandFailuresToEnd"/> in a row end the follow as the camera
+    /// gone. The next decision waits for a box from about the failure (a camera that did not answer may still take it late, 2026-11-22, Dune).
+    /// </summary>
+    private static Input.End? Failed(Runner runner, DateTimeOffset answered)
     {
         // It never reached the camera: the controller forgets it, its own motion with it.
         runner.Follow.Controller.Revert();
+        runner.Follow.Controller.AnsweredLate(answered);
         runner.CommandFailures++;
         return runner.CommandFailures >= CommandFailuresToEnd ? new Input.End(FollowEnd.CameraGone, null, null) : null;
     }
