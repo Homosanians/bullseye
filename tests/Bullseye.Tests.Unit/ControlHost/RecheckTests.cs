@@ -474,6 +474,34 @@ public sealed class RecheckTests : IDisposable
     }
 
     [Fact]
+    public void Away_spans_never_push_out_spans_at_home_and_home_spans_are_looked_at_first()
+    {
+        // An old away span, then a full camera's worth of home spans, each its own (far apart): the next one pushes out the away span, never a home one.
+        _store.Add(Camera, T0, T0.AddSeconds(1), 1, cutBefore: true, cutAfter: true, away: true);
+        for (int i = 1; i < RecheckStore.MaxPerCamera; i++)
+        {
+            _store.Add(Camera, T0.AddMinutes(i), T0.AddMinutes(i).AddSeconds(1), 1);
+        }
+
+        _store.Add(Camera, T0.AddMinutes(RecheckStore.MaxPerCamera + 1), T0.AddMinutes(RecheckStore.MaxPerCamera + 1).AddSeconds(1), 1, cutBefore: true, cutAfter: true, away: true);
+        _store.Add(Camera, T0.AddMinutes(RecheckStore.MaxPerCamera + 2), T0.AddMinutes(RecheckStore.MaxPerCamera + 2).AddSeconds(1), 1);
+        IReadOnlyList<SkippedSpan> due = _store.Due([Camera], DateTimeOffset.MaxValue, RecheckStore.MaxPerCamera + 10);
+
+        Assert.Equal(RecheckStore.MaxPerCamera, due.Count);
+        Assert.DoesNotContain(due, span => span.Away);
+        Assert.Contains(due, span => span.From == T0.AddMinutes(1));
+    }
+
+    [Fact]
+    public void A_span_at_home_is_queued_before_a_newer_one_skipped_away()
+    {
+        _store.Add(Camera, T0, T0.AddSeconds(1), 1);
+        _store.Add(Camera, T0.AddMinutes(1), T0.AddMinutes(1).AddSeconds(1), 1, cutBefore: true, cutAfter: true, away: true);
+
+        Assert.Equal([false, true], _store.Due([Camera], Now, 10).Select(span => span.Away));
+    }
+
+    [Fact]
     public void A_span_after_a_ptz_trip_does_not_join_the_one_before()
     {
         _store.Add(Camera, T0, T0.AddSeconds(1), 1, cutAfter: true);

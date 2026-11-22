@@ -154,10 +154,11 @@ public sealed class PtzMoveLedger
     /// <summary>
     /// The way back from <paramref name="at"/>: the inverse of every move, last first. Relative moves next to each other in one space are summed into one
     /// (in the field-of-view space only while the zoom does not change, since its amounts depend on it); continuous moves next to each other are summed by
-    /// speed × time into one, run at the fastest speed among them. A summed step wider than the camera's relative range on an axis (<paramref name="spaces"/>)
+    /// speed × time into one, run at the fastest speed among them; where the camera's speeds were measured (<paramref name="speeds"/>), speed is what each
+    /// velocity really makes on that axis, not the velocity itself. A summed step wider than the camera's relative range on an axis (<paramref name="spaces"/>)
     /// goes as several equal ones. Null when the ledger is broken; empty when the camera is home.
     /// </summary>
-    public IReadOnlyList<PtzUndoMove>? Undo(DateTimeOffset at, PtzRelativeSpaces? spaces = null)
+    public IReadOnlyList<PtzUndoMove>? Undo(DateTimeOffset at, PtzRelativeSpaces? spaces = null, PtzUndoSpeeds? speeds = null)
     {
         List<Entry> entries;
         lock (_gate)
@@ -185,7 +186,7 @@ public sealed class PtzMoveLedger
                 first--;
             }
 
-            moves.AddRange(last.Kind == PtzUndoKind.Relative ? RelativeBack(entries, first, i, spaces) : ContinuousBack(entries, first, i));
+            moves.AddRange(last.Kind == PtzUndoKind.Relative ? RelativeBack(entries, first, i, spaces) : ContinuousBack(entries, first, i, speeds));
             i = first - 1;
         }
 
@@ -234,31 +235,58 @@ public sealed class PtzMoveLedger
         return reach <= 0 || double.IsInfinity(reach) ? 1 : Math.Max(1, (int)Math.Ceiling((Math.Abs(amount) / reach) - 1e-9));
     }
 
-    private static List<PtzUndoMove> ContinuousBack(List<Entry> entries, int from, int to)
+    private static List<PtzUndoMove> ContinuousBack(List<Entry> entries, int from, int to, PtzUndoSpeeds? speeds)
     {
-        double pan = 0, tilt = 0, zoom = 0, speed = 0;
+        PtzAxisSpeeds? panSpeeds = speeds?.Pan, tiltSpeeds = speeds?.Tilt, zoomSpeeds = speeds?.Zoom;
+
+        // How far each axis went, in its own units where the camera's speeds were measured (speed × time at the speed each velocity really makes),
+        // and the fastest velocity each axis was sent at.
+        double pan = 0, tilt = 0, zoom = 0, panFastest = 0, tiltFastest = 0, zoomFastest = 0;
         for (int k = from; k <= to; k++)
         {
             Entry entry = entries[k];
             double seconds = entry.Length.TotalSeconds;
-            double z = entry.Zoom ?? 0;
-            pan += entry.Pan * seconds;
-            tilt += entry.Tilt * seconds;
-            zoom += z * seconds;
-            if (seconds > 0)
+            if (seconds <= 0)
             {
-                speed = Math.Max(speed, Math.Max(Math.Max(Math.Abs(entry.Pan), Math.Abs(entry.Tilt)), Math.Abs(z)));
+                continue;
             }
+
+            double z = entry.Zoom ?? 0;
+            pan += PtzAxisSpeeds.RateOf(panSpeeds, entry.Pan) * seconds;
+            tilt += PtzAxisSpeeds.RateOf(tiltSpeeds, entry.Tilt) * seconds;
+            zoom += PtzAxisSpeeds.RateOf(zoomSpeeds, z) * seconds;
+            panFastest = Math.Max(panFastest, Math.Abs(entry.Pan));
+            tiltFastest = Math.Max(tiltFastest, Math.Abs(entry.Tilt));
+            zoomFastest = Math.Max(zoomFastest, Math.Abs(z));
         }
 
-        double most = Math.Max(Math.Max(Math.Abs(pan), Math.Abs(tilt)), Math.Abs(zoom));
-        if (most < 1e-9 || speed <= 0)
+        // One length for all axes: the longest any axis needs at the fastest velocity it was sent at; each axis then takes the velocity whose speed covers it
+        // in that length.
+        double length = Math.Max(
+            Math.Max(Needs(pan, panSpeeds, panFastest), Needs(tilt, tiltSpeeds, tiltFastest)),
+            Needs(zoom, zoomSpeeds, zoomFastest));
+        if (length <= 1e-9)
         {
             return [];
         }
 
-        double length = most / speed;
-        return [new PtzUndoMove(PtzUndoKind.Continuous, -pan / length, -tilt / length, -zoom / length, false, TimeSpan.FromSeconds(length))];
+        return
+        [
+            new PtzUndoMove(
+                PtzUndoKind.Continuous,
+                PtzAxisSpeeds.VelocityOf(panSpeeds, -pan / length),
+                PtzAxisSpeeds.VelocityOf(tiltSpeeds, -tilt / length),
+                PtzAxisSpeeds.VelocityOf(zoomSpeeds, -zoom / length),
+                false,
+                TimeSpan.FromSeconds(length)),
+        ];
+    }
+
+    /// <summary>The seconds an axis needs to travel <paramref name="distance"/> at the speed <paramref name="fastest"/> makes on it.</summary>
+    private static double Needs(double distance, PtzAxisSpeeds? speeds, double fastest)
+    {
+        double rate = Math.Abs(PtzAxisSpeeds.RateOf(speeds, fastest));
+        return Math.Abs(distance) < 1e-9 || rate <= 0 ? 0 : Math.Abs(distance) / rate;
     }
 
     private void CloseLocked(DateTimeOffset at)
@@ -281,5 +309,69 @@ public sealed class PtzMoveLedger
             ran = ran < TimeSpan.Zero ? TimeSpan.Zero : ran > Holds ? Holds : ran;
             return new Entry(PtzUndoKind.Continuous, Pan, Tilt, Zoom, false, ran);
         }
+    }
+}
+
+/// <summary>The camera's measured speeds per axis, for the way back of continuous moves; an axis with none counts its velocity as its speed.</summary>
+public sealed record PtzUndoSpeeds(PtzAxisSpeeds? Pan, PtzAxisSpeeds? Tilt, PtzAxisSpeeds? Zoom);
+
+/// <summary>
+/// One axis's measured speeds (<see cref="Autotrack.PtzResponse"/>' rates: a velocity of 0..1 of the axis's range and the units a second it made, slowest
+/// first), for velocities as the camera got them: scaled to its range, <paramref name="Max"/> for positive and <paramref name="Min"/> for negative.
+/// Between the measured velocities the speed is read along a straight line, from standing still below the slowest, and in proportion past the fastest.
+/// </summary>
+public sealed record PtzAxisSpeeds(IReadOnlyList<Autotrack.AxisRate> Rates, double Min, double Max)
+{
+    /// <summary>The speed (signed) a velocity as sent makes; the velocity itself without speeds.</summary>
+    public static double RateOf(PtzAxisSpeeds? speeds, double sent)
+    {
+        if (speeds is not { Rates.Count: > 0 } known || sent == 0)
+        {
+            return sent;
+        }
+
+        double reach = sent > 0 ? known.Max : -known.Min;
+        if (reach <= 0)
+        {
+            return sent;
+        }
+
+        double velocity = Math.Abs(sent) / reach;
+        return Math.Sign(sent) * Interpolate(known.Rates.Select(rate => (rate.Velocity, rate.UnitsPerSecond)).ToList(), velocity);
+    }
+
+    /// <summary>The velocity to send (signed, scaled to the range) for a speed; the speed itself without speeds.</summary>
+    public static double VelocityOf(PtzAxisSpeeds? speeds, double rate)
+    {
+        if (speeds is not { Rates.Count: > 0 } known || rate == 0)
+        {
+            return rate;
+        }
+
+        double reach = rate > 0 ? known.Max : -known.Min;
+        if (reach <= 0)
+        {
+            return rate;
+        }
+
+        double velocity = Interpolate(known.Rates.Select(item => (item.UnitsPerSecond, item.Velocity)).ToList(), Math.Abs(rate));
+        return Math.Sign(rate) * Math.Min(1, velocity) * reach;
+    }
+
+    /// <summary>y at x on the line through (0, 0) and the points (x rising), in proportion past the last.</summary>
+    private static double Interpolate(List<(double X, double Y)> points, double x)
+    {
+        (double X, double Y) before = (0, 0);
+        foreach ((double X, double Y) point in points)
+        {
+            if (x <= point.X)
+            {
+                return point.X <= before.X ? point.Y : before.Y + ((point.Y - before.Y) * (x - before.X) / (point.X - before.X));
+            }
+
+            before = point;
+        }
+
+        return before.X <= 0 ? x : before.Y * x / before.X;
     }
 }

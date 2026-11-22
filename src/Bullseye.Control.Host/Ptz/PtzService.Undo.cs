@@ -34,6 +34,76 @@ public sealed partial class PtzService
         return new PtzActionResult(true, true, "Bullseye counts the camera as home again. Its zones apply.");
     }
 
+    /// <summary>The camera's measured speeds for the way back of its continuous moves (1k D8), on its own axes and its continuous ranges; null when not measured.</summary>
+    private static PtzUndoSpeeds? UndoSpeeds(PtzCapabilities caps, PtzNode node)
+    {
+        if (caps.Response is not { } response || node.ContinuousPan is not { } panRange)
+        {
+            return null;
+        }
+
+        PtzRange tiltRange = node.ContinuousTilt ?? panRange;
+        return new PtzUndoSpeeds(
+            response.PanRates.Count > 0 ? new PtzAxisSpeeds(response.PanRates, panRange.Min, panRange.Max) : null,
+            response.TiltRates.Count > 0 ? new PtzAxisSpeeds(response.TiltRates, tiltRange.Min, tiltRange.Max) : null,
+            null);
+    }
+
+    /// <summary>
+    /// One step of the way back. A relative step must be answered, or, given up on, land within its call limit; a continuous one must be answered in time, and
+    /// runs for its length counted from when it was sent (the camera starts on it about then, not when its answer came back), then is stopped. Anything else
+    /// throws: where the camera is then is not known.
+    /// </summary>
+    private async Task UndoStepAsync(string cameraId, IPtz ptz, PtzScriptHandle script, PtzCapabilities caps, PtzUndoMove step, CancellationToken cancellationToken)
+    {
+        if (step.Kind == PtzUndoKind.Relative)
+        {
+            Task? late = await SendBackAsync(cameraId, call => ptz.RelativeMoveAsync(new PtzRelativeMove(step.Pan, step.Tilt, step.Zoom, step.Fov), call), cancellationToken).ConfigureAwait(false);
+            script.Moved();
+
+            // A step given up on still lands (the fence camera's come seconds late): the next one goes after it, as the click's steps do. One whose late answer
+            // failed may or may not have landed.
+            if (!await LandedAsync(late, cancellationToken).ConfigureAwait(false))
+            {
+                throw new TimeoutException("A step of the way back was not known to land.");
+            }
+
+            await options.Pause(StepWait(caps), cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        long sentAt = TimeProvider.System.GetTimestamp();
+        Task? unanswered = await SendBackAsync(cameraId, call => ptz.ContinuousMoveAsync(step.Pan, step.Tilt, step.Zoom ?? 0, step.Length, call), cancellationToken).ConfigureAwait(false);
+        script.Moved();
+        try
+        {
+            if (unanswered is not null)
+            {
+                // When the camera started on it is not known, so neither is how far it went.
+                throw new TimeoutException("A continuous step of the way back was not answered in time.");
+            }
+
+            TimeSpan left = step.Length - TimeProvider.System.GetElapsedTime(sentAt);
+            if (left > TimeSpan.Zero)
+            {
+                await options.Pause(left, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            using var bound = new CancellationTokenSource(options.StopSendTimeout, time);
+            try
+            {
+                await CallAsync(cameraId, PtzOperation.Stop, call => ptz.StopAsync(true, true, call), bound.Token).ConfigureAwait(false);
+            }
+            catch (Exception failure) when (failure is PtzProblemException or OperationCanceledException)
+            {
+                // The camera's own timeout, the step's length, ends it: the ledger counts with that.
+                ControlLog.PtzStopFailed(_logger, cameraId, failure is PtzProblemException problem ? problem.Type : "no answer in time");
+            }
+        }
+    }
+
     /// <summary>
     /// One move of the way back, as the click's steps send theirs (<see cref="StartSend"/>): its answer is waited for no longer than the send timeout, and one
     /// not answered by then counts as sent, as the ledger counts it. Returns the send still under way then; null when it was answered. A refusal is thrown.
@@ -58,7 +128,7 @@ public sealed partial class PtzService
             await CallAsync(cameraId, PtzOperation.Stop, call => ptz.StopAsync(true, true, call), cancellationToken).ConfigureAwait(false);
         }
 
-        IReadOnlyList<PtzUndoMove>? back = ledger.Undo(time.GetUtcNow(), Spaces(ptz.Node));
+        IReadOnlyList<PtzUndoMove>? back = ledger.Undo(time.GetUtcNow(), Spaces(ptz.Node), UndoSpeeds(caps, ptz.Node));
         if (back is null)
         {
             throw PtzProblemException.Unsupported(
@@ -67,38 +137,22 @@ public sealed partial class PtzService
         }
 
         IEnumerable<PtzUndoMove> steps = caps.CanMoveDiagonally ? back : back.SelectMany(step => step.PerAxis());
-        foreach (PtzUndoMove step in steps)
+        try
         {
-            if (step.Kind == PtzUndoKind.Relative)
+            foreach (PtzUndoMove step in steps)
             {
-                Task? late = await SendBackAsync(cameraId, call => ptz.RelativeMoveAsync(new PtzRelativeMove(step.Pan, step.Tilt, step.Zoom, step.Fov), call), cancellationToken).ConfigureAwait(false);
-                script.Moved();
-
-                // A step given up on still lands (the fence camera's come seconds late): the next one goes after it, as the click's steps do.
-                await LandedAsync(late, cancellationToken).ConfigureAwait(false);
-                await options.Pause(StepWait(caps), cancellationToken).ConfigureAwait(false);
-                continue;
+                await UndoStepAsync(cameraId, ptz, script, caps, step, cancellationToken).ConfigureAwait(false);
             }
-
-            _ = await SendBackAsync(cameraId, call => ptz.ContinuousMoveAsync(step.Pan, step.Tilt, step.Zoom ?? 0, step.Length, call), cancellationToken).ConfigureAwait(false);
-            script.Moved();
-            try
-            {
-                await options.Pause(step.Length, cancellationToken).ConfigureAwait(false);
-            }
-            finally
-            {
-                using var bound = new CancellationTokenSource(options.StopSendTimeout, time);
-                try
-                {
-                    await CallAsync(cameraId, PtzOperation.Stop, call => ptz.StopAsync(true, true, call), bound.Token).ConfigureAwait(false);
-                }
-                catch (Exception failure) when (failure is PtzProblemException or OperationCanceledException)
-                {
-                    // The camera's own timeout, the step's length, ends it: the ledger counts with that.
-                    ControlLog.PtzStopFailed(_logger, cameraId, failure is PtzProblemException problem ? problem.Type : "no answer in time");
-                }
-            }
+        }
+        catch (Exception failure) when (failure is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            // A step of the way back that was refused, unreadable or never known to have landed: where the camera stopped is unknown. It stays away, and home is
+            // not recorded. (One cut short because someone took the camera is not this: the ledger, the way back included, still adds up.)
+            ledger.Break("the way back did not finish");
+            ControlLog.PtzReturnHomeFailed(_logger, cameraId, failure is PtzProblemException problem ? problem.Type : failure.GetType().Name);
+            throw PtzProblemException.Unsupported(
+                "Position unknown, zones paused",
+                "Bullseye was undoing its own moves to bring the camera home, and a step of the way back was not known to land. Turn it home yourself, then choose Camera is home on Live.");
         }
 
         if (back.Count > 0)

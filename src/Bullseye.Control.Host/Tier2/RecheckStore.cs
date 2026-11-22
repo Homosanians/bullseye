@@ -30,7 +30,10 @@ public sealed class RecheckStore(LogDatabase database, TimeProvider? time = null
 
     private SpansRead? _spans;
 
-    /// <summary>The most spans a camera keeps: months of a busy camera's would otherwise wait for footage long gone.</summary>
+    /// <summary>
+    /// The most spans a camera keeps: months of a busy camera's would otherwise wait for footage long gone. Past it the oldest span skipped while away goes
+    /// first, and a span at home only when no away span is left: away frames never push out home ones.
+    /// </summary>
     public const int MaxPerCamera = 1000;
 
     /// <summary>Spans this close together are one: as the AI host joins frames, so spans cut by its restart or a closed link join again.</summary>
@@ -81,7 +84,7 @@ public sealed class RecheckStore(LogDatabase database, TimeProvider? time = null
             AddCount(connection, transaction, camera, Added, 1);
             int gone = Run(connection, transaction, """
                 DELETE FROM skipped_spans WHERE id IN (
-                    SELECT id FROM skipped_spans WHERE camera_id = $camera AND job_id IS NULL ORDER BY to_ms
+                    SELECT id FROM skipped_spans WHERE camera_id = $camera AND job_id IS NULL ORDER BY away DESC, to_ms
                     LIMIT max(0, (SELECT count(*) FROM skipped_spans WHERE camera_id = $camera) - $most));
                 """, ("$camera", camera), ("$most", MaxPerCamera));
             AddCount(connection, transaction, camera, TooMany, gone);
@@ -89,14 +92,17 @@ public sealed class RecheckStore(LogDatabase database, TimeProvider? time = null
         });
     }
 
-    /// <summary>The spans of the cameras that wait for a job and ended before <paramref name="endedBefore"/>, newest first.</summary>
+    /// <summary>
+    /// The spans of the cameras that wait for a job and ended before <paramref name="endedBefore"/>: those skipped at home first, then those skipped while a PTZ
+    /// camera was away, newest first in each.
+    /// </summary>
     public IReadOnlyList<SkippedSpan> Due(IReadOnlyCollection<string> cameras, DateTimeOffset endedBefore, int limit)
     {
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = Command(connection, null, """
             SELECT id, camera_id, from_ms, to_ms, frames, cut_before, cut_after, away FROM skipped_spans
             WHERE job_id IS NULL AND to_ms < $before AND camera_id IN (SELECT value FROM json_each($cameras))
-            ORDER BY to_ms DESC, id DESC LIMIT $limit;
+            ORDER BY away, to_ms DESC, id DESC LIMIT $limit;
             """, ("$before", endedBefore.ToUnixTimeMilliseconds()), ("$cameras", JsonSerializer.Serialize(cameras)), ("$limit", limit));
         using SqliteDataReader reader = command.ExecuteReader();
         var spans = new List<SkippedSpan>();

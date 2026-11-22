@@ -169,4 +169,32 @@ public class PtzMoveLedgerTests
         Assert.True(AutotrackDefault.Enabled(SettingsResolver.Resolve(BuiltInDefaults.Settings, global, new SettingsLayer { AutotrackEnabled = true }), steps));
         Assert.False(AutotrackDefault.Enabled(SettingsResolver.Resolve(BuiltInDefaults.Settings, global, new SettingsLayer { AutotrackEnabled = false }), steps));
     }
+
+    [Fact]
+    public void Continuous_moves_go_back_at_the_speeds_the_camera_was_measured_to_make_not_in_proportion_to_velocity()
+    {
+        // Measured: a quarter of the range makes 1 unit a second, half makes 4, all of it 8.
+        var pan = new PtzAxisSpeeds([new(0.25, 1), new(0.5, 4), new(1, 8)], -1, 1);
+        var ledger = new PtzMoveLedger();
+        ledger.Continuous(Start, 0.5, 0, 0, TimeSpan.FromSeconds(10));
+        ledger.Continuous(Start.AddSeconds(2), 0.25, 0, 0, TimeSpan.FromSeconds(10));
+        ledger.Stopped(Start.AddSeconds(6));
+
+        PtzUndoMove measured = Assert.Single(ledger.Undo(Start.AddSeconds(7), speeds: new PtzUndoSpeeds(pan, null, null))!);
+
+        // 4 x 2 s + 1 x 4 s = 12 units; back at the fastest velocity sent, half the range, 4 units a second: 3 s.
+        Assert.Equal(3, measured.Length.TotalSeconds, 9);
+        Assert.Equal(-0.5, measured.Pan, 9);
+        Assert.Equal(-12, PtzAxisSpeeds.RateOf(pan, measured.Pan) * measured.Length.TotalSeconds, 9);
+    }
+
+    [Fact]
+    public void A_speed_between_the_measured_ones_is_read_along_the_line_and_back()
+    {
+        var pan = new PtzAxisSpeeds([new(0.25, 1), new(0.5, 4)], -2, 2);
+
+        Assert.Equal(2.5, PtzAxisSpeeds.RateOf(pan, 0.75), 9);
+        Assert.Equal(-0.75, PtzAxisSpeeds.VelocityOf(pan, -2.5), 9);
+        Assert.Equal(0.3, PtzAxisSpeeds.RateOf(null, 0.3));
+    }
 }

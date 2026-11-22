@@ -140,7 +140,10 @@ export interface PtzPrefs {
   buttonSpeed: number;
   /** The camera may follow (1k): `autotrack.enabled` and `detection.enabled` both on. */
   autotrack: boolean;
-  /** `autotrack.enabled` is the camera's own value, not the global one: what an experimental camera's autotrack needs. */
+  /**
+   * `autotrack.enabled` is the camera's own value, not the global one: what an experimental camera's autotrack needs. The box counts
+   * the camera's layer only, as here (`AutotrackDefault`).
+   */
   autotrackOwn: boolean;
 }
 

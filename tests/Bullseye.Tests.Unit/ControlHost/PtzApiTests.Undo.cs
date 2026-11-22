@@ -2,9 +2,13 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Text.Json;
 using Bullseye.Control.Domain.Ptz;
+using Bullseye.Control.Host.Adoption;
 using Bullseye.Control.Host.Ptz;
+using Bullseye.Control.Host.Store;
+using Bullseye.Tests.Unit.CameraSim;
 using Bullseye.Tools.CameraSim.Onvif;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Bullseye.Tests.Unit.ControlHost;
 
@@ -224,5 +228,120 @@ public partial class PtzApiTests
 
         Assert.True(back.Ok);
         Assert.Equal(0, rig.Count("RelativeMove"));
+    }
+
+    /// <summary>What the camera does to the moves of the way back once <see cref="Mode"/> is set: refuses them, answers unreadably, or never answers.</summary>
+    private sealed class UndoBreaker(HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
+        public string Mode { get; set; } = "none";
+
+        public string Call { get; set; } = "RelativeMove";
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            string body = request.Content is null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken);
+            if (Mode == "none" || !System.Text.RegularExpressions.Regex.IsMatch(body, $"[<:]{Call}[ >/]"))
+            {
+                return await base.SendAsync(request, cancellationToken);
+            }
+
+            switch (Mode)
+            {
+                case "refuse":
+                    return new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = new StringContent("<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:ter=\"http://www.onvif.org/ver10/error\"><s:Body><s:Fault><s:Code><s:Value>s:Sender</s:Value><s:Subcode><s:Value>ter:InvalidArgVal</s:Value></s:Subcode></s:Code><s:Reason><s:Text xml:lang=\"en\">Refused</s:Text></s:Reason></s:Fault></s:Body></s:Envelope>", System.Text.Encoding.UTF8, "application/soap+xml") };
+                case "garble":
+                    // An error the camera answered with no fault to read (a 200 to a move is the move taken, whatever its body says).
+                    return new HttpResponseMessage(HttpStatusCode.InternalServerError) { Content = new StringContent("not a reply", System.Text.Encoding.UTF8, "text/plain") };
+                default:
+                    await Task.Delay(Timeout.Infinite, cancellationToken);
+                    throw new OperationCanceledException(cancellationToken);
+            }
+        }
+    }
+
+    private static readonly PtzOptions BreakingOptions = new()
+    {
+        MinInterval = TimeSpan.Zero,
+        MinMove = TimeSpan.Zero,
+        DirectionGap = TimeSpan.Zero,
+        HeldCameraTimeout = TimeSpan.Zero,
+        HeldRefresh = TimeSpan.Zero,
+        VerifyPoll = TimeSpan.FromMilliseconds(15),
+        VerifyAttempts = 40,
+        IdleHomeTimer = false,
+        ReadInterval = TimeSpan.Zero,
+        SessionIdle = TimeSpan.FromSeconds(5),
+        SendTimeout = TimeSpan.FromMilliseconds(300),
+        CallLimit = TimeSpan.FromSeconds(1),
+        Pause = (span, token) => Task.Delay(span < TimeSpan.FromMilliseconds(100) ? span : TimeSpan.FromMilliseconds(100), token),
+    };
+
+    private static async Task<(StepRig Rig, UndoBreaker Breaker)> BreakingRigAsync(SimulatedPtz ptz)
+    {
+        var responder = new OnvifResponder(SimulatedCamera.PtzFull with { Ptz = ptz }, TimeProvider.System);
+        var calls = new ConcurrentQueue<string>();
+        var breaker = new UndoBreaker(new CallTape(calls, new SimulatedCameraHandler(responder)));
+        ControlHostFixture host = await ControlHostFixture.StartAsync(services =>
+        {
+            services.RemoveAll<OnvifConnector>();
+            services.AddSingleton<OnvifConnector>(_ => _ => breaker);
+            services.RemoveAll<PtzOptions>();
+            services.AddSingleton(BreakingOptions);
+        });
+        await host.SignInAsync();
+        host.Services.GetRequiredService<CameraStore>().Add(
+            new CameraRecord("gate", "Gate", "CameraSim", "PTZ", "192.0.2.10", new Uri("http://192.0.2.10:8581/onvif/device_service"), "main", "sub", host.Time.GetUtcNow()),
+            new CameraSecret("viewer", CameraPassword, new Uri("rtsp://192.0.2.10/main"), new Uri("rtsp://192.0.2.10/sub")));
+        host.Services.GetRequiredService<PtzStore>().SaveCapabilities("gate", FenceTested with { Node = FenceTested.Node! with { ContinuousPanTilt = true }, TestedAt = host.Time.GetUtcNow() });
+        return (new StepRig(host, responder, calls), breaker);
+    }
+
+    [Theory]
+    [InlineData("refuse")]
+    [InlineData("garble")]
+    [InlineData("silent")]
+    public async Task A_step_of_the_way_back_that_fails_leaves_the_position_unknown_and_records_no_home(string mode)
+    {
+        (StepRig rig, UndoBreaker breaker) = await BreakingRigAsync(NoHomeSteps with { FovTranslation = false });
+        await using (rig)
+        {
+            PtzService service = rig.Host.Services.GetRequiredService<PtzService>();
+            ConcurrentQueue<PtzCommandFact> facts = Facts(rig);
+            PtzHolder person = PtzHolder.Session("alice");
+            await service.NudgeAsync("gate", person, 1, 0, 0, CancellationToken.None);
+            await SettledHeadAsync(rig);
+            breaker.Mode = mode;
+
+            PtzProblemException refused = await Assert.ThrowsAsync<PtzProblemException>(() => service.GoHomeAsync("gate", person, PtzLeases.ManualPriority, CancellationToken.None));
+            breaker.Mode = "none";
+
+            Assert.Equal("Position unknown, zones paused", refused.Title);
+            Assert.DoesNotContain(facts, fact => fact.Kind == PtzCommandKind.HomeReached);
+            Assert.True((await CapsAsync(rig)).GetProperty("positionUnknown").GetBoolean());
+        }
+    }
+
+    [Fact]
+    public async Task A_continuous_step_of_the_way_back_not_answered_in_time_leaves_the_position_unknown()
+    {
+        (StepRig rig, UndoBreaker breaker) = await BreakingRigAsync(new SimulatedPtz { ReportsPosition = false, HomeClaimed = false, MoveTime = TimeSpan.FromMilliseconds(1) });
+        await using (rig)
+        {
+            PtzService service = rig.Host.Services.GetRequiredService<PtzService>();
+            ConcurrentQueue<PtzCommandFact> facts = Facts(rig);
+            PtzHolder person = PtzHolder.Session("alice");
+            await service.MoveAsync("gate", person, 0.5, 0, 0, TimeSpan.FromSeconds(2), CancellationToken.None);
+            rig.Host.Time.Advance(TimeSpan.FromMilliseconds(500));
+            await service.StopAsync("gate", person, CancellationToken.None);
+            breaker.Call = "ContinuousMove";
+            breaker.Mode = "silent";
+
+            PtzProblemException refused = await Assert.ThrowsAsync<PtzProblemException>(() => service.GoHomeAsync("gate", person, PtzLeases.ManualPriority, CancellationToken.None));
+            breaker.Mode = "none";
+
+            Assert.Equal("Position unknown, zones paused", refused.Title);
+            Assert.DoesNotContain(facts, fact => fact.Kind == PtzCommandKind.HomeReached);
+            Assert.True((await CapsAsync(rig)).GetProperty("positionUnknown").GetBoolean());
+        }
     }
 }
