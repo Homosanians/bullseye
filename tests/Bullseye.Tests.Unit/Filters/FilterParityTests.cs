@@ -111,6 +111,12 @@ public sealed class FilterParityTests(ITestOutputHelper output)
         Dictionary<string, IReadOnlyList<string>> filters = parity.ByFilters();
 
         string Name(string id) => parity.Rules().Single(rule => rule.Id == id).Name;
+        // The one listed difference: a filter's zone counts as the whole picture while the camera is turned, whatever the
+        // rule's own switch, so the Porch's filter also has the Gate's person, who moved while the PTZ was away. Today's rule did not.
+        Rule porch = parity.Rule(AlertWalk.PorchZone);
+        Assert.Contains(person.Event().Id, filters[porch.Id]);
+        Assert.DoesNotContain(person.Event().Id, today[porch.Id]);
+        filters[porch.Id] = [.. filters[porch.Id].Where(id => id != person.Event().Id)];
         foreach (Rule rule in parity.Rules().Where(rule => rule.Enabled))
         {
             Assert.True(today[rule.Id].SequenceEqual(filters[rule.Id]),

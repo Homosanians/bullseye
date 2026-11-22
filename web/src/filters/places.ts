@@ -28,6 +28,12 @@ export interface Places {
   zoned: Record<string, string[]>;
   /** Only moving objects: entered the zones picked moving, or seen moving on the whole picture. */
   moving: boolean;
+  /**
+   * While a PTZ camera is turned away from home its zones cannot be checked (D26). By default a
+   * zone then counts as that camera's whole picture; true stays silent instead (`wholeFrameWhenPtzAway: false` on the
+   * zoned groups' zone and moving conditions). Absent is false.
+   */
+  silentWhileTurned?: boolean;
 }
 
 export const NO_PLACES: Places = { whole: [], zoned: {}, moving: false };
@@ -123,6 +129,8 @@ export function placesOf(all: readonly FilterCondition[]): {
       else places.whole.push(...one.camera.include);
     }
     places.moving = parts.every((one) => one.moving !== undefined);
+    if (parts.some((one) => one.zone?.wholeFrameWhenPtzAway === false))
+      places.silentWhileTurned = true;
   } else {
     const camera = all.find((one) => one.kind === 'camera');
     if (camera?.kind === 'camera') places.whole.push(...camera.include);
@@ -160,13 +168,25 @@ export function withPlaces(
     (switchAt >= 0 ? (all[switchAt] as Moving) : undefined);
   const zoneFrom = from.zone ?? parts?.find((one) => one.zone !== undefined)?.zone;
   const label = all.find((one): one is Label => one.kind === 'label');
+  // While the camera is turned: the whole picture unless the filter stays silent. Only the opt-out
+  // is written (`false`); an older filter's explicit `true` is the default and stays as read.
+  const turned = <T extends { wholeFrameWhenPtzAway?: boolean }>(made: T): T => {
+    if (places.silentWhileTurned === true) made.wholeFrameWhenPtzAway = false;
+    else if (made.wholeFrameWhenPtzAway === false) delete made.wholeFrameWhenPtzAway;
+    return made;
+  };
   const movingOver = (ids: readonly string[]): Moving => {
     const made: Moving = {
       ...(movingFrom ?? { kind: 'moving' }),
       zones: ids.map((id) => ({ id })),
     };
     delete made.hidden;
-    return made;
+    // On the whole picture there is no zone to stand in for.
+    if (ids.length === 0) {
+      if (made.wholeFrameWhenPtzAway === false) delete made.wholeFrameWhenPtzAway;
+      return made;
+    }
+    return turned(made);
   };
   const zoneOver = (ids: readonly string[]): ZoneCondition => {
     const made: ZoneCondition = {
@@ -175,7 +195,7 @@ export function withPlaces(
       leaveOut: [],
     };
     delete made.hidden;
-    return made;
+    return turned(made);
   };
   const whole: Camera | null =
     places.whole.length === 0
@@ -285,9 +305,9 @@ export function conditionCount(all: readonly FilterCondition[]): number {
  * inside the cameras picked. Null when there is nothing to move, or it cannot be moved without
  * changing the events: a second zone condition, zones left out or not found, "moving" over other
  * zones or with no zone condition (moving it would add one), moving anywhere beside a zone, cameras
- * left out or already in the cameras' own group, cameras or zones I may not see, the PTZ whole
- * picture with no camera named (it counts on every camera), more conditions than the box takes. It
- * then stays a condition of its own.
+ * left out or already in the cameras' own group, cameras or zones I may not see, more conditions
+ * than the box takes. It then stays a condition of its own. The PTZ whole picture moves with it:
+ * the box counts it on the zones' own cameras only.
  */
 export function convertLegacy(
   all: readonly FilterCondition[],
@@ -334,8 +354,9 @@ export function convertLegacy(
   }
   const allowed =
     camera !== undefined && camera.include.length > 0 ? new Set(camera.include) : null;
-  const away = zone.wholeFrameWhenPtzAway === true || moving?.wholeFrameWhenPtzAway === true;
-  if (away && allowed === null) return null;
+  // While a camera is turned, the box counts a zone as its own camera's whole picture, so the zone
+  // alone and "its camera AND the zone" match the same events. Silent while turned when either says so.
+  const silent = zone.wholeFrameWhenPtzAway === false || moving?.wholeFrameWhenPtzAway === false;
   const zoned: Record<string, string[]> = {};
   for (const id of ids) {
     const cameraId = zones.get(id)?.cameraId ?? '';
@@ -349,7 +370,12 @@ export function convertLegacy(
   );
   const moved = withPlaces(
     rest,
-    { whole: [], zoned, moving: moving !== undefined },
+    {
+      whole: [],
+      zoned,
+      moving: moving !== undefined,
+      ...(silent ? { silentWhileTurned: true } : {}),
+    },
     moving === undefined ? { zone } : { zone, moving },
   );
   // Past the box's limit it could never be saved: kept as it is.

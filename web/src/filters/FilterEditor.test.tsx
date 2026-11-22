@@ -8,6 +8,7 @@ import {
   PROBLEM_FILTER_IN_USE,
   PROBLEM_TOO_MANY_PREVIEWS,
   type FilterRule,
+  type FilterCondition,
   type FilterSubscription,
   type Me,
   type SavedFilter,
@@ -403,6 +404,36 @@ test('cameras: a camera in one of its zones is written as its own group', async 
         { kind: 'label', include: ['person'], leaveOut: [], minConfidence: 0.6 },
       ],
     ],
+  });
+});
+
+test('with a zone picked, "While the camera is turned: stay silent" is a switch, off by default; on, the zone says so', async () => {
+  const box = stubBox(withGateZones);
+  const { user } = edit(DOOR, box);
+  const cameras = await card('Cameras');
+  await within(cameras).findByRole('combobox', { name: 'Gate: where' });
+  // On the whole picture there is no zone to pause: no row.
+  expect(
+    within(cameras).queryByRole('switch', { name: 'While the camera is turned: stay silent' }),
+  ).toBeNull();
+  await chooseOption('Gate: where', 'Dune', user);
+  const silent = within(cameras).getByRole('switch', {
+    name: 'While the camera is turned: stay silent',
+  });
+  expect(silent).not.toBeChecked();
+  await user.click(silent);
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(posted(box, 'PUT', /^filters\/door$/)).toHaveLength(1);
+  });
+  const put = posted(box, 'PUT', /^filters\/door$/)[0]?.body as {
+    conditions: { all: { kind: string; groups?: FilterCondition[][] }[] };
+  };
+  expect(put.conditions.all[0]?.groups?.[0]?.[1]).toEqual({
+    kind: 'zone',
+    include: [{ id: 'drive' }],
+    leaveOut: [],
+    wholeFrameWhenPtzAway: false,
   });
 });
 

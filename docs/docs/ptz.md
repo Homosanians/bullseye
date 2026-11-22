@@ -16,9 +16,21 @@ masks are drawn on the home view (see [Zones and masks](zones.md)).
 
 While the camera is moving, or pointing anywhere else, it is **away**. Away, its zones pause: a zone
 drawn around the gate would now lie over some other part of the picture, so what is inside it means
-nothing. Detection goes on, and recording is not affected. With **Alerts while a PTZ camera is away** on (the
-camera's **Detection** settings), an alert label anywhere in the picture alerts while the camera is
-away. When the camera comes back home and settles, its zones work again.
+nothing. Detection goes on, and recording is not affected. When the camera comes back home and
+settles, its zones work again.
+
+### Filters while the camera is turned
+
+By default, while the camera is away a filter's zone counts as that camera's whole picture: a filter
+"a person enters the Walkway" still makes an event for a person anywhere in the picture, and its
+notifications and rules run as usual. Listed under that filter, its card and details say "Camera was
+turned; the zone was not checked". Zones a filter leaves out exclude nothing while the camera is
+away: the whole picture left out would silence everything. A follow rule never starts on such a
+match, only on a real zone entry at home. To keep a filter silent instead, switch on **While the camera is turned: stay silent**
+under **Where** in the filter. A filter about a line crossing still makes nothing while the camera
+is away: a line has no whole-picture meaning. Where the camera points is unknown counts as away. A
+camera with PTZ controls switched off is never away, so its zones always apply. More in
+[Zones and masks](zones.md#while-a-camera-is-turned).
 
 **Return home after idle** sends the camera home after that many seconds without anyone controlling it
 (0, the default, never does).

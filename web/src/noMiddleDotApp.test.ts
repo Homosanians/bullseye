@@ -24,6 +24,7 @@ const DONTS: Readonly<Record<string, readonly string[]>> = {
     '◉ Priority · On. · Normal | Urgent · Remove the rule',
     'Added 31/10/2026, 00:21 · Last sent 07/11/2026, 17:54 · Not getting through',
   ],
+  'designSystem/TurnedEventSpecimen.tsx': ['Person · Walkway'],
 };
 
 /** Files not scanned: none since the delivery settings rewrote Settings › Notifications' device rows. */

@@ -352,8 +352,7 @@ public sealed class EventSearch(EventSearchStore store, FootageExtents extents, 
         return new EventDetailsModel(rule, objectClass, confidence, timeSource)
         {
             ObjectId = Text(row, "objectId"),
-            FoundLater = Domain.Analysis.FoundLater.Of(row.Data) ? true : null,
-        };
+            FoundLater = Domain.Analysis.FoundLater.Of(row.Data) ? true : null,        };
     }
 
     private static string? Text(BoxEvent row, string key) =>

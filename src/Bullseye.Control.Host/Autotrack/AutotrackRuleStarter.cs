@@ -223,29 +223,35 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
         // with no zone (the track's ground point travelled, as a project decision reads it), so a parked car or a person standing still never starts one. A track
         // followed once is not started again (PR 333 review: no parked car followed over and over). A weak detection
         // (detection.keep_weak) is none, as a filter finds none unless it asks for one.
-        (FilterEvent read, FilterContext context) = FilterEvents.Read(e, _objects, _zones, _settings, Vectors, alerting: true);
+        // A filter's zone standing for the whole picture while the camera turned never starts a follow (PR 396 review): a follow turns the camera, and
+        // what it saw then would start the next one. Only a real zone entry at home does.
+        (FilterEvent read, FilterContext readContext) = FilterEvents.Read(e, _objects, _zones, _settings, Vectors, alerting: true);
+        FilterContext context = readContext with { WholePictureWhenTurned = false };
         Filter[] matched;
         bool any;
+        bool followedBefore;
+        lock (_gate)
+        {
+            followedBefore = _followedBefore.Contains(Key(cameraId, trackId));
+        }
+
         if (everything)
         {
             matched = [];
-            bool followedBefore;
-            lock (_gate)
-            {
-                followedBefore = _followedBefore.Contains(Key(cameraId, trackId));
-            }
-
             any = !row.Weak && !followedBefore && SeenMoving.Passes(read, context);
         }
         else
         {
-            matched =
-            [
-                .. rules
-                    .Select(rule => snapshot.Filters.GetValueOrDefault(rule.FilterId))
-                    .OfType<Filter>()
-                    .Where(filter => filter.Passes(read, FilterReader.Admin, context)),
-            ];
+            // A track followed once is not started again while it lasts, by a filter's rule as by Everything.
+            matched = followedBefore
+                ? []
+                :
+                [
+                    .. rules
+                        .Select(rule => snapshot.Filters.GetValueOrDefault(rule.FilterId))
+                        .OfType<Filter>()
+                        .Where(filter => filter.Passes(read, FilterReader.Admin, context)),
+                ];
             any = matched.Length > 0;
         }
 
@@ -339,13 +345,14 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
                     break;
                 }
 
-                if (target.Everything && start.Outcome == AutotrackRuleOutcome.Started)
+                if (start.Outcome == AutotrackRuleOutcome.Started)
                 {
-                    // Followed once by Everything: never started again while the track lasts (a car that parks stays parked).
+                    // Followed once: never started again while the track lasts (a car that parks stays parked; a person followed and lost is not
+                    // taken up again by a filter's rule once the camera is home, PR 396 review).
                     lock (_gate)
                     {
                         _followedBefore.Add(Key(cameraId, trackId));
-                        if (_candidates.TryGetValue(cameraId, out Dictionary<string, Candidate>? open))
+                        if (target.Everything && _candidates.TryGetValue(cameraId, out Dictionary<string, Candidate>? open))
                         {
                             open.Remove(trackId);
                         }

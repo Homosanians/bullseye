@@ -195,7 +195,8 @@ public sealed record DwellCondition(IReadOnlyList<ZonePick> Zones, int Seconds, 
 
 /// <summary>
 /// The track entered one of the zones moving (an alert rule's Enters: an object that stood there never entered it); with no zones, it was
-/// seen moving at all. With <see cref="WholeFrameWhenPtzAway"/>, a track seen moving while a PTZ camera was away from home passes too (D26).
+/// seen moving at all. With <see cref="WholeFrameWhenPtzAway"/> (the default since 2026-11-22), a track seen moving while its PTZ camera was
+/// turned away from home passes too (D26), on the cameras that own one of the zones; off, the filter stays silent while the camera is turned.
 /// With <see cref="Hours"/>, the entry (or the move) must fall within them.
 /// <para>F3, read at the moment of the match as an Enters rule reads it:</para>
 /// <list type="bullet">
@@ -205,7 +206,7 @@ public sealed record DwellCondition(IReadOnlyList<ZonePick> Zones, int Seconds, 
 /// before F3 has no steps, and its first such moment stands for them.</item>
 /// </list>
 /// </summary>
-public sealed record MovingCondition(IReadOnlyList<ZonePick> Zones, WeekSchedule? Hours = null, bool WholeFrameWhenPtzAway = false, double? MinScore = null,
+public sealed record MovingCondition(IReadOnlyList<ZonePick> Zones, WeekSchedule? Hours = null, bool WholeFrameWhenPtzAway = true, double? MinScore = null,
     IReadOnlyList<ZonePick>? LeaveOut = null) : EventCondition
 {
     public const string Name = "moving";
@@ -225,7 +226,8 @@ public sealed record MovingCondition(IReadOnlyList<ZonePick> Zones, WeekSchedule
         }
 
         return Facts.Visits(e, context, Zones, Out).Any(visit => visit.Moving && Facts.On(Hours, visit.InMs, context) && Facts.Reaches(MinScore, visit.Score))
-            || WholeFrameWhenPtzAway && track is not null && (track.Steps is { } steps
+            || WholeFrameWhenPtzAway && track is not null && e.CameraId is { } camera && context.CamerasOf(Zones).Contains(camera, StringComparer.Ordinal)
+                && (track.Steps is { } steps
                 ? steps.Any(step => step.Away && step.Moving && Facts.On(Hours, step.AtMs, context) && Facts.Reaches(MinScore, step.Score))
                 : MinScore is null && track.AwayMovingMs is { } away && Facts.On(Hours, away, context));
     }
@@ -243,7 +245,8 @@ public sealed record MovingCondition(IReadOnlyList<ZonePick> Zones, WeekSchedule
         string visits = Facts.AnyVisit(sql, context, e, Zones, Out, v =>
             FilterGroup.And([$"json_extract({v}.value, '$.moving') = 1", Facts.On(Hours, $"json_extract({v}.value, '$.in')", sql, context),
                 Facts.Reaches(MinScore, $"json_extract({v}.value, '$.score')", sql)]));
-        if (!WholeFrameWhenPtzAway)
+        IReadOnlyList<string> cameras = WholeFrameWhenPtzAway ? context.CamerasOf(Zones) : [];
+        if (cameras.Count == 0)
         {
             return visits;
         }
@@ -258,7 +261,7 @@ public sealed record MovingCondition(IReadOnlyList<ZonePick> Zones, WeekSchedule
         ]) + ")";
         string away = Facts.Track(sql, e, "awayMoving");
         string before = MinScore is null ? Facts.Sure(FilterGroup.And([$"{Facts.Track(sql, e, "steps")} IS NULL", $"{away} IS NOT NULL", Facts.On(Hours, away, sql, context)])) : "0";
-        return $"({visits} OR {stepped} OR {before})";
+        return $"({visits} OR ({e}.camera_id IN ({sql.List(cameras)}) AND ({stepped} OR {before})))";
     }
 }
 

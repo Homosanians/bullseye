@@ -80,7 +80,7 @@ public class AutotrackRuleStarterTests
         }
 
         /// <summary>One change of track <paramref name="n"/> on <paramref name="camera"/>, fed to the ingest as the AI host sends it.</summary>
-        public void Track(string phase, int n, string label = "person", string? entered = null, string camera = "gate", bool ended = false, byte[]? ground = null)
+        public void Track(string phase, int n, string label = "person", string? entered = null, string camera = "gate", bool ended = false, byte[]? ground = null, bool ptzAway = false)
         {
             DateTimeOffset now = Host.Time.GetUtcNow();
             Labels[TrackId(n)] = label;
@@ -99,6 +99,7 @@ public class AutotrackRuleStarterTests
                 BestFrameJpeg = phase == "confirmed" ? ByteString.CopyFrom([0xff, 0xd8, 0xff, 0xe0, (byte)n]) : ByteString.Empty,
                 Model = "yolo11n",
                 ModelVersion = "2026.10",
+                PtzAway = ptzAway,
             };
             if (entered is not null)
             {
@@ -546,6 +547,37 @@ public class AutotrackRuleStarterTests
         rig.Host.Time.Advance(TimeSpan.FromSeconds(11));
         rig.Track("updated", 4, entered: Drive);
         await rig.UntilAsync(() => rig.Last("started")!.TrackId == rig.TrackId(4), "back home and the cooldown passed: started");
+    }
+
+    [Fact]
+    public async Task A_follow_that_ended_starts_no_new_follow_from_the_tracks_seen_while_the_camera_turned_once_it_is_home()
+    {
+        // PR 396 review: while the camera turned, a filter's zone stood for the whole picture. That never starts a follow, and once home the zone
+        // judges the tracks again; the track followed before is not followed again.
+        await using Rig rig = await RigAsync();
+        rig.Set(new() { ["autotrack.lost_after"] = 1, ["autotrack.cooldown"] = 5 });
+        rig.Walk(1);
+        await rig.UntilAsync(() => rig.Last("started") is not null, "the first follow started");
+
+        // During the follow: the followed person and a passer-by seen with the camera turned, in no zone.
+        rig.Track("updated", 1, ptzAway: true);
+        rig.Track("confirmed", 2, ptzAway: true);
+        rig.Track("updated", 2, ptzAway: true);
+        await rig.UntilAsync(() => rig.Last("ended") is not null, "the follow ended", TimeSpan.FromMilliseconds(200));
+
+        // Back home and past the cooldown: their changes, at home or turned again, start nothing; the followed person in Drive neither.
+        rig.Host.Time.Advance(TimeSpan.FromSeconds(10));
+        rig.Track("updated", 2);
+        rig.Track("updated", 2, ptzAway: true);
+        rig.Track("updated", 1);
+        rig.Track("updated", 1, entered: Drive);
+
+        // A new person walking into Drive at home does: the starter was free all along.
+        rig.Walk(3);
+        await rig.UntilAsync(() => rig.Last("started")!.TrackId == rig.TrackId(3), "the new person followed");
+        Assert.Single(rig.Ai.Follows, request => !request.Stop && request.TrackId == rig.TrackId(1));
+        Assert.DoesNotContain(rig.Ai.Follows, request => request.TrackId == rig.TrackId(2));
+        Assert.Equal(2, rig.Changes.Count(change => change.State == "started"));
     }
 
     [Fact]

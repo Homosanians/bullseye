@@ -604,7 +604,9 @@ public sealed class AnalysisResultsIngest : IDisposable
             BoxPath = wholePath ? change.BoxPath.ToByteArray() : Append(existing.BoxPath, change.BoxPath.Span),
             GroundPointPath = wholePath ? change.GroundPointPath.ToByteArray() : Append(existing.GroundPointPath, change.GroundPointPath.Span),
             ZonesEntered = Zones(existing.ZonesEntered, change),
-            PtzAway = existing.PtzAway || change.PtzAway,
+            // The camera's state at this change, not the track's history (PR 396 review): back home, the zones judge the track again. That it was
+            // ever seen turned is the event's own fact (PtzTurned).
+            PtzAway = change.PtzAway,
         };
         changed = WithBestFrame(changed, change);
         if (ended)
@@ -871,6 +873,12 @@ public sealed class AnalysisResultsIngest : IDisposable
         IReadOnlyDictionary<string, string> changed = followed.Facts.Step(new TrackStep(
             nowMs, end?.ToUnixTimeMilliseconds(), visits, [.. entered.Where(zone => zone.Length > 0).Distinct(StringComparer.Ordinal)], followed.Moving, seenMoving && lookedFor,
             away, lookedFor, thresholds, Others, row.MaxScore ?? change?.MaxScore ?? 0, _live.For(row.CameraId, setup.Rules, ContextOf(row.CameraId, setup)).LeastScores));
+        if ((away || row.PtzAway) && !PtzTurned.Of(e.Data))
+        {
+            // Seen with the camera turned: the zones were not checked, and the event says so (the card's note), in the same update as its facts.
+            changed = new Dictionary<string, string>(changed, StringComparer.Ordinal) { [PtzTurned.Data] = PtzTurned.Yes };
+        }
+
         if (changed.Count > 0 && _events.Mark(AnalysisSources.ServerAnalytics, row.Label, row.CameraId, followed.TrackId, changed) is not null)
         {
             FactWrites++;
