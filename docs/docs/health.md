@@ -70,6 +70,45 @@ in the top bar lists the problems that hold now. Other things the health indicat
 the recorder has nothing of, a camera clock that drifts, a refused setting) are kept as server
 events too, from when they appear until they are gone.
 
+## System › Health
+
+Admins see the problems at the top of the **System** page, in two parts.
+
+**Active problems** lists every server event that is still open, newest first: camera problems,
+the recorder not answering, a storage problem, and the other things the health indicator reports.
+Each row shows its severity, the camera (or **Server**), what is wrong, how long it has lasted
+and, for a camera problem, how many times it dropped and how much recorded video it lost so far.
+The list reads itself again every 15 seconds. Left out:
+
+- a problem that has cleared and is waiting out its 5 minutes (see above): it is over unless it
+  comes back;
+- a recorder outage that was already told when it started;
+- a problem of a camera that has been deleted.
+
+**History** lists the server's events, open and over, with their start, end, length, drops and
+lost video. Filter it by camera, by problem, by severity (errors or warnings) and by the last 24
+hours, 7 days or 30 days. On a phone each event is one row with the same facts.
+
+Cameras that went down together are listed as the group and as each camera's own problem, each a
+row of its own.
+
+### Dismissing a warning
+
+A warning you have dealt with (a camera stream you know is flaky, a camera clock you cannot fix
+now) can be dismissed with **Dismiss**:
+
+- It leaves the active list and the health indicator in the top bar at once. It stays in
+  **History** and in **Events**; the server keeps who dismissed it and when.
+- It stays dismissed while it is the same problem, also when it clears and comes back within 5
+  minutes, since that is still one problem.
+- Once it is over, a new problem of the same kind is a new event, and it shows again.
+- If the same problem grows into an **error** (a stream that was not recorded becomes the only
+  recorded one), it shows again: an error cannot be dismissed.
+- Dismissing tells no one and changes no notice. The problem's notice was already sent when it
+  opened, and its recovery notice still goes out when it is over.
+
+Only admins can dismiss, and only a warning. An error stays until it is over.
+
 ## Cameras down together
 
 When **2 or more cameras** go down within **60 seconds** of each other (counted from their last

@@ -17,6 +17,7 @@ import { AiLoadView, useAiLoad } from './system/AiLoad';
 import { CameraFiguresView } from './system/CameraFigures';
 import { Charts } from './system/Charts';
 import { CodecsCard, Hardware } from './system/Hardware';
+import { HealthProblems } from './system/HealthProblems';
 import { RecheckView } from './system/Recheck';
 import { useSystemMetrics } from './system/useSystemMetrics';
 import { Verdicts, type VerdictName } from './system/Verdicts';
@@ -102,6 +103,8 @@ function SystemPage(): JSX.Element {
           </div>
         </LoadFailure>
       )}
+      {/* What is wrong now, and since when: read on its own, so a figures call that fails leaves it shown. */}
+      <HealthProblems />
       {data === null ? (
         error === null && (
           <SkeletonGroup label="The figures">

@@ -1,0 +1,100 @@
+import { useMemo } from 'react';
+import { createApiClient } from '../api/client';
+import { ApiContext } from '../api/context';
+import { createMockControlPlane } from '../api/mock';
+import { Button } from '../components/Button';
+import { StatusDot, type StatusTone } from '../components/StatusDot';
+import { HealthProblems } from '../screens/system/HealthProblems';
+import systemStyles from '../screens/system/system.module.css';
+import { DoDont } from './DoDont';
+import styles from './designSystem.module.css';
+
+/*
+ * System, Health on the design-system page (recording health, 2026-11-23): the two cards drawn by
+ * their real component on the mock box, then the Dismiss rule beside its counter-examples.
+ */
+
+const NOW = Date.now();
+
+function Row({
+  tone,
+  title,
+  message,
+  line,
+  dismiss,
+}: {
+  tone: StatusTone;
+  title: string;
+  message: string;
+  line: string;
+  dismiss: boolean;
+}) {
+  return (
+    <li className={systemStyles.problem}>
+      <StatusDot tone={tone} className={systemStyles.problemDot} />
+      <div className={systemStyles.problemWords}>
+        <span className={systemStyles.problemTitle}>
+          <span className={systemStyles.problemCamera}>{title}</span>
+        </span>
+        <span className={systemStyles.problemMessage}>{message}</span>
+        <span className={systemStyles.problemLine}>{line}</span>
+      </div>
+      {dismiss && <Button variant="secondary">Dismiss</Button>}
+    </li>
+  );
+}
+
+export function HealthProblemsSpecimen() {
+  const api = useMemo(() => createApiClient({ fetch: createMockControlPlane(NOW).fetch }), []);
+  return (
+    <div className={styles.stack}>
+      <ApiContext value={api}>
+        <HealthProblems />
+      </ApiContext>
+      <DoDont
+        good={{
+          example: (
+            <ul className={systemStyles.problems}>
+              <Row
+                tone="danger"
+                title="Gate, Camera offline"
+                message="Gate stopped sending video."
+                line="For 1 h 37 min, 1 drop, 1 h 28 min lost"
+                dismiss={false}
+              />
+              <Row
+                tone="warning"
+                title="Yard, Low quality only"
+                message="Yard is recording in low quality only."
+                line="For 40 min, 3 drops, 12 min lost"
+                dismiss
+              />
+            </ul>
+          ),
+          why: 'Dismiss on a warning only; an error stays until it is over. A dismissed warning leaves the list and stays in History.',
+        }}
+        bad={{
+          example: (
+            <ul className={systemStyles.problems}>
+              <Row
+                tone="danger"
+                title="Gate, Camera offline"
+                message="Gate stopped sending video."
+                line="For 1 h 37 min · 1 h 28 min lost"
+                dismiss
+              />
+              <Row
+                tone="danger"
+                title="Yard, Low quality only (dismissed)"
+                message="Yard is recording in low quality only."
+                line="For 40 min"
+                dismiss={false}
+              />
+            </ul>
+          ),
+          why: 'a Dismiss button on an error, a red row for a dismissed warning, or a middle dot in the muted line.',
+        }}
+      />
+    </div>
+  );
+}
