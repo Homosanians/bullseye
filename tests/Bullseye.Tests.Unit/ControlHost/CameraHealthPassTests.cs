@@ -392,6 +392,37 @@ public sealed class CameraHealthPassTests : IDisposable
     }
 
     [Fact]
+    public void AProblemKeepsWhatItsNoticeSays()
+    {
+        // A stream that keeps dropping, though video gets through: its drops and the window they were counted in.
+        _rig.Camera("gate");
+        _rig.Receive(Step, Main);
+        _rig.For(TimeSpan.FromSeconds(20), receiving: [Main], reconnecting: Main);
+        BoxEvent flapping = Assert.Single(_rig.OpenHealth());
+        Assert.Equal(SystemEventKinds.CameraStreamFlapping, flapping.Kind);
+        Assert.Equal(("600", "main"), (flapping.Data[HealthData.FlapWindow], flapping.Data[HealthData.Recorded]));
+        Assert.True(int.Parse(flapping.Data[HealthData.Drops], CultureInfo.InvariantCulture) >= 3);
+
+        // The main stream keeps dropping while the sub stream carries the recording: low quality, dropping rather than silent.
+        _rig.Camera("yard", withSub: true);
+        _rig.Receive(Step, Main, Sub);
+        _rig.Set("gate", new SettingsLayer { Mode = RecordingMode.Never });
+        _rig.For(TimeSpan.FromSeconds(20), receiving: [Main, Sub], reconnecting: Main);
+        BoxEvent degraded = Assert.Single(_rig.OpenHealth(), e => e.CameraId == "yard");
+        Assert.Equal((SystemEventKinds.RecordingDegraded, "true"), (degraded.Kind, degraded.Data[HealthData.Dropping]));
+
+        // An offline names the stream whose footage it loses.
+        _rig.Set("yard", new SettingsLayer { Mode = RecordingMode.Never });
+        _rig.Camera("door");
+        _rig.Receive(Step, Main);
+        _rig.Dead.Add("door");
+        _rig.For(TimeSpan.FromSeconds(40), receiving: [Main]);
+        BoxEvent offline = Assert.Single(_rig.OpenHealth(), e => e.CameraId == "door");
+        Assert.Equal((SystemEventKinds.CameraOffline, "main"), (offline.Kind, offline.Data[HealthData.Recorded]));
+        Assert.False(offline.Data.ContainsKey(HealthData.DetectionOnly));
+    }
+
+    [Fact]
     public void ADeletedCameraIsForgottenWithoutAProblem()
     {
         _rig.Camera("gate");

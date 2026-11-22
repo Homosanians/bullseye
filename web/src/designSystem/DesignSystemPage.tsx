@@ -1,24 +1,34 @@
 import { Avatar } from '../components/Avatar';
 import {
+  Activity,
   Bell,
   BellOff,
   Camera,
   Cctv,
   Check,
+  CircleCheckBig,
+  CircleDashed,
+  Clapperboard,
   Clock,
   CircleCheck,
   Cog,
+  Film,
   Folder,
   HardDrive,
   Info,
   Mail,
+  Network,
   Pause,
   Pencil,
   PowerOff,
   Save,
   Search,
   ServerCrash,
+  Signal,
+  SignalMedium,
+  SignalZero,
   SlidersHorizontal,
+  Unplug,
   Users,
   Video,
   VideoOff,
@@ -3835,6 +3845,36 @@ function NotificationsTabPattern() {
         <IconTile icon={PowerOff} tone="danger" />
         <IconTile icon={ServerCrash} tone="warning" />
       </div>
+      <DoDont
+        good={{
+          example: (
+            <div className={styles.row}>
+              <IconTile icon={SignalZero} tone="neutral" />
+              <IconTile icon={Signal} tone="neutral" />
+              <IconTile icon={Activity} tone="neutral" />
+              <IconTile icon={SignalMedium} tone="neutral" />
+              <IconTile icon={Film} tone="neutral" />
+              <IconTile icon={Clapperboard} tone="neutral" />
+              <IconTile icon={CircleDashed} tone="neutral" />
+              <IconTile icon={CircleCheckBig} tone="neutral" />
+              <IconTile icon={Unplug} tone="neutral" />
+              <IconTile icon={Network} tone="neutral" />
+            </div>
+          ),
+          why: 'the health notices in the box, each problem and its end: one tone, a pictogram of its own for every row.',
+        }}
+        bad={{
+          example: (
+            <div className={styles.row}>
+              <IconTile icon={Film} tone="neutral" />
+              <IconTile icon={Video} tone="neutral" />
+              <IconTile icon={Film} tone="neutral" />
+              <IconTile icon={Video} tone="neutral" />
+            </div>
+          ),
+          why: 'two rows with the same pictogram (low quality and gaps, and their ends): with one tone, nothing tells them apart.',
+        }}
+      />
       <h3 className={styles.sub}>Rows</h3>
       <DoDont
         good={{

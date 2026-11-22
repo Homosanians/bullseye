@@ -274,7 +274,11 @@ interface StoredCase extends Case {
 }
 
 /** The rows only an admin has: a user sees the other system rows, such as the recorder not answering. */
-const ADMIN_ONLY_TRIGGERS: readonly NotificationTrigger[] = ['storage_problem'];
+const ADMIN_ONLY_TRIGGERS: readonly NotificationTrigger[] = [
+  'storage_problem',
+  'cameras_down_together',
+  'cameras_down_together_ended',
+];
 
 const DEFAULT_ON: Readonly<Record<string, { push: boolean; email: boolean }>> = {
   camera_offline: { push: true, email: true },
@@ -282,6 +286,17 @@ const DEFAULT_ON: Readonly<Record<string, { push: boolean; email: boolean }>> = 
   recorder_unreachable: { push: true, email: true },
   bullseye_offline: { push: true, email: true },
   storage_problem: { push: true, email: true },
+  // Camera and recording health: errors by push and e-mail, warnings and recoveries by push, for admins.
+  camera_stream_down: { push: true, email: true },
+  camera_stream_down_ended: { push: true, email: false },
+  camera_stream_flapping: { push: true, email: false },
+  camera_stream_flapping_ended: { push: true, email: false },
+  recording_degraded: { push: true, email: false },
+  recording_degraded_ended: { push: true, email: false },
+  recording_gaps: { push: true, email: false },
+  recording_gaps_ended: { push: true, email: false },
+  cameras_down_together: { push: true, email: true },
+  cameras_down_together_ended: { push: true, email: false },
   'onvif_profile_t.tamper': { push: true, email: false },
   'onvif_profile_m.person': { push: true, email: false },
   'onvif_profile_m.vehicle': { push: true, email: false },
@@ -310,7 +325,12 @@ const ALERT_RULE_TRIGGERS: readonly NotificationTrigger[] = MOCK_ALERT_RULES.map
 
 function groupOf(trigger: NotificationTrigger): NotificationRule['group'] {
   if (trigger.startsWith('alert_rule.')) return 'alert_rules';
-  if (trigger === 'camera_offline' || trigger === 'camera_online') return 'cameras';
+  if (
+    trigger === 'camera_offline' ||
+    trigger === 'camera_online' ||
+    /^(camera_stream_|recording_)/.test(trigger)
+  )
+    return 'cameras';
   if (trigger.startsWith('onvif_profile_t.')) return 'onvif_profile_t';
   if (trigger.startsWith('onvif_profile_m.')) return 'onvif_profile_m';
   if (trigger.startsWith('server_analytics.')) return 'server_analytics';
