@@ -1405,7 +1405,7 @@ test('a camera without a home has no Home button and no way to set one', async (
     pad().focus();
   });
   const goHome = vi.spyOn(client, 'goPtzHome');
-  fireEvent.keyDown(pad(), { key: 'h' });
+  fireEvent.keyDown(pad(), { key: 'h', code: 'KeyH' });
   expect(goHome).not.toHaveBeenCalled();
 });
 
@@ -1424,9 +1424,16 @@ test('H goes home from anywhere in the controls, once however long it is held, a
   await waitFor(() => {
     expect(goHome).toHaveBeenCalledTimes(1);
   });
-  fireEvent.keyDown(pad(), { key: 'H', repeat: true });
+  fireEvent.keyDown(pad(), { key: 'H', code: 'KeyH', repeat: true });
   expect(goHome).toHaveBeenCalledTimes(1);
   expect(move).not.toHaveBeenCalled();
+
+  // On the Russian layout the H key types "р": it goes home by its place.
+  goHome.mockClear();
+  fireEvent.keyDown(pad(), { key: 'р', code: 'KeyH' });
+  await waitFor(() => {
+    expect(goHome).toHaveBeenCalledTimes(1);
+  });
 
   // With the focus on the Home button itself, after a click on it.
   goHome.mockClear();
@@ -1444,11 +1451,11 @@ test('H goes home from anywhere in the controls, once however long it is held, a
   goHome.mockRejectedValueOnce(
     problem(PROBLEM_PTZ_BUSY, 409, { heldBy: 'rule', retryAfterSeconds: 30 }),
   );
-  fireEvent.keyDown(pad(), { key: 'h' });
+  fireEvent.keyDown(pad(), { key: 'h', code: 'KeyH' });
   await screen.findByText(busyNotice('rule'));
   expect(pad()).toHaveAttribute('aria-disabled', 'true');
   goHome.mockClear();
-  fireEvent.keyDown(pad(), { key: 'h' });
+  fireEvent.keyDown(pad(), { key: 'h', code: 'KeyH' });
   expect(goHome).not.toHaveBeenCalled();
 });
 test('the Home button goes home, and a refusal because someone else has the camera turns the pad off', async () => {

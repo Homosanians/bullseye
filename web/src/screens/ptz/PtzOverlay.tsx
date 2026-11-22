@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEve
 import { Icon } from '../../components/Icon';
 import { Status } from '../../components/Status';
 import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
+import { shortcutKey } from '../shortcutKey';
 import { ButtonPad } from './PtzButtonPad';
 import { keyVelocity, knobOffset, padVelocity, zoomKeyVelocity, ZOOM_SPEED } from './ptzMath';
 import styles from './ptz.module.css';
@@ -397,7 +398,8 @@ export function PtzOverlay({ control }: { control: PtzControl }) {
 
   if (offer === null) return null;
   const onHomeKey = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== 'h' && event.key !== 'H') return;
+    // H on any layout (`shortcutKey`: Russian types "р").
+    if (shortcutKey(event) !== 'h') return;
     if (blocked || control.caps?.home.supported !== true) return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     event.preventDefault();

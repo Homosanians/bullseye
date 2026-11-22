@@ -1195,6 +1195,17 @@ function Molecules() {
             why: 'a "›" or ">" after a link\'s words.',
           }}
         />
+        {/* README rule 27: the keycap's character first, the key's place only for a non-Latin layout. */}
+        <DoDont
+          good={{
+            example: <code>shortcutKey(event) === &apos;,&apos;</code>,
+            why: 'the keycap\'s character, its place only for a non-Latin layout: the French "," and the Russian "б" both step a frame.',
+          }}
+          bad={{
+            example: <code>event.code === &apos;Comma&apos;</code>,
+            why: 'the place alone: on French AZERTY the "," key does nothing and the ";" key steps a frame.',
+          }}
+        />
         <Callout tone="info">Recording starts once the camera answers.</Callout>
         <Callout tone="warning">This camera&rsquo;s clock is 12 s off.</Callout>
         <Callout tone="danger" action={<Button variant="link">Replace login</Button>}>

@@ -10,12 +10,21 @@ import {
   type Size,
 } from '../video/zoom';
 import { ZoomStore } from '../video/zoomStore';
+import { shortcutKey } from './shortcutKey';
 
 /** A drag shorter than this (pixels) is a click, not a pan. */
 export const DRAG_SLOP = 4;
 /** Two touches within this long and this far apart (pixels) are a double-tap. */
 const DOUBLE_TAP_MS = 300;
 const DOUBLE_TAP_PX = 30;
+/** The zoom keys by their character (`shortcutKey`), on any layout and on the number pad. */
+const ZOOM_KEYS: Partial<Record<string, 'in' | 'out' | 'reset'>> = {
+  '+': 'in',
+  '=': 'in',
+  '-': 'out',
+  _: 'out',
+  '0': 'reset',
+};
 
 /**
  * Where the picture is zoomed. The large picture takes everything: the plain wheel, double-click and
@@ -353,18 +362,16 @@ export function useStageZoom(
           event.target instanceof Element &&
           event.target.hasAttribute('data-open'));
       if (!onTile || event.ctrlKey || event.metaKey || event.altKey) return;
+      // The number pad's 0 with Num Lock off is Insert: no shortcut character, no reset.
+      const character = shortcutKey(event);
+      const zoom = character === null ? undefined : ZOOM_KEYS[character];
+      if (zoom !== undefined) {
+        if (zoom === 'reset') store.reset();
+        else store.step(zoom === 'in');
+        event.preventDefault();
+        return;
+      }
       switch (event.key) {
-        case '+':
-        case '=':
-          store.step(true);
-          break;
-        case '-':
-        case '_':
-          store.step(false);
-          break;
-        case '0':
-          store.reset();
-          break;
         case 'ArrowLeft':
         case 'ArrowRight':
         case 'ArrowUp':

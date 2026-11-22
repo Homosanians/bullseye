@@ -219,6 +219,24 @@ test("the one-camera view's keys zoom the focused picture, and the level is said
   );
   fireEvent.keyDown(region(), { key: 'ArrowRight' });
   expect(layer().style.transform).toMatch(/translate\(-/);
-  fireEvent.keyDown(region(), { key: '0' });
+  fireEvent.keyDown(region(), { key: '0', code: 'Digit0' });
+  expect(scaleOf()).toBe(1);
+});
+
+test('the zoom keys go by the keycap on any layout, and Insert on the number pad is no reset', async () => {
+  await renderPlayer();
+  region().focus();
+  // German: "+" is on the BracketRight key, "-" on the Slash key.
+  fireEvent.keyDown(region(), { key: '+', code: 'BracketRight' });
+  expect(scaleOf()).toBe(1.25);
+  fireEvent.keyDown(region(), { key: '-', code: 'Slash' });
+  expect(scaleOf()).toBe(1);
+  fireEvent.keyDown(region(), { key: '+', code: 'NumpadAdd' });
+  expect(scaleOf()).toBe(1.25);
+  // The number pad's 0 with Num Lock off.
+  fireEvent.keyDown(region(), { key: 'Insert', code: 'Numpad0' });
+  expect(scaleOf()).toBe(1.25);
+  // French AZERTY: the 0 key types "à", which is no Latin character: its place counts.
+  fireEvent.keyDown(region(), { key: 'à', code: 'Digit0' });
   expect(scaleOf()).toBe(1);
 });
