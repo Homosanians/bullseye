@@ -93,7 +93,8 @@ public static class AlertKinds
 
     /// <summary>
     /// Warning, for a camera: its clock is more than 5 s from the box's, so the times in its own events are off by that much. It names the
-    /// camera and the offset, and ends when the offset is 5 s or less. A health alert only: no notification is sent.
+    /// camera and the offset in plain units (<see cref="Time.ClockWords"/>), or says the clock is not set when it is more than a year out, and ends when the
+    /// offset is 5 s or less. A health alert only: no notification is sent.
     /// </summary>
     public const string CameraClockDrift = "camera-clock-drift";
 

@@ -13,6 +13,7 @@ import { describeError, type ErrorMessage } from '../errors';
 import { ChoiceSetting } from '../settings/fields';
 import timeStyles from '../settings/time.module.css';
 import { CLOCK_SYNC_CHOICES } from '../settings/TimeSection';
+import { CLOCK_RESETS_HINT, clockAmount, clockIsNotSet, clockNotSet } from './clockWords';
 import type { SettingsScope } from '../settings/useSettingsScope';
 
 /**
@@ -23,14 +24,22 @@ export const CameraSettingsContext = createContext<SettingsScope | null>(null);
 
 const seconds = (ms: number) => `${(Math.abs(ms) / 1000).toFixed(1)} s`;
 
-/** What the clock is, in words: "In sync (+0.3 s)", "12.4 s ahead of the box", "Clock unknown". */
+/**
+ * What the clock is, in words: "In sync (+0.3 s)", "12.4 s ahead of the server", "3 hours behind
+ * the server", "Not set (it reads 1 January 1970)", "Clock unknown". Never a raw count of seconds.
+ */
 export function clockText(clock: CameraClock): string {
   if (clock.offsetMs === null) return 'Clock unknown';
   if (clock.state === 'in-sync') {
     return `In sync (${clock.offsetMs < 0 ? '-' : '+'}${seconds(clock.offsetMs)})`;
   }
-  const ahead = clock.offsetMs >= 0;
-  return `${seconds(clock.offsetMs)} ${ahead ? 'ahead of' : 'behind'} the server`;
+  if (clockIsNotSet(clock.offsetMs)) {
+    const words = clockNotSet(clock.offsetMs, clock.measuredAt);
+    return words.charAt(0).toUpperCase() + words.slice(1);
+  }
+  const amount =
+    Math.abs(clock.offsetMs) < 120_000 ? seconds(clock.offsetMs) : clockAmount(clock.offsetMs);
+  return `${amount} ${clock.offsetMs >= 0 ? 'ahead of' : 'behind'} the server`;
 }
 
 const MODE_TEXT: Record<CameraClock['mode'], string> = {
@@ -49,6 +58,7 @@ export function CameraClockCard({ cameraId }: { cameraId: string }) {
   const [loadFailed, setLoadFailed] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [done, setDone] = useState<string | null>(null);
+  const [syncFailed, setSyncFailed] = useState(false);
   // A sync that took is shown on its button and only said; one that did not stays in sight.
   const synced = useConfirmation();
   const saves = scope?.savedCount ?? 0;
@@ -97,6 +107,7 @@ export function CameraClockCard({ cameraId }: { cameraId: string }) {
     setSyncing(true);
     setFailure(null);
     setDone(null);
+    setSyncFailed(false);
     api.syncCameraClock(cameraId).then(
       (answer) => {
         setClock(answer);
@@ -104,7 +115,10 @@ export function CameraClockCard({ cameraId }: { cameraId: string }) {
         if (answer.state === 'in-sync') {
           setDone('The camera clock was set.');
           synced.confirm('Synced');
-        } else setDone('The camera did not take the time.');
+        } else {
+          setDone('The camera did not take the time.');
+          setSyncFailed(true);
+        }
       },
       (error: unknown) => {
         setSyncing(false);
@@ -113,12 +127,22 @@ export function CameraClockCard({ cameraId }: { cameraId: string }) {
     );
   }
 
+  const notSet = clock.offsetMs !== null && clockIsNotSet(clock.offsetMs);
+  // Said once, for a clock that is not set or a Sync now that did not take.
+  const hint = notSet || syncFailed;
+  // How far out the clock is, in plain units, or that it is not set: never a raw count of seconds.
+  const howFar =
+    clock.offsetMs === null
+      ? ''
+      : notSet
+        ? clockNotSet(clock.offsetMs, clock.measuredAt)
+        : `${clockAmount(clock.offsetMs)} off`;
+
   return (
     <section aria-label="Clock" className={timeStyles.clockCard}>
       {clock.state === 'drifting' && clock.offsetMs !== null && (
         <Callout tone="warning">
-          This camera&rsquo;s clock is {Math.round(Math.abs(clock.offsetMs) / 1000)} s off. Events
-          from it may sit in the wrong place.
+          This camera&rsquo;s clock is {howFar}. Events from it may sit in the wrong place.
         </Callout>
       )}
       {clock.state === 'refused' && (
@@ -127,6 +151,7 @@ export function CameraClockCard({ cameraId }: { cameraId: string }) {
           {clock.problem ?? 'Events from it may sit in the wrong place.'}
         </Callout>
       )}
+      {hint && <p>{CLOCK_RESETS_HINT}</p>}
       <KeyValueList items={items} />
       {clock.zoneTakenAs === 'fixed-offset' && (
         <p>

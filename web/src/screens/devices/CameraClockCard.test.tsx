@@ -28,6 +28,26 @@ function renderCard(cameraId: string, wrap: (card: ReactNode) => ReactNode = (ca
   return { calls, ...view };
 }
 
+/** The card for a camera whose clock reads as given, over the mock's answer. */
+function renderWithClock(cameraId: string, clock: Record<string, unknown>) {
+  const box = createMockControlPlane(Date.now());
+  const fetch: typeof box.fetch = async (input, init) => {
+    const answer = await box.fetch(input, init);
+    if (!input.endsWith(`devices/${cameraId}/clock`)) return answer;
+    const body = (await answer.json()) as Record<string, unknown>;
+    return new Response(JSON.stringify({ ...body, ...clock }), {
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+  return render(
+    <ApiContext value={createApiClient({ fetch })}>
+      <AsAdmin>
+        <CameraClockCard cameraId={cameraId} />
+      </AsAdmin>
+    </ApiContext>,
+  );
+}
+
 /** The card with the camera's settings layer, as the camera panel provides it. */
 function WithScope({ cameraId, children }: { cameraId: string; children: ReactNode }) {
   const api = useApi();
@@ -59,7 +79,7 @@ describe('the clock of a camera', () => {
     expect(await screen.findByText('12.4 s ahead of the server')).toBeInTheDocument();
     expect(
       screen.getByText(
-        /This camera.s clock is 12 s off\. Events from it may sit in the wrong place\./,
+        /This camera.s clock is 12 seconds off\. Events from it may sit in the wrong place\./,
       ),
     ).toBeInTheDocument();
   });
@@ -84,7 +104,38 @@ describe('the clock of a camera', () => {
     await user.click(screen.getByRole('button', { name: 'Sync now' }));
     expect(await screen.findByText('In sync (+0.0 s)')).toBeInTheDocument();
     expect(calls).toContain('POST api/v1/devices/yard/clock/sync');
-    expect(screen.queryByText(/clock is 12 s off/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/clock is 12 seconds off/)).not.toBeInTheDocument();
+  });
+
+  test('a clock hours out says hours, not a count of seconds', async () => {
+    renderWithClock('yard', { offsetMs: -3 * 3600_000 - 125_000 });
+    expect(await screen.findByText('3 hours behind the server')).toBeInTheDocument();
+    expect(screen.getByText(/This camera.s clock is 3 hours off\./)).toBeInTheDocument();
+    expect(screen.queryByText(/loses its time when it restarts/)).not.toBeInTheDocument();
+  });
+
+  test('a clock that lost its time says it is not set, the date it reads, and what to do', async () => {
+    // The owner's DS-I103 after a restart with no clock battery: 1795305541 s behind.
+    const measuredAt = new Date((1795305541 + 42) * 1000).toISOString();
+    renderWithClock('yard', { offsetMs: -1795305541_000, measuredAt });
+    expect(await screen.findByText('Not set (it reads 1 January 1970)')).toBeInTheDocument();
+    const region = screen.getByRole('region', { name: 'Clock' });
+    expect(region).toHaveTextContent(
+      /This camera.s clock is not set \(it reads 1 January 1970\)\. Events from it may sit in the wrong place\./,
+    );
+    expect(within(region).getAllByText(/loses its time when it restarts/)).toHaveLength(1);
+    expect(region.textContent).not.toMatch(/1795305541/);
+    expect(region.textContent).not.toContain('00b7');
+  });
+
+  test('a Sync now the camera does not take adds the hint once', async () => {
+    const user = userEvent.setup();
+    renderCard('shed');
+    await screen.findByText(/The camera refused to be set\./);
+    expect(screen.queryByText(/loses its time when it restarts/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Sync now' }));
+    expect(await screen.findByText(/The camera did not take the time\./)).toBeInTheDocument();
+    expect(screen.getAllByText(/set an NTP server in the camera.s own web page/)).toHaveLength(1);
   });
 
   test('Sync now is hidden for a user without edit rights and when the mode is off', async () => {
