@@ -240,15 +240,18 @@ public sealed class ModuleModelChoiceTests : IDisposable
     // ---- What may be removed ----
 
     private static string? UsedBy(ModelLibrary library, string name, string? chosen = null) =>
-        ModelsApi.UsedBy(library.List(), ModuleRegistry.Builtin().All, "base", path => path == Choice ? chosen : null, name);
+        ModelsApi.UsedBy(library.List(), ModuleRegistry.Builtin().All, "base", path => path == Choice ? chosen : null, name)?.Module;
 
     [Fact]
-    public void The_detector_in_force_is_used_by_object_detection()
+    public void The_detector_in_force_is_used_by_object_detection_or_by_the_detector_alone_with_no_manifest()
     {
         using ModelLibrary library = Library();
 
-        Assert.Equal("Object detection", UsedBy(library, "base"));
+        Assert.Equal("detection", UsedBy(library, "base"));
         Assert.Null(UsedBy(library, "alpha"));
+        ModelUser? alone = ModelsApi.UsedBy(library.List(), [], "base", _ => null, "base");
+        Assert.NotNull(alone);
+        Assert.Null(alone.Module);
     }
 
     [Fact]
@@ -257,11 +260,11 @@ public sealed class ModuleModelChoiceTests : IDisposable
         Install("big-image", "big-text", "small-image", "small-text");
         using ModelLibrary library = Library();
 
-        Assert.Equal("Smart search", UsedBy(library, "big-image"));
-        Assert.Equal("Smart search", UsedBy(library, "big-text"));
+        Assert.Equal("smart_search", UsedBy(library, "big-image"));
+        Assert.Equal("smart_search", UsedBy(library, "big-text"));
         Assert.Null(UsedBy(library, "small-image"));
         Assert.Null(UsedBy(library, "small-text"));
-        Assert.Equal("Smart search", UsedBy(library, "small-text", chosen: "small"));
+        Assert.Equal("smart_search", UsedBy(library, "small-text", chosen: "small"));
         Assert.Null(UsedBy(library, "big-text", chosen: "small"));
     }
 
@@ -271,9 +274,9 @@ public sealed class ModuleModelChoiceTests : IDisposable
         Install("finder", "slots", "cyrillic");
         using ModelLibrary library = Library();
 
-        Assert.Equal("Licence plates", UsedBy(library, "finder"));
-        Assert.Equal("Licence plates", UsedBy(library, "slots"));
-        Assert.Equal("Licence plates", UsedBy(library, "cyrillic"));
+        Assert.Equal("plates", UsedBy(library, "finder"));
+        Assert.Equal("plates", UsedBy(library, "slots"));
+        Assert.Equal("plates", UsedBy(library, "cyrillic"));
     }
 
     [Fact]
@@ -304,13 +307,14 @@ public sealed class ModuleModelChoiceTests : IDisposable
             File.WriteAllBytes(Path.Combine(models, name + ".onnx"), bytes);
         }
 
-        foreach ((string name, string module) in new[] { ("big-text", "Smart search"), ("big-image", "Smart search"), ("finder", "Licence plates"), ("slots", "Licence plates"), ("cyrillic", "Licence plates") })
+        foreach ((string name, string module) in new[] { ("big-text", "smart_search"), ("big-image", "smart_search"), ("finder", "plates"), ("slots", "plates"), ("cyrillic", "plates") })
         {
             using HttpResponseMessage refused = await host.Client.DeleteAsync($"api/v1/intelligence/models/{name}");
             Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
             JsonElement problem = await refused.Content.ReadFromJsonAsync<JsonElement>();
             Assert.Equal("InUse", problem.GetProperty("reason").GetString());
-            Assert.Equal($"In use by {module}. Choose another model first.", problem.GetProperty("detail").GetString());
+            Assert.Equal(module, problem.GetProperty("usedBy").GetString());
+            Assert.False(problem.TryGetProperty("detail", out _));
             Assert.True(File.Exists(Path.Combine(models, name + ".onnx")));
         }
 

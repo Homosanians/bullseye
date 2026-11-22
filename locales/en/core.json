@@ -244,6 +244,7 @@
     "removeTitle": "Remove {model}?",
     "removeBody": "Its file is deleted from this server. You can install it again later.",
     "removeInUseBy": "In use by {module}. Choose another model first.",
+    "removeInUseByDetector": "The cameras use this model. Choose another model first.",
     "testAndAdd": "Test and add",
     "notTaken": "The AI host could not keep this model. It is sent again in a while.",
     "switchTitle": "Switch the model to {model}?",

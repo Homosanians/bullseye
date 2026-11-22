@@ -6,6 +6,7 @@ import { createApiClient, type Fetch } from '../../api/client';
 import { ApiContext } from '../../api/context';
 import { createMockControlPlane, type MockControlPlane } from '../../api/mock';
 import {
+  PROBLEM_MODEL_LIBRARY,
   PROBLEM_SETTINGS_CHANGED,
   type IntelligenceStatus,
   type Me,
@@ -560,6 +561,46 @@ test("a model's details say what it does, its licence and its speed, and hold it
   const installed = await modelDetails(user, 'dfine-n');
   expect(installed).toHaveTextContent('Apache-2.0');
   expect(within(installed).getByRole('button', { name: 'Remove' })).toBeEnabled();
+});
+
+test("a refused removal says who uses the model in the page's words, never the box's", async () => {
+  // The tests' class names are not scoped: another sheet's `.chevron` takes the pointer away.
+  const user = userEvent.setup({ pointerEventsCheck: 0 });
+  renderPage(
+    undefined,
+    undefined,
+    (target) =>
+      target === 'DELETE intelligence/models/dfine-n'
+        ? json(409, {
+            type: PROBLEM_MODEL_LIBRARY,
+            title: 'The model library did not do that',
+            status: 409,
+            detail: 'Words of the box',
+            reason: 'InUse',
+            usedBy: 'detection',
+          })
+        : undefined,
+    undefined,
+    libraryOf(
+      modelOf({ name: 'yolo26n', state: 'built_in', inUse: true }),
+      modelOf({ name: 'dfine-n', module: 'detection' }),
+    ),
+  );
+  const details = await modelDetails(user, 'dfine-n');
+  await user.click(within(details).getByRole('button', { name: 'Remove' }));
+  await user.click(
+    within(await screen.findByRole('dialog', { name: 'Remove dfine-n?' })).getByRole('button', {
+      name: 'Remove',
+    }),
+  );
+  const said = english.core.modelLibrary.removeInUseBy.replace('{module}', 'Object detection');
+  // The refusal, said once in the library's hidden region: the catalog's sentence, its argument as
+  // formatted (ICU may isolate it with invisible marks), never the box's detail.
+  const page = () => document.body.textContent.replace(/[⁦-⁩]/g, '');
+  await waitFor(() => {
+    expect(page()).toContain(`Remove was not changed. ${said}`);
+  });
+  expect(page()).not.toContain('Words of the box');
 });
 
 test('a download shows its progress and its Stop in its row', async () => {

@@ -395,7 +395,11 @@ export function createMockModels(env: MockModelsEnv) {
           model.usage === 'in_use' ||
           model.usage === 'when_needed'
         ) {
-          return refused('InUse');
+          return problem(409, 'The model library did not do that', {
+            type: PROBLEM_MODEL_LIBRARY,
+            reason: 'InUse',
+            ...(model.module === null ? {} : { usedBy: model.module }),
+          });
         }
         if (model.custom) {
           models.splice(models.indexOf(model), 1);
