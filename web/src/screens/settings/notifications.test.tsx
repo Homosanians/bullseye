@@ -285,7 +285,7 @@ test('the Notifications page is in the settings, with the offline time for an ad
   show(<Routed />, setup());
 
   expect(
-    await screen.findByRole('spinbutton', { name: 'Camera counts as offline after' }),
+    await screen.findByRole('spinbutton', { name: 'Stream counts as down after' }),
   ).toBeVisible();
   expect(screen.getByRole('heading', { name: 'Mail server' })).toBeVisible();
   expect(screen.getByRole('heading', { name: 'Your e-mail address' })).toBeVisible();
@@ -308,7 +308,7 @@ test('a user who is not an admin opens the Notifications page: their own subscri
   expect(await screen.findByRole('heading', { name: 'Your e-mail address' })).toBeVisible();
   expect(screen.queryByText('Loading settings…')).toBeNull();
   expect(screen.queryByRole('heading', { name: 'Mail server' })).toBeNull();
-  expect(screen.queryByRole('spinbutton', { name: 'Camera counts as offline after' })).toBeNull();
+  expect(screen.queryByRole('spinbutton', { name: 'Stream counts as down after' })).toBeNull();
 });
 
 /** The settings save bar's Save: the button beside the unsaved count, not a card's own. */

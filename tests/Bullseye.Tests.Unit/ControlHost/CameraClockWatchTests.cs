@@ -23,12 +23,12 @@ public sealed class CameraClockWatchTests
     private static SimulatedCamera Behind(int seconds, bool refuses = false) =>
         SimulatedCamera.Cam1 with { ClockOffset = TimeSpan.FromSeconds(seconds), RefuseClockSet = refuses };
 
-    /// <summary>An offline that opens at <paramref name="at"/>; its video was last seen <paramref name="lastSeen"/>, by default the default <c>events.offline_after</c> (60 s) before.</summary>
+    /// <summary>An offline that opens at <paramref name="at"/>; its video was last seen <paramref name="lastSeen"/>, by default the default <c>health.stream_down_after</c> (60 s) before.</summary>
     private static EventChange OfflineStarted(string camera, DateTimeOffset at, DateTimeOffset? lastSeen = null) => new(
         new BoxEvent("e1", EventSources.System, SystemEventKinds.CameraOffline, camera, EventSeverity.Warning, lastSeen ?? at.AddMinutes(-1), null, "Gate stopped sending video.", new Dictionary<string, string>()),
         EventPhase.Started);
 
-    /// <summary>Past the window after a write that read back: the default <c>events.offline_after</c> (60 s) and the slack.</summary>
+    /// <summary>Past the window after a write that read back: the default <c>health.stream_down_after</c> (60 s) and the slack.</summary>
     private static readonly TimeSpan PastWindow = TimeSpan.FromSeconds(61) + CameraClockWatch.OfflineSlack;
 
     private static EventChange OfflineEnded(string camera, DateTimeOffset at) => new(

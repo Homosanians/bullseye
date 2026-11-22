@@ -551,11 +551,11 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Error, Message = "An event ({Source}, {Kind}) could not be written to the event log ({ErrorType}); it is held and published all the same")]
     public static partial void EventNotWritten(ILogger logger, string source, string kind, string errorType);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Camera {Camera} sent no video for {Seconds} s: an offline event was started")]
-    public static partial void CameraWentOffline(ILogger logger, string camera, int seconds);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Camera {Camera} has a health problem ({Kind}): an event was started")]
+    public static partial void HealthProblemStarted(ILogger logger, string camera, string kind);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} sends video again: its offline event ended")]
-    public static partial void CameraCameBack(ILogger logger, string camera);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} health problem ({Kind}) ended: {Why}")]
+    public static partial void HealthProblemEnded(ILogger logger, string camera, string kind, string why);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The recorder process has not answered for {Seconds} s: one event was started for it, and no camera is judged until it answers")]
     public static partial void RecorderUnreachableEvent(ILogger logger, int seconds);

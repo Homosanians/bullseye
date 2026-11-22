@@ -110,11 +110,26 @@ public static class AlertKinds
     /// </summary>
     public const string CameraEventsFailing = "camera-events-failing";
 
-    /// <summary>Error, for a camera: it is unreachable, no stream has received for its <c>events.offline_after</c> (the same moment the <c>camera_offline</c> system event opens). The Devices page shows the same camera as unreachable.</summary>
+    /// <summary>Error, for a camera: it is unreachable, no stream has received for its <c>health.stream_down_after</c> (the same moment the <c>camera_offline</c> system event opens). The Devices page shows the same camera as unreachable.</summary>
     public const string CameraOffline = "camera-offline";
 
-    /// <summary>Warning, for a camera: it was sending video since the host started and has stopped, within <c>events.offline_after</c>. A camera that never connected is only connecting and raises nothing until the delay passes.</summary>
+    /// <summary>Warning, for a camera: it was sending video since the host started and has stopped, within <c>health.stream_down_after</c>. A camera that never connected is only connecting and raises nothing until the delay passes.</summary>
     public const string CameraReconnecting = "camera-reconnecting";
+
+    /// <summary>For a camera, from its open <c>camera_stream_down</c> event: an error when nothing of it is recorded, a warning for a stream that is not recorded.</summary>
+    public const string CameraStreamDown = "camera-stream-down";
+
+    /// <summary>Warning, for a camera, from its open <c>camera_stream_flapping</c> event: a stream keeps dropping.</summary>
+    public const string CameraStreamFlapping = "camera-stream-flapping";
+
+    /// <summary>Warning, for a camera, from its open <c>recording_degraded</c> event: low quality only.</summary>
+    public const string RecordingDegraded = "recording-degraded";
+
+    /// <summary>Warning, for a camera, from its open <c>recording_gaps</c> event: more of its expected recording is missing than the setting allows.</summary>
+    public const string RecordingGaps = "recording-gaps";
+
+    /// <summary>Error, for the box, from an open <c>cameras_down_together</c> event: several cameras lost their streams at once.</summary>
+    public const string CamerasDownTogether = "cameras-down-together";
 
     // ----- Raised by the media core (media_core.proto, Alert.kind) and passed on -----
 
@@ -190,6 +205,7 @@ public static class AlertKinds
     [
         MediaCoreUnreachable, CameraNeedsLogin, CameraRefused, CameraNotRecorded, ConfigurationRefused, ConfigurationReplacementHeld,
         DatabaseBehindMediaCore, SettingsUnreadable, CameraRecordDamaged, RetentionTargetNotMet, CameraCertificateChanged, CameraCertificateUntrusted, PtzStopFailing, CaseLocksUnsupported, CameraClockDrift, CameraClockRefused, CameraEventsFailing, CameraOffline, CameraReconnecting,
+        CameraStreamDown, CameraStreamFlapping, RecordingDegraded, RecordingGaps, CamerasDownTogether,
         DiskTooSlow, StorageFailing, StreamStopped, FilesystemUnreadable, IndexRebuilt, RetentionPolicyInvalid,
         RetentionLimitNotMet, RetentionLockedExceedsLimit, RetentionLimitUnreachable, RetentionDeleteFailed,
         SavedConfigurationUnreadable, IndexRowInvalid, ConfigurationNotSaved, WriteQueueBudgetTooSmall, IndexIncomplete, AnalysisFeedUnavailable, RetentionShortHistory, CameraClockRateCorrected,

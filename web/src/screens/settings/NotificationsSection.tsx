@@ -431,7 +431,7 @@ export function PushDevicesCard() {
   );
 }
 
-/** For admins: how long a camera may send nothing before it counts as offline. */
+/** For admins: how long a stream may send no video before it counts as down (`health.stream_down_after`). */
 export function OfflineAfterCard({ scope }: { scope: SettingsScope }) {
   const { isAdmin } = usePermissions();
   if (!isAdmin) return null;
@@ -440,9 +440,9 @@ export function OfflineAfterCard({ scope }: { scope: SettingsScope }) {
       <DurationSetting
         scope={scope}
         layer="global"
-        path="events.offline_after"
-        label="Camera counts as offline after"
-        info="How long a camera sends nothing before it counts as offline, and the offline notice goes out."
+        path="health.stream_down_after"
+        label="Stream counts as down after"
+        info="How long a stream sends no video before it counts as down."
         min={10}
         max={3600}
       />

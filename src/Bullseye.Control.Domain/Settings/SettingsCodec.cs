@@ -99,7 +99,13 @@ public static class SettingsCodec
         new Plain<double>(SettingPaths.PtzViewPanShare, layer => layer.PtzViewPanShare, (layer, value) => layer with { PtzViewPanShare = value }, Kinds.Number, settings => settings.PtzViewPanShare),
         new Plain<double>(SettingPaths.PtzViewTiltShare, layer => layer.PtzViewTiltShare, (layer, value) => layer with { PtzViewTiltShare = value }, Kinds.Number, settings => settings.PtzViewTiltShare),
         new Plain<CameraTimestamps>(SettingPaths.Timestamps, layer => layer.Timestamps, (layer, value) => layer with { Timestamps = value }, Kinds.Timestamps, settings => settings.Timestamps),
-        new Plain<TimeSpan>(SettingPaths.OfflineAfter, layer => layer.OfflineAfter, (layer, value) => layer with { OfflineAfter = value }, Kinds.Seconds, settings => settings.OfflineAfter),
+        new Plain<TimeSpan>(SettingPaths.HealthStreamDownAfter, layer => layer.StreamDownAfter, (layer, value) => layer with { StreamDownAfter = value }, Kinds.Seconds, settings => settings.StreamDownAfter),
+        new Plain<int>(SettingPaths.HealthFlapCount, layer => layer.FlapCount, (layer, value) => layer with { FlapCount = value }, Kinds.Int, settings => settings.FlapCount),
+        new Plain<TimeSpan>(SettingPaths.HealthFlapWindow, layer => layer.FlapWindow, (layer, value) => layer with { FlapWindow = value }, Kinds.Seconds, settings => settings.FlapWindow),
+        new Plain<int>(SettingPaths.HealthLostMinutesPerHour, layer => layer.LostMinutesPerHour, (layer, value) => layer with { LostMinutesPerHour = value }, Kinds.Int, settings => settings.LostMinutesPerHour),
+        new Plain<int>(SettingPaths.HealthGroupCount, layer => layer.GroupCount, (layer, value) => layer with { GroupCount = value }, Kinds.Int, settings => settings.GroupCount),
+        new Plain<TimeSpan>(SettingPaths.HealthGroupWindow, layer => layer.GroupWindow, (layer, value) => layer with { GroupWindow = value }, Kinds.Seconds, settings => settings.GroupWindow),
+        new Plain<TimeSpan>(SettingPaths.HealthMergeWithin, layer => layer.MergeWithin, (layer, value) => layer with { MergeWithin = value }, Kinds.Seconds, settings => settings.MergeWithin),
         new Reference<string>(SettingPaths.PublicUrl, layer => layer.PublicUrl, (layer, value) => layer with { PublicUrl = value }, Kinds.PublicUrl, settings => settings.PublicUrl is null ? null : PublicUrlText(settings.PublicUrl)),
         new Plain<int>(SettingPaths.LogsAuditDays, layer => layer.LogsAuditDays, (layer, value) => layer with { LogsAuditDays = value }, Kinds.Int, settings => settings.LogsAuditDays),
         new Plain<int>(SettingPaths.LogsEventDays, layer => layer.LogsEventDays, (layer, value) => layer with { LogsEventDays = value }, Kinds.Int, settings => settings.LogsEventDays),
@@ -274,6 +280,7 @@ public static class SettingsCodec
 
             SettingsLayer layer = SettingsLayer.Empty;
             var seen = new HashSet<string>(StringComparer.Ordinal);
+            var renamed = new List<JsonProperty>();
             foreach (JsonProperty property in document.RootElement.EnumerateObject())
             {
                 if (!seen.Add(property.Name))
@@ -285,9 +292,24 @@ public static class SettingsCodec
                     // A value this product wrote and has since retired: left out, so the setting is inherited, and gone from the text at the next save.
                     continue;
                 }
+                else if (NewNameOf(property.Name) is not null)
+                {
+                    // Read once every key is seen, so the new name wins wherever it stands.
+                    renamed.Add(property);
+                }
                 else
                 {
                     layer = MergeOne(layer, property.Name, property.Value, problems) ?? layer;
+                }
+            }
+
+            foreach (JsonProperty property in renamed)
+            {
+                // An old name is read into the new one when the layer does not hold the new one itself; the next save writes the new name.
+                string newName = NewNameOf(property.Name)!;
+                if (!seen.Contains(newName))
+                {
+                    layer = MergeOne(layer, newName, property.Value, problems) ?? layer;
                 }
             }
 
@@ -323,6 +345,20 @@ public static class SettingsCodec
         ("alerts.arm_schedule", null),
         (SettingPaths.CountedEvents, null),
     ];
+
+    /// <summary>
+    /// Settings an older release stored under another name: <see cref="Parse"/> (stored layers, imports) reads the old name into the new one when
+    /// the new one is absent, and <see cref="Apply"/> (a save) refuses the old name like any unknown key.
+    /// <list type="bullet">
+    /// <item><c>events.offline_after</c> became <c>health.stream_down_after</c> with recording health (2026-11-22): the same delay, now per stream.</item>
+    /// </list>
+    /// </summary>
+    private static readonly (string Old, string New)[] Renamed =
+    [
+        ("events.offline_after", SettingPaths.HealthStreamDownAfter),
+    ];
+
+    private static string? NewNameOf(string path) => Array.Find(Renamed, renamed => renamed.Old == path).New;
 
     private static bool IsRetired(JsonProperty property) =>
         Array.Exists(Retired, retired => retired.Path == property.Name

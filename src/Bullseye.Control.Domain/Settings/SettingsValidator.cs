@@ -56,10 +56,38 @@ public static class SettingLimits
 
     public static bool IsSessionLimit(TimeSpan value) => value >= MinSessionLimit && value <= MaxSessionLimit;
 
-    /// <summary>A camera counts as offline after 10 seconds to an hour of silence.</summary>
-    public static TimeSpan MinOfflineAfter { get; } = TimeSpan.FromSeconds(10);
+    /// <summary>A stream counts as down after 10 seconds to an hour without video.</summary>
+    public static TimeSpan MinStreamDownAfter { get; } = TimeSpan.FromSeconds(10);
 
-    public static TimeSpan MaxOfflineAfter { get; } = TimeSpan.FromSeconds(3600);
+    public static TimeSpan MaxStreamDownAfter { get; } = TimeSpan.FromSeconds(3600);
+
+    /// <summary><c>health.flap_count</c>: 2 to 100 session ends.</summary>
+    public const int MinFlapCount = 2;
+
+    public const int MaxFlapCount = 100;
+
+    /// <summary><c>health.flap_window</c>: 1 minute to an hour.</summary>
+    public static TimeSpan MinFlapWindow { get; } = TimeSpan.FromSeconds(60);
+
+    public static TimeSpan MaxFlapWindow { get; } = TimeSpan.FromSeconds(3600);
+
+    /// <summary><c>health.lost_minutes_per_hour</c>: 1 to 59 minutes.</summary>
+    public const int MinLostMinutesPerHour = 1;
+
+    public const int MaxLostMinutesPerHour = 59;
+
+    /// <summary><c>health.group_count</c>: 2 to 1000 cameras.</summary>
+    public const int MinGroupCount = 2;
+
+    public const int MaxGroupCount = 1000;
+
+    /// <summary><c>health.group_window</c>: 10 seconds to 10 minutes.</summary>
+    public static TimeSpan MinGroupWindow { get; } = TimeSpan.FromSeconds(10);
+
+    public static TimeSpan MaxGroupWindow { get; } = TimeSpan.FromSeconds(600);
+
+    /// <summary><c>health.merge_within</c>: 0 to an hour.</summary>
+    public static TimeSpan MaxMergeWithin { get; } = TimeSpan.FromSeconds(3600);
 
     public static TimeSpan MaxRoll { get; } = TimeSpan.FromMinutes(10);
 
@@ -459,8 +487,20 @@ public static class SettingsValidator
         check.Level(SettingCatalog.Timestamps, layer.Timestamps is not null);
         check.Defined(SettingPaths.Timestamps, layer.Timestamps);
 
-        check.Level(SettingCatalog.OfflineAfter, layer.OfflineAfter is not null);
-        check.Range(SettingPaths.OfflineAfter, layer.OfflineAfter, SettingLimits.MinOfflineAfter, SettingLimits.MaxOfflineAfter);
+        check.Level(SettingCatalog.HealthStreamDownAfter, layer.StreamDownAfter is not null);
+        check.Range(SettingPaths.HealthStreamDownAfter, layer.StreamDownAfter, SettingLimits.MinStreamDownAfter, SettingLimits.MaxStreamDownAfter);
+        check.Level(SettingCatalog.HealthFlapCount, layer.FlapCount is not null);
+        check.Whole(SettingPaths.HealthFlapCount, layer.FlapCount, SettingLimits.MinFlapCount, SettingLimits.MaxFlapCount, string.Empty);
+        check.Level(SettingCatalog.HealthFlapWindow, layer.FlapWindow is not null);
+        check.Range(SettingPaths.HealthFlapWindow, layer.FlapWindow, SettingLimits.MinFlapWindow, SettingLimits.MaxFlapWindow);
+        check.Level(SettingCatalog.HealthLostMinutesPerHour, layer.LostMinutesPerHour is not null);
+        check.Whole(SettingPaths.HealthLostMinutesPerHour, layer.LostMinutesPerHour, SettingLimits.MinLostMinutesPerHour, SettingLimits.MaxLostMinutesPerHour, " minutes");
+        check.Level(SettingCatalog.HealthGroupCount, layer.GroupCount is not null);
+        check.Whole(SettingPaths.HealthGroupCount, layer.GroupCount, SettingLimits.MinGroupCount, SettingLimits.MaxGroupCount, string.Empty);
+        check.Level(SettingCatalog.HealthGroupWindow, layer.GroupWindow is not null);
+        check.Range(SettingPaths.HealthGroupWindow, layer.GroupWindow, SettingLimits.MinGroupWindow, SettingLimits.MaxGroupWindow);
+        check.Level(SettingCatalog.HealthMergeWithin, layer.MergeWithin is not null);
+        check.Range(SettingPaths.HealthMergeWithin, layer.MergeWithin, TimeSpan.Zero, SettingLimits.MaxMergeWithin);
 
         check.Level(SettingCatalog.PublicUrl, layer.PublicUrl is not null);
         check.PublicUrl(layer.PublicUrl);

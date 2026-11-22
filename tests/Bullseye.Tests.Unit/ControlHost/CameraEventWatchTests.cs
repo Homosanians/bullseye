@@ -1266,7 +1266,7 @@ public sealed class CameraEventWatchTests
     {
         using var rig = new Rig();
         rig.Media.Down = true;
-        var system = new SystemEventWatch(rig.Link, rig.Cameras, rig.Settings, rig.Logs.Open, new OutageRecorder(rig.Link, rig.Logs.Events, rig.Logs.Open, rig.Logs.Time, rig.Logs.Loggers), rig.Logs.Time, rig.Logs.Loggers);
+        var system = new SystemEventWatch(rig.Link, rig.Cameras, rig.Settings, rig.Logs.Open, new OutageRecorder(rig.Link, rig.Logs.Events, rig.Logs.Open, rig.Logs.Time, rig.Logs.Loggers), new Bullseye.Control.Host.Health.CameraHealthPass(new Bullseye.Control.Host.Health.StreamFactsTracker(rig.Logs.Time), rig.Logs.Open, rig.Logs.Time, rig.Logs.Loggers), rig.Logs.Time, rig.Logs.Loggers);
         FakeCamera camera = rig.AddCamera("gate", "Gate");
         rig.Watch.Pass();
         await Rig.UntilAsync(() => camera.Subscribes == 1);

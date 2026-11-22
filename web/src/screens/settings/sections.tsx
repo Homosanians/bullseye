@@ -1838,8 +1838,8 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'ptz.invert_tilt': { label: 'Invert up and down', ...CAMERAS_WHERE },
   'ptz.pad': { label: 'PTZ control', ...CAMERAS_WHERE },
   'ptz.button_speed': { label: 'Button speed', ...CAMERAS_WHERE },
-  'events.offline_after': {
-    label: 'Camera counts as offline after',
+  'health.stream_down_after': {
+    label: 'Stream counts as down after',
     where: 'Notifications',
     href: `${areaHref('settings')}/notifications`,
   },
@@ -1885,7 +1885,7 @@ export const BUDGET_PATHS = [
 ] as const;
 
 /** The settings of the Notifications page. */
-export const NOTIFICATIONS_PATHS = ['notifications.break_time', 'events.offline_after'] as const;
+export const NOTIFICATIONS_PATHS = ['notifications.break_time', 'health.stream_down_after'] as const;
 
 /** The settings of the global layer's rows, by the section that shows them. */
 export const SECTION_PATHS: Readonly<Record<string, readonly string[]>> = {

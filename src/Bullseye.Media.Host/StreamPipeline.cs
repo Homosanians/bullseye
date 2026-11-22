@@ -11,7 +11,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Bullseye.Media.Host;
 
-/// <summary>Where a stream is in its life, for the status line.</summary>
+/// <summary>Where a stream is in its life, for the status line. Receiving means a frame of the running session has arrived.</summary>
 public enum StreamState
 {
     Connecting,
@@ -98,6 +98,9 @@ public sealed class StreamPipeline
     private bool _recorded;
     private bool _waitingForKeyframe;
     private VideoCodec? _sessionCodec;
+
+    // Whether the session that runs has delivered a video frame yet; the stream is Receiving only once it has.
+    private bool _sessionHasFrame;
     private bool _closed;
     private volatile RtspStreamReceiver? _receiver;
 
@@ -394,8 +397,9 @@ public sealed class StreamPipeline
                         return;
                     }
 
+                    // Set up is not receiving: the stream is Receiving once a frame of this session arrives.
                     Interlocked.Increment(ref _sessions);
-                    Volatile.Write(ref _state, (int)StreamState.Receiving);
+                    _sessionHasFrame = false;
                     _sessionCodec = tracks.Video;
 
                     // A new session may bring another codec, picture and pace: what was measured of the last one is forgotten.
@@ -445,6 +449,11 @@ public sealed class StreamPipeline
 
                     Interlocked.Increment(ref _framesReceived);
                     Interlocked.Exchange(ref _lastFrameAt, _time.GetTimestamp());
+                    if (!_sessionHasFrame)
+                    {
+                        _sessionHasFrame = true;
+                        Volatile.Write(ref _state, (int)StreamState.Receiving);
+                    }
 
                     // Recording first. A stream turned on mid-session is given nothing until a keyframe.
                     if (_recorded && _waitingForKeyframe && unit.IsKeyframe)

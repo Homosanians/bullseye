@@ -111,7 +111,13 @@ public class SettingsResolverTests
         new(SettingCatalog.PtzViewTiltShare, (l, n) => l with { PtzViewTiltShare = 0.05 * n }, s => s.PtzViewTiltShare, n => 0.05 * n),
         new(SettingCatalog.PtzButtonSpeed, (l, n) => l with { PtzButtonSpeed = 0.2 + (n / 10.0) }, s => s.PtzButtonSpeed, n => 0.2 + (n / 10.0)),
         new(SettingCatalog.Timestamps, (l, n) => l with { Timestamps = Stamps[n - 1] }, s => s.Timestamps, n => Stamps[n - 1]),
-        new(SettingCatalog.OfflineAfter, (l, n) => l with { OfflineAfter = TimeSpan.FromSeconds(10 * n + 5) }, s => s.OfflineAfter, n => TimeSpan.FromSeconds(10 * n + 5)),
+        new(SettingCatalog.HealthStreamDownAfter, (l, n) => l with { StreamDownAfter = TimeSpan.FromSeconds(10 * n + 5) }, s => s.StreamDownAfter, n => TimeSpan.FromSeconds(10 * n + 5)),
+        new(SettingCatalog.HealthFlapCount, (l, n) => l with { FlapCount = 3 + n }, s => s.FlapCount, n => 3 + n),
+        new(SettingCatalog.HealthFlapWindow, (l, n) => l with { FlapWindow = TimeSpan.FromSeconds(600 + n) }, s => s.FlapWindow, n => TimeSpan.FromSeconds(600 + n)),
+        new(SettingCatalog.HealthLostMinutesPerHour, (l, n) => l with { LostMinutesPerHour = 2 + n }, s => s.LostMinutesPerHour, n => 2 + n),
+        new(SettingCatalog.HealthGroupCount, (l, n) => l with { GroupCount = 2 + n }, s => s.GroupCount, n => 2 + n),
+        new(SettingCatalog.HealthGroupWindow, (l, n) => l with { GroupWindow = TimeSpan.FromSeconds(60 + n) }, s => s.GroupWindow, n => TimeSpan.FromSeconds(60 + n)),
+        new(SettingCatalog.HealthMergeWithin, (l, n) => l with { MergeWithin = TimeSpan.FromSeconds(300 + n) }, s => s.MergeWithin, n => TimeSpan.FromSeconds(300 + n)),
         new(SettingCatalog.PublicUrl, (l, n) => l with { PublicUrl = $"https://nvr{n}.example" }, s => s.PublicUrl, n => new Uri($"https://nvr{n}.example")),
         new(SettingCatalog.LogsAuditDays, (l, n) => l with { LogsAuditDays = 400 + n }, s => s.LogsAuditDays, n => 400 + n),
         new(SettingCatalog.LogsEventDays, (l, n) => l with { LogsEventDays = 20 + n }, s => s.LogsEventDays, n => 20 + n),
@@ -310,8 +316,8 @@ public class SettingsResolverTests
         Assert.True(d.ThumbnailsFollowPlayback);
         Assert.Equal(PictureFit.Contain, d.LiveFit);
 
-        // Phase 1b: a camera is offline after a minute, the logs keep a year and three months, cameras follow the box's clock.
-        Assert.Equal(TimeSpan.FromSeconds(60), d.OfflineAfter);
+        // Phase 1b: a stream is down after 30 s (recording health), the logs keep a year and three months, cameras follow the box's clock.
+        Assert.Equal(TimeSpan.FromSeconds(30), d.StreamDownAfter);
         Assert.Null(d.PublicUrl);
         Assert.Equal((365, 90), (d.LogsAuditDays, d.LogsEventDays));
         Assert.Equal(ClockSyncMode.Box, d.ClockSync);

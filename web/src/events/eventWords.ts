@@ -200,6 +200,11 @@ const KIND_LABEL: Readonly<Record<string, string>> = {
   recorder_unreachable: 'Recorder not answering',
   bullseye_offline: 'Bullseye was down',
   storage_problem: 'Storage problem',
+  camera_stream_down: 'Stream down',
+  camera_stream_flapping: 'Stream keeps dropping',
+  recording_degraded: 'Low quality only',
+  recording_gaps: 'Recording gaps',
+  cameras_down_together: 'Cameras down together',
   motion: 'Motion',
   tamper: 'Tamper',
   audio_alarm: 'Audio alarm',
@@ -327,6 +332,11 @@ const KIND_ORDER = [
   'recorder_unreachable',
   'bullseye_offline',
   'storage_problem',
+  'camera_stream_down',
+  'recording_degraded',
+  'camera_stream_flapping',
+  'recording_gaps',
+  'cameras_down_together',
 ];
 
 /** Sorts kinds into that order, so that every list of kinds reads the same. */

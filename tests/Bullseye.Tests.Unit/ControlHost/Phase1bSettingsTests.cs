@@ -54,7 +54,7 @@ public sealed class Phase1bSettingsTests : IDisposable
     {
         EffectiveSettings d = BuiltInDefaults.Settings;
 
-        Assert.Equal(TimeSpan.FromSeconds(60), d.OfflineAfter);
+        Assert.Equal(TimeSpan.FromSeconds(30), d.StreamDownAfter);
         Assert.Null(d.PublicUrl);
         Assert.Equal(365, d.LogsAuditDays);
         Assert.Equal(90, d.LogsEventDays);
@@ -65,18 +65,18 @@ public sealed class Phase1bSettingsTests : IDisposable
         Assert.Equal(DateFormat.Dmy, d.TimeDateFormat);
 
         ResolvedSettings resolved = _store.ResolveGlobal();
-        Assert.Equal(60d, SettingsCodec.ValueOf(resolved.Settings, SettingPaths.OfflineAfter));
+        Assert.Equal(30d, SettingsCodec.ValueOf(resolved.Settings, SettingPaths.HealthStreamDownAfter));
         Assert.Null(SettingsCodec.ValueOf(resolved.Settings, SettingPaths.PublicUrl));
         Assert.Null(SettingsCodec.ValueOf(resolved.Settings, SettingPaths.ClockNtpServer));
         Assert.Equal("box", SettingsCodec.ValueOf(resolved.Settings, SettingPaths.ClockSync));
         Assert.Equal("24h", SettingsCodec.ValueOf(resolved.Settings, SettingPaths.TimeClockFormat));
         Assert.Equal("dmy", SettingsCodec.ValueOf(resolved.Settings, SettingPaths.TimeDateFormat));
-        Assert.Equal(SettingLayer.Default, resolved.Sources[SettingPaths.OfflineAfter].Layer);
+        Assert.Equal(SettingLayer.Default, resolved.Sources[SettingPaths.HealthStreamDownAfter].Layer);
     }
 
     [Theory]
-    [InlineData(SettingPaths.OfflineAfter, "9")]
-    [InlineData(SettingPaths.OfflineAfter, "3601")]
+    [InlineData(SettingPaths.HealthStreamDownAfter, "9")]
+    [InlineData(SettingPaths.HealthStreamDownAfter, "3601")]
     [InlineData(SettingPaths.LogsAuditDays, "29")]
     [InlineData(SettingPaths.LogsAuditDays, "3651")]
     [InlineData(SettingPaths.LogsEventDays, "6")]
@@ -100,8 +100,8 @@ public sealed class Phase1bSettingsTests : IDisposable
     }
 
     [Theory]
-    [InlineData(SettingPaths.OfflineAfter, "10")]
-    [InlineData(SettingPaths.OfflineAfter, "3600")]
+    [InlineData(SettingPaths.HealthStreamDownAfter, "10")]
+    [InlineData(SettingPaths.HealthStreamDownAfter, "3600")]
     [InlineData(SettingPaths.LogsAuditDays, "30")]
     [InlineData(SettingPaths.LogsAuditDays, "3650")]
     [InlineData(SettingPaths.LogsEventDays, "7")]
@@ -120,14 +120,14 @@ public sealed class Phase1bSettingsTests : IDisposable
     {
         AddCamera("gate");
         AddCamera("yard");
-        Assert.True(SaveGlobal(SettingPaths.OfflineAfter, "120").IsSaved);
-        Assert.True(_store.UpdateCamera("gate", Changes("""{ "events.offline_after": 30 }""")).IsSaved);
+        Assert.True(SaveGlobal(SettingPaths.HealthStreamDownAfter, "120").IsSaved);
+        Assert.True(_store.UpdateCamera("gate", Changes("""{ "health.stream_down_after": 30 }""")).IsSaved);
 
         ResolvedSettings gate = _store.Resolve("gate");
         ResolvedSettings yard = _store.Resolve("yard");
 
-        Assert.Equal((TimeSpan.FromSeconds(30), SettingLayer.Camera), (gate.Settings.OfflineAfter, gate.Sources[SettingPaths.OfflineAfter].Layer));
-        Assert.Equal((TimeSpan.FromSeconds(120), SettingLayer.Global), (yard.Settings.OfflineAfter, yard.Sources[SettingPaths.OfflineAfter].Layer));
+        Assert.Equal((TimeSpan.FromSeconds(30), SettingLayer.Camera), (gate.Settings.StreamDownAfter, gate.Sources[SettingPaths.HealthStreamDownAfter].Layer));
+        Assert.Equal((TimeSpan.FromSeconds(120), SettingLayer.Global), (yard.Settings.StreamDownAfter, yard.Sources[SettingPaths.HealthStreamDownAfter].Layer));
     }
 
     [Theory]
@@ -159,7 +159,7 @@ public sealed class Phase1bSettingsTests : IDisposable
     {
         string[] paths =
         [
-            SettingPaths.OfflineAfter, SettingPaths.PublicUrl, SettingPaths.LogsAuditDays, SettingPaths.LogsEventDays,
+            SettingPaths.HealthStreamDownAfter, SettingPaths.PublicUrl, SettingPaths.LogsAuditDays, SettingPaths.LogsEventDays,
             SettingPaths.ClockSync, SettingPaths.ClockNtpServer, SettingPaths.TimeZone, SettingPaths.TimeClockFormat, SettingPaths.TimeDateFormat,
         ];
 
@@ -304,7 +304,7 @@ public sealed class Phase1bSettingsTests : IDisposable
         long version = _database.ConfigVersion;
 
         SettingsSaveResult result = _store.UpdateGlobal(Changes("""
-            { "events.offline_after": 45, "network.public_url": "https://nvr.example", "logs.audit_days": 90, "logs.event_days": 30,
+            { "health.stream_down_after": 45, "network.public_url": "https://nvr.example", "logs.audit_days": 90, "logs.event_days": 30,
               "clock.sync": "ntp", "clock.ntp_server": "ntp.example", "time.zone": "Asia/Tokyo", "time.clock_format": "12h", "time.date_format": "mdy" }
             """));
 

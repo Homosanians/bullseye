@@ -279,7 +279,8 @@ public static class ControlApp
             services.GetRequiredService<CameraEventPaths>(),
             services.GetRequiredService<CameraStates>(),
             services.GetRequiredService<MailFailureAlerts>(),
-            services.GetRequiredService<AiLoad.AiLoadSampler>()));
+            services.GetRequiredService<AiLoad.AiLoadSampler>(),
+            services.GetRequiredService<OpenEvents>()));
 
         // Cases (Phase 1b, Task 18): the cases and clips, and the reader that copies their segments into the archive.
         builder.Services.AddSingleton(services => new CaseStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
@@ -1231,12 +1232,36 @@ public static class ControlApp
             services.GetRequiredService<OpenEvents>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>()));
+        // Recording health: per-stream facts from the media link's status, and each camera's one problem as a system event.
+        builder.Services.AddSingleton(services => new Bullseye.Control.Host.Health.StreamFactsTracker(services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new Bullseye.Control.Host.Health.CameraHealthPass(
+            services.GetRequiredService<Bullseye.Control.Host.Health.StreamFactsTracker>(),
+            services.GetRequiredService<OpenEvents>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
+        // The health alerts kept as system events, run with the log services.
+        builder.Services.AddSingleton(services => new Bullseye.Control.Host.Health.AlertSourcesKnown(
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<CameraClockWatch>(),
+            services.GetRequiredService<MailFailureAlerts>(),
+            services.GetRequiredService<PtzRoundTrips>(),
+            () => services.GetRequiredService<AnalysisConfigurationPusher>().Last,
+            camera => services.GetRequiredService<CameraStore>().Find(camera) is not null));
+        builder.Services.AddSingleton(services => new Bullseye.Control.Host.Health.HealthAlertEvents(
+            services.GetRequiredService<HealthReport>(),
+            services.GetRequiredService<MediaLink>(),
+            services.GetRequiredService<OpenEvents>(),
+            () => services.GetRequiredService<AnalysisConfigurationPusher>().Last,
+            services.GetRequiredService<Bullseye.Control.Host.Health.AlertSourcesKnown>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
         builder.Services.AddSingleton(services => new SystemEventWatch(
             services.GetRequiredService<MediaLink>(),
             services.GetRequiredService<CameraStore>(),
             services.GetRequiredService<SettingsStore>(),
             services.GetRequiredService<OpenEvents>(),
             services.GetRequiredService<OutageRecorder>(),
+            services.GetRequiredService<Bullseye.Control.Host.Health.CameraHealthPass>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>()));
         // The UI text catalogs: the shipped layer only; a language pack or an admin override is one more ICatalogLayer.

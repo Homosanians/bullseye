@@ -432,7 +432,7 @@ public sealed class OutageRecorderTests
         {
             Open = new OpenEvents(Logs.Events, Bus, Logs.Time, Logs.Loggers);
             Recorder = new OutageRecorder(Link, Logs.Events, Open, Logs.Time, Logs.Loggers);
-            Watch = new SystemEventWatch(Link, Cameras, Settings, Open, Recorder, Logs.Time, Logs.Loggers);
+            Watch = new SystemEventWatch(Link, Cameras, Settings, Open, Recorder, new Bullseye.Control.Host.Health.CameraHealthPass(new Bullseye.Control.Host.Health.StreamFactsTracker(Logs.Time), Open, Logs.Time, Logs.Loggers), Logs.Time, Logs.Loggers);
         }
 
         public void Started(DateTimeOffset at) => Media.Status.StartedUnixMs = at.ToUnixTimeMilliseconds();

@@ -1,0 +1,104 @@
+---
+title: Camera and recording health
+---
+
+# Camera and recording health
+
+Bullseye watches every stream of every camera and tells you when a camera stops recording what it
+should. This page explains when a stream counts as working, what the problems are, how long Bullseye
+waits before it calls something a problem, and where the problems are kept.
+
+## When a stream counts as working
+
+A stream counts as working only while **video actually arrives**. A camera that accepts the
+connection but sends no picture is not working, even if it keeps reconnecting every few seconds.
+
+A camera with two streams is judged on both: the **main stream** (full quality) and the **sub
+stream** (lower quality, used for the live grid and for detection). Bullseye only looks at the
+streams the camera is set to use. A camera whose recording is set to **Never** raises nothing.
+
+## Down and flapping
+
+- **Down:** a stream that has sent no video for **30 seconds**. Change this under **Settings ›
+  Notifications › Stream counts as down after**, from 10 seconds to an hour, for all cameras or for
+  one camera.
+- **Flapping:** a stream whose connection has dropped **3 times within 10 minutes**, even if some
+  video got through each time.
+
+## The problems
+
+A camera has **one problem at a time**: the widest one that fits.
+
+| Problem | When | Severity |
+|---|---|---|
+| **Camera offline** | Every stream of the camera is down. | Error |
+| **Not recording** | Every recorded stream is down, though another stream still sends video. | Error |
+| **Recording in low quality only** | The main stream is down or flapping, and the sub stream carries the recording. | Warning |
+| **Stream down** | A stream that is not recorded (for example the one detection reads) is down. | Warning |
+| **Stream keeps dropping** | A stream is flapping, without being down. | Warning |
+
+A short dip does not turn one problem into another. A wider problem takes over only when it has
+lasted a full minute; until then the camera keeps the problem it had.
+
+## A problem that comes and goes
+
+A stream that drops every few seconds is **one problem**, not one problem per drop:
+
+- When a problem clears, Bullseye waits **5 minutes** before it calls it over.
+- If it comes back within those 5 minutes, it is the same problem, counted once more.
+- Once it stays clear for 5 minutes, it ends at the moment it cleared, so its length is exact.
+
+While it waits, the problem leaves the health indicator, and **Events** shows it as ended where it
+cleared (a page already open catches up when the problem is finally over). It shows again if it
+comes back.
+
+## Updates and restarts are not drops
+
+When Bullseye is updated or restarted, its streams reconnect. This is not counted as a problem:
+
+- Every stream gets a fresh 30 seconds to send video again.
+- A problem that was already open stays open until video really arrives. A restart never makes a
+  dead camera look as if it came back.
+
+## Problems are kept
+
+Every problem is kept as a **server event** in **Events**, with its start, its end, how many times
+it came back and how many seconds of recorded video were lost while it lasted. Lost time is counted
+from when the problem opens, that is after the down delay: the first 30 seconds of a gap are not in
+it. The health indicator
+in the top bar lists the problems that hold now. Other things the health indicator reports (a camera
+the recorder has nothing of, a camera clock that drifts, a refused setting) are kept as server
+events too, from when they appear until they are gone.
+
+## Who is told
+
+**Camera offline** sends the **Camera offline** notice when it opens, and **Camera back online**
+when it ends, so the notice that a camera is back arrives 5 minutes after it came back. The other
+problems are kept and shown, but send no notice yet. A camera that is deleted or set to record
+nothing ends its problem without a "back online" notice.
+
+## Offline events from before
+
+A **Camera offline** event that was already open when this version was installed stays the same
+event. It is not told again, and nothing else is opened beside it. When the camera comes back, the
+**Camera back online** notice goes out once. Offline events that had already ended are kept as they
+were.
+
+A value you set for **Camera counts as offline after** (`events.offline_after`) is kept and read
+as **Stream counts as down after** (`health.stream_down_after`).
+
+## Settings
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `health.stream_down_after` | 30 seconds | How long a stream may send no video before it is down. |
+| `health.flap_count` | 3 | How many drops make a stream flapping. |
+| `health.flap_window` | 10 minutes | The window those drops are counted in. |
+| `health.merge_within` | 5 minutes | How long a problem must stay clear to be over. |
+| `health.group_window` | 60 seconds | How long a wider problem must last to take over. Also how close together cameras must go down to count as going down together. |
+| `health.group_count` | 2 | How many cameras going down together count as one network problem (half of all cameras when that is fewer). |
+| `health.lost_minutes_per_hour` | 2 | How many minutes of recording may be missing in an hour. |
+
+All of them can be set for one camera except `health.group_count` and `health.group_window`, which
+are for the whole server. Bullseye does not raise recording gaps or cameras going down together
+yet; their settings are ready for when it does.

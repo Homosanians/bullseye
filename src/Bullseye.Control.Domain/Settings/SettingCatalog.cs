@@ -79,7 +79,13 @@ public static class SettingPaths
     public const string PtzViewPanShare = "ptz.view_pan_share";
     public const string PtzViewTiltShare = "ptz.view_tilt_share";
     public const string Timestamps = "cameras.timestamps";
-    public const string OfflineAfter = "events.offline_after";
+    public const string HealthStreamDownAfter = "health.stream_down_after";
+    public const string HealthFlapCount = "health.flap_count";
+    public const string HealthFlapWindow = "health.flap_window";
+    public const string HealthLostMinutesPerHour = "health.lost_minutes_per_hour";
+    public const string HealthGroupCount = "health.group_count";
+    public const string HealthGroupWindow = "health.group_window";
+    public const string HealthMergeWithin = "health.merge_within";
     public const string PublicUrl = "network.public_url";
     public const string LogsAuditDays = "logs.audit_days";
     public const string LogsEventDays = "logs.event_days";
@@ -357,8 +363,26 @@ public static class SettingCatalog
     public static SettingInfo RetentionQualitySplit { get; } = new(
         SettingPaths.RetentionQualitySplit, GlobalAndCamera, "split", "Automatic retention: what the high quality share divides. time keeps high quality for that part of the history; space gives that part of the camera's space to high quality.");
 
-    public static SettingInfo OfflineAfter { get; } = new(
-        SettingPaths.OfflineAfter, GlobalAndCamera, "seconds", "How long a camera sends nothing before it counts as offline.");
+    public static SettingInfo HealthStreamDownAfter { get; } = new(
+        SettingPaths.HealthStreamDownAfter, GlobalAndCamera, "seconds", "How long a stream sends no video before it counts as down, 10 to 3600; a camera whose streams are all down is offline. Replaces events.offline_after.");
+
+    public static SettingInfo HealthFlapCount { get; } = new(
+        SettingPaths.HealthFlapCount, GlobalAndCamera, "count", "How many times a stream's connection may drop within the flapping window before the stream counts as flapping, 2 to 100.");
+
+    public static SettingInfo HealthFlapWindow { get; } = new(
+        SettingPaths.HealthFlapWindow, GlobalAndCamera, "seconds", "The window the flapping count is taken over, 60 to 3600 seconds.");
+
+    public static SettingInfo HealthLostMinutesPerHour { get; } = new(
+        SettingPaths.HealthLostMinutesPerHour, GlobalAndCamera, "minutes", "How many minutes of expected recording may be missing within a rolling hour before it is a problem, 1 to 59.");
+
+    public static SettingInfo HealthGroupCount { get; } = new(
+        SettingPaths.HealthGroupCount, GlobalOnly, "count", "How many cameras going down together count as one network problem, 2 to 1000; half of all cameras when that is fewer, never below 2.");
+
+    public static SettingInfo HealthGroupWindow { get; } = new(
+        SettingPaths.HealthGroupWindow, GlobalOnly, "seconds", "How close together cameras must go down to count as going down together, 10 to 600 seconds. A camera's own problem is told once this has passed without a group.");
+
+    public static SettingInfo HealthMergeWithin { get; } = new(
+        SettingPaths.HealthMergeWithin, GlobalAndCamera, "seconds", "A problem that clears and comes back within this long is the same problem, counted once more, 0 to 3600 seconds; it ends only once it has stayed clear this long.");
 
     public static SettingInfo PublicUrl { get; } = new(
         SettingPaths.PublicUrl, GlobalOnly, "address", "The address people outside your network open Bullseye by; share and invite links are built from it.");
@@ -634,7 +658,13 @@ public static class SettingCatalog
         PtzViewPanShare,
         PtzViewTiltShare,
         Timestamps,
-        OfflineAfter,
+        HealthStreamDownAfter,
+        HealthFlapCount,
+        HealthFlapWindow,
+        HealthLostMinutesPerHour,
+        HealthGroupCount,
+        HealthGroupWindow,
+        HealthMergeWithin,
         PublicUrl,
         LogsAuditDays,
         LogsEventDays,

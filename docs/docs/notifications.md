@@ -48,11 +48,14 @@ Motion is off because many cameras report it all day. Storage problem is listed 
   apart, so a busy scene cannot hold back a camera going offline. When the cap first holds a
   notice back, one summary goes out in its place.
 
-### Camera counts as offline after
+### Stream counts as down after
 
-Admins set **Camera counts as offline after** (`events.offline_after`) on the same page: how long
-a camera may send nothing before it counts as offline and the Camera offline notice goes out. The
-default is 60 seconds, from 10 to 3600.
+Admins set **Stream counts as down after** (`health.stream_down_after`) on the same page: how long
+a stream may send no video before it counts as down. A camera whose streams are all down is
+offline. The default is 30 seconds, from 10 to 3600, and a camera can have its own value. It
+replaced **Camera counts as offline after** (`events.offline_after`): a value you set there is
+kept and read as the new setting. See [Camera and recording health](./health.md) for what happens
+next.
 
 ## How notices reach you
 

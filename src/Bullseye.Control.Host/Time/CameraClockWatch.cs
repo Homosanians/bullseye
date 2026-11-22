@@ -61,7 +61,7 @@ public static class ClockProblems
 /// and told to follow it. In mode <see cref="ClockSyncMode.Off"/> the box only measures: <b>nothing is ever written in that mode</b>.</item>
 /// <item>A change of <c>clock.sync</c>, <c>clock.ntp_server</c> or <c>time.zone</c> is seen at the next tick (2 s); a mode that writes sets at once.</item>
 /// <item>A camera that goes quiet after a write (the set or the read after it gets no answer, or the look is cut off), or whose
-/// <c>camera_offline</c> event starts within <c>events.offline_after</c> plus <see cref="OfflineSlack"/> of a write that read back,
+/// <c>camera_offline</c> event starts within <c>health.stream_down_after</c> plus <see cref="OfflineSlack"/> of a write that read back,
 /// <see cref="QuietSetsBeforeStop"/> times in a row is taken as one that restarts when its time is set: the box stops setting it and only reads it, and the camera is
 /// <see cref="ClockState.Refused"/> with <see cref="ClockProblems.SetRestartsCamera"/>. Sync now, or a change of the settings above, tries again.
 /// A write that reads back clears the count only once that window has passed with no offline. The count is kept in memory, so after a restart of the box the camera may restart up to that many times more before the sets stop.</item>
@@ -91,7 +91,7 @@ public sealed class CameraClockWatch : BackgroundService
     public static readonly TimeSpan OperationLimit = TimeSpan.FromSeconds(20);
 
     /// <summary>
-    /// Added to the camera's <c>events.offline_after</c> to make the window after a write that read back in which a <c>camera_offline</c> start
+    /// Added to the camera's <c>health.stream_down_after</c> to make the window after a write that read back in which a <c>camera_offline</c> start
     /// counts against it. The event starts that long after the last frame is seen; the slack covers the media link's 5 s polls of the last
     /// frame and of the offline check (up to 10 s), the media core noticing a stalled stream, and a camera that takes a few seconds to go
     /// down after the write.
@@ -425,7 +425,7 @@ public sealed class CameraClockWatch : BackgroundService
     {
         if (change is { Phase: EventPhase.Started, Event: { Source: EventSources.System, Kind: SystemEventKinds.CameraOffline, CameraId: { } gone } })
         {
-            TimeSpan offlineAfter = _settings.Snapshot().Resolve(gone).Settings.OfflineAfter;
+            TimeSpan offlineAfter = _settings.Snapshot().Resolve(gone).Settings.StreamDownAfter;
             bool stoppedNow = false;
             lock (_gate)
             {
@@ -509,7 +509,7 @@ public sealed class CameraClockWatch : BackgroundService
                 entry.NextMeasure = now;
             }
 
-            Settle(entry, effective.OfflineAfter, now);
+            Settle(entry, effective.StreamDownAfter, now);
             set = effective.ClockSync != ClockSyncMode.Off && !entry.SetStopped && entry.NextSet <= now;
             return set || entry.NextMeasure <= now;
         }
@@ -621,7 +621,7 @@ public sealed class CameraClockWatch : BackgroundService
             result = Result.Unanswered with { QuietAfterWrite = progress.WriteSent };
         }
 
-        Apply(cameraId, entry, mode, effective.OfflineAfter, result, noServer, attempt);
+        Apply(cameraId, entry, mode, effective.StreamDownAfter, result, noServer, attempt);
     }
 
     /// <summary>How far one look got: whether a write to the camera's clock went out.</summary>

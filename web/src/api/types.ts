@@ -1535,6 +1535,11 @@ export const ALERT_KINDS = [
   'camera-events-failing',
   'camera-offline',
   'camera-reconnecting',
+  'camera-stream-down',
+  'camera-stream-flapping',
+  'recording-degraded',
+  'recording-gaps',
+  'cameras-down-together',
   'disk-too-slow',
   'storage-failing',
   'stream-stopped',
@@ -1687,6 +1692,11 @@ export const SYSTEM_EVENT_KINDS = [
   'recorder_unreachable',
   'bullseye_offline',
   'storage_problem',
+  'camera_stream_down',
+  'camera_stream_flapping',
+  'recording_degraded',
+  'recording_gaps',
+  'cameras_down_together',
 ] as const;
 /** Kinds with a matrix row (D26); other kinds are free strings, `vendor.<topic>` included. */
 export const PROFILE_T_KINDS = ['motion', 'tamper', 'audio_alarm', 'io_input'] as const;

@@ -1,0 +1,472 @@
+using System.Globalization;
+using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Health;
+using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Events;
+using Bullseye.Control.Host.Hosting;
+using Bullseye.Control.Host.Media;
+using Bullseye.Control.Host.Store;
+using Bullseye.Media.Domain;
+using Wire = Bullseye.Contracts.Media;
+
+namespace Bullseye.Control.Host.Health;
+
+/// <summary>
+/// Turns each camera's stream facts into at most one open health problem, kept as a system event through <see cref="OpenEvents"/>.
+/// <list type="bullet">
+/// <item><b>Judged:</b> a stream is down once it has had no frame for <c>health.stream_down_after</c>, and flapping at <c>health.flap_count</c>
+/// session ends within <c>health.flap_window</c>; <see cref="CameraHealth.Judge"/> picks the one problem. A camera set to record nothing is
+/// judged on nothing.</item>
+/// <item><b>Settled first:</b> a camera is judged only once each of its streams has either had a frame since the last restart or is down.
+/// Until then nothing of it opens, clears or counts: after a deploy or a restart of the media core every stream starts a fresh delay, and an
+/// open problem is never cleared by a delay that has merely started again.</item>
+/// <item><b>Merged:</b> a problem that clears is noted with <see cref="HealthData.ClearedAt"/> and ends there once it stays clear for
+/// <c>health.merge_within</c>; back sooner, it is the same problem counted once more.</item>
+/// <item><b>One problem a camera:</b> a wider verdict replaces the open problem only after it held for <c>health.group_window</c> on every
+/// pass; a narrower one waits until the open problem ends.</item>
+/// <item><b>Told:</b> once open for <c>health.group_window</c> with no group, <see cref="HealthData.Told"/> is marked, which publishes an update.
+/// An offline event opened before these rules is adopted without a word and never told again.</item>
+/// </list>
+/// What is held in memory (when a problem opened, when it cleared on the monotonic clock, a pending escalation) starts again after a restart
+/// of this process: a wait restarts, and a clear is read back from <see cref="HealthData.ClearedAt"/>.
+/// </summary>
+public sealed class CameraHealthPass
+{
+    /// <summary>The kinds this pass opens and closes for a camera.</summary>
+    private static readonly string[] Judged =
+        [SystemEventKinds.CameraOffline, SystemEventKinds.CameraStreamDown, SystemEventKinds.RecordingDegraded, SystemEventKinds.CameraStreamFlapping];
+
+    /// <summary>The key of <c>camera_offline</c>, the same as before the health rules so an event already open is found again.</summary>
+    private const string CameraKey = "camera";
+
+    /// <summary>The longest gap between two passes counted as lost footage; a longer one (a pass that failed, a stall) counts as this.</summary>
+    private static readonly TimeSpan LongestPass = MediaLink.Interval * 3;
+
+    private readonly StreamFactsTracker _facts;
+    private readonly OpenEvents _events;
+    private readonly TimeProvider _time;
+    private readonly ILogger _logger;
+    private readonly Lock _gate = new();
+    private readonly Dictionary<string, long> _openedAt = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, long> _clearedAt = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (CameraProblem Verdict, long Since)> _pending = new(StringComparer.Ordinal);
+
+    /// <summary>Lost seconds not written yet, by event, and when the event's count was last written: written at most every <see cref="LostWriteEvery"/>.</summary>
+    private readonly Dictionary<string, (long Pending, long WrittenAt)> _lost = new(StringComparer.Ordinal);
+    private long? _lastRun;
+    private long _stamp;
+
+    /// <summary>How often an open problem's lost seconds are written while it holds; they are written too as it clears or ends.</summary>
+    public static readonly TimeSpan LostWriteEvery = TimeSpan.FromMinutes(1);
+
+    public CameraHealthPass(StreamFactsTracker facts, OpenEvents events, TimeProvider time, ILoggerFactory loggers)
+    {
+        ArgumentNullException.ThrowIfNull(facts);
+        ArgumentNullException.ThrowIfNull(events);
+        ArgumentNullException.ThrowIfNull(time);
+        ArgumentNullException.ThrowIfNull(loggers);
+        _facts = facts;
+        _events = events;
+        _time = time;
+        _logger = loggers.CreateLogger(ControlLog.HostCategory);
+    }
+
+    /// <summary>Called with the camera and the monotonic time its streams went silent when a camera goes offline: what grouping reads.</summary>
+    internal Action<string, long>? WentDown { get; set; }
+
+    /// <summary>One pass over every camera, with the status the media core gave.</summary>
+    public void Run(DateTimeOffset now, Wire.StatusReply status, IReadOnlyList<CameraRecord> cameras, StoredSettings stored)
+    {
+        ArgumentNullException.ThrowIfNull(status);
+        ArgumentNullException.ThrowIfNull(cameras);
+        ArgumentNullException.ThrowIfNull(stored);
+        lock (_gate)
+        {
+            long stamp = _time.GetTimestamp();
+            _stamp = stamp;
+            TimeSpan sinceLast = _lastRun is { } last ? Min(_time.GetElapsedTime(last, stamp), LongestPass) : TimeSpan.Zero;
+            _lastRun = stamp;
+            _facts.Observe(status);
+            foreach (CameraRecord camera in cameras)
+            {
+                Judge(camera, stored.Resolve(camera.Id).Settings, now, stamp, sinceLast);
+            }
+        }
+    }
+
+    /// <summary>The media core was away and is back: every stream starts a fresh delay, and no escalation is pending.</summary>
+    public void Restart()
+    {
+        lock (_gate)
+        {
+            _facts.Restart();
+            _pending.Clear();
+            _lastRun = null;
+        }
+    }
+
+    /// <summary>Ends, quietly, the health problems of every camera not in <paramref name="present"/>: it was deleted.</summary>
+    public void EndDeleted(IReadOnlySet<string> present)
+    {
+        ArgumentNullException.ThrowIfNull(present);
+        lock (_gate)
+        {
+            foreach (string kind in SystemEventKinds.Health)
+            {
+                foreach ((string key, BoxEvent open) in _events.OpenOf(EventSources.System, kind))
+                {
+                    if (open.CameraId is { } camera && !present.Contains(camera))
+                    {
+                        EndNotExpected(open, key);
+                    }
+                }
+            }
+
+            // What is known of a deleted camera goes too, whether or not it had a problem open.
+            foreach (string camera in _facts.KnownCameras().Where(camera => !present.Contains(camera)))
+            {
+                _facts.Forget(camera);
+                _pending.Remove(camera);
+            }
+        }
+    }
+
+    private static TimeSpan Min(TimeSpan a, TimeSpan b) => a <= b ? a : b;
+
+    private static string RoleName(StreamRole role) => role == StreamRole.Sub ? "sub" : "main";
+
+    private static string KeyOf(CameraProblem problem) => problem.Role is { } role ? RoleName(role) : CameraKey;
+
+    private static int RankOf(BoxEvent e) => CameraHealth.Rank(e.Kind, e.Severity);
+
+    private static bool Same(CameraProblem verdict, BoxEvent open, string key) =>
+        verdict.Kind == open.Kind && KeyOf(verdict) == key && CameraHealth.Rank(verdict.Kind, verdict.Severity) == RankOf(open);
+
+    private static bool IsCleared(BoxEvent e) => e.Data.GetValueOrDefault(HealthData.ClearedAt, string.Empty).Length > 0;
+
+    private static int CountOf(BoxEvent e) =>
+        int.TryParse(e.Data.GetValueOrDefault(HealthData.Count), NumberStyles.Integer, CultureInfo.InvariantCulture, out int count) ? count : 1;
+
+    private static string Message(CameraRecord camera, CameraProblem problem) => (problem.Kind, problem.Role) switch
+    {
+        (SystemEventKinds.CameraOffline, _) => $"{camera.Name} stopped sending video.",
+        (SystemEventKinds.CameraStreamDown, { } role) when problem.Severity == EventSeverity.Error => $"{camera.Name} is not recording: its {RoleName(role)} stream sends no video.",
+        (SystemEventKinds.CameraStreamDown, { } role) => $"The {RoleName(role)} stream of {camera.Name} sends no video.",
+        (SystemEventKinds.RecordingDegraded, _) => $"{camera.Name} is recording low quality only: its main stream is not getting through.",
+        (SystemEventKinds.CameraStreamFlapping, { } role) => $"The {RoleName(role)} stream of {camera.Name} keeps dropping.",
+        _ => $"{camera.Name} has a problem.",
+    };
+
+    private void Judge(CameraRecord camera, EffectiveSettings settings, DateTimeOffset now, long stamp, TimeSpan sinceLast)
+    {
+        List<(string Key, BoxEvent Event)> open = OpenOf(camera.Id);
+        Adopt(open);
+
+        IReadOnlyList<StreamDuty> duties = HealthRoles.Of(settings, _facts.HasSub(camera.Id));
+        if (duties.Count == 0)
+        {
+            // Set to record nothing: nothing is expected of it, and what was open ends without a word.
+            foreach ((string key, BoxEvent e) in open)
+            {
+                EndNotExpected(e, key);
+            }
+
+            _pending.Remove(camera.Id);
+            return;
+        }
+
+        var facts = duties.Select(duty => (Duty: duty, Facts: _facts.Facts(camera.Id, duty.Stream, settings.FlapWindow))).ToList();
+        var streams = facts.Select(item => new StreamHealth(
+            item.Duty,
+            item.Facts.SinceLastFrame >= settings.StreamDownAfter,
+            item.Facts.SessionEndsInWindow >= settings.FlapCount)).ToList();
+
+        // Settled: each stream has had a frame since the last restart, or is down. Until then nothing of the camera changes.
+        if (!facts.Zip(streams).All(pair => pair.First.Facts.ReceivedThisLifetime || pair.Second.Down))
+        {
+            return;
+        }
+
+        CameraProblem? verdict = CameraHealth.Judge(streams);
+        open = OpenOf(camera.Id);
+
+        // The camera's problem is the widest that still holds. An offline that cleared because a stream came back (and handed over to a
+        // narrower problem) is still within its merge window: offline again, it is that same offline once more, never a new one.
+        (string Key, BoxEvent Event)? resumed = verdict?.Kind == SystemEventKinds.CameraOffline
+            ? open.Where(item => item.Event.Kind == SystemEventKinds.CameraOffline).Select(item => ((string Key, BoxEvent Event)?)item).FirstOrDefault()
+            : null;
+        var holding = open.Where(item => !IsCleared(item.Event)).ToList();
+        (string Key, BoxEvent Event)? primary = resumed ?? (holding.Count > 0 ? holding : open).Select(item => ((string Key, BoxEvent Event)?)item).MinBy(item => RankOf(item!.Value.Event));
+
+        // Any other problem of the camera clears and ends by the merge rule; one an offline coming back takes the place of ends at once.
+        foreach ((string key, BoxEvent e) in open.Where(item => primary is not { } p || item.Event.Id != p.Event.Id))
+        {
+            if (resumed is not null)
+            {
+                EndSuperseded(camera.Id, key, e, now);
+            }
+            else
+            {
+                Clear(e, key, settings, now, stamp);
+            }
+        }
+
+        if (primary is not { } current)
+        {
+            _pending.Remove(camera.Id);
+            if (verdict is not null)
+            {
+                Open(camera, verdict, facts.Select(item => (item.Duty.Stream, item.Facts.SinceLastFrame)).ToList(), now, stamp, inheritFrom: null);
+            }
+
+            return;
+        }
+
+        if (verdict is not null && Same(verdict, current.Event, current.Key))
+        {
+            _pending.Remove(camera.Id);
+            string message = Message(camera, verdict);
+            if (current.Event.Message != message)
+            {
+                // The camera was renamed: the message follows, at the severity the event already has.
+                _events.Ensure(EventSources.System, current.Event.Kind, camera.Id, current.Key, current.Event.Severity, message);
+            }
+
+            if (IsCleared(current.Event))
+            {
+                // Back within the merge window: the same problem, once more.
+                _events.Note(EventSources.System, current.Event.Kind, camera.Id, current.Key, HealthData.ClearedAt, string.Empty);
+                _events.Mark(EventSources.System, current.Event.Kind, camera.Id, current.Key, new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    [HealthData.Count] = (CountOf(current.Event) + 1).ToString(CultureInfo.InvariantCulture),
+                });
+                _clearedAt.Remove(current.Event.Id);
+            }
+
+            Holds(current.Key, OpenOf(camera.Id).First(item => item.Event.Id == current.Event.Id).Event, streams, settings, stamp, sinceLast);
+            return;
+        }
+
+        if (verdict is not null && CameraHealth.Rank(verdict.Kind, verdict.Severity) < RankOf(current.Event))
+        {
+            // Wider: it takes the camera's one problem only once it held for the group window on every pass.
+            if (!_pending.TryGetValue(camera.Id, out var pending) || pending.Verdict != verdict)
+            {
+                _pending[camera.Id] = (verdict, stamp);
+                pending = (verdict, stamp);
+            }
+
+            if (_time.GetElapsedTime(pending.Since, stamp) >= settings.GroupWindow)
+            {
+                _pending.Remove(camera.Id);
+                Supersede(camera, current.Key, current.Event, verdict, facts.Select(item => (item.Duty.Stream, item.Facts.SinceLastFrame)).ToList(), now, stamp);
+            }
+            else if (!IsCleared(current.Event))
+            {
+                Holds(current.Key, current.Event, streams, settings, stamp, sinceLast);
+            }
+
+            return;
+        }
+
+        _pending.Remove(camera.Id);
+        if (current.Event.Kind == SystemEventKinds.CameraOffline && verdict is not null && CameraHealth.Rank(verdict.Kind, verdict.Severity) is 2 or 3)
+        {
+            // Offline, and now a stream is back while the recording still lacks one: that is the camera's problem from now, opened at once, so
+            // the camera is never shown as fine before it. Offline clears and waits out its merge window: if the stream goes again, it is the
+            // same offline once more (a sub stream that keeps dropping is one offline, told once), and once it has stayed away it ends
+            // without being told as back.
+            Clear(current.Event, current.Key, settings, now, stamp);
+            Open(camera, verdict, facts.Select(item => (item.Duty.Stream, item.Facts.SinceLastFrame)).ToList(), now, stamp, inheritFrom: null);
+            return;
+        }
+
+        // Narrower, or nothing: the open problem clears, and ends by the merge rule.
+        Clear(current.Event, current.Key, settings, now, stamp);
+    }
+
+    private void Supersede(CameraRecord camera, string key, BoxEvent current, CameraProblem verdict, IReadOnlyList<(StreamRole Stream, TimeSpan SinceLastFrame)> facts, DateTimeOffset now, long stamp)
+    {
+        BoxEvent? superseded = EndSuperseded(camera.Id, key, current, now);
+        Open(camera, verdict, facts, now, stamp, superseded ?? current);
+    }
+
+    /// <summary>Ends a problem a wider one takes the place of, marked as superseded so it is never told as recovered.</summary>
+    private BoxEvent? EndSuperseded(string cameraId, string key, BoxEvent current, DateTimeOffset now)
+    {
+        FlushLost(current.Kind, cameraId, key, current.Id);
+        _events.Mark(EventSources.System, current.Kind, cameraId, key, new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [HealthData.EndedBecause] = HealthData.Superseded,
+        });
+        BoxEvent? superseded = _events.Close(EventSources.System, current.Kind, cameraId, key, now);
+        Forget(current.Id);
+        ControlLog.HealthProblemEnded(_logger, cameraId, current.Kind, HealthData.Superseded);
+        return superseded;
+    }
+
+    /// <summary>Writes the lost seconds counted since they were last written.</summary>
+    private void FlushLost(string kind, string? cameraId, string key, string eventId)
+    {
+        if (!_lost.TryGetValue(eventId, out var lost))
+        {
+            return;
+        }
+
+        _lost[eventId] = (0, _stamp);
+        if (lost.Pending <= 0 || _events.Find(EventSources.System, kind, cameraId, key) is not { } e)
+        {
+            return;
+        }
+
+        long held = long.TryParse(e.Data.GetValueOrDefault(HealthData.LostSeconds), NumberStyles.Integer, CultureInfo.InvariantCulture, out long stored) ? stored : 0;
+        _events.Note(EventSources.System, kind, cameraId, key, HealthData.LostSeconds, (held + lost.Pending).ToString(CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>An offline event opened before the health rules: counted once and marked as told before, published to no one.</summary>
+    private void Adopt(List<(string Key, BoxEvent Event)> open)
+    {
+        foreach ((string key, BoxEvent e) in open.Where(item => item.Event.Kind == SystemEventKinds.CameraOffline && !item.Event.Data.ContainsKey(HealthData.Count)))
+        {
+            _events.Note(EventSources.System, e.Kind, e.CameraId, key, HealthData.Told, HealthData.Before);
+            _events.Note(EventSources.System, e.Kind, e.CameraId, key, HealthData.Count, "1");
+        }
+    }
+
+    /// <summary>The open problem still holds: what the recorded stream lost is counted, and once it held for the group window it is told.</summary>
+    private void Holds(string key, BoxEvent e, IReadOnlyList<StreamHealth> streams, EffectiveSettings settings, long stamp, TimeSpan sinceLast)
+    {
+        if (IsCleared(e))
+        {
+            return;
+        }
+
+        if (sinceLast > TimeSpan.Zero && streams.Any(stream => stream.Duty.Recorded && stream.Down))
+        {
+            // Counted each pass, written at most once a minute: a camera down for hours is not a write every 5 seconds.
+            (long pending, long writtenAt) = _lost.TryGetValue(e.Id, out var lost) ? lost : (0, stamp);
+            _lost[e.Id] = (pending + (long)Math.Round(sinceLast.TotalSeconds), writtenAt);
+            if (_time.GetElapsedTime(writtenAt, stamp) >= LostWriteEvery)
+            {
+                FlushLost(e.Kind, e.CameraId, key, e.Id);
+            }
+        }
+
+        if (e.Data.ContainsKey(HealthData.Told) || e.Data.ContainsKey(HealthData.Group))
+        {
+            return;
+        }
+
+        // A problem found open after a restart of this process waits its window again from now.
+        long opened = _openedAt.TryGetValue(e.Id, out long at) ? at : _openedAt[e.Id] = stamp;
+        if (_time.GetElapsedTime(opened, stamp) >= settings.GroupWindow)
+        {
+            _events.Mark(EventSources.System, e.Kind, e.CameraId, key, new Dictionary<string, string>(StringComparer.Ordinal) { [HealthData.Told] = "true" });
+        }
+    }
+
+    /// <summary>The problem does not hold now: noted as cleared, and ended where it cleared once it stays clear for the merge window.</summary>
+    private void Clear(BoxEvent e, string key, EffectiveSettings settings, DateTimeOffset now, long stamp)
+    {
+        if (!IsCleared(e))
+        {
+            FlushLost(e.Kind, e.CameraId, key, e.Id);
+            _events.Note(EventSources.System, e.Kind, e.CameraId, key, HealthData.ClearedAt, now.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture));
+            _clearedAt[e.Id] = stamp;
+            return;
+        }
+
+        long cleared = ClearedStamp(e, settings, now, stamp, out DateTimeOffset clearedUtc);
+        if (_time.GetElapsedTime(cleared, stamp) >= settings.MergeWithin)
+        {
+            if (e.CameraId is { } camera && OpenOf(camera).Exists(item => item.Event.Id != e.Id && !IsCleared(item.Event)))
+            {
+                // Another problem of the camera holds: it did not recover, a narrower problem took over.
+                _events.Mark(EventSources.System, e.Kind, e.CameraId, key, new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    [HealthData.EndedBecause] = HealthData.Superseded,
+                });
+            }
+
+            _events.Close(EventSources.System, e.Kind, e.CameraId, key, clearedUtc);
+            Forget(e.Id);
+            ControlLog.HealthProblemEnded(_logger, e.CameraId ?? string.Empty, e.Kind, "recovered");
+        }
+    }
+
+    /// <summary>When the problem cleared, on the monotonic clock; after a restart of this process, read back from the wall clock and held within the merge window.</summary>
+    private long ClearedStamp(BoxEvent e, EffectiveSettings settings, DateTimeOffset now, long stamp, out DateTimeOffset clearedUtc)
+    {
+        long unixMs = long.TryParse(e.Data[HealthData.ClearedAt], NumberStyles.Integer, CultureInfo.InvariantCulture, out long ms) ? ms : now.ToUnixTimeMilliseconds();
+        clearedUtc = DateTimeOffset.FromUnixTimeMilliseconds(unixMs);
+        if (_clearedAt.TryGetValue(e.Id, out long held))
+        {
+            return held;
+        }
+
+        TimeSpan ago = now - clearedUtc;
+        ago = ago < TimeSpan.Zero ? TimeSpan.Zero : Min(ago, settings.MergeWithin);
+        long cleared = stamp - (long)(ago.TotalSeconds * _time.TimestampFrequency);
+        _clearedAt[e.Id] = cleared;
+        return cleared;
+    }
+
+    private void Open(CameraRecord camera, CameraProblem verdict, IReadOnlyList<(StreamRole Stream, TimeSpan SinceLastFrame)> facts, DateTimeOffset now, long stamp, BoxEvent? inheritFrom)
+    {
+        // Dated when it began: the last frame of the stream it is about, or of any stream for the whole camera; now for flapping.
+        TimeSpan silent = verdict.Kind switch
+        {
+            SystemEventKinds.CameraOffline => facts.Min(item => item.SinceLastFrame),
+            SystemEventKinds.CameraStreamFlapping => TimeSpan.Zero,
+            _ => facts.Where(item => item.Stream == verdict.Role).Select(item => item.SinceLastFrame).DefaultIfEmpty(TimeSpan.Zero).Min(),
+        };
+        if (inheritFrom is not null)
+        {
+            silent = TimeSpan.Zero;
+        }
+
+        string key = KeyOf(verdict);
+        var data = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [HealthData.Count] = (inheritFrom is null ? 1 : CountOf(inheritFrom)).ToString(CultureInfo.InvariantCulture),
+        };
+        if (verdict.Role is { } role)
+        {
+            data[HealthData.Role] = RoleName(role);
+        }
+
+        BoxEvent opened = _events.Ensure(EventSources.System, verdict.Kind, camera.Id, key, verdict.Severity, Message(camera, verdict), startUtc: now - silent, data: data);
+        _openedAt[opened.Id] = stamp;
+        _lost[opened.Id] = (0, stamp);
+        ControlLog.HealthProblemStarted(_logger, camera.Id, verdict.Kind);
+        if (verdict.Kind == SystemEventKinds.CameraOffline)
+        {
+            WentDown?.Invoke(camera.Id, stamp - (long)(silent.TotalSeconds * _time.TimestampFrequency));
+        }
+
+        // A wider problem in place of one already told is told at once, with no second wait.
+        if (inheritFrom?.Data.ContainsKey(HealthData.Told) == true)
+        {
+            _events.Mark(EventSources.System, verdict.Kind, camera.Id, key, new Dictionary<string, string>(StringComparer.Ordinal) { [HealthData.Told] = "true" });
+        }
+    }
+
+    private void EndNotExpected(BoxEvent e, string key)
+    {
+        FlushLost(e.Kind, e.CameraId, key, e.Id);
+        _events.Mark(EventSources.System, e.Kind, e.CameraId, key, new Dictionary<string, string>(StringComparer.Ordinal) { [HealthData.EndedBecause] = HealthData.NotExpected });
+        _events.Close(EventSources.System, e.Kind, e.CameraId, key);
+        Forget(e.Id);
+        ControlLog.HealthProblemEnded(_logger, e.CameraId ?? string.Empty, e.Kind, HealthData.NotExpected);
+    }
+
+    private void Forget(string eventId)
+    {
+        _openedAt.Remove(eventId);
+        _clearedAt.Remove(eventId);
+        _lost.Remove(eventId);
+    }
+
+    private List<(string Key, BoxEvent Event)> OpenOf(string cameraId) =>
+        [.. Judged.SelectMany(kind => _events.OpenOf(EventSources.System, kind)).Where(item => item.Event.CameraId == cameraId)];
+}

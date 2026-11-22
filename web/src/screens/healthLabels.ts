@@ -1,3 +1,15 @@
+import { english } from '../i18n/generated/english';
+
+type HealthLabelKey = keyof typeof english.core.healthLabels;
+
+/**
+ * A label kept in the catalog (`core:healthLabels.*`). The map below is read outside React, with no translation function at hand, so it takes the English
+ * message; the key is written whole so the catalog's checks see it used.
+ */
+function catalogLabel(key: `healthLabels.${HealthLabelKey}`): string {
+  return english.core.healthLabels[key.slice('healthLabels.'.length) as HealthLabelKey];
+}
+
 /*
  * The server's alert messages are whole sentences; the top bar has room for a few words. This is
  * the one place that maps an alert's stable `kind` (`ALERT_KINDS` in api/types.ts) to them.
@@ -15,6 +27,12 @@ export const HEALTH_LABELS: Readonly<Record<string, string>> = {
   'camera-events-failing': "A camera's events stopped",
   'camera-offline': 'A camera is offline',
   'camera-reconnecting': 'A camera is reconnecting',
+  // Recording health: open problems kept as system events.
+  'camera-stream-down': catalogLabel('healthLabels.cameraStreamDown'),
+  'camera-stream-flapping': catalogLabel('healthLabels.cameraStreamFlapping'),
+  'recording-degraded': catalogLabel('healthLabels.recordingDegraded'),
+  'recording-gaps': catalogLabel('healthLabels.recordingGaps'),
+  'cameras-down-together': catalogLabel('healthLabels.camerasDownTogether'),
   'camera-clock-drift': "A camera's clock is off",
   'camera-clock-refused': "A camera's clock cannot be set",
   'configuration-refused': 'Changes were refused',
