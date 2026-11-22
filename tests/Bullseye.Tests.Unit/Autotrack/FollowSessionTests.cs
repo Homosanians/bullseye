@@ -134,6 +134,29 @@ public class FollowSessionTests
     }
 
     [Fact]
+    public void A_standing_person_near_the_lost_path_is_taken_and_holds_the_follow_to_max_duration()
+    {
+        // Fence, 2026-11-18: the target walked out of the picture; a person-labelled track standing near where it was last seen (a person who stopped, or
+        // a shape the detector takes for one) is taken in the lost window and matched at every step, so lost_after never runs out and the camera holds
+        // still until autotrack.max_duration.
+        var limits = new FollowLimits(TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(300));
+        var session = new FollowSession(Box(1, 0.5, 0.5, T0), T0, limits);
+        DateTimeOffset now = Unseen(session, T0, TimeSpan.FromSeconds(1.2));
+        now += Frame;
+        session.Observe(now, null, [Box(9, 0.55, 0.5, now)]);
+        Assert.Equal(9, session.Target.TrackId);
+
+        while (session.State != FollowState.Ended)
+        {
+            now += Frame;
+            session.Observe(now, Box(9, 0.55, 0.5, now), []);
+        }
+
+        Assert.Equal(FollowEnd.Timeout, session.End);
+        Assert.Equal(T0 + TimeSpan.FromSeconds(300), session.EndedAt);
+    }
+
+    [Fact]
     public void A_max_duration_of_zero_has_no_limit()
     {
         var session = new FollowSession(Box(1, 0.5, 0.5, T0), T0, new FollowLimits(TimeSpan.FromSeconds(10), TimeSpan.Zero));

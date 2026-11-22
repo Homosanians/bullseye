@@ -183,8 +183,9 @@ public sealed partial class NotificationDispatcher : BackgroundService
     public async Task HandleAsync(EventChange change, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(change);
-        if (Domain.Analysis.FoundLater.Of(change.Event.Data))
+        if (Domain.Analysis.FoundLater.Of(change.Event.Data) || Domain.Analysis.LateKept.Of(change.Event.Data))
         {
+            // Never live (found later), or reported only as its track ended (kept late): it tells no one.
             return;
         }
 

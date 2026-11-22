@@ -372,6 +372,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
             ModelVersion = report.Model.Version ?? string.Empty,
             PtzAway = report.PtzAway,
             Weak = report.Weak,
+            LateKept = report.LateKept,
         };
         foreach (Domain.Zones.ZoneVisit visit in report.Zones)
         {

@@ -1,6 +1,7 @@
 using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Filters;
+using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Store;
@@ -201,6 +202,14 @@ public sealed class EventRules : IHostedService, IDisposable
         var passed = new List<string>();
         RuleVerdict verdict = FilterRuleReader.Of(snapshot.Rules, snapshot.Filters, read, context, now, passing: passed.Add);
         string[] critical = [.. passed.Where(filter => snapshot.Rules.Any(rule => rule.FilterId == filter && rule.Acts(now) && rule.Params is UrgencyParams { Critical: true }))];
+        if (Domain.Analysis.LateKept.Of(e.Data))
+        {
+            // Reported only as its track ended: its footage is kept as any event's (a keep rule keeps it), but it takes no critical urgency (no critical
+            // lane, no "Critical:"), as it alerts no one.
+            verdict = verdict with { Urgency = NoticeLevel.Normal };
+            critical = [];
+        }
+
         return new StoredVerdict(verdict, [.. passed.Order(StringComparer.Ordinal)], [.. critical.Order(StringComparer.Ordinal)]);
     }
 }

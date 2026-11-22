@@ -7,6 +7,7 @@ using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Autotrack;
+using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Filters;
 using Bullseye.Control.Domain.Ptz;
 using Bullseye.Control.Host.Adoption;
@@ -389,6 +390,30 @@ public class AutotrackRuleStarterTests
             EnrichedEvents.PartOf(new Dictionary<string, string>(), new Dictionary<string, double>()));
 
         await rig.FiredAsync(1);
+    }
+
+    [Fact]
+    public async Task A_track_kept_late_starts_no_follow_where_the_same_live_event_does()
+    {
+        // The rule comes after the walk, so the walk itself started nothing; then its event is read as it would be marked kept late, and as it is.
+        await using Rig rig = await RigAsync(withRule: false);
+        rig.Walk(1);
+        using (HttpResponseMessage made = await rig.AddRuleAsync(rig.Filter))
+        {
+            Assert.Equal(HttpStatusCode.Created, made.StatusCode);
+        }
+
+        ObjectRow row = rig.Host.Services.GetRequiredService<ObjectStore>().ByTrack("gate", rig.TrackId(1), rig.Start)!;
+        BoxEvent live = rig.Host.Events.Find(row.EventId!)!;
+        BoxEvent late = live with { Data = new Dictionary<string, string>(live.Data) { [LateKept.Data] = LateKept.Yes } };
+
+        await rig.Starter.HandleAsync(new EventChange(late, EventPhase.Updated), CancellationToken.None);
+        await rig.Starter.SettledAsync();
+        Assert.Empty(rig.FiringsOf(1));
+
+        await rig.Starter.HandleAsync(new EventChange(live, EventPhase.Updated), CancellationToken.None);
+        await rig.FiredAsync(1);
+        Assert.Equal(AutotrackRuleOutcome.Started, rig.FiringsOf(1)[^1].Outcome);
     }
 
     [Fact]

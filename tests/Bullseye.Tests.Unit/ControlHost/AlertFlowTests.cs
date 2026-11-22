@@ -48,6 +48,61 @@ public sealed class AlertFlowTests
     }
 
     [Fact]
+    public async Task A_track_kept_only_as_it_ended_makes_its_object_and_event_and_alerts_no_one()
+    {
+        // The AI host reported it only at its end (followed by autotrack, or a person a PTZ move ended, short of the moved test): its path holds
+        // autotrack's own moves, so neither its zone nor the whole frame away from home may push for someone long gone.
+        await using AlertWalk walk = await AlertWalk.StartAsync(ptzAwayAlerts: true);
+        TrackChange late = walk.Track("ended", 1, entered: [AlertWalk.GateZone], ended: true, ptzAway: true);
+        late.LateKept = true;
+
+        await walk.WalkAsync(late);
+
+        Assert.Empty(walk.Push.Calls);
+        ObjectRow kept = walk.ObjectOf(1);
+        Assert.NotNull(kept.End);
+        BoxEvent e = walk.EventOf(1);
+        Assert.True(LateKept.Of(e.Data));
+        Assert.NotNull(e.EndUtc);
+        Assert.False(e.Data.ContainsKey(AlertData.Rule));
+        Assert.NotEqual(ObjectStore.Alert, walk.SeverityOf(1));
+
+        // Not a detection found later: the event log's found_later column and search's flag both read this mark, so search does not call it one.
+        Assert.False(FoundLater.Of(e.Data));
+
+        // The same end reported as an ordinary one pushes.
+        await walk.WalkAsync(walk.Track("ended", 2, entered: [AlertWalk.GateZone], ended: true, ptzAway: true));
+        Assert.NotEmpty(walk.Push.Calls);
+    }
+
+    [Fact]
+    public async Task A_track_kept_late_keeps_its_footage_as_the_same_live_event_and_takes_no_critical_urgency()
+    {
+        // A keep-footage rule and a critical urgency rule on a filter of people at the gate: the late-kept event keeps its footage as the live one does,
+        // and stays normal (no critical lane, no "Critical:").
+        await using AlertWalk walk = await AlertWalk.StartAsync();
+        IServiceProvider services = walk.Host.Services;
+        Bullseye.Control.Domain.Filters.Filter filter = services.GetRequiredService<FilterStore>().AddPublic("admin", "Gate people",
+            new Bullseye.Control.Domain.Filters.FilterConditions([new Bullseye.Control.Domain.Filters.LabelCondition(Pick.Only("person"), null)])).Filter!;
+        FilterRuleStore rules = services.GetRequiredService<FilterRuleStore>();
+        User admin = User.Admin("admin");
+        Assert.NotNull(rules.Add(admin, filter.Id, Bullseye.Control.Domain.Filters.FilterRuleKinds.KeepFootage, new Bullseye.Control.Domain.Filters.KeepFootageParams()).Rule);
+        Assert.NotNull(rules.Add(admin, filter.Id, Bullseye.Control.Domain.Filters.FilterRuleKinds.Urgency, new Bullseye.Control.Domain.Filters.UrgencyParams(NoticeLevel.Critical)).Rule);
+        TrackChange late = walk.Track("ended", 1, ended: true);
+        late.LateKept = true;
+        await walk.WalkAsync(late, walk.Track("confirmed", 2));
+
+        EventRules verdicts = services.GetRequiredService<EventRules>();
+        StoredVerdict kept = verdicts.NoteFull(walk.EventOf(1));
+        StoredVerdict live = verdicts.NoteFull(walk.EventOf(2));
+
+        Assert.Equal((NoticeLevel.Critical, true), (live.Verdict.Urgency, live.Verdict.KeepsFootage));
+        Assert.Equal((NoticeLevel.Normal, true), (kept.Verdict.Urgency, kept.Verdict.KeepsFootage));
+        Assert.Empty(kept.Critical);
+        Assert.Contains(filter.Id, kept.Filters);
+    }
+
+    [Fact]
     public async Task A_user_who_switched_the_detectors_person_row_off_gets_no_push_and_the_others_still_do()
     {
         await using AlertWalk walk = await AlertWalk.StartAsync();

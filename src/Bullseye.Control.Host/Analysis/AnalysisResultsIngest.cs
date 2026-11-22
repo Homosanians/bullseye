@@ -371,6 +371,9 @@ public sealed class AnalysisResultsIngest : IDisposable
     private static bool IsStartId(string startId) =>
         startId.Length == GlobalIds.Length && startId.All(c => c is (>= '0' and <= '9') or (>= 'a' and <= 'f'));
 
+    /// <summary>A track the AI host reported only as it ended, short of the moved test (<c>late_kept</c>): kept, alerting no one.</summary>
+    private static bool KeptLate(TrackChange change) => change.LateKept && change.Phase == "ended";
+
     private void ApplyMotion(MotionChange change)
     {
         string camera = change.CameraId;
@@ -518,6 +521,18 @@ public sealed class AnalysisResultsIngest : IDisposable
             data[WeakDetections.Data] = WeakDetections.Yes;
         }
 
+        bool late = KeptLate(change);
+        if (late)
+        {
+            // Reported only as it ended (a track autotrack followed, or a person a PTZ move ended, short of the moved test): kept, and its footage as any
+            // event's, but its path was never read live and autotrack's own moves are in it: it tells no one and starts no autotrack (LateKept).
+            data[LateKept.Data] = LateKept.Yes;
+            if (JoinFoundLater(change, start, EndOf(change, start)))
+            {
+                return;
+            }
+        }
+
         BoxEvent e = _events.Ensure(AnalysisSources.ServerAnalytics, change.Label, camera, change.TrackId, EventSeverity.Info, $"Detector: {CameraEventKinds.PlainWords(change.Label)}", start, data);
         DateTimeOffset? end = ended ? EndOf(change, start) : null;
         var row = new ObjectRow(id, camera, AnalysisSources.ServerAnalytics, change.Label, change.SubLabel.Length > 0 ? change.SubLabel : null,
@@ -532,7 +547,11 @@ public sealed class AnalysisResultsIngest : IDisposable
             // Before the end: the alert is an update of the open event. The track is seen for the first time, confirmed: the rules without
             // zones match at the first step it moves, which is this one when its path cannot tell.
             bool seenMoving = Follow(stored, change, made: true);
-            Alert(stored, change, firstSeen: seenMoving);
+            if (!late)
+            {
+                Alert(stored, change, firstSeen: seenMoving);
+            }
+
             KeepAwake(stored, change);
             WriteFacts(stored, change, seenMoving, end);
             Tracks?.Stored(stored, change.Phase);
@@ -548,6 +567,31 @@ public sealed class AnalysisResultsIngest : IDisposable
                 _objects.LinkSameMoment(stored);
             }
         }
+    }
+
+    /// <summary>
+    /// A late-kept track that a second look at skipped frames found already (<c>detection.recheck_skipped</c>: the same object as <see cref="FoundLater.SameObject"/>
+    /// tells, as the sweep's own dedupe does the other way round) joins that detection rather than making a second event of one person: its event is found
+    /// later no more but kept late, so its footage is kept as any event's and it still tells no one, and it lasts to the track's end. True when it joined one.
+    /// </summary>
+    private bool JoinFoundLater(TrackChange change, DateTimeOffset start, DateTimeOffset end)
+    {
+        byte[] path = change.BoxPath.ToByteArray();
+        foreach (ObjectRow other in _objects.DetectorAround(change.CameraId, start - FoundLater.SameMoment, end + FoundLater.SameMoment, Tier2.RecheckResults.MostTracks))
+        {
+            if (other.EventId is not { } eventId || !FoundLater.SameClass(other.Label, change.Label) || !FoundLater.SameObject(path, start, other.BoxPath, other.Start)
+                || _events.FindRecorded(eventId) is not { } held || !FoundLater.Of(held.Data))
+            {
+                continue;
+            }
+
+            var data = new Dictionary<string, string>(held.Data, StringComparer.Ordinal) { [LateKept.Data] = LateKept.Yes };
+            data.Remove(FoundLater.Data);
+            _events.Revise(held, held with { Data = data, EndUtc = held.EndUtc is { } heldEnd && heldEnd > end ? heldEnd : end });
+            return true;
+        }
+
+        return false;
     }
 
     /// <summary>Changes the object of a known track; nothing is written when the change tells nothing new.</summary>
