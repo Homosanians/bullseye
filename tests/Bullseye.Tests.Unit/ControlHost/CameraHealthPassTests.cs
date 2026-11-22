@@ -16,7 +16,7 @@ namespace Bullseye.Tests.Unit.ControlHost;
 /// </summary>
 public sealed class CameraHealthPassTests : IDisposable
 {
-    private static readonly TimeSpan Step = TimeSpan.FromSeconds(5);
+    internal static readonly TimeSpan Step = TimeSpan.FromSeconds(5);
     private readonly Rig _rig = new();
 
     public void Dispose() => _rig.Dispose();
@@ -408,7 +408,7 @@ public sealed class CameraHealthPassTests : IDisposable
     private static StreamRole Sub => StreamRole.Sub;
 
     /// <summary>The event log, the tracker and the pass, and the media core's status as the test writes it.</summary>
-    private sealed class Rig : IDisposable
+    internal sealed class Rig : IDisposable
     {
         private readonly LogsHarness _logs = new();
         private readonly Dictionary<(string Camera, StreamRole Role), (long Frames, long Reconnects)> _counters = [];
@@ -434,6 +434,9 @@ public sealed class CameraHealthPassTests : IDisposable
         public CameraHealthPass Pass { get; private set; }
 
         public List<CameraRecord> Cameras { get; } = [];
+
+        /// <summary>Cameras whose streams get no frames, whatever a pass is told to receive.</summary>
+        public HashSet<string> Dead { get; } = new(StringComparer.Ordinal);
 
         public void Camera(string id, bool withSub = false, bool inStatus = true)
         {
@@ -486,7 +489,7 @@ public sealed class CameraHealthPassTests : IDisposable
                 {
                     (long frames, long reconnects) = _counters[key];
                     _counters[key] = (
-                        receiving?.Contains(key.Role) == true ? frames + 125 : frames,
+                        receiving?.Contains(key.Role) == true && !Dead.Contains(key.Camera) ? frames + 125 : frames,
                         reconnecting == key.Role ? reconnects + 1 : reconnects);
                 }
 
@@ -522,7 +525,7 @@ public sealed class CameraHealthPassTests : IDisposable
     }
 
     /// <summary>Keeps every change published, in order, on the publisher's thread.</summary>
-    private sealed class RecordingBus : IEventBus
+    internal sealed class RecordingBus : IEventBus
     {
         private readonly Lock _gate = new();
         private readonly List<EventChange> _changes = [];

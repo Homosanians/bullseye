@@ -25,6 +25,8 @@ namespace Bullseye.Control.Host.Health;
 /// <item><b>One problem a camera:</b> a wider verdict replaces the open problem only after it held for <c>health.group_window</c> on every
 /// pass; a narrower one waits until the open problem ends.</item>
 /// <item><b>Told:</b> once open for <c>health.group_window</c> with no group, <see cref="HealthData.Told"/> is marked, which publishes an update.
+/// Cameras that go offline together are one group (<see cref="CameraGroups"/>): their own problems are held while a group can still form and
+/// while it is open, and one still down as it ends is told then.
 /// An offline event opened before these rules is adopted without a word and never told again.</item>
 /// </list>
 /// What is held in memory (when a problem opened, when it cleared on the monotonic clock, a pending escalation) starts again after a restart
@@ -69,10 +71,11 @@ public sealed class CameraHealthPass
         _events = events;
         _time = time;
         _logger = loggers.CreateLogger(ControlLog.HostCategory);
+        Groups = new CameraGroups(events, time);
     }
 
-    /// <summary>Called with the camera and the monotonic time its streams went silent when a camera goes offline: what grouping reads.</summary>
-    internal Action<string, long>? WentDown { get; set; }
+    /// <summary>The cameras that go down together: told down only through them, as one problem.</summary>
+    internal CameraGroups Groups { get; }
 
     /// <summary>One pass over every camera, with the status the media core gave.</summary>
     public void Run(DateTimeOffset now, Wire.StatusReply status, IReadOnlyList<CameraRecord> cameras, StoredSettings stored)
@@ -86,15 +89,27 @@ public sealed class CameraHealthPass
             _stamp = stamp;
             TimeSpan sinceLast = _lastRun is { } last ? Min(_time.GetElapsedTime(last, stamp), LongestPass) : TimeSpan.Zero;
             _lastRun = stamp;
+            long? lifetime = _facts.StartedUnixMs;
             _facts.Observe(status);
+            if (lifetime is not null && lifetime != _facts.StartedUnixMs)
+            {
+                // A new lifetime of the media core while the link stayed: as much a restart as one after an outage.
+                Groups.Restart();
+            }
+
+            int expected = 0;
             foreach (CameraRecord camera in cameras)
             {
-                Judge(camera, stored.Resolve(camera.Id).Settings, now, stamp, sinceLast);
+                EffectiveSettings settings = stored.Resolve(camera.Id).Settings;
+                expected += HealthRoles.Of(settings, _facts.HasSub(camera.Id)).Count > 0 ? 1 : 0;
+                Judge(camera, settings, now, stamp, sinceLast);
             }
+
+            Groups.Pass(now, expected, stored.ResolveGlobal().Settings);
         }
     }
 
-    /// <summary>The media core was away and is back: every stream starts a fresh delay, and no escalation is pending.</summary>
+    /// <summary>The media core was away and is back: every stream starts a fresh delay, no escalation is pending, and no group opens for a while.</summary>
     public void Restart()
     {
         lock (_gate)
@@ -102,6 +117,7 @@ public sealed class CameraHealthPass
             _facts.Restart();
             _pending.Clear();
             _lastRun = null;
+            Groups.Restart();
         }
     }
 
@@ -242,6 +258,11 @@ public sealed class CameraHealthPass
                     [HealthData.Count] = (CountOf(current.Event) + 1).ToString(CultureInfo.InvariantCulture),
                 });
                 _clearedAt.Remove(current.Event.Id);
+                if (current.Event.Kind == SystemEventKinds.CameraOffline)
+                {
+                    // Offline again is a camera going down again: a second blip of the network may be a group of its own.
+                    ReportDown(camera.Id, seen, stamp);
+                }
             }
 
             Holds(current.Key, OpenOf(camera.Id).First(item => item.Event.Id == current.Event.Id).Event, streams, settings, stamp, sinceLast);
@@ -353,7 +374,9 @@ public sealed class CameraHealthPass
             }
         }
 
-        if (e.Data.ContainsKey(HealthData.Told) || e.Data.ContainsKey(HealthData.Group))
+        // Told already, or while a group could still form around the camera, or while the group it folded into is open: not now.
+        string group = e.Data.GetValueOrDefault(HealthData.Group) ?? string.Empty;
+        if (e.Data.ContainsKey(HealthData.Told) || (e.CameraId is { } camera && Groups.MayGroup(camera, group.Length > 0)) || (group.Length > 0 && Groups.IsOpen(group)))
         {
             return;
         }
@@ -362,7 +385,24 @@ public sealed class CameraHealthPass
         long opened = _openedAt.TryGetValue(e.Id, out long at) ? at : _openedAt[e.Id] = stamp;
         if (_time.GetElapsedTime(opened, stamp) >= settings.GroupWindow)
         {
-            _events.Mark(EventSources.System, e.Kind, e.CameraId, key, new Dictionary<string, string>(StringComparer.Ordinal) { [HealthData.Told] = HealthData.Yes });
+            // A member of a group that ended, down again (or still down when this process started): told on its own.
+            _events.Mark(EventSources.System, e.Kind, e.CameraId, key, new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                [HealthData.Told] = group.Length > 0 ? HealthData.AfterGroup : HealthData.Yes,
+            });
+        }
+    }
+
+    /// <summary>
+    /// Tells the groups the camera went offline, as of the last frame of its streams, when one of them had a frame since the media core's
+    /// last start: a stream that has only started its delay again (a deploy) never makes a group.
+    /// </summary>
+    private void ReportDown(string cameraId, IReadOnlyList<Seen> seen, long stamp)
+    {
+        var received = seen.Where(item => item.Facts.ReceivedThisLifetime).ToList();
+        if (received.Count > 0)
+        {
+            Groups.WentDown(cameraId, stamp - (long)(received.Min(item => item.Facts.SinceLastFrame).TotalSeconds * _time.TimestampFrequency));
         }
     }
 
@@ -465,7 +505,7 @@ public sealed class CameraHealthPass
         ControlLog.HealthProblemStarted(_logger, camera.Id, verdict.Kind);
         if (verdict.Kind == SystemEventKinds.CameraOffline)
         {
-            WentDown?.Invoke(camera.Id, stamp - (long)(silent.TotalSeconds * _time.TimestampFrequency));
+            ReportDown(camera.Id, facts, stamp);
         }
 
         // A wider problem in place of one already told is told at once, with no second wait.

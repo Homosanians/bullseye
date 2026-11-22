@@ -27,6 +27,18 @@ public sealed class StreamFactsTracker(TimeProvider time)
     private readonly HashSet<string> _withSub = new(StringComparer.Ordinal);
     private long? _started;
 
+    /// <summary>The media core's start (<c>started_unix_ms</c>) as the last status gave it; null before the first.</summary>
+    public long? StartedUnixMs
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _started;
+            }
+        }
+    }
+
     /// <summary>Reads one status of the media core.</summary>
     public void Observe(Wire.StatusReply status)
     {
