@@ -51,6 +51,13 @@ import { DETECTION } from '../../modules/detection/detection';
 import { moduleTaskKey, moduleTaskWords } from '../../modules/modelTasks';
 import { useModuleWords } from '../../modules/moduleWords';
 import { MODEL_PATH } from './DetectionSettings';
+import { reindexModules } from './Reindex';
+import {
+  activeReindex,
+  reindexPercent,
+  staleHours,
+  useReindexState,
+} from '../../modules/reindexProgress';
 import { caption, choiceText, current } from './fields';
 import type { SettingsScope } from './useSettingsScope';
 import styles from './modelLibrary.module.css';
@@ -1426,16 +1433,49 @@ export function ModelLibrarySection({
   detector?: boolean;
 }) {
   const { t } = useTranslation('core');
+  const api = useApi();
   const { library, failure, refresh } = useModelLibrary();
   const switchFailures = useSaveFailures();
+  const reindex = useReindexState({ stale: true });
+  // The reindex a switch queues after its save, while the box answers: the dialog stays, its button busy.
+  const [reindexing, setReindexing] = useState(false);
+  // A group's Retry of a reindex not started, while the box answers.
+  const [retrying, setRetrying] = useState<string | null>(null);
+  const reindexFailures = useSaveFailures();
+  // Said once to a screen reader: a reindex started, ended, or (on its button) was refused; never its percent.
+  const [said, setSaid] = useState('');
+  const goingModules = [
+    ...new Set(
+      reindex.runs
+        .filter((run) => run.state === 'queued' || run.state === 'running')
+        .map((run) => run.module),
+    ),
+  ]
+    .sort()
+    .join(',');
+  const [wasGoing, setWasGoing] = useState(goingModules);
+  if (wasGoing !== goingModules) {
+    const before = wasGoing === '' ? [] : wasGoing.split(',');
+    const now = goingModules === '' ? [] : goingModules.split(',');
+    setWasGoing(goingModules);
+    if (now.some((module) => !before.includes(module))) setSaid(t('modelLibrary.reindexStarted'));
+    else if (before.some((module) => !now.includes(module))) setSaid(t('modelLibrary.reindexDone'));
+  }
   // The setting being saved after its confirmation: the dialog stays open, its button busy, until the box answers.
   const [switching, setSwitching] = useState<string | null>(null);
   const [seenPending, setSeenPending] = useState(false);
-  const [answer, setAnswer] = useState<{ saved: boolean; reason: string; path: string } | null>(
-    null,
-  );
+  const [answer, setAnswer] = useState<{
+    saved: boolean;
+    reason: string;
+    path: string;
+    /** The module whose kept footage is reindexed once the switch is saved; null for none. */
+    reindex: string | null;
+  } | null>(null);
   const modules = useModules();
   const on = modulesOn(modules);
+  // A module's set switch reindexes its kept footage: where the module's footage can be analysed again.
+  const reindexes = (module: string | null) =>
+    module !== null && reindexModules(modules).some((one) => one.id === module);
   const [asking, setAsking] = useState<Choosing | null>(null);
   const [adding, setAdding] = useState<ModelCard | 'new' | null>(null);
   // Confirmed: the choice is written as soon as its edit is in the layer.
@@ -1452,32 +1492,70 @@ export function ModelLibrarySection({
     setSeenPending(false);
     setSwitching(null);
     const saved = scope.draft[switching] === undefined;
-    if (saved) setAsking(null);
+    const then = asking !== null && reindexes(asking.module) ? asking.module : null;
+    if (saved && then === null) setAsking(null);
+    // The dialog stays busy from the save to the reindex's answer.
+    if (saved && then !== null) setReindexing(true);
     const notice = scope.notice?.kind === 'failure' ? scope.notice.text : null;
     setAnswer({
       saved,
       path: switching,
       reason: scope.errors[switching] ?? notice ?? t('modelLibrary.reasonNotRun'),
+      reindex: then,
     });
   }
   useEffect(() => {
     if (answer === null) return;
+    const label =
+      answer.path === MODEL_PATH
+        ? t('modelLibrary.switchConfirm')
+        : answer.reindex !== null
+          ? t('modelLibrary.switchAndReindex')
+          : t('modelLibrary.chooseConfirm');
     if (answer.saved) {
       switchFailures.succeed('switch');
       refresh();
+      if (answer.reindex !== null) reindexAfterSwitch(answer.reindex, label);
     } else {
-      switchFailures.fail(
-        'switch',
-        answer.path === MODEL_PATH
-          ? t('modelLibrary.switchConfirm')
-          : t('modelLibrary.chooseConfirm'),
-        answer.reason,
-      );
+      switchFailures.fail('switch', label, answer.reason);
       scope.discard([answer.path]);
     }
     // Once per answer.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [answer]);
+  /**
+   * Then each camera over its own stale hours, through the re-index's own queue and pace. A refusal
+   * stays on the dialog's button; the choice is saved, so its retry asks for the reindex alone.
+   */
+  function reindexAfterSwitch(module: string, label: string) {
+    api.startStaleReindex(module).then(
+      () => {
+        setReindexing(false);
+        setAsking(null);
+        reindex.refresh();
+      },
+      (error: unknown) => {
+        setReindexing(false);
+        switchFailures.fail('switch', label, modelReason(t, error));
+        reindex.refresh();
+      },
+    );
+  }
+  /** A group's Retry: the reindex of a module whose older hours were not started. */
+  function retryReindex(module: string) {
+    setRetrying(module);
+    reindexFailures.succeed(module);
+    api.startStaleReindex(module).then(
+      () => {
+        setRetrying(null);
+        reindex.refresh();
+      },
+      (error: unknown) => {
+        setRetrying(null);
+        reindexFailures.fail(module, t('modelLibrary.retry'), modelReason(t, error));
+      },
+    );
+  }
   const inForce = choiceText(current(scope, MODEL_PATH));
   // What the cards say is in use is what is saved: a choice not yet written is not.
   const models = library?.models ?? [];
@@ -1652,12 +1730,56 @@ export function ModelLibrarySection({
               )}
             </div>
           )}
-          {byModule.map(({ module, models: own }) => (
-            <div key={module.id} className={styles.group}>
-              <SettingSubheading>{module.name}</SettingSubheading>
-              {list(module.name, own)}
-            </div>
-          ))}
+          {byModule.map(({ module, models: listed }) => {
+            const runs = activeReindex(reindex.runs, module.id);
+            // Stale hours with no run for them, on a module whose set is chosen here: a reindex not started.
+            const notStarted =
+              runs.length === 0 &&
+              listed.some((model) => model.set !== null) &&
+              reindexes(module.id) &&
+              staleHours(reindex.stale, module.id) > 0;
+            return (
+              <div key={module.id} className={styles.group}>
+                <SettingSubheading>{module.name}</SettingSubheading>
+                {runs.length > 0 && (
+                  // Until its older footage is read again with the set in use: what is not found yet, and how far it has gone.
+                  <Callout tone="info">
+                    {t('modelLibrary.reindexing', {
+                      words:
+                        own(module.id, 'models.reindexing') ?? t('modelLibrary.reindexingWords'),
+                      percent: reindexPercent(runs),
+                    })}
+                  </Callout>
+                )}
+                {notStarted && (
+                  <Callout
+                    tone="warning"
+                    action={
+                      <Button
+                        type="button"
+                        variant="link"
+                        busy={retrying === module.id}
+                        saveFailure={reindexFailures.of(module.id)}
+                        onClick={() => {
+                          retryReindex(module.id);
+                        }}
+                      >
+                        {t('modelLibrary.retry')}
+                      </Button>
+                    }
+                  >
+                    {t('modelLibrary.reindexNotStarted', {
+                      count: staleHours(reindex.stale, module.id),
+                    })}
+                  </Callout>
+                )}
+                {list(module.name, listed)}
+              </div>
+            );
+          })}
+          <span className="sr-only" role="status">
+            {said}
+          </span>
         </div>
       </RowActions>
       {actions.announcer}
@@ -1674,16 +1796,31 @@ export function ModelLibrarySection({
           confirmLabel={
             target.path === MODEL_PATH
               ? t('modelLibrary.switchConfirm')
-              : t('modelLibrary.chooseConfirm')
+              : reindexes(target.module)
+                ? t('modelLibrary.switchAndReindex')
+                : t('modelLibrary.chooseConfirm')
           }
-          busy={switching !== null}
+          busy={switching !== null || reindexing}
           saveFailure={switchFailures.of('switch')}
           onCancel={() => {
-            if (switching !== null) return;
+            // Always: a save or a reindex in flight still lands, and a reindex not started is offered again in its group.
             if (asking === null) scope.discard([MODEL_PATH]);
             setAsking(null);
+            setReindexing(false);
           }}
           onConfirm={() => {
+            // The choice saved already (its reindex was refused): the retry asks for the reindex alone.
+            if (
+              asking !== null &&
+              asking.module !== null &&
+              reindexes(asking.module) &&
+              choiceText(scope.stored(asking.path)?.value ?? null) === asking.value
+            ) {
+              switchFailures.succeed('switch');
+              setReindexing(true);
+              reindexAfterSwitch(asking.module, t('modelLibrary.switchAndReindex'));
+              return;
+            }
             if (asking !== null) {
               scope.setDraft(asking.path, { wire: asking.value, complete: true });
             }
@@ -1699,6 +1836,7 @@ export function ModelLibrarySection({
         </ConfirmDialog>
       )}
       {switchFailures.announcer}
+      {reindexFailures.announcer}
       {adding !== null && library !== null && (
         <CustomModelDialog
           families={library.customFamilies}

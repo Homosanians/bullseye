@@ -41,6 +41,12 @@ public sealed record ReindexRun(
 /// </summary>
 public sealed record SceneVersionHour(string Camera, DateTimeOffset Hour, string Model, string ModelVersion, DateTimeOffset Made);
 
+/// <summary>
+/// A scene a re-index cannot walk into again (an event's, motion's or picture change's, 1g D18): its camera, its moment and its vector's
+/// model and version. A re-index reads its moment again and gives the same scene the new vector (<see cref="ReindexJobs.Rescenes"/>).
+/// </summary>
+public sealed record SceneVersionMoment(string Camera, DateTimeOffset At, string Model, string ModelVersion);
+
 /// <summary>One camera's hours holding a read of an older model than the module's newest: how many hours, and how many tracks in them.</summary>
 public sealed record ReindexStaleCamera(string Camera, int Hours, int Objects);
 
@@ -97,6 +103,9 @@ public sealed class ReindexJobs
     private readonly IReadOnlyList<ModuleManifest> _modules;
     private readonly TimeProvider _time;
     private readonly Lock _gate = new();
+
+    /// <summary>One stale reindex asked at a time: two at once would both find no run and start one each.</summary>
+    private readonly Lock _staleGate = new();
     private readonly Dictionary<string, (string Token, DateTimeOffset Issued)> _issued = new(StringComparer.Ordinal);
 
     /// <param name="modules">The modules: those whose manifests declare tier-2 work can be re-indexed.</param>
@@ -133,6 +142,21 @@ public sealed class ReindexJobs
     /// store's): <see cref="Stale"/> counts the hours holding scenes of an older model. Without it, none.
     /// </summary>
     public Func<string, IReadOnlyList<SceneVersionHour>>? SceneVersions { get; init; }
+
+    /// <summary>
+    /// The model and version a module uses now, by module id: for a module with a model choice, the set its setting chooses, by its vectors'
+    /// model name (the set's name) and version (<see cref="Library.ModelUsage.ChosenSet"/>). <see cref="Stale"/> counts the hours holding
+    /// anything else, so right after a switch every hour read by the set left counts. Null for a module with no choice in use: its newest
+    /// read stands in. Without it, the newest read.
+    /// </summary>
+    public Func<string, (string Model, string Version)?>? Chosen { get; init; }
+
+    /// <summary>
+    /// A module's scenes that its walk does not make again (events', motion's, picture changes'), by module id, camera (null for every
+    /// camera) and range: a run reads each one's moment again when its vector is of another model than the one the module uses now, and
+    /// the answer gives that scene the new vector, so <see cref="Stale"/> reaches 0 once the run is done. Without it, they stay as they are.
+    /// </summary>
+    public Func<string, string?, DateTimeOffset, DateTimeOffset, IReadOnlyList<SceneVersionMoment>>? Rescenes { get; init; }
 
     /// <summary>The name of whoever asked for a run, as it is shown: the user's name, their id when it is gone, or the system.</summary>
     public string RequesterName(ReindexRun run)
@@ -173,6 +197,17 @@ public sealed class ReindexJobs
         SceneMoment[] scenes = ModuleOf(module)!.Scenes is not null && Walk is { } walk
             ? [.. walk(module, cameraId, from, to).Where(scene => ModuleOn?.Invoke(scene.Camera, module) ?? true)]
             : [];
+        if (ModuleOf(module)!.Scenes is not null && Rescenes is { } rescenes)
+        {
+            // The scenes no walk makes again, of another model than the one used now: their own moments, once each.
+            (string? model, string? modelVersion) = Chosen?.Invoke(module) is { } chosen ? chosen : NewestScene(SceneVersions?.Invoke(module) ?? []);
+            var taken = scenes.Select(scene => (scene.Camera, scene.At)).ToHashSet();
+            scenes = [.. scenes, .. rescenes(module, cameraId, from, to)
+                .Where(scene => (scene.Model != model || scene.ModelVersion != modelVersion) && (ModuleOn?.Invoke(scene.Camera, module) ?? true)
+                    && taken.Add((scene.Camera, scene.At)))
+                .Select(scene => new SceneMoment(scene.Camera, scene.At))];
+        }
+
         jobs.AddRange(scenes.Select(scene => new Tier2NewJob(null, scene.Camera, module, Tier2Classes.Reindex, scene.At, scene.At.AddMilliseconds(1), [scene.At], id)));
         string? version = Newest(module, kind).Version ?? NewestScene(SceneVersions?.Invoke(module) ?? []).Version;
         var run = new ReindexRun(id, cameraId ?? ReadGrant.AnyCamera, module, from, to, version ?? string.Empty, jobs.Count == 0 ? Done : Queued, jobs.Count, 0, 0, 0, 0,
@@ -301,62 +336,109 @@ public sealed class ReindexJobs
     }
 
     /// <summary>
-    /// Per module with tier-2 work, the hours holding reads of a model other than its newest, and the hours holding scenes whose vector
-    /// is of another model than its newest scene's (D15, 1g D18: a model change does not re-index by itself; the Intelligence page shows
-    /// this count). The model named is its reads' newest, its scenes' when it has no reads.
+    /// Per module with tier-2 work, the hours holding reads of a model other than the one it uses now, and the hours holding scenes whose
+    /// vector is of another (D15, 1g D18: a model change does not re-index by itself; the Intelligence page shows this count). The model it
+    /// uses now is the set its model choice names (<see cref="Chosen"/>); without one, its reads' newest, its scenes' when it has no reads.
     /// </summary>
-    public IReadOnlyList<ReindexStaleModel> Stale()
-    {
-        var models = new List<ReindexStaleModel>(_modules.Count);
-        foreach (ModuleManifest module in _modules)
+    public IReadOnlyList<ReindexStaleModel> Stale() =>
+        [.. _modules.Select(module =>
         {
-            string kind = KindOf?.Invoke(module.Id) ?? module.Tier2!.Kind;
-            (string? model, string? version) = Newest(module.Id, kind);
-            IReadOnlyList<SceneVersionHour> sceneHours = module.Scenes is not null ? SceneVersions?.Invoke(module.Id) ?? [] : [];
-            (string? sceneModel, string? sceneVersion) = NewestScene(sceneHours);
-            if ((model ?? sceneModel) is null)
-            {
-                models.Add(new ReindexStaleModel(module.Id, null, null, 0, []));
-                continue;
-            }
-
-            var hours = new SortedDictionary<string, (HashSet<long> Hours, int Objects)>(StringComparer.Ordinal);
-            (HashSet<long> Hours, int Objects) Of(string camera) =>
-                hours.TryGetValue(camera, out var held) ? held : hours[camera] = ([], 0);
-            if (model is not null && version is not null)
-            {
-                using SqliteConnection connection = _logs.Connect();
-                using SqliteCommand command = connection.CreateCommand();
-                command.CommandText = """
-                    SELECT o.camera_id, o.start_ms / 3600000, count(DISTINCT o.id)
-                    FROM enrichments e JOIN objects o ON o.id = e.object_id
-                    WHERE e.module = $module AND e.kind = $kind AND e.source = $source AND (e.model <> $model OR e.model_version <> $version)
-                    GROUP BY o.camera_id, o.start_ms / 3600000;
-                    """;
-                command.Parameters.AddWithValue("$module", module.Id);
-                command.Parameters.AddWithValue("$kind", kind);
-                command.Parameters.AddWithValue("$model", model);
-                command.Parameters.AddWithValue("$version", version);
-                command.Parameters.AddWithValue("$source", Tier2Tracks.Source);
-                using SqliteDataReader reader = command.ExecuteReader();
-                while (reader.Read())
-                {
-                    (HashSet<long> held, int objects) = Of(reader.GetString(0));
-                    held.Add(reader.GetInt64(1));
-                    hours[reader.GetString(0)] = (held, objects + reader.GetInt32(2));
-                }
-            }
-
-            foreach (SceneVersionHour scene in sceneHours.Where(scene => scene.Model != sceneModel || scene.ModelVersion != sceneVersion))
-            {
-                Of(scene.Camera).Hours.Add(scene.Hour.ToUnixTimeMilliseconds() / 3_600_000);
-            }
-
+            (string? model, string? version, SortedDictionary<string, (HashSet<long> Hours, int Objects)> hours) = StaleOf(module);
             List<ReindexStaleCamera> cameras = [.. hours.Select(each => new ReindexStaleCamera(each.Key, each.Value.Hours.Count, each.Value.Objects))];
-            models.Add(new ReindexStaleModel(module.Id, model ?? sceneModel, model is not null ? version : sceneVersion, cameras.Sum(camera => camera.Hours), cameras));
+            return new ReindexStaleModel(module.Id, model, version, cameras.Sum(camera => camera.Hours), cameras);
+        })];
+
+    /// <summary>
+    /// Starts a run per camera over that camera's own stale hours (<see cref="Stale"/>), from its oldest to the end of its newest: what a
+    /// switch of a module's set asks for, so the count reaches 0 once they are done, whatever each camera keeps (a
+    /// camera's kept days already decide which hours hold anything). Cameras with the module off, and modules with nothing stale, get none.
+    /// </summary>
+    /// <exception cref="ArgumentException">The module cannot be re-indexed.</exception>
+    /// <remarks>
+    /// Idempotent: a camera whose stale span a run of the module still queued or running already covers gets that run back, not a second
+    /// one (a second press, or two admins at once).
+    /// </remarks>
+    public IReadOnlyList<ReindexRun> StartStale(string module, GrantRequester requester)
+    {
+        ArgumentNullException.ThrowIfNull(requester);
+        ModuleManifest manifest = ModuleOf(module) ?? throw new ArgumentException("The module does no tier-2 work.", nameof(module));
+        lock (_staleGate)
+        {
+            DateTimeOffset now = _time.GetUtcNow();
+            ReindexRun[] going = [.. List().Where(run => run.Module == module && run.State is Queued or Running)];
+            var runs = new List<ReindexRun>();
+            foreach ((string camera, (HashSet<long> hours, _)) in StaleOf(manifest).Cameras)
+            {
+                if (hours.Count == 0 || ModuleOn?.Invoke(camera, module) == false)
+                {
+                    continue;
+                }
+
+                DateTimeOffset from = DateTimeOffset.FromUnixTimeMilliseconds(hours.Min() * 3_600_000);
+                DateTimeOffset end = DateTimeOffset.FromUnixTimeMilliseconds((hours.Max() + 1) * 3_600_000);
+                DateTimeOffset to = end < now ? end : now;
+                runs.Add(going.FirstOrDefault(run => run.CameraId == camera && run.From <= from && run.To >= to)
+                    ?? Start(camera, module, from, to, requester));
+            }
+
+            return runs;
+        }
+    }
+
+    /// <summary>Whether a run of the module is queued or running: its older hours are being read again.</summary>
+    public bool Going(string module) => List().Any(run => run.Module == module && run.State is Queued or Running);
+
+    /// <summary>A module's stale hours by camera, and the model and version they are counted against (see <see cref="Stale"/>).</summary>
+    private (string? Model, string? Version, SortedDictionary<string, (HashSet<long> Hours, int Objects)> Cameras) StaleOf(ModuleManifest module)
+    {
+        string kind = KindOf?.Invoke(module.Id) ?? module.Tier2!.Kind;
+        IReadOnlyList<SceneVersionHour> sceneHours = module.Scenes is not null ? SceneVersions?.Invoke(module.Id) ?? [] : [];
+        (string? model, string? version) = Newest(module.Id, kind);
+        (string? sceneModel, string? sceneVersion) = NewestScene(sceneHours);
+        if (Chosen?.Invoke(module.Id) is { } chosen)
+        {
+            (model, version) = chosen;
+            (sceneModel, sceneVersion) = chosen;
         }
 
-        return models;
+        var hours = new SortedDictionary<string, (HashSet<long> Hours, int Objects)>(StringComparer.Ordinal);
+        if ((model ?? sceneModel) is null)
+        {
+            return (null, null, hours);
+        }
+
+        (HashSet<long> Hours, int Objects) Of(string camera) =>
+            hours.TryGetValue(camera, out var held) ? held : hours[camera] = ([], 0);
+        if (model is not null && version is not null)
+        {
+            using SqliteConnection connection = _logs.Connect();
+            using SqliteCommand command = connection.CreateCommand();
+            command.CommandText = """
+                SELECT o.camera_id, o.start_ms / 3600000, count(DISTINCT o.id)
+                FROM enrichments e JOIN objects o ON o.id = e.object_id
+                WHERE e.module = $module AND e.kind = $kind AND e.source = $source AND (e.model <> $model OR e.model_version <> $version)
+                GROUP BY o.camera_id, o.start_ms / 3600000;
+                """;
+            command.Parameters.AddWithValue("$module", module.Id);
+            command.Parameters.AddWithValue("$kind", kind);
+            command.Parameters.AddWithValue("$model", model);
+            command.Parameters.AddWithValue("$version", version);
+            command.Parameters.AddWithValue("$source", Tier2Tracks.Source);
+            using SqliteDataReader reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                (HashSet<long> held, int objects) = Of(reader.GetString(0));
+                held.Add(reader.GetInt64(1));
+                hours[reader.GetString(0)] = (held, objects + reader.GetInt32(2));
+            }
+        }
+
+        foreach (SceneVersionHour scene in sceneHours.Where(scene => scene.Model != sceneModel || scene.ModelVersion != sceneVersion))
+        {
+            Of(scene.Camera).Hours.Add(scene.Hour.ToUnixTimeMilliseconds() / 3_600_000);
+        }
+
+        return (model ?? sceneModel, model is not null ? version : sceneVersion, hours);
     }
 
     /// <summary>The model and version of the newest scene vector made; none without scenes.</summary>

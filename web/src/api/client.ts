@@ -812,6 +812,8 @@ export interface ApiClient {
   listReindex(): Promise<ReindexJob[]>;
   cancelReindex(jobId: string): Promise<ReindexJob>;
   getReindexStale(): Promise<ReindexStale[]>;
+  /** A run per camera over that camera's stale hours of the module: what a set switch asks for. */
+  startStaleReindex(module: string): Promise<ReindexJob[]>;
 
   // ---------- Phase 1h: face recognition ----------
 
@@ -1108,6 +1110,7 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'GET reindex': isReindexJobsResponse,
   'POST reindex/{id}/cancel': isReindexJob,
   'GET reindex/stale': isReindexStaleResponse,
+  'POST reindex/stale': isReindexJobsResponse,
   'GET faces/sightings': isFaceSightingsPage,
   'GET faces/lists': isFaceListsResponse,
   'POST faces/lists': isFaceList,
@@ -2155,6 +2158,9 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     async getReindexStale() {
       return (await call('GET reindex/stale', null, undefined)).items;
+    },
+    async startStaleReindex(module) {
+      return (await call('POST reindex/stale', null, { module })).items;
     },
     listFaceSightings(query = {}) {
       return call('GET faces/sightings', null, undefined, queryOf(query));

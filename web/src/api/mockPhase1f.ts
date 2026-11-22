@@ -805,6 +805,37 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
       return ok(202, job);
     },
 
+    'POST reindex/stale': (request) => {
+      if (!env.isAdmin()) return forbidden();
+      if (!modules().some((module) => module.id === request.module)) {
+        return notFound('The module was not found');
+      }
+      // Each camera over its own stale hours: the mock's are its last three.
+      const to = new Date(env.now).toISOString();
+      const from = new Date(env.now - 3 * 3_600_000).toISOString();
+      const items = env.cameraIds().map((camera) => {
+        const job: ReindexJob = {
+          id: newId('reindex'),
+          camera,
+          module: request.module,
+          from,
+          to,
+          state: 'queued',
+          objectsDone: 0,
+          objectsTotal: 0,
+          footageGone: 0,
+          objectsFailed: 0,
+          objectsUnchanged: 0,
+          modelVersion: '',
+          requestedBy: env.userName(),
+          requestedAt: to,
+        };
+        jobs.set(job.id, job);
+        return job;
+      });
+      return ok(202, { items });
+    },
+
     'GET reindex/{id}': (_request, id) => {
       if (!env.isAdmin()) return forbidden();
       const job = jobs.get(id);

@@ -2933,6 +2933,8 @@ export interface ApiRoutes {
   'POST reindex/{id}/cancel': Route<undefined, ReindexJob>;
   /** Admin. Per module, the hours holding reads of an older model version (the Intelligence page). */
   'GET reindex/stale': Route<undefined, ReindexStaleResponse>;
+  /** Admin. A run per camera over that camera's stale hours of the module (a set switch's reindex); none when nothing is stale. */
+  'POST reindex/stale': Route<{ module: string }, ReindexJobsResponse>;
   /**
    * Phase 1h. `FaceSightingsQuery`; only the cameras whose recordings the caller may see. Reads
    * answer while face recognition is off; every write answers 409 `PROBLEM_MODULE_OFF` then.
@@ -3950,6 +3952,7 @@ export const PHASE_1F_ROUTES = [
   'GET reindex',
   'POST reindex/{id}/cancel',
   'GET reindex/stale',
+  'POST reindex/stale',
 ] as const satisfies readonly RouteKey[];
 
 /** The routes Phase 1h adds: face recognition (the face pictures are media routes, below). */
@@ -5585,6 +5588,8 @@ export interface SmartSearchAnswer {
   chips?: SmartSearchChip[];
   /** The object searched by, when `similarTo` was asked (add-only). */
   similar?: SmartSearchSimilar;
+  /** Older hours are being read again with the model in use, so some may be missing; for every user (add-only). */
+  reindexing?: boolean;
 }
 
 export interface SmartSearchAttribute {
