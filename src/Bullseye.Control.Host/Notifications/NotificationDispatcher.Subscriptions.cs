@@ -258,8 +258,17 @@ public sealed partial class NotificationDispatcher
             foreach (Subscription subscription in subscriptions.Where(subscription => subscription.UserId == user.Id && noticing.ContainsKey(subscription.FilterId)).OrderBy(Rank))
             {
                 Filter filter = filters[subscription.FilterId];
-                if (MayTell(user, filter, noticing[subscription.FilterId].Trigger, e.CameraId) && !subscription.Paused(now) && !_notices!.Noticed(e.Id, subscription.Id)
-                    && !(noticing[subscription.FilterId].Detection is { } detection && _notices.Noticed(detection, subscription.Id)))
+                Noticing about = noticing[subscription.FilterId];
+                bool may = about.ForCameraViewers
+                    ? MayTellViewer(user, about.Words)
+                    : MayTell(user, filter, about.Trigger, e.CameraId);
+
+                // A camera offline subscription tells a viewer of a group's start and of its end: once each, not once for the event.
+                bool noticed = about.ForCameraViewers
+                    ? _notices!.Noticed(e.Id, subscription.Id, NoticeTexts.PhaseName(about.Phase ?? change.Phase))
+                    : _notices!.Noticed(e.Id, subscription.Id);
+                if (may && !subscription.Paused(now) && !noticed
+                    && !(about.Detection is { } detection && _notices.Noticed(detection, subscription.Id)))
                 {
                     mine.Add((subscription, _pipeline.Plan(new DeliveryRequest(user.Id, subscription, filter, subscription.Level, e, now, delivery, userZone, boxZone, ChannelNames))));
                 }
@@ -328,10 +337,14 @@ public sealed partial class NotificationDispatcher
                     }
                 }
 
-                if (!built.TryGetValue(subscription.FilterId, out Notice? baseNotice))
+                // Cameras down together, told to someone who is not an admin: only the cameras they may see.
+                (string builtKey, BoxEvent words) = found.ForCameraViewers
+                    ? GroupWordsFor(user, found.Words, subscription.FilterId)
+                    : (subscription.FilterId, found.Words);
+                if (!built.TryGetValue(builtKey, out Notice? baseNotice))
                 {
-                    baseNotice = await BuildNoticeAsync(trigger, found.Words, told, cancellation).ConfigureAwait(false);
-                    built[subscription.FilterId] = baseNotice;
+                    baseNotice = await BuildNoticeAsync(trigger, words, told, cancellation).ConfigureAwait(false);
+                    built[builtKey] = baseNotice;
                 }
 
                 var taken = new List<INotificationChannel>();
@@ -471,6 +484,39 @@ public sealed partial class NotificationDispatcher
 
         /// <summary>The phase the notice is delivered under; null for the change's own.</summary>
         public EventPhase? Phase { get; init; }
+
+        /// <summary>
+        /// Cameras down together noticed by the camera offline filter: for someone who is not an admin and may see one of its cameras, who would
+        /// have been told each camera's offline before groups (owner's review of PR 398). Admins hear of it through its own filter.
+        /// </summary>
+        public bool ForCameraViewers { get; init; }
+    }
+
+    /// <summary>A viewer told of cameras down together: active, not an admin, and allowed to see at least one of its cameras they hear about.</summary>
+    private bool MayTellViewer(UserRecord user, BoxEvent group) =>
+        user.Status == UserStatus.Active && user.Role != Role.Admin && VisibleMembers(user, group).Count > 0;
+
+    /// <summary>The group's cameras the user may be told an offline of: those they may see, among the cameras they hear about.</summary>
+    private List<string> VisibleMembers(UserRecord user, BoxEvent group)
+    {
+        User access = user.ToAccessUser();
+        CameraScope heard = _store.Cameras(user.Id);
+        return [.. (group.Data.GetValueOrDefault(HealthData.Members) ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries)
+            .Where(camera => NotificationRules.MayReceive(access, NotificationTriggers.CameraOffline, camera) && heard.Contains(camera))];
+    }
+
+    /// <summary>The group as a viewer reads it: only the cameras they may see, and what those lost; keyed by them, so viewers who see alike share one notice.</summary>
+    private (string Key, BoxEvent Words) GroupWordsFor(UserRecord user, BoxEvent group, string filterId)
+    {
+        List<string> visible = VisibleMembers(user, group);
+        var data = new Dictionary<string, string>(group.Data, StringComparer.Ordinal) { [HealthData.Members] = string.Join(",", visible) };
+        if (group.Data.GetValueOrDefault(HealthData.MemberLost) is { } lost)
+        {
+            data[HealthData.MemberLost] = string.Join(",", lost.Split(',', StringSplitOptions.RemoveEmptyEntries)
+                .Where(item => visible.Contains(item[..Math.Max(0, item.LastIndexOf(':'))], StringComparer.Ordinal)));
+        }
+
+        return (filterId + "\u0001" + string.Join(",", visible), group with { Data = data });
     }
 
     /// <summary>
@@ -484,6 +530,11 @@ public sealed partial class NotificationDispatcher
         BoxEvent e = change.Event;
         if (SystemFilters.TriggerOf(filter.BuiltIn) is { } system)
         {
+            if (system == NotificationTriggers.CameraOffline && changeTrigger is NotificationTriggers.CamerasDownTogether or NotificationTriggers.CamerasDownTogetherEnded)
+            {
+                return new Noticing(changeTrigger, e, null) { ForCameraViewers = true };
+            }
+
             return system == changeTrigger ? new Noticing(system, e, null) : null;
         }
 

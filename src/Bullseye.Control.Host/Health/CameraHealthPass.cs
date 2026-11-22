@@ -55,6 +55,7 @@ public sealed class CameraHealthPass
 
     /// <summary>Lost seconds not written yet, by event, and when the event's count was last written: written at most every <see cref="LostWriteEvery"/>.</summary>
     private readonly Dictionary<string, (long Pending, long WrittenAt)> _lost = new(StringComparer.Ordinal);
+    private readonly List<(string Kind, string Camera, string Key)> _toTell = [];
     private long? _lastRun;
     private long _stamp;
 
@@ -106,6 +107,27 @@ public sealed class CameraHealthPass
             }
 
             Groups.Pass(now, expected, stored.ResolveGlobal().Settings);
+
+            // Told only now, after the groups had their look: a camera whose group formed on this very pass is folded into it, never told too.
+            foreach ((string kind, string camera, string key) in _toTell)
+            {
+                if (_events.Find(EventSources.System, kind, camera, key) is not { } e || e.Data.ContainsKey(HealthData.Told) || IsCleared(e))
+                {
+                    continue;
+                }
+
+                // A member of a group that ended, down again (or still down when this process started): told on its own.
+                string group = e.Data.GetValueOrDefault(HealthData.Group) ?? string.Empty;
+                if (group.Length == 0 || !Groups.IsOpen(group))
+                {
+                    _events.Mark(EventSources.System, kind, camera, key, new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        [HealthData.Told] = group.Length > 0 ? HealthData.AfterGroup : HealthData.Yes,
+                    });
+                }
+            }
+
+            _toTell.Clear();
         }
     }
 
@@ -118,6 +140,9 @@ public sealed class CameraHealthPass
             _pending.Clear();
             _lastRun = null;
             Groups.Restart();
+
+            // A problem not told yet waits its group window again from now: what went dark with the restart has a fresh delay first.
+            _openedAt.Clear();
         }
     }
 
@@ -206,6 +231,15 @@ public sealed class CameraHealthPass
         CameraProblem? verdict = CameraHealth.Judge(streams);
         List<Seen> seen = [.. facts.Zip(streams, (item, health) => new Seen(item.Duty, item.Facts, health))];
         open = OpenOf(camera.Id);
+
+        // An offline that cleared is resumed only by a camera seen working since the media core last started: one that has merely started its
+        // delay again after a restart (a deploy, a crash) is not offline again. If it really stays dark, its old offline ends by the merge
+        // rule and a new one opens, told as any other.
+        if (verdict?.Kind == SystemEventKinds.CameraOffline && !facts.Any(item => item.Facts.ReceivedThisLifetime)
+            && open.Exists(item => item.Event.Kind == SystemEventKinds.CameraOffline && IsCleared(item.Event)))
+        {
+            verdict = null;
+        }
 
         // The camera's problem is the widest that still holds. An offline that cleared because a stream came back (and handed over to a
         // narrower problem) is still within its merge window: offline again, it is that same offline once more, never a new one.
@@ -383,13 +417,10 @@ public sealed class CameraHealthPass
 
         // A problem found open after a restart of this process waits its window again from now.
         long opened = _openedAt.TryGetValue(e.Id, out long at) ? at : _openedAt[e.Id] = stamp;
-        if (_time.GetElapsedTime(opened, stamp) >= settings.GroupWindow)
+        if (_time.GetElapsedTime(opened, stamp) >= settings.GroupWindow && e.CameraId is { } toTell)
         {
-            // A member of a group that ended, down again (or still down when this process started): told on its own.
-            _events.Mark(EventSources.System, e.Kind, e.CameraId, key, new Dictionary<string, string>(StringComparer.Ordinal)
-            {
-                [HealthData.Told] = group.Length > 0 ? HealthData.AfterGroup : HealthData.Yes,
-            });
+            // Told at the end of the pass, once the groups had their look.
+            _toTell.Add((e.Kind, toTell, key));
         }
     }
 

@@ -45,7 +45,8 @@ Until a user changes their matrix:
 | Motion, Audio alarm, Input signal | off | off |
 
 Motion is off because many cameras report it all day. Storage problem and Cameras down together
-are listed for admins only. A box that already had its notices moved to subscriptions gets the
+are listed for admins only; someone else who gets Camera offline is told of a group of cameras they
+may see through it (see [Camera and recording health](./health.md#who-is-told)). A box that already had its notices moved to subscriptions gets the
 health rows once, at the first start of this version, with every admin subscribed as above.
 
 ### How often you are told

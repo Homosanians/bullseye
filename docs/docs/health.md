@@ -79,14 +79,20 @@ error, with one notice: "3 cameras lost their streams at once". The cameras' own
 still open and are kept, but none of them is told on its own:
 
 - A camera that goes down while the group is open joins it.
-- The group ends once fewer than 2 of its cameras are still down. Its notice "3 cameras are back"
-  names what each camera lost: "Gate lost 1 h 28 min, Yard lost 4 min."
+- The group clears once fewer than 2 of its cameras are still down, and ends there once it has
+  stayed clear for **5 minutes**, like a camera's problem. If the cameras go down together again
+  sooner, it is the same group, counted once more: a network that keeps failing for an hour is one
+  notice when it starts and one when it is over.
+- Its notice "3 cameras are back" names what each camera lost: "Gate lost 1 h 28 min, Yard lost 4
+  min."
 - A camera still down when the group ends is told on its own from then.
 
 On a server with few cameras, half of the cameras is enough, but never fewer than 2. An update or a
 restart of Bullseye is never a group: no group opens in the first 5 minutes after Bullseye starts,
 nor in the first minute after the recorder restarts, and only a stream that had video since the
-recorder last started can count towards one.
+recorder last started can count towards one. After a restart of the recorder, a camera that is dark
+only until its video comes back is not offline again either: a problem not told yet waits its full
+minute again, and one that had cleared comes back only for a camera seen working since the restart.
 
 ## Who is told
 
@@ -101,17 +107,21 @@ much of its recording was lost and, if it dropped more than once, how many times
 |---|---|---|
 | Camera offline | push and e-mail | push |
 | Camera back online | push | off |
-| Camera stream down, Cameras down together | push and e-mail | off |
+| Camera stream down | push and e-mail | off |
+| Cameras down together, and when they are back | push and e-mail, and push | through Camera offline |
 | Camera stream keeps dropping, Recording low quality only, Recording has gaps | push | off |
 | Each problem's "over" notice | push | off |
 
 Each of them is a row you can switch on or off for yourself under **Events › Notifications**.
-Everyone else can turn on the notices about the cameras they may watch; Cameras down together is
-for admins only.
+Everyone else can turn on the notices about the cameras they may watch. The Cameras down together
+rows are listed for admins only, but someone else who gets **Camera offline** is told of a group
+through it, at its start and at its end, when they may see at least one of its cameras. Their
+notice names only those cameras: "Gate lost its stream", "Gate is back".
 
 No recovery is told for a problem that was never told, for one a wider problem of the same camera
 took over, or for a camera that is deleted or set to record nothing. A camera's problems fold into
-a group's while it is open, so only the group says they are back.
+a group's while it is open, so only the group says they are back, to admins and to everyone told
+of it through Camera offline.
 
 ## Offline events from before
 

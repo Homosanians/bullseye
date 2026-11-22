@@ -153,6 +153,41 @@ public sealed class NotificationDispatcherTests
     }
 
     [Fact]
+    public async Task A_viewer_told_of_camera_offline_hears_of_cameras_down_together_only_by_the_cameras_they_may_see()
+    {
+        (ControlHostFixture host, FakeNotificationChannel push, NotificationDispatcher dispatcher, _) = await SubscribedAsync();
+        await using ControlHostFixture owned = host;
+        AddCamera(host, "yard", "Yard");
+        UserRecord vera = AddUser(host, "Vera", Role.Viewer, CameraScope.NoneExcept("gate"));
+        UserRecord olga = AddUser(host, "Olga", Role.Viewer, CameraScope.NoneExcept("door"));
+        DateTimeOffset now = host.Time.GetUtcNow();
+        var group = new BoxEvent(EventIds.New(now, Random), EventSources.System, SystemEventKinds.CamerasDownTogether, null, EventSeverity.Error, now, null,
+            "2 cameras lost their streams at once.", new Dictionary<string, string> { [HealthData.Members] = "gate,yard", [HealthData.Count] = "1" });
+        host.Events.Insert(group);
+
+        await dispatcher.HandleAsync(new EventChange(group, EventPhase.Started), CancellationToken.None);
+        host.Time.Advance(TimeSpan.FromMinutes(90));
+        BoxEvent ended = group with
+        {
+            EndUtc = host.Time.GetUtcNow(),
+            Data = new Dictionary<string, string>(group.Data) { [HealthData.MemberLost] = "gate:5280,yard:240" },
+        };
+        host.Events.Update(ended);
+        await dispatcher.HandleAsync(new EventChange(ended, EventPhase.Ended), CancellationToken.None);
+
+        // The viewer, through their camera offline subscription: the start and the end, naming only the Gate.
+        var hers = push.Calls.Where(call => call.UserId == vera.Id).Select(call => (call.Notice.Title, call.Notice.Body)).ToList();
+        Assert.Equal(
+            [("Gate lost its stream", "The network between the box and the cameras is the likely cause."), ("Gate is back", "Gate lost 1 h 28 min.")],
+            hers);
+
+        // The admin, through the group's own row; a viewer who may see none of its cameras, nothing.
+        Assert.Contains(push.Calls, call => call.UserId == AdminId(host) && call.Notice.Title == "2 cameras lost their streams at once");
+        Assert.DoesNotContain(push.Calls, call => call.UserId == olga.Id);
+        Assert.Single(push.Calls, call => call.UserId == AdminId(host) && call.Notice.Phase == "started");
+    }
+
+    [Fact]
     public async Task CountUpdateDeliversNothing()
     {
         (ControlHostFixture host, FakeNotificationChannel push, NotificationDispatcher dispatcher, BoxEvent offline) = await SubscribedAsync();

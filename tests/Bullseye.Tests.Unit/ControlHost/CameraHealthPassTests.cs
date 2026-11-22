@@ -423,6 +423,28 @@ public sealed class CameraHealthPassTests : IDisposable
     }
 
     [Fact]
+    public void ARecorderRestartSoonAfterAShortOfflineTellsNothing()
+    {
+        // Offline for 40 s, never told, then back.
+        _rig.Camera("gate");
+        _rig.Receive(Step, Main);
+        _rig.For(TimeSpan.FromSeconds(40));
+        _rig.Receive(TimeSpan.FromMinutes(1), Main);
+        Assert.NotEqual(string.Empty, Assert.Single(_rig.OpenHealth()).Data.GetValueOrDefault(HealthData.ClearedAt, string.Empty));
+
+        // Within its merge window the recorder restarts, and the camera is dark for 50 s before its video comes back.
+        _rig.NewLifetime();
+        _rig.Pass.Restart();
+        _rig.For(TimeSpan.FromSeconds(50));
+        _rig.Receive(TimeSpan.FromMinutes(10), Main);
+
+        Assert.DoesNotContain(_rig.Bus.Changes, change => change.NewFacts.Contains(HealthData.Told));
+        BoxEvent ended = Assert.Single(_rig.Logged());
+        Assert.NotNull(ended.EndUtc);
+        Assert.Equal("1", ended.Data[HealthData.Count]);
+    }
+
+    [Fact]
     public void ADeletedCameraIsForgottenWithoutAProblem()
     {
         _rig.Camera("gate");

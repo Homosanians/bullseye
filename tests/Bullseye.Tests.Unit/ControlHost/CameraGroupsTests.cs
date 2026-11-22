@@ -122,10 +122,10 @@ public sealed class CameraGroupsTests : IDisposable
         _rig.For(TimeSpan.FromMinutes(3), Main);
         Assert.Equal("a,b,c", Assert.Single(Groups()).Data[HealthData.Members]);
 
-        // Two come back, one stays down: fewer than two still down, so the group ends and the straggler is told on its own, once.
+        // Two come back, one stays down: fewer than two still down, so the group clears; once clear for 5 min it ends and the straggler is told.
         _rig.Dead.Remove("a");
         _rig.Dead.Remove("b");
-        _rig.For(TimeSpan.FromMinutes(3), Main);
+        _rig.For(TimeSpan.FromMinutes(7), Main);
 
         Assert.NotNull(Assert.Single(Groups()).EndUtc);
         Assert.Equal(HealthData.AfterGroup, Offline("c").Data[HealthData.Told]);
@@ -140,16 +140,86 @@ public sealed class CameraGroupsTests : IDisposable
         _rig.Dead.UnionWith(["a", "b"]);
         _rig.For(TimeSpan.FromMinutes(3), Main);
 
-        // a comes back: the group ends and b is told; a goes down again within its merge window and stays down.
+        // a comes back for a minute: the group clears, and a down again within the merge window is the same group once more.
         _rig.Dead.Remove("a");
         _rig.For(TimeSpan.FromMinutes(1), Main);
-        Assert.NotNull(Assert.Single(Groups()).EndUtc);
+        Assert.NotEqual(string.Empty, Assert.Single(Groups()).Data.GetValueOrDefault(HealthData.ClearedAt, string.Empty));
         _rig.Dead.Add("a");
+        _rig.For(TimeSpan.FromMinutes(1), Main);
+        BoxEvent again = Assert.Single(Groups());
+        Assert.Null(again.EndUtc);
+        Assert.Equal(("2", string.Empty), (again.Data[HealthData.Count], again.Data[HealthData.ClearedAt]));
+
+        // a back for good: the group ends once clear for 5 min, and b, still down, is told then; a never is.
+        _rig.Dead.Remove("a");
         _rig.For(TimeSpan.FromMinutes(10), Main);
 
-        Assert.Single(ToldChanges("a"));
+        Assert.NotNull(Assert.Single(Groups()).EndUtc);
+        Assert.Empty(ToldChanges("a"));
         Assert.Single(ToldChanges("b"));
+    }
+
+    [Fact]
+    public void AGroupThatKeepsFailingIsOneGroup()
+    {
+        Cameras("a", "b", "c");
+
+        // a and b drop together for 45 s every two minutes for an hour, then stay up.
+        for (int cycle = 0; cycle < 30; cycle++)
+        {
+            _rig.Dead.UnionWith(["a", "b"]);
+            _rig.For(TimeSpan.FromSeconds(45), Main);
+            _rig.Dead.Clear();
+            _rig.For(TimeSpan.FromSeconds(75), Main);
+        }
+
+        _rig.For(TimeSpan.FromMinutes(6), Main);
+
+        BoxEvent group = Assert.Single(Groups());
+        Assert.NotNull(group.EndUtc);
+        Assert.Equal("30", group.Data[HealthData.Count]);
+        Assert.Single(_rig.Bus.Changes, change => NotificationRules.TriggerOf(change) == NotificationTriggers.CamerasDownTogether);
+        Assert.Single(_rig.Bus.Changes, change => NotificationRules.TriggerOf(change) == NotificationTriggers.CamerasDownTogetherEnded);
+        Assert.Empty(ToldChanges("a"));
+        Assert.Empty(ToldChanges("b"));
+        Assert.DoesNotContain(_rig.Bus.Changes, change => NotificationRules.TriggerOf(change) == NotificationTriggers.CameraOnline);
+    }
+
+    [Fact]
+    public void ARecorderRestartSoonAfterAGroupTellsNothing()
+    {
+        Cameras("a", "b", "c");
+        _rig.Dead.UnionWith(["a", "b"]);
+        _rig.For(TimeSpan.FromMinutes(3), Main);
+        _rig.Dead.Clear();
+        _rig.For(TimeSpan.FromMinutes(1), Main);
+
+        // The recorder restarts: a new lifetime, and every camera dark for 50 s before its video comes back.
+        _rig.NewLifetime();
+        _rig.Pass.Restart();
+        _rig.Dead.UnionWith(["a", "b", "c"]);
+        _rig.For(TimeSpan.FromSeconds(50), Main);
+        _rig.Dead.Clear();
+        _rig.For(TimeSpan.FromMinutes(10), Main);
+
+        Assert.DoesNotContain(_rig.Bus.Changes, change => NotificationRules.TriggerOf(change) == NotificationTriggers.CameraOffline);
+        Assert.DoesNotContain(_rig.Bus.Changes, change => NotificationRules.TriggerOf(change) == NotificationTriggers.CameraOnline);
+    }
+
+    [Fact]
+    public void CamerasExactlyAGroupWindowApartAreOneNotice()
+    {
+        Cameras("a", "b", "c");
+
+        // a's last frame, then b's exactly 60 s later: together, by the same cutoff the hold uses.
+        _rig.Dead.Add("a");
+        _rig.For(TimeSpan.FromSeconds(60), Main);
+        _rig.Dead.Add("b");
+        _rig.For(TimeSpan.FromMinutes(3), Main);
+
         Assert.Single(Groups());
+        Assert.Empty(ToldChanges("a"));
+        Assert.Empty(ToldChanges("b"));
     }
 
     [Fact]
@@ -203,7 +273,7 @@ public sealed class CameraGroupsTests : IDisposable
         _rig.NewProcess();
         _rig.For(TimeSpan.FromMinutes(1), Main);
         _rig.Dead.Remove("a");
-        _rig.For(TimeSpan.FromMinutes(1), Main);
+        _rig.For(TimeSpan.FromMinutes(6), Main);
 
         Assert.NotNull(Assert.Single(Groups()).EndUtc);
         Assert.Single(ToldChanges("b"));

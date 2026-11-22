@@ -67,7 +67,7 @@ public static class NoticeTexts
                 device,
                 e.StartUtc),
             NotificationTriggers.CamerasDownTogether => (
-                string.Create(CultureInfo.InvariantCulture, $"{MembersOf(e).Count} cameras lost their streams at once"),
+                GroupTitle(e, nameOf, "lost their streams at once", "lost its stream"),
                 "The network between the box and the cameras is the likely cause.",
                 "#/system",
                 e.StartUtc),
@@ -77,7 +77,7 @@ public static class NoticeTexts
             NotificationTriggers.CameraStreamDownEnded or NotificationTriggers.CameraStreamFlappingEnded => (
                 $"{cameraName}: the {RoleWords(e)} stream is back", Recovery(e, end), device, end),
             NotificationTriggers.CamerasDownTogetherEnded => (
-                string.Create(CultureInfo.InvariantCulture, $"{MembersOf(e).Count} cameras are back"), MembersLost(e, nameOf), "#/system", end),
+                GroupTitle(e, nameOf, "are back", "is back"), MembersLost(e, nameOf), "#/system", end),
             NotificationTriggers.RecorderUnreachable => ("The recorder is not answering", $"Since {Clock(e.StartUtc, zone, clock)}. Recording may still be running.", "#/live", e.StartUtc),
             NotificationTriggers.StorageProblem => ("Storage needs attention", e.Message, "#/settings/storage", e.StartUtc),
             NotificationTriggers.BullseyeOffline => ("Bullseye was down", $"{Clock(e.StartUtc, zone, clock)}–{Clock(end, zone, clock)}: {OutageWhy(e)}.", "#/live", end),
@@ -190,6 +190,15 @@ public static class NoticeTexts
             : $"The problem lasted {Duration(end - e.StartUtc)}, no footage lost.";
         long count = Seconds(e, HealthData.Count);
         return count > 1 ? words + string.Create(CultureInfo.InvariantCulture, $" It dropped {count} times.") : words;
+    }
+
+    // "3 cameras lost their streams at once"; one camera (all of a group a viewer may see) by its name: "Gate lost its stream".
+    private static string GroupTitle(BoxEvent e, Func<string, string>? nameOf, string many, string one)
+    {
+        List<string> members = MembersOf(e);
+        return members.Count == 1
+            ? $"{nameOf?.Invoke(members[0]) ?? members[0]} {one}"
+            : string.Create(CultureInfo.InvariantCulture, $"{members.Count} cameras {many}");
     }
 
     private static List<string> MembersOf(BoxEvent e) =>
