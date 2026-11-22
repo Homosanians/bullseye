@@ -267,6 +267,8 @@ export const english = {
       uploadToInstall: 'Upload the file to install',
       use: 'Use this model',
       useNeedsSet: 'Install both models to use it.',
+      useNeedsOne: 'Install {model} to use it.',
+      useNeedsSameVersion: 'Update both to the same version.',
       setModelLine: '{state}, version {version}',
       remove: 'Remove',
       removeTitle: 'Remove {model}?',

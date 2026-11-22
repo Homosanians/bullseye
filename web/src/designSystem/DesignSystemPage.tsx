@@ -25,7 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import { TalkSettingsPanel } from '../audio/talk/TalkSettingsPanel';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useId, useMemo, useState, type ReactNode } from 'react';
 import { ActionLinks, StatusText } from '../components/ActionLinks';
 import { Badge } from '../components/Badge';
 import { EmptyState } from '../components/EmptyState';
@@ -2316,57 +2316,60 @@ interface DsModelSet {
   action: ReactNode;
 }
 
-const DS_SET_COLUMNS: readonly TableColumn<DsModelSet>[] = [
-  {
-    key: 'name',
-    header: 'Model',
-    render: (set) => (
-      <div
+/** A set's cell: its title, which names the bracket's group, its state and size, its models, its action. */
+function DsSetCell({ set }: { set: DsModelSet }) {
+  const title = useId();
+  return (
+    <div
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 'var(--space-1)',
+        paddingBlock: 'var(--space-2)',
+        whiteSpace: 'normal',
+      }}
+    >
+      <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+        <span
+          id={title}
+          style={{ color: 'var(--color-text-primary)', fontWeight: 'var(--font-weight-bold)' }}
+        >
+          {set.title}
+        </span>
+        {dsUseBadge(set.use)}
+      </span>
+      <span
         style={{
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 'var(--space-1)',
-          paddingBlock: 'var(--space-2)',
-          whiteSpace: 'normal',
+          fontSize: 'var(--font-size-sm)',
+          lineHeight: 'var(--line-height-sm)',
+          color: 'var(--color-text-tertiary-small)',
         }}
       >
-        <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-          <span
-            style={{ color: 'var(--color-text-primary)', fontWeight: 'var(--font-weight-bold)' }}
-          >
-            {set.title}
-          </span>
-          {dsUseBadge(set.use)}
-        </span>
+        {set.state}, {set.size}
+      </span>
+      <BracketGroup titleId={title}>
+        {set.models.map((model) => (
+          <CellStack key={model.name} value={model.name} detail={model.line} whole />
+        ))}
+      </BracketGroup>
+      {set.action !== null && (
         <span
           style={{
-            fontSize: 'var(--font-size-sm)',
-            lineHeight: 'var(--line-height-sm)',
-            color: 'var(--color-text-tertiary-small)',
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: 'var(--space-2)',
           }}
         >
-          {set.state}, {set.size}
+          {set.action}
         </span>
-        <BracketGroup title={set.title}>
-          {set.models.map((model) => (
-            <CellStack key={model.name} value={model.name} detail={model.line} whole />
-          ))}
-        </BracketGroup>
-        {set.action !== null && (
-          <span
-            style={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              alignItems: 'center',
-              gap: 'var(--space-2)',
-            }}
-          >
-            {set.action}
-          </span>
-        )}
-      </div>
-    ),
-  },
+      )}
+    </div>
+  );
+}
+
+const DS_SET_COLUMNS: readonly TableColumn<DsModelSet>[] = [
+  { key: 'name', header: 'Model', render: (set) => <DsSetCell set={set} /> },
 ];
 
 /**
@@ -2411,7 +2414,7 @@ function ModelSetRows() {
               color: 'var(--color-text-tertiary-small)',
             }}
           >
-            Install both models to use it.
+            Install mobileclip2-s0-text to use it.
           </span>
         </>
       ),

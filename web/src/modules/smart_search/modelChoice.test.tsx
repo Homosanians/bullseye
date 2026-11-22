@@ -132,7 +132,7 @@ test('a set with a model missing offers to install the missing part, and its Use
   const { row } = await block('MobileCLIP2-S0');
   const use = within(row).getByRole('button', { name: 'Use this model' });
   expect(use).toBeDisabled();
-  expect(use).toHaveAccessibleDescription('Install both models to use it.');
+  expect(use).toHaveAccessibleDescription('Install mobileclip2-s0-text to use it.');
   expect(within(row).queryByRole('button', { name: 'Install both' })).toBeNull();
   await user.click(within(row).getByRole('button', { name: 'Install the missing part' }));
   await waitFor(() => {
@@ -147,6 +147,9 @@ test('a set with nothing installed installs both its models at one press', async
 
   const { row } = await block('SigLIP 2 B/16');
   expect(within(row).getByRole('button', { name: 'Use this model' })).toBeDisabled();
+  expect(within(row).getByRole('button', { name: 'Use this model' })).toHaveAccessibleDescription(
+    'Install both models to use it.',
+  );
   await user.click(within(row).getByRole('button', { name: 'Install both' }));
   await waitFor(() => {
     expect(writes).toContain('POST intelligence/models/siglip2-b16-224-image/download ');

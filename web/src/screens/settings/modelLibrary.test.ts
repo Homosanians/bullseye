@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { ModelCard } from '../../api/types';
-import { libraryRows, setFacts, testSize, toBgr } from './ModelLibrary';
+import { libraryRows, setFacts, setNeeds, testSize, toBgr } from './ModelLibrary';
 
 const model = (name: string, extra: Partial<ModelCard> = {}): ModelCard => ({
   name,
@@ -46,6 +46,30 @@ test('the models of a set are one row, where its first model stands; a model of 
   expect(
     rows.map((row) => ('models' in row ? row.models.map((one) => one.name) : row.name)),
   ).toEqual([['a-image', 'a-text'], 'lone', ['b-image', 'b-text']]);
+});
+
+test('a set that cannot be used says why: the one model missing by name, both, or their versions', () => {
+  const row = (complete: boolean, ...models: ModelCard[]) => ({
+    key: 'k',
+    set: set('a', complete),
+    models,
+  });
+  expect(setNeeds(row(true, model('a-image'), model('a-text')))).toBeNull();
+  expect(
+    setNeeds(row(false, model('a-image'), model('a-text', { state: 'not_installed' }))),
+  ).toEqual({ kind: 'one', model: 'a-text' });
+  expect(
+    setNeeds(
+      row(
+        false,
+        model('a-image', { state: 'not_installed' }),
+        model('a-text', { state: 'downloading' }),
+      ),
+    ),
+  ).toEqual({ kind: 'all' });
+  expect(setNeeds(row(false, model('a-image'), model('a-text', { version: '2' })))).toEqual({
+    kind: 'sameVersion',
+  });
 });
 
 test("a set's facts: one size, its state as a whole, and what its one action does", () => {
