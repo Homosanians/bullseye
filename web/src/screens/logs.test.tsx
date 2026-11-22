@@ -455,6 +455,11 @@ test('every audit action has a label', () => {
     'Recorder not answering',
     'Bullseye was down',
     'Storage problem',
+    'Stream down',
+    'Stream keeps dropping',
+    'Low quality only',
+    'Recording gaps',
+    'Cameras down together',
   ]);
 });
 

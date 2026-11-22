@@ -48,8 +48,9 @@ A stream that drops every few seconds is **one problem**, not one problem per dr
 - If it comes back within those 5 minutes, it is the same problem, counted once more.
 - Once it stays clear for 5 minutes, it ends at the moment it cleared, so its length is exact.
 
-While it waits, the problem is shown as ended in the timeline, in **Events** and in the health
-indicator. It shows again if it comes back.
+While it waits, the problem leaves the health indicator, and **Events** shows it as ended where it
+cleared (a page already open catches up when the problem is finally over). It shows again if it
+comes back.
 
 ## Updates and restarts are not drops
 
