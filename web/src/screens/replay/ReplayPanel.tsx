@@ -22,6 +22,7 @@ import { rangeWords } from '../timeline/ClipBar';
 import { useNow } from '../useNow';
 import type { ZoneClock } from '../zoneClock';
 import { ReplayLayerChips } from './ReplayLayerChips';
+import type { ReplayZone } from './ReplayOverlay';
 import { ReplayStrip } from './ReplayStrip';
 import type { ReplaySpan } from './replayEntry';
 import type { ReplayLayers } from './replayLayers';
@@ -104,6 +105,8 @@ export interface ReplayPanelProps {
   /** A phone's camera view: a sheet under the picture. */
   sheet: boolean;
   onClose: () => void;
+  /** The camera's zones, for the names of the zones a track entered (the strip's tooltips). */
+  zones?: readonly ReplayZone[];
 }
 
 /**
@@ -125,6 +128,7 @@ export function ReplayPanel({
   onLayers,
   sheet,
   onClose,
+  zones,
 }: ReplayPanelProps) {
   const { t } = useTranslation('core');
   const { trace, version, started } = replay;
@@ -246,6 +250,8 @@ export function ReplayPanel({
           playheadMs={playheadMs}
           onSeek={onSeek}
           weak={layers.weak}
+          clock={clock}
+          zones={zones}
         />
       </section>
 

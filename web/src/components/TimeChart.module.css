@@ -132,49 +132,9 @@
   stroke-width: 1;
 }
 
-/*
- * The crosshair's tooltip, styled as a popover (surface tokens). TimeChart measures it and sets
- * its left (tooltipLeft): beside the line, inside the chart's box. It is never wider than the
- * chart: a long name wraps, a value never does.
- */
-.tooltip {
-  position: absolute;
-  top: calc(var(--line-height-sm) / 2);
-  left: 0;
-  z-index: 1;
-  box-sizing: border-box;
-  max-width: 100%;
-  padding: var(--space-2) var(--space-3);
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-card);
-  background: var(--color-surface-raised);
-  box-shadow: var(--shadow-popover);
-  color: var(--color-text-secondary);
-  font-weight: var(--font-weight-regular);
-  pointer-events: none;
-}
+/* The crosshair's tooltip is a ChartTooltip; TimeChart places it beside the line (tooltipLeft). */
 
-.tipTime {
-  color: var(--color-text-tertiary-small);
-}
-
-/* One line per series: its dot (or dash), its name, its value; regular weight throughout. */
-.row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.name {
-  flex: 1;
-  min-width: 0;
-}
-
-.value {
-  color: var(--color-text-primary);
-  white-space: nowrap;
-}
-
+/* A series' dot (or dash), in the legend and before its name in the tooltip. */
 .dot {
   flex: none;
   width: var(--size-dot);

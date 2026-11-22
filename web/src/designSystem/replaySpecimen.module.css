@@ -26,6 +26,25 @@
   width: 100%;
 }
 
+/* A track bar on its lane, its tooltip (a ChartTooltip) inside the lane's box as hover shows it. */
+.tipBox {
+  position: relative;
+  width: 100%;
+  min-height: calc(var(--line-height-sm) * 12);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-control);
+}
+
+.tipBar {
+  position: absolute;
+  bottom: var(--space-2);
+  left: 10%;
+  width: 25%;
+  height: calc(var(--size-replay-lane) / 2);
+  border-radius: var(--radius-round);
+  background: var(--color-series-3);
+}
+
 /* The Don't: an (i) set in a box's corner on the picture. */
 .cornerMark {
   position: absolute;

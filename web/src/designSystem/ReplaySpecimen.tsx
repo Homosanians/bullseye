@@ -13,7 +13,9 @@ import { ZoneClock } from '../screens/zoneClock';
 import { DEFAULT_REPLAY_LAYERS, type ReplayLayers } from '../screens/replay/replayLayers';
 import { ReplayTrace } from '../screens/replay/replayTrace';
 import overlay from '../screens/replay/replayOverlay.module.css';
+import { ChartTooltip } from '../components/ChartTooltip';
 import { InfoTip } from '../components/InfoTip';
+import { trackTip } from '../screens/replay/stripTips';
 import { DoDont } from './DoDont';
 import styles from './replaySpecimen.module.css';
 
@@ -114,6 +116,9 @@ export function ReplaySpecimen() {
   const [at, setAt] = useState(T0 + 5_000);
   const [layers, setLayers] = useState<ReplayLayers>({ ...DEFAULT_REPLAY_LAYERS, weak: true });
   const frame = trace.at(at, 'sub');
+  const { t } = useTranslation('core');
+  const track1 = series.tracks.find((track) => track.track === 1 && !track.weak);
+  const tipContext = { t, clock: CLOCK, zones: ZONES };
 
   return (
     <>
@@ -184,7 +189,14 @@ export function ReplaySpecimen() {
         good={{
           example: (
             <div className={styles.strip}>
-              <ReplayStrip series={half} span={SPAN} playheadMs={T0} onSeek={() => undefined} />
+              <ReplayStrip
+                series={half}
+                span={SPAN}
+                playheadMs={T0}
+                onSeek={() => undefined}
+                clock={CLOCK}
+                zones={ZONES}
+              />
             </div>
           ),
           why: 'the strip fills in as the batches come; that is the progress, the Replay button carries the wait.',
@@ -197,6 +209,25 @@ export function ReplaySpecimen() {
             </div>
           ),
           why: 'progress words over the strip: no loading text, ever.',
+        }}
+      />
+      <DoDont
+        good={{
+          example: (
+            <div className={styles.tipBox}>
+              <span className={styles.tipBar} />
+              {track1 && <ChartTooltip {...trackTip(track1, T0 + 6_000, tipContext)} />}
+            </div>
+          ),
+          why: 'a track bar tells all it knows on hover or Tab: label and number, best score and the score there, its times, confirmed or weak, reported, and the zones it entered.',
+        }}
+        bad={{
+          example: (
+            <div className={styles.tipBox}>
+              <span className={styles.tipBar} />
+            </div>
+          ),
+          why: 'a bar with no information on hover: the owner sees a track and cannot ask it anything.',
         }}
       />
     </>
@@ -261,6 +292,7 @@ export function ReplayPanelSpecimen() {
           onLayers={setLayers}
           sheet={false}
           onClose={() => undefined}
+          zones={ZONES}
         />
       </div>
       <DoDont

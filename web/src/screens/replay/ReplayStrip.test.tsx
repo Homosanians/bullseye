@@ -1,8 +1,9 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
-import { mockReplayMessages } from '../../api/mockReplay';
+import { MOCK_REPLAY_ZONE, mockReplayMessages } from '../../api/mockReplay';
 import type { ReplayValues } from '../../api/types';
+import { ZoneClock } from '../zoneClock';
 import { ReplayStrip } from './ReplayStrip';
 import { ReplayTrace } from './replayTrace';
 import { layoutStrip } from './stripLayout';
@@ -31,6 +32,118 @@ function mockTrace(seconds = Infinity): ReplayTrace {
 }
 
 const leftOf = (element: Element) => Number.parseFloat((element as HTMLElement).style.left);
+
+const CLOCK = new ZoneClock('UTC', { clockFormat: '24h', dateFormat: 'dmy' });
+const ZONES = [{ id: MOCK_REPLAY_ZONE, name: 'Dune', kind: 'zone' as const, points: [] }];
+
+/** The strip's lanes, each 300 px wide from x 100, as a browser lays them out. */
+function laneWidths() {
+  for (const lane of document.querySelectorAll<HTMLElement>('[data-lane]')) {
+    lane.getBoundingClientRect = () => ({
+      x: 100,
+      y: 0,
+      left: 100,
+      top: 0,
+      right: 400,
+      bottom: 20,
+      width: 300,
+      height: 20,
+      toJSON: () => ({}),
+    });
+  }
+}
+
+/** The strip's chart tooltip (the lanes' (i) tips are tooltips too). */
+const tipText = () => document.querySelector('.tooltip')?.textContent ?? null;
+
+test('hovering a track bar shows its label, number, scores, times, state and zones', () => {
+  render(
+    <ReplayStrip
+      series={mockTrace().series()}
+      span={SPAN}
+      playheadMs={T0}
+      onSeek={() => undefined}
+      clock={CLOCK}
+      zones={ZONES}
+    />,
+  );
+  laneWidths();
+  const bar = screen.getByRole('button', { name: 'Track 1, Confirmed, Reported' });
+  // 6 s into the span: a fifth of the way along the 300 px lane, past x 100.
+  fireEvent.pointerMove(bar, { clientX: 160 });
+  expect(tipText()).toBe(
+    [
+      'Person, Track 1',
+      'Best score0.65',
+      'At 12:00:060.65',
+      'Start12:00:02',
+      'End12:00:09',
+      'Length6.4 s',
+      'StateConfirmed',
+      'EventReported',
+      'Entered Dune12:00:05',
+    ].join(''),
+  );
+  // The bar is described by its tooltip while it has the keyboard, with the same words.
+  fireEvent.pointerLeave(bar.closest('[data-lane]') as Element);
+  expect(tipText()).toBeNull();
+  act(() => {
+    bar.focus();
+  });
+  expect(bar).toHaveAccessibleDescription(/Person, Track 1/);
+  expect(tipText()).toContain('Entered Dune12:00:05');
+});
+
+test('hovering the score, detector and motion lanes shows the moment and its state', () => {
+  render(
+    <ReplayStrip
+      series={mockTrace().series()}
+      span={SPAN}
+      playheadMs={T0}
+      onSeek={() => undefined}
+      clock={CLOCK}
+    />,
+  );
+  laneWidths();
+  const lane = (name: string) => document.querySelector(`[data-lane="${name}"]`) as Element;
+  // 6 s in: track 1 walking past a parked vehicle, the detector woken by motion.
+  fireEvent.pointerMove(lane('score'), { clientX: 160 });
+  expect(tipText()).toBe('12:00:06Best score0.82LabelVehicle');
+  fireEvent.pointerMove(lane('detector'), { clientX: 160 });
+  expect(tipText()).toBe('12:00:06DetectorAwakeWoken byMotion');
+  fireEvent.pointerMove(lane('motion'), { clientX: 160 });
+  expect(tipText()).toBe('12:00:06MotionOver the wake line');
+  // 26 s in: asleep, motion under the line.
+  fireEvent.pointerMove(lane('detector'), { clientX: 360 });
+  expect(tipText()).toBe('12:00:26DetectorAsleep');
+  fireEvent.pointerMove(lane('motion'), { clientX: 360 });
+  expect(tipText()).toBe('12:00:26MotionUnder the wake line');
+  // In the gap (10 to 12 s): no footage.
+  fireEvent.pointerMove(lane('score'), { clientX: 210 });
+  expect(tipText()).toBe('12:00:11Best scoreNo footage');
+  // Words only: never a middle dot, never a code.
+  expect(tipText()).not.toMatch(/·|_/);
+});
+
+test('the strip with the keyboard shows the playhead moment in the same tooltip', () => {
+  render(
+    <ReplayStrip
+      series={mockTrace().series()}
+      span={SPAN}
+      playheadMs={T0 + 6_000}
+      onSeek={() => undefined}
+      clock={CLOCK}
+    />,
+  );
+  const strip = screen.getByRole('slider', { name: 'Analysis replay, along the span' });
+  act(() => {
+    strip.focus();
+  });
+  expect(tipText()).toBe(
+    '12:00:06MotionOver the wake lineDetectorAwakeWoken byMotionBest score0.82LabelVehicle',
+  );
+  expect(strip).toHaveAccessibleDescription(/Best score 0\.82, Label Vehicle/);
+});
 
 test('the strip draws motion against the wake line, detector ticks, the best score against Least score, and track bars with confirm and report marks', () => {
   const series = mockTrace().series();

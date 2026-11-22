@@ -18,6 +18,7 @@ import {
   smoothPathWithGaps,
   tooltipLeft,
 } from './chartScale';
+import { ChartTooltip } from './ChartTooltip';
 import { cx } from './cx';
 import styles from './TimeChart.module.css';
 
@@ -404,18 +405,20 @@ export function TimeChart({
           )}
         </div>
         {shown !== null && (
-          <div ref={tipRef} className={styles.tooltip}>
-            <div className={styles.tipTime}>{tipTime}</div>
-            {tipRows.map(({ series, dashed, text }) => (
-              <div key={series.key} className={styles.row}>
+          <ChartTooltip
+            ref={tipRef}
+            heading={tipTime}
+            rows={tipRows.map(({ series, dashed, text }) => ({
+              key: series.key,
+              name: series.label,
+              value: text,
+              mark: (
                 <span
                   className={cx(dashed ? styles.dash : styles.dot, styles[`s${series.color}`])}
                 />
-                <span className={styles.name}>{series.label}</span>
-                <span className={styles.value}>{text}</span>
-              </div>
-            ))}
-          </div>
+              ),
+            }))}
+          />
         )}
       </div>
       {/* Read out what the tooltip shows while the chart has the keyboard. */}

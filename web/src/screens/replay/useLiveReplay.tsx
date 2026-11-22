@@ -230,6 +230,7 @@ export function useLiveReplay({
             onLayers={setLayers}
             sheet={stacked}
             onClose={close}
+            zones={zones?.cameraId === opened.cameraId ? zones.zones : undefined}
           />,
           host,
         )

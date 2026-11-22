@@ -1,0 +1,45 @@
+/*
+ * A chart's tooltip, styled as a popover (surface tokens). The chart measures it and sets its
+ * left (tooltipLeft): beside the moment, inside the chart's box. It is never wider than the box:
+ * a long name wraps, a value never does.
+ */
+.tooltip {
+  position: absolute;
+  top: calc(var(--line-height-sm) / 2);
+  left: 0;
+  z-index: 1;
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-popover);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--line-height-sm);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.tipTime {
+  color: var(--color-text-tertiary-small);
+}
+
+/* One line per value: its mark, its name, its value; regular weight throughout. */
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+}
+
+.value {
+  color: var(--color-text-primary);
+  white-space: nowrap;
+}
