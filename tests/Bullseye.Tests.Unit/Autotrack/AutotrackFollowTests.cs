@@ -136,6 +136,27 @@ public class AutotrackFollowTests
         Assert.Equal(FollowState.Following, follow.Session.State);
     }
 
+    [Fact]
+    public void A_pick_of_a_standing_track_already_there_is_not_taken_and_one_begun_since_is()
+    {
+        AutotrackFollow follow = Follow(Continuous);
+        DateTimeOffset lost = T0 + TimeSpan.FromSeconds(1.5);
+        follow.Tick(lost);
+
+        bool parked = follow.Offer(new FollowReply
+        {
+            TrackId = "gate:8", Label = DetectorLabels.Person, Box = PersonAt(0.52, 0.5), Unmoved = true, StartUnixMs = (T0 - TimeSpan.FromMinutes(5)).ToUnixTimeMilliseconds(),
+        }, lost);
+        bool fresh = follow.Offer(new FollowReply
+        {
+            TrackId = "gate:9", Label = DetectorLabels.Person, Box = PersonAt(0.52, 0.5), Unmoved = true, StartUnixMs = (T0 + TimeSpan.FromSeconds(1)).ToUnixTimeMilliseconds(),
+        }, lost);
+
+        Assert.False(parked);
+        Assert.True(fresh);
+        Assert.Equal("gate:9", follow.TrackId);
+    }
+
     [Theory]
     [InlineData(AutotrackMoveKind.Steps)]
     [InlineData(AutotrackMoveKind.Continuous)]

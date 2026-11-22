@@ -374,12 +374,15 @@ public sealed class CameraPipeline
 
         _follow = target.Number;
         _followToken = token;
-        if (_tracks.TryGetValue(target.Number, out TrackState? followed))
+        if (!_tracks.TryGetValue(target.Number, out TrackState? followed))
         {
-            followed.Followed = true;
+            return new FollowOutcome(target.Number, target.Label, target.SubLabel, target.Box, Refused: null);
         }
 
-        return new FollowOutcome(target.Number, target.Label, target.SubLabel, target.Box, Refused: null);
+        followed.Followed = true;
+
+        // A lost follow's pickup takes a standing track only when it began after the target was last seen (D23's moved test, the track's start).
+        return new FollowOutcome(target.Number, target.Label, target.SubLabel, target.Box, Refused: null) { Unmoved = !followed.Moved, Start = followed.Start };
     }
 
     /// <summary>1k D2: autotrack follows nothing any more (its lost box goes out); the detector's gate is the camera's own again.</summary>

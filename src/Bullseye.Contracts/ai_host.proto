@@ -111,7 +111,9 @@ message FrameBox { float x1 = 1; float y1 = 2; float x2 = 3; float y2 = 4; }
 message FollowRequest { string camera_id = 1; float x = 2; float y = 3; int64 at_unix_ms = 4; repeated string labels = 5; bool stop = 6; string track_id = 7; }
 // refused: nothing_there (no track of the labels at the point, or the track named is gone) | not_running (the camera's analysis does not run); empty when picked
 // or stopped.
-message FollowReply { string track_id = 1; string label = 2; FrameBox box = 3; string refused = 4; string sub_label = 5; }
+// unmoved: the track picked has not passed D23's moved test (it stands where it was confirmed); start_unix_ms: when it began (0 when
+// unknown). A lost follow takes a standing track only when it began after the target was last seen.
+message FollowReply { string track_id = 1; string label = 2; FrameBox box = 3; string refused = 4; string sub_label = 5; bool unmoved = 6; int64 start_unix_ms = 7; }
 // 1k D2: the followed track at one detector step. box is its last matched box shifted by our own motion since; vx and vy its tracker's
 // speed, fractions of the picture per second; matched whether this step's detections fed it; lost when the follow ended, the last box
 // of it: every follow ends with exactly one lost, its reason ended (the track ended) | replaced (another pick) | stopped | undone (the

@@ -25,6 +25,12 @@ public sealed record TargetSighting(long TrackId, string Label, PictureBox Box, 
 
     /// <summary>The track is confirmed (seen in enough frames to be trusted); only a confirmed track is taken as a new target.</summary>
     public bool Confirmed { get; init; } = true;
+
+    /// <summary>The track has not passed D23's moved test yet (the AI host's pick says so): it stood where it was confirmed, a parked car or a seated person.</summary>
+    public bool Unmoved { get; init; }
+
+    /// <summary>When the track began (a frame's time), when the AI host's pick says; null when unknown.</summary>
+    public DateTimeOffset? Start { get; init; }
 }
 
 /// <summary>

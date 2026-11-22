@@ -55,7 +55,8 @@ public sealed record FollowLimits(TimeSpan LostAfter, TimeSpan MaxDuration)
 /// in the picture.
 /// <list type="bullet">
 /// <item>Not matched for <see cref="AutotrackFigures.MissedForLost"/>, the target is <see cref="FollowState.Lost"/>. While lost, a different confirmed track of
-/// the same label within <see cref="AutotrackFigures.RetakeRadius"/> of the lost target's path is taken as the target (the tracker broke the track). The path
+/// the same label within <see cref="AutotrackFigures.RetakeRadius"/> of the lost target's path is taken as the target (the tracker broke the track), when it
+/// has moved or began after the target was last seen: one that was already there and stands is not. The path
 /// runs from where the target was last seen to where its velocity carries it in <see cref="AutotrackFigures.LostLead"/>, both moved by the camera's own
 /// motion since, so a step or a catch-up under way when the target went missing does not throw the search off.</item>
 /// <item>Not matched for the limits' <c>LostAfter</c>, counted from the last match, the follow ends as <see cref="FollowEnd.Lost"/>; once the longest follow has
@@ -147,7 +148,7 @@ public sealed class FollowSession
         {
             State = FollowState.Lost;
             TargetSighting? near = others
-                .Where(other => other.TrackId != Target.TrackId && other.Confirmed && other.Matched && !other.Lost && other.Label == Target.Label)
+                .Where(other => other.TrackId != Target.TrackId && other.Confirmed && other.Matched && !other.Lost && other.Label == Target.Label && MayPickUp(other))
                 .Select(other => (Other: other, Distance: FromPath(other, own)))
                 .Where(pair => pair.Distance <= AutotrackFigures.RetakeRadius)
                 .OrderBy(pair => pair.Distance)
@@ -173,6 +174,12 @@ public sealed class FollowSession
             Finish(reason, now);
         }
     }
+
+    /// <summary>
+    /// Whether <paramref name="other"/> may be the lost target: it has moved (D23's moved test), or it began after the target was last seen (as
+    /// <see cref="AutotrackTargets.MayTakeOverLost"/> asks). A track that was already there and stands (a parked car, a seated person) is not.
+    /// </summary>
+    private bool MayPickUp(TargetSighting other) => !other.Unmoved || other.Start > Target.At;
 
     /// <summary>How far <paramref name="other"/>'s aim point is from the lost target's path at the time it was seen.</summary>
     private double FromPath(TargetSighting other, IReadOnlyList<ImageMotion>? own)
