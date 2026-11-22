@@ -160,6 +160,22 @@ public class AutotrackDuneTests
     }
 
     [Fact]
+    public void The_logged_tilt_replayed_step_by_step_does_not_swing()
+    {
+        // Dune 01:30, step by step: the person near the top and still walking up a little, 1.7 s from a frame to the controller, and a camera that turns
+        // a quarter more than its speeds say, its overshoot in the tracker's velocity. On main the tilt up overshot, a tilt down built on a sighting from
+        // before it swung the camera back, and it went on swinging, the person ending at 0.80. One fast correction back is the overshoot's.
+        var run = Loop(tilt: true, latency: 1.7, turnShare: 1.25, start: 0.12, pace: -0.03, seconds: 12);
+
+        // The fast tilts (0.6 and up) only: a slow nudge of 0.2 once the person is in the dead zone is keeping pace, not a swing.
+        List<int> ways = [.. run.Commands.Select(c => c.Command).OfType<AutotrackVelocity>().Where(v => Math.Abs(v.Tilt) >= 0.6).Select(v => Math.Sign(v.Tilt))];
+        int reversals = ways.Zip(ways.Skip(1)).Count(pair => pair.First != pair.Second);
+        Assert.True(ways.Count > 0 && ways[0] > 0, "the first tilt should go up to the person");
+        Assert.True(reversals <= 1, $"{reversals} reversals: {string.Join(" ", ways)}");
+        Assert.True(Math.Abs(run.Seen[^1] - 0.5) <= AutotrackFigures.DeadZone, $"the person ended at {run.Seen[^1]:F3}");
+    }
+
+    [Fact]
     public void A_box_seen_moving_out_in_frames_older_than_the_turn_is_crept_toward_not_chased()
     {
         var controller = new AutotrackController(Tuning);
