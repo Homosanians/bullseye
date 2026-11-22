@@ -13,7 +13,7 @@ import { navigate } from '../../navigation';
 import { notificationHref } from '../events/eventsAddress';
 import { NoticeGroups, useMyNotices } from '../events/NoticeGroups';
 import { groupsByKind, noticeRows, type NoticeRow } from '../events/notificationRows';
-import { BreakTimeSetting } from './NotificationsSection';
+import { BreakTimeSetting, HealthThresholdsCard } from './NotificationsSection';
 import { ScopeLoading, SectionForm } from './SectionForm';
 import styles from './settings.module.css';
 import type { SettingsScope } from './useSettingsScope';
@@ -114,7 +114,7 @@ export function CameraNotificationRows({ device }: { device: Device }) {
 }
 
 /**
- * A camera's Notifications tab: its own break between pushes (a setting of the panel, saved with
+ * A camera's Notifications tab: its own break between pushes and its health thresholds (settings of the panel, saved with
  * its save bar), then everything that can notify me about it.
  */
 export function CameraNotifications({ device, scope }: { device: Device; scope: SettingsScope }) {
@@ -132,6 +132,7 @@ export function CameraNotifications({ device, scope }: { device: Device; scope: 
           <SettingGroup title={t('cameraNotifications.pushes')}>
             <BreakTimeSetting scope={scope} layer="camera" />
           </SettingGroup>
+          <HealthThresholdsCard scope={scope} layer="camera" />
         </SectionForm>
       )}
       <CameraNotificationRows device={device} />

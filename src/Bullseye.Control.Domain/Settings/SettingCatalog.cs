@@ -367,7 +367,7 @@ public static class SettingCatalog
         SettingPaths.HealthStreamDownAfter, GlobalAndCamera, "seconds", "How long a stream sends no video before it counts as down, 10 to 3600; a camera whose streams are all down is offline. Replaces events.offline_after.");
 
     public static SettingInfo HealthFlapCount { get; } = new(
-        SettingPaths.HealthFlapCount, GlobalAndCamera, "count", "How many times a stream's connection may drop within the flapping window before the stream counts as flapping, 2 to 100.");
+        SettingPaths.HealthFlapCount, GlobalAndCamera, "count", "How many times a stream's connection may break off within the flapping window before the stream counts as flapping, 2 to 100.");
 
     public static SettingInfo HealthFlapWindow { get; } = new(
         SettingPaths.HealthFlapWindow, GlobalAndCamera, "seconds", "The window the flapping count is taken over, 60 to 3600 seconds.");

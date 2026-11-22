@@ -12,6 +12,7 @@ import {
 } from '../../api/types';
 import { cameraPartWords, CAMERA_SOURCES, kindLabel, plainWords } from '../../events/eventWords';
 import { CORE_GROUPS, filterSections, groupOf } from '../../filters/filterGroups';
+import { english } from '../../i18n/generated/english';
 import { formatClock } from '../../time/boxTime';
 
 /*
@@ -42,12 +43,32 @@ export function boxTriggerOf(filter: Pick<SavedFilter, 'builtIn'>): BoxTrigger |
     : null;
 }
 
+type HealthNoticeKey = keyof typeof english.core.healthNotices;
+
+/**
+ * A health notice's name, kept in the catalog (`core:healthNotices.*`). Read outside React, so it
+ * takes the English message; the key is written whole so the catalog's checks see it used.
+ */
+function healthNotice(key: `healthNotices.${HealthNoticeKey}`): string {
+  return english.core.healthNotices[key.slice('healthNotices.'.length) as HealthNoticeKey];
+}
+
 const BOX_NAMES: Readonly<Record<BoxTrigger, string>> = {
   camera_offline: 'Camera offline',
   camera_online: 'Camera back online',
   recorder_unreachable: 'Recorder not answering',
   bullseye_offline: 'Bullseye offline',
   storage_problem: 'Storage problem',
+  camera_stream_down: healthNotice('healthNotices.streamDown'),
+  camera_stream_down_ended: healthNotice('healthNotices.streamBack'),
+  camera_stream_flapping: healthNotice('healthNotices.streamFlapping'),
+  camera_stream_flapping_ended: healthNotice('healthNotices.streamSteady'),
+  recording_degraded: healthNotice('healthNotices.recordingDegraded'),
+  recording_degraded_ended: healthNotice('healthNotices.recordingFull'),
+  recording_gaps: healthNotice('healthNotices.recordingGaps'),
+  recording_gaps_ended: healthNotice('healthNotices.recordingWhole'),
+  cameras_down_together: healthNotice('healthNotices.camerasDown'),
+  cameras_down_together_ended: healthNotice('healthNotices.camerasBack'),
 };
 
 /** Where a camera event comes from, kept in its name: a person from the camera and one from Bullseye never read alike. */
@@ -247,6 +268,8 @@ const BOX_WIDE: readonly BoxTrigger[] = [
   'recorder_unreachable',
   'bullseye_offline',
   'storage_problem',
+  'cameras_down_together',
+  'cameras_down_together_ended',
 ];
 
 /**

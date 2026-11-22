@@ -26,7 +26,7 @@ import { describeError, type ErrorMessage } from '../errors';
 import { ErrorAlert } from '../ErrorAlert';
 import { DeliveryCards } from './DeliveryCards';
 import { deviceFacts, docsLink, PUSH_DOCS_URL, PUSH_REASONS } from './deliveryText';
-import { DurationSetting, type Layer } from './fields';
+import { DurationSetting, NumberSetting, type Layer } from './fields';
 import { MailServerCard } from './MailServerCard';
 import styles from './notifications.module.css';
 import type { SettingsScope } from './useSettingsScope';
@@ -431,21 +431,87 @@ export function PushDevicesCard() {
   );
 }
 
-/** For admins: how long a stream may send no video before it counts as down (`health.stream_down_after`). */
-export function OfflineAfterCard({ scope }: { scope: SettingsScope }) {
+/**
+ * For admins: when a camera's stream counts as down or as dropping, how much missing recording is a
+ * problem, and how problems merge (`health.*`). The two settings about cameras going down together
+ * are about the whole box, so a camera's own layer shows only the other five. Each row's (i) is the
+ * server's description of its setting.
+ */
+export function HealthThresholdsCard({
+  scope,
+  layer = 'global',
+}: {
+  scope: SettingsScope;
+  layer?: Layer;
+}) {
+  const { t } = useTranslation('core');
   const { isAdmin } = usePermissions();
   if (!isAdmin) return null;
   return (
-    <SettingGroup title="Offline cameras">
+    <SettingGroup title={t('healthThresholds.title')}>
       <DurationSetting
         scope={scope}
-        layer="global"
+        layer={layer}
         path="health.stream_down_after"
-        label="Stream counts as down after"
-        info="How long a stream sends no video before it counts as down."
+        label={t('healthThresholds.streamDownAfter')}
         min={10}
         max={3600}
       />
+      <NumberSetting
+        scope={scope}
+        layer={layer}
+        path="health.flap_count"
+        label={t('healthThresholds.flapCount')}
+        unit={t('healthThresholds.flapCountUnit')}
+        min={2}
+        max={100}
+      />
+      <DurationSetting
+        scope={scope}
+        layer={layer}
+        path="health.flap_window"
+        label={t('healthThresholds.flapWindow')}
+        min={60}
+        max={3600}
+      />
+      <NumberSetting
+        scope={scope}
+        layer={layer}
+        path="health.lost_minutes_per_hour"
+        label={t('healthThresholds.lostMinutes')}
+        unit={t('healthThresholds.lostMinutesUnit')}
+        min={1}
+        max={59}
+      />
+      <DurationSetting
+        scope={scope}
+        layer={layer}
+        path="health.merge_within"
+        label={t('healthThresholds.mergeWithin')}
+        min={0}
+        max={3600}
+      />
+      {layer === 'global' && (
+        <>
+          <NumberSetting
+            scope={scope}
+            layer={layer}
+            path="health.group_count"
+            label={t('healthThresholds.groupCount')}
+            unit={t('healthThresholds.groupCountUnit')}
+            min={2}
+            max={1000}
+          />
+          <DurationSetting
+            scope={scope}
+            layer={layer}
+            path="health.group_window"
+            label={t('healthThresholds.groupWindow')}
+            min={10}
+            max={600}
+          />
+        </>
+      )}
     </SettingGroup>
   );
 }
@@ -556,7 +622,7 @@ export function NotificationsSection({ scope }: { scope: SettingsScope }) {
         <a href="#/events/notifications">its Notifications tab</a>.
       </SettingNote>
       {isAdmin && <BreakTimeCard scope={scope} />}
-      {isAdmin && <OfflineAfterCard scope={scope} />}
+      {isAdmin && <HealthThresholdsCard scope={scope} />}
       {isAdmin && <MailServerCard />}
     </div>
   );

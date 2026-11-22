@@ -16,8 +16,41 @@ public static class NotificationTriggers
     public const string BullseyeOffline = "bullseye_offline";
     public const string StorageProblem = "storage_problem";
 
+    /// <summary>One of a camera's streams sends no video (told once the group window has passed), and its recovery.</summary>
+    public const string CameraStreamDown = "camera_stream_down";
+    public const string CameraStreamDownEnded = "camera_stream_down_ended";
+
+    /// <summary>One of a camera's streams keeps dropping, and its recovery.</summary>
+    public const string CameraStreamFlapping = "camera_stream_flapping";
+    public const string CameraStreamFlappingEnded = "camera_stream_flapping_ended";
+
+    /// <summary>A camera records low quality only, and its recovery.</summary>
+    public const string RecordingDegraded = "recording_degraded";
+    public const string RecordingDegradedEnded = "recording_degraded_ended";
+
+    /// <summary>A camera's recording has gaps, and its recovery.</summary>
+    public const string RecordingGaps = "recording_gaps";
+    public const string RecordingGapsEnded = "recording_gaps_ended";
+
+    /// <summary>Several cameras lost their streams at once (about the box, not one camera), and their return.</summary>
+    public const string CamerasDownTogether = "cameras_down_together";
+    public const string CamerasDownTogetherEnded = "cameras_down_together_ended";
+
     public const string SystemGroup = "system";
     public const string CamerasGroup = "cameras";
+
+    /// <summary>The health triggers of one camera, each problem followed by its recovery.</summary>
+    private static readonly string[] CameraHealthTriggers =
+    [
+        CameraStreamDown,
+        CameraStreamDownEnded,
+        CameraStreamFlapping,
+        CameraStreamFlappingEnded,
+        RecordingDegraded,
+        RecordingDegradedEnded,
+        RecordingGaps,
+        RecordingGapsEnded,
+    ];
 
     private static readonly string[] ProfileTKinds =
     [
@@ -54,6 +87,9 @@ public static class NotificationTriggers
         RecorderUnreachable,
         BullseyeOffline,
         StorageProblem,
+        .. CameraHealthTriggers,
+        CamerasDownTogether,
+        CamerasDownTogetherEnded,
         .. ProfileTKinds.Select(kind => Join(CameraEventSources.ProfileT, kind)),
         .. ProfileMKinds.Select(kind => Join(CameraEventSources.ProfileM, kind)),
         .. DetectorLabels.All.Select(label => Join(AnalysisSources.ServerAnalytics, label)),
@@ -71,9 +107,15 @@ public static class NotificationTriggers
     /// </summary>
     public const string ListMatchPrefix = Filters.ListMatchCondition.Name + ".";
 
-    /// <summary>True for a trigger about one camera: the first two, every camera-event trigger, every alert rule's row and every list match.</summary>
+    /// <summary>
+    /// True for a trigger about one camera: the first two, a camera's health problems and their recoveries, every camera-event trigger,
+    /// every alert rule's row and every list match.
+    /// </summary>
     public static bool IsAboutACamera(string trigger) =>
-        trigger is CameraOffline or CameraOnline || CameraEventTriggers.Contains(trigger) || IsAlertRule(trigger) || IsListMatch(trigger);
+        trigger is CameraOffline or CameraOnline || IsCameraHealth(trigger) || CameraEventTriggers.Contains(trigger) || IsAlertRule(trigger) || IsListMatch(trigger);
+
+    /// <summary>True for one camera's health problem or its recovery (<c>camera_stream_down</c> and the rest; not a camera offline).</summary>
+    public static bool IsCameraHealth(string trigger) => Array.IndexOf(CameraHealthTriggers, trigger) >= 0;
 
     /// <summary>True for a list match's trigger, <c>list_match.&lt;list id&gt;</c>.</summary>
     public static bool IsListMatch(string? trigger) =>
@@ -151,7 +193,7 @@ public static class NotificationTriggers
             return CameraEventSources.ProfileM;
         }
 
-        return trigger is CameraOffline or CameraOnline ? CamerasGroup : SystemGroup;
+        return trigger is CameraOffline or CameraOnline || IsCameraHealth(trigger) ? CamerasGroup : SystemGroup;
     }
 
     /// <summary>The trigger of a camera event of <paramref name="source"/> and <paramref name="kind"/> (<c>onvif_profile_t.motion</c>), or null when no row exists for the pair (another source, a vendor kind).</summary>
@@ -178,6 +220,8 @@ public static class NotificationRules
     /// <summary>
     /// The matrix a user has until they change it (Q20). Admins: a camera offline by push and e-mail, back online by push,
     /// the recorder not answering and storage by push and e-mail. Everyone else: a camera offline by push. One row per trigger.
+    /// The other health problems are for admins only: the errors (a stream down, cameras down together) by push and e-mail, the warnings
+    /// and every recovery by push; nothing for anyone else.
     /// </summary>
     public static IReadOnlyList<RuleSetting> Defaults(bool isAdmin) =>
     [
@@ -186,6 +230,16 @@ public static class NotificationRules
         new(NotificationTriggers.RecorderUnreachable, Push: isAdmin, Email: isAdmin),
         new(NotificationTriggers.BullseyeOffline, Push: isAdmin, Email: isAdmin),
         new(NotificationTriggers.StorageProblem, Push: isAdmin, Email: isAdmin),
+        new(NotificationTriggers.CameraStreamDown, Push: isAdmin, Email: isAdmin),
+        new(NotificationTriggers.CameraStreamDownEnded, Push: isAdmin, Email: false),
+        new(NotificationTriggers.CameraStreamFlapping, Push: isAdmin, Email: false),
+        new(NotificationTriggers.CameraStreamFlappingEnded, Push: isAdmin, Email: false),
+        new(NotificationTriggers.RecordingDegraded, Push: isAdmin, Email: false),
+        new(NotificationTriggers.RecordingDegradedEnded, Push: isAdmin, Email: false),
+        new(NotificationTriggers.RecordingGaps, Push: isAdmin, Email: false),
+        new(NotificationTriggers.RecordingGapsEnded, Push: isAdmin, Email: false),
+        new(NotificationTriggers.CamerasDownTogether, Push: isAdmin, Email: isAdmin),
+        new(NotificationTriggers.CamerasDownTogetherEnded, Push: isAdmin, Email: false),
         .. NotificationTriggers.All.Where(NotificationTriggers.IsCameraEvent).Select(trigger => new RuleSetting(trigger, Push: CameraEventPushByDefault(trigger), Email: false)),
     ];
 
@@ -197,7 +251,7 @@ public static class NotificationRules
         || NotificationTriggers.IsDetectorAlert(trigger);
 
     /// <summary>
-    /// <c>camera_offline</c> Started gives <c>camera_offline</c>; <c>camera_offline</c> Ended gives <c>camera_online</c>;
+    /// A health problem gives what <see cref="HealthTriggerOf"/> says (<c>camera_offline</c> once told, <c>camera_online</c> as it ends);
     /// <c>recorder_unreachable</c> Started gives its own name unless it is quiet (a planned restart of our own processes); <c>storage_problem</c> Started gives its own name; <c>bullseye_offline</c> Ended gives its own unless the
     /// outage is quiet or planned (a clean stop or an update); a camera event's start gives its <c>&lt;source&gt;.&lt;kind&gt;</c> row. A <c>server_analytics</c> event gives its alert rule's
     /// row, <c>alert_rule.&lt;id&gt;</c>, only on the update that brings the rule's match (<see cref="AlertData.Match"/> among <see cref="EventChange.NewFacts"/>). Anything else (another update,
@@ -229,11 +283,13 @@ public static class NotificationRules
             return null;
         }
 
+        if (SystemEventKinds.Health.Contains(e.Kind))
+        {
+            return HealthTriggerOf(change);
+        }
+
         return (e.Kind, change.Phase) switch
         {
-            (SystemEventKinds.CameraOffline, EventPhase.Started) when e.CameraId is not null => NotificationTriggers.CameraOffline,
-            // A camera set to record nothing, or deleted, is not back: its offline event ends without a word.
-            (SystemEventKinds.CameraOffline, EventPhase.Ended) when e.CameraId is not null && !e.Data.ContainsKey(HealthData.EndedBecause) => NotificationTriggers.CameraOnline,
             (SystemEventKinds.RecorderUnreachable, EventPhase.Started) when e.Data.GetValueOrDefault(OutageData.Quiet) != "true" => NotificationTriggers.RecorderUnreachable,
             (SystemEventKinds.StorageProblem, EventPhase.Started) => NotificationTriggers.StorageProblem,
             // Only an outage nobody planned is told: a stop or an update is recorded in Events, never pushed.
@@ -241,6 +297,58 @@ public static class NotificationRules
             _ => null,
         };
     }
+
+    /// <summary>
+    /// The trigger of a change of a health problem.
+    /// <list type="bullet">
+    /// <item><b>A camera's problem</b> is told once, on the update that marks it told (<see cref="HealthData.Told"/> <c>true</c>, which the health
+    /// pass sets once the group window has passed with no group), never at its start. One folded into a group (<see cref="HealthData.Group"/>)
+    /// is not told, unless the group ended while it still held (<see cref="HealthData.AfterGroup"/>). An event older than the health rules
+    /// (<see cref="HealthData.Before"/>) is never told again.</item>
+    /// <item><b>Its recovery</b> is told as it ends, when it was told and ended by recovering: not one that ended because nothing was expected
+    /// of the camera any more, or because a wider problem took its place (<see cref="HealthData.EndedBecause"/>).</item>
+    /// <item><b>Cameras down together</b> is told at its start and at its end.</item>
+    /// </list>
+    /// </summary>
+    private static string? HealthTriggerOf(EventChange change)
+    {
+        BoxEvent e = change.Event;
+        if (e.Kind == SystemEventKinds.CamerasDownTogether)
+        {
+            return change.Phase switch
+            {
+                EventPhase.Started => NotificationTriggers.CamerasDownTogether,
+                EventPhase.Ended when !e.Data.ContainsKey(HealthData.EndedBecause) => NotificationTriggers.CamerasDownTogetherEnded,
+                _ => null,
+            };
+        }
+
+        if (e.CameraId is null || HealthTriggersOf(e.Kind) is not { } triggers)
+        {
+            return null;
+        }
+
+        string told = e.Data.GetValueOrDefault(HealthData.Told) ?? string.Empty;
+        bool grouped = e.Data.GetValueOrDefault(HealthData.Group) is { Length: > 0 };
+        return change.Phase switch
+        {
+            EventPhase.Updated when change.NewFacts.Contains(HealthData.Told)
+                && (told == HealthData.AfterGroup || (told == HealthData.Yes && !grouped)) => triggers.Open,
+            EventPhase.Ended when told.Length > 0 && !e.Data.ContainsKey(HealthData.EndedBecause) => triggers.Recovery,
+            _ => null,
+        };
+    }
+
+    /// <summary>The open and recovery triggers of a camera's health kind; null for any other kind.</summary>
+    private static (string Open, string Recovery)? HealthTriggersOf(string kind) => kind switch
+    {
+        SystemEventKinds.CameraOffline => (NotificationTriggers.CameraOffline, NotificationTriggers.CameraOnline),
+        SystemEventKinds.CameraStreamDown => (NotificationTriggers.CameraStreamDown, NotificationTriggers.CameraStreamDownEnded),
+        SystemEventKinds.CameraStreamFlapping => (NotificationTriggers.CameraStreamFlapping, NotificationTriggers.CameraStreamFlappingEnded),
+        SystemEventKinds.RecordingDegraded => (NotificationTriggers.RecordingDegraded, NotificationTriggers.RecordingDegradedEnded),
+        SystemEventKinds.RecordingGaps => (NotificationTriggers.RecordingGaps, NotificationTriggers.RecordingGapsEnded),
+        _ => null,
+    };
 
     /// <summary>True for an outage someone chose: a clean stop or an update. A reason this release does not know is not planned.</summary>
     private static bool IsPlanned(BoxEvent outage) =>
@@ -273,7 +381,7 @@ public static class NotificationRules
         return trigger switch
         {
             NotificationTriggers.RecorderUnreachable or NotificationTriggers.BullseyeOffline => true,
-            NotificationTriggers.StorageProblem => user.Role == Role.Admin,
+            NotificationTriggers.StorageProblem or NotificationTriggers.CamerasDownTogether or NotificationTriggers.CamerasDownTogetherEnded => user.Role == Role.Admin,
             _ => false,
         };
     }

@@ -1,4 +1,20 @@
-import { HardDrive, PowerOff, ServerCrash, Video, VideoOff } from 'lucide-react';
+import {
+  Activity,
+  CircleCheckBig,
+  CircleDashed,
+  Clapperboard,
+  Film,
+  HardDrive,
+  Network,
+  PowerOff,
+  ServerCrash,
+  Signal,
+  SignalMedium,
+  SignalZero,
+  Unplug,
+  Video,
+  VideoOff,
+} from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
@@ -31,6 +47,16 @@ const BOX_TILES: Readonly<Record<BoxTrigger, { icon: typeof Video; tone: IconTil
   recorder_unreachable: { icon: ServerCrash, tone: 'neutral' },
   bullseye_offline: { icon: PowerOff, tone: 'neutral' },
   storage_problem: { icon: HardDrive, tone: 'neutral' },
+  camera_stream_down: { icon: SignalZero, tone: 'neutral' },
+  camera_stream_down_ended: { icon: Signal, tone: 'neutral' },
+  camera_stream_flapping: { icon: Activity, tone: 'neutral' },
+  camera_stream_flapping_ended: { icon: SignalMedium, tone: 'neutral' },
+  recording_degraded: { icon: Film, tone: 'neutral' },
+  recording_degraded_ended: { icon: Clapperboard, tone: 'neutral' },
+  recording_gaps: { icon: CircleDashed, tone: 'neutral' },
+  recording_gaps_ended: { icon: CircleCheckBig, tone: 'neutral' },
+  cameras_down_together: { icon: Unplug, tone: 'neutral' },
+  cameras_down_together_ended: { icon: Network, tone: 'neutral' },
 };
 
 /**

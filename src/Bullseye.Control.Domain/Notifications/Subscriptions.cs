@@ -222,6 +222,16 @@ public static class SystemFilters
             NotificationTriggers.RecorderUnreachable => "Recorder not answering",
             NotificationTriggers.BullseyeOffline => "Bullseye offline",
             NotificationTriggers.StorageProblem => "Storage problem",
+            NotificationTriggers.CameraStreamDown => "Camera stream down",
+            NotificationTriggers.CameraStreamDownEnded => "Camera stream back",
+            NotificationTriggers.CameraStreamFlapping => "Camera stream keeps dropping",
+            NotificationTriggers.CameraStreamFlappingEnded => "Camera stream steady again",
+            NotificationTriggers.RecordingDegraded => "Recording low quality only",
+            NotificationTriggers.RecordingDegradedEnded => "Recording full quality again",
+            NotificationTriggers.RecordingGaps => "Recording has gaps",
+            NotificationTriggers.RecordingGapsEnded => "Recording without gaps again",
+            NotificationTriggers.CamerasDownTogether => "Cameras down together",
+            NotificationTriggers.CamerasDownTogetherEnded => "Cameras back together",
             _ => trigger,
         };
     }
@@ -236,6 +246,11 @@ public static class SystemFilters
             NotificationTriggers.RecorderUnreachable => (EventSources.System, SystemEventKinds.RecorderUnreachable),
             NotificationTriggers.BullseyeOffline => (EventSources.System, SystemEventKinds.BullseyeOffline),
             NotificationTriggers.StorageProblem => (EventSources.System, SystemEventKinds.StorageProblem),
+            NotificationTriggers.CameraStreamDown or NotificationTriggers.CameraStreamDownEnded => (EventSources.System, SystemEventKinds.CameraStreamDown),
+            NotificationTriggers.CameraStreamFlapping or NotificationTriggers.CameraStreamFlappingEnded => (EventSources.System, SystemEventKinds.CameraStreamFlapping),
+            NotificationTriggers.RecordingDegraded or NotificationTriggers.RecordingDegradedEnded => (EventSources.System, SystemEventKinds.RecordingDegraded),
+            NotificationTriggers.RecordingGaps or NotificationTriggers.RecordingGapsEnded => (EventSources.System, SystemEventKinds.RecordingGaps),
+            NotificationTriggers.CamerasDownTogether or NotificationTriggers.CamerasDownTogetherEnded => (EventSources.System, SystemEventKinds.CamerasDownTogether),
             _ => (trigger[..trigger.IndexOf('.', StringComparison.Ordinal)], trigger[(trigger.IndexOf('.', StringComparison.Ordinal) + 1)..]),
         };
         return new FilterConditions([new SourceCondition(Pick.Only(source)), new KindCondition(Pick.Only(kind))]);

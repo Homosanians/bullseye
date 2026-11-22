@@ -44,20 +44,150 @@ public sealed class NotificationRulesTests
     [Fact]
     public void An_offline_camera_set_to_record_nothing_or_deleted_is_not_told_as_back()
     {
-        BoxEvent offline = Event(SystemEventKinds.CameraOffline, "gate") with { EndUtc = Start.AddMinutes(9) };
+        BoxEvent offline = Event(SystemEventKinds.CameraOffline, "gate") with { EndUtc = Start.AddMinutes(9), Data = new Dictionary<string, string> { [HealthData.Told] = "true" } };
         BoxEvent quiet = offline with { Data = new Dictionary<string, string>(offline.Data) { [HealthData.EndedBecause] = HealthData.NotExpected } };
 
         Assert.Equal(NotificationTriggers.CameraOnline, NotificationRules.TriggerOf(new EventChange(offline, EventPhase.Ended)));
         Assert.Null(NotificationRules.TriggerOf(new EventChange(quiet, EventPhase.Ended)));
     }
 
+    private static BoxEvent Health(string kind, params (string Key, string Value)[] data) =>
+        Event(kind, "gate") with { Data = data.ToDictionary(item => item.Key, item => item.Value) };
+
+    private static EventChange Told(BoxEvent e) => new(e, EventPhase.Updated) { NewFacts = [HealthData.Told] };
+
     [Fact]
-    public void The_new_health_kinds_tell_no_one_yet()
+    public void StartedTellsNothing()
     {
-        foreach (string kind in new[] { SystemEventKinds.CameraStreamDown, SystemEventKinds.CameraStreamFlapping, SystemEventKinds.RecordingDegraded })
+        foreach (string kind in new[] { SystemEventKinds.CameraOffline, SystemEventKinds.CameraStreamDown, SystemEventKinds.CameraStreamFlapping, SystemEventKinds.RecordingDegraded, SystemEventKinds.RecordingGaps })
         {
-            Assert.Null(NotificationRules.TriggerOf(new EventChange(Event(kind, "gate"), EventPhase.Started)));
+            Assert.Null(NotificationRules.TriggerOf(new EventChange(Health(kind, (HealthData.Count, "1")), EventPhase.Started)));
         }
+    }
+
+    [Fact]
+    public void ToldUpdateTellsOffline()
+    {
+        Assert.Equal(NotificationTriggers.CameraOffline, NotificationRules.TriggerOf(Told(Health(SystemEventKinds.CameraOffline, (HealthData.Told, "true")))));
+        Assert.Equal(NotificationTriggers.CameraStreamDown, NotificationRules.TriggerOf(Told(Health(SystemEventKinds.CameraStreamDown, (HealthData.Told, "true")))));
+        Assert.Equal(NotificationTriggers.CameraStreamFlapping, NotificationRules.TriggerOf(Told(Health(SystemEventKinds.CameraStreamFlapping, (HealthData.Told, "true")))));
+        Assert.Equal(NotificationTriggers.RecordingDegraded, NotificationRules.TriggerOf(Told(Health(SystemEventKinds.RecordingDegraded, (HealthData.Told, "true")))));
+        Assert.Equal(NotificationTriggers.RecordingGaps, NotificationRules.TriggerOf(Told(Health(SystemEventKinds.RecordingGaps, (HealthData.Told, "true")))));
+
+        // A count update brings no told: nothing.
+        BoxEvent told = Health(SystemEventKinds.CameraOffline, (HealthData.Told, "true"), (HealthData.Count, "2"));
+        Assert.Null(NotificationRules.TriggerOf(new EventChange(told, EventPhase.Updated) { NewFacts = [HealthData.Count] }));
+    }
+
+    [Fact]
+    public void GroupMemberToldNothing()
+    {
+        BoxEvent member = Health(SystemEventKinds.CameraOffline, (HealthData.Told, "true"), (HealthData.Group, "g1"));
+        Assert.Null(NotificationRules.TriggerOf(Told(member)));
+
+        // Still down when its group ended: told on its own from then, the group kept.
+        BoxEvent straggler = Health(SystemEventKinds.CameraOffline, (HealthData.Told, HealthData.AfterGroup), (HealthData.Group, "g1"));
+        Assert.Equal(NotificationTriggers.CameraOffline, NotificationRules.TriggerOf(Told(straggler)));
+    }
+
+    [Fact]
+    public void EndWithoutToldTellsNothing()
+    {
+        BoxEvent ended = Health(SystemEventKinds.CameraOffline, (HealthData.Count, "1")) with { EndUtc = Start.AddMinutes(9) };
+        Assert.Null(NotificationRules.TriggerOf(new EventChange(ended, EventPhase.Ended)));
+        BoxEvent grouped = Health(SystemEventKinds.RecordingDegraded, (HealthData.Group, "g1")) with { EndUtc = Start.AddMinutes(9) };
+        Assert.Null(NotificationRules.TriggerOf(new EventChange(grouped, EventPhase.Ended)));
+    }
+
+    [Fact]
+    public void SupersededEndTellsNothing()
+    {
+        BoxEvent superseded = Health(SystemEventKinds.RecordingDegraded, (HealthData.Told, "true"), (HealthData.EndedBecause, HealthData.Superseded)) with { EndUtc = Start.AddMinutes(9) };
+        Assert.Null(NotificationRules.TriggerOf(new EventChange(superseded, EventPhase.Ended)));
+    }
+
+    [Fact]
+    public void RecoveryPerKind()
+    {
+        (string Kind, string Recovery)[] pairs =
+        [
+            (SystemEventKinds.CameraOffline, NotificationTriggers.CameraOnline),
+            (SystemEventKinds.CameraStreamDown, NotificationTriggers.CameraStreamDownEnded),
+            (SystemEventKinds.CameraStreamFlapping, NotificationTriggers.CameraStreamFlappingEnded),
+            (SystemEventKinds.RecordingDegraded, NotificationTriggers.RecordingDegradedEnded),
+            (SystemEventKinds.RecordingGaps, NotificationTriggers.RecordingGapsEnded),
+        ];
+        foreach ((string kind, string recovery) in pairs)
+        {
+            BoxEvent ended = Health(kind, (HealthData.Told, "true")) with { EndUtc = Start.AddMinutes(9) };
+            Assert.Equal(recovery, NotificationRules.TriggerOf(new EventChange(ended, EventPhase.Ended)));
+        }
+    }
+
+    [Fact]
+    public void LegacyOfflineNotToldAgain()
+    {
+        BoxEvent legacy = Health(SystemEventKinds.CameraOffline, (HealthData.Told, HealthData.Before), (HealthData.Count, "1"));
+        Assert.Null(NotificationRules.TriggerOf(new EventChange(legacy, EventPhase.Updated) { NewFacts = [HealthData.Count] }));
+        Assert.Null(NotificationRules.TriggerOf(Told(legacy)));
+        Assert.Equal(NotificationTriggers.CameraOnline, NotificationRules.TriggerOf(new EventChange(legacy with { EndUtc = Start.AddMinutes(9) }, EventPhase.Ended)));
+    }
+
+    [Fact]
+    public void CamerasDownTogetherTellsAtStartAndEnd()
+    {
+        BoxEvent group = Event(SystemEventKinds.CamerasDownTogether, null) with { Data = new Dictionary<string, string> { [HealthData.Members] = "a,b" } };
+        Assert.Equal(NotificationTriggers.CamerasDownTogether, NotificationRules.TriggerOf(new EventChange(group, EventPhase.Started)));
+        Assert.Equal(NotificationTriggers.CamerasDownTogetherEnded, NotificationRules.TriggerOf(new EventChange(group with { EndUtc = Start.AddMinutes(3) }, EventPhase.Ended)));
+        Assert.Equal("system", NotificationTriggers.GroupOf(NotificationTriggers.CamerasDownTogether));
+        Assert.Equal("cameras", NotificationTriggers.GroupOf(NotificationTriggers.RecordingDegraded));
+        Assert.True(NotificationRules.MayReceive(User.Admin("root"), NotificationTriggers.CamerasDownTogether, null));
+        Assert.False(NotificationRules.MayReceive(User.Viewer("v", CameraScope.All), NotificationTriggers.CamerasDownTogether, null));
+        Assert.False(NotificationRules.IsListedFor(isAdmin: false, NotificationTriggers.CamerasDownTogetherEnded));
+        Assert.True(NotificationRules.MayReceive(User.Viewer("v", CameraScope.NoneExcept("gate")), NotificationTriggers.RecordingDegraded, "gate"));
+        Assert.False(NotificationRules.MayReceive(User.Viewer("v", CameraScope.NoneExcept("yard")), NotificationTriggers.RecordingDegraded, "gate"));
+    }
+
+    private static readonly string[] NewHealthTriggers =
+    [
+        "camera_stream_down", "camera_stream_down_ended", "camera_stream_flapping", "camera_stream_flapping_ended",
+        "recording_degraded", "recording_degraded_ended", "recording_gaps", "recording_gaps_ended",
+        "cameras_down_together", "cameras_down_together_ended",
+    ];
+
+    [Fact]
+    public void ViewerDefaultsAreOff()
+    {
+        IReadOnlyList<RuleSetting> viewer = NotificationRules.Defaults(isAdmin: false);
+        Assert.All(NewHealthTriggers, trigger => Assert.Equal(new RuleSetting(trigger, false, false), viewer.Single(rule => rule.Trigger == trigger)));
+
+        // Viewers keep the offline push they always had.
+        Assert.Equal(new RuleSetting("camera_offline", true, false), viewer.Single(rule => rule.Trigger == "camera_offline"));
+    }
+
+    [Fact]
+    public void AdminErrorsMail()
+    {
+        IReadOnlyList<RuleSetting> admin = NotificationRules.Defaults(isAdmin: true);
+        RuleSetting Row(string trigger) => admin.Single(rule => rule.Trigger == trigger);
+        Assert.Equal(new RuleSetting("camera_stream_down", true, true), Row("camera_stream_down"));
+        Assert.Equal(new RuleSetting("cameras_down_together", true, true), Row("cameras_down_together"));
+        Assert.Equal(new RuleSetting("recording_degraded", true, false), Row("recording_degraded"));
+        Assert.Equal(new RuleSetting("camera_stream_flapping", true, false), Row("camera_stream_flapping"));
+        Assert.Equal(new RuleSetting("recording_degraded_ended", true, false), Row("recording_degraded_ended"));
+        Assert.Equal(new RuleSetting("cameras_down_together_ended", true, false), Row("cameras_down_together_ended"));
+    }
+
+    [Fact]
+    public void EveryTriggerHasConditions()
+    {
+        foreach (string trigger in SystemFilters.Triggers)
+        {
+            Assert.NotNull(SystemFilters.ConditionsOf(trigger));
+        }
+
+        Assert.All(NewHealthTriggers, trigger => Assert.Contains(trigger, SystemFilters.Triggers));
+        Assert.All(NewHealthTriggers, trigger => Assert.NotEqual(trigger, SystemFilters.NameOf(trigger)));
     }
 
     private static readonly string[] CameraEventPushDefaults =
@@ -92,6 +222,9 @@ public sealed class NotificationRulesTests
         Assert.Equal(
             [
                 "camera_offline", "camera_online", "recorder_unreachable", "bullseye_offline", "storage_problem",
+                "camera_stream_down", "camera_stream_down_ended", "camera_stream_flapping", "camera_stream_flapping_ended",
+                "recording_degraded", "recording_degraded_ended", "recording_gaps", "recording_gaps_ended",
+                "cameras_down_together", "cameras_down_together_ended",
                 "onvif_profile_t.motion", "onvif_profile_t.tamper", "onvif_profile_t.audio_alarm", "onvif_profile_t.io_input",
                 "onvif_profile_m.person", "onvif_profile_m.vehicle", "onvif_profile_m.face", "onvif_profile_m.plate", "onvif_profile_m.line_cross", "onvif_profile_m.intrusion",
                 "server_analytics.person", "server_analytics.vehicle", "server_analytics.animal",
@@ -209,10 +342,10 @@ public sealed class NotificationRulesTests
     [Fact]
     public void A_camera_coming_back_is_the_camera_online_trigger()
     {
-        BoxEvent offline = Event(SystemEventKinds.CameraOffline, "gate");
+        BoxEvent offline = Event(SystemEventKinds.CameraOffline, "gate") with { Data = new Dictionary<string, string> { [HealthData.Told] = "true" } };
         BoxEvent back = offline with { EndUtc = Start.AddMinutes(4) };
 
-        Assert.Equal("camera_offline", NotificationRules.TriggerOf(new EventChange(offline, EventPhase.Started)));
+        Assert.Equal("camera_offline", NotificationRules.TriggerOf(new EventChange(offline, EventPhase.Updated) { NewFacts = [HealthData.Told] }));
         Assert.Equal("camera_online", NotificationRules.TriggerOf(new EventChange(back, EventPhase.Ended)));
         Assert.Null(NotificationRules.TriggerOf(new EventChange(offline, EventPhase.Updated)));
         Assert.Equal("recorder_unreachable", NotificationRules.TriggerOf(new EventChange(Event(SystemEventKinds.RecorderUnreachable, null), EventPhase.Started)));

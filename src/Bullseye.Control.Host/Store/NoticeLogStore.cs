@@ -155,6 +155,18 @@ public sealed class NoticeLogStore(LogDatabase database)
         return Read(command);
     }
 
+    /// <summary>True once the subscription noticed this event at this phase, by any channel.</summary>
+    public bool Noticed(string eventId, string subscriptionId, string phase)
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT 1 FROM notice_log WHERE subscription_id = $subscription AND event_id = $event AND phase = $phase LIMIT 1;";
+        command.Parameters.AddWithValue("$subscription", subscriptionId);
+        command.Parameters.AddWithValue("$event", eventId);
+        command.Parameters.AddWithValue("$phase", phase);
+        return command.ExecuteScalar() is not null;
+    }
+
     /// <summary>True once the subscription noticed this event, by any channel: one notice per track per subscription.</summary>
     public bool Noticed(string eventId, string subscriptionId)
     {

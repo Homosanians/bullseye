@@ -599,6 +599,15 @@ public static class ControlApp
             services.GetRequiredService<IAuditLog>()));
         builder.Services.AddHostedService(services => services.GetRequiredService<RetiredSystemFilters>());
 
+        // Camera and recording health: a box that moved to subscriptions before the health notices existed gets their system filters and
+        // its admins' default subscriptions, once, after that move.
+        builder.Services.AddSingleton(services => new HealthSystemFilters(
+            services.GetRequiredService<ControlDatabase>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory),
+            services.GetRequiredService<IAuditLog>()));
+        builder.Services.AddHostedService(services => services.GetRequiredService<HealthSystemFilters>());
+
         // 1f Task 14: the lists made before their filters get one at start, every admin subscribed; idempotent.
         builder.Services.AddSingleton(services => new Modules.ListFilterBackfill(
             services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));

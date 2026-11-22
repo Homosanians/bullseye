@@ -15,6 +15,19 @@
     "subscribeTo": "Subscribe them to",
     "chooseFilter": "Choose a filter…"
   },
+  "healthThresholds": {
+    "title": "Camera health",
+    "streamDownAfter": "Stream counts as down after",
+    "flapCount": "Stream counts as unstable after",
+    "flapCountUnit": "drops",
+    "flapWindow": "Unstable stream window",
+    "lostMinutes": "Recording gaps allowed per hour",
+    "lostMinutesUnit": "min",
+    "mergeWithin": "Same problem if back within",
+    "groupCount": "Cameras down together from",
+    "groupCountUnit": "cameras",
+    "groupWindow": "Cameras down together within"
+  },
   "cameraNotifications": {
     "tab": "Notifications",
     "form": "{camera} notifications",
@@ -1246,5 +1259,17 @@
     "recordingDegraded": "Recording in low quality only",
     "recordingGaps": "Recording has gaps",
     "camerasDownTogether": "Several cameras went down at once"
+  },
+  "healthNotices": {
+    "streamDown": "Camera stream down",
+    "streamBack": "Camera stream back",
+    "streamFlapping": "Camera stream keeps dropping",
+    "streamSteady": "Camera stream steady again",
+    "recordingDegraded": "Recording low quality only",
+    "recordingFull": "Recording full quality again",
+    "recordingGaps": "Recording has gaps",
+    "recordingWhole": "Recording without gaps again",
+    "camerasDown": "Cameras down together",
+    "camerasBack": "Cameras back together"
   }
 }

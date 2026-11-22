@@ -62,13 +62,25 @@ test("a camera lists what can notify about it, as the box reads it: its own filt
   const { container } = show(harness.gate, harness);
 
   const box = await screen.findByRole('list', { name: 'The box' });
-  // Camera offline and back online are about a camera; the box-wide notices are not.
-  expect(names(box)).toEqual(['Camera offline', 'Camera back online']);
+  // Camera offline, back online and the camera health notices are about a camera; the box-wide notices are not.
+  expect(names(box)).toEqual([
+    'Camera offline',
+    'Camera back online',
+    'Camera stream down',
+    'Camera stream back',
+    'Camera stream keeps dropping',
+    'Camera stream steady again',
+    'Recording low quality only',
+    'Recording full quality again',
+    'Recording has gaps',
+    'Recording without gaps again',
+  ]);
   expect(names(await screen.findByRole('list', { name: 'Mine' }))).toEqual(['Gate cars']);
   expect(names(screen.getByRole('list', { name: 'System' }))).toContain('All events');
   const words = container.textContent;
   expect(words).not.toContain('Yard only');
   expect(words).not.toContain('Storage problem');
+  expect(words).not.toContain('Cameras down together');
   // The words of Events › Notifications: the urgency, or Off.
   expect(words).toContain('Off');
   expect(words).not.toMatch(/[·›]|system:/);

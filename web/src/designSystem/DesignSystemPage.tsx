@@ -1,24 +1,34 @@
 import { Avatar } from '../components/Avatar';
 import {
+  Activity,
   Bell,
   BellOff,
   Camera,
   Cctv,
   Check,
+  CircleCheckBig,
+  CircleDashed,
+  Clapperboard,
   Clock,
   CircleCheck,
   Cog,
+  Film,
   Folder,
   HardDrive,
   Info,
   Mail,
+  Network,
   Pause,
   Pencil,
   PowerOff,
   Save,
   Search,
   ServerCrash,
+  Signal,
+  SignalMedium,
+  SignalZero,
   SlidersHorizontal,
+  Unplug,
   Users,
   Video,
   VideoOff,
@@ -2147,6 +2157,38 @@ const DS_PLATE_MODELS: readonly DsModel[] = [
  * page?"): a table row per model, grouped by what the models are for, each under its module's own
  * name; a row opens onto what it does, its licence and its speed. `modules` adds a module's group.
  */
+/** The camera health card as a camera's tab draws it: the five per-camera rows; `global` adds the two of the whole box. */
+function HealthThresholdRows({ layer }: { layer: 'camera' | 'global' }) {
+  const rows: readonly (readonly [string, string, string])[] = [
+    ['Stream counts as down after', '30', 'sec'],
+    ['Stream counts as unstable after', '3', 'drops'],
+    ['Unstable stream window', '10', 'min'],
+    ['Recording gaps allowed per hour', '2', 'min'],
+    ['Same problem if back within', '5', 'min'],
+    ...(layer === 'global'
+      ? ([
+          ['Cameras down together from', '2', 'cameras'],
+          ['Cameras down together within', '60', 'sec'],
+        ] as const)
+      : []),
+  ];
+  return (
+    <SettingGroup title="Camera health">
+      {rows.map(([label, value, unit]) => (
+        <SettingRow key={label} label={label}>
+          <NumberField
+            label={label}
+            hideLabel
+            value={value}
+            onChange={() => undefined}
+            unit={unit}
+          />
+        </SettingRow>
+      ))}
+    </SettingGroup>
+  );
+}
+
 function ModelRows({ modules = true }: { modules?: boolean }) {
   const [open, setOpen] = useState<string | null>('yolo26n');
   const expansion = {
@@ -2632,6 +2674,16 @@ function SettingsPattern() {
         bad={{
           example: <ModelCards />,
           why: '"the models take a lot of space in the UI as card rectangles": one big card per model, as many to a line as fit, the facts and the licence filling each.',
+        }}
+      />
+      <DoDont
+        good={{
+          example: <HealthThresholdRows layer="camera" />,
+          why: 'a camera’s Notifications tab holds the five health thresholds of its own (down after, unstable after and its window, gaps per hour, same problem within), each following the global value until set; how many cameras down together, and within how long, are the whole box’s and live on Settings › Notifications only.',
+        }}
+        bad={{
+          example: <HealthThresholdRows layer="global" />,
+          why: 'the group settings offered per camera: "cameras down together" is about the box, so a camera’s own value has nothing to mean.',
         }}
       />
       <DoDont
@@ -3793,6 +3845,36 @@ function NotificationsTabPattern() {
         <IconTile icon={PowerOff} tone="danger" />
         <IconTile icon={ServerCrash} tone="warning" />
       </div>
+      <DoDont
+        good={{
+          example: (
+            <div className={styles.row}>
+              <IconTile icon={SignalZero} tone="neutral" />
+              <IconTile icon={Signal} tone="neutral" />
+              <IconTile icon={Activity} tone="neutral" />
+              <IconTile icon={SignalMedium} tone="neutral" />
+              <IconTile icon={Film} tone="neutral" />
+              <IconTile icon={Clapperboard} tone="neutral" />
+              <IconTile icon={CircleDashed} tone="neutral" />
+              <IconTile icon={CircleCheckBig} tone="neutral" />
+              <IconTile icon={Unplug} tone="neutral" />
+              <IconTile icon={Network} tone="neutral" />
+            </div>
+          ),
+          why: 'the health notices in the box, each problem and its end: one tone, a pictogram of its own for every row.',
+        }}
+        bad={{
+          example: (
+            <div className={styles.row}>
+              <IconTile icon={Film} tone="neutral" />
+              <IconTile icon={Video} tone="neutral" />
+              <IconTile icon={Film} tone="neutral" />
+              <IconTile icon={Video} tone="neutral" />
+            </div>
+          ),
+          why: 'two rows with the same pictogram (low quality and gaps, and their ends): with one tone, nothing tells them apart.',
+        }}
+      />
       <h3 className={styles.sub}>Rows</h3>
       <DoDont
         good={{

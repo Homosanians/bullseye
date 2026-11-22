@@ -1,5 +1,6 @@
 using System.Globalization;
 using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Health;
@@ -16,7 +17,7 @@ namespace Bullseye.Tests.Unit.ControlHost;
 /// </summary>
 public sealed class CameraHealthPassTests : IDisposable
 {
-    private static readonly TimeSpan Step = TimeSpan.FromSeconds(5);
+    internal static readonly TimeSpan Step = TimeSpan.FromSeconds(5);
     private readonly Rig _rig = new();
 
     public void Dispose() => _rig.Dispose();
@@ -367,6 +368,158 @@ public sealed class CameraHealthPassTests : IDisposable
     }
 
     [Fact]
+    public void OfflineAgainWithinMergeWithinIsTheSameEventAtOnce()
+    {
+        _rig.Camera("gate", withSub: true);
+        _rig.Receive(Step, Main, Sub);
+        _rig.For(TimeSpan.FromSeconds(40));
+        BoxEvent offline = Assert.Single(_rig.OpenHealth());
+
+        // A storm on the sub stream while main stays dead: back for 30 s, then gone for 40 s, which is past the down delay and short of the
+        // group window. Each time it goes, the camera is that same offline again from the pass it goes, never a wait for an escalation.
+        for (int cycle = 0; cycle < 5; cycle++)
+        {
+            _rig.For(TimeSpan.FromSeconds(30), receiving: [Sub]);
+            _rig.For(TimeSpan.FromSeconds(40));
+
+            BoxEvent again = Assert.Single(_rig.OpenHealth(), e => e.Kind == SystemEventKinds.CameraOffline);
+            Assert.Equal(offline.Id, again.Id);
+            Assert.Equal(string.Empty, again.Data.GetValueOrDefault(HealthData.ClearedAt, string.Empty));
+            Assert.Equal((cycle + 2).ToString(CultureInfo.InvariantCulture), again.Data[HealthData.Count]);
+            Assert.DoesNotContain(_rig.OpenHealth(), e => e.Kind == SystemEventKinds.RecordingDegraded);
+        }
+
+        Assert.Single(_rig.Bus.Changes, change => change.Phase == EventPhase.Started && change.Event.Kind == SystemEventKinds.CameraOffline);
+    }
+
+    [Fact]
+    public void AProblemKeepsWhatItsNoticeSays()
+    {
+        // A stream that keeps dropping, though video gets through: its drops and the window they were counted in.
+        _rig.Camera("gate");
+        _rig.Receive(Step, Main);
+        _rig.For(TimeSpan.FromSeconds(20), receiving: [Main], reconnecting: Main);
+        BoxEvent flapping = Assert.Single(_rig.OpenHealth());
+        Assert.Equal(SystemEventKinds.CameraStreamFlapping, flapping.Kind);
+        Assert.Equal(("600", "main"), (flapping.Data[HealthData.FlapWindow], flapping.Data[HealthData.Recorded]));
+        Assert.True(int.Parse(flapping.Data[HealthData.Drops], CultureInfo.InvariantCulture) >= 3);
+
+        // The main stream keeps dropping while the sub stream carries the recording: low quality, dropping rather than silent.
+        _rig.Camera("yard", withSub: true);
+        _rig.Receive(Step, Main, Sub);
+        _rig.Set("gate", new SettingsLayer { Mode = RecordingMode.Never });
+        _rig.For(TimeSpan.FromSeconds(20), receiving: [Main, Sub], reconnecting: Main);
+        BoxEvent degraded = Assert.Single(_rig.OpenHealth(), e => e.CameraId == "yard");
+        Assert.Equal((SystemEventKinds.RecordingDegraded, "true"), (degraded.Kind, degraded.Data[HealthData.Dropping]));
+
+        // An offline names the stream whose footage it loses.
+        _rig.Set("yard", new SettingsLayer { Mode = RecordingMode.Never });
+        _rig.Camera("door");
+        _rig.Receive(Step, Main);
+        _rig.Dead.Add("door");
+        _rig.For(TimeSpan.FromSeconds(40), receiving: [Main]);
+        BoxEvent offline = Assert.Single(_rig.OpenHealth(), e => e.CameraId == "door");
+        Assert.Equal((SystemEventKinds.CameraOffline, "main"), (offline.Kind, offline.Data[HealthData.Recorded]));
+        Assert.False(offline.Data.ContainsKey(HealthData.DetectionOnly));
+    }
+
+    [Fact]
+    public void ARecorderRestartSoonAfterAShortOfflineTellsNothing()
+    {
+        // Offline for 40 s, never told, then back.
+        _rig.Camera("gate");
+        _rig.Receive(Step, Main);
+        _rig.For(TimeSpan.FromSeconds(40));
+        _rig.Receive(TimeSpan.FromMinutes(1), Main);
+        Assert.NotEqual(string.Empty, Assert.Single(_rig.OpenHealth()).Data.GetValueOrDefault(HealthData.ClearedAt, string.Empty));
+
+        // Within its merge window the recorder restarts, and the camera is dark for 50 s before its video comes back.
+        _rig.NewLifetime();
+        _rig.Pass.Restart();
+        _rig.For(TimeSpan.FromSeconds(50));
+        _rig.Receive(TimeSpan.FromMinutes(10), Main);
+
+        Assert.DoesNotContain(_rig.Bus.Changes, change => change.NewFacts.Contains(HealthData.Told));
+        BoxEvent ended = Assert.Single(_rig.Logged());
+        Assert.NotNull(ended.EndUtc);
+        Assert.Equal("1", ended.Data[HealthData.Count]);
+    }
+
+    private IReadOnlyList<string?> Told() => [.. _rig.Bus.Changes.Select(NotificationRules.TriggerOf).Where(trigger => trigger is not null)];
+
+    [Fact]
+    public void ACameraToldOfflineThatStaysDarkAfterARestartIsNeverBack()
+    {
+        // Told offline, back, then the recorder restarts within the merge window and the camera never sends again.
+        _rig.Camera("gate");
+        _rig.Receive(Step, Main);
+        _rig.For(TimeSpan.FromMinutes(2));
+        _rig.Receive(TimeSpan.FromMinutes(1), Main);
+        _rig.NewLifetime();
+        _rig.Pass.Restart();
+        _rig.For(TimeSpan.FromMinutes(15));
+
+        Assert.Equal([NotificationTriggers.CameraOffline], Told());
+        BoxEvent offline = Assert.Single(_rig.Logged());
+        Assert.Null(offline.EndUtc);
+        Assert.Equal(string.Empty, offline.Data.GetValueOrDefault(HealthData.ClearedAt, string.Empty));
+    }
+
+    [Fact]
+    public void LostFootageCountsWhileACameraIsHeldAfterARestart()
+    {
+        // Offline from 30 s, dead for 2 min; the recorder restarts and the camera stays dark for 60 s, held, before its video comes back.
+        _rig.Camera("gate");
+        _rig.Receive(Step, Main);
+        _rig.For(TimeSpan.FromMinutes(2));
+        long before = long.Parse(Assert.Single(_rig.OpenHealth()).Data[HealthData.LostSeconds], CultureInfo.InvariantCulture);
+        _rig.NewLifetime();
+        _rig.Pass.Restart();
+        _rig.For(TimeSpan.FromSeconds(60));
+        _rig.Receive(Step, Main);
+        _rig.Receive(Step, Main);
+
+        // The held minute counts too (but the first pass after the restart, which has no pass before it to measure from).
+        long after = long.Parse(Assert.Single(_rig.OpenHealth()).Data[HealthData.LostSeconds], CultureInfo.InvariantCulture);
+        Assert.True(after - before >= 55, $"lost {before} s before the restart and {after} s after it");
+    }
+
+    [Fact]
+    public void LowQualityOnlyHoldsThroughARestart()
+    {
+        // Low quality only, told; the recorder restarts and the sub stream is back 50 s later, the main one still dead.
+        _rig.Camera("gate", withSub: true);
+        _rig.Receive(Step, Main, Sub);
+        _rig.For(TimeSpan.FromSeconds(100), receiving: [Sub]);
+        BoxEvent degraded = Assert.Single(_rig.OpenHealth());
+        _rig.NewLifetime();
+        _rig.Pass.Restart();
+        _rig.For(TimeSpan.FromSeconds(50));
+        _rig.For(TimeSpan.FromMinutes(10), receiving: [Sub]);
+
+        BoxEvent still = Assert.Single(_rig.OpenHealth());
+        Assert.Equal(degraded.Id, still.Id);
+        Assert.Equal([NotificationTriggers.RecordingDegraded], Told());
+    }
+
+    [Fact]
+    public void LowQualityOnlyThenARestartAndDarkIsNeverFullQualityAgain()
+    {
+        // Offline and told, the sub stream back (low quality only, offline clear), then a restart and the camera dark for good.
+        _rig.Camera("gate", withSub: true);
+        _rig.Receive(Step, Main, Sub);
+        _rig.For(TimeSpan.FromMinutes(2));
+        _rig.For(TimeSpan.FromMinutes(2), receiving: [Sub]);
+        _rig.NewLifetime();
+        _rig.Pass.Restart();
+        _rig.For(TimeSpan.FromMinutes(15));
+
+        Assert.DoesNotContain(Told(), trigger => trigger is NotificationTriggers.RecordingDegradedEnded or NotificationTriggers.CameraOnline);
+        Assert.Single(Told(), trigger => trigger == NotificationTriggers.CameraOffline);
+        Assert.Equal(SystemEventKinds.CameraOffline, Assert.Single(_rig.OpenHealth()).Kind);
+    }
+
+    [Fact]
     public void ADeletedCameraIsForgottenWithoutAProblem()
     {
         _rig.Camera("gate");
@@ -383,7 +536,7 @@ public sealed class CameraHealthPassTests : IDisposable
     private static StreamRole Sub => StreamRole.Sub;
 
     /// <summary>The event log, the tracker and the pass, and the media core's status as the test writes it.</summary>
-    private sealed class Rig : IDisposable
+    internal sealed class Rig : IDisposable
     {
         private readonly LogsHarness _logs = new();
         private readonly Dictionary<(string Camera, StreamRole Role), (long Frames, long Reconnects)> _counters = [];
@@ -409,6 +562,9 @@ public sealed class CameraHealthPassTests : IDisposable
         public CameraHealthPass Pass { get; private set; }
 
         public List<CameraRecord> Cameras { get; } = [];
+
+        /// <summary>Cameras whose streams get no frames, whatever a pass is told to receive.</summary>
+        public HashSet<string> Dead { get; } = new(StringComparer.Ordinal);
 
         public void Camera(string id, bool withSub = false, bool inStatus = true)
         {
@@ -461,7 +617,7 @@ public sealed class CameraHealthPassTests : IDisposable
                 {
                     (long frames, long reconnects) = _counters[key];
                     _counters[key] = (
-                        receiving?.Contains(key.Role) == true ? frames + 125 : frames,
+                        receiving?.Contains(key.Role) == true && !Dead.Contains(key.Camera) ? frames + 125 : frames,
                         reconnecting == key.Role ? reconnects + 1 : reconnects);
                 }
 
@@ -497,7 +653,7 @@ public sealed class CameraHealthPassTests : IDisposable
     }
 
     /// <summary>Keeps every change published, in order, on the publisher's thread.</summary>
-    private sealed class RecordingBus : IEventBus
+    internal sealed class RecordingBus : IEventBus
     {
         private readonly Lock _gate = new();
         private readonly List<EventChange> _changes = [];

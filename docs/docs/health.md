@@ -20,7 +20,7 @@ streams the camera is set to use. A camera whose recording is set to **Never** r
 ## Down and flapping
 
 - **Down:** a stream that has sent no video for **30 seconds**. Change this under **Settings ›
-  Notifications › Stream counts as down after**, from 10 seconds to an hour, for all cameras or for
+  Notifications › Camera health › Stream counts as down after**, from 10 seconds to an hour, for all cameras or for
   one camera.
 - **Flapping:** a stream whose connection has dropped **3 times within 10 minutes**, even if some
   video got through each time.
@@ -70,12 +70,68 @@ in the top bar lists the problems that hold now. Other things the health indicat
 the recorder has nothing of, a camera clock that drifts, a refused setting) are kept as server
 events too, from when they appear until they are gone.
 
+## Cameras down together
+
+When **2 or more cameras** go down within **60 seconds** of each other (counted from their last
+frames), the cause is most likely the network between the server and the cameras: a switch, a
+cable, a PoE budget. Bullseye then opens one **Cameras down together** problem for the server, an
+error, with one notice: "3 cameras lost their streams at once". The cameras' own offline problems
+still open and are kept, but none of them is told on its own:
+
+- A camera that goes down while the group is open joins it.
+- The group clears once fewer than 2 of its cameras are still down. A camera of it still down then
+  is not the network any more: it is told on its own at once, as **Camera offline**.
+- The group ends where it cleared once it has stayed clear for **5 minutes**, like a camera's
+  problem. If cameras of it go down together again sooner, it is the same group, counted once more:
+  a network that keeps failing for an hour is one notice when it starts and one when it is over.
+  Other cameras going down together meanwhile are another outage, a group of their own.
+- Its end, "2 cameras are back", counts and names only the cameras that came back, with what each
+  lost: "Gate lost 1 h 28 min, Yard lost 4 min."
+
+On a server with few cameras, half of the cameras is enough, but never fewer than 2. An update or a
+restart of Bullseye is never a group: no group opens in the first 5 minutes after Bullseye starts,
+nor in the first minute after the recorder restarts, and only a stream that had video since the
+recorder last started can count towards one. After a restart of the recorder, a camera with a
+problem is not judged until its video comes back, or until it has been dark for the down delay and
+the group window together (90 seconds): its problems stay as they were, so a dark spell that ends
+with the restart tells nothing, and a camera that never comes back is never told as back.
+
 ## Who is told
 
-**Camera offline** sends the **Camera offline** notice when it opens, and **Camera back online**
-when it ends, so the notice that a camera is back arrives 5 minutes after it came back. The other
-problems are kept and shown, but send no notice yet. A camera that is deleted or set to record
-nothing ends its problem without a "back online" notice.
+A problem is told **once**, when it has lasted a full minute more (the group window) and no group
+of cameras formed around it. With the defaults, a camera offline notice goes out about 90 seconds
+after its last frame. It comes back and goes again within 5 minutes as often as it likes: that is
+the same problem, and nobody is told again. Its recovery is told when it is over, so it arrives 5
+minutes after the camera came back: "Depot is recording again", with how long it lasted, how
+much of its recording was lost and, if it dropped more than once, how many times.
+
+| Notice | Admins | Everyone else |
+|---|---|---|
+| Camera offline | push and e-mail | push |
+| Camera back online | push | off |
+| Camera stream down | push and e-mail | off |
+| Cameras down together, and when they are back | push and e-mail, and push | through Camera offline |
+| Camera stream keeps dropping, Recording low quality only, Recording has gaps | push | off |
+| Each problem's "over" notice | push | off |
+
+Each of them is a row you can switch on or off for yourself under **Events › Notifications**.
+Everyone else can turn on the notices about the cameras they may watch. The Cameras down together
+rows are listed for admins only. Anyone who gets **Camera offline** and would not get a group's
+notice by its own row (everyone but admins, and an admin who turned that row off) is told of the
+group through Camera offline, when they may see at least one of its cameras:
+
+- at its start, or as the first camera they may see joins it;
+- at its end, when one of the cameras they may see came back.
+
+Their notice names only those cameras: "Gate lost its stream", "Gate is back".
+
+These group notices through Camera offline need a server whose notices run on subscriptions, as
+they do once it has moved from the old notification matrix. On a server still on that matrix, cameras
+in a group send no Camera offline notice of their own.
+
+No recovery is told for a problem that was never told, for one a wider problem of the same camera
+took over, or for a camera that is deleted or set to record nothing. A camera's problems fold into
+a group's while it holds, so only the group says they are back.
 
 ## Offline events from before
 
@@ -83,6 +139,8 @@ A **Camera offline** event that was already open when this version was installed
 event. It is not told again, and nothing else is opened beside it. When the camera comes back, the
 **Camera back online** notice goes out once. Offline events that had already ended are kept as they
 were.
+
+A camera offline that was already told before this version is not told again.
 
 A value you set for **Camera counts as offline after** (`events.offline_after`) is kept and read
 as **Stream counts as down after** (`health.stream_down_after`).
@@ -99,6 +157,7 @@ as **Stream counts as down after** (`health.stream_down_after`).
 | `health.group_count` | 2 | How many cameras going down together count as one network problem (half of all cameras when that is fewer). |
 | `health.lost_minutes_per_hour` | 2 | How many minutes of recording may be missing in an hour. |
 
-All of them can be set for one camera except `health.group_count` and `health.group_window`, which
-are for the whole server. Bullseye does not raise recording gaps or cameras going down together
-yet; their settings are ready for when it does.
+Admins set them under **Settings › Notifications › Camera health**. All of them can be set for one
+camera, on its **Notifications** tab, except `health.group_count` and `health.group_window`, which
+are for the whole server. Bullseye does not raise recording gaps yet; its setting is ready for when
+it does.

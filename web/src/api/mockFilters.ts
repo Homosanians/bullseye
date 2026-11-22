@@ -110,7 +110,12 @@ const DAY_MS = 86_400_000;
 function mockNotifiesAbout(filter: SavedFilter, cameraId: string): boolean {
   if (filter.builtIn?.startsWith(FILTER_SYSTEM_PREFIX) === true) {
     const trigger = filter.builtIn.slice(FILTER_SYSTEM_PREFIX.length);
-    return trigger === 'camera_offline' || trigger === 'camera_online' || trigger.includes('.');
+    return (
+      trigger === 'camera_offline' ||
+      trigger === 'camera_online' ||
+      /^(camera_stream_|recording_)/.test(trigger) ||
+      trigger.includes('.')
+    );
   }
   return mockCovers(filter, cameraId);
 }
@@ -366,6 +371,31 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
         [
           { kind: 'source', include: ['system'], leaveOut: [] },
           { kind: 'kind', include: [trigger], leaveOut: [] },
+        ],
+      ),
+    ),
+    // Camera and recording health: each problem and its recovery (the end of the same kind).
+    ...(
+      [
+        ['camera_stream_down', 'Camera stream down'],
+        ['camera_stream_down_ended', 'Camera stream back'],
+        ['camera_stream_flapping', 'Camera stream keeps dropping'],
+        ['camera_stream_flapping_ended', 'Camera stream steady again'],
+        ['recording_degraded', 'Recording low quality only'],
+        ['recording_degraded_ended', 'Recording full quality again'],
+        ['recording_gaps', 'Recording has gaps'],
+        ['recording_gaps_ended', 'Recording without gaps again'],
+        ['cameras_down_together', 'Cameras down together'],
+        ['cameras_down_together_ended', 'Cameras back together'],
+      ] as const
+    ).map(([trigger, name], at) =>
+      builtIn(
+        `0000000000000000000000000000002${String(at)}`,
+        name,
+        `${FILTER_SYSTEM_PREFIX}${trigger}`,
+        [
+          { kind: 'source', include: ['system'], leaveOut: [] },
+          { kind: 'kind', include: [trigger.replace(/_ended$/, '')], leaveOut: [] },
         ],
       ),
     ),

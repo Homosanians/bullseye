@@ -361,7 +361,9 @@ test('the break between pushes is for admins only', async () => {
 test.each([
   ['push', 'Notifications › This device'],
   ['e-mail', 'Notifications › Mail server'],
-  ['offline', 'Notifications › Offline cameras'],
+  ['offline', 'Notifications › Camera health'],
+  ['flapping', 'Notifications › Camera health'],
+  ['several cameras', 'Notifications › Camera health'],
   ['mail server', 'Notifications › Mail server'],
   ['break between pushes', 'Notifications › Camera pushes'],
   ['too many pushes', 'Notifications › Camera pushes'],

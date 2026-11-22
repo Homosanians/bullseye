@@ -23,7 +23,7 @@ import { DeliveryCards } from '../DeliveryCards';
 import {
   BreakTimeCard,
   MyEmailCard,
-  OfflineAfterCard,
+  HealthThresholdsCard,
   PushDevicesCard,
 } from '../NotificationsSection';
 import {
@@ -232,8 +232,8 @@ export function CardView({
       return <MyEmailCard />;
     case 'notifications.delivery':
       return <DeliveryCards />;
-    case 'notifications.offline':
-      return <OfflineAfterCard scope={scope} />;
+    case 'notifications.health':
+      return <HealthThresholdsCard scope={scope} />;
     case 'notifications.mail':
       return <MailServerCard />;
     case 'notifications.pushes':
