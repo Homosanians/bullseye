@@ -12,6 +12,15 @@ using Wire = Bullseye.Contracts.Media;
 namespace Bullseye.Control.Host.Api;
 
 /// <summary>
+/// One open problem on System, Health: the server event, whether a user dismissed it (a warning only; an error never is), how many episodes it
+/// stands for and the seconds of recorded video it lost (one and zero for an event that is not a camera health problem).
+/// </summary>
+public sealed record HealthProblemModel(BoxEventModel Event, bool Dismissed, int Count, long LostSeconds);
+
+/// <summary>The answer to <c>GET health/problems</c>.</summary>
+public sealed record HealthProblemListModel(IReadOnlyList<HealthProblemModel> Items);
+
+/// <summary>
 /// What the top bar's health indicator shows: what is wrong right now, and how full the recordings
 /// location is. Needs a session like every route but the session's own: it names cameras by id and
 /// passes on the media core's messages. The container's health check is a route of its own,
@@ -22,13 +31,28 @@ public static class HealthApi
     public static void Map(RouteGroupBuilder api)
     {
         ArgumentNullException.ThrowIfNull(api);
-        api.MapGet("health", (HttpContext context, HealthReport report, CameraStore cameras, AnalysisConfigurationPusher analysis) => For(context.Principal(), report.Now(analysis.Last), cameras.List().Select(camera => camera.Id)))
+        api.MapGet("health", (HttpContext context, HealthReport report, CameraStore cameras, AnalysisConfigurationPusher analysis, Events.OpenEvents openEvents) =>
+                For(context.Principal(), WithoutDismissed(report.Now(analysis.Last), openEvents.Open()), cameras.List().Select(camera => camera.Id)))
             .WithName("GetHealth").WithTags("Health")
 
             // UseApp: any signed-in user, who is told of the cameras they may watch and of the recorder not answering (Q3), and
             // not of the rest of the box.
             .RequireAccess(AccessAction.UseApp)
             .Produces<HealthModel>();
+
+        api.MapGet("health/problems", ListProblems)
+            .WithName("ListHealthProblems").WithTags("Health")
+            .WithDescription("System, Health's active list: the open server events, newest first. Left out: a health problem that has cleared and waits out health.merge_within (shown as ended), a recorder outage already told (quiet), and an event about a deleted camera. A dismissed warning is listed with dismissed: true.")
+            .RequireAccess(AccessAction.ChangeSystemSettings)
+            .Produces<HealthProblemListModel>();
+
+        api.MapPost("health/problems/{eventId}/dismiss", Dismiss)
+            .WithName("DismissHealthProblem").WithTags("Health")
+            .WithDescription("Dismisses an open warning: it leaves the health indicator and stays in the event history. It holds while the same event stays open (a relapse within health.merge_within too); a problem that opens anew after it ended shows again. 409 for an error, which cannot be dismissed; 404 when the event is not open.")
+            .RequireAccess(AccessAction.ChangeSystemSettings)
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
 
         // For the container's health check, which has no session. It says whether the control plane answers and
         // whether the media core does, and nothing else: no camera, address or version. It reads what the link last
@@ -69,6 +93,79 @@ public static class HealthApi
             }
             : null;
         return new HealthModel(status, kept, storage);
+    }
+
+    /// <summary>
+    /// Health without the warnings a user dismissed: an alert whose open server event is dismissed (<see cref="HealthData.IsDismissed"/>) leaves the
+    /// indicator, and the status is that of the alerts kept. Done here, at the route, and never in <see cref="HealthReport.Now"/>: the alerts kept as
+    /// events (<see cref="Health.HealthAlertEvents"/>) read that, and an alert gone from it would end its event.
+    /// </summary>
+    internal static HealthModel WithoutDismissed(HealthModel health, IEnumerable<BoxEvent> open)
+    {
+        ArgumentNullException.ThrowIfNull(health);
+        HashSet<(string Kind, string? Camera)> dismissed = [.. open
+            .Where(e => e.Source == EventSources.System && HealthData.IsDismissed(e))
+            .Select(e => (AlertKindOf(e), e.CameraId))
+            .Where(pair => pair.Item1 is not null)
+            .Select(pair => (pair.Item1!, pair.CameraId))];
+        if (dismissed.Count == 0)
+        {
+            return health;
+        }
+
+        List<HealthAlertModel> kept = [.. health.Alerts.Where(alert => alert.Severity == "error" || !dismissed.Contains((alert.Kind, alert.CameraId)))];
+        string status = kept.Exists(alert => alert.Severity == "error") ? "error" : kept.Exists(alert => alert.Severity != "info") ? "warning" : "ok";
+        return health with { Status = status, Alerts = kept };
+    }
+
+    /// <summary>The health alert an open server event stands for: the alert it was kept from, a storage alert by its key, or a health kind's own.</summary>
+    private static string? AlertKindOf(BoxEvent e) =>
+        e.Data.TryGetValue(Health.HealthAlertEvents.FromAlert, out string? alert) ? alert
+        : e.Kind == SystemEventKinds.StorageProblem ? e.Data.GetValueOrDefault(Events.OpenEvents.KeyName)
+        : SystemEventKinds.Health.Contains(e.Kind) ? e.Kind.Replace('_', '-')
+        : null;
+
+    /// <summary>
+    /// The open server events for System, Health, newest first: not a cleared health problem waiting out <c>health.merge_within</c>, not a recorder
+    /// outage already told (quiet), not about a deleted camera.
+    /// </summary>
+    private static IResult ListProblems(Events.OpenEvents openEvents, CameraStore cameras)
+    {
+        HashSet<string> ids = [.. cameras.List().Select(camera => camera.Id)];
+        return Results.Ok(new HealthProblemListModel([.. openEvents.Open()
+            .Where(e => e.Source == EventSources.System && e.EndUtc is null && !HealthData.IsCleared(e)
+                && !(e.Kind == SystemEventKinds.RecorderUnreachable && e.Data.ContainsKey(OutageData.Quiet))
+                && (e.CameraId is null || ids.Contains(e.CameraId)))
+            .OrderByDescending(e => e.StartUtc).ThenByDescending(e => e.Id, StringComparer.Ordinal)
+            .Select(e => new HealthProblemModel(EventsApi.Model(e), HealthData.IsDismissed(e), EventsApi.HealthCount(e), EventsApi.HealthLost(e)))]));
+    }
+
+    /// <summary>Marks an open warning dismissed by the user, published as an update that tells no one (no trigger opens on these facts).</summary>
+    private static IResult Dismiss(string eventId, HttpContext context, Events.OpenEvents openEvents, TimeProvider time)
+    {
+        if (context.Principal() is not { } who)
+        {
+            return Problems.NoSession();
+        }
+
+        if (openEvents.Open().FirstOrDefault(e => e.Id == eventId) is not { Source: EventSources.System } open
+            || HealthData.IsCleared(open)
+            || !open.Data.TryGetValue(Events.OpenEvents.KeyName, out string? key))
+        {
+            return Problems.Missing("The open problem");
+        }
+
+        if (open.Severity == EventSeverity.Error)
+        {
+            return Problems.Of(StatusCodes.Status409Conflict, Problems.CannotDismissError, "An error cannot be dismissed.");
+        }
+
+        openEvents.Mark(open.Source, open.Kind, open.CameraId, key, new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [HealthData.DismissedBy] = who.User.Id,
+            [HealthData.DismissedAt] = time.GetUtcNow().ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture),
+        });
+        return Results.NoContent();
     }
 }
 
@@ -305,7 +402,7 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
         HashSet<(string, string?)> named = [.. alerts.Select(alert => (alert.Kind, alert.Camera))];
         foreach (BoxEvent open in openEvents.Open().Where(e => e.Source == EventSources.System && SystemEventKinds.Health.Contains(e.Kind)))
         {
-            if (open.Data.GetValueOrDefault(HealthData.ClearedAt, string.Empty).Length > 0 || open.Data.ContainsKey(HealthData.DismissedBy)
+            if (HealthData.IsCleared(open) || HealthData.IsDismissed(open)
                 || (open.CameraId is { } camera && !ids.Contains(camera)))
             {
                 continue;

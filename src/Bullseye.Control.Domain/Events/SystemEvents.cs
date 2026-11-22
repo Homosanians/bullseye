@@ -115,6 +115,24 @@ public static class HealthData
 
     /// <summary>The flapping window, in seconds, those drops were counted in.</summary>
     public const string FlapWindow = "flap_window";
+
+    /// <summary>
+    /// True when a user dismissed the open event and it is still a warning (or less). An error is never dismissed, so a dismissed warning that
+    /// grows into an error on the same event shows again. A dismissal holds through a relapse within <c>health.merge_within</c> (the same
+    /// event); a problem that opens anew after the old one ended is a new event and shows again.
+    /// </summary>
+    public static bool IsDismissed(BoxEvent e)
+    {
+        ArgumentNullException.ThrowIfNull(e);
+        return e.Severity != EventSeverity.Error && e.Data.GetValueOrDefault(DismissedBy, string.Empty).Length > 0;
+    }
+
+    /// <summary>True while a health problem has cleared and waits out <c>health.merge_within</c>: it is shown as ended where it cleared.</summary>
+    public static bool IsCleared(BoxEvent e)
+    {
+        ArgumentNullException.ThrowIfNull(e);
+        return e.Data.GetValueOrDefault(ClearedAt, string.Empty).Length > 0;
+    }
 }
 
 /// <summary>The names in <see cref="BoxEvent.Data"/> of a <see cref="SystemEventKinds.BullseyeOffline"/> event.</summary>

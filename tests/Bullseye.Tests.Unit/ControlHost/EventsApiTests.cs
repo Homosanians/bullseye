@@ -158,7 +158,8 @@ public sealed class EventsApiTests
         JsonElement[] items = [.. list.GetProperty("items").EnumerateArray()];
         Assert.Equal(["yard", "gate"], items.Select(item => item.GetProperty("cameraId").GetString()));
         JsonElement yard = items[0];
-        Assert.Equal(["id", "source", "kind", "cameraId", "severity", "start", "end", "message"], yard.EnumerateObject().Select(property => property.Name));
+        // A camera health kind carries its episodes and lost seconds too (System, Health's history).
+        Assert.Equal(["id", "source", "kind", "cameraId", "severity", "start", "end", "message", "count", "lostSeconds"], yard.EnumerateObject().Select(property => property.Name));
         Assert.Equal(("system", "camera_offline", "warning", "2026-10-13T08:00:01.000Z"), (yard.GetProperty("source").GetString(), yard.GetProperty("kind").GetString(), yard.GetProperty("severity").GetString(), yard.GetProperty("start").GetString()));
         Assert.Equal(JsonValueKind.String, yard.GetProperty("end").ValueKind);
         Assert.Equal(JsonValueKind.Null, items[1].GetProperty("end").ValueKind);
