@@ -47,6 +47,8 @@ public class AutotrackDuneTests
     /// A closed loop on one axis: the camera reaches a command the command delay after it is sent, runs a continuous move for its timeout and turns
     /// <paramref name="turnShare"/> of what its speeds say; frames go out every 0.2 s and reach the controller <paramref name="latency"/> later. The target
     /// starts at <paramref name="start"/> on the axis (the middle on the other) and moves <paramref name="pace"/> a second in the scene (right or down).
+    /// The tracker's velocity is the AI host's: the pace plus the turn the camera made beyond the one planned (the host shifts its boxes by the plan), as
+    /// its filter catches up with it, about 0.5 s behind; the Dune's tilt down came with such a velocity, about 0.13 down.
     /// Returns each command with the time it was sent, the target's place as seen on each sighting, and how long the camera stood still after its first move
     /// because a move ran out (not because a stop was sent).
     /// </summary>
@@ -56,7 +58,8 @@ public class AutotrackDuneTests
         var controller = new AutotrackController(Tuning);
         var commands = new List<(double, AutotrackCommand)>();
         var seen = new List<double>();
-        var shifts = new List<(double At, double Shift)>();
+        var shifts = new List<(double At, double Shift, double Phantom)>();
+        double phantom = 0;
         var pending = new List<(double At, double Speed, double Until)>();
         double shift = 0;
         double speed = 0;
@@ -84,15 +87,17 @@ public class AutotrackDuneTests
 
             moved |= speed != 0;
             still += moved && speed == 0 && !stopped ? Step : 0;
-            shifts.Add((t, shift));
+            shifts.Add((t, shift, phantom));
             if (t >= nextFrame - 1e-9)
             {
                 // The frame was taken the latency ago: what stands still in the scene moved against the camera's turn up to then (down for a tilt up, left
                 // for a pan right).
                 double taken = t - latency;
-                double at = start + (pace * taken) + ((tilt ? 1 : -1) * shifts.Last(entry => entry.At <= taken + 1e-9).Shift);
+                var then = shifts.Last(entry => entry.At <= taken + 1e-9);
+                double at = start + (pace * taken) + ((tilt ? 1 : -1) * then.Shift);
+                double reported = pace + ((tilt ? 1 : -1) * then.Phantom);
                 seen.Add(at);
-                TargetSighting sighting = tilt ? Person(0.5, at, T(taken), vy: pace) : Person(at, 0.5, T(taken)) with { Vx = pace };
+                TargetSighting sighting = tilt ? Person(0.5, at, T(taken), vy: reported) : Person(at, 0.5, T(taken)) with { Vx = reported };
                 AutotrackCommand? sent = controller.Next(sighting, T(t));
                 double reaches = t + Tuning.CommandDelay.TotalSeconds;
                 switch (sent)
@@ -113,6 +118,9 @@ public class AutotrackDuneTests
             }
 
             shift += speed * Step;
+
+            // The turn beyond the plan, as the tracker's filter follows it.
+            phantom += ((speed * (1 - (1 / turnShare))) - phantom) * Step / 0.5;
         }
 
         return (commands, seen, still);
