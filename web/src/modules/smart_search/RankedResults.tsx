@@ -7,11 +7,7 @@ import type { ApiClient } from '../../api/client';
 import type { SmartSearchAnswer, SmartSearchChip, SmartSearchRequest } from '../../api/types';
 import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
-import {
-  activeReindex,
-  reindexPercent,
-  useReindexRuns,
-} from '../../screens/settings/reindexProgress';
+import { activeReindex, reindexPercent, useReindexState } from '../reindexProgress';
 import { Chip } from '../../components/Chip';
 import { Collapsible } from '../../components/Collapsible';
 import { Icon } from '../../components/Icon';
@@ -84,7 +80,8 @@ export function RankedResults({
   const { t } = useTranslation('smart_search');
   const api = useApi();
   // A switch of the set reindexes the kept footage: until it is done, older hours are not found by a sentence.
-  const reindexing = activeReindex(useReindexRuns().runs, manifest.id);
+  // An administrator sees how far it has gone; anyone else, from the search's own answer, that some may be missing.
+  const reindexing = activeReindex(useReindexState().runs, manifest.id);
   const similarTo = search.similar ?? '';
   const request = useMemo<SmartSearchRequest>(
     () => ({
@@ -266,12 +263,12 @@ export function RankedResults({
           <Callout tone="warning">{t('search.notRead', { why: answer.textNotRead })}</Callout>
         </div>
       )}
-      {reindexing !== null && (
-        <div role="status">
-          <Callout tone="info">
-            {t('search.reindexing', { percent: reindexPercent(reindexing) })}
-          </Callout>
-        </div>
+      {reindexing.length > 0 ? (
+        <Callout tone="info">
+          {t('search.reindexing', { percent: reindexPercent(reindexing) })}
+        </Callout>
+      ) : (
+        answer.reindexing === true && <Callout tone="info">{t('search.reindexingSome')}</Callout>
       )}
       <p className={searchStyles.count}>
         {t('search.count', { count: answer.items.length })}

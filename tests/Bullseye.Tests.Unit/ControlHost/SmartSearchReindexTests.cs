@@ -353,6 +353,25 @@ public sealed class SmartSearchReindexTests : IDisposable
     }
 
     [Fact]
+    public async Task A_switch_reindexes_each_camera_over_its_own_stale_hours_and_the_count_reaches_zero()
+    {
+        NoIntervalScenes();
+        Person(Hour.AddMinutes(10), version: "1");
+        Person(Hour.AddMinutes(70), version: "1");
+        _chosen = (Model, "2");
+
+        ReindexRun run = Assert.Single(_reindex.StartStale(_module, Admin));
+        Assert.Equal((Camera, Hour, Hour.AddHours(2)), (run.CameraId, run.From, run.To));
+        Assert.True(_reindex.Going(_module));
+
+        await DrainAsync();
+
+        Assert.False(_reindex.Going(_module));
+        Assert.Equal(0, Assert.Single(_reindex.Stale(), model => model.Module == _module).Hours);
+        Assert.Empty(_reindex.StartStale(_module, Admin));
+    }
+
+    [Fact]
     public void The_stale_count_compares_with_the_chosen_set_not_the_newest_read()
     {
         Person(Hour.AddMinutes(10), version: "1");

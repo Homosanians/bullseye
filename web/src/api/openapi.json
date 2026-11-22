@@ -18028,6 +18028,70 @@
       }
     },
     "/api/v1/reindex/stale": {
+      "post": {
+        "tags": [
+          "Analysis"
+        ],
+        "operationId": "StartStaleReindex",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ReindexStaleRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReindexJobsModel"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
       "get": {
         "tags": [
           "Analysis"
@@ -29478,6 +29542,17 @@
           }
         }
       },
+      "ReindexStaleRequest": {
+        "required": [
+          "module"
+        ],
+        "type": "object",
+        "properties": {
+          "module": {
+            "type": "string"
+          }
+        }
+      },
       "ReindexStaleResponse": {
         "required": [
           "items"
@@ -30295,6 +30370,10 @@
                 "$ref": "#/components/schemas/SmartSearchSimilarModel"
               }
             ]
+          },
+          "reindexing": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
