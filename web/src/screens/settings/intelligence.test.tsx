@@ -624,11 +624,11 @@ test('a chosen model the AI host does not run says Not loaded, and the one it ru
   const chosen = await modelRow('yolo26s');
   expect(chosen).toHaveTextContent('Not loaded');
   expect(chosen).not.toHaveTextContent('In use');
-  // Chosen already: nothing to use again, and the box keeps it, so no Remove.
+  // Chosen already: nothing to use again, and the box keeps it, so its Remove is off.
   expect(within(chosen).queryByRole('button', { name: /use this model/i })).toBeNull();
   expect(
-    within(await modelDetails(user, 'yolo26s')).queryByRole('button', { name: 'Remove' }),
-  ).toBeNull();
+    within(await modelDetails(user, 'yolo26s')).getByRole('button', { name: 'Remove' }),
+  ).toBeDisabled();
   expect(await modelRow('yolo26n')).toHaveTextContent('In use');
 });
 

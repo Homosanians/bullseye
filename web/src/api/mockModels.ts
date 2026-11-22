@@ -388,7 +388,15 @@ export function createMockModels(env: MockModelsEnv) {
         const model = find(name);
         if (!model) return notFound('No such model');
         if (model.state === 'built_in') return refused('BuiltIn');
-        if (model.name === env.detectionModel()) return refused('InUse');
+        // As the box: whatever uses it now stays, a module's model in use or used when needed too.
+        usage();
+        if (
+          model.name === env.detectionModel() ||
+          model.usage === 'in_use' ||
+          model.usage === 'when_needed'
+        ) {
+          return refused('InUse');
+        }
         if (model.custom) {
           models.splice(models.indexOf(model), 1);
         } else {
