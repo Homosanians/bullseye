@@ -5,6 +5,7 @@ import { MeContext } from '../api/permissions';
 import { sessionLost } from '../api/sessionLost';
 import type { Session } from '../api/types';
 import { Button } from '../components/Button';
+import { LoadFailure } from '../components/LoadFailure';
 import { ChangePassword } from './ChangePassword';
 import { describeError } from './errors';
 import { ErrorAlert } from './ErrorAlert';
@@ -17,7 +18,7 @@ const LAST_RETRY_MS = 30_000;
 
 type State =
   | { kind: 'asking' }
-  | { kind: 'failed'; text: string }
+  | { kind: 'failed'; text: string; error: unknown }
   | { kind: 'known'; session: Session; notice: string | null };
 
 export interface SessionGateProps {
@@ -27,7 +28,11 @@ export interface SessionGateProps {
 
 function failed(error: unknown): State {
   const message = describeError(error);
-  return { kind: 'failed', text: [message.title, message.detail].filter(Boolean).join('. ') };
+  return {
+    kind: 'failed',
+    text: [message.title, message.detail].filter(Boolean).join('. '),
+    error,
+  };
 }
 
 /**
@@ -162,17 +167,26 @@ export function SessionGate({ children }: SessionGateProps) {
   }
   if (state.kind === 'failed') {
     return (
-      <div className={styles.gate}>
-        <ErrorAlert className={styles.signInAlert}>{state.text}</ErrorAlert>
-        <Button
-          variant="primary"
-          onClick={() => {
-            ask();
-          }}
-        >
-          Try again
-        </Button>
-      </div>
+      // A box that is away (a reload while it restarts): the calm connection state, asked again
+      // by itself when the box answers (patterns/feedback.md, Connection).
+      <LoadFailure
+        error={state.error}
+        onRetry={() => {
+          ask();
+        }}
+      >
+        <div className={styles.gate}>
+          <ErrorAlert className={styles.signInAlert}>{state.text}</ErrorAlert>
+          <Button
+            variant="primary"
+            onClick={() => {
+              ask();
+            }}
+          >
+            Try again
+          </Button>
+        </div>
+      </LoadFailure>
     );
   }
   if (state.session.state !== 'signedIn') {

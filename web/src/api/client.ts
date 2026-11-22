@@ -346,13 +346,16 @@ export class ApiError extends Error {
   readonly problem: ProblemDetails;
   /** From the `Retry-After` header of a 429, in seconds; undefined when absent or not a number. */
   readonly retryAfterSeconds: number | undefined;
+  /** A gateway answered for the box while it is away (`isUnreachable`): a 502/503/504 with no problem body of the box's. */
+  readonly fromGateway: boolean;
 
-  constructor(problem: ProblemDetails, retryAfterSeconds?: number) {
+  constructor(problem: ProblemDetails, retryAfterSeconds?: number, fromGateway = false) {
     super(problem.title);
     this.name = 'ApiError';
     this.status = problem.status;
     this.problem = problem;
     this.retryAfterSeconds = retryAfterSeconds;
+    this.fromGateway = fromGateway;
   }
 }
 
@@ -380,10 +383,14 @@ export class MalformedResponseError extends Error {
   }
 }
 
-/** A gateway's answer while the box behind it is away: a 502, 503 or 504 the box itself did not say. */
-function isGatewayAnswer(status: number, problemType: string): boolean {
+/**
+ * A gateway's answer while the box behind it is away: a 502, 503 or 504 whose body is not a
+ * problem of the box's (a proxy's page, or nothing). A 503 the box says itself comes as JSON.
+ */
+function isGatewayAnswer(status: number, body: unknown): boolean {
   return (
-    (status === 502 || status === 503 || status === 504) && !problemType.startsWith('urn:bullseye:')
+    (status === 502 || status === 503 || status === 504) &&
+    (typeof body !== 'object' || body === null || Array.isArray(body))
   );
 }
 
@@ -402,7 +409,7 @@ function isCalledOff(cause: unknown, signal: AbortSignal | null | undefined): bo
  */
 export function isUnreachable(error: unknown): boolean {
   if (error instanceof NetworkError) return !isCalledOff(error.cause, null);
-  return error instanceof ApiError && isGatewayAnswer(error.status, error.problem.type);
+  return error instanceof ApiError && error.fromGateway;
 }
 
 export interface ApiClient {
@@ -1346,9 +1353,13 @@ function createCaller(
       const parsed: unknown = await response.json().catch(() => null);
       if (response.status === 401 || (response.status === 403 && isPasswordChangeRequired(parsed)))
         onSessionLost?.();
-      const problem = toProblem(parsed, response.status);
-      onReachability?.(!isGatewayAnswer(response.status, problem.type));
-      throw new ApiError(problem, retryAfterOf(response.headers.get('Retry-After')));
+      const gateway = isGatewayAnswer(response.status, parsed);
+      onReachability?.(!gateway);
+      throw new ApiError(
+        toProblem(parsed, response.status),
+        retryAfterOf(response.headers.get('Retry-After')),
+        gateway,
+      );
     }
     onReachability?.(true);
 
@@ -1873,9 +1884,13 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
       if (!response.ok) {
         const parsed: unknown = await response.json().catch(() => null);
         if (response.status === 401) options.onSessionLost?.();
-        const problem = toProblem(parsed, response.status);
-        options.onReachability?.(!isGatewayAnswer(response.status, problem.type));
-        throw new ApiError(problem, retryAfterOf(response.headers.get('Retry-After')));
+        const gateway = isGatewayAnswer(response.status, parsed);
+        options.onReachability?.(!gateway);
+        throw new ApiError(
+          toProblem(parsed, response.status),
+          retryAfterOf(response.headers.get('Retry-After')),
+          gateway,
+        );
       }
       options.onReachability?.(true);
       const named = /filename="?([^";]+)"?/.exec(

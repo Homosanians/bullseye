@@ -6,6 +6,7 @@ import { ConnectionContext, createConnection, type Connection } from './api/conn
 import { ApiContext } from './api/context';
 import { createMockControlPlane } from './api/mock';
 import { App } from './App';
+import { SessionGate } from './screens/SessionGate';
 
 /*
  * While the box restarts (a deploy, an update), the app says so once, calmly, and tries again on
@@ -182,6 +183,39 @@ test('the Events list goes through the same state: centred, no "Search failed" i
   await waitFor(() => {
     expect(screen.queryByText("Can't reach the box")).not.toBeInTheDocument();
   });
+});
+
+test('a reload while the box restarts waits calmly at the sign-in gate, and goes on when it answers', async () => {
+  let down = true;
+  const box = createMockControlPlane();
+  const fetch: Fetch = (input, init) =>
+    down ? Promise.reject(new TypeError('Failed to fetch')) : box.fetch(input, init);
+  const made = createConnection({
+    probe: () =>
+      api.getHealth().then(
+        () => true,
+        (error: unknown) => !isUnreachable(error),
+      ),
+  });
+  connection = made;
+  const api = createApiClient({ fetch, onReachability: made.report });
+  render(
+    <ConnectionContext value={made}>
+      <ApiContext value={api}>
+        <SessionGate>{(session) => <p>Signed in as {session.userName}</p>}</SessionGate>
+      </ApiContext>
+    </ConnectionContext>,
+  );
+
+  expect(await screen.findByText("Can't reach the box")).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+  down = false;
+  await act(async () => {
+    made.retryNow();
+    await Promise.resolve();
+  });
+  expect(await screen.findByText(/Signed in as/)).toBeInTheDocument();
 });
 
 test('a 4xx is a real error: shown as before, not as the box being away', async () => {

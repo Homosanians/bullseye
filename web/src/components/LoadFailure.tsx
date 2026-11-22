@@ -1,5 +1,5 @@
 import { CloudOff } from 'lucide-react';
-import { useContext, type ReactNode } from 'react';
+import { useContext, useEffect, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isUnreachable } from '../api/client';
 import { ConnectionContext, useReconnected } from '../api/connection';
@@ -32,6 +32,16 @@ export function LoadFailure({ error, onRetry, children, quiet = false }: LoadFai
   useReconnected(() => {
     if (unreachable) onRetry();
   });
+  // The box answered again before this was shown (another call got through first): the recovery
+  // already passed, so the load is asked again at once rather than waiting on one that is over.
+  const connection = useContext(ConnectionContext);
+  const retry = useRef(onRetry);
+  useEffect(() => {
+    retry.current = onRetry;
+  });
+  useEffect(() => {
+    if (unreachable && connection !== null && connection.getState().reachable) retry.current();
+  }, [unreachable, connection, error]);
   if (!unreachable) return <>{children}</>;
   if (quiet) return null;
   return <Unreachable onRetry={onRetry} />;

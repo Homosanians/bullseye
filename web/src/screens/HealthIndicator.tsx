@@ -113,7 +113,8 @@ export function HealthIndicator({ pollMs = 15_000 }: { pollMs?: number }) {
   const storage = health?.storage ?? null;
   // While the box restarts the health is not "unknown": the app is reconnecting (the bar says so too).
   const reason = !reachable ? t('connection.health') : shortReason(health, names);
-  const quiet = health !== null && health.alerts.every((alert) => alert.severity === 'info');
+  const quiet =
+    reachable && health !== null && health.alerts.every((alert) => alert.severity === 'info');
   // Muted while reconnecting: not a problem of the box to act on, and never red (Connection rule).
   const tone = !reachable ? 'neutral' : health === null ? 'warning' : TONE[health.status];
 
