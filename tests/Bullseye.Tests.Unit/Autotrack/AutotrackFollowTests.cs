@@ -282,6 +282,158 @@ public class AutotrackFollowTests
         Assert.True(-stepPlanned.DxPerS * ((stepPlanned.ToUnixMs - stepPlanned.FromUnixMs) / 1000.0) <= 0.1 + 1e-3);
     }
 
+    /// <summary>A read <paramref name="second"/> seconds in, of a command sent just before it, on a camera with a 0.6 s delay.</summary>
+    private static PtzReadTimes At(double second) => new(T0 + TimeSpan.FromSeconds(second), T0 + TimeSpan.FromSeconds(second), TimeSpan.FromMilliseconds(600));
+
+    [Fact]
+    public void A_read_near_the_seam_right_after_a_pan_command_does_not_block_the_pan()
+    {
+        // 2026-11-22, Dune: the service reads right after each command, before the camera's 0.88 s delay, so the camera still sits where it was. Reads
+        // that close to the asking show no stop, however many there are.
+        var pan = new PtzSpan(-1, 1);
+        var tilt = new PtzSpan(-1, 1);
+        TimeSpan delay = TimeSpan.FromMilliseconds(880);
+        var range = new PtzRangeWatch();
+        PtzEndLearnt? learnt = null;
+        for (int i = 0; i < 4; i++)
+        {
+            DateTimeOffset at = T0 + TimeSpan.FromMilliseconds(200 * i);
+            learnt ??= range.Read(new PtzPoint(0.995, 0, null), pan, tilt, PtzAxes.None, 0.25, 0.25, (1, 0), new PtzReadTimes(at, at + TimeSpan.FromMilliseconds(20), delay));
+        }
+
+        Assert.Null(learnt);
+        Assert.False(range.Blocked.Right);
+        Assert.Equal(double.PositiveInfinity, range.Room.Right);
+    }
+
+    [Fact]
+    public void Two_still_reads_a_delay_past_the_asking_block_the_pan_and_say_where()
+    {
+        var pan = new PtzSpan(-1, 1);
+        var tilt = new PtzSpan(-1, 1);
+        var range = new PtzRangeWatch();
+
+        PtzEndLearnt? early = range.Read(new PtzPoint(1, 0, null), pan, tilt, PtzAxes.None, 0.25, 0.25, (1, 0), At(0));
+        PtzEndLearnt? anchor = range.Read(new PtzPoint(1, 0, null), pan, tilt, PtzAxes.None, 0.25, 0.25, (1, 0), At(0.7));
+        bool blockedAfterOne = range.Blocked.Right;
+        PtzEndLearnt? stop = range.Read(new PtzPoint(0.999, 0, null), pan, tilt, PtzAxes.None, 0.25, 0.25, (1, 0), At(1.4));
+
+        Assert.Null(early);
+        Assert.Null(anchor);
+        Assert.False(blockedAfterOne, "one read past the delay is no stop yet");
+        Assert.Equal(new PtzEndLearnt("pan", 1, 0.999), stop);
+        Assert.True(range.Blocked.Right);
+        Assert.False(range.Blocked.Left);
+    }
+
+    [Fact]
+    public void A_pan_seen_crossing_its_seam_never_blocks_however_still_it_sits_there_after()
+    {
+        var pan = new PtzSpan(-1, 1);
+        var tilt = new PtzSpan(-1, 1);
+        var range = new PtzRangeWatch();
+
+        // Across the seam from 0.99 to -0.99: it turns all the way round.
+        range.Read(new PtzPoint(0.99, 0, null), pan, tilt, PtzAxes.None, 0.25, 0.25, (-1, 0), At(0));
+        range.Read(new PtzPoint(-0.99, 0, null), pan, tilt, PtzAxes.None, 0.25, 0.25, (-1, 0), At(1));
+        for (int i = 2; i < 8; i++)
+        {
+            Assert.Null(range.Read(new PtzPoint(-1, 0, null), pan, tilt, PtzAxes.None, 0.25, 0.25, (-1, 0), At(i)));
+        }
+
+        Assert.True(range.PanWraps);
+        Assert.False(range.Blocked.Left);
+        Assert.Equal(double.PositiveInfinity, range.Room.Left);
+
+        // An earlier follow's crossing counts for the next follow too.
+        var next = new PtzRangeWatch();
+        next.KnowPanWraps();
+        for (int i = 0; i < 6; i++)
+        {
+            next.Read(new PtzPoint(1, 0, null), pan, tilt, PtzAxes.None, 0.25, 0.25, (1, 0), At(i));
+        }
+
+        Assert.False(next.Blocked.Right);
+        Assert.Equal(double.PositiveInfinity, next.Room.Right);
+    }
+
+    [Fact]
+    public void A_held_end_lets_go_after_its_time_without_a_read()
+    {
+        var pan = new PtzSpan(-1, 1);
+        var tilt = new PtzSpan(-1, 1);
+        var range = new PtzRangeWatch();
+        range.Read(new PtzPoint(1, 0, null), pan, tilt, PtzAxes.None, 0.25, 0.25, (1, 0), At(0));
+        range.Read(new PtzPoint(1, 0, null), pan, tilt, PtzAxes.None, 0.25, 0.25, (1, 0), At(1));
+        range.Read(new PtzPoint(1, 0, null), pan, tilt, PtzAxes.None, 0.25, 0.25, (1, 0), At(2));
+        Assert.True(range.Blocked.Right);
+
+        // A held axis sends no command, so no read: the clock lets it go.
+        range.Expire(T0 + TimeSpan.FromSeconds(2) + AutotrackFigures.EndHoldLasts - TimeSpan.FromMilliseconds(1));
+        Assert.True(range.Blocked.Right);
+        range.Expire(T0 + TimeSpan.FromSeconds(2) + AutotrackFigures.EndHoldLasts);
+        Assert.False(range.Blocked.Right);
+
+        // A real end is learnt again from the next stop: the first read after the let-go is too soon.
+        double later = 2 + AutotrackFigures.EndHoldLasts.TotalSeconds;
+        range.Read(new PtzPoint(1, 0, null), pan, tilt, PtzAxes.None, 0.25, 0.25, (1, 0), At(later + 0.1));
+        Assert.False(range.Blocked.Right);
+        range.Read(new PtzPoint(1, 0, null), pan, tilt, PtzAxes.None, 0.25, 0.25, (1, 0), At(later + 1));
+        range.Read(new PtzPoint(1, 0, null), pan, tilt, PtzAxes.None, 0.25, 0.25, (1, 0), At(later + 2));
+        Assert.True(range.Blocked.Right);
+    }
+
+    [Fact]
+    public void A_target_crossing_right_with_the_camera_resting_near_the_seam_is_still_panned_to()
+    {
+        // The service's loop on Dune: a continuous camera with a 0.88 s delay resting at pan 0.995 of -1..1, whose pan turns all the way round. Each
+        // command is read right after it is sent; the camera starts a delay after the first pan right and then goes on past the seam. The person walks right
+        // ahead of the camera all along.
+        var pan = new PtzSpan(-1, 1);
+        var tilt = new PtzSpan(-1, 1);
+        TimeSpan delay = TimeSpan.FromMilliseconds(880);
+        AutotrackFollow follow = Follow(new AutotrackTuning { Mode = AutotrackMoveKind.Continuous, CommandDelay = delay });
+        var range = new PtzRangeWatch();
+        double position = 0.995;
+        DateTimeOffset? panFrom = null;
+        int pansRight = 0;
+        int lateRight = 0;
+        bool everBlocked = false;
+        TimeSpan tick = TimeSpan.FromMilliseconds(200);
+        for (DateTimeOffset now = T0; now < T0 + TimeSpan.FromSeconds(8); now += tick)
+        {
+            if (panFrom is { } from && now >= from + delay)
+            {
+                // 0.02 units a second to the right, over the seam after about a second.
+                position += 0.02 * tick.TotalSeconds;
+                position = position > 1 ? position - 2 : position;
+            }
+
+            range.Expire(now);
+            follow.Controller.Blocked = range.Blocked;
+            follow.Controller.Room = range.Room;
+            everBlocked |= range.Blocked.Right;
+            AutotrackDecision decision = follow.Target(Box(0.85, 0.5, now), now);
+            if (decision.Command is not { } command)
+            {
+                continue;
+            }
+
+            if (command is AutotrackVelocity { Pan: > 0 })
+            {
+                pansRight++;
+                lateRight += now >= T0 + TimeSpan.FromSeconds(4) ? 1 : 0;
+                panFrom ??= now;
+            }
+
+            range.Read(new PtzPoint(position, 0, null), pan, tilt, PtzAxes.None, 0.25, 0.25, PtzRangeWatch.Asked(command), new PtzReadTimes(now, now + TimeSpan.FromMilliseconds(20), delay));
+        }
+
+        Assert.False(everBlocked);
+        Assert.True(pansRight > 2, $"{pansRight} pans right");
+        Assert.True(lateRight > 0, "still panning right after the seam");
+    }
+
     [Fact]
     public void A_wrapping_pan_near_its_top_still_steps_across_until_a_read_shows_it_held_at_an_end()
     {
@@ -290,8 +442,8 @@ public class AutotrackFollowTests
         var range = new PtzRangeWatch();
 
         // A dome whose pan turns all the way round, moving right past 0.97 and 0.99: no end is known, so it has all the room it needs.
-        range.Read(new PtzPoint(0.97, 0, null), pan, tilt, PtzAxes.None, 0.25, 0.25, (1, 0));
-        range.Read(new PtzPoint(0.99, 0, null), pan, tilt, PtzAxes.None, 0.25, 0.25, (1, 0));
+        range.Read(new PtzPoint(0.97, 0, null), pan, tilt, PtzAxes.None, 0.25, 0.25, (1, 0), At(0));
+        range.Read(new PtzPoint(0.99, 0, null), pan, tilt, PtzAxes.None, 0.25, 0.25, (1, 0), At(1));
         AutotrackFollow across = Follow(new AutotrackTuning { Mode = AutotrackMoveKind.Steps });
         across.Controller.Blocked = range.Blocked;
         across.Controller.Room = range.Room;
@@ -302,11 +454,12 @@ public class AutotrackFollowTests
         PtzMotionSegment planned = Assert.Single(step.Motion!.Segments);
         Assert.Equal(0.4, -planned.DxPerS * ((planned.ToUnixMs - planned.FromUnixMs) / 1000.0), 2);
 
-        // A camera held at its top in two reads has an end there: from then on its room near it is what is left.
+        // A camera asked right and held at its top in two reads a delay past the asking has an end there: from then on its room near it is what is left.
         var stops = new PtzRangeWatch();
-        stops.Read(new PtzPoint(1, 0, null), pan, tilt, PtzAxes.None, 0.25, 0.25, (1, 0));
-        stops.Read(new PtzPoint(1, 0, null), pan, tilt, PtzAxes.None, 0.25, 0.25, (1, 0));
-        stops.Read(new PtzPoint(0.95, 0, null), pan, tilt, PtzAxes.None, 0.25, 0.25, (-1, 0));
+        stops.Read(new PtzPoint(1, 0, null), pan, tilt, PtzAxes.None, 0.25, 0.25, (1, 0), At(0));
+        stops.Read(new PtzPoint(1, 0, null), pan, tilt, PtzAxes.None, 0.25, 0.25, (1, 0), At(1));
+        stops.Read(new PtzPoint(1, 0, null), pan, tilt, PtzAxes.None, 0.25, 0.25, (1, 0), At(2));
+        stops.Read(new PtzPoint(0.95, 0, null), pan, tilt, PtzAxes.None, 0.25, 0.25, (-1, 0), At(3));
 
         Assert.Equal(0.1, stops.Room.Right, 6);
     }
@@ -321,10 +474,10 @@ public class AutotrackFollowTests
 
         // A dome whose pan turns all the way round, resting at its seam (1) while tilt-only steps run up into the tilt's top: pan never asked, so no pan end.
         var seam = new PtzRangeWatch();
-        seam.Read(new PtzPoint(1, 0.9, null), pan, tilt, PtzAxes.None, 0.25, 0.25, up);
-        seam.Read(new PtzPoint(1, 1, null), pan, tilt, PtzAxes.None, 0.25, 0.25, up);
-        seam.Read(new PtzPoint(1, 1, null), pan, tilt, PtzAxes.None, 0.25, 0.25, up);
-        seam.Read(new PtzPoint(0.95, 1, null), pan, tilt, PtzAxes.None, 0.25, 0.25, (0, 0));
+        seam.Read(new PtzPoint(1, 0.9, null), pan, tilt, PtzAxes.None, 0.25, 0.25, up, At(0));
+        seam.Read(new PtzPoint(1, 1, null), pan, tilt, PtzAxes.None, 0.25, 0.25, up, At(1));
+        seam.Read(new PtzPoint(1, 1, null), pan, tilt, PtzAxes.None, 0.25, 0.25, up, At(2));
+        seam.Read(new PtzPoint(0.95, 1, null), pan, tilt, PtzAxes.None, 0.25, 0.25, (0, 0), At(3));
 
         Assert.Equal(double.PositiveInfinity, seam.Room.Right);
         Assert.False(seam.Blocked.Right);
@@ -332,9 +485,9 @@ public class AutotrackFollowTests
 
         // Pan-only steps with tilt held at its top learn no tilt end; a pan asked right that does not change learns the pan end.
         var flat = new PtzRangeWatch();
-        flat.Read(new PtzPoint(0.9, 1, null), pan, tilt, PtzAxes.None, 0.25, 0.25, right);
-        flat.Read(new PtzPoint(1, 1, null), pan, tilt, PtzAxes.None, 0.25, 0.25, right);
-        flat.Read(new PtzPoint(1, 1, null), pan, tilt, PtzAxes.None, 0.25, 0.25, right);
+        flat.Read(new PtzPoint(0.9, 1, null), pan, tilt, PtzAxes.None, 0.25, 0.25, right, At(0));
+        flat.Read(new PtzPoint(1, 1, null), pan, tilt, PtzAxes.None, 0.25, 0.25, right, At(1));
+        flat.Read(new PtzPoint(1, 1, null), pan, tilt, PtzAxes.None, 0.25, 0.25, right, At(2));
 
         Assert.False(flat.Blocked.Up);
         Assert.Equal(double.PositiveInfinity, flat.Room.Up);
@@ -342,17 +495,19 @@ public class AutotrackFollowTests
         Assert.Equal(0, flat.Room.Right, 6);
 
         // The pan end, once blocked, stays blocked through a tilt-only step that leaves pan where it is.
-        flat.Read(new PtzPoint(1, 1, null), pan, tilt, PtzAxes.None, 0.25, 0.25, (0, -1));
+        flat.Read(new PtzPoint(1, 1, null), pan, tilt, PtzAxes.None, 0.25, 0.25, (0, -1), At(3));
         Assert.True(flat.Blocked.Right);
 
         // With the axes swapped the picture's up turns the camera's pan: a picture-up step learns the pan end, a picture-right one does not.
         var swap = new PtzAxes(true, false, false);
         var swappedUp = new PtzRangeWatch();
-        swappedUp.Read(new PtzPoint(1, 0, null), pan, tilt, swap, 0.25, 0.25, up);
-        swappedUp.Read(new PtzPoint(1, 0, null), pan, tilt, swap, 0.25, 0.25, up);
+        swappedUp.Read(new PtzPoint(1, 0, null), pan, tilt, swap, 0.25, 0.25, up, At(0));
+        swappedUp.Read(new PtzPoint(1, 0, null), pan, tilt, swap, 0.25, 0.25, up, At(1));
+        swappedUp.Read(new PtzPoint(1, 0, null), pan, tilt, swap, 0.25, 0.25, up, At(2));
         var swappedRight = new PtzRangeWatch();
-        swappedRight.Read(new PtzPoint(1, 0, null), pan, tilt, swap, 0.25, 0.25, right);
-        swappedRight.Read(new PtzPoint(1, 0, null), pan, tilt, swap, 0.25, 0.25, right);
+        swappedRight.Read(new PtzPoint(1, 0, null), pan, tilt, swap, 0.25, 0.25, right, At(0));
+        swappedRight.Read(new PtzPoint(1, 0, null), pan, tilt, swap, 0.25, 0.25, right, At(1));
+        swappedRight.Read(new PtzPoint(1, 0, null), pan, tilt, swap, 0.25, 0.25, right, At(2));
 
         Assert.True(swappedUp.Blocked.Up);
         Assert.Equal(0, swappedUp.Room.Up, 6);
