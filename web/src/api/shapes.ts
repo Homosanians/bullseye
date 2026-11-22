@@ -697,6 +697,7 @@ export function toProblem(value: unknown, status: number): ProblemDetails {
   if (typeof body.turnOn === 'boolean') problem.turnOn = body.turnOn;
   if (typeof body.moving === 'boolean') problem.moving = body.moving;
   if (isString(body.reason)) problem.reason = body.reason;
+  if (isString(body.usedBy)) problem.usedBy = body.usedBy;
   if (isNumber(body.maxSeconds)) problem.maxSeconds = body.maxSeconds;
   if (isString(body.replayingUser)) problem.replayingUser = body.replayingUser;
   if (

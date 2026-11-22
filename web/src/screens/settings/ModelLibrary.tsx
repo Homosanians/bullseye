@@ -57,12 +57,35 @@ export const MODEL_LIBRARY_POLL_MS = 5000;
 
 type T = ReturnType<typeof useTranslation<'core'>>['t'];
 
+/**
+ * Who keeps a model in use, in the page's words: its module by the name the page shows
+ * it under ("In use by Smart search. Choose another model first."), the detector with no module in
+ * its own words, and a module the page does not know without a name.
+ */
+export function inUseWords(
+  t: T,
+  module: string | null | undefined,
+  moduleName: (id: string | null) => string | undefined,
+): string {
+  if (module == null) return t('modelLibrary.removeInUseByDetector');
+  const name = moduleName(module);
+  return name === undefined
+    ? t('modelLibrary.reasonInUse')
+    : t('modelLibrary.removeInUseBy', { module: name });
+}
+
 /** Why the library did not do it, in the page's words; anything else in the box's. */
-export function modelReason(t: T, error: unknown): string {
+export function modelReason(
+  t: T,
+  error: unknown,
+  moduleName: (id: string | null) => string | undefined = () => undefined,
+): string {
   if (error instanceof ApiError) {
     const { type, reason } = error.problem;
     if (type === PROBLEM_AI_UNAVAILABLE) return t('modelLibrary.reasonAiUnavailable');
     if (type === PROBLEM_MODEL_LIBRARY) {
+      // The box names who uses it by its module's id (`usedBy`), never in words of its own.
+      if (reason === 'InUse') return inUseWords(t, error.problem.usedBy, moduleName);
       const said = reasonWords(t, reason);
       if (said !== null) return said;
     }
@@ -93,8 +116,6 @@ function reasonWords(t: T, reason: string | undefined): string | null {
       return t('modelLibrary.reasonBadFamily');
     case 'Taken':
       return t('modelLibrary.reasonTaken');
-    case 'InUse':
-      return t('modelLibrary.reasonInUse');
     case 'NotPending':
       return t('modelLibrary.reasonNotPending');
     case 'NotFound':
@@ -346,7 +367,19 @@ interface ModelRowActions {
   upload: (model: ModelCard, file: File) => void;
   busyOn: (model: ModelCard, key: string) => boolean;
   failureOf: (model: ModelCard, key: string) => SaveFailure | null;
+  /** A module's name by its id, as people read it; undefined for one the page does not know. */
+  moduleName: (id: string | null) => string | undefined;
 }
+
+/**
+ * Whether the box keeps the model: the detector it runs or that `detection.model` names (until the
+ * AI host loads it), a module's model in use, or an optional one used when needed.
+ */
+const keptInUse = (model: ModelCard) =>
+  model.inUse ||
+  model.notLoadedByAiHost ||
+  model.usage === 'in_use' ||
+  model.usage === 'when_needed';
 
 const RowActions = createContext<ModelRowActions | null>(null);
 
@@ -367,6 +400,7 @@ const actionKey = (model: ModelCard, key: string) => `${key}:${model.name}`;
 function useModelActionState(
   models: readonly ModelCard[],
   onChanged: () => void,
+  moduleName: ModelRowActions['moduleName'],
 ): {
   act: ModelRowActions['act'];
   upload: ModelRowActions['upload'];
@@ -411,7 +445,7 @@ function useModelActionState(
         onChanged();
       },
       (error: unknown) => {
-        failures.fail(actionKey(model, key), label, modelReason(t, error));
+        failures.fail(actionKey(model, key), label, modelReason(t, error, moduleName));
         settle(model);
         onChanged();
       },
@@ -564,7 +598,7 @@ function ModelActions({ model }: { model: ModelCard }) {
 function ModelDetails({ model }: { model: ModelCard }) {
   const { t } = useTranslation('core');
   const api = useApi();
-  const { act, failureOf } = useRowActions();
+  const { act, failureOf, moduleName } = useRowActions();
   const own = useModuleWords(model.module === null ? [] : [model.module]);
   // Not the size, always in the row. The version and format are here whole, in either form: the
   // wide row's muted line may end in an ellipsis where its column is narrow.
@@ -592,11 +626,10 @@ function ModelDetails({ model }: { model: ModelCard }) {
         ]
       : []),
   ];
-  // The model chosen stays while the AI host has not loaded it: the box refuses its removal.
-  const removable =
-    (model.state === 'installed' || model.state === 'unconfirmed') &&
-    !model.inUse &&
-    !model.notLoadedByAiHost;
+  // A model in use stays (the box refuses its removal): its Remove is off and says who uses it.
+  const removable = model.state === 'installed' || model.state === 'unconfirmed';
+  const kept = keptInUse(model);
+  const whyKept = kept ? inUseWords(t, model.module, moduleName) : undefined;
   return (
     <div className={styles.details}>
       <KeyValueList items={facts} />
@@ -607,6 +640,8 @@ function ModelDetails({ model }: { model: ModelCard }) {
             label={t('modelLibrary.remove')}
             title={t('modelLibrary.removeTitle', { model: model.name })}
             confirmLabel={t('modelLibrary.remove')}
+            disabled={kept}
+            disabledReason={whyKept}
             destructive
             saveFailure={failureOf(model, 'remove')}
             onConfirm={() =>
@@ -1155,7 +1190,8 @@ export function ModelLibrarySection({
     }
     return later;
   }, [library]);
-  const actions = useModelActionState(models, refresh);
+  const moduleName = (id: string | null) => modules.find((module) => module.id === id)?.name;
+  const actions = useModelActionState(models, refresh, moduleName);
   const phone = useMediaQuery(PHONE_QUERY);
   const [measureRoom, narrow] = useNarrowerThan(MODEL_LIST_MIN);
   const stacked = phone || narrow;
@@ -1172,6 +1208,7 @@ export function ModelLibrarySection({
     upload: actions.upload,
     busyOn: actions.busyOn,
     failureOf: actions.failureOf,
+    moduleName,
   };
   // One row open at a time, in any group: what a model does, its licence, Remove.
   const [openRow, setOpenRow] = useState<string | null>(null);

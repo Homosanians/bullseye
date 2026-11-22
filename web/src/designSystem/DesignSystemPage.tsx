@@ -3935,6 +3935,24 @@ function FiltersDoDontPattern() {
         ])}
       />
       <FilterDoDont
+        title="Remove, off while in use"
+        why="Remove enabled on a model a module uses: a smart search tower goes and the module falls back to another model with no word of a re-index (2026-11-22)."
+        good={
+          <ConfirmAction
+            label="Remove"
+            title="Remove siglip2-b16-224-text?"
+            confirmLabel="Remove"
+            destructive
+            disabled
+            disabledReason="In use by Smart search. Choose another model first."
+            onConfirm={() => undefined}
+          >
+            Its file is deleted from this server. You can install it again later.
+          </ConfirmAction>
+        }
+        bad={bad([<span key="a">siglip2-b16-224-text, In use: [Remove] enabled</span>])}
+      />
+      <FilterDoDont
         title="A duration in a row"
         why="The field's own label over it repeats the row's label beside it; an empty field's meaning cut short."
         good={
