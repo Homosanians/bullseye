@@ -1046,7 +1046,9 @@ public sealed class AutotrackService : BackgroundService
     {
         string cameraId = runner.Follow.CameraId;
         CancellationToken token = runner.Cancel.Token;
+        // From when the camera could take it: a command queued behind a zoom under way is not late for that wait.
         DateTimeOffset asked = _time.GetUtcNow();
+        asked = runner.Follow.Controller.ZoomDone is { } zoomDone && zoomDone > asked ? zoomDone : asked;
         DateTimeOffset sentAt = default;
         try
         {

@@ -322,6 +322,83 @@ public class AutotrackDuneTests
         Assert.Equal(0.05, plan.PaceUp, 3);
     }
 
+    /// <summary>
+    /// Feeds a walker at 5 fps for 1.4 s, its box from <paramref name="box"/> at each frame and the tracker's velocity <paramref name="vx"/>, <paramref name="vy"/>;
+    /// each move is taken back (as if it never reached the camera), so every frame is sent its own move and the camera's motion never shifts the picture.
+    /// Returns the last plan and the last box.
+    /// </summary>
+    private static (AutotrackPlan Plan, PictureBox Box) Walk(Func<int, PictureBox> box, double vx, double vy)
+    {
+        var controller = new AutotrackController(Tuning);
+        AutotrackPlan? plan = null;
+        PictureBox last = default;
+        for (int i = 0; i < 8; i++)
+        {
+            double taken = 0.2 * i;
+            last = box(i);
+            controller.Next(new TargetSighting(1, DetectorLabels.Person, last, vx, vy, T(taken)), T(taken + 1.7));
+            plan = controller.LastPlan;
+            controller.Revert();
+        }
+
+        return (Assert.IsType<AutotrackPlan>(plan), last);
+    }
+
+    [Fact]
+    public void A_walker_coming_nearer_keeps_its_pace_and_lead()
+    {
+        // At 5 fps a person 5 m off walking nearer grows 0.034 a frame (its feet coming down, its head where it was) while it walks right. On the first fix
+        // the size between two frames tripped the rule and zeroed both axes.
+        (AutotrackPlan plan, PictureBox box) = Walk(i => new PictureBox(0.55 + (0.012 * i), 0.10, 0.20 + (0.011 * i), 0.40 + (0.034 * i)), 0.0875, 0.085);
+
+        Assert.Equal(0.0875, plan.PaceRight, 1e-6);
+        Assert.Equal(-0.085, plan.PaceUp, 3);
+        Assert.Equal(box.CenterX + (0.0875 * 2.3), plan.AimX, 2);
+    }
+
+    [Fact]
+    public void A_walkers_width_swinging_with_its_stride_keeps_its_pace_and_lead()
+    {
+        // The box's width swings between 0.08 and 0.14 with each stride while its middle walks right 0.06 a second.
+        (AutotrackPlan plan, PictureBox box) = Walk(
+            i =>
+            {
+                double width = i % 2 == 0 ? 0.08 : 0.14;
+                return new PictureBox(0.72 + (0.012 * i) - (width / 2), 0.35, width, 0.30);
+            },
+            0.06,
+            0);
+
+        Assert.Equal(0.06, plan.PaceRight, 3);
+        Assert.Equal(box.CenterX + (0.06 * 2.3), plan.AimX, 2);
+    }
+
+    [Fact]
+    public void A_walker_going_away_keeps_its_pace_and_lead()
+    {
+        // Walking away up the picture: the box shrinks 0.03 a frame from its bottom, its middle going up 0.075 a second.
+        (AutotrackPlan plan, PictureBox box) = Walk(i => new PictureBox(0.46, 0.10, 0.08, 0.60 - (0.03 * i)), 0, -0.075);
+
+        Assert.Equal(0.075, plan.PaceUp, 3);
+        Assert.Equal(box.CenterY - (0.075 * 2.3), plan.AimY, 2);
+    }
+
+    [Fact]
+    public void Framing_by_the_edges_leads_the_box_no_further_than_the_box()
+    {
+        // A fast velocity over the long lead: unbounded the box would be led 1.15 right, off the picture. Held, its middle stays within the box as sighted
+        // (the box the controller passes when it was not seen to move), so its edges are led no more than half a box.
+        var box = new PictureBox(0.60, 0.40, 0.1, 0.2);
+        var target = new TargetSighting(1, DetectorLabels.Vehicle, box, 0.5, -0.5, T(0));
+
+        (double left, double top, double right, double bottom) = MotionPredictor.PredictBox(target, T(2.3), within: box);
+
+        Assert.Equal(0.65, left, 9);
+        Assert.Equal(0.75, right, 9);
+        Assert.Equal(0.30, top, 9);
+        Assert.Equal(0.50, bottom, 9);
+    }
+
     [Theory]
     [InlineData(AutotrackAim.Centre)]
     [InlineData(AutotrackAim.HeadBody)]

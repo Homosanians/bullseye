@@ -1012,6 +1012,9 @@ public sealed class AutotrackController
     private void Save() => _saved = ([.. _own], _stepDone, _sent, _sentAt, _stillFrom, _zoom, ZoomLevel, _settle, _turned);
 
     /// <summary>A zoom is under way, or the sighting was taken before it was over (it shows the picture mid-zoom).</summary>
+    /// <summary>When the zoom the controller last asked for is over (its delay counted), or null with none asked.</summary>
+    public DateTimeOffset? ZoomDone => _zoom.Done;
+
     private bool Zooming(DateTimeOffset now, DateTimeOffset seen) => _zoom.Done is { } done && (now < done || seen < done);
 
     private AutotrackCommand? NextStep(TargetSighting target, DateTimeOffset now)
@@ -1147,9 +1150,11 @@ public sealed class AutotrackController
     /// (<see cref="AutotrackFigures.SteadyWindow"/>, the camera's own motion taken away): no faster than that edge moved, and none where it moved the other way
     /// or not at all, or until the window is long enough (as <see cref="Moved"/> asks); cut off at both ends, none. Held to it, not replaced by it: the
     /// edge reads a camera's turn beyond its plan at once where the tracker's filter lags it, and taking it whole made the simulated Dune camera swing.</item>
-    /// <item>Else, a box whose size on the axis changed between two matched sightings of the window by more than twice
-    /// <see cref="AutotrackFigures.BoxJitter"/> (its size is the gap between two edges, each with that jitter; the camera's own zoom taken away): none. The
-    /// tracker's filter keeps such a velocity for a while after the change, so the whole window is distrusted, not the one pair.</item>
+    /// <item>Else, a box whose size on the axis changed across the window by more than twice <see cref="AutotrackFigures.BoxJitter"/> (its size is the gap
+    /// between two edges, each with that jitter; the camera's own zoom taken away; first sighting to last, so the frame rate does not matter): the velocity is
+    /// held, in the same way, to what the box's middle moved over the window. A walker coming nearer or going away, or one whose width swings with its stride,
+    /// keeps its pace; a box changing size about a still middle has none. The tracker's filter keeps such a velocity a while after the change, and the window
+    /// still holds the change then.</item>
     /// <item>Else the tracker's.</item>
     /// </list>
     /// </summary>
@@ -1168,34 +1173,42 @@ public sealed class AutotrackController
         TargetSighting last = window[^1];
         bool lowCut = window.Any(sighting => axis(sighting.Box).Low <= AutotrackFigures.EdgeTouch);
         bool highCut = window.Any(sighting => axis(sighting.Box).Low + axis(sighting.Box).Size >= 1 - AutotrackFigures.EdgeTouch);
+        double seconds = (last.At - then.At).TotalSeconds;
+        (double low0, double size0) = axis(then.Box);
+        (double low1, double size1) = axis(last.Box);
+        double point0;
+        double point1;
         if (lowCut || highCut)
         {
-            double seconds = (last.At - then.At).TotalSeconds;
             if ((lowCut && highCut) || seconds < AutotrackFigures.SteadyWindow.TotalSeconds * 0.6)
             {
                 return 0;
             }
 
-            // The edge that shows, carried from the oldest sighting to the last by the camera's own motion, as a still point of the scene would be.
-            (double low0, double size0) = axis(then.Box);
-            (double low1, double size1) = axis(last.Box);
-            double edge0 = lowCut ? low0 + size0 : low0;
-            double edge1 = lowCut ? low1 + size1 : low1;
-            (double carriedX, double carriedY) = MotionPredictor.Carry(pan ? edge0 : 0.5, pan ? 0.5 : edge0, then.At, last.At, _own);
-            double shown = (edge1 - (pan ? carriedX : carriedY)) / seconds;
-            return Math.Sign(shown) == Math.Sign(reported) ? Math.Sign(reported) * Math.Min(Math.Abs(reported), Math.Abs(shown)) : 0;
+            // The edge that shows.
+            point0 = lowCut ? low0 + size0 : low0;
+            point1 = lowCut ? low1 + size1 : low1;
         }
-
-        for (int i = 1; i < window.Length; i++)
+        else
         {
-            double before = axis(window[i - 1].Box).Size * Math.Exp(MotionPredictor.OwnScale(window[i - 1].At, window[i].At, _own));
-            if (Math.Abs(axis(window[i].Box).Size - before) > 2 * AutotrackFigures.BoxJitter)
+            // The size across the window (not between two frames, so the frame rate does not matter), the camera's own zoom taken away: within the jitter of
+            // its two edges, the tracker's velocity stands as it is.
+            double grown = size1 - (size0 * Math.Exp(MotionPredictor.OwnScale(then.At, last.At, _own)));
+            if (seconds <= 0 || Math.Abs(grown) <= 2 * AutotrackFigures.BoxJitter)
             {
-                return 0;
+                return reported;
             }
+
+            // The middle: a box growing or shrinking as its object walks keeps its pace where its middle moves with it; one changing size about a still
+            // middle has none.
+            point0 = low0 + (size0 / 2);
+            point1 = low1 + (size1 / 2);
         }
 
-        return reported;
+        // Carried from the oldest sighting to the last by the camera's own motion, as a still point of the scene would be.
+        (double carriedX, double carriedY) = MotionPredictor.Carry(pan ? point0 : 0.5, pan ? 0.5 : point0, then.At, last.At, _own);
+        double shown = (point1 - (pan ? carriedX : carriedY)) / seconds;
+        return Math.Sign(shown) == Math.Sign(reported) ? Math.Sign(reported) * Math.Min(Math.Abs(reported), Math.Abs(shown)) : 0;
     }
 
     /// <summary>
@@ -1223,7 +1236,7 @@ public sealed class AutotrackController
             // The way the view shifts in the picture: a pan right toward its right, a tilt up toward its top.
             (double Pan, double Tilt) turning = Moving(now) && _sent is { } sent ? sent : (0, 0);
             return EdgeFraming.Aim(
-                target, MotionPredictor.PredictBox(target, at, _own), _tuning.DeadZone, Math.Sign(turning.Pan), -Math.Sign(turning.Tilt));
+                target, MotionPredictor.PredictBox(target, at, _own, Reach(target, at, moved)), _tuning.DeadZone, Math.Sign(turning.Pan), -Math.Sign(turning.Tilt));
         }
 
         (double x, double y) = MotionPredictor.Predict(target, at, _own, aim: _tuning.Aim, within: Reach(target, at, moved));
