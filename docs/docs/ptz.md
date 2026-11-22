@@ -32,6 +32,7 @@ controls** off in its **PTZ** card and save. The camera then counts as a fixed c
 - Autotrack, follow rules and the move home do not run for it.
 - It is never away: its zones and events always work, and no frame is skipped as away.
 - Its PTZ and Autotrack cards give way to the switch and one line, "PTZ is off for this camera".
+- It can have a privacy mask, like any fixed camera (see [Privacy masks](zones.md#privacy-masks)).
 
 Bullseye still asks the camera what it can do; the camera's **Overview** says "Reports PTZ (switched
 off)". Switch **PTZ controls** on again and save to bring everything back. The switch is per camera
