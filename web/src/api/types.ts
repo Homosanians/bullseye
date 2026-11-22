@@ -50,6 +50,8 @@ export interface ProblemDetails {
   tried?: PortTried[];
   /** Extension member of `PROBLEM_MODEL_LIBRARY`: why, as a code (`MODEL_LIBRARY_REASONS`). */
   reason?: string;
+  /** Extension member of `PROBLEM_MODEL_LIBRARY` `InUse`: the id of the module that uses the model; absent for the detector with no module. */
+  usedBy?: string;
   /** Extension member of `PROBLEM_MODULE_DATA_DEPENDENTS`: the other modules' rows that go with the data. */
   dependents?: ModuleDataDependent[];
   /** Extension member of `PROBLEM_CAMERA_CERTIFICATE_UNTRUSTED` and `PROBLEM_CERTIFICATE_NOT_SHOWN`: the certificate the box saw. */

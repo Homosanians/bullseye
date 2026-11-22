@@ -51,6 +51,9 @@ public sealed record ModelCardModel(
     ModelChoice? Choice,
     ModelSet? Set);
 
+/// <summary>What uses a model: its module's id (null for the detector when no manifest lists it), and who, said for the audit only.</summary>
+public sealed record ModelUser(string? Module, string Said);
+
 /// <summary>The library: its models, and the detector families a custom model may be.</summary>
 public sealed record ModelLibraryModel(IReadOnlyList<ModelCardModel> Models, IReadOnlyList<string> CustomFamilies);
 
@@ -68,7 +71,8 @@ public sealed record ModelTestDetection(string Label, string? SubLabel, double S
 /// 202, and <c>GET</c> shows its progress; <c>DELETE intelligence/models/{name}/download</c> stops it;</item>
 /// <item><c>PUT intelligence/models/{name}</c>: an upload, the body the file. A catalogue model's must have the catalogue's hash. Another
 /// name adds a custom model of the <c>family</c> the query names, which waits for <c>POST intelligence/models/{name}/confirm</c>;</item>
-/// <item><c>DELETE intelligence/models/{name}</c>: removes a model; never the image's own, nor the one <c>detection.model</c> names;</item>
+/// <item><c>DELETE intelligence/models/{name}</c>: removes a model; never the image's own, nor one in use: the one <c>detection.model</c>
+/// names, a module's model in use or used when needed (<see cref="ModelUsage"/>), refused with its user in plain words;</item>
 /// <item><c>POST intelligence/models/{name}/test</c>: runs a model once on a picture, the body its BGR rows, <c>width</c> and
 /// <c>height</c> in the query. One test at a time on the AI host: another is answered <c>Busy</c>.</item>
 /// </list>
@@ -180,17 +184,20 @@ public static class ModelsApi
         api.MapDelete("intelligence/models/{name}", (string name, ModelLibrary library, SettingsStore settings, HttpContext context) =>
         {
             string shown = Shown(name);
-            LibraryOutcome outcome = InForce(settings) == name ? LibraryOutcome.Taken : library.Remove(name);
+            // Whatever uses it now stays: the detector in force, a module's model in use, an optional one used when needed.
+            ModelUser? usedBy = UsedBy(library.List(), context.RequestServices.GetService<ModuleRegistry>()?.All ?? [], InForce(settings), SettingOf(settings), name);
+            LibraryOutcome outcome = usedBy is not null ? LibraryOutcome.Taken : library.Remove(name);
             Audit(
                 context,
-                outcome == LibraryOutcome.Done ? $"{UserName(context)} removed the model {shown}." : $"{UserName(context)} was refused removing the model {shown}: {(outcome == LibraryOutcome.Taken ? "in use" : outcome.ToString())}.",
+                outcome == LibraryOutcome.Done ? $"{UserName(context)} removed the model {shown}." : $"{UserName(context)} was refused removing the model {shown}: {(outcome == LibraryOutcome.Taken ? $"in use by {usedBy!.Said}" : outcome.ToString())}.",
                 shown,
                 outcome == LibraryOutcome.Done);
             return outcome switch
             {
                 LibraryOutcome.Done => Results.NoContent(),
                 LibraryOutcome.NotFound => Problems.Missing("The model"),
-                LibraryOutcome.Taken => Refused("InUse"),
+                // Who uses it goes as its module's id, said by the page in its own words; null for the detector with no module.
+                LibraryOutcome.Taken => Refused("InUse", usedBy: usedBy!.Module),
                 _ => Refused(outcome.ToString()),
             };
         })
@@ -471,8 +478,33 @@ public static class ModelsApi
     private static void Audit(HttpContext context, string description, string target, bool done) =>
         context.Record(context.Audit(AuditActions.ModelChanged, description, outcome: done ? "done" : "refused", target: target));
 
-    private static IResult Refused(string reason, int status = StatusCodes.Status409Conflict) =>
-        Problems.Of(status, Problems.ModelLibrary, "The model library did not do that", extensions: new Dictionary<string, object?> { ["reason"] = reason });
+    private static IResult Refused(string reason, int status = StatusCodes.Status409Conflict, string? usedBy = null)
+    {
+        var extensions = new Dictionary<string, object?> { ["reason"] = reason };
+        if (reason == "InUse")
+        {
+            extensions["usedBy"] = usedBy;
+        }
+
+        return Problems.Of(status, Problems.ModelLibrary, "The model library did not do that", extensions: extensions);
+    }
+
+    /// <summary>
+    /// What uses the model now (<see cref="ModelUsage"/>: in use, or used when needed); null when nothing does, so it may be removed.
+    /// </summary>
+    internal static ModelUser? UsedBy(IReadOnlyList<LibraryEntry> entries, IEnumerable<Domain.Modules.ModuleManifest> modules, string? inForce, Func<string, string?> setting, string name)
+    {
+        Domain.Modules.ModuleManifest[] all = [.. modules];
+        IReadOnlyDictionary<string, ModelRole> roles = ModelUsage.Of(entries, all, inForce, setting);
+        if (!roles.TryGetValue(name, out ModelRole? role) || role.Usage is not (ModelUsage.InUse or ModelUsage.WhenNeeded))
+        {
+            return null;
+        }
+
+        string task = entries.First(entry => entry.Model.Name == name).Model.Task;
+        Domain.Modules.ModuleManifest? owner = all.FirstOrDefault(module => module.Models.Contains(task, StringComparer.Ordinal));
+        return new ModelUser(owner?.Id, owner?.Name ?? "the detector");
+    }
 
     private static string Said(LibraryOutcome outcome) => outcome switch
     {

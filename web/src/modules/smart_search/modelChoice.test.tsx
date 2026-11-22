@@ -287,6 +287,47 @@ test('a refused reindex after the switch: the retry asks for the reindex alone, 
   ).toBeInTheDocument();
 });
 
+/** A model's Remove, in its details (the row's chevron opens them). */
+async function removeOf(user: ReturnType<typeof userEvent.setup>, name: string) {
+  const row = await card(name);
+  // A set's row opens onto each of its models' details, by the set's title; a lone model's by its name.
+  const chevron = within(row).getByRole('button', { name: /^Show details for / });
+  if (chevron.getAttribute('aria-expanded') !== 'true') await user.click(chevron);
+  const details = row.nextElementSibling;
+  if (!(details instanceof HTMLElement)) throw new Error(`no details for ${name}`);
+  const own = within(details).queryByRole('group', { name });
+  return within(own ?? details).getByRole('button', { name: 'Remove' });
+}
+
+/** A disabled Remove says why: on its wrapper's tooltip (a disabled button gets no hover) and in its description. */
+function expectWhyOff(remove: HTMLElement, why: string) {
+  expect(remove).toBeDisabled();
+  expect(remove).toHaveAttribute('aria-description', why);
+  expect(remove.closest('[title]')).toHaveAttribute('title', why);
+}
+
+test("a module's models in use, or used when needed, cannot be removed and say who uses them; a fallback can", async () => {
+  // The tests' class names are not scoped: another sheet's `.chevron` takes the pointer away.
+  const user = userEvent.setup({ pointerEventsCheck: 0 });
+  await renderWith(
+    ['analysis.smart_search', 'analysis.plates'],
+    [...SMART_SEARCH, 'oim-v9t-384', 'fpo-cct-xs-v2', 'easyocr-cyrillic-g2'],
+  );
+
+  for (const name of ['siglip2-b16-224-image', 'siglip2-b16-224-text']) {
+    expectWhyOff(await removeOf(user, name), 'In use by Smart search. Choose another model first.');
+  }
+  for (const name of ['oim-v9t-384', 'fpo-cct-xs-v2', 'easyocr-cyrillic-g2']) {
+    expectWhyOff(
+      await removeOf(user, name),
+      'In use by Licence plates. Choose another model first.',
+    );
+  }
+  const fallback = await removeOf(user, 'mobileclip2-s0-text');
+  expect(fallback).toBeEnabled();
+  expect(fallback).not.toHaveAttribute('aria-description');
+});
+
 test("the plates' Cyrillic reader is used when needed, with nothing to choose", async () => {
   await renderWith(['analysis.plates'], ['oim-v9t-384', 'fpo-cct-xs-v2', 'easyocr-cyrillic-g2']);
 
