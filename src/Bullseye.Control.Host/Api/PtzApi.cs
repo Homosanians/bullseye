@@ -168,6 +168,7 @@ public sealed record PtzNodeModel(bool ContinuousPanTilt, bool ContinuousZoom, b
 /// <paramref name="LeftoverTestPreset"/> is the token of a test preset the camera would not remove.
 /// <paramref name="CanMoveDiagonally"/> false: the camera moves on one axis at a time, and Bullseye moves it so (true for an untested camera).
 /// <paramref name="MoveModes"/> are the move modes the camera supports (PTZ round 2): <c>fov</c>, <c>absolute</c>; <c>auto</c> is always there.
+/// <paramref name="SwitchedOff"/>: the camera reports PTZ, but its <c>ptz.enabled</c> is off, so it counts as fixed and <paramref name="HasPtz"/> is false.
 /// </summary>
 public sealed record PtzCapabilitiesModel(
     bool HasPtz,
@@ -188,7 +189,8 @@ public sealed record PtzCapabilitiesModel(
     IReadOnlyList<string> MoveModes,
     PtzResponseModel? Response = null,
     PtzStepsModel? Steps = null,
-    bool MoveUnchecked = false);
+    bool MoveUnchecked = false,
+    bool SwitchedOff = false);
 
 /// <summary>One speed of a camera's axis: the velocity sent (0..1 of its range) and the picture's speed it makes, in shares of the widest picture a second.</summary>
 public sealed record PtzSpeedStepModel(double Velocity, double ImageSpeed);
@@ -1000,7 +1002,8 @@ public static class PtzApi
             node is null ? [] : new PtzStepSpaces(node.RelativeFov, node.RelativePanTilt, node.Absolute && (caps.CanReportPosition || !view.Tested)).Modes,
             caps.Response is { } response && view.ResponseSpeeds is { } speeds ? Model(response, speeds) : null,
             view.Steps is { } steps ? new PtzStepsModel(steps.Route, steps.Steps, steps.Pulses, steps.SeenBy, steps.At, steps.LearnedFrom) : null,
-            caps.MoveUnchecked);
+            caps.MoveUnchecked,
+            view.SwitchedOff);
     }
 
     private static PtzResponseModel Model(PtzResponse response, PtzResponseSpeeds speeds) => new(

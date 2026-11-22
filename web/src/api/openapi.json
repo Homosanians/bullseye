@@ -28462,6 +28462,10 @@
           "moveUnchecked": {
             "type": "boolean",
             "default": false
+          },
+          "switchedOff": {
+            "type": "boolean",
+            "default": false
           }
         }
       },

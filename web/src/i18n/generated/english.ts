@@ -1122,6 +1122,13 @@ export const english = {
       tryAgain: 'Try steps again',
       notChecked: 'not checked',
     },
+    ptzSwitch: {
+      label: 'PTZ controls',
+      info: "Off makes this camera count as fixed: Live shows no PTZ controls, presets or Pick a target, autotrack, follow rules and the move home don't run, and its zones never pause as away. For a fixed camera that says it has PTZ. The camera is still asked what it can do.",
+      off: 'PTZ is off for this camera',
+      row: 'PTZ',
+      reportsOff: 'Reports PTZ (switched off)',
+    },
     liveFollow: {
       toggle: 'Pick a target',
       toggleHint:

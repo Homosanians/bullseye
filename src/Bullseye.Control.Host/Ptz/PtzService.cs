@@ -60,6 +60,9 @@ public sealed record PtzCapabilitiesView(bool HasPtz, bool Tested, PtzCapabiliti
 
     /// <summary>What click to move's moves were seen to do, and how they go now (2026-11-15).</summary>
     public PtzStepsView? Steps { get; init; }
+
+    /// <summary>The camera reports PTZ but <c>ptz.enabled</c> is off: it counts as fixed, so <see cref="HasPtz"/> is false and nothing is offered.</summary>
+    public bool SwitchedOff { get; init; }
 }
 
 /// <summary>What deleting or rewriting a preset came to: done, or held back because something uses it.</summary>
@@ -313,6 +316,9 @@ public sealed partial class PtzService(
 
     private PtzCapabilitiesView View(CameraRecord camera, bool hasPtz, PtzCapabilities caps)
     {
+        // PTZ controls switched off (ptz.enabled): a fixed camera that says it has PTZ. The probe's answer is kept, and the camera counts as fixed.
+        bool switchedOff = hasPtz && settings?.Resolve(camera.Id).Settings.PtzEnabled == false;
+        hasPtz &= !switchedOff;
         PtzNodeFacts node = caps.Node ?? new PtzNodeFacts();
         // The controls follow what the camera says it can do. The test's verdict on moving is shown in its results and never takes them away:
         // a test can fail on a camera whose buttons work.
@@ -351,6 +357,7 @@ public sealed partial class PtzService(
         {
             ResponseSpeeds = caps.Response is { } response ? ResponseSpeeds(camera.Id, response) : null,
             Steps = hasPtz ? StepsView(camera, caps) : null,
+            SwitchedOff = switchedOff,
         };
     }
 

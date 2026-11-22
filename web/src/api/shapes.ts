@@ -1011,7 +1011,8 @@ export function isPtzCapabilities(value: unknown): value is PtzCapabilities {
       (Array.isArray(value.moveModes) && value.moveModes.every(isString))) &&
     (value.response === undefined || isNullable(isPtzResponse)(value.response)) &&
     (value.steps === undefined || isNullable(isPtzSteps)(value.steps)) &&
-    (value.moveUnchecked === undefined || isBoolean(value.moveUnchecked))
+    (value.moveUnchecked === undefined || isBoolean(value.moveUnchecked)) &&
+    (value.switchedOff === undefined || isBoolean(value.switchedOff))
   );
 }
 

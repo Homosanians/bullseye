@@ -136,6 +136,7 @@ import { ZonesSpecimen } from './ZonesSpecimen';
 import { PrivacyMaskSpecimen } from './PrivacyMaskSpecimen';
 import { PhoneRowSpecimen } from './PhoneRowSpecimen';
 import { PtzStepsSpecimen } from './PtzStepsSpecimen';
+import { PtzSwitchSpecimen } from './PtzSwitchSpecimen';
 import { FollowPickSpecimen, FollowSpecimen } from './FollowSpecimen';
 
 /** One saved filter of the specimens: mine (private) or an admin's (public, Shared). */
@@ -810,6 +811,7 @@ export function DesignSystemPage() {
         <ZonesPattern />
         <PrivacyMaskPattern />
         <PtzStepsPattern />
+        <PtzSwitchPattern />
         <OptionsPattern />
         <FeedPattern />
         <FiltersPattern />
@@ -3233,6 +3235,18 @@ function PtzStepsPattern() {
       rule="Click to move on a camera whose steps do not turn it (patterns/settings.md, Click to move that the camera ignores): the box checks a click by the camera's position, or by its picture where the position does not change, tries its steps once more, then turns it by short timed turns. Click to move stays, called approximate in its own name and hint (Click to move, approximate), never a mark on the picture. The camera's PTZ group has a Click to move row: how a click turns it, as the box saw it, and Try steps again (a Button, busy on itself) wherever what was seen took its steps away. A camera nothing turns has no Click to move and no Pick a target, and its Autotrack card says so as the one need, a warning Callout with no fix (This camera can't turn, so it can't follow.), never the switch's usual needs; a camera turned by short turns has a note that following is rougher. Don't: an Approximate badge with no why and no way back, the usual needs on a camera that cannot turn, or Pick a target offered for it."
     >
       <PtzStepsSpecimen />
+    </Block>
+  );
+}
+
+function PtzSwitchPattern() {
+  return (
+    <Block
+      id="ptz-switch"
+      title="A camera that can't move has no PTZ controls"
+      rule="PTZ controls (ptz.enabled, per camera only; patterns/settings.md, A camera that can't move has no PTZ controls): the first row of a camera's PTZ card wherever the camera reports PTZ, an OnOffSetting saved with the panel's save bar, on by default. Saved off, the camera counts as fixed everywhere: the PTZ and Autotrack cards give way to the switch and one line, PTZ is off for this camera; Live has no PTZ button, pad, presets, Pick a target or follow chip; no autotrack, follow rule or move home runs, and its zones never pause as away. The camera's Overview says Reports PTZ (switched off). Don't: PTZ controls on a camera that can't move."
+    >
+      <PtzSwitchSpecimen />
     </Block>
   );
 }

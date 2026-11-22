@@ -231,6 +231,14 @@ const NO_OFFER: PtzOffer = {
   nudge: false,
 };
 
+/**
+ * A camera whose PTZ controls are switched off (`ptz.enabled`), as the box answers it: it counts as fixed, offers nothing, and says it
+ * reports PTZ.
+ */
+export function switchedOffCaps(caps: PtzCapabilities): PtzCapabilities {
+  return { ...caps, hasPtz: false, switchedOff: true, offer: NO_OFFER, steps: null };
+}
+
 function point(position: State['position'], reports: boolean): PtzPoint {
   return reports ? { ...position } : { pan: null, tilt: null, zoom: null };
 }

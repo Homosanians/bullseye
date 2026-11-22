@@ -85,6 +85,52 @@ test('a camera without PTZ has no PTZ section', async () => {
   expect(within(form).queryByRole('spinbutton', { name: 'Return home after idle' })).toBeNull();
 });
 
+test('a camera without PTZ has no PTZ controls switch', async () => {
+  const { form } = await openCamera('Gate');
+  await within(form).findByRole('region', { name: 'Live view' });
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(within(form).queryByRole('switch', { name: 'PTZ controls' })).toBeNull();
+});
+
+test('PTZ controls switched off and saved leave one line for the PTZ and Autotrack cards, and Live is told at once', async () => {
+  const { user, form, panel, calls } = await openCamera('Yard');
+  const section = await within(form).findByRole('region', { name: 'PTZ' });
+  const toggle = await within(section).findByRole('switch', { name: 'PTZ controls' });
+  expect(toggle).toBeChecked();
+  expect(within(form).getByRole('button', { name: 'Run PTZ self-test…' })).toBeInTheDocument();
+  expect(await within(form).findByRole('region', { name: 'Autotrack' })).toBeInTheDocument();
+
+  await user.click(toggle);
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
+  await within(panel).findByText(/Saved for this camera/);
+
+  expect(
+    calls.some(
+      (call) =>
+        call.startsWith('PATCH api/v1/devices/yard/settings') &&
+        call.includes('"ptz.enabled":false'),
+    ),
+  ).toBe(true);
+  const off = await within(form).findByRole('region', { name: 'PTZ' });
+  expect(await within(off).findByText('PTZ is off for this camera')).toBeInTheDocument();
+  expect(within(off).getByRole('switch', { name: 'PTZ controls' })).not.toBeChecked();
+  expect(within(form).queryByRole('button', { name: 'Run PTZ self-test…' })).toBeNull();
+  expect(within(form).queryByRole('spinbutton', { name: 'Return home after idle' })).toBeNull();
+  expect(within(form).queryByRole('region', { name: 'Autotrack' })).toBeNull();
+  // The capabilities Live opens with in this tab are the box's answer now: fixed, reporting PTZ.
+  await waitFor(() => {
+    expect(readCachedCaps('yard')?.switchedOff).toBe(true);
+  });
+  expect(readCachedCaps('yard')?.hasPtz).toBe(false);
+
+  // Switched on again, the cards come back.
+  await user.click(within(off).getByRole('switch', { name: 'PTZ controls' }));
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
+  expect(await within(form).findByRole('button', { name: 'Run PTZ self-test…' })).toBeInTheDocument();
+});
+
 test('Try steps again says how a click turns the camera now, busy on its button, and Live is told at once', async () => {
   const { user, form } = await openCamera('Gantry');
   const section = await within(form).findByRole('region', { name: 'PTZ' });

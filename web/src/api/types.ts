@@ -872,6 +872,11 @@ export interface PtzCapabilities {
   steps?: PtzSteps | null;
   /** The test could not tell whether the camera moved (its position did not change and its picture was not available): `canMove` is "try". */
   moveUnchecked?: boolean;
+  /**
+   * The camera reports PTZ but its PTZ controls are switched off (`ptz.enabled`): it counts as fixed, so `hasPtz` is false and nothing
+   * is offered. Older boxes leave it out.
+   */
+  switchedOff?: boolean;
 }
 
 /** One speed of a camera's axis: the velocity sent (0..1) and the picture's speed it makes, in shares of the widest picture a second. */

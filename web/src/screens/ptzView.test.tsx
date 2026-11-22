@@ -190,6 +190,20 @@ test('a camera with no PTZ has no PTZ button', async () => {
   expect(screen.queryByRole('application', { name: 'PTZ pad' })).toBeNull();
 });
 
+test('a camera with its PTZ controls switched off has no PTZ button, no pad and no Pick a target', async () => {
+  await renderPtz('yard', async (client) => {
+    await client.updateCameraSettings('yard', { values: { 'ptz.enabled': false } });
+  });
+  await screen.findByRole('toolbar', { name: 'Controls of Yard' }, LATE);
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(ptzButton()).toBeNull();
+  expect(screen.queryByRole('application', { name: 'PTZ pad' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Pick a target' })).toBeNull();
+  expect(screen.queryByRole('button', { name: /Presets/ })).toBeNull();
+});
+
 test('a user who may not control the camera sees nothing of PTZ', async () => {
   await renderPtz('yard', (client) => {
     vi.spyOn(client, 'getPtzCapabilities').mockRejectedValue(problem(PROBLEM_FORBIDDEN, 403));

@@ -329,7 +329,8 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
             EffectiveSettings settings = stored.Resolve(camera.Id).Settings;
 
             // Only the id goes on: the record's host, its device service and its streams' logins stay on this box.
-            bool ptz = _ptz.Capabilities(camera.Id)?.CanMove == true;
+            // PTZ controls switched off (ptz.enabled): fixed, so its zones never pause as away.
+            bool ptz = _ptz.Capabilities(camera.Id)?.CanMove == true && settings.PtzEnabled;
             IReadOnlyList<Zone> zones = settings.DetectionEnabled ? _zones.List(camera.Id) : [];
             cameras.Add(new AnalysisCameraInput(camera.Id, settings, ptz, zones));
         }
