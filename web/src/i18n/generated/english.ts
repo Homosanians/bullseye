@@ -1008,7 +1008,10 @@ export const english = {
       returnInfo:
         'Where the camera goes when a followed target is lost, a follow reaches its longest, or detection stops. After Stop, or when a person takes the camera, it stays where it is.',
       home: 'Home',
-      presetGone: 'A preset that is gone (goes home)',
+      presetGone: 'Missing preset',
+      presetGoneNote:
+        'This preset is no longer on the camera, so the camera goes home instead. Choose another to change it.',
+      returnUnavailable: "This camera can't keep a home or presets.",
       lostAfter: 'Give up after',
       lostAfterInfo:
         'How long a followed target may be out of sight before the follow ends and the camera goes back, 1 to 60 seconds.',

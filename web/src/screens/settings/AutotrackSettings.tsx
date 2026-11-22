@@ -319,14 +319,20 @@ function ResponseFigures({ response }: { response: PtzResponse }) {
   );
 }
 
-/** The preset picker: Home (unset), then the camera's presets; a saved preset that is gone stays shown, marked. */
+/**
+ * Return to (`autotrack.return_preset`, per camera only): Home (unset) first, then the camera's presets by name. A saved preset the
+ * camera no longer has stays chosen as "Missing preset" until changed (the box goes home meanwhile). A camera with no working home
+ * and no presets shows it disabled with why, never hidden. Saved by the card's Save, as its other rows.
+ */
 function ReturnPresetSetting({
   scope,
   presets,
+  caps,
 }: {
   scope: SettingsScope;
   /** The camera's presets; null while they are not known (loading, not offered, or the list failed). */
   presets: readonly PtzPreset[] | null;
+  caps: PtzCapabilities;
 }) {
   const { t } = useTranslation('core');
   const path = 'autotrack.return_preset';
@@ -334,19 +340,26 @@ function ReturnPresetSetting({
   if (!stored) return null;
   const label = t('autotrackSettings.returnTo');
   const value = choiceText(current(scope, path));
+  // A preset the camera lost (`missing`) is no return point: the box goes home instead, so it is not offered.
+  const usable = (presets ?? []).filter((preset) => !preset.isHome && !preset.missing);
   const options = [
     { value: '', label: t('autotrackSettings.home') },
-    ...(presets ?? [])
-      .filter((preset) => !preset.isHome)
-      .map((preset) => ({ value: preset.key, label: preset.name })),
+    ...usable.map((preset) => ({ value: preset.key, label: preset.name })),
   ];
+  // Gone only once the list came and lacks it; until then the saved key shows as it is.
+  const gone = value !== '' && presets !== null && !usable.some((preset) => preset.key === value);
   if (value !== '' && !options.some((option) => option.value === value)) {
-    // Gone only once the list came and lacks it; until then the saved key shows as it is.
-    options.push({
-      value,
-      label: presets === null ? value : t('autotrackSettings.presetGone'),
-    });
+    options.push({ value, label: gone ? t('autotrackSettings.presetGone') : value });
   }
+  const noHome = !caps.homeWorks && !caps.home.supported;
+  const noPresets = !caps.offer.presets || (presets !== null && usable.length === 0);
+  // Nothing to choose, and nothing saved to clear: off, with why.
+  const unavailable = noHome && noPresets && value === '';
+  const note = unavailable
+    ? t('autotrackSettings.returnUnavailable')
+    : gone
+      ? t('autotrackSettings.presetGoneNote')
+      : undefined;
   return (
     <SettingRow
       label={label}
@@ -354,6 +367,7 @@ function ReturnPresetSetting({
       info={t('autotrackSettings.returnInfo')}
       path={path}
       error={scope.errors[path]}
+      note={note}
       {...caption(scope, 'camera', path, label)}
     >
       {(ids) => (
@@ -362,6 +376,7 @@ function ReturnPresetSetting({
           hideLabel
           options={options}
           value={value}
+          disabled={unavailable}
           invalid={ids.invalid}
           describedBy={ids.describedBy}
           onChange={(event) => {
@@ -709,7 +724,7 @@ export function AutotrackGroup({
         look="radios"
       />
       <AutoStartRow deviceId={deviceId} scope={scope} />
-      <ReturnPresetSetting scope={scope} presets={presets} />
+      <ReturnPresetSetting scope={scope} presets={presets} caps={caps} />
       <AutotrackTimes scope={scope} layer="camera" />
       <AutotrackAim scope={scope} layer="camera" />
       <AutotrackPreferPeople scope={scope} layer="camera" />
