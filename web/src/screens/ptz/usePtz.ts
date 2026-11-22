@@ -140,9 +140,19 @@ export interface PtzPrefs {
   buttonSpeed: number;
   /** The camera may follow (1k): `autotrack.enabled` and `detection.enabled` both on. */
   autotrack: boolean;
+  /**
+   * `autotrack.enabled` is the camera's own value, not the global one: what an experimental camera's autotrack needs. The box counts
+   * the camera's layer only, as here (`AutotrackDefault`).
+   */
+  autotrackOwn: boolean;
 }
 
-export const DEFAULT_PREFS: PtzPrefs = { pad: 'joystick', buttonSpeed: 0.5, autotrack: false };
+export const DEFAULT_PREFS: PtzPrefs = {
+  pad: 'joystick',
+  buttonSpeed: 0.5,
+  autotrack: false,
+  autotrackOwn: false,
+};
 
 /** The camera's two settings as the box merged them (its own, else the global, else the default); a reading that fails is the default. */
 export function prefsOf(settings: Settings): PtzPrefs {
@@ -151,6 +161,8 @@ export function prefsOf(settings: Settings): PtzPrefs {
   const on = (path: string) => settings.values.find((entry) => entry.path === path)?.value === true;
   return {
     autotrack: on('autotrack.enabled') && on('detection.enabled'),
+    autotrackOwn:
+      settings.values.find((entry) => entry.path === 'autotrack.enabled')?.source === 'camera',
     pad: pad === 'buttons' ? 'buttons' : 'joystick',
     buttonSpeed:
       typeof speed === 'number' && Number.isFinite(speed)
@@ -201,6 +213,15 @@ export interface PtzControl {
   setFollowMode: (on: boolean) => void;
   /** Sends the camera to its home position; says what came of it, or why not, as a click to center does. */
   goHome: () => void;
+  /**
+   * The camera goes home only by undoing the box's moves and was moved in a way it can't undo: it stays away, its zones paused,
+   * until a person says it is home. Read with the capabilities, again after a go-home and after a follow ends (`reload`).
+   */
+  positionUnknown: boolean;
+  /** "Camera is home": counts the camera home again on this person's word; nothing moves. */
+  confirmHome: () => void;
+  /** True while "Camera is home" is on its way: the button is busy. */
+  confirmingHome: boolean;
   /** The capabilities again (after a self-test). */
   reload: () => void;
   /** Reports a failed command: a 409 `ptz-busy` blocks the pad, anything else is the notice. */
@@ -234,6 +255,7 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
   const [unreachable, setUnreachable] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [prefs, setPrefs] = useState<PtzPrefs>(DEFAULT_PREFS);
+  const [confirmingHome, setConfirmingHome] = useState(false);
 
   // The pad is there for a camera that moves continuously (the joystick and the held buttons) or one that takes steps (the buttons).
   const usable = caps !== null && caps.hasPtz && (caps.offer.move || caps.offer.nudge);
@@ -504,13 +526,38 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
         goingHome.current = false;
         setUnreachable(false);
         setNotice(result.ok && result.verified ? null : result.note || null);
+        // A camera that goes home by undoing its moves: whether its position is known again comes with the capabilities.
+        setAttempt((count) => count + 1);
       },
       (error: unknown) => {
         goingHome.current = false;
         failRef.current(error);
+        setAttempt((count) => count + 1);
       },
     );
   }, [api, deviceId, noteSteering]);
+
+  /** The capabilities again: stable, so that an effect may call it when something it depends on changes. */
+  const reload = useCallback(() => {
+    setAttempt((count) => count + 1);
+  }, []);
+
+  const confirmHome = useCallback(() => {
+    setConfirmingHome(true);
+    api.confirmPtzHome(deviceId).then(
+      () => {
+        setConfirmingHome(false);
+        setAttempt((count) => count + 1);
+      },
+      (error: unknown) => {
+        setConfirmingHome(false);
+        failRef.current(error);
+      },
+    );
+  }, [api, deviceId]);
+
+  // An experimental camera's autotrack (steps, no position, no working home) is on only where the camera itself switches it on.
+  const autotrack = prefs.autotrack && (caps?.autotrackExperimental !== true || prefs.autotrackOwn);
 
   return {
     caps: enabled && usable ? caps : null,
@@ -534,14 +581,15 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
     target,
     showTarget,
     // A camera nothing turns cannot follow (2026-11-15): the box says so with `offer.follow`; an older box leaves it out.
-    followable: enabled && usable && prefs.autotrack && caps.offer.follow !== false,
+    followable: enabled && usable && autotrack && caps.offer.follow !== false,
     followMode:
-      followMode && enabled && usable && prefs.autotrack && caps.offer.follow !== false && shown,
+      followMode && enabled && usable && autotrack && caps.offer.follow !== false && shown,
     setFollowMode,
     goHome,
-    reload: () => {
-      setAttempt((count) => count + 1);
-    },
+    positionUnknown: enabled && usable && caps.positionUnknown === true,
+    confirmHome,
+    confirmingHome,
+    reload,
     fail,
     deviceId,
     setCalibrating: (on: boolean) => {

@@ -154,7 +154,8 @@ message AnalysisResult {
 // and how many. Only with recheck_skipped, and only while a PTZ camera is at home (zones and masks belong to that view). The control
 // host stores them; a span lost with the link or a crash of the AI host is only not looked at again.
 // cut_before and cut_after: a PTZ camera was away or moving just before the span, or left right after it, so nothing past that side may be read with it.
-message ShedInterval { string camera_id = 1; int64 from_unix_ms = 2; int64 to_unix_ms = 3; int32 frames = 4; bool cut_before = 5; bool cut_after = 6; }
+// away: the frames were skipped while a PTZ camera was away or moving; a second look runs them as away frames, its zones paused (D26).
+message ShedInterval { string camera_id = 1; int64 from_unix_ms = 2; int64 to_unix_ms = 3; int32 frames = 4; bool cut_before = 5; bool cut_after = 6; bool away = 7; }
 message MotionChange { string camera_id = 1; bool started = 2; int64 at_unix_ms = 3; }
 message TrackChange {
   string camera_id = 1;
@@ -308,6 +309,7 @@ message Tier2Job {
   string read_stream = 20;
   // A recheck job's camera, as the control host would configure it now: the job needs nothing applied on this AI host.
   CameraAnalysis recheck_camera = 21;
+  bool recheck_away = 22;             // the span was skipped while the PTZ camera was away: run it as away frames, zones paused (D26)
 }
 // A privacy mask: x0, y0, x1, y1, ... in fractions of the picture; fewer than three points is none.
 message MaskPolygon { repeated float xy = 1; }

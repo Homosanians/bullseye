@@ -188,7 +188,9 @@ public sealed record PtzCapabilitiesModel(
     IReadOnlyList<string> MoveModes,
     PtzResponseModel? Response = null,
     PtzStepsModel? Steps = null,
-    bool MoveUnchecked = false);
+    bool MoveUnchecked = false,
+    bool PositionUnknown = false,
+    bool AutotrackExperimental = false);
 
 /// <summary>One speed of a camera's axis: the velocity sent (0..1 of its range) and the picture's speed it makes, in shares of the widest picture a second.</summary>
 public sealed record PtzSpeedStepModel(double Velocity, double ImageSpeed);
@@ -294,6 +296,9 @@ public static class PtzApi
         Move(api.MapPost("devices/{id}/ptz/presets/{key}/go", GoToPresetAsync), "GoToDevicePtzPreset");
         Move(api.MapPost("devices/{id}/ptz/home/go", GoHomeAsync), "GoDevicePtzHome");
         Write(api.MapPost("devices/{id}/ptz/home/set", SetHomeAsync), "SetDevicePtzHome");
+
+        // Live's "Camera is home": a camera whose position is unknown is counted home again on a person's word. Nothing goes to the camera.
+        Move(api.MapPost("devices/{id}/ptz/home/confirm", ConfirmHomeAsync), "ConfirmDevicePtzHome");
 
         // The view calibration: the shares of the absolute ranges the widest picture spans, for the absolute move mode.
         Write<PtzCalibrationStartModel>(api.MapPost("devices/{id}/ptz/calibration/start", StartCalibrationAsync), "StartDevicePtzCalibration");
@@ -444,6 +449,7 @@ public static class PtzApi
             "go-to-preset" => $"moved {camera} to a PTZ preset",
             "go-home" => $"moved {camera} to its home position",
             "set-home" => $"set the home position of {camera}",
+            "confirm-home" => $"said {camera} is at its home position",
             "measure-response" => $"measured the PTZ response of {camera}",
             "reset-steps" => $"had {camera} try its own steps for click to move again",
             _ => $"tested PTZ on {camera}",
@@ -682,6 +688,13 @@ public static class PtzApi
         PtzActionResult result = await service.GoHomeAsync(id, Holder(context), PtzLeases.ManualPriority, context.RequestAborted).ConfigureAwait(false);
         Audit(context, "go-home", id, Outcome(result));
         return Results.Ok(Model(result));
+    });
+
+    private static Task<IResult> ConfirmHomeAsync(string id, HttpContext context, PtzService service) => RunAction(() =>
+    {
+        PtzActionResult result = service.ConfirmHome(id);
+        Audit(context, "confirm-home", id, Outcome(result));
+        return Task.FromResult(Results.Ok(Model(result)));
     });
 
     private static Task<IResult> SetHomeAsync(string id, bool? force, HttpContext context, PtzService service) => RunAction(async () =>
@@ -1000,7 +1013,9 @@ public static class PtzApi
             node is null ? [] : new PtzStepSpaces(node.RelativeFov, node.RelativePanTilt, node.Absolute && (caps.CanReportPosition || !view.Tested)).Modes,
             caps.Response is { } response && view.ResponseSpeeds is { } speeds ? Model(response, speeds) : null,
             view.Steps is { } steps ? new PtzStepsModel(steps.Route, steps.Steps, steps.Pulses, steps.SeenBy, steps.At, steps.LearnedFrom) : null,
-            caps.MoveUnchecked);
+            caps.MoveUnchecked,
+            view.PositionUnknown,
+            caps.AutotrackExperimental);
     }
 
     private static PtzResponseModel Model(PtzResponse response, PtzResponseSpeeds speeds) => new(

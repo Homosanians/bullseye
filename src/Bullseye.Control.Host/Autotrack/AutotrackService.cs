@@ -199,7 +199,7 @@ public sealed class AutotrackService : BackgroundService
                 _leases.Release(cameraId, own);
             }
 
-            EffectiveSettings settings = _settings.Resolve(cameraId).Settings;
+            EffectiveSettings settings = AutotrackApi.Effective(_settings.Resolve(cameraId), _store.Capabilities(cameraId));
 
             // The step kind, once per follow (2026-11-15): the camera's steps, pulses where its steps do not turn it, and no follow where nothing does.
             PtzStepRoute route = await RouteAsync(cameraId, cancellationToken).ConfigureAwait(false);
@@ -295,7 +295,7 @@ public sealed class AutotrackService : BackgroundService
                 return new AutotrackRuleStart(AutotrackRuleOutcome.Off);
             }
 
-            EffectiveSettings settings = _settings.Resolve(cameraId).Settings;
+            EffectiveSettings settings = AutotrackApi.Effective(_settings.Resolve(cameraId), _store.Capabilities(cameraId));
             if (AutotrackApi.Off(camera, settings, _store.Capabilities(cameraId)) is not null)
             {
                 return new AutotrackRuleStart(AutotrackRuleOutcome.Off);
@@ -403,7 +403,7 @@ public sealed class AutotrackService : BackgroundService
             return keep;
         }
 
-        EffectiveSettings settings = _settings.Resolve(cameraId).Settings;
+        EffectiveSettings settings = AutotrackApi.Effective(_settings.Resolve(cameraId), _store.Capabilities(cameraId));
         PtzStepRoute route = await RouteAsync(cameraId, cancellationToken).ConfigureAwait(false);
         if (AutotrackApi.Off(camera, settings, _store.Capabilities(cameraId), route) is not null)
         {
@@ -897,7 +897,7 @@ public sealed class AutotrackService : BackgroundService
             return new Input.End(FollowEnd.CameraGone, null, null);
         }
 
-        EffectiveSettings settings = _settings.Resolve(cameraId).Settings;
+        EffectiveSettings settings = AutotrackApi.Effective(_settings.Resolve(cameraId), _store.Capabilities(cameraId));
         return !settings.DetectionEnabled ? new Input.End(FollowEnd.DetectionOff, null, null)
             : !settings.AutotrackEnabled ? new Input.End(FollowEnd.Stopped, null, null)
             : null;
@@ -1161,7 +1161,7 @@ public sealed class AutotrackService : BackgroundService
         {
             // And how far it is zoomed: zoomed in, its speeds turn the picture faster, and a zoom goes no further than the range (1k Task 12).
             runner.Follow.Controller.ReadZoom(place.ZoomLevel, settled: command is AutotrackZoom);
-            EffectiveSettings settings = _settings.Resolve(cameraId).Settings;
+            EffectiveSettings settings = AutotrackApi.Effective(_settings.Resolve(cameraId), _store.Capabilities(cameraId));
             var axes = new PtzAxes(settings.PtzSwapAxes, settings.PtzInvertPan, settings.PtzInvertTilt);
             var times = new PtzReadTimes(sentAt, _time.GetUtcNow(), runner.Follow.Controller.Tuning.CommandDelay);
             PtzEndLearnt? learnt = runner.Range.Read(

@@ -1001,6 +1001,9 @@ export const english = {
       enabled: 'Autotrack',
       enabledInfo:
         'Lets a PTZ camera follow a person or a vehicle by itself. It also needs detection on for the camera. Off unless switched on.',
+      experimental: 'Experimental',
+      experimentalHint:
+        "This camera can't report where it points, so returning is approximate. It follows only when switched on for this camera itself, never from the setting for all cameras.",
       needs:
         '{count, plural, one {One thing is left to do before this camera follows well.} other {# things are left to do before this camera follows well.}}',
       needsLinks: 'What is left to do',
@@ -1123,6 +1126,12 @@ export const english = {
       notChecked: 'not checked',
     },
     liveFollow: {
+      positionUnknown: 'Position unknown, zones paused',
+      positionUnknownHint:
+        "This camera can't say where it points, and it was moved in a way Bullseye can't undo, so it can't find its way home. Its zones stay paused until it is home again.",
+      cameraIsHome: 'Camera is home',
+      cameraIsHomeHint:
+        'Turn the camera to its home view first, in its own app if need be. Then this tells Bullseye it is home, and its zones apply again.',
       toggle: 'Pick a target',
       toggleHint:
         "Pick a target: while on, a click or a tap on a person or a vehicle in the picture makes the camera follow them. It is off whenever the page opens. Follow automatically, on the camera's Autotrack card, starts follows by itself without it. A press of any PTZ control takes the camera back and ends the follow.",

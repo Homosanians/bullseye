@@ -1986,7 +1986,7 @@ public static class FiltersApi
             return Problems.Invalid(new FieldError("params.camera_id", "Pick a camera of this box."));
         }
 
-        Bullseye.Control.Domain.Settings.EffectiveSettings effective = settings.Resolve(camera.Id).Settings;
+        Bullseye.Control.Domain.Settings.EffectiveSettings effective = Autotrack.AutotrackApi.Effective(settings.Resolve(camera.Id), ptz.Capabilities(camera.Id));
         if (Autotrack.AutotrackApi.Off(camera, effective, ptz.Capabilities(camera.Id), ptzService.Route(camera.Id)) is not null)
         {
             string why = !effective.AutotrackEnabled
