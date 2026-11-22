@@ -84,18 +84,24 @@ export interface StripTrack {
   holds: string[];
   /** The code its last track record gave (`ended`, `remembered`, …), or null while it lives on. */
   endedAs: string | null;
+  /** Its box's label (the last one its boxes gave), or null when no box of it came. */
+  label: string | null;
+  /** Its box's score on each frame its tracker matched it, in time order. */
+  scores: { atMs: number; score: number }[];
+  /** The zones it entered, each once, at its first entry, in order. */
+  zones: { zoneId: string; atMs: number }[];
 }
 
 /** What the strip under the timeline draws, in the player's time. */
 export interface StripSeries {
   /** How far the replay has got, in the player's time; null before the first batch. */
   reachedMs: number | null;
-  /** Each motion sample's changed share against its wake line. */
-  motion: { atMs: number; share: number; wake: number }[];
+  /** Each motion sample's changed share against its wake line, and its state (`TRACE_MOTION_CODES`). */
+  motion: { atMs: number; share: number; wake: number; state: string }[];
   /** The gate's runs: consecutive frames with the same verdict, `due` when the frame went to the detector. */
   gate: { fromMs: number; toMs: number; cause: string; due: boolean }[];
-  /** The frames that went to the detector, each with its best score and the least score. */
-  detector: { atMs: number; best: number | null; least: number | null }[];
+  /** The frames that went to the detector, each with its best score, that box's label, and the least score. */
+  detector: { atMs: number; best: number | null; label: string | null; least: number | null }[];
   tracks: StripTrack[];
   gaps: TraceGap[];
 }
@@ -294,6 +300,7 @@ export class ReplayTrace {
           atMs,
           share: frame.motion.value ?? 0,
           wake: frame.motion.line ?? 0,
+          state: frame.motion.code,
         });
       }
       if (frame.gate) {
@@ -304,9 +311,14 @@ export class ReplayTrace {
         else gate.push({ fromMs: atMs, toMs: atMs + this.frameMs, cause, due });
       }
       if (frame.detector) {
+        let top: { score: number; label: string } | null = null;
+        for (const box of frame.detector.boxes ?? []) {
+          if (top === null || box.score > top.score) top = box;
+        }
         detector.push({
           atMs,
           best: frame.detector.value ?? null,
+          label: top?.label ?? null,
           least: frame.detector.line ?? null,
         });
       }
@@ -326,10 +338,19 @@ export class ReplayTrace {
             reportedMs: null,
             holds: [],
             endedAs: null,
+            label: null,
+            scores: [],
+            zones: [],
           };
           tracks.set(id, track);
         }
         track.toMs = Math.max(track.toMs, atMs);
+        // Its own box only: another track's box on the same record is never its score.
+        const box = record.boxes?.find((one) => one.track === number);
+        if (box !== undefined) {
+          if (box.label !== '') track.label = box.label;
+          if (track.scores.at(-1)?.atMs !== atMs) track.scores.push({ atMs, score: box.score });
+        }
         if (record.stage !== 'track') continue;
         if (record.code === 'confirmed') track.confirmedMs ??= atMs;
         if (record.code === 'reported') track.reportedMs ??= atMs;
@@ -337,6 +358,12 @@ export class ReplayTrace {
         if (record.hold !== undefined && record.hold !== 'none' && record.hold !== '') {
           if (track.holds.at(-1) !== record.hold) track.holds.push(record.hold);
         }
+      }
+      for (const record of frame.zones) {
+        const track = tracks.get(`${record.weak === true ? 'w' : 'c'}${String(record.track ?? 0)}`);
+        const zoneId = record.zoneId ?? '';
+        if (record.code !== 'entered' || track === undefined || zoneId === '') continue;
+        if (!track.zones.some((zone) => zone.zoneId === zoneId)) track.zones.push({ zoneId, atMs });
       }
     }
 

@@ -29,6 +29,7 @@
   text-overflow: ellipsis;
 }
 
+/* The lanes take the pointer: a hover shows the moment's tooltip, a tap seeks. */
 .plot,
 .lane,
 .tracks {
@@ -37,6 +38,7 @@
   overflow: hidden;
   border-radius: var(--radius-control);
   background: var(--color-surface-control);
+  cursor: pointer;
 }
 
 .lines {
@@ -101,6 +103,12 @@
   background: var(--color-series-3);
 }
 
+/* The bar Up or Down picked from the focused slider: the focus ring's colour, the slider keeps the focus. */
+.bar[data-picked] {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 0;
+}
+
 .bar[data-weak] {
   box-sizing: border-box;
   border: var(--border-width) dotted var(--color-series-3);
@@ -129,11 +137,12 @@
   background: var(--color-text-primary);
 }
 
+/* Over the lanes, for the keyboard and the tooltip only: the pointer passes through to the lanes. */
 .across {
   position: relative;
   grid-row: 1 / -1;
   grid-column: 2;
-  cursor: pointer;
+  pointer-events: none;
 }
 
 .across:focus-visible {

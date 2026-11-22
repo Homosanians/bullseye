@@ -99,8 +99,8 @@ test('the strip series fills in as batches arrive', () => {
   );
   const first = trace.series();
   expect(first.reachedMs).toBe(T0 + 1000);
-  expect(first.motion).toEqual([{ atMs: T0, share: 0.04, wake: 0.02 }]);
-  expect(first.detector).toEqual([{ atMs: T0, best: 0.55, least: 0.6 }]);
+  expect(first.motion).toEqual([{ atMs: T0, share: 0.04, wake: 0.02, state: 'active' }]);
+  expect(first.detector).toEqual([{ atMs: T0, best: 0.55, label: null, least: 0.6 }]);
   // Alternate frames are due and not: one run each.
   expect(first.gate.slice(0, 2)).toEqual([
     { fromMs: T0, toMs: T0 + 100, cause: 'motion', due: true },
@@ -116,6 +116,9 @@ test('the strip series fills in as batches arrive', () => {
       reportedMs: null,
       holds: ['not_moved'],
       endedAs: null,
+      label: null,
+      scores: [],
+      zones: [],
     },
   ]);
 
@@ -160,4 +163,33 @@ test('a gap without its length runs to how far the replay reached', () => {
   trace.add([...frames(T0, 3), { atMs: T0 + 300, stage: 'gap', code: 'no_footage' }], T0 + 2000);
   expect(trace.gaps()).toEqual([{ fromMs: T0 + 300, toMs: T0 + 2000 }]);
   expect(trace.at(T0 + 1000, 'sub')).toBeNull();
+});
+
+test("a track's series holds its label, its score on each frame, and the zones it entered", () => {
+  const trace = new ReplayTrace('sub', 0);
+  const person = (score: number) => ({
+    x1: 0.1,
+    y1: 0.1,
+    x2: 0.2,
+    y2: 0.4,
+    score,
+    label: 'person',
+    code: 'matched_high',
+    track: 2,
+  });
+  trace.add([
+    { atMs: T0, stage: 'tracker', code: 'matched_high', track: 2, boxes: [person(0.61)] },
+    { atMs: T0 + 200, stage: 'tracker', code: 'matched_high', track: 2, boxes: [person(0.74)] },
+    { atMs: T0 + 200, stage: 'zone', code: 'entered', track: 2, zoneId: 'z1' },
+    { atMs: T0 + 400, stage: 'zone', code: 'left', track: 2, zoneId: 'z1' },
+    { atMs: T0 + 600, stage: 'zone', code: 'entered', track: 2, zoneId: 'z1' },
+  ]);
+  expect(trace.series().tracks[0]).toMatchObject({
+    label: 'person',
+    scores: [
+      { atMs: T0, score: 0.61 },
+      { atMs: T0 + 200, score: 0.74 },
+    ],
+    zones: [{ zoneId: 'z1', atMs: T0 + 200 }],
+  });
 });

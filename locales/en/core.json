@@ -529,6 +529,36 @@
         "ptz": "Camera moved",
         "floor": "Reported object",
         "motionLookback": "Before motion"
+      },
+      "tip": {
+        "trackTitle": "{label}, {number}",
+        "atMoment": "At {time}",
+        "notSeen": "Not seen",
+        "start": "Start",
+        "end": "End",
+        "length": "Length",
+        "seconds": "{value} s",
+        "minutes": "{minutes} min {seconds} s",
+        "state": "State",
+        "weak": "Weak",
+        "notConfirmed": "Not confirmed",
+        "event": "Event",
+        "notReported": "Not reported",
+        "zones": "Zones",
+        "noZones": "None entered",
+        "entered": "Entered {zone}",
+        "deletedZone": "a deleted zone",
+        "label": "Label",
+        "nothingFound": "Nothing found",
+        "awake": "Awake",
+        "asleep": "Asleep",
+        "wokenBy": "Woken by",
+        "notSampled": "Not sampled",
+        "motionState": {
+          "active": "Over the wake line",
+          "settling": "Change of light",
+          "quiet": "Under the wake line"
+        }
       }
     }
   },

@@ -30,6 +30,8 @@ export interface GateBand extends StripStretch {
 }
 
 export interface TrackBar extends StripStretch {
+  /** The track's own key in the series (`trackKey`). */
+  key: string;
   track: number;
   weak: boolean;
   row: number;
@@ -150,6 +152,7 @@ export function layoutStrip(
     return [
       {
         ...piece,
+        key: trackKey(track),
         track: track.track,
         weak: track.weak,
         row,
@@ -240,6 +243,21 @@ function unsampled(points: readonly StripPoint[]): StripStretch[] {
     }
   });
   return out;
+}
+
+/** A track's key: a weak track and a camera track may share a number. */
+export function trackKey(track: Pick<StripTrack, 'track' | 'weak'>): string {
+  return `${track.weak ? 'w' : 'c'}${String(track.track)}`;
+}
+
+/** The woken run `atMs` lies in (its start and cause), or null while the detector slept. */
+export function wokenAt(series: StripSeries, atMs: number): GateBand | null {
+  return wokenRuns(series).find((run) => atMs >= run.from && atMs < run.to) ?? null;
+}
+
+/** True when `atMs` lies in a stretch with no footage. */
+export function noFootageAt(series: StripSeries, atMs: number): boolean {
+  return series.gaps.some((gap) => atMs >= gap.fromMs && atMs < gap.toMs);
 }
 
 /** The moment at `fraction` along the span, kept inside it. */
