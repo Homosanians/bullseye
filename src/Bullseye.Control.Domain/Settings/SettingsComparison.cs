@@ -98,6 +98,7 @@ public static class SettingsComparison
         Live(SettingPaths.DimWhenCatchingUp, before.DimWhenCatchingUp == after.DimWhenCatchingUp);
         Live(SettingPaths.ThumbnailsFollowPlayback, before.ThumbnailsFollowPlayback == after.ThumbnailsFollowPlayback);
         Live(SettingPaths.LiveFit, before.LiveFit == after.LiveFit);
+        Live(SettingPaths.PtzEnabled, before.PtzEnabled == after.PtzEnabled);
         Live(SettingPaths.PtzReturnHomeAfter, before.PtzReturnHomeAfter == after.PtzReturnHomeAfter);
         Live(SettingPaths.PtzSwapAxes, before.PtzSwapAxes == after.PtzSwapAxes);
         Live(SettingPaths.PtzInvertPan, before.PtzInvertPan == after.PtzInvertPan);

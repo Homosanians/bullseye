@@ -13,7 +13,7 @@ const sidebars: SidebarsConfig = {
       type: 'category',
       label: 'Using Bullseye',
       collapsible: false,
-      items: ['users', 'sound', 'notifications', 'health', 'cases', 'network', 'logs', 'camera-time', 'camera-events', 'zones', 'modules', 'plates', 'smart-search'],
+      items: ['users', 'sound', 'notifications', 'health', 'cases', 'network', 'logs', 'camera-time', 'camera-events', 'zones', 'ptz', 'modules', 'plates', 'smart-search'],
     },
     {
       type: 'category',

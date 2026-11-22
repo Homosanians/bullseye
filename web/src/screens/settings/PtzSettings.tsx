@@ -1,16 +1,17 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
 import { ApiError } from '../../api/client';
 import { writeCachedCaps } from '../ptz/capsCache';
 import type { PtzCapabilities } from '../../api/types';
 import { Button } from '../../components/Button';
-import { SettingGroup, SettingRow } from '../../components/SettingRow';
+import { SettingGroup, SettingNote, SettingRow } from '../../components/SettingRow';
 import { PtzCapabilityList, PtzSelfTestDialog } from '../ptz/PtzSelfTest';
 import ptzStyles from '../ptz/ptz.module.css';
 import { navigate } from '../../navigation';
 import { calibrateHref } from '../liveAddress';
 import { PtzAxisAdvanced, PtzControlRows, ReturnHomeSetting } from './sections';
+import { OnOffSetting } from './fields';
 import { AutotrackGroup } from './AutotrackSettings';
 import { formatDateTime } from '../../time/boxTime';
 import type { SettingsScope } from './useSettingsScope';
@@ -109,28 +110,61 @@ export function ClickToMoveRow({
 }
 
 /**
- * The PTZ section of a camera's Settings: what the camera does (the capability record, as the box tested it), the
- * self-test, and the camera's own return-home time; then its Autotrack group (1k Task 9). A camera without PTZ, or a user who may not control it, sees
- * nothing here.
+ * The PTZ section of a camera's Settings: its PTZ controls switch (`ptz.enabled`), what the camera does (the capability record, as the box
+ * tested it), the self-test, and the camera's own return-home time; then its Autotrack group (1k Task 9). Switched off, the camera counts as
+ * fixed: the switch and one line stand for the PTZ and Autotrack cards. A camera that reports no PTZ, or a user who may not control it,
+ * sees nothing here.
  */
 export function PtzSettings({ deviceId, scope }: { deviceId: string; scope: SettingsScope }) {
+  const { t } = useTranslation('core');
   const api = useApi();
   const [caps, setCaps] = useState<PtzCapabilities | null>(null);
   const [testing, setTesting] = useState(false);
+  // The saved switch, not the draft: the cards go when the save bar has saved it off, and the box is asked again then.
+  const enabled = scope.stored('ptz.enabled')?.value !== false;
 
+  // The switch the capabilities were last read under: a read after a saved change is told to Live too.
+  const readUnder = useRef<boolean | null>(null);
   const read = useCallback(() => {
-    api.getPtzCapabilities(deviceId).then(setCaps, () => {
-      setCaps(null);
-    });
-  }, [api, deviceId]);
+    const changed = readUnder.current !== null && readUnder.current !== enabled;
+    readUnder.current = enabled;
+    api.getPtzCapabilities(deviceId).then(
+      (next) => {
+        // Live reads the camera's capabilities from this tab's cache first: a switch saved here shows there at once.
+        if (changed) writeCachedCaps(deviceId, next);
+        setCaps(next);
+      },
+      () => {
+        setCaps(null);
+      },
+    );
+  }, [api, deviceId, enabled]);
   useEffect(() => {
     read();
   }, [read]);
 
-  if (caps === null || !caps.hasPtz) return null;
+  if (caps === null || (!caps.hasPtz && caps.switchedOff !== true)) return null;
+  const toggle = (
+    <OnOffSetting
+      scope={scope}
+      layer="camera"
+      path="ptz.enabled"
+      label={t('ptzSwitch.label')}
+      info={t('ptzSwitch.info')}
+    />
+  );
+  if (!enabled || !caps.hasPtz) {
+    return (
+      <SettingGroup title={t('ptzSwitch.row')}>
+        {toggle}
+        <SettingNote>{t('ptzSwitch.off')}</SettingNote>
+      </SettingGroup>
+    );
+  }
   return (
     <>
       <SettingGroup title="PTZ">
+        {toggle}
         <div className={ptzStyles.ptzRecord}>
           <p className={ptzStyles.ptzHint}>{testedText(caps)}</p>
           <PtzCapabilityList caps={caps} />

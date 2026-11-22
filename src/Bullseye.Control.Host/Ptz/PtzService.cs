@@ -66,6 +66,12 @@ public sealed record PtzCapabilitiesView(bool HasPtz, bool Tested, PtzCapabiliti
     /// it stays away, its zones paused, until a person says it is home.
     /// </summary>
     public bool PositionUnknown { get; init; }
+
+    /// <summary>The camera reports PTZ but <c>ptz.enabled</c> is off: it counts as fixed, so <see cref="HasPtz"/> is false and nothing is offered.</summary>
+    public bool SwitchedOff { get; init; }
+
+    /// <summary>The camera has a privacy mask, so it does not turn: no move, zoom or click to move is offered.</summary>
+    public bool Masked { get; init; }
 }
 
 /// <summary>What deleting or rewriting a preset came to: done, or held back because something uses it.</summary>
@@ -110,7 +116,8 @@ public sealed partial class PtzService(
     SettingsStore? settings = null,
     PtzRoundTrips? roundTrips = null,
     Analysis.IAiHost? pictures = null,
-    Stills.PrivacyMasks? privacyMasks = null) : IPtzSessionEnds, IDisposable, IAsyncDisposable
+    Stills.PrivacyMasks? privacyMasks = null,
+    PtzParking? parking = null) : IPtzSessionEnds, IDisposable, IAsyncDisposable
 {
     private readonly ConcurrentDictionary<string, PtzCameraActor> _actors = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, byte> _deleting = new(StringComparer.Ordinal);
@@ -322,10 +329,15 @@ public sealed partial class PtzService(
 
     private PtzCapabilitiesView View(CameraRecord camera, bool hasPtz, PtzCapabilities caps)
     {
+        // PTZ controls switched off (ptz.enabled): a fixed camera that says it has PTZ. The probe's answer is kept, and the camera counts as fixed.
+        bool switchedOff = hasPtz && settings?.Resolve(camera.Id).Settings.PtzEnabled == false;
+        hasPtz &= !switchedOff;
         PtzNodeFacts node = caps.Node ?? new PtzNodeFacts();
         // The controls follow what the camera says it can do. The test's verdict on moving is shown in its results and never takes them away:
         // a test can fail on a camera whose buttons work.
-        bool move = hasPtz;
+        // A camera with a privacy mask does not turn: no pad, zoom or click whose every press is refused; Masked says why.
+        bool masked = hasPtz && Masked(camera.Id);
+        bool move = hasPtz && !masked;
         (PtzStepRoute route, _, _) = RouteOf(camera, caps);
         (PtzStepRoute clickRoute, _, _) = RouteOf(camera, ClickCaps(caps));
         // A camera's slot whenever it can save one; a position Bullseye keeps only as the fallback.
@@ -349,7 +361,7 @@ public sealed partial class PtzService(
             HomeKind: hasPtz ? home : null,
             SelfTest: hasPtz,
             // A tap is a short continuous move, or a relative step on a camera that takes steps only (PtzNudge.Choose).
-            Nudge: hasPtz && (node.ContinuousPanTilt || node.ContinuousZoom || node.RelativePanTilt),
+            Nudge: move && (node.ContinuousPanTilt || node.ContinuousZoom || node.RelativePanTilt),
             CenterApproximate: move && clickRoute == PtzStepRoute.Pulses,
             // A camera nothing turns cannot follow; the box refuses it too (AutotrackApi.Off). The test's "does not move" takes Follow and
             // click to move away, unlike the pad, whose buttons stay (2026-10-29).
@@ -359,9 +371,12 @@ public sealed partial class PtzService(
             FollowZoom: hasPtz && AutotrackFollow.CanZoom(caps, route) && !Masked(camera.Id));
         return new PtzCapabilitiesView(hasPtz, caps.Tested, caps, offer)
         {
-            PositionUnknown = hasPtz && PositionUnknown(camera.Id, caps),
+            // Switched off away from home and not taken home: unknown until a person says it is home, as for a camera whose undo broke.
+            PositionUnknown = (hasPtz && PositionUnknown(camera.Id, caps)) || parking?.Unknown(camera.Id) == true,
             ResponseSpeeds = caps.Response is { } response ? ResponseSpeeds(camera.Id, response) : null,
             Steps = hasPtz ? StepsView(camera, caps) : null,
+            SwitchedOff = switchedOff,
+            Masked = masked,
         };
     }
 
@@ -435,7 +450,7 @@ public sealed partial class PtzService(
     {
         long begun = time.GetTimestamp();
         _ = Camera(cameraId);
-        await LeaseAsync(cameraId, holder, priority, cancellationToken).ConfigureAwait(false);
+        await LeaseAsync(cameraId, holder, priority, cancellationToken, turning: false).ConfigureAwait(false);
         TimeSpan prepare = time.GetElapsedTime(begun);
         long waiting = time.GetTimestamp();
         await ThroughActorAsync(WithActorVoidAsync(cameraId, actor => actor.StopAsync(letGo ? options.MinMove : TimeSpan.Zero, cancellationToken)), PtzOperation.Stop).ConfigureAwait(false);
@@ -504,7 +519,7 @@ public sealed partial class PtzService(
         CameraRecord camera = Camera(cameraId);
         if (velocity == 0)
         {
-            PtzLease stopping = await LeaseAsync(cameraId, holder, PtzLeases.ManualPriority, cancellationToken).ConfigureAwait(false);
+            PtzLease stopping = await LeaseAsync(cameraId, holder, PtzLeases.ManualPriority, cancellationToken, turning: false).ConfigureAwait(false);
 
             // Ends the zoom and nothing else: a pan that goes on goes on, and is stopped at its own time.
             await ThroughActorAsync(WithActorAsync(cameraId, actor => actor.ZoomAsync(0, timeout, stopping.Epoch, cancellationToken)), PtzOperation.Zoom).ConfigureAwait(false);
@@ -1426,6 +1441,29 @@ public sealed partial class PtzService(
             camera.DeviceService is null ? "It was added by its stream addresses, so there is no ONVIF to move it with." : "It offers no PTZ service, or none of its profiles has a PTZ configuration.");
     }
 
+    /// <summary>The cameras switched off away from home that are not fixed yet (<see cref="PtzParking"/>); null where nobody keeps them.</summary>
+    public PtzParking? Parking => parking;
+
+    /// <summary>The camera's PTZ controls are switched off but it is not fixed yet: it is going home, or its position is unknown.</summary>
+    public bool SwitchingOff(string cameraId) => parking?.Holds(cameraId) == true;
+
+    /// <summary>The camera's PTZ controls are switched off (<c>ptz.enabled</c>): it counts as fixed.</summary>
+    public bool SwitchedOff(string cameraId) => settings?.Resolve(cameraId).Settings.PtzEnabled == false;
+
+    /// <summary>
+    /// A camera whose PTZ controls are switched off is not moved, whoever asks: a second Live tab, a rule, a follow, the calibration or the self-test. Only the
+    /// box's own way home (a system holder) gets through, which takes the camera home when the switch goes off.
+    /// </summary>
+    private void RefuseSwitchedOff(string cameraId)
+    {
+        if (SwitchedOff(cameraId))
+        {
+            throw PtzProblemException.Unsupported(
+                "PTZ is off for this camera",
+                "Its PTZ controls are switched off in its settings, so Bullseye does not move it. Switch PTZ controls on to move it.");
+        }
+    }
+
     /// <summary>The camera has a privacy mask, so it does not turn.</summary>
     private bool Masked(string cameraId) => privacyMasks is not null && privacyMasks.Revision(cameraId).Length > 0;
 
@@ -1826,8 +1864,14 @@ public sealed partial class PtzService(
     /// Takes or renews the lease. A person who takes the camera from the box's own move home cancels that move and has the camera stopped
     /// before their command goes on, so that the stop cannot catch their move.
     /// </summary>
-    private async Task<PtzLease> LeaseAsync(string cameraId, PtzHolder holder, int priority, CancellationToken cancellationToken, TimeSpan? timeToLive = null)
+    private async Task<PtzLease> LeaseAsync(string cameraId, PtzHolder holder, int priority, CancellationToken cancellationToken, TimeSpan? timeToLive = null, bool turning = true)
     {
+        // The door for every command that may move the camera: one whose PTZ controls are switched off is moved only by the box's own way home.
+        if (turning && holder.Kind != PtzHolderKind.System)
+        {
+            RefuseSwitchedOff(cameraId);
+        }
+
         // Autotrack's lease is short and renewed by each of its commands: a follow that went away lets the camera go soon (1k D5).
         TimeSpan life = timeToLive ?? (holder.Kind == PtzHolderKind.Autotrack ? PtzLeases.AutotrackTimeToLive : PtzLeases.ManualTimeToLive);
         // Autotrack never asks above its own priority, whatever the call passed: a route or an overload that defaults to the manual priority must not let it take

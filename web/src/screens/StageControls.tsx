@@ -293,7 +293,7 @@ export function StageControls({
   };
 
   // The step back is Playback's own step (its memory too); a frame is no step from live, so 10 s.
-  const [backStep, setBackStep] = useState<StepId>(() => liveStep(readStep('back')));
+  const [backStep, setBackStep] = useState<StepId>(() => liveStep(readStep()));
   const stepWords = stepOf(backStep);
   const stepMs = stepWords.ms ?? 0;
 
@@ -500,6 +500,7 @@ export function StageControls({
               seekBack(ms);
             }}
             onChoose={setBackStep}
+            announce={announce}
           />
         )}
         {speaker}

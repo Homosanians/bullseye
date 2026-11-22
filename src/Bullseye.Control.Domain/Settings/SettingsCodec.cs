@@ -88,6 +88,7 @@ public static class SettingsCodec
         new Plain<bool>(SettingPaths.DimWhenCatchingUp, layer => layer.DimWhenCatchingUp, (layer, value) => layer with { DimWhenCatchingUp = value }, Kinds.Boolean, settings => settings.DimWhenCatchingUp),
         new Plain<bool>(SettingPaths.ThumbnailsFollowPlayback, layer => layer.ThumbnailsFollowPlayback, (layer, value) => layer with { ThumbnailsFollowPlayback = value }, Kinds.Boolean, settings => settings.ThumbnailsFollowPlayback),
         new Plain<PictureFit>(SettingPaths.LiveFit, layer => layer.LiveFit, (layer, value) => layer with { LiveFit = value }, Kinds.PictureFit, settings => settings.LiveFit),
+        new Plain<bool>(SettingPaths.PtzEnabled, layer => layer.PtzEnabled, (layer, value) => layer with { PtzEnabled = value }, Kinds.Boolean, settings => settings.PtzEnabled),
         new Plain<TimeSpan>(SettingPaths.PtzReturnHomeAfter, layer => layer.PtzReturnHomeAfter, (layer, value) => layer with { PtzReturnHomeAfter = value }, Kinds.Seconds, settings => settings.PtzReturnHomeAfter),
         new Plain<bool>(SettingPaths.PtzSwapAxes, layer => layer.PtzSwapAxes, (layer, value) => layer with { PtzSwapAxes = value }, Kinds.Boolean, settings => settings.PtzSwapAxes),
         new Plain<bool>(SettingPaths.PtzInvertPan, layer => layer.PtzInvertPan, (layer, value) => layer with { PtzInvertPan = value }, Kinds.Boolean, settings => settings.PtzInvertPan),

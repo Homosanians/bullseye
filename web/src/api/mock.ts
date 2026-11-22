@@ -21,12 +21,13 @@ import { createMockFilters } from './mockFilters';
 import { createMockSystem } from './mockSystem';
 import { createMockPhase1e, segmentAudioOf } from './mockPhase1e';
 import { mockWaitingForReturn } from './mockFollow';
-import { createMockPtz, type MockHolder, type PtzOutcome } from './mockPtz';
+import { createMockPtz, switchedOffCaps, type MockHolder, type PtzOutcome } from './mockPtz';
 import { allocateBudgets } from './retentionShare';
 import { createMockSettings, type MockSettingsAnswer } from './mockSettings';
 import { rowEvent } from '../feed/feedRows';
 import {
   PROBLEM_CAMERA_SETTINGS_REFUSED,
+  type PtzCapabilities,
   PROBLEM_ADOPTION_NOT_TESTED,
   PROBLEM_CAMERA_EXISTS,
   PROBLEM_CAMERA_LOGIN_REFUSED,
@@ -838,8 +839,7 @@ export function createMockControlPlane(
         return `Autotrack is off for ${name}. Switch on Autotrack in the camera's PTZ settings first.`;
       if (settingsStore.cameraValue(cameraId, 'detection.enabled') !== true)
         return `Detection is off for ${name}, so there is nothing to follow. Switch on detection for the camera first.`;
-      if (!ptz.capabilities(cameraId).hasPtz)
-        return `${name} has no PTZ that moves, so it cannot follow.`;
+      if (!ptzCaps(cameraId).hasPtz) return `${name} has no PTZ that moves, so it cannot follow.`;
       return null;
     },
   });
@@ -922,6 +922,13 @@ export function createMockControlPlane(
     query.get('role') === 'sub' ? 'sub' : 'main';
   /** The cameras' PTZ (Task 65). The router puts a route's `{key}` in the query. */
   const ptz = createMockPtz(undefined, () => (signedIn ? phase1b.me().name : null));
+  /** A camera's PTZ as the box answers it: switched off (`ptz.enabled`), a camera that reports PTZ counts as fixed. */
+  const ptzCaps = (cameraId: string): PtzCapabilities => {
+    const caps = ptz.capabilities(cameraId);
+    return caps.hasPtz && settingsStore.cameraValue(cameraId, 'ptz.enabled') === false
+      ? switchedOffCaps(caps)
+      : caps;
+  };
   /** Why the camera may not follow, as the box says it (409 with `reason`); null when it may. The setting is said first. */
   const autotrackOff = (cameraId: string): Answer<never> | null => {
     const off = (reason: AutotrackOffReason, title: string, detail: string) =>
@@ -940,14 +947,14 @@ export function createMockControlPlane(
         'Autotrack follows what the detector finds. Switch on detection for the camera first.',
       );
     }
-    if (!ptz.capabilities(cameraId).hasPtz) {
+    if (!ptzCaps(cameraId).hasPtz) {
       return off(
         'no_ptz',
         'This camera has no PTZ that moves',
         'Autotrack needs a camera that turns by steps or continuously.',
       );
     }
-    if (ptz.capabilities(cameraId).offer.follow === false) {
+    if (ptzCaps(cameraId).offer.follow === false) {
       return off(
         'cannot_turn',
         "This camera can't turn, so it can't follow",
@@ -2038,7 +2045,7 @@ export function createMockControlPlane(
     },
 
     'GET devices/{id}/ptz/capabilities': (_request, id) =>
-      findDevice(id) ? ok(200, ptz.capabilities(id)) : deviceMissing(),
+      findDevice(id) ? ok(200, ptzCaps(id)) : deviceMissing(),
 
     'POST devices/{id}/ptz/move': (request, id) =>
       findDevice(id) ? ptzAnswer(ptz.move(id, request)) : deviceMissing(),

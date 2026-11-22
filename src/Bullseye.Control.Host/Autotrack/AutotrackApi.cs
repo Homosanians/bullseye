@@ -323,7 +323,9 @@ public static class AutotrackApi
         ArgumentNullException.ThrowIfNull(camera);
         ArgumentNullException.ThrowIfNull(settings);
         (string reason, string title, string detail)? off =
-            !settings.AutotrackEnabled
+            !settings.PtzEnabled
+                ? (OffReasons.NoPtz, "PTZ is off for this camera", "Switch PTZ controls on in the camera's settings to follow with it.")
+            : !settings.AutotrackEnabled
                 ? (OffReasons.Disabled, "Autotrack is off for this camera", "Switch on Autotrack in the camera's PTZ settings to follow with it.")
             : !settings.DetectionEnabled
                 ? (OffReasons.DetectionOff, "Detection is off for this camera", "Autotrack follows what the detector finds. Switch on detection for the camera first.")

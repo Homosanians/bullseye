@@ -53,6 +53,7 @@ public class SettingsComparisonTests
         [SettingPaths.DimWhenCatchingUp] = s => s with { DimWhenCatchingUp = true },
         [SettingPaths.ThumbnailsFollowPlayback] = s => s with { ThumbnailsFollowPlayback = false },
         [SettingPaths.LiveFit] = s => s with { LiveFit = PictureFit.Cover },
+        [SettingPaths.PtzEnabled] = s => s with { PtzEnabled = false },
         [SettingPaths.PtzReturnHomeAfter] = s => s with { PtzReturnHomeAfter = TimeSpan.FromSeconds(42) },
         [SettingPaths.PreferVideoCodecs] = s => s with { PreferVideoCodecs = ["H265"] },
         [SettingPaths.PreferAudioCodecs] = s => s with { PreferAudioCodecs = ["AAC"] },

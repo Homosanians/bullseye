@@ -17,9 +17,9 @@ public class SettingsValidatorTests
     [Fact]
     public void The_built_in_defaults_are_valid()
     {
-        // The move modes and Everything are per camera only, so the defaults are checked at the global level without them, and at a camera's with them.
-        Assert.Empty(SettingsValidator.Validate(Defaults.AsLayer() with { PtzMoveMode = null, AutotrackMoveMode = null, AutotrackFollowEverything = null }, SettingLayer.Global));
-        Assert.Empty(SettingsValidator.Validate(new SettingsLayer { PtzMoveMode = Defaults.PtzMoveMode, AutotrackMoveMode = Defaults.AutotrackMoveMode, AutotrackFollowEverything = Defaults.AutotrackFollowEverything }, SettingLayer.Camera));
+        // The move modes, Everything and the PTZ controls switch are per camera only, so the defaults are checked at the global level without them, and at a camera's with them.
+        Assert.Empty(SettingsValidator.Validate(Defaults.AsLayer() with { PtzEnabled = null, PtzMoveMode = null, AutotrackMoveMode = null, AutotrackFollowEverything = null }, SettingLayer.Global));
+        Assert.Empty(SettingsValidator.Validate(new SettingsLayer { PtzEnabled = Defaults.PtzEnabled, PtzMoveMode = Defaults.PtzMoveMode, AutotrackMoveMode = Defaults.AutotrackMoveMode, AutotrackFollowEverything = Defaults.AutotrackFollowEverything }, SettingLayer.Camera));
         Assert.Empty(SettingsValidator.ValidateResolved(SettingsResolver.Resolve(Defaults, SettingsLayer.Empty)));
     }
 

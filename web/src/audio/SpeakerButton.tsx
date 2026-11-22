@@ -1,14 +1,19 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { Volume2, VolumeX } from 'lucide-react';
+import { FINE_POINTER_QUERY } from '../breakpoints';
 import { Icon } from '../components/Icon';
 import { TIP_CLOSE_DELAY_MS } from '../components/InfoTip';
 import { cx } from '../components/cx';
 import { useMediaQuery } from '../components/useMediaQuery';
+import { useWheelNotches } from '../components/useWheelNotches';
 import type { TileSound } from './useTileAudio';
 import styles from './SpeakerButton.module.css';
 
 /** A precise pointer (a mouse): the speaker has its volume slider. A touch screen has none. */
-export const FINE_POINTER_QUERY = '(pointer: fine)';
+export { FINE_POINTER_QUERY };
+
+/** The change of one wheel notch over the speaker: 5%, the slider's own step. */
+export const VOLUME_NOTCH = 0.05;
 
 /**
  * The slider's own height with its padding, and room to spare: under this much room above the
@@ -64,14 +69,21 @@ export function SpeakerButton({
     },
     [],
   );
-  if (sound === 'none') return null;
   const on = sound === 'on';
   const unavailable = sound === 'unavailable';
   const described = unavailable && reason !== null;
   const level = volume?.value ?? 1;
   // Silent either way: muted, or on at no volume (which keeps the tile's turn).
   const silent = !on || level === 0;
-  const slider = volume !== undefined && fine && !unavailable;
+  const slider = volume !== undefined && fine && !unavailable && sound !== 'none';
+
+  /** A new level from the slider or the wheel: raised from nothing on a muted tile, that is asking for sound. */
+  const changeVolume = (next: number) => {
+    if (volume === undefined || next === level) return;
+    const raised = level === 0 && next > 0;
+    volume.onChange(next);
+    if (raised && sound === 'muted') onToggle();
+  };
 
   const keepOpen = () => {
     if (closing.current !== null) {
@@ -102,6 +114,19 @@ export function SpeakerButton({
     setOpen(false);
   };
 
+  // The wheel over the speaker or its slider: 5% a notch, the slider showing as on a hover.
+  useWheelNotches(
+    root,
+    slider
+      ? (direction) => {
+          keepOpen();
+          const next = Math.round((level + direction * VOLUME_NOTCH) * 20) / 20;
+          changeVolume(Math.min(1, Math.max(0, next)));
+        }
+      : undefined,
+  );
+
+  if (sound === 'none') return null;
   return (
     <span
       ref={root}
@@ -167,11 +192,7 @@ export function SpeakerButton({
             style={{ '--ratio': level } as CSSProperties}
             onKeyDown={closeOnEscape}
             onChange={(event) => {
-              const next = Number(event.currentTarget.value) / 100;
-              const raised = level === 0 && next > 0;
-              volume.onChange(next);
-              // Raised from nothing on a muted tile: that is asking for sound.
-              if (raised && sound === 'muted') onToggle();
+              changeVolume(Number(event.currentTarget.value) / 100);
             }}
           />
         </span>

@@ -881,6 +881,13 @@ export interface PtzCapabilities {
   positionUnknown?: boolean;
   /** Autotrack on this camera is experimental (steps, no position, no working home): off unless the camera itself switches it on. Older boxes leave it out. */
   autotrackExperimental?: boolean;
+  /**
+   * The camera reports PTZ but its PTZ controls are switched off (`ptz.enabled`): it counts as fixed, so `hasPtz` is false and nothing
+   * is offered. Older boxes leave it out.
+   */
+  switchedOff?: boolean;
+  /** The camera has a privacy mask, so it does not turn: no move, zoom or click to move is offered, and Live says why. Older boxes leave it out. */
+  masked?: boolean;
 }
 
 /** One speed of a camera's axis: the velocity sent (0..1) and the picture's speed it makes, in shares of the widest picture a second. */

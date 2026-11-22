@@ -68,6 +68,7 @@ public static class SettingPaths
     public const string DimWhenCatchingUp = "liveview.dim_when_catching_up";
     public const string ThumbnailsFollowPlayback = "liveview.thumbnails_follow_playback";
     public const string LiveFit = "liveview.fit";
+    public const string PtzEnabled = "ptz.enabled";
     public const string PtzReturnHomeAfter = "ptz.return_home_after";
     public const string PtzSwapAxes = "ptz.swap_axes";
     public const string PtzInvertPan = "ptz.invert_pan";
@@ -293,6 +294,9 @@ public static class SettingCatalog
 
     public static SettingInfo LiveFit { get; } = new(
         SettingPaths.LiveFit, GlobalAndCamera, "fit", "How a picture fills its frame: contain (the whole picture, with bars), cover (fills the frame, cropped) or stretch (fills the frame, distorted).");
+    public static SettingInfo PtzEnabled { get; } = new(
+        SettingPaths.PtzEnabled, CameraOnly, "on/off", "Set per camera only. Off makes a camera that reports PTZ count as fixed everywhere: no PTZ controls in Live, no autotrack, follow rules or move home, and its zones never pause as away. For a fixed camera that says it has PTZ. On unless switched off; a camera that reports no PTZ is fixed either way.");
+
     public static SettingInfo PtzReturnHomeAfter { get; } = new(
         SettingPaths.PtzReturnHomeAfter, GlobalAndCamera, "seconds", "Seconds without control after which a PTZ camera goes home, 0 to 3600; 0 means never.");
 
@@ -643,6 +647,7 @@ public static class SettingCatalog
         DimWhenCatchingUp,
         ThumbnailsFollowPlayback,
         LiveFit,
+        PtzEnabled,
         PtzReturnHomeAfter,
         PtzSwapAxes,
         PtzInvertPan,

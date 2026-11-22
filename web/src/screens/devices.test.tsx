@@ -533,6 +533,27 @@ test('a row opens the docked panel on Overview, with the title focused and the a
   );
 });
 
+test('a camera that reports PTZ with its PTZ controls switched off says so in its facts, and one switched on says nothing', async () => {
+  const user = userEvent.setup();
+  const box = createMockControlPlane(Date.now(), { retentionStrategy: 'days' });
+  await createApiClient({ fetch: box.fetch }).updateCameraSettings('yard', {
+    values: { 'ptz.enabled': false },
+  });
+  renderDevices({ box });
+  await user.click(within(await table()).getByRole('button', { name: 'Yard' }));
+  const yard = await screen.findByRole('complementary', { name: 'Yard' });
+  await waitFor(() => {
+    expect(yard.querySelector('dl')).toHaveTextContent('Reports PTZ (switched off)');
+  });
+
+  await user.click(within(await table()).getByRole('button', { name: 'Gantry' }));
+  const gantry = await screen.findByRole('complementary', { name: 'Gantry' });
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(gantry.querySelector('dl')).not.toHaveTextContent('Reports PTZ');
+});
+
 test('the overview shows the picture, readings, the recordings link and the facts, never a login', async () => {
   const user = userEvent.setup();
   renderDevices();

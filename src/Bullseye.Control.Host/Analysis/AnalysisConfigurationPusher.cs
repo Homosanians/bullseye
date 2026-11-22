@@ -44,6 +44,22 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
     /// </summary>
     public Library.ModelLibrary? Models { get; init; }
 
+    /// <summary>The cameras switched off away from home that are not fixed yet: still a PTZ camera to the AI host, away, until home. Each change is sent.</summary>
+    public Ptz.PtzParking? Parking
+    {
+        get => _parking;
+        init
+        {
+            _parking = value;
+            if (value is not null)
+            {
+                value.Changed += Wake;
+            }
+        }
+    }
+
+    private readonly Ptz.PtzParking? _parking;
+
     private readonly SemaphoreSlim _wake = new(0, 1);
     private readonly SemaphoreSlim _pass = new(1, 1);
     private Wire.AnalysisConfiguration? _content;
@@ -329,7 +345,8 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
             EffectiveSettings settings = stored.Resolve(camera.Id).Settings;
 
             // Only the id goes on: the record's host, its device service and its streams' logins stay on this box.
-            bool ptz = _ptz.Capabilities(camera.Id)?.CanMove == true;
+            // PTZ controls switched off (ptz.enabled): fixed, so its zones never pause as away; once home, not while it is still going there or lost.
+            bool ptz = _ptz.Capabilities(camera.Id)?.CanMove == true && (settings.PtzEnabled || Parking?.Holds(camera.Id) == true);
             IReadOnlyList<Zone> zones = settings.DetectionEnabled ? _zones.List(camera.Id) : [];
             cameras.Add(new AnalysisCameraInput(camera.Id, settings, ptz, zones));
         }

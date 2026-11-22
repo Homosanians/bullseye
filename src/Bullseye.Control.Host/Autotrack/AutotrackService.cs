@@ -888,7 +888,7 @@ public sealed class AutotrackService : BackgroundService
         }
     }
 
-    /// <summary>The settings or the cameras changed: the end it comes to (the camera deleted, detection off, autotrack off), or null.</summary>
+    /// <summary>The settings or the cameras changed: the end it comes to (the camera deleted, detection off, autotrack or PTZ controls off), or null.</summary>
     private Input.End? Check(Runner runner)
     {
         string cameraId = runner.Follow.CameraId;
@@ -899,7 +899,7 @@ public sealed class AutotrackService : BackgroundService
 
         EffectiveSettings settings = AutotrackApi.Effective(_settings.Resolve(cameraId), _store.Capabilities(cameraId));
         return !settings.DetectionEnabled ? new Input.End(FollowEnd.DetectionOff, null, null)
-            : !settings.AutotrackEnabled ? new Input.End(FollowEnd.Stopped, null, null)
+            : !settings.AutotrackEnabled || !settings.PtzEnabled ? new Input.End(FollowEnd.Stopped, null, null)
             : null;
     }
 
