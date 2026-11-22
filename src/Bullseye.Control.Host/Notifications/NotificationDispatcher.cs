@@ -533,7 +533,7 @@ public sealed partial class NotificationDispatcher : BackgroundService
             return NoticeTexts.ListMatch(trigger, e, phase, listName, cameraName, settings.TimeZone, settings.TimeClockFormat, CropOf(e));
         }
 
-        Notice notice = NoticeTexts.For(trigger, e, phase, cameraName, settings.TimeZone, settings.TimeClockFormat, folded: 0);
+        Notice notice = NoticeTexts.For(trigger, e, phase, cameraName, settings.TimeZone, settings.TimeClockFormat, folded: 0, nameOf: CameraName);
         if (NotificationTriggers.IsDetectorAlert(trigger))
         {
             // D28: our detector's alert shows its object's best frame, never a still.

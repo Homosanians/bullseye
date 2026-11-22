@@ -94,8 +94,8 @@ public sealed class SwitchedBoxTests
         // A viewer's defaults: camera offline by push, among others.
         Assert.Equal(["push"], subscriptions.Of(vic.Id, SystemFilters.IdOf(NotificationTriggers.CameraOffline))!.Channels);
 
-        // The admin's matrix through the old route: storage off, camera online by push and e-mail (its own channels: storage follows its level,
-        // whose channels this route never sets).
+        // The admin's matrix through the old route: storage off, the recorder by push only (its own channels: with the health rows a fresh admin's
+        // normal level is push only, so the recorder's push and e-mail are an override, and camera online follows its level, which this route never sets).
         JsonElement rows = JsonDocument.Parse(await host.Client.GetStringAsync("api/v1/notifications/rules")).RootElement.GetProperty("rules");
         object[] changed =
         [
@@ -103,14 +103,14 @@ public sealed class SwitchedBoxTests
             {
                 trigger = row.GetProperty("trigger").GetString(),
                 push = row.GetProperty("trigger").GetString() != NotificationTriggers.StorageProblem && row.GetProperty("push").GetBoolean(),
-                email = row.GetProperty("trigger").GetString() == NotificationTriggers.CameraOnline || (row.GetProperty("trigger").GetString() != NotificationTriggers.StorageProblem && row.GetProperty("email").GetBoolean()),
+                email = row.GetProperty("trigger").GetString() is not (NotificationTriggers.StorageProblem or NotificationTriggers.RecorderUnreachable) && row.GetProperty("email").GetBoolean(),
             }),
         ];
         JsonElement cameras = JsonDocument.Parse(await host.Client.GetStringAsync("api/v1/notifications/rules")).RootElement.GetProperty("cameras");
         (await host.Client.PutAsJsonAsync("api/v1/notifications/rules", new { rules = changed, cameras })).EnsureSuccessStatusCode();
         string admin = host.Services.GetRequiredService<AccountStore>().ListUsers().Single(user => user.Role == Role.Admin).Id;
         Assert.Null(subscriptions.Of(admin, SystemFilters.IdOf(NotificationTriggers.StorageProblem)));
-        Assert.Equal(["push", "email"], subscriptions.Of(admin, SystemFilters.IdOf(NotificationTriggers.CameraOnline))!.Channels);
+        Assert.Equal(["push"], subscriptions.Of(admin, SystemFilters.IdOf(NotificationTriggers.RecorderUnreachable))!.Channels);
 
         // A subscription written through the new route is what the old route shows.
         string offline = SystemFilters.IdOf(NotificationTriggers.CameraOffline);

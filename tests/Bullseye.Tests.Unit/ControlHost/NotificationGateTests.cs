@@ -353,8 +353,8 @@ public sealed partial class NotificationGateTests(ITestOutputHelper output)
         }
 
         // The box's own: the yard offline and back, the recorder (once loud, once a planned start's quiet), storage, Bullseye offline.
-        BoxEvent offline = SystemEvent(walk, SystemEventKinds.CameraOffline, "yard");
-        await walk.HandleAsync(new EventChange(offline, EventPhase.Started));
+        BoxEvent offline = SystemEvent(walk, SystemEventKinds.CameraOffline, "yard", told: true);
+        await walk.HandleAsync(new EventChange(offline, EventPhase.Updated) { NewFacts = [HealthData.Told] });
         walk.Host.Time.Advance(TimeSpan.FromMinutes(2));
         await walk.HandleAsync(new EventChange(offline with { EndUtc = walk.Host.Time.GetUtcNow() }, EventPhase.Ended));
         await walk.HandleAsync(new EventChange(SystemEvent(walk, SystemEventKinds.RecorderUnreachable, null), EventPhase.Started));
@@ -364,13 +364,18 @@ public sealed partial class NotificationGateTests(ITestOutputHelper output)
         await walk.HandleAsync(new EventChange(outage with { EndUtc = walk.Host.Time.GetUtcNow().AddSeconds(1) }, EventPhase.Ended));
     }
 
-    private static BoxEvent SystemEvent(AlertWalk walk, string kind, string? camera, bool quiet = false)
+    private static BoxEvent SystemEvent(AlertWalk walk, string kind, string? camera, bool quiet = false, bool told = false)
     {
         DateTimeOffset now = walk.Host.Time.GetUtcNow();
         var data = new Dictionary<string, string>(StringComparer.Ordinal) { [OutageData.Reason] = OutageData.LostPower };
         if (quiet)
         {
             data[OutageData.Quiet] = "true";
+        }
+
+        if (told)
+        {
+            data[HealthData.Told] = HealthData.Yes;
         }
 
         return new BoxEvent(EventIds.New(now, Random), EventSources.System, kind, camera, EventSeverity.Warning, now, null, "Something happened.", data);

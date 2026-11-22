@@ -4,6 +4,7 @@ using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Alerts;
 using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Stills;
@@ -72,10 +73,19 @@ public sealed class NotificationDispatcherTests
     private static BoxEvent Raise(ControlHostFixture host, string kind, string? camera, string message = "Something happened.")
     {
         DateTimeOffset now = host.Time.GetUtcNow();
-        var e = new BoxEvent(EventIds.New(now, Random), EventSources.System, kind, camera, EventSeverity.Warning, now, null, message, new Dictionary<string, string>());
+        // A camera offline is told once the health pass marks it told: it is raised as told, and handed in as that update.
+        var data = kind == SystemEventKinds.CameraOffline ? new Dictionary<string, string> { [HealthData.Told] = HealthData.Yes } : new Dictionary<string, string>();
+        var e = new BoxEvent(EventIds.New(now, Random), EventSources.System, kind, camera, EventSeverity.Warning, now, null, message, data);
         host.Events.Insert(e);
         return e;
     }
+
+    /// <summary>The update that tells a camera offline: the health pass marking it told.</summary>
+    private static EventChange OfflineTold(BoxEvent e) =>
+        new(e.Data.ContainsKey(HealthData.Told) ? e : e with { Data = new Dictionary<string, string>(e.Data) { [HealthData.Told] = HealthData.Yes } }, EventPhase.Updated)
+        {
+            NewFacts = [HealthData.Told],
+        };
 
     private static EventChange Ended(ControlHostFixture host, BoxEvent e)
     {
@@ -85,7 +95,7 @@ public sealed class NotificationDispatcherTests
     }
 
     private static Task HandleAsync(NotificationDispatcher dispatcher, BoxEvent e, EventPhase phase = EventPhase.Started) =>
-        dispatcher.HandleAsync(new EventChange(e, phase), CancellationToken.None);
+        dispatcher.HandleAsync(e.Kind == SystemEventKinds.CameraOffline && phase == EventPhase.Started ? OfflineTold(e) : new EventChange(e, phase), CancellationToken.None);
 
     [Fact]
     public async Task A_camera_going_offline_is_delivered_by_each_channel_the_users_matrix_turns_on()
@@ -106,6 +116,52 @@ public sealed class NotificationDispatcherTests
         Assert.StartsWith("No video since ", notice.Body, StringComparison.Ordinal);
         Assert.Equal("#/devices/gate", notice.Path);
         Assert.Equal("camera_offline", notice.Trigger);
+    }
+
+    /// <summary>A switched box (subscriptions), its admin on the camera offline system filter by default, and a camera offline that started now.</summary>
+    private static async Task<(ControlHostFixture Host, FakeNotificationChannel Push, NotificationDispatcher Dispatcher, BoxEvent Offline)> SubscribedAsync()
+    {
+        var push = new FakeNotificationChannel("push");
+        ControlHostFixture host = await ControlHostFixture.StartAsync(services => services.AddSingleton<INotificationChannel>(push));
+        AddCamera(host, "gate", "Gate");
+        Assert.Equal(NotificationPath.Subscriptions, host.Services.GetRequiredService<FilterPaths>().Notifications);
+        Assert.NotNull(host.Services.GetRequiredService<SubscriptionStore>().Of(AdminId(host), SystemFilters.IdOf(NotificationTriggers.CameraOffline)));
+        DateTimeOffset now = host.Time.GetUtcNow();
+        var offline = new BoxEvent(EventIds.New(now, Random), EventSources.System, SystemEventKinds.CameraOffline, "gate", EventSeverity.Error, now, null, "Gate stopped sending video.",
+            new Dictionary<string, string> { [HealthData.Count] = "1" });
+        host.Events.Insert(offline);
+        return (host, push, host.Services.GetRequiredService<NotificationDispatcher>(), offline);
+    }
+
+    [Fact]
+    public async Task ToldUpdateDeliversOnce()
+    {
+        (ControlHostFixture host, FakeNotificationChannel push, NotificationDispatcher dispatcher, BoxEvent offline) = await SubscribedAsync();
+        await using ControlHostFixture owned = host;
+
+        await dispatcher.HandleAsync(new EventChange(offline, EventPhase.Started), CancellationToken.None);
+        Assert.Empty(push.Calls);
+
+        BoxEvent told = offline with { Data = new Dictionary<string, string>(offline.Data) { [HealthData.Told] = HealthData.Yes } };
+        await dispatcher.HandleAsync(new EventChange(told, EventPhase.Updated) { NewFacts = [HealthData.Told] }, CancellationToken.None);
+        host.Time.Advance(TimeSpan.FromMinutes(10));
+        BoxEvent counted = told with { Data = new Dictionary<string, string>(told.Data) { [HealthData.Count] = "2" } };
+        await dispatcher.HandleAsync(new EventChange(counted, EventPhase.Updated) { NewFacts = [HealthData.Count] }, CancellationToken.None);
+
+        FakeNotificationChannel.Call call = Assert.Single(push.Calls);
+        Assert.Equal(("updated", "camera_offline", "Gate is offline"), (call.Notice.Phase, call.Notice.Trigger, call.Notice.Title));
+    }
+
+    [Fact]
+    public async Task CountUpdateDeliversNothing()
+    {
+        (ControlHostFixture host, FakeNotificationChannel push, NotificationDispatcher dispatcher, BoxEvent offline) = await SubscribedAsync();
+        await using ControlHostFixture owned = host;
+
+        BoxEvent counted = offline with { Data = new Dictionary<string, string>(offline.Data) { [HealthData.Count] = "2" } };
+        await dispatcher.HandleAsync(new EventChange(counted, EventPhase.Updated) { NewFacts = [HealthData.Count] }, CancellationToken.None);
+
+        Assert.Empty(push.Calls);
     }
 
     [Fact]
@@ -129,7 +185,7 @@ public sealed class NotificationDispatcherTests
 
         Assert.Single(push.Calls);
         Assert.Single(email.Calls);
-        Assert.Equal(DeliveryStates.Sent, host.Services.GetRequiredService<NotificationStore>().StateOf(offline.Id, "started", AdminId(host), "push"));
+        Assert.Equal(DeliveryStates.Sent, host.Services.GetRequiredService<NotificationStore>().StateOf(offline.Id, "updated", AdminId(host), "push"));
     }
 
     [Fact]
@@ -155,7 +211,7 @@ public sealed class NotificationDispatcherTests
         await HandleAsync(dispatcher, third);
 
         Assert.Equal(["camera_offline", "camera_online"], push.Calls.Select(call => call.Notice.Trigger));
-        Assert.Equal(DeliveryStates.Skipped, host.Services.GetRequiredService<NotificationStore>().StateOf(second.Id, "started", admin, "push"));
+        Assert.Equal(DeliveryStates.Skipped, host.Services.GetRequiredService<NotificationStore>().StateOf(second.Id, "updated", admin, "push"));
 
         // Five minutes after the first notice the next goes out, and says how many it stands for.
         host.Time.Advance(TimeSpan.FromMinutes(5));
@@ -175,7 +231,7 @@ public sealed class NotificationDispatcherTests
         var store = host.Services.GetRequiredService<NotificationStore>();
         string admin = AdminId(host);
         BoxEvent offline = Raise(host, SystemEventKinds.CameraOffline, "gate");
-        string State() => store.StateOf(offline.Id, "started", admin, "push")!;
+        string State() => store.StateOf(offline.Id, "updated", admin, "push")!;
         async Task Wait(TimeSpan span)
         {
             host.Time.Advance(span);
@@ -227,7 +283,7 @@ public sealed class NotificationDispatcherTests
         await restarted.DeliverDueAsync(CancellationToken.None);
 
         Assert.Equal(2, push.Calls.Count);
-        Assert.Equal(DeliveryStates.Sent, store.StateOf(offline.Id, "started", AdminId(host), "push"));
+        Assert.Equal(DeliveryStates.Sent, store.StateOf(offline.Id, "updated", AdminId(host), "push"));
     }
 
     [Fact]
@@ -255,7 +311,7 @@ public sealed class NotificationDispatcherTests
         host.Time.Advance(TimeSpan.FromMinutes(5));
         await host.Services.GetRequiredService<NotificationDispatcher>().DeliverDueAsync(CancellationToken.None);
         Assert.Equal(3, push.Calls.Count);
-        Assert.Equal(DeliveryStates.Sent, store.StateOf(offline.Id, "started", AdminId(host), "push"));
+        Assert.Equal(DeliveryStates.Sent, store.StateOf(offline.Id, "updated", AdminId(host), "push"));
     }
 
     [Fact]
@@ -287,15 +343,15 @@ public sealed class NotificationDispatcherTests
 
         // A send that began and never finished (the process died in it).
         BoxEvent cutOff = Raise(host, SystemEventKinds.CameraOffline, "yard");
-        Assert.True(store.TryBeginDelivery(cutOff.Id, "started", admin, "push", host.Time.GetUtcNow()));
+        Assert.True(store.TryBeginDelivery(cutOff.Id, "updated", admin, "push", host.Time.GetUtcNow()));
 
         host.Time.Advance(TimeSpan.FromMinutes(61));
         Assert.Equal(2, store.SettleAtStart(host.Time.GetUtcNow()));
         await NewDispatcher(host).DeliverDueAsync(CancellationToken.None);
 
         Assert.Single(push.Calls);
-        Assert.Equal(DeliveryStates.Skipped, store.StateOf(stale.Id, "started", admin, "push"));
-        Assert.Equal(DeliveryStates.Skipped, store.StateOf(cutOff.Id, "started", admin, "push"));
+        Assert.Equal(DeliveryStates.Skipped, store.StateOf(stale.Id, "updated", admin, "push"));
+        Assert.Equal(DeliveryStates.Skipped, store.StateOf(cutOff.Id, "updated", admin, "push"));
     }
 
     [Fact]
@@ -383,7 +439,7 @@ public sealed class NotificationDispatcherTests
         await HandleAsync(host.Services.GetRequiredService<NotificationDispatcher>(), offline);
 
         Assert.Empty(push.Calls);
-        Assert.Null(host.Services.GetRequiredService<NotificationStore>().StateOf(offline.Id, "started", AdminId(host), "push"));
+        Assert.Null(host.Services.GetRequiredService<NotificationStore>().StateOf(offline.Id, "updated", AdminId(host), "push"));
     }
 
     [Fact]
@@ -395,14 +451,14 @@ public sealed class NotificationDispatcherTests
 
         await HandleAsync(host.Services.GetRequiredService<NotificationDispatcher>(), offline);
 
-        Assert.Equal(DeliveryStates.Pending, host.Services.GetRequiredService<NotificationStore>().StateOf(offline.Id, "started", AdminId(host), "push"));
+        Assert.Equal(DeliveryStates.Pending, host.Services.GetRequiredService<NotificationStore>().StateOf(offline.Id, "updated", AdminId(host), "push"));
         Assert.DoesNotContain(SecretMarker, host.Logs.Text, StringComparison.Ordinal);
         Assert.Contains("InvalidOperationException", host.Logs.Text, StringComparison.Ordinal);
         Assert.DoesNotContain(SecretMarker, push.Calls.Single().Notice.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]
-    public async Task A_camera_coming_back_says_since_when_and_after_how_long()
+    public async Task A_camera_coming_back_says_how_long_the_problem_lasted()
     {
         var push = new FakeNotificationChannel("push");
         await using ControlHostFixture host = await HostAsync(push);
@@ -412,8 +468,8 @@ public sealed class NotificationDispatcherTests
         await host.Services.GetRequiredService<NotificationDispatcher>().HandleAsync(Ended(host, offline), CancellationToken.None);
 
         Notice notice = push.Calls.Single().Notice;
-        Assert.Equal("Gate is back", notice.Title);
-        Assert.EndsWith(", after 2 h 5 min.", notice.Body, StringComparison.Ordinal);
+        Assert.Equal("Gate is recording again", notice.Title);
+        Assert.Equal("The problem lasted 2 h 5 min, no footage lost.", notice.Body);
         Assert.Equal("ended", notice.Phase);
     }
 
@@ -428,7 +484,7 @@ public sealed class NotificationDispatcherTests
         await dispatcher.StartAsync(CancellationToken.None);
         try
         {
-            bus.Publish(new EventChange(Raise(host, SystemEventKinds.CameraOffline, "gate"), EventPhase.Started));
+            bus.Publish(OfflineTold(Raise(host, SystemEventKinds.CameraOffline, "gate")));
             await push.WaitForCallsAsync(1);
         }
         finally
@@ -456,11 +512,11 @@ public sealed class NotificationDispatcherTests
             for (int number = 0; number < 400; number++)
             {
                 var flap = new BoxEvent(EventIds.New(now.AddMilliseconds(number), Random), EventSources.System, SystemEventKinds.CameraOffline, "gate", EventSeverity.Warning, now, null, "Gate is offline.", new Dictionary<string, string>());
-                bus.Publish(new EventChange(flap, EventPhase.Started));
+                bus.Publish(OfflineTold(flap));
             }
 
             var last = new BoxEvent(EventIds.New(now.AddSeconds(1), Random), EventSources.System, SystemEventKinds.CameraOffline, "yard", EventSeverity.Warning, now, null, "Yard is offline.", new Dictionary<string, string>());
-            bus.Publish(new EventChange(last, EventPhase.Started));
+            bus.Publish(OfflineTold(last));
             await push.WaitForCallsAsync(2);
         }
         finally
@@ -506,15 +562,15 @@ public sealed class NotificationDispatcherTests
         BoxEvent offline = Raise(host, SystemEventKinds.CameraOffline, "gate");
         using var stopping = new CancellationTokenSource();
 
-        Task handling = dispatcher.HandleAsync(new EventChange(offline, EventPhase.Started), stopping.Token);
+        Task handling = dispatcher.HandleAsync(OfflineTold(offline), stopping.Token);
         await push.WaitForCallsAsync(1);
         await stopping.CancelAsync();
         await handling;
 
         string admin = AdminId(host);
-        Assert.Equal(DeliveryStates.Sending, store.StateOf(offline.Id, "started", admin, "push"));
+        Assert.Equal(DeliveryStates.Sending, store.StateOf(offline.Id, "updated", admin, "push"));
         Assert.Equal(1, store.SettleAtStart(host.Time.GetUtcNow()));
-        Assert.Equal(DeliveryStates.Skipped, store.StateOf(offline.Id, "started", admin, "push"));
+        Assert.Equal(DeliveryStates.Skipped, store.StateOf(offline.Id, "updated", admin, "push"));
         Assert.Empty(store.Due(host.Time.GetUtcNow().AddHours(1), 10));
     }
 

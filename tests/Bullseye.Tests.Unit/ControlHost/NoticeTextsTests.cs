@@ -45,9 +45,81 @@ public sealed class NoticeTextsTests
         Notice storage = NoticeTexts.For("storage_problem", Offline() with { Kind = SystemEventKinds.StorageProblem, CameraId = null, Message = "The disk is full." }, EventPhase.Started, string.Empty, Utc, ClockFormat.H24, folded: 0);
 
         Assert.Equal(("Front Gate is offline", "No video since 13:05.", "#/devices/gate"), (offline.Title, offline.Body, offline.Path));
-        Assert.Equal(("Front Gate is back", "Video again since 13:09, after 4 min.", "#/devices/gate"), (back.Title, back.Body, back.Path));
+        Assert.Equal(("Front Gate is recording again", "The problem lasted 4 min, no footage lost.", "#/devices/gate"), (back.Title, back.Body, back.Path));
         Assert.Equal(("The recorder is not answering", "Since 1:05 PM. Recording may still be running.", "#/live"), (recorder.Title, recorder.Body, recorder.Path));
         Assert.Equal(("Storage needs attention", "The disk is full.", "#/settings/storage"), (storage.Title, storage.Body, storage.Path));
+    }
+
+    private static BoxEvent Problem(string kind, EventSeverity severity, DateTimeOffset? end, params (string Key, string Value)[] data) =>
+        Offline(end) with { Kind = kind, Severity = severity, Data = data.ToDictionary(item => item.Key, item => item.Value) };
+
+    private static Notice Text(string trigger, BoxEvent e, Func<string, string>? nameOf = null) =>
+        NoticeTexts.For(trigger, e, e.EndUtc is null ? EventPhase.Updated : EventPhase.Ended, "Depot", Utc, ClockFormat.H24, folded: 0, nameOf);
+
+    [Fact]
+    public void RecoveryNamesDurationAndLoss()
+    {
+        BoxEvent ended = Problem(SystemEventKinds.CameraOffline, EventSeverity.Error, Start.AddMinutes(97), (HealthData.LostSeconds, "5280"), (HealthData.Recorded, "main"));
+        Notice back = Text(NotificationTriggers.CameraOnline, ended);
+
+        Assert.Equal("Depot is recording again", back.Title);
+        Assert.Equal("The problem lasted 1 h 37 min, 1 h 28 min of main-stream footage lost.", back.Body);
+
+        Notice dropped = Text(NotificationTriggers.CameraOnline, ended with { Data = new Dictionary<string, string>(ended.Data) { [HealthData.Count] = "14" } });
+        Assert.Equal("The problem lasted 1 h 37 min, 1 h 28 min of main-stream footage lost. It dropped 14 times.", dropped.Body);
+    }
+
+    [Fact]
+    public void The_health_notices_have_their_own_words()
+    {
+        Notice notRecording = Text(NotificationTriggers.CameraStreamDown, Problem(SystemEventKinds.CameraStreamDown, EventSeverity.Error, null, (HealthData.Role, "main")));
+        Assert.Equal(("Depot is not recording", "The main stream sends no video; the other stream still does."), (notRecording.Title, notRecording.Body));
+
+        Notice detection = Text(NotificationTriggers.CameraStreamDown, Problem(SystemEventKinds.CameraStreamDown, EventSeverity.Warning, null, (HealthData.Role, "sub"), (HealthData.DetectionOnly, "true")));
+        Assert.Equal(("Depot: the detection stream is down", "No video from it since 13:05."), (detection.Title, detection.Body));
+
+        Notice degraded = Text(NotificationTriggers.RecordingDegraded, Problem(SystemEventKinds.RecordingDegraded, EventSeverity.Warning, null, (HealthData.Dropping, "true")));
+        Assert.Equal(("Depot: recording low quality only", "The main stream keeps dropping; the sub stream is recorded."), (degraded.Title, degraded.Body));
+
+        Notice flapping = Text(NotificationTriggers.CameraStreamFlapping, Problem(SystemEventKinds.CameraStreamFlapping, EventSeverity.Warning, null, (HealthData.Role, "main"), (HealthData.Drops, "4"), (HealthData.FlapWindow, "600")));
+        Assert.Equal(("Depot: the main stream keeps dropping", "4 drops in the last 10 min."), (flapping.Title, flapping.Body));
+
+        Notice gaps = Text(NotificationTriggers.RecordingGaps, Problem(SystemEventKinds.RecordingGaps, EventSeverity.Warning, null, (HealthData.LostSeconds, "300")));
+        Assert.Equal(("Depot: recording has gaps", "5 min missing in the last hour."), (gaps.Title, gaps.Body));
+
+        Notice streamBack = Text(NotificationTriggers.CameraStreamDownEnded, Problem(SystemEventKinds.CameraStreamDown, EventSeverity.Warning, Start.AddMinutes(4), (HealthData.Role, "sub")));
+        Assert.Equal("Depot: the sub stream is back", streamBack.Title);
+
+        BoxEvent group = Problem(SystemEventKinds.CamerasDownTogether, EventSeverity.Error, null, (HealthData.Members, "a,b,c")) with { CameraId = null };
+        Notice together = Text(NotificationTriggers.CamerasDownTogether, group);
+        Assert.Equal(("3 cameras lost their streams at once", "The network between the box and the cameras is the likely cause."), (together.Title, together.Body));
+
+        BoxEvent groupEnded = group with { EndUtc = Start.AddMinutes(90), Data = new Dictionary<string, string> { [HealthData.Members] = "a,b", [HealthData.MemberLost] = "a:5280,b:6840" } };
+        Notice backTogether = Text(NotificationTriggers.CamerasDownTogetherEnded, groupEnded, id => id == "a" ? "Gate" : "Yard");
+        Assert.Equal(("2 cameras are back", "Gate lost 1 h 28 min, Yard lost 1 h 54 min."), (backTogether.Title, backTogether.Body));
+    }
+
+    [Fact]
+    public void NoMiddleDotInNotices()
+    {
+        string[] triggers =
+        [
+            NotificationTriggers.CameraStreamDown, NotificationTriggers.CameraStreamDownEnded, NotificationTriggers.CameraStreamFlapping,
+            NotificationTriggers.CameraStreamFlappingEnded, NotificationTriggers.RecordingDegraded, NotificationTriggers.RecordingDegradedEnded,
+            NotificationTriggers.RecordingGaps, NotificationTriggers.RecordingGapsEnded, NotificationTriggers.CamerasDownTogether,
+            NotificationTriggers.CamerasDownTogetherEnded, NotificationTriggers.CameraOffline, NotificationTriggers.CameraOnline,
+        ];
+        foreach (EventSeverity severity in new[] { EventSeverity.Error, EventSeverity.Warning })
+        {
+            foreach (string trigger in triggers)
+            {
+                BoxEvent e = Problem(SystemEventKinds.CameraStreamDown, severity, trigger.EndsWith("_ended", StringComparison.Ordinal) || trigger == NotificationTriggers.CameraOnline ? Start.AddMinutes(9) : null,
+                    (HealthData.Count, "3"), (HealthData.LostSeconds, "120"), (HealthData.Members, "a,b"), (HealthData.MemberLost, "a:60,b:0"));
+                Notice notice = Text(trigger, e);
+                Assert.DoesNotContain('·', notice.Title);
+                Assert.DoesNotContain('·', notice.Body);
+            }
+        }
     }
 
     [Theory]

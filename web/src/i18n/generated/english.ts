@@ -1365,6 +1365,18 @@ export const english = {
       recordingGaps: 'Recording has gaps',
       camerasDownTogether: 'Several cameras went down at once',
     },
+    healthNotices: {
+      streamDown: 'Camera stream down',
+      streamBack: 'Camera stream back',
+      streamFlapping: 'Camera stream keeps dropping',
+      streamSteady: 'Camera stream steady again',
+      recordingDegraded: 'Recording low quality only',
+      recordingFull: 'Recording full quality again',
+      recordingGaps: 'Recording has gaps',
+      recordingWhole: 'Recording without gaps again',
+      camerasDown: 'Cameras down together',
+      camerasBack: 'Cameras back together',
+    },
   },
   smart_search: {
     metrics: {

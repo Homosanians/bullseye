@@ -94,6 +94,27 @@ public static class HealthData
 
     /// <summary>The value of <see cref="Told"/> for an event opened before the health rules.</summary>
     public const string Before = "before";
+
+    /// <summary>The value of <see cref="Told"/> for a problem told on its own.</summary>
+    public const string Yes = "true";
+
+    /// <summary>The value of <see cref="Told"/> for a group's member still down when its group ended: told on its own from then.</summary>
+    public const string AfterGroup = "after_group";
+
+    /// <summary>"true" for a stream that only feeds detection and is not recorded: its words are "detection", not its role.</summary>
+    public const string DetectionOnly = "detection_only";
+
+    /// <summary>The stream whose footage a camera's problem loses: <c>main</c> or <c>sub</c>; the first recorded stream when it opened.</summary>
+    public const string Recorded = "recorded";
+
+    /// <summary>"true" for <c>recording_degraded</c> while the main stream receives but keeps dropping, rather than sending nothing.</summary>
+    public const string Dropping = "dropping";
+
+    /// <summary>How many times the stream dropped within the flapping window when <c>camera_stream_flapping</c> opened.</summary>
+    public const string Drops = "drops";
+
+    /// <summary>The flapping window, in seconds, those drops were counted in.</summary>
+    public const string FlapWindow = "flap_window";
 }
 
 /// <summary>The names in <see cref="BoxEvent.Data"/> of a <see cref="SystemEventKinds.BullseyeOffline"/> event.</summary>

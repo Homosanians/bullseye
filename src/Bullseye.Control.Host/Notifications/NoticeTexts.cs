@@ -39,21 +39,45 @@ public static class NoticeTexts
     /// <param name="zone">The box's time zone.</param>
     /// <param name="clock">The box's clock format.</param>
     /// <param name="folded">How many notices of the same kind were held back since the last; above 0 adds "(and N more)" to the title.</param>
-    public static Notice For(string trigger, BoxEvent e, EventPhase phase, string cameraName, TimeZoneInfo zone, ClockFormat clock, int folded)
+    /// <param name="nameOf">A camera's display name by its id, for a notice that names several (cameras back together); the id when null.</param>
+    public static Notice For(string trigger, BoxEvent e, EventPhase phase, string cameraName, TimeZoneInfo zone, ClockFormat clock, int folded, Func<string, string>? nameOf = null)
     {
         ArgumentNullException.ThrowIfNull(trigger);
         ArgumentNullException.ThrowIfNull(e);
         ArgumentNullException.ThrowIfNull(cameraName);
         ArgumentNullException.ThrowIfNull(zone);
         DateTimeOffset end = e.EndUtc ?? e.StartUtc;
+        string device = $"#/devices/{e.CameraId}";
         (string title, string body, string path, DateTimeOffset at) = trigger switch
         {
-            NotificationTriggers.CameraOffline => ($"{cameraName} is offline", $"No video since {Clock(e.StartUtc, zone, clock)}.", $"#/devices/{e.CameraId}", e.StartUtc),
-            NotificationTriggers.CameraOnline => (
-                $"{cameraName} is back",
-                $"Video again since {Clock(end, zone, clock)}, after {Duration(end - e.StartUtc)}.",
-                $"#/devices/{e.CameraId}",
-                end),
+            NotificationTriggers.CameraOffline => ($"{cameraName} is offline", $"No video since {Clock(e.StartUtc, zone, clock)}.", device, e.StartUtc),
+            NotificationTriggers.CameraStreamDown when e.Severity == EventSeverity.Error => (
+                $"{cameraName} is not recording", $"The {RoleOf(e)} stream sends no video; the other stream still does.", device, e.StartUtc),
+            NotificationTriggers.CameraStreamDown => (
+                $"{cameraName}: the {RoleWords(e)} stream is down", $"No video from it since {Clock(e.StartUtc, zone, clock)}.", device, e.StartUtc),
+            NotificationTriggers.RecordingDegraded => (
+                $"{cameraName}: recording low quality only",
+                $"The main stream {(e.Data.GetValueOrDefault(HealthData.Dropping) == "true" ? "keeps dropping" : "sends no video")}; the sub stream is recorded.",
+                device,
+                e.StartUtc),
+            NotificationTriggers.CameraStreamFlapping => ($"{cameraName}: the {RoleWords(e)} stream keeps dropping", Drops(e), device, e.StartUtc),
+            NotificationTriggers.RecordingGaps => (
+                $"{cameraName}: recording has gaps",
+                string.Create(CultureInfo.InvariantCulture, $"{Seconds(e, HealthData.LostSeconds) / 60} min missing in the last hour."),
+                device,
+                e.StartUtc),
+            NotificationTriggers.CamerasDownTogether => (
+                string.Create(CultureInfo.InvariantCulture, $"{MembersOf(e).Count} cameras lost their streams at once"),
+                "The network between the box and the cameras is the likely cause.",
+                "#/system",
+                e.StartUtc),
+            NotificationTriggers.CameraOnline or NotificationTriggers.RecordingDegradedEnded or NotificationTriggers.RecordingGapsEnded
+                or NotificationTriggers.CameraStreamDownEnded when trigger != NotificationTriggers.CameraStreamDownEnded || e.Severity == EventSeverity.Error => (
+                $"{cameraName} is recording again", Recovery(e, end), device, end),
+            NotificationTriggers.CameraStreamDownEnded or NotificationTriggers.CameraStreamFlappingEnded => (
+                $"{cameraName}: the {RoleWords(e)} stream is back", Recovery(e, end), device, end),
+            NotificationTriggers.CamerasDownTogetherEnded => (
+                string.Create(CultureInfo.InvariantCulture, $"{MembersOf(e).Count} cameras are back"), MembersLost(e, nameOf), "#/system", end),
             NotificationTriggers.RecorderUnreachable => ("The recorder is not answering", $"Since {Clock(e.StartUtc, zone, clock)}. Recording may still be running.", "#/live", e.StartUtc),
             NotificationTriggers.StorageProblem => ("Storage needs attention", e.Message, "#/settings/storage", e.StartUtc),
             NotificationTriggers.BullseyeOffline => ("Bullseye was down", $"{Clock(e.StartUtc, zone, clock)}–{Clock(end, zone, clock)}: {OutageWhy(e)}.", "#/live", end),
@@ -137,6 +161,55 @@ public static class NoticeTexts
 
     private static DateTimeOffset AlertAt(BoxEvent e) =>
         e.Data.TryGetValue(AlertData.At, out string? text) && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTimeOffset at) ? at : e.StartUtc;
+
+    // A health problem's stream: "main" or "sub" as the pass noted it; main when it named none.
+    private static string RoleOf(BoxEvent e) => e.Data.GetValueOrDefault(HealthData.Role) is "sub" ? "sub" : "main";
+
+    // A stream that only feeds detection is "detection"; any other is its role.
+    private static string RoleWords(BoxEvent e) => e.Data.GetValueOrDefault(HealthData.DetectionOnly) == "true" ? "detection" : RoleOf(e);
+
+    private static long Seconds(BoxEvent e, string name) =>
+        long.TryParse(e.Data.GetValueOrDefault(name), NumberStyles.Integer, CultureInfo.InvariantCulture, out long seconds) && seconds > 0 ? seconds : 0;
+
+    private static string Drops(BoxEvent e)
+    {
+        long drops = Seconds(e, HealthData.Drops);
+        long window = Seconds(e, HealthData.FlapWindow);
+        return drops > 0 && window > 0
+            ? string.Create(CultureInfo.InvariantCulture, $"{drops} drops in the last {Duration(TimeSpan.FromSeconds(window))}.")
+            : "Its connection keeps dropping.";
+    }
+
+    // "The problem lasted 1 h 37 min, 1 h 28 min of main-stream footage lost." and how many times it dropped when it came back more than once.
+    private static string Recovery(BoxEvent e, DateTimeOffset end)
+    {
+        long lost = Seconds(e, HealthData.LostSeconds);
+        string stream = e.Data.GetValueOrDefault(HealthData.Recorded) ?? e.Data.GetValueOrDefault(HealthData.Role) ?? "main";
+        string words = lost > 0
+            ? $"The problem lasted {Duration(end - e.StartUtc)}, {Duration(TimeSpan.FromSeconds(lost))} of {stream}-stream footage lost."
+            : $"The problem lasted {Duration(end - e.StartUtc)}, no footage lost.";
+        long count = Seconds(e, HealthData.Count);
+        return count > 1 ? words + string.Create(CultureInfo.InvariantCulture, $" It dropped {count} times.") : words;
+    }
+
+    private static List<string> MembersOf(BoxEvent e) =>
+        [.. (e.Data.GetValueOrDefault(HealthData.Members) ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
+
+    // "Gate lost 1 h 28 min, Yard lost 4 min.", read from member_lost ("id:seconds", comma-separated).
+    private static string MembersLost(BoxEvent e, Func<string, string>? nameOf)
+    {
+        var parts = new List<string>();
+        foreach (string item in (e.Data.GetValueOrDefault(HealthData.MemberLost) ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            int colon = item.LastIndexOf(':');
+            string id = colon > 0 ? item[..colon] : item;
+            long seconds = colon > 0 && long.TryParse(item[(colon + 1)..], NumberStyles.Integer, CultureInfo.InvariantCulture, out long parsed) ? parsed : 0;
+            string name = nameOf?.Invoke(id) ?? id;
+            parts.Add(seconds > 0 ? $"{name} lost {Duration(TimeSpan.FromSeconds(seconds))}" : $"{name} lost nothing");
+        }
+
+        return parts.Count > 0 ? string.Join(", ", parts) + "." : "Their streams are back.";
+    }
 
     private static string Capitalised(string words) => words.Length == 0 ? words : char.ToUpperInvariant(words[0]) + words[1..];
 

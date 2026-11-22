@@ -1714,6 +1714,17 @@ export const SYSTEM_TRIGGERS = [
   'recorder_unreachable',
   'bullseye_offline',
   'storage_problem',
+  // Camera and recording health (each problem, then its recovery), as the box lists them.
+  'camera_stream_down',
+  'camera_stream_down_ended',
+  'camera_stream_flapping',
+  'camera_stream_flapping_ended',
+  'recording_degraded',
+  'recording_degraded_ended',
+  'recording_gaps',
+  'recording_gaps_ended',
+  'cameras_down_together',
+  'cameras_down_together_ended',
 ] as const;
 /**
  * Bullseye's own detector alerts, by label (`server_analytics.<label>`): a zone, a label and a

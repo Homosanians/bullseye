@@ -81,10 +81,10 @@ public sealed class MailChannelTests
             saved.EnsureSuccessStatusCode();
             var dispatcher = host.Services.GetRequiredService<NotificationDispatcher>();
             DateTimeOffset now = host.Time.GetUtcNow();
-            var offline = new BoxEvent(EventIds.New(now, RandomNumberGenerator.Create()), EventSources.System, SystemEventKinds.CameraOffline, "gate", EventSeverity.Warning, now, null, "Gate went offline.", new Dictionary<string, string>());
+            var offline = new BoxEvent(EventIds.New(now, RandomNumberGenerator.Create()), EventSources.System, SystemEventKinds.CameraOffline, "gate", EventSeverity.Warning, now, null, "Gate went offline.", new Dictionary<string, string> { [HealthData.Told] = HealthData.Yes });
             host.Events.Insert(offline);
 
-            await dispatcher.HandleAsync(new EventChange(offline, EventPhase.Started), CancellationToken.None);
+            await dispatcher.HandleAsync(new EventChange(offline, EventPhase.Updated) { NewFacts = [HealthData.Told] }, CancellationToken.None);
 
             MailMessage sent = Assert.Single(mail.Sent);
             Assert.Equal(Address, sent.To);

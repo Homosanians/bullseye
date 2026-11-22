@@ -367,6 +367,31 @@ public sealed class CameraHealthPassTests : IDisposable
     }
 
     [Fact]
+    public void OfflineAgainWithinMergeWithinIsTheSameEventAtOnce()
+    {
+        _rig.Camera("gate", withSub: true);
+        _rig.Receive(Step, Main, Sub);
+        _rig.For(TimeSpan.FromSeconds(40));
+        BoxEvent offline = Assert.Single(_rig.OpenHealth());
+
+        // A storm on the sub stream while main stays dead: back for 30 s, then gone for 40 s, which is past the down delay and short of the
+        // group window. Each time it goes, the camera is that same offline again from the pass it goes, never a wait for an escalation.
+        for (int cycle = 0; cycle < 5; cycle++)
+        {
+            _rig.For(TimeSpan.FromSeconds(30), receiving: [Sub]);
+            _rig.For(TimeSpan.FromSeconds(40));
+
+            BoxEvent again = Assert.Single(_rig.OpenHealth(), e => e.Kind == SystemEventKinds.CameraOffline);
+            Assert.Equal(offline.Id, again.Id);
+            Assert.Equal(string.Empty, again.Data.GetValueOrDefault(HealthData.ClearedAt, string.Empty));
+            Assert.Equal((cycle + 2).ToString(CultureInfo.InvariantCulture), again.Data[HealthData.Count]);
+            Assert.DoesNotContain(_rig.OpenHealth(), e => e.Kind == SystemEventKinds.RecordingDegraded);
+        }
+
+        Assert.Single(_rig.Bus.Changes, change => change.Phase == EventPhase.Started && change.Event.Kind == SystemEventKinds.CameraOffline);
+    }
+
+    [Fact]
     public void ADeletedCameraIsForgottenWithoutAProblem()
     {
         _rig.Camera("gate");

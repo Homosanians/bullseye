@@ -48,9 +48,9 @@ public sealed partial class NotificationBreakTests
     private static async Task<BoxEvent> RaiseAsync(ControlHostFixture host, string source, string kind, string camera)
     {
         DateTimeOffset now = host.Time.GetUtcNow();
-        var e = new BoxEvent(EventIds.New(now, Random), source, kind, camera, EventSeverity.Info, now, null, "A camera event.", new Dictionary<string, string>());
+        var e = new BoxEvent(EventIds.New(now, Random), source, kind, camera, EventSeverity.Info, now, null, "A camera event.", kind == SystemEventKinds.CameraOffline ? new Dictionary<string, string> { [HealthData.Told] = HealthData.Yes } : new Dictionary<string, string>());
         host.Events.Insert(e);
-        await Dispatcher(host).HandleAsync(new EventChange(e, EventPhase.Started), CancellationToken.None);
+        await Dispatcher(host).HandleAsync(kind == SystemEventKinds.CameraOffline ? new EventChange(e, EventPhase.Updated) { NewFacts = [HealthData.Told] } : new EventChange(e, EventPhase.Started), CancellationToken.None);
         return e;
     }
 

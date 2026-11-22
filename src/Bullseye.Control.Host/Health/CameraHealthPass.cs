@@ -188,6 +188,7 @@ public sealed class CameraHealthPass
         }
 
         CameraProblem? verdict = CameraHealth.Judge(streams);
+        List<Seen> seen = [.. facts.Zip(streams, (item, health) => new Seen(item.Duty, item.Facts, health))];
         open = OpenOf(camera.Id);
 
         // The camera's problem is the widest that still holds. An offline that cleared because a stream came back (and handed over to a
@@ -216,7 +217,7 @@ public sealed class CameraHealthPass
             _pending.Remove(camera.Id);
             if (verdict is not null)
             {
-                Open(camera, verdict, facts.Select(item => (item.Duty.Stream, item.Facts.SinceLastFrame)).ToList(), now, stamp, inheritFrom: null);
+                Open(camera, verdict, seen, settings, now, stamp, inheritFrom: null);
             }
 
             return;
@@ -259,7 +260,7 @@ public sealed class CameraHealthPass
             if (_time.GetElapsedTime(pending.Since, stamp) >= settings.GroupWindow)
             {
                 _pending.Remove(camera.Id);
-                Supersede(camera, current.Key, current.Event, verdict, facts.Select(item => (item.Duty.Stream, item.Facts.SinceLastFrame)).ToList(), now, stamp);
+                Supersede(camera, current.Key, current.Event, verdict, seen, settings, now, stamp);
             }
             else if (!IsCleared(current.Event))
             {
@@ -277,7 +278,7 @@ public sealed class CameraHealthPass
             // same offline once more (a sub stream that keeps dropping is one offline, told once), and once it has stayed away it ends
             // without being told as back.
             Clear(current.Event, current.Key, settings, now, stamp);
-            Open(camera, verdict, facts.Select(item => (item.Duty.Stream, item.Facts.SinceLastFrame)).ToList(), now, stamp, inheritFrom: null);
+            Open(camera, verdict, seen, settings, now, stamp, inheritFrom: null);
             return;
         }
 
@@ -285,10 +286,10 @@ public sealed class CameraHealthPass
         Clear(current.Event, current.Key, settings, now, stamp);
     }
 
-    private void Supersede(CameraRecord camera, string key, BoxEvent current, CameraProblem verdict, IReadOnlyList<(StreamRole Stream, TimeSpan SinceLastFrame)> facts, DateTimeOffset now, long stamp)
+    private void Supersede(CameraRecord camera, string key, BoxEvent current, CameraProblem verdict, IReadOnlyList<Seen> facts, EffectiveSettings settings, DateTimeOffset now, long stamp)
     {
         BoxEvent? superseded = EndSuperseded(camera.Id, key, current, now);
-        Open(camera, verdict, facts, now, stamp, superseded ?? current);
+        Open(camera, verdict, facts, settings, now, stamp, superseded ?? current);
     }
 
     /// <summary>Ends a problem a wider one takes the place of, marked as superseded so it is never told as recovered.</summary>
@@ -361,7 +362,7 @@ public sealed class CameraHealthPass
         long opened = _openedAt.TryGetValue(e.Id, out long at) ? at : _openedAt[e.Id] = stamp;
         if (_time.GetElapsedTime(opened, stamp) >= settings.GroupWindow)
         {
-            _events.Mark(EventSources.System, e.Kind, e.CameraId, key, new Dictionary<string, string>(StringComparer.Ordinal) { [HealthData.Told] = "true" });
+            _events.Mark(EventSources.System, e.Kind, e.CameraId, key, new Dictionary<string, string>(StringComparer.Ordinal) { [HealthData.Told] = HealthData.Yes });
         }
     }
 
@@ -411,14 +412,14 @@ public sealed class CameraHealthPass
         return cleared;
     }
 
-    private void Open(CameraRecord camera, CameraProblem verdict, IReadOnlyList<(StreamRole Stream, TimeSpan SinceLastFrame)> facts, DateTimeOffset now, long stamp, BoxEvent? inheritFrom)
+    private void Open(CameraRecord camera, CameraProblem verdict, IReadOnlyList<Seen> facts, EffectiveSettings settings, DateTimeOffset now, long stamp, BoxEvent? inheritFrom)
     {
         // Dated when it began: the last frame of the stream it is about, or of any stream for the whole camera; now for flapping.
         TimeSpan silent = verdict.Kind switch
         {
-            SystemEventKinds.CameraOffline => facts.Min(item => item.SinceLastFrame),
+            SystemEventKinds.CameraOffline => facts.Min(item => item.Facts.SinceLastFrame),
             SystemEventKinds.CameraStreamFlapping => TimeSpan.Zero,
-            _ => facts.Where(item => item.Stream == verdict.Role).Select(item => item.SinceLastFrame).DefaultIfEmpty(TimeSpan.Zero).Min(),
+            _ => facts.Where(item => item.Duty.Stream == verdict.Role).Select(item => item.Facts.SinceLastFrame).DefaultIfEmpty(TimeSpan.Zero).Min(),
         };
         if (inheritFrom is not null)
         {
@@ -435,6 +436,29 @@ public sealed class CameraHealthPass
             data[HealthData.Role] = RoleName(role);
         }
 
+        // What the notice's words need, kept with the problem as it opens.
+        if (facts.FirstOrDefault(item => item.Duty.Recorded) is { } recorded)
+        {
+            data[HealthData.Recorded] = RoleName(recorded.Duty.Stream);
+        }
+
+        Seen? about = facts.FirstOrDefault(item => item.Duty.Stream == verdict.Role);
+        if (about is { Duty: { Recorded: false, FeedsAnalysis: true } })
+        {
+            data[HealthData.DetectionOnly] = "true";
+        }
+
+        if (verdict.Kind == SystemEventKinds.RecordingDegraded && facts.FirstOrDefault(item => item.Duty.Stream == StreamRole.Main) is { Health.Down: false })
+        {
+            data[HealthData.Dropping] = "true";
+        }
+
+        if (verdict.Kind == SystemEventKinds.CameraStreamFlapping && about is not null)
+        {
+            data[HealthData.Drops] = about.Facts.SessionEndsInWindow.ToString(CultureInfo.InvariantCulture);
+            data[HealthData.FlapWindow] = ((long)settings.FlapWindow.TotalSeconds).ToString(CultureInfo.InvariantCulture);
+        }
+
         BoxEvent opened = _events.Ensure(EventSources.System, verdict.Kind, camera.Id, key, verdict.Severity, Message(camera, verdict), startUtc: now - silent, data: data);
         _openedAt[opened.Id] = stamp;
         _lost[opened.Id] = (0, stamp);
@@ -447,7 +471,7 @@ public sealed class CameraHealthPass
         // A wider problem in place of one already told is told at once, with no second wait.
         if (inheritFrom?.Data.ContainsKey(HealthData.Told) == true)
         {
-            _events.Mark(EventSources.System, verdict.Kind, camera.Id, key, new Dictionary<string, string>(StringComparer.Ordinal) { [HealthData.Told] = "true" });
+            _events.Mark(EventSources.System, verdict.Kind, camera.Id, key, new Dictionary<string, string>(StringComparer.Ordinal) { [HealthData.Told] = HealthData.Yes });
         }
     }
 
@@ -469,4 +493,7 @@ public sealed class CameraHealthPass
 
     private List<(string Key, BoxEvent Event)> OpenOf(string cameraId) =>
         [.. Judged.SelectMany(kind => _events.OpenOf(EventSources.System, kind)).Where(item => item.Event.CameraId == cameraId)];
+
+    /// <summary>One stream of a camera on this pass: what it is for, what is known of it, and how it is judged.</summary>
+    private sealed record Seen(StreamDuty Duty, StreamFacts Facts, StreamHealth Health);
 }
