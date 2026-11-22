@@ -1,5 +1,6 @@
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Notifications;
+using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Notifications;
 using Bullseye.Media.Domain;
@@ -201,6 +202,30 @@ public sealed class CameraGroupsTests : IDisposable
         Assert.NotNull(group.EndUtc);
         Assert.Equal(["a", "b"], NoticeTexts.BackOf(group));
         Assert.Single(ToldChanges("c"));
+    }
+
+    [Fact]
+    public void AMemberToldOnItsOwnIsBackOnItsOwnOnly()
+    {
+        Cameras("a", "b", "c", "d");
+        _rig.Dead.UnionWith(["a", "b", "c"]);
+        _rig.For(TimeSpan.FromMinutes(3), Main);
+
+        // a and b come back, so c is told on its own; c comes back too before the group ends.
+        _rig.Dead.Remove("a");
+        _rig.Dead.Remove("b");
+        _rig.For(TimeSpan.FromSeconds(30), Main);
+        Assert.Single(ToldChanges("c"));
+        _rig.Dead.Remove("c");
+        _rig.For(TimeSpan.FromMinutes(12), Main);
+
+        BoxEvent group = Assert.Single(Groups());
+        Assert.NotNull(group.EndUtc);
+        Assert.Equal(["a", "b"], NoticeTexts.BackOf(group));
+        EventChange end = Assert.Single(_rig.Bus.Changes, change => NotificationRules.TriggerOf(change) == NotificationTriggers.CamerasDownTogetherEnded);
+        Notice notice = NoticeTexts.For(NotificationTriggers.CamerasDownTogetherEnded, end.Event, end.Phase, string.Empty, TimeZoneInfo.Utc, ClockFormat.H24, 0);
+        Assert.Equal("2 cameras are back", notice.Title);
+        Assert.Single(_rig.Bus.Changes, change => change.Event.CameraId == "c" && NotificationRules.TriggerOf(change) == NotificationTriggers.CameraOnline);
     }
 
     [Fact]

@@ -466,6 +466,25 @@ public sealed class CameraHealthPassTests : IDisposable
     }
 
     [Fact]
+    public void LostFootageCountsWhileACameraIsHeldAfterARestart()
+    {
+        // Offline from 30 s, dead for 2 min; the recorder restarts and the camera stays dark for 60 s, held, before its video comes back.
+        _rig.Camera("gate");
+        _rig.Receive(Step, Main);
+        _rig.For(TimeSpan.FromMinutes(2));
+        long before = long.Parse(Assert.Single(_rig.OpenHealth()).Data[HealthData.LostSeconds], CultureInfo.InvariantCulture);
+        _rig.NewLifetime();
+        _rig.Pass.Restart();
+        _rig.For(TimeSpan.FromSeconds(60));
+        _rig.Receive(Step, Main);
+        _rig.Receive(Step, Main);
+
+        // The held minute counts too (but the first pass after the restart, which has no pass before it to measure from).
+        long after = long.Parse(Assert.Single(_rig.OpenHealth()).Data[HealthData.LostSeconds], CultureInfo.InvariantCulture);
+        Assert.True(after - before >= 55, $"lost {before} s before the restart and {after} s after it");
+    }
+
+    [Fact]
     public void LowQualityOnlyHoldsThroughARestart()
     {
         // Low quality only, told; the recorder restarts and the sub stream is back 50 s later, the main one still dead.

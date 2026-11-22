@@ -245,6 +245,15 @@ public sealed class CameraHealthPass
         if (!facts.Any(item => item.Facts.ReceivedThisLifetime) && open.Exists(item => !_openedAt.TryGetValue(item.Event.Id, out long at) || at < _lifetimeStart)
             && facts.Min(item => item.Facts.SinceLastFrame) < settings.StreamDownAfter + settings.GroupWindow)
         {
+            // Held as it is, but a recorded stream that sends nothing still loses footage: an open problem keeps counting it.
+            if (facts.Any(item => item.Duty.Recorded))
+            {
+                foreach ((string key, BoxEvent e) in open.Where(item => !IsCleared(item.Event)))
+                {
+                    CountLost(key, e, stamp, sinceLast);
+                }
+            }
+
             return;
         }
 
@@ -397,6 +406,23 @@ public sealed class CameraHealthPass
     }
 
     /// <summary>The open problem still holds: what the recorded stream lost is counted, and once it held for the group window it is told.</summary>
+    /// <summary>Adds the time since the last pass to the problem's lost footage: counted each pass, written at most once a minute.</summary>
+    private void CountLost(string key, BoxEvent e, long stamp, TimeSpan sinceLast)
+    {
+        if (sinceLast <= TimeSpan.Zero)
+        {
+            return;
+        }
+
+        // A camera down for hours is not a write every 5 seconds.
+        (long pending, long writtenAt) = _lost.TryGetValue(e.Id, out var lost) ? lost : (0, stamp);
+        _lost[e.Id] = (pending + (long)Math.Round(sinceLast.TotalSeconds), writtenAt);
+        if (_time.GetElapsedTime(writtenAt, stamp) >= LostWriteEvery)
+        {
+            FlushLost(e.Kind, e.CameraId, key, e.Id);
+        }
+    }
+
     private void Holds(string key, BoxEvent e, IReadOnlyList<StreamHealth> streams, EffectiveSettings settings, long stamp, TimeSpan sinceLast)
     {
         if (IsCleared(e))
@@ -404,15 +430,9 @@ public sealed class CameraHealthPass
             return;
         }
 
-        if (sinceLast > TimeSpan.Zero && streams.Any(stream => stream.Duty.Recorded && stream.Down))
+        if (streams.Any(stream => stream.Duty.Recorded && stream.Down))
         {
-            // Counted each pass, written at most once a minute: a camera down for hours is not a write every 5 seconds.
-            (long pending, long writtenAt) = _lost.TryGetValue(e.Id, out var lost) ? lost : (0, stamp);
-            _lost[e.Id] = (pending + (long)Math.Round(sinceLast.TotalSeconds), writtenAt);
-            if (_time.GetElapsedTime(writtenAt, stamp) >= LostWriteEvery)
-            {
-                FlushLost(e.Kind, e.CameraId, key, e.Id);
-            }
+            CountLost(key, e, stamp, sinceLast);
         }
 
         // Told already, or while a group could still form around the camera, or while the group it folded into is open: not now.

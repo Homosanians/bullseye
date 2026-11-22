@@ -37,6 +37,7 @@ public sealed class CameraGroups
     private readonly long _started;
     private readonly Dictionary<string, (long At, long Reported)> _downs = new(StringComparer.Ordinal);
     private readonly Dictionary<string, long> _lost = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _toldAlone = new(StringComparer.Ordinal);
     private long? _restarted;
     private long? _groupOpened;
     private long? _groupCleared;
@@ -219,6 +220,11 @@ public sealed class CameraGroups
             if (OfflineOf(camera) is { } offline && offline.Data.GetValueOrDefault(HealthData.Group) == group.Id)
             {
                 _lost[camera] = LostOf(offline);
+                if (offline.Data.ContainsKey(HealthData.Told))
+                {
+                    // Told on its own (still down as the group cleared, or before it formed): its own recovery says it is back.
+                    _toldAlone.Add(camera);
+                }
             }
         }
 
@@ -280,7 +286,9 @@ public sealed class CameraGroups
             return false;
         }
 
-        IEnumerable<string> back = members.Where(camera => !StillDown(camera));
+        // Back: the cameras that came back and were never told on their own; one that was says it is back itself.
+        IEnumerable<string> back = members.Where(camera => !StillDown(camera) && !_toldAlone.Contains(camera)
+            && OfflineOf(camera)?.Data.ContainsKey(HealthData.Told) != true);
         _events.Note(EventSources.System, SystemEventKinds.CamerasDownTogether, null, Key, HealthData.MemberLost,
             string.Join(",", back.Select(camera => string.Create(CultureInfo.InvariantCulture, $"{camera}:{_lost.GetValueOrDefault(camera)}"))));
         _events.Close(EventSources.System, SystemEventKinds.CamerasDownTogether, null, Key, clearedUtc);
@@ -289,6 +297,7 @@ public sealed class CameraGroups
         foreach (string camera in members)
         {
             _lost.Remove(camera);
+            _toldAlone.Remove(camera);
             _downs.Remove(camera);
         }
 
