@@ -128,7 +128,9 @@ test('PTZ controls switched off and saved leave one line for the PTZ and Autotra
   // Switched on again, the cards come back.
   await user.click(within(off).getByRole('switch', { name: 'PTZ controls' }));
   await user.click(within(panel).getByRole('button', { name: 'Save' }));
-  expect(await within(form).findByRole('button', { name: 'Run PTZ self-test…' })).toBeInTheDocument();
+  expect(
+    await within(form).findByRole('button', { name: 'Run PTZ self-test…' }),
+  ).toBeInTheDocument();
 });
 
 test('Try steps again says how a click turns the camera now, busy on its button, and Live is told at once', async () => {

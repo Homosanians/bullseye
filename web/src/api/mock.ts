@@ -839,8 +839,7 @@ export function createMockControlPlane(
         return `Autotrack is off for ${name}. Switch on Autotrack in the camera's PTZ settings first.`;
       if (settingsStore.cameraValue(cameraId, 'detection.enabled') !== true)
         return `Detection is off for ${name}, so there is nothing to follow. Switch on detection for the camera first.`;
-      if (!ptzCaps(cameraId).hasPtz)
-        return `${name} has no PTZ that moves, so it cannot follow.`;
+      if (!ptzCaps(cameraId).hasPtz) return `${name} has no PTZ that moves, so it cannot follow.`;
       return null;
     },
   });
