@@ -120,6 +120,29 @@ test('arrow keys move the crosshair and the tooltip names each series with its v
   expect(container.querySelectorAll('.crosshair')).toHaveLength(0);
 });
 
+test('a stacked chart lists its areas from the top of the stack down, the right-scale line last', async () => {
+  const user = userEvent.setup();
+  const { container } = render(
+    <TimeChart
+      label="CPU"
+      startMs={START}
+      stepMs={STEP}
+      areas={[recording, detection]}
+      stacked
+      line={load}
+      leftUnit="%"
+    />,
+  );
+
+  await user.tab();
+  // The first press lands on the newest moment; two more reach the oldest.
+  await user.keyboard('{ArrowLeft}{ArrowLeft}{ArrowLeft}');
+  expect(rows(container)).toEqual(['Detection5%', 'Recording10%', 'Load average1']);
+
+  const items = screen.getAllByRole('listitem').map((item) => item.textContent);
+  expect(items).toEqual(['Detection', 'Recording', 'Load averageright scale']);
+});
+
 test('pointer events move and clear the crosshair, a finger keeps it until a tap outside', () => {
   stubBox();
   const { container } = render(
