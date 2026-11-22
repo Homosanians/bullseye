@@ -1,5 +1,6 @@
 using System.Globalization;
 using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Domain.Time;
 using Bullseye.Control.Host.Analysis;
@@ -78,7 +79,7 @@ public static class HealthApi
 /// camera's id or null. An alert's <c>since</c> is when the media core says it began, or else when
 /// this report first saw it; an alert that goes away and comes back starts again.
 /// </summary>
-public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsStore settings, ControlDatabase database, TimeProvider time, Ptz.PtzStopAlerts? ptzStops = null, Time.CameraClockWatch? clocks = null, CaseStore? cases = null, Events.CameraEventPaths? eventPaths = null, CameraStates? states = null, Notifications.MailFailureAlerts? mailFailures = null, AiLoad.AiLoadSampler? aiLoad = null)
+public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsStore settings, ControlDatabase database, TimeProvider time, Ptz.PtzStopAlerts? ptzStops = null, Time.CameraClockWatch? clocks = null, CaseStore? cases = null, Events.CameraEventPaths? eventPaths = null, CameraStates? states = null, Notifications.MailFailureAlerts? mailFailures = null, AiLoad.AiLoadSampler? aiLoad = null, Events.OpenEvents? openEvents = null)
 {
     private readonly Lock _gate = new();
     private Dictionary<(string Kind, string? Camera), DateTimeOffset> _seen = [];
@@ -254,6 +255,7 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
                 : (AlertKinds.AiModuleOverUsual, false, $"{trouble.Name} has worked far more than its usual load for the last 10 minutes. System, AI load shows its figures.", null, null));
         }
 
+        AddHealthProblems(alerts, ids);
         List<HealthAlertModel> models = Stamp(alerts, now);
         string worst = models.Exists(alert => alert.Severity == "error") ? "error" : models.Exists(alert => alert.Severity != "info") ? "warning" : "ok";
         StorageHealthModel? storage = status?.Storage is { } space
@@ -287,6 +289,34 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
             }
             : null;
         return new HealthModel(worst, models, storage, database.SiteId());
+    }
+
+    /// <summary>
+    /// The open health problems (system events of <see cref="SystemEventKinds.Health"/>) that hold now: not cleared and waiting out
+    /// <c>health.merge_within</c>, and not dismissed. One the computed alerts already name for the camera is not listed twice.
+    /// </summary>
+    private void AddHealthProblems(List<(string Kind, bool Error, string Message, string? Camera, DateTimeOffset? Since)> alerts, HashSet<string> ids)
+    {
+        if (openEvents is null)
+        {
+            return;
+        }
+
+        HashSet<(string, string?)> named = [.. alerts.Select(alert => (alert.Kind, alert.Camera))];
+        foreach (BoxEvent open in openEvents.Open().Where(e => e.Source == EventSources.System && SystemEventKinds.Health.Contains(e.Kind)))
+        {
+            if (open.Data.GetValueOrDefault(HealthData.ClearedAt, string.Empty).Length > 0 || open.Data.ContainsKey(HealthData.DismissedBy)
+                || (open.CameraId is { } camera && !ids.Contains(camera)))
+            {
+                continue;
+            }
+
+            string kind = open.Kind.Replace('_', '-');
+            if (named.Add((kind, open.CameraId)))
+            {
+                alerts.Add((kind, open.Severity == EventSeverity.Error, open.Message, open.CameraId, open.StartUtc));
+            }
+        }
     }
 
     /// <summary>The deleted cameras the media core still reports footage of, with the name each had when it was deleted.</summary>

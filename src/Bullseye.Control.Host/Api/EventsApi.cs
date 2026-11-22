@@ -137,6 +137,10 @@ public static class EventsApi
             : AccessControl.Decide(viewer, AccessAction.ViewEvents, e.CameraId).Allowed;
     }
 
+    /// <summary>
+    /// An event as the API shows it. A health problem that has cleared and waits out <c>health.merge_within</c> is still open in the log, and is
+    /// shown as ended where it cleared: the timeline, the list and the history read it as over; it is shown open again if it comes back.
+    /// </summary>
     internal static BoxEventModel Model(BoxEvent e) => new(
         e.Id,
         e.Source,
@@ -144,10 +148,17 @@ public static class EventsApi
         e.CameraId,
         e.Severity,
         e.StartUtc,
-        e.EndUtc,
+        e.EndUtc ?? ClearedAt(e),
         e.Message,
         e.EndUtc is not null && e.Data.TryGetValue(CameraEventData.Ended, out string? ended) && ended == CameraEventData.EndedByLimit ? ended : null,
         e.Source == EventSources.System && e.Kind == SystemEventKinds.BullseyeOffline ? e.Data.GetValueOrDefault(OutageData.Reason) : null);
+
+    private static DateTimeOffset? ClearedAt(BoxEvent e) =>
+        e.Source == EventSources.System
+        && SystemEventKinds.Health.Contains(e.Kind)
+        && long.TryParse(e.Data.GetValueOrDefault(HealthData.ClearedAt), NumberStyles.Integer, CultureInfo.InvariantCulture, out long ms)
+            ? DateTimeOffset.FromUnixTimeMilliseconds(ms)
+            : null;
 
     // The leave-out and zone parameters are the one filter, read from the query as one (FeedApi.QueryFilter); named here so the
     // document lists them.

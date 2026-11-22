@@ -1317,6 +1317,13 @@ export const english = {
       marksTooMany: 'Too many events to mark; narrow the time.',
       footageFailed: 'The footage could not be loaded. Trying again.',
     },
+    healthLabels: {
+      cameraStreamDown: 'A camera stream is down',
+      cameraStreamFlapping: 'A camera stream keeps dropping',
+      recordingDegraded: 'Recording in low quality only',
+      recordingGaps: 'Recording has gaps',
+      camerasDownTogether: 'Several cameras went down at once',
+    },
   },
   smart_search: {
     metrics: {

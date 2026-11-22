@@ -16,7 +16,7 @@ namespace Bullseye.Control.Host.Events;
 /// set out of the host and put it back only where it wants the real thing.
 /// </para>
 /// </summary>
-public sealed class LogServices(AuditLog audit, EventLogPurge purge, ShareLinkPurge shares, NotificationDispatcher notifications, ProfileMObjects objects, CameraEventWake wake, SystemEventWatch watch, CameraEventWatch cameraEvents) : IHostedService
+public sealed class LogServices(AuditLog audit, EventLogPurge purge, ShareLinkPurge shares, NotificationDispatcher notifications, ProfileMObjects objects, CameraEventWake wake, SystemEventWatch watch, CameraEventWatch cameraEvents, Health.HealthAlertEvents healthAlerts) : IHostedService
 {
     public async Task StartAsync(CancellationToken cancellationToken)
     {
@@ -27,12 +27,14 @@ public sealed class LogServices(AuditLog audit, EventLogPurge purge, ShareLinkPu
         await objects.StartAsync(cancellationToken).ConfigureAwait(false);
         await wake.StartAsync(cancellationToken).ConfigureAwait(false);
         await watch.StartAsync(cancellationToken).ConfigureAwait(false);
+        await healthAlerts.StartAsync(cancellationToken).ConfigureAwait(false);
         await cameraEvents.StartAsync(cancellationToken).ConfigureAwait(false);
     }
 
     public async Task StopAsync(CancellationToken cancellationToken)
     {
         await cameraEvents.StopAsync(cancellationToken).ConfigureAwait(false);
+        await healthAlerts.StopAsync(cancellationToken).ConfigureAwait(false);
         await watch.StopAsync(cancellationToken).ConfigureAwait(false);
         await wake.StopAsync(cancellationToken).ConfigureAwait(false);
         await objects.StopAsync(cancellationToken).ConfigureAwait(false);

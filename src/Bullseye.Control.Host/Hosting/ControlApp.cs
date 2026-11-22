@@ -279,7 +279,8 @@ public static class ControlApp
             services.GetRequiredService<CameraEventPaths>(),
             services.GetRequiredService<CameraStates>(),
             services.GetRequiredService<MailFailureAlerts>(),
-            services.GetRequiredService<AiLoad.AiLoadSampler>()));
+            services.GetRequiredService<AiLoad.AiLoadSampler>(),
+            services.GetRequiredService<OpenEvents>()));
 
         // Cases (Phase 1b, Task 18): the cases and clips, and the reader that copies their segments into the archive.
         builder.Services.AddSingleton(services => new CaseStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
@@ -1230,6 +1231,14 @@ public static class ControlApp
         builder.Services.AddSingleton(services => new Bullseye.Control.Host.Health.CameraHealthPass(
             services.GetRequiredService<Bullseye.Control.Host.Health.StreamFactsTracker>(),
             services.GetRequiredService<OpenEvents>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
+        // The health alerts kept as system events, run with the log services.
+        builder.Services.AddSingleton(services => new Bullseye.Control.Host.Health.HealthAlertEvents(
+            services.GetRequiredService<HealthReport>(),
+            services.GetRequiredService<MediaLink>(),
+            services.GetRequiredService<OpenEvents>(),
+            () => services.GetRequiredService<AnalysisConfigurationPusher>().Last,
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>()));
         builder.Services.AddSingleton(services => new SystemEventWatch(

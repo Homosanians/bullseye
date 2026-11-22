@@ -41,6 +41,13 @@ public static class SystemEventKinds
     /// <summary>The kinds of camera and recording health, kept as system events with <see cref="HealthData"/>.</summary>
     public static IReadOnlyList<string> Health { get; } =
         [CameraOffline, CameraStreamDown, CameraStreamFlapping, RecordingDegraded, RecordingGaps, CamerasDownTogether];
+
+    /// <summary>The system event kind a health alert is kept under: its kind with underscores (<c>camera-not-recorded</c> is <c>camera_not_recorded</c>).</summary>
+    public static string OfHealthAlert(string alertKind)
+    {
+        ArgumentNullException.ThrowIfNull(alertKind);
+        return alertKind.Replace('-', '_');
+    }
 }
 
 /// <summary>The names in <see cref="BoxEvent.Data"/> of a health event (<see cref="SystemEventKinds.Health"/>).</summary>
