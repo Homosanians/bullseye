@@ -12,8 +12,9 @@
   color: var(--color-text-danger);
 }
 
-/* The icon keeps the status colour, as a Callout's does. */
+/* The icon keeps the status colour, as a Callout's does, centred on the title's first line. */
 .icon {
+  margin-top: calc((var(--line-height-sm) - var(--space-4)) / 2);
   color: var(--color-status-danger);
 }
 

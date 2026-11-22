@@ -6,7 +6,7 @@ import { SettingRow, SettingSubheading } from '../../components/SettingRow';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { Select } from '../../components/Select';
 import { Slider } from '../../components/Slider';
-import { StatusLine } from '../../components/StatusLine';
+import { ErrorBlock } from '../../components/ErrorBlock';
 import { Switch } from '../../components/Switch';
 import {
   MicError,
@@ -436,16 +436,15 @@ export function TalkSettingsPanel({
       )}
     </>
   );
-  const aiStatus =
-    testing &&
-    denoise !== null &&
-    (denoise === 'failed' ? (
-      <StatusLine>{AI_FAILED}</StatusLine>
-    ) : (
-      <p className={styles.note} role="status">
-        {denoise === 'loading' ? AI_LOADING : aiRunning(denoiseStats)}
-      </p>
-    ));
+  const aiStatus = testing && denoise !== null && (
+    <p className={styles.note} role="status">
+      {denoise === 'loading'
+        ? AI_LOADING
+        : denoise === 'failed'
+          ? AI_FAILED
+          : aiRunning(denoiseStats)}
+    </p>
+  );
   const manual = voice.mode === 'manual';
   const loudnessChoice = (
     <SegmentedControl
@@ -548,7 +547,7 @@ export function TalkSettingsPanel({
   const meterView = <VoiceMeter meter={meter} voice={voice} />;
   const actions = (
     <>
-      {problem !== null && <StatusLine tone="danger">{problem}</StatusLine>}
+      {problem !== null && <ErrorBlock title={problem} />}
       <div className={styles.actions}>
         {testing ? (
           <Button variant="secondary" onClick={stopTest}>
