@@ -61,14 +61,16 @@ public sealed record SmartSearchChipModel(string Kind, string Phrase, string? Id
 /// <summary>
 /// The ranked answer, best first. <paramref name="TextNotRead"/> is null when the sentence was read or none was asked; otherwise the items are
 /// the other conditions' alone, newest first. <paramref name="Chips"/> are the words lifted out of the sentence (add-only, Task 10).
-/// <paramref name="Similar"/> is the object searched by, when one was asked (add-only).
+/// <paramref name="Similar"/> is the object searched by, when one was asked (add-only). <paramref name="Reindexing"/>: older hours are being
+/// read again with the model in use (a set switch's reindex), so some may be missing; for every user, with no admin route (add-only).
 /// </summary>
 public sealed record SmartSearchAnswerModel(
     IReadOnlyList<SmartSearchItemModel> Items,
     IReadOnlyList<SmartSearchNotSearchedModel> NotSearched,
     string? TextNotRead,
     IReadOnlyList<SmartSearchChipModel> Chips,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] SmartSearchSimilarModel? Similar = null);
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] SmartSearchSimilarModel? Similar = null,
+    bool Reindexing = false);
 
 /// <summary>An object's attribute value: its probability, its word (null below the camera's least confidence, so it passes nothing) and its model.</summary>
 public sealed record SmartSearchAttributeModel(string Attribute, string Value, double Confidence, string? Word, string Model, string ModelVersion);
@@ -529,7 +531,8 @@ public static partial class SmartSearchApi
             notSearched,
             notRead,
             [.. split.Chips.Select(chip => new SmartSearchChipModel(chip.Kind, chip.Phrase, chip.Id, chip.From, chip.To))],
-            similar));
+            similar,
+            services.GetService<Tier2.ReindexJobs>()?.Going(module.Id) == true));
     }
 
     private static DateTimeOffset Max(DateTimeOffset a, DateTimeOffset b) => a > b ? a : b;

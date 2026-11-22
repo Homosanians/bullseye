@@ -120,6 +120,31 @@ public static class ModelUsage
             .ToHashSet(StringComparer.Ordinal);
     }
 
+    /// <summary>
+    /// The set a module with a model choice uses now, as its vectors name it: the set's name (its models' <c>embedModel</c> for Smart search)
+    /// and its models' version. Null for a module with no choice, or none complete.
+    /// </summary>
+    public static (string Model, string Version)? ChosenSet(IReadOnlyDictionary<string, ModelRole> roles, IReadOnlyList<LibraryEntry> entries, ModuleManifest module)
+    {
+        ArgumentNullException.ThrowIfNull(roles);
+        ArgumentNullException.ThrowIfNull(entries);
+        ArgumentNullException.ThrowIfNull(module);
+        if (module.ModelChoice is null)
+        {
+            return null;
+        }
+
+        foreach (LibraryEntry entry in entries.Where(entry => module.Models.Contains(entry.Model.Task, StringComparer.Ordinal)))
+        {
+            if (roles.TryGetValue(entry.Model.Name, out ModelRole? role) && role is { Usage: InUse, Set: { } set })
+            {
+                return (set.Value, entry.Model.Version);
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>Whether every task of the module has a model it uses now: what makes it ready (an optional model alone never does).</summary>
     public static bool Ready(IReadOnlyDictionary<string, ModelRole> roles, IReadOnlyList<LibraryEntry> entries, ModuleManifest module)
     {

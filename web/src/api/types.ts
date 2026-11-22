@@ -881,6 +881,13 @@ export interface PtzCapabilities {
   positionUnknown?: boolean;
   /** Autotrack on this camera is experimental (steps, no position, no working home): off unless the camera itself switches it on. Older boxes leave it out. */
   autotrackExperimental?: boolean;
+  /**
+   * The camera reports PTZ but its PTZ controls are switched off (`ptz.enabled`): it counts as fixed, so `hasPtz` is false and nothing
+   * is offered. Older boxes leave it out.
+   */
+  switchedOff?: boolean;
+  /** The camera has a privacy mask, so it does not turn: no move, zoom or click to move is offered, and Live says why. Older boxes leave it out. */
+  masked?: boolean;
 }
 
 /** One speed of a camera's axis: the velocity sent (0..1) and the picture's speed it makes, in shares of the widest picture a second. */
@@ -2933,6 +2940,8 @@ export interface ApiRoutes {
   'POST reindex/{id}/cancel': Route<undefined, ReindexJob>;
   /** Admin. Per module, the hours holding reads of an older model version (the Intelligence page). */
   'GET reindex/stale': Route<undefined, ReindexStaleResponse>;
+  /** Admin. A run per camera over that camera's stale hours of the module (a set switch's reindex); none when nothing is stale. */
+  'POST reindex/stale': Route<{ module: string }, ReindexJobsResponse>;
   /**
    * Phase 1h. `FaceSightingsQuery`; only the cameras whose recordings the caller may see. Reads
    * answer while face recognition is off; every write answers 409 `PROBLEM_MODULE_OFF` then.
@@ -3950,6 +3959,7 @@ export const PHASE_1F_ROUTES = [
   'GET reindex',
   'POST reindex/{id}/cancel',
   'GET reindex/stale',
+  'POST reindex/stale',
 ] as const satisfies readonly RouteKey[];
 
 /** The routes Phase 1h adds: face recognition (the face pictures are media routes, below). */
@@ -5585,6 +5595,8 @@ export interface SmartSearchAnswer {
   chips?: SmartSearchChip[];
   /** The object searched by, when `similarTo` was asked (add-only). */
   similar?: SmartSearchSimilar;
+  /** Older hours are being read again with the model in use, so some may be missing; for every user (add-only). */
+  reindexing?: boolean;
 }
 
 export interface SmartSearchAttribute {

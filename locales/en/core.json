@@ -260,7 +260,14 @@
     "chooseTitle": "Use {model} for {module}?",
     "chooseTitleAlone": "Use {model}?",
     "chooseConfirm": "Use this model",
-    "chooseBody": "The models of one set switch together. What the module stored with the model in use now is not found by the new one until you re-index those hours from Intelligence.",
+    "switchAndReindex": "Switch and reindex",
+    "reindexing": "{words}: {percent}%",
+    "reindexingWords": "Older footage is found by this module only after reindexing",
+    "reindexNotStarted": "Reindex not started: {count, plural, one {# hour} other {# hours}} of older footage are not read with the model in use.",
+    "retry": "Retry",
+    "reindexStarted": "Reindex started",
+    "reindexDone": "Reindex done",
+    "chooseBody": "The models of one set switch together. What the module stored with the model in use now is found by the new one once it is re-indexed. The re-index of the older footage starts when you switch and runs in the background, after the cameras' own work.",
     "add": "Add a custom model",
     "name": "Name",
     "nameHint": "Letters, digits, dots, dashes or underscores",
@@ -1044,6 +1051,15 @@
     "seen": "{by, select, picture {Seen in its picture} other {Seen by its position}} on {date}.",
     "tryAgain": "Try steps again",
     "notChecked": "not checked"
+  },
+  "ptzSwitch": {
+    "label": "PTZ controls",
+    "info": "Off makes this camera count as fixed: Live shows no PTZ controls, presets or Pick a target, autotrack, follow rules and the move home don't run, and its zones never pause as away. For a fixed camera that says it has PTZ. The camera is still asked what it can do.",
+    "off": "PTZ is off for this camera",
+    "row": "PTZ",
+    "reportsOff": "Reports PTZ (switched off)",
+    "masked": "No PTZ with a privacy mask",
+    "maskedHint": "This camera has a privacy mask, so it does not turn. Remove the mask on its Zones tab to use PTZ."
   },
   "liveFollow": {
     "positionUnknown": "Position unknown, zones paused",

@@ -62,6 +62,7 @@ public class SettingsCodecTests
         [SettingPaths.DimWhenCatchingUp] = "false",
         [SettingPaths.ThumbnailsFollowPlayback] = "false",
         [SettingPaths.LiveFit] = "\"cover\"",
+        [SettingPaths.PtzEnabled] = "false",
         [SettingPaths.PtzReturnHomeAfter] = "90",
         [SettingPaths.PtzSwapAxes] = "true",
         [SettingPaths.PtzInvertPan] = "true",

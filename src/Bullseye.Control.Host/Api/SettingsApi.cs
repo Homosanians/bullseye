@@ -185,6 +185,11 @@ public static class SettingsApi
             return Problems.Invalid(unmeasured);
         }
 
+        if (cameraId is not null && PtzOnBesideMask(values, request.Inherit, cameraId, settings, context.RequestServices.GetService<Stills.PrivacyMasks>()) is { } masked)
+        {
+            return Problems.Invalid(masked);
+        }
+
         // Everything switched on: checked against the camera's filter rule and written under the follow choice's gate, so a rule made meanwhile cannot stand
         // beside it.
         bool gated = cameraId is not null && values.ContainsKey(SettingPaths.AutotrackFollowEverything);
@@ -204,6 +209,23 @@ public static class SettingsApi
                 Autotrack.AutotrackApi.FollowChoice.Release();
             }
         }
+    }
+
+    /// <summary>
+    /// PTZ controls switched on again (<c>ptz.enabled</c> on, or reset to its default, on) on a camera that has a privacy mask, as the field's error: a camera
+    /// with a privacy mask does not turn, so its controls would fail at every press. The mask goes first, on the camera's Zones tab.
+    /// </summary>
+    internal static FieldError? PtzOnBesideMask(Dictionary<string, JsonElement> values, IReadOnlyList<string>? inherit, string cameraId, SettingsStore settings, Stills.PrivacyMasks? masks)
+    {
+        bool on = values.TryGetValue(SettingPaths.PtzEnabled, out JsonElement value)
+            ? value.ValueKind == JsonValueKind.True
+            : inherit?.Contains(SettingPaths.PtzEnabled) == true;
+        if (!on || masks is null || masks.Revision(cameraId).Length == 0 || settings.Resolve(cameraId).Settings.PtzEnabled)
+        {
+            return null;
+        }
+
+        return new FieldError(SettingPaths.PtzEnabled, "This camera has a privacy mask, and a camera with one does not turn. Remove the mask on its Zones tab first, then switch PTZ controls on.");
     }
 
     private static async Task<IResult> SaveAsync(

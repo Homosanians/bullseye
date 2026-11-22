@@ -99,6 +99,7 @@ public static class SettingsResolver
             DimWhenCatchingUp = pass.Value(SettingCatalog.DimWhenCatchingUp, layer => layer.DimWhenCatchingUp, defaults.DimWhenCatchingUp),
             ThumbnailsFollowPlayback = pass.Value(SettingCatalog.ThumbnailsFollowPlayback, layer => layer.ThumbnailsFollowPlayback, defaults.ThumbnailsFollowPlayback),
             LiveFit = pass.Value(SettingCatalog.LiveFit, layer => layer.LiveFit, defaults.LiveFit),
+            PtzEnabled = pass.Value(SettingCatalog.PtzEnabled, layer => layer.PtzEnabled, defaults.PtzEnabled),
             PtzReturnHomeAfter = pass.Value(SettingCatalog.PtzReturnHomeAfter, layer => layer.PtzReturnHomeAfter, defaults.PtzReturnHomeAfter),
             PtzSwapAxes = pass.Value(SettingCatalog.PtzSwapAxes, layer => layer.PtzSwapAxes, defaults.PtzSwapAxes),
             PtzInvertPan = pass.Value(SettingCatalog.PtzInvertPan, layer => layer.PtzInvertPan, defaults.PtzInvertPan),
