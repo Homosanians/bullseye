@@ -106,6 +106,9 @@ public sealed class Tier2Dispatcher : BackgroundService
     /// <summary>A camera's analysis as a second look runs it: what the control host would configure now. Without it, the AI host refuses the job.</summary>
     public Func<string, Wire.CameraAnalysis?>? RecheckCamera { get; init; }
 
+    /// <summary>Whether a second look's span was skipped while its PTZ camera was away (by the job's id): the AI host then runs it with the zones paused.</summary>
+    public Func<string, bool>? RecheckAway { get; init; }
+
     /// <summary>
     /// Whether a camera asks for second looks now: the option and its detector on. While it does not, its jobs are not sent and what they found is not kept; they
     /// wait for <see cref="RecheckSweep"/> to remove them, so turning it straight back on loses nothing. Without it, every camera asks.
@@ -509,6 +512,7 @@ public sealed class Tier2Dispatcher : BackgroundService
             // The core's own: it brings the camera's analysis, so the AI host needs none applied. The window is on the sub stream's timeline; the main stream, read
             // when the sub stream is gone, shows each moment the camera's offset later, and while that is unmeasured the window is widened instead.
             wire.RecheckCamera = RecheckCamera?.Invoke(job.CameraId);
+            wire.RecheckAway = RecheckAway?.Invoke(job.Id) == true;
             if (_offsets is not null && stream != Tier2ReadWindows.Sub)
             {
                 Tier2Window window = _offsets.Window(job.CameraId, job.From, job.To);

@@ -91,8 +91,12 @@ public sealed class RecheckRunner
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
-    /// <summary>The camera's analysis as a second look runs it: at once awake, at the bounded rate, with no weak tracks, no lookback and no motion measured.</summary>
-    public static CameraAnalysis Sampled(CameraAnalysis camera)
+    /// <summary>
+    /// The camera's analysis as a second look runs it: at once awake, at the bounded rate, with no weak tracks, no lookback and no motion measured. Its PTZ
+    /// is off, so its zones apply, unless the frames were skipped while the camera was away (<paramref name="away"/>): it is then a PTZ camera away from
+    /// home, its zones paused, as it was live.
+    /// </summary>
+    public static CameraAnalysis Sampled(CameraAnalysis camera, bool away = false)
     {
         ArgumentNullException.ThrowIfNull(camera);
         CameraAnalysis sampled = camera.Clone();
@@ -102,7 +106,7 @@ public sealed class RecheckRunner
         sampled.WakeCameraEvents = false;
         sampled.WakeSound = false;
         sampled.MeasureMotion = false;
-        sampled.Ptz = false;
+        sampled.Ptz = away && camera.Ptz;
         sampled.WeakFloor = 0;
         sampled.MotionLookbackSeconds = 0;
         sampled.RateFps = Math.Min(camera.RateFps <= 0 ? MaxFps : camera.RateFps, MaxFps);
@@ -125,7 +129,8 @@ public sealed class RecheckRunner
             return Ended(Tier2States.Refused, Tier2Reasons.Unavailable);
         }
 
-        CameraAnalysis sampled = Sampled(camera);
+        bool away = job.RecheckAway && camera.Ptz;
+        CameraAnalysis sampled = Sampled(camera, away);
         if (AnalysisRuntime.Parse(sampled, out string? problem) is not { } settings)
         {
             AiLog.Tier2JobFailed(_logger, job.JobId, job.Module, Tier2Reasons.Invalid, problem ?? string.Empty);
@@ -157,7 +162,10 @@ public sealed class RecheckRunner
         using var replay = new ReplayJob(
             request, settings, _reader, _decoders(hwDecode), _worker, width, sub ? RecordedRole.Sub : RecordedRole.Main, _time, _logger,
             sink: sink, priority: DetectionPriority.Recheck, onDecodingThread: () => BackgroundPriority.LowerCurrentThread(), computing: _computing,
-            turn: pace is null ? null : pace.TurnAsync);
+            turn: pace is null ? null : pace.TurnAsync)
+        {
+            Away = away,
+        };
         ReplayEnd? end = null;
         _worker.RecheckStarted();
         bool stopped = false, timedOut = false, starved = false;

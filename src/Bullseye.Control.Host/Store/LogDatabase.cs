@@ -551,6 +551,11 @@ public sealed class LogDatabase : IDisposable
         CREATE INDEX tier2_jobs_by_reindex ON tier2_jobs (reindex_id) WHERE reindex_id IS NOT NULL;
         CREATE INDEX tier2_jobs_by_module ON tier2_jobs (module);
         """,
+
+        // A span skipped while a PTZ camera was away: looked at again as away frames, its zones paused, never joined to a span at home.
+        """
+        ALTER TABLE skipped_spans ADD COLUMN away INTEGER NOT NULL DEFAULT 0 CHECK (away IN (0, 1));
+        """,
     ];
 
     public static int SchemaVersion => Migrations.Count;
