@@ -46,7 +46,7 @@ public sealed record PtzUndoMove(PtzUndoKind Kind, double Pan, double Tilt, doub
 /// </summary>
 public sealed class PtzMoveLedger
 {
-    /// <summary>The largest amount one relative step carries on an axis: a sum beyond it goes as several equal steps (the generic space's range).</summary>
+    /// <summary>The largest amount one relative step in the generic space carries on an axis when the camera names no range: its standard range.</summary>
     public const double MostPerStep = 1.0;
 
     private readonly Lock _gate = new();
@@ -154,9 +154,10 @@ public sealed class PtzMoveLedger
     /// <summary>
     /// The way back from <paramref name="at"/>: the inverse of every move, last first. Relative moves next to each other in one space are summed into one
     /// (in the field-of-view space only while the zoom does not change, since its amounts depend on it); continuous moves next to each other are summed by
-    /// speed × time into one, run at the fastest speed among them. Null when the ledger is broken; empty when the camera is home.
+    /// speed × time into one, run at the fastest speed among them. A summed step wider than the camera's relative range on an axis (<paramref name="spaces"/>)
+    /// goes as several equal ones. Null when the ledger is broken; empty when the camera is home.
     /// </summary>
-    public IReadOnlyList<PtzUndoMove>? Undo(DateTimeOffset at)
+    public IReadOnlyList<PtzUndoMove>? Undo(DateTimeOffset at, PtzRelativeSpaces? spaces = null)
     {
         List<Entry> entries;
         lock (_gate)
@@ -184,7 +185,7 @@ public sealed class PtzMoveLedger
                 first--;
             }
 
-            moves.AddRange(last.Kind == PtzUndoKind.Relative ? RelativeBack(entries, first, i) : ContinuousBack(entries, first, i));
+            moves.AddRange(last.Kind == PtzUndoKind.Relative ? RelativeBack(entries, first, i, spaces) : ContinuousBack(entries, first, i));
             i = first - 1;
         }
 
@@ -195,7 +196,7 @@ public sealed class PtzMoveLedger
         earlier.Kind == later.Kind
         && (later.Kind == PtzUndoKind.Continuous || (earlier.Fov == later.Fov && (!later.Fov || (earlier.Zoom is null or 0 && later.Zoom is null or 0))));
 
-    private static List<PtzUndoMove> RelativeBack(List<Entry> entries, int from, int to)
+    private static List<PtzUndoMove> RelativeBack(List<Entry> entries, int from, int to, PtzRelativeSpaces? spaces)
     {
         double pan = 0, tilt = 0, zoom = 0;
         bool zooms = false;
@@ -210,20 +211,27 @@ public sealed class PtzMoveLedger
             }
         }
 
+        bool fov = entries[to].Fov;
         var moves = new List<PtzUndoMove>();
-        double most = Math.Max(Math.Max(Math.Abs(pan), Math.Abs(tilt)), Math.Abs(zoom));
-        if (most < 1e-9)
+        if (Math.Max(Math.Max(Math.Abs(pan), Math.Abs(tilt)), Math.Abs(zoom)) < 1e-9)
         {
             return moves;
         }
 
-        int parts = Math.Max(1, (int)Math.Ceiling((most / MostPerStep) - 1e-9));
+        int parts = Math.Max(1, Math.Max(Parts(pan, fov ? spaces?.FovPan : spaces?.Pan, fov), Math.Max(Parts(tilt, fov ? spaces?.FovTilt : spaces?.Tilt, fov), Parts(zoom, fov ? spaces?.FovZoom : spaces?.Zoom, fov))));
         for (int part = 0; part < parts; part++)
         {
-            moves.Add(new PtzUndoMove(PtzUndoKind.Relative, -pan / parts, -tilt / parts, zooms ? -zoom / parts : null, entries[to].Fov, TimeSpan.Zero));
+            moves.Add(new PtzUndoMove(PtzUndoKind.Relative, -pan / parts, -tilt / parts, zooms ? -zoom / parts : null, fov, TimeSpan.Zero));
         }
 
         return moves;
+    }
+
+    /// <summary>How many equal steps an axis's amount needs within its range: the generic space's standard range where the camera names none, any amount in the field-of-view space then.</summary>
+    private static int Parts(double amount, PtzSpan? span, bool fov)
+    {
+        double reach = span is { } range ? Math.Min(Math.Abs(range.Min), Math.Abs(range.Max)) : fov ? double.PositiveInfinity : MostPerStep;
+        return reach <= 0 || double.IsInfinity(reach) ? 1 : Math.Max(1, (int)Math.Ceiling((Math.Abs(amount) / reach) - 1e-9));
     }
 
     private static List<PtzUndoMove> ContinuousBack(List<Entry> entries, int from, int to)

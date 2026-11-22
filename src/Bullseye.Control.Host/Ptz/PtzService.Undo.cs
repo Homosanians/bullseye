@@ -48,7 +48,7 @@ public sealed partial class PtzService
             await CallAsync(cameraId, PtzOperation.Stop, call => ptz.StopAsync(true, true, call), cancellationToken).ConfigureAwait(false);
         }
 
-        IReadOnlyList<PtzUndoMove>? back = ledger.Undo(time.GetUtcNow());
+        IReadOnlyList<PtzUndoMove>? back = ledger.Undo(time.GetUtcNow(), Spaces(ptz.Node));
         if (back is null)
         {
             throw PtzProblemException.Unsupported(
