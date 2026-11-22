@@ -50,6 +50,9 @@ public sealed class SmartSearchReindexTests : IDisposable
     private readonly AppearanceIngest _appearance;
     private readonly SceneScheduler _scheduler;
     private readonly ReindexJobs _reindex;
+
+    /// <summary>The set the module's model choice uses now, by its vectors' model and version; null for none.</summary>
+    private (string Model, string Version)? _chosen;
     private readonly Tier2Dispatcher _dispatcher;
 
     public SmartSearchReindexTests()
@@ -84,6 +87,7 @@ public sealed class SmartSearchReindexTests : IDisposable
             KindOf = module => module == results.ModuleId ? results.ReadKind : null,
             Walk = _scheduler.Walk,
             SceneVersions = _ => _scenes.Versions(),
+            Chosen = _ => _chosen,
         };
         _dispatcher = new Tier2Dispatcher(_jobs, _runner, grants, _settings, _logs.Time, NullLogger<Tier2Dispatcher>.Instance, _media)
         {
@@ -330,6 +334,35 @@ public sealed class SmartSearchReindexTests : IDisposable
 
         Assert.Equal((Model, "2", 1), (stale.Model, stale.ModelVersion, stale.Hours));
         Assert.Equal((Camera, 1, 0), (stale.Cameras[0].Camera, stale.Cameras[0].Hours, stale.Cameras[0].Objects));
+    }
+
+    [Fact]
+    public void Right_after_a_switch_every_hour_read_by_the_set_left_is_stale()
+    {
+        Person(Hour.AddMinutes(10), version: "1");
+        Person(Hour.AddMinutes(70), version: "1");
+        OldScene(Hour.AddMinutes(130), 1);
+        Assert.Equal(0, Assert.Single(_reindex.Stale(), model => model.Module == _module).Hours);
+
+        // The admin switches to another set: nothing was read with it yet, so every hour holds reads of the old one.
+        _chosen = ("mobileclip2-s0", "7");
+        ReindexStaleModel stale = Assert.Single(_reindex.Stale(), model => model.Module == _module);
+
+        Assert.Equal(("mobileclip2-s0", "7", 3), (stale.Model, stale.ModelVersion, stale.Hours));
+        Assert.Equal((Camera, 3, 2), (stale.Cameras[0].Camera, stale.Cameras[0].Hours, stale.Cameras[0].Objects));
+    }
+
+    [Fact]
+    public void The_stale_count_compares_with_the_chosen_set_not_the_newest_read()
+    {
+        Person(Hour.AddMinutes(10), version: "1");
+        Person(Hour.AddMinutes(70), version: "2");
+
+        // Switched back to version 1: the hour read with version 2 is the stale one.
+        _chosen = (Model, "1");
+        ReindexStaleModel stale = Assert.Single(_reindex.Stale(), model => model.Module == _module);
+
+        Assert.Equal((Model, "1", 1), (stale.Model, stale.ModelVersion, stale.Hours));
     }
 
     private Tier2QueuedJob[] Ready()

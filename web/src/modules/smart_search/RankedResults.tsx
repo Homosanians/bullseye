@@ -7,6 +7,11 @@ import type { ApiClient } from '../../api/client';
 import type { SmartSearchAnswer, SmartSearchChip, SmartSearchRequest } from '../../api/types';
 import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
+import {
+  activeReindex,
+  reindexPercent,
+  useReindexRuns,
+} from '../../screens/settings/reindexProgress';
 import { Chip } from '../../components/Chip';
 import { Collapsible } from '../../components/Collapsible';
 import { Icon } from '../../components/Icon';
@@ -22,6 +27,7 @@ import { ReasonLine } from './ReasonLine';
 import { durationWords } from '../../screens/search/searchWords';
 import { SceneCard, useSceneWhat } from './SceneCard';
 import { SimilarChip } from './SimilarChip';
+import manifest from './manifest.json';
 import { hitOfItem, isRanked } from './reasonWords';
 import styles from './smart_search.module.css';
 
@@ -77,6 +83,8 @@ export function RankedResults({
 }: RankedResultsProps) {
   const { t } = useTranslation('smart_search');
   const api = useApi();
+  // A switch of the set reindexes the kept footage: until it is done, older hours are not found by a sentence.
+  const reindexing = activeReindex(useReindexRuns().runs, manifest.id);
   const similarTo = search.similar ?? '';
   const request = useMemo<SmartSearchRequest>(
     () => ({
@@ -256,6 +264,13 @@ export function RankedResults({
       {answer.textNotRead !== null && (
         <div role="status">
           <Callout tone="warning">{t('search.notRead', { why: answer.textNotRead })}</Callout>
+        </div>
+      )}
+      {reindexing !== null && (
+        <div role="status">
+          <Callout tone="info">
+            {t('search.reindexing', { percent: reindexPercent(reindexing) })}
+          </Callout>
         </div>
       )}
       <p className={searchStyles.count}>

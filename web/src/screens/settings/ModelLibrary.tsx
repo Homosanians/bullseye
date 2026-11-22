@@ -51,9 +51,16 @@ import { DETECTION } from '../../modules/detection/detection';
 import { moduleTaskKey, moduleTaskWords } from '../../modules/modelTasks';
 import { useModuleWords } from '../../modules/moduleWords';
 import { MODEL_PATH } from './DetectionSettings';
+import { reindexModules } from './Reindex';
+import { activeReindex, reindexPercent, useReindexRuns } from './reindexProgress';
 import { caption, choiceText, current } from './fields';
 import type { SettingsScope } from './useSettingsScope';
 import styles from './modelLibrary.module.css';
+
+/** The event log's days: tracks older than these are gone, so a switch reindexes no further back. */
+const LOG_DAYS_PATH = 'logs.event_days';
+const DEFAULT_LOG_DAYS = 30;
+const DAY_MS = 86_400_000;
 
 /** How often the library is read while a download runs (or a chosen model waits to load), and otherwise. */
 export const MODEL_LIBRARY_FAST_MS = 1000;
@@ -1346,16 +1353,27 @@ export function ModelLibrarySection({
   detector?: boolean;
 }) {
   const { t } = useTranslation('core');
+  const api = useApi();
   const { library, failure, refresh } = useModelLibrary();
   const switchFailures = useSaveFailures();
+  const reindex = useReindexRuns();
+  // The reindex a switch queues after its save, while the box answers: the dialog stays, its button busy.
+  const [reindexing, setReindexing] = useState(false);
   // The setting being saved after its confirmation: the dialog stays open, its button busy, until the box answers.
   const [switching, setSwitching] = useState<string | null>(null);
   const [seenPending, setSeenPending] = useState(false);
-  const [answer, setAnswer] = useState<{ saved: boolean; reason: string; path: string } | null>(
-    null,
-  );
+  const [answer, setAnswer] = useState<{
+    saved: boolean;
+    reason: string;
+    path: string;
+    /** The module whose kept footage is reindexed once the switch is saved; null for none. */
+    reindex: string | null;
+  } | null>(null);
   const modules = useModules();
   const on = modulesOn(modules);
+  // A module's set switch reindexes its kept footage: where the module's footage can be analysed again.
+  const reindexes = (module: string | null) =>
+    module !== null && reindexModules(modules).some((one) => one.id === module);
   const [asking, setAsking] = useState<Choosing | null>(null);
   const [adding, setAdding] = useState<ModelCard | 'new' | null>(null);
   // Confirmed: the choice is written as soon as its edit is in the layer.
@@ -1372,27 +1390,55 @@ export function ModelLibrarySection({
     setSeenPending(false);
     setSwitching(null);
     const saved = scope.draft[switching] === undefined;
-    if (saved) setAsking(null);
+    const then = asking !== null && reindexes(asking.module) ? asking.module : null;
+    if (saved && then === null) setAsking(null);
+    // The dialog stays busy from the save to the reindex's answer.
+    if (saved && then !== null) setReindexing(true);
     const notice = scope.notice?.kind === 'failure' ? scope.notice.text : null;
     setAnswer({
       saved,
       path: switching,
       reason: scope.errors[switching] ?? notice ?? t('modelLibrary.reasonNotRun'),
+      reindex: then,
     });
   }
   useEffect(() => {
     if (answer === null) return;
+    const label =
+      answer.path === MODEL_PATH
+        ? t('modelLibrary.switchConfirm')
+        : answer.reindex !== null
+          ? t('modelLibrary.switchAndReindex')
+          : t('modelLibrary.chooseConfirm');
     if (answer.saved) {
       switchFailures.succeed('switch');
       refresh();
+      if (answer.reindex !== null) {
+        // Then all its kept footage, over every camera, through the re-index's own queue and pace.
+        const days = Number(current(scope, LOG_DAYS_PATH) ?? DEFAULT_LOG_DAYS);
+        const to = Date.now();
+        const from = to - (Number.isFinite(days) && days > 0 ? days : DEFAULT_LOG_DAYS) * DAY_MS;
+        api
+          .startReindex({
+            module: answer.reindex,
+            from: new Date(from).toISOString(),
+            to: new Date(to).toISOString(),
+            allCameras: true,
+          })
+          .then(
+            () => {
+              setReindexing(false);
+              setAsking(null);
+              reindex.refresh();
+            },
+            (error: unknown) => {
+              setReindexing(false);
+              switchFailures.fail('switch', label, modelReason(t, error));
+            },
+          );
+      }
     } else {
-      switchFailures.fail(
-        'switch',
-        answer.path === MODEL_PATH
-          ? t('modelLibrary.switchConfirm')
-          : t('modelLibrary.chooseConfirm'),
-        answer.reason,
-      );
+      switchFailures.fail('switch', label, answer.reason);
       scope.discard([answer.path]);
     }
     // Once per answer.
@@ -1570,12 +1616,27 @@ export function ModelLibrarySection({
               )}
             </div>
           )}
-          {byModule.map(({ module, models: own }) => (
-            <div key={module.id} className={styles.group}>
-              <SettingSubheading>{module.name}</SettingSubheading>
-              {list(module.name, own)}
-            </div>
-          ))}
+          {byModule.map(({ module, models: listed }) => {
+            const run = activeReindex(reindex.runs, module.id);
+            return (
+              <div key={module.id} className={styles.group}>
+                <SettingSubheading>{module.name}</SettingSubheading>
+                {run !== null && (
+                  // Until its kept footage is read again with the set in use: what is not found yet, and how far it has gone.
+                  <div role="status">
+                    <Callout tone="info">
+                      {t('modelLibrary.reindexing', {
+                        words:
+                          own(module.id, 'models.reindexing') ?? t('modelLibrary.reindexingWords'),
+                        percent: reindexPercent(run),
+                      })}
+                    </Callout>
+                  </div>
+                )}
+                {list(module.name, listed)}
+              </div>
+            );
+          })}
         </div>
       </RowActions>
       {actions.announcer}
@@ -1592,12 +1653,14 @@ export function ModelLibrarySection({
           confirmLabel={
             target.path === MODEL_PATH
               ? t('modelLibrary.switchConfirm')
-              : t('modelLibrary.chooseConfirm')
+              : reindexes(target.module)
+                ? t('modelLibrary.switchAndReindex')
+                : t('modelLibrary.chooseConfirm')
           }
-          busy={switching !== null}
+          busy={switching !== null || reindexing}
           saveFailure={switchFailures.of('switch')}
           onCancel={() => {
-            if (switching !== null) return;
+            if (switching !== null || reindexing) return;
             if (asking === null) scope.discard([MODEL_PATH]);
             setAsking(null);
           }}

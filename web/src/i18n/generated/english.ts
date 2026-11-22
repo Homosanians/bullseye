@@ -280,8 +280,11 @@ export const english = {
       chooseTitle: 'Use {model} for {module}?',
       chooseTitleAlone: 'Use {model}?',
       chooseConfirm: 'Use this model',
+      switchAndReindex: 'Switch and reindex',
+      reindexing: '{words}: {percent}%',
+      reindexingWords: 'Older footage is found by this module only after reindexing',
       chooseBody:
-        'The models of one set switch together. What the module stored with the model in use now is not found by the new one until you re-index those hours from Intelligence.',
+        "The models of one set switch together. What the module stored with the model in use now is found by the new one once it is re-indexed. The re-index of all kept footage starts when you switch and runs in the background, after the cameras' own work.",
       add: 'Add a custom model',
       name: 'Name',
       nameHint: 'Letters, digits, dots, dashes or underscores',
@@ -1304,8 +1307,9 @@ export const english = {
     models: {
       imageEmbed: 'Describes people, vehicles and whole pictures for Smart search',
       textEmbed: 'Reads the sentences Smart search is asked',
+      reindexing: 'Older footage is searchable by sentence only after reindexing',
       chooseBody:
-        "The image and text models switch together: a picture described by one model cannot be found with the other's words. Older hours are not found by a sentence until you re-index them from Intelligence with the new model; nothing re-indexes by itself.",
+        "The image and text models switch together: a picture described by one model cannot be found with the other's words. Older hours are found by a sentence once they are re-indexed with the new model. The re-index of all kept footage starts when you switch and runs in the background, after the cameras' own work.",
     },
     conditions: {
       appearance: 'Appearance',
@@ -1414,6 +1418,7 @@ export const english = {
       newestFirst: 'Newest first',
       notRead:
         '{why, select, worker_away {Your description could not be read: the AI worker that reads it is away. These results match your other filters only.} other {Your description could not be read. Try other words. These results match your other filters only.}}',
+      reindexing: 'Older footage is searchable by sentence only after reindexing: {percent}%',
       count: '{count, plural, one {# result} other {# results}}',
       none: 'Nothing matches',
       noneHint: 'Try other words, a longer time range or fewer filters.',

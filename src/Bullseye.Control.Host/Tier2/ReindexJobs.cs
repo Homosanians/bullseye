@@ -134,6 +134,14 @@ public sealed class ReindexJobs
     /// </summary>
     public Func<string, IReadOnlyList<SceneVersionHour>>? SceneVersions { get; init; }
 
+    /// <summary>
+    /// The model and version a module uses now, by module id: for a module with a model choice, the set its setting chooses, by its vectors'
+    /// model name (the set's name) and version (<see cref="Library.ModelUsage.ChosenSet"/>). <see cref="Stale"/> counts the hours holding
+    /// anything else, so right after a switch every hour read by the set left counts. Null for a module with no choice in use: its newest
+    /// read stands in. Without it, the newest read.
+    /// </summary>
+    public Func<string, (string Model, string Version)?>? Chosen { get; init; }
+
     /// <summary>The name of whoever asked for a run, as it is shown: the user's name, their id when it is gone, or the system.</summary>
     public string RequesterName(ReindexRun run)
     {
@@ -301,9 +309,9 @@ public sealed class ReindexJobs
     }
 
     /// <summary>
-    /// Per module with tier-2 work, the hours holding reads of a model other than its newest, and the hours holding scenes whose vector
-    /// is of another model than its newest scene's (D15, 1g D18: a model change does not re-index by itself; the Intelligence page shows
-    /// this count). The model named is its reads' newest, its scenes' when it has no reads.
+    /// Per module with tier-2 work, the hours holding reads of a model other than the one it uses now, and the hours holding scenes whose
+    /// vector is of another (D15, 1g D18: a model change does not re-index by itself; the Intelligence page shows this count). The model it
+    /// uses now is the set its model choice names (<see cref="Chosen"/>); without one, its reads' newest, its scenes' when it has no reads.
     /// </summary>
     public IReadOnlyList<ReindexStaleModel> Stale()
     {
@@ -311,9 +319,15 @@ public sealed class ReindexJobs
         foreach (ModuleManifest module in _modules)
         {
             string kind = KindOf?.Invoke(module.Id) ?? module.Tier2!.Kind;
-            (string? model, string? version) = Newest(module.Id, kind);
             IReadOnlyList<SceneVersionHour> sceneHours = module.Scenes is not null ? SceneVersions?.Invoke(module.Id) ?? [] : [];
+            (string? model, string? version) = Newest(module.Id, kind);
             (string? sceneModel, string? sceneVersion) = NewestScene(sceneHours);
+            if (Chosen?.Invoke(module.Id) is { } chosen)
+            {
+                (model, version) = chosen;
+                (sceneModel, sceneVersion) = chosen;
+            }
+
             if ((model ?? sceneModel) is null)
             {
                 models.Add(new ReindexStaleModel(module.Id, null, null, 0, []));

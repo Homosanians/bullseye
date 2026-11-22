@@ -154,7 +154,7 @@ test('a set with nothing installed installs both its models at one press', async
   expect(writes).toContain('POST intelligence/models/siglip2-b16-224-text/download ');
 });
 
-test('choosing the fallback writes the module setting once confirmed, and both its models switch together', async () => {
+test('Switch and reindex writes the module setting, then queues a reindex of all kept footage, and both its models switch together', async () => {
   const user = userEvent.setup();
   const { writes } = await renderWith(['analysis.smart_search'], SMART_SEARCH);
 
@@ -167,22 +167,32 @@ test('choosing the fallback writes the module setting once confirmed, and both i
   await waitFor(() => {
     expect(dialog).toHaveTextContent('The image and text models switch together');
   });
-  expect(dialog).toHaveTextContent('re-index them from Intelligence');
+  expect(dialog).toHaveTextContent('re-indexed');
   expect(writes.some((write) => write.includes('smart_search.model'))).toBe(false);
 
-  await user.click(within(dialog).getByRole('button', { name: 'Use this model' }));
-  await waitFor(() => {
-    expect(
-      writes.some(
-        (write) =>
-          write.startsWith('PATCH settings') &&
-          write.includes('"smart_search.model":"mobileclip2-s0"'),
-      ),
-    ).toBe(true);
-  });
+  await user.click(within(dialog).getByRole('button', { name: 'Switch and reindex' }));
   await waitFor(() => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
+  // The switch first, then one reindex of the module over every camera's kept footage.
+  const saved = writes.findIndex(
+    (write) =>
+      write.startsWith('PATCH settings') && write.includes('"smart_search.model":"mobileclip2-s0"'),
+  );
+  const reindex = writes.findIndex((write) => write.startsWith('POST reindex '));
+  expect(saved).toBeGreaterThanOrEqual(0);
+  expect(reindex).toBeGreaterThan(saved);
+  expect(JSON.parse(writes[reindex]?.slice('POST reindex '.length) ?? '{}')).toMatchObject({
+    module: 'smart_search',
+    allCameras: true,
+  });
+  // Until it is done, the group says so with its progress.
+  const library = await screen.findByRole('region', { name: 'Models' });
+  expect(
+    await within(library).findByText(
+      /^Older footage is searchable by sentence only after reindexing: \d+%$/,
+    ),
+  ).toBeInTheDocument();
   await waitFor(async () => {
     expect(await card('mobileclip2-s0-image')).toHaveTextContent('In use');
   });

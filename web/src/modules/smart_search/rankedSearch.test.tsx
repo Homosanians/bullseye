@@ -93,6 +93,28 @@ async function rankedResults(): Promise<HTMLElement[]> {
 
 const address = () => new URLSearchParams(window.location.hash.split('?')[1]);
 
+test('while older footage is reindexed, the results say so with its progress and still show', async () => {
+  const { api } = await box();
+  renderEvents(api, `?show=all&describe=${encodeURIComponent('red jacket')}`);
+  expect((await rankedResults()).length).toBeGreaterThan(0);
+  expect(screen.queryByText(/Older footage is searchable by sentence/)).toBeNull();
+  cleanup();
+
+  await api.startReindex({
+    module: 'smart_search',
+    from: new Date(NOW - 30 * 24 * HOUR).toISOString(),
+    to: new Date(NOW).toISOString(),
+    allCameras: true,
+  });
+  renderEvents(api, `?show=all&describe=${encodeURIComponent('red jacket')}`);
+  expect(
+    await screen.findByText(
+      /^Older footage is searchable by sentence only after reindexing: \d+%$/,
+    ),
+  ).toBeInTheDocument();
+  expect((await rankedResults()).length).toBeGreaterThan(0);
+});
+
 describe.each([
   ['375 px', 375],
   ['desktop', 1600],
