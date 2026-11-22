@@ -333,13 +333,37 @@ public sealed class CameraHealthPassTests : IDisposable
         _rig.For(TimeSpan.FromSeconds(40));
         Assert.Equal(SystemEventKinds.CameraOffline, Assert.Single(_rig.OpenHealth()).Kind);
 
-        // The sub stream comes back, the main one does not: low quality only, from this pass, and offline ends without being "back".
-        _rig.For(Step, receiving: [Sub]);
+        // The sub stream comes back, the main one does not: low quality only, from this pass, and offline clears.
+        DateTimeOffset back = _rig.For(Step, receiving: [Sub]);
+        Assert.Equal(SystemEventKinds.RecordingDegraded, Assert.Single(_rig.OpenHealth(), e => !e.Data.ContainsKey(HealthData.ClearedAt) || e.Data[HealthData.ClearedAt].Length == 0).Kind);
 
+        // Once offline has stayed away for its merge window, it ends where it cleared, without being "back".
+        _rig.For(TimeSpan.FromMinutes(5), receiving: [Sub]);
         Assert.Equal(SystemEventKinds.RecordingDegraded, Assert.Single(_rig.OpenHealth()).Kind);
         BoxEvent offline = Assert.Single(_rig.Logged(), e => e.Kind == SystemEventKinds.CameraOffline);
-        Assert.NotNull(offline.EndUtc);
+        Assert.Equal(back, offline.EndUtc);
         Assert.Equal(HealthData.Superseded, offline.Data[HealthData.EndedBecause]);
+    }
+
+    [Fact]
+    public void MainDeadAndTheSubStreamDroppingIsOneOfflineProblem()
+    {
+        _rig.Camera("gate", withSub: true);
+        _rig.Receive(Step, Main, Sub);
+        _rig.For(TimeSpan.FromSeconds(40));
+
+        // For 10 minutes the main stream sends nothing, and the sub stream comes for 30 s, then goes for longer than the down delay and
+        // the group window together.
+        for (TimeSpan spent = TimeSpan.Zero; spent < TimeSpan.FromMinutes(10); spent += TimeSpan.FromSeconds(130))
+        {
+            _rig.For(TimeSpan.FromSeconds(30), receiving: [Sub]);
+            _rig.For(TimeSpan.FromSeconds(100));
+        }
+
+        Assert.Single(_rig.Bus.Changes, change => change.Phase == EventPhase.Started && change.Event.Kind == SystemEventKinds.CameraOffline);
+        BoxEvent offline = Assert.Single(_rig.Logged(), e => e.Kind == SystemEventKinds.CameraOffline);
+        Assert.Null(offline.EndUtc);
+        Assert.True(int.Parse(offline.Data[HealthData.Count], CultureInfo.InvariantCulture) > 1);
     }
 
     [Fact]

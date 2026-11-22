@@ -17,6 +17,7 @@ namespace Bullseye.Control.Host.Health;
 /// <item>the AI load: once the sampler has had <see cref="AiLoadSettle"/> to see its window again;</item>
 /// <item>a camera's events: once the subscription has had <see cref="EventPathsSettle"/> to fail again;</item>
 /// <item>the AI host's refusals: once it answered a configuration push;</item>
+/// <item>a deleted camera: nothing of it is measured any more, and none of its alerts can show, so they are gone;</item>
 /// <item>everything else is read from the media core's status or the stores, which the media core's own settle covers.</item>
 /// </list>
 /// </summary>
@@ -33,11 +34,14 @@ public sealed class AlertSourcesKnown
     private readonly MailFailureAlerts? _mail;
     private readonly PtzRoundTrips? _ptz;
     private readonly Func<ApplyOutcome?> _analysis;
+    private readonly Func<string, bool> _cameraExists;
     private readonly DateTimeOffset _startedUtc;
     private readonly long _started;
 
-    public AlertSourcesKnown(TimeProvider time, CameraClockWatch? clocks = null, MailFailureAlerts? mail = null, PtzRoundTrips? ptz = null, Func<ApplyOutcome?>? analysis = null)
+    /// <param name="cameraExists">Whether a camera is still configured; a deleted camera's alerts are known to be gone.</param>
+    public AlertSourcesKnown(TimeProvider time, CameraClockWatch? clocks = null, MailFailureAlerts? mail = null, PtzRoundTrips? ptz = null, Func<ApplyOutcome?>? analysis = null, Func<string, bool>? cameraExists = null)
     {
+        _cameraExists = cameraExists ?? (_ => true);
         ArgumentNullException.ThrowIfNull(time);
         _time = time;
         _clocks = clocks;
@@ -49,7 +53,7 @@ public sealed class AlertSourcesKnown
     }
 
     /// <summary>True when an alert of <paramref name="kind"/> for <paramref name="cameraId"/> would show now if its problem still held.</summary>
-    public bool Known(string kind, string? cameraId) => kind switch
+    public bool Known(string kind, string? cameraId) => (cameraId is not null && !_cameraExists(cameraId)) || kind switch
     {
         AlertKinds.CameraClockDrift or AlertKinds.CameraClockRefused =>
             cameraId is not null && _clocks?.StatusOf(cameraId) is { } clock && (clock.MeasuredAt >= _startedUtc || clock.LastSetAt >= _startedUtc),

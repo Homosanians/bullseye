@@ -1245,7 +1245,8 @@ public static class ControlApp
             services.GetRequiredService<CameraClockWatch>(),
             services.GetRequiredService<MailFailureAlerts>(),
             services.GetRequiredService<PtzRoundTrips>(),
-            () => services.GetRequiredService<AnalysisConfigurationPusher>().Last));
+            () => services.GetRequiredService<AnalysisConfigurationPusher>().Last,
+            camera => services.GetRequiredService<CameraStore>().Find(camera) is not null));
         builder.Services.AddSingleton(services => new Bullseye.Control.Host.Health.HealthAlertEvents(
             services.GetRequiredService<HealthReport>(),
             services.GetRequiredService<MediaLink>(),

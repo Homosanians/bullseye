@@ -189,12 +189,26 @@ public sealed class CameraHealthPass
 
         CameraProblem? verdict = CameraHealth.Judge(streams);
         open = OpenOf(camera.Id);
-        (string Key, BoxEvent Event)? primary = open.Count == 0 ? null : open.MinBy(item => RankOf(item.Event));
 
-        // Any other problem of the camera (none, as a rule) clears and ends by the merge rule.
+        // The camera's problem is the widest that still holds. An offline that cleared because a stream came back (and handed over to a
+        // narrower problem) is still within its merge window: offline again, it is that same offline once more, never a new one.
+        (string Key, BoxEvent Event)? resumed = verdict?.Kind == SystemEventKinds.CameraOffline
+            ? open.Where(item => item.Event.Kind == SystemEventKinds.CameraOffline).Select(item => ((string Key, BoxEvent Event)?)item).FirstOrDefault()
+            : null;
+        var holding = open.Where(item => !IsCleared(item.Event)).ToList();
+        (string Key, BoxEvent Event)? primary = resumed ?? (holding.Count > 0 ? holding : open).Select(item => ((string Key, BoxEvent Event)?)item).MinBy(item => RankOf(item!.Value.Event));
+
+        // Any other problem of the camera clears and ends by the merge rule; one an offline coming back takes the place of ends at once.
         foreach ((string key, BoxEvent e) in open.Where(item => primary is not { } p || item.Event.Id != p.Event.Id))
         {
-            Clear(e, key, settings, now, stamp);
+            if (resumed is not null)
+            {
+                EndSuperseded(camera.Id, key, e, now);
+            }
+            else
+            {
+                Clear(e, key, settings, now, stamp);
+            }
         }
 
         if (primary is not { } current)
@@ -258,9 +272,12 @@ public sealed class CameraHealthPass
         _pending.Remove(camera.Id);
         if (current.Event.Kind == SystemEventKinds.CameraOffline && verdict is not null && CameraHealth.Rank(verdict.Kind, verdict.Severity) is 2 or 3)
         {
-            // Offline, and now a stream is back while the recording still lacks one: the camera's problem is that one, from now. It takes the
-            // place of offline at once, so the camera is never shown as fine, nor told as back, before it.
-            Supersede(camera, current.Key, current.Event, verdict, facts.Select(item => (item.Duty.Stream, item.Facts.SinceLastFrame)).ToList(), now, stamp);
+            // Offline, and now a stream is back while the recording still lacks one: that is the camera's problem from now, opened at once, so
+            // the camera is never shown as fine before it. Offline clears and waits out its merge window: if the stream goes again, it is the
+            // same offline once more (a sub stream that keeps dropping is one offline, told once), and once it has stayed away it ends
+            // without being told as back.
+            Clear(current.Event, current.Key, settings, now, stamp);
+            Open(camera, verdict, facts.Select(item => (item.Duty.Stream, item.Facts.SinceLastFrame)).ToList(), now, stamp, inheritFrom: null);
             return;
         }
 
@@ -270,15 +287,22 @@ public sealed class CameraHealthPass
 
     private void Supersede(CameraRecord camera, string key, BoxEvent current, CameraProblem verdict, IReadOnlyList<(StreamRole Stream, TimeSpan SinceLastFrame)> facts, DateTimeOffset now, long stamp)
     {
-        FlushLost(current.Kind, camera.Id, key, current.Id);
-        _events.Mark(EventSources.System, current.Kind, camera.Id, key, new Dictionary<string, string>(StringComparer.Ordinal)
+        BoxEvent? superseded = EndSuperseded(camera.Id, key, current, now);
+        Open(camera, verdict, facts, now, stamp, superseded ?? current);
+    }
+
+    /// <summary>Ends a problem a wider one takes the place of, marked as superseded so it is never told as recovered.</summary>
+    private BoxEvent? EndSuperseded(string cameraId, string key, BoxEvent current, DateTimeOffset now)
+    {
+        FlushLost(current.Kind, cameraId, key, current.Id);
+        _events.Mark(EventSources.System, current.Kind, cameraId, key, new Dictionary<string, string>(StringComparer.Ordinal)
         {
             [HealthData.EndedBecause] = HealthData.Superseded,
         });
-        BoxEvent? superseded = _events.Close(EventSources.System, current.Kind, camera.Id, key, now);
+        BoxEvent? superseded = _events.Close(EventSources.System, current.Kind, cameraId, key, now);
         Forget(current.Id);
-        ControlLog.HealthProblemEnded(_logger, camera.Id, current.Kind, HealthData.Superseded);
-        Open(camera, verdict, facts, now, stamp, superseded ?? current);
+        ControlLog.HealthProblemEnded(_logger, cameraId, current.Kind, HealthData.Superseded);
+        return superseded;
     }
 
     /// <summary>Writes the lost seconds counted since they were last written.</summary>
@@ -355,6 +379,15 @@ public sealed class CameraHealthPass
         long cleared = ClearedStamp(e, settings, now, stamp, out DateTimeOffset clearedUtc);
         if (_time.GetElapsedTime(cleared, stamp) >= settings.MergeWithin)
         {
+            if (e.CameraId is { } camera && OpenOf(camera).Exists(item => item.Event.Id != e.Id && !IsCleared(item.Event)))
+            {
+                // Another problem of the camera holds: it did not recover, a narrower problem took over.
+                _events.Mark(EventSources.System, e.Kind, e.CameraId, key, new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    [HealthData.EndedBecause] = HealthData.Superseded,
+                });
+            }
+
             _events.Close(EventSources.System, e.Kind, e.CameraId, key, clearedUtc);
             Forget(e.Id);
             ControlLog.HealthProblemEnded(_logger, e.CameraId ?? string.Empty, e.Kind, "recovered");

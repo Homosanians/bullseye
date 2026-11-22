@@ -218,6 +218,28 @@ public sealed class HealthAlertEventsTests
         Assert.True(known.Known(AlertKinds.AiModuleStuck, null));
     }
 
+    [Fact]
+    public void A_deleted_cameras_alerts_are_known_to_be_gone()
+    {
+        using var logs = new LogsHarness();
+        var known = new AlertSourcesKnown(logs.Time, ptz: new Bullseye.Control.Host.Ptz.PtzRoundTrips(), cameraExists: camera => camera == "gate");
+
+        // The gate's PTZ has answered nothing since the start: not known yet. The deleted yard's alerts can never show again: known, and gone.
+        Assert.False(known.Known(AlertKinds.PtzStopFailing, "gate"));
+        Assert.True(known.Known(AlertKinds.PtzStopFailing, "yard"));
+        Assert.True(known.Known(AlertKinds.CameraClockDrift, "yard"));
+
+        var events = new OpenEvents(logs.Events, new ListBus(), logs.Time, logs.Loggers);
+        events.Ensure(EventSources.System, "camera_clock_drift", "yard", AlertKinds.CameraClockDrift, EventSeverity.Warning, "The clock of Yard is 12 s off.",
+            data: new Dictionary<string, string> { ["from_alert"] = AlertKinds.CameraClockDrift });
+        var watch = new HealthAlertEvents(() => [], () => true, events, known.Known, logs.Time, logs.Loggers);
+        watch.Pass();
+        logs.Time.Advance(HealthAlertEvents.SettleTime);
+        watch.Pass();
+
+        Assert.Empty(events.Open());
+    }
+
     private sealed class ListBus : IEventBus
     {
         private readonly List<EventChange> _changes = [];
