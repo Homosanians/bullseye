@@ -56,24 +56,50 @@ function isStepId(value: unknown): value is StepId {
   return STEPS.some((step) => step.id === value);
 }
 
-const STORAGE_PREFIX = 'bullseye.playback.step.';
+const STORAGE_KEY = 'bullseye.playback.step';
+/** Where the back button kept its own step before both buttons shared one: read once, as a start. */
+const OLD_BACK_KEY = 'bullseye.playback.step.back';
 
-/** The step a button remembers in this browser, or the default. Storage may be missing or full. */
-export function readStep(direction: StepDirection): StepId {
+/**
+ * The one step that back and forward share, as this browser remembers it,
+ * or the default. Storage may be missing or full.
+ */
+export function readStep(): StepId {
   try {
-    const stored = window.localStorage.getItem(STORAGE_PREFIX + direction);
-    return isStepId(stored) ? stored : DEFAULT_STEP;
+    const stored = window.localStorage.getItem(STORAGE_KEY);
+    if (isStepId(stored)) return stored;
+    const old = window.localStorage.getItem(OLD_BACK_KEY);
+    return isStepId(old) ? old : DEFAULT_STEP;
   } catch {
     return DEFAULT_STEP;
   }
 }
 
-export function writeStep(direction: StepDirection, id: StepId): void {
+export function writeStep(id: StepId): void {
   try {
-    window.localStorage.setItem(STORAGE_PREFIX + direction, id);
+    window.localStorage.setItem(STORAGE_KEY, id);
   } catch {
     // Not remembered; the step still holds for this visit.
   }
+}
+
+/**
+ * The step one place along `steps` (a larger one for +1), kept at its ends: the wheel over a step
+ * button. A step the list does not have (a frame, in live's list) starts from the default.
+ */
+export function stepAlong(
+  id: StepId,
+  direction: 1 | -1,
+  steps: readonly StepOption[] = STEPS,
+): StepId {
+  let at = steps.findIndex((step) => step.id === id);
+  if (at < 0)
+    at = Math.max(
+      0,
+      steps.findIndex((step) => step.id === DEFAULT_STEP),
+    );
+  const next = Math.min(steps.length - 1, Math.max(0, at + direction));
+  return steps[next]?.id ?? id;
 }
 
 // ---------- Speed ----------

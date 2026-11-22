@@ -272,6 +272,31 @@ test('the speed is a compact "1×" button that opens a small list', async () => 
   window.localStorage.removeItem('bullseye.search.speed');
 });
 
+test('with a mouse, the wheel over the speed goes to the next speed up and the one before down, kept at the ends', async () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query === '(pointer: fine)',
+    media: query,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+  const setRate = vi.spyOn(RecordedPlayer.prototype, 'setRate');
+  renderPlayer();
+  const speed = () => screen.getByRole('button', { name: /^Playback speed, / });
+
+  expect(fireEvent.wheel(speed(), { deltaY: -100 })).toBe(false);
+  expect(speed()).toHaveTextContent('2×');
+  expect(setRate).toHaveBeenLastCalledWith(2);
+  fireEvent.wheel(speed(), { deltaY: -100 });
+  fireEvent.wheel(speed(), { deltaY: -100 });
+  expect(speed()).toHaveTextContent('4×');
+  for (let i = 0; i < 4; i += 1) fireEvent.wheel(speed(), { deltaY: 100 });
+  expect(speed()).toHaveTextContent('0.5×');
+  // Said once, where the wheel stopped.
+  expect(await screen.findByText('Speed 0.5×.')).toBeInTheDocument();
+  window.localStorage.removeItem('bullseye.search.speed');
+  vi.unstubAllGlobals();
+});
+
 test('the dialog: previous and next, the download and the timeline are in its title bar, before Close', async () => {
   const onPrevious = vi.fn();
   const onNext = vi.fn();

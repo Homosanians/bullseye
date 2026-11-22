@@ -52,6 +52,9 @@ export const THUMBS_BOTTOM_QUERY = `(max-width: ${String(THUMBS_BOTTOM_MAX_PX)}p
 export const PHONE_LANDSCAPE_QUERY =
   '(orientation: landscape) and (max-height: 500px) and (pointer: coarse)';
 
+/** A precise pointer (a mouse): the speaker's volume slider, the wheel over a player control. */
+export const FINE_POINTER_QUERY = '(pointer: fine)';
+
 /**
  * Where the one-camera view stacks its parts (picture on top, the time scroller standing under it
  * in the rest of the height, the thumbnails as a strip): on a phone, and on a tablet held upright, where the

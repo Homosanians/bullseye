@@ -136,7 +136,7 @@ test('a click on a step button steps and opens no menu', async () => {
   expect(screen.queryByRole('menu')).not.toBeInTheDocument();
 });
 
-test('choosing 1 min steps by a minute at once and becomes the button’s step, kept for the next visit', async () => {
+test('choosing 1 min steps by a minute at once and becomes the step of both buttons, kept for the next visit', async () => {
   const user = userEvent.setup();
   const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
   const bar = await openBar();
@@ -157,27 +157,124 @@ test('choosing 1 min steps by a minute at once and becomes the button’s step, 
   });
   expect(forward).toHaveTextContent('+1m');
   expect(forward).toHaveAttribute('title', 'Forward 1 min (→)');
-  // The other button keeps its own.
+  // Back and forward share one step.
   expect(
-    within(bar).getByRole('button', { name: 'Back 10 seconds (hold or press Up for steps)' }),
-  ).toHaveTextContent('−10s');
-  expect(window.localStorage.getItem('bullseye.playback.step.forward')).toBe('1m');
+    within(bar).getByRole('button', { name: 'Back 1 minute (hold or press Up for steps)' }),
+  ).toHaveTextContent('−1m');
+  expect(window.localStorage.getItem('bullseye.playback.step')).toBe('1m');
 
   await user.click(forward);
   expect(seek).toHaveBeenLastCalledWith(AT + 2 * MINUTE);
 });
 
-test('each button starts with the step it remembered', async () => {
-  window.localStorage.setItem('bullseye.playback.step.back', '5s');
-  window.localStorage.setItem('bullseye.playback.step.forward', '30s');
+test('both buttons start with the step this browser remembered', async () => {
+  window.localStorage.setItem('bullseye.playback.step', '30s');
   const bar = await openBar();
 
   expect(
-    within(bar).getByRole('button', { name: 'Back 5 seconds (hold or press Up for steps)' }),
-  ).toHaveTextContent('−5s');
+    within(bar).getByRole('button', { name: 'Back 30 seconds (hold or press Up for steps)' }),
+  ).toHaveTextContent('−30s');
   expect(
     within(bar).getByRole('button', { name: 'Forward 30 seconds (hold or press Up for steps)' }),
   ).toHaveTextContent('+30s');
+});
+
+/** A mouse: only the precise-pointer query matches, so the layout stays the wide one. */
+function finePointer(fine = true) {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: fine && query === '(pointer: fine)',
+    media: query,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+}
+
+/** One wheel notch up (`deltaY` < 0) or down over `target`; false when the default was prevented. */
+const notch = (target: Element, deltaY: number) => fireEvent.wheel(target, { deltaY });
+
+test('the wheel over either step button changes only the shared step, larger up, smaller down, kept at both ends', async () => {
+  finePointer();
+  const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
+  const bar = await openBar();
+  await waitFor(() => {
+    expect(seek).toHaveBeenCalledTimes(1);
+  });
+  const back = () => within(bar).getAllByRole('button', { name: /^Back / })[0] as HTMLElement;
+  const forward = () => within(bar).getAllByRole('button', { name: /^Forward / })[0] as HTMLElement;
+
+  // Up over back: 30 s, on both buttons; the page does not scroll, and nothing steps.
+  expect(notch(back(), -100)).toBe(false);
+  expect(back()).toHaveTextContent('−30s');
+  expect(forward()).toHaveTextContent('+30s');
+  expect(forward()).toHaveAttribute('title', 'Forward 30 s (→)');
+  expect(window.localStorage.getItem('bullseye.playback.step')).toBe('30s');
+  expect(seek).toHaveBeenCalledTimes(1);
+
+  // Down over forward, three notches: 10 s, 5 s, 1 s.
+  for (let i = 0; i < 3; i += 1) notch(forward(), 100);
+  expect(back()).toHaveTextContent('−1s');
+  // Down to a frame, and no further.
+  notch(forward(), 100);
+  notch(forward(), 100);
+  expect(forward()).toHaveTextContent('+1f');
+  // Up to ten minutes, and no further.
+  for (let i = 0; i < 9; i += 1) notch(back(), -100);
+  expect(back()).toHaveTextContent('−10m');
+  expect(forward()).toHaveTextContent('+10m');
+  // The step is said once the wheel rests, not at each notch.
+  await waitFor(() => {
+    expect(screen.getByRole('status')).toHaveTextContent('Gate: step 10 minutes.');
+  });
+});
+
+test('the wheel over the speed goes to the next speed up and the one before down, kept at both ends', async () => {
+  finePointer();
+  const setRate = vi.spyOn(RecordedPlayer.prototype, 'setRate');
+  const bar = await openBar();
+  const speed = () => within(bar).getByRole('button', { name: /^Playback speed, / });
+
+  expect(notch(speed(), -100)).toBe(false);
+  expect(speed()).toHaveTextContent('2×');
+  expect(setRate).toHaveBeenLastCalledWith(2);
+  notch(speed(), 100);
+  notch(speed(), 100);
+  notch(speed(), 100);
+  expect(speed()).toHaveTextContent('0.25×');
+  notch(speed(), 100);
+  expect(speed()).toHaveTextContent('0.25×');
+  for (let i = 0; i < 12; i += 1) notch(speed(), -100);
+  expect(speed()).toHaveTextContent('128×');
+  await waitFor(() => {
+    expect(screen.getByRole('status')).toHaveTextContent('Gate: speed 128×.');
+  });
+});
+
+test('a trackpad’s small deltas add up to one notch before the speed moves', async () => {
+  finePointer();
+  const bar = await openBar();
+  const speed = () => within(bar).getByRole('button', { name: /^Playback speed, / });
+
+  notch(speed(), -30);
+  notch(speed(), -30);
+  notch(speed(), -30);
+  expect(speed()).toHaveTextContent('1×');
+  notch(speed(), -30);
+  expect(speed()).toHaveTextContent('2×');
+  // A wheel that reports lines: three lines are one notch.
+  fireEvent.wheel(speed(), { deltaY: -3, deltaMode: 1 });
+  expect(speed()).toHaveTextContent('4×');
+});
+
+test('without a mouse the wheel changes nothing and the page scrolls as before', async () => {
+  finePointer(false);
+  const bar = await openBar();
+  const speed = within(bar).getByRole('button', { name: /^Playback speed, / });
+  const back = within(bar).getAllByRole('button', { name: /^Back / })[0] as HTMLElement;
+
+  expect(notch(speed, -100)).toBe(true);
+  expect(notch(back, -100)).toBe(true);
+  expect(speed).toHaveTextContent('1×');
+  expect(back).toHaveTextContent('−10s');
 });
 
 test('the step menu works from the keyboard: Up opens it on the chosen step, arrows move, Enter picks, Escape closes and stays in the view', async () => {
@@ -330,10 +427,10 @@ test('Space plays and pauses the recording', async () => {
   expect(resume).toHaveBeenCalledTimes(1);
 });
 
-test('the arrows step by the button’s step, Shift and the arrows by a minute', async () => {
+test('the arrows step by the buttons’ step, Shift and the arrows by a minute', async () => {
   const user = userEvent.setup();
   const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
-  window.localStorage.setItem('bullseye.playback.step.forward', '30s');
+  window.localStorage.setItem('bullseye.playback.step', '30s');
   await openBar();
   await waitFor(() => {
     expect(seek).toHaveBeenCalledTimes(1);
@@ -342,11 +439,11 @@ test('the arrows step by the button’s step, Shift and the arrows by a minute',
   await user.keyboard('{ArrowRight}');
   expect(seek).toHaveBeenLastCalledWith(AT + 30 * SECOND);
   await user.keyboard('{ArrowLeft}');
-  expect(seek).toHaveBeenLastCalledWith(AT + 20 * SECOND);
+  expect(seek).toHaveBeenLastCalledWith(AT);
   await user.keyboard('{Shift>}{ArrowRight}{/Shift}');
-  expect(seek).toHaveBeenLastCalledWith(AT + 80 * SECOND);
+  expect(seek).toHaveBeenLastCalledWith(AT + 60 * SECOND);
   await user.keyboard('{Shift>}{ArrowLeft}{/Shift}');
-  expect(seek).toHaveBeenLastCalledWith(AT + 20 * SECOND);
+  expect(seek).toHaveBeenLastCalledWith(AT);
 });
 
 test('comma and full stop pause and step one frame, the length of a frame of the stream', async () => {

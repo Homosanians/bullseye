@@ -187,3 +187,63 @@ test('storage that cannot be read or written leaves the volume full and working'
   setVolume(0.5);
   expect(currentVolume()).toBe(0.5);
 });
+
+test('the wheel over the speaker changes the volume by 5% a notch, shows the slider, and does not scroll the page', () => {
+  setVolume(0.5);
+  render(<Speaker start="on" />);
+  const speaker = screen.getByRole('button', { name: 'Turn sound off' });
+  expect(screen.queryByRole('slider', { name: 'Volume' })).toBeNull();
+
+  expect(fireEvent.wheel(speaker, { deltaY: -100 })).toBe(false);
+  expect(currentVolume()).toBe(0.55);
+  // The slider shows while the wheel turns, as on a hover.
+  const slider = screen.getByRole('slider', { name: 'Volume' });
+  expect(slider).toHaveValue('55');
+  // Over the slider too.
+  fireEvent.wheel(slider, { deltaY: 100 });
+  fireEvent.wheel(slider, { deltaY: 100 });
+  expect(currentVolume()).toBe(0.45);
+});
+
+test('the wheel stops the volume at 100% and at 0%, where the glyph is the muted one', () => {
+  setVolume(0.95);
+  render(<Speaker start="on" />);
+  const speaker = screen.getByRole('button', { name: 'Turn sound off' });
+  fireEvent.wheel(speaker, { deltaY: -100 });
+  fireEvent.wheel(speaker, { deltaY: -100 });
+  expect(currentVolume()).toBe(1);
+  for (let i = 0; i < 25; i += 1) fireEvent.wheel(speaker, { deltaY: 100 });
+  expect(currentVolume()).toBe(0);
+  expect(speaker.querySelector('.lucide-volume-x')).not.toBeNull();
+  // The tile keeps its turn at nothing.
+  expect(screen.getByRole('button', { name: 'Turn sound off' })).toBe(speaker);
+});
+
+test('a trackpad over the speaker adds its small deltas up to one notch', () => {
+  setVolume(0.5);
+  render(<Speaker start="on" />);
+  const speaker = screen.getByRole('button', { name: 'Turn sound off' });
+  fireEvent.wheel(speaker, { deltaY: -40 });
+  fireEvent.wheel(speaker, { deltaY: -40 });
+  expect(currentVolume()).toBe(0.5);
+  fireEvent.wheel(speaker, { deltaY: -40 });
+  expect(currentVolume()).toBe(0.55);
+});
+
+test('raising the volume from nothing with the wheel on a muted tile turns its sound on', () => {
+  setVolume(0);
+  render(<Speaker />);
+  fireEvent.wheel(screen.getByRole('button', { name: 'Turn sound on' }), { deltaY: -100 });
+  expect(currentVolume()).toBe(0.05);
+  expect(screen.getByRole('button', { name: 'Turn sound off' })).toBeInTheDocument();
+});
+
+test('on a touch screen the wheel over the speaker changes nothing and the page scrolls', () => {
+  pointer(false);
+  setVolume(0.5);
+  render(<Speaker start="on" />);
+  expect(
+    fireEvent.wheel(screen.getByRole('button', { name: 'Turn sound off' }), { deltaY: -100 }),
+  ).toBe(true);
+  expect(currentVolume()).toBe(0.5);
+});

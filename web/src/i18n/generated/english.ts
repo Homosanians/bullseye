@@ -973,8 +973,14 @@ export const english = {
       stepBack: 'Back {step} (hold or press Up for steps)',
       stepBackTitle: 'Back {step} (←)',
       stepMenu: 'Back step',
+      stepBackSaid: 'Step back {step}.',
       controlsOf: 'Controls of {name}',
       qualityMarked: 'Picture quality, {why}',
+    },
+    playerWheel: {
+      speed: '{name}: speed {speed}.',
+      step: '{name}: step {step}.',
+      clipSpeed: 'Speed {speed}.',
     },
     cameraDots: {
       position: 'Camera {index} of {count}',

@@ -281,8 +281,7 @@ for (const size of SIZES) {
     }) => {
       // The widest steps either way, so the row is at its widest.
       await page.addInitScript(() => {
-        window.localStorage.setItem('bullseye.playback.step.back', '10m');
-        window.localStorage.setItem('bullseye.playback.step.forward', '10m');
+        window.localStorage.setItem('bullseye.playback.step', '10m');
       });
       await page.goto(`./#/live/gate?at=${String(Date.now() - 2 * 3_600_000)}`);
       const controls = page.getByRole('toolbar', { name: 'Controls of Gate' });
@@ -358,8 +357,7 @@ for (const size of SIZES) {
       // Gate takes the voice (its ONVIF backchannel) and the mocked user is an administrator. The
       // widest steps either way, so the row is at its widest.
       await page.addInitScript(() => {
-        window.localStorage.setItem('bullseye.playback.step.back', '10m');
-        window.localStorage.setItem('bullseye.playback.step.forward', '10m');
+        window.localStorage.setItem('bullseye.playback.step', '10m');
       });
       await page.goto('./#/live/gate');
       const controls = page.getByRole('toolbar', { name: 'Controls of Gate' });
