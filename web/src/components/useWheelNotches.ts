@@ -78,10 +78,11 @@ export function useWheelNotches(
       if (now - lastAt > NOTCH_REST_MS || Math.sign(notches) !== Math.sign(turned)) turned = 0;
       lastAt = now;
       turned += notches;
-      // Up (a negative delta) is +1. Small rounding of a whole notch still counts as one.
-      while (Math.abs(turned) >= 1 - 1e-9) {
+      // Up (a negative delta) is +1. One event is one value at most: a wheel that the system
+      // scrolls several lines a notch (166 px at 5 lines) still moves one place, never two.
+      if (Math.abs(turned) >= 1 - 1e-9) {
         const direction = turned < 0 ? 1 : -1;
-        turned += direction;
+        turned = 0;
         latest.current?.(direction);
       }
     };
