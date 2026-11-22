@@ -66,6 +66,11 @@ export interface ConfirmActionProps extends Omit<
   title?: string;
   disabled?: boolean;
   /**
+   * Why it is disabled, in words ("In use by Smart search. Choose another model first."): on its
+   * wrapper's tooltip, as a disabled button gets no hover, and in its description. Only while disabled.
+   */
+  disabledReason?: string;
+  /**
    * The confirmed action. One that returns a promise keeps the dialog open, its button busy, until
    * the box answers (README rule 23); then the dialog closes either way, a refusal marked on the
    * link (`saveFailure`) by the caller.
@@ -85,6 +90,7 @@ export function ConfirmAction({
   title,
   destructive = false,
   disabled,
+  disabledReason,
   onConfirm,
   saveFailure = null,
   className,
@@ -93,20 +99,25 @@ export function ConfirmAction({
 }: ConfirmActionProps) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const why = disabled ? disabledReason : undefined;
+  const button = (
+    <Button
+      variant={destructive ? 'linkDanger' : 'link'}
+      aria-haspopup="dialog"
+      disabled={disabled}
+      aria-description={why}
+      saveFailure={saveFailure}
+      className={className}
+      onClick={() => {
+        setOpen(true);
+      }}
+    >
+      {label}
+    </Button>
+  );
   return (
     <>
-      <Button
-        variant={destructive ? 'linkDanger' : 'link'}
-        aria-haspopup="dialog"
-        disabled={disabled}
-        saveFailure={saveFailure}
-        className={className}
-        onClick={() => {
-          setOpen(true);
-        }}
-      >
-        {label}
-      </Button>
+      {why === undefined ? button : <span title={why}>{button}</span>}
       {open && (
         <ConfirmDialog
           title={title ?? label}

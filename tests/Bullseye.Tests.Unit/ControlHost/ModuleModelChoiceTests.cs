@@ -1,4 +1,7 @@
+using System.Net;
+using System.Net.Http.Json;
 using System.Security.Cryptography;
+using System.Text.Json;
 using Bullseye.Contracts.Ai;
 using Bullseye.Control.Domain.Modules;
 using Bullseye.Control.Domain.Settings;
@@ -6,6 +9,8 @@ using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Library;
 using Bullseye.Control.Host.Modules;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 
 namespace Bullseye.Tests.Unit.ControlHost;
@@ -245,6 +250,92 @@ public sealed class ModuleModelChoiceTests : IDisposable
         Assert.Equal(ModelUsage.Fallback, cards["big-image"].Usage);
         Assert.Equal(new ModelChoice(Choice, "big", "big"), cards["big-image"].Choice);
         Assert.Equal(ModelUsage.WhenNeeded, cards["cyrillic"].Usage);
+    }
+
+    // ---- What may be removed ----
+
+    private static string? UsedBy(ModelLibrary library, string name, string? chosen = null) =>
+        ModelsApi.UsedBy(library.List(), ModuleRegistry.Builtin().All, "base", path => path == Choice ? chosen : null, name)?.Module;
+
+    [Fact]
+    public void The_detector_in_force_is_used_by_object_detection_or_by_the_detector_alone_with_no_manifest()
+    {
+        using ModelLibrary library = Library();
+
+        Assert.Equal("detection", UsedBy(library, "base"));
+        Assert.Null(UsedBy(library, "alpha"));
+        ModelUser? alone = ModelsApi.UsedBy(library.List(), [], "base", _ => null, "base");
+        Assert.NotNull(alone);
+        Assert.Null(alone.Module);
+    }
+
+    [Fact]
+    public void Each_tower_of_the_smart_search_pair_in_use_is_used_by_smart_search_and_the_other_pair_is_free()
+    {
+        Install("big-image", "big-text", "small-image", "small-text");
+        using ModelLibrary library = Library();
+
+        Assert.Equal("smart_search", UsedBy(library, "big-image"));
+        Assert.Equal("smart_search", UsedBy(library, "big-text"));
+        Assert.Null(UsedBy(library, "small-image"));
+        Assert.Null(UsedBy(library, "small-text"));
+        Assert.Equal("smart_search", UsedBy(library, "small-text", chosen: "small"));
+        Assert.Null(UsedBy(library, "big-text", chosen: "small"));
+    }
+
+    [Fact]
+    public void The_plate_finder_and_reader_in_use_and_the_reader_used_when_needed_are_used_by_licence_plates()
+    {
+        Install("finder", "slots", "cyrillic");
+        using ModelLibrary library = Library();
+
+        Assert.Equal("plates", UsedBy(library, "finder"));
+        Assert.Equal("plates", UsedBy(library, "slots"));
+        Assert.Equal("plates", UsedBy(library, "cyrillic"));
+    }
+
+    [Fact]
+    public void A_model_not_installed_or_not_used_is_used_by_nothing()
+    {
+        Install("small-image");
+        using ModelLibrary library = Library();
+
+        Assert.Null(UsedBy(library, "small-image"));
+        Assert.Null(UsedBy(library, "finder"));
+        Assert.Null(UsedBy(library, "no-such-model"));
+    }
+
+    [Fact]
+    public async Task Removing_a_model_a_module_uses_is_refused_in_plain_words_and_its_fallback_goes()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(services =>
+        {
+            services.RemoveAll<ModelLibrary>();
+            services.AddSingleton(provider => new ModelLibrary(
+                Path.Combine(provider.GetRequiredService<ControlOptions>().DataDirectory, "models"), new ModelCatalogue(Catalogue())));
+        });
+        await host.SignInAsync();
+        string models = Path.Combine(host.DataDirectory, "models");
+        Directory.CreateDirectory(models);
+        foreach ((string name, byte[] bytes) in new[] { ("big-image", BigImageBytes), ("big-text", BigTextBytes), ("small-image", SmallImageBytes), ("small-text", SmallTextBytes), ("finder", FinderBytes), ("slots", SlotsBytes), ("cyrillic", CyrillicBytes) })
+        {
+            File.WriteAllBytes(Path.Combine(models, name + ".onnx"), bytes);
+        }
+
+        foreach ((string name, string module) in new[] { ("big-text", "smart_search"), ("big-image", "smart_search"), ("finder", "plates"), ("slots", "plates"), ("cyrillic", "plates") })
+        {
+            using HttpResponseMessage refused = await host.Client.DeleteAsync($"api/v1/intelligence/models/{name}");
+            Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+            JsonElement problem = await refused.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("InUse", problem.GetProperty("reason").GetString());
+            Assert.Equal(module, problem.GetProperty("usedBy").GetString());
+            Assert.False(problem.TryGetProperty("detail", out _));
+            Assert.True(File.Exists(Path.Combine(models, name + ".onnx")));
+        }
+
+        using HttpResponseMessage removed = await host.Client.DeleteAsync("api/v1/intelligence/models/small-text");
+        Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
+        Assert.False(File.Exists(Path.Combine(models, "small-text.onnx")));
     }
 
     // ---- Which text model reads a sentence ----
