@@ -219,7 +219,7 @@ export function ReplaySpecimen() {
               {track1 && <ChartTooltip {...trackTip(track1, T0 + 6_000, tipContext)} />}
             </div>
           ),
-          why: 'a track bar tells all it knows on hover or Tab: label and number, best score and the score there, its times, confirmed or weak, reported, and the zones it entered.',
+          why: 'a track bar tells all it knows on hover, a tap, or Up and Down from the strip: label and number, best score and the score there, its times, confirmed or weak, reported, and the zones it entered.',
         }}
         bad={{
           example: (

@@ -593,6 +593,7 @@ export const english = {
           zones: 'Zones',
           noZones: 'None entered',
           entered: 'Entered {zone}',
+          deletedZone: 'a deleted zone',
           label: 'Label',
           nothingFound: 'Nothing found',
           awake: 'Awake',

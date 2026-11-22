@@ -182,8 +182,15 @@ export function trackTip(
   );
   const now = lastAtOrBefore(track.scores, atMs);
   const notSeen = t('analysisReplay.strip.tip.notSeen');
-  const zoneName = (id: string) =>
-    zones.find((zone) => zone.id === id)?.name ?? t('analysisReplay.other');
+  // Zones by name; those since deleted once, at the first entry into one of them.
+  const entered: { key: string; zone: string; atMs: number }[] = [];
+  for (const one of track.zones) {
+    const name = zones.find((zone) => zone.id === one.zoneId)?.name;
+    if (name !== undefined) entered.push({ key: one.zoneId, zone: name, atMs: one.atMs });
+    else if (!entered.some((row) => row.key === '')) {
+      entered.push({ key: '', zone: t('analysisReplay.strip.tip.deletedZone'), atMs: one.atMs });
+    }
+  }
   return {
     heading,
     rows: [
@@ -229,10 +236,10 @@ export function trackTip(
               value: t('analysisReplay.strip.tip.noZones'),
             },
           ]
-        : track.zones.map((zone) => ({
-            key: `zone-${zone.zoneId}`,
-            name: t('analysisReplay.strip.tip.entered', { zone: zoneName(zone.zoneId) }),
-            value: clock.clock(zone.atMs),
+        : entered.map((row) => ({
+            key: `zone-${row.key}`,
+            name: t('analysisReplay.strip.tip.entered', { zone: row.zone }),
+            value: clock.clock(row.atMs),
           }))),
     ],
   };

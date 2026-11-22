@@ -345,9 +345,8 @@ export class ReplayTrace {
           tracks.set(id, track);
         }
         track.toMs = Math.max(track.toMs, atMs);
-        const boxes = record.boxes ?? [];
-        const box =
-          boxes.find((one) => one.track === number) ?? (boxes.length === 1 ? boxes[0] : undefined);
+        // Its own box only: another track's box on the same record is never its score.
+        const box = record.boxes?.find((one) => one.track === number);
         if (box !== undefined) {
           if (box.label !== '') track.label = box.label;
           if (track.scores.at(-1)?.atMs !== atMs) track.scores.push({ atMs, score: box.score });

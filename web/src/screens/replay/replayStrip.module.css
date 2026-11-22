@@ -93,13 +93,9 @@
   background: var(--color-text-secondary);
 }
 
-/* A track's bar, half a lane high in its row; a weak one outlined only. A button: Tab shows its tooltip. */
+/* A track's bar, half a lane high in its row; a weak one outlined only. */
 .bar {
   position: absolute;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  cursor: pointer;
   top: calc(var(--size-replay-lane) * var(--replay-row) + var(--size-replay-lane) / 4);
   height: calc(var(--size-replay-lane) / 2);
   min-width: var(--border-width);
@@ -107,7 +103,8 @@
   background: var(--color-series-3);
 }
 
-.bar:focus-visible {
+/* The bar Up or Down picked from the focused slider: the focus ring's colour, the slider keeps the focus. */
+.bar[data-picked] {
   outline: 2px solid var(--color-focus-ring);
   outline-offset: 0;
 }
