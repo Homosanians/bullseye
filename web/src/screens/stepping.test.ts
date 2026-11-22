@@ -23,8 +23,24 @@ import {
   stepOf,
   STEPS,
   stepTarget,
+  wheelSpeedOf,
   writeStep,
 } from './stepping';
+
+test('the compact speed wheel: a speed off the phone’s list goes to the nearest listed one that way', () => {
+  // Listed: one place along, kept at the ends.
+  expect(wheelSpeedOf(2, 1, PHONE_SPEEDS)).toBe(4);
+  expect(wheelSpeedOf(1, -1, PHONE_SPEEDS)).toBe(1);
+  expect(wheelSpeedOf(8, 1, PHONE_SPEEDS)).toBe(8);
+  // Not listed: the nearest that way, not the nearest overall.
+  expect(wheelSpeedOf(0.5, 1, PHONE_SPEEDS)).toBe(1);
+  expect(wheelSpeedOf(3, 1, PHONE_SPEEDS)).toBe(4);
+  expect(wheelSpeedOf(3, -1, PHONE_SPEEDS)).toBe(2);
+  expect(wheelSpeedOf(16, -1, PHONE_SPEEDS)).toBe(8);
+  expect(wheelSpeedOf(0.25, -1, PHONE_SPEEDS)).toBe(1);
+  // Past the end that way: the list's end.
+  expect(wheelSpeedOf(16, 1, PHONE_SPEEDS)).toBe(8);
+});
 
 const T0 = Date.parse('2026-10-13T08:00:00Z');
 const MIN = 60_000;

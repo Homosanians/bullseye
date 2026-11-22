@@ -178,6 +178,24 @@ export function nextSpeed(
   return speeds[to] ?? 1;
 }
 
+/**
+ * The speed one wheel notch along `speeds` (sorted, slowest first), kept at its ends. A speed the
+ * list does not have (16× on the phone's list) goes to the nearest listed one in the wheel's
+ * direction (up from 16× nothing, so 8×; down from 3× to 2×), so no notch is lost.
+ */
+export function wheelSpeedOf(
+  speed: number,
+  direction: 1 | -1,
+  speeds: readonly PlaybackSpeed[],
+): PlaybackSpeed {
+  if (speeds.some((each) => each === speed)) return nextSpeed(speed, direction, speeds);
+  const toward =
+    direction > 0
+      ? speeds.filter((each) => each > speed).at(0)
+      : speeds.filter((each) => each < speed).at(-1);
+  return toward ?? nextSpeed(speed, direction, speeds);
+}
+
 // ---------- One frame ----------
 
 /**

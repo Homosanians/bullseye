@@ -31,6 +31,7 @@ import {
   speedText,
   stepAlong,
   stepOf,
+  wheelSpeedOf,
   STEPS,
   writeStep,
   type Neighbours,
@@ -201,15 +202,7 @@ export function PlaybackControls({
    * does not have (16× on the phone's list) goes to the nearest listed one that way, so no notch is lost.
    */
   const wheelSpeed = (list: readonly PlaybackSpeed[]) => (direction: 1 | -1) => {
-    const now = playback.speed;
-    const listed = list.some((each) => each === now);
-    const toward =
-      direction > 0
-        ? list.filter((each) => each > now).at(0)
-        : list.filter((each) => each < now).at(-1);
-    const next = listed
-      ? nextSpeed(now, direction, list)
-      : (toward ?? nextSpeed(now, direction, list));
+    const next = wheelSpeedOf(playback.speed, direction, list);
     if (next !== playback.speed) setSpeed(next, true);
   };
   /** The wheel over either step button: the shared step one size larger (up) or smaller. */
