@@ -41,6 +41,12 @@ public sealed record ReindexRun(
 /// </summary>
 public sealed record SceneVersionHour(string Camera, DateTimeOffset Hour, string Model, string ModelVersion, DateTimeOffset Made);
 
+/// <summary>
+/// A scene a re-index cannot walk into again (an event's, motion's or picture change's, 1g D18): its camera, its moment and its vector's
+/// model and version. A re-index reads its moment again and gives the same scene the new vector (<see cref="ReindexJobs.Rescenes"/>).
+/// </summary>
+public sealed record SceneVersionMoment(string Camera, DateTimeOffset At, string Model, string ModelVersion);
+
 /// <summary>One camera's hours holding a read of an older model than the module's newest: how many hours, and how many tracks in them.</summary>
 public sealed record ReindexStaleCamera(string Camera, int Hours, int Objects);
 
@@ -97,6 +103,9 @@ public sealed class ReindexJobs
     private readonly IReadOnlyList<ModuleManifest> _modules;
     private readonly TimeProvider _time;
     private readonly Lock _gate = new();
+
+    /// <summary>One stale reindex asked at a time: two at once would both find no run and start one each.</summary>
+    private readonly Lock _staleGate = new();
     private readonly Dictionary<string, (string Token, DateTimeOffset Issued)> _issued = new(StringComparer.Ordinal);
 
     /// <param name="modules">The modules: those whose manifests declare tier-2 work can be re-indexed.</param>
@@ -142,6 +151,13 @@ public sealed class ReindexJobs
     /// </summary>
     public Func<string, (string Model, string Version)?>? Chosen { get; init; }
 
+    /// <summary>
+    /// A module's scenes that its walk does not make again (events', motion's, picture changes'), by module id, camera (null for every
+    /// camera) and range: a run reads each one's moment again when its vector is of another model than the one the module uses now, and
+    /// the answer gives that scene the new vector, so <see cref="Stale"/> reaches 0 once the run is done. Without it, they stay as they are.
+    /// </summary>
+    public Func<string, string?, DateTimeOffset, DateTimeOffset, IReadOnlyList<SceneVersionMoment>>? Rescenes { get; init; }
+
     /// <summary>The name of whoever asked for a run, as it is shown: the user's name, their id when it is gone, or the system.</summary>
     public string RequesterName(ReindexRun run)
     {
@@ -181,6 +197,17 @@ public sealed class ReindexJobs
         SceneMoment[] scenes = ModuleOf(module)!.Scenes is not null && Walk is { } walk
             ? [.. walk(module, cameraId, from, to).Where(scene => ModuleOn?.Invoke(scene.Camera, module) ?? true)]
             : [];
+        if (ModuleOf(module)!.Scenes is not null && Rescenes is { } rescenes)
+        {
+            // The scenes no walk makes again, of another model than the one used now: their own moments, once each.
+            (string? model, string? modelVersion) = Chosen?.Invoke(module) is { } chosen ? chosen : NewestScene(SceneVersions?.Invoke(module) ?? []);
+            var taken = scenes.Select(scene => (scene.Camera, scene.At)).ToHashSet();
+            scenes = [.. scenes, .. rescenes(module, cameraId, from, to)
+                .Where(scene => (scene.Model != model || scene.ModelVersion != modelVersion) && (ModuleOn?.Invoke(scene.Camera, module) ?? true)
+                    && taken.Add((scene.Camera, scene.At)))
+                .Select(scene => new SceneMoment(scene.Camera, scene.At))];
+        }
+
         jobs.AddRange(scenes.Select(scene => new Tier2NewJob(null, scene.Camera, module, Tier2Classes.Reindex, scene.At, scene.At.AddMilliseconds(1), [scene.At], id)));
         string? version = Newest(module, kind).Version ?? NewestScene(SceneVersions?.Invoke(module) ?? []).Version;
         var run = new ReindexRun(id, cameraId ?? ReadGrant.AnyCamera, module, from, to, version ?? string.Empty, jobs.Count == 0 ? Done : Queued, jobs.Count, 0, 0, 0, 0,
@@ -327,25 +354,35 @@ public sealed class ReindexJobs
     /// camera's kept days already decide which hours hold anything). Cameras with the module off, and modules with nothing stale, get none.
     /// </summary>
     /// <exception cref="ArgumentException">The module cannot be re-indexed.</exception>
+    /// <remarks>
+    /// Idempotent: a camera whose stale span a run of the module still queued or running already covers gets that run back, not a second
+    /// one (a second press, or two admins at once).
+    /// </remarks>
     public IReadOnlyList<ReindexRun> StartStale(string module, GrantRequester requester)
     {
         ArgumentNullException.ThrowIfNull(requester);
         ModuleManifest manifest = ModuleOf(module) ?? throw new ArgumentException("The module does no tier-2 work.", nameof(module));
-        DateTimeOffset now = _time.GetUtcNow();
-        var runs = new List<ReindexRun>();
-        foreach ((string camera, (HashSet<long> hours, _)) in StaleOf(manifest).Cameras)
+        lock (_staleGate)
         {
-            if (hours.Count == 0 || ModuleOn?.Invoke(camera, module) == false)
+            DateTimeOffset now = _time.GetUtcNow();
+            ReindexRun[] going = [.. List().Where(run => run.Module == module && run.State is Queued or Running)];
+            var runs = new List<ReindexRun>();
+            foreach ((string camera, (HashSet<long> hours, _)) in StaleOf(manifest).Cameras)
             {
-                continue;
+                if (hours.Count == 0 || ModuleOn?.Invoke(camera, module) == false)
+                {
+                    continue;
+                }
+
+                DateTimeOffset from = DateTimeOffset.FromUnixTimeMilliseconds(hours.Min() * 3_600_000);
+                DateTimeOffset end = DateTimeOffset.FromUnixTimeMilliseconds((hours.Max() + 1) * 3_600_000);
+                DateTimeOffset to = end < now ? end : now;
+                runs.Add(going.FirstOrDefault(run => run.CameraId == camera && run.From <= from && run.To >= to)
+                    ?? Start(camera, module, from, to, requester));
             }
 
-            DateTimeOffset from = DateTimeOffset.FromUnixTimeMilliseconds(hours.Min() * 3_600_000);
-            DateTimeOffset end = DateTimeOffset.FromUnixTimeMilliseconds((hours.Max() + 1) * 3_600_000);
-            runs.Add(Start(camera, module, from, end < now ? end : now, requester));
+            return runs;
         }
-
-        return runs;
     }
 
     /// <summary>Whether a run of the module is queued or running: its older hours are being read again.</summary>

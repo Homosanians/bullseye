@@ -336,6 +336,90 @@ public sealed class SceneStore(LogDatabase database, TimeProvider time, string m
     }
 
     /// <summary>
+    /// The scenes no re-index walk makes again (an event's, motion's or picture change's), with their vectors' model and version, that start
+    /// in [<paramref name="from"/>, <paramref name="to"/>) on the camera, or on every camera when null: a re-index reads their moments again
+    /// (<see cref="Tier2.ReindexJobs.Rescenes"/>).
+    /// </summary>
+    public IReadOnlyList<Tier2.SceneVersionMoment> NotIntervalIn(string? cameraId, DateTimeOffset from, DateTimeOffset to)
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT s.camera_id, s.from_ms, e.model, e.model_version
+            FROM smart_search_scenes s JOIN embeddings e ON e.owner_kind = 'scene' AND e.owner_id = s.id AND e.kind = $kind
+            WHERE s.trigger <> 'interval' AND s.from_ms >= $from AND s.from_ms < $to AND ($camera IS NULL OR s.camera_id = $camera)
+            ORDER BY s.from_ms;
+            """;
+        command.Parameters.AddWithValue("$kind", VectorKind);
+        command.Parameters.AddWithValue("$from", from.ToUnixTimeMilliseconds());
+        command.Parameters.AddWithValue("$to", to.ToUnixTimeMilliseconds());
+        command.Parameters.AddWithValue("$camera", (object?)cameraId ?? DBNull.Value);
+        var scenes = new List<Tier2.SceneVersionMoment>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            scenes.Add(new Tier2.SceneVersionMoment(reader.GetString(0), DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(1)), reader.GetString(2),
+                reader.GetString(3)));
+        }
+
+        return scenes;
+    }
+
+    /// <summary>The camera's scene of an event, motion or a picture change that starts at that moment; null when there is none.</summary>
+    public Scene? NotIntervalAt(string cameraId, DateTimeOffset at)
+    {
+        ArgumentNullException.ThrowIfNull(cameraId);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = $"SELECT {Columns} FROM smart_search_scenes WHERE camera_id = $camera AND from_ms = $at AND trigger <> 'interval' LIMIT 1;";
+        command.Parameters.AddWithValue("$camera", cameraId);
+        command.Parameters.AddWithValue("$at", at.ToUnixTimeMilliseconds());
+        using SqliteDataReader reader = command.ExecuteReader();
+        return reader.Read() ? Read(reader) : null;
+    }
+
+    /// <summary>
+    /// Gives a scene a new vector of another model (a re-index read its moment again, 1g D18), with the masks its frame was read with; its
+    /// span, trigger and event stay. False when there is no such scene.
+    /// </summary>
+    public bool Revector(string id, IReadOnlyList<float> vector, string model, string modelVersion, string maskRevision, string? stream)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        ArgumentNullException.ThrowIfNull(vector);
+        byte[] bytes = EmbeddingVectors.Encode(vector);
+        return database.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "UPDATE smart_search_scenes SET model = $model, model_version = $version, mask_revision = $mask WHERE id = $id;";
+            command.Parameters.AddWithValue("$id", id);
+            command.Parameters.AddWithValue("$model", model);
+            command.Parameters.AddWithValue("$version", modelVersion);
+            command.Parameters.AddWithValue("$mask", maskRevision);
+            if (command.ExecuteNonQuery() != 1)
+            {
+                return false;
+            }
+
+            using SqliteCommand embedding = connection.CreateCommand();
+            embedding.Transaction = transaction;
+            embedding.CommandText = """
+                UPDATE embeddings SET model = $model, model_version = $version, dim = $dim, vector = $vector, stream = $stream
+                WHERE owner_kind = 'scene' AND owner_id = $id AND kind = $kind;
+                """;
+            embedding.Parameters.AddWithValue("$id", id);
+            embedding.Parameters.AddWithValue("$kind", VectorKind);
+            embedding.Parameters.AddWithValue("$model", model);
+            embedding.Parameters.AddWithValue("$version", modelVersion);
+            embedding.Parameters.AddWithValue("$dim", vector.Count);
+            embedding.Parameters.AddWithValue("$vector", bytes);
+            embedding.Parameters.AddWithValue("$stream", (object?)stream ?? DBNull.Value);
+            embedding.ExecuteNonQuery();
+            return true;
+        });
+    }
+
+    /// <summary>
     /// Deletes the camera's scenes made with other privacy masks than <paramref name="maskRevision"/> (1g Task 11: a mask drawn, changed
     /// or removed), with their vectors, in one transaction; returns them, so the index can drop them and their hours be read again.
     /// </summary>

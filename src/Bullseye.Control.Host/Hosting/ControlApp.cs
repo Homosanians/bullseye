@@ -1112,6 +1112,9 @@ public static class ControlApp
             Walk = services.GetRequiredService<Tier2.SceneScheduler>().Walk,
             SceneVersions = module => services.GetRequiredService<IReadOnlyList<AppearanceIngest>>()
                 .FirstOrDefault(each => each.ModuleId == module)?.Scenes?.Versions() ?? [],
+            // Its scenes no walk makes again (events', motion's, picture changes') are read again at their own moments.
+            Rescenes = (module, camera, from, to) => services.GetRequiredService<IReadOnlyList<AppearanceIngest>>()
+                .FirstOrDefault(each => each.ModuleId == module)?.Scenes?.NotIntervalIn(camera, from, to) ?? [],
             // A module's hours are stale against the set its model choice uses now, not its newest read: right after a switch, all of them.
             Chosen = module => ChosenSetOf(services, module),
         });

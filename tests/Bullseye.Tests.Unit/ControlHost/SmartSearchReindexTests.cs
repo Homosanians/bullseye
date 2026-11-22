@@ -88,6 +88,7 @@ public sealed class SmartSearchReindexTests : IDisposable
             Walk = _scheduler.Walk,
             SceneVersions = _ => _scenes.Versions(),
             Chosen = _ => _chosen,
+            Rescenes = (_, camera, from, to) => _scenes.NotIntervalIn(camera, from, to),
         };
         _dispatcher = new Tier2Dispatcher(_jobs, _runner, grants, _settings, _logs.Time, NullLogger<Tier2Dispatcher>.Instance, _media)
         {
@@ -368,6 +369,46 @@ public sealed class SmartSearchReindexTests : IDisposable
 
         Assert.False(_reindex.Going(_module));
         Assert.Equal(0, Assert.Single(_reindex.Stale(), model => model.Module == _module).Hours);
+        Assert.Empty(_reindex.StartStale(_module, Admin));
+    }
+
+    [Fact]
+    public async Task Event_motion_and_change_scenes_take_the_new_vector_so_the_count_reaches_zero()
+    {
+        // Interval scenes on: the walk makes the interval one again; the event's, motion's and picture change's are read at their moments.
+        OldScene(Hour.AddMinutes(5), 1);
+        Scene byEvent = OldScene(Hour.AddMinutes(17), 2, SceneTriggers.Event);
+        Scene byMotion = OldScene(Hour.AddMinutes(27), 3, SceneTriggers.Motion);
+        Scene byChange = OldScene(Hour.AddMinutes(37), 5, SceneTriggers.Change);
+        OldScene(LogsHarness.Start.AddMinutes(-1), 7, version: "2");
+        _chosen = (Model, "2");
+        Assert.Equal(1, Assert.Single(_reindex.Stale(), model => model.Module == _module).Hours);
+
+        Assert.Single(_reindex.StartStale(_module, Admin));
+        await DrainAsync();
+
+        Assert.Equal(0, Assert.Single(_reindex.Stale(), model => model.Module == _module).Hours);
+        foreach (Scene kept in new[] { byEvent, byMotion, byChange })
+        {
+            Scene now = _scenes.Find(kept.Id)!;
+            Assert.Equal((kept.Trigger, kept.From, "2"), (now.Trigger, now.From, now.ModelVersion));
+            Assert.Equal(["2"], _embeddings.ForOwner("scene", kept.Id).Select(vector => vector.ModelVersion));
+        }
+    }
+
+    [Fact]
+    public async Task A_second_stale_reindex_while_one_goes_returns_the_same_run()
+    {
+        NoIntervalScenes();
+        Person(Hour.AddMinutes(10), version: "1");
+        _chosen = (Model, "2");
+
+        ReindexRun first = Assert.Single(_reindex.StartStale(_module, Admin));
+        ReindexRun again = Assert.Single(_reindex.StartStale(_module, Admin));
+
+        Assert.Equal(first.Id, again.Id);
+        Assert.Single(_reindex.List());
+        await DrainAsync();
         Assert.Empty(_reindex.StartStale(_module, Admin));
     }
 
