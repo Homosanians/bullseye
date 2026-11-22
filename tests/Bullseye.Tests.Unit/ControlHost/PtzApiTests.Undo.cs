@@ -169,7 +169,7 @@ public partial class PtzApiTests
     }
 
     [Fact]
-    public async Task A_step_the_camera_never_answers_counts_as_sent_and_the_way_back_still_runs()
+    public async Task A_step_the_camera_never_answers_counts_as_sent_and_a_way_back_never_answered_leaves_the_position_unknown()
     {
         // The fence camera's steps (2026-11-16): taken, landing late or never answered until the box gives up. Given up on counts as sent, as everywhere.
         var options = new PtzOptions
@@ -202,14 +202,14 @@ public partial class PtzApiTests
 
         SimulatedPosition away = await SettledHeadAsync(rig);
         rig.Forget();
-        PtzActionResult back = await service.GoHomeAsync("gate", follow, PtzLeases.AutotrackPriority, CancellationToken.None);
+        PtzProblemException back = await Assert.ThrowsAsync<PtzProblemException>(() => service.GoHomeAsync("gate", follow, PtzLeases.AutotrackPriority, CancellationToken.None));
 
+        // The step out counted (the way back was tried), but a step back never known to land leaves where the camera is unknown: no home is recorded.
         Assert.NotEqual(start, away);
-        Assert.True(back.Ok);
+        Assert.Equal("Position unknown, zones paused", back.Title);
         Assert.Equal(1, rig.Count("RelativeMove"));
-        AssertHead(start, await SettledHeadAsync(rig));
-        Assert.Equal(PtzCommandKind.HomeReached, facts.Last().Kind);
-        Assert.False((await CapsAsync(rig)).GetProperty("positionUnknown").GetBoolean());
+        Assert.DoesNotContain(facts, fact => fact.Kind == PtzCommandKind.HomeReached);
+        Assert.True((await CapsAsync(rig)).GetProperty("positionUnknown").GetBoolean());
     }
 
     [Fact]
