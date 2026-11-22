@@ -6,11 +6,12 @@ import styles from './BracketGroup.module.css';
  * `--color-border-control`, with a tick at its top and bottom), under the one title they share. A
  * model set in the library: its image and text models are installed and used together, so they
  * show as one block with one title, one size and one "Use this model". Read
- * out as a group named by its title.
+ * out as a group named by that title: `titleId` is the id of the title on screen, never a second
+ * copy of its words.
  */
-export function BracketGroup({ title, children }: { title: string; children: ReactNode }) {
+export function BracketGroup({ titleId, children }: { titleId: string; children: ReactNode }) {
   return (
-    <div role="group" aria-label={title} className={styles.bracketGroup}>
+    <div role="group" aria-labelledby={titleId} className={styles.bracketGroup}>
       {children}
     </div>
   );

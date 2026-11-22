@@ -5851,6 +5851,135 @@
         }
       }
     },
+    "/api/v1/devices/{id}/ptz/home/confirm": {
+      "post": {
+        "tags": [
+          "PTZ"
+        ],
+        "description": "A PTZ command through the camera\u0027s lease. The holder is the signed-in person and the tab named in X-Bullseye-Ptz-Client; a manual lease lasts 15 s without a command. 409 ptz-busy: someone of equal or higher priority holds the camera, or an action that must not be cut short runs; heldBy is person, rule, autotrack (a follow), test (a PTZ self-test), action (another action of the box) or system, sameUser is true for the same person, retryAfterSeconds the longest to wait. A command that a stop or a newer command of the same person took over answers 200 with superseded true; one that ran past its own limit is 504 camera-unreachable. 503 ptz-unavailable: the camera\u0027s PTZ loop is being made again.",
+        "operationId": "ConfirmDevicePtzHome",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Bullseye-Ptz-Client",
+            "in": "header",
+            "description": "The browser tab the command comes from: up to 64 letters, digits and dashes, made once per tab (\u0022ptz-test\u0022 is reserved). Every control of one tab is one holder of the camera\u0027s PTZ lease.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PtzActionModel"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/devices/{id}/ptz/calibration/start": {
       "post": {
         "tags": [
@@ -28494,6 +28623,14 @@
             ]
           },
           "moveUnchecked": {
+            "type": "boolean",
+            "default": false
+          },
+          "positionUnknown": {
+            "type": "boolean",
+            "default": false
+          },
+          "autotrackExperimental": {
             "type": "boolean",
             "default": false
           }

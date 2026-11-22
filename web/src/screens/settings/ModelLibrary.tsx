@@ -315,6 +315,36 @@ export function setFacts(models: readonly ModelCard[]): SetFacts {
   };
 }
 
+/**
+ * Why a set cannot be used yet: the one model of it missing, by name; every one missing; or all of
+ * them here at different versions. Null when it can be used.
+ */
+export type SetNeed =
+  { kind: 'one'; model: string } | { kind: 'all' } | { kind: 'sameVersion' } | null;
+
+export function setNeeds(row: ModelSetRow): SetNeed {
+  if (row.set.complete) return null;
+  const absent = row.models.filter(
+    (model) => model.state !== 'installed' && model.state !== 'built_in',
+  );
+  if (absent.length === 0) return { kind: 'sameVersion' };
+  const [only] = absent;
+  return absent.length === 1 && only !== undefined && row.models.length > 1
+    ? { kind: 'one', model: only.name }
+    : { kind: 'all' };
+}
+
+function needWords(t: T, need: SetNeed): string {
+  switch (need?.kind) {
+    case 'one':
+      return t('modelLibrary.useNeedsOne', { model: need.model });
+    case 'sameVersion':
+      return t('modelLibrary.useNeedsSameVersion');
+    default:
+      return t('modelLibrary.useNeedsSet');
+  }
+}
+
 /** A set's state in words, as a whole: Installed, Partly installed, Installing, Not installed. */
 function setStateWords(t: T, facts: SetFacts): string {
   switch (facts.state) {
@@ -751,7 +781,7 @@ function SetActions({ row }: { row: ModelSetRow }) {
       )}
       {offersUse && chooser === null && (
         <span id={hint} className={styles.muted}>
-          {t('modelLibrary.useNeedsSet')}
+          {needWords(t, setNeeds(row))}
         </span>
       )}
     </div>
@@ -865,11 +895,11 @@ function StackedCell({ model }: { model: ModelCard }) {
   );
 }
 
-/** A set's models, joined by the bracket under its title: each by its name, whole, its state and version muted under it. */
-function SetModels({ row }: { row: ModelSetRow }) {
+/** A set's models, joined by the bracket under its title (`titleId`): each by its name, whole, its state and version muted under it. */
+function SetModels({ row, titleId }: { row: ModelSetRow; titleId: string }) {
   const { t } = useTranslation('core');
   return (
-    <BracketGroup title={row.set.label}>
+    <BracketGroup titleId={titleId}>
       {row.models.map((model) => (
         <CellStack
           key={model.name}
@@ -887,10 +917,13 @@ function SetModels({ row }: { row: ModelSetRow }) {
 
 /** A set's name cell: its one title, its models under it in the bracket. */
 function SetNameCell({ row }: { row: ModelSetRow }) {
+  const title = useId();
   return (
     <span className={styles.setCell}>
-      <span className={styles.setTitle}>{row.set.label}</span>
-      <SetModels row={row} />
+      <span id={title} className={styles.setTitle}>
+        {row.set.label}
+      </span>
+      <SetModels row={row} titleId={title} />
     </span>
   );
 }
@@ -914,10 +947,13 @@ function SetStateCell({ row }: { row: ModelSetRow }) {
 function StackedSetCell({ row }: { row: ModelSetRow }) {
   const { t } = useTranslation('core');
   const facts = setFacts(row.models);
+  const title = useId();
   return (
     <div className={styles.stackedCell}>
       <span className={styles.stackedHead}>
-        <span className={styles.stackedName}>{row.set.label}</span>
+        <span id={title} className={styles.stackedName}>
+          {row.set.label}
+        </span>
         {usageWords(t, facts.usage)}
       </span>
       <span className={styles.muted}>
@@ -926,7 +962,7 @@ function StackedSetCell({ row }: { row: ModelSetRow }) {
           size: formatBytes(facts.size),
         })}
       </span>
-      <SetModels row={row} />
+      <SetModels row={row} titleId={title} />
       {row.models.some((model) => model.notTakenByAiHost) && (
         <StatusText tone="warning">{t('modelLibrary.notLoaded')}</StatusText>
       )}

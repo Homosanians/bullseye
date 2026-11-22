@@ -25,7 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import { TalkSettingsPanel } from '../audio/talk/TalkSettingsPanel';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useId, useMemo, useState, type ReactNode } from 'react';
 import { ActionLinks, StatusText } from '../components/ActionLinks';
 import { Badge } from '../components/Badge';
 import { EmptyState } from '../components/EmptyState';
@@ -137,7 +137,7 @@ import { ZonesSpecimen } from './ZonesSpecimen';
 import { PrivacyMaskSpecimen } from './PrivacyMaskSpecimen';
 import { PhoneRowSpecimen } from './PhoneRowSpecimen';
 import { PtzStepsSpecimen } from './PtzStepsSpecimen';
-import { FollowPickSpecimen, FollowSpecimen } from './FollowSpecimen';
+import { FollowPickSpecimen, FollowSpecimen, FollowStuckSpecimen } from './FollowSpecimen';
 
 /** One saved filter of the specimens: mine (private) or an admin's (public, Shared). */
 function dsFilter(id: string, name: string, visibility: 'private' | 'public'): SavedFilter {
@@ -2316,57 +2316,60 @@ interface DsModelSet {
   action: ReactNode;
 }
 
-const DS_SET_COLUMNS: readonly TableColumn<DsModelSet>[] = [
-  {
-    key: 'name',
-    header: 'Model',
-    render: (set) => (
-      <div
+/** A set's cell: its title, which names the bracket's group, its state and size, its models, its action. */
+function DsSetCell({ set }: { set: DsModelSet }) {
+  const title = useId();
+  return (
+    <div
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 'var(--space-1)',
+        paddingBlock: 'var(--space-2)',
+        whiteSpace: 'normal',
+      }}
+    >
+      <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+        <span
+          id={title}
+          style={{ color: 'var(--color-text-primary)', fontWeight: 'var(--font-weight-bold)' }}
+        >
+          {set.title}
+        </span>
+        {dsUseBadge(set.use)}
+      </span>
+      <span
         style={{
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 'var(--space-1)',
-          paddingBlock: 'var(--space-2)',
-          whiteSpace: 'normal',
+          fontSize: 'var(--font-size-sm)',
+          lineHeight: 'var(--line-height-sm)',
+          color: 'var(--color-text-tertiary-small)',
         }}
       >
-        <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-          <span
-            style={{ color: 'var(--color-text-primary)', fontWeight: 'var(--font-weight-bold)' }}
-          >
-            {set.title}
-          </span>
-          {dsUseBadge(set.use)}
-        </span>
+        {set.state}, {set.size}
+      </span>
+      <BracketGroup titleId={title}>
+        {set.models.map((model) => (
+          <CellStack key={model.name} value={model.name} detail={model.line} whole />
+        ))}
+      </BracketGroup>
+      {set.action !== null && (
         <span
           style={{
-            fontSize: 'var(--font-size-sm)',
-            lineHeight: 'var(--line-height-sm)',
-            color: 'var(--color-text-tertiary-small)',
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: 'var(--space-2)',
           }}
         >
-          {set.state}, {set.size}
+          {set.action}
         </span>
-        <BracketGroup title={set.title}>
-          {set.models.map((model) => (
-            <CellStack key={model.name} value={model.name} detail={model.line} whole />
-          ))}
-        </BracketGroup>
-        {set.action !== null && (
-          <span
-            style={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              alignItems: 'center',
-              gap: 'var(--space-2)',
-            }}
-          >
-            {set.action}
-          </span>
-        )}
-      </div>
-    ),
-  },
+      )}
+    </div>
+  );
+}
+
+const DS_SET_COLUMNS: readonly TableColumn<DsModelSet>[] = [
+  { key: 'name', header: 'Model', render: (set) => <DsSetCell set={set} /> },
 ];
 
 /**
@@ -2411,7 +2414,7 @@ function ModelSetRows() {
               color: 'var(--color-text-tertiary-small)',
             }}
           >
-            Install both models to use it.
+            Install mobileclip2-s0-text to use it.
           </span>
         </>
       ),
@@ -3413,10 +3416,11 @@ function FollowPattern() {
     <Block
       id="follow"
       title="Follow on Live"
-      rule="A PTZ camera that follows (1k D12; patterns/live-timeline.md, Follow on Live): Pick a target (Lucide Target) is a picture mode beside Click to move, off whenever the page opens, and the two exclude each other; it never switches autotrack. In the badge's place, without opening PTZ, a chip says the camera's Follow automatically (Auto-follow: off, everything or the filter, an admin's read); while a follow runs the badge says Following once with Stop, and a chip beside it only the target and who started it (Person, started by Anna). The only mark on the picture is the bracket on the target, four accent corners in the zoom layer, dashed while it is not seen for a moment. Following stands at the top right of the tile for every viewer, in the tile's one picture badge (.pictureBadge, as LQ), Following (rule: Dune people) when a filter started it (1k D13); Stop beside it in the one-camera view, for a user with PTZ, busy on the button. The end is said once in the badge's place as the PTZ notice itself (.ptzNotice), a Stop or a take-over once the name of who did it is known, then goes."
+      rule="A PTZ camera that follows (1k D12; patterns/live-timeline.md, Follow on Live): Pick a target (Lucide Target) is a picture mode beside Click to move, off whenever the page opens, and the two exclude each other; it never switches autotrack. In the badge's place, without opening PTZ, a chip says the camera's Follow automatically (Auto-follow: off, everything or the filter, an admin's read); while a follow runs the badge says Following once with Stop, and a chip beside it only the target and who started it (Person, started by Anna). The only mark on the picture is the bracket on the target, four accent corners in the zoom layer, dashed while it is not seen for a moment. Following stands at the top right of the tile for every viewer, in the tile's one picture badge (.pictureBadge, as LQ), Following (rule: Dune people) when a filter started it (1k D13); Stop beside it in the one-camera view, for a user with PTZ, busy on the button. The end is said once in the badge's place as the PTZ notice itself (.ptzNotice), a Stop or a take-over once the name of who did it is known, then goes. A camera that can't find its way home (no position, no working home, moved in a way the box can't undo) says Position unknown, zones paused in the chip's place to a user with PTZ, with Camera is home beside it: never silently stuck away."
     >
       <FollowSpecimen />
       <FollowPickSpecimen />
+      <FollowStuckSpecimen />
     </Block>
   );
 }
