@@ -713,6 +713,15 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     check: oneOf(['contain', 'cover', 'stretch']),
   },
   {
+    path: 'ptz.enabled',
+    levels: CAMERA,
+    fallback: SETTING_DEFAULTS['ptz.enabled'] ?? null,
+    unit: 'on/off',
+    description:
+      'Set per camera only. Off makes a camera that reports PTZ count as fixed everywhere: no PTZ controls in Live, no autotrack, follow rules or move home, and its zones never pause as away. For a fixed camera that says it has PTZ. On unless switched off; a camera that reports no PTZ is fixed either way.',
+    check: onOff,
+  },
+  {
     path: 'ptz.return_home_after',
     levels: BOTH,
     fallback: SETTING_DEFAULTS['ptz.return_home_after'] ?? null,

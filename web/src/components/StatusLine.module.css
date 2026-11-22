@@ -1,0 +1,24 @@
+/* A status line (patterns/feedback.md, Error): muted words, a 12 px mark centred on the first line. */
+.line {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+.icon {
+  margin-top: calc((var(--line-height-sm) - var(--space-3)) / 2);
+  color: var(--color-text-tertiary);
+}
+
+/* Only when the person must act. */
+.line[data-tone='danger'] {
+  color: var(--color-text-danger);
+}
+
+.line[data-tone='danger'] .icon {
+  color: var(--color-status-danger);
+}

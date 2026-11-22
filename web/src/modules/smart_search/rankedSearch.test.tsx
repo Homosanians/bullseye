@@ -93,6 +93,52 @@ async function rankedResults(): Promise<HTMLElement[]> {
 
 const address = () => new URLSearchParams(window.location.hash.split('?')[1]);
 
+test('while older footage is reindexed, the results say so with its progress and still show', async () => {
+  const { api } = await box();
+  renderEvents(api, `?show=all&describe=${encodeURIComponent('red jacket')}`);
+  expect((await rankedResults()).length).toBeGreaterThan(0);
+  expect(screen.queryByText(/Older footage is searchable by sentence/)).toBeNull();
+  cleanup();
+
+  await api.startStaleReindex('smart_search');
+  renderEvents(api, `?show=all&describe=${encodeURIComponent('red jacket')}`);
+  expect(
+    await screen.findByText(
+      /^Older footage is searchable by sentence only after reindexing: \d+%$/,
+    ),
+  ).toBeInTheDocument();
+  expect((await rankedResults()).length).toBeGreaterThan(0);
+});
+
+test('a user who may not read the reindex runs is told, from the search itself, that some older footage may be missing', async () => {
+  const mock = createMockControlPlane(NOW, { modelsFor: ['smart_search'] });
+  const fetch: Fetch = async (input, init) => {
+    const url = new URL(input, 'https://box.example');
+    if (url.pathname.endsWith('/reindex')) {
+      return new Response(JSON.stringify({ title: 'Forbidden', status: 403 }), {
+        status: 403,
+        headers: { 'content-type': 'application/problem+json' },
+      });
+    }
+    const answer = await mock.fetch(input, init);
+    if (!url.pathname.endsWith('/smart-search/search')) return answer;
+    const body = (await answer.json()) as object;
+    return new Response(JSON.stringify({ ...body, reindexing: true }), {
+      status: answer.status,
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  const api = createApiClient({ fetch });
+  await api.updateSettings({ values: { 'analysis.smart_search': true } });
+  renderEvents(api, `?show=all&describe=${encodeURIComponent('red jacket')}`);
+
+  expect(
+    await screen.findByText('Some older footage is still being reindexed and may be missing'),
+  ).toBeInTheDocument();
+  expect((await rankedResults()).length).toBeGreaterThan(0);
+  expect(screen.queryByText(/only after reindexing: \d+%/)).toBeNull();
+});
+
 describe.each([
   ['375 px', 375],
   ['desktop', 1600],

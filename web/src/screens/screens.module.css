@@ -173,18 +173,6 @@
   flex: none;
 }
 
-/* Estimate: error states are not in the references; the danger colour marks them. */
-.alert {
-  margin-top: var(--space-2);
-  color: var(--color-status-danger);
-}
-
-.alert ul {
-  margin: var(--space-1) 0 0;
-  padding-left: var(--space-4);
-  color: var(--color-text-secondary);
-}
-
 .profileList {
   display: flex;
   flex-direction: column;
@@ -2486,13 +2474,6 @@ a.cardStorage:hover {
 
 .scroller[data-tabs] .scrollerZoomTrack {
   height: calc(var(--size-slider-track) / 2);
-}
-
-/* Coverage that could not be loaded: told in words, never an empty track left to be read as no footage. */
-.scrollerNote {
-  margin: 0;
-  color: var(--color-status-danger);
-  font-size: var(--font-size-sm);
 }
 
 .scrollerZoom {

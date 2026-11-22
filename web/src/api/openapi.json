@@ -18028,6 +18028,70 @@
       }
     },
     "/api/v1/reindex/stale": {
+      "post": {
+        "tags": [
+          "Analysis"
+        ],
+        "operationId": "StartStaleReindex",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ReindexStaleRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReindexJobsModel"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
       "get": {
         "tags": [
           "Analysis"
@@ -26978,7 +27042,8 @@
           "notLoadedByAiHost",
           "refusedByAiHost",
           "usage",
-          "choice"
+          "choice",
+          "set"
         ],
         "type": "object",
         "properties": {
@@ -27074,6 +27139,16 @@
                 "$ref": "#/components/schemas/ModelChoice"
               }
             ]
+          },
+          "set": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ModelSet"
+              }
+            ]
           }
         }
       },
@@ -27114,6 +27189,29 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "ModelSet": {
+        "required": [
+          "setting",
+          "value",
+          "label",
+          "complete"
+        ],
+        "type": "object",
+        "properties": {
+          "setting": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "complete": {
+            "type": "boolean"
           }
         }
       },
@@ -28599,6 +28697,14 @@
           "autotrackExperimental": {
             "type": "boolean",
             "default": false
+          },
+          "switchedOff": {
+            "type": "boolean",
+            "default": false
+          },
+          "masked": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -29444,6 +29550,17 @@
           }
         }
       },
+      "ReindexStaleRequest": {
+        "required": [
+          "module"
+        ],
+        "type": "object",
+        "properties": {
+          "module": {
+            "type": "string"
+          }
+        }
+      },
       "ReindexStaleResponse": {
         "required": [
           "items"
@@ -30261,6 +30378,10 @@
                 "$ref": "#/components/schemas/SmartSearchSimilarModel"
               }
             ]
+          },
+          "reindexing": {
+            "type": "boolean",
+            "default": false
           }
         }
       },

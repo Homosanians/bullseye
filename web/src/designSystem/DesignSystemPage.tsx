@@ -25,7 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import { TalkSettingsPanel } from '../audio/talk/TalkSettingsPanel';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useId, useMemo, useState, type ReactNode } from 'react';
 import { ActionLinks, StatusText } from '../components/ActionLinks';
 import { Badge } from '../components/Badge';
 import { EmptyState } from '../components/EmptyState';
@@ -37,6 +37,8 @@ import { ConnectionContext, createConnection } from '../api/connection';
 import { ErrorAlert } from '../screens/ErrorAlert';
 import { NameChip } from '../components/NameChip';
 import { Callout } from '../components/Callout';
+import { ErrorBlock } from '../components/ErrorBlock';
+import { StatusLine } from '../components/StatusLine';
 import { Card } from '../components/Card';
 import { Checkbox } from '../components/Checkbox';
 import { CheckboxTree } from '../components/CheckboxTree';
@@ -103,6 +105,7 @@ import { Skeleton, SkeletonGroup } from '../components/Skeleton';
 import { Slider } from '../components/Slider';
 import { StatusDot } from '../components/StatusDot';
 import { Switch } from '../components/Switch';
+import { BracketGroup } from '../components/BracketGroup';
 import { CellStack } from '../components/CellStack';
 import { Table, type TableColumn } from '../components/Table';
 import { Tabs } from '../components/Tabs';
@@ -140,6 +143,7 @@ import { ZonesSpecimen } from './ZonesSpecimen';
 import { PrivacyMaskSpecimen } from './PrivacyMaskSpecimen';
 import { PhoneRowSpecimen } from './PhoneRowSpecimen';
 import { PtzStepsSpecimen } from './PtzStepsSpecimen';
+import { PtzSwitchSpecimen } from './PtzSwitchSpecimen';
 import { FollowPickSpecimen, FollowSpecimen, FollowStuckSpecimen } from './FollowSpecimen';
 
 /** One saved filter of the specimens: mine (private) or an admin's (public, Shared). */
@@ -482,6 +486,7 @@ const NAV: readonly { group: string; items: readonly [string, string][] }[] = [
       ['trick-play', 'Drag preview'],
       ['alert-rules', 'Alert rules'],
       ['feedback', 'Feedback'],
+      ['error-messages', 'Error messages'],
       ...MODULE_SPECIMENS.map((specimen): [string, string] => [specimen.id, specimen.title]),
     ],
   },
@@ -814,6 +819,7 @@ export function DesignSystemPage() {
         <ZonesPattern />
         <PrivacyMaskPattern />
         <PtzStepsPattern />
+        <PtzSwitchPattern />
         <OptionsPattern />
         <FeedPattern />
         <FiltersPattern />
@@ -837,6 +843,7 @@ export function DesignSystemPage() {
         <TrickPlayPattern />
         <TalkPattern />
         <FeedbackPattern />
+        <ErrorMessagesPattern />
         <ModuleSpecimens />
       </main>
     </div>
@@ -2288,7 +2295,7 @@ function ModuleModelRows({ said }: { said: boolean }) {
     use: said ? use : null,
     state: 'Installed',
     size: '45.7 MB',
-    // One "Use this model" per set, on its first row.
+    // The Don't: one "Use this model" on a set's first row only, nothing joining its rows.
     action: said && use === 'fallback' && first ? <Button>Use this model</Button> : null,
   });
   return (
@@ -2304,6 +2311,133 @@ function ModuleModelRows({ said }: { said: boolean }) {
           row('mobileclip2-s0-text', 'fallback', false),
         ]}
         rowKey={(model) => model.name}
+      />
+    </div>
+  );
+}
+
+/** A set of a module's models, as the library draws it: one row, its title, its models in the bracket. */
+interface DsModelSet {
+  title: string;
+  use: DsModel['use'];
+  state: string;
+  size: string;
+  models: { name: string; line: string }[];
+  action: ReactNode;
+}
+
+/** A set's cell: its title, which names the bracket's group, its state and size, its models, its action. */
+function DsSetCell({ set }: { set: DsModelSet }) {
+  const title = useId();
+  return (
+    <div
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 'var(--space-1)',
+        paddingBlock: 'var(--space-2)',
+        whiteSpace: 'normal',
+      }}
+    >
+      <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+        <span
+          id={title}
+          style={{ color: 'var(--color-text-primary)', fontWeight: 'var(--font-weight-bold)' }}
+        >
+          {set.title}
+        </span>
+        {dsUseBadge(set.use)}
+      </span>
+      <span
+        style={{
+          fontSize: 'var(--font-size-sm)',
+          lineHeight: 'var(--line-height-sm)',
+          color: 'var(--color-text-tertiary-small)',
+        }}
+      >
+        {set.state}, {set.size}
+      </span>
+      <BracketGroup titleId={title}>
+        {set.models.map((model) => (
+          <CellStack key={model.name} value={model.name} detail={model.line} whole />
+        ))}
+      </BracketGroup>
+      {set.action !== null && (
+        <span
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: 'var(--space-2)',
+          }}
+        >
+          {set.action}
+        </span>
+      )}
+    </div>
+  );
+}
+
+const DS_SET_COLUMNS: readonly TableColumn<DsModelSet>[] = [
+  { key: 'name', header: 'Model', render: (set) => <DsSetCell set={set} /> },
+];
+
+/**
+ * A module's sets as the library draws them (a pair is one choice): one row per
+ * set, its title, its models joined by the bracket (`BracketGroup`), one size and one action; a set
+ * missing a model offers to install it, its Use this model disabled with its reason under it.
+ */
+function ModelSetRows() {
+  const towers = (base: string, state: string, version: string) => [
+    { name: `${base}-image`, line: `${state}, version ${version}` },
+    { name: `${base}-text`, line: `${state}, version ${version}` },
+  ];
+  const rows: readonly DsModelSet[] = [
+    {
+      title: 'SigLIP 2 B/16',
+      use: 'in_use',
+      state: 'Installed',
+      size: '904 MB',
+      models: towers('siglip2-b16-224', 'Installed', '2026-11-16-6233b0d8'),
+      action: null,
+    },
+    {
+      title: 'MobileCLIP2-S0',
+      use: null,
+      state: 'Partly installed',
+      size: '302 MB',
+      models: [
+        { name: 'mobileclip2-s0-image', line: 'Installed, version 2026-11-16-a3a6810b' },
+        { name: 'mobileclip2-s0-text', line: 'Not installed, version 2026-11-16-a3a6810b' },
+      ],
+      action: (
+        <>
+          <Button>Install the missing part</Button>
+          <Button disabled aria-describedby="ds-set-needs">
+            Use this model
+          </Button>
+          <span
+            id="ds-set-needs"
+            style={{
+              fontSize: 'var(--font-size-sm)',
+              lineHeight: 'var(--line-height-sm)',
+              color: 'var(--color-text-tertiary-small)',
+            }}
+          >
+            Install mobileclip2-s0-text to use it.
+          </span>
+        </>
+      ),
+    },
+  ];
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-row)' }}>
+      <SettingSubheading>Smart search</SettingSubheading>
+      <Table
+        label="Smart search"
+        columns={DS_SET_COLUMNS}
+        rows={rows}
+        rowKey={(set) => set.title}
       />
     </div>
   );
@@ -2510,12 +2644,22 @@ function SettingsPattern() {
       />
       <DoDont
         good={{
-          example: <ModuleModelRows said />,
-          why: "a module's model says how its module uses it with the detector's Badge: In use in the accent, Not in use neutral with Use this model once per set where the module has a choice (the models of one set switch together, after one confirmation that names the set as people read it and says the older hours wait for a re-index), Used when needed for an optional one.",
+          example: <ModelSetRows />,
+          why: "a module's set says how its module uses it with the detector's Badge, In use in the accent, Not in use neutral; a set is one choice: one row, its title, its models joined by the bracket, one size and one Use this model, disabled with its reason under it until every model of it is installed, Install both or Install the missing part beside it.",
         }}
         bad={{
           example: <ModuleModelRows said={false} />,
           why: '"I don\'t understand how to choose the working one": every model of a module "Installed", with no word of which one runs and no way to choose.',
+        }}
+      />
+      <DoDont
+        good={{
+          example: <ModelSetRows />,
+          why: 'the models of a set are installed and used together, so they are one block: the title, the bracket joining them, one size, one action.',
+        }}
+        bad={{
+          example: <ModuleModelRows said />,
+          why: 'one "Use this model" on the first row of a set only, nothing joining the rows: the button seems to choose one model, and the second row looks unchoosable (the model library until 2026-11-22).',
         }}
       />
       <DoDont
@@ -3286,6 +3430,18 @@ function PtzStepsPattern() {
   );
 }
 
+function PtzSwitchPattern() {
+  return (
+    <Block
+      id="ptz-switch"
+      title="A camera that can't move has no PTZ controls"
+      rule="PTZ controls (ptz.enabled, per camera only; patterns/settings.md, A camera that can't move has no PTZ controls): the first row of a camera's PTZ card wherever the camera reports PTZ, an OnOffSetting saved with the panel's save bar, on by default. Saved off, the camera counts as fixed everywhere: the PTZ and Autotrack cards give way to the switch and one line, PTZ is off for this camera; Live has no PTZ button, pad, presets, Pick a target or follow chip; no autotrack, follow rule or move home runs, and its zones never pause as away. The camera's Overview says Reports PTZ (switched off). Switched off away from home, it goes home first, or stays position unknown with Camera is home; every move of it is refused. A camera with a privacy mask can't be switched on again, and shows No PTZ with a privacy mask over its picture instead of a pad. Don't: PTZ controls on a camera that can't move."
+    >
+      <PtzSwitchSpecimen />
+    </Block>
+  );
+}
+
 function AnalysisBudgetPattern() {
   return (
     <Block
@@ -3474,6 +3630,83 @@ function FeedbackPattern() {
         <div className={styles.panel}>
           <EmptyState>No detections today</EmptyState>
         </div>
+      </div>
+    </Block>
+  );
+}
+
+/** The two shapes of an error (patterns/feedback.md, Error), each against the way the owner flagged (2026-11-22). */
+function ErrorMessagesPattern() {
+  return (
+    <Block
+      id="error-messages"
+      title="Error messages"
+      rule="Two shapes, never raw red text. A block error (a form, a dialog, a finder) is an ErrorBlock: a danger icon and one short title in the danger colour, then the reason and the hint as secondary text under the title's words; one hint is a sentence, a list only for two or more steps. A status line (under a timeline, in a player or a bar) is a StatusLine: one muted line with a small warning mark, red only when the person must act. A Callout stays a soft box of one sentence and a link."
+    >
+      <div className={styles.stack}>
+        <DoDont
+          good={{
+            example: (
+              <ErrorBlock
+                title="No camera answered at that address"
+                detail="Nothing answered on port 8080."
+                hints={[
+                  'Check the address and the port, that ONVIF is switched on in the camera, and that this server can reach it.',
+                ]}
+              />
+            ),
+            why: 'one red title; the reason and the hint read as normal text under its words.',
+          }}
+          bad={{
+            example: (
+              <div className={styles.dontError}>
+                <strong>No camera answered at that address</strong>
+                <div>Nothing answered on port 8080.</div>
+                <ul>
+                  <li>
+                    Check the address and the port, that ONVIF is switched on in the camera, and
+                    that this server can reach it.
+                  </li>
+                </ul>
+              </div>
+            ),
+            why: 'two red lines in a row, then a bulleted list of one item, each with its own indent.',
+          }}
+        />
+        <DoDont
+          good={{
+            example: (
+              <ErrorBlock
+                title="Recording cannot start yet"
+                hints={['Main stream: The stream did not connect.']}
+              />
+            ),
+            why: 'a single hint is a sentence.',
+          }}
+          bad={{
+            example: (
+              <div className={styles.dontError}>
+                <strong>Recording cannot start yet</strong>
+                <ul>
+                  <li>Main stream: The stream did not connect.</li>
+                </ul>
+              </div>
+            ),
+            why: 'a one-item bulleted list.',
+          }}
+        />
+        <DoDont
+          good={{
+            example: <StatusLine>The footage could not be loaded. Trying again.</StatusLine>,
+            why: 'under a timeline, a muted line with a small mark: the app is already trying again.',
+          }}
+          bad={{
+            example: (
+              <p className={styles.dontRedLine}>The footage could not be loaded. Trying again.</p>
+            ),
+            why: 'raw red text under a player, for a state nobody has to act on.',
+          }}
+        />
       </div>
     </Block>
   );

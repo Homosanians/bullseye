@@ -258,7 +258,7 @@ public sealed partial class PtzService
         {
             CameraRecord camera = Camera(cameraId);
             using var bounded = new CancellationTokenSource(options.OpenLimit, time);
-            await LeaseAsync(cameraId, holder, PtzLeases.ManualPriority, bounded.Token).ConfigureAwait(false);
+            await LeaseAsync(cameraId, holder, PtzLeases.ManualPriority, bounded.Token, turning: false).ConfigureAwait(false);
             await ReturnToCalibrationStartAsync(camera, session, bounded.Token).ConfigureAwait(false);
         }
 

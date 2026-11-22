@@ -19,6 +19,8 @@ export interface LoadFailureProps {
    * loads again when the box answers.
    */
   quiet?: boolean;
+  /** Inside a dialog or a card: the same state in its own room, not centred in half the screen. */
+  inline?: boolean;
 }
 
 /**
@@ -27,7 +29,13 @@ export interface LoadFailureProps {
  * it loads again by itself as soon as the box answers; the bar at the top says the rest. Any
  * other failure is the screen's own message, `children`, unchanged.
  */
-export function LoadFailure({ error, onRetry, children, quiet = false }: LoadFailureProps) {
+export function LoadFailure({
+  error,
+  onRetry,
+  children,
+  quiet = false,
+  inline = false,
+}: LoadFailureProps) {
   const unreachable = isUnreachable(error);
   useReconnected(() => {
     if (unreachable) onRetry();
@@ -44,7 +52,7 @@ export function LoadFailure({ error, onRetry, children, quiet = false }: LoadFai
   }, [unreachable, connection, error]);
   if (!unreachable) return <>{children}</>;
   if (quiet) return null;
-  return <Unreachable onRetry={onRetry} />;
+  return <Unreachable onRetry={onRetry} inline={inline} />;
 }
 
 /**
@@ -52,11 +60,17 @@ export function LoadFailure({ error, onRetry, children, quiet = false }: LoadFai
  * away even though no load of its own failed (it waits on another list): "Can't reach the box",
  * the muted line under it, and a quiet "Try now".
  */
-export function Unreachable({ onRetry }: { onRetry: () => void }) {
+export function Unreachable({
+  onRetry,
+  inline = false,
+}: {
+  onRetry: () => void;
+  inline?: boolean;
+}) {
   const { t } = useTranslation('core');
   const connection = useContext(ConnectionContext);
   return (
-    <div className={styles.centre}>
+    <div className={inline ? undefined : styles.centre}>
       <EmptyState
         icon={CloudOff}
         detail={t('connection.unreachableDetail')}

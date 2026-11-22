@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -19,11 +20,14 @@ import {
   PROBLEM_MODEL_LIBRARY,
   type ModelCard,
   type ModelLibraryReason,
+  type ModelSet,
+  type ModelUsage,
   type ModelLibrary as Library,
   type ModelTest,
 } from '../../api/types';
 import { StatusText } from '../../components/ActionLinks';
 import { Badge } from '../../components/Badge';
+import { BracketGroup } from '../../components/BracketGroup';
 import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
 import { CellStack } from '../../components/CellStack';
@@ -47,6 +51,13 @@ import { DETECTION } from '../../modules/detection/detection';
 import { moduleTaskKey, moduleTaskWords } from '../../modules/modelTasks';
 import { useModuleWords } from '../../modules/moduleWords';
 import { MODEL_PATH } from './DetectionSettings';
+import { reindexModules } from './Reindex';
+import {
+  activeReindex,
+  reindexPercent,
+  staleHours,
+  useReindexState,
+} from '../../modules/reindexProgress';
 import { caption, choiceText, current } from './fields';
 import type { SettingsScope } from './useSettingsScope';
 import styles from './modelLibrary.module.css';
@@ -183,7 +194,12 @@ function usageBadge(t: T, model: ModelCard): ReactNode {
       </Badge>
     ) : null;
   }
-  switch (model.usage) {
+  return usageWords(t, model.usage);
+}
+
+/** A module's model's use, or a set's, as a Badge. */
+function usageWords(t: T, usage: ModelUsage): ReactNode {
+  switch (usage) {
     case 'in_use':
       return inUseBadge(t);
     case 'fallback':
@@ -242,6 +258,126 @@ function versionFamily(t: T, model: ModelCard): string {
   return family === null
     ? t('modelLibrary.versionOnly', { version: model.version })
     : t('modelLibrary.versionFamily', { version: model.version, family });
+}
+
+/**
+ * A set of a module's models (its manifest's model choice: Smart search's image and text models):
+ * installed and used together, so it is one row, one title, one size and one action, its models
+ * joined by a bracket under its title.
+ */
+export interface ModelSetRow {
+  key: string;
+  set: ModelSet;
+  models: ModelCard[];
+}
+
+/** A row of the library: a model, or a set of a module's models. */
+export type LibraryRow = ModelCard | ModelSetRow;
+
+const isSet = (row: LibraryRow): row is ModelSetRow => 'models' in row;
+
+/** The library's rows: a set's models as one row, where its first model stands; any other model a row of its own. */
+export function libraryRows(models: readonly ModelCard[]): LibraryRow[] {
+  const rows: LibraryRow[] = [];
+  const sets = new Map<string, ModelSetRow>();
+  for (const model of models) {
+    if (model.set === null) {
+      rows.push(model);
+      continue;
+    }
+    const key = `set:${model.set.setting}=${model.set.value}`;
+    const held = sets.get(key);
+    if (held) {
+      held.models.push(model);
+    } else {
+      const row: ModelSetRow = { key, set: model.set, models: [model] };
+      sets.set(key, row);
+      rows.push(row);
+    }
+  }
+  return rows;
+}
+
+/** What a set's row says: its one size, its state as a whole, its use, and what its one action does. */
+export interface SetFacts {
+  size: number;
+  state: 'installed' | 'partly' | 'downloading' | 'not_installed';
+  usage: ModelUsage;
+  /** The model whose `choice` "Use this model" writes; null while the set cannot be chosen. */
+  chooser: ModelCard | null;
+  /** Its models not installed, and not on their way. */
+  missing: ModelCard[];
+  downloading: ModelCard[];
+}
+
+export function setFacts(models: readonly ModelCard[]): SetFacts {
+  const present = models.filter(
+    (model) => model.state === 'installed' || model.state === 'built_in',
+  );
+  const downloading = models.filter((model) => model.state === 'downloading');
+  return {
+    size: models.reduce((sum, model) => sum + model.size, 0),
+    state:
+      downloading.length > 0
+        ? 'downloading'
+        : present.length === models.length
+          ? 'installed'
+          : present.length === 0
+            ? 'not_installed'
+            : 'partly',
+    usage: models.some((model) => model.usage === 'in_use')
+      ? 'in_use'
+      : models.some((model) => model.usage === 'fallback')
+        ? 'fallback'
+        : 'not_used',
+    chooser: models.find((model) => model.choice !== null) ?? null,
+    missing: models.filter((model) => model.state === 'not_installed'),
+    downloading,
+  };
+}
+
+/**
+ * Why a set cannot be used yet: the one model of it missing, by name; every one missing; or all of
+ * them here at different versions. Null when it can be used.
+ */
+export type SetNeed =
+  { kind: 'one'; model: string } | { kind: 'all' } | { kind: 'sameVersion' } | null;
+
+export function setNeeds(row: ModelSetRow): SetNeed {
+  if (row.set.complete) return null;
+  const absent = row.models.filter(
+    (model) => model.state !== 'installed' && model.state !== 'built_in',
+  );
+  if (absent.length === 0) return { kind: 'sameVersion' };
+  const [only] = absent;
+  return absent.length === 1 && only !== undefined && row.models.length > 1
+    ? { kind: 'one', model: only.name }
+    : { kind: 'all' };
+}
+
+function needWords(t: T, need: SetNeed): string {
+  switch (need?.kind) {
+    case 'one':
+      return t('modelLibrary.useNeedsOne', { model: need.model });
+    case 'sameVersion':
+      return t('modelLibrary.useNeedsSameVersion');
+    default:
+      return t('modelLibrary.useNeedsSet');
+  }
+}
+
+/** A set's state in words, as a whole: Installed, Partly installed, Installing, Not installed. */
+function setStateWords(t: T, facts: SetFacts): string {
+  switch (facts.state) {
+    case 'installed':
+      return t('modelLibrary.stateInstalled');
+    case 'partly':
+      return t('modelLibrary.statePartly');
+    case 'downloading':
+      return t('modelLibrary.stateDownloading');
+    default:
+      return t('modelLibrary.stateNotInstalled');
+  }
 }
 
 /**
@@ -355,8 +491,6 @@ interface ModelRowActions {
   /** "Use this model": the detector's through `detection.model`, a module's fallback through its `choice`. */
   onUse: (model: ModelCard) => void;
   onTest: (model: ModelCard) => void;
-  /** The other models of a set whose first row already offers "Use this model": one button per set. */
-  unchoosable: ReadonlySet<string>;
   /** A detector is chosen that the AI host does not run: the one it runs offers "Use this model" to go back. */
   chosenNotLoaded: boolean;
   /** True while the list stacks its rows: the version and output format are then in the details. */
@@ -483,27 +617,17 @@ function useModelActionState(
 function ModelActions({ model }: { model: ModelCard }) {
   const { t } = useTranslation('core');
   const api = useApi();
-  const {
-    onUse,
-    onTest,
-    unchoosable,
-    chosenNotLoaded,
-    act,
-    upload: send,
-    busyOn,
-    failureOf,
-  } = useRowActions();
+  const { onUse, onTest, chosenNotLoaded, act, upload: send, busyOn, failureOf } = useRowActions();
   const upload = useFilePicker('.onnx', (file) => {
     send(model, file);
   });
   const percent =
     model.done === null || model.size === 0 ? 0 : Math.floor((model.done * 100) / model.size);
   const detector = model.task === 'detect';
-  const choosable = !unchoosable.has(model.name);
   const offersUse =
     // The chosen one never offers it; the one running does while another is chosen, to go back.
     (model.offered && !model.notLoadedByAiHost && (!model.inUse || chosenNotLoaded) && detector) ||
-    (!detector && model.choice !== null && choosable);
+    (!detector && model.choice !== null);
   const acts =
     model.state === 'not_installed' ||
     model.state === 'downloading' ||
@@ -585,6 +709,114 @@ function ModelActions({ model }: { model: ModelCard }) {
         >
           {t('modelLibrary.use')}
         </Button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * A set's one action, in its row: Install both (or Install the missing part), the install's progress
+ * with Stop beside it, and one "Use this model", disabled until every model of the set is installed,
+ * its reason under it. Each model's busy state and refusal are the library's, as a lone model's.
+ */
+function SetActions({ row }: { row: ModelSetRow }) {
+  const { t } = useTranslation('core');
+  const api = useApi();
+  const { onUse, act, upload: send, busyOn, failureOf } = useRowActions();
+  const hint = useId();
+  const facts = setFacts(row.models);
+  const downloadable = facts.missing.filter((model) => model.downloadable);
+  const uploadable = facts.missing.find((model) => !model.downloadable) ?? null;
+  const upload = useFilePicker('.onnx', (file) => {
+    if (uploadable) send(uploadable, file);
+  });
+  const total = facts.downloading.reduce((sum, model) => sum + model.size, 0);
+  const done = facts.downloading.reduce((sum, model) => sum + (model.done ?? 0), 0);
+  const percent = total === 0 ? 0 : Math.floor((done * 100) / total);
+  const installLabel =
+    facts.missing.length === row.models.length
+      ? t('modelLibrary.installSet')
+      : t('modelLibrary.installMissing');
+  const offersUse = facts.usage !== 'in_use';
+  const chooser = row.set.complete ? facts.chooser : null;
+  if (facts.missing.length === 0 && facts.downloading.length === 0 && !offersUse) return null;
+
+  return (
+    <div className={styles.actions}>
+      {downloadable.length > 0 && (
+        <Button
+          type="button"
+          busy={downloadable.some((model) => busyOn(model, 'install'))}
+          saveFailure={
+            downloadable.map((model) => failureOf(model, 'install')).find(Boolean) ?? null
+          }
+          onClick={() => {
+            for (const model of downloadable) {
+              void act(model, 'install', installLabel, () => api.downloadModel(model.name));
+            }
+          }}
+        >
+          {installLabel}
+        </Button>
+      )}
+      {downloadable.length === 0 && uploadable !== null && (
+        <>
+          {upload.picker}
+          <Button
+            type="button"
+            busy={busyOn(uploadable, 'install')}
+            saveFailure={failureOf(uploadable, 'install')}
+            onClick={upload.open}
+          >
+            {t('modelLibrary.uploadToInstall')}
+          </Button>
+        </>
+      )}
+      {facts.downloading.length > 0 && (
+        <>
+          <Button
+            type="button"
+            disabled
+            aria-busy
+            aria-label={t('modelLibrary.installing', { percent })}
+          >
+            {t('modelLibrary.installingFigure', { percent })}
+          </Button>
+          <Button
+            type="button"
+            variant="text"
+            busy={facts.downloading.some((model) => busyOn(model, 'stop'))}
+            saveFailure={
+              facts.downloading.map((model) => failureOf(model, 'stop')).find(Boolean) ?? null
+            }
+            onClick={() => {
+              for (const model of facts.downloading) {
+                void act(model, 'stop', t('modelLibrary.stop'), () =>
+                  api.stopModelDownload(model.name),
+                );
+              }
+            }}
+          >
+            {t('modelLibrary.stop')}
+          </Button>
+        </>
+      )}
+      {offersUse && (
+        <Button
+          type="button"
+          disabled={chooser === null}
+          aria-describedby={chooser === null ? hint : undefined}
+          onClick={() => {
+            if (chooser !== null) onUse(chooser);
+          }}
+        >
+          {t('modelLibrary.use')}
+        </Button>
+      )}
+      {offersUse && chooser === null && (
+        <span id={hint} className={styles.muted}>
+          {needWords(t, setNeeds(row))}
+        </span>
       )}
     </div>
   );
@@ -698,6 +930,105 @@ function StackedCell({ model }: { model: ModelCard }) {
   );
 }
 
+/** A set's models, joined by the bracket under its title (`titleId`): each by its name, whole, its state and version muted under it. */
+function SetModels({ row, titleId }: { row: ModelSetRow; titleId: string }) {
+  const { t } = useTranslation('core');
+  return (
+    <BracketGroup titleId={titleId}>
+      {row.models.map((model) => (
+        <CellStack
+          key={model.name}
+          value={<span>{model.name}</span>}
+          detail={t('modelLibrary.setModelLine', {
+            state: stateWords(t, model),
+            version: model.version,
+          })}
+          whole
+        />
+      ))}
+    </BracketGroup>
+  );
+}
+
+/** A set's name cell: its one title, its models under it in the bracket. */
+function SetNameCell({ row }: { row: ModelSetRow }) {
+  const title = useId();
+  return (
+    <span className={styles.setCell}>
+      <span id={title} className={styles.setTitle}>
+        {row.set.label}
+      </span>
+      <SetModels row={row} titleId={title} />
+    </span>
+  );
+}
+
+/** A set's state as a whole, Not loaded under it when the AI host did not keep one of its models. */
+function SetStateCell({ row }: { row: ModelSetRow }) {
+  const { t } = useTranslation('core');
+  return (
+    <CellStack
+      value={setStateWords(t, setFacts(row.models))}
+      detail={
+        row.models.some((model) => model.notTakenByAiHost) ? (
+          <StatusText tone="warning">{t('modelLibrary.notLoaded')}</StatusText>
+        ) : undefined
+      }
+    />
+  );
+}
+
+/** A set stacked in the list's one column: its title and use, its state and one size, its models in the bracket, its action. */
+function StackedSetCell({ row }: { row: ModelSetRow }) {
+  const { t } = useTranslation('core');
+  const facts = setFacts(row.models);
+  const title = useId();
+  return (
+    <div className={styles.stackedCell}>
+      <span className={styles.stackedHead}>
+        <span id={title} className={styles.stackedName}>
+          {row.set.label}
+        </span>
+        {usageWords(t, facts.usage)}
+      </span>
+      <span className={styles.muted}>
+        {t('modelLibrary.stateSize', {
+          state: setStateWords(t, facts),
+          size: formatBytes(facts.size),
+        })}
+      </span>
+      <SetModels row={row} titleId={title} />
+      {row.models.some((model) => model.notTakenByAiHost) && (
+        <StatusText tone="warning">{t('modelLibrary.notLoaded')}</StatusText>
+      )}
+      <SetActions row={row} />
+    </div>
+  );
+}
+
+/** What a set's row opens onto: each of its models' details under its name, Remove among them. */
+function SetDetails({ row }: { row: ModelSetRow }) {
+  const id = useId();
+  return (
+    <div className={styles.setDetails}>
+      {row.models.map((model, index) => (
+        // Each model's part, named by its name on screen: its Remove is that model's.
+        <div
+          key={model.name}
+          role="group"
+          aria-labelledby={`${id}-${String(index)}`}
+          className={styles.setModel}
+        >
+          <span id={`${id}-${String(index)}`} className={styles.setTitle}>
+            {model.name}
+          </span>
+          <ModelDetails model={model} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** The columns' widths in px (a table's widths follow the view, so they are not tokens). */
 const NAME_MIN = 120;
 const USE_WIDTH = 120;
@@ -710,14 +1041,14 @@ const CHEVRON = 48;
 /** Narrower than this, the five columns would scroll sideways: each row stacks in one column. */
 const MODEL_LIST_MIN = CHEVRON + NAME_MIN + USE_WIDTH + STATE_WIDTH + SIZE_WIDTH + ACTION_WIDTH;
 
-/** The library's columns: name, use, state, size and the main action; or one stacked column. */
-function modelColumns(t: T, stacked: boolean): TableColumn<ModelCard>[] {
+/** The library's columns: name, use, state, size and the main action; or one stacked column. A set is one row. */
+function modelColumns(t: T, stacked: boolean): TableColumn<LibraryRow>[] {
   if (stacked) {
     return [
       {
         key: 'name',
         header: t('modelLibrary.columnModel'),
-        render: (model) => <StackedCell model={model} />,
+        render: (row) => (isSet(row) ? <StackedSetCell row={row} /> : <StackedCell model={row} />),
       },
     ];
   }
@@ -726,32 +1057,33 @@ function modelColumns(t: T, stacked: boolean): TableColumn<ModelCard>[] {
       key: 'name',
       header: t('modelLibrary.columnModel'),
       minWidth: NAME_MIN,
-      render: (model) => <NameCell model={model} />,
+      render: (row) => (isSet(row) ? <SetNameCell row={row} /> : <NameCell model={row} />),
     },
     {
       key: 'use',
       header: t('modelLibrary.columnUse'),
       width: USE_WIDTH,
-      render: (model) => usageBadge(t, model),
+      render: (row) =>
+        isSet(row) ? usageWords(t, setFacts(row.models).usage) : usageBadge(t, row),
     },
     {
       key: 'state',
       header: t('modelLibrary.columnState'),
       width: STATE_WIDTH,
-      render: (model) => <StateCell model={model} />,
+      render: (row) => (isSet(row) ? <SetStateCell row={row} /> : <StateCell model={row} />),
     },
     {
       key: 'size',
       header: t('modelLibrary.size'),
       width: SIZE_WIDTH,
-      render: (model) => formatBytes(model.size),
+      render: (row) => formatBytes(isSet(row) ? setFacts(row.models).size : row.size),
     },
     {
       key: 'action',
       header: t('modelLibrary.columnAction'),
       hideHeader: true,
       width: ACTION_WIDTH,
-      render: (model) => <ModelActions model={model} />,
+      render: (row) => (isSet(row) ? <SetActions row={row} /> : <ModelActions model={row} />),
     },
   ];
 }
@@ -1101,16 +1433,49 @@ export function ModelLibrarySection({
   detector?: boolean;
 }) {
   const { t } = useTranslation('core');
+  const api = useApi();
   const { library, failure, refresh } = useModelLibrary();
   const switchFailures = useSaveFailures();
+  const reindex = useReindexState({ stale: true });
+  // The reindex a switch queues after its save, while the box answers: the dialog stays, its button busy.
+  const [reindexing, setReindexing] = useState(false);
+  // A group's Retry of a reindex not started, while the box answers.
+  const [retrying, setRetrying] = useState<string | null>(null);
+  const reindexFailures = useSaveFailures();
+  // Said once to a screen reader: a reindex started, ended, or (on its button) was refused; never its percent.
+  const [said, setSaid] = useState('');
+  const goingModules = [
+    ...new Set(
+      reindex.runs
+        .filter((run) => run.state === 'queued' || run.state === 'running')
+        .map((run) => run.module),
+    ),
+  ]
+    .sort()
+    .join(',');
+  const [wasGoing, setWasGoing] = useState(goingModules);
+  if (wasGoing !== goingModules) {
+    const before = wasGoing === '' ? [] : wasGoing.split(',');
+    const now = goingModules === '' ? [] : goingModules.split(',');
+    setWasGoing(goingModules);
+    if (now.some((module) => !before.includes(module))) setSaid(t('modelLibrary.reindexStarted'));
+    else if (before.some((module) => !now.includes(module))) setSaid(t('modelLibrary.reindexDone'));
+  }
   // The setting being saved after its confirmation: the dialog stays open, its button busy, until the box answers.
   const [switching, setSwitching] = useState<string | null>(null);
   const [seenPending, setSeenPending] = useState(false);
-  const [answer, setAnswer] = useState<{ saved: boolean; reason: string; path: string } | null>(
-    null,
-  );
+  const [answer, setAnswer] = useState<{
+    saved: boolean;
+    reason: string;
+    path: string;
+    /** The module whose kept footage is reindexed once the switch is saved; null for none. */
+    reindex: string | null;
+  } | null>(null);
   const modules = useModules();
   const on = modulesOn(modules);
+  // A module's set switch reindexes its kept footage: where the module's footage can be analysed again.
+  const reindexes = (module: string | null) =>
+    module !== null && reindexModules(modules).some((one) => one.id === module);
   const [asking, setAsking] = useState<Choosing | null>(null);
   const [adding, setAdding] = useState<ModelCard | 'new' | null>(null);
   // Confirmed: the choice is written as soon as its edit is in the layer.
@@ -1127,32 +1492,70 @@ export function ModelLibrarySection({
     setSeenPending(false);
     setSwitching(null);
     const saved = scope.draft[switching] === undefined;
-    if (saved) setAsking(null);
+    const then = asking !== null && reindexes(asking.module) ? asking.module : null;
+    if (saved && then === null) setAsking(null);
+    // The dialog stays busy from the save to the reindex's answer.
+    if (saved && then !== null) setReindexing(true);
     const notice = scope.notice?.kind === 'failure' ? scope.notice.text : null;
     setAnswer({
       saved,
       path: switching,
       reason: scope.errors[switching] ?? notice ?? t('modelLibrary.reasonNotRun'),
+      reindex: then,
     });
   }
   useEffect(() => {
     if (answer === null) return;
+    const label =
+      answer.path === MODEL_PATH
+        ? t('modelLibrary.switchConfirm')
+        : answer.reindex !== null
+          ? t('modelLibrary.switchAndReindex')
+          : t('modelLibrary.chooseConfirm');
     if (answer.saved) {
       switchFailures.succeed('switch');
       refresh();
+      if (answer.reindex !== null) reindexAfterSwitch(answer.reindex, label);
     } else {
-      switchFailures.fail(
-        'switch',
-        answer.path === MODEL_PATH
-          ? t('modelLibrary.switchConfirm')
-          : t('modelLibrary.chooseConfirm'),
-        answer.reason,
-      );
+      switchFailures.fail('switch', label, answer.reason);
       scope.discard([answer.path]);
     }
     // Once per answer.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [answer]);
+  /**
+   * Then each camera over its own stale hours, through the re-index's own queue and pace. A refusal
+   * stays on the dialog's button; the choice is saved, so its retry asks for the reindex alone.
+   */
+  function reindexAfterSwitch(module: string, label: string) {
+    api.startStaleReindex(module).then(
+      () => {
+        setReindexing(false);
+        setAsking(null);
+        reindex.refresh();
+      },
+      (error: unknown) => {
+        setReindexing(false);
+        switchFailures.fail('switch', label, modelReason(t, error));
+        reindex.refresh();
+      },
+    );
+  }
+  /** A group's Retry: the reindex of a module whose older hours were not started. */
+  function retryReindex(module: string) {
+    setRetrying(module);
+    reindexFailures.succeed(module);
+    api.startStaleReindex(module).then(
+      () => {
+        setRetrying(null);
+        reindex.refresh();
+      },
+      (error: unknown) => {
+        setRetrying(null);
+        reindexFailures.fail(module, t('modelLibrary.retry'), modelReason(t, error));
+      },
+    );
+  }
   const inForce = choiceText(current(scope, MODEL_PATH));
   // What the cards say is in use is what is saved: a choice not yet written is not.
   const models = library?.models ?? [];
@@ -1178,18 +1581,6 @@ export function ModelLibrarySection({
         : { path: MODEL_PATH, value: model.name, label: model.name, module: null },
     );
   }, []);
-  // One "Use this model" per set: on its first row, as the models of a set switch together.
-  const unchoosable = useMemo(() => {
-    const later = new Set<string>();
-    const offeredSets = new Set<string>();
-    for (const model of library?.models ?? []) {
-      if (model.choice === null) continue;
-      const set = `${model.choice.setting}=${model.choice.value}`;
-      if (offeredSets.has(set)) later.add(model.name);
-      offeredSets.add(set);
-    }
-    return later;
-  }, [library]);
   const moduleName = (id: string | null) => modules.find((module) => module.id === id)?.name;
   const actions = useModelActionState(models, refresh, moduleName);
   const phone = useMediaQuery(PHONE_QUERY);
@@ -1201,7 +1592,6 @@ export function ModelLibrarySection({
     onChanged: refresh,
     onUse: ask,
     onTest: setAdding,
-    unchoosable,
     chosenNotLoaded: models.some((model) => model.notLoadedByAiHost),
     stacked,
     act: actions.act,
@@ -1218,19 +1608,20 @@ export function ModelLibrarySection({
   const expansion = {
     openKey: openRow,
     onToggle: toggleRow,
-    label: (model: ModelCard) => model.name,
-    render: (model: ModelCard) => <ModelDetails model={model} />,
+    label: (row: LibraryRow) => (isSet(row) ? row.set.label : row.name),
+    render: (row: LibraryRow) =>
+      isSet(row) ? <SetDetails row={row} /> : <ModelDetails model={row} />,
   };
   // `detection.model` is titled by the Object detection heading: its mark and reset go there.
   // The heading is the setting's title, in the core's words: the search index names it the same.
   const detectionName = t('modelLibrary.detection');
   const modelCaption = caption(scope, 'global', MODEL_PATH, detectionName);
-  const list = (label: string, rows: readonly ModelCard[]) => (
+  const list = (label: string, models: readonly ModelCard[]) => (
     <Table
       label={label}
       columns={columns}
-      rows={rows}
-      rowKey={(model) => model.name}
+      rows={libraryRows(models)}
+      rowKey={(row) => (isSet(row) ? row.key : row.name)}
       expansion={expansion}
     />
   );
@@ -1339,12 +1730,56 @@ export function ModelLibrarySection({
               )}
             </div>
           )}
-          {byModule.map(({ module, models: own }) => (
-            <div key={module.id} className={styles.group}>
-              <SettingSubheading>{module.name}</SettingSubheading>
-              {list(module.name, own)}
-            </div>
-          ))}
+          {byModule.map(({ module, models: listed }) => {
+            const runs = activeReindex(reindex.runs, module.id);
+            // Stale hours with no run for them, on a module whose set is chosen here: a reindex not started.
+            const notStarted =
+              runs.length === 0 &&
+              listed.some((model) => model.set !== null) &&
+              reindexes(module.id) &&
+              staleHours(reindex.stale, module.id) > 0;
+            return (
+              <div key={module.id} className={styles.group}>
+                <SettingSubheading>{module.name}</SettingSubheading>
+                {runs.length > 0 && (
+                  // Until its older footage is read again with the set in use: what is not found yet, and how far it has gone.
+                  <Callout tone="info">
+                    {t('modelLibrary.reindexing', {
+                      words:
+                        own(module.id, 'models.reindexing') ?? t('modelLibrary.reindexingWords'),
+                      percent: reindexPercent(runs),
+                    })}
+                  </Callout>
+                )}
+                {notStarted && (
+                  <Callout
+                    tone="warning"
+                    action={
+                      <Button
+                        type="button"
+                        variant="link"
+                        busy={retrying === module.id}
+                        saveFailure={reindexFailures.of(module.id)}
+                        onClick={() => {
+                          retryReindex(module.id);
+                        }}
+                      >
+                        {t('modelLibrary.retry')}
+                      </Button>
+                    }
+                  >
+                    {t('modelLibrary.reindexNotStarted', {
+                      count: staleHours(reindex.stale, module.id),
+                    })}
+                  </Callout>
+                )}
+                {list(module.name, listed)}
+              </div>
+            );
+          })}
+          <span className="sr-only" role="status">
+            {said}
+          </span>
         </div>
       </RowActions>
       {actions.announcer}
@@ -1361,16 +1796,31 @@ export function ModelLibrarySection({
           confirmLabel={
             target.path === MODEL_PATH
               ? t('modelLibrary.switchConfirm')
-              : t('modelLibrary.chooseConfirm')
+              : reindexes(target.module)
+                ? t('modelLibrary.switchAndReindex')
+                : t('modelLibrary.chooseConfirm')
           }
-          busy={switching !== null}
+          busy={switching !== null || reindexing}
           saveFailure={switchFailures.of('switch')}
           onCancel={() => {
-            if (switching !== null) return;
+            // Always: a save or a reindex in flight still lands, and a reindex not started is offered again in its group.
             if (asking === null) scope.discard([MODEL_PATH]);
             setAsking(null);
+            setReindexing(false);
           }}
           onConfirm={() => {
+            // The choice saved already (its reindex was refused): the retry asks for the reindex alone.
+            if (
+              asking !== null &&
+              asking.module !== null &&
+              reindexes(asking.module) &&
+              choiceText(scope.stored(asking.path)?.value ?? null) === asking.value
+            ) {
+              switchFailures.succeed('switch');
+              setReindexing(true);
+              reindexAfterSwitch(asking.module, t('modelLibrary.switchAndReindex'));
+              return;
+            }
             if (asking !== null) {
               scope.setDraft(asking.path, { wire: asking.value, complete: true });
             }
@@ -1386,6 +1836,7 @@ export function ModelLibrarySection({
         </ConfirmDialog>
       )}
       {switchFailures.announcer}
+      {reindexFailures.announcer}
       {adding !== null && library !== null && (
         <CustomModelDialog
           families={library.customFamilies}

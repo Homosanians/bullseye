@@ -13,6 +13,9 @@ namespace Bullseye.Control.Host.Tier2;
 /// </summary>
 public sealed record ReindexRequest(string Module, DateTimeOffset From, DateTimeOffset To, string? Camera = null, bool AllCameras = false);
 
+/// <summary><c>POST reindex/stale</c>: a run per camera over that camera's stale hours of <paramref name="Module"/>.</summary>
+public sealed record ReindexStaleRequest(string Module);
+
 /// <summary>
 /// A run as the API answers it (the web contract's <c>ReindexJob</c>): <paramref name="Camera"/> is null for a run over every camera;
 /// <paramref name="State"/> is <c>queued</c>, <c>running</c>, <c>done</c> or <c>cancelled</c>; of <paramref name="ObjectsTotal"/> tracks,
@@ -61,6 +64,23 @@ public static class ReindexApi
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        // A model switch's reindex: each camera over its own stale hours, so the stale count reaches 0 once done.
+        api.MapPost("reindex/stale", (ReindexStaleRequest? request, HttpContext context, ReindexJobs runs) =>
+        {
+            if (request is null || string.IsNullOrEmpty(request.Module) || runs.ModuleOf(request.Module) is null)
+            {
+                return Problems.Missing("The module");
+            }
+
+            UserRecord? user = context.SignedInUser();
+            var requester = new GrantRequester(user?.Id, user?.Name, ClientAddress.Of(context)?.ToString());
+            return Results.Json(new ReindexJobsModel([.. runs.StartStale(request.Module, requester).Select(run => Model(run, runs))]), statusCode: StatusCodes.Status202Accepted);
+        })
+            .WithName("StartStaleReindex").WithTags("Analysis")
+            .RequireAccess(AccessAction.ChangeSystemSettings)
+            .Produces<ReindexJobsModel>(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
         api.MapGet("reindex", (ReindexJobs runs) => Results.Ok(new ReindexJobsModel([.. runs.List().Select(run => Model(run, runs))])))
             .WithName("ListReindex").WithTags("Analysis")

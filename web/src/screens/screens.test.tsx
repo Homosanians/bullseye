@@ -250,25 +250,40 @@ test('find: with no camera found, the focus goes to the address field', async ()
   expect(find).not.toHaveTextContent('tick several');
 });
 
-test.each([
-  ['an unreachable server', () => new TypeError('Failed to fetch'), "Can't reach the box"],
-  [
-    'an answer of the wrong shape',
-    () => Response.json({ cameras: [] }),
-    'The server sent an answer this app does not understand',
-  ],
-])('find: %s has its own message', async (_name, reply, message) => {
+test('find: an answer of the wrong shape has its own message', async () => {
   const user = userEvent.setup();
   const box = createMockControlPlane();
   renderApp(
-    intercept(box, (_method, path) => (path === 'discovery/cameras' ? reply() : undefined)).fetch,
+    intercept(box, (_method, path) =>
+      path === 'discovery/cameras' ? Response.json({ cameras: [] }) : undefined,
+    ).fetch,
   );
 
   const find = await openFind(user);
 
   const alert = await within(find).findByRole('alert');
-  expect(alert).toHaveTextContent(message);
+  expect(alert).toHaveTextContent('The server sent an answer this app does not understand');
   expect(within(find).queryByText('No new cameras found')).not.toBeInTheDocument();
+});
+
+test('find: an unreachable server is the calm connection state, not a red block', async () => {
+  const user = userEvent.setup();
+  let down = true;
+  const box = createMockControlPlane();
+  renderApp(
+    intercept(box, (_method, path) =>
+      down && path === 'discovery/cameras' ? new TypeError('Failed to fetch') : undefined,
+    ).fetch,
+  );
+
+  const find = await openFind(user);
+
+  expect(await within(find).findByText("Can't reach the box")).toBeInTheDocument();
+  expect(within(find).queryByRole('alert')).not.toBeInTheDocument();
+
+  down = false;
+  await user.click(within(find).getByRole('button', { name: 'Try now' }));
+  expect(await within(find).findByRole('button', { name: /Barn/ })).toBeInTheDocument();
 });
 
 test('find: a camera on another subnet is added by its address', async () => {
