@@ -1,4 +1,4 @@
-import { CalendarDays, ChevronDown, ChevronUp, ZoomOut, ZoomIn } from 'lucide-react';
+import { CalendarDays, ChevronDown, ChevronUp, Info, ZoomOut, ZoomIn } from 'lucide-react';
 import {
   useContext,
   useId,
@@ -15,6 +15,7 @@ import {
   type SyntheticEvent,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
 import { useApi } from '../api/context';
 import { useIndexingRecheck, useRecordingsIndexing } from './recordingsIndexing';
 import {
@@ -26,6 +27,7 @@ import {
 import { DatePickerPopover } from '../components/DatePicker';
 import { panelId, tabId, TabPanel, Tabs } from '../components/Tabs';
 import { Icon } from '../components/Icon';
+import { StatusLine } from '../components/StatusLine';
 import { useMediaQuery } from '../components/useMediaQuery';
 import { PHONE_LANDSCAPE_QUERY, STACKED_QUERY } from '../breakpoints';
 import { coverageServed } from './coverageServed';
@@ -682,6 +684,7 @@ export function TimeScroller({
   onPreviewCancel,
   range = null,
 }: TimeScrollerProps) {
+  const { t } = useTranslation('core');
   /** Now, ticking: the top of the scale while it is live. */
   const now = useNow();
   const boxClock = useZoneClock();
@@ -2397,24 +2400,18 @@ export function TimeScroller({
       )}
       {phoneFoot}
       {marksOn && marksFailed && (
-        <p className={styles.scrollerNote} role="status" data-testid="marks-note">
-          Event marks could not be loaded.
-        </p>
+        <StatusLine data-testid="marks-note">{t('timeScroller.marksFailed')}</StatusLine>
       )}
       {marksOn && marksTooMany && (
-        <p className={styles.scrollerNote} role="status" data-testid="marks-note">
-          Too many events to mark; narrow the time.
-        </p>
+        <StatusLine data-testid="marks-note">{t('timeScroller.marksTooMany')}</StatusLine>
       )}
       {failed && (
-        <p className={styles.scrollerNote} role="status" data-testid="coverage-note">
-          The footage could not be loaded. Trying again.
-        </p>
+        <StatusLine data-testid="coverage-note">{t('timeScroller.footageFailed')}</StatusLine>
       )}
       {indexingNote !== null && (
-        <p className={styles.scrollerNote} role="status" data-testid="indexing-note">
+        <StatusLine icon={Info} data-testid="indexing-note">
           {indexingNote}
-        </p>
+        </StatusLine>
       )}
       {loaded !== null && <p className="sr-only">Recorded footage is drawn on the scale.</p>}
     </section>

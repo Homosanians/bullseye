@@ -138,6 +138,37 @@ test('a probe on a port given by hand offers no scan of the camera’s ports', a
   expect(within(find).queryByRole('button', { name: 'Scan this camera’s ports' })).toBeNull();
 });
 
+test('a failed find is one red title, then the reason and its one hint as plain text, not a list', async () => {
+  const user = userEvent.setup();
+  renderFind();
+  const find = await findDialog();
+  await user.type(within(find).getByLabelText('Add by address'), '198.51.100.30:8080');
+  await user.click(within(find).getByRole('button', { name: 'Find' }));
+
+  const alert = await within(find).findByRole('alert');
+  // Only the title is in the danger colour; the reason and the hint are the body's secondary text.
+  const title = within(alert).getByText('No camera answered at that address');
+  const body = within(alert).getByTestId('error-block-body');
+  expect(body).not.toContainElement(title);
+  expect(body).toHaveTextContent('Nothing answered on port 8080.');
+  expect(body).toHaveTextContent(
+    'Check the address and the port, that ONVIF is switched on in the camera, and that this server can reach it.',
+  );
+  // A single hint is a sentence, never a one-item bulleted list.
+  expect(within(alert).queryByRole('list')).toBeNull();
+});
+
+test('a failed find without a port gives its two hints as steps', async () => {
+  const user = userEvent.setup();
+  renderFind();
+  const find = await findDialog();
+  await user.type(within(find).getByLabelText('Add by address'), '198.51.100.30');
+  await user.click(within(find).getByRole('button', { name: 'Find' }));
+
+  const alert = await within(find).findByRole('alert');
+  expect(within(alert).getAllByRole('listitem')).toHaveLength(2);
+});
+
 test('when multicast finds nothing the step says why and offers a scan of the network, prefilled', async () => {
   const user = userEvent.setup();
   const { calls } = renderFind(noMulticast);

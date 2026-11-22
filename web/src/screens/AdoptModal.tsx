@@ -33,6 +33,7 @@ import {
 import { Button } from '../components/Button';
 import { Checkbox } from '../components/Checkbox';
 import { EmptyState } from '../components/EmptyState';
+import { ErrorBlock } from '../components/ErrorBlock';
 import { Icon } from '../components/Icon';
 import { InfoTip } from '../components/InfoTip';
 import { Modal, ModalActions } from '../components/Modal';
@@ -114,23 +115,13 @@ export function Problem({
   ref?: Ref<HTMLDivElement>;
 }) {
   return (
-    <div
+    <ErrorBlock
       id={id}
       ref={ref}
-      tabIndex={ref ? -1 : undefined}
-      role="alert"
-      className={`${styles.alert} ${styles.textSm}`}
-    >
-      <strong>{message.title}</strong>
-      {message.detail && <div>{message.detail}</div>}
-      {message.hints && message.hints.length > 0 && (
-        <ul>
-          {message.hints.map((hint) => (
-            <li key={hint}>{hint}</li>
-          ))}
-        </ul>
-      )}
-    </div>
+      title={message.title}
+      detail={message.detail}
+      hints={message.hints ?? []}
+    />
   );
 }
 
@@ -1676,27 +1667,18 @@ function TestStep({
             </p>
           )}
           {(broken.length > 0 || unexplained) && (
-            <div
+            <ErrorBlock
               ref={alert}
-              tabIndex={-1}
-              role="alert"
-              className={`${styles.alert} ${styles.textSm}`}
-            >
-              <strong>
-                {unexplained ? 'The test did not pass' : 'Recording cannot start yet'}
-              </strong>
-              {unexplained ? (
-                <div>Try again. If it keeps failing, check the stream settings of the camera.</div>
-              ) : (
-                <ul>
-                  {broken.map((stream) => (
-                    <li key={stream.role}>
-                      {roleName(stream)}: {stream.problem ?? 'The stream did not connect.'}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
+              title={unexplained ? 'The test did not pass' : 'Recording cannot start yet'}
+              hints={
+                unexplained
+                  ? ['Try again. If it keeps failing, check the stream settings of the camera.']
+                  : broken.map(
+                      (stream) =>
+                        `${roleName(stream)}: ${stream.problem ?? 'The stream did not connect.'}`,
+                    )
+              }
+            />
           )}
         </Group>
         <TextInput
