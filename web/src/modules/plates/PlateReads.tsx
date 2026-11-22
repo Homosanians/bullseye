@@ -11,6 +11,7 @@ import { Skeleton, SkeletonGroup } from '../../components/Skeleton';
 import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
 import { KIND_ICONS } from '../../events/EventGlyph';
 import { describeError } from '../../screens/errors';
+import { LoadFailure } from '../../components/LoadFailure';
 import { ErrorAlert } from '../../screens/ErrorAlert';
 import { useCameraNames } from '../../screens/settings/useCameraNames';
 import { PlateReadRow } from './PlateReadRow';
@@ -36,7 +37,7 @@ export function PlateReads() {
   const [reads, setReads] = useState<PlateRead[] | null>(null);
   const [next, setNext] = useState<string | null>(null);
   const [more, setMore] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ error: unknown } | null>(null);
   const [round, setRound] = useState(0);
   // An administrator's Add to list (shared with a search result's read); the list is read again after.
   const adding = useAddToList(() => {
@@ -53,7 +54,7 @@ export function PlateReads() {
         setFailure(null);
       },
       (error: unknown) => {
-        if (alive) setFailure(describeError(error).title);
+        if (alive) setFailure({ error });
       },
     );
     return () => {
@@ -71,7 +72,7 @@ export function PlateReads() {
       setReads((was) => [...(was ?? []), ...page.items]);
       setNext(page.next);
     } catch (error) {
-      setFailure(describeError(error).title);
+      setFailure({ error });
     } finally {
       setMore(false);
     }
@@ -100,7 +101,18 @@ export function PlateReads() {
         </form>
         <InfoTip about={t('plates.readsTab')}>{t('plates.kept')}</InfoTip>
       </div>
-      {failure !== null && <ErrorAlert>{failure}</ErrorAlert>}
+      {failure !== null && (
+        <LoadFailure
+          quiet={reads !== null && reads.length > 0}
+          error={failure.error}
+          onRetry={() => {
+            setFailure(null);
+            setRound((count) => count + 1);
+          }}
+        >
+          <ErrorAlert>{describeError(failure.error).title}</ErrorAlert>
+        </LoadFailure>
+      )}
       {reads === null && failure === null && (
         <SkeletonGroup label={t('plates.readsTab')}>
           {[0, 1, 2].map((bone) => (

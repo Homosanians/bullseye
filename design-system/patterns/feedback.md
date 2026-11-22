@@ -83,6 +83,17 @@ A list with nothing in it is an `EmptyState`: a muted icon, one plain line namin
 - **`compact`** is for a row of a fixed height or a small picker: the same icon, line and action with less room around them.
 - A picture's words ("No picture recorded yet. Refresh in a minute.", "No footage") are not an empty list: they say why a picture is missing, as an error does.
 
+## Connection
+
+While the box cannot be reached (a restart after a deploy or an update, the network going), the app says so once, calmly, and tries again by itself. One connection state for the whole app (`api/connection.ts`): set when a call gets no answer, or a gateway's 502/503/504 with no answer of the box behind it, or when the events socket drops; cleared by the first answer. It tries again 1, 2, 5 and 10 s apart, then every 10 s; when the box answers, every screen reads its data again.
+
+- **The bar:** a muted pill at the top of the app (`ConnectionBar`), a spinner and "Reconnecting to the box…"; never a status colour. The top bar's health says "Reconnecting", never "unknown".
+- **What a screen holds stays** on screen, stale, with no message of its own. A part that sits beside it ("Load more", marks on the scroller, a strip) says nothing while the bar is up (`LoadFailure quiet`).
+- **A screen with nothing yet** shows the centred `EmptyState` in its content area (`LoadFailure`): a cloud icon, "Can't reach the box", the muted line "Bullseye is starting or the network is down. Trying again on its own.", and a quiet "Try now".
+- **Back on another version:** "Bullseye was updated. Reload to get the new version." with Reload in the bar. Never a reload by itself: the user may be typing.
+- **A real error** (a 4xx, a refused action, a bad request) keeps its own message ([Error](#error)).
+- **Do:** the bar and the centred "Can't reach the box", which goes away by itself. **Don't:** red "The devices could not be loaded. The server could not be reached." with a Try again button on each screen while the box restarts.
+
 ## Error
 
 A `Callout tone="danger"` or the field's error under it: what happened in plain words, then what to do ("Try again", "Replace login"). Never a code alone, never red text without words.

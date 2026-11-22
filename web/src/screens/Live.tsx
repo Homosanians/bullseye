@@ -30,6 +30,7 @@ import { ConnectionSlots, PreparedOne, sharedSessionCheck } from '../video/liveG
 import { navigate, parseRoute } from '../navigation';
 import type { ScreenProps } from './areas';
 import { describeError } from './errors';
+import { LoadFailure } from '../components/LoadFailure';
 import { focusIsFree } from './focusFree';
 import { rememberCamera } from './lastCamera';
 import { atIn, calibrateIn, liveHref, openedIn, withSettings } from './liveAddress';
@@ -1499,17 +1500,25 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
             says nothing: the region is busy (README rule 24). */}
         <Status className="sr-only">{load.status === 'loading' ? null : announcement}</Status>
         {load.status === 'failed' && (
-          <div role="alert" className={`${styles.message} ${styles.messageError}`}>
-            <span>The cameras could not be loaded. {describeError(load.error).title}.</span>
-            <Button
-              onClick={() => {
-                setLoad({ status: 'loading' });
-                setAttempt((count) => count + 1);
-              }}
-            >
-              Try again
-            </Button>
-          </div>
+          <LoadFailure
+            error={load.error}
+            onRetry={() => {
+              setLoad({ status: 'loading' });
+              setAttempt((count) => count + 1);
+            }}
+          >
+            <div role="alert" className={`${styles.message} ${styles.messageError}`}>
+              <span>The cameras could not be loaded. {describeError(load.error).title}.</span>
+              <Button
+                onClick={() => {
+                  setLoad({ status: 'loading' });
+                  setAttempt((count) => count + 1);
+                }}
+              >
+                Try again
+              </Button>
+            </div>
+          </LoadFailure>
         )}
         {unknown && (
           <p className={styles.message}>

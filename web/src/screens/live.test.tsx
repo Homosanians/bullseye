@@ -468,12 +468,12 @@ test('a box without cameras points to Devices, and a list that cannot be loaded 
     fetch: (input, init) =>
       down ? Promise.reject(new TypeError('Failed to fetch')) : box.fetch(input, init),
   });
-  const alert = await screen.findByRole('alert');
-  expect(alert).toHaveTextContent('The cameras could not be loaded');
-  expect(alert).toHaveTextContent('The server could not be reached');
+  // A box that is away is the calm connection state, not a red error (patterns/feedback.md, Connection).
+  expect(await screen.findByText("Can't reach the box")).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
   down = false;
-  await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+  await user.click(screen.getByRole('button', { name: 'Try now' }));
   expect(await screen.findByRole('list', { name: 'Cameras' })).toBeInTheDocument();
 });
 

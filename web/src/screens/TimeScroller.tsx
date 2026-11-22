@@ -16,6 +16,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { useApi } from '../api/context';
+import { useConnectionState } from '../api/connection';
 import { useIndexingRecheck, useRecordingsIndexing } from './recordingsIndexing';
 import {
   COVERAGE_MAX_RANGE_MS,
@@ -1009,6 +1010,8 @@ export function TimeScroller({
     failed: marksFailed,
     loaded: marksLoaded,
   } = gridMarksOn ? grid : single;
+  // While the box cannot be reached the bar at the top says it: no note of this strip's own.
+  const { reachable } = useConnectionState();
   // The part of the view whose events are still on its way: a skeleton in the marks' lane, as the
   // coverage's. Not after a failed ask (it is asked again with the next change of the view).
   const marksWaiting = useMemo(
@@ -2396,7 +2399,7 @@ export function TimeScroller({
         </TabPanel>
       )}
       {phoneFoot}
-      {marksOn && marksFailed && (
+      {marksOn && marksFailed && reachable && (
         <p className={styles.scrollerNote} role="status" data-testid="marks-note">
           Event marks could not be loaded.
         </p>
@@ -2406,7 +2409,7 @@ export function TimeScroller({
           Too many events to mark; narrow the time.
         </p>
       )}
-      {failed && (
+      {failed && reachable && (
         <p className={styles.scrollerNote} role="status" data-testid="coverage-note">
           The footage could not be loaded. Trying again.
         </p>

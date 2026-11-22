@@ -10,6 +10,8 @@ import { StatusText } from '../components/ActionLinks';
 import { Button } from '../components/Button';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { EmptyState } from '../components/EmptyState';
+import { LoadFailure } from '../components/LoadFailure';
+import { useReconnected } from '../api/connection';
 import { FilterColumn, FilterGroup } from '../components/FilterColumn';
 import { Icon } from '../components/Icon';
 import { Modal, ModalActions } from '../components/Modal';
@@ -319,6 +321,10 @@ export function Devices({
       current = false;
     };
   }, [api, attempt]);
+  const retryLoad = () => {
+    setLoad({ status: 'loading' });
+    setAttempt((count) => count + 1);
+  };
 
   // A reading that fails changes nothing: what is shown stays, and a lost session is told by the
   // client itself. Unchanged devices keep their objects, so their rows are not drawn again.
@@ -376,6 +382,9 @@ export function Devices({
       masksChanged();
     };
   }, [refresh, refreshMs]);
+  // The box answers again after a restart: what is shown is read again (a failed first load
+  // loads again through its LoadFailure).
+  useReconnected(refresh);
 
   // What a camera inherits, for its Settings tab: the global layer, read only here.
   const global = useSettingsScope({
@@ -688,17 +697,12 @@ export function Devices({
         {/* Always mounted, so that its text is a change a screen reader announces. */}
         <Status className="sr-only">{load.status === 'loading' ? null : announcement}</Status>
         {load.status === 'failed' && (
-          <div role="alert" className={`${styles.message} ${styles.messageError}`}>
-            <span>The devices could not be loaded. {describeError(load.error).title}.</span>
-            <Button
-              onClick={() => {
-                setLoad({ status: 'loading' });
-                setAttempt((count) => count + 1);
-              }}
-            >
-              Try again
-            </Button>
-          </div>
+          <LoadFailure error={load.error} onRetry={retryLoad}>
+            <div role="alert" className={`${styles.message} ${styles.messageError}`}>
+              <span>The devices could not be loaded. {describeError(load.error).title}.</span>
+              <Button onClick={retryLoad}>Try again</Button>
+            </div>
+          </LoadFailure>
         )}
 
         {empty && (

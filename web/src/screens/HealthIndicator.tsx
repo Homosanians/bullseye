@@ -1,5 +1,7 @@
 import { TriangleAlert } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useConnectionState, useReconnected } from '../api/connection';
 import { useApi } from '../api/context';
 import type { Health } from '../api/types';
 import { Icon } from '../components/Icon';
@@ -52,6 +54,13 @@ export function HealthIndicator({ pollMs = 15_000 }: { pollMs?: number }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const { t } = useTranslation('core');
+  const { reachable } = useConnectionState();
+  // The box answers again: read at once rather than at the next quarter minute.
+  const [reconnects, setReconnects] = useState(0);
+  useReconnected(() => {
+    setReconnects((count) => count + 1);
+  });
 
   useEffect(() => {
     let current = true;
@@ -71,7 +80,7 @@ export function HealthIndicator({ pollMs = 15_000 }: { pollMs?: number }) {
       current = false;
       clearInterval(timer);
     };
-  }, [api, pollMs]);
+  }, [api, pollMs, reconnects]);
 
   // An alert names its camera by id; the details show the name the user gave it.
   // The top bar names a camera that dropped too, without the panel open.
@@ -102,9 +111,11 @@ export function HealthIndicator({ pollMs = 15_000 }: { pollMs?: number }) {
   useDismiss(open, root, close);
 
   const storage = health?.storage ?? null;
-  const reason = shortReason(health, names);
+  // While the box restarts the health is not "unknown": the app is reconnecting (the bar says so too).
+  const reason = !reachable ? t('connection.health') : shortReason(health, names);
   const quiet = health !== null && health.alerts.every((alert) => alert.severity === 'info');
-  const tone = health === null ? 'warning' : TONE[health.status];
+  // Muted while reconnecting: not a problem of the box to act on, and never red (Connection rule).
+  const tone = !reachable ? 'neutral' : health === null ? 'warning' : TONE[health.status];
 
   return (
     <div ref={root} className={styles.health}>

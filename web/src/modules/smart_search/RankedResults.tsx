@@ -12,6 +12,7 @@ import { Collapsible } from '../../components/Collapsible';
 import { Icon } from '../../components/Icon';
 import { ErrorAlert } from '../../screens/ErrorAlert';
 import { describeError } from '../../screens/errors';
+import { LoadFailure } from '../../components/LoadFailure';
 import { ResultsSkeleton } from '../../screens/search/EventResults';
 import { ResultCard } from '../../screens/search/ResultCard';
 import { ResultRow } from '../../screens/search/ResultRow';
@@ -177,20 +178,20 @@ export function RankedResults({
   }
 
   if (read.state === 'failed' && read.key === key) {
+    const retry = () => {
+      setAttempt((last) => last + 1);
+    };
     return (
-      <div className={searchStyles.state}>
-        <ErrorAlert className={searchStyles.stateError}>
-          {t('search.failed', { reason: describeError(read.error).title })}
-        </ErrorAlert>
-        <Button
-          className={searchStyles.touch}
-          onClick={() => {
-            setAttempt((last) => last + 1);
-          }}
-        >
-          {t('search.tryAgain')}
-        </Button>
-      </div>
+      <LoadFailure error={read.error} onRetry={retry}>
+        <div className={searchStyles.state}>
+          <ErrorAlert className={searchStyles.stateError}>
+            {t('search.failed', { reason: describeError(read.error).title })}
+          </ErrorAlert>
+          <Button className={searchStyles.touch} onClick={retry}>
+            {t('search.tryAgain')}
+          </Button>
+        </div>
+      </LoadFailure>
     );
   }
   if (answer === null) {

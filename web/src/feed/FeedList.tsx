@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import type { FeedRow, FeedShow } from '../api/types';
 import { Button } from '../components/Button';
+import { LoadFailure } from '../components/LoadFailure';
 import { cx } from '../components/cx';
 import { EmptyState } from '../components/EmptyState';
 import { Skeleton, SkeletonGroup } from '../components/Skeleton';
@@ -49,6 +50,8 @@ export interface FeedListProps {
   loading: boolean;
   done: boolean;
   failed: boolean;
+  /** Why the last page failed: a box that is away is the connection state, not this list's words. */
+  error?: unknown;
   onMore: () => void;
   now: number;
   /** The day picked in the calendar, which the list scrolls to; null for none. */
@@ -80,6 +83,7 @@ export function FeedList({
   loading,
   done,
   failed,
+  error = null,
   onMore,
   now,
   day,
@@ -217,12 +221,12 @@ export function FeedList({
       )}
       <div ref={sentinel} className={styles.feedFoot} data-testid="feed-list-end">
         {failed ? (
-          <>
+          <LoadFailure quiet={count > 0} error={error} onRetry={onMore}>
             <p className={styles.feedNote} role="status">
               {`The ${noun.many} could not be loaded.`}
             </p>
             <Button onClick={onMore}>Try again</Button>
-          </>
+          </LoadFailure>
         ) : count > 0 && !done ? (
           <Button onClick={onMore} waiting={loading}>
             Load more

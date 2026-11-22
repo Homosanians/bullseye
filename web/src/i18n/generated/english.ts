@@ -1297,6 +1297,15 @@ export const english = {
     table: {
       showDetails: 'Show details for {row}',
     },
+    connection: {
+      reconnecting: 'Reconnecting to the box…',
+      unreachable: "Can't reach the box",
+      unreachableDetail: 'Bullseye is starting or the network is down. Trying again on its own.',
+      tryNow: 'Try now',
+      updated: 'Bullseye was updated. Reload to get the new version.',
+      reload: 'Reload',
+      health: 'Reconnecting',
+    },
   },
   smart_search: {
     metrics: {

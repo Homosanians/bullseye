@@ -1,0 +1,8 @@
+/* The connection state in the middle of the content area, wherever the screen's message would be. */
+.centre {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 50vh;
+}

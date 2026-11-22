@@ -20,6 +20,8 @@ import {
   type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
+import { useConnectionState, useReconnected } from '../../api/connection';
 import { useApi } from '../../api/context';
 import { SpeakerButton } from '../../audio/SpeakerButton';
 import { useRecordedSound } from '../../audio/useRecordedSound';
@@ -538,12 +540,21 @@ function PlayerBody({
     if (carried.current && (dead || state === 'nothing')) view.pictureHold.set(false, true);
     if (state === 'playing' || state === 'paused') carried.current = false;
   }, [dead, state, view.pictureHold]);
+  // While the box is away a failed recording says so calmly (the bar at the top says the rest),
+  // and plays again from where it was as soon as the box answers.
+  const { t } = useTranslation('core');
+  const { reachable } = useConnectionState();
+  useReconnected(() => {
+    if (view.state === 'failed') view.seek(timeMs);
+  });
   const stateWords =
     state === 'unsupported'
       ? (view.detail ?? 'This browser cannot play this recording.')
-      : state === 'failed'
-        ? (view.detail ?? 'Playback failed.')
-        : (STATE_WORDS[state] ?? '');
+      : state === 'failed' && !reachable
+        ? t('connection.unreachable')
+        : state === 'failed'
+          ? (view.detail ?? 'Playback failed.')
+          : (STATE_WORDS[state] ?? '');
   const shownMs = dragMs ?? timeMs;
 
   const seek = (ms: number) => {

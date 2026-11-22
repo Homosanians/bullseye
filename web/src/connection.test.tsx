@@ -1,0 +1,200 @@
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { createApiClient, isUnreachable, type Fetch } from './api/client';
+import { ConnectionContext, createConnection, type Connection } from './api/connection';
+import { ApiContext } from './api/context';
+import { createMockControlPlane } from './api/mock';
+import { App } from './App';
+
+/*
+ * While the box restarts (a deploy, an update), the app says so once, calmly, and tries again on
+ * its own: a bar at the top, the data a screen holds kept, a centred state where it holds none,
+ * and no red text. A real error (a 4xx, a refused action) is shown as before.
+ */
+
+let connection: Connection | null = null;
+
+beforeEach(() => {
+  window.location.hash = '#/devices';
+});
+
+afterEach(() => {
+  connection?.dispose();
+  connection = null;
+});
+
+/** The app over the mock, where `down` makes every request fail as a box that is not there does. */
+function renderApp(options: {
+  down: () => boolean;
+  reply?: (path: string) => Response | undefined;
+  version?: string;
+  readVersion?: () => Promise<string | null>;
+  reload?: () => void;
+}) {
+  const box = createMockControlPlane();
+  const calls: string[] = [];
+  const fetch: Fetch = (input, init) => {
+    const path = input.replace(/^api\/v1\//, '');
+    calls.push(`${init?.method ?? 'GET'} ${path}`);
+    if (options.down()) return Promise.reject(new TypeError('Failed to fetch'));
+    const answer = options.reply?.(path);
+    return answer === undefined ? box.fetch(input, init) : Promise.resolve(answer);
+  };
+  const made = createConnection({
+    probe: () =>
+      api.getHealth().then(
+        () => true,
+        (error: unknown) => !isUnreachable(error),
+      ),
+    ...(options.version === undefined ? {} : { version: options.version }),
+    ...(options.readVersion === undefined ? {} : { readVersion: options.readVersion }),
+    ...(options.reload === undefined ? {} : { reload: options.reload }),
+  });
+  connection = made;
+  const api = createApiClient({ fetch, onReachability: made.report });
+  render(
+    <ConnectionContext value={made}>
+      <ApiContext value={api}>
+        <App />
+      </ApiContext>
+    </ConnectionContext>,
+  );
+  return { connection: made, calls };
+}
+
+test('going offline shows the calm bar and a centred state, with no red text', async () => {
+  renderApp({ down: () => true });
+
+  expect(await screen.findByText("Can't reach the box")).toBeInTheDocument();
+  expect(
+    screen.getByText('Bullseye is starting or the network is down. Trying again on its own.'),
+  ).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Try now' })).toBeInTheDocument();
+  expect(screen.getByTestId('connection-bar')).toHaveTextContent('Reconnecting to the box…');
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(document.body).not.toHaveTextContent('could not be reached');
+  // The top bar's health says what is going on, not "unknown".
+  expect(await screen.findByRole('button', { name: 'System health: Reconnecting' })).toBeVisible();
+});
+
+test('when the box answers again, the screen reads its data again by itself', async () => {
+  let down = true;
+  const { connection: made } = renderApp({ down: () => down });
+  expect(await screen.findByText("Can't reach the box")).toBeInTheDocument();
+
+  down = false;
+  await act(async () => {
+    made.retryNow();
+    await Promise.resolve();
+  });
+
+  expect(await screen.findByRole('table', { name: 'Devices' })).toBeInTheDocument();
+  expect(screen.queryByText("Can't reach the box")).not.toBeInTheDocument();
+  await waitFor(() => {
+    expect(screen.queryByTestId('connection-bar')).not.toBeInTheDocument();
+  });
+});
+
+test('a screen that holds data keeps it while the box is away, and reads it again after', async () => {
+  let down = false;
+  const { connection: made, calls } = renderApp({ down: () => down });
+  expect(await screen.findByRole('table', { name: 'Devices' })).toBeInTheDocument();
+
+  down = true;
+  act(() => {
+    made.report(false);
+  });
+  expect(screen.getByTestId('connection-bar')).toBeVisible();
+  expect(screen.getByRole('table', { name: 'Devices' })).toBeInTheDocument();
+  expect(screen.queryByText("Can't reach the box")).not.toBeInTheDocument();
+
+  const before = calls.filter((call) => call === 'GET devices').length;
+  down = false;
+  await act(async () => {
+    made.retryNow();
+    await Promise.resolve();
+  });
+  await waitFor(() => {
+    expect(calls.filter((call) => call === 'GET devices').length).toBeGreaterThan(before);
+  });
+  expect(screen.queryByTestId('connection-bar')).not.toBeInTheDocument();
+});
+
+test('Try now asks the box at once', async () => {
+  const user = userEvent.setup();
+  let down = true;
+  renderApp({ down: () => down });
+  const button = await screen.findByRole('button', { name: 'Try now' });
+
+  down = false;
+  await user.click(button);
+  expect(await screen.findByRole('table', { name: 'Devices' })).toBeInTheDocument();
+});
+
+test('a box that comes back updated offers a reload, and does not reload by itself', async () => {
+  const user = userEvent.setup();
+  const reload = vi.fn();
+  let down = false;
+  const { connection: made } = renderApp({
+    down: () => down,
+    version: './assets/index-old.js',
+    readVersion: () => Promise.resolve('./assets/index-new.js'),
+    reload,
+  });
+  expect(await screen.findByRole('table', { name: 'Devices' })).toBeInTheDocument();
+
+  down = true;
+  act(() => {
+    made.report(false);
+  });
+  down = false;
+  await act(async () => {
+    made.retryNow();
+    await Promise.resolve();
+  });
+
+  await waitFor(() => {
+    expect(screen.getByTestId('connection-bar')).toHaveTextContent(
+      'Bullseye was updated. Reload to get the new version.',
+    );
+  });
+  const bar = screen.getByTestId('connection-bar');
+  expect(reload).not.toHaveBeenCalled();
+  await user.click(within(bar).getByRole('button', { name: 'Reload' }));
+  expect(reload).toHaveBeenCalledTimes(1);
+});
+
+test('the Events list goes through the same state: centred, no "Search failed" in red', async () => {
+  window.location.hash = '#/events';
+  let down = true;
+  const { connection: made } = renderApp({ down: () => down });
+
+  expect(await screen.findByText("Can't reach the box")).toBeInTheDocument();
+  expect(screen.queryByText(/Search failed/)).not.toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+  down = false;
+  await act(async () => {
+    made.retryNow();
+    await Promise.resolve();
+  });
+  await waitFor(() => {
+    expect(screen.queryByText("Can't reach the box")).not.toBeInTheDocument();
+  });
+});
+
+test('a 4xx is a real error: shown as before, not as the box being away', async () => {
+  renderApp({
+    down: () => false,
+    reply: (path) =>
+      path === 'devices'
+        ? Response.json({ title: 'Not allowed', status: 403 }, { status: 403 })
+        : undefined,
+  });
+
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('The devices could not be loaded. Not allowed.');
+  expect(screen.queryByText("Can't reach the box")).not.toBeInTheDocument();
+  expect(screen.queryByTestId('connection-bar')).not.toBeInTheDocument();
+});

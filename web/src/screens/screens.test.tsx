@@ -157,7 +157,7 @@ test('the component gallery is not part of a build that does not ask for it', as
 
 // ---------- Devices: what the user sees when loading fails ----------
 
-test('devices: an unreachable server is an error with a way to try again', async () => {
+test('devices: an unreachable server is the calm connection state, with Try now', async () => {
   const user = userEvent.setup();
   let down = true;
   const box = createMockControlPlane();
@@ -167,16 +167,15 @@ test('devices: an unreachable server is an error with a way to try again', async
     ).fetch,
   );
 
-  const alert = await screen.findByRole('alert');
-  expect(alert).toHaveTextContent('The devices could not be loaded');
-  expect(alert).toHaveTextContent('The server could not be reached');
+  expect(await screen.findByText("Can't reach the box")).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(screen.queryByRole('table')).not.toBeInTheDocument();
 
   down = false;
-  await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+  await user.click(screen.getByRole('button', { name: 'Try now' }));
 
   expect(await screen.findByRole('table', { name: 'Devices' })).toBeInTheDocument();
-  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(screen.queryByText("Can't reach the box")).not.toBeInTheDocument();
 });
 
 test('devices: a 2xx without items is an error, not an empty list', async () => {
@@ -252,11 +251,7 @@ test('find: with no camera found, the focus goes to the address field', async ()
 });
 
 test.each([
-  [
-    'an unreachable server',
-    () => new TypeError('Failed to fetch'),
-    'The server could not be reached',
-  ],
+  ['an unreachable server', () => new TypeError('Failed to fetch'), "Can't reach the box"],
   [
     'an answer of the wrong shape',
     () => Response.json({ cameras: [] }),

@@ -19,10 +19,12 @@ export interface ErrorMessage {
  */
 export function describeError(error: unknown): ErrorMessage {
   if (error instanceof ApiError) return error.problem;
+  // The words of the connection state (patterns/feedback.md, Connection): a load shows them as
+  // its centred LoadFailure; an action that got no answer (a save, a sign-in) says them inline.
   if (error instanceof NetworkError) {
     return {
-      title: 'The server could not be reached',
-      detail: 'Check that the server is on and that this device is on its network.',
+      title: "Can't reach the box",
+      detail: 'Bullseye is starting or the network is down.',
     };
   }
   if (error instanceof MalformedResponseError) {

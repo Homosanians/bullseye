@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useReconnected } from '../api/connection';
 import { useApi } from '../api/context';
 import type { FeedFilter, FeedGroup, FeedRow, FeedShow } from '../api/types';
 import { useEventStream } from '../screens/logsData';
@@ -20,6 +21,8 @@ export interface Feed {
   done: boolean;
   /** The last page failed; `more` asks for it again. */
   failed: boolean;
+  /** Why it failed, while `failed` (the connection state tells a box that is away). */
+  error: unknown;
   /** The next page, unless one is on its way or every row is read. */
   more: () => void;
 }
@@ -31,6 +34,7 @@ interface Held {
   before: string | undefined | null;
   loading: boolean;
   failed: boolean;
+  error: unknown;
 }
 
 const fresh = (key: string): Held => ({
@@ -40,6 +44,7 @@ const fresh = (key: string): Held => ({
   before: undefined,
   loading: false,
   failed: false,
+  error: null,
 });
 
 /**
@@ -101,12 +106,15 @@ export function useFeed(
               before: page.next ?? null,
               loading: false,
               failed: false,
+              error: null,
             };
           });
         },
-        () => {
+        (error: unknown) => {
           if (mine !== ticket.current) return;
-          setHeld((last) => (last.key === key ? { ...last, loading: false, failed: true } : last));
+          setHeld((last) =>
+            last.key === key ? { ...last, loading: false, failed: true, error } : last,
+          );
         },
       );
     },
@@ -171,6 +179,11 @@ export function useFeed(
     read(undefined);
   }, [read]);
   useEventStream(enabled, api.eventsSocketUrl(), onEvent, onResync);
+  // The box answers again after a restart: the rows shown are read again (a failed page is asked
+  // for again by the list's LoadFailure).
+  useReconnected(() => {
+    if (enabled && !current.failed) refresh();
+  });
   useEffect(
     () => () => {
       if (timer.current !== null) clearTimeout(timer.current);
@@ -196,6 +209,7 @@ export function useFeed(
     loading: enabled && current.loading,
     done: enabled && current.before === null && !current.failed,
     failed: enabled && current.failed,
+    error: enabled && current.failed ? current.error : null,
     more,
   };
 }
