@@ -50,6 +50,9 @@ export function EventDetails({
       key: 'what',
       label: 'What',
       value: what ?? (tag === null ? kindWords(event.kind) : `${kindWords(event.kind)}, ${tag}`),
+      // Seen with the PTZ camera turned: a filter's zone stood for the whole picture. A muted second
+      // line under What, so it never reads as a zone event (patterns/events.md).
+      ...(details.ptzAway === true ? { detail: t('eventDetails.ptzAway') } : {}),
     },
     ...(alert === null
       ? []

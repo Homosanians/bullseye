@@ -12,8 +12,8 @@ namespace Bullseye.Control.Domain.Notifications;
 /// <item>a filter an alert rule made, whose rule does not push (<paramref name="rulePushOff"/>), about none;</item>
 /// <item>any other by its conditions, each AND group's and an OR group's when any of its groups lets the camera through (Camera alarms' group
 /// per list): a camera condition by its lists; a zone, dwell, moving or count condition that names zones only when the camera has one of
-/// them, by id or by name (a zone condition that takes the whole frame while a PTZ camera is away, or one of no zones, ties to no camera; a
-/// count of no zones never passes). Every other condition is about the event, not the camera, so the camera's events may pass it.</item>
+/// them, by id or by name (the whole frame a zone stands for while a PTZ camera is turned is that zone's own camera's, so it ties to the same
+/// cameras; a zone condition of no zones ties to no camera; a count of no zones never passes). Every other condition is about the event, not the camera, so the camera's events may pass it.</item>
 /// </list>
 /// Conditions this release cannot read match nothing, so they notify about nothing. Lines are not stored per camera (a crossing names its
 /// line in the event), so a line condition never leaves a camera out: the answer may list too much, never too little.
@@ -40,9 +40,9 @@ public static class CameraNoticeReach
         {
             CameraCondition camera => Picks.In(camera.Cameras, cameraId),
             AnyOfCondition any => any.Groups.Any(inner => GroupMay(inner, cameraId, zones)),
-            ZoneCondition zone => zone.Zones.Include.Count == 0 || zone.WholeFrameWhenPtzAway || Has(zones, zone.Zones.Include),
+            ZoneCondition zone => zone.Zones.Include.Count == 0 || Has(zones, zone.Zones.Include),
             DwellCondition dwell => dwell.Zones.Count == 0 || Has(zones, dwell.Zones),
-            MovingCondition moving => moving.Zones.Count == 0 || moving.WholeFrameWhenPtzAway || Has(zones, moving.Zones),
+            MovingCondition moving => moving.Zones.Count == 0 || Has(zones, moving.Zones),
             CountCondition count => Has(zones, count.Zones),
             _ => true,
         });

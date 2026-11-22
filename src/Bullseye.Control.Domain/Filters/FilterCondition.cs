@@ -146,10 +146,11 @@ public sealed record LabelCondition(Pick<string> Labels, double? MinConfidence) 
 /// <summary>
 /// The zones the object entered: one of the included (none is any), none of the left out. Zones are named by id or by name, the names read
 /// against the zones of the moment (<see cref="FilterContext.ZoneIds"/>); an included name no zone has passes nothing. With
-/// <see cref="WholeFrameWhenPtzAway"/>, an object seen while a PTZ camera was away from its home view (D26) passes the included zones: an alert
-/// rule's "the whole picture stands for the zones".
+/// <see cref="WholeFrameWhenPtzAway"/> (the default since 2026-11-22, owner: "during PTZ, detections should still become events"), an object
+/// seen while its PTZ camera was turned away from its home view (D26; where it points not known counts as turned) passes the included zones
+/// on the cameras that own one of them: the whole picture stands for the zones there. Off, the filter stays silent while the camera is turned.
 /// </summary>
-public sealed record ZoneCondition(Pick<ZonePick> Zones, bool WholeFrameWhenPtzAway = false) : ObjectCondition
+public sealed record ZoneCondition(Pick<ZonePick> Zones, bool WholeFrameWhenPtzAway = true) : ObjectCondition
 {
     public const string Name = "zone";
 
@@ -171,7 +172,8 @@ public sealed record ZoneCondition(Pick<ZonePick> Zones, bool WholeFrameWhenPtzA
         }
 
         IReadOnlyList<string> include = context.ZoneIds(Zones.Include);
-        return o.ZonesEntered.Any(zone => include.Contains(zone, StringComparer.Ordinal)) || WholeFrameWhenPtzAway && o.PtzAway;
+        return o.ZonesEntered.Any(zone => include.Contains(zone, StringComparer.Ordinal))
+            || WholeFrameWhenPtzAway && o.PtzAway && o.CameraId is { } camera && context.CamerasOf(Zones.Include).Contains(camera, StringComparer.Ordinal);
     }
 
     public override string Sql(FilterSqlWriter sql, FilterContext context, string o)
@@ -183,7 +185,8 @@ public sealed record ZoneCondition(Pick<ZonePick> Zones, bool WholeFrameWhenPtzA
         {
             IReadOnlyList<string> include = context.ZoneIds(Zones.Include);
             string entered = include.Count == 0 ? "0" : $"EXISTS (SELECT 1 FROM json_each({o}.zones_entered) WHERE value IN ({sql.List(include)}))";
-            parts.Add(WholeFrameWhenPtzAway ? $"({entered} OR {o}.ptz_away = 1)" : entered);
+            IReadOnlyList<string> cameras = WholeFrameWhenPtzAway ? context.CamerasOf(Zones.Include) : [];
+            parts.Add(cameras.Count > 0 ? $"({entered} OR ({o}.ptz_away = 1 AND {o}.camera_id IN ({sql.List(cameras)})))" : entered);
         }
 
         IReadOnlyList<string> leaveOut = context.ZoneIds(Zones.LeaveOut);
@@ -300,7 +303,8 @@ internal static class FilterGroup
     public static IEnumerable<FilterObject> ObjectsOf(IReadOnlyList<FilterCondition> group, FilterEvent e) => ObjectsOf(e, Binds(group));
 
     private static IEnumerable<FilterObject> ObjectsOf(FilterEvent e, bool binds) =>
-        e.ReadObjects.Count > 0 && binds ? e.Objects.Concat(e.ReadObjects) : e.Objects;
+        (e.ReadObjects.Count > 0 && binds ? e.Objects.Concat(e.ReadObjects) : e.Objects)
+            .Select(o => o.CameraId is null && e.CameraId is not null ? o with { CameraId = e.CameraId } : o);
 
     public static string Sql(IReadOnlyList<FilterCondition> group, FilterSqlWriter sql, FilterContext context, string e, bool bound = false)
     {

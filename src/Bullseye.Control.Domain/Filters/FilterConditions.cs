@@ -367,10 +367,7 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
                 case ZoneCondition zone:
                     WriteZones(json, "include", zone.Zones.Include);
                     WriteZones(json, "leaveOut", zone.Zones.LeaveOut);
-                    if (zone.WholeFrameWhenPtzAway)
-                    {
-                        json.WriteBoolean("wholeFrameWhenPtzAway", true);
-                    }
+                    WriteTurned(json, zone.WholeFrameWhenPtzAway);
 
                     break;
                 case TimeCondition time:
@@ -386,10 +383,7 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
                 case MovingCondition moving:
                     WriteZones(json, "zones", moving.Zones);
                     WriteHours(json, moving.Hours);
-                    if (moving.WholeFrameWhenPtzAway)
-                    {
-                        json.WriteBoolean("wholeFrameWhenPtzAway", true);
-                    }
+                    WriteTurned(json, moving.WholeFrameWhenPtzAway);
 
                     WriteMinScore(json, moving.MinScore);
                     WriteLeaveOut(json, moving.LeaveOut);
@@ -565,7 +559,7 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
             case ZoneCondition.Name:
                 List<ZonePick>? include = ReadZones(item, "include");
                 List<ZonePick>? leaveOut = ReadZones(item, "leaveOut");
-                bool wholeFrame = item.TryGetProperty("wholeFrameWhenPtzAway", out JsonElement flag) && flag.ValueKind == JsonValueKind.True;
+                bool wholeFrame = ReadTurned(item);
                 return include is null || leaveOut is null ? null : new ZoneCondition(new Pick<ZonePick>(include, leaveOut), wholeFrame);
             case TimeCondition.Name:
                 return item.TryGetProperty("days", out _) && ReadHours(item, out WeekSchedule? hours) && hours is not null ? new TimeCondition(hours) : null;
@@ -576,7 +570,7 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
                     ? new DwellCondition(dwellZones, seconds, dwellHours, dwellMin, dwellOut)
                     : null;
             case MovingCondition.Name:
-                bool away = item.TryGetProperty("wholeFrameWhenPtzAway", out JsonElement awayFlag) && awayFlag.ValueKind == JsonValueKind.True;
+                bool away = ReadTurned(item);
                 return item.TryGetProperty("zones", out _) && ReadZones(item, "zones") is { } movingZones && ReadHours(item, out WeekSchedule? movingHours)
                     && ReadMinScore(item, out double? movingMin) && ReadLeaveOut(item, out List<ZonePick>? movingOut)
                     ? new MovingCondition(movingZones, movingHours, away, movingMin, movingOut)
@@ -706,6 +700,22 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
             WriteZones(json, "leaveOut", leaveOut);
         }
     }
+
+    /// <summary>
+    /// A zone's "while the camera is turned" (D26): the whole picture by default, so only the opt-out is written
+    /// (<c>"wholeFrameWhenPtzAway": false</c>, stay silent). Missing is the whole picture: a filter stored before the default changed counts
+    /// the whole picture too, as the owner asked.
+    /// </summary>
+    private static void WriteTurned(Utf8JsonWriter json, bool wholeFrame)
+    {
+        if (!wholeFrame)
+        {
+            json.WriteBoolean("wholeFrameWhenPtzAway", false);
+        }
+    }
+
+    private static bool ReadTurned(JsonElement item) =>
+        !(item.TryGetProperty("wholeFrameWhenPtzAway", out JsonElement flag) && flag.ValueKind == JsonValueKind.False);
 
     private static void WriteMinScore(Utf8JsonWriter json, double? min)
     {

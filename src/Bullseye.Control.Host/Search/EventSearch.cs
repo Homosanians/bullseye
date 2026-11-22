@@ -22,6 +22,10 @@ public sealed record EventDetailsModel(string? Rule, string? ObjectClass, double
     /// <summary>Add-only: true when a second look at frames the detector had no time for found it (<c>detection.recheck_skipped</c>); left out otherwise.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? FoundLater { get; init; }
+
+    /// <summary>Add-only: true when the object was seen while its PTZ camera was turned away from home, so its zones were not checked; left out otherwise.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? PtzAway { get; init; }
 }
 
 /// <summary>
@@ -353,6 +357,7 @@ public sealed class EventSearch(EventSearchStore store, FootageExtents extents, 
         {
             ObjectId = Text(row, "objectId"),
             FoundLater = Domain.Analysis.FoundLater.Of(row.Data) ? true : null,
+            PtzAway = Domain.Analysis.PtzTurned.Of(row.Data) ? true : null,
         };
     }
 

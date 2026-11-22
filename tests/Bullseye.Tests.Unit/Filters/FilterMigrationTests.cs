@@ -95,7 +95,7 @@ public sealed class FilterMigrationTests : IDisposable
 
         // The rule from a zone: camera, a person in the Porch (one object), the whole picture while the PTZ is away.
         Assert.Equal(
-            """{"version":1,"all":[{"kind":"camera","include":["door"],"leaveOut":[]},{"kind":"label","include":["person"],"leaveOut":[]},{"kind":"zone","include":[{"name":"Porch"}],"leaveOut":[],"wholeFrameWhenPtzAway":true}]}""",
+            """{"version":1,"all":[{"kind":"camera","include":["door"],"leaveOut":[]},{"kind":"label","include":["person"],"leaveOut":[]},{"kind":"zone","include":[{"name":"Porch"}],"leaveOut":[]}]}""",
             filters["r-door"].Conditions!.ToJson());
 
         // The least score and the schedule are conditions; the break, push and priority are not, and stay on the rule.
@@ -127,7 +127,7 @@ public sealed class FilterMigrationTests : IDisposable
         }
 
         Assert.Equal(
-            """{"version":1,"all":[{"kind":"camera","include":["door"],"leaveOut":[]},{"kind":"label","include":["person"],"leaveOut":[]},{"kind":"zone","include":[{"name":"Porch"}],"leaveOut":[],"wholeFrameWhenPtzAway":true},{"kind":"moving","zones":[{"name":"Porch"}],"wholeFrameWhenPtzAway":true}]}""",
+            """{"version":1,"all":[{"kind":"camera","include":["door"],"leaveOut":[]},{"kind":"label","include":["person"],"leaveOut":[]},{"kind":"zone","include":[{"name":"Porch"}],"leaveOut":[]},{"kind":"moving","zones":[{"name":"Porch"}]}]}""",
             filters["r-door"].Conditions!.ToJson());
         Assert.Equal(
             """{"version":1,"all":[{"kind":"camera","include":[],"leaveOut":["yard"]},{"kind":"label","include":["car"],"leaveOut":[],"minConfidence":0.6},{"kind":"first_step","days":["111111000000000000000011","111111000000000000000011","111111000000000000000011","111111000000000000000011","111111000000000000000011","111111000000000000000011","111111000000000000000011"],"minScore":0.6}]}""",

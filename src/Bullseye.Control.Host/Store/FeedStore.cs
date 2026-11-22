@@ -42,7 +42,8 @@ public sealed record FeedRow(
     bool Pushed,
     bool Reviewed,
     string? BestFrameRef,
-    bool FoundLater = false);
+    bool FoundLater = false,
+    bool PtzAway = false);
 
 /// <summary>A rule's rows in the feed as filtered: how many, and how many of them the user has not reviewed.</summary>
 public sealed record FeedGroup(string RuleId, string Name, int Count, int Unreviewed);
@@ -432,7 +433,7 @@ public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdi
         command.CommandText = $"""
             SELECT d.id, d.camera_id, d.start_ms, d.end_ms, d.event_id, d.review_item_id, d.source, (SELECT kind FROM events WHERE id = d.event_id),
                    d.label, d.max_score, d.zones_entered, d.best_frame_ref,
-                   coalesce((SELECT found_later FROM events WHERE id = d.event_id), 0)
+                   coalesce((SELECT found_later FROM events WHERE id = d.event_id), 0), d.ptz_away
             FROM objects d WHERE {(where.Count == 0 ? "1" : string.Join(" AND ", where))} ORDER BY d.id DESC LIMIT $take;
             """;
         command.Parameters.AddWithValue("$take", query.Limit);
@@ -454,7 +455,8 @@ public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdi
                 Zones(reader.GetString(10)),
                 null, null, null, null, false, false,
                 reader.IsDBNull(11) ? null : reader.GetString(11),
-                reader.GetInt64(12) != 0));
+                reader.GetInt64(12) != 0,
+                reader.GetInt64(13) != 0));
         }
 
         return (rows, rows.Count >= query.Limit ? rows[^1].Id : null);
@@ -568,7 +570,7 @@ public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdi
                    COALESCE(json_extract(data, '$.objectId'), (SELECT o.id FROM objects o WHERE o.event_id = events.id LIMIT 1)),
                    COALESCE((SELECT o.label FROM objects o WHERE o.id = json_extract(events.data, '$.objectId')),
                             (SELECT o.label FROM objects o WHERE o.event_id = events.id LIMIT 1)),
-                   found_later
+                   found_later, coalesce(json_extract(data, '$.ptzAway'), '') = 'true'
             FROM events WHERE {string.Join(" AND ", where)} ORDER BY id DESC LIMIT $take;
             """;
         command.Parameters.AddWithValue("$take", take);
@@ -587,7 +589,7 @@ public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdi
                 reader.IsDBNull(3) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(3)),
                 reader.GetString(0), reader.IsDBNull(6) ? null : reader.GetString(6), null, reader.GetString(4), reader.GetString(5),
                 reader.IsDBNull(7) ? null : reader.GetString(7), null, [],
-                null, null, urgency, null, false, false, null, reader.GetInt64(8) != 0));
+                null, null, urgency, null, false, false, null, reader.GetInt64(8) != 0, reader.GetInt64(9) != 0));
         }
 
         return rows;

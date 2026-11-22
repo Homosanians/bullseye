@@ -3136,6 +3136,8 @@ export interface FeedRow {
   postRollMs?: number;
   // Found on a second look at moments the detector was too busy for; left out otherwise.
   foundLater?: boolean;
+  // Seen while its PTZ camera was turned away from home: the zones were not checked; left out otherwise.
+  ptzAway?: boolean;
 }
 export interface FeedGroup {
   ruleId: string;
@@ -3684,6 +3686,11 @@ export interface EventDetails {
    * for (`detection.recheck_skipped`). Absent otherwise and from an older box.
    */
   foundLater?: boolean;
+  /**
+   * Add-only: true when its object was seen while its PTZ camera was turned away from home (or where
+   * it pointed was not known), so its zones were not checked. Absent otherwise and from an older box.
+   */
+  ptzAway?: boolean;
 }
 export interface EventHit {
   event: BoxEventModel;
@@ -4037,11 +4044,20 @@ type FilterConditionBody =
       kind: 'zone';
       include: FilterZonePick[];
       leaveOut: FilterZonePick[];
+      /**
+       * While the camera is turned away from home: absent (the default) counts the whole picture of
+       * the zones' own cameras; `false` stays silent. Since 2026-11-22 `true` reads as absent.
+       */
       wholeFrameWhenPtzAway?: boolean;
     }
   | { kind: 'time'; days: WeekSchedule }
   | ({ kind: 'dwell'; zones: FilterZonePick[]; seconds: number } & FilterHours & FilterFactScore)
-  | ({ kind: 'moving'; zones: FilterZonePick[]; wholeFrameWhenPtzAway?: boolean } & FilterHours &
+  | ({
+      kind: 'moving';
+      zones: FilterZonePick[];
+      /** As the zone condition's: absent counts the whole picture while turned, `false` stays silent. */
+      wholeFrameWhenPtzAway?: boolean;
+    } & FilterHours &
       FilterFactScore)
   | ({ kind: 'first_step' } & FilterHours & FilterFactScore)
   | { kind: 'count'; zones: FilterZonePick[]; atLeast: number }
