@@ -2,8 +2,11 @@ using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Filters;
+using Bullseye.Control.Domain.Notifications;
+using Bullseye.Control.Host.Alerts;
 using Bullseye.Control.Host.Store;
 using Bullseye.Tests.Unit.ControlHost;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Rule = Bullseye.Control.Domain.Alerts.AlertRule;
 
@@ -33,6 +36,45 @@ public sealed class PtzTurnedFilterTests
         BoxEvent e = person.Event();
         Assert.Equal([e.Id], parity.ByFilters()[porch.Id]);
         Assert.True(PtzTurned.Of(e.Data));
+    }
+
+    [Fact]
+    public async Task On_the_filters_rules_a_turned_camera_makes_the_zone_filters_event_urgent()
+    {
+        // The live path (EventRules, F5b): the rules on filters read each event as it is updated, the update that says the camera was turned too.
+        await using FilterParityTests.Parity parity = await FilterParityTests.Parity.StartAsync(RulePath.FilterRules);
+        IServiceProvider services = parity.Walk.Host.Services;
+        Rule porch = parity.Add("Porch", RuleConditions.Any with { Zones = Pick.Only(ZonePick.ById(AlertWalk.PorchZone)) }, RuleTrigger.Enters);
+        services.GetRequiredService<ControlDatabase>().Write((connection, transaction) =>
+        {
+            services.GetRequiredService<AlertRuleStore>().Update(connection, transaction, porch with { Urgency = NoticeLevel.Critical });
+            return 0;
+        });
+        parity.Backfill();
+        services.GetRequiredService<ControlDatabase>().Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = $"DELETE FROM filter_rules; DELETE FROM meta WHERE key = '{FilterRuleMigration.DoneKey}';";
+            return command.ExecuteNonQuery();
+        });
+        Assert.NotNull(services.GetRequiredService<FilterRuleMigration>().Run());
+
+        var person = new FilterParityTests.Walker(parity, 1);
+        await person.ConfirmAsync(0.5f, 0.3f, []);
+        await person.StandAsync(ptzAway: true);
+        await person.MoveAsync(0.5f, 0.5f, []);
+        await person.StandAsync(ptzAway: true);
+
+        EventRules rules = services.GetRequiredService<EventRules>();
+        string id = person.Event().Id;
+        DateTime limit = DateTime.UtcNow.AddSeconds(10);
+        while (rules.Of(id).Urgency != NoticeLevel.Critical && DateTime.UtcNow < limit)
+        {
+            await Task.Delay(10);
+        }
+
+        Assert.Equal(NoticeLevel.Critical, rules.Of(id).Urgency);
     }
 
     [Fact]
