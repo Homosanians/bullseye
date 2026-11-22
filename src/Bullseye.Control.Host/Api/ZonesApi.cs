@@ -200,6 +200,12 @@ public static class ZonesApi
     /// </summary>
     private static async Task<string?> TurnsAsync(string id, HttpContext context)
     {
+        // PTZ controls switched off (ptz.enabled): the camera counts as fixed, and nothing of the box turns it.
+        if (context.RequestServices.GetService<SettingsStore>()?.Resolve(id).Settings.PtzEnabled == false)
+        {
+            return null;
+        }
+
         if (context.RequestServices.GetService<PtzStore>()?.Capabilities(id) is { } known)
         {
             // A node the camera told of, a move that worked, or one the test could not check: all a camera that turns.

@@ -1,4 +1,5 @@
 import { VideoOff } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { Icon } from '../components/Icon';
 import {
   useCallback,
@@ -687,6 +688,7 @@ export function LiveTile({
   const { has: mayDo, isAdmin } = usePermissions();
   const mayMovePtz = mayDo('ptz');
   const ptz = usePtz(deviceId, staged && !recording && mayMovePtz);
+  const { t } = useTranslation('core');
   // Follow (1k D12): the follow of the camera shown large, for a user who may move it, on a camera that may follow.
   const follow = useFollow(ptz, ptz.followable);
   // A follow's end brings the camera back: whether its position is known again comes with the capabilities.
@@ -1609,6 +1611,17 @@ export function LiveTile({
           lowQuality={lowQuality && stream === 'sub'}
           fallback={fallbackBadge}
         />
+      )}
+      {staged && !recording && ptz.masked && (
+        // A camera with a privacy mask does not turn: no pad whose every press fails, the reason instead.
+        <span
+          className={`${styles.pictureBadge} ${styles.fillBadge}`}
+          role="img"
+          title={t('ptzSwitch.maskedHint')}
+          aria-label={t('ptzSwitch.maskedHint')}
+        >
+          {t('ptzSwitch.masked')}
+        </span>
       )}
       {!staged && fallbackBadge !== undefined && (
         // A tile of the grid has no quality switch: the stream it shows, small, at the top right

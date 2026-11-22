@@ -218,6 +218,8 @@ export interface PtzControl {
    * until a person says it is home. Read with the capabilities, again after a go-home and after a follow ends (`reload`).
    */
   positionUnknown: boolean;
+  /** The camera has a privacy mask, so it offers no pad, zoom or click to move: Live says why instead. */
+  masked: boolean;
   /** "Camera is home": counts the camera home again on this person's word; nothing moves. */
   confirmHome: () => void;
   /** True while "Camera is home" is on its way: the button is busy. */
@@ -586,7 +588,13 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
       followMode && enabled && usable && autotrack && caps.offer.follow !== false && shown,
     setFollowMode,
     goHome,
-    positionUnknown: enabled && usable && caps.positionUnknown === true,
+    // Also a camera whose PTZ controls were switched off away from home and could not be taken there: nothing to move, but its zones wait for this word.
+    positionUnknown:
+      enabled &&
+      caps !== null &&
+      (usable || caps.switchedOff === true) &&
+      caps.positionUnknown === true,
+    masked: enabled && caps !== null && caps.hasPtz && caps.masked === true,
     confirmHome,
     confirmingHome,
     reload,

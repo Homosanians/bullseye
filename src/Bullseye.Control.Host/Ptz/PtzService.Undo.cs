@@ -31,6 +31,7 @@ public sealed partial class PtzService
     {
         _ = Camera(cameraId);
         Report(cameraId, PtzCommandKind.HomeReached, PtzOperation.SetHome, true);
+        parking?.Forget(cameraId);
         return new PtzActionResult(true, true, "Bullseye counts the camera as home again. Its zones apply.");
     }
 

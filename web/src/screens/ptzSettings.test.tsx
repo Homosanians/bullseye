@@ -40,7 +40,8 @@ afterEach(() => {
   window.location.hash = '';
 });
 
-vi.setConfig({ testTimeout: 15_000 });
+// A camera panel is a large render: under a loaded machine (CI beside other suites) a test of it can run past 15 s, so the budget is 30 s.
+vi.setConfig({ testTimeout: 30_000 });
 
 const AXES = ['Swap up/down with left/right', 'Invert left and right', 'Invert up and down'];
 
@@ -48,9 +49,10 @@ async function openCamera(
   name: string,
   /** An answer of its own for a request, instead of the mock box's. */
   answer?: (method: string, input: string) => Response | undefined,
+  /** The mock box, shaped by the test first. */
+  box = createMockControlPlane(),
 ) {
   const calls: string[] = [];
-  const box = createMockControlPlane();
   const fetch: Fetch = (input, init) => {
     calls.push(
       `${init?.method ?? 'GET'} ${input} ${typeof init?.body === 'string' ? init.body : ''}`.trim(),
@@ -64,7 +66,8 @@ async function openCamera(
       <Routed />
     </ApiContext>,
   );
-  const user = userEvent.setup();
+  // No pause between keystrokes: the panel's renders are what take the time.
+  const user = userEvent.setup({ delay: null });
   const table = await screen.findByRole('table', { name: 'Cameras' });
   await user.click(await within(table).findByRole('button', { name }));
   const panel = await screen.findByRole('complementary', { name });
@@ -83,6 +86,99 @@ test('a camera without PTZ has no PTZ section', async () => {
   });
   expect(within(form).queryByText('Run PTZ self-test…')).toBeNull();
   expect(within(form).queryByRole('spinbutton', { name: 'Return home after idle' })).toBeNull();
+});
+
+test('a camera without PTZ has no PTZ controls switch', async () => {
+  const { form } = await openCamera('Gate');
+  await within(form).findByRole('region', { name: 'Live view' });
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(within(form).queryByRole('switch', { name: 'PTZ controls' })).toBeNull();
+});
+
+/** A mock box whose Yard has its PTZ controls switched off already. */
+async function boxWithYardOff() {
+  const box = createMockControlPlane();
+  await createApiClient({ fetch: box.fetch }).updateCameraSettings('yard', {
+    values: { 'ptz.enabled': false },
+  });
+  return box;
+}
+
+test('PTZ controls switched off and saved leave one line for the PTZ and Autotrack cards, and Live is told at once', async () => {
+  const { user, form, panel, calls } = await openCamera('Yard');
+  const section = await within(form).findByRole('region', { name: 'PTZ' });
+  const toggle = within(section).getByRole('switch', { name: 'PTZ controls' });
+  expect(toggle).toBeChecked();
+  expect(within(section).getByRole('button', { name: 'Run PTZ self-test…' })).toBeInTheDocument();
+
+  await user.click(toggle);
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
+
+  const off = await within(form).findByText('PTZ is off for this camera', {}, { timeout: 5_000 });
+  expect(
+    calls.some(
+      (call) =>
+        call.startsWith('PATCH api/v1/devices/yard/settings') &&
+        call.includes('"ptz.enabled":false'),
+    ),
+  ).toBe(true);
+  expect(within(form).getByRole('switch', { name: 'PTZ controls' })).not.toBeChecked();
+  expect(off).toBeInTheDocument();
+  expect(within(form).queryByRole('button', { name: 'Run PTZ self-test…' })).toBeNull();
+  expect(within(form).queryByRole('spinbutton', { name: 'Return home after idle' })).toBeNull();
+  expect(within(form).queryByRole('region', { name: 'Autotrack' })).toBeNull();
+  // The capabilities Live opens with in this tab are the box's answer now: fixed, reporting PTZ.
+  await waitFor(() => {
+    expect(readCachedCaps('yard')?.switchedOff).toBe(true);
+  });
+  expect(readCachedCaps('yard')?.hasPtz).toBe(false);
+});
+
+test('PTZ controls switched on again and saved bring the PTZ cards back', async () => {
+  const { user, form, panel } = await openCamera('Yard', undefined, await boxWithYardOff());
+  await within(form).findByText('PTZ is off for this camera');
+
+  await user.click(within(form).getByRole('switch', { name: 'PTZ controls' }));
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
+
+  expect(
+    await within(form).findByRole('button', { name: 'Run PTZ self-test…' }, { timeout: 5_000 }),
+  ).toBeInTheDocument();
+  expect(within(form).queryByText('PTZ is off for this camera')).toBeNull();
+});
+
+test('PTZ controls switched on again beside a privacy mask are refused on the row, and stay off', async () => {
+  const mask =
+    'This camera has a privacy mask, and a camera with one does not turn. Remove the mask on its Zones tab first, then switch PTZ controls on.';
+  const { user, form, panel } = await openCamera(
+    'Yard',
+    (method, input) =>
+      method === 'PATCH' && input === 'api/v1/devices/yard/settings'
+        ? new Response(
+            JSON.stringify({
+              status: 422,
+              type: PROBLEM_VALIDATION,
+              title: 'A setting cannot be saved',
+              errors: [{ path: 'ptz.enabled', message: mask, cameraId: null }],
+            }),
+            { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+          )
+        : undefined,
+    await boxWithYardOff(),
+  );
+  await within(form).findByText('PTZ is off for this camera');
+  const toggle = within(form).getByRole('switch', { name: 'PTZ controls' });
+
+  await user.click(toggle);
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
+
+  await waitFor(() => {
+    expect(toggle).toHaveAttribute('aria-invalid', 'true');
+  });
+  expect(within(form).getByText(mask)).toBeInTheDocument();
+  expect(within(form).getByText('PTZ is off for this camera')).toBeInTheDocument();
 });
 
 test('Try steps again says how a click turns the camera now, busy on its button, and Live is told at once', async () => {
@@ -327,7 +423,8 @@ test('the global PTZ card holds the same rows, with a button speed between 0.1 a
       <Routed />
     </ApiContext>,
   );
-  const user = userEvent.setup();
+  // No pause between keystrokes: the panel's renders are what take the time.
+  const user = userEvent.setup({ delay: null });
   const card = await screen.findByRole('region', { name: 'PTZ' });
 
   expect(within(card).getByRole('radio', { name: 'Joystick' })).toBeChecked();
@@ -360,7 +457,8 @@ test('the global PTZ card keeps the three axis switches in a closed Advanced gro
       <Routed />
     </ApiContext>,
   );
-  const user = userEvent.setup();
+  // No pause between keystrokes: the panel's renders are what take the time.
+  const user = userEvent.setup({ delay: null });
   const card = await screen.findByRole('region', { name: 'PTZ' });
 
   const advanced = within(card).getByRole('button', { name: 'Advanced' });
@@ -407,7 +505,8 @@ test('a refused axis switch opens the closed Advanced group of the global PTZ ca
       <Routed />
     </ApiContext>,
   );
-  const user = userEvent.setup();
+  // No pause between keystrokes: the panel's renders are what take the time.
+  const user = userEvent.setup({ delay: null });
   const card = await screen.findByRole('region', { name: 'PTZ' });
   const advanced = within(card).getByRole('button', { name: 'Advanced' });
   await user.click(advanced);

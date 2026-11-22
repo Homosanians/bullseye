@@ -194,7 +194,7 @@ public static class ReplayApi
         (SettingsLayer triedGlobalLayer, SettingsLayer triedCameraLayer) = ReplayPlan.Apply(stored.Global, stored.Cameras.GetValueOrDefault(id), values);
         EffectiveSettings tried = SettingsResolver.Resolve(BuiltInDefaults.Settings, triedGlobalLayer, triedCameraLayer with { DetectionEnabled = true }).Settings;
         EffectiveSettings triedGlobal = SettingsResolver.Resolve(BuiltInDefaults.Settings, triedGlobalLayer).Settings;
-        bool canMove = ptz.Capabilities(id)?.CanMove == true;
+        bool canMove = ptz.Capabilities(id)?.CanMove == true && tried.PtzEnabled;
         AnalysisPlan plan = AnalysisConfigurationBuilder.Build(database.SiteId(), triedGlobal, [new AnalysisCameraInput(id, tried, canMove, zones.List(id))]);
         Ai.CameraAnalysis wire = AnalysisWire.ToWire(plan, version: 0).Cameras[0];
         wire.Detector = true;

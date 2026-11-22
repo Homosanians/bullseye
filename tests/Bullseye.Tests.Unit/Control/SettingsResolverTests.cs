@@ -100,6 +100,7 @@ public class SettingsResolverTests
         new(SettingCatalog.DimWhenCatchingUp, (l, n) => l with { DimWhenCatchingUp = n != 2 }, s => s.DimWhenCatchingUp, n => n != 2),
         new(SettingCatalog.ThumbnailsFollowPlayback, (l, n) => l with { ThumbnailsFollowPlayback = n == 2 }, s => s.ThumbnailsFollowPlayback, n => n == 2),
         new(SettingCatalog.LiveFit, (l, n) => l with { LiveFit = Fits[n - 1] }, s => s.LiveFit, n => Fits[n - 1]),
+        new(SettingCatalog.PtzEnabled, (l, n) => l with { PtzEnabled = n == 2 }, s => s.PtzEnabled, n => n == 2),
         new(SettingCatalog.PtzReturnHomeAfter, (l, n) => l with { PtzReturnHomeAfter = Seconds(40 + n) }, s => s.PtzReturnHomeAfter, n => Seconds(40 + n)),
         new(SettingCatalog.PtzSwapAxes, (l, n) => l with { PtzSwapAxes = n != 2 }, s => s.PtzSwapAxes, n => n != 2),
         new(SettingCatalog.PtzInvertPan, (l, n) => l with { PtzInvertPan = n != 2 }, s => s.PtzInvertPan, n => n != 2),
@@ -287,6 +288,7 @@ public class SettingsResolverTests
         // Task 52 and Task 79: tiles seamless, sub in the grid and main in the large view.
         Assert.True(d.SeamlessTiles);
         Assert.Equal(LiveQuality.Auto, d.LiveQuality);
+        Assert.True(d.PtzEnabled);
         Assert.Equal(TimeSpan.Zero, d.PtzReturnHomeAfter);
 
         // Task 89: a camera goes the way it is told, with the joystick, and a held button moves at half speed.
