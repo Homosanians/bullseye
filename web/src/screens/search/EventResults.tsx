@@ -9,6 +9,8 @@ import { isRouteMissing } from '../coverageServed';
 import { ZoneClock } from '../zoneClock';
 import { ErrorAlert } from '../ErrorAlert';
 import { describeError } from '../errors';
+import { LoadFailure, Unreachable } from '../../components/LoadFailure';
+import { useConnectionState } from '../../api/connection';
 import { ResultCard } from './ResultCard';
 import { ResultRow } from './ResultRow';
 import type { EventSearch } from './useEventSearch';
@@ -243,6 +245,7 @@ export function EventResults({
       watcher.disconnect();
     };
   }, [hasMore, loadingMore, moreError, more, loaded]);
+  const { reachable } = useConnectionState();
 
   if (noTypes) {
     // Every event type was cleared: nothing is searched for, which is not the same as everything.
@@ -278,15 +281,21 @@ export function EventResults({
   }
   if (search.status === 'failed') {
     return (
-      <div className={styles.state}>
-        <ErrorAlert className={styles.stateError}>
-          {`Search failed. ${describeError(search.error).title}.`}
-        </ErrorAlert>
-        <Button className={styles.touch} onClick={search.reload}>
-          Try again
-        </Button>
-      </div>
+      <LoadFailure error={search.error} onRetry={search.reload}>
+        <div className={styles.state}>
+          <ErrorAlert className={styles.stateError}>
+            {`Search failed. ${describeError(search.error).title}.`}
+          </ErrorAlert>
+          <Button className={styles.touch} onClick={search.reload}>
+            Try again
+          </Button>
+        </div>
+      </LoadFailure>
     );
+  }
+  if (search.status === 'loading' && !reachable) {
+    // Waiting on a list the box cannot give now (the cameras): the connection state, not a skeleton forever.
+    return <Unreachable onRetry={search.reload} />;
   }
   if (search.status === 'loading') {
     return <ResultsSkeleton view={view} />;
@@ -343,9 +352,11 @@ export function EventResults({
       </div>
       <div ref={sentinel} className={styles.foot}>
         {moreError !== null && (
-          <p role="alert" className={`${styles.message} ${styles.messageError}`}>
-            Could not load more results. {describeError(moreError).title}.
-          </p>
+          <LoadFailure quiet error={moreError} onRetry={more}>
+            <p role="alert" className={`${styles.message} ${styles.messageError}`}>
+              Could not load more results. {describeError(moreError).title}.
+            </p>
+          </LoadFailure>
         )}
         {hasMore && (
           <Button className={styles.touch} onClick={more} waiting={loadingMore}>

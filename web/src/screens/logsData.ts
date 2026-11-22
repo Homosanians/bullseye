@@ -1,4 +1,5 @@
 import { useContext, useEffect, useRef, useState } from 'react';
+import { ConnectionContext, useReconnected } from '../api/connection';
 import { sessionLost } from '../api/sessionLost';
 import { isAutotrackChange, isBoxEvent } from '../api/shapes';
 import type { BoxEventModel, RecordingChange } from '../api/types';
@@ -23,6 +24,9 @@ const MAX_REQUESTS = 5;
 
 /** The close code of a socket whose session ended (see `MEDIA_ROUTES` in types.ts). */
 const CLOSE_SESSION_ENDED = 4401;
+
+/** The closes of a socket whose box went away: going away (1001), no close at all (1006), a restart (1012). */
+const BOX_GONE_CODES: ReadonlySet<number> = new Set([1001, 1006, 1012]);
 
 export interface Scanned<T> {
   rows: T[];
@@ -121,6 +125,11 @@ export function useScannedList<T extends { id: string }>(
       () => undefined,
     );
   };
+  // The box answers again after a restart: rows that are shown are read again, without a blank
+  // (a failed first load loads again through its LoadFailure).
+  useReconnected(() => {
+    if (held.value.status === 'ready') refresh();
+  });
 
   const more = () => {
     if (state.status !== 'ready' || state.cursor === null || loadingMore) return;
@@ -208,6 +217,7 @@ export function useEventStream(
   onRecording?: (change: RecordingChange) => void,
 ) {
   const factory = useContext(LiveSocketContext);
+  const connection = useContext(ConnectionContext);
   const latest = useRef({ onEvent, onResync, onRecording });
   useEffect(() => {
     latest.current = { onEvent, onResync, onRecording };
@@ -225,7 +235,10 @@ export function useEventStream(
     const connect = () => {
       const opened = create(url);
       socket = opened;
+      let wasOpen = false;
       opened.onopen = () => {
+        wasOpen = true;
+        connection?.report('reached');
         failures = 0;
         if (dropped) {
           dropped = false;
@@ -282,6 +295,9 @@ export function useEventStream(
           sessionLost.raise();
           return;
         }
+        // An open socket the box dropped (it stops, restarts, or the network went): the app
+        // reconnects (api/connection.ts). A close the box chose, as 4002, is an answer of the box.
+        if (wasOpen && BOX_GONE_CODES.has(code)) connection?.report('unreachable');
         dropped = true;
         // 4002 (too slow) and any other close alike: connect again after a growing wait.
         const delay = Math.min(FIRST_DELAY_MS * 2 ** failures, MAX_DELAY_MS);
@@ -296,5 +312,5 @@ export function useEventStream(
       if (timer !== null) clearTimeout(timer);
       socket?.close();
     };
-  }, [enabled, url, factory]);
+  }, [enabled, url, factory, connection]);
 }

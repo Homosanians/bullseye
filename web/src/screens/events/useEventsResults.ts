@@ -64,9 +64,12 @@ export function useFeedResults(
     items,
     total: null,
     hasMore: read && !none && !feed.done && !failedFirst,
-    error: failedFirst ? new Error('The list could not be loaded') : null,
+    error: failedFirst ? (feed.error ?? new Error('The list could not be loaded')) : null,
     loadingMore: feed.loading,
-    moreError: feed.failed && !failedFirst ? new Error('The list could not be loaded') : null,
+    moreError:
+      feed.failed && !failedFirst
+        ? (feed.error ?? new Error('The list could not be loaded'))
+        : null,
     more: feed.more,
     reload: feed.more,
     // The feed reads its first page again by itself when an event arrives.

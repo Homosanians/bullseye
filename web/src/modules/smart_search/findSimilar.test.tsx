@@ -187,6 +187,8 @@ describe('Search by an example', () => {
       getSmartSearchObject: vi.fn(() =>
         Promise.resolve({ attributes: [], vector: null, canFindSimilar: true }),
       ),
+      // The results ask how far a reindex has come (PR 390): none runs.
+      listReindex: vi.fn(() => Promise.resolve([])),
     };
     render(
       <ApiContext value={stub as unknown as ApiClient}>

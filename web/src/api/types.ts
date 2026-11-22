@@ -2616,6 +2616,8 @@ export interface ApiRoutes {
   'GET devices/{id}/settings': Route<undefined, Settings>;
   'PATCH devices/{id}/settings': Route<UpdateSettingsRequest, Settings>;
   'GET health': Route<undefined, Health>;
+  /** The container's health check, with no session: the app's light probe while the box is away (`api/connection.ts`). */
+  'GET health/ready': Route<undefined, { ready: boolean; mediaCore: string }>;
   /** What the PTZ panel may offer for the camera (`PtzCapabilities`). A camera with no PTZ answers `hasPtz: false`. 404. */
   'GET devices/{id}/ptz/capabilities': Route<undefined, PtzCapabilities>;
   /**
@@ -3790,6 +3792,7 @@ const PHASE_1_ROUTES = [
   'GET devices/{id}/settings',
   'PATCH devices/{id}/settings',
   'GET health',
+  'GET health/ready',
   'GET devices/{id}/ptz/capabilities',
   'POST devices/{id}/ptz/move',
   'POST devices/{id}/ptz/stop',

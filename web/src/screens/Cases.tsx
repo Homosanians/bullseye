@@ -15,6 +15,7 @@ import type { ScreenProps } from './areas';
 import { CasePage } from './cases/CasePage';
 import styles from './cases/cases.module.css';
 import { describeError } from './errors';
+import { LoadFailure } from '../components/LoadFailure';
 import { formatLastEvent } from './format';
 import { useCameraNames } from './settings/useCameraNames';
 import { useNow } from './useNow';
@@ -109,7 +110,8 @@ function CaseList() {
   const now = useNow(30_000);
   const names = useCameraNames(true);
   const [cases, setCases] = useState<CaseSummary[] | null>(null);
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ error: unknown } | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [making, setMaking] = useState(false);
   // Permissions layer 1: cases at view are the user's own, which they make; manage is every case.
   const caseAccess = useFeatureAccess(CASES_FEATURE);
@@ -118,16 +120,18 @@ function CaseList() {
     let alive = true;
     api.listCases().then(
       (list) => {
-        if (alive) setCases(list);
+        if (!alive) return;
+        setCases(list);
+        setFailure(null);
       },
       (error: unknown) => {
-        if (alive) setFailure(describeError(error).title);
+        if (alive) setFailure({ error });
       },
     );
     return () => {
       alive = false;
     };
-  }, [api]);
+  }, [api, attempt]);
 
   const cameras = (row: CaseSummary) =>
     row.cameraIds.map((id) => names.get(id) ?? id).join(', ') || 'None';
@@ -169,9 +173,16 @@ function CaseList() {
         </div>
       )}
       {failure !== null && (
-        <p role="alert" className={`${styles.message} ${styles.messageError}`}>
-          The cases could not be loaded. {failure}.
-        </p>
+        <LoadFailure
+          error={failure.error}
+          onRetry={() => {
+            setAttempt((count) => count + 1);
+          }}
+        >
+          <p role="alert" className={`${styles.message} ${styles.messageError}`}>
+            The cases could not be loaded. {describeError(failure.error).title}.
+          </p>
+        </LoadFailure>
       )}
       {cases !== null &&
         (cases.length === 0 ? (

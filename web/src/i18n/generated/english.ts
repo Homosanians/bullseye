@@ -1332,6 +1332,27 @@ export const english = {
     table: {
       showDetails: 'Show details for {row}',
     },
+    connection: {
+      reconnecting: 'Reconnecting to the box…',
+      unreachable: "Can't reach the box",
+      unreachableDetail: 'Bullseye is starting or the network is down. Trying again on its own.',
+      tryNow: 'Try now',
+      updated: 'Bullseye was updated. Reload to get the new version.',
+      reload: 'Reload',
+      health: 'Reconnecting',
+    },
+    loadFailure: {
+      devices: 'The devices could not be loaded',
+      cameras: 'The cameras could not be loaded',
+      tryAgain: 'Try again',
+    },
+    player: {
+      failed: 'Playback failed.',
+    },
+    startup: {
+      failed: 'Bullseye could not be opened',
+      status: 'The box answered {status}.',
+    },
     timeScroller: {
       marksFailed: 'Event marks could not be loaded.',
       marksTooMany: 'Too many events to mark; narrow the time.',

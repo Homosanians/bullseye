@@ -333,6 +333,7 @@ import type {
   SavedFilterDraft,
   SavedFilterList,
 } from './types';
+import type { Reachability } from './connection';
 
 /*
  * A call fails in exactly one of three ways, so callers can tell them apart:
@@ -346,20 +347,23 @@ export class ApiError extends Error {
   readonly problem: ProblemDetails;
   /** From the `Retry-After` header of a 429, in seconds; undefined when absent or not a number. */
   readonly retryAfterSeconds: number | undefined;
+  /** A gateway answered for the box while it is away (`isUnreachable`): a 502/503/504 with no problem body of the box's. */
+  readonly fromGateway: boolean;
 
-  constructor(problem: ProblemDetails, retryAfterSeconds?: number) {
+  constructor(problem: ProblemDetails, retryAfterSeconds?: number, fromGateway = false) {
     super(problem.title);
     this.name = 'ApiError';
     this.status = problem.status;
     this.problem = problem;
     this.retryAfterSeconds = retryAfterSeconds;
+    this.fromGateway = fromGateway;
   }
 }
 
 /** The request got no answer: the box is off, unreachable, or the connection dropped. */
 export class NetworkError extends Error {
   constructor(cause: unknown) {
-    super('The server could not be reached', { cause });
+    super('The box did not answer', { cause });
     this.name = 'NetworkError';
   }
 }
@@ -378,6 +382,40 @@ export class MalformedResponseError extends Error {
     super(`The answer to ${route} is not what the API promises`, { cause });
     this.name = 'MalformedResponseError';
   }
+}
+
+/**
+ * A gateway's answer while the box behind it is away: a 502, 503 or 504 whose body is not a
+ * problem of the box's (a proxy's page, or nothing). A 503 the box says itself comes as JSON.
+ */
+function isGatewayAnswer(status: number, body: unknown): boolean {
+  return (
+    (status === 502 || status === 503 || status === 504) &&
+    (typeof body !== 'object' || body === null || Array.isArray(body))
+  );
+}
+
+/** A request the app called off itself (its signal aborted): no news about the box. */
+function isCalledOff(cause: unknown, signal: AbortSignal | null | undefined): boolean {
+  return (
+    signal?.aborted === true ||
+    (typeof cause === 'object' && cause !== null && 'name' in cause && cause.name === 'AbortError')
+  );
+}
+
+/**
+ * The box could not be reached: no answer arrived, or a gateway answered for it while it is away.
+ * The app shows this as the box reconnecting (`api/connection.ts`), never as a red error; a
+ * request the app called off is not it.
+ */
+/** No answer arrived at all (not a request the app called off): the box is away, no doubt. */
+export function isNoAnswer(error: unknown): boolean {
+  return error instanceof NetworkError && !isCalledOff(error.cause, null);
+}
+
+export function isUnreachable(error: unknown): boolean {
+  if (error instanceof NetworkError) return !isCalledOff(error.cause, null);
+  return error instanceof ApiError && error.fromGateway;
 }
 
 export interface ApiClient {
@@ -456,6 +494,8 @@ export interface ApiClient {
   getCameraSettings(deviceId: string): Promise<Settings>;
   updateCameraSettings(deviceId: string, request: UpdateSettingsRequest): Promise<Settings>;
   getHealth(): Promise<Health>;
+  /** Asks the light, sign-in-free health check; resolves when the box answers 2xx (the connection's probe). */
+  getReady(): Promise<void>;
   /** What a camera stream's video encoder holds and offers, over ONVIF (admin). */
   getStreamEncoder(owner: EncoderOwner, role: StreamRole): Promise<StreamEncoder>;
   /** Sets the encoder and reads it back; the answer lists what the camera did not take as asked. */
@@ -921,6 +961,12 @@ export interface ApiClientOptions {
   baseUrl?: string;
   /** Called when the server answers 401: the session ended. The call still fails with its ApiError. */
   onSessionLost?: () => void;
+  /**
+   * Told for every answer what it says of the box (`api/connection.ts`): 'unreachable' for no
+   * answer, 'gateway' for a gateway's 502/503/504 with no answer of the box behind it (the probe
+   * confirms it), 'reached' for any other answer. A request the app called off tells nothing.
+   */
+  onReachability?: (found: Reachability) => void;
 }
 
 /** How to check each route's 2xx body; null where the answer has none. */
@@ -966,6 +1012,8 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'GET devices/{id}/settings': isSettings,
   'PATCH devices/{id}/settings': isSettings,
   'GET health': isHealth,
+  // Only whether it answers matters (the probe): its body is not read.
+  'GET health/ready': null,
   'GET devices/{id}/ptz/capabilities': isPtzCapabilities,
   'POST devices/{id}/ptz/move': isPtzAction,
   'POST devices/{id}/ptz/stop': isPtzAction,
@@ -1268,6 +1316,7 @@ function createCaller(
   baseUrl: string,
   headers: Readonly<Record<string, string>>,
   onSessionLost?: () => void,
+  onReachability?: (found: Reachability) => void,
 ) {
   return async function call<Key extends RouteKey>(
     route: Key,
@@ -1309,6 +1358,7 @@ function createCaller(
         ...(route === 'POST devices/{id}/ptz/stop' ? { keepalive: true } : {}),
       });
     } catch (cause) {
+      if (!isCalledOff(cause, signal)) onReachability?.('unreachable');
       throw new NetworkError(cause);
     }
 
@@ -1316,11 +1366,15 @@ function createCaller(
       const parsed: unknown = await response.json().catch(() => null);
       if (response.status === 401 || (response.status === 403 && isPasswordChangeRequired(parsed)))
         onSessionLost?.();
+      const gateway = isGatewayAnswer(response.status, parsed);
+      onReachability?.(gateway ? 'gateway' : 'reached');
       throw new ApiError(
         toProblem(parsed, response.status),
         retryAfterOf(response.headers.get('Retry-After')),
+        gateway,
       );
     }
+    onReachability?.('reached');
 
     const isExpected: Guard<ApiRoutes[Key]['response']> | null = SHAPES[route];
     if (isExpected === null) return undefined;
@@ -1375,7 +1429,7 @@ export function createShareClient(token: string, options: ApiClientOptions = {})
 export function createApiClient(options: ApiClientOptions = {}): ApiClient {
   const send: Fetch = options.fetch ?? ((input, init) => fetch(input, init));
   const baseUrl = options.baseUrl ?? 'api/v1';
-  const call = createCaller(send, baseUrl, {}, options.onSessionLost);
+  const call = createCaller(send, baseUrl, {}, options.onSessionLost, options.onReachability);
 
   return {
     getSession() {
@@ -1483,6 +1537,9 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     updateCameraSettings(deviceId, body) {
       return call('PATCH devices/{id}/settings', deviceId, body);
+    },
+    async getReady() {
+      await call('GET health/ready', null, undefined);
     },
     getHealth() {
       return call('GET health', null, undefined);
@@ -1837,16 +1894,21 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
           signal,
         });
       } catch (cause) {
+        if (!isCalledOff(cause, signal)) options.onReachability?.('unreachable');
         throw new NetworkError(cause);
       }
       if (!response.ok) {
         const parsed: unknown = await response.json().catch(() => null);
         if (response.status === 401) options.onSessionLost?.();
+        const gateway = isGatewayAnswer(response.status, parsed);
+        options.onReachability?.(gateway ? 'gateway' : 'reached');
         throw new ApiError(
           toProblem(parsed, response.status),
           retryAfterOf(response.headers.get('Retry-After')),
+          gateway,
         );
       }
+      options.onReachability?.('reached');
       const named = /filename="?([^";]+)"?/.exec(
         response.headers.get('Content-Disposition') ?? '',
       )?.[1];

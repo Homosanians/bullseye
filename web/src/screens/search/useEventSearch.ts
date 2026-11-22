@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ApiClient } from '../../api/client';
+import { useReconnected } from '../../api/connection';
 import {
   FEED_MAX_LIMIT,
   type BoxEventModel,
@@ -426,6 +427,9 @@ export function useEventSearch(
     }
     run();
   }, [api, zone, mayPlay]);
+  // The box answers again after a restart: the results shown are read again from the top (a
+  // failed search loads again through its LoadFailure).
+  useReconnected(refreshTop);
 
   if (searchesNothing(state)) {
     // Nothing asked (every type or camera cleared, or the Events page reading the feed): the last

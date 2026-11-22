@@ -3,6 +3,8 @@ import { onPrivacyMasksChanged } from '../video/privacyMasks';
 import { KeyRound, LayoutGrid, List, ListFilter, Plus } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApi } from '../api/context';
+import { useTranslation } from 'react-i18next';
+import { ErrorBlock } from '../components/ErrorBlock';
 import { sessionLost } from '../api/sessionLost';
 import { settingDefault } from '../api/settingDefaults';
 import type { Device, Health, HealthAlert } from '../api/types';
@@ -10,6 +12,8 @@ import { StatusText } from '../components/ActionLinks';
 import { Button } from '../components/Button';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { EmptyState } from '../components/EmptyState';
+import { LoadFailure } from '../components/LoadFailure';
+import { useReconnected } from '../api/connection';
 import { FilterColumn, FilterGroup } from '../components/FilterColumn';
 import { Icon } from '../components/Icon';
 import { Modal, ModalActions } from '../components/Modal';
@@ -237,6 +241,7 @@ export function Devices({
   refreshMs = DEVICES_REFRESH_MS,
 }: Partial<ScreenProps> & { refreshMs?: number }) {
   const api = useApi();
+  const { t } = useTranslation('core');
   const phone = useMediaQuery(PHONE_QUERY);
   const tablet = useMediaQuery(TABLET_QUERY);
   // The panel docks where the docked table still fits beside it (from 1230 px, with the filters
@@ -319,6 +324,10 @@ export function Devices({
       current = false;
     };
   }, [api, attempt]);
+  const retryLoad = () => {
+    setLoad({ status: 'loading' });
+    setAttempt((count) => count + 1);
+  };
 
   // A reading that fails changes nothing: what is shown stays, and a lost session is told by the
   // client itself. Unchanged devices keep their objects, so their rows are not drawn again.
@@ -376,6 +385,12 @@ export function Devices({
       masksChanged();
     };
   }, [refresh, refreshMs]);
+  // The box answers again after a restart: what is shown is read again (a failed first load
+  // loads again through its LoadFailure, so it is not asked twice).
+  const holdsDevices = load.status === 'ready';
+  useReconnected(() => {
+    if (holdsDevices) refresh();
+  });
 
   // What a camera inherits, for its Settings tab: the global layer, read only here.
   const global = useSettingsScope({
@@ -688,17 +703,11 @@ export function Devices({
         {/* Always mounted, so that its text is a change a screen reader announces. */}
         <Status className="sr-only">{load.status === 'loading' ? null : announcement}</Status>
         {load.status === 'failed' && (
-          <div role="alert" className={`${styles.message} ${styles.messageError}`}>
-            <span>The devices could not be loaded. {describeError(load.error).title}.</span>
-            <Button
-              onClick={() => {
-                setLoad({ status: 'loading' });
-                setAttempt((count) => count + 1);
-              }}
-            >
-              Try again
-            </Button>
-          </div>
+          <LoadFailure error={load.error} onRetry={retryLoad}>
+            <ErrorBlock title={t('loadFailure.devices')} detail={describeError(load.error).title}>
+              <Button onClick={retryLoad}>{t('loadFailure.tryAgain')}</Button>
+            </ErrorBlock>
+          </LoadFailure>
         )}
 
         {empty && (

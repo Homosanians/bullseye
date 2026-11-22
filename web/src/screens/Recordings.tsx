@@ -4,6 +4,7 @@ import { useApi } from '../api/context';
 import type { Device } from '../api/types';
 import type { ScreenProps } from './areas';
 import { describeError } from './errors';
+import { LoadFailure } from '../components/LoadFailure';
 import { lastCamera } from './lastCamera';
 import { atIn, liveHref, openedIn } from './liveAddress';
 import styles from './screens.module.css';
@@ -81,7 +82,8 @@ export function cameraToOpen(
  */
 export function Recordings({ path }: ScreenProps) {
   const api = useApi();
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ error: unknown } | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let current = true;
@@ -107,21 +109,29 @@ export function Recordings({ path }: ScreenProps) {
       }
       go(liveHref(deviceId, given ?? (await defaultMoment(api, deviceId, Date.now()))));
     })().catch((error: unknown) => {
-      if (current) setFailure(describeError(error).title);
+      if (current) setFailure({ error });
     });
     return () => {
       current = false;
     };
-  }, [api, path]);
+  }, [api, path, attempt]);
 
   return failure === null ? (
     // Nothing while the camera is looked up (README rule 24): the page opens when it is known.
     <div className={styles.page} aria-busy="true" />
   ) : (
     <div className={styles.page}>
-      <p role="alert" className={`${styles.message} ${styles.messageError}`}>
-        The recordings could not be opened. {failure}.
-      </p>
+      <LoadFailure
+        error={failure.error}
+        onRetry={() => {
+          setFailure(null);
+          setAttempt((count) => count + 1);
+        }}
+      >
+        <p role="alert" className={`${styles.message} ${styles.messageError}`}>
+          The recordings could not be opened. {describeError(failure.error).title}.
+        </p>
+      </LoadFailure>
     </div>
   );
 }

@@ -30,6 +30,7 @@ import { useEventStill } from '../../search/useStill';
 import { formatClock } from '../../time/boxTime';
 import { AREAS, areaHref } from '../areas';
 import { describeError } from '../errors';
+import { LoadFailure } from '../../components/LoadFailure';
 import { ErrorAlert } from '../ErrorAlert';
 import { downloadNote, MAX_CLIP_MS, useClipDownload } from '../search/clipDownload';
 import { ClipPlayer } from '../search/QuickPlayer';
@@ -246,7 +247,8 @@ export function CasePage({ caseId }: { caseId: string }) {
   const api = useApi();
   const [data, setData] = useState<Case | null>(null);
   const [missing, setMissing] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ error: unknown } | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [problem, setProblem] = useState<string | null>(null);
   const [infoShown, setInfoShown] = useState(true);
   const [deleting, setDeleting] = useState(false);
@@ -290,13 +292,13 @@ export function CasePage({ caseId }: { caseId: string }) {
       (error: unknown) => {
         if (!alive) return;
         if (error instanceof ApiError && error.status === 404) setMissing(true);
-        else setFailure(describeError(error).title);
+        else setFailure({ error });
       },
     );
     return () => {
       alive = false;
     };
-  }, [api, caseId]);
+  }, [api, caseId, attempt]);
 
   if (missing) {
     return (
@@ -310,9 +312,17 @@ export function CasePage({ caseId }: { caseId: string }) {
   if (failure !== null) {
     return (
       <div className={styles.page}>
-        <p role="alert" className={`${styles.message} ${styles.messageError}`}>
-          The case could not be opened. {failure}.
-        </p>
+        <LoadFailure
+          error={failure.error}
+          onRetry={() => {
+            setFailure(null);
+            setAttempt((count) => count + 1);
+          }}
+        >
+          <p role="alert" className={`${styles.message} ${styles.messageError}`}>
+            The case could not be opened. {describeError(failure.error).title}.
+          </p>
+        </LoadFailure>
       </div>
     );
   }

@@ -9,7 +9,8 @@ import { createRoot } from 'react-dom/client';
 import { I18nextProvider } from 'react-i18next';
 import { chooseLocale } from './i18n/locale';
 import { CATALOG_WAIT_MS, startI18n } from './i18n/startI18n';
-import { createApiClient, createShareClient, type Fetch } from './api/client';
+import { createApiClient, createShareClient, isUnreachable, type Fetch } from './api/client';
+import { ConnectionContext, createConnection, pageVersionIn } from './api/connection';
 import { ApiContext, ShareClientContext } from './api/context';
 import type { BoxEventModel, ModuleInfo } from './api/types';
 import { BoxTimeProvider } from './time/boxTime';
@@ -290,44 +291,62 @@ async function start() {
   const shareFetch = mockFetch;
   const shareClientOf = (token: string) => createShareClient(token, { fetch: shareFetch });
 
+  // Whether the box answers (api/connection.ts): every call of the app's client reports to it, and
+  // while it does not answer it asks the box again by itself. The version is the module script this
+  // page loaded: a box that comes back serving another one was updated.
+  const connection = createConnection({
+    probe: () =>
+      api.getReady().then(
+        () => true,
+        (error: unknown) => !isUnreachable(error),
+      ),
+    version: document.querySelector('script[type="module"][src]')?.getAttribute('src') ?? null,
+    readVersion: async () => {
+      const page = await fetch(window.location.pathname, { cache: 'no-store' });
+      return page.ok ? pageVersionIn(await page.text()) : null;
+    },
+  });
+  const api = createApiClient({
+    fetch: mockFetch,
+    onSessionLost: () => {
+      sessionLost.raise();
+    },
+    onReachability: connection.report,
+  });
+
   createRoot(root).render(
     <StrictMode>
       <I18nextProvider i18n={i18n}>
         {/* A namespace a screen asks for later loads while nothing is drawn in its place. */}
         <Suspense fallback={null}>
-          <ApiContext
-            value={createApiClient({
-              fetch: mockFetch,
-              onSessionLost: () => {
-                sessionLost.raise();
-              },
-            })}
-          >
-            <LiveSocketContext value={mockSocket}>
-              <FetchBytesContext value={mockFetchBytes}>
-                <StillLoaderContext value={stillLoader}>
-                  <ShareClientContext value={shareClientOf}>
-                    <Root>
-                      <SessionGate>
-                        {(session, signOut) => (
-                          // Trick play's keyframes are the session's: another user starts anew.
-                          // The mocked box has none to decode: its stills stand in.
-                          <KeyframeSourceProvider
-                            key={session.userName ?? ''}
-                            off={stillLoader !== null}
-                          >
-                            <BoxTimeProvider>
-                              <App session={session} onSignOut={signOut} />
-                            </BoxTimeProvider>
-                          </KeyframeSourceProvider>
-                        )}
-                      </SessionGate>
-                    </Root>
-                  </ShareClientContext>
-                </StillLoaderContext>
-              </FetchBytesContext>
-            </LiveSocketContext>
-          </ApiContext>
+          <ConnectionContext value={connection}>
+            <ApiContext value={api}>
+              <LiveSocketContext value={mockSocket}>
+                <FetchBytesContext value={mockFetchBytes}>
+                  <StillLoaderContext value={stillLoader}>
+                    <ShareClientContext value={shareClientOf}>
+                      <Root>
+                        <SessionGate>
+                          {(session, signOut) => (
+                            // Trick play's keyframes are the session's: another user starts anew.
+                            // The mocked box has none to decode: its stills stand in.
+                            <KeyframeSourceProvider
+                              key={session.userName ?? ''}
+                              off={stillLoader !== null}
+                            >
+                              <BoxTimeProvider>
+                                <App session={session} onSignOut={signOut} />
+                              </BoxTimeProvider>
+                            </KeyframeSourceProvider>
+                          )}
+                        </SessionGate>
+                      </Root>
+                    </ShareClientContext>
+                  </StillLoaderContext>
+                </FetchBytesContext>
+              </LiveSocketContext>
+            </ApiContext>
+          </ConnectionContext>
         </Suspense>
       </I18nextProvider>
     </StrictMode>,

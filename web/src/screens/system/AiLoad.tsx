@@ -18,6 +18,7 @@ import { Table, type TableColumn } from '../../components/Table';
 import { TimeChart, type ChartSeries } from '../../components/TimeChart';
 import { useModuleWords } from '../../modules/moduleWords';
 import { describeError } from '../errors';
+import { LoadFailure } from '../../components/LoadFailure';
 import { bytes, figure } from './systemWords';
 import styles from './system.module.css';
 
@@ -408,21 +409,24 @@ export function AiLoadDetails({ source }: { source: AiLoadSource }): JSX.Element
   const api = useApi();
   const label = useOwnLabel(source.id);
   const [series, setSeries] = useState<MetricsSeries[] | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
+  const [failed, setFailed] = useState<{ error: unknown } | null>(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let current = true;
     api.getAiLoadSeries(source.id).then(
       (answer) => {
-        if (current) setSeries(answer.series);
+        if (!current) return;
+        setSeries(answer.series);
+        setFailed(null);
       },
       (error: unknown) => {
-        if (current) setFailed(describeError(error).title);
+        if (current) setFailed({ error });
       },
     );
     return () => {
       current = false;
     };
-  }, [api, source.id]);
+  }, [api, source.id, attempt]);
   const map = useMemo(() => new Map((series ?? []).map((each) => [each.key, each])), [series]);
   const charts = chartsOf(t, source, map, label);
   const first = series?.[0];
@@ -433,9 +437,17 @@ export function AiLoadDetails({ source }: { source: AiLoadSource }): JSX.Element
         <CameraTable cameras={source.cameras} />
       )}
       {failed !== null && (
-        <p role="alert" className={styles.error}>
-          {t('aiLoad.seriesFailed', { reason: failed })}
-        </p>
+        <LoadFailure
+          quiet
+          error={failed.error}
+          onRetry={() => {
+            setAttempt((count) => count + 1);
+          }}
+        >
+          <p role="alert" className={styles.error}>
+            {t('aiLoad.seriesFailed', { reason: describeError(failed.error).title })}
+          </p>
+        </LoadFailure>
       )}
       {first && (
         <div className={styles.miniCharts}>
@@ -517,9 +529,12 @@ export function AiLoadView({
   return (
     <Card title={t('aiLoad.title')}>
       {error !== null && (
-        <p role="alert" className={styles.error}>
-          {t('aiLoad.loadFailed', { reason: describeError(error).title })}
-        </p>
+        // Asked every 10 s: the rows come back by themselves when the box answers.
+        <LoadFailure quiet error={error} onRetry={() => undefined}>
+          <p role="alert" className={styles.error}>
+            {t('aiLoad.loadFailed', { reason: describeError(error).title })}
+          </p>
+        </LoadFailure>
       )}
       {away && <p className={styles.quiet}>{t('aiLoad.notAnswering')}</p>}
       {layout === 'phone' ? (
