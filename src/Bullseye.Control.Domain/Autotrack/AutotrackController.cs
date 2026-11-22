@@ -724,6 +724,13 @@ public sealed class AutotrackController
         LastPlan = null;
         ArgumentNullException.ThrowIfNull(target);
         _escaping = Escaping(target);
+        if (!target.Matched)
+        {
+            // A box the tracker only predicted says nothing new of the target (2026-11-22, Dune: a tilt 1 on one): the camera carries on as it is. The
+            // follow passes only matched boxes; this is the controller's own defence.
+            return null;
+        }
+
         return _tuning.Mode == AutotrackMoveKind.Continuous ? NextVelocity(target, now) : NextStep(target, now);
     }
 
