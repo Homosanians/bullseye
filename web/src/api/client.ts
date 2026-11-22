@@ -492,6 +492,8 @@ export interface ApiClient {
   rewritePtzPreset(deviceId: string, key: string, force?: boolean): Promise<PtzRewritten>;
   goToPtzPreset(deviceId: string, key: string): Promise<PtzAction>;
   goPtzHome(deviceId: string): Promise<PtzAction>;
+  /** Live's "Camera is home": counts a camera whose position is unknown home again. Nothing moves. */
+  confirmPtzHome(deviceId: string): Promise<PtzAction>;
   /** Sets home where the camera points; replacing a home that something uses (the move home after idle time) is a 409 `PROBLEM_PTZ_PRESET_IN_USE` unless `force`. */
   setPtzHome(deviceId: string, force?: boolean): Promise<PtzAction>;
   /** The PTZ self-test (admin): moves the camera and saves a test preset on it. Needs `consent: true`. */
@@ -975,6 +977,7 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'POST devices/{id}/ptz/presets/{key}/go': isPtzAction,
   'POST devices/{id}/ptz/presets/{key}/rewrite': isPtzRewritten,
   'POST devices/{id}/ptz/home/go': isPtzAction,
+  'POST devices/{id}/ptz/home/confirm': isPtzAction,
   'POST devices/{id}/ptz/home/set': isPtzAction,
   'POST devices/{id}/ptz/self-test': isPtzSelfTest,
   'POST devices/{id}/ptz/calibration/start': isPtzCalibrationStart,
@@ -1565,6 +1568,9 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     goPtzHome(deviceId) {
       return call('POST devices/{id}/ptz/home/go', deviceId, undefined);
+    },
+    confirmPtzHome(deviceId) {
+      return call('POST devices/{id}/ptz/home/confirm', deviceId, undefined);
     },
     setPtzHome(deviceId, force = false) {
       return call(

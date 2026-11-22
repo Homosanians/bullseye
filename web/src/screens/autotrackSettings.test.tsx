@@ -1023,3 +1023,37 @@ test('the global Autotrack card has aim at, head and body by default', async () 
     ),
   ).toBeInTheDocument();
 });
+
+test('a camera whose autotrack is experimental says so, and an on it would take from all cameras shows off', async () => {
+  viewport(1440);
+  const { user, form } = await openCamera('yard', 'Yard', async (client) => {
+    await client.updateSettings({ values: { 'autotrack.enabled': true } });
+    const real = client.getPtzCapabilities.bind(client);
+    vi.spyOn(client, 'getPtzCapabilities').mockImplementation(async (id) => ({
+      ...(await real(id)),
+      autotrackExperimental: true,
+    }));
+  });
+  const group = await within(form).findByRole('region', { name: 'Autotrack' });
+  const toggle = await within(group).findByRole('switch', { name: 'Autotrack' });
+
+  expect(within(group).getByText('Experimental')).toBeVisible();
+  expect(toggle).not.toBeChecked();
+  expect(group).not.toHaveTextContent('·');
+
+  // An admin can still switch it on, for this camera itself.
+  await user.click(toggle);
+  expect(toggle).toBeChecked();
+});
+
+test('a camera that can find its way home keeps the on it takes from all cameras', async () => {
+  viewport(1440);
+  const { form } = await openCamera('yard', 'Yard', async (client) => {
+    await client.updateSettings({ values: { 'autotrack.enabled': true } });
+  });
+  const group = await within(form).findByRole('region', { name: 'Autotrack' });
+  const toggle = await within(group).findByRole('switch', { name: 'Autotrack' });
+
+  expect(toggle).toBeChecked();
+  expect(within(group).queryByText('Experimental')).toBeNull();
+});

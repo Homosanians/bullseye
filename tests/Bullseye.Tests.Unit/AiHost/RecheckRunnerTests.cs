@@ -175,7 +175,7 @@ public class RecheckRunnerTests
     }
 
     [Fact]
-    public async Task A_ptz_trip_ends_the_span_and_nothing_of_it_is_reported()
+    public async Task A_ptz_trip_ends_the_span_and_what_it_skipped_is_reported_as_an_away_span()
     {
         var gate = new ManualResetEventSlim(false);
         await using var rig = new RuntimeRig(factory: new FakeDetectorFactory { DetectGate = gate });
@@ -201,16 +201,33 @@ public class RecheckRunnerTests
                 spans = [.. rig.Received.Where(result => result.Shed is not null).Select(result => result.Shed)];
             }
 
-            Assert.Equal(2, spans.Count);
+            // Home, the trip (away, read on its own), home again: the frames skipped while away are no longer dropped.
+            Assert.Equal(3, spans.Count);
             Assert.True(spans[0].CutAfter);
+            Assert.False(spans[0].Away);
             Assert.True(spans[0].ToUnixMs <= ReplayRig.Ms(2.2));
-            Assert.True(spans[1].CutBefore);
-            Assert.True(spans[1].FromUnixMs >= ReplayRig.Ms(4));
+            Assert.True(spans[1].Away);
+            Assert.True(spans[1].CutBefore && spans[1].CutAfter);
+            Assert.True(spans[1].Frames > 0 && spans[1].ToUnixMs < ReplayRig.Ms(4.1));
+            Assert.True(spans[2].CutBefore);
+            Assert.False(spans[2].Away);
+            Assert.True(spans[2].FromUnixMs >= ReplayRig.Ms(4));
         }
         finally
         {
             gate.Set();
         }
+    }
+
+    [Fact]
+    public void Frames_skipped_away_are_looked_at_again_as_a_ptz_camera_away_so_its_zones_stay_paused()
+    {
+        CameraAnalysis camera = RuntimeRig.Camera("gate", rateFps: 10);
+        camera.Ptz = true;
+
+        Assert.False(RecheckRunner.Sampled(camera).Ptz);
+        Assert.True(RecheckRunner.Sampled(camera, away: true).Ptz);
+        Assert.False(RecheckRunner.Sampled(RuntimeRig.Camera("fixed", rateFps: 10), away: true).Ptz);
     }
 
     [Fact]

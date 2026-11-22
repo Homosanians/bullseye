@@ -2090,6 +2090,9 @@ export function createMockControlPlane(
     'POST devices/{id}/ptz/home/go': (_request, id) =>
       findDevice(id) ? ptzAnswer(ptz.goHome(id)) : deviceMissing(),
 
+    'POST devices/{id}/ptz/home/confirm': (_request, id) =>
+      findDevice(id) ? ptzAnswer(ptz.confirmHome(id)) : deviceMissing(),
+
     'POST devices/{id}/ptz/home/set': (_request, id, query) =>
       findDevice(id) ? ptzAnswer(ptz.setHome(id, query.get('force') === 'true')) : deviceMissing(),
 

@@ -81,6 +81,18 @@ public sealed record PtzCapabilities
     /// </summary>
     public bool HomeAvailable => HomeWorks || CanKeepPositions;
 
+    /// <summary>
+    /// The way home is the box's own moves backwards (<see cref="PtzMoveLedger"/>): a tested camera that can't say where it points and
+    /// whose own home did not pass the test. It can never be confirmed there: a move the box did not send leaves its position unknown.
+    /// </summary>
+    public bool UndoesMoves => Tested && !CanReportPosition && !HomeWorks;
+
+    /// <summary>
+    /// Autotrack on this camera is experimental and off unless the camera itself is switched on: it follows by steps with no position to
+    /// read back, and returns only by undoing its moves, which is approximate.
+    /// </summary>
+    public bool AutotrackExperimental => UndoesMoves;
+
     /// <summary>A camera nobody has tested: it can be moved and its presets gone to, and nothing is written to it.</summary>
     public static PtzCapabilities Untested { get; } = new() { CanMove = true };
 }

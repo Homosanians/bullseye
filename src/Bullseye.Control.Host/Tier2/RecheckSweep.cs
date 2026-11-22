@@ -57,7 +57,7 @@ public sealed class RecheckSweep : BackgroundService
         ArgumentNullException.ThrowIfNull(span);
         if (span.CameraId.Length > 0 && span.ToUnixMs >= span.FromUnixMs && (Cameras?.Invoke() ?? []).Contains(span.CameraId, StringComparer.Ordinal))
         {
-            _store.Add(span.CameraId, DateTimeOffset.FromUnixTimeMilliseconds(span.FromUnixMs), DateTimeOffset.FromUnixTimeMilliseconds(span.ToUnixMs), span.Frames, span.CutBefore, span.CutAfter);
+            _store.Add(span.CameraId, DateTimeOffset.FromUnixTimeMilliseconds(span.FromUnixMs), DateTimeOffset.FromUnixTimeMilliseconds(span.ToUnixMs), span.Frames, span.CutBefore, span.CutAfter, span.Away);
         }
     }
 

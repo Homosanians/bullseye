@@ -137,7 +137,7 @@ import { PrivacyMaskSpecimen } from './PrivacyMaskSpecimen';
 import { PhoneRowSpecimen } from './PhoneRowSpecimen';
 import { PtzStepsSpecimen } from './PtzStepsSpecimen';
 import { PtzSwitchSpecimen } from './PtzSwitchSpecimen';
-import { FollowPickSpecimen, FollowSpecimen } from './FollowSpecimen';
+import { FollowPickSpecimen, FollowSpecimen, FollowStuckSpecimen } from './FollowSpecimen';
 
 /** One saved filter of the specimens: mine (private) or an admin's (public, Shared). */
 function dsFilter(id: string, name: string, visibility: 'private' | 'public'): SavedFilter {
@@ -3292,10 +3292,11 @@ function FollowPattern() {
     <Block
       id="follow"
       title="Follow on Live"
-      rule="A PTZ camera that follows (1k D12; patterns/live-timeline.md, Follow on Live): Pick a target (Lucide Target) is a picture mode beside Click to move, off whenever the page opens, and the two exclude each other; it never switches autotrack. In the badge's place, without opening PTZ, a chip says the camera's Follow automatically (Auto-follow: off, everything or the filter, an admin's read); while a follow runs the badge says Following once with Stop, and a chip beside it only the target and who started it (Person, started by Anna). The only mark on the picture is the bracket on the target, four accent corners in the zoom layer, dashed while it is not seen for a moment. Following stands at the top right of the tile for every viewer, in the tile's one picture badge (.pictureBadge, as LQ), Following (rule: Dune people) when a filter started it (1k D13); Stop beside it in the one-camera view, for a user with PTZ, busy on the button. The end is said once in the badge's place as the PTZ notice itself (.ptzNotice), a Stop or a take-over once the name of who did it is known, then goes."
+      rule="A PTZ camera that follows (1k D12; patterns/live-timeline.md, Follow on Live): Pick a target (Lucide Target) is a picture mode beside Click to move, off whenever the page opens, and the two exclude each other; it never switches autotrack. In the badge's place, without opening PTZ, a chip says the camera's Follow automatically (Auto-follow: off, everything or the filter, an admin's read); while a follow runs the badge says Following once with Stop, and a chip beside it only the target and who started it (Person, started by Anna). The only mark on the picture is the bracket on the target, four accent corners in the zoom layer, dashed while it is not seen for a moment. Following stands at the top right of the tile for every viewer, in the tile's one picture badge (.pictureBadge, as LQ), Following (rule: Dune people) when a filter started it (1k D13); Stop beside it in the one-camera view, for a user with PTZ, busy on the button. The end is said once in the badge's place as the PTZ notice itself (.ptzNotice), a Stop or a take-over once the name of who did it is known, then goes. A camera that can't find its way home (no position, no working home, moved in a way the box can't undo) says Position unknown, zones paused in the chip's place to a user with PTZ, with Camera is home beside it: never silently stuck away."
     >
       <FollowSpecimen />
       <FollowPickSpecimen />
+      <FollowStuckSpecimen />
     </Block>
   );
 }
@@ -3946,6 +3947,24 @@ function FiltersDoDontPattern() {
         bad={bad([
           <span key="a">[Delete] pressed: the dialog gone, nothing busy, a red line later</span>,
         ])}
+      />
+      <FilterDoDont
+        title="Remove, off while in use"
+        why="Remove enabled on a model a module uses: a smart search tower goes and the module falls back to another model with no word of a re-index (2026-11-22)."
+        good={
+          <ConfirmAction
+            label="Remove"
+            title="Remove siglip2-b16-224-text?"
+            confirmLabel="Remove"
+            destructive
+            disabled
+            disabledReason="In use by Smart search. Choose another model first."
+            onConfirm={() => undefined}
+          >
+            Its file is deleted from this server. You can install it again later.
+          </ConfirmAction>
+        }
+        bad={bad([<span key="a">siglip2-b16-224-text, In use: [Remove] enabled</span>])}
       />
       <FilterDoDont
         title="A duration in a row"

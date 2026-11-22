@@ -301,12 +301,12 @@ public partial class PtzApiTests
     {
         await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
         RouteEndpoint[] routes = [.. rig.Host.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().Where(endpoint => (endpoint.RoutePattern.RawText ?? string.Empty).Contains("/ptz/", StringComparison.Ordinal))];
-        string[] moves = ["/capabilities", "/move", "/stop", "/center", "/zoom", "/nudge", "/go", "/follow", "/follow/stream"];
+        string[] moves = ["/capabilities", "/move", "/stop", "/center", "/zoom", "/nudge", "/go", "/follow", "/follow/stream", "/home/confirm"];
 
         // Fifteen (with the preset rewrite), the four of the view calibration (start, step, point, end), the response measurement (1k), and the follow's
         // five (start, stop, its state, and its socket over HTTP/1.1 and HTTP/2). And "Try steps again" (2026-11-15), a change to the camera's setup, and
-        // the camera's follow rule, read and set, an admin's (1k D13).
-        Assert.Equal(28, routes.Length);
+        // the camera's follow rule, read and set, an admin's (1k D13). And "Camera is home" (2026-11-22), a person's word with the Ptz permission.
+        Assert.Equal(29, routes.Length);
         var viewer = new User("v", Role.Viewer, CameraScope.All, CameraScope.All) { Permissions = PermissionRules.Preset(AccessLevel.ViewOnly) };
         foreach (RouteEndpoint route in routes)
         {
@@ -1185,16 +1185,19 @@ public partial class PtzApiTests
     }
 
     [Fact]
-    public async Task A_camera_with_no_home_and_no_position_shows_no_home_and_refuses_both_calls()
+    public async Task A_camera_with_no_home_and_no_position_goes_home_only_by_undoing_moves_and_sets_none()
     {
         await using Rig rig = await RigAsync(SimulatedCamera.PtzNoHome);
         await SelfTestAsync(rig);
 
+        // Since 2026-11-22 its Home undoes the box's moves; the test's own moves (its home among them) can't be undone, so its position is unknown.
         JsonElement caps = await JsonAsync(await rig.Client.GetAsync(Base + "capabilities"));
-        await PostAsync(rig, "home/go", null, HttpStatusCode.UnprocessableEntity);
+        JsonElement go = await PostAsync(rig, "home/go", null, HttpStatusCode.UnprocessableEntity);
         await PostAsync(rig, "home/set", null, HttpStatusCode.UnprocessableEntity);
 
-        Assert.False(caps.GetProperty("home").GetProperty("supported").GetBoolean());
+        Assert.True(caps.GetProperty("home").GetProperty("supported").GetBoolean());
+        Assert.True(caps.GetProperty("positionUnknown").GetBoolean());
+        Assert.Equal("Position unknown, zones paused", go.GetProperty("title").GetString());
         Assert.False(caps.GetProperty("home").GetProperty("settable").GetBoolean());
         Assert.False(caps.GetProperty("node").GetProperty("homeClaimed").GetBoolean());
     }

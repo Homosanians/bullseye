@@ -61,6 +61,12 @@ public sealed record PtzCapabilitiesView(bool HasPtz, bool Tested, PtzCapabiliti
     /// <summary>What click to move's moves were seen to do, and how they go now (2026-11-15).</summary>
     public PtzStepsView? Steps { get; init; }
 
+    /// <summary>
+    /// The camera finds its way home only by undoing the box's moves (<see cref="PtzCapabilities.UndoesMoves"/>) and something it could not undo moved it:
+    /// it stays away, its zones paused, until a person says it is home.
+    /// </summary>
+    public bool PositionUnknown { get; init; }
+
     /// <summary>The camera reports PTZ but <c>ptz.enabled</c> is off: it counts as fixed, so <see cref="HasPtz"/> is false and nothing is offered.</summary>
     public bool SwitchedOff { get; init; }
 }
@@ -111,6 +117,9 @@ public sealed partial class PtzService(
 {
     private readonly ConcurrentDictionary<string, PtzCameraActor> _actors = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, byte> _deleting = new(StringComparer.Ordinal);
+
+    /// <summary>Each camera's moves since it was last home, as the box sent them (<see cref="PtzMoveLedger"/>). In memory: a restart of the box starts them afresh.</summary>
+    private readonly ConcurrentDictionary<string, PtzMoveLedger> _ledgers = new(StringComparer.Ordinal);
 
     /// <summary>The last move each camera was sent since its last stop, so that only the first send of a move and a turn are logged at Information.</summary>
     private readonly ConcurrentDictionary<string, (PtzVelocity Velocity, bool Held)> _lastMoveLogged = new(StringComparer.Ordinal);
@@ -340,7 +349,8 @@ public sealed partial class PtzService(
             SaveStorage: hasPtz ? storage : null,
             RemovePreset: hasPtz && !RemovalIsKnownNo(caps),
             // The Home button shows only where going home works: the camera's own home passed the test, or a home Bullseye keeps is set.
-            GoHome: hasPtz && (home == "camera" || (home == "stored" && store.Find(camera.Id, PtzKeys.Home) is { Position: not null })),
+            // Since 2026-11-22 also a camera that goes home by undoing the box's moves; one whose position is unknown is told so when pressed.
+            GoHome: hasPtz && (home == "camera" || (home == "stored" && store.Find(camera.Id, PtzKeys.Home) is { Position: not null }) || caps.UndoesMoves),
             SetHome: hasPtz && home is not null && !(home == "camera" && node.HomeFixed),
             HomeKind: hasPtz ? home : null,
             SelfTest: hasPtz,
@@ -355,6 +365,7 @@ public sealed partial class PtzService(
             FollowZoom: hasPtz && AutotrackFollow.CanZoom(caps, route) && !Masked(camera.Id));
         return new PtzCapabilitiesView(hasPtz, caps.Tested, caps, offer)
         {
+            PositionUnknown = hasPtz && PositionUnknown(camera.Id, caps),
             ResponseSpeeds = caps.Response is { } response ? ResponseSpeeds(camera.Id, response) : null,
             Steps = hasPtz ? StepsView(camera, caps) : null,
             SwitchedOff = switchedOff,
@@ -1038,6 +1049,11 @@ public sealed partial class PtzService(
             return went with { Note = "This camera's own home does not work, so Bullseye went to the home position it keeps. " + went.Note };
         }
 
+        if (caps.UndoesMoves)
+        {
+            return await UndoMovesAsync(cameraId, ptz, script, caps, cancellationToken).ConfigureAwait(false);
+        }
+
         throw PtzProblemException.Unsupported(
             "This camera has no home position that works",
             caps.CanKeepPositions ? "Set a home position first; Bullseye will keep it." : caps.Tested ? "Its own home did not pass the test, and Bullseye can keep one only for a camera that reports where it points." : "Run the PTZ test first, which finds out whether its home works.");
@@ -1250,6 +1266,11 @@ public sealed partial class PtzService(
 
     private void Report(string cameraId, PtzCommandKind kind, PtzOperation operation, bool homeMatches = false, TimeSpan? holds = null)
     {
+        if (kind == PtzCommandKind.HomeReached)
+        {
+            Ledger(cameraId).Reset();
+        }
+
         try
         {
             CommandSent?.Invoke(new PtzCommandFact(cameraId, kind, operation, leases.Current(cameraId)?.Holder, time.GetUtcNow(), homeMatches, holds));
@@ -1383,7 +1404,13 @@ public sealed partial class PtzService(
             IPtz? session = await sessions.GetAsync(camera.Id, target, cancellationToken).ConfigureAwait(false);
             string cameraId = camera.Id;
             // Every move through it is refused for a camera with a privacy mask, whoever sends it (a rule, a follow, the return home).
-            return session is null ? null : new ReportingPtz(session, (kind, holds) => Report(cameraId, kind, operation, holds: holds), () => RefuseTurningMasked(cameraId, PtzOperation.Move));
+            return session is null ? null : new ReportingPtz(
+                session,
+                (kind, holds) => Report(cameraId, kind, operation, holds: holds),
+                () => RefuseTurningMasked(cameraId, PtzOperation.Move),
+                Ledger(cameraId),
+                time.GetUtcNow,
+                () => store.Capabilities(cameraId)?.Steps?.Steps == PtzStepVerdict.Ignored);
         }
         catch (Exception error) when (error is OnvifException or OperationCanceledException && !cancellationToken.IsCancellationRequested)
         {
@@ -1681,6 +1708,7 @@ public sealed partial class PtzService(
     public async Task CameraDeletingAsync(string cameraId)
     {
         _deleting[cameraId] = 0;
+        _ledgers.TryRemove(cameraId, out _);
         _calibrations.TryRemove(cameraId, out _);
         if (_calibrationTimers.TryRemove(cameraId, out ITimer? calibrationTimer))
         {

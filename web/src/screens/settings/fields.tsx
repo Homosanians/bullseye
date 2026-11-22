@@ -377,16 +377,20 @@ export function OnOffSetting({
   badge,
   note,
   disabled = false,
+  ownOnly = false,
   children,
 }: FieldProps & {
   /** A short live value under the switch (a module's state: "On for 2 cameras"), never help text. */
   note?: ReactNode;
   /** Not changeable now (a module that is not licensed): `note` says why. */
   disabled?: boolean;
+  /** On only where this layer sets it (an experimental camera's autotrack): an "on" it would inherit shows off. */
+  ownOnly?: boolean;
 }) {
   const stored = scope.stored(path);
   if (!stored) return null;
-  const on = current(scope, path) === true;
+  const own = scope.draft[path] !== undefined || stored.source === 'camera';
+  const on = current(scope, path) === true && (!ownOnly || own);
   const set = (next: boolean) => {
     scope.setDraft(path, { wire: next, complete: true });
   };
