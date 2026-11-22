@@ -174,6 +174,21 @@ public sealed class ModuleModelChoiceTests : IDisposable
     }
 
     [Fact]
+    public void Every_model_of_a_set_carries_its_set_installed_or_not_so_the_page_shows_one_block()
+    {
+        Install("big-image", "big-text", "small-image");
+        using ModelLibrary library = Library();
+        IReadOnlyDictionary<string, ModelRole> usage = Usage(library);
+
+        Assert.Equal(new ModelSet(Choice, "big", "big", Complete: true), usage["big-image"].Set);
+        Assert.Equal(new ModelSet(Choice, "big", "big", Complete: true), usage["big-text"].Set);
+        Assert.Equal(new ModelSet(Choice, "small", "Small", Complete: false), usage["small-image"].Set);
+        Assert.Equal(new ModelSet(Choice, "small", "Small", Complete: false), usage["small-text"].Set);
+        Assert.Equal(ModelUsage.NotUsed, usage["small-text"].Usage);
+        Assert.Null(usage["small-text"].Choice);
+    }
+
+    [Fact]
     public void Towers_of_one_model_at_different_versions_are_not_a_pair()
     {
         Install("small-image", "small-text");

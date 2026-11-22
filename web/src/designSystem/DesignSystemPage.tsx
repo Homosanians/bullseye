@@ -99,6 +99,7 @@ import { Skeleton, SkeletonGroup } from '../components/Skeleton';
 import { Slider } from '../components/Slider';
 import { StatusDot } from '../components/StatusDot';
 import { Switch } from '../components/Switch';
+import { BracketGroup } from '../components/BracketGroup';
 import { CellStack } from '../components/CellStack';
 import { Table, type TableColumn } from '../components/Table';
 import { Tabs } from '../components/Tabs';
@@ -2284,7 +2285,7 @@ function ModuleModelRows({ said }: { said: boolean }) {
     use: said ? use : null,
     state: 'Installed',
     size: '45.7 MB',
-    // One "Use this model" per set, on its first row.
+    // The Don't: one "Use this model" on a set's first row only, nothing joining its rows.
     action: said && use === 'fallback' && first ? <Button>Use this model</Button> : null,
   });
   return (
@@ -2300,6 +2301,130 @@ function ModuleModelRows({ said }: { said: boolean }) {
           row('mobileclip2-s0-text', 'fallback', false),
         ]}
         rowKey={(model) => model.name}
+      />
+    </div>
+  );
+}
+
+/** A set of a module's models, as the library draws it: one row, its title, its models in the bracket. */
+interface DsModelSet {
+  title: string;
+  use: DsModel['use'];
+  state: string;
+  size: string;
+  models: { name: string; line: string }[];
+  action: ReactNode;
+}
+
+const DS_SET_COLUMNS: readonly TableColumn<DsModelSet>[] = [
+  {
+    key: 'name',
+    header: 'Model',
+    render: (set) => (
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 'var(--space-1)',
+          paddingBlock: 'var(--space-2)',
+          whiteSpace: 'normal',
+        }}
+      >
+        <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+          <span
+            style={{ color: 'var(--color-text-primary)', fontWeight: 'var(--font-weight-bold)' }}
+          >
+            {set.title}
+          </span>
+          {dsUseBadge(set.use)}
+        </span>
+        <span
+          style={{
+            fontSize: 'var(--font-size-sm)',
+            lineHeight: 'var(--line-height-sm)',
+            color: 'var(--color-text-tertiary-small)',
+          }}
+        >
+          {set.state}, {set.size}
+        </span>
+        <BracketGroup title={set.title}>
+          {set.models.map((model) => (
+            <CellStack key={model.name} value={model.name} detail={model.line} whole />
+          ))}
+        </BracketGroup>
+        {set.action !== null && (
+          <span
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              gap: 'var(--space-2)',
+            }}
+          >
+            {set.action}
+          </span>
+        )}
+      </div>
+    ),
+  },
+];
+
+/**
+ * A module's sets as the library draws them (a pair is one choice): one row per
+ * set, its title, its models joined by the bracket (`BracketGroup`), one size and one action; a set
+ * missing a model offers to install it, its Use this model disabled with its reason under it.
+ */
+function ModelSetRows() {
+  const towers = (base: string, state: string, version: string) => [
+    { name: `${base}-image`, line: `${state}, version ${version}` },
+    { name: `${base}-text`, line: `${state}, version ${version}` },
+  ];
+  const rows: readonly DsModelSet[] = [
+    {
+      title: 'SigLIP 2 B/16',
+      use: 'in_use',
+      state: 'Installed',
+      size: '904 MB',
+      models: towers('siglip2-b16-224', 'Installed', '2026-11-16-6233b0d8'),
+      action: null,
+    },
+    {
+      title: 'MobileCLIP2-S0',
+      use: null,
+      state: 'Partly installed',
+      size: '302 MB',
+      models: [
+        { name: 'mobileclip2-s0-image', line: 'Installed, version 2026-11-16-a3a6810b' },
+        { name: 'mobileclip2-s0-text', line: 'Not installed, version 2026-11-16-a3a6810b' },
+      ],
+      action: (
+        <>
+          <Button>Install the missing part</Button>
+          <Button disabled aria-describedby="ds-set-needs">
+            Use this model
+          </Button>
+          <span
+            id="ds-set-needs"
+            style={{
+              fontSize: 'var(--font-size-sm)',
+              lineHeight: 'var(--line-height-sm)',
+              color: 'var(--color-text-tertiary-small)',
+            }}
+          >
+            Install both models to use it.
+          </span>
+        </>
+      ),
+    },
+  ];
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-row)' }}>
+      <SettingSubheading>Smart search</SettingSubheading>
+      <Table
+        label="Smart search"
+        columns={DS_SET_COLUMNS}
+        rows={rows}
+        rowKey={(set) => set.title}
       />
     </div>
   );
@@ -2506,12 +2631,22 @@ function SettingsPattern() {
       />
       <DoDont
         good={{
-          example: <ModuleModelRows said />,
-          why: "a module's model says how its module uses it with the detector's Badge: In use in the accent, Not in use neutral with Use this model once per set where the module has a choice (the models of one set switch together, after one confirmation that names the set as people read it and says the older hours wait for a re-index), Used when needed for an optional one.",
+          example: <ModelSetRows />,
+          why: "a module's set says how its module uses it with the detector's Badge, In use in the accent, Not in use neutral; a set is one choice: one row, its title, its models joined by the bracket, one size and one Use this model, disabled with its reason under it until every model of it is installed, Install both or Install the missing part beside it.",
         }}
         bad={{
           example: <ModuleModelRows said={false} />,
           why: '"I don\'t understand how to choose the working one": every model of a module "Installed", with no word of which one runs and no way to choose.',
+        }}
+      />
+      <DoDont
+        good={{
+          example: <ModelSetRows />,
+          why: 'the models of a set are installed and used together, so they are one block: the title, the bracket joining them, one size, one action.',
+        }}
+        bad={{
+          example: <ModuleModelRows said />,
+          why: 'one "Use this model" on the first row of a set only, nothing joining the rows: the button seems to choose one model, and the second row looks unchoosable (the model library until 2026-11-22).',
         }}
       />
       <DoDont

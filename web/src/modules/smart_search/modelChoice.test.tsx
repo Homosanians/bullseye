@@ -80,25 +80,78 @@ beforeEach(() => {
   window.location.hash = '#/settings/intelligence';
 });
 
-test('with both models installed, smart search uses the first and offers the other once, on its first card', async () => {
+/** A set's block in the library: its row, and the bracket that joins its models under its title. */
+async function block(title: string) {
+  const library = await screen.findByRole('region', { name: 'Models' });
+  return waitFor(() => {
+    const group = within(library).getByRole('group', { name: title });
+    const row = group.closest('tr');
+    if (!row) throw new Error(`no row for ${title}`);
+    return { row, group };
+  });
+}
+
+test('a set is one block: its title, a bracket joining its models, one size and one Use this model', async () => {
   await renderWith(['analysis.smart_search'], SMART_SEARCH);
 
+  const used = await block('SigLIP 2 B/16');
+  expect(used.row).toHaveTextContent('In use');
+  expect(within(used.row).queryByRole('button', { name: 'Use this model' })).toBeNull();
   for (const name of ['siglip2-b16-224-image', 'siglip2-b16-224-text']) {
-    const used = await card(name);
-    expect(used).toHaveTextContent('In use');
-    expect(within(used).queryByRole('button', { name: 'Use this model' })).toBeNull();
+    expect(within(used.group).getByText(name, { exact: true })).toBeInTheDocument();
   }
+
+  const other = await block('MobileCLIP2-S0');
+  expect(other.row).toHaveTextContent('Not in use');
   for (const name of ['mobileclip2-s0-image', 'mobileclip2-s0-text']) {
-    expect(await card(name)).toHaveTextContent('Not in use');
+    expect(within(other.group).getByText(name, { exact: true })).toBeInTheDocument();
   }
-  // The models of a set switch together: one button, on its first card.
+  // One button for the set, and its two sizes as one (45.7 MB and 256 MB).
+  expect(within(other.row).getAllByRole('button', { name: 'Use this model' })).toHaveLength(1);
+  expect(within(other.row).getByRole('button', { name: 'Use this model' })).toBeEnabled();
+  expect(other.row).toHaveTextContent('302 MB');
+  // A set is one row: its models have no rows of their own.
+  const table = within(await screen.findByRole('region', { name: 'Models' })).getByRole('table', {
+    name: 'Smart search',
+  });
   expect(
-    within(await card('mobileclip2-s0-image')).getByRole('button', { name: 'Use this model' }),
-  ).toBeEnabled();
-  expect(
-    within(await card('mobileclip2-s0-text')).queryByRole('button', { name: 'Use this model' }),
-  ).toBeNull();
+    within(table)
+      .getAllByRole('row')
+      .filter((row) => row.closest('tbody')),
+  ).toHaveLength(2);
   expect(await screen.findByRole('region', { name: 'Models' })).not.toHaveTextContent('·');
+});
+
+test('a set with a model missing offers to install the missing part, and its Use this model waits, saying why', async () => {
+  const user = userEvent.setup();
+  const { writes } = await renderWith(
+    ['analysis.smart_search'],
+    ['siglip2-b16-224-image', 'siglip2-b16-224-text', 'mobileclip2-s0-image'],
+  );
+
+  const { row } = await block('MobileCLIP2-S0');
+  const use = within(row).getByRole('button', { name: 'Use this model' });
+  expect(use).toBeDisabled();
+  expect(use).toHaveAccessibleDescription('Install both models to use it.');
+  expect(within(row).queryByRole('button', { name: 'Install both' })).toBeNull();
+  await user.click(within(row).getByRole('button', { name: 'Install the missing part' }));
+  await waitFor(() => {
+    expect(writes).toContain('POST intelligence/models/mobileclip2-s0-text/download ');
+  });
+  expect(writes.some((write) => write.includes('mobileclip2-s0-image/download'))).toBe(false);
+});
+
+test('a set with nothing installed installs both its models at one press', async () => {
+  const user = userEvent.setup();
+  const { writes } = await renderWith(['analysis.smart_search'], []);
+
+  const { row } = await block('SigLIP 2 B/16');
+  expect(within(row).getByRole('button', { name: 'Use this model' })).toBeDisabled();
+  await user.click(within(row).getByRole('button', { name: 'Install both' }));
+  await waitFor(() => {
+    expect(writes).toContain('POST intelligence/models/siglip2-b16-224-image/download ');
+  });
+  expect(writes).toContain('POST intelligence/models/siglip2-b16-224-text/download ');
 });
 
 test('choosing the fallback writes the module setting once confirmed, and both its models switch together', async () => {
@@ -106,7 +159,7 @@ test('choosing the fallback writes the module setting once confirmed, and both i
   const { writes } = await renderWith(['analysis.smart_search'], SMART_SEARCH);
 
   await user.click(
-    within(await card('mobileclip2-s0-image')).getByRole('button', { name: 'Use this model' }),
+    within((await block('MobileCLIP2-S0')).row).getByRole('button', { name: 'Use this model' }),
   );
   const dialog = await screen.findByRole('dialog', {
     name: 'Use MobileCLIP2-S0 for Smart search?',

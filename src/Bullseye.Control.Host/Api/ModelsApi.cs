@@ -26,6 +26,7 @@ namespace Bullseye.Control.Host.Api;
 /// <param name="RefusedByAiHost">Not loaded, and the AI host refused it with its file there: waiting will not load it.</param>
 /// <param name="Usage">How it is used (<see cref="ModelUsage"/>): <c>in_use</c>, <c>fallback</c>, <c>when_needed</c> or <c>not_used</c>; a module's model too.</param>
 /// <param name="Choice">What "Use this model" writes for a module's fallback: its module's choice setting and the set's name. Null otherwise.</param>
+/// <param name="Set">The set it belongs to, for a module with a model choice, installed or not: the page shows a set as one block. Null otherwise.</param>
 public sealed record ModelCardModel(
     string Name,
     string Version,
@@ -47,7 +48,8 @@ public sealed record ModelCardModel(
     bool NotLoadedByAiHost,
     bool RefusedByAiHost,
     string Usage,
-    ModelChoice? Choice);
+    ModelChoice? Choice,
+    ModelSet? Set);
 
 /// <summary>The library: its models, and the detector families a custom model may be.</summary>
 public sealed record ModelLibraryModel(IReadOnlyList<ModelCardModel> Models, IReadOnlyList<string> CustomFamilies);
@@ -267,7 +269,8 @@ public static class ModelsApi
                 model.Name == inForce && running != inForce && status is not null && RefusalOf(status, model.Name) is not null
                     && (model.BuiltIn || status.SentModels.Any(sent => sent.Name == model.Name && sent.Sha256 == model.Sha256)),
                 roles.TryGetValue(model.Name, out ModelRole? role) ? role.Usage : ModelUsage.NotUsed,
-                role?.Choice));
+                role?.Choice,
+                role?.Set));
         }
 
         return new ModelLibraryModel(cards, library.CustomFamilies());
