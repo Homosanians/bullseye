@@ -19,11 +19,28 @@ import {
   PREVIOUS_LEAD_MS,
   readStep,
   SPEEDS,
+  stepAlong,
   stepOf,
   STEPS,
   stepTarget,
+  wheelSpeedOf,
   writeStep,
 } from './stepping';
+
+test('the compact speed wheel: a speed off the phone’s list goes to the nearest listed one that way', () => {
+  // Listed: one place along, kept at the ends.
+  expect(wheelSpeedOf(2, 1, PHONE_SPEEDS)).toBe(4);
+  expect(wheelSpeedOf(1, -1, PHONE_SPEEDS)).toBe(1);
+  expect(wheelSpeedOf(8, 1, PHONE_SPEEDS)).toBe(8);
+  // Not listed: the nearest that way, not the nearest overall.
+  expect(wheelSpeedOf(0.5, 1, PHONE_SPEEDS)).toBe(1);
+  expect(wheelSpeedOf(3, 1, PHONE_SPEEDS)).toBe(4);
+  expect(wheelSpeedOf(3, -1, PHONE_SPEEDS)).toBe(2);
+  expect(wheelSpeedOf(16, -1, PHONE_SPEEDS)).toBe(8);
+  expect(wheelSpeedOf(0.25, -1, PHONE_SPEEDS)).toBe(1);
+  // Past the end that way: the list's end.
+  expect(wheelSpeedOf(16, 1, PHONE_SPEEDS)).toBe(8);
+});
 
 const T0 = Date.parse('2026-10-13T08:00:00Z');
 const MIN = 60_000;
@@ -85,15 +102,31 @@ test('a speed the phone does not offer is shown as the nearest one it does', () 
   expect(nearestPhoneSpeed(0)).toBe(1);
 });
 
-test('each button remembers its own step in the browser, and the default is 10 s', () => {
-  expect(readStep('back')).toBe('10s');
-  writeStep('back', '1m');
-  writeStep('forward', '5s');
-  expect(readStep('back')).toBe('1m');
-  expect(readStep('forward')).toBe('5s');
+test('back and forward share one step, remembered in the browser, and the default is 10 s', () => {
+  expect(readStep()).toBe('10s');
+  // The back button's own step from before moves over once, and the old keys go.
+  window.localStorage.setItem('bullseye.playback.step.back', '5s');
+  window.localStorage.setItem('bullseye.playback.step.forward', '1m');
+  expect(readStep()).toBe('5s');
+  expect(window.localStorage.getItem('bullseye.playback.step')).toBe('5s');
+  expect(window.localStorage.getItem('bullseye.playback.step.back')).toBeNull();
+  expect(window.localStorage.getItem('bullseye.playback.step.forward')).toBeNull();
+  writeStep('1m');
+  expect(readStep()).toBe('1m');
   // A value this build does not know is not trusted.
-  window.localStorage.setItem('bullseye.playback.step.back', '3h');
-  expect(readStep('back')).toBe('10s');
+  window.localStorage.setItem('bullseye.playback.step', '3h');
+  expect(readStep()).toBe('10s');
+});
+
+test('the wheel goes one step along the list, larger up, and stops at both ends', () => {
+  expect(stepAlong('10s', 1)).toBe('30s');
+  expect(stepAlong('10s', -1)).toBe('5s');
+  expect(stepAlong('frame', -1)).toBe('frame');
+  expect(stepAlong('10m', 1)).toBe('10m');
+  const live = STEPS.filter((step) => step.ms !== null);
+  expect(stepAlong('1s', -1, live)).toBe('1s');
+  // A frame is not in live's list: it goes from the default.
+  expect(stepAlong('frame', 1, live)).toBe('30s');
 });
 
 test('storage that throws is not an error: the step is the default and writing does nothing', () => {
@@ -103,9 +136,9 @@ test('storage that throws is not an error: the step is the default and writing d
   vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
     throw new Error('blocked');
   });
-  expect(readStep('forward')).toBe('10s');
+  expect(readStep()).toBe('10s');
   expect(() => {
-    writeStep('forward', '1m');
+    writeStep('1m');
   }).not.toThrow();
 });
 

@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 import { ListMenu, type ListMenuOption } from '../components/ListMenu';
+import { useWheelNotches } from '../components/useWheelNotches';
 import styles from './screens.module.css';
 import { useDismiss } from './useDismiss';
 
@@ -63,6 +64,11 @@ export interface StageMenuButtonProps {
   alignToRoom?: boolean;
   /** Nothing to act on (a clip this browser cannot play): the button is disabled and opens nothing. */
   disabled?: boolean;
+  /**
+   * The mouse wheel over the button or its menu: +1 a notch up (the next
+   * value, a larger step), -1 a notch down. The page does not scroll under it (`useWheelNotches`).
+   */
+  onWheelStep?: (direction: 1 | -1) => void;
 }
 
 /**
@@ -90,8 +96,10 @@ export function StageMenuButton({
   menuClassName,
   alignToRoom = false,
   disabled = false,
+  onWheelStep,
 }: StageMenuButtonProps) {
   const root = useRef<HTMLSpanElement>(null);
+  useWheelNotches(root, disabled ? undefined : onWheelStep);
   const button = useRef<HTMLButtonElement>(null);
   const [openedBy, setOpenedBy] = useState<OpenedBy | null>(null);
   const open = openedBy !== null;

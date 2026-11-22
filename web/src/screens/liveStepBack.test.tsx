@@ -69,6 +69,12 @@ function renderLive() {
 
 const hashAt = () => Number(new URLSearchParams(window.location.hash.split('?')[1]).get('at'));
 
+/** The pointer moves onto 	arget, then the wheel turns there; false when the default was prevented. */
+function wheelOver(target: Element, init: WheelEventInit): boolean {
+  fireEvent.pointerMove(target);
+  return fireEvent.wheel(target, init);
+}
+
 test('the live bar steps back into Playback by the step: 10 s at first', async () => {
   renderLive();
   const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
@@ -81,14 +87,14 @@ test('the live bar steps back into Playback by the step: 10 s at first', async (
 });
 
 test('the live step remembers Playback’s step, and a frame step is 10 s live', async () => {
-  window.localStorage.setItem('bullseye.playback.step.back', '30s');
+  window.localStorage.setItem('bullseye.playback.step', '30s');
   renderLive();
   const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
   expect(
     within(bar).getByRole('button', { name: 'Back 30 seconds (hold or press Up for steps)' }),
   ).toHaveAttribute('title', 'Back 30 s (←)');
   cleanup();
-  window.localStorage.setItem('bullseye.playback.step.back', 'frame');
+  window.localStorage.setItem('bullseye.playback.step', 'frame');
   renderLive();
   const again = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
   expect(
@@ -114,7 +120,7 @@ test('Shift and the left arrow go a minute back from live', async () => {
   });
 });
 
-test('a step picked from the live menu steps that far back and becomes Playback’s back step', async () => {
+test('a step picked from the live menu steps that far back and becomes Playback’s step', async () => {
   const user = userEvent.setup();
   renderLive();
   const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
@@ -136,5 +142,27 @@ test('a step picked from the live menu steps that far back and becomes Playback�
   await waitFor(() => {
     expect(hashAt()).toBe(NOW - 30 * SECOND);
   });
-  expect(window.localStorage.getItem('bullseye.playback.step.back')).toBe('30s');
+  expect(window.localStorage.getItem('bullseye.playback.step')).toBe('30s');
+});
+
+test('the wheel over the live step changes the step only, from 1 s to 10 min, and steps nothing', async () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query === '(pointer: fine)',
+    media: query,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+  renderLive();
+  const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
+  const back = () => within(bar).getByRole('button', { name: /^Back / });
+
+  expect(wheelOver(back(), { deltaY: -100 })).toBe(false);
+  expect(back()).toHaveTextContent('−30s');
+  expect(window.localStorage.getItem('bullseye.playback.step')).toBe('30s');
+  expect(window.location.hash).toBe('#/live/gate');
+  // Live has no frame step: down stops at 1 s.
+  for (let i = 0; i < 6; i += 1) wheelOver(back(), { deltaY: 100 });
+  expect(back()).toHaveTextContent('−1s');
+  for (let i = 0; i < 9; i += 1) wheelOver(back(), { deltaY: -100 });
+  expect(back()).toHaveTextContent('−10m');
 });

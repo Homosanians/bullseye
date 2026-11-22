@@ -36,6 +36,7 @@ import { Modal } from '../../components/Modal';
 import { usePictureBusy } from '../../components/PictureBusy';
 import { Status } from '../../components/Status';
 import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
+import { useSettledSay } from '../../components/useWheelNotches';
 import type { PlaybackState } from '../../video/recordedPlayer';
 import type { Point, View } from '../../video/zoom';
 import { FILL_WORDS } from '../holeFill';
@@ -43,7 +44,7 @@ import { liveHref } from '../liveAddress';
 import type { LoadedCoverage } from '../nextFootage';
 import { usePlayback, useTime } from '../playback';
 import { rememberRecordedChoice, wantedRecordedRole } from '../recordedQuality';
-import { footageOf, speedText, type PlaybackSpeed } from '../stepping';
+import { footageOf, nextSpeed, speedText, type PlaybackSpeed } from '../stepping';
 import { holdFrame } from '../StageControls';
 import { usePictureHold } from '../usePictureHold';
 import { StageMenuButton } from '../StageMenuButton';
@@ -542,7 +543,7 @@ function PlayerBody({
   }, [dead, state, view.pictureHold]);
   // While the box is away a failed recording says so calmly (the bar at the top says the rest),
   // and plays again from where it was as soon as the box answers.
-  const { t } = useTranslation('core');
+  const { t: tCore } = useTranslation('core');
   const { reachable } = useConnectionState();
   useReconnected(() => {
     if (view.state === 'failed') view.seek(timeMs);
@@ -551,7 +552,7 @@ function PlayerBody({
     state === 'unsupported'
       ? (view.detail ?? 'This browser cannot play this recording.')
       : state === 'failed' && !reachable
-        ? t('connection.unreachable')
+        ? tCore('connection.unreachable')
         : state === 'failed'
           ? (view.detail ?? 'Playback failed.')
           : (STATE_WORDS[state] ?? '');
@@ -569,6 +570,16 @@ function PlayerBody({
     setSpeedState(value);
     writeClipSpeed(value);
     view.setSpeed(value as PlaybackSpeed);
+  };
+  const { t } = useTranslation();
+  /** What the wheel over the speed left it on, said once it rests. */
+  const [wheelWords, setWheelWords] = useState<string | null>(null);
+  const sayWheel = useSettledSay(setWheelWords);
+  const wheelSpeed = (direction: 1 | -1) => {
+    const next = nextSpeed(speed, direction, CLIP_SPEEDS);
+    if (next === speed) return;
+    setSpeed(next);
+    sayWheel(t('playerWheel.clipSpeed', { speed: speedText(next) }));
   };
   const setQuality = (role: StreamRole) => {
     if (cameraId !== null) rememberRecordedChoice(cameraId, role);
@@ -785,6 +796,7 @@ function PlayerBody({
             onChoose={(picked) => {
               setSpeed(Number(picked));
             }}
+            onWheelStep={wheelSpeed}
           >
             {speedText(speed)}
           </StageMenuButton>
@@ -822,6 +834,7 @@ function PlayerBody({
             <ZoomControl name={title} store={zoom} announce={setZoomWords} />
           </span>
           <Status className="sr-only">{zoomWords}</Status>
+          <Status className="sr-only">{wheelWords}</Status>
         </>
       )}
       {playable && (

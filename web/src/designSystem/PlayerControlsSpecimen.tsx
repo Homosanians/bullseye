@@ -152,11 +152,11 @@ export function PlayerControlsSpecimen() {
     <DoDont
       good={{
         example: <RightControls />,
-        why: 'one look and one size, one playback row, the time beside the bar, the way on in the header.',
+        why: 'one look and one size, one playback row, the time beside the bar, the way on in the header; with a mouse, the wheel over a control changes that control.',
       }}
       bad={{
         example: <WrongControls />,
-        why: 'filled, boxed, bare, a dropdown and a segmented track in one row read as five kinds of control; the clock sits on its own line and the way on is mixed into playing.',
+        why: 'filled, boxed, bare, a dropdown and a segmented track in one row read as five kinds of control; the clock sits on its own line and the way on is mixed into playing; the wheel scrolls the page while over a control.',
       }}
     />
   );

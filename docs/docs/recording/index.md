@@ -120,3 +120,29 @@ If something other than Bullseye fills the volume completely, the index may not 
 ## Stopping
 
 Stop the recorder with Ctrl+C or SIGTERM. It stops receiving, writes what it holds, completes every open segment and exits, within about 8 seconds in all. The exit code says whether everything finished in time: see [Exit codes](../configuration/index.md#exit-codes).
+
+## Mouse and keyboard
+
+In Live and in Playback, with a mouse, the wheel over a player control changes that control while the pointer is over it. The page does not scroll, and the timeline's own wheel is unchanged. A touch screen works as before.
+
+- **Volume** (the speaker): wheel up raises the volume by 5%, wheel down lowers it by 5%. The volume slider shows while the wheel turns. At 0% the speaker shows the muted icon.
+- **Speed** (1×, 2×, 4× and so on): wheel up picks the next speed, wheel down the one before. It stops at the slowest and the fastest speed.
+- **Step back and step forward**: the wheel over either button changes only how far they step: 1 frame, 1 s, 5 s, 10 s, 30 s, 1 min or 10 min. Wheel up picks a larger step, wheel down a smaller one. Both buttons share the step, and this browser remembers it. Live's step back has no frame step.
+
+A trackpad's scroll adds up to one notch before anything changes. The clip player of Events and Cases has the speaker and the speed, and the wheel works on them the same way.
+
+The keys of the one-camera view (its shortcuts button lists them too):
+
+| Key | In Live | In Playback |
+| --- | --- | --- |
+| Space | Pause or resume | Play or pause |
+| Left arrow | Step back into Playback by the step | Step back by the step |
+| Right arrow | | Step forward by the step |
+| Shift + left or right arrow | A minute back (left only) | A minute back or forward |
+| `,` and `.` | | One frame back or forward |
+| `[` and `]` | | Slower or faster |
+| N and P | | Next or previous recording |
+| I and O | | Start or end a clip at the playhead |
+| L | Resume live after a pause | Back to live |
+| Shift + D | Debug overlay | Debug overlay |
+| Esc | Back to all cameras | Cancel the clip, or back to all cameras |
