@@ -1,3 +1,4 @@
+import { Badge } from '../../components/Badge';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
@@ -109,8 +110,19 @@ function AutotrackAdvanced({
   );
 }
 
-/** The switch and the two times of a follow, globally and on a camera alike. */
-function AutotrackSwitch({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
+/**
+ * The switch, globally and on a camera alike. On a camera whose autotrack is experimental (steps, no position read back, no working home; owner,
+ * 2026-11-22) it is marked Experimental and its hint says why: such a camera follows only when it is switched on here, never from the global switch.
+ */
+function AutotrackSwitch({
+  scope,
+  layer,
+  experimental = false,
+}: {
+  scope: SettingsScope;
+  layer: Layer;
+  experimental?: boolean;
+}) {
   const { t } = useTranslation('core');
   return (
     <OnOffSetting
@@ -118,7 +130,17 @@ function AutotrackSwitch({ scope, layer }: { scope: SettingsScope; layer: Layer 
       layer={layer}
       path="autotrack.enabled"
       label={t('autotrackSettings.enabled')}
-      info={t('autotrackSettings.enabledInfo')}
+      info={
+        experimental
+          ? `${t('autotrackSettings.enabledInfo')} ${t('autotrackSettings.experimentalHint')}`
+          : t('autotrackSettings.enabledInfo')
+      }
+      badge={
+        experimental ? (
+          <Badge tone="warning">{t('autotrackSettings.experimental')}</Badge>
+        ) : undefined
+      }
+      ownOnly={experimental}
     />
   );
 }
@@ -656,7 +678,11 @@ export function AutotrackGroup({
 
   return (
     <SettingGroup title={t('autotrackSettings.title')} info={t('autotrackSettings.info')}>
-      <AutotrackSwitch scope={scope} layer="camera" />
+      <AutotrackSwitch
+        scope={scope}
+        layer="camera"
+        experimental={caps.autotrackExperimental === true}
+      />
       {on && cannotTurn && <Callout tone="warning">{t('autotrackSettings.cannotTurn')}</Callout>}
       {on && pulses && <SettingNote>{t('autotrackSettings.pulsesNote')}</SettingNote>}
       {on && !cannotTurn && needs.length > 0 && (

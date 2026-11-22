@@ -689,6 +689,12 @@ export function LiveTile({
   const ptz = usePtz(deviceId, staged && !recording && mayMovePtz);
   // Follow (1k D12): the follow of the camera shown large, for a user who may move it, on a camera that may follow.
   const follow = useFollow(ptz, ptz.followable);
+  // A follow's end brings the camera back: whether its position is known again comes with the capabilities.
+  const followEnded = follow.ended;
+  const reloadPtz = ptz.reload;
+  useEffect(() => {
+    if (followEnded !== null) reloadPtz();
+  }, [followEnded, reloadPtz]);
   // The camera's Follow automatically, for the auto-follow status beside the badge: an admin's read.
   const autoFollow = useCameraFollowRule(deviceId, ptz.followable && isAdmin);
   // The camera's zone editor, open in its panel: its canvas is drawn over this big picture.
@@ -1624,6 +1630,9 @@ export function LiveTile({
           deviceId={deviceId}
           follow={ptz.followable ? follow : undefined}
           autoFollow={autoFollow}
+          away={
+            ptz.positionUnknown ? { busy: ptz.confirmingHome, onHome: ptz.confirmHome } : undefined
+          }
         />
       )}
       {stagedRecording && playback.view.filling && (

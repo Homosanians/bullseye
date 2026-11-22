@@ -843,3 +843,72 @@ test('the rule is read again when the tab comes back into view, or when a filter
   });
   expect(read).toHaveBeenCalledTimes(3);
 });
+
+test('a camera whose position is unknown says so on Live, and Camera is home clears it', async () => {
+  let unknown = true;
+  const { client } = await renderYard(ADMIN_ME, (shaped) => {
+    // The capabilities renderYard set, read once before they are shaped.
+    const shown = shaped.getPtzCapabilities('yard');
+    vi.spyOn(shaped, 'getPtzCapabilities').mockImplementation(async () => ({
+      ...(await shown),
+      positionUnknown: unknown,
+    }));
+  });
+  const confirm = vi.spyOn(client, 'confirmPtzHome').mockImplementation(() => {
+    unknown = false;
+    return Promise.resolve({
+      ok: true,
+      verified: true,
+      note: '',
+      preset: null,
+      position: null,
+      superseded: false,
+      method: null,
+    });
+  });
+
+  const chip = await screen.findByTestId('ptz-position-unknown', undefined, LATE);
+  expect(chip).toHaveTextContent('Position unknown, zones paused');
+  expect(chip).not.toHaveTextContent('·');
+  // It stands where the idle auto-follow status would, which it replaces.
+  expect(screen.queryByTestId('follow-status')).toBeNull();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Camera is home' }));
+  await waitFor(() => {
+    expect(screen.queryByTestId('ptz-position-unknown')).toBeNull();
+  }, LATE);
+  expect(confirm).toHaveBeenCalledWith('yard');
+});
+
+test('a user without the Ptz permission is not offered Camera is home', async () => {
+  await renderYard(userWith(['live']), (shaped) => {
+    const shown = shaped.getPtzCapabilities('yard');
+    vi.spyOn(shaped, 'getPtzCapabilities').mockImplementation(async () => ({
+      ...(await shown),
+      positionUnknown: true,
+    }));
+  });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+
+  expect(screen.queryByRole('button', { name: 'Camera is home' })).toBeNull();
+});
+
+test('an experimental camera does not follow from the switch for all cameras', async () => {
+  await renderYard(ADMIN_ME, (shaped) => {
+    const shown = shaped.getPtzCapabilities('yard');
+    vi.spyOn(shaped, 'getPtzCapabilities').mockImplementation(async () => ({
+      ...(await shown),
+      autotrackExperimental: true,
+    }));
+  });
+  const button = await screen.findByRole('button', { name: 'PTZ', hidden: true }, LATE);
+  if (button.closest('[data-tray][hidden]') !== null) {
+    fireEvent.click(screen.getByRole('button', { name: 'More controls' }));
+  }
+  fireEvent.click(button);
+  await screen.findByRole('button', { name: 'Click to move', hidden: true }, LATE);
+
+  expect(screen.queryByRole('button', { name: 'Pick a target' })).toBeNull();
+});

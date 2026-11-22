@@ -263,3 +263,46 @@ export function FollowPickSpecimen() {
     />
   );
 }
+
+/*
+ * A camera that can't find its way home (it stayed away for hours, its zones paused, with no word on Live).
+ */
+
+/** The one-camera view of a camera whose position is unknown: the state in the chip's place, Camera is home beside it. */
+function StuckRight() {
+  return (
+    <div className={styles.stack}>
+      <figure className={tile.tile} aria-label="Fence, position unknown">
+        <Caption />
+        <FollowBadge deviceId="ds-follow-stuck" away={{ busy: false, onHome: noop }} />
+      </figure>
+    </div>
+  );
+}
+
+/** The counter-example: the camera stuck away with nothing said, and the state hidden in the PTZ controls. */
+function StuckWrong() {
+  return (
+    <div className={styles.stack}>
+      <figure className={tile.tile} aria-label="Fence, away with nothing said">
+        <Caption />
+      </figure>
+      <p>Away (open PTZ to see more)</p>
+    </div>
+  );
+}
+
+export function FollowStuckSpecimen() {
+  return (
+    <DoDont
+      good={{
+        example: <StuckRight />,
+        why: 'Position unknown, zones paused, in the auto-follow status’s chip without opening PTZ, and Camera is home beside it for a user with the Ptz permission, busy on the button.',
+      }}
+      bad={{
+        example: <StuckWrong />,
+        why: 'a camera silently stuck away, its zones paused for hours with no word on Live, or a bare Away that says neither why nor what to do, only inside the PTZ controls.',
+      }}
+    />
+  );
+}
