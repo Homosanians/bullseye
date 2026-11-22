@@ -1219,7 +1219,8 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
       if (focusIsFree(page.current)) enterButton.current?.focus({ preventScroll: true });
     }
   }, [wallOn]);
-  // F: full screen, on the grid, unless the keys are going into a text field or a dialog.
+  // F: full screen, on the grid, unless the keys are going into a text field or a dialog. The key
+  // by its place, so it works on any layout (Russian: it types "а").
   const wallToggle = useEffectEvent(() => {
     if (!wallOn) rememberScroll();
     wall.toggle(forgetScroll);
@@ -1228,7 +1229,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   useEffect(() => {
     if (!wallSupported || stagedMode || devices.length === 0) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key.toLowerCase() !== 'f' || event.repeat || event.defaultPrevented) return;
+      if (event.code !== 'KeyF' || event.repeat || event.defaultPrevented) return;
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       const target = event.target as HTMLElement | null;
       if (

@@ -209,7 +209,7 @@ test('a double-click puts the zoomed picture back to 1×, and the badge resets i
 test("the one-camera view's keys zoom the focused picture, and the level is said as live says it", async () => {
   await renderPlayer();
   region().focus();
-  fireEvent.keyDown(region(), { key: '+' });
+  fireEvent.keyDown(region(), { key: '+', code: 'Equal', shiftKey: true });
   expect(scaleOf()).toBe(1.25);
   await waitFor(
     () => {
@@ -219,6 +219,20 @@ test("the one-camera view's keys zoom the focused picture, and the level is said
   );
   fireEvent.keyDown(region(), { key: 'ArrowRight' });
   expect(layer().style.transform).toMatch(/translate\(-/);
-  fireEvent.keyDown(region(), { key: '0' });
+  fireEvent.keyDown(region(), { key: '0', code: 'Digit0' });
+  expect(scaleOf()).toBe(1);
+});
+
+test('the zoom keys match by their place: the number pad, and a layout whose 0 key types another character', async () => {
+  await renderPlayer();
+  region().focus();
+  fireEvent.keyDown(region(), { key: '+', code: 'NumpadAdd' });
+  expect(scaleOf()).toBe(1.25);
+  fireEvent.keyDown(region(), { key: '-', code: 'NumpadSubtract' });
+  expect(scaleOf()).toBe(1);
+  fireEvent.keyDown(region(), { key: '+', code: 'Equal', shiftKey: true });
+  expect(scaleOf()).toBe(1.25);
+  // French AZERTY: the 0 key types "à".
+  fireEvent.keyDown(region(), { key: 'à', code: 'Digit0' });
   expect(scaleOf()).toBe(1);
 });

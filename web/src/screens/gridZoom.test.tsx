@@ -208,9 +208,9 @@ test('two fingers pinch a tile, and the keys on its button zoom and reset it', a
   });
   await user.keyboard('0');
   expect(transform('Gate')).toBe('');
-  await user.keyboard('+');
+  await user.keyboard('[Equal]');
   expect(scaleOf('Gate')).toBeCloseTo(1.25, 3);
-  await user.keyboard('-');
+  await user.keyboard('[Minus]');
   expect(transform('Gate')).toBe('');
 });
 

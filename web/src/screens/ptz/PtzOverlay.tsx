@@ -397,7 +397,8 @@ export function PtzOverlay({ control }: { control: PtzControl }) {
 
   if (offer === null) return null;
   const onHomeKey = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== 'h' && event.key !== 'H') return;
+    // The H key by its place, so it works on any layout (Russian: it types "р").
+    if (event.code !== 'KeyH') return;
     if (blocked || control.caps?.home.supported !== true) return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     event.preventDefault();

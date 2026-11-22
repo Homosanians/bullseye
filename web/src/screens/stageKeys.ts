@@ -1,7 +1,9 @@
 /*
  * The keyboard map of the one-camera view: which key does what in Live and in Playback, and
  * when a key is left alone (a text field, the scroller's slider and menus have their own keys).
- * The map is pure; `useStageKeys` listens.
+ * The letters and signs match the key's place (`event.code`), never its character: on another
+ * layout (Russian: L types "д") the same key does the same thing. The map is pure; `useStageKeys`
+ * listens.
  */
 import { useEffect, useRef } from 'react';
 
@@ -24,6 +26,8 @@ export type StageKeyAction =
 /** The part of a keyboard event the map reads. */
 export interface KeyEventLike {
   key: string;
+  /** The key's place on the keyboard, whatever the layout ("KeyL", "Comma"). */
+  code: string;
   shiftKey: boolean;
   ctrlKey: boolean;
   altKey: boolean;
@@ -69,10 +73,10 @@ export function stageKeyAction(
   const element = elementOf(event.target);
   const own = element?.closest(OWN_KEYS) ?? null;
   // A slider (the time scale, after a tap on it) has no letter keys: I and O still begin a clip.
-  const clipKey = ['i', 'I', 'o', 'O'].includes(event.key);
+  const clipKey = event.code === 'KeyI' || event.code === 'KeyO';
   if (own !== null && !(clipKey && own.matches('[role="slider"]'))) return null;
 
-  const { key, shiftKey } = event;
+  const { key, code, shiftKey } = event;
   const playback = mode === 'playback';
   const arrow = key === 'ArrowLeft' || key === 'ArrowRight';
   if (arrow) {
@@ -82,36 +86,31 @@ export function stageKeyAction(
     return shiftKey ? { type: 'stepMinute', direction } : { type: 'step', direction };
   }
   // Shift+D is the stats overlay (Task 88). Shift belongs to the arrows; with other keys it is a different character.
-  if (shiftKey) return key === 'D' || key === 'd' ? { type: 'stats' } : null;
+  if (shiftKey) return code === 'KeyD' ? { type: 'stats' } : null;
 
   if (key === ' ') {
     // A focused button or link takes the Space itself.
     if (event.repeat === true || element?.closest(PRESSED_BY_SPACE)) return null;
     return { type: 'togglePause' };
   }
-  switch (key) {
-    case 'l':
-    case 'L':
+  switch (code) {
+    case 'KeyL':
       return { type: 'live' };
-    case ',':
+    case 'Comma':
       return playback ? { type: 'frame', direction: 'back' } : null;
-    case '.':
+    case 'Period':
       return playback ? { type: 'frame', direction: 'forward' } : null;
-    case '[':
+    case 'BracketLeft':
       return playback ? { type: 'speed', direction: 'back' } : null;
-    case ']':
+    case 'BracketRight':
       return playback ? { type: 'speed', direction: 'forward' } : null;
-    case 'n':
-    case 'N':
+    case 'KeyN':
       return playback ? { type: 'nextRecording' } : null;
-    case 'p':
-    case 'P':
+    case 'KeyP':
       return playback ? { type: 'previousRecording' } : null;
-    case 'i':
-    case 'I':
+    case 'KeyI':
       return playback ? { type: 'clipStart' } : null;
-    case 'o':
-    case 'O':
+    case 'KeyO':
       return playback ? { type: 'clipEnd' } : null;
     default:
       return null;

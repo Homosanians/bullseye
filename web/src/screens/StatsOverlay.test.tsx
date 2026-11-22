@@ -63,7 +63,7 @@ const flush = async (ms = 0) => {
 };
 
 const pressShiftD = () => {
-  fireEvent.keyDown(document.body, { key: 'D', shiftKey: true });
+  fireEvent.keyDown(document.body, { key: 'D', code: 'KeyD', shiftKey: true });
 };
 
 test('it asks the box at once and every two seconds while open, and not after it closes', async () => {
@@ -123,7 +123,7 @@ test('Shift+D in a text field is left to the field', async () => {
       <Harness />
     </>,
   );
-  fireEvent.keyDown(screen.getByLabelText('note'), { key: 'D', shiftKey: true });
+  fireEvent.keyDown(screen.getByLabelText('note'), { key: 'D', code: 'KeyD', shiftKey: true });
   await flush();
   expect(screen.queryByTestId('stats-overlay')).toBeNull();
 });

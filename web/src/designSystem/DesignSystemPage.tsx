@@ -1195,6 +1195,17 @@ function Molecules() {
             why: 'a "›" or ">" after a link\'s words.',
           }}
         />
+        {/* README rule 27: a shortcut is the key's place, never its character. */}
+        <DoDont
+          good={{
+            example: <code>event.code === &apos;KeyL&apos;</code>,
+            why: 'a shortcut matches the key by its place, so L works on the Russian layout ("д") too.',
+          }}
+          bad={{
+            example: <code>event.key === &apos;l&apos;</code>,
+            why: 'a shortcut matched by its character: on the Russian layout nothing presses it.',
+          }}
+        />
         <Callout tone="info">Recording starts once the camera answers.</Callout>
         <Callout tone="warning">This camera&rsquo;s clock is 12 s off.</Callout>
         <Callout tone="danger" action={<Button variant="link">Replace login</Button>}>

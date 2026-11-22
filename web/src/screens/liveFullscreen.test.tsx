@@ -198,10 +198,23 @@ test('F typed in a text field does not enter full screen', async () => {
   document.body.append(field);
   field.focus();
 
-  fireEvent.keyDown(field, { key: 'f' });
+  fireEvent.keyDown(field, { key: 'f', code: 'KeyF' });
+  fireEvent.keyDown(field, { key: 'а', code: 'KeyF' });
 
   expect(requestFullscreen).not.toHaveBeenCalled();
   field.remove();
+});
+
+test('F enters full screen on the Russian layout too, by the key’s place', async () => {
+  mockFullscreen();
+  const { page } = await renderLive();
+
+  fireEvent.keyDown(document.body, { key: 'а', code: 'KeyF' });
+
+  expect(requestFullscreen).toHaveBeenCalledTimes(1);
+  await waitFor(() => {
+    expect(page).toHaveAttribute('data-fullscreen');
+  });
 });
 
 test('the button is hidden, and F does nothing, where the browser has no element full screen', async () => {

@@ -11,6 +11,8 @@ test('Ctrl+K and Cmd+K open the search', () => {
 
 test('the K key opens it with another keyboard layout on, by its place', () => {
   expect(isSearchShortcut(key({ key: 'л', code: 'KeyK', ctrlKey: true }))).toBe(true);
+  // The character "k" from another key's place is not the shortcut.
+  expect(isSearchShortcut(key({ key: 'k', code: 'KeyJ', ctrlKey: true }))).toBe(false);
 });
 
 test('K alone, or with other modifiers, does not', () => {

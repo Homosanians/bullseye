@@ -16,6 +16,15 @@ export const DRAG_SLOP = 4;
 /** Two touches within this long and this far apart (pixels) are a double-tap. */
 const DOUBLE_TAP_MS = 300;
 const DOUBLE_TAP_PX = 30;
+/** The zoom keys by their place (`event.code`): "+" and "-" beside the digits or on the number pad, and 0. */
+const ZOOM_KEYS: Partial<Record<string, 'in' | 'out' | 'reset'>> = {
+  Equal: 'in',
+  NumpadAdd: 'in',
+  Minus: 'out',
+  NumpadSubtract: 'out',
+  Digit0: 'reset',
+  Numpad0: 'reset',
+};
 
 /**
  * Where the picture is zoomed. The large picture takes everything: the plain wheel, double-click and
@@ -353,18 +362,15 @@ export function useStageZoom(
           event.target instanceof Element &&
           event.target.hasAttribute('data-open'));
       if (!onTile || event.ctrlKey || event.metaKey || event.altKey) return;
+      // The zoom keys by their place, never their character, so any layout and the number pad work.
+      const zoom = ZOOM_KEYS[event.code];
+      if (zoom !== undefined) {
+        if (zoom === 'reset') store.reset();
+        else store.step(zoom === 'in');
+        event.preventDefault();
+        return;
+      }
       switch (event.key) {
-        case '+':
-        case '=':
-          store.step(true);
-          break;
-        case '-':
-        case '_':
-          store.step(false);
-          break;
-        case '0':
-          store.reset();
-          break;
         case 'ArrowLeft':
         case 'ArrowRight':
         case 'ArrowUp':

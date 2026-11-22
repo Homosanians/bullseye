@@ -358,12 +358,12 @@ test('comma and full stop pause and step one frame, the length of a frame of the
     expect(seek).toHaveBeenCalledTimes(1);
   });
 
-  await user.keyboard('.');
+  await user.keyboard('[Period]');
   expect(pause).toHaveBeenCalledTimes(1);
   expect(seek).toHaveBeenLastCalledWith(AT + GATE_FRAME_MS);
-  await user.keyboard('.');
+  await user.keyboard('[Period]');
   expect(seek).toHaveBeenLastCalledWith(AT + 2 * GATE_FRAME_MS);
-  await user.keyboard(',');
+  await user.keyboard('[Comma]');
   expect(seek).toHaveBeenLastCalledWith(AT + GATE_FRAME_MS);
   await waitFor(() => {
     expect(hashAt()).toBe(AT + GATE_FRAME_MS);
@@ -398,10 +398,11 @@ test('the brackets go slower and faster along the speeds', async () => {
   const bar = await openBar();
   setRate.mockClear();
 
-  await user.keyboard(']]');
+  await user.keyboard('[BracketRight][BracketRight]');
   expect(setRate).toHaveBeenLastCalledWith(4);
   // user-event reads a bracket as the start of a key name.
-  for (let press = 0; press < 3; press++) fireEvent.keyDown(document.body, { key: '[' });
+  for (let press = 0; press < 3; press++)
+    fireEvent.keyDown(document.body, { key: '[', code: 'BracketLeft' });
   expect(setRate).toHaveBeenLastCalledWith(0.5);
   expect(
     within(bar).getByRole('button', { name: 'Playback speed, 0.5× (hold or press Up for speeds)' }),
@@ -425,7 +426,7 @@ test('the keys leave the scroller’s slider, an open menu, and keys with a modi
   // One seek for each arrow, by the scroller’s own step: the bar’s step did not add its own.
   expect(seek).toHaveBeenCalledTimes(3);
   expect(seek).not.toHaveBeenCalledWith(AT + 10 * SECOND);
-  await user.keyboard('.,');
+  await user.keyboard('[Period][Comma]');
   expect(pause).not.toHaveBeenCalled();
   expect(seek).toHaveBeenCalledTimes(3);
 

@@ -13,15 +13,12 @@ const REQUEST_LIFETIME_MS = 5000;
 let requestedAt: number | null = null;
 
 /**
- * Ctrl+K or Cmd+K, without other modifiers. The K key by its place too, so that it works with
- * another keyboard layout on (Russian: the key gives "л").
+ * Ctrl+K or Cmd+K, without other modifiers. The K key by its place, never its character, so that
+ * it works with another keyboard layout on (Russian: the key gives "л").
  */
 export function isSearchShortcut(event: KeyboardEvent): boolean {
   return (
-    (event.key.toLowerCase() === 'k' || event.code === 'KeyK') &&
-    (event.ctrlKey || event.metaKey) &&
-    !event.altKey &&
-    !event.shiftKey
+    event.code === 'KeyK' && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey
   );
 }
 

@@ -270,7 +270,7 @@ test('paused at 64× the clock stands; a frame step hands over to the video, pau
 
   const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
   const pause = vi.spyOn(RecordedPlayer.prototype, 'pause');
-  await user.keyboard('.');
+  await user.keyboard('[Period]');
   expect(keyframePicture()).not.toBeInTheDocument();
   expect(pause).toHaveBeenCalled();
   expect(seek).toHaveBeenCalled();
