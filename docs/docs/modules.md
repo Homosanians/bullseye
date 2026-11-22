@@ -71,9 +71,11 @@ Jobs held back by a camera's own share are counted apart.
 
 ### The order of work
 
-The queue takes work that can raise an alert first, then the other reads of new footage, and
-**Re-analyse footage** after everything else, so a long re-analysis never holds up the rest. Among
-work of the same kind, the module that has used least of the last hour goes first.
+The queue takes work that can raise an alert first, then the other reads of new footage, then
+**Re-analyse footage**, so a long re-analysis never holds up new footage. Only Smart search's catch-up
+of older footage and the second look at skipped moments come after it. Among work of the same kind,
+the module that has used least of the last hour goes first. The whole order, and how background work
+shares the box with live detection, is on [Background analysis](./background-analysis.md).
 
 ## The backlog
 
@@ -101,8 +103,7 @@ such as after a model update. It is on **Settings › Intelligence**, for admini
    span that has ended. The module must be on for each camera picked.
 3. **Next** says what will happen and roughly how many hours of footage it is. **Start** queues it.
 
-- **It runs last and within the budget,** after all other analysis, so a long one may take a
-  while.
+- **It runs within the budget,** after the reads of new footage, so a long one may take a while.
 - **A track read again with a new result loses its older results** of this module. A track whose
   footage is gone, or where nothing is found this time, keeps its older ones.
 - **Old matches never notify.** A plate found on a list by a re-analysis is recorded and found by

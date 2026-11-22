@@ -171,6 +171,9 @@ steps.
 - A footage span that is gone, or a moment where nothing is found, keeps its older descriptions.
 - The line above the runs says how many hours still hold descriptions of an older model.
 
+Switching to another model set, and what search finds while its re-index runs, is on
+[Model library](./models.md#switching-a-set-and-what-search-finds).
+
 ## How scenes are made
 
 A scene is made when the camera's whole picture is described:
