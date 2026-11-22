@@ -488,6 +488,21 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
         float[] vector = [.. read.Vector];
         string model = read.VectorModel, version = read.VectorModelVersion;
         SceneOrigin origin = SceneOrigins?.Find(job.Id) ?? new SceneOrigin(SceneTriggers.Interval, null);
+        // A re-index read again the moment of a scene no walk makes (an event's, motion's, a picture change's) of another model: that
+        // scene takes the new vector, keeping its span, trigger and event (a set switch leaves no scene stale).
+        if (walked && job.Moments.Count > 0 && scenes.NotIntervalAt(job.CameraId, job.Moments[0]) is { } kept
+            && (kept.Model != model || kept.ModelVersion != version))
+        {
+            if (scenes.Revector(kept.Id, vector, model, version, reply.MaskRevision, StreamOf(reply)))
+            {
+                SceneChanged?.Invoke(kept.Id);
+            }
+
+            SceneOrigins?.Forget(job.Id);
+            ReplaceWalked(scenes, job, reply.StreamRead == Tier2ReadWindows.Sub);
+            return;
+        }
+
         // Only a timer's or a change's scene may be absorbed (the spike: extend takes the false change triggers); an event's or a
         // motion episode's is always a row of its own, so its trigger and event are kept.
         bool mayExtend = origin.Trigger is SceneTriggers.Interval or SceneTriggers.Change;

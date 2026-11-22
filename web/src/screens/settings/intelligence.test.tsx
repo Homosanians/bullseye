@@ -506,6 +506,7 @@ const modelOf = (model: Partial<ModelCard> & Pick<ModelCard, 'name'>): ModelCard
   refusedByAiHost: false,
   usage: 'not_used',
   choice: null,
+  set: null,
   ...model,
 });
 

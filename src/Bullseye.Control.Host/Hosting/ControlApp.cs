@@ -1118,6 +1118,11 @@ public static class ControlApp
             Walk = services.GetRequiredService<Tier2.SceneScheduler>().Walk,
             SceneVersions = module => services.GetRequiredService<IReadOnlyList<AppearanceIngest>>()
                 .FirstOrDefault(each => each.ModuleId == module)?.Scenes?.Versions() ?? [],
+            // Its scenes no walk makes again (events', motion's, picture changes') are read again at their own moments.
+            Rescenes = (module, camera, from, to) => services.GetRequiredService<IReadOnlyList<AppearanceIngest>>()
+                .FirstOrDefault(each => each.ModuleId == module)?.Scenes?.NotIntervalIn(camera, from, to) ?? [],
+            // A module's hours are stale against the set its model choice uses now, not its newest read: right after a switch, all of them.
+            Chosen = module => ChosenSetOf(services, module),
         });
         // The catch-up: every module whose manifest declares it, on the model its search reads with.
         builder.Services.AddSingleton(services => new Tier2.CatchUpStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
@@ -1843,6 +1848,25 @@ public static class ControlApp
         IReadOnlyDictionary<string, Library.ModelRole> roles = Library.ModelUsage.Of(library.List(), modules, null, setting);
         IReadOnlyList<(string Model, string ModelVersion)> used = library.Catalogue.TextModels(name => roles.TryGetValue(name, out Library.ModelRole? role) && role.Usage == Library.ModelUsage.InUse);
         return used.Count > 0 ? used : library.Catalogue.TextModels();
+    }
+
+    /// <summary>The set a module's model choice uses now, as its vectors name it (<see cref="Library.ModelUsage.ChosenSet"/>); null for none.</summary>
+    internal static (string Model, string Version)? ChosenSetOf(IServiceProvider services, string moduleId)
+    {
+        if (services.GetService<Library.ModelLibrary>() is not { } library)
+        {
+            return null;
+        }
+
+        IReadOnlyList<Domain.Modules.ModuleManifest> modules = services.GetRequiredService<ModuleRegistry>().All;
+        if (modules.FirstOrDefault(module => module.Id == moduleId) is not { ModelChoice: not null } manifest)
+        {
+            return null;
+        }
+
+        IReadOnlyList<Library.LibraryEntry> entries = library.List();
+        IReadOnlyDictionary<string, Library.ModelRole> roles = Library.ModelUsage.Of(entries, modules, null, Api.ModelsApi.SettingOf(services.GetRequiredService<SettingsStore>()));
+        return Library.ModelUsage.ChosenSet(roles, entries, manifest);
     }
 
     /// <summary>The present module models no module uses now, as the settings choose (<see cref="Library.ModelUsage.NotUsedByModules"/>).</summary>

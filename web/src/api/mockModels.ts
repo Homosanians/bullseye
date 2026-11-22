@@ -46,12 +46,13 @@ export function modelUsage(
   models: readonly ModelCard[],
   inForce: string,
   setting: (path: string) => unknown,
-): Map<string, Pick<ModelCard, 'usage' | 'choice'>> {
-  const roles = new Map<string, Pick<ModelCard, 'usage' | 'choice'>>();
+): Map<string, Pick<ModelCard, 'usage' | 'choice' | 'set'>> {
+  const roles = new Map<string, Pick<ModelCard, 'usage' | 'choice' | 'set'>>();
   for (const model of models) {
     roles.set(model.name, {
       usage: model.task === 'detect' && model.name === inForce ? 'in_use' : 'not_used',
       choice: null,
+      set: null,
     });
   }
   for (const manifest of MANIFESTS) {
@@ -60,7 +61,7 @@ export function modelUsage(
     const own = models.filter((model) => tasks.includes(model.task));
     for (const model of own) {
       if (isPresent(model) && ENTRY_FIELDS[model.name]?.optional) {
-        roles.set(model.name, { usage: 'when_needed', choice: null });
+        roles.set(model.name, { usage: 'when_needed', choice: null, set: null });
       }
     }
     const required = own.filter((model) => !ENTRY_FIELDS[model.name]?.optional);
@@ -68,7 +69,7 @@ export function modelUsage(
     if (choice === undefined) {
       for (const task of tasks) {
         const first = required.find((model) => model.task === task && isPresent(model));
-        if (first) roles.set(first.name, { usage: 'in_use', choice: null });
+        if (first) roles.set(first.name, { usage: 'in_use', choice: null, set: null });
       }
       continue;
     }
@@ -89,20 +90,21 @@ export function modelUsage(
     const named = setting(choice.setting);
     const used =
       typeof named === 'string' && complete.includes(named) ? named : (complete[0] ?? null);
-    for (const name of complete) {
-      for (const model of (sets.get(name) ?? []).filter(isPresent)) {
+    // Every model of a set carries it, installed or not: the page shows the set as one block.
+    for (const [name, members] of sets) {
+      const whole = complete.includes(name);
+      const label =
+        members.map((model) => ENTRY_FIELDS[model.name]?.fields?.title).find(Boolean) ?? name;
+      const set = { setting: choice.setting, value: name, label, complete: whole };
+      for (const model of members) {
+        const was = roles.get(model.name);
         roles.set(
           model.name,
-          name === used
-            ? { usage: 'in_use', choice: null }
-            : {
-                usage: 'fallback',
-                choice: {
-                  setting: choice.setting,
-                  value: name,
-                  label: ENTRY_FIELDS[model.name]?.fields?.title ?? name,
-                },
-              },
+          !whole || !isPresent(model)
+            ? { usage: was?.usage ?? 'not_used', choice: was?.choice ?? null, set }
+            : name === used
+              ? { usage: 'in_use', choice: null, set }
+              : { usage: 'fallback', choice: { setting: choice.setting, value: name, label }, set },
         );
       }
     }
@@ -144,6 +146,7 @@ function catalogue(): ModelCard[] {
     refusedByAiHost: false,
     usage: 'not_used',
     choice: null,
+    set: null,
     ...model,
   });
   return [
@@ -353,6 +356,7 @@ export function createMockModels(env: MockModelsEnv) {
           name,
           usage: 'not_used',
           choice: null,
+          set: null,
           task: 'detect',
           module: moduleOf('detect'),
           downloadable: false,
