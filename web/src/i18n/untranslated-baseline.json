@@ -87,7 +87,7 @@
   "screens/search/ResultRow.tsx": 2,
   "screens/search/ScrubBar.tsx": 1,
   "screens/search/SearchFilters.tsx": 5,
-  "screens/SessionGate.tsx": 4,
+  "screens/SessionGate.tsx": 3,
   "screens/Settings.tsx": 11,
   "screens/settings/CameraPanel.tsx": 22,
   "screens/settings/CamerasSection.tsx": 6,

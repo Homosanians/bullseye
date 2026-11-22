@@ -1,4 +1,4 @@
-﻿import { render, screen, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useSyncExternalStore } from 'react';
 import { beforeEach, expect, test } from 'vitest';
@@ -13,7 +13,7 @@ import { CATALOG } from '../../screens/settings/search/catalog';
 
 /*
  * Smart search's settings are the module's: the core draws none of them. Its switch
- * is on Settings â€º Modules; its card on Intelligence is its contribution, drawn only while it is on.
+ * is on Settings › Modules; its card on Intelligence is its contribution, drawn only while it is on.
  */
 
 function subscribe(onChange: () => void) {

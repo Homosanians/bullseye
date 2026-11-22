@@ -44,7 +44,7 @@ function renderApp(options: {
   };
   const made = createConnection({
     probe: () =>
-      api.getHealth().then(
+      api.getReady().then(
         () => true,
         (error: unknown) => !isUnreachable(error),
       ),
@@ -192,7 +192,7 @@ test('a reload while the box restarts waits calmly at the sign-in gate, and goes
     down ? Promise.reject(new TypeError('Failed to fetch')) : box.fetch(input, init);
   const made = createConnection({
     probe: () =>
-      api.getHealth().then(
+      api.getReady().then(
         () => true,
         (error: unknown) => !isUnreachable(error),
       ),
@@ -267,4 +267,60 @@ test('recovery reads a failed screen again once, not in a storm', async () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
   });
   expect(calls.filter((call) => call === 'GET devices').length - before).toBe(1);
+});
+
+/** The sign-in gate alone over `fetch`, with the app's connection. */
+function renderGateOnly(fetch: Fetch) {
+  const made = createConnection({
+    probe: () =>
+      api.getReady().then(
+        () => true,
+        (error: unknown) => !isUnreachable(error),
+      ),
+  });
+  connection = made;
+  const api = createApiClient({ fetch, onReachability: made.report });
+  render(
+    <ConnectionContext value={made}>
+      <ApiContext value={api}>
+        <SessionGate>{(session) => <p>Signed in as {session.userName}</p>}</SessionGate>
+      </ApiContext>
+    </ConnectionContext>,
+  );
+  return made;
+}
+
+test('a gateway 502 at startup, with the probe failing too, is the calm state, and the app opens when the box answers', async () => {
+  let down = true;
+  const box = createMockControlPlane();
+  const made = renderGateOnly((input, init) =>
+    down ? Promise.resolve(new Response('Bad gateway', { status: 502 })) : box.fetch(input, init),
+  );
+
+  expect(await screen.findByText("Can't reach the box")).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(made.getState().reachable).toBe(false);
+
+  down = false;
+  await act(async () => {
+    made.retryNow();
+    await Promise.resolve();
+  });
+  expect(await screen.findByText(/Signed in as/)).toBeInTheDocument();
+});
+
+test('a real answer at startup is a plain ErrorBlock: a human title, the status muted under it', async () => {
+  const box = createMockControlPlane();
+  renderGateOnly((input, init) =>
+    input.endsWith('/session') || input.endsWith('session')
+      ? Promise.resolve(new Response(null, { status: 404 }))
+      : box.fetch(input, init),
+  );
+
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('Bullseye could not be opened');
+  expect(alert).toHaveTextContent('The box answered 404.');
+  expect(alert).not.toHaveTextContent('The server answered 404');
+  expect(within(alert).getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  expect(screen.queryByText("Can't reach the box")).not.toBeInTheDocument();
 });

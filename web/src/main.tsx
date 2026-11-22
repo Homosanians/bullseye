@@ -296,7 +296,7 @@ async function start() {
   // page loaded: a box that comes back serving another one was updated.
   const connection = createConnection({
     probe: () =>
-      api.getHealth().then(
+      api.getReady().then(
         () => true,
         (error: unknown) => !isUnreachable(error),
       ),

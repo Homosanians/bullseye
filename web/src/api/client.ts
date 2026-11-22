@@ -494,6 +494,8 @@ export interface ApiClient {
   getCameraSettings(deviceId: string): Promise<Settings>;
   updateCameraSettings(deviceId: string, request: UpdateSettingsRequest): Promise<Settings>;
   getHealth(): Promise<Health>;
+  /** Asks the light, sign-in-free health check; resolves when the box answers 2xx (the connection's probe). */
+  getReady(): Promise<void>;
   /** What a camera stream's video encoder holds and offers, over ONVIF (admin). */
   getStreamEncoder(owner: EncoderOwner, role: StreamRole): Promise<StreamEncoder>;
   /** Sets the encoder and reads it back; the answer lists what the camera did not take as asked. */
@@ -1010,6 +1012,8 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'GET devices/{id}/settings': isSettings,
   'PATCH devices/{id}/settings': isSettings,
   'GET health': isHealth,
+  // Only whether it answers matters (the probe): its body is not read.
+  'GET health/ready': null,
   'GET devices/{id}/ptz/capabilities': isPtzCapabilities,
   'POST devices/{id}/ptz/move': isPtzAction,
   'POST devices/{id}/ptz/stop': isPtzAction,
@@ -1533,6 +1537,9 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     updateCameraSettings(deviceId, body) {
       return call('PATCH devices/{id}/settings', deviceId, body);
+    },
+    async getReady() {
+      await call('GET health/ready', null, undefined);
     },
     getHealth() {
       return call('GET health', null, undefined);

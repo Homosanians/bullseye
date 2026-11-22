@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import type { TFunction } from 'i18next';
+import { useTranslation } from 'react-i18next';
 import { ApiError } from '../api/client';
 import { useApi } from '../api/context';
 import { MeContext } from '../api/permissions';
 import { sessionLost } from '../api/sessionLost';
 import type { Session } from '../api/types';
 import { Button } from '../components/Button';
+import { ErrorBlock } from '../components/ErrorBlock';
 import { LoadFailure } from '../components/LoadFailure';
 import { ChangePassword } from './ChangePassword';
 import { describeError } from './errors';
-import { ErrorAlert } from './ErrorAlert';
 import styles from './screens.module.css';
 import { SignIn } from './SignIn';
 
@@ -18,7 +20,7 @@ const LAST_RETRY_MS = 30_000;
 
 type State =
   | { kind: 'asking' }
-  | { kind: 'failed'; text: string; error: unknown }
+  | { kind: 'failed'; error: unknown }
   | { kind: 'known'; session: Session; notice: string | null };
 
 export interface SessionGateProps {
@@ -27,12 +29,21 @@ export interface SessionGateProps {
 }
 
 function failed(error: unknown): State {
+  return { kind: 'failed', error };
+}
+
+/**
+ * What the start screen says under its title for a real answer of the box: what the box said in
+ * its own words when it gave any (never the bare "The server answered 404" that stands in for
+ * none), and the status, muted.
+ */
+function startupDetail(t: TFunction, error: unknown): string {
   const message = describeError(error);
-  return {
-    kind: 'failed',
-    text: [message.title, message.detail].filter(Boolean).join('. '),
-    error,
-  };
+  if (!(error instanceof ApiError)) return message.title;
+  const said =
+    message.title === `The server answered ${String(error.status)}` ? null : message.title;
+  const status = t('startup.status', { status: error.status });
+  return said === null ? status : `${said}. ${status}`;
 }
 
 /**
@@ -44,6 +55,7 @@ function failed(error: unknown): State {
  */
 export function SessionGate({ children }: SessionGateProps) {
   const api = useApi();
+  const { t } = useTranslation('core');
   const [state, setState] = useState<State>({ kind: 'asking' });
   const asking = useRef(false);
   const load = useCallback(
@@ -175,16 +187,18 @@ export function SessionGate({ children }: SessionGateProps) {
           ask();
         }}
       >
+        {/* A real answer of the box: a plain title, with what it said and its status muted
+            under it, never the bare "The server answered 404" (patterns/feedback.md, Error). */}
         <div className={styles.gate}>
-          <ErrorAlert className={styles.signInAlert}>{state.text}</ErrorAlert>
-          <Button
-            variant="primary"
-            onClick={() => {
-              ask();
-            }}
-          >
-            Try again
-          </Button>
+          <ErrorBlock title={t('startup.failed')} detail={startupDetail(t, state.error)}>
+            <Button
+              onClick={() => {
+                ask();
+              }}
+            >
+              {t('loadFailure.tryAgain')}
+            </Button>
+          </ErrorBlock>
         </div>
       </LoadFailure>
     );

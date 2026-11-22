@@ -1345,6 +1345,10 @@ export const english = {
     player: {
       failed: 'Playback failed.',
     },
+    startup: {
+      failed: 'Bullseye could not be opened',
+      status: 'The box answered {status}.',
+    },
     timeScroller: {
       marksFailed: 'Event marks could not be loaded.',
       marksTooMany: 'Too many events to mark; narrow the time.',
