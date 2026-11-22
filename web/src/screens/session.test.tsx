@@ -253,7 +253,7 @@ test('a sign-in that gets no answer, or one that cannot be read, says which', as
   await user.type(within(form).getByLabelText('Username'), 'admin');
   await user.type(within(form).getByLabelText('Password'), 'whatever');
   await user.click(within(form).getByRole('button', { name: 'Sign in' }));
-  expect(await filledAlert(within(form))).toHaveTextContent('The server could not be reached');
+  expect(await filledAlert(within(form))).toHaveTextContent("Can't reach the box");
 
   await user.type(within(form).getByLabelText('Password'), 'whatever');
   await user.click(within(form).getByRole('button', { name: 'Sign in' }));
@@ -455,8 +455,9 @@ test('a sign-out the server did not answer is not shown as done', async () => {
 
   await user.click(screen.getByRole('button', { name: 'Sign out' }));
 
-  expect(await filledAlert(screen)).toHaveTextContent('The server could not be reached');
-  await user.click(screen.getByRole('button', { name: 'Try again' }));
+  // The box not answering is the calm connection state (patterns/feedback.md, Connection).
+  expect(await screen.findByText("Can't reach the box")).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Try now' }));
   expect(await screen.findByText('Signed in as Admin')).toBeInTheDocument();
 });
 
@@ -607,8 +608,9 @@ test('an account made meanwhile sends the user to the sign-in form', async () =>
 test('the server not answering is told apart from being signed out', async () => {
   renderGate(createMockControlPlane(), () => Promise.reject(new TypeError('Failed to fetch')));
 
-  expect(await filledAlert(screen)).toHaveTextContent('The server could not be reached');
-  expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  expect(await screen.findByText("Can't reach the box")).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Try now' })).toBeInTheDocument();
 });
 
 test('an answer the gate cannot use is shown as an error with a way to try again', async () => {

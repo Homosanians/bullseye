@@ -2152,6 +2152,8 @@ export function createMockControlPlane(
       return outcome.kind === 'ok' ? noContent : ptzAnswer(outcome);
     },
 
+    'GET health/ready': () => ok(200, { ready: true, mediaCore: 'answers' }),
+
     'GET health': () =>
       ok(200, {
         status: cameraAlerts.some((alert) => alert.severity === 'error')
@@ -2214,6 +2216,7 @@ export function createMockControlPlane(
     'GET shared',
     'GET shared/clips/{clipId}/segments',
     'POST shared/download',
+    'GET health/ready',
   ];
 
   /** What a PTZ route needs of a user who is no admin, or null for a route that is not PTZ's. */

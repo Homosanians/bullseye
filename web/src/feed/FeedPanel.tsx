@@ -93,6 +93,7 @@ export function FeedPanel({
         loading={feed.loading}
         done={feed.done}
         failed={feed.failed}
+        error={feed.error}
         onMore={feed.more}
         now={now}
         day={day}

@@ -59,6 +59,7 @@ import { isDrawnSource, kindLook } from '../events/eventKinds';
 import { navigate, replaceAddress } from '../navigation';
 import type { ScreenProps } from './areas';
 import { describeError } from './errors';
+import { LoadFailure } from '../components/LoadFailure';
 import { readAddress, writeAddress } from './logsAddress';
 import { groupItemId, kindItemId, logsSelectionChange, logsTicked } from './logsEventTypes';
 import {
@@ -989,12 +990,15 @@ function LogsView({ path }: ScreenProps) {
     <>
       {status === 'loading' && <LogSkeleton label={label} phone={phone} />}
       {list.state.status === 'failed' && (
-        <div role="alert" className={`${styles.message} ${styles.messageError}`}>
-          <span>
-            The {label.toLowerCase()} could not be loaded. {describeError(list.state.error).title}.
-          </span>
-          <Button onClick={list.retry}>Try again</Button>
-        </div>
+        <LoadFailure error={list.state.error} onRetry={list.retry}>
+          <div role="alert" className={`${styles.message} ${styles.messageError}`}>
+            <span>
+              The {label.toLowerCase()} could not be loaded. {describeError(list.state.error).title}
+              .
+            </span>
+            <Button onClick={list.retry}>Try again</Button>
+          </div>
+        </LoadFailure>
       )}
       {status === 'ready' && rows.length === 0 && (phone ? empty : null)}
       {status === 'ready' &&
@@ -1026,9 +1030,11 @@ function LogsView({ path }: ScreenProps) {
       {list.state.status === 'ready' && list.state.cursor !== null && (
         <div className={styles.logMore}>
           {list.moreError !== null && (
-            <div role="alert" className={`${styles.message} ${styles.messageError}`}>
-              <span>More could not be loaded. {describeError(list.moreError).title}.</span>
-            </div>
+            <LoadFailure quiet error={list.moreError} onRetry={list.more}>
+              <div role="alert" className={`${styles.message} ${styles.messageError}`}>
+                <span>More could not be loaded. {describeError(list.moreError).title}.</span>
+              </div>
+            </LoadFailure>
           )}
           <Button className={styles.logTouch} onClick={list.more} waiting={list.loadingMore}>
             {list.moreError !== null ? 'Try again' : 'Load more'}

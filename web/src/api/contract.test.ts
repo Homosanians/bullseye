@@ -27,8 +27,6 @@ function serverRoutes(): string[] {
 const API_ONLY: readonly string[] = [
   // Confirm that this database's configuration replaces what the recorder runs (Task 25).
   'POST media/replace',
-  // The container's health check (Task 30): the image asks it, not this app.
-  'GET health/ready',
   // Where a camera with no PullPoint posts its Basic Notifications (Task 36): the camera calls it, not this app.
   'POST camera-events/{subscriptionId}',
 ];

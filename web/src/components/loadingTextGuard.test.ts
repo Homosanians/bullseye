@@ -39,6 +39,12 @@ const ALLOWED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     'Checking…': "a camera's step in a batch adoption, beside Waiting, Adopted and Failed",
     'Connecting…': "a camera's step in a batch adoption, beside Waiting, Adopted and Failed",
   },
+  // The connection bar's words (patterns/feedback.md, Connection):
+  // the box restarting, which can last, not a wait for an answer on the page.
+  'i18n/generated/english.ts': {
+    'Reconnecting to the box…':
+      "the connection bar (connection.reconnecting): the box's state while it restarts, which can last",
+  },
   'screens/LiveTile.tsx': {
     'Catching up…':
       "the live picture's state badge: the stream's health, which can last, not a wait on the page",

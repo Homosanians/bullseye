@@ -12,6 +12,7 @@ import { formatClock } from '../../time/boxTime';
 import type { ResultProps } from './ResultRow';
 import { accessOf, durationWords, endedWords, kindWords, shortNoPlay } from './searchWords';
 import styles from './search.module.css';
+import { TurnedNote } from './TurnedNote';
 
 /**
  * One result in the detections grid: a 16:9 picture slot with the camera and the time at its top
@@ -85,6 +86,7 @@ export function ResultCard({
       {access === 'no-camera' ? (
         <div className={styles.cardBody}>
           {picture}
+          <TurnedNote turned={details.ptzAway === true} className={styles.cardTurned} />
           <HitRead hit={hit} cameraName={cameraName} place="card" />
           <span className="sr-only">{words}</span>
         </div>
@@ -98,6 +100,7 @@ export function ResultCard({
           }}
         >
           {picture}
+          <TurnedNote turned={details.ptzAway === true} className={styles.cardTurned} />
           <HitRead hit={hit} cameraName={cameraName} place="card" />
           <span className="sr-only">{words}</span>
         </button>

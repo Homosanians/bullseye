@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useSyncExternalStore } from 'react';
 import { beforeEach, expect, test } from 'vitest';
@@ -90,18 +90,19 @@ test("the module's models are rows on Intelligence, each opening onto what it do
   await renderPage({ on: true });
   // The tests' class names are not scoped: another sheet's `.chevron` takes the pointer away.
   const user = userEvent.setup({ pointerEventsCheck: 0 });
+  // The two towers are one set (PR 390, one choice per set): one row, opening onto each model.
+  const setName = 'SigLIP 2 B/16';
+  const row = (await screen.findByText(setName, { exact: true })).closest('tr');
+  if (!row) throw new Error(`no row for ${setName}`);
+  await user.click(within(row).getByRole('button', { name: `Show details for ${setName}` }));
+  const details = row.nextElementSibling as HTMLElement;
   for (const [name, does] of [
     ['siglip2-b16-224-image', 'Describes people, vehicles and whole pictures for Smart search'],
     ['siglip2-b16-224-text', 'Reads the sentences Smart search is asked'],
   ] as const) {
-    const row = (await screen.findByText(name, { exact: true })).closest('tr');
-    if (!row) throw new Error(`no row for ${name}`);
-    await user.click(within(row).getByRole('button', { name: `Show details for ${name}` }));
-    const details = row.nextElementSibling as HTMLElement;
-    await waitFor(() => {
-      expect(within(details).getByText(does)).toBeInTheDocument();
-    });
-    expect(within(details).getByText('Apache-2.0 (to verify)')).toBeInTheDocument();
+    const part = await within(details).findByRole('group', { name });
+    expect(within(part).getByText(does)).toBeInTheDocument();
+    expect(within(part).getByText('Apache-2.0 (to verify)')).toBeInTheDocument();
   }
 });
 

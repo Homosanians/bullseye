@@ -17,6 +17,7 @@ import {
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../api/context';
+import { useConnectionState } from '../api/connection';
 import { useIndexingRecheck, useRecordingsIndexing } from './recordingsIndexing';
 import {
   COVERAGE_MAX_RANGE_MS,
@@ -1012,6 +1013,8 @@ export function TimeScroller({
     failed: marksFailed,
     loaded: marksLoaded,
   } = gridMarksOn ? grid : single;
+  // While the box cannot be reached the bar at the top says it: no note of this strip's own.
+  const { reachable } = useConnectionState();
   // The part of the view whose events are still on its way: a skeleton in the marks' lane, as the
   // coverage's. Not after a failed ask (it is asked again with the next change of the view).
   const marksWaiting = useMemo(
@@ -2399,13 +2402,13 @@ export function TimeScroller({
         </TabPanel>
       )}
       {phoneFoot}
-      {marksOn && marksFailed && (
+      {marksOn && marksFailed && reachable && (
         <StatusLine data-testid="marks-note">{t('timeScroller.marksFailed')}</StatusLine>
       )}
       {marksOn && marksTooMany && (
         <StatusLine data-testid="marks-note">{t('timeScroller.marksTooMany')}</StatusLine>
       )}
-      {failed && (
+      {failed && reachable && (
         <StatusLine data-testid="coverage-note">{t('timeScroller.footageFailed')}</StatusLine>
       )}
       {indexingNote !== null && (

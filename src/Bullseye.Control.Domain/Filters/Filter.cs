@@ -91,7 +91,8 @@ public static class FilterMigrationMap
 {
     /// <summary>
     /// A rule's conditions: its camera, source and kind lists; its labels with <see cref="AlertRule.MinScore"/> as the least confidence; its
-    /// zones (with <see cref="AlertRule.PtzAwayWholeFrame"/>); its schedule as hours of the week. A rule only ever matched objects, so its
+    /// zones, with the whole picture while a PTZ camera is turned whatever the rule's <see cref="AlertRule.PtzAwayWholeFrame"/> (the filters'
+    /// default since 2026-11-22: a re-run of the copy never silences a filter); its schedule as hours of the week. A rule only ever matched objects, so its
     /// filter asks for one. The built-in camera events rule matched the cameras' own events, never our detector's.
     /// </summary>
     public static FilterConditions FromRule(AlertRule rule)
@@ -128,7 +129,7 @@ public static class FilterMigrationMap
 
         if (!conditions.Zones.IsAny)
         {
-            all.Add(new ZoneCondition(conditions.Zones, rule.PtzAwayWholeFrame));
+            all.Add(new ZoneCondition(conditions.Zones));
         }
 
         if (rule.Schedule is { } schedule)
@@ -185,7 +186,7 @@ public static class FilterMigrationMap
         }
         else
         {
-            all.Add(new MovingCondition(zones, rule.Schedule, rule.PtzAwayWholeFrame, rule.MinScore, leaveOut));
+            all.Add(new MovingCondition(zones, rule.Schedule, MinScore: rule.MinScore, LeaveOut: leaveOut));
         }
 
         return new FilterConditions(all);

@@ -10,6 +10,11 @@ export interface EmptyStateProps {
   children: ReactNode;
   /** A muted pictogram over the line; an inbox by default. */
   icon?: LucideIcon;
+  /**
+   * A muted second line under it, only where the line alone cannot say what happens next: the
+   * connection state's "Bullseye is starting or the network is down. Trying again on its own."
+   */
+  detail?: ReactNode;
   /** The one way on ("Show all events"); left out where there is none. */
   action?: { label: string; onClick: () => void };
   /** Tight, for a row of a fixed height (Live's phone Alerts strip): less room around it, centred. */
@@ -26,6 +31,7 @@ export interface EmptyStateProps {
 export function EmptyState({
   children,
   icon = Inbox,
+  detail,
   action,
   compact = false,
   className,
@@ -38,6 +44,7 @@ export function EmptyState({
     >
       <Icon icon={icon} className={styles.icon} />
       <p className={styles.line}>{children}</p>
+      {detail !== undefined && <p className={styles.detail}>{detail}</p>}
       {action !== undefined && (
         <Button variant="link" onClick={action.onClick}>
           {action.label}

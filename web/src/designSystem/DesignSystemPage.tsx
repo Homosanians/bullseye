@@ -31,6 +31,10 @@ import { Badge } from '../components/Badge';
 import { EmptyState } from '../components/EmptyState';
 import { Button, useConfirmation } from '../components/Button';
 import { CopyButton } from '../components/CopyButton';
+import { ConnectionBar } from '../components/ConnectionBar';
+import { Unreachable } from '../components/LoadFailure';
+import { ConnectionContext, createConnection } from '../api/connection';
+import { ErrorAlert } from '../screens/ErrorAlert';
 import { NameChip } from '../components/NameChip';
 import { Callout } from '../components/Callout';
 import { ErrorBlock } from '../components/ErrorBlock';
@@ -134,6 +138,7 @@ import { StreamFallbackSpecimen } from './StreamFallbackSpecimen';
 import { TrickPlaySpecimen } from './TrickPlaySpecimen';
 import { Tier2Specimen } from './Tier2Specimen';
 import { AiLoadSpecimen } from './AiLoadSpecimen';
+import { TurnedEventSpecimen } from './TurnedEventSpecimen';
 import { AutotrackSpecimen } from './AutotrackSpecimen';
 import { ZonesSpecimen } from './ZonesSpecimen';
 import { PrivacyMaskSpecimen } from './PrivacyMaskSpecimen';
@@ -818,6 +823,7 @@ export function DesignSystemPage() {
         <PtzSwitchPattern />
         <OptionsPattern />
         <FeedPattern />
+        <TurnedEventPattern />
         <FiltersPattern />
         <FiltersDoDontPattern />
         <NotificationsTabPattern />
@@ -3218,6 +3224,39 @@ function FeedPattern() {
             }}
           />
         </Block>
+        <Block
+          id="connection"
+          title="Connection"
+          rule="While the box cannot be reached (a restart, a deploy, the network), the app says it once, calmly, and tries again by itself (1, 2, 5, 10 s, then every 10 s): a muted pill at the top with a spinner (ConnectionBar), the data a screen holds kept on screen, and where a screen has none a centred EmptyState (LoadFailure): Can't reach the box, a muted line, a quiet Try now. When the box answers every screen reads again. Back on another version: Bullseye was updated, with Reload; never a reload by itself. A real error (a 4xx, a refused action) keeps its own message."
+        >
+          <DoDont
+            good={{
+              example: (
+                <div className={styles.feedDemoNarrow}>
+                  <ConnectionContext value={DS_RECONNECTING}>
+                    <ConnectionBar placement="inline" />
+                  </ConnectionContext>
+                  <Unreachable onRetry={() => undefined} />
+                  <ConnectionContext value={DS_UPDATED}>
+                    <ConnectionBar placement="inline" />
+                  </ConnectionContext>
+                </div>
+              ),
+              why: 'One calm word for the whole app, a centred state where there is nothing to show, and it comes back by itself.',
+            }}
+            bad={{
+              example: (
+                <div className={styles.feedDemoNarrow}>
+                  <ErrorAlert>
+                    The devices could not be loaded. The server could not be reached.
+                  </ErrorAlert>
+                  <Button>Try again</Button>
+                </div>
+              ),
+              why: 'Red "server could not be reached" text on each screen while the box restarts: alarming, said once per screen, and the user must press Try again on each.',
+            }}
+          />
+        </Block>
       </StillLoaderContext>
     </ApiContext>
   );
@@ -3225,6 +3264,18 @@ function FeedPattern() {
 
 /** The Rules tab over an in-memory box: its day-one rules, the built-in one among them. */
 const DS_RULES_API = createApiClient({ fetch: createMockControlPlane().fetch });
+
+/** The Connection rule's specimens: a box that is away (never answers), and one back updated. */
+const DS_RECONNECTING = createConnection({ probe: () => new Promise<boolean>(() => undefined) });
+DS_RECONNECTING.report('unreachable');
+const DS_UPDATED = createConnection({
+  probe: () => Promise.resolve(true),
+  version: 'old',
+  readVersion: () => Promise.resolve('new'),
+  reload: () => undefined,
+});
+DS_UPDATED.report('unreachable');
+DS_UPDATED.report('reached');
 const DS_ADMIN: Me = {
   id: 'admin',
   name: 'Admin',
@@ -3401,6 +3452,18 @@ function AnalysisBudgetPattern() {
       rule="Settings › Intelligence, while a module of recorded footage is on (1f Task 19): the budget as meters of used and left with its settings, a camera's own hourly budget in its panel, the backlog per camera and module, and re-analysing footage in a card with its runs and a two-step dialog. A module's switch, state and resources are in its panel on Settings › Modules, whose rows are compact (patterns/settings.md, Budget meters; a module's own hint is in its specimens)."
     >
       <Tier2Specimen />
+    </Block>
+  );
+}
+
+function TurnedEventPattern() {
+  return (
+    <Block
+      id="camera-turned"
+      title="Camera was turned"
+      rule="An event seen while its PTZ camera was turned away from home (patterns/events.md, Camera was turned): a filter's zone stood for the whole picture, so its card, its row and its details say “Camera was turned; the zone was not checked” on a muted line of its own (the details: the What row's detail). Don't: a turned-camera event that looks like a zone event, a zone name, a badge, or a middle dot."
+    >
+      <TurnedEventSpecimen />
     </Block>
   );
 }

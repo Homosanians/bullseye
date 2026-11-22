@@ -1,4 +1,6 @@
 import { useEffect, useId, useState } from 'react';
+import { isNoAnswer } from '../../api/client';
+import { useReconnected } from '../../api/connection';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
 import type { Device } from '../../api/types';
@@ -17,20 +19,26 @@ import styles from './events.module.css';
 export function useDevices(): Device[] | null {
   const api = useApi();
   const [devices, setDevices] = useState<Device[] | null>(null);
+  // Read again when the box answers after a restart.
+  const [reconnects, setReconnects] = useState(0);
+  useReconnected(() => {
+    setReconnects((count) => count + 1);
+  });
   useEffect(() => {
     let live = true;
     api.listDevices().then(
       (list) => {
         if (live) setDevices(list);
       },
-      () => {
-        if (live) setDevices([]);
+      (error: unknown) => {
+        // A box that is away is not a box without cameras: still unread, until it answers.
+        if (live && !isNoAnswer(error)) setDevices([]);
       },
     );
     return () => {
       live = false;
     };
-  }, [api]);
+  }, [api, reconnects]);
   return devices;
 }
 

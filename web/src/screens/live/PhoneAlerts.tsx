@@ -2,6 +2,9 @@ import { useMemo, useState, type ReactNode } from 'react';
 import type { BoxEventModel, FeedShow } from '../../api/types';
 import { EventGlyph, KindPictureBadge } from '../../events/EventGlyph';
 import { EmptyState } from '../../components/EmptyState';
+import { CloudOff } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { useConnectionState } from '../../api/connection';
 import { ToggleChip } from '../../components/ToggleChip';
 import { kindLook } from '../../events/eventKinds';
 import { kindLabelsInGroup } from '../../events/eventWords';
@@ -125,6 +128,8 @@ export function PhoneAlerts({
   const words = STRIP_WORDS[show];
   // A picture is named as its chip is: the kind, with the source where two sources share it.
   const kindWords = useMemo(() => kindLabelsInGroup(alerts), [alerts]);
+  const { t } = useTranslation('core');
+  const { reachable } = useConnectionState();
 
   return (
     <section className={screens.phoneAlerts} aria-label={`${savedName ?? words.label} today`}>
@@ -142,6 +147,11 @@ export function PhoneAlerts({
             />
           ))}
         </ul>
+      ) : today.failed && !reachable ? (
+        // The box is away (the bar at the top says so): the strip's compact connection state.
+        <EmptyState compact icon={CloudOff} className={screens.alertsEmpty}>
+          {t('connection.unreachable')}
+        </EmptyState>
       ) : today.failed ? (
         <p className={screens.alertsEmpty}>{`The ${words.many} could not be loaded.`}</p>
       ) : (

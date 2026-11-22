@@ -2626,6 +2626,8 @@ export interface ApiRoutes {
   'GET devices/{id}/settings': Route<undefined, Settings>;
   'PATCH devices/{id}/settings': Route<UpdateSettingsRequest, Settings>;
   'GET health': Route<undefined, Health>;
+  /** The container's health check, with no session: the app's light probe while the box is away (`api/connection.ts`). */
+  'GET health/ready': Route<undefined, { ready: boolean; mediaCore: string }>;
   /** What the PTZ panel may offer for the camera (`PtzCapabilities`). A camera with no PTZ answers `hasPtz: false`. 404. */
   'GET devices/{id}/ptz/capabilities': Route<undefined, PtzCapabilities>;
   /**
@@ -3153,6 +3155,9 @@ export interface FeedRow {
   postRollMs?: number;
   // Found on a second look at moments the detector was too busy for; left out otherwise.
   foundLater?: boolean;
+  // Seen while its PTZ camera was turned away from home, listed under a filter whose zone stood for
+  // the whole picture then: the zone was not checked. Left out otherwise.
+  ptzAway?: boolean;
 }
 export interface FeedGroup {
   ruleId: string;
@@ -3701,6 +3706,12 @@ export interface EventDetails {
    * for (`detection.recheck_skipped`). Absent otherwise and from an older box.
    */
   foundLater?: boolean;
+  /**
+   * True when its object was seen while its PTZ camera was turned away from home (or where it
+   * pointed was not known) and the filter it is listed under let a zone stand for the whole picture
+   * (from its feed row; the search route never sends it). Absent otherwise.
+   */
+  ptzAway?: boolean;
 }
 export interface EventHit {
   event: BoxEventModel;
@@ -3791,6 +3802,7 @@ const PHASE_1_ROUTES = [
   'GET devices/{id}/settings',
   'PATCH devices/{id}/settings',
   'GET health',
+  'GET health/ready',
   'GET devices/{id}/ptz/capabilities',
   'POST devices/{id}/ptz/move',
   'POST devices/{id}/ptz/stop',
@@ -4054,11 +4066,20 @@ type FilterConditionBody =
       kind: 'zone';
       include: FilterZonePick[];
       leaveOut: FilterZonePick[];
+      /**
+       * While the camera is turned away from home: absent (the default) counts the whole picture of
+       * the zones' own cameras; `false` stays silent. Since 2026-11-22 `true` reads as absent.
+       */
       wholeFrameWhenPtzAway?: boolean;
     }
   | { kind: 'time'; days: WeekSchedule }
   | ({ kind: 'dwell'; zones: FilterZonePick[]; seconds: number } & FilterHours & FilterFactScore)
-  | ({ kind: 'moving'; zones: FilterZonePick[]; wholeFrameWhenPtzAway?: boolean } & FilterHours &
+  | ({
+      kind: 'moving';
+      zones: FilterZonePick[];
+      /** As the zone condition's: absent counts the whole picture while turned, `false` stays silent. */
+      wholeFrameWhenPtzAway?: boolean;
+    } & FilterHours &
       FilterFactScore)
   | ({ kind: 'first_step' } & FilterHours & FilterFactScore)
   | { kind: 'count'; zones: FilterZonePick[]; atLeast: number }

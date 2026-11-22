@@ -12,6 +12,7 @@ import { StatusDot } from '../components/StatusDot';
 import { ChartCrosshair } from '../components/TimeChart';
 import { PHONE_QUERY, useMediaQuery } from '../components/useMediaQuery';
 import { describeError } from './errors';
+import { LoadFailure } from '../components/LoadFailure';
 import { AiLoadView, useAiLoad } from './system/AiLoad';
 import { CameraFiguresView } from './system/CameraFigures';
 import { Charts } from './system/Charts';
@@ -94,9 +95,12 @@ function SystemPage(): JSX.Element {
         <SegmentedControl label="Range" options={RANGES} value={range} onChange={setRange} />
       </div>
       {error !== null && (
-        <div role="alert" className={styles.error}>
-          The figures could not be {data ? 'updated' : 'loaded'}. {describeError(error).title}.
-        </div>
+        // The figures are read every 5 s: they come back by themselves when the box answers.
+        <LoadFailure quiet={data !== null} error={error} onRetry={() => undefined}>
+          <div role="alert" className={styles.error}>
+            The figures could not be {data ? 'updated' : 'loaded'}. {describeError(error).title}.
+          </div>
+        </LoadFailure>
       )}
       {data === null ? (
         error === null && (
@@ -172,25 +176,35 @@ export function System(): JSX.Element {
 function CodecsPage(): JSX.Element {
   const api = useApi();
   const [codecs, setCodecs] = useState<CodecFigures[] | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
+  const [failed, setFailed] = useState<{ error: unknown } | null>(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let current = true;
     api.getSystemCodecs().then(
       (answer) => {
-        if (current) setCodecs(answer.codecs);
+        if (!current) return;
+        setCodecs(answer.codecs);
+        setFailed(null);
       },
       (error: unknown) => {
-        if (current) setFailed(describeError(error).title);
+        if (current) setFailed({ error });
       },
     );
     return () => {
       current = false;
     };
-  }, [api]);
+  }, [api, attempt]);
   return (
     <div className={styles.page}>
       {failed !== null ? (
-        <p role="alert">The codecs could not be loaded. {failed}.</p>
+        <LoadFailure
+          error={failed.error}
+          onRetry={() => {
+            setAttempt((count) => count + 1);
+          }}
+        >
+          <p role="alert">The codecs could not be loaded. {describeError(failed.error).title}.</p>
+        </LoadFailure>
       ) : codecs === null ? (
         <SkeletonGroup label="Codecs">
           <Skeleton height={160} />

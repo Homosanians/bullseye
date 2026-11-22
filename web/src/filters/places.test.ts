@@ -332,8 +332,6 @@ test('what cannot be moved without changing the events stays a condition of its 
     // Cameras left out; zones I may not see.
     [{ kind: 'camera', include: [], leaveOut: ['yard'] }, zone],
     [{ ...zone, hidden: 1 }],
-    // The PTZ whole picture with no camera named counts on every camera.
-    [{ ...zone, wholeFrameWhenPtzAway: true }],
     // Every zone on a camera the filter leaves out.
     [{ kind: 'camera', include: ['fence'], leaveOut: [] }, zone],
     // Beside the cameras' own group.
@@ -363,4 +361,44 @@ test('picking zones keeps a camera left out ("All except") beside the group', ()
   const written = withPlaces(all, { whole: [], zoned: { drive: ['z-drive'] }, moving: false });
   expect(written).toContainEqual({ kind: 'camera', include: [], leaveOut: ['yard'] });
   expect(written.some((one) => one.kind === 'any_of')).toBe(true);
+});
+
+test('while the camera is turned a zone counts as its whole picture unless the filter stays silent', () => {
+  // The default writes nothing: the box reads a zone with no flag as the whole picture while turned.
+  const counted = withPlaces([], { ...FENCE_OR_DUNE, moving: true });
+  expect(JSON.stringify(counted)).not.toContain('wholeFrameWhenPtzAway');
+  expect(placesOf(counted).places.silentWhileTurned).toBeUndefined();
+
+  // Stay silent: the zoned group's zone and moving say false; the whole-picture group has no zone.
+  const silent = withPlaces([], { ...FENCE_OR_DUNE, moving: true, silentWhileTurned: true });
+  const group = silent[0];
+  expect(group?.kind === 'any_of' && group.groups[1]).toEqual([
+    { kind: 'camera', include: ['drive'], leaveOut: [] },
+    { kind: 'zone', include: [{ id: 'z-drive' }], leaveOut: [], wholeFrameWhenPtzAway: false },
+    { kind: 'moving', zones: [{ id: 'z-drive' }], wholeFrameWhenPtzAway: false },
+  ]);
+  expect(group?.kind === 'any_of' && group.groups[0]).toEqual([
+    { kind: 'camera', include: ['fence'], leaveOut: [] },
+    { kind: 'moving', zones: [] },
+  ]);
+  expect(placesOf(silent).places.silentWhileTurned).toBe(true);
+  // Read back and written again: the very same conditions.
+  expect(withPlaces(silent, placesOf(silent).places)).toEqual(silent);
+  // Back to the default: the opt-out goes.
+  expect(withPlaces(silent, { ...placesOf(silent).places, silentWhileTurned: false })).toEqual(
+    counted,
+  );
+});
+
+test('an older zone condition that stays silent while turned moves into the cameras with its choice', () => {
+  const legacy: FilterCondition[] = [
+    { kind: 'zone', include: [{ id: 'z-drive' }], leaveOut: [], wholeFrameWhenPtzAway: false },
+  ];
+  const moved = convertLegacy(legacy, ZONES) ?? [];
+  expect(placesOf(moved).places).toEqual({
+    whole: [],
+    zoned: { drive: ['z-drive'] },
+    moving: false,
+    silentWhileTurned: true,
+  });
 });

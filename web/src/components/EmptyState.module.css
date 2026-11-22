@@ -25,3 +25,11 @@
   font-size: var(--font-size-sm);
   line-height: var(--line-height-sm);
 }
+
+/* The muted second line (the connection state's "Trying again on its own."). */
+.detail {
+  margin: 0;
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}

@@ -101,8 +101,9 @@ public sealed class CameraNoticeReachTests
         Assert.False(May(byName, "yard"));
         Assert.False(May(nowhere, "gate"));
         Assert.True(May(leftOutOnly, "yard"));
-        // The whole frame while a PTZ camera is away: any camera's object may pass.
-        Assert.True(May(ptzAway, "yard"));
+        // The whole frame while a PTZ camera is turned is the zone's own camera's: it ties to the same cameras.
+        Assert.True(May(ptzAway, "gate"));
+        Assert.False(May(ptzAway, "yard"));
     }
 
     [Fact]

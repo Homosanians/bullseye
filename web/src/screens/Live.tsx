@@ -12,6 +12,8 @@ import {
 } from 'react';
 import { Camera, Minimize } from 'lucide-react';
 import { useApi } from '../api/context';
+import { useTranslation } from 'react-i18next';
+import { ErrorBlock } from '../components/ErrorBlock';
 import { sessionLost } from '../api/sessionLost';
 import type { Device, StreamRole } from '../api/types';
 import { Button } from '../components/Button';
@@ -30,6 +32,7 @@ import { ConnectionSlots, PreparedOne, sharedSessionCheck } from '../video/liveG
 import { navigate, parseRoute } from '../navigation';
 import type { ScreenProps } from './areas';
 import { describeError } from './errors';
+import { LoadFailure } from '../components/LoadFailure';
 import { focusIsFree } from './focusFree';
 import { rememberCamera } from './lastCamera';
 import { atIn, calibrateIn, liveHref, openedIn, withSettings } from './liveAddress';
@@ -235,6 +238,7 @@ type Load =
  */
 export function Live({ path = '' }: Partial<ScreenProps>) {
   const api = useApi();
+  const { t } = useTranslation('core');
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   /** The streams the user chose, by device id. A tile without a choice plays the sub stream. */
@@ -1499,17 +1503,24 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
             says nothing: the region is busy (README rule 24). */}
         <Status className="sr-only">{load.status === 'loading' ? null : announcement}</Status>
         {load.status === 'failed' && (
-          <div role="alert" className={`${styles.message} ${styles.messageError}`}>
-            <span>The cameras could not be loaded. {describeError(load.error).title}.</span>
-            <Button
-              onClick={() => {
-                setLoad({ status: 'loading' });
-                setAttempt((count) => count + 1);
-              }}
-            >
-              Try again
-            </Button>
-          </div>
+          <LoadFailure
+            error={load.error}
+            onRetry={() => {
+              setLoad({ status: 'loading' });
+              setAttempt((count) => count + 1);
+            }}
+          >
+            <ErrorBlock title={t('loadFailure.cameras')} detail={describeError(load.error).title}>
+              <Button
+                onClick={() => {
+                  setLoad({ status: 'loading' });
+                  setAttempt((count) => count + 1);
+                }}
+              >
+                {t('loadFailure.tryAgain')}
+              </Button>
+            </ErrorBlock>
+          </LoadFailure>
         )}
         {unknown && (
           <p className={styles.message}>

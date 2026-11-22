@@ -7,6 +7,15 @@ title: Common problems
 Problems with detection, users, notifications, share links, camera events and camera clocks, and
 where each is explained.
 
+## Reconnecting to the box
+
+- **"Reconnecting to the box…" at the top of the page**: the app cannot reach Bullseye, most often
+  because it is restarting after an update or a deploy, or because the network is down. What is on
+  screen stays, a page with nothing loaded yet says "Can't reach the box", and the app tries again
+  by itself every few seconds; when Bullseye answers, every page reads its data again. If Bullseye
+  came back on a new version, the bar offers Reload. If the bar stays for minutes, check that the
+  box is on and that this device is on its network.
+
 ## Detection
 
 - **A person was missed**, or something was reported that should not have been: an administrator

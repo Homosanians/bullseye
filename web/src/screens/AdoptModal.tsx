@@ -33,6 +33,7 @@ import {
 import { Button } from '../components/Button';
 import { Checkbox } from '../components/Checkbox';
 import { EmptyState } from '../components/EmptyState';
+import { LoadFailure } from '../components/LoadFailure';
 import { ErrorBlock } from '../components/ErrorBlock';
 import { Icon } from '../components/Icon';
 import { InfoTip } from '../components/InfoTip';
@@ -625,6 +626,19 @@ function FindStep({
   // False once the step is gone, for a scan whose start is answered after that.
   const alive = useRef(true);
 
+  // The cameras found on the network again, after the box could not be reached.
+  const retryDiscovery = () => {
+    setDiscovery({ status: 'looking' });
+    api.listDiscoveredCameras().then(
+      (cameras) => {
+        if (alive.current) setDiscovery({ status: 'done', cameras });
+      },
+      (error: unknown) => {
+        if (alive.current) setDiscovery({ status: 'failed', error });
+      },
+    );
+  };
+
   // Settings › Finding cameras first: multicast discovery only when it is on, and
   // the network scan at once when that is on. The range offered is the one set there, else the
   // box's address from its settings, or its own network.
@@ -943,7 +957,13 @@ function FindStep({
             ))}
           </SkeletonGroup>
         )}
-        {discovery.status === 'failed' && <Problem message={describeError(discovery.error)} />}
+        {discovery.status === 'failed' && (
+          // A box that is away is the connection state, in the dialog's own room; a real
+          // error stays the ErrorBlock.
+          <LoadFailure inline error={discovery.error} onRetry={retryDiscovery}>
+            <Problem message={describeError(discovery.error)} />
+          </LoadFailure>
+        )}
         {cameras?.length === 0 && <EmptyState icon={Cctv}>No new cameras found</EmptyState>}
         {noneByMulticast && (
           <p className={`${styles.wizardNote} ${styles.textSm}`}>{NO_MULTICAST}</p>
