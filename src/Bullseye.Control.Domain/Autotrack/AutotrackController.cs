@@ -390,6 +390,8 @@ public sealed class PtzRangeWatch
 
     private PtzPoint? _last;
     private PtzAxes _axes = PtzAxes.None;
+    private (PtzSpan Pan, PtzSpan Tilt) _spans;
+    private (double Pan, double Tilt) _shares;
     private readonly AxisWatch _pan = new();
     private readonly AxisWatch _tilt = new();
 
@@ -414,6 +416,10 @@ public sealed class PtzRangeWatch
         if (_pan.Expire(now) | _tilt.Expire(now))
         {
             Blocked = AxisBlocks.Of(_pan.Held, _tilt.Held, _axes);
+            if (_last is { } last)
+            {
+                Room = AxisRoom.At(last, _spans.Pan, _spans.Tilt, _shares.Pan, _shares.Tilt, _axes, _pan.Ends, _tilt.Ends);
+            }
         }
     }
 
@@ -439,6 +445,8 @@ public sealed class PtzRangeWatch
     public PtzEndLearnt? Read(PtzPoint now, PtzSpan pan, PtzSpan tilt, PtzAxes axes, double panShare, double tiltShare, (double Right, double Up) asked, PtzReadTimes times)
     {
         _axes = axes;
+        _spans = (pan, tilt);
+        _shares = (panShare, tiltShare);
         (double cameraPan, double cameraTilt) = axes.Apply(asked.Right, asked.Up);
         if (!PanWraps && Crossed(_last?.Pan, now.Pan, pan))
         {
@@ -503,8 +511,10 @@ public sealed class PtzRangeWatch
                 return false;
             }
 
-            // Let go: a new run of commands that way, a delay long and still at the end, is what learns it again.
+            // Let go, its room with it: a wrong end would otherwise clamp every step that way to nothing, and an endless pan near its seam would never cross
+            // it to show it wraps. A new run of commands that way, a delay long and still at the end, is what learns it again.
             Held = 0;
+            Ends = false;
             _sign = 0;
             _anchor = null;
             return true;

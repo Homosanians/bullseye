@@ -1046,7 +1046,7 @@ public sealed class AutotrackService : BackgroundService
     {
         string cameraId = runner.Follow.CameraId;
         CancellationToken token = runner.Cancel.Token;
-        DateTimeOffset sentAt = _time.GetUtcNow();
+        DateTimeOffset sentAt = default;
         try
         {
             switch (command)
@@ -1115,6 +1115,8 @@ public sealed class AutotrackService : BackgroundService
                     break;
             }
 
+            // When the camera took it: its delay counts from here, not from before a slow send.
+            sentAt = _time.GetUtcNow();
             runner.CommandFailures = 0;
         }
         catch (PtzProblemException problem) when (problem.Type == Problems.PtzBusy)

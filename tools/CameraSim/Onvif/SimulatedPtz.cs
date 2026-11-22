@@ -122,6 +122,9 @@ public sealed record SimulatedPtz
     /// cameras answer the command and report IDLE for a moment before the motor starts. Zero sets off at once.
     /// </summary>
     public TimeSpan StartDelay { get; init; }
+
+    /// <summary>Where the head points when the camera starts or is reset; null for the usual 0.3, 0.1.</summary>
+    public SimulatedPosition? StartPosition { get; init; }
 }
 
 /// <summary>Where a simulated camera points. Pan and tilt are -1..1, zoom is 0..1.</summary>
@@ -158,7 +161,7 @@ internal sealed class SimulatedPtzState(SimulatedPtz behaviour, TimeProvider tim
     {
         lock (_gate)
         {
-            _origin = new SimulatedPosition(0.3, 0.1, 0);
+            _origin = Behaviour.StartPosition ?? new SimulatedPosition(0.3, 0.1, 0);
             _target = null;
             _velocity = default;
             _home = new SimulatedPosition(0, 0, 0);
