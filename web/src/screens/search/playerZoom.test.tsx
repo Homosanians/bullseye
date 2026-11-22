@@ -209,7 +209,7 @@ test('a double-click puts the zoomed picture back to 1×, and the badge resets i
 test("the one-camera view's keys zoom the focused picture, and the level is said as live says it", async () => {
   await renderPlayer();
   region().focus();
-  fireEvent.keyDown(region(), { key: '+', code: 'Equal', shiftKey: true });
+  fireEvent.keyDown(region(), { key: '+' });
   expect(scaleOf()).toBe(1.25);
   await waitFor(
     () => {
@@ -223,16 +223,20 @@ test("the one-camera view's keys zoom the focused picture, and the level is said
   expect(scaleOf()).toBe(1);
 });
 
-test('the zoom keys match by their place: the number pad, and a layout whose 0 key types another character', async () => {
+test('the zoom keys go by the keycap on any layout, and Insert on the number pad is no reset', async () => {
   await renderPlayer();
   region().focus();
+  // German: "+" is on the BracketRight key, "-" on the Slash key.
+  fireEvent.keyDown(region(), { key: '+', code: 'BracketRight' });
+  expect(scaleOf()).toBe(1.25);
+  fireEvent.keyDown(region(), { key: '-', code: 'Slash' });
+  expect(scaleOf()).toBe(1);
   fireEvent.keyDown(region(), { key: '+', code: 'NumpadAdd' });
   expect(scaleOf()).toBe(1.25);
-  fireEvent.keyDown(region(), { key: '-', code: 'NumpadSubtract' });
-  expect(scaleOf()).toBe(1);
-  fireEvent.keyDown(region(), { key: '+', code: 'Equal', shiftKey: true });
+  // The number pad's 0 with Num Lock off.
+  fireEvent.keyDown(region(), { key: 'Insert', code: 'Numpad0' });
   expect(scaleOf()).toBe(1.25);
-  // French AZERTY: the 0 key types "à".
+  // French AZERTY: the 0 key types "à", which is no Latin character: its place counts.
   fireEvent.keyDown(region(), { key: 'à', code: 'Digit0' });
   expect(scaleOf()).toBe(1);
 });

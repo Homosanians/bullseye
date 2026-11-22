@@ -132,16 +132,16 @@ test('a double-click toggles between 1× and 2.5× at the point, and + − and 0
   act(() => {
     region().focus();
   });
-  await user.keyboard('[Equal]');
+  await user.keyboard('+');
   expect(scaleOf()).toBeCloseTo(1.25, 3);
-  await user.keyboard('[Equal][Equal]');
+  await user.keyboard('+=');
   expect(scaleOf()).toBeCloseTo(1.25 ** 3, 3);
-  await user.keyboard('[Minus]');
+  await user.keyboard('-');
   expect(scaleOf()).toBeCloseTo(1.25 ** 2, 3);
   await user.keyboard('0');
   expect(transform()).toBe('');
   // Out from 1× stays at 1×.
-  await user.keyboard('[Minus]');
+  await user.keyboard('-');
   expect(transform()).toBe('');
 });
 
@@ -232,7 +232,7 @@ test('the minimap shows only while zoomed, and dragging its rectangle pans', asy
   expect(screen.getByTestId('zoom-viewport').style.top).toBe('0%');
   expect(transform()).toContain('translate(0.00px, 0.00px)');
 
-  fireEvent.keyDown(region(), { key: '0', code: 'Digit0' });
+  fireEvent.keyDown(region(), { key: '0' });
   expect(screen.queryByTestId('zoom-minimap')).not.toBeInTheDocument();
 });
 
@@ -307,11 +307,11 @@ test('the zoom survives a switch of quality, and a quality switch above 1.5× go
   act(() => {
     region().focus();
   });
-  await user.keyboard('[Equal]');
+  await user.keyboard('+');
   expect(scaleOf()).toBeCloseTo(1.25, 3);
   expect(lq).toBeChecked();
 
-  await user.keyboard('[Equal]');
+  await user.keyboard('+');
   expect(scaleOf()).toBeGreaterThan(1.5);
   await waitFor(() => {
     expect(hq).toBeChecked();
@@ -478,7 +478,7 @@ test('at 1× a wheel down is left to scroll the page; a wheel up zooms, and zoom
   expect(scaleOf()).toBeGreaterThan(1);
   expect(fireEvent.wheel(region(), { deltaY: 100, clientX: 400, clientY: 225 })).toBe(false);
   // A pinch on a trackpad (ctrl + wheel) is the picture's even at 1×.
-  fireEvent.keyDown(region(), { key: '0', code: 'Digit0' });
+  fireEvent.keyDown(region(), { key: '0' });
   expect(fireEvent.wheel(region(), { deltaY: 5, ctrlKey: true, clientX: 400, clientY: 225 })).toBe(
     false,
   );
@@ -493,13 +493,13 @@ test('the switch to main is made once per zoom: a later LQ stays, and Playback a
   act(() => {
     region().focus();
   });
-  await user.keyboard('[Equal][Equal]');
+  await user.keyboard('++');
   await waitFor(() => {
     expect(radio(/High quality/)).toBeChecked();
   });
   await user.click(radio(/Low quality/));
   // Zooming further in the same zoom does not switch again.
-  await user.keyboard('[Equal]');
+  await user.keyboard('+');
   expect(radio(/Low quality/)).toBeChecked();
 
   window.location.hash = `#/live/gate?at=${Date.now() - 3_600_000}`;
@@ -519,7 +519,7 @@ test('the switch to main is made once per zoom: a later LQ stays, and Playback a
   act(() => {
     region().focus();
   });
-  await user.keyboard('[Equal][Equal]');
+  await user.keyboard('++');
   await waitFor(() => {
     expect(radio(/High quality/)).toBeChecked();
   });

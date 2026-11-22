@@ -1,11 +1,11 @@
 /*
  * The keyboard map of the one-camera view: which key does what in Live and in Playback, and
  * when a key is left alone (a text field, the scroller's slider and menus have their own keys).
- * The letters and signs match the key's place (`event.code`), never its character: on another
- * layout (Russian: L types "д") the same key does the same thing. The map is pure; `useStageKeys`
- * listens.
+ * The letters and signs go by `shortcutKey`: the character on the keycap, or the key's place on a
+ * layout that types no Latin there (Russian: L types "д"). The map is pure; `useStageKeys` listens.
  */
 import { useEffect, useRef } from 'react';
+import { shortcutKey } from './shortcutKey';
 
 export type StageMode = 'live' | 'playback';
 export type Direction = 'back' | 'forward';
@@ -26,7 +26,7 @@ export type StageKeyAction =
 /** The part of a keyboard event the map reads. */
 export interface KeyEventLike {
   key: string;
-  /** The key's place on the keyboard, whatever the layout ("KeyL", "Comma"). */
+  /** The key's place on the keyboard, whatever the layout ("KeyL", "Comma"): read for a non-Latin layout. */
   code: string;
   shiftKey: boolean;
   ctrlKey: boolean;
@@ -73,10 +73,11 @@ export function stageKeyAction(
   const element = elementOf(event.target);
   const own = element?.closest(OWN_KEYS) ?? null;
   // A slider (the time scale, after a tap on it) has no letter keys: I and O still begin a clip.
-  const clipKey = event.code === 'KeyI' || event.code === 'KeyO';
+  const character = shortcutKey(event);
+  const clipKey = character === 'i' || character === 'o';
   if (own !== null && !(clipKey && own.matches('[role="slider"]'))) return null;
 
-  const { key, code, shiftKey } = event;
+  const { key, shiftKey } = event;
   const playback = mode === 'playback';
   const arrow = key === 'ArrowLeft' || key === 'ArrowRight';
   if (arrow) {
@@ -86,31 +87,31 @@ export function stageKeyAction(
     return shiftKey ? { type: 'stepMinute', direction } : { type: 'step', direction };
   }
   // Shift+D is the stats overlay (Task 88). Shift belongs to the arrows; with other keys it is a different character.
-  if (shiftKey) return code === 'KeyD' ? { type: 'stats' } : null;
+  if (shiftKey) return character === 'd' ? { type: 'stats' } : null;
 
   if (key === ' ') {
     // A focused button or link takes the Space itself.
     if (event.repeat === true || element?.closest(PRESSED_BY_SPACE)) return null;
     return { type: 'togglePause' };
   }
-  switch (code) {
-    case 'KeyL':
+  switch (character) {
+    case 'l':
       return { type: 'live' };
-    case 'Comma':
+    case ',':
       return playback ? { type: 'frame', direction: 'back' } : null;
-    case 'Period':
+    case '.':
       return playback ? { type: 'frame', direction: 'forward' } : null;
-    case 'BracketLeft':
+    case '[':
       return playback ? { type: 'speed', direction: 'back' } : null;
-    case 'BracketRight':
+    case ']':
       return playback ? { type: 'speed', direction: 'forward' } : null;
-    case 'KeyN':
+    case 'n':
       return playback ? { type: 'nextRecording' } : null;
-    case 'KeyP':
+    case 'p':
       return playback ? { type: 'previousRecording' } : null;
-    case 'KeyI':
+    case 'i':
       return playback ? { type: 'clipStart' } : null;
-    case 'KeyO':
+    case 'o':
       return playback ? { type: 'clipEnd' } : null;
     default:
       return null;

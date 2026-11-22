@@ -209,8 +209,13 @@ test('the keys match by their place, so they work on the Russian layout too', ()
     expect(playback(press(key, { code, ...extra })), `${key} ${code}`).toEqual(action);
   }
   expect(live(press('д', { code: 'KeyL' }))).toEqual({ type: 'live' });
-  // The character of a key elsewhere does not count: "l" typed by another key is not L.
-  expect(playback(press('l', { code: 'KeyK' }))).toBeNull();
+});
+
+test('a Latin layout goes by the keycap: a French "," on the M key steps a frame, its ";" does not', () => {
+  expect(playback(press(',', { code: 'KeyM' }))).toEqual({ type: 'frame', direction: 'back' });
+  expect(playback(press(';', { code: 'Comma' }))).toBeNull();
+  // Dvorak: "l" is on the P key.
+  expect(playback(press('l', { code: 'KeyP' }))).toEqual({ type: 'live' });
 });
 
 test('a keydown on the Russian layout does the action of its key, and a field still keeps it', () => {

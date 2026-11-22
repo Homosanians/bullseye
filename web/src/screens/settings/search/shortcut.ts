@@ -3,6 +3,7 @@
  * for the keys and asks for the search; the settings screen, once it is in the page, takes the
  * request and puts the focus in its search field.
  */
+import { shortcutKey } from '../../shortcutKey';
 
 /** The event the settings screen listens for while it is in the page. */
 export const SEARCH_REQUEST = 'bullseye:settings-search';
@@ -13,12 +14,15 @@ const REQUEST_LIFETIME_MS = 5000;
 let requestedAt: number | null = null;
 
 /**
- * Ctrl+K or Cmd+K, without other modifiers. The K key by its place, never its character, so that
- * it works with another keyboard layout on (Russian: the key gives "л").
+ * Ctrl+K or Cmd+K, without other modifiers. The K of the keycap, or its place on a layout that
+ * types no Latin there (Russian: the key gives "л"), by `shortcutKey`.
  */
 export function isSearchShortcut(event: KeyboardEvent): boolean {
   return (
-    event.code === 'KeyK' && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey
+    shortcutKey(event) === 'k' &&
+    (event.ctrlKey || event.metaKey) &&
+    !event.altKey &&
+    !event.shiftKey
   );
 }
 

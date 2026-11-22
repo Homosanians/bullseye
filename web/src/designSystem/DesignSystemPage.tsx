@@ -1195,15 +1195,15 @@ function Molecules() {
             why: 'a "›" or ">" after a link\'s words.',
           }}
         />
-        {/* README rule 27: a shortcut is the key's place, never its character. */}
+        {/* README rule 27: the keycap's character first, the key's place only for a non-Latin layout. */}
         <DoDont
           good={{
-            example: <code>event.code === &apos;KeyL&apos;</code>,
-            why: 'a shortcut matches the key by its place, so L works on the Russian layout ("д") too.',
+            example: <code>shortcutKey(event) === &apos;,&apos;</code>,
+            why: 'the keycap\'s character, its place only for a non-Latin layout: the French "," and the Russian "б" both step a frame.',
           }}
           bad={{
-            example: <code>event.key === &apos;l&apos;</code>,
-            why: 'a shortcut matched by its character: on the Russian layout nothing presses it.',
+            example: <code>event.code === &apos;Comma&apos;</code>,
+            why: 'the place alone: on French AZERTY the "," key does nothing and the ";" key steps a frame.',
           }}
         />
         <Callout tone="info">Recording starts once the camera answers.</Callout>

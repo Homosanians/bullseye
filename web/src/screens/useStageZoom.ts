@@ -10,20 +10,20 @@ import {
   type Size,
 } from '../video/zoom';
 import { ZoomStore } from '../video/zoomStore';
+import { shortcutKey } from './shortcutKey';
 
 /** A drag shorter than this (pixels) is a click, not a pan. */
 export const DRAG_SLOP = 4;
 /** Two touches within this long and this far apart (pixels) are a double-tap. */
 const DOUBLE_TAP_MS = 300;
 const DOUBLE_TAP_PX = 30;
-/** The zoom keys by their place (`event.code`): "+" and "-" beside the digits or on the number pad, and 0. */
+/** The zoom keys by their character (`shortcutKey`), on any layout and on the number pad. */
 const ZOOM_KEYS: Partial<Record<string, 'in' | 'out' | 'reset'>> = {
-  Equal: 'in',
-  NumpadAdd: 'in',
-  Minus: 'out',
-  NumpadSubtract: 'out',
-  Digit0: 'reset',
-  Numpad0: 'reset',
+  '+': 'in',
+  '=': 'in',
+  '-': 'out',
+  _: 'out',
+  '0': 'reset',
 };
 
 /**
@@ -362,8 +362,9 @@ export function useStageZoom(
           event.target instanceof Element &&
           event.target.hasAttribute('data-open'));
       if (!onTile || event.ctrlKey || event.metaKey || event.altKey) return;
-      // The zoom keys by their place, never their character, so any layout and the number pad work.
-      const zoom = ZOOM_KEYS[event.code];
+      // The number pad's 0 with Num Lock off is Insert: no shortcut character, no reset.
+      const character = shortcutKey(event);
+      const zoom = character === null ? undefined : ZOOM_KEYS[character];
       if (zoom !== undefined) {
         if (zoom === 'reset') store.reset();
         else store.step(zoom === 'in');
