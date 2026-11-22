@@ -874,6 +874,13 @@ export interface PtzCapabilities {
   steps?: PtzSteps | null;
   /** The test could not tell whether the camera moved (its position did not change and its picture was not available): `canMove` is "try". */
   moveUnchecked?: boolean;
+  /**
+   * The camera goes home only by undoing the box's moves (no position, no working home) and was moved in a way the box can't undo: it stays away, its
+   * zones paused, until a person says it is home (`POST …/ptz/home/confirm`). Older boxes leave it out.
+   */
+  positionUnknown?: boolean;
+  /** Autotrack on this camera is experimental (steps, no position, no working home): off unless the camera itself switches it on. Older boxes leave it out. */
+  autotrackExperimental?: boolean;
 }
 
 /** One speed of a camera's axis: the velocity sent (0..1) and the picture's speed it makes, in shares of the widest picture a second. */
@@ -2638,6 +2645,8 @@ export interface ApiRoutes {
    */
   'POST devices/{id}/ptz/presets/{key}/rewrite': Route<undefined, PtzRewritten>;
   'POST devices/{id}/ptz/home/go': Route<undefined, PtzAction>;
+  /** Live's "Camera is home": a camera whose position is unknown is counted home again on a person's word (`positionUnknown` clears). Nothing moves. */
+  'POST devices/{id}/ptz/home/confirm': Route<undefined, PtzAction>;
   /** Sets home where the camera points. Query `force=true` to replace a home that something uses; without it 409 `PROBLEM_PTZ_PRESET_IN_USE` lists the uses. */
   'POST devices/{id}/ptz/home/set': Route<undefined, PtzAction>;
   /** Admin only. Moves the camera and writes a test preset to it; 422 `PROBLEM_VALIDATION` (path `consent`) without consent. About ten seconds. */
@@ -3763,6 +3772,7 @@ const PHASE_1_ROUTES = [
   'POST devices/{id}/ptz/presets/{key}/go',
   'POST devices/{id}/ptz/presets/{key}/rewrite',
   'POST devices/{id}/ptz/home/go',
+  'POST devices/{id}/ptz/home/confirm',
   'POST devices/{id}/ptz/home/set',
   'POST devices/{id}/ptz/self-test',
   'POST devices/{id}/ptz/calibration/start',

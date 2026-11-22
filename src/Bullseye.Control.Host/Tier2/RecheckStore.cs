@@ -7,7 +7,8 @@ namespace Bullseye.Control.Host.Tier2;
 /// <summary>A span of a camera's frames the detector had no time for, waiting for its second look.</summary>
 /// <param name="CutBefore">Nothing before it may be read with it: a PTZ camera was away just before.</param>
 /// <param name="CutAfter">Nothing after it may be read with it: a PTZ camera left right after.</param>
-public sealed record SkippedSpan(long Id, string CameraId, DateTimeOffset From, DateTimeOffset To, int Frames, bool CutBefore = false, bool CutAfter = false);
+/// <param name="Away">Skipped while a PTZ camera was away: looked at again as away frames, its zones paused.</param>
+public sealed record SkippedSpan(long Id, string CameraId, DateTimeOffset From, DateTimeOffset To, int Frames, bool CutBefore = false, bool CutAfter = false, bool Away = false);
 
 /// <summary>
 /// Where the second look stands: what waits, and what came of it so far. <paramref name="Added"/>: the moments that ever began to wait (a span joined
@@ -29,7 +30,10 @@ public sealed class RecheckStore(LogDatabase database, TimeProvider? time = null
 
     private SpansRead? _spans;
 
-    /// <summary>The most spans a camera keeps: months of a busy camera's would otherwise wait for footage long gone.</summary>
+    /// <summary>
+    /// The most spans a camera keeps: months of a busy camera's would otherwise wait for footage long gone. Past it the oldest span skipped while away goes
+    /// first, and a span at home only when no away span is left: away frames never push out home ones.
+    /// </summary>
     public const int MaxPerCamera = 1000;
 
     /// <summary>Spans this close together are one: as the AI host joins frames, so spans cut by its restart or a closed link join again.</summary>
@@ -44,25 +48,30 @@ public sealed class RecheckStore(LogDatabase database, TimeProvider? time = null
     /// <summary>A moment that began to wait: counted beside the outcomes, so the System page can set what comes in against what is looked at.</summary>
     public const string Added = "added";
 
-    /// <summary>Keeps a span: joined to the camera's newest waiting one when they meet, stay within <see cref="LongestSpan"/> and no PTZ trip lies between them.</summary>
-    public void Add(string camera, DateTimeOffset from, DateTimeOffset to, int frames, bool cutBefore = false, bool cutAfter = false)
+    /// <summary>
+    /// Keeps a span: joined to the camera's newest waiting one when they meet, stay within <see cref="LongestSpan"/>, no PTZ trip lies between them and
+    /// both were skipped at home or both away (<paramref name="away"/>).
+    /// </summary>
+    public void Add(string camera, DateTimeOffset from, DateTimeOffset to, int frames, bool cutBefore = false, bool cutAfter = false, bool away = false)
     {
         ArgumentException.ThrowIfNullOrEmpty(camera);
         long start = from.ToUnixTimeMilliseconds(), end = Math.Max(start, to.ToUnixTimeMilliseconds());
         database.Write((connection, transaction) =>
         {
             long? id = null, heldFrom = null, heldTo = null;
-            bool heldCut = false;
-            using (SqliteCommand read = Command(connection, transaction, "SELECT id, from_ms, to_ms, cut_after FROM skipped_spans WHERE camera_id = $camera AND job_id IS NULL ORDER BY to_ms DESC LIMIT 1;", ("$camera", camera)))
+            bool heldCut = false, heldAway = false;
+            using (SqliteCommand read = Command(connection, transaction, "SELECT id, from_ms, to_ms, cut_after, away FROM skipped_spans WHERE camera_id = $camera AND job_id IS NULL ORDER BY to_ms DESC LIMIT 1;", ("$camera", camera)))
             using (SqliteDataReader reader = read.ExecuteReader())
             {
                 if (reader.Read())
                 {
-                    (id, heldFrom, heldTo, heldCut) = (reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2), reader.GetInt64(3) != 0);
+                    (id, heldFrom, heldTo, heldCut, heldAway) = (reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2), reader.GetInt64(3) != 0, reader.GetInt64(4) != 0);
                 }
             }
 
-            if (id is { } row && !cutBefore && !heldCut && start - heldTo!.Value <= (long)JoinWithin.TotalMilliseconds && end >= heldFrom!.Value
+            // Two away spans of one trip join as two home spans do; an away span never joins a home one.
+            bool cut = away ? heldAway != away : cutBefore || heldCut || heldAway;
+            if (id is { } row && !cut && start - heldTo!.Value <= (long)JoinWithin.TotalMilliseconds && end >= heldFrom!.Value
                 && Math.Max(end, heldTo.Value) - Math.Min(start, heldFrom.Value) <= (long)LongestSpan.TotalMilliseconds)
             {
                 Run(connection, transaction, "UPDATE skipped_spans SET from_ms = min(from_ms, $from), to_ms = max(to_ms, $to), frames = frames + $frames, cut_after = $cutAfter WHERE id = $id;",
@@ -70,12 +79,12 @@ public sealed class RecheckStore(LogDatabase database, TimeProvider? time = null
                 return 0;
             }
 
-            Run(connection, transaction, "INSERT INTO skipped_spans (camera_id, from_ms, to_ms, frames, cut_before, cut_after) VALUES ($camera, $from, $to, $frames, $cutBefore, $cutAfter);",
-                ("$camera", camera), ("$from", start), ("$to", end), ("$frames", frames), ("$cutBefore", cutBefore ? 1 : 0), ("$cutAfter", cutAfter ? 1 : 0));
+            Run(connection, transaction, "INSERT INTO skipped_spans (camera_id, from_ms, to_ms, frames, cut_before, cut_after, away) VALUES ($camera, $from, $to, $frames, $cutBefore, $cutAfter, $away);",
+                ("$camera", camera), ("$from", start), ("$to", end), ("$frames", frames), ("$cutBefore", cutBefore ? 1 : 0), ("$cutAfter", cutAfter ? 1 : 0), ("$away", away ? 1 : 0));
             AddCount(connection, transaction, camera, Added, 1);
             int gone = Run(connection, transaction, """
                 DELETE FROM skipped_spans WHERE id IN (
-                    SELECT id FROM skipped_spans WHERE camera_id = $camera AND job_id IS NULL ORDER BY to_ms
+                    SELECT id FROM skipped_spans WHERE camera_id = $camera AND job_id IS NULL ORDER BY away DESC, to_ms
                     LIMIT max(0, (SELECT count(*) FROM skipped_spans WHERE camera_id = $camera) - $most));
                 """, ("$camera", camera), ("$most", MaxPerCamera));
             AddCount(connection, transaction, camera, TooMany, gone);
@@ -83,24 +92,35 @@ public sealed class RecheckStore(LogDatabase database, TimeProvider? time = null
         });
     }
 
-    /// <summary>The spans of the cameras that wait for a job and ended before <paramref name="endedBefore"/>, newest first.</summary>
+    /// <summary>
+    /// The spans of the cameras that wait for a job and ended before <paramref name="endedBefore"/>: those skipped at home first, then those skipped while a PTZ
+    /// camera was away, newest first in each.
+    /// </summary>
     public IReadOnlyList<SkippedSpan> Due(IReadOnlyCollection<string> cameras, DateTimeOffset endedBefore, int limit)
     {
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = Command(connection, null, """
-            SELECT id, camera_id, from_ms, to_ms, frames, cut_before, cut_after FROM skipped_spans
+            SELECT id, camera_id, from_ms, to_ms, frames, cut_before, cut_after, away FROM skipped_spans
             WHERE job_id IS NULL AND to_ms < $before AND camera_id IN (SELECT value FROM json_each($cameras))
-            ORDER BY to_ms DESC, id DESC LIMIT $limit;
+            ORDER BY away, to_ms DESC, id DESC LIMIT $limit;
             """, ("$before", endedBefore.ToUnixTimeMilliseconds()), ("$cameras", JsonSerializer.Serialize(cameras)), ("$limit", limit));
         using SqliteDataReader reader = command.ExecuteReader();
         var spans = new List<SkippedSpan>();
         while (reader.Read())
         {
             spans.Add(new SkippedSpan(reader.GetInt64(0), reader.GetString(1), DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(2)), DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(3)), reader.GetInt32(4),
-                reader.GetInt64(5) != 0, reader.GetInt64(6) != 0));
+                reader.GetInt64(5) != 0, reader.GetInt64(6) != 0, reader.GetInt64(7) != 0));
         }
 
         return spans;
+    }
+
+    /// <summary>Whether the job's span was skipped while its PTZ camera was away; false for a job with none.</summary>
+    public bool Away(string jobId)
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = Command(connection, null, "SELECT away FROM skipped_spans WHERE job_id = $job LIMIT 1;", ("$job", jobId));
+        return command.ExecuteScalar() is long away && away != 0;
     }
 
     /// <summary>The span now has its job in the queue.</summary>

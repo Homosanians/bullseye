@@ -72,6 +72,7 @@ public sealed class RecheckTests : IDisposable
         {
             Recheck = _results,
             RecheckCamera = camera => new CameraAnalysis { CameraId = camera, Detector = true, RateFps = 2 },
+            RecheckAway = job => _store.Away(job),
             RecheckOn = camera => _on.Contains(camera),
         };
         Footage(sub: [(T0.AddHours(-1), Now)], main: [(T0.AddHours(-1), Now)]);
@@ -442,6 +443,62 @@ public sealed class RecheckTests : IDisposable
 
         Tier2QueuedJob job = _jobs.Claim(Assert.Single(_jobs.Ready()).Id)!;
         Assert.Equal((T0.AddSeconds(10), T0.AddSeconds(12).AddMilliseconds(1)), (job.From, job.To));
+    }
+
+    [Fact]
+    public async Task Frames_skipped_while_a_ptz_camera_was_away_are_kept_and_looked_at_again_as_away_frames()
+    {
+        _sweep.Take(new ShedInterval
+        {
+            CameraId = Camera, FromUnixMs = T0.AddSeconds(10).ToUnixTimeMilliseconds(), ToUnixMs = T0.AddSeconds(12).ToUnixTimeMilliseconds(), Frames = 2, CutBefore = true, CutAfter = true, Away = true,
+        });
+        Assert.True(Assert.Single(_store.Due([Camera], Now, 10)).Away);
+        _sweep.Pass();
+        Reply();
+
+        Tier2Job job = Assert.Single(await DispatchAsync());
+
+        Assert.True(job.RecheckAway);
+        Assert.Equal((T0.AddSeconds(10).ToUnixTimeMilliseconds(), T0.AddSeconds(12).ToUnixTimeMilliseconds() + 1), (job.FromUnixMs, job.ToUnixMs));
+    }
+
+    [Fact]
+    public void An_away_span_never_joins_a_span_at_home_and_two_of_one_trip_join()
+    {
+        _store.Add(Camera, T0, T0.AddSeconds(1), 1);
+        _store.Add(Camera, T0.AddSeconds(2), T0.AddSeconds(3), 1, cutBefore: true, cutAfter: true, away: true);
+        _store.Add(Camera, T0.AddSeconds(4), T0.AddSeconds(5), 1, cutBefore: true, cutAfter: true, away: true);
+        _store.Add(Camera, T0.AddSeconds(6), T0.AddSeconds(7), 1);
+
+        Assert.Equal([false, true, false], _store.Due([Camera], Now, 10).OrderBy(span => span.From).Select(span => span.Away));
+    }
+
+    [Fact]
+    public void Away_spans_never_push_out_spans_at_home_and_home_spans_are_looked_at_first()
+    {
+        // An old away span, then a full camera's worth of home spans, each its own (far apart): the next one pushes out the away span, never a home one.
+        _store.Add(Camera, T0, T0.AddSeconds(1), 1, cutBefore: true, cutAfter: true, away: true);
+        for (int i = 1; i < RecheckStore.MaxPerCamera; i++)
+        {
+            _store.Add(Camera, T0.AddMinutes(i), T0.AddMinutes(i).AddSeconds(1), 1);
+        }
+
+        _store.Add(Camera, T0.AddMinutes(RecheckStore.MaxPerCamera + 1), T0.AddMinutes(RecheckStore.MaxPerCamera + 1).AddSeconds(1), 1, cutBefore: true, cutAfter: true, away: true);
+        _store.Add(Camera, T0.AddMinutes(RecheckStore.MaxPerCamera + 2), T0.AddMinutes(RecheckStore.MaxPerCamera + 2).AddSeconds(1), 1);
+        IReadOnlyList<SkippedSpan> due = _store.Due([Camera], DateTimeOffset.MaxValue, RecheckStore.MaxPerCamera + 10);
+
+        Assert.Equal(RecheckStore.MaxPerCamera, due.Count);
+        Assert.DoesNotContain(due, span => span.Away);
+        Assert.Contains(due, span => span.From == T0.AddMinutes(1));
+    }
+
+    [Fact]
+    public void A_span_at_home_is_queued_before_a_newer_one_skipped_away()
+    {
+        _store.Add(Camera, T0, T0.AddSeconds(1), 1);
+        _store.Add(Camera, T0.AddMinutes(1), T0.AddMinutes(1).AddSeconds(1), 1, cutBefore: true, cutAfter: true, away: true);
+
+        Assert.Equal([false, true], _store.Due([Camera], Now, 10).Select(span => span.Away));
     }
 
     [Fact]

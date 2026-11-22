@@ -123,6 +123,9 @@ public sealed class ReplayJob : IDisposable
         _tiles = request.Stream == MainFull ? new TiledDetector() : null;
     }
 
+    /// <summary>The footage is of a PTZ camera away from home (a second look at frames skipped then): run with its zones paused. Needs the camera's PTZ on.</summary>
+    public bool Away { get; init; }
+
     /// <summary>
     /// Runs the replay to its end, handing each batch to <paramref name="write"/> in order, the last with its end. Cancelling stops
     /// it within a frame and hands no more; every buffer goes back, and the replay's slot leaves the worker.
@@ -135,6 +138,12 @@ public sealed class ReplayJob : IDisposable
         _recorder = new ReplayTraceRecorder(_from, _to, _settings.MinScore);
         long numbers = 0;
         _driver = new CameraPipelineDriver(_settings, () => ++numbers, _sink ?? new ReplaySink(_watch), _recorder);
+        if (Away)
+        {
+            // Frames of a PTZ camera away from home: its zones belong to the home view and are paused (D26).
+            _driver.Pipeline.SetPtz(atHome: false, moving: false);
+        }
+
         _batches = Channel.CreateBounded<ReplayBatch>(new BoundedChannelOptions(BatchesAhead) { FullMode = BoundedChannelFullMode.Wait, SingleReader = true, SingleWriter = true });
         var buffer = new PacketBuffer();
         TimeSpan ahead = _to - _time.GetUtcNow();

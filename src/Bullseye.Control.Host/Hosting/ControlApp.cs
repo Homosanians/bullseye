@@ -1176,6 +1176,7 @@ public static class ControlApp
             CatchUp = services.GetRequiredService<Tier2.CatchUpSweep>(),
             Recheck = services.GetRequiredService<Tier2.RecheckResults>(),
             RecheckCamera = camera => services.GetRequiredService<AnalysisConfigurationPusher>().CameraOf(camera),
+            RecheckAway = job => services.GetRequiredService<Tier2.RecheckStore>().Away(job),
             RecheckOn = camera => RecheckOnFor(services, camera),
             SubFallback = module => services.GetRequiredService<ModuleRegistry>().Find(module)?.Tier2?.SubFallback == true,
             Figures = (module, figures) => services.GetRequiredService<AiLoad.ModuleFigureIntake>().Take(module, figures),

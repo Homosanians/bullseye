@@ -162,7 +162,7 @@ public static class AutotrackApi
             return Problems.Invalid([.. errors]);
         }
 
-        if (Off(camera, settings.Resolve(id).Settings, ptz.Capabilities(id), camera.DeviceService is null ? null : service.Route(id)) is { } off)
+        if (Off(camera, Effective(settings.Resolve(id), ptz.Capabilities(id)), ptz.Capabilities(id), camera.DeviceService is null ? null : service.Route(id)) is { } off)
         {
             return off;
         }
@@ -301,6 +301,17 @@ public static class AutotrackApi
     {
         UserRecord user = context.SignedInUser()!;
         return AutotrackStarter.Person(user.Id, user.Name);
+    }
+
+    /// <summary>
+    /// The camera's settings with <c>autotrack.enabled</c> as it applies to this camera (<see cref="AutotrackDefault"/>): a camera whose autotrack is
+    /// experimental follows only when its own settings switch it on, never from the global switch.
+    /// </summary>
+    internal static EffectiveSettings Effective(ResolvedSettings resolved, PtzCapabilities? capabilities)
+    {
+        ArgumentNullException.ThrowIfNull(resolved);
+        bool enabled = AutotrackDefault.Enabled(resolved, capabilities);
+        return enabled == resolved.Settings.AutotrackEnabled ? resolved.Settings : resolved.Settings with { AutotrackEnabled = enabled };
     }
 
     /// <summary>

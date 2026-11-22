@@ -117,12 +117,18 @@ export function FollowBadge({
   deviceId,
   follow,
   autoFollow = null,
+  away,
 }: {
   deviceId: string;
   /** The follow of the one-camera view, for a user who may move the camera; undefined on a grid tile. */
   follow?: FollowControl;
   /** The camera's Follow automatically, where this user may read it (an admin); null otherwise: no guessed "off". */
   autoFollow?: CameraFollowRule | null;
+  /**
+   * The camera's position is unknown: it can't find its way home, so it stays away and its zones are paused. Said in the chip's
+   * place while nothing is followed, with "Camera is home" for a user with the Ptz permission (one-camera view only); undefined while it is known.
+   */
+  away?: { busy: boolean; onHome: () => void };
 }) {
   const { t } = useTranslation('core');
   const said = useFollowing(deviceId);
@@ -156,16 +162,20 @@ export function FollowBadge({
           t,
         )
       : null;
+  // A camera stuck away says so before anything else it could say while idle: never silently away.
+  const stuck = away !== undefined && !following && endText === null;
   const idle =
-    follow !== undefined && !following && endText === null ? autoFollowText(autoFollow, t) : null;
-  if (!following && follow === undefined) return null;
+    follow !== undefined && !following && endText === null && !stuck
+      ? autoFollowText(autoFollow, t)
+      : null;
+  if (!following && follow === undefined && !stuck) return null;
   return (
     <div
       className={styles.followGroup}
       data-follow-group=""
       data-following={following ? '' : undefined}
       data-rule={
-        (following && (rule !== null || everything)) || detail !== null || idle !== null
+        (following && (rule !== null || everything)) || detail !== null || idle !== null || stuck
           ? ''
           : undefined
       }
@@ -198,6 +208,25 @@ export function FollowBadge({
         >
           {idle}
         </span>
+      )}
+      {stuck && (
+        <span
+          className={`${tile.pictureBadge} ${styles.followChip}`}
+          title={t('liveFollow.positionUnknownHint')}
+          data-testid="ptz-position-unknown"
+        >
+          {t('liveFollow.positionUnknown')}
+        </span>
+      )}
+      {stuck && (
+        <Button
+          variant="secondary"
+          busy={away.busy}
+          title={t('liveFollow.cameraIsHomeHint')}
+          onClick={away.onHome}
+        >
+          {t('liveFollow.cameraIsHome')}
+        </Button>
       )}
       {following && follow?.following === true && (
         <Button

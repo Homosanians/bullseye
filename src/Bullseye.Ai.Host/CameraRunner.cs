@@ -54,6 +54,10 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
 
     // The camera's thread, then the disposing one once that thread has ended.
     private readonly ShedCoalescer _skipped = new();
+
+    // Frames skipped while a PTZ camera is away or moving (a person on a zone made no event while Fence stayed away): their own spans,
+    // marked away, so that the second look runs them as away frames, its zones paused.
+    private readonly ShedCoalescer _skippedAway = new();
     private readonly FrameGapMeter _frameGaps = new();
     private DateTimeOffset? _awayAt;
     private volatile bool _recheckSkipped;
@@ -316,6 +320,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
         _decoding.Dispose();
         Drain();
         Report(_recheckSkipped ? _skipped.Flush() : null, cutAfter: false);
+        ReportAway(_recheckSkipped ? _skippedAway.Flush() : null);
         _driver.EndAll();
         _encoder?.Dispose();
     }
@@ -441,7 +446,8 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
     }
 
     // The camera's thread: a frame the detector had no time for joins the camera's open span, and a span gone quiet is reported. While a PTZ camera
-    // is away or moving its picture is not the one its zones and masks belong to: the open span ends there, and nothing of that time is looked at again.
+    // is away or moving its picture is not the one its zones and masks belong to: the open span ends there, and what is skipped meanwhile goes into an
+    // away span of its own, cut on both sides, which the second look runs under the away rules (zones paused), never with the home zones.
     // A frame skipped while a second look runs is reported too, unless the second look caused it (the frame waited while a second-look frame was in
     // the detector): each such span would cost the second look more frames than it took, and its queue would feed itself. The pace halves at those.
     private void NoteSkipped(DateTimeOffset? shedAt, DateTimeOffset now)
@@ -449,6 +455,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
         if (!_recheckSkipped)
         {
             _skipped.Flush();
+            _skippedAway.Flush();
             return;
         }
 
@@ -456,15 +463,44 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
         {
             _awayAt = now;
             Report(_skipped.Flush(), cutAfter: true);
+            if (shedAt is { } skipped && !_slot.LastShedByRecheck)
+            {
+                ReportAway(_skippedAway.Note(skipped));
+            }
+
+            ReportAway(_skippedAway.Due(now));
             return;
         }
 
+        // Home again: the trip's span ends here.
+        ReportAway(_skippedAway.Flush());
         if (shedAt is { } at && !_slot.LastShedByRecheck && (_awayAt is not { } away || at > away))
         {
             Report(_skipped.Note(at), cutAfter: false);
         }
 
         Report(_skipped.Due(now), cutAfter: false);
+    }
+
+    /// <summary>A span skipped while the camera was away: read on its own, nothing either side of it, and looked at again as away frames.</summary>
+    private void ReportAway(ShedSpan? span)
+    {
+        if (span is { } closed)
+        {
+            _results.Offer(new AnalysisResult
+            {
+                Shed = new ShedInterval
+                {
+                    CameraId = CameraId,
+                    FromUnixMs = closed.From.ToUnixTimeMilliseconds(),
+                    ToUnixMs = closed.To.ToUnixTimeMilliseconds(),
+                    Frames = closed.Frames,
+                    CutBefore = true,
+                    CutAfter = true,
+                    Away = true,
+                },
+            });
+        }
     }
 
     private void Report(ShedSpan? span, bool cutAfter)
