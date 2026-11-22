@@ -127,9 +127,6 @@ public sealed class AutotrackService : BackgroundService
     private readonly ConcurrentDictionary<string, Runner> _runners = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _cameraLocks = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, AutoStartCooldown> _cooldowns = new(StringComparer.Ordinal);
-
-    /// <summary>Each camera's turn as its follows learnt it (<see cref="AutotrackController.Turn"/>), for its next follow; kept while the box runs.</summary>
-    private readonly ConcurrentDictionary<string, (double Pan, double Tilt)> _turns = new(StringComparer.Ordinal);
     private readonly Lock _listenersGate = new();
     private readonly List<Action<AutotrackChangeModel>> _changes = [];
     private readonly Dictionary<string, List<Action<object>>> _streams = new(StringComparer.Ordinal);
@@ -513,9 +510,7 @@ public sealed class AutotrackService : BackgroundService
     {
         await _ptz.HoldAsync(cameraId, holder, PtzLeases.AutotrackPriority, cancellationToken).ConfigureAwait(false);
         DateTimeOffset now = _time.GetUtcNow();
-        AutotrackTuning tuning = AutotrackFollow.TuningFor(settings, _store.Capabilities(cameraId), route);
-        tuning = _turns.TryGetValue(cameraId, out (double Pan, double Tilt) turn) ? tuning with { Turn = turn } : tuning;
-        var follow = new AutotrackFollow(cameraId, reply, now, tuning, AutotrackFollow.LimitsFor(settings), starter);
+        var follow = new AutotrackFollow(cameraId, reply, now, AutotrackFollow.TuningFor(settings, _store.Capabilities(cameraId), route), AutotrackFollow.LimitsFor(settings), starter);
         var runner = new Runner(follow, holder, CancellationTokenSource.CreateLinkedTokenSource(_stopping.Token));
         _runners[cameraId] = runner;
         runner.Renewing = Task.Run(() => RenewAsync(runner), CancellationToken.None);
@@ -1361,7 +1356,6 @@ public sealed class AutotrackService : BackgroundService
             }
         }
 
-        _turns[cameraId] = follow.Controller.Turn;
         string wire = Reason(reason);
         ControlLog.AutotrackEnded(_logger, cameraId, follow.TrackId, wire, follow.Session.Retakes, (long)(now - follow.Session.StartedAt).TotalSeconds);
         if (end.Stopper is { ByPerson: true } stopper)
