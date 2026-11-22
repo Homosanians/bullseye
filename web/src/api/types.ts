@@ -3345,6 +3345,8 @@ export interface ModelCard {
   usage: ModelUsage;
   /** What "Use this model" writes for a module's fallback: its module's choice setting and the set's name. */
   choice: ModelChoice | null;
+  /** The set it belongs to, for a module with a model choice, installed or not: the page shows a set as one block. */
+  set: ModelSet | null;
 }
 
 /**
@@ -3360,6 +3362,17 @@ export interface ModelChoice {
   value: string;
   /** The set's name as people read it (its catalogue `title`), else `value`. */
   label: string;
+}
+
+/** The set a module's model belongs to: every model of it carries it. */
+export interface ModelSet {
+  setting: string;
+  /** The set's name: what choosing it writes. */
+  value: string;
+  /** The set's name as people read it (its catalogue `title`), else `value`. */
+  label: string;
+  /** Every model of it is installed, at one version: only then can it be used. */
+  complete: boolean;
 }
 
 export interface ModelLibrary {

@@ -127,3 +127,32 @@
   line-height: 1.5;
   white-space: nowrap;
 }
+
+/* A set's name cell: its one title, its models joined by the bracket under it (BracketGroup). */
+.setCell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding-block: var(--space-2);
+  white-space: normal;
+}
+
+.setTitle {
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-bold);
+  overflow-wrap: anywhere;
+}
+
+/* What a set's row opens onto: each model's details under its name. */
+.setDetails {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.setModel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}

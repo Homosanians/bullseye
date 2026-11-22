@@ -26978,7 +26978,8 @@
           "notLoadedByAiHost",
           "refusedByAiHost",
           "usage",
-          "choice"
+          "choice",
+          "set"
         ],
         "type": "object",
         "properties": {
@@ -27074,6 +27075,16 @@
                 "$ref": "#/components/schemas/ModelChoice"
               }
             ]
+          },
+          "set": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ModelSet"
+              }
+            ]
           }
         }
       },
@@ -27114,6 +27125,29 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "ModelSet": {
+        "required": [
+          "setting",
+          "value",
+          "label",
+          "complete"
+        ],
+        "type": "object",
+        "properties": {
+          "setting": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "complete": {
+            "type": "boolean"
           }
         }
       },

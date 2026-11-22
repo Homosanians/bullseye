@@ -5,11 +5,22 @@ namespace Bullseye.Control.Host.Library;
 
 /// <summary>How one model of the library is used, and what choosing it writes (null when it cannot be chosen).</summary>
 /// <param name="Usage"><see cref="ModelUsage.InUse"/>, <see cref="ModelUsage.Fallback"/>, <see cref="ModelUsage.WhenNeeded"/> or <see cref="ModelUsage.NotUsed"/>.</param>
-public sealed record ModelRole(string Usage, ModelChoice? Choice);
+/// <param name="Set">The set it belongs to, for a module with a model choice: what the page joins into one block. Null otherwise.</param>
+public sealed record ModelRole(string Usage, ModelChoice? Choice, ModelSet? Set = null);
 
 /// <summary>What "Use this model" writes: the module's choice setting and the set's name.</summary>
 /// <param name="Label">The set's name as people read it: its models' catalogue <c>title</c>, else <paramref name="Value"/>.</param>
 public sealed record ModelChoice(string Setting, string Value, string Label);
+
+/// <summary>
+/// The set a module's model belongs to (its manifest's <c>modelChoice</c>): every model of it, installed or not, carries it, so the page
+/// shows the set as one block with one title, one size and one "Use this model".
+/// </summary>
+/// <param name="Setting">The module's choice setting.</param>
+/// <param name="Value">The set's name: what choosing it writes.</param>
+/// <param name="Label">The set's name as people read it: its models' catalogue <c>title</c>, else <paramref name="Value"/>.</param>
+/// <param name="Complete">Every model of it is installed, at one version: only then can it be used.</param>
+public sealed record ModelSet(string Setting, string Value, string Label, bool Complete);
 
 /// <summary>
 /// Which model each module uses. One rule, read by the library's page and by what the AI host is sent, so the page says what the AI host loads:
@@ -147,13 +158,15 @@ public static class ModelUsage
         string[] complete = [.. sets.Where(set => Complete(set.Members, tasks)).Select(set => set.Name)];
         string LabelOf(LibraryEntry[] members, string name) => members.Select(member => Field(member.Model.Entry, "title")).FirstOrDefault(title => title is not null) ?? name;
         string? used = complete.Contains(named, StringComparer.Ordinal) ? named : complete.FirstOrDefault();
-        foreach ((string name, LibraryEntry[] members) in sets.Where(set => complete.Contains(set.Name, StringComparer.Ordinal)))
+        foreach ((string name, LibraryEntry[] members) in sets)
         {
-            foreach (LibraryEntry member in members.Where(member => member.Present))
+            bool whole = complete.Contains(name, StringComparer.Ordinal);
+            var set = new ModelSet(choice.Setting, name, LabelOf(members, name), whole);
+            foreach (LibraryEntry member in members)
             {
-                roles[member.Model.Name] = name == used
-                    ? new ModelRole(InUse, null)
-                    : new ModelRole(Fallback, new ModelChoice(choice.Setting, name, LabelOf(members, name)));
+                roles[member.Model.Name] = !whole || !member.Present ? roles[member.Model.Name] with { Set = set }
+                    : name == used ? new ModelRole(InUse, null, set)
+                    : new ModelRole(Fallback, new ModelChoice(choice.Setting, name, set.Label), set);
             }
         }
     }

@@ -1,0 +1,27 @@
+/* Things that are one choice: a `[` on their left, its ticks pointing at them (components.md, BracketGroup). */
+.bracketGroup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding-inline-start: var(--space-3);
+  border-inline-start: var(--border-width) solid var(--color-border-control);
+  position: relative;
+}
+
+.bracketGroup::before,
+.bracketGroup::after {
+  content: '';
+  position: absolute;
+  inset-inline-start: 0;
+  width: var(--space-2);
+  border-top: var(--border-width) solid var(--color-border-control);
+}
+
+.bracketGroup::before {
+  top: 0;
+}
+
+.bracketGroup::after {
+  bottom: 0;
+}
