@@ -174,6 +174,31 @@ public class AutotrackSettleTests
     }
 
     [Fact]
+    public void A_move_answered_late_is_waited_for_from_its_answer()
+    {
+        // The move decided at 0.1 s reached the camera only at 1.5 s: it runs its delay and length from then, and a frame from after its planned end but
+        // before its late one shows the camera still turning.
+        var controller = new AutotrackController(Dune);
+        AutotrackVelocity move = Assert.IsType<AutotrackVelocity>(controller.Next(Person(0.85, 0.5, T(0)), T(0.1)));
+        controller.AnsweredLate(T(1.5));
+        double planned = 0.1 + Delay.TotalSeconds + move.Timeout.TotalSeconds;
+        double late = 1.5 + Delay.TotalSeconds + move.Timeout.TotalSeconds;
+
+        for (double taken = planned + 0.4; taken < late; taken += 0.2)
+        {
+            Assert.Null(controller.Next(Person(0.15, 0.5, T(taken)), T(taken + 1.8)));
+        }
+
+        AutotrackCommand? sent = null;
+        for (double taken = late + 0.5; sent is null && taken < late + 3; taken += 0.2)
+        {
+            sent = controller.Next(Person(0.15, 0.5, T(taken)), T(taken + 1.8));
+        }
+
+        Assert.True(Assert.IsType<AutotrackVelocity>(sent).Pan < 0);
+    }
+
+    [Fact]
     public void A_tracker_velocity_the_still_frames_do_not_show_leads_nothing()
     {
         // After a move: the tracker still reads 0.3 a second right (read across the turn), but the box stood still in every frame since: nothing is led by.
