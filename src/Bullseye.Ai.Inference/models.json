@@ -399,6 +399,95 @@
       "licenceUrl": "https://github.com/apple/ml-mobileclip/blob/main/LICENSE_weights_data",
       "trainingData": "DFNDR-2B, per its model card (to verify); text tower exported at opset 17, open_clip's CLIP BPE tokenizer in its metadata",
       "runtimes": [ "onnx" ]
+    },
+    // The faces module's models (1h Task 1's picks, the 1h spike notes; their families since 1h Task 4:
+    // src/Bullseye.Ai.Inference/Faces, read from the AI host's cache of the sent models). The files are insightface's own, unchanged: the
+    // detector and MobileFaceNet from its v0.7 release's buffalo_sc.zip, ResNet-50 from buffalo_l.zip. The release ships only the zips, so
+    // no file has a public address of its own yet ("source": null): an admin uploads it, checked against its SHA-256, until the files are
+    // mirrored at a pinned revision. Licences and sources: deploy/licenses/models/<name>/MODEL.md. Face quality has no model: the spike's
+    // landmark, sharpness and size rules (Bullseye.Ai.Domain.Faces.FaceQuality).
+    //
+    // SCRFD-500M with five landmarks, at a canvas of at most 320 px (21 ms on the server's CPU, one thread; at 32 px and
+    // above as accurate as SCRFD-10G, TAR 0.9925 against 0.9930 at FMR 1e-4 on LFW). Its input is any square multiple of 32; the region is
+    // placed at the top left at its own scale or smaller ("resize": "pad"), as the spike fed it.
+    {
+      "name": "scrfd-500m",
+      "version": "2026-11-24-5e4447f5",
+      "task": "face_detect",
+      "family": "scrfd",
+      "file": "det_500m.onnx",
+      "sha256": "5e4447f50245bbd7966bd6c0fa52938c61474a04ec7def48753668a9d8b4ea3a",
+      "size": 2524817,
+      "source": null,
+      "inputWidth": 320,
+      "inputHeight": 320,
+      "resize": "pad",
+      "channelOrder": "rgb",
+      "scale": 1,
+      "mean": [ 127.5, 127.5, 127.5 ],
+      "std": [ 128.0, 128.0, 128.0 ],
+      "outputNames": [],
+      "classes": [],
+      "licence": "Code MIT (deepinsight/insightface). Its README (read 2026-11-24): \"The training data containing the annotation (and the models trained with these data) are available for non-commercial research purposes only.\" insightface sells commercial licences (recognition-oss-pack@insightface.ai)",
+      "licenceUrl": "https://github.com/deepinsight/insightface/blob/c6c3af7bd2d0a0bf4b78c78437357f3521aa5d52/README.md#license",
+      "trainingData": "WIDER FACE (CC BY-NC-ND 4.0 per its Hugging Face dataset card, read 2026-11-24); det_500m.onnx of buffalo_sc.zip, insightface release v0.7, unchanged",
+      "runtimes": [ "onnx" ]
+    },
+    // The face embedders: one family, two sizes. The first present is the one in use, so MobileFaceNet is the default (
+    // on the server, a 4-vCPU Xeon without AVX2 or GPU, 56 ms per face against 720 for ResNet-50). ResNet-50 is the AI tier's: it holds on
+    // small soft faces (TAR 0.989 at 48 px blurred and noisy, against 0.86 for MobileFaceNet). Vectors carry the embedder's name, so the two
+    // are never compared. faces.match_threshold starts at 0.28: the spike's cosine at a false-match rate of 1 in 10,000 on LFW was
+    // 0.284 for MobileFaceNet and 0.259 for ResNet-50, so 0.28 is stricter for ResNet-50. A threshold per model in this catalogue and
+    // calibration on reviewed matches (1h D10) come later.
+    {
+      "name": "arcface-mbf-w600k",
+      "version": "2026-11-24-9cc6e4a7",
+      "task": "face_embed",
+      "family": "arcface",
+      "title": "MobileFaceNet (ArcFace)",
+      "file": "w600k_mbf.onnx",
+      "sha256": "9cc6e4a75f0e2bf0b1aed94578f144d15175f357bdc05e815e5c4a02b319eb4f",
+      "size": 13616099,
+      "source": null,
+      "inputWidth": 112,
+      "inputHeight": 112,
+      "resize": "stretch",
+      "channelOrder": "rgb",
+      "scale": 1,
+      "mean": [ 127.5, 127.5, 127.5 ],
+      "std": [ 127.5, 127.5, 127.5 ],
+      "outputNames": [],
+      "classes": [],
+      "dim": 512,
+      "licence": "Code MIT (deepinsight/insightface). Its README (read 2026-11-24): \"The training data containing the annotation (and the models trained with these data) are available for non-commercial research purposes only.\" insightface sells commercial licences (recognition-oss-pack@insightface.ai)",
+      "licenceUrl": "https://github.com/deepinsight/insightface/blob/c6c3af7bd2d0a0bf4b78c78437357f3521aa5d52/README.md#license",
+      "trainingData": "WebFace600K, a WebFace260M subset (faces downloaded from the Internet; no dataset terms found, to verify); w600k_mbf.onnx of buffalo_sc.zip, insightface release v0.7, unchanged",
+      "runtimes": [ "onnx" ]
+    },
+    {
+      "name": "arcface-r50-w600k",
+      "version": "2026-11-24-4c06341c",
+      "task": "face_embed",
+      "family": "arcface",
+      "title": "ResNet-50 (ArcFace)",
+      "file": "w600k_r50.onnx",
+      "sha256": "4c06341c33c2ca1f86781dab0e829f88ad5b64be9fba56e56bc9ebdefc619e43",
+      "size": 174383860,
+      "source": null,
+      "inputWidth": 112,
+      "inputHeight": 112,
+      "resize": "stretch",
+      "channelOrder": "rgb",
+      "scale": 1,
+      "mean": [ 127.5, 127.5, 127.5 ],
+      "std": [ 127.5, 127.5, 127.5 ],
+      "outputNames": [],
+      "classes": [],
+      "dim": 512,
+      "licence": "Code MIT (deepinsight/insightface). Its README (read 2026-11-24): \"The training data containing the annotation (and the models trained with these data) are available for non-commercial research purposes only.\" insightface sells commercial licences (recognition-oss-pack@insightface.ai)",
+      "licenceUrl": "https://github.com/deepinsight/insightface/blob/c6c3af7bd2d0a0bf4b78c78437357f3521aa5d52/README.md#license",
+      "trainingData": "WebFace600K, a WebFace260M subset (faces downloaded from the Internet; no dataset terms found, to verify); w600k_r50.onnx of buffalo_l.zip, insightface release v0.7, unchanged",
+      "runtimes": [ "onnx" ]
     }
   ]
 }

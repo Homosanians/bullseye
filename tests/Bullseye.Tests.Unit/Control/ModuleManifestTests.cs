@@ -269,7 +269,7 @@ public class ModuleManifestTests
         Assert.True(faces.Switch.PerCamera);
         Assert.Equal([SettingPaths.FaceRecognition, SettingPaths.FaceMatchThreshold, SettingPaths.FaceMinSize, SettingPaths.FaceMiddleTier, SettingPaths.FaceEmbeddingDays], faces.Settings);
         Assert.Equal("/api/v1/faces", faces.ApiPrefix);
-        Assert.Equal(["face_detect", "face_embed", "face_quality", "reid"], faces.Models);
+        Assert.Equal(["face_detect", "face_embed", "reid"], faces.Models);
         Assert.Equal(["server_analytics.face"], faces.EventKinds);
         Assert.Equal(["person", "unknown_faces"], faces.SearchFilters);
         Assert.Contains(faces.Tables, table => table is { Database: "control", Table: "faces_samples", Shared: false });
@@ -308,7 +308,7 @@ public class ModuleManifestTests
     [Fact]
     public void The_face_settings_start_at_their_starting_values_and_take_a_camera_override()
     {
-        Assert.Equal(0.5, BuiltInDefaults.Settings.FaceMatchThreshold);
+        Assert.Equal(0.28, BuiltInDefaults.Settings.FaceMatchThreshold);
         Assert.Equal(80, BuiltInDefaults.Settings.FaceMinSize);
         Assert.Equal(MiddleTierMode.Auto, BuiltInDefaults.Settings.FaceMiddleTier);
         Assert.Equal(14, BuiltInDefaults.Settings.FaceEmbeddingDays);
