@@ -21,7 +21,7 @@ set is Custom. A non-admin who holds every permission is still Custom, because F
 
 ## Permissions
 
-There are seven permissions, and they nest: a permission needs every one above it in the tree, and
+There are nine permissions, and they nest: a permission needs every one above it in the tree, and
 the server refuses a set that misses one.
 
 ```text
@@ -33,6 +33,7 @@ Live
 │   └── Delete footage
 └── Edit device settings
     └── Remove device
+Switch the mode
 ```
 
 - **Live:** watch live video.
@@ -48,6 +49,9 @@ Live
   used when that arrives.
 - **Edit device settings:** change a camera's settings.
 - **Remove device:** remove a camera.
+- **Switch the mode:** switch between Home and Away, or go back to the schedule. It is not tied to
+  cameras and needs no other permission. Admins have it; View only and Live only do not. See
+  [Home and Away](./modes.md#who-may-switch).
 
 A Custom set that holds **Edit device settings** makes the user an editor. Without it, they are a
 viewer. A Custom set must hold at least one permission.

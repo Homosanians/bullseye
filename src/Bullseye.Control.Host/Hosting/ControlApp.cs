@@ -1227,6 +1227,19 @@ public static class ControlApp
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>()));
 
+        // Home and Away (spec 2026-11-23): the stored schedule and switch, and the clock that keeps the active mode, logs each change and
+        // stamps each new event with it.
+        builder.Services.AddSingleton(services => new ModeStore(services.GetRequiredService<ControlDatabase>()));
+        builder.Services.AddSingleton(services => new HomeAway.ModeClock(
+            services.GetRequiredService<ModeStore>(),
+            services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<OpenEvents>(),
+            services.GetRequiredService<EventStore>(),
+            services.GetRequiredService<IAuditLog>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
+        builder.Services.AddHostedService(services => services.GetRequiredService<HomeAway.ModeClock>());
+
         // Task 14: an object and a review item for each Profile M event that names an object class. Started with the logs' services.
         builder.Services.AddSingleton(services => new ObjectStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new ProfileMObjects(
@@ -1654,6 +1667,7 @@ public static class ControlApp
         SharedApi.Map(api);
         ClipApi.Map(api);
         TimeApi.Map(api);
+        ModesApi.Map(api);
         ModulesApi.Map(api);
         ModuleListsApi.Map(api, app.Services.GetRequiredService<ModuleRegistry>());
         Tier2.Tier2Api.Map(api);

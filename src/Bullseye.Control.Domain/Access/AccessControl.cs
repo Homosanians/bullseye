@@ -48,6 +48,9 @@ public enum AccessAction
     /// and the camera in view or edit scope, like live view. No role gate: the permission decides.
     /// </summary>
     MovePtz,
+
+    /// <summary>Switch the mode (Home or Away) or go back to the schedule: needs the SwitchMode permission. No camera is involved.</summary>
+    SwitchMode,
 }
 
 /// <summary>Why a decision came out as it did. Goes to the audit log with the decision.</summary>
@@ -149,6 +152,7 @@ public static class AccessControl
         AccessAction.DeleteCamera => Permissions.RemoveDevice,
         AccessAction.Talk => Permissions.Talk,
         AccessAction.MovePtz => Permissions.Ptz,
+        AccessAction.SwitchMode => Permissions.SwitchMode,
         _ => Permissions.None,
     };
 
@@ -253,6 +257,7 @@ public static class AccessControl
                     return Allow(role == Role.Admin ? AccessReason.Admin : AccessReason.RoleAllows);
 
                 case AccessAction.UseApp:
+                case AccessAction.SwitchMode:
                     return Allow(role == Role.Admin ? AccessReason.Admin : AccessReason.RoleAllows);
 
                 case AccessAction.ManageUsers:

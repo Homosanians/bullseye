@@ -46,6 +46,7 @@ export const AUDIT_ACTION_LABEL: Record<(typeof AUDIT_ACTIONS)[number], string> 
   read_grant_issued: 'Allowed reading recordings for a re-index',
   model_changed: 'Changed the model library',
   ptz_follow: 'Started or stopped a PTZ follow',
+  switched_mode: 'Switched the mode',
 };
 
 export const SEVERITY_LABEL: Record<EventSeverity, string> = {

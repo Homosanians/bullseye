@@ -38,6 +38,12 @@ public static class SystemEventKinds
     /// <summary>Several cameras lost their streams at once: the network between the box and the cameras is the likely cause.</summary>
     public const string CamerasDownTogether = "cameras_down_together";
 
+    /// <summary>
+    /// The active mode changed (Home or Away): by the schedule, by a switch, or because a switch's hold ended. Information, about no camera, and
+    /// a finished event: it starts and ends at the change. Everyone may see it, as everyone sees the mode.
+    /// </summary>
+    public const string ModeChanged = "mode_changed";
+
     /// <summary>The kinds of camera and recording health, kept as system events with <see cref="HealthData"/>.</summary>
     public static IReadOnlyList<string> Health { get; } =
         [CameraOffline, CameraStreamDown, CameraStreamFlapping, RecordingDegraded, RecordingGaps, CamerasDownTogether];

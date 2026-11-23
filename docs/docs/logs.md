@@ -13,8 +13,13 @@ described under [Logging](./troubleshooting/logging.md).
 ## Events
 
 Every event the server makes, newest first: a camera's alarms and analytics, its status reports,
-and the server's own events (a camera offline, the recorder not answering, a storage problem). You
-see the events of the cameras you may watch.
+and the server's own events (a camera offline, the recorder not answering, a storage problem, a
+change of mode). You see the events of the cameras you may watch, and the server events everyone
+sees: the recorder not answering, Bullseye having been down, and **Mode changed**.
+
+**Mode changed** says which mode is now active and why: "Away, switched by Anna, until 18:00",
+"Home, by the schedule" or "Home, the hold ended at 18:00". It is written only when the mode or its
+reason changes. See [Home and Away](./modes.md#what-is-logged).
 
 Each row has the time (in the server's time zone and formats; see [Time](./camera-time.md)), the
 camera, the event's name and its severity: information, warning or error. An event that lasts, such
@@ -52,6 +57,7 @@ What is recorded:
 | Users | Created, Changed (which fields, never the values), Deleted, Sent an invitation, Accepted an invitation |
 | Settings and cameras | Changed settings, Added a camera, Changed a camera, Removed a camera, Replaced recorder settings, Changed the mail server |
 | Access | Access refused |
+| Modes | Switched the mode (to Home or Away, or back to the schedule) |
 
 No row holds a password, a camera login, an invite or a share link's token.
 

@@ -2025,6 +2025,7 @@ export const AUDIT_ACTIONS = [
   'read_grant_issued',
   'model_changed',
   'ptz_follow',
+  'switched_mode',
 ] as const;
 /** `description` is one plain sentence naming who and what; `count` is above 1 for refusals folded within a minute. */
 export interface AuditEntryModel {

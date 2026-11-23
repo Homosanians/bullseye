@@ -19,7 +19,8 @@ e-mail. The rows are in three groups, and the groups are never merged:
 - **Server:** Camera offline, Camera back online, Recorder not answering and Storage problem,
   and the camera health notices: Camera stream down, Camera stream keeps dropping, Recording low
   quality only, Recording has gaps and Cameras down together, each with a row of its own for when
-  it is over.
+  it is over. **Mode changed** tells you when Bullseye switches between Home and Away (see
+  [Home and Away](./modes.md)).
 
 **For cameras** under the matrix says which cameras may send you notices (All, All except, or
 Only). Whatever you choose, only cameras you may watch can send you anything.
@@ -43,6 +44,7 @@ Until a user changes their matrix:
 | Each health problem's "over" row | push | off |
 | Tamper, and every camera analytics row | push | push |
 | Motion, Audio alarm, Input signal | off | off |
+| Mode changed | off | off |
 
 Motion is off because many cameras report it all day. Storage problem and Cameras down together
 are listed for admins only. Anyone who gets Camera offline and would not get a group's notice by its own

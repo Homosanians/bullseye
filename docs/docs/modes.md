@@ -1,0 +1,84 @@
+---
+title: Home and Away
+---
+
+# Home and Away
+
+Bullseye has two modes, **Home** and **Away**. One of them is active at any time. Bullseye stores
+the mode that was active when each event started, so the event keeps that mode for good. This
+page explains how the active mode is chosen, who may switch it, and what is logged.
+
+Today the mode changes nothing on its own: recording, notifications, footage and autotrack work as
+before. Later releases let a filter check the mode, and let automatic autotrack follow it.
+Retention never depends on the mode.
+
+## Which mode is active
+
+- **No schedule:** Home all week. A new server has no schedule, so nothing changes until an admin
+  sets one.
+- **The weekly schedule:** one mode for each hour of the week, Monday 00:00 first. The hours are
+  read on the server's clock, in the time zone under **Settings › System › Time** (`time.zone`).
+  Bullseye checks the schedule at the start of each hour on that clock.
+- **A switch by hand:** it holds for one of two lengths:
+  - **Until the schedule changes:** the switch ends at the next hour where the schedule moves
+    from one mode to the other, and the schedule decides again from then. It ends there even
+    when the schedule moves to the mode you switched to. With no schedule, or one that never
+    changes, it holds until someone changes it.
+  - **Until I change it:** it holds until the next switch, or until someone goes back to the
+    schedule.
+
+**The time of a switch is the server's own.** Bullseye stamps the time when it receives the
+switch; a client cannot set it.
+
+**A saved schedule applies to a switch already made.** Bullseye works out where the switch ends
+from the time it was made, using the new schedule. If the new schedule changes mode between the
+switch and now, the switch ends at once.
+
+**Daylight saving.** On the night the clocks go back, the repeated hour reads the same schedule
+hour twice, and a switch neither ends nor comes back in it. On the night the clocks go forward,
+the skipped hour's schedule hour is not read.
+
+**A new time zone.** The schedule is read on the new clock from then on. If that moves the end of
+a switch but the mode and its reason stay the same, nothing is logged.
+
+**A restart** keeps the schedule and the switch, and logs nothing.
+
+## Who may switch
+
+- **Switching** (Home or Away, or back to the schedule) needs the **Switch the mode** permission.
+  Admins have it. View only and Live only users do not, and are refused with 403.
+- **Editing the schedule** is for admins only.
+- **Reading the mode** is open to every signed-in user.
+
+## What is logged
+
+Each time the active mode or its reason changes, Bullseye writes a **Mode changed** event under
+**Logs › Events** (group Server, severity information). Everyone can see these events. The text
+says which mode, and why:
+
+| Why | Example |
+| --- | --- |
+| The schedule changed mode | Away, by the schedule. |
+| A switch until the schedule changes | Away, switched by Anna, until 18:00. |
+| A switch until someone changes it | Away, switched by Anna, until changed. |
+| A switch with no scheduled change ahead | Away, switched by Anna. |
+| A switch ended at its hour | Home, the hold ended at 18:00. |
+| Someone went back to the schedule | Home, by the schedule, after Anna went back to it. |
+
+Each switch, and each return to the schedule, also writes an audit row, **Switched the mode**.
+Saving the schedule writes **Changed settings**.
+
+**Mode changed** is also a row under **Settings › Notifications**, off for everyone until they
+turn it on. See [Notifications](./notifications.md).
+
+## The API
+
+| Method and path | Who | What |
+| --- | --- | --- |
+| `GET /api/v1/modes` | any signed-in user | The active mode and why, the modes, the schedule, the switch, and the next scheduled change |
+| `PUT /api/v1/modes/active` | Switch the mode | `{ "mode": "away", "hold": "schedule" }` or `"indefinite"`. A body that names a time is refused (400). |
+| `DELETE /api/v1/modes/active` | Switch the mode | Back to the schedule |
+| `PUT /api/v1/modes/schedule` | admins | `{ "hours": [168 mode ids] }`, or `null` for no schedule. An unknown mode is refused (422). |
+
+The reason is one of `schedule`, `manual_until` (with `until`), `manual_held` and
+`manual_no_scheduled_change`.

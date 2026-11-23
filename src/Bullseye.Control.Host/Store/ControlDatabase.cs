@@ -55,7 +55,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 31;
+    public const int SchemaVersion = 32;
 
     private const string SiteIdKey = "site_id";
     private const string SchemaVersionKey = "schema_version";
@@ -913,6 +913,28 @@ public sealed class ControlDatabase : IDisposable
             SELECT RAISE(ABORT, 'A zone or mask has 3 to 24 points.')
                 WHERE NOT json_valid(NEW.points) OR json_type(NEW.points) <> 'array' OR json_array_length(NEW.points) NOT BETWEEN 3 AND 24;
         END;
+        """,
+
+        // 32: Home and Away (spec 2026-11-23). The one row of the mode state: the weekly schedule (JSON, 168 mode ids, or null for none) and
+        // the manual switch with who made it. No row is the first run: no schedule and no switch, so Home all week. And each mode's layer of
+        // settings; version 1 writes only the box-wide one (camera_id NULL).
+        """
+        CREATE TABLE mode_state (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            schedule TEXT,
+            manual_mode TEXT,
+            manual_set_at TEXT,
+            manual_hold TEXT CHECK (manual_hold IN ('schedule', 'indefinite')),
+            manual_by_kind TEXT CHECK (manual_by_kind IN ('user', 'token')),
+            manual_by_id TEXT,
+            manual_by_name TEXT
+        );
+        CREATE TABLE mode_layers (
+            mode_id TEXT NOT NULL,
+            camera_id TEXT NULL,
+            layer TEXT NOT NULL
+        );
+        CREATE UNIQUE INDEX mode_layers_key ON mode_layers (mode_id, ifnull(camera_id, ''));
         """,
     ];
 
