@@ -506,6 +506,9 @@ function forgetFrames() {
 
 test('Space pauses and resumes the large view, and L resumes a pause', async () => {
   frameToCopy();
+  // A stream that sends nothing for three seconds is stalled, and a stalled picture has no pause:
+  // on a busy machine those seconds pass while the test waits, so they run on the fake clock.
+  freezeTimeouts();
   try {
     const user = userEvent.setup({ delay: null });
     const { gatePlays } = renderRoute();
@@ -687,6 +690,9 @@ const SLOW_TEST_MS = 30_000;
  */
 async function pausedGate() {
   frameToCopy();
+  // A stream that sends nothing for three seconds is stalled, and a stalled picture has no pause:
+  // on a busy machine those seconds pass while the test waits, so they run on the fake clock.
+  freezeTimeouts();
   const user = userEvent.setup({ delay: null });
   const { gatePlays } = renderRoute({ two: true });
   await gatePlays();

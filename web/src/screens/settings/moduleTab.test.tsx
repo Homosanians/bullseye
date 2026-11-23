@@ -74,12 +74,17 @@ async function platesOnSome(api: ApiClient) {
 const tab = (name: string) => screen.findByRole('tabpanel', { name });
 
 /** The switch, once every camera's layer is read (it waits for them). */
+/**
+ * The module switch once it can be used. Read afresh each time: the tab's content is drawn again
+ * as the cameras come (each one nests a settings layer around it), so a switch held from an
+ * earlier read can be one that left the page.
+ */
 async function platesSwitch(panel: HTMLElement) {
-  const toggle = await within(panel).findByRole('switch', { name: 'Licence plates' });
-  await waitFor(() => {
+  return waitFor(() => {
+    const toggle = within(panel).getByRole('switch', { name: 'Licence plates' });
     expect(toggle).toBeEnabled();
+    return toggle;
   });
-  return toggle;
 }
 
 async function save(user: ReturnType<typeof userEvent.setup>) {
