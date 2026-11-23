@@ -48,7 +48,10 @@ public static class ReidGates
     /// <summary>The first gate the crop fails, or <see cref="ReidGate.Passed"/>.</summary>
     /// <param name="box">The person's box in the frame's pixels.</param>
     /// <param name="confidence">The detector's confidence for it.</param>
-    /// <param name="others">The frame's other person boxes, without this one.</param>
+    /// <param name="others">
+    /// The frame's person boxes. A box equal to <paramref name="box"/> is taken as the box itself and skipped, so the whole list may be
+    /// passed; two people in exactly the same box are not told apart.
+    /// </param>
     public static ReidGate Check(PixelRect box, double confidence, IReadOnlyList<PixelRect> others, int frameWidth, int frameHeight)
     {
         ArgumentNullException.ThrowIfNull(others);
@@ -75,7 +78,8 @@ public static class ReidGates
 
         foreach (PixelRect other in others)
         {
-            if (IoU(box, other) > MaxOverlap)
+            // The frame's person boxes may include this one: the box itself is not another person.
+            if (other != box && IoU(box, other) > MaxOverlap)
             {
                 return ReidGate.Overlapped;
             }

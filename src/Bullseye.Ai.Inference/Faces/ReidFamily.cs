@@ -22,11 +22,16 @@ public static class ReidFamily
     {
         ArgumentNullException.ThrowIfNull(entry);
         ArgumentNullException.ThrowIfNull(options);
-        if (entry.InputWidth != BodyReid.InputWidth || entry.InputHeight != BodyReid.InputHeight || entry.ChannelOrder != ModelEntry.Rgb
-            || entry.Mean is not { Length: 3 } || entry.Std is not { Length: 3 })
+        if (entry.InputWidth != BodyReid.InputWidth || entry.InputHeight != BodyReid.InputHeight || entry.ChannelOrder != ModelEntry.Rgb)
         {
             throw new DetectorLoadException(
-                $"The body re-ID model {entry.Name} needs a {BodyReid.InputHeight} x {BodyReid.InputWidth} (height x width) RGB input, its mean and std.");
+                $"The body re-ID model {entry.Name} needs a {BodyReid.InputHeight} x {BodyReid.InputWidth} (height x width) RGB input.");
+        }
+
+        if (!Near(entry.Scale, BodyReid.Scale) || entry.Mean is not { Length: 3 } mean || entry.Std is not { Length: 3 } std
+            || !Near(mean, BodyReid.Mean) || !Near(std, BodyReid.Std))
+        {
+            throw new DetectorLoadException($"The body re-ID model {entry.Name} needs torchreid's normalisation: scale 1/255, ImageNet's mean and std.");
         }
 
         return PlateSessions.Open<OnnxBodyEmbedder>(
@@ -44,6 +49,26 @@ public static class ReidFamily
         ArgumentNullException.ThrowIfNull(entry);
         Letterbox.For(width, height, BodyReid.InputWidth, BodyReid.InputHeight, ModelEntry.StretchResize)
             .Fill(bgr, input, ModelEntry.Rgb, entry.Scale, entry.Mean, entry.Std);
+    }
+
+    private static bool Near(float a, float b) => Math.Abs(a - b) <= 1e-4f;
+
+    private static bool Near(ReadOnlySpan<float> a, ReadOnlySpan<float> b)
+    {
+        if (a.Length != b.Length)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < b.Length; i++)
+        {
+            if (!Near(a[i], b[i]))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>One body re-ID model on one device. One call at a time.</summary>
@@ -88,7 +113,14 @@ public static class ReidFamily
                 throw new InvalidOperationException($"The body re-ID model {_entry.Name}'s output is not float.");
             }
 
-            return output.GetTensorDataAsSpan<float>().ToArray();
+            ReadOnlySpan<float> vector = output.GetTensorDataAsSpan<float>();
+            if (vector.Length != BodyReid.Dim)
+            {
+                // At load, the warm-up's call: the load fails with this reason.
+                throw new InvalidOperationException($"The body re-ID model {_entry.Name} gives {vector.Length} values, not {BodyReid.Dim}.");
+            }
+
+            return vector.ToArray();
         }
 
         public void Dispose()

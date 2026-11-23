@@ -41,6 +41,15 @@ public sealed class ReidGatesTests
         Assert.Equal(0.3, ReidGates.IoU(box, new PixelRect(120, 150, 60, 100)), 9);
     }
 
+    [Fact]
+    public void The_box_itself_among_the_frame_s_person_boxes_is_not_an_overlap()
+    {
+        var other = new PixelRect(120, 150, 100, 250);
+
+        Assert.Equal(ReidGate.Passed, ReidGates.Check(Good, 0.9, [Good, new PixelRect(1000, 100, 100, 250)], Width, Height));
+        Assert.Equal(ReidGate.Overlapped, ReidGates.Check(Good, 0.9, [Good, other], Width, Height));
+    }
+
     [Theory]
     [InlineData(0, 100)]
     [InlineData(100, 0)]

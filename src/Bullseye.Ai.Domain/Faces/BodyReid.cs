@@ -21,6 +21,18 @@ public static class BodyReid
     /// <summary>The model's input height, in pixels.</summary>
     public const int InputHeight = 256;
 
+    /// <summary>The length of OSNet's body vector.</summary>
+    public const int Dim = 512;
+
+    /// <summary>The scale of each 0..255 value before the mean and std: torchreid's <c>ToTensor</c>.</summary>
+    public const float Scale = 1 / 255f;
+
+    /// <summary>torchreid's normalisation: ImageNet's mean per RGB channel.</summary>
+    public static ReadOnlySpan<float> Mean => [0.485f, 0.456f, 0.406f];
+
+    /// <summary>ImageNet's std per RGB channel.</summary>
+    public static ReadOnlySpan<float> Std => [0.229f, 0.224f, 0.225f];
+
     /// <summary>
     /// T of OSNet x0.25: a crop links to a track only when its score is at or above it. Not calibrated for this model: 0.67 is the 1h
     /// spike's threshold for OpenVINO's OSNet-class person-reidentification-retail-0288 with a medoid anchor (same person p50 0.88,

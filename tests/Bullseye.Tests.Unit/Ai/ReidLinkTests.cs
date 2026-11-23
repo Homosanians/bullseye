@@ -12,13 +12,14 @@ public sealed class ReidLinkTests
     private static readonly float[] PersonA = Vec((0, 1));
     private static readonly float[] PersonB = Vec((0, 0.3), (1, Math.Sqrt(0.91)));
 
-    private static int _axis = 2;
+    // xUnit makes a new instance for each test, so each test hands out its own axes from 30 up, whatever ran before it.
+    // Axes 0 and 1 are the people's, 20 to 22 the margin test's.
+    private int _nextAxis = 30;
 
-    /// <summary>A crop of a person: cosine <paramref name="c"/> to the person's direction, the rest on an axis no other crop uses.</summary>
-    private static float[] Crop(float[] person, double c = 0.88)
+    /// <summary>A crop of a person: cosine <paramref name="c"/> to the person's direction, the rest on an axis no other crop of the test uses.</summary>
+    private float[] Crop(float[] person, double c = 0.88)
     {
-        // Axes 0 and 1 are the people's, 20 to 22 the margin test's: each crop takes the next unused one.
-        int own = 30 + (Interlocked.Increment(ref _axis) % (Dim - 30));
+        int own = _nextAxis++;
         var vector = new float[Dim];
         for (int i = 0; i < Dim; i++)
         {
@@ -29,7 +30,7 @@ public sealed class ReidLinkTests
         return vector;
     }
 
-    private static ReidGallery GalleryOf(float[] person, int crops = 5)
+    private ReidGallery GalleryOf(float[] person, int crops = 5)
     {
         var gallery = new ReidGallery();
         for (int i = 0; i < crops; i++)
@@ -134,5 +135,24 @@ public sealed class ReidLinkTests
         Assert.Null(alike.Track);
         Assert.True(alike.Score >= T);
         Assert.True(alike.Margin < 0.1);
+    }
+
+    [Fact]
+    public void A_score_of_exactly_T_links_and_a_margin_of_exactly_0_1_links()
+    {
+        // As doubles: 0.8 - 0.7 is the nearest double at or above 0.1, 0.79 - 0.7 is below it.
+        Assert.Equal("a", ReidLink.Decide([("a", T)], T).Track);
+        Assert.Null(ReidLink.Decide([("a", Math.BitDecrement(T))], T).Track);
+        Assert.Equal("a", ReidLink.Decide([("a", 0.8), ("b", 0.7)], T).Track);
+        Assert.Null(ReidLink.Decide([("a", 0.79), ("b", 0.7)], T).Track);
+    }
+
+    [Fact]
+    public void A_crop_vector_with_nan_is_refused()
+    {
+        float[] crop = Crop(PersonA);
+        crop[3] = float.NaN;
+
+        Assert.Throws<ArgumentException>(() => ReidLink.Decide(crop, [new ReidTrack("a", GalleryOf(PersonA))], T));
     }
 }

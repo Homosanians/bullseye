@@ -47,6 +47,20 @@ public sealed class ReidFamilyTests
         Assert.Contains("256 x 128", error.Message, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(1f, 0.485f, 0.229f)]
+    [InlineData(1 / 255f, 0.5f, 0.229f)]
+    [InlineData(1 / 255f, 0.485f, 0.5f)]
+    public void An_entry_without_torchreid_s_normalisation_is_refused_before_loading(float scale, float firstMean, float firstStd)
+    {
+        ModelEntry entry = Osnet with { Scale = scale, Mean = [firstMean, 0.456f, 0.406f], Std = [firstStd, 0.224f, 0.225f] };
+
+        DetectorLoadException error = Assert.Throws<DetectorLoadException>(() =>
+            ReidFamily.Create(entry, "missing.onnx", new DetectorOptions { DeviceOrder = [InferenceRuntimes.Cpu] }, default));
+
+        Assert.Contains("ImageNet", error.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void The_faces_module_needs_a_catalogued_reid_model_and_is_not_available_without_one()
     {

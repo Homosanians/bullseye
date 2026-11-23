@@ -30,6 +30,32 @@ public sealed class ReidGalleryTests
     }
 
     [Fact]
+    public void A_cosine_of_exactly_0_92_is_not_admitted_and_one_just_below_is()
+    {
+        var gallery = new ReidGallery();
+        gallery.Admit(Vec((0, 1)));
+
+        // (23, 4, 4, 8) / 25 has a cosine of 23/25 = 0.92 to axis 0 (in float, 0.92000002).
+        float[] exactly = Vec((0, 23), (1, 4), (2, 4), (3, 8));
+        Assert.Equal(0.92, Cosine(exactly, Vec((0, 1))), 6);
+        Assert.False(gallery.Admit(exactly));
+        Assert.True(gallery.Admit(At(0, 0.9199, 4)));
+    }
+
+    [Fact]
+    public void A_vector_with_nan_is_refused()
+    {
+        var gallery = new ReidGallery();
+        gallery.Admit(Vec((0, 1)));
+        float[] nan = Vec((1, 1));
+        nan[2] = float.NaN;
+
+        Assert.Throws<ArgumentException>(() => gallery.Admit(nan));
+        Assert.Throws<ArgumentException>(() => gallery.Score(nan));
+        Assert.Equal(1, gallery.Count);
+    }
+
+    [Fact]
     public void The_first_two_admitted_vectors_are_the_anchors()
     {
         var gallery = new ReidGallery();

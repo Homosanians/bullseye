@@ -24,20 +24,31 @@ public static class ReidLink
     public static ReidLinkResult Decide(ReadOnlySpan<float> vector, IReadOnlyList<ReidTrack> live, double threshold)
     {
         ArgumentNullException.ThrowIfNull(live);
-        string? bestTrack = null;
-        double? best = null, second = null;
+        var scores = new List<(string Track, double Score)>(live.Count);
         foreach (ReidTrack track in live)
         {
-            if (track.Gallery.Score(vector) is not { } score)
+            if (track.Gallery.Score(vector) is { } score)
             {
-                continue;
+                scores.Add((track.Id, score));
             }
+        }
 
+        return Decide(scores, threshold);
+    }
+
+    /// <summary>The rule on the scores of the live tracks that had a gallery to score against.</summary>
+    public static ReidLinkResult Decide(IReadOnlyList<(string Track, double Score)> scores, double threshold)
+    {
+        ArgumentNullException.ThrowIfNull(scores);
+        string? bestTrack = null;
+        double? best = null, second = null;
+        foreach ((string track, double score) in scores)
+        {
             if (best is null || score > best)
             {
                 second = best;
                 best = score;
-                bestTrack = track.Id;
+                bestTrack = track;
             }
             else if (second is null || score > second)
             {
@@ -45,6 +56,7 @@ public static class ReidLink
             }
         }
 
+        // NaN scores never link: every comparison with NaN is false.
         double? margin = best - second;
         bool linked = best >= threshold && (margin is null || margin >= BodyReid.LinkMargin);
         return new ReidLinkResult(linked ? bestTrack : null, best, margin);

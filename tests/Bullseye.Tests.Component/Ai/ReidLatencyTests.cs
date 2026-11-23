@@ -45,6 +45,7 @@ public sealed class ReidLatencyTests(ITestOutputHelper output)
         clock.Stop();
         double perCrop = clock.Elapsed.TotalMilliseconds / runs;
         output.WriteLine($"{entry.Name} on {embedder.Device}: {perCrop:0.00} ms per crop (resize included), {first.Length} values, one thread");
+        Assert.Equal(BodyReid.Dim, first.Length);
         Assert.Equal(1, BodyReid.Cosine(BodyReid.Normalise(first), BodyReid.Normalise(last)), 4);
     }
 }
