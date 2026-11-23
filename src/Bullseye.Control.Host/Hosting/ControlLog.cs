@@ -656,11 +656,13 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} events: a PullPoint subscription is open")]
     public static partial void CameraEventsSubscribed(ILogger logger, string camera);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Camera {Camera} events failed ({Failure}); a new subscription is tried in {RetrySeconds} s")]
-    public static partial void CameraEventsFailed(ILogger logger, string camera, string failure, int retrySeconds);
+    // Why the events failed: the step, the kind and the reason are Bullseye's own words; the fault code is the camera's, cut down to harmless
+    // characters (StreamAddressShape.Code), or "none". Never the fault's text, an address or a login.
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Camera {Camera} events failed while {Step} ({Failure}, camera fault code {FaultCode}): {Reason} A new subscription is tried in {RetrySeconds} s")]
+    public static partial void CameraEventsFailed(ILogger logger, string camera, string step, string failure, string faultCode, string reason, int retrySeconds);
 
-    [LoggerMessage(Level = LogLevel.Debug, Message = "Camera {Camera} events are still failing ({Failure}); a new subscription is tried in {RetrySeconds} s")]
-    public static partial void CameraEventsStillFailing(ILogger logger, string camera, string failure, int retrySeconds);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} events failed again while {Step} ({Failure}, camera fault code {FaultCode}): {Reason} A new subscription is tried in {RetrySeconds} s")]
+    public static partial void CameraEventsStillFailing(ILogger logger, string camera, string step, string failure, string faultCode, string reason, int retrySeconds);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Camera {Camera} named more than {Limit} event keys at once; {Count} pulses were not folded and were dropped")]
     public static partial void CameraEventsPulsesRefused(ILogger logger, string camera, int count, int limit);
@@ -671,8 +673,8 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "Camera {Camera} events: pull {Pull} of the subscription, {SinceSubscribedSeconds} s after it opened and {SinceRenewedSeconds} s after its last renewal, asked {AskedSeconds} s and had no answer in {WaitedSeconds} s (limit {LimitSeconds} s)")]
     public static partial void CameraEventsPullTimedOut(ILogger logger, string camera, int pull, int sinceSubscribedSeconds, int sinceRenewedSeconds, int askedSeconds, int waitedSeconds, int limitSeconds);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Camera {Camera} events: the renewal {SinceSubscribedSeconds} s after the subscription opened and {SinceRenewedSeconds} s after the last one, asking {TerminationSeconds} s, had no answer in {WaitedSeconds} s")]
-    public static partial void CameraEventsRenewTimedOut(ILogger logger, string camera, int sinceSubscribedSeconds, int sinceRenewedSeconds, int terminationSeconds, int waitedSeconds);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} events: the renewal {SinceSubscribedSeconds} s after the subscription opened and {SinceRenewedSeconds} s after the last answered one had no answer in {WaitedSeconds} s; the subscription has {LeftSeconds} s left, and the renewal is tried again in {RetrySeconds} s")]
+    public static partial void CameraEventsRenewMissed(ILogger logger, string camera, int sinceSubscribedSeconds, int sinceRenewedSeconds, int waitedSeconds, int leftSeconds, int retrySeconds);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Camera {Camera} events: the synchronization after subscribing had no answer in {WaitedSeconds} s; pulling anyway")]
     public static partial void CameraEventsSynchronizeTimedOut(ILogger logger, string camera, int waitedSeconds);

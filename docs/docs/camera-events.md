@@ -118,6 +118,23 @@ reason under it:
 A camera whose events worked and then fail for 5 minutes raises the `camera-events-failing` alert
 in the health indicator. Meanwhile the card says **Reconnecting…**, and the server keeps trying.
 
+The server renews each camera's subscription every 30 seconds (a Basic Notification one every
+minute), and the camera says how long the subscription lives (at most the 2 minutes the server asks
+for). When a reply does not say, the server keeps the life the camera last gave. A renewal the
+camera does not answer is no failure: the server keeps the subscription, keeps pulling events while
+the camera answers the pulls, and tries the renewal again at the next turn. The last try comes early
+enough to land before the subscription ends, even when the camera holds a pull as long as it may. It
+makes a new subscription only when the subscription's life runs out without an answered renewal,
+when the camera refuses a renewal (it no longer knows the subscription, say), or when a pull goes
+unanswered. So a camera that misses a renewal now and then keeps its events, and its card does not
+say **Reconnecting…**.
+
+Because a missed renewal is waited out, a camera that stops answering altogether is marked failing
+up to about 30 seconds later than if the first missed renewal counted: within about 45 seconds (one
+renewal of 15 seconds, then a pull's limit of 30 seconds). The alert follows 5 minutes after that.
+The log says why the events failed and why each later try failed again, with the step (connecting,
+subscribing, renewing or pulling) and the camera's fault code when it gave one.
+
 ### "This camera sends no events"
 
 The camera offers no events service, or none Bullseye can take. A camera added by its stream

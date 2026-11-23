@@ -21,7 +21,11 @@ public interface IEventPullPoint
     /// <summary>Waits up to <paramref name="timeout"/> for notifications, at most <paramref name="limit"/>.</summary>
     Task<PullMessagesResult> PullAsync(TimeSpan timeout, int limit, CancellationToken cancellation);
 
-    Task RenewAsync(TimeSpan termination, CancellationToken cancellation);
+    /// <summary>How long the camera said the subscription lives when it was made; null when it did not say.</summary>
+    TimeSpan? Life => null;
+
+    /// <summary>Asks the camera to keep the subscription <paramref name="termination"/> more; returns how long it says it now lives, or null when it does not say.</summary>
+    Task<TimeSpan?> RenewAsync(TimeSpan termination, CancellationToken cancellation);
 
     /// <summary>Asks for the state of every property again (Initialized messages).</summary>
     Task SynchronizeAsync(CancellationToken cancellation);
@@ -41,6 +45,12 @@ public interface ICameraEventSession : IDisposable
     /// </summary>
     IReadOnlyList<string>? Profiles => null;
 
+    /// <summary>
+    /// The fault code of the camera's last refusal of a subscription, as the camera wrote it (untrusted: cut down before any log); null when
+    /// it gave none. Says why a new subscription failed.
+    /// </summary>
+    string? RefusalCode => null;
+
     /// <summary>Opens a PullPoint subscription lasting <paramref name="termination"/> unless renewed. Null when the camera refuses PullPoint.</summary>
     Task<IEventPullPoint?> SubscribeAsync(TimeSpan termination, CancellationToken cancellation);
 
@@ -55,7 +65,11 @@ public interface ICameraEventSession : IDisposable
 /// <summary>One Basic Notification subscription, as the camera holds it: what the loop asks of it. Its notifications come by the route.</summary>
 public interface IBasicSubscription
 {
-    Task RenewAsync(TimeSpan termination, CancellationToken cancellation);
+    /// <summary>How long the camera said the subscription lives when it was made; null when it did not say.</summary>
+    TimeSpan? Life => null;
+
+    /// <summary>Asks the camera to keep the subscription <paramref name="termination"/> more; returns how long it says it now lives, or null when it does not say.</summary>
+    Task<TimeSpan?> RenewAsync(TimeSpan termination, CancellationToken cancellation);
 
     /// <summary>Asks for the state of every property again (Initialized messages), posted like any notification.</summary>
     Task SynchronizeAsync(CancellationToken cancellation);
@@ -167,6 +181,8 @@ public sealed class OnvifCameraEvents(OnvifConnector connect, TimeProvider time,
 
         public IReadOnlyList<string>? Profiles { get; } = profiles;
 
+        public string? RefusalCode { get; private set; }
+
         public async Task<IEventPullPoint?> SubscribeAsync(TimeSpan termination, CancellationToken cancellation)
         {
             try
@@ -175,6 +191,7 @@ public sealed class OnvifCameraEvents(OnvifConnector connect, TimeProvider time,
             }
             catch (OnvifException error) when (error.Failure is OnvifFailure.Fault or OnvifFailure.HttpStatus && !error.IsLoginRefused)
             {
+                RefusalCode = error.FaultCode;
                 return null;
             }
         }
@@ -187,6 +204,7 @@ public sealed class OnvifCameraEvents(OnvifConnector connect, TimeProvider time,
             }
             catch (OnvifException error) when (error.Failure is OnvifFailure.Fault or OnvifFailure.HttpStatus && !error.IsLoginRefused)
             {
+                RefusalCode = error.FaultCode;
                 return null;
             }
         }
@@ -196,7 +214,9 @@ public sealed class OnvifCameraEvents(OnvifConnector connect, TimeProvider time,
 
     private sealed class BasicSubscription(OnvifClient client, EventSubscription subscription) : IBasicSubscription
     {
-        public Task RenewAsync(TimeSpan termination, CancellationToken cancellation) => client.RenewAsync(subscription, termination, cancellation);
+        public TimeSpan? Life => subscription.Life;
+
+        public Task<TimeSpan?> RenewAsync(TimeSpan termination, CancellationToken cancellation) => client.RenewAsync(subscription, termination, cancellation);
 
         public Task SynchronizeAsync(CancellationToken cancellation) => client.SynchronizeEventsAsync(subscription, cancellation);
 
@@ -208,7 +228,9 @@ public sealed class OnvifCameraEvents(OnvifConnector connect, TimeProvider time,
         public Task<PullMessagesResult> PullAsync(TimeSpan timeout, int limit, CancellationToken cancellation) =>
             client.PullMessagesAsync(subscription, timeout, limit, cancellation);
 
-        public Task RenewAsync(TimeSpan termination, CancellationToken cancellation) => client.RenewAsync(subscription, termination, cancellation);
+        public TimeSpan? Life => subscription.Life;
+
+        public Task<TimeSpan?> RenewAsync(TimeSpan termination, CancellationToken cancellation) => client.RenewAsync(subscription, termination, cancellation);
 
         public Task SynchronizeAsync(CancellationToken cancellation) => client.SynchronizeEventsAsync(subscription, cancellation);
 

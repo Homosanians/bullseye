@@ -191,6 +191,42 @@ public class EventMessagesTests
     }
 
     [Fact]
+    public void The_life_a_camera_gives_a_subscription_is_its_termination_less_its_own_current_time()
+    {
+        // The camera's clock is an hour off the server's: only the difference of its two times counts.
+        const string Created = """
+            <s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"><s:Body><tev:CreatePullPointSubscriptionResponse xmlns:tev="http://www.onvif.org/ver10/events/wsdl" xmlns:wsnt="http://docs.oasis-open.org/wsn/b-2" xmlns:wsa="http://www.w3.org/2005/08/addressing">
+            <tev:SubscriptionReference><wsa:Address>http://192.0.2.10/onvif/events/pull/abc</wsa:Address></tev:SubscriptionReference>
+            <wsnt:CurrentTime>2026-11-23T04:00:00Z</wsnt:CurrentTime><wsnt:TerminationTime>2026-11-23T04:01:30Z</wsnt:TerminationTime></tev:CreatePullPointSubscriptionResponse></s:Body></s:Envelope>
+            """;
+        const string Renewed = """
+            <s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"><s:Body><wsnt:RenewResponse xmlns:wsnt="http://docs.oasis-open.org/wsn/b-2">
+            <wsnt:TerminationTime>2026-11-23T04:02:00Z</wsnt:TerminationTime><wsnt:CurrentTime>2026-11-23T04:00:00Z</wsnt:CurrentTime></wsnt:RenewResponse></s:Body></s:Envelope>
+            """;
+
+        Assert.Equal(TimeSpan.FromSeconds(90), EventMessages.ParseLife(Created));
+        Assert.Equal(TimeSpan.FromSeconds(120), EventMessages.ParseLife(Renewed));
+    }
+
+    [Fact]
+    public void A_reply_without_both_times_gives_no_life_and_one_already_over_a_life_of_zero()
+    {
+        const string NoCurrent = """
+            <s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"><s:Body><wsnt:RenewResponse xmlns:wsnt="http://docs.oasis-open.org/wsn/b-2">
+            <wsnt:TerminationTime>2026-11-23T04:02:00Z</wsnt:TerminationTime></wsnt:RenewResponse></s:Body></s:Envelope>
+            """;
+        const string Over = """
+            <s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"><s:Body><wsnt:RenewResponse xmlns:wsnt="http://docs.oasis-open.org/wsn/b-2">
+            <wsnt:TerminationTime>2026-11-23T04:00:00Z</wsnt:TerminationTime><wsnt:CurrentTime>2026-11-23T04:00:00Z</wsnt:CurrentTime></wsnt:RenewResponse></s:Body></s:Envelope>
+            """;
+
+        Assert.Null(EventMessages.ParseLife(NoCurrent));
+        Assert.Equal(TimeSpan.Zero, EventMessages.ParseLife(Over));
+        Assert.Null(EventMessages.ParseLife("not xml"));
+        Assert.Null(EventMessages.ParseLife("<RenewResponse><TerminationTime>soon</TerminationTime><CurrentTime>now</CurrentTime></RenewResponse>"));
+    }
+
+    [Fact]
     public void The_events_address_is_read_from_the_capabilities()
     {
         const string Reply = """

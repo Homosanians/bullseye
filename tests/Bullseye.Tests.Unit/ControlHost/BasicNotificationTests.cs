@@ -624,7 +624,7 @@ public sealed class BasicNotificationTests
                 return Task.FromResult(new PullMessagesResult([], 0));
             }
 
-            public Task RenewAsync(TimeSpan termination, CancellationToken cancellation) => Task.CompletedTask;
+            public Task<TimeSpan?> RenewAsync(TimeSpan termination, CancellationToken cancellation) => Task.FromResult<TimeSpan?>(null);
 
             public Task SynchronizeAsync(CancellationToken cancellation) => Task.CompletedTask;
 
@@ -633,7 +633,7 @@ public sealed class BasicNotificationTests
 
         private sealed class Subscription(FakeCamera camera) : IBasicSubscription
         {
-            public Task RenewAsync(TimeSpan termination, CancellationToken cancellation)
+            public Task<TimeSpan?> RenewAsync(TimeSpan termination, CancellationToken cancellation)
             {
                 camera.Renews++;
                 camera.RenewedFor = termination;
@@ -642,7 +642,7 @@ public sealed class BasicNotificationTests
                     throw new OnvifException("The subscription is gone.") { Failure = OnvifFailure.Fault };
                 }
 
-                return Task.CompletedTask;
+                return Task.FromResult<TimeSpan?>(null);
             }
 
             public Task SynchronizeAsync(CancellationToken cancellation)

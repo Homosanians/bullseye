@@ -48,6 +48,9 @@ public sealed class EventSubscription(Uri address)
 {
     public Uri Address { get; } = address ?? throw new ArgumentNullException(nameof(address));
 
+    /// <summary>How long the camera said the subscription lives from its answer (<see cref="EventMessages.ParseLife"/>); null when it did not say.</summary>
+    public TimeSpan? Life { get; init; }
+
     public override string ToString() => nameof(EventSubscription);
 }
 
@@ -173,6 +176,29 @@ public static class EventMessages
         var topics = new List<AdvertisedTopic>();
         Walk(set, [], topics);
         return topics;
+    }
+
+    /// <summary>
+    /// How long the camera says a subscription lives, from its answer to <c>CreatePullPointSubscription</c>, <c>Subscribe</c> or <c>Renew</c>:
+    /// its <c>TerminationTime</c> less its <c>CurrentTime</c>, both by the camera's own clock, so a camera whose clock is off is still read
+    /// right. Zero when the termination is not after the current time (the subscription ends now). Null when either is missing or
+    /// unreadable: the answer does not say.
+    /// </summary>
+    public static TimeSpan? ParseLife(string xml)
+    {
+        XDocument? document = OnvifMessages.TryParse(xml);
+        if (document is null)
+        {
+            return null;
+        }
+
+        DateTimeOffset? Read(string name) => ParseUtcTime(document.Descendants().FirstOrDefault(element => element.Name.LocalName == name)?.Value);
+        if (Read("TerminationTime") is not { } ends || Read("CurrentTime") is not { } now)
+        {
+            return null;
+        }
+
+        return ends > now ? ends - now : TimeSpan.Zero;
     }
 
     /// <summary>A UTC stamp with or without a trailing <c>Z</c> or offset; one with no zone is taken as UTC. Null when it cannot be read.</summary>

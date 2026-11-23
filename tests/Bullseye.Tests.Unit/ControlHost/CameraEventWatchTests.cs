@@ -1176,20 +1176,230 @@ public sealed class CameraEventWatchTests
     }
 
     [Fact]
-    public async Task A_renewal_that_fails_ends_the_subscription_and_a_new_one_is_made()
+    public async Task A_renewal_the_camera_refuses_as_an_unknown_subscription_ends_it_at_once_and_a_new_one_is_made()
     {
         using var rig = new Rig();
         FakeCamera camera = rig.AddCamera("gate", "Gate");
         rig.Watch.Pass();
         await Rig.UntilAsync(() => camera.Subscribes == 1);
+        DateTimeOffset start = rig.Now;
         camera.RenewFailsOnce = true;
+        camera.RenewFaultCode = "wsrf-rw:ResourceUnknownFault";
 
         await rig.AdvanceUntilAsync(() => camera.Subscribes == 2, TimeSpan.FromSeconds(80), step: TimeSpan.FromMilliseconds(500));
 
+        // Made again right after the refused renewal at 30 s, not when the subscription would have run out.
+        Assert.True(rig.Now - start < TimeSpan.FromSeconds(40), "a new subscription right after the fault");
         Assert.Equal(1, camera.Renews);
         Assert.Equal(1, camera.Unsubscribes);
+        Assert.Contains(rig.Logs.Logs.Lines, line => line.Level == Microsoft.Extensions.Logging.LogLevel.Warning && line.Message.Contains("wsrf-rw:ResourceUnknownFault", StringComparison.Ordinal));
         camera.Send(Motion(true, rig.Now));
         await Rig.UntilAsync(() => rig.Logs.Open.Open().Count == 1);
+    }
+
+    [Fact]
+    public async Task One_renewal_the_camera_does_not_answer_keeps_the_subscription_and_the_next_tick_renews_it()
+    {
+        using var rig = new Rig();
+        FakeCamera camera = rig.AddCamera("gate", "Gate");
+        camera.ExpiresSubscriptions = true;
+        rig.Watch.Pass();
+        await Rig.UntilAsync(() => camera.Subscribes == 1);
+        camera.SilentRenewals = 1;
+
+        // The renewal at 30 s has no answer by 45 s, with about 75 s of the subscription left; the one at 60 s is answered.
+        await rig.AdvanceUntilAsync(() => camera.Renews >= 2 && camera.SilentRenewals == 0 && camera.RenewsAnswered >= 1, TimeSpan.FromSeconds(80), step: TimeSpan.FromMilliseconds(500));
+        await rig.AdvanceAsync(TimeSpan.FromSeconds(60), step: TimeSpan.FromMilliseconds(500));
+
+        Assert.Equal(1, camera.Subscribes);
+        Assert.Equal(0, camera.Unsubscribes);
+        Assert.Equal(0, camera.Expired);
+        Assert.Equal("receiving", rig.Paths.Find("gate")?.State);
+        Assert.Empty(rig.Paths.Failing());
+        Assert.Contains(rig.Logs.Logs.Lines, line => line.Message.Contains("had no answer in 15 s", StringComparison.Ordinal) && line.Message.Contains("tried again", StringComparison.Ordinal));
+        Assert.DoesNotContain(rig.Logs.Logs.Lines, line => line.Message.Contains("events failed", StringComparison.Ordinal));
+        camera.Send(Motion(true, rig.Now));
+        await rig.AdvanceUntilAsync(() => rig.Logs.Open.Open().Count == 1, TimeSpan.FromSeconds(30), step: TimeSpan.FromMilliseconds(500));
+    }
+
+    [Fact]
+    public async Task Renewals_that_go_unanswered_until_the_subscription_ends_lead_to_a_new_subscription_then_and_not_before()
+    {
+        using var rig = new Rig();
+        FakeCamera camera = rig.AddCamera("gate", "Gate");
+        camera.ExpiresSubscriptions = true;
+        rig.Watch.Pass();
+        await Rig.UntilAsync(() => camera.Subscribes == 1);
+        DateTimeOffset start = rig.Now;
+        camera.SilentRenewals = int.MaxValue;
+
+        await rig.AdvanceUntilAsync(() => camera.Subscribes == 2, TimeSpan.FromSeconds(150), step: TimeSpan.FromMilliseconds(500));
+
+        // The subscription the camera gave 120 s is kept to its end, and the loop's own clock, not a fault of the camera, ends it.
+        Assert.True(rig.Now - start >= TimeSpan.FromSeconds(119), "kept until the subscription ran out");
+        Assert.True(camera.Renews >= 3, "the renewal was tried again while the subscription lived");
+        Assert.Equal(0, camera.Expired);
+        Assert.Contains(rig.Logs.Logs.Lines, line => line.Level == Microsoft.Extensions.Logging.LogLevel.Warning && line.Message.Contains("events failed while renewing", StringComparison.Ordinal) && line.Message.Contains("ran out", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task The_time_a_subscription_is_kept_without_an_answered_renewal_is_the_life_the_camera_gave_it()
+    {
+        using var rig = new Rig();
+        FakeCamera camera = rig.AddCamera("gate", "Gate");
+        camera.ExpiresSubscriptions = true;
+        camera.GrantedLife = TimeSpan.FromSeconds(60);
+        rig.Watch.Pass();
+        await Rig.UntilAsync(() => camera.Subscribes == 1);
+        DateTimeOffset start = rig.Now;
+        camera.SilentRenewals = int.MaxValue;
+
+        await rig.AdvanceUntilAsync(() => camera.Subscribes == 2, TimeSpan.FromSeconds(150), step: TimeSpan.FromMilliseconds(500));
+
+        // Asked for 120 s and given 60 s: the subscription is given up at 60 s, not 120 s.
+        TimeSpan kept = rig.Now - start;
+        Assert.True(kept >= TimeSpan.FromSeconds(59) && kept < TimeSpan.FromSeconds(75), $"kept {kept.TotalSeconds} s");
+        Assert.Equal(0, camera.Expired);
+    }
+
+    [Fact]
+    public async Task The_last_renewal_try_leaves_room_for_a_pull_held_to_its_limit_and_a_slow_answer()
+    {
+        using var rig = new Rig();
+        FakeCamera camera = rig.AddCamera("gate", "Gate");
+
+        // Every pull held a second short of the answer limit (30 s), every answered renewal a second short of the call limit (15 s).
+        camera.ExpiresSubscriptions = true;
+        camera.HoldAtLeast = TimeSpan.FromSeconds(29);
+        camera.RenewTakes = TimeSpan.FromSeconds(14);
+        rig.Watch.Pass();
+        await Rig.UntilAsync(() => camera.Subscribes == 1);
+        await rig.AdvanceUntilAsync(() => camera.RenewsAnswered == 1, TimeSpan.FromSeconds(90), step: TimeSpan.FromMilliseconds(500));
+
+        // The next two renewals go unanswered. The last try must come before a held pull would carry it past the subscription's end.
+        camera.SilentRenewals = 2;
+        await rig.AdvanceAsync(TimeSpan.FromSeconds(200), step: TimeSpan.FromMilliseconds(500));
+
+        Assert.Equal(0, camera.SilentRenewals);
+        Assert.True(camera.RenewsAnswered >= 2, "the last try was made and answered");
+        Assert.Equal(0, camera.Expired);
+        Assert.Equal(1, camera.Subscribes);
+    }
+
+    [Fact]
+    public async Task A_renewal_answer_that_does_not_say_the_life_keeps_the_life_last_known()
+    {
+        using var rig = new Rig();
+        FakeCamera camera = rig.AddCamera("gate", "Gate");
+        camera.ExpiresSubscriptions = true;
+        camera.GrantedLife = TimeSpan.FromSeconds(60);
+        camera.RenewSaysNothing = true;
+        rig.Watch.Pass();
+        await Rig.UntilAsync(() => camera.Subscribes == 1);
+        await rig.AdvanceUntilAsync(() => camera.RenewsAnswered == 1, TimeSpan.FromSeconds(40), step: TimeSpan.FromMilliseconds(500));
+        DateTimeOffset renewed = camera.RenewTimes[^1];
+        camera.SilentRenewals = int.MaxValue;
+
+        await rig.AdvanceUntilAsync(() => camera.Subscribes == 2, TimeSpan.FromSeconds(150), step: TimeSpan.FromMilliseconds(500));
+
+        // Given up 60 s after the answered renewal, the life the camera gave at first, not the 120 s asked.
+        TimeSpan kept = rig.Now - renewed;
+        Assert.True(kept >= TimeSpan.FromSeconds(59) && kept < TimeSpan.FromSeconds(75), $"kept {kept.TotalSeconds} s");
+        Assert.Equal(0, camera.Expired);
+    }
+
+    [Fact]
+    public async Task A_renewal_answer_that_says_the_subscription_ends_now_has_it_renewed_at_once()
+    {
+        using var rig = new Rig();
+        FakeCamera camera = rig.AddCamera("gate", "Gate");
+        camera.RenewSaysZeroOnce = true;
+        rig.Watch.Pass();
+        await Rig.UntilAsync(() => camera.Subscribes == 1);
+
+        await rig.AdvanceUntilAsync(() => camera.Renews >= 2, TimeSpan.FromSeconds(60), step: TimeSpan.FromMilliseconds(500));
+
+        Assert.True(camera.RenewTimes[1] - camera.RenewTimes[0] <= TimeSpan.FromSeconds(3), "renewed again at once");
+        Assert.Equal(1, camera.Subscribes);
+    }
+
+    [Fact]
+    public async Task A_subscription_the_camera_gives_a_short_life_is_renewed_at_half_of_it_and_kept()
+    {
+        using var rig = new Rig();
+        FakeCamera camera = rig.AddCamera("gate", "Gate");
+        camera.ExpiresSubscriptions = true;
+        camera.GrantedLife = TimeSpan.FromSeconds(20);
+        rig.Watch.Pass();
+        await Rig.UntilAsync(() => camera.Subscribes == 1);
+
+        await rig.AdvanceAsync(TimeSpan.FromSeconds(150), step: TimeSpan.FromMilliseconds(500));
+
+        Assert.Equal(1, camera.Subscribes);
+        Assert.Equal(0, camera.Expired);
+        Assert.True(camera.RenewsAnswered >= 10, "renewed about every 10 s");
+    }
+
+    [Fact]
+    public async Task A_camera_that_goes_silent_raises_the_alert_five_minutes_after_its_events_fail_as_before()
+    {
+        using var rig = new Rig();
+        FakeCamera camera = rig.AddCamera("gate", "Gate");
+        rig.Watch.Pass();
+        await Rig.UntilAsync(() => camera.Subscribes == 1);
+        camera.Send(Motion(true, rig.Now));
+        await Rig.UntilAsync(() => rig.Paths.Find("gate")?.State == "receiving");
+        await rig.AdvanceAsync(TimeSpan.FromSeconds(5), step: TimeSpan.FromMilliseconds(500));
+
+        // Gone: a pull is held unanswered, a renewal too, and a new connection fails.
+        DateTimeOffset silent = rig.Now;
+        camera.Silent = true;
+        camera.ConnectFails = true;
+        await rig.AdvanceUntilAsync(() => rig.Paths.Find("gate")?.State == "failing", TimeSpan.FromSeconds(60), step: TimeSpan.FromMilliseconds(500));
+
+        // A pull unanswered by its limit (20 s asked + 10 s margin) tells the failure, at worst after one renewal (15 s) waited for in vain:
+        // up to about 30 s later than when a missed renewal failed at once. The alert follows five minutes after it.
+        DateTimeOffset failed = rig.Now;
+        Assert.True(failed - silent <= TimeSpan.FromSeconds(46), $"failing after {(failed - silent).TotalSeconds} s");
+        await rig.AdvanceAsync(TimeSpan.FromMinutes(4) + TimeSpan.FromSeconds(50), step: TimeSpan.FromSeconds(5));
+        Assert.Empty(rig.Paths.Failing());
+
+        await rig.AdvanceAsync(TimeSpan.FromSeconds(15), step: TimeSpan.FromSeconds(5));
+        Assert.Equal(["gate"], rig.Paths.Failing().Select(item => item.CameraId));
+    }
+
+    [Fact]
+    public async Task Why_a_new_subscription_failed_is_logged_with_the_camera_fault_code_and_no_address_or_login()
+    {
+        using var rig = new Rig();
+        FakeCamera camera = rig.AddCamera("gate", "Gate");
+        rig.Watch.Pass();
+        await Rig.UntilAsync(() => camera.Subscribes == 1);
+        camera.Send(Motion(true, rig.Now));
+        await Rig.UntilAsync(() => rig.Paths.Find("gate")?.State == "receiving");
+
+        camera.RefusesPullPoint = true;
+        camera.RefusalCode = "ter:TooManySubscriptions";
+        camera.Break();
+        await rig.AdvanceUntilAsync(
+            () => rig.Logs.Logs.Lines.Any(line => line.Level == Microsoft.Extensions.Logging.LogLevel.Information && line.Message.Contains("ter:TooManySubscriptions", StringComparison.Ordinal)),
+            TimeSpan.FromSeconds(30),
+            step: TimeSpan.FromMilliseconds(500));
+
+        string line = rig.Logs.Logs.Lines.First(line => line.Level == Microsoft.Extensions.Logging.LogLevel.Information && line.Message.Contains("ter:TooManySubscriptions", StringComparison.Ordinal)).Message;
+        Assert.Contains("The camera refused a subscription.", line, StringComparison.Ordinal);
+        Assert.Contains("failed again while subscribing", line, StringComparison.Ordinal);
+
+        // A try that cannot even connect says so, not that a subscription failed.
+        camera.ConnectFails = true;
+        await rig.AdvanceUntilAsync(
+            () => rig.Logs.Logs.Lines.Any(line => line.Level == Microsoft.Extensions.Logging.LogLevel.Information && line.Message.Contains("failed again while connecting", StringComparison.Ordinal)),
+            TimeSpan.FromSeconds(90),
+            step: TimeSpan.FromMilliseconds(500));
+        foreach (string secret in new[] { Rig.Host, Rig.User, Rig.Password })
+        {
+            Assert.DoesNotContain(secret, rig.Logs.Logs.Text, StringComparison.Ordinal);
+        }
     }
 
     [Fact]
@@ -1459,6 +1669,33 @@ public sealed class CameraEventWatchTests
         /// <summary>How long the camera takes over a renewal; it is done (and the subscription's time checked) at the end of it.</summary>
         public TimeSpan RenewTakes { get; set; }
 
+        /// <summary>The fault code of the renewal <see cref="RenewFailsOnce"/> fails with; null for a fault with none.</summary>
+        public string? RenewFaultCode { get; set; }
+
+        /// <summary>How many of the next renewals the camera holds unanswered, as a camera that misses one does.</summary>
+        public int SilentRenewals { get; set; }
+
+        /// <summary>How long the camera says each subscription lives, whatever it was asked; null to say nothing and keep what was asked.</summary>
+        public TimeSpan? GrantedLife { get; set; }
+
+        /// <summary>The fault code the camera refuses a subscription with (<see cref="RefusesPullPoint"/>).</summary>
+        public string? RefusalCode { get; set; }
+
+        /// <summary>The camera answers nothing: a pull and a renewal are held until they are given up.</summary>
+        public bool Silent { get; set; }
+
+        /// <summary>The camera's answer to a renewal does not say how long the subscription lives (it still lives <see cref="GrantedLife"/>).</summary>
+        public bool RenewSaysNothing { get; set; }
+
+        /// <summary>The next answered renewal says the subscription ends now (a life of zero), once.</summary>
+        public bool RenewSaysZeroOnce { get; set; }
+
+        /// <summary>When each renewal was asked for.</summary>
+        public List<DateTimeOffset> RenewTimes { get; } = [];
+
+        /// <summary>How many renewals the camera answered.</summary>
+        public int RenewsAnswered { get; private set; }
+
         /// <summary>How many calls came after their subscription had ended.</summary>
         public int Expired { get; private set; }
 
@@ -1530,6 +1767,11 @@ public sealed class CameraEventWatchTests
                 PullTimeouts.Add(timeout);
             }
 
+            if (Silent)
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, time, cancellation).ConfigureAwait(false);
+            }
+
             while (true)
             {
                 Task signal;
@@ -1578,6 +1820,8 @@ public sealed class CameraEventWatchTests
 
             public IReadOnlyList<string>? Profiles => camera.Profiles;
 
+            public string? RefusalCode => camera.RefusalCode;
+
             public Task<IEventPullPoint?> SubscribeAsync(TimeSpan termination, CancellationToken cancellation)
             {
                 if (camera.RefusesPullPoint)
@@ -1586,7 +1830,7 @@ public sealed class CameraEventWatchTests
                 }
 
                 camera.Subscribes++;
-                camera._expires = camera.Clock.GetUtcNow() + termination;
+                camera._expires = camera.Clock.GetUtcNow() + (camera.GrantedLife ?? termination);
                 return Task.FromResult<IEventPullPoint?>(new Point(camera));
             }
 
@@ -1599,10 +1843,23 @@ public sealed class CameraEventWatchTests
         {
             public Task<PullMessagesResult> PullAsync(TimeSpan timeout, int limit, CancellationToken cancellation) => camera.PullAsync(timeout, limit, cancellation);
 
-            public async Task RenewAsync(TimeSpan termination, CancellationToken cancellation)
+            public TimeSpan? Life => camera.GrantedLife;
+
+            public async Task<TimeSpan?> RenewAsync(TimeSpan termination, CancellationToken cancellation)
             {
                 camera.Renews++;
                 camera.Calls.Add("Renew");
+                camera.RenewTimes.Add(camera.Clock.GetUtcNow());
+                if (camera.Silent || camera.SilentRenewals > 0)
+                {
+                    if (camera.SilentRenewals is > 0 and < int.MaxValue)
+                    {
+                        camera.SilentRenewals--;
+                    }
+
+                    await Task.Delay(Timeout.InfiniteTimeSpan, camera.Clock, cancellation).ConfigureAwait(false);
+                }
+
                 if (camera.RenewTakes > TimeSpan.Zero)
                 {
                     await Task.Delay(camera.RenewTakes, camera.Clock, cancellation).ConfigureAwait(false);
@@ -1611,7 +1868,7 @@ public sealed class CameraEventWatchTests
                 if (camera.RenewFailsOnce)
                 {
                     camera.RenewFailsOnce = false;
-                    throw new OnvifException("The subscription is gone.") { Failure = OnvifFailure.Fault };
+                    throw new OnvifException("The subscription is gone.") { Failure = OnvifFailure.Fault, FaultCode = camera.RenewFaultCode };
                 }
 
                 DateTimeOffset now = camera.Clock.GetUtcNow();
@@ -1621,7 +1878,15 @@ public sealed class CameraEventWatchTests
                     throw new OnvifException("The subscription has ended.") { Failure = OnvifFailure.Fault };
                 }
 
-                camera._expires = now + termination;
+                camera._expires = now + (camera.GrantedLife ?? termination);
+                camera.RenewsAnswered++;
+                if (camera.RenewSaysZeroOnce)
+                {
+                    camera.RenewSaysZeroOnce = false;
+                    return TimeSpan.Zero;
+                }
+
+                return camera.RenewSaysNothing ? null : camera.GrantedLife;
             }
 
             public Task SynchronizeAsync(CancellationToken cancellation)
