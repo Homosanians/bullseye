@@ -24,6 +24,7 @@ The amendment of 2026-11-24 to Phase 1h Task 5 (owner-approved) picks torchreid'
 - **Code:** MIT. The `LICENSE` beside this file is torchreid's (KaiyangZhou/deep-person-reid) at commit
   `f8cd150fdf77e8d9e1ed143b7f308c2c609ded50` (2026-01-09).
 - **Weights:** torchreid's README and model zoo state no separate licence for the weights. The chosen checkpoint is trained on
-  MSMT17 (ImageNet for pretraining); the zoo's other osnet_x0_25 checkpoints are trained on Market-1501. Per the amendment, the
-  weights inherit the research-use terms of Market-1501 and MSMT17. The exact dataset terms were not read on 2026-11-24: to verify with their publishers.
+  all of MSMT17 (`combineall=True`), from ImageNet-pretrained weights. The zoo's "Same-domain ReID" table has further osnet_x0_25
+  checkpoints, one each trained on Market-1501, DukeMTMC-reID and MSMT17. Per the amendment, the weights inherit the research-use
+  terms of Market-1501 and MSMT17. The exact dataset terms were not read on 2026-11-24: to verify with their publishers.
 - **The exporter:** torchreid (MIT), as above.
