@@ -7,7 +7,12 @@ import {
   type ApiClient,
 } from './client';
 import { isMailServer } from './shapes';
-import { PROBLEM_SESSION_REQUIRED, PROBLEM_SHARE_NOT_VALID, type CameraScopeModel } from './types';
+import {
+  PERMISSIONS,
+  PROBLEM_SESSION_REQUIRED,
+  PROBLEM_SHARE_NOT_VALID,
+  type CameraScopeModel,
+} from './types';
 
 /*
  * One test per Phase 1b method of the client: the method, the path, the body and the answer's
@@ -589,6 +594,35 @@ test('a session answer carries the signed-in user, and a malformed one is refuse
 
   expect((await good.getSession()).me?.mustChangePassword).toBe(true);
   await expect(bad.getSession()).rejects.toBeInstanceOf(MalformedResponseError);
+});
+
+test("an admin's session with every permission the server knows signs in, switchMode included", async () => {
+  const admin = {
+    ...SIGNED_IN,
+    me: {
+      ...SIGNED_IN.me,
+      level: 'full',
+      isAdmin: true,
+      mustChangePassword: false,
+      permissions: [...PERMISSIONS],
+    },
+  };
+
+  const me = (await createApiClient({ fetch: recording(200, admin).fetch }).getSession()).me;
+
+  expect(PERMISSIONS).toContain('switchMode');
+  expect(me?.permissions).toEqual([...PERMISSIONS]);
+});
+
+test('a permission name from a newer server is left out, never a reason to refuse the session', async () => {
+  const newer = {
+    ...SIGNED_IN,
+    me: { ...SIGNED_IN.me, permissions: ['live', 'somethingNewer', 'switchMode'] },
+  };
+
+  const me = (await createApiClient({ fetch: recording(200, newer).fetch }).getSession()).me;
+
+  expect(me?.permissions).toEqual(['live', 'switchMode']);
 });
 
 test('a mail server answer never carries a password', async () => {

@@ -1284,8 +1284,17 @@ function isCameraScope(value: unknown): value is CameraScopeModel {
   );
 }
 
-const isPermissions = (value: unknown): boolean =>
-  Array.isArray(value) && value.every((permission) => isOneOf(PERMISSIONS, permission));
+/**
+ * A list of permission names. A name this app does not know (from a newer server) is no reason to
+ * refuse a session or a user: it is dropped from the list in place, so the app acts on the
+ * permissions it knows and a newer server never locks anyone out.
+ */
+const isPermissions = (value: unknown): boolean => {
+  if (!isStringArray(value)) return false;
+  const known = value.filter((permission) => isOneOf(PERMISSIONS, permission));
+  if (known.length !== value.length) value.splice(0, value.length, ...known);
+  return true;
+};
 
 export function isMe(value: unknown): value is Me {
   return (

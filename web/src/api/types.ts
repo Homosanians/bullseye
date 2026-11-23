@@ -1678,6 +1678,8 @@ export const PERMISSIONS = [
   'removeDevice',
   'talk',
   'ptz',
+  // Home and Away: switch the mode, or go back to the schedule. Not tied to cameras.
+  'switchMode',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 export const ACCESS_LEVELS = ['full', 'viewOnly', 'liveOnly', 'custom'] as const;

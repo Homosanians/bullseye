@@ -213,6 +213,7 @@ const PERMISSION_NAMES: Readonly<Record<Permission, string>> = {
   removeDevice: 'Remove device',
   talk: 'Talk through the camera',
   ptz: 'Move the camera (PTZ)',
+  switchMode: 'Switch the mode',
 };
 /** Each permission and the one it needs (D1). */
 const NEEDS: Readonly<Partial<Record<Permission, Permission>>> = {
