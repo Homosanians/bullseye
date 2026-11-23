@@ -121,6 +121,28 @@ public sealed class CameraHealthApiTests
     }
 
     [Fact]
+    public async Task FootageRetentionRemovedIsNotLost()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await host.SignInAsync();
+        AddedLongAgo(host, "gate", TimeSpan.FromDays(40));
+        DateTimeOffset now = host.Time.GetUtcNow();
+        long kept = now.AddDays(-10).ToUnixTimeMilliseconds();
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { Streams = RecordedStreams.Main });
+        host.Media.Extent = _ => new Wire.ExtentReply
+        {
+            Streams = { new Wire.StreamExtent { Role = Wire.StreamRole.Main, Range = new Wire.TimeRange { StartUnixMs = kept, EndUnixMs = now.ToUnixTimeMilliseconds() } } },
+        };
+        host.Media.Coverage = _ => new Wire.CoverageReply { Streams = { Covered(Wire.StreamRole.Main, (kept, now.ToUnixTimeMilliseconds())) } };
+
+        JsonElement health = await GetAsync(host.Client, "api/v1/devices/gate/health?range=30d");
+
+        Assert.Equal(kept, health.GetProperty("from").GetDateTimeOffset().ToUnixTimeMilliseconds());
+        Assert.Equal(100, health.GetProperty("availabilityPercent").GetDouble());
+        Assert.Equal(0, health.GetProperty("minutesLost").GetInt32());
+    }
+
+    [Fact]
     public async Task NeverRecordingAsksNoCoverageAndHasNoAvailability()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();

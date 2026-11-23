@@ -74,11 +74,16 @@ public static class CameraHealthApi
 
         EffectiveSettings effective = settings.Resolve(id).Settings;
         List<(StreamRole Role, IReadOnlyList<(DateTimeOffset, DateTimeOffset)> Ranges)> coverage = [];
+        Dictionary<StreamRole, DateTimeOffset>? keptSince = null;
         if (effective.Mode != RecordingMode.Never && to > from)
         {
             try
             {
                 coverage = await CoverageAsync(media, id, from, to, cancellation).ConfigureAwait(false);
+                if (effective.Mode == RecordingMode.Always)
+                {
+                    keptSince = await KeptSinceAsync(media, id, cancellation).ConfigureAwait(false);
+                }
             }
             catch (MediaUnavailableException)
             {
@@ -91,9 +96,10 @@ public static class CameraHealthApi
         }
 
         IReadOnlyList<BoxEvent> health = HealthEventsOf(events, id, from, to);
-        CameraHealthSummary summary = HealthSpans.Build(from, to, effective.Mode, effective.Streams, coverage, health);
+        CameraHealthSummary summary = HealthSpans.Build(from, to, effective.Mode, effective.Streams, coverage, health, keptSince: keptSince);
         return Results.Ok(new CameraHealthModel(
-            from,
+            // Where the strip starts: later than asked when retention removed the oldest footage.
+            summary.Spans.Count > 0 ? summary.Spans[0].From : from,
             to,
             effective.Mode switch { RecordingMode.Never => "never", RecordingMode.EventsOnly => "events", _ => "always" },
             [.. summary.Spans.Select(span => new HealthSpanModel(span.From, span.To, span.State))],
@@ -129,6 +135,28 @@ public static class CameraHealthApi
         }
 
         return coverage;
+    }
+
+    /// <summary>Each stream's oldest footage still kept: what is older was removed by retention, never lost.</summary>
+    private static async Task<Dictionary<StreamRole, DateTimeOffset>> KeptSinceAsync(IMediaCore media, string cameraId, CancellationToken cancellation)
+    {
+        Wire.ExtentReply reply = await media.GetExtentAsync(new Wire.ExtentRequest { CameraId = cameraId }, cancellation).ConfigureAwait(false);
+        var kept = new Dictionary<StreamRole, DateTimeOffset>();
+        foreach (Wire.StreamExtent extent in reply.Streams)
+        {
+            StreamRole? role = extent.Role switch
+            {
+                Wire.StreamRole.Main => StreamRole.Main,
+                Wire.StreamRole.Sub => StreamRole.Sub,
+                _ => null,
+            };
+            if (role is { } known && extent.Range is { } range)
+            {
+                kept[known] = DateTimeOffset.FromUnixTimeMilliseconds(range.StartUnixMs);
+            }
+        }
+
+        return kept;
     }
 
     /// <summary>

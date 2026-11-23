@@ -35,6 +35,9 @@ public static class HealthSpans
     /// never) is left out.</item>
     /// <item><b>Drops:</b> the sum of the events' counts; <b>minutes lost:</b> the gaps (always) or the events' lost seconds (on events).</item>
     /// </list>
+    /// With <paramref name="keptSince"/> (each stream's oldest footage still kept), a camera that records always is measured only from the
+    /// oldest footage of a recorded stream, and the main stream is not missed before its own oldest footage: what retention removed was
+    /// recorded.
     /// An event still open ends where it cleared (<see cref="HealthData.ClearedAt"/>), or at <paramref name="to"/>.
     /// </summary>
     public static CameraHealthSummary Build(
@@ -44,13 +47,27 @@ public static class HealthSpans
         RecordedStreams streams,
         IReadOnlyList<(StreamRole Role, IReadOnlyList<(DateTimeOffset, DateTimeOffset)> Ranges)> coverage,
         IReadOnlyList<BoxEvent> healthEvents,
-        DateTimeOffset? createdUtc = null)
+        DateTimeOffset? createdUtc = null,
+        IReadOnlyDictionary<StreamRole, DateTimeOffset>? keptSince = null)
     {
         ArgumentNullException.ThrowIfNull(coverage);
         ArgumentNullException.ThrowIfNull(healthEvents);
         if (createdUtc is { } created && created > from)
         {
             from = created;
+        }
+
+        bool mainRecorded = streams.Includes(StreamRole.Main);
+        bool subRecorded = streams.Includes(StreamRole.Sub);
+        DateTimeOffset? mainKeptSince = keptSince is not null && keptSince.TryGetValue(StreamRole.Main, out DateTimeOffset mainOldest) ? mainOldest : null;
+        if (mode == RecordingMode.Always && keptSince is not null)
+        {
+            // Footage older than the oldest kept was recorded and removed by retention: it is no gap, and the strip starts there.
+            var oldest = keptSince.Where(kept => streams.Includes(kept.Key)).Select(kept => kept.Value).ToList();
+            if (oldest.Count > 0 && oldest.Min() > from)
+            {
+                from = oldest.Min();
+            }
         }
 
         if (mode == RecordingMode.Never || to <= from)
@@ -67,8 +84,6 @@ public static class HealthSpans
         List<(DateTimeOffset, DateTimeOffset)> main = Union(RangesOf(coverage, StreamRole.Main, from, to));
         List<(DateTimeOffset, DateTimeOffset)> sub = Union(RangesOf(coverage, StreamRole.Sub, from, to));
         bool always = mode == RecordingMode.Always;
-        bool mainRecorded = streams.Includes(StreamRole.Main);
-        bool subRecorded = streams.Includes(StreamRole.Sub);
 
         var cuts = new SortedSet<DateTimeOffset> { from, to };
         foreach ((DateTimeOffset a, DateTimeOffset b) in down.Concat(flapping).Concat(degraded).Concat(main).Concat(sub))
@@ -95,7 +110,7 @@ public static class HealthSpans
             string state = Holds(down, a) ? Down
                 : Holds(flapping, a) ? Flapping
                 : always && !recorded ? Gap
-                : (always && mainRecorded && !hasMain && hasSub) || (!always && Holds(degraded, a)) ? LowQuality
+                : (always && mainRecorded && !hasMain && hasSub && !(mainKeptSince > a)) || (!always && Holds(degraded, a)) ? LowQuality
                 : Recording;
             if (spans.Count > 0 && spans[^1].State == state && spans[^1].To == a)
             {

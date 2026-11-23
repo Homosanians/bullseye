@@ -129,6 +129,33 @@ public class HealthSpansTests
     }
 
     [Fact]
+    public void FootageRemovedByRetentionIsNoGap()
+    {
+        // Thirty days asked, ten kept: the twenty before were recorded and removed.
+        DateTimeOffset to = From.AddDays(30);
+        DateTimeOffset kept = to.AddDays(-10);
+        CameraHealthSummary summary = HealthSpans.Build(From, to, RecordingMode.Always, RecordedStreams.Main,
+            [(StreamRole.Main, [(kept, to)])], [], keptSince: new Dictionary<StreamRole, DateTimeOffset> { [StreamRole.Main] = kept });
+
+        Assert.Equal([new HealthSpan(kept, to, HealthSpans.Recording)], summary.Spans);
+        Assert.Equal(100, summary.AvailabilityPercent);
+        Assert.Equal(0, summary.MinutesLost);
+    }
+
+    [Fact]
+    public void MainKeptShorterThanSubIsNotLowQuality()
+    {
+        // Tiered retention: main kept 3 days, sub 10.
+        DateTimeOffset to = From.AddDays(10);
+        DateTimeOffset mainKept = to.AddDays(-3);
+        CameraHealthSummary summary = HealthSpans.Build(From, to, RecordingMode.Always, RecordedStreams.Both,
+            [(StreamRole.Main, [(mainKept, to)]), (StreamRole.Sub, [(From, to)])], [],
+            keptSince: new Dictionary<StreamRole, DateTimeOffset> { [StreamRole.Main] = mainKept, [StreamRole.Sub] = From });
+
+        Assert.Equal([new HealthSpan(From, to, HealthSpans.Recording)], summary.Spans);
+    }
+
+    [Fact]
     public void AnOpenProblemThatClearedEndsWhereItCleared()
     {
         BoxEvent cleared = Event(SystemEventKinds.CameraOffline, 6, null) is var open

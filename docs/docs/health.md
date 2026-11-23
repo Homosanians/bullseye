@@ -144,7 +144,10 @@ The footage being written at this moment is counted as recorded.
 ## A camera's health strip
 
 A camera's panel shows, on its **Overview**, a bar of the camera's **last 24 hours**; **7 days** and
-**30 days** use the same bar. It starts when the camera was added, if that was later. Each stretch
+**30 days** use the same bar. It starts when the camera was added, if that was later. For a camera
+that records always it starts at its oldest footage still kept: footage that retention removed was
+recorded, not lost. Where the main stream's footage was removed sooner than the sub stream's
+(tiered retention), the older stretch is not low quality only. Each stretch
 of the bar is one of:
 
 | Stretch | When |
@@ -178,8 +181,7 @@ Anyone who may watch the camera live sees its strip.
 
 ## Low quality only on the timeline
 
-On the timeline, a stretch with only the sub stream where the main stream should have been
-recorded is drawn thinner and softer, and says **Low quality only** when you point at it.
+On the timeline, a stretch where only the sub stream has footage is drawn thinner and softer, and says **Low quality only** when you point at it.
 
 ## Cameras down together
 
