@@ -133,7 +133,9 @@ public sealed class InferenceWorker : IDisposable
     public IDetector LoadOwn(string name, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(name);
-        return _factory.Load(name, cancellation);
+
+        // Never Load: that one is the cameras', and sets live's refused devices, the load metrics and the loaded gauge.
+        return _factory.Open(name, cancellation);
     }
 
     /// <summary>Stops serving <paramref name="slot"/>. A frame being inferred now may still be delivered once. Its own detector, if any, is released.</summary>

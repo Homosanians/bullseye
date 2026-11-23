@@ -22,6 +22,14 @@ public interface IDetectorFactory
     /// <exception cref="DetectorLoadException">The name is not a usable entry, or no device could load it.</exception>
     IDetector Load(string modelName, CancellationToken cancellation);
 
+    /// <summary>
+    /// A detector of the entry for a use beside the cameras' (a model's test, an analysis replay on its own model): made like
+    /// <see cref="Load"/>, but leaving the cameras' state alone (their refused devices, the load metrics, the loaded gauge). A factory
+    /// with no such state needs nothing more than its load.
+    /// </summary>
+    /// <exception cref="DetectorLoadException">The name is not a usable entry, or no device could load it.</exception>
+    IDetector Open(string modelName, CancellationToken cancellation) => Load(modelName, cancellation);
+
     /// <summary>The devices the last load tried and could not use, each with its reason ("openvino-gpu: …").</summary>
     IReadOnlyList<string> RefusedDevices { get; }
 
