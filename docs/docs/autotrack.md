@@ -87,9 +87,16 @@ keeps the target nearer the middle.
   where the target is. One follow turns the camera at most about one picture away from where it
   began, unless the target's own box is seen out that way.
 - **Moving continuously**, the camera turns at a speed set by how far the target is off the middle
-  plus the target's own speed. Inside the dead zone it keeps pace only with a target that is
-  really walking (its box moved over the last second); a person standing still does not make it
-  creep.
+  plus the target's own speed, for as long as that turn takes (a second at most). Then it settles
+  before the next move: nothing more is sent until the turn is over and the camera is still, and a
+  box from a picture taken before then is not used to aim, as it shows the picture mid-turn. The
+  target's own speed is read only from pictures taken while the camera stood still, over most of a
+  second; until then the camera does not lead the target. It aims where the target will be when
+  the longest turn would end. Inside the dead zone it keeps pace only with a target that is really
+  walking (its box moved over the last second); a person standing still does not make it creep.
+  The settle makes each turn land where the pictures say the target is, so the camera never swings
+  back and forth on old pictures; the cost is a pause between turns, longest on a camera whose
+  pictures reach Bullseye late, so a fast walker can get ahead of it.
 
 ### Steps, continuous moves and short timed turns
 

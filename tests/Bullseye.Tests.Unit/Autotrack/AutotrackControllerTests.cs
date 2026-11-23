@@ -1,5 +1,6 @@
 using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Autotrack;
+using Bullseye.Control.Domain.Ptz;
 
 namespace Bullseye.Tests.Unit.Autotrack;
 
@@ -33,8 +34,9 @@ public class AutotrackControllerTests
     {
         AutotrackTuning tuning = Continuous;
 
-        // Far to the right and running away: the demand is beyond the fastest step, so the fastest step is sent.
-        AutotrackCommand? far = new AutotrackController(tuning).Next(Person(0.95, 0.5, T0, vx: 3), T0);
+        // Far to the right with a high gain: the demand is beyond the fastest step, so the fastest step is sent, for the longest move. (It ran away at 3 a
+        // second before 2026-11-23; a single sighting's tracker velocity is no longer led by, so the gain makes the demand.)
+        AutotrackCommand? far = new AutotrackController(tuning with { Gain = 3 }).Next(Person(0.95, 0.5, T0, vx: 3), T0);
 
         // A little to the left: the demand falls between steps and is snapped to one of the camera's own velocities.
         AutotrackCommand? near = new AutotrackController(tuning).Next(Person(0.3, 0.5, T0), T0);
@@ -134,19 +136,32 @@ public class AutotrackControllerTests
     }
 
     [Fact]
-    public void Continuous_stops_when_the_target_comes_into_the_dead_zone()
+    public void Continuous_sends_one_timed_move_and_nothing_once_the_target_is_in_the_dead_zone()
+    {
+        // 2026-11-23: no stop on entering the dead zone, as nothing is sent while the move runs: the move ends by its own length, and the frames after it,
+        // the target in the middle, send nothing more.
+        var controller = new AutotrackController(Continuous);
+
+        AutotrackVelocity go = Assert.IsType<AutotrackVelocity>(controller.Next(Person(0.8, 0.5, T0), T0));
+        Assert.InRange(go.Timeout, PtzPulse.Shortest, AutotrackFigures.ContinuousTimeout);
+        DateTimeOffset end = T0 + AutotrackFigures.CommandDelay + go.Timeout;
+        for (int i = 1; i <= 25; i++)
+        {
+            DateTimeOffset at = T0 + TimeSpan.FromMilliseconds(200 * i);
+            Assert.Null(controller.Next(Person(0.5, 0.5, at), at));
+        }
+
+        Assert.True(end < T0 + TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public void Continuous_stops_a_move_under_way_when_the_target_is_lost()
     {
         var controller = new AutotrackController(Continuous);
 
-        AutotrackCommand? go = controller.Next(Person(0.8, 0.5, T0), T0);
-        DateTimeOffset later = T0 + TimeSpan.FromMilliseconds(200);
-        AutotrackCommand? stop = controller.Next(Person(0.5, 0.5, later), later);
-        DateTimeOffset after = later + TimeSpan.FromMilliseconds(200);
-        AutotrackCommand? nothing = controller.Next(Person(0.5, 0.5, after), after);
+        Assert.IsType<AutotrackVelocity>(controller.Next(Person(0.8, 0.5, T0), T0));
 
-        Assert.IsType<AutotrackVelocity>(go);
-        Assert.IsType<AutotrackStop>(stop);
-        Assert.Null(nothing);
+        Assert.IsType<AutotrackStop>(controller.Hold(T0 + TimeSpan.FromMilliseconds(300)));
     }
 
     /// <summary>Walks that turn and stop, and pass another person: what the gate asks of a walking person (spec :1856, 1k plan).</summary>
