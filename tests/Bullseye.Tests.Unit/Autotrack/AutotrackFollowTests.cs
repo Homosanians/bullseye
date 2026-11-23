@@ -32,7 +32,7 @@ public class AutotrackFollowTests
         DateTimeOffset at = T0 + TimeSpan.FromMilliseconds(200);
 
         // The target far to the right and high: the camera pans right and tilts up.
-        AutotrackDecision decision = follow.Target(Box(0.9, 0.1, at), at);
+        AutotrackDecision decision = follow.Target(Box(0.9, 0.25, at), at);
 
         AutotrackVelocity velocity = Assert.IsType<AutotrackVelocity>(decision.Command);
         Assert.True(velocity.Pan > 0);
@@ -71,8 +71,8 @@ public class AutotrackFollowTests
         AutotrackFollow follow = Follow(Continuous);
         follow.Target(Box(0.9, 0.5, T0), T0);
 
-        // Not seen for over a second: the target is lost and the camera holds.
-        DateTimeOffset later = T0 + TimeSpan.FromSeconds(1.2);
+        // Not seen for over a second: the target is lost and the camera holds, its move still under way (a short one since 2026-11-23, sized to its turn).
+        DateTimeOffset later = T0 + TimeSpan.FromSeconds(1.05);
         AutotrackDecision held = follow.Tick(later);
 
         Assert.Equal(FollowState.Lost, held.State);
@@ -264,7 +264,7 @@ public class AutotrackFollowTests
         AutotrackFollow steps = Follow(new AutotrackTuning { Mode = AutotrackMoveKind.Steps });
         steps.Controller.Room = room;
 
-        AutotrackDecision velocity = continuous.Target(Box(0.95, 0.5, T0), T0);
+        AutotrackDecision velocity = continuous.Target(Box(0.9, 0.5, T0), T0);
         AutotrackDecision step = steps.Target(Box(0.95, 0.5, T0), T0);
 
         Assert.Equal(0.1, room.Right, 6);
@@ -581,8 +581,8 @@ public class AutotrackFollowTests
         AxisBlocks swapped = AxisBlocks.At(new PtzPoint(1, 0, null), new PtzPoint(1, 0, null), pan, tilt, new PtzAxes(true, false, false));
         AutotrackFollow follow = Follow(Continuous);
         follow.Controller.Blocked = held;
-        AutotrackDecision right = follow.Target(Box(0.95, 0.5, T0), T0);
-        AutotrackDecision left = Follow(Continuous).Target(Box(0.05, 0.5, T0), T0);
+        AutotrackDecision right = follow.Target(Box(0.9, 0.5, T0), T0);
+        AutotrackDecision left = Follow(Continuous).Target(Box(0.1, 0.5, T0), T0);
 
         Assert.Equal(new AxisBlocks(Right: true, Left: false, Up: false, Down: false), held);
         Assert.Equal(AxisBlocks.None, passing);

@@ -125,26 +125,49 @@ public class AutotrackSlowTurnTests
         IReadOnlyList<SpeedStep> fast = [new(0.25, 0.15), new(0.5, 0.3), new(0.75, 0.45), new(1.0, 0.6)];
         var controller = new AutotrackController(Guarded with { PanSpeeds = fast, TiltSpeeds = fast, DeadZone = 0.3 });
 
-        // Out to the right at 0.80: a pan right is planned, reaching the camera at 0.6 s. At 0.7 s the box is at 0.94, escaping 0.2 a second though the
-        // frames now span the pan's first effect, so the camera turns short; the aim, carried by the planned pan, reads it inside at 0.76. The pan goes
-        // toward the box as seen faster than the slowest speed (PR 374's guard): a creep there loses the target.
-        Assert.True(Assert.IsType<AutotrackVelocity>(controller.Next(At(0.80, 0.5, T(0)), T(0))).Pan > 0);
-        AutotrackCommand? next = controller.Next(At(0.94, 0.5, T(0.7)), T(0.7));
+        // Out to the right at 0.80: a pan right is planned. The camera turns short and the box runs on to 0.94. A frame from during the pan sends nothing
+        // (2026-11-23: before, PR 374's guard chased it); once the pan is over, the still frames show the box at 0.94 and the pan goes toward it faster
+        // than the slowest speed: a creep there loses the target.
+        AutotrackVelocity first = Assert.IsType<AutotrackVelocity>(controller.Next(At(0.80, 0.5, T(0)), T(0)));
+        Assert.True(first.Pan > 0);
+        Assert.Null(controller.Next(At(0.94, 0.5, T(0.7)), T(0.7)));
+        AutotrackCommand? next = AfterTheMove(controller, first, at => At(0.94, 0.5, at));
 
         AutotrackVelocity velocity = Assert.IsType<AutotrackVelocity>(next);
         Assert.True(velocity.Pan > Measured[0].Velocity, $"pan {velocity.Pan}, aim {controller.LastPlan?.AimX:F3}");
     }
 
+    /// <summary>
+    /// Frames every 0.2 s from the end of <paramref name="move"/> (sent at 0 s), each handled as it is taken, until one is sent a command; that command, or
+    /// null for none in 4 s.
+    /// </summary>
+    private static AutotrackCommand? AfterTheMove(AutotrackController controller, AutotrackVelocity move, Func<DateTimeOffset, TargetSighting> sighting)
+    {
+        DateTimeOffset end = T0 + controller.Tuning.CommandDelay + move.Timeout;
+        for (int i = 1; i <= 20; i++)
+        {
+            DateTimeOffset at = end + TimeSpan.FromMilliseconds(200 * i);
+            if (controller.Next(sighting(at), at) is { } command)
+            {
+                return command;
+            }
+        }
+
+        return null;
+    }
+
     [Fact]
-    public void A_box_at_the_edge_moving_in_still_lets_the_camera_stop()
+    public void A_box_at_the_edge_moving_in_still_lets_the_camera_rest()
     {
         var controller = new AutotrackController(Tuning);
 
-        // A person standing at the edge, a camera that turns what its speeds say (so nothing creeps into the velocity): the box comes in, moving inward,
-        // and the camera stops; the guard holds only a box moving out.
-        var log = Replay(controller, 1, 0, 0.845, 6, creep: 0);
+        // A person standing at the edge, a camera that turns what its speeds say (so nothing creeps into the velocity): the box comes in and the camera rests
+        // there; the guard holds only a box moving out. (2026-11-23: a move ends by its own length, so resting is no more moves rather than a stop.)
+        var log = Replay(controller, 1, 0, 0.845, 8, creep: 0);
 
-        Assert.Contains(log, entry => entry.Command is AutotrackStop);
+        Assert.Contains(log, entry => entry.Command is AutotrackVelocity);
+        Assert.True(Math.Abs(log[^1].SeenX - 0.5) <= AutotrackFigures.DeadZone, $"the box ended at {log[^1].SeenX:F3}");
+        Assert.DoesNotContain(log.Where(entry => entry.Seconds > 6), entry => entry.Command is not null);
     }
 
     [Fact]
@@ -178,9 +201,12 @@ public class AutotrackSlowTurnTests
     {
         var controller = new AutotrackController(Guarded);
 
-        // Down by 0.2: a tilt down is planned. 0.7 s on the box is further down, but the aim, carried by the planned tilt, reads it inside the dead zone.
-        Assert.True(Assert.IsType<AutotrackVelocity>(controller.Next(At(0.5, 0.70, T(0)), T(0))).Tilt < 0);
-        AutotrackCommand? next = controller.Next(At(0.5, 0.72, T(0.7)), T(0.7));
+        // Down by 0.2: a tilt down is planned. The camera turns short and the box goes further down: a frame from during the tilt sends nothing, and once it
+        // is over the still frames send the tilt on down.
+        AutotrackVelocity first = Assert.IsType<AutotrackVelocity>(controller.Next(At(0.5, 0.70, T(0)), T(0)));
+        Assert.True(first.Tilt < 0);
+        Assert.Null(controller.Next(At(0.5, 0.72, T(0.7)), T(0.7)));
+        AutotrackCommand? next = AfterTheMove(controller, first, at => At(0.5, 0.72, at));
 
         AutotrackVelocity velocity = Assert.IsType<AutotrackVelocity>(next);
         Assert.True(velocity.Tilt < 0, $"tilt {velocity.Tilt}");
@@ -190,9 +216,9 @@ public class AutotrackSlowTurnTests
     [Fact]
     public void The_detectors_jitter_does_not_flip_the_guard()
     {
-        // A box out at 0.78 that does not move, a pan right planned on it, and the aim, carried by that pan, inside at 0.6 s and 0.7 s (it walks back out as
-        // the stop cuts the plan short). Read with and without ±0.008 of jitter, the same commands: with no least change, the frame the jitter put further
-        // out sent a move instead of the stop.
+        // A box out at 0.78 that does not move, a pan right planned on it, and two frames while the pan runs. Read with and without ±0.008 of jitter, the
+        // same commands: with no least change, the frame the jitter put further out sent a move instead of the stop. (2026-11-23: frames during a move send
+        // nothing at all, where the plain read sent a stop.)
         List<string?> Run(double jitter)
         {
             var controller = new AutotrackController(Guarded);
@@ -202,7 +228,7 @@ public class AutotrackSlowTurnTests
             return commands;
         }
 
-        Assert.Equal(["AutotrackVelocity", "AutotrackStop", null], Run(0));
+        Assert.Equal(["AutotrackVelocity", null, null], Run(0));
         Assert.Equal(Run(0), Run(0.008));
         Assert.Equal(Run(0), Run(-0.008));
     }
@@ -262,8 +288,9 @@ public class AutotrackSlowTurnTests
     {
         var controller = new AutotrackController(Guarded with { CanMoveDiagonally = false });
 
-        controller.Next(At(0.70, 0.62, T(0)), T(0));
-        AutotrackCommand? next = controller.Next(At(0.72, 0.62, T(0.7)), T(0.7));
+        AutotrackVelocity first = Assert.IsType<AutotrackVelocity>(controller.Next(At(0.70, 0.62, T(0)), T(0)));
+        Assert.Null(controller.Next(At(0.72, 0.62, T(0.7)), T(0.7)));
+        AutotrackCommand? next = AfterTheMove(controller, first, at => At(0.72, 0.62, at));
 
         AutotrackVelocity velocity = Assert.IsType<AutotrackVelocity>(next);
         Assert.True(velocity.Pan > 0, $"pan {velocity.Pan}");
@@ -298,9 +325,12 @@ public class AutotrackSlowTurnTests
     {
         var controller = new AutotrackController(Guarded with { Aim = AutotrackAim.Edges });
 
-        // The right edge out of the safe area (past 0.925): a pan right is planned. 0.7 s on the edge is further out, the aim carried inside by the plan.
-        Assert.True(Assert.IsType<AutotrackVelocity>(controller.Next(Box(0.86, 0.35, 0.08, 0.3, T(0)), T(0))).Pan > 0);
-        AutotrackCommand? next = controller.Next(Box(0.88, 0.35, 0.08, 0.3, T(0.7)), T(0.7));
+        // The right edge out of the safe area (past 0.925): a pan right is planned. The edge goes further out: nothing on a frame from during the pan, then
+        // the pan goes on once the still frames show it.
+        AutotrackVelocity first = Assert.IsType<AutotrackVelocity>(controller.Next(Box(0.86, 0.35, 0.08, 0.3, T(0)), T(0)));
+        Assert.True(first.Pan > 0);
+        Assert.Null(controller.Next(Box(0.88, 0.35, 0.08, 0.3, T(0.7)), T(0.7)));
+        AutotrackCommand? next = AfterTheMove(controller, first, at => Box(0.88, 0.35, 0.08, 0.3, at));
 
         Assert.True(Assert.IsType<AutotrackVelocity>(next).Pan > 0);
     }
@@ -322,11 +352,12 @@ public class AutotrackSlowTurnTests
     {
         var controller = new AutotrackController(Guarded with { DeadZone = 0.05 });
 
-        // A box out at 0.62 that does not move: a pan right is planned and the aim, carried by it, reads 0.53, inside. 0.6 s on the jitter has put it 0.008
-        // further out (about 0.013 a second): that is noise, so the camera stops as the aim says.
-        Assert.IsType<AutotrackVelocity>(controller.Next(At(0.62, 0.5, T(0)), T(0)));
+        // A box out at 0.62 that does not move: a pan right is planned. 0.6 s on the jitter has put it 0.008 further out (about 0.013 a second): that is
+        // noise, and the pan under way is left to end by itself (2026-11-23: before, the camera was stopped as the carried aim said).
+        AutotrackVelocity first = Assert.IsType<AutotrackVelocity>(controller.Next(At(0.62, 0.5, T(0)), T(0)));
+        Assert.True(first.Timeout < AutotrackFigures.ContinuousTimeout, $"a {first.Timeout.TotalSeconds:F2} s move for 0.12");
 
-        Assert.IsType<AutotrackStop>(controller.Next(At(0.628, 0.5, T(0.6)), T(0.6)));
+        Assert.Null(controller.Next(At(0.628, 0.5, T(0.6)), T(0.6)));
     }
 
     [Fact]
@@ -334,10 +365,11 @@ public class AutotrackSlowTurnTests
     {
         var controller = new AutotrackController(Guarded with { DeadZone = 0.4 });
 
-        // Out at 0.92, past a dead zone of 0.4: pan 1 is planned. 0.7 s on the box has crept out 0.023 a second, as logged, while the aim, carried by the
-        // planned pan, reads 0.76, inside: the camera keeps turning.
-        Assert.IsType<AutotrackVelocity>(controller.Next(At(0.92, 0.5, T(0)), T(0)));
-        AutotrackCommand? next = controller.Next(At(0.92 + (0.023 * 0.7), 0.5, T(0.7)), T(0.7));
+        // Out at 0.92, past a dead zone of 0.4: pan 1 is planned. The box creeps out 0.023 a second, as logged: once the pan is over, the still frames
+        // show it still out and the camera keeps turning.
+        AutotrackVelocity first = Assert.IsType<AutotrackVelocity>(controller.Next(At(0.92, 0.5, T(0)), T(0)));
+        AutotrackCommand? next = AfterTheMove(controller, first, at => At(0.92 + (0.023 * (at - T0).TotalSeconds), 0.5, at));
 
         Assert.True(Assert.IsType<AutotrackVelocity>(next).Pan > 0);
-    }}
+    }
+}

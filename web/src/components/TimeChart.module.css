@@ -5,6 +5,7 @@
  * reduced motion has nothing to take away.
  */
 .timeChart {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -68,6 +69,35 @@
   justify-content: space-between;
   padding-top: var(--space-1);
   white-space: nowrap;
+}
+
+/*
+ * A span of several days: each tick is its day, then its time ("Nov 16, 14:00"). Where three
+ * of them would crowd one line (a phone's card), the day sits over the time and the comma goes.
+ */
+.tick {
+  display: flex;
+  gap: 0.25em;
+}
+
+@container (width < 420px) {
+  .tick {
+    flex-direction: column;
+    gap: 0;
+    align-items: center;
+  }
+
+  .tick:first-child {
+    align-items: flex-start;
+  }
+
+  .tick:last-child {
+    align-items: flex-end;
+  }
+
+  .tickComma {
+    display: none;
+  }
 }
 
 /* One moment measured: its time alone, under the point at the newest end. */
