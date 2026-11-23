@@ -77,8 +77,8 @@ under **Over the picture**:
 | --- | --- |
 | **Motion** | A light shading over the parts of the picture that changed. |
 | **Detector** | Each box the detector kept, in a solid line, with its label and score. |
-| **Dropped** | Each box that was dropped, dashed and muted, with the reason. |
-| **Weak detections** | Detections under **Least score** that were followed as weak tracks. Off until you switch it on. |
+| **Dropped** | Each box that was dropped, dashed and muted, with its label and score. Point at it or tap it for the reason. |
+| **Weak detections** | Detections under **Least score** that were followed as weak tracks, dotted, with their label and score. Point at one or tap it for what happened to it. Off until you switch it on. |
 | **Tracks** | Track numbers, with their confirmed and reported marks. |
 | **Zones** | The camera's zones, as outlines with their names. |
 
