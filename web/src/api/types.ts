@@ -2717,6 +2717,8 @@ export interface ApiRoutes {
   'GET health': Route<undefined, Health>;
   /** The container's health check, with no session: the app's light probe while the box is away (`api/connection.ts`). */
   'GET health/ready': Route<undefined, { ready: boolean; mediaCore: string }>;
+  /** The deleted cameras whose footage is kept and that the caller may play back, for Playback's Deleted cameras group. */
+  'GET deleted-cameras': Route<undefined, ListResponse<DeletedCamera>>;
   /** What deleting a deleted camera's footage would delete and what open cases keep (admin). 404 for no deleted camera's id; 409 for a camera that exists. */
   'GET deleted-cameras/{id}/footage': Route<undefined, DeletedCameraFootage>;
   /** Deletes a deleted camera's footage but what open cases hold (admin). Cannot be undone; 503 when some is left (asking again finishes it). */
@@ -3911,6 +3913,7 @@ const PHASE_1_ROUTES = [
   'PATCH devices/{id}/settings',
   'GET health',
   'GET health/ready',
+  'GET deleted-cameras',
   'GET deleted-cameras/{id}/footage',
   'DELETE deleted-cameras/{id}/footage',
   'GET devices/{id}/ptz/capabilities',

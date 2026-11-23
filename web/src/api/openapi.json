@@ -1971,6 +1971,57 @@
         }
       }
     },
+    "/api/v1/deleted-cameras": {
+      "get": {
+        "tags": [
+          "Storage"
+        ],
+        "description": "The deleted cameras whose footage is still kept, under either strategy, for Playback\u0027s Deleted cameras group: each one the caller may play back (ViewRecordings on its id, as before it was deleted), by id. Playback and export only: live, PTZ, talk and settings stay 404 for them. 503 while the recorder does not answer.",
+        "operationId": "ListDeletedCameras",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListModelOfDeletedCameraModel"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/deleted-cameras/{id}/footage": {
       "get": {
         "tags": [
@@ -27477,6 +27528,20 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/CaseSummaryModel"
+            }
+          }
+        }
+      },
+      "ListModelOfDeletedCameraModel": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeletedCameraModel"
             }
           }
         }

@@ -1045,6 +1045,7 @@ export const english = {
       title: 'Cameras',
       offline: 'Offline',
       offlineName: '{name}, offline',
+      deleted: 'Deleted cameras',
     },
     cases: {
       viewLabel: 'Show clips as',

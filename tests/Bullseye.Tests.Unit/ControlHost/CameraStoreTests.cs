@@ -740,7 +740,7 @@ public sealed class CameraStoreTests : IDisposable
     }
 
     [Fact]
-    public void A_deleted_camera_leaves_every_users_lists_and_every_notification_filter()
+    public void A_deleted_camera_stays_in_the_users_lists_while_its_footage_is_kept_and_leaves_them_and_every_notification_filter_when_its_id_is_released()
     {
         AccountStore accounts = Accounts();
         _store.Add(Camera("gate"), Secret());
@@ -750,6 +750,12 @@ public sealed class CameraStoreTests : IDisposable
         Raw("INSERT INTO notification_scopes (user_id, cameras) VALUES ($u, $c);", ("$u", b.Id), ("$c", "damaged"));
 
         _store.Delete("gate");
+
+        // While its id is retired its footage is watched by whoever could watch the camera.
+        Assert.Equal(CameraScope.AllExcept("gate"), accounts.FindUser(a.Id)!.ViewScope);
+        Assert.Equal(CameraScope.NoneExcept("gate", "yard"), accounts.FindUser(b.Id)!.ViewScope);
+
+        Assert.True(_store.ReleaseRetiredId("gate"));
 
         Assert.Equal(CameraScope.All, accounts.FindUser(a.Id)!.ViewScope);
         Assert.Equal(CameraScope.None, accounts.FindUser(a.Id)!.EditScope);

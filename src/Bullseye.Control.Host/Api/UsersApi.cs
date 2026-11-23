@@ -130,7 +130,8 @@ public static class UsersApi
             ReadPermissions(level, request.Permissions, fallback: null, errors, out permissions);
         }
 
-        var known = cameras.List().Select(camera => camera.Id).ToHashSet(StringComparer.Ordinal);
+        // A deleted camera's id stays in scopes while its footage is kept (it is still watched by it), so a scope may name it.
+        var known = cameras.TakenIds().ToHashSet(StringComparer.Ordinal);
         CameraScope view = CameraScope.All;
         CameraScope edit = CameraScope.None;
         if (level != AccessLevel.Full)
@@ -263,7 +264,8 @@ public static class UsersApi
         }
 
         Role finalRole = role ?? before.Role;
-        var known = cameras.List().Select(camera => camera.Id).ToHashSet(StringComparer.Ordinal);
+        // A deleted camera's id stays in scopes while its footage is kept (it is still watched by it), so a scope may name it.
+        var known = cameras.TakenIds().ToHashSet(StringComparer.Ordinal);
         CameraScope? view = null;
         CameraScope? edit = null;
         if (finalRole == Role.Admin)

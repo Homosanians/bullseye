@@ -135,7 +135,7 @@ public static class VideoApi
 
     private static async Task<IResult> CoverageAsync(string id, string? from, string? to, CameraStore cameras, IMediaCore media, CancellationToken cancellation)
     {
-        if (!IsDevice(id, cameras))
+        if (!IsPlayable(id, cameras))
         {
             return Problems.Missing("The device");
         }
@@ -181,7 +181,7 @@ public static class VideoApi
 
     private static async Task<IResult> SegmentsAsync(string id, string? stream, string? from, string? to, CameraStore cameras, IMediaCore media, CancellationToken cancellation)
     {
-        if (!IsDevice(id, cameras))
+        if (!IsPlayable(id, cameras))
         {
             return Problems.Missing("The device");
         }
@@ -226,7 +226,7 @@ public static class VideoApi
     /// </summary>
     private static async Task<IResult> FootageAsync(string id, string? stream, string? moment, string field, string? count, CameraStore cameras, Func<Wire.StreamRole, long, int, Task<Wire.FootageReply>> ask)
     {
-        if (!IsDevice(id, cameras))
+        if (!IsPlayable(id, cameras))
         {
             return Problems.Missing("The device");
         }
@@ -265,7 +265,7 @@ public static class VideoApi
     /// <summary>The oldest start and the newest end of each stream's footage of a camera; a stream without footage is not listed.</summary>
     private static async Task<IResult> ExtentAsync(string id, CameraStore cameras, IMediaCore media, CancellationToken cancellation)
     {
-        if (!IsDevice(id, cameras))
+        if (!IsPlayable(id, cameras))
         {
             return Problems.Missing("The device");
         }
@@ -367,7 +367,7 @@ public static class VideoApi
     /// </summary>
     private static Task<IResult> RecordingAsync(string id, string stream, long start, string? tracks, string? audio, string? after, HttpContext context, CameraStore cameras, ViewAuditThrottle viewed, TimeProvider time)
     {
-        if (!IsDevice(id, cameras) || stream is not ("main" or "sub") || start < 0)
+        if (!IsPlayable(id, cameras) || stream is not ("main" or "sub") || start < 0)
         {
             return Task.FromResult(Problems.Missing("The recording"));
         }
@@ -383,7 +383,7 @@ public static class VideoApi
             // One row per user, camera and stream in ten minutes, not one per segment (D18).
             if (context.SignedInUser() is { } viewer && viewed.ShouldWrite(viewer.Id, id, stream, time.GetUtcNow()))
             {
-                context.Record(AuditActions.PlaybackViewed, $"{viewer.Name} played back {cameras.Find(id)?.Name ?? id}, {stream} stream.", id);
+                context.Record(AuditActions.PlaybackViewed, $"{viewer.Name} played back {cameras.PlayableName(id) ?? id}, {stream} stream.", id);
             }
         }, view);
     }
@@ -489,6 +489,12 @@ public static class VideoApi
         Problems.Of(StatusCodes.Status400BadRequest, Problems.Validation, "This address is a WebSocket");
 
     internal static bool IsDevice(string id, CameraStore cameras) => CameraIds.IsCanonical(id) && cameras.Find(id) is not null;
+
+    /// <summary>
+    /// Whether recordings may be read by this id: an existing camera, or a deleted one whose footage is kept (its retired id).
+    /// For the playback and export routes only; live, PTZ, talk and settings ask <see cref="IsDevice"/>.
+    /// </summary>
+    internal static bool IsPlayable(string id, CameraStore cameras) => CameraIds.IsCanonical(id) && cameras.PlayableName(id) is not null;
 
     private static bool TryMoment(string? value, string field, out DateTimeOffset at, out IResult problem)
     {

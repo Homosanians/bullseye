@@ -198,7 +198,7 @@ public class DeletedCamerasApiTests
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         RouteEndpoint[] routes = [.. host.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
-            .Where(endpoint => endpoint.RoutePattern.RawText?.Contains("deleted-cameras", StringComparison.Ordinal) == true)];
+            .Where(endpoint => endpoint.RoutePattern.RawText?.Contains("deleted-cameras/{id}/footage", StringComparison.Ordinal) == true)];
         var editor = new Principal(new User("u2", Role.Editor, CameraScope.All, CameraScope.All) { Permissions = Permissions.All });
         var admin = new Principal(new User("u1", Role.Admin, CameraScope.All, CameraScope.All));
 

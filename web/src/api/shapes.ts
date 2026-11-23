@@ -129,6 +129,7 @@ import {
   type FieldError,
   type Health,
   type DeletedCameraFootage,
+  type DeletedCamera,
   type ListResponse,
   type PortTried,
   type ProblemDetails,
@@ -623,7 +624,7 @@ const isStreamEstimate = (value: unknown): boolean =>
   isNullable(isIso)(value.oldest) &&
   typeof value.settled === 'boolean';
 
-const isDeletedCamera = (value: unknown): boolean =>
+export const isDeletedCamera = (value: unknown): value is DeletedCamera =>
   isRecord(value) &&
   isString(value.cameraId) &&
   isNullable(isString)(value.name) &&

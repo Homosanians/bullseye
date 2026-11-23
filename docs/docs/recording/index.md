@@ -119,7 +119,9 @@ When an administrator removes a camera (Devices, the camera's Overview, **Remove
 
 Someone who may remove cameras but is not an administrator is not asked: the footage is kept.
 
-Removing a camera stops its recording and keeps its footage. Until that footage ages out, Settings › Storage › Retention lists the camera in "Storage per camera", tagged "deleted", after the cameras that still exist. Its footage has no space of its own: under the automatic retention it goes first when space is needed.
+Removing a camera stops its recording and keeps its footage. Until it is gone, the camera's footage can still be watched and exported: in Playback a "Deleted cameras" group under the grid (and, on a phone, in the camera picker) opens each one at the same moment. Its view is Playback only, with no live, settings, PTZ or talk. Whoever could watch the camera before it was deleted still can; whoever could not still cannot. The camera stays in people's camera lists in Users & Access until its footage is gone.
+
+Until that footage ages out, Settings › Storage › Retention lists the camera in "Storage per camera", tagged "deleted", after the cameras that still exist. Its footage has no space of its own: under the automatic retention it goes first when space is needed.
 
 An administrator can delete that footage at once with **Delete footage** on the camera's row. The confirmation names the camera and how much goes, which Bullseye works out when the dialog opens, and says what stays:
 

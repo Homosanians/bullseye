@@ -71,6 +71,7 @@ import {
   isFootageExtent,
   isHealth,
   isDeletedCameraFootage,
+  isDeletedCamera,
   isListOf,
   isLiveOrder,
   isLiveView,
@@ -268,6 +269,7 @@ import type {
   EncoderValues,
   FootageExtent,
   Health,
+  DeletedCamera,
   DeletedCameraFootage,
   HealthProblem,
   CameraHealth,
@@ -504,6 +506,8 @@ export interface ApiClient {
   getCameraSettings(deviceId: string): Promise<Settings>;
   updateCameraSettings(deviceId: string, request: UpdateSettingsRequest): Promise<Settings>;
   getHealth(): Promise<Health>;
+  /** The deleted cameras whose footage is kept and that I may play back: Playback's Deleted cameras group. */
+  listDeletedCameras(): Promise<DeletedCamera[]>;
   /** What deleting a deleted camera's footage would delete, and what open cases keep (admin). Deletes nothing. */
   getDeletedCameraFootage(cameraId: string): Promise<DeletedCameraFootage>;
   /** Deletes a deleted camera's footage but what open cases hold (admin). Cannot be undone. */
@@ -1034,6 +1038,7 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'GET health': isHealth,
   // Only whether it answers matters (the probe): its body is not read.
   'GET health/ready': null,
+  'GET deleted-cameras': isListOf(isDeletedCamera),
   'GET deleted-cameras/{id}/footage': isDeletedCameraFootage,
   'DELETE deleted-cameras/{id}/footage': isDeletedCameraFootage,
   'GET health/problems': isListOf(isHealthProblem),
@@ -1574,6 +1579,9 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     getHealth() {
       return call('GET health', null, undefined);
+    },
+    async listDeletedCameras() {
+      return (await call('GET deleted-cameras', null, undefined)).items;
     },
     getDeletedCameraFootage(cameraId) {
       return call('GET deleted-cameras/{id}/footage', cameraId, undefined);

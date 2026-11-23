@@ -295,8 +295,31 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
             command.Transaction = transaction;
             command.CommandText = "DELETE FROM retired_camera_ids WHERE id = $id;";
             command.Parameters.AddWithValue("$id", id);
-            return command.ExecuteNonQuery() > 0;
+            if (command.ExecuteNonQuery() == 0)
+            {
+                return false;
+            }
+
+            // No footage is left under the id: it leaves every list, so a later camera that reuses it starts like any new camera.
+            ScopesFollow(connection, transaction, user => ScopeRules.CameraDeleted(user, id), scope => scope.Forgetting(id));
+            return true;
         });
+    }
+
+    /// <summary>
+    /// The name of a camera whose recordings may be read by this id: an existing camera's, or a deleted one's whose id is still
+    /// retired (its footage is kept; its name as it was, or the id). Null for an id that is neither, matched exactly.
+    /// </summary>
+    public string? PlayableName(string id)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        if (Find(id) is { } camera)
+        {
+            return camera.Name;
+        }
+
+        RetiredCameraId? retired = RetiredIds().FirstOrDefault(candidate => string.Equals(candidate.Id, id, StringComparison.Ordinal));
+        return retired is null ? null : retired.Name ?? retired.Id;
     }
 
     public CameraRecord? Find(string id)
@@ -800,8 +823,10 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
                 retire.ExecuteNonQuery();
             }
 
-            // The id leaves every list, so a later camera that reuses it starts like any new camera.
-            ScopesFollow(connection, transaction, user => ScopeRules.CameraDeleted(user, id), scope => scope.Forgetting(id));
+            // The id stays in the users' scopes while it is retired: its footage is watched by whoever could watch the camera
+            //. It leaves them when the id is released (ReleaseRetiredId), and a camera that takes the id later
+            // starts like any new camera (ScopeRules.CameraAdded). Notification filters let it go now: a deleted camera has no events.
+            ScopesFollow(connection, transaction, static user => user, scope => scope.Forgetting(id));
             return database.NextConfigVersion(connection, transaction);
         });
 
