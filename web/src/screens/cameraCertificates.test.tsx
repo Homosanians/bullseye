@@ -485,8 +485,9 @@ test('Settings › Cameras has the Finding cameras and Certificates cards, saved
   expect(within(form).getByLabelText('Network to scan')).toHaveValue('');
   expect(within(form).getByRole('radio', { name: 'Trust on first use' })).toBeChecked();
   // No "accept any certificate".
-  // Two for the certificates and the PTZ card's Joystick and Buttons (its move mode is per camera only).
-  expect(within(form).getAllByRole('radio')).toHaveLength(4);
+  // Two for the certificates, the PTZ card's Joystick and Buttons (its move mode is per camera only)
+  // and Autotrack's three aim points (Head and body, Box centre, Box edges).
+  expect(within(form).getAllByRole('radio')).toHaveLength(7);
   expect(
     within(form).getByRole('radio', { name: 'Require a trusted certificate' }),
   ).toBeInTheDocument();

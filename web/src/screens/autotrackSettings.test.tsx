@@ -836,7 +836,7 @@ describe('Return to (autotrack.return_preset)', () => {
     });
     expect(picker).toHaveTextContent('Home');
     expect(picker).toHaveAccessibleDescription(
-      /No home or presets set yet. Set them in the Presets panel on Live./,
+      /Nothing to return to: set a home or presets in the Presets panel on Live./,
     );
     expect(picker).not.toHaveAccessibleDescription(/can't keep/);
   });

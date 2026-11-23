@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { expect, test } from 'vitest';
 import { createApiClient, type ApiClient } from '../../api/client';
 import { ApiContext } from '../../api/context';
@@ -144,5 +144,9 @@ test('skipped live frames never measured say so, not 0', async () => {
     </ApiContext>,
   );
   expect(await screen.findByText('1.5 frames a second')).toBeInTheDocument();
-  expect(screen.getAllByText('Not measured yet')).toHaveLength(1);
+  // Its fact, not the charts' legends (a series the mock leaves out says Not measured yet too).
+  const skips = screen.getByText(/^Live frames skipped while it looked/).parentElement;
+  if (skips === null) throw new Error('the skipped frames fact has no row');
+  expect(within(skips).getByText('Not measured yet')).toBeInTheDocument();
+  expect(within(skips).queryByText('0')).toBeNull();
 });

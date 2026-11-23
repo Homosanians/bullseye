@@ -523,7 +523,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
             />
           ) : section?.id === 'intelligence' && !searching && intelligenceTab ? (
             <Tabs
-              label="Intelligence"
+              label={section.label}
               idBase={tabsId}
               tabs={intelligence}
               value={intelligenceTab.value}

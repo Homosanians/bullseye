@@ -1063,7 +1063,7 @@ public static class BuiltInDefaults
         OvernightTo = "06:00",
         OvernightSeconds = 3600,
 
-        // ("3 s for everyone"): an event opens 3 s before it starts.
+        // ("3 s for everyone"), 2 s since 2026-11-18: an event opens 2 s before it starts.
         EventLeadIn = TimeSpan.FromSeconds(2),
 
         // The analysis replay: two minutes is a long look at one moment; five seconds warms the tracker (a track confirms in a few frames).

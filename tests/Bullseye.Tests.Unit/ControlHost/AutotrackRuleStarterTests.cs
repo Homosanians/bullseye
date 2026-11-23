@@ -119,37 +119,85 @@ public class AutotrackRuleStarterTests
 
         public IReadOnlyList<AutotrackRuleFiring> FiringsOf(int n) => [.. Starter.Firings.Where(firing => firing.TrackId == TrackId(n))];
 
+        public Bullseye.Control.Host.Events.EventBus Bus => Host.Services.GetRequiredService<Bullseye.Control.Host.Events.EventBus>();
+
+        private TaskCompletionSource _changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>Notes a follow's change (started, ended): what a wait on work outside the bus and the starter (the PTZ camera's moves) waits for.</summary>
+        public void Changed() => Interlocked.Exchange(ref _changed, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
+
+        /// <summary>
+        /// Waits until every change fed so far has reached the starter, every start it made has come to its outcome and every follow has taken what it
+        /// was given, again while that published more: no real time passes, only the work done.
+        /// </summary>
+        public async Task QuietAsync()
+        {
+            for (int round = 0; round < 100; round++)
+            {
+                await Bus.SettledAsync("autotrack-rules").WaitAsync(TimeSpan.FromSeconds(30));
+                await Starter.SettledAsync().WaitAsync(TimeSpan.FromSeconds(30));
+                await Autotrack.SettledAsync();
+                if (Bus.IsSettled("autotrack-rules") && Starter.SettledAsync().IsCompleted)
+                {
+                    return;
+                }
+            }
+
+            Assert.Fail("the starter never settled");
+        }
+
+        /// <summary>
+        /// Waits for <paramref name="done"/>, checked each time the work moved on: the bus delivered what was fed and the follows took what they were
+        /// given; then a start under way ended, a follow changed or the AI host was asked; with nothing under way, the fake clock moved on by
+        /// <paramref name="step"/> where given. Never a sleep: a deadline only bounds a wait for something that never comes.
+        /// </summary>
         public async Task UntilAsync(Func<bool> done, string what, TimeSpan? step = null)
         {
-            for (int i = 0; i < 400 && !done(); i++)
+            try
             {
-                await Autotrack.SettledAsync();
-                if (done())
+                for (int i = 0; i < 400; i++)
                 {
-                    break;
-                }
+                    Task changed = Volatile.Read(ref _changed).Task;
+                    await Bus.SettledAsync("autotrack-rules").WaitAsync(TimeSpan.FromSeconds(30));
+                    await Autotrack.SettledAsync();
+                    if (done())
+                    {
+                        return;
+                    }
 
-                if (step is { } advance)
-                {
-                    Host.Time.Advance(advance);
+                    Task starting = Starter.SettledAsync();
+                    if (!starting.IsCompleted)
+                    {
+                        await Task.WhenAny(starting, changed).WaitAsync(TimeSpan.FromSeconds(10));
+                    }
+                    else if (step is { } advance)
+                    {
+                        Host.Time.Advance(advance);
+                    }
+                    else
+                    {
+                        await changed.WaitAsync(TimeSpan.FromSeconds(10));
+                    }
                 }
-
-                await Task.Delay(10);
+            }
+            catch (TimeoutException)
+            {
+                // Nothing moved on: the check below says what never came.
             }
 
             Assert.True(done(), what);
         }
 
         /// <summary>
-        /// A change of track <paramref name="n"/> (its confirmation first, then a zone entry), sent again until it fires: a change while a start is under way
-        /// on the camera is dropped, not queued. Every change before it on the bus was then handled.
+        /// A change of track <paramref name="n"/> (its confirmation first, then a zone entry), sent again until it fires, each one only once the one
+        /// before came to its outcome, so a resend is never a sighting too many. Every change before it on the bus was then handled.
         /// </summary>
         public async Task FireAsync(int n, string label = "person")
         {
             int before = FiringsOf(n).Count;
             for (int attempt = 0; attempt < 10; attempt++)
             {
-                await Starter.SettledAsync();
+                await QuietAsync();
                 if (!Labels.ContainsKey(TrackId(n)))
                 {
                     Track("confirmed", n, label);
@@ -159,11 +207,7 @@ public class AutotrackRuleStarterTests
                     Track("updated", n, label, attempt % 2 == 0 ? Lawn : Drive);
                 }
 
-                for (int i = 0; i < 50 && FiringsOf(n).Count == before; i++)
-                {
-                    await Starter.SettledAsync();
-                    await Task.Delay(10);
-                }
+                await QuietAsync();
 
                 if (FiringsOf(n).Count > before)
                 {
@@ -255,7 +299,10 @@ public class AutotrackRuleStarterTests
             {
                 rig.Changes.Add(change);
             }
+
+            rig.Changed();
         });
+        rig.Ai.Asked = rig.Changed;
         if (withRule)
         {
             using HttpResponseMessage made = await rig.AddRuleAsync(filter.Id);

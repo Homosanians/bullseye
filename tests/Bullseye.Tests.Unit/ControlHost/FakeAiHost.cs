@@ -428,12 +428,17 @@ internal sealed class FakeAiHost : IAiHost
     /// <summary>When set, answers a pick (not a stop) in its own time: a slow AI host, or one that fails after a while. It comes before <see cref="FollowReply"/>.</summary>
     public Func<FollowRequest, CancellationToken, Task<FollowReply>>? FollowAnswer { get; set; }
 
+    /// <summary>Called after each follow request is noted in <see cref="Follows"/>: a test's wait for one, with no polling.</summary>
+    public Action? Asked { get; set; }
+
     public async Task<FollowReply> FollowAsync(FollowRequest request, CancellationToken cancellation)
     {
         lock (_gate)
         {
             _follows.Add(request.Clone());
         }
+
+        Asked?.Invoke();
 
         if (request.Stop)
         {
