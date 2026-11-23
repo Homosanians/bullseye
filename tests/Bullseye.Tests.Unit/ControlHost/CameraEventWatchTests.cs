@@ -1263,6 +1263,23 @@ public sealed class CameraEventWatchTests
     }
 
     [Fact]
+    public async Task A_subscription_the_camera_gives_a_short_life_is_renewed_at_half_of_it_and_kept()
+    {
+        using var rig = new Rig();
+        FakeCamera camera = rig.AddCamera("gate", "Gate");
+        camera.ExpiresSubscriptions = true;
+        camera.GrantedLife = TimeSpan.FromSeconds(20);
+        rig.Watch.Pass();
+        await Rig.UntilAsync(() => camera.Subscribes == 1);
+
+        await rig.AdvanceAsync(TimeSpan.FromSeconds(150), step: TimeSpan.FromMilliseconds(500));
+
+        Assert.Equal(1, camera.Subscribes);
+        Assert.Equal(0, camera.Expired);
+        Assert.True(camera.RenewsAnswered >= 10, "renewed about every 10 s");
+    }
+
+    [Fact]
     public async Task A_camera_that_goes_silent_raises_the_alert_five_minutes_after_its_events_fail_as_before()
     {
         using var rig = new Rig();

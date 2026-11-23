@@ -345,8 +345,9 @@ internal sealed class CameraEventLoop(
 
         // When the subscription ends unless a renewal is answered, by the life the camera gave it; and when the next renewal is made. A
         // renewal the camera does not answer is tried again at the next of these while the subscription lives (RenewAsync below).
+        // A camera that gives a shorter life than two renewal times is renewed at half of it, as a Basic Notification subscription is.
         DateTimeOffset endsAt = subscribeAsked + LifeOf(point.Life);
-        DateTimeOffset renewAt = subscribedAt + renewEvery;
+        DateTimeOffset renewAt = subscribedAt + RenewAfter(LifeOf(point.Life), renewEvery);
 
         // When the camera was last heard before this subscription (null at the first of a run): what this subscription does not confirm
         // ended no later than that.
@@ -422,7 +423,7 @@ internal sealed class CameraEventLoop(
                         TimeSpan? life = await LimitedAsync(options.CallLimit, token => point.RenewAsync(options.Termination, token), stopping).ConfigureAwait(false);
                         renewedAt = now;
                         endsAt = now + LifeOf(life);
-                        renewAt = now + renewEvery;
+                        renewAt = now + RenewAfter(LifeOf(life), renewEvery);
                     }
                     catch (Exception error) when (IsMissed(error, stopping))
                     {
@@ -662,6 +663,9 @@ internal sealed class CameraEventLoop(
     // failure from the alert; what was asked when the camera did not say.
     private TimeSpan LifeOf(TimeSpan? granted) =>
         granted is { } life && life > TimeSpan.Zero && life < options.Termination ? life : options.Termination;
+
+    // When the next renewal is due: after the usual time, or half the subscription's life when that is sooner.
+    private static TimeSpan RenewAfter(TimeSpan life, TimeSpan renewEvery) => life / 2 < renewEvery ? life / 2 : renewEvery;
 
     // A renewal the camera did not answer (no reply in time, no connection, a reply that cannot be read), not one it refused.
     private static bool IsMissed(Exception error, CancellationToken stopping) =>
