@@ -175,10 +175,11 @@ go as soon as the replay ends, stops or fails. Its frames still wait behind ever
 all replay frames do. Choosing the live model loads nothing extra.
 
 **What it costs.** While the replay runs, two models are in memory instead of one. The extra memory
-is about what the chosen model takes when it is live: its weights plus the inference runtime's
-working memory. For a small detector (an "n" model) that is tens of MB; a larger one can take a few
-hundred MB. The figures have not been measured on every model. Loading the model also takes a moment
-before the first frame. On a server with 4 GB of memory that also records, prefer small models for a
+is what the chosen model takes when it is live: its weights, plus the inference runtime's working
+memory on top. The weights are the model's file, as the model library lists it: yolo26n about 10 MB,
+yolo11n about 11 MB, dfine-n about 15 MB, yolo26s about 38 MB. The runtime's working memory on top
+has not been measured yet. Loading the model also takes a moment before the first frame. The replay
+decodes at the chosen model's own input size, as live detection would for that model. On a server with 4 GB of memory that also records, prefer small models for a
 replay, and replay while the server is quiet. If the model cannot be loaded (not enough memory, or
 no device can run it), the replay stops with "The chosen detector model could not be loaded" and
 live detection is not affected.

@@ -76,7 +76,7 @@ public sealed class ReplayService
 
         try
         {
-            (CameraSettings settings, RecordedRole role, int width) = Check(request);
+            (CameraSettings settings, RecordedRole role, int width) = Check(request, _analysisWidth());
             if (_reader is null || _decoders is null)
             {
                 await write(Ended(ReplayReasons.Unavailable)).ConfigureAwait(false);
@@ -112,6 +112,12 @@ public sealed class ReplayService
                 }
             }
 
+            if (detector is not null)
+            {
+                // Decoded at the chosen model's input width, as live would decode for it (AnalysisRuntime.WidthOf).
+                (_, _, width) = Check(request, detector.InputWidth);
+            }
+
             ReplayJob job;
             try
             {
@@ -138,7 +144,8 @@ public sealed class ReplayService
         }
     }
 
-    private (CameraSettings Settings, RecordedRole Role, int Width) Check(ReplayRequest request)
+    /// <param name="live">The width the model decodes for: live's now, or the replay's own model's input width.</param>
+    private (CameraSettings Settings, RecordedRole Role, int Width) Check(ReplayRequest request, int live)
     {
         if (request.Camera is not { CameraId.Length: > 0 } wire)
         {
@@ -160,7 +167,6 @@ public sealed class ReplayService
         CameraAnalysis camera = wire.Clone();
         camera.Detector = true;
         CameraSettings settings = AnalysisRuntime.Parse(camera, out string? problem) ?? throw Invalid("The replay's camera settings do not parse: " + problem);
-        int live = _analysisWidth();
         return request.Stream switch
         {
             ReplayJob.Sub => (settings, RecordedRole.Sub, live),

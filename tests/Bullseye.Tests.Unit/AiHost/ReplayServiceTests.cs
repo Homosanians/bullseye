@@ -129,6 +129,20 @@ public class ReplayServiceTests
     }
 
     [Fact]
+    public async Task A_replay_on_a_chosen_model_decodes_at_that_models_width_as_live_would_with_it()
+    {
+        using var rig = new ReplayRig { AnalysisWidth = 512 };
+        rig.Recording.Add(0, 3);
+        ReplayRequest sub = ReplayRig.Request(RuntimeRig.Camera("gate"), 0, 3);
+        sub.ReplayModel = "blob-b";
+
+        await rig.RunAsync(sub);
+
+        // blob-b takes 384 wide; live's blob-a, 512.
+        Assert.Equal([384], rig.OpenedAt);
+    }
+
+    [Fact]
     public async Task A_replay_on_the_live_model_by_name_loads_nothing_more()
     {
         using var rig = new ReplayRig();
