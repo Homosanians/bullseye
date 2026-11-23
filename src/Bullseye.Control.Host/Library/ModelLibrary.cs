@@ -130,7 +130,9 @@ public sealed class ModelLibrary : IDisposable
         var entries = new List<LibraryEntry>();
         foreach (CatalogueModel model in _catalogue.Models)
         {
-            entries.Add(new LibraryEntry(model, Custom: false, Confirmed: true, Present: model.BuiltIn || model.File is null || Verified(model)));
+            // A catalogue entry with no file has nothing to verify, so it is never present (unless the image ships it): a module
+            // needing its task would otherwise look ready with no model, and the entry would be sent with no path.
+            entries.Add(new LibraryEntry(model, Custom: false, Confirmed: true, Present: model.BuiltIn || (model.File is not null && Verified(model))));
         }
 
         foreach ((CatalogueModel model, bool confirmed) in Customs())
