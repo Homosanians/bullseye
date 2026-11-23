@@ -2130,7 +2130,11 @@ const isCameraFigures = (value: unknown) =>
   isNullable(isNumber)(value.skippedPercent) &&
   isBoolean(value.detecting) &&
   Array.isArray(value.streams) &&
-  value.streams.every(isStreamFigures);
+  value.streams.every(isStreamFigures) &&
+  isNullable(isNumber)(value.shadowEarlyTotal) &&
+  isNullable(isNumber)(value.shadowRescuedTotal) &&
+  isNullable(isNumber)(value.shadowEarlyPerMinute) &&
+  isNullable(isNumber)(value.shadowRescuedPerMinute);
 
 const isSystemHardware = (value: unknown) =>
   isRecord(value) &&
@@ -2185,7 +2189,9 @@ const isAiLoadCamera = (value: unknown) =>
   isNullable(isNumber)(value.lookbackFramesPerWake) &&
   isNullable(isNumber)(value.shadowEarlyPerMinute) &&
   isNullable(isNumber)(value.shadowEarlyMs) &&
-  isNullable(isNumber)(value.shadowRescuedPerMinute);
+  isNullable(isNumber)(value.shadowRescuedPerMinute) &&
+  isNullable(isNumber)(value.shadowEarlyTotal) &&
+  isNullable(isNumber)(value.shadowRescuedTotal);
 
 const isAiLoadFigure = (value: unknown) =>
   isRecord(value) &&

@@ -11,6 +11,7 @@ import type {
   MetricsSeries,
 } from '../../api/types';
 import { Card } from '../../components/Card';
+import { CellStack } from '../../components/CellStack';
 import { KeyValueList } from '../../components/SidePanel';
 import { Sparkline } from '../../components/Sparkline';
 import { StatusDot, type StatusTone } from '../../components/StatusDot';
@@ -370,6 +371,16 @@ function chartsOf(
   return charts;
 }
 
+/** A count of the shadow confirm rule: tracks a minute, and under it the running total since the camera's analysis started. */
+function shadowCell(t: Translate, aMinute: number | null, total: number | null): JSX.Element {
+  return (
+    <CellStack
+      value={perMinute(t, aMinute)}
+      detail={total === null ? undefined : t('aiLoad.sinceStart', { count: total })}
+    />
+  );
+}
+
 function CameraTable({ cameras }: { cameras: readonly AiLoadCamera[] }): JSX.Element {
   const { t } = useTranslation('core');
   const cameraColumns: TableColumn<AiLoadCamera>[] = [
@@ -391,6 +402,22 @@ function CameraTable({ cameras }: { cameras: readonly AiLoadCamera[] }): JSX.Ele
       header: t('aiLoad.skippedRate'),
       width: 176,
       render: (c) => perMinute(t, c.skippedRatePerMinute),
+    },
+    {
+      key: 'shadowEarly',
+      header: t('aiLoad.shadowEarly'),
+      info: t('aiLoad.shadowEarlyInfo'),
+      group: t('aiLoad.shadowGroup'),
+      width: 128,
+      render: (c) => shadowCell(t, c.shadowEarlyPerMinute, c.shadowEarlyTotal),
+    },
+    {
+      key: 'shadowRescued',
+      header: t('aiLoad.shadowRescued'),
+      info: t('aiLoad.shadowRescuedInfo'),
+      group: t('aiLoad.shadowGroup'),
+      width: 128,
+      render: (c) => shadowCell(t, c.shadowRescuedPerMinute, c.shadowRescuedTotal),
     },
   ];
   return (

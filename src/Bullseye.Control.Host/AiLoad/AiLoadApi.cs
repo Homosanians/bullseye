@@ -8,7 +8,8 @@ namespace Bullseye.Control.Host.AiLoad;
 /// One camera's share of the detector's work now, by its name as the Devices page shows it; since the last sample, the gaps in ms between its
 /// analysed frames while awake (the longest to within its histogram bucket) and the lookback frames sent for each motion wake. Null: not measured
 /// yet, or nothing of that kind since the last sample. The shadow confirm rule (confirm at hit 2 at min_score + 0.1, counted, never applied): tracks
-/// a minute it would have confirmed sooner, the mean ms sooner, and tracks a minute it would have added.
+/// a minute it would have confirmed sooner, the mean ms sooner, and tracks a minute it would have added; and the two counts as running totals
+/// since the camera's analysis started (lower after the AI host or the camera started again).
 /// </summary>
 public sealed record AiLoadCameraModel(
     string Id,
@@ -22,7 +23,9 @@ public sealed record AiLoadCameraModel(
     double? LookbackFramesPerWake,
     double? ShadowEarlyPerMinute,
     double? ShadowEarlyMs,
-    double? ShadowRescuedPerMinute);
+    double? ShadowRescuedPerMinute,
+    long? ShadowEarlyTotal,
+    long? ShadowRescuedTotal);
 
 /// <summary>One of a module's own figures: <paramref name="Label"/> is a key of the module's text catalog (its namespace is the module id).</summary>
 public sealed record AiLoadFigureModel(string Id, string Label, string Unit, string Kind, double? Value);
@@ -176,7 +179,7 @@ public static class AiLoadApi
                     .. source.Cameras.Where(camera => cameraNames.ContainsKey(camera.Id)).Select(camera => new AiLoadCameraModel(
                         camera.Id, cameraNames[camera.Id], camera.AnalysedPerSecond, camera.SkippedBusyPerMinute, camera.SkippedRatePerMinute,
                         camera.FrameGapMsP50, camera.FrameGapMsP95, camera.FrameGapMsMax, camera.LookbackFramesPerWake,
-                        camera.ShadowEarlyPerMinute, camera.ShadowEarlyMs, camera.ShadowRescuedPerMinute)),
+                        camera.ShadowEarlyPerMinute, camera.ShadowEarlyMs, camera.ShadowRescuedPerMinute, camera.ShadowEarlyTotal, camera.ShadowRescuedTotal)),
                 ]));
         }
 

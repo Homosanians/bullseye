@@ -1261,6 +1261,14 @@ export const english = {
       cameras: 'Cameras',
       camera: 'Camera',
       analysed: 'Analysed',
+      shadowGroup: 'Confirmed at 2 hits, counted only',
+      shadowEarly: 'Sooner',
+      shadowEarlyInfo:
+        'Tracks that would have been confirmed at their second picture and that the tracker confirmed later anyway. Counted only: the tracker still confirms at three pictures.',
+      shadowRescued: 'Added',
+      shadowRescuedInfo:
+        'Tracks that would have been confirmed at their second picture but that the tracker dropped before confirming: objects, real or false, that would have been reported in addition. Counted only.',
+      sinceStart: '{count} since start',
       chartLoad: 'CPU and accelerator',
       chartWork: 'Work done',
       chartSkipped: 'Skipped',
