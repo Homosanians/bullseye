@@ -149,9 +149,11 @@ public class AutotrackRuleStarterTests
         /// <summary>
         /// Waits for <paramref name="done"/>, checked each time the work moved on: the bus delivered what was fed and the follows took what they were
         /// given; then a start under way ended, a follow changed or the AI host was asked; with nothing under way, the fake clock moved on by
-        /// <paramref name="step"/> where given. Never a sleep: a deadline only bounds a wait for something that never comes.
+        /// <paramref name="step"/> where given. Never a sleep: a deadline only bounds a wait for something that never comes. Once it holds, the work is
+        /// left settled (<see cref="QuietAsync"/>), so a change fed next is never dropped as one arriving while a start is under way; a test that holds a
+        /// start on purpose passes <paramref name="settle"/> false.
         /// </summary>
-        public async Task UntilAsync(Func<bool> done, string what, TimeSpan? step = null)
+        public async Task UntilAsync(Func<bool> done, string what, TimeSpan? step = null, bool settle = true)
         {
             try
             {
@@ -162,6 +164,11 @@ public class AutotrackRuleStarterTests
                     await Autotrack.SettledAsync();
                     if (done())
                     {
+                        if (settle)
+                        {
+                            await QuietAsync();
+                        }
+
                         return;
                     }
 
@@ -527,6 +534,7 @@ public class AutotrackRuleStarterTests
 
         // Said once per track, however often its event is updated.
         rig.Track("updated", 2, entered: Lawn);
+        await rig.QuietAsync();
         rig.Walk(3);
         await rig.FiredAsync(3);
         Assert.Single(rig.Host.Logs.Lines, line => line.ToString().Contains($"track {rig.TrackId(2)}", StringComparison.Ordinal) && line.ToString().Contains("already following", StringComparison.Ordinal));
@@ -793,11 +801,11 @@ public class AutotrackRuleStarterTests
         rig.Ai.FollowAnswer = (request, token) => request.TrackId == rig.TrackId(1) ? release.Task.WaitAsync(token) : Task.FromResult(new FollowReply { TrackId = request.TrackId, Label = "person" });
 
         rig.Walk(1);
-        await rig.UntilAsync(() => rig.Ai.Follows.Any(request => request.TrackId == rig.TrackId(1)), "the first pick asked");
+        await rig.UntilAsync(() => rig.Ai.Follows.Any(request => request.TrackId == rig.TrackId(1)), "the first pick asked", settle: false);
 
         // The bus goes on while the pick waits: the second match is handled, and dropped, since a start is under way on the camera.
         rig.Walk(2);
-        await rig.UntilAsync(() => rig.Starter.Dropped > 0, "the second match handled while the first pick waits");
+        await rig.UntilAsync(() => rig.Starter.Dropped > 0, "the second match handled while the first pick waits", settle: false);
         Assert.DoesNotContain(rig.Ai.Follows, request => request.TrackId == rig.TrackId(2));
 
         release.SetResult(new FollowReply { TrackId = rig.TrackId(1), Label = "person" });
