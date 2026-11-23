@@ -831,6 +831,7 @@ export function DesignSystemPage() {
         <ModulesPattern />
         <AnalysisBudgetPattern />
         <AiLoadPattern />
+        <TimeAxisPattern />
         <HealthProblemsPattern />
         <HealthStripPattern />
         <AutotrackPattern />
@@ -3550,6 +3551,56 @@ function AiLoadPattern() {
       rule="System, AI load (patterns/system.md, AI load): a row for the detector and each module, measured by the AI service around every job. Its state is a dot and a word (Active now success, Loaded info, Idle neutral, Failed and Stuck danger, far over its usual a warning dot with quiet words after the state); CPU and accelerator in seconds a minute, memory, work, skipped, and the day as a Sparkline. A row opens onto its other facts, the module's own figures and its charts over the day. Don't: a TimeChart in a cell, or a coloured state word."
     >
       <AiLoadSpecimen />
+    </Block>
+  );
+}
+
+/* A week by the hour, fixed so the page builds the same each time. */
+const WEEK_START = Date.UTC(2026, 10, 16, 14, 0);
+const WEEK_STEP = 60 * 60_000;
+const WEEK: readonly number[] = Array.from(
+  { length: 169 },
+  (_, i) => 30 + 14 * Math.sin((i / 24) * 2 * Math.PI) + 4 * Math.sin(i / 5),
+);
+const WEEK_LOAD: readonly number[] = WEEK.map((v) => v / 15);
+
+function TimeAxisPattern() {
+  return (
+    <Block
+      id="time-axis"
+      title="Time chart, time axis"
+      rule="TimeChart's time axis (patterns/system.md, Time axis and the day): start, middle and end. Within one local day the time alone, HH:mm. A span over 24 h, or one across midnight, writes the day before the time on every tick, in the tooltip and in the chart's read-out name: Nov 16, 14:00, the day in the date order of Settings; on a chart narrower than 360 px the day sits over the time. Don't: times without a date on a 7 d chart, or a date on a chart within one day."
+    >
+      <DoDont
+        stacked
+        good={{
+          example: (
+            <div className={styles.phoneFrame}>
+              <Card title="CPU">
+                <TimeChart
+                  label="CPU"
+                  startMs={WEEK_START}
+                  stepMs={WEEK_STEP}
+                  areas={[{ key: 'cpu', label: 'CPU', color: 1, values: WEEK }]}
+                  line={{ key: 'load', label: 'Load average', color: 5, values: WEEK_LOAD }}
+                  leftUnit="%"
+                />
+              </Card>
+            </div>
+          ),
+          why: 'a 7 d chart at 390 px: each tick carries its day, over its time where three would crowd one line.',
+        }}
+        bad={{
+          example: (
+            <div className={styles.timeAxisBad} aria-hidden="true">
+              <span>14:00</span>
+              <span>02:00</span>
+              <span>14:00</span>
+            </div>
+          ),
+          why: 'times without a date on a 7 d chart: nobody can tell which day a point is.',
+        }}
+      />
     </Block>
   );
 }

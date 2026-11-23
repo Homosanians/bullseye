@@ -220,3 +220,70 @@ test('a series with no measured value stays in the legend and says Not measured 
   const items = screen.getAllByRole('listitem').map((item) => item.textContent);
   expect(items).toEqual(['Recording', 'DetectionNot measured yet', 'Load averageright scale']);
 });
+
+function ticks(container: HTMLElement): string[] {
+  return [...container.querySelectorAll('.axisTime > span')].map((tick) =>
+    // The day and the time are side by side, or one over the other on a narrow chart.
+    [...tick.children].length > 0
+      ? [...tick.children].map((part) => part.textContent).join(' ')
+      : tick.textContent,
+  );
+}
+
+function tipTime(container: HTMLElement, clientX: number): string {
+  const plot = container.querySelector('.plot');
+  if (!plot) throw new Error('no plot');
+  fireEvent.pointerMove(plot, { clientX, pointerType: 'mouse' });
+  return container.querySelector('.tipTime')?.textContent ?? '';
+}
+
+function flat(key: string, count: number): ChartSeries {
+  return { key, label: 'Load', color: 1, values: Array.from({ length: count }, () => 1) };
+}
+
+test('a 7 d chart writes the day on its ticks, in its tooltip and in its name', () => {
+  stubBox();
+  const { container } = render(
+    <TimeChart
+      label="CPU"
+      startMs={Date.UTC(2026, 10, 16, 14, 0)}
+      stepMs={60 * 60_000}
+      areas={[flat('week', 169)]}
+      leftUnit="%"
+    />,
+  );
+
+  expect(ticks(container)).toEqual(['Nov 16, 14:00', 'Nov 20, 02:00', 'Nov 23, 14:00']);
+  expect(screen.getByRole('img', { name: 'CPU, Nov 16, 14:00 to Nov 23, 14:00' })).toHaveAttribute(
+    'tabindex',
+    '0',
+  );
+  expect(tipTime(container, 0)).toBe('Nov 16, 14:00');
+});
+
+test('a 1 h chart keeps its times alone', () => {
+  stubBox();
+  const { container } = render(
+    <TimeChart label="CPU" startMs={START} stepMs={STEP} areas={[flat('hour', 61)]} leftUnit="%" />,
+  );
+
+  expect(ticks(container)).toEqual(['09:00', '09:30', '10:00']);
+  expect(screen.getByRole('img', { name: 'CPU' })).toBeInTheDocument();
+  expect(tipTime(container, 100)).toBe('10:00');
+});
+
+test('a chart across midnight writes the day on each tick and in its tooltip', () => {
+  stubBox();
+  const { container } = render(
+    <TimeChart
+      label="CPU"
+      startMs={Date.UTC(2026, 10, 21, 23, 30)}
+      stepMs={STEP}
+      areas={[flat('night', 61)]}
+      leftUnit="%"
+    />,
+  );
+
+  expect(ticks(container)).toEqual(['Nov 21, 23:30', 'Nov 22, 00:00', 'Nov 22, 00:30']);
+  expect(tipTime(container, 100)).toBe('Nov 22, 00:30');
+});

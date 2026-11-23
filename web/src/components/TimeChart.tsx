@@ -19,6 +19,7 @@ import {
   tooltipLeft,
 } from './chartScale';
 import { ChartTooltip } from './ChartTooltip';
+import { formatDateWords, useBoxFormat } from '../time/boxTime';
 import { cx } from './cx';
 import styles from './TimeChart.module.css';
 
@@ -81,6 +82,50 @@ function clock(ms: number, seconds: boolean): string {
   const date = new Date(ms);
   const time = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
   return seconds ? `${time}:${pad(date.getSeconds())}` : time;
+}
+
+const DAY_MS = 24 * 60 * 60_000;
+
+/* The browser's zone: the clock above reads local hours, so the day beside it is the local day. */
+function localZone(): string {
+  return new Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
+/** Whether a span runs over more than one local day: its times alone would not say which. */
+function spansDays(startMs: number, endMs: number): boolean {
+  if (endMs - startMs > DAY_MS) return true;
+  const start = new Date(startMs);
+  const end = new Date(endMs);
+  return (
+    start.getFullYear() !== end.getFullYear() ||
+    start.getMonth() !== end.getMonth() ||
+    start.getDate() !== end.getDate()
+  );
+}
+
+/** The local day in words, in the date order of Settings: "Nov 21" or "21 Nov". */
+function day(ms: number): string {
+  return formatDateWords(ms, { year: false, timeZone: localZone() });
+}
+
+/** A moment on the chart: "09:30" within one day, "Nov 21, 09:30" on a span of several. */
+function moment(ms: number, seconds: boolean, withDay: boolean): string {
+  const time = clock(ms, seconds);
+  return withDay ? `${day(ms)}, ${time}` : time;
+}
+
+/** A tick under the plot: the time, or the day then the time (over it where the chart is narrow). */
+function Tick({ ms, withDay }: { ms: number; withDay: boolean }): JSX.Element {
+  if (!withDay) return <span>{clock(ms, false)}</span>;
+  return (
+    <span className={styles.tick}>
+      <span>
+        {day(ms)}
+        <span className={styles.tickComma}>,</span>
+      </span>
+      <span>{clock(ms, false)}</span>
+    </span>
+  );
 }
 
 function measured(values: readonly (number | null)[]): number[] {
@@ -216,6 +261,8 @@ export function TimeChart({
   const tipRef = useRef<HTMLDivElement>(null);
   const { timeMs, setTimeMs } = useCrosshair();
   const [focused, setFocused] = useState(false);
+  // The day's words follow the date order in Settings; a change redraws the chart.
+  useBoxFormat();
 
   const shape = useMemo(() => geometry(areas, line, stacked), [areas, line, stacked]);
   const { count, leftMax, rightMax } = shape;
@@ -293,9 +340,12 @@ export function TimeChart({
           })),
           ...(line ? [{ series: line, dashed: true, text: value(line, rightUnit, shown) }] : []),
         ];
-  const tipTime = shown === null ? '' : clock(startMs + shown * stepMs, seconds);
-
   const endMs = startMs + Math.max(0, count - 1) * stepMs;
+  const withDay = count > 1 && spansDays(startMs, endMs);
+  const tipTime = shown === null ? '' : moment(startMs + shown * stepMs, seconds, withDay);
+  const name = withDay
+    ? `${label}, ${moment(startMs, false, true)} to ${moment(endMs, false, true)}`
+    : label;
   const scale = (max: number | null, unit: string) =>
     max === null ? ['', '', ''] : [max, max / 2, 0].map((v) => withUnit(format(v), unit));
 
@@ -305,7 +355,7 @@ export function TimeChart({
       <div
         ref={chartRef}
         role="img"
-        aria-label={label}
+        aria-label={name}
         // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the chart takes the keyboard's crosshair
         tabIndex={0}
         className={styles.chart}
@@ -398,9 +448,9 @@ export function TimeChart({
           {count === 1 && <span>{clock(startMs, false)}</span>}
           {count > 1 && (
             <>
-              <span>{clock(startMs, false)}</span>
-              <span>{clock((startMs + endMs) / 2, false)}</span>
-              <span>{clock(endMs, false)}</span>
+              <Tick ms={startMs} withDay={withDay} />
+              <Tick ms={(startMs + endMs) / 2} withDay={withDay} />
+              <Tick ms={endMs} withDay={withDay} />
             </>
           )}
         </div>
