@@ -60,12 +60,14 @@ test('switching plates on in its tab adds the menu entry, the filter and its set
   const user = userEvent.setup();
   renderApp('#/settings/intelligence/plates');
   const panel = await screen.findByRole('tabpanel', { name: 'Licence plates' });
-  const plates = await within(panel).findByRole('switch', { name: 'Licence plates' });
+  // Read afresh: the tab's content is drawn again as the cameras come (each one nests a settings
+  // layer around it), so a switch held from an earlier read can be one that left the page.
+  const plates = () => within(panel).getByRole('switch', { name: 'Licence plates' });
   await waitFor(() => {
-    expect(plates).toBeEnabled();
+    expect(plates()).toBeEnabled();
   });
 
-  await user.click(plates);
+  await user.click(plates());
   await user.click(await screen.findByRole('button', { name: 'Save' }));
 
   await waitFor(async () => {
@@ -77,13 +79,15 @@ test('switching plates on in its tab adds the menu entry, the filter and its set
   expect(entry).toHaveAttribute('href', '#/plates');
 
   // Its settings are on its own tab now that it is on.
-  const card = await within(panel).findByRole('region', { name: 'Settings' });
-  expect(
-    await within(card).findByRole('spinbutton', { name: 'Minimum confidence' }),
-  ).toBeInTheDocument();
-  expect(
-    within(card).getByRole('spinbutton', { name: 'Minimum plate height' }),
-  ).toBeInTheDocument();
+  await waitFor(() => {
+    const card = within(panel).getByRole('region', { name: 'Settings' });
+    expect(
+      within(card).getByRole('spinbutton', { name: 'Minimum confidence' }),
+    ).toBeInTheDocument();
+    expect(
+      within(card).getByRole('spinbutton', { name: 'Minimum plate height' }),
+    ).toBeInTheDocument();
+  });
 
   stubViewportWidth(1600);
   window.location.hash = '#/events?show=all';

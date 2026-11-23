@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { DeletedCamera, Device } from '../../api/types';
 import { liveHref } from '../liveAddress';
 import styles from './DeletedCameras.module.css';
@@ -40,12 +41,13 @@ export function deletedDevice(camera: DeletedCamera): Device {
  * moment. For playback and export only: no live, PTZ or settings. Nothing when there is none.
  */
 export function DeletedCamerasGroup({ cameras, at }: { cameras: DeletedCamera[]; at: number }) {
+  const { t } = useTranslation('core');
   const title = useId();
   if (cameras.length === 0) return null;
   return (
     <section className={styles.group} aria-labelledby={title}>
       <h2 id={title} className={styles.title}>
-        Deleted cameras
+        {t('deletedCameras.title')}
       </h2>
       <ul className={styles.list}>
         {cameras.map((camera) => (

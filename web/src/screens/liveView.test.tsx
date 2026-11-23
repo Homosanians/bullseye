@@ -252,7 +252,10 @@ test('a tile opens large on main, with its name as the heading, and Escape takes
   });
   expect(window.location.hash).toBe('#/live');
   expect(screen.getByRole('button', { name: 'Show Gate large' })).toHaveFocus();
-  expect(screen.getByRole('status')).toHaveTextContent('All cameras.');
+  // The announcement follows the grid's render: on a busy machine a moment later.
+  await waitFor(() => {
+    expect(screen.getByRole('status')).toHaveTextContent('All cameras.');
+  });
   // Back on the grid the tile is on sub again; main, never shown, is let go.
   expect(main.closed).toBe(true);
   expect(sub.closed).toBe(false);
@@ -503,6 +506,9 @@ function forgetFrames() {
 
 test('Space pauses and resumes the large view, and L resumes a pause', async () => {
   frameToCopy();
+  // A stream that sends nothing for three seconds is stalled, and a stalled picture has no pause:
+  // on a busy machine those seconds pass while the test waits, so they run on the fake clock.
+  freezeTimeouts();
   try {
     const user = userEvent.setup({ delay: null });
     const { gatePlays } = renderRoute();
@@ -684,6 +690,9 @@ const SLOW_TEST_MS = 30_000;
  */
 async function pausedGate() {
   frameToCopy();
+  // A stream that sends nothing for three seconds is stalled, and a stalled picture has no pause:
+  // on a busy machine those seconds pass while the test waits, so they run on the fake clock.
+  freezeTimeouts();
   const user = userEvent.setup({ delay: null });
   const { gatePlays } = renderRoute({ two: true });
   await gatePlays();
@@ -692,17 +701,21 @@ async function pausedGate() {
     await user.click(within(bar).getByRole('button', { name: 'Pause' }));
     await within(bar).findByText('Paused');
   };
-  /** Gate's view plays: no held frame over the picture, and the scroller is live. */
-  const expectGatePlays = async () => {
-    const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
-    expect(within(bar).getByRole('button', { name: 'Pause' })).toBeInTheDocument();
-    expect(within(bar).queryByText('Paused')).not.toBeInTheDocument();
-    const figure = screen.getByRole('figure', { name: 'Gate' });
-    expect(figure.querySelector('canvas[data-held]')).toBeNull();
-    expect(
-      screen.getByRole('slider', { name: 'Time on the scale' }).getAttribute('aria-valuetext'),
-    ).toMatch(/^Live, /);
-  };
+  /**
+   * Gate's view plays: no held frame over the picture, and the scroller is live. Its bar comes
+   * before its picture plays again (Pause needs a picture), so the whole state is waited for.
+   */
+  const expectGatePlays = () =>
+    waitFor(() => {
+      const bar = screen.getByRole('toolbar', { name: 'Controls of Gate' });
+      expect(within(bar).getByRole('button', { name: 'Pause' })).toBeInTheDocument();
+      expect(within(bar).queryByText('Paused')).not.toBeInTheDocument();
+      const figure = screen.getByRole('figure', { name: 'Gate' });
+      expect(figure.querySelector('canvas[data-held]')).toBeNull();
+      expect(
+        screen.getByRole('slider', { name: 'Time on the scale' }).getAttribute('aria-valuetext'),
+      ).toMatch(/^Live, /);
+    });
   await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
   await pauseGate();
   return { user, expectGatePlays };

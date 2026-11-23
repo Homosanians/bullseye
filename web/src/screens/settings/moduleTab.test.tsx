@@ -71,15 +71,25 @@ async function platesOnSome(api: ApiClient) {
   await api.updateCameraSettings('yard', { values: { 'analysis.plates': true } });
 }
 
+/**
+ * The module's tab panel: the one node a test holds. What is in it is drawn again as the cameras
+ * come (each one nests a settings layer around it), so a region, list or switch inside is read
+ * afresh from the panel, its checks in the same `waitFor`.
+ */
 const tab = (name: string) => screen.findByRole('tabpanel', { name });
 
 /** The switch, once every camera's layer is read (it waits for them). */
+/**
+ * The module switch once it can be used. Read afresh each time: the tab's content is drawn again
+ * as the cameras come (each one nests a settings layer around it), so a switch held from an
+ * earlier read can be one that left the page.
+ */
 async function platesSwitch(panel: HTMLElement) {
-  const toggle = await within(panel).findByRole('switch', { name: 'Licence plates' });
-  await waitFor(() => {
+  return waitFor(() => {
+    const toggle = within(panel).getByRole('switch', { name: 'Licence plates' });
     expect(toggle).toBeEnabled();
+    return toggle;
   });
-  return toggle;
 }
 
 async function save(user: ReturnType<typeof userEvent.setup>) {
@@ -96,11 +106,13 @@ test('draws switch, cameras, settings, about, permissions, data in order', async
   await renderApp('#/settings/intelligence/plates', platesOn);
   const panel = await tab('Licence plates');
   await platesSwitch(panel);
-  const settings = await within(panel).findByRole('region', { name: 'Settings' });
-  expect(within(settings).getByText('Minimum confidence')).toBeInTheDocument();
-  expect(within(settings).getByText('Plate formats')).toBeInTheDocument();
-  // No subheading repeats the module's name inside its own card.
-  expect(within(settings).queryByText('Licence plates')).toBeNull();
+  await waitFor(() => {
+    const settings = within(panel).getByRole('region', { name: 'Settings' });
+    expect(within(settings).getByText('Minimum confidence')).toBeInTheDocument();
+    expect(within(settings).getByText('Plate formats')).toBeInTheDocument();
+    // No subheading repeats the module's name inside its own card.
+    expect(within(settings).queryByText('Licence plates')).toBeNull();
+  });
   const order = within(panel)
     .getAllByRole('region')
     .map((region) => region.getAttribute('aria-labelledby'))
@@ -149,35 +161,37 @@ test('shared names the other tier2 modules', async () => {
       : module;
   await renderApp('#/settings/intelligence/plates', platesOn, smartOn);
   const panel = await tab('Licence plates');
-  const shared = await within(panel).findByRole('region', { name: 'Shared' });
-  expect(
-    await within(shared).findByText('Uses the analysis budget, shared with Smart search.'),
-  ).toBeInTheDocument();
-  expect(within(shared).getByRole('link', { name: 'Analysis budget' })).toHaveAttribute(
-    'href',
-    '#/settings/intelligence/budget',
-  );
-  expect(within(shared).getByRole('link', { name: 'Models' })).toHaveAttribute(
-    'href',
-    '#/settings/intelligence/models',
-  );
+  await waitFor(() => {
+    const shared = within(panel).getByRole('region', { name: 'Shared' });
+    expect(
+      within(shared).getByText('Uses the analysis budget, shared with Smart search.'),
+    ).toBeInTheDocument();
+    expect(within(shared).getByRole('link', { name: 'Analysis budget' })).toHaveAttribute(
+      'href',
+      '#/settings/intelligence/budget',
+    );
+    expect(within(shared).getByRole('link', { name: 'Models' })).toHaveAttribute(
+      'href',
+      '#/settings/intelligence/models',
+    );
+  });
   cleanup();
 
   // Faces does no tier-2 work: no budget line, only its models.
   await renderApp('#/settings/intelligence/faces', platesOn, smartOn);
   const faces = await tab('Face recognition');
-  const facesShared = await within(faces).findByRole('region', { name: 'Shared' });
-  expect(within(facesShared).queryByText(/analysis budget/)).toBeNull();
-  expect(within(facesShared).getByText('Its models are on the Models tab.')).toBeInTheDocument();
+  await waitFor(() => {
+    const facesShared = within(faces).getByRole('region', { name: 'Shared' });
+    expect(within(facesShared).queryByText(/analysis budget/)).toBeNull();
+    expect(within(facesShared).getByText('Its models are on the Models tab.')).toBeInTheDocument();
+  });
 });
 
 test('the switch reads On while the module runs on some cameras, and names them', async () => {
   await renderApp('#/settings/intelligence/plates', platesOnSome);
   const panel = await tab('Licence plates');
   expect(await platesSwitch(panel)).toBeChecked();
-  expect(
-    await within(panel).findByText('On for Gate, Yard', undefined, { timeout: 5000 }),
-  ).toBeInTheDocument();
+  expect(await within(panel).findByText('On for Gate, Yard')).toBeInTheDocument();
 });
 
 test('a module on for every camera names none', async () => {
@@ -302,10 +316,14 @@ test('a module switched on before it became unavailable can still be switched of
 test('its tab says what it is and what it may touch', async () => {
   await renderApp('#/settings/intelligence/plates');
   const panel = await tab('Licence plates');
-  const permissions = await within(panel).findByRole('list', { name: 'Permissions' });
-  expect(within(permissions).getByText('Read recorded footage')).toBeInTheDocument();
-  expect(within(permissions).getByText('Sensitive')).toBeInTheDocument();
-  expect(within(panel).getByRole('list', { name: 'About' })).toHaveTextContent('1.0.0');
+  // Read afresh in one go: the tab's content is drawn again as the cameras come (each one nests a
+  // settings layer around it), so a list held from an earlier read can be one that left the page.
+  await waitFor(() => {
+    const permissions = within(panel).getByRole('list', { name: 'Permissions' });
+    expect(within(permissions).getByText('Read recorded footage')).toBeInTheDocument();
+    expect(within(permissions).getByText('Sensitive')).toBeInTheDocument();
+    expect(within(panel).getByRole('list', { name: 'About' })).toHaveTextContent('1.0.0');
+  });
 });
 
 test("deleting a module's data asks first, and goes while the module is off", async () => {
@@ -351,11 +369,13 @@ test("a module's tab says what it declares it costs, estimated until measured", 
       : module,
   );
   const panel = await tab('Licence plates');
-  const resources = await within(panel).findByRole('list', { name: 'Resources' });
-  expect(resources).toHaveTextContent('300 MiB, estimated');
-  expect(resources).toHaveTextContent('25% of the CPU, estimated');
-  expect(resources).toHaveTextContent('2 min an hour, estimated');
-  expect(resources).toHaveTextContent('Not reported by this system');
+  await waitFor(() => {
+    const resources = within(panel).getByRole('list', { name: 'Resources' });
+    expect(resources).toHaveTextContent('300 MiB, estimated');
+    expect(resources).toHaveTextContent('25% of the CPU, estimated');
+    expect(resources).toHaveTextContent('2 min an hour, estimated');
+    expect(resources).toHaveTextContent('Not reported by this system');
+  });
 });
 
 /**
@@ -436,11 +456,11 @@ test('plates hint at a camera whose keyframes are over 2 s apart, as their reads
 test('while the cameras are read, the switch reads the saved reach and waits', async () => {
   await renderApp('#/settings/intelligence/plates', platesOnSome, undefined, 'pending');
   const panel = await tab('Licence plates');
-  const toggle = await within(panel).findByRole('switch', { name: 'Licence plates' });
   await waitFor(() => {
+    const toggle = within(panel).getByRole('switch', { name: 'Licence plates' });
     expect(toggle).toBeChecked();
+    expect(toggle).toBeDisabled();
   });
-  expect(toggle).toBeDisabled();
   expect(within(panel).queryByRole('region', { name: 'Cameras' })).toBeNull();
   // On its own tab it does not link to itself.
   expect(within(panel).queryByRole('link', { name: 'Choose its cameras on its tab' })).toBeNull();
@@ -449,12 +469,12 @@ test('while the cameras are read, the switch reads the saved reach and waits', a
 test('when the cameras cannot be read, the switch still reads the saved reach and Cameras says why', async () => {
   await renderApp('#/settings/intelligence/plates', platesOnSome, undefined, 'failing');
   const panel = await tab('Licence plates');
-  const toggle = await within(panel).findByRole('switch', { name: 'Licence plates' });
   await waitFor(() => {
+    const toggle = within(panel).getByRole('switch', { name: 'Licence plates' });
     expect(toggle).toBeChecked();
+    expect(toggle).toBeDisabled();
+    const cameras = within(panel).getByRole('region', { name: 'Cameras' });
+    expect(within(cameras).getByText(/^The cameras cannot be read: /)).toBeInTheDocument();
+    expect(within(cameras).queryByRole('checkbox')).toBeNull();
   });
-  expect(toggle).toBeDisabled();
-  const cameras = await within(panel).findByRole('region', { name: 'Cameras' });
-  expect(within(cameras).getByText(/^The cameras cannot be read: /)).toBeInTheDocument();
-  expect(within(cameras).queryByRole('checkbox')).toBeNull();
 });

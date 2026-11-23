@@ -1,5 +1,6 @@
 import { HardDrive, SearchX } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
 import type { DeletedCameraFootage, StorageHealth, StreamEstimate } from '../../api/types';
@@ -357,10 +358,11 @@ function DeleteFootageAction({
   failure: SaveFailure | null;
   onConfirm: () => Promise<void>;
 }) {
+  const { t } = useTranslation('core');
   return (
     <ConfirmAction
       label={DELETE_FOOTAGE}
-      title={`${DELETE_FOOTAGE} of ${row.name}?`}
+      title={t('deletedFootage.title', { name: row.name })}
       confirmLabel={DELETE_FOOTAGE}
       destructive
       saveFailure={failure}
@@ -376,6 +378,7 @@ function DeleteFootageAction({
  * answers), and what the open cases that hold some of it keep.
  */
 function FootageToDelete({ row }: { row: CameraFootageRow }) {
+  const { t } = useTranslation('core');
   const api = useApi();
   const [asked, setAsked] = useState<DeletedCameraFootage | 'failed' | null>(null);
   useEffect(() => {
@@ -396,15 +399,20 @@ function FootageToDelete({ row }: { row: CameraFootageRow }) {
   return (
     <div className={styles.confirmText}>
       <p>
-        Bullseye deletes {formatBytes(known?.deletedBytes ?? row.total)} of recordings and event
-        footage of {row.name}. This cannot be undone.
+        {t('deletedFootage.deletes', {
+          size: formatBytes(known?.deletedBytes ?? row.total),
+          name: row.name,
+        })}
       </p>
-      {asked === 'failed' && <p>Footage that open cases hold stays.</p>}
+      {asked === 'failed' && <p>{t('deletedFootage.casesStay')}</p>}
       {known !== null && (
         <p>
           {known.cases === 0
-            ? 'No open case holds any of it.'
-            : `${String(known.cases)} open ${known.cases === 1 ? 'case holds' : 'cases hold'} ${formatBytes(known.keptBytes)} of it: that stays until it ages out.`}
+            ? t('deletedFootage.noCase')
+            : t('deletedFootage.casesHold', {
+                count: known.cases,
+                size: formatBytes(known.keptBytes),
+              })}
         </p>
       )}
     </div>

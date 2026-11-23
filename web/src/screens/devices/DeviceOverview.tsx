@@ -331,7 +331,7 @@ export function DeviceOverview({
         // the failure on its button (README rule 23), and pressing it again deletes the footage left behind.
         <ConfirmDialog
           title={`Remove ${device.name}?`}
-          confirmLabel={footageLeft ? 'Delete footage' : 'Remove camera'}
+          confirmLabel={footageLeft ? t('removeCamera.deleteFootage') : t('removeCamera.confirm')}
           destructive
           busy={removing}
           saveFailure={footageFailure}
@@ -352,9 +352,7 @@ export function DeviceOverview({
               if (error instanceof ApiError && error.problem.type === PROBLEM_FOOTAGE_NOT_DELETED) {
                 // Removed, its footage not deleted yet: the dialog stays to say so and to delete it again.
                 setFootageLeft(true);
-                setFootageFailure(
-                  failureOn('The camera was removed and its footage was not deleted yet.'),
-                );
+                setFootageFailure(failureOn(t('removeCamera.notDeleted')));
                 return;
               }
               setRemoveOpen(false);
@@ -368,10 +366,7 @@ export function DeviceOverview({
           }}
         >
           {footageLeft ? (
-            <p>
-              {device.name} was removed. Its footage is still there: delete it here, or later from
-              Settings, Storage, Storage per camera.
-            </p>
+            <p>{t('removeCamera.footageLeft', { name: device.name })}</p>
           ) : isAdmin ? (
             <RemoveFootageChoice
               name={device.name}
@@ -379,10 +374,7 @@ export function DeviceOverview({
               onChange={setFootageChoice}
             />
           ) : (
-            <>
-              {device.name} stops recording and leaves the list. Its footage is kept until retention
-              removes it.
-            </>
+            t('removeCamera.keptUntilRetention', { name: device.name })
           )}
         </ConfirmDialog>
       )}
@@ -776,11 +768,6 @@ function ReplaceLoginDialog({
 
 type FootageChoice = 'keep' | 'delete';
 
-const FOOTAGE_CHOICES: readonly { value: FootageChoice; label: string }[] = [
-  { value: 'keep', label: 'Keep footage until space needs it' },
-  { value: 'delete', label: 'Delete its footage too' },
-];
-
 /**
  * The removal's question to an admin: keep the footage until space needs it,
  * as before and by default each time the dialog opens, or delete it with the camera. Deleting
@@ -795,19 +782,25 @@ function RemoveFootageChoice({
   value: FootageChoice;
   onChange: (value: FootageChoice) => void;
 }) {
+  const { t } = useTranslation('core');
+  const choices: readonly { value: FootageChoice; label: string }[] = [
+    { value: 'keep', label: t('removeCamera.keep') },
+    { value: 'delete', label: t('removeCamera.delete') },
+  ];
   // Each time the dialog opens it starts from keeping the footage.
   useEffect(() => {
     onChange('keep');
   }, [onChange]);
   return (
     <div className={styles.removeChoice}>
-      <p>{name} stops recording and leaves the list.</p>
-      <RadioGroup label="Its footage" options={FOOTAGE_CHOICES} value={value} onChange={onChange} />
-      <p>
-        {value === 'keep'
-          ? 'Its footage is kept, and goes first when space is needed.'
-          : 'Its recordings and event footage are deleted, but what open cases hold. This cannot be undone.'}
-      </p>
+      <p>{t('removeCamera.stops', { name })}</p>
+      <RadioGroup
+        label={t('removeCamera.footage')}
+        options={choices}
+        value={value}
+        onChange={onChange}
+      />
+      <p>{value === 'keep' ? t('removeCamera.keepWords') : t('removeCamera.deleteWords')}</p>
     </div>
   );
 }

@@ -190,7 +190,8 @@ test('with the event mode off everywhere the history table has no event columns'
 
   const { headers } = await historyTable(await retention());
 
-  expect(headers).toEqual(['Camera', 'High quality', 'Low quality', 'Oldest footage']);
+  // Actions: an admin may delete the deleted camera's footage (Bakery, in the mock).
+  expect(headers).toEqual(['Camera', 'High quality', 'Low quality', 'Oldest footage', 'Actions']);
 });
 
 test('the history table gives the event footage each camera keeps of each quality and how far back it reaches, and a dash for none kept', async () => {
@@ -214,6 +215,7 @@ test('the history table gives the event footage each camera keeps of each qualit
     'Events HQ',
     'Events LQ',
     'Oldest footage',
+    'Actions',
   ]);
   const gate = row(/^Gate/);
   expect(gate[3]).toMatch(/^\d[\d.]* [KMGT]?B, ≈ \d[\d.]* (days?|hours?)$/);
