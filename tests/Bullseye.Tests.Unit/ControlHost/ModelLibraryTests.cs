@@ -702,7 +702,7 @@ public sealed class ModelLibraryTests : IDisposable
 
         Assert.Equal("yolo26n", catalogue.Default);
         Assert.Equal(
-            ["yolo26n", "yolo26s", "yolo11n", "dfine-n", "oim-v9t-384", "fpo-cct-xs-v2", "easyocr-cyrillic-g2", "siglip2-b16-224-image", "siglip2-b16-224-text", "mobileclip2-s0-image", "mobileclip2-s0-text", "scrfd-500m", "arcface-mbf-w600k", "arcface-r50-w600k"],
+            ["yolo26n", "yolo26s", "yolo11n", "dfine-n", "oim-v9t-384", "fpo-cct-xs-v2", "easyocr-cyrillic-g2", "siglip2-b16-224-image", "siglip2-b16-224-text", "mobileclip2-s0-image", "mobileclip2-s0-text", "scrfd-500m", "arcface-mbf-w600k", "arcface-r50-w600k", "osnet-x0-25"],
             catalogue.Models.Select(model => model.Name));
 
         // 1h Task 4: the face models are insightface's files, uploaded (its release ships only zips); MobileFaceNet comes before

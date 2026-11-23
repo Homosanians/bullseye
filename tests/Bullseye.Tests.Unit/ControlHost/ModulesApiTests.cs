@@ -1,14 +1,17 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Api;
+using Bullseye.Control.Host.Library;
 using Bullseye.Control.Host.Modules;
 using Bullseye.Control.Host.Store;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Bullseye.Tests.Unit.ControlHost;
 
@@ -27,6 +30,30 @@ public class ModulesApiTests
     }
 
     private static Task<ControlHostFixture> Start() => ControlHostFixture.StartAsync(null, withAdmin: true, https: false, routes: PlatesRoutes);
+
+    /// <summary>
+    /// A host whose catalogue is the built-in one without its <c>reid</c> entry: the owner's box before 1h Task 5's export, when faces had
+    /// a task nothing in the catalogue does.
+    /// </summary>
+    private static Task<ControlHostFixture> StartWithoutReid(Action<WebApplication>? routes = null) =>
+        ControlHostFixture.StartAsync(WithoutReid, withAdmin: true, https: false, routes: routes ?? PlatesRoutes);
+
+    private static void WithoutReid(IServiceCollection services)
+    {
+        JsonNode catalogue = JsonNode.Parse(
+            File.ReadAllText(Bullseye.Tests.Unit.Contracts.SolutionFiles.File("src", "Bullseye.Ai.Inference", "models.json")),
+            documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip })!;
+        JsonArray models = catalogue["models"]!.AsArray();
+        foreach (JsonNode? reid in models.Where(model => model?["task"]?.GetValue<string>() == "reid").ToList())
+        {
+            models.Remove(reid);
+        }
+
+        services.RemoveAll<ModelLibrary>();
+        services.AddSingleton(provider => new ModelLibrary(
+            Path.Combine(provider.GetRequiredService<Bullseye.Control.Host.Hosting.ControlOptions>().DataDirectory, "models"),
+            new ModelCatalogue(catalogue.ToJsonString())));
+    }
 
     [Fact]
     public async Task Writes_to_a_module_that_is_off_answer_409_module_off()
@@ -469,7 +496,8 @@ public class ModulesApiTests
     {
         // Faces switched on before the upgrade, and no face model in the catalogue to download. It is
         // "not available yet", never "needs models" with a download link that leads nowhere; plates, catalogued but not downloaded, still need models.
-        await using ControlHostFixture host = await Start();
+        // A catalogue without the reid entry stands for that box.
+        await using ControlHostFixture host = await StartWithoutReid();
         MediaLinkTests.AddCamera(host, "gate");
         SettingsStore settings = host.Services.GetRequiredService<SettingsStore>();
         settings.SaveGlobal(new SettingsLayer { FaceRecognition = true });
@@ -486,8 +514,8 @@ public class ModulesApiTests
     [Fact]
     public async Task A_module_whose_model_tasks_the_catalogue_has_none_of_is_unavailable_not_off_while_its_switch_is_off()
     {
-        // Not available yet comes before off: a box that never switched faces on still says it is coming later.
-        await using ControlHostFixture host = await Start();
+        // Not available yet comes before off: a box that never switched faces on still says it is coming later (a catalogue without reid).
+        await using ControlHostFixture host = await StartWithoutReid();
         MediaLinkTests.AddCamera(host, "gate");
         await host.SignInAsync();
 
@@ -502,7 +530,7 @@ public class ModulesApiTests
     [Fact]
     public async Task A_write_to_a_module_that_is_not_available_answers_module_off_though_its_switch_is_stored_on()
     {
-        await using ControlHostFixture host = await ControlHostFixture.StartAsync(null, withAdmin: true, https: false, routes: app =>
+        await using ControlHostFixture host = await StartWithoutReid(app =>
         {
             PlatesRoutes(app);
             app.MapPost("api/v1/faces/probe", () => Results.Ok()).RequireAccess(AccessAction.UseApp);
@@ -526,7 +554,7 @@ public class ModulesApiTests
     [Fact]
     public async Task A_module_whose_model_tasks_the_catalogue_has_none_of_cannot_be_switched_on_but_can_be_switched_off()
     {
-        await using ControlHostFixture host = await Start();
+        await using ControlHostFixture host = await StartWithoutReid();
         MediaLinkTests.AddCamera(host, "gate");
         await host.SignInAsync();
 

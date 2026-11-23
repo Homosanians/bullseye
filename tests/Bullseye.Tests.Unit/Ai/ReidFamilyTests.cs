@@ -2,9 +2,14 @@ using Bullseye.Ai.Domain.Detection;
 using Bullseye.Ai.Domain.Faces;
 using Bullseye.Ai.Inference;
 using Bullseye.Ai.Inference.Faces;
+using Bullseye.Ai.Inference.Plates;
+using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Library;
 using Bullseye.Control.Host.Modules;
+using Bullseye.Control.Host.Store;
 using Bullseye.Control.Domain.Modules;
+using Bullseye.Tests.Unit.Contracts;
 
 namespace Bullseye.Tests.Unit.Ai;
 
@@ -62,15 +67,101 @@ public sealed class ReidFamilyTests
     }
 
     [Fact]
-    public void The_faces_module_needs_a_catalogued_reid_model_and_is_not_available_without_one()
+    public void The_catalogue_s_reid_entry_is_the_owner_s_upload_only_export_and_fits_the_family()
+    {
+        CatalogueModel model = Assert.Single(ModelCatalogue.Builtin().Models, model => model.Task == BodyReid.Task);
+        Assert.Equal(BodyReid.OsnetX025, model.Name);
+        Assert.Equal(ReidFamily.Name, model.Family);
+        Assert.Equal("osnet_x0_25.onnx", model.File);
+        Assert.Equal("6394d550425d29660214ddb443a559db190c2b9234214e9bae93aa267f0a7641", model.Sha256);
+        Assert.Equal(891050, model.Size);
+        Assert.Null(model.Source);
+        Assert.False(model.BuiltIn);
+
+        // As the AI host reads it from its cache of sent models: torchreid's input, which the family checks before loading.
+        string cache = Path.Combine(Path.GetTempPath(), "bullseye-reid-models-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(cache);
+        try
+        {
+            File.Copy(SolutionFiles.File("src", "Bullseye.Ai.Inference", "models.json"), Path.Combine(cache, "models.json"));
+            ModelEntry entry = Assert.Single(PlateModelFiles.Entries(cache), entry => entry.Task == BodyReid.Task);
+            Assert.Equal((BodyReid.InputWidth, BodyReid.InputHeight), (entry.InputWidth, entry.InputHeight));
+            Assert.Equal(ModelEntry.Rgb, entry.ChannelOrder);
+            Assert.Equal(BodyReid.Scale, entry.Scale, 6);
+            Assert.Equal(BodyReid.Mean.ToArray(), entry.Mean);
+            Assert.Equal(BodyReid.Std.ToArray(), entry.Std);
+        }
+        finally
+        {
+            Directory.Delete(cache, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void With_the_reid_entry_the_faces_module_is_catalogued_but_needs_its_files()
     {
         ModuleManifest faces = ModuleRegistry.Builtin().Find("faces")!;
-        ModelCatalogue catalogue = ModelCatalogue.Builtin();
-
         Assert.Contains(BodyReid.Task, faces.Models);
+        Assert.True(ModulesApi.ModelsCatalogued(ModelCatalogue.Builtin(), faces));
 
-        // No reid entry until the owner's export gives the file its SHA-256 and size: a file-less entry would count as present.
-        Assert.DoesNotContain(catalogue.Models, model => model.Task == BodyReid.Task);
-        Assert.False(ModulesApi.ModelsCatalogued(catalogue, faces));
+        // No file uploaded: never ready. Switched on, it reads needs_models; it is never on without its models.
+        string directory = Path.Combine(Path.GetTempPath(), "bullseye-reid-library-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            using var library = new ModelLibrary(directory, ModelCatalogue.Builtin());
+            Assert.False(ControlApp.ModelsPresentFor(library, faces));
+            var on = new StoredSettingsView(new StoredSettings(
+                new SettingsLayer { FaceRecognition = true }, new Dictionary<string, SettingsLayer>(), [], new Dictionary<string, long>()));
+            ModuleModel state = Assert.Single(
+                ModulesApi.Build(ModuleRegistry.Builtin(), on, ["gate"], _ => true,
+                    modelsPresent: module => ControlApp.ModelsPresentFor(library, module),
+                    modelsCatalogued: module => ModulesApi.ModelsCatalogued(library, module)),
+                module => module.Id == "faces");
+            Assert.Equal(ModulesApi.StateNeedsModels, state.State);
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
     }
+
+    [Fact]
+    public void The_faces_module_is_ready_only_when_its_reid_file_is_present_too()
+    {
+        byte[] detector = [1, 2, 3], embedder = [4, 5, 6], reid = [7, 8, 9];
+        string json = $$"""
+            { "models": [
+              { "name": "scrfd", "version": "1", "task": "face_detect", "family": "scrfd", "file": "det.onnx", "sha256": "{{Sha(detector)}}", "size": 3 },
+              { "name": "arcface", "version": "1", "task": "face_embed", "family": "arcface", "file": "embed.onnx", "sha256": "{{Sha(embedder)}}", "size": 3 },
+              { "name": "osnet-x0-25", "version": "1", "task": "reid", "family": "osnet", "file": "reid.onnx", "sha256": "{{Sha(reid)}}", "size": 3 }
+            ] }
+            """;
+        ModuleManifest faces = ModuleRegistry.Builtin().Find("faces")!;
+        string directory = Path.Combine(Path.GetTempPath(), "bullseye-reid-library-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            File.WriteAllBytes(Path.Combine(directory, "det.onnx"), detector);
+            File.WriteAllBytes(Path.Combine(directory, "embed.onnx"), embedder);
+            using (var library = new ModelLibrary(directory, new ModelCatalogue(json)))
+            {
+                Assert.False(ControlApp.ModelsPresentFor(library, faces));
+            }
+
+            File.WriteAllBytes(Path.Combine(directory, "reid.onnx"), reid);
+            using (var library = new ModelLibrary(directory, new ModelCatalogue(json)))
+            {
+                Assert.True(ControlApp.ModelsPresentFor(library, faces));
+            }
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    private static string Sha(byte[] bytes) => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
 }
