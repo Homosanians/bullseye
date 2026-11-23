@@ -982,6 +982,63 @@ test('choosing to delete its footage too says it cannot be undone and asks Bulls
   expect(deletes[0]).toMatch(/\/devices\/yard\?footage=delete$/);
 });
 
+test('when the camera goes and its footage does not, the dialog stays and says so on its button, and deleting again from it finishes', async () => {
+  const user = userEvent.setup();
+  const box = createMockControlPlane(Date.now(), { retentionStrategy: 'days' });
+  const asked: string[] = [];
+  const fetch: Fetch = async (input, init) => {
+    asked.push(`${init?.method ?? 'GET'} ${input}`);
+    if (init?.method === 'DELETE' && input.endsWith('/devices/yard?footage=delete')) {
+      // The camera is removed; its footage is not deleted yet.
+      await box.fetch(input.replace('?footage=delete', ''), init);
+      return new Response(
+        JSON.stringify({
+          type: 'urn:bullseye:problem:footage-not-deleted',
+          title: 'The camera was removed and its footage was not deleted yet',
+          status: 503,
+        }),
+        { status: 503, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    if (init?.method === 'DELETE' && input.endsWith('/deleted-cameras/yard/footage')) {
+      return new Response(
+        JSON.stringify({
+          cameraId: 'yard',
+          name: 'Yard',
+          deletedBytes: 1,
+          deletedSegments: 1,
+          keptBytes: 0,
+          keptSegments: 0,
+          cases: 0,
+          leftBytes: 0,
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    return box.fetch(input, init);
+  };
+  renderDevices({ box }, fetch);
+
+  const ask = await askToRemoveYard(user);
+  await user.click(within(ask).getByRole('radio', { name: 'Delete its footage too' }));
+  await user.click(within(ask).getByRole('button', { name: 'Remove camera' }));
+
+  // The dialog stays, the failure on its confirm button, which now deletes the footage left behind.
+  const again = await within(ask).findByRole('button', { name: 'Delete footage' });
+  expect(again).toHaveAttribute('data-save-failed');
+  expect(again.getAttribute('aria-description')).toMatch(/footage was not deleted/);
+  expect(ask).toHaveTextContent('Storage per camera');
+  expect(screen.getByRole('dialog', { name: 'Remove Yard?' })).toBeInTheDocument();
+
+  await user.click(again);
+
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+  expect(asked).toContain('DELETE api/v1/deleted-cameras/yard/footage');
+  expect(await rowNames()).not.toContain('Yard');
+});
+
 test('someone who may remove a camera but is not an admin is not offered to delete its footage', async () => {
   const user = userEvent.setup();
   render(

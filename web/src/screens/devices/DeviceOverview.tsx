@@ -15,7 +15,8 @@ import {
 import { ActionLinks, StatusText } from '../../components/ActionLinks';
 import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
-import { ConfirmAction } from '../../components/ConfirmDialog';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
+import type { SaveFailure } from '../../components/saveFailure';
 import { Modal, ModalActions } from '../../components/Modal';
 import { RadioGroup } from '../../components/Radio';
 import { Status } from '../../components/Status';
@@ -123,6 +124,16 @@ export function DeviceOverview({
   // An admin chooses what becomes of the footage; keeping it, as before, is the default.
   const { isAdmin } = usePermissions();
   const [footageChoice, setFootageChoice] = useState<FootageChoice>('keep');
+  const [removeOpen, setRemoveOpen] = useState(false);
+  // The camera went and its footage did not (`footage-not-deleted`): the dialog now deletes the footage.
+  const [footageLeft, setFootageLeft] = useState(false);
+  const [footageFailure, setFootageFailure] = useState<SaveFailure | null>(null);
+  const failureOn = (reason: string): SaveFailure => ({
+    reason,
+    onEnd: () => {
+      setFootageFailure(null);
+    },
+  });
   const main = device.streams.find((stream) => stream.role === 'main');
   const sub = device.streams.find((stream) => stream.role === 'sub');
   const shown = sub ?? main;
@@ -302,28 +313,66 @@ export function DeviceOverview({
         >
           Replace login
         </Button>
-        <ConfirmAction
-          label="Remove camera"
-          title={`Remove ${device.name}?`}
-          confirmLabel="Remove camera"
-          destructive
+        <Button
+          variant="linkDanger"
+          aria-haspopup="dialog"
           disabled={removing}
+          onClick={() => {
+            setFootageLeft(false);
+            setFootageFailure(null);
+            setRemoveOpen(true);
+          }}
+        >
+          Remove camera
+        </Button>
+      </ActionLinks>
+      {removeOpen && (
+        // A ConfirmDialog of its own, not a ConfirmAction: when the camera goes and its footage does not, it stays open with
+        // the failure on its button (README rule 23), and pressing it again deletes the footage left behind.
+        <ConfirmDialog
+          title={`Remove ${device.name}?`}
+          confirmLabel={footageLeft ? 'Delete footage' : 'Remove camera'}
+          destructive
+          busy={removing}
+          saveFailure={footageFailure}
           onConfirm={() => {
             setRemoving(true);
+            setFootageFailure(null);
+            if (footageLeft) {
+              api.deleteDeletedCameraFootage(device.id).then(onRemoved, (error: unknown) => {
+                setRemoving(false);
+                setFootageFailure(failureOn(describeError(error).title));
+              });
+              return;
+            }
             setRemoveFailure(null);
             const footage = isAdmin ? footageChoice : 'keep';
-            return api.deleteDevice(device.id, footage).then(onRemoved, (error: unknown) => {
-              // Removed, its footage not all deleted yet: Storage per camera lists it, to delete the rest.
+            api.deleteDevice(device.id, footage).then(onRemoved, (error: unknown) => {
+              setRemoving(false);
               if (error instanceof ApiError && error.problem.type === PROBLEM_FOOTAGE_NOT_DELETED) {
-                onRemoved();
+                // Removed, its footage not deleted yet: the dialog stays to say so and to delete it again.
+                setFootageLeft(true);
+                setFootageFailure(
+                  failureOn('The camera was removed and its footage was not deleted yet.'),
+                );
                 return;
               }
-              setRemoving(false);
+              setRemoveOpen(false);
               setRemoveFailure(describeError(error));
             });
           }}
+          onCancel={() => {
+            setRemoveOpen(false);
+            // The camera is gone already: the panel goes with it, its footage left in Storage per camera.
+            if (footageLeft) onRemoved();
+          }}
         >
-          {isAdmin ? (
+          {footageLeft ? (
+            <p>
+              {device.name} was removed. Its footage is still there: delete it here, or later from
+              Settings, Storage, Storage per camera.
+            </p>
+          ) : isAdmin ? (
             <RemoveFootageChoice
               name={device.name}
               value={footageChoice}
@@ -335,8 +384,8 @@ export function DeviceOverview({
               removes it.
             </>
           )}
-        </ConfirmAction>
-      </ActionLinks>
+        </ConfirmDialog>
+      )}
       {removeFailure && (
         <Problem
           message={{

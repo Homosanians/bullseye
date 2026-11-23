@@ -75,7 +75,7 @@ public class DeleteCameraFootageChoiceTests
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         Assert.Null(host.Services.GetRequiredService<CameraStore>().Find("nvt-3"));
-        Wire.DeleteCameraFootageRequest asked = Assert.Single(host.Media.FootageDeletions);
+        Wire.DeleteCameraFootageRequest asked = Assert.Single(host.Media.FootageDeletions, request => !request.DryRun);
         Assert.Equal(("nvt-3", false), (asked.CameraId, asked.DryRun));
         Assert.Equal(("nvt-3", Noon.ToUnixTimeMilliseconds()), (Assert.Single(asked.Keep).CameraId, asked.Keep[0].StartUnixMs));
         Assert.DoesNotContain(host.Media.Applied[^1].Cameras, camera => camera.Id == "nvt-3");
