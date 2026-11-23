@@ -160,6 +160,12 @@ export interface ClipPlayerProps {
    * leaves it off, since its details are already there.
    */
   opensEvent?: boolean;
+  /**
+   * False: no Add to case on a phone (a case's own player). The sheet's title bar holds the camera's
+   * name and the actions on one row; with Open event there was no room left for the name, which is
+   * the only thing there that says what plays. A clip already in a case is seldom added to another.
+   */
+  addsToCaseOnPhone?: boolean;
 }
 
 /**
@@ -174,7 +180,15 @@ export interface ClipPlayerProps {
  */
 export function ClipPlayer(props: ClipPlayerProps & { playerKey: string }) {
   const phone = useMediaQuery(PHONE_QUERY);
-  const { playerKey, onClose, title, frame = 'dialog', details, ...rest } = props;
+  const {
+    playerKey,
+    onClose,
+    title,
+    frame = 'dialog',
+    details,
+    addsToCaseOnPhone = true,
+    ...rest
+  } = props;
   // The zoom outlives the player of one item: the next item of the same camera opens as it was.
   const keptZoom = useRef<KeptZoom | null>(null);
   // The last frame of the item before, held over the next item's picture until it has its own
@@ -200,6 +214,7 @@ export function ClipPlayer(props: ClipPlayerProps & { playerKey: string }) {
       header={header}
       keptZoomRef={keptZoom}
       keptFrameRef={keptFrame}
+      addsToCase={addsToCaseOnPhone || !phone}
       {...rest}
     />
   );
@@ -368,7 +383,10 @@ function PlayerBody({
   keptFrameRef,
   eventId = null,
   opensEvent = false,
-}: Omit<ClipPlayerProps, 'onClose' | 'frame' | 'details'> & {
+  addsToCase,
+}: Omit<ClipPlayerProps, 'onClose' | 'frame' | 'details' | 'addsToCaseOnPhone'> & {
+  /** Add to case is in the header. */
+  addsToCase: boolean;
   /** The frame's header, where the items either side, the download and the timeline go. */
   header: HTMLElement | null;
   /** The zoom the frame keeps across its items. */
@@ -907,7 +925,7 @@ function PlayerBody({
               </button>
             </span>
             {/* The clip as the download takes it, into a case. */}
-            {playable && (
+            {playable && addsToCase && (
               <AddToCaseButton
                 cameraId={cameraId}
                 cameraName={title}

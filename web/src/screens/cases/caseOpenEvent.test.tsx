@@ -7,6 +7,7 @@ import { createMockControlPlane } from '../../api/mock';
 import { SHED_DOOR_EVENT } from '../../api/mockPhase1b';
 import { AsAdmin } from '../../test/asAdmin';
 import { chooseOption } from '../../test/chooseOption';
+import { stubViewportWidth } from '../../test/viewport';
 import { RecordedPlayer } from '../../video/recordedPlayer';
 import { eventHref, EVENTS_HREF, linkedEventOf } from '../events/eventsAddress';
 import { AddToCaseDialog } from './AddToCaseDialog';
@@ -15,6 +16,7 @@ import { CasePage } from './CasePage';
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 function mockApi(): ApiClient {
@@ -66,6 +68,41 @@ test("the case player offers Open event for a clip added from an event, and not 
     }),
   ).toBeInTheDocument();
 });
+
+test.each([
+  [360, ['Previous clip', 'Next clip', 'Download clip', 'Open event', 'Open in timeline']],
+  [
+    1440,
+    [
+      'Previous clip',
+      'Next clip',
+      'Download clip',
+      'Add to case',
+      'Open event',
+      'Open in timeline',
+    ],
+  ],
+])(
+  "at %i px the case player's header holds these actions, so a phone's sheet keeps room for the camera's name",
+  async (width, expected) => {
+    stubViewportWidth(width);
+    quietPlayer();
+    const api = mockApi();
+    renderWith(api, <CasePage caseId="shed-break-in" />);
+    const user = userEvent.setup();
+
+    const plays = await screen.findAllByRole('button', { name: /^Play the clip from Shed/ });
+    await user.click(plays[0] as HTMLElement);
+    const actions = await screen.findByRole('group', { name: 'Clip actions' });
+    await waitFor(() => {
+      expect(
+        [...actions.querySelectorAll('button, a')].map((each) => each.getAttribute('aria-label')),
+      ).toEqual(expected);
+    });
+    // The title is the camera's name, in the same title bar.
+    expect(screen.getByRole('heading', { name: 'Shed' })).toBeInTheDocument();
+  },
+);
 
 test('Open event goes to that event on the Events page, which finds it', async () => {
   quietPlayer();
