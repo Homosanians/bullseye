@@ -59,12 +59,12 @@ async function renderPage({ available = true }: { available?: boolean } = {}) {
   return { writes };
 }
 
-/** The Gate camera panel's Settings tab, and its Detection group. */
-async function cameraDetection(user: ReturnType<typeof userEvent.setup>) {
-  window.location.hash = '#/settings/cameras/gate';
+/** A camera panel's Settings tab, and its Detection group. */
+async function cameraDetection(user: ReturnType<typeof userEvent.setup>, name = 'Gate') {
+  window.location.hash = `#/settings/cameras/${name.toLowerCase()}`;
   const panel = await screen
-    .findByRole('dialog', { name: 'Gate' })
-    .catch(() => screen.findByRole('complementary', { name: 'Gate' }));
+    .findByRole('dialog', { name })
+    .catch(() => screen.findByRole('complementary', { name }));
   await user.click(within(panel).getByRole('tab', { name: 'Settings' }));
   const group = await within(panel).findByRole('region', { name: 'Detection' });
   await within(group).findByRole('radiogroup', { name: 'Woken by' });
@@ -104,13 +104,15 @@ test('the core search catalogue names no face setting: the module brings its own
   expect(CATALOG.filter((entry) => /face/.test(entry.key))).toEqual([]);
 });
 
-test('faces on: its own settings are its card on Intelligence, and the Detection card has no face switch', async () => {
+test('faces on: its own settings are on its tab, and the Detection card has no face switch', async () => {
   await renderPage();
-  const card = await screen.findByRole('region', { name: 'Face recognition' });
-  expect(within(card).getByRole('spinbutton', { name: 'Match threshold' })).toHaveValue(50);
-  expect(within(card).getByRole('spinbutton', { name: 'Minimum face height' })).toHaveValue(80);
   const detection = await screen.findByRole('region', { name: 'Detection' });
   expect(within(detection).queryByRole('switch', { name: 'Face recognition' })).toBeNull();
+  window.location.hash = '#/settings/intelligence/faces';
+  const panel = await screen.findByRole('tabpanel', { name: 'Face recognition' });
+  const card = await within(panel).findByRole('region', { name: 'Settings' });
+  expect(within(card).getByRole('spinbutton', { name: 'Match threshold' })).toHaveValue(50);
+  expect(within(card).getByRole('spinbutton', { name: 'Minimum face height' })).toHaveValue(80);
   expect(screen.queryByText('Labs')).toBeNull();
 });
 
@@ -125,15 +127,21 @@ test('General has no face rows, on or off', async () => {
 
 test("a camera's face switch is the module's row in its Detection group, and writes the camera layer", async () => {
   const user = userEvent.setup();
+  // Straight to the camera, not through Intelligence first: the page behind is large.
+  window.location.hash = '#/settings/cameras/yard';
   const { writes } = await renderPage();
-  const { panel, group } = await cameraDetection(user);
+  // Faces run on Yard alone: its block is in Yard's panel, and none in Gate's.
+  const { panel, group } = await cameraDetection(user, 'Yard');
   const face = await within(group).findByRole('switch', { name: 'Face recognition' });
   expect(within(panel).getAllByRole('switch', { name: 'Face recognition' })).toEqual([face]);
   await user.click(face);
   await user.click(within(panel).getByRole('button', { name: 'Save' }));
   await waitFor(() => {
-    expect(writes.find((write) => write.startsWith('PATCH devices/gate/settings'))).toContain(
-      '"analysis.face_recognition":true',
+    // Off on Yard is the value it inherits: Yard follows the global setting again.
+    expect(writes.find((write) => write.startsWith('PATCH devices/yard/settings'))).toMatch(
+      /"inherit":\[[^\]]*"analysis\.face_recognition"/,
     );
   });
-});
+  const gate = await cameraDetection(user, 'Gate');
+  expect(within(gate.group).queryByRole('switch', { name: 'Face recognition' })).toBeNull();
+}, 60_000);

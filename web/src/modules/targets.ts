@@ -8,14 +8,14 @@ import targetsFile from './settings-targets.json';
 
 /**
  * `page`: a card at the end of the page. `card`: rows at the end of that card. `camera`: rows in
- * that group of a camera's panel, at the camera layer. `modules`: the module's own panel.
+ * that group of a camera's panel, at the camera layer. `module`: the module's own tab on Intelligence.
  */
-export type SettingsTargetKind = 'page' | 'card' | 'camera' | 'modules';
+export type SettingsTargetKind = 'page' | 'card' | 'camera' | 'module';
 
 export interface SettingsTarget {
   id: string;
   kind: SettingsTargetKind;
-  /** The settings section it is in: `intelligence`, `cameras`, `modules`. */
+  /** The settings section it is in: `general`, `intelligence`, `cameras`. */
   section: string;
   /** Where it is, as a breadcrumb: "Intelligence", "Camera panels › Detection". */
   place: string;

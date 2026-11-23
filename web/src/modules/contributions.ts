@@ -72,12 +72,12 @@ export function contributedPaths(
   ];
 }
 
-/** The contributed paths of a settings section's global targets (its pages and cards). */
+/** The contributed paths of a settings section's global targets (its pages, cards and module tabs). */
 export const sectionContributedPaths = (modules: readonly ModuleInfo[], section: string) =>
   contributedPaths(
     modules,
     targetsIn(section)
-      .filter((target) => target.kind === 'page' || target.kind === 'card')
+      .filter((target) => target.kind !== 'camera')
       .map((target) => target.id),
   );
 
@@ -92,7 +92,9 @@ export const cameraContributedPaths = (modules: readonly ModuleInfo[]) =>
 
 /** How a link to a contribution reads: "Intelligence › Licence plates", "Camera panels › Detection". */
 export function placeOf(target: SettingsTarget, contribution: ModuleSettingsContribution): string {
-  return target.kind === 'page' ? `${target.place} › ${contribution.title}` : target.place;
+  return target.kind === 'page' || target.kind === 'module'
+    ? `${target.place} › ${contribution.title}`
+    : target.place;
 }
 
 /** Where a contributed row is, for a refusal listed in a Save bar as a link to it. */
@@ -100,6 +102,8 @@ export interface ContributedPlace {
   label: string;
   where: string;
   section: string;
+  /** The module whose tab it is on, for a row of a module's own tab (target kind `module`). */
+  tab?: string;
 }
 
 /** Every contributed global row of the modules that are on, by path: the pages' `SETTING_PLACES` join them. */
@@ -119,6 +123,7 @@ export function contributedPlaces(
             label: field.label,
             where: placeOf(target, contribution),
             section: target.section,
+            ...(target.kind === 'module' ? { tab: module.id } : {}),
           };
         }
       }

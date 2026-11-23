@@ -40,9 +40,7 @@ public class ModuleContributionTests
         manifest.Remove("userAccess");
         manifest["contributes"] = new JsonObject
         {
-            ["settings"] = new JsonArray(
-                Contribution("intelligence", "Demo", order, DemoLevel),
-                Contribution("modules", "Worker", 100, DemoWorker)),
+            ["settings"] = new JsonArray(Contribution("module", "Demo", order, DemoLevel, DemoWorker)),
         };
         return manifest;
     }
@@ -83,12 +81,12 @@ public class ModuleContributionTests
     }
 
     [Fact]
-    public void Plates_contributes_its_tuning_to_intelligence_and_a_cameras_own_values_to_the_detection_group()
+    public void Plates_contributes_its_tuning_to_its_tab_and_a_cameras_own_values_to_the_detection_group()
     {
         ModuleManifest plates = ModuleRegistry.Builtin().Find("plates")!;
 
         Assert.Equal(2, plates.Schema);
-        Assert.Equal(["intelligence", "camera.detection"], plates.Contributes.Settings.Select(contribution => contribution.Target));
+        Assert.Equal(["module", "camera.detection"], plates.Contributes.Settings.Select(contribution => contribution.Target));
         Assert.Equal([SettingPaths.PlateMinConfidence, SettingPaths.PlateMinHeight, SettingPaths.PlateFormats, SettingPaths.PlateOwnFormats], plates.Contributes.Settings[0].Rows);
         Assert.Equal([SettingPaths.Plates, SettingPaths.PlateMinConfidence, SettingPaths.PlateMinHeight, SettingPaths.PlateFormats], plates.Contributes.Settings[1].Rows);
         Assert.Empty(ModuleRegistry.Builtin().Failed);
@@ -104,14 +102,26 @@ public class ModuleContributionTests
     }
 
     [Fact]
+    public void A_module_tab_is_a_target_and_the_retired_intelligence_page_is_not()
+    {
+        // Module settings tabs (Task 2): a module's tuning is on its own tab of Intelligence; the page target it had is gone.
+        JsonObject tab = Demo();
+        JsonObject page = Demo();
+        page["contributes"]!["settings"] = new JsonArray(Contribution("intelligence", "Demo", 1, DemoLevel));
+
+        Assert.Empty(Load(("m.json", tab)).Failed);
+        Assert.Contains(ProblemsOf(page), problem => problem.Contains("intelligence, which is not a settings target", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void A_module_cannot_contribute_another_modules_rows_or_a_core_setting()
     {
         JsonObject others = Demo();
-        others["contributes"]!["settings"] = new JsonArray(Contribution("intelligence", "Demo", 1, SettingPaths.PlateMinHeight));
+        others["contributes"]!["settings"] = new JsonArray(Contribution("module", "Demo", 1, SettingPaths.PlateMinHeight));
         JsonObject core = Demo();
         core["contributes"]!["settings"] = new JsonArray(Contribution("general", "Demo", 1, SettingPaths.DetectionModel));
 
-        Assert.Contains(ProblemsOf(others), problem => problem.Contains($"{SettingPaths.PlateMinHeight} to intelligence, which is not one of its own settings", StringComparison.Ordinal));
+        Assert.Contains(ProblemsOf(others), problem => problem.Contains($"{SettingPaths.PlateMinHeight} to module, which is not one of its own settings", StringComparison.Ordinal));
         Assert.Contains(ProblemsOf(core), problem => problem.Contains($"{SettingPaths.DetectionModel} to general, which is not one of its own settings", StringComparison.Ordinal));
     }
 
@@ -128,11 +138,11 @@ public class ModuleContributionTests
     public void The_global_switch_is_never_a_contributed_row_but_a_cameras_own_value_may_be()
     {
         JsonObject page = Demo();
-        page["contributes"]!["settings"] = new JsonArray(Contribution("intelligence", "Demo", 1, DemoSwitch));
+        page["contributes"]!["settings"] = new JsonArray(Contribution("module", "Demo", 1, DemoSwitch));
         JsonObject camera = Demo();
         camera["contributes"]!["settings"] = new JsonArray(Contribution("camera.detection", "Demo", 1, DemoSwitch, DemoLevel));
 
-        Assert.Contains(ProblemsOf(page), problem => problem.Contains($"its switch {DemoSwitch} to intelligence", StringComparison.Ordinal));
+        Assert.Contains(ProblemsOf(page), problem => problem.Contains($"its switch {DemoSwitch} to module", StringComparison.Ordinal));
         Assert.Empty(Load(("m.json", camera)).Failed);
     }
 
@@ -262,14 +272,13 @@ public class ModuleContributionTests
         ModuleRegistry registry = Load(("demo.json", Demo(order: 100)), ("plates.json", ModuleManifestTests.Plates()));
 
         Assert.Empty(registry.Failed);
-        Assert.Equal(["demo", "plates"], AdditivePoint.SettingsAt(registry.All, "intelligence").Select(entry => entry.ModuleId));
-        Assert.Equal(["demo"], AdditivePoint.SettingsAt(registry.All, "modules").Select(entry => entry.ModuleId));
+        Assert.Equal(["demo", "plates"], AdditivePoint.SettingsAt(registry.All, "module").Select(entry => entry.ModuleId));
         Assert.Equal(["plates"], AdditivePoint.SettingsAt(registry.All, "camera.detection").Select(entry => entry.ModuleId));
 
         // A lower order goes first whatever the id; neither overwrites the other.
         ModuleRegistry later = Load(("demo.json", Demo(order: 200)), ("plates.json", ModuleManifestTests.Plates()));
-        Assert.Equal(["plates", "demo"], AdditivePoint.SettingsAt(later.All, "intelligence").Select(entry => entry.ModuleId));
-        Assert.Equal(2, AdditivePoint.SettingsAt(later.All, "intelligence").Select(entry => entry.Item.Title).Distinct().Count());
+        Assert.Equal(["plates", "demo"], AdditivePoint.SettingsAt(later.All, "module").Select(entry => entry.ModuleId));
+        Assert.Equal(2, AdditivePoint.SettingsAt(later.All, "module").Select(entry => entry.Item.Title).Distinct().Count());
     }
 
     [Fact]
@@ -309,7 +318,8 @@ public class ModuleContributionTests
         JsonNode? web = JsonNode.Parse(File.ReadAllText(Path.Combine(root, "web", "src", "modules", "settings-targets.json")));
 
         Assert.True(JsonNode.DeepEquals(contract, web), "web/src/modules/settings-targets.json differs from src/Bullseye.Contracts/settings-targets.json: copy it over.");
-        Assert.Contains(SettingsTargets.Builtin, target => target is { Id: "modules", Kind: SettingsTargetKind.ModulePanel });
+        Assert.Contains(SettingsTargets.Builtin, target => target is { Id: "module", Kind: SettingsTargetKind.ModuleTab });
+        Assert.DoesNotContain(SettingsTargets.Builtin, target => target.Id == "intelligence");
         Assert.All(SettingsTargets.Builtin.Where(target => target.Kind == SettingsTargetKind.CameraGroup), target => Assert.Equal(SettingLayer.Camera, target.Layer));
     }
 

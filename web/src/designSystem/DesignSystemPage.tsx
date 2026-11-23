@@ -159,6 +159,11 @@ import { PhoneRowSpecimen } from './PhoneRowSpecimen';
 import { PtzStepsSpecimen } from './PtzStepsSpecimen';
 import { PtzSwitchSpecimen } from './PtzSwitchSpecimen';
 import { SectionTabsSpecimen } from './SectionTabsSpecimen';
+import {
+  ModuleHomeSpecimen,
+  ModuleSharedSpecimen,
+  ModuleSwitchReachSpecimen,
+} from './ModuleTabSpecimen';
 import { FollowPickSpecimen, FollowSpecimen, FollowStuckSpecimen } from './FollowSpecimen';
 
 /** One saved filter of the specimens: mine (private) or an admin's (public, Shared). */
@@ -2827,50 +2832,16 @@ function WakeCellExample({
 }
 
 function ModulesPattern() {
-  const [plates, setPlates] = useState(true);
-  const [confidence, setConfidence] = useState('90');
   const [formats, setFormats] = useState<string[]>(['ru-car']);
-  const rows = (
-    <SettingRow label="Minimum confidence">
-      <NumberField
-        label="Minimum confidence"
-        hideLabel
-        value={confidence}
-        onChange={setConfidence}
-        unit="%"
-      />
-    </SettingRow>
-  );
   return (
     <Block
       id="modules"
       title="Modules"
-      rule="A module's screens, menu entries, search filters and settings exist only while it is on. Its switch is in its panel on the Modules settings page. Its everyday tuning is contributed, through its manifest, to the section where people look for it (a card on Intelligence, a camera panel's Detection group); its machinery and data stay in its panel. The two link to each other, and the slot (ModuleSettings) draws them: off, nothing is drawn, not disabled."
+      rule="A module's screens, menu entries, search filters and settings exist only while it is on. A module's tab on Settings › Intelligence is its one home (module settings tabs, 2026-11-23): its switch, the cameras it runs on, its own settings while it is on, what it shares (a sentence and a link to the core tab, never a copy), what it is and its data. Its switch reads On while it runs on any camera and names them when not all. Settings › Modules lists the modules and links to their tabs; a camera's own values stay in that camera's panel, a block only where the module runs. The slot (ModuleSettings) draws the rows from the manifest: off, nothing is drawn, not disabled."
     >
-      <DoDont
-        good={{
-          example: (
-            <SettingGroup
-              title="Licence plates"
-              action={<Button variant="link">Module settings</Button>}
-            >
-              {rows}
-            </SettingGroup>
-          ),
-          why: "the module's tuning as its own card on Intelligence, drawn by the slot from its manifest, linked to its panel.",
-        }}
-        bad={{
-          example: (
-            <SettingGroup title="Modules">
-              <SettingRow label="Licence plates">
-                <Switch label="Licence plates" hideLabel checked={plates} onChange={setPlates} />
-              </SettingRow>
-              {plates && rows}
-            </SettingGroup>
-          ),
-          why: "a Modules card on Intelligence, the switch and the module's rows hard-wired into a page.",
-        }}
-      />
+      <ModuleHomeSpecimen />
+      <ModuleSwitchReachSpecimen />
+      <ModuleSharedSpecimen />
       <DoDont
         good={{
           example: (
@@ -3523,7 +3494,7 @@ function AnalysisBudgetPattern() {
     <Block
       id="analysis-budget"
       title="Analysis budget and re-analysis"
-      rule="Settings › Intelligence, while a module of recorded footage is on (1f Task 19): the budget as meters of used and left with its settings, a camera's own hourly budget in its panel, the backlog per camera and module, and re-analysing footage in a card with its runs and a two-step dialog. A module's switch, state and resources are in its panel on Settings › Modules, whose rows are compact (patterns/settings.md, Budget meters; a module's own hint is in its specimens)."
+      rule="Settings › Intelligence, while a module of recorded footage is on (1f Task 19): the budget as meters of used and left with its settings, a camera's own hourly budget in its panel, the backlog per camera and module, and re-analysing footage in a card with its runs and a two-step dialog. A module's switch, state and resources are on its tab of Settings › Intelligence, whose rows are compact (patterns/settings.md, Budget meters; a module's own hint is in its specimens)."
     >
       <Tier2Specimen />
     </Block>

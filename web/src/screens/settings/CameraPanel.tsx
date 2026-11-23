@@ -124,7 +124,7 @@ function DetectionGroup({ deviceId, scope }: { deviceId: string; scope: Settings
   return (
     <SettingGroup title="Detection">
       <DetectionRows scope={scope} layer="camera" ptz={ptz} />
-      <ModuleSettings target="camera.detection" scope={scope} />
+      <ModuleSettings target="camera.detection" scope={scope} camera={deviceId} />
       {footage && <HourlyBudgetSetting scope={scope} layer="camera" />}
     </SettingGroup>
   );
@@ -381,7 +381,7 @@ export function CameraPanel({
               </SettingGroup>
               <SettingGroup title="Events" info={EVENT_TYPES_TIP}>
                 <EventTypeSettings scope={scope} layer="camera" cameraId={device.id} />
-                <ModuleSettings target="camera.events" scope={scope} />
+                <ModuleSettings target="camera.events" scope={scope} camera={device.id} />
               </SettingGroup>
               <DetectionGroup deviceId={device.id} scope={scope} />
               <SettingGroup title="Live view">

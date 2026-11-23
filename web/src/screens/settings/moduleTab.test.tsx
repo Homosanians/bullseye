@@ -1,0 +1,422 @@
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, expect, test } from 'vitest';
+import { createApiClient, type ApiClient } from '../../api/client';
+import { ApiContext } from '../../api/context';
+import type { Device, ModuleInfo } from '../../api/types';
+import { createMockControlPlane } from '../../api/mock';
+import { App } from '../../App';
+import { LiveSocketContext } from '../../video/context';
+import { createMockLiveSocket } from '../../video/mockLive';
+
+/*
+ * A module's tab on Settings › Intelligence (module settings tabs, Task 2): its one home. Its switch
+ * reads On while the module runs on any camera (it read Off while plates ran on
+ * three cameras), its Cameras list picks them, its own settings and what it shares are drawn while
+ * it is on, and what it is and its data stay while it is off.
+ */
+
+afterEach(() => {
+  cleanup();
+  window.location.hash = '';
+});
+
+/** Changes each module of `GET modules` before the app reads it. */
+type ModuleChange = (module: ModuleInfo) => ModuleInfo;
+
+/**
+ * The app at `hash` on a mock whose stored settings `prepare` set first (global and per camera);
+ * `change` edits the modules list as it is read.
+ */
+async function renderApp(
+  hash: string,
+  prepare?: (api: ApiClient) => Promise<unknown>,
+  change?: ModuleChange,
+): Promise<ApiClient> {
+  const box = createMockControlPlane(Date.now());
+  const fetch: typeof box.fetch = async (input, init) => {
+    const response = await box.fetch(input, init);
+    if (!change || (init?.method ?? 'GET') !== 'GET' || !/\/modules$/.test(input)) return response;
+    const modules = (await response.json()) as ModuleInfo[];
+    return Response.json(modules.map(change));
+  };
+  const api = createApiClient({ fetch });
+  await prepare?.(api);
+  window.location.hash = hash;
+  render(
+    <ApiContext value={api}>
+      <LiveSocketContext value={createMockLiveSocket}>
+        <App />
+      </LiveSocketContext>
+    </ApiContext>,
+  );
+  return api;
+}
+
+const platesOn = (api: ApiClient) => api.updateSettings({ values: { 'analysis.plates': true } });
+
+/** Plates on for Gate and Yard only: off globally, on in each camera's own layer. */
+async function platesOnSome(api: ApiClient) {
+  await api.updateCameraSettings('gate', { values: { 'analysis.plates': true } });
+  await api.updateCameraSettings('yard', { values: { 'analysis.plates': true } });
+}
+
+const tab = (name: string) => screen.findByRole('tabpanel', { name });
+
+/** The switch, once every camera's layer is read (it waits for them). */
+async function platesSwitch(panel: HTMLElement) {
+  const toggle = await within(panel).findByRole('switch', { name: 'Licence plates' });
+  await waitFor(() => {
+    expect(toggle).toBeEnabled();
+  });
+  return toggle;
+}
+
+async function save(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(screen.queryByText(/unsaved change/)).toBeNull();
+  });
+}
+
+const valueOf = (settings: Awaited<ReturnType<ApiClient['getSettings']>>, path: string) =>
+  settings.values.find((value) => value.path === path);
+
+test('draws switch, cameras, settings, about, permissions, data in order', async () => {
+  await renderApp('#/settings/intelligence/plates', platesOn);
+  const panel = await tab('Licence plates');
+  await platesSwitch(panel);
+  const settings = await within(panel).findByRole('region', { name: 'Settings' });
+  expect(within(settings).getByText('Minimum confidence')).toBeInTheDocument();
+  expect(within(settings).getByText('Plate formats')).toBeInTheDocument();
+  // No subheading repeats the module's name inside its own card.
+  expect(within(settings).queryByText('Licence plates')).toBeNull();
+  const order = within(panel)
+    .getAllByRole('region')
+    .map((region) => region.getAttribute('aria-labelledby'))
+    .map((id) => (id ? document.getElementById(id)?.textContent : null))
+    .filter((title): title is string => typeof title === 'string');
+  expect(order).toEqual([
+    'Cameras',
+    'Settings',
+    'Shared',
+    'About',
+    'Resources',
+    'Permissions',
+    'Data',
+  ]);
+  // The switch's card comes first, before Cameras.
+  const toggle = within(panel).getByRole('switch', { name: 'Licence plates' });
+  const cameras = within(panel).getByRole('region', { name: 'Cameras' });
+  expect(toggle.compareDocumentPosition(cameras) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  // No arrow after a link's words (DS README rule 25).
+  for (const link of within(panel).getAllByRole('link')) {
+    expect(link.textContent).not.toMatch(/[›>]\s*$/);
+  }
+});
+
+test('off module keeps its home', async () => {
+  const user = userEvent.setup();
+  await renderApp('#/settings/intelligence/plates', platesOn);
+  const panel = await tab('Licence plates');
+  await within(panel).findByRole('region', { name: 'Settings' });
+  await user.click(await platesSwitch(panel));
+  await save(user);
+  await waitFor(() => {
+    expect(within(panel).queryByRole('region', { name: 'Settings' })).toBeNull();
+  });
+  expect(within(panel).queryByRole('region', { name: 'Shared' })).toBeNull();
+  expect(window.location.hash).toBe('#/settings/intelligence/plates');
+  expect(within(panel).getByRole('switch', { name: 'Licence plates' })).not.toBeChecked();
+  expect(within(panel).getByRole('region', { name: 'About' })).toBeInTheDocument();
+  expect(within(panel).getByRole('button', { name: "Delete this module's data" })).toBeEnabled();
+});
+
+test('shared names the other tier2 modules', async () => {
+  const smartOn: ModuleChange = (module) =>
+    module.id === 'smart_search' || module.id === 'faces'
+      ? { ...module, on: true, onCameras: ['gate'], state: 'on' }
+      : module;
+  await renderApp('#/settings/intelligence/plates', platesOn, smartOn);
+  const panel = await tab('Licence plates');
+  const shared = await within(panel).findByRole('region', { name: 'Shared' });
+  expect(
+    await within(shared).findByText('Uses the analysis budget, shared with Smart search.'),
+  ).toBeInTheDocument();
+  expect(within(shared).getByRole('link', { name: 'Analysis budget' })).toHaveAttribute(
+    'href',
+    '#/settings/intelligence/budget',
+  );
+  expect(within(shared).getByRole('link', { name: 'Models' })).toHaveAttribute(
+    'href',
+    '#/settings/intelligence/models',
+  );
+  cleanup();
+
+  // Faces does no tier-2 work: no budget line, only its models.
+  await renderApp('#/settings/intelligence/faces', platesOn, smartOn);
+  const faces = await tab('Face recognition');
+  const facesShared = await within(faces).findByRole('region', { name: 'Shared' });
+  expect(within(facesShared).queryByText(/analysis budget/)).toBeNull();
+  expect(within(facesShared).getByText('Its models are on the Models tab.')).toBeInTheDocument();
+});
+
+test('the switch reads On while the module runs on some cameras, and names them', async () => {
+  await renderApp('#/settings/intelligence/plates', platesOnSome);
+  const panel = await tab('Licence plates');
+  expect(await platesSwitch(panel)).toBeChecked();
+  expect(await within(panel).findByText('On for Gate, Yard')).toBeInTheDocument();
+});
+
+test('a module on for every camera names none', async () => {
+  await renderApp('#/settings/intelligence/plates', platesOn);
+  const panel = await tab('Licence plates');
+  expect(await platesSwitch(panel)).toBeChecked();
+  expect(within(panel).queryByText(/^On for /)).toBeNull();
+});
+
+test('switching it Off turns it off on every camera', async () => {
+  const user = userEvent.setup();
+  const api = await renderApp('#/settings/intelligence/plates', platesOnSome);
+  const panel = await tab('Licence plates');
+  await user.click(await platesSwitch(panel));
+  expect(within(panel).getByRole('switch', { name: 'Licence plates' })).not.toBeChecked();
+  expect(within(panel).queryByText(/^On for /)).toBeNull();
+  await save(user);
+  expect(valueOf(await api.getSettings(), 'analysis.plates')?.value).toBe(false);
+  await waitFor(async () => {
+    for (const camera of ['gate', 'yard']) {
+      const own = valueOf(await api.getCameraSettings(camera), 'analysis.plates');
+      expect(own?.source === 'camera' && own.value === true).toBe(false);
+    }
+  });
+});
+
+test('switching it On with no camera ticked turns it on for all cameras', async () => {
+  const user = userEvent.setup();
+  const api = await renderApp('#/settings/intelligence/plates');
+  const panel = await tab('Licence plates');
+  const toggle = await platesSwitch(panel);
+  expect(toggle).not.toBeChecked();
+  await user.click(toggle);
+  expect(within(panel).getByRole('checkbox', { name: 'All cameras' })).toBeChecked();
+  await save(user);
+  expect(valueOf(await api.getSettings(), 'analysis.plates')?.value).toBe(true);
+  expect(valueOf(await api.getCameraSettings('gate'), 'analysis.plates')?.source).not.toBe(
+    'camera',
+  );
+});
+
+test('ticking some cameras turns the switch on and names them, saved with the Save bar', async () => {
+  const user = userEvent.setup();
+  const api = await renderApp('#/settings/intelligence/plates');
+  const panel = await tab('Licence plates');
+  await platesSwitch(panel);
+  await user.click(await within(panel).findByRole('checkbox', { name: 'Gate' }));
+  expect(within(panel).getByRole('switch', { name: 'Licence plates' })).toBeChecked();
+  expect(within(panel).getByText('On for Gate')).toBeInTheDocument();
+  await save(user);
+  expect((await api.getCameraSettings('gate')).values).toContainEqual(
+    expect.objectContaining({ path: 'analysis.plates', value: true, source: 'camera' }),
+  );
+  expect(valueOf(await api.getSettings(), 'analysis.plates')?.value).toBe(false);
+  // The module is on now: its data cannot be deleted until it is off again.
+  expect(within(panel).getByRole('button', { name: "Delete this module's data" })).toBeDisabled();
+});
+
+test('unticking one camera of a module on everywhere keeps it on for the others', async () => {
+  const user = userEvent.setup();
+  const api = await renderApp('#/settings/intelligence/plates', platesOn);
+  const panel = await tab('Licence plates');
+  await platesSwitch(panel);
+  // The others' value equals the stored global one, but the global one is changing in the same
+  // save: each keeps its own value, or the module would go off everywhere.
+  await user.click(await within(panel).findByRole('checkbox', { name: 'Gate' }));
+  await save(user);
+  expect(valueOf(await api.getSettings(), 'analysis.plates')?.value).toBe(false);
+  const devices = await api.listDevices();
+  const others = devices.filter((device) => device.id !== 'gate' && device.kind === 'camera');
+  expect(others.length).toBeGreaterThan(0);
+  await waitFor(async () => {
+    for (const device of others) {
+      expect((await api.getCameraSettings(device.id)).values).toContainEqual(
+        expect.objectContaining({ path: 'analysis.plates', value: true, source: 'camera' }),
+      );
+    }
+  });
+});
+
+test("a camera's panel has a module's block only where the module runs", async () => {
+  await renderApp('#/settings/cameras/gate/settings', platesOnSome);
+  const gate = await screen.findByRole('region', { name: 'Detection' });
+  expect(await within(gate).findByRole('switch', { name: 'Licence plates' })).toBeInTheDocument();
+  cleanup();
+
+  await renderApp('#/settings/cameras/hall/settings', platesOnSome);
+  const hall = await screen.findByRole('region', { name: 'Detection' });
+  await within(hall).findAllByRole('switch');
+  expect(within(hall).queryByRole('switch', { name: 'Licence plates' })).toBeNull();
+  expect(within(hall).queryByText('Licence plates')).toBeNull();
+});
+
+test('a module the catalogue has no models for is coming later: its switch cannot be turned on', async () => {
+  // Faces said "Needs models" with a download link to a library
+  // that has no face models. It says it is not available yet, even with its switch stored on.
+  await renderApp('#/settings/intelligence/faces');
+  const panel = await tab('Face recognition');
+  expect(await within(panel).findByRole('switch', { name: 'Face recognition' })).toBeDisabled();
+  expect(
+    within(panel).getByText('Not available yet: there are no models for it to run.'),
+  ).toBeInTheDocument();
+  expect(within(panel).queryByText('Needs models')).toBeNull();
+  expect(within(panel).queryByRole('link', { name: /Download its models/ })).toBeNull();
+});
+
+test('a module switched on before it became unavailable can still be switched off', async () => {
+  const storedOn: ModuleChange = (module) =>
+    module.id === 'faces'
+      ? { ...module, on: true, onCameras: ['gate'], state: 'unavailable' }
+      : module;
+  await renderApp('#/settings/intelligence/faces', undefined, storedOn);
+  const panel = await tab('Face recognition');
+  expect(await within(panel).findByText('Coming later')).toBeInTheDocument();
+  await waitFor(() => {
+    expect(within(panel).getByRole('switch', { name: 'Face recognition' })).toBeEnabled();
+  });
+  // Not on in this app's sense: no settings drawn.
+  expect(within(panel).queryByRole('spinbutton', { name: 'Match threshold' })).toBeNull();
+});
+
+test('its tab says what it is and what it may touch', async () => {
+  await renderApp('#/settings/intelligence/plates');
+  const panel = await tab('Licence plates');
+  const permissions = await within(panel).findByRole('list', { name: 'Permissions' });
+  expect(within(permissions).getByText('Read recorded footage')).toBeInTheDocument();
+  expect(within(permissions).getByText('Sensitive')).toBeInTheDocument();
+  expect(within(panel).getByRole('list', { name: 'About' })).toHaveTextContent('1.0.0');
+});
+
+test("deleting a module's data asks first, and goes while the module is off", async () => {
+  const user = userEvent.setup();
+  await renderApp('#/settings/intelligence/plates');
+  const panel = await tab('Licence plates');
+  await user.click(await within(panel).findByRole('button', { name: "Delete this module's data" }));
+  const dialog = await screen.findByRole('dialog', { name: "Delete this module's data" });
+  expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+  await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog', { name: "Delete this module's data" })).toBeNull();
+  });
+});
+
+test('a module no worker can run says what it lacks, and is switched off but not on', async () => {
+  const noWorker = (on: boolean) => (module: ModuleInfo) =>
+    module.id === 'plates'
+      ? { ...module, on, state: 'no_worker' as const, worker: null, unmet: ['nvidia'] }
+      : module;
+  await renderApp('#/settings/intelligence/plates', undefined, noWorker(false));
+  let panel = await tab('Licence plates');
+  expect(
+    await within(panel).findByText('Needs an NVIDIA GPU, which no worker has'),
+  ).toBeInTheDocument();
+  expect(within(panel).getByRole('list', { name: 'About' })).toHaveTextContent(
+    'No worker can run this',
+  );
+  expect(within(panel).getByRole('switch', { name: 'Licence plates' })).toBeDisabled();
+  cleanup();
+
+  await renderApp('#/settings/intelligence/plates', platesOn, noWorker(true));
+  panel = await tab('Licence plates');
+  await waitFor(() => {
+    expect(within(panel).getByRole('switch', { name: 'Licence plates' })).toBeEnabled();
+  });
+});
+
+test("a module's tab says what it declares it costs, estimated until measured", async () => {
+  await renderApp('#/settings/intelligence/plates', undefined, (module) =>
+    module.id === 'plates'
+      ? { ...module, budget: { memoryMiB: 300, cpuShare: 0.25, gpuSecondsPerHour: 120 } }
+      : module,
+  );
+  const panel = await tab('Licence plates');
+  const resources = await within(panel).findByRole('list', { name: 'Resources' });
+  expect(resources).toHaveTextContent('300 MiB, estimated');
+  expect(resources).toHaveTextContent('25% of the CPU, estimated');
+  expect(resources).toHaveTextContent('2 min an hour, estimated');
+  expect(resources).toHaveTextContent('Not reported by this system');
+});
+
+/**
+ * Plates on, with the library's models `names` downloaded (the server then says whether plates
+ * need models), and the main streams' keyframe gaps `gop`.
+ */
+async function renderWithModels(
+  names: readonly string[] = [],
+  gop: Readonly<Record<string, number>> = {},
+) {
+  const box = createMockControlPlane(Date.now());
+  const api = createApiClient({ fetch: box.fetch });
+  await api.updateSettings({ values: { 'analysis.plates': true } });
+  for (const name of names) await api.downloadModel(name);
+  // The mock's downloads move on as the library is read.
+  for (let read = 0; read < 50; read++) {
+    const library = await api.getModelLibrary();
+    const done = library.models.every(
+      (model) => !names.includes(model.name) || model.state === 'installed',
+    );
+    if (done) break;
+  }
+  const fetch: typeof box.fetch = async (input, init) => {
+    const answer = await box.fetch(input, init);
+    if ((init?.method ?? 'GET') !== 'GET' || input.replace(/^api\/v1\//, '') !== 'devices') {
+      return answer;
+    }
+    const page = (await answer.json()) as { items: Device[] };
+    return Response.json({
+      ...page,
+      items: page.items.map((device) => ({
+        ...device,
+        streams: device.streams.map((stream) =>
+          stream.role === 'main' && device.id in gop
+            ? { ...stream, gopSeconds: gop[device.id] ?? null }
+            : stream,
+        ),
+      })),
+    });
+  };
+  window.location.hash = '#/settings/intelligence/plates';
+  render(
+    <ApiContext value={createApiClient({ fetch })}>
+      <LiveSocketContext value={createMockLiveSocket}>
+        <App />
+      </LiveSocketContext>
+    </ApiContext>,
+  );
+  return tab('Licence plates');
+}
+
+test('plates show needs models until both are present', async () => {
+  // Neither plate model: "Needs models" beside the switch, with the way to them.
+  let panel = await renderWithModels();
+  expect(await within(panel).findByText('Needs models')).toBeInTheDocument();
+  expect(
+    within(panel).getByRole('link', { name: 'Download its models on Intelligence' }),
+  ).toHaveAttribute('href', '#/settings/intelligence/models');
+  // Its switch is not blocked: the models are downloaded while it is on.
+  await platesSwitch(panel);
+  cleanup();
+
+  // Both: no badge.
+  panel = await renderWithModels(['oim-v9t-384', 'fpo-cct-xs-v2']);
+  await platesSwitch(panel);
+  expect(within(panel).queryByText('Needs models')).toBeNull();
+});
+
+test('plates hint at a camera whose keyframes are over 2 s apart, as their reads come a gap late', async () => {
+  const panel = await renderWithModels(['oim-v9t-384', 'fpo-cct-xs-v2'], { gate: 4 });
+  expect(
+    await within(panel).findByText(
+      'Keyframes are far apart on Gate (4 s), so plates are read late. For plates, set keyframes to 1–2 s and turn off the smart codec.',
+    ),
+  ).toBeInTheDocument();
+});

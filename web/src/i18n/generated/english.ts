@@ -66,8 +66,6 @@ export const english = {
       alsoRows: 'This also removes {count, plural, one {# row} other {# rows}} of {module}.',
     },
     detectionModule: {
-      offEverywhere: 'Object detection is off on every camera',
-      openModules: 'Open Modules',
       sourceOff: 'Object detection is off on every camera, so this source finds nothing new.',
     },
     detectionFeed: {
@@ -893,6 +891,17 @@ export const english = {
         perHour: '{span} an hour',
         notDeclared: 'Not declared yet',
         notReported: 'Not reported by this system',
+        onFor: 'On for {cameras}',
+        chooseCameras: 'Choose its cameras on its tab',
+        settings: 'Settings',
+        shared: 'Shared',
+        budgetShared: 'Uses the analysis budget, shared with {modules}.',
+        budgetAlone: 'Uses the analysis budget.',
+        budgetLink: 'Analysis budget',
+        budgetLinks: 'Analysis budget of {module}',
+        modelsOn: 'Its models are on the Models tab.',
+        modelsLink: 'Models',
+        modelsLinks: 'Models of {module}',
       },
       budget: {
         title: 'Analysis budget',

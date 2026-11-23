@@ -40,14 +40,14 @@ are less reliable.
 
 1. **Switch object detection on for the camera.** Attributes are read only for the objects that
    detection tracks.
-2. **Switch Smart search on.** On **Settings › Modules**, open **Smart search**, switch it on and pick
+2. **Switch Smart search on.** On **Settings › Intelligence**, open the **Smart search** tab, switch it on and pick
    the cameras it runs on. A camera's own panel has the same switch in its **Detection** group. See
    [Modules and analysis](./modules.md#switching-a-module-on).
 3. **Install the models.** Until they are installed the switch says **Needs models**. The module
    needs two: one describes people, vehicles and whole pictures, the other reads the sentences you
    search with. Both are on the **Models** tab of **Settings › Intelligence**; see
    [Installing the models](./plates.md#installing-the-models).
-4. **Check its settings** on **Settings › Intelligence**, in the **Smart search** card. See
+4. **Check its settings** on the same tab, in its **Settings** card. See
    [Its settings](#its-settings).
 
 Describing the footage is analysis of recorded footage: it shares Bullseye's
@@ -202,16 +202,16 @@ a new one being added. A car parked all night is one scene from when it stopped 
 
 Switching the module off keeps everything it made, but Search leaves out the cameras it is off
 for and names them under **Not searched**. Switching it on again brings them back. To delete what it made,
-use **Data** in the module's panel on **Settings › Modules**.
+use **Data** on the **Smart search** tab of **Settings › Intelligence**.
 
 ## Its settings
 
 | Setting | Key | Default | Range | Where |
 | --- | --- | --- | --- | --- |
-| Smart search | `analysis.smart_search` | Off | on or off, globally and per camera | **Settings › Modules**, a camera's **Detection** group |
-| Minimum confidence | `smart_search.min_confidence` | 50 % | 20 to 99 % | **Settings › Intelligence** |
-| Describe the whole picture every | `smart_search.scene_interval` | 5 minutes | 0, or 1 minute to 1 hour | **Settings › Intelligence**, a camera's **Detection** group |
-| Keep descriptions for | `smart_search.vector_days` | 0 days | 0 to 3650 days | **Settings › Intelligence** |
+| Smart search | `analysis.smart_search` | Off | on or off, globally and per camera | the **Smart search** tab, a camera's **Detection** group |
+| Minimum confidence | `smart_search.min_confidence` | 50 % | 20 to 99 % | the **Smart search** tab |
+| Describe the whole picture every | `smart_search.scene_interval` | 5 minutes | 0, or 1 minute to 1 hour | the **Smart search** tab, a camera's **Detection** group |
+| Keep descriptions for | `smart_search.vector_days` | 0 days | 0 to 3650 days | the **Smart search** tab |
 | | `smart_search.scene_event_gap` | 30 seconds | 0 to 600 seconds | not on a screen |
 | | `smart_search.scene_change` | 8 | 0 (off) to 255 | not on a screen |
 

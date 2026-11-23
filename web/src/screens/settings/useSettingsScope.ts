@@ -202,6 +202,17 @@ export function useSettingsScope({
       // A camera's own value, even one equal to the inherited value, touched back to that value
       // is saved as following it again: the row already says so.
       if (was !== undefined && ownLayer(was) && followsInherited(path, edit.wire)) return true;
+      // A camera's own value over an inherited one is saved while the value it inherits changes in
+      // the same save, even one equal to it now: it keeps the camera where it is (a module unticked
+      // for one camera stays on for the others as it goes off globally).
+      if (
+        was !== undefined &&
+        !ownLayer(was) &&
+        layer === 'camera' &&
+        inheritedSettled?.(path) === false
+      ) {
+        return true;
+      }
       return !same(edit.wire, was?.value ?? null);
     });
 

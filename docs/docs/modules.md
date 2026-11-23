@@ -16,26 +16,49 @@ analysis worker can run it; when none can, its switch says so (see below).
 
 ## Switching a module on
 
-**Settings › Modules** lists the modules Bullseye has, with the cameras each runs on, its licence,
-where it runs and its version. A row opens the module's panel:
+Each module has its own tab on **Settings › Intelligence**, after **Detection**, **Analysis budget**
+and **Models**, named after it (**Licence plates**, **Face recognition**, **Smart search**). That tab
+is the one place for everything about the module. Object detection's is the **Detection** tab. The tab
+is there whether the module is on or off: it is where you switch it on.
 
-- **The switch** turns the module on or off. A badge beside it says when it cannot simply run:
+**Settings › Modules** lists the modules Bullseye has, with the cameras each runs on, its licence,
+where it runs and its version. Nothing is changed there: a row opens the module's tab. Its
+**Cameras** column says what is saved: **All**, **All but 1**, **2 cameras** or **Off**.
+
+A module's tab, from the top:
+
+- **The switch** turns the module on or off. It reads **On** while the module runs on any camera;
+  when that is some cameras but not all, the line under it names them, such as "On for Dune,
+  Pantry, Fence". Switching it **Off** turns the module off on every camera, the cameras' own
+  values included. Switching it **On** while no camera is ticked turns it on for all of them.
+  A badge beside it says when it cannot simply run:
   - **Needs models:** it is on, but its models are not installed yet. The link under the switch
     leads to the **Models** tab of **Settings › Intelligence**. See
     [Installing the models](./plates.md#installing-the-models).
   - **Coming later:** there are no models for it to run yet; the switch stays off.
   - **No worker can run this:** no machine of this installation has the hardware it needs; the note says
     which.
-  - **Failed:** its manifest did not pass Bullseye's checks; the panel says why.
-- **Cameras** picks the cameras it runs on: **All cameras**, or some of them. Each camera also
-  has the switch in its own panel, in the **Detection** group.
-- **Its settings** links to where the module's settings are drawn.
+  - **Failed:** its manifest did not pass Bullseye's checks; the tab says why.
+- **Cameras** picks the cameras it runs on: **All cameras**, or some of them. A camera the module
+  runs on also has a block of the module's rows in its own panel, in the **Detection** group: its
+  switch first, then the values that camera may have of its own. A camera the module does not run
+  on has no block; tick it here first.
+- **Settings** holds the module's own settings, for every camera. It is shown only while the
+  module is on.
+- **Shared** says what the module uses with other modules, each with a link: the analysis budget
+  ("Uses the analysis budget, shared with Smart search.") for a module that reads recorded
+  footage, and its models, which are on the **Models** tab. It is shown only while the module is
+  on.
 - **About** says its licence, where it runs and where it runs faster, its version, its models and
   who signed it. **Resources** shows the memory, CPU and GPU time it declares, marked estimated
   until they are measured on a server.
 - **Permissions** lists what it may do, such as read recorded footage, and how sensitive that is.
 - **Data** deletes everything the module made: its rows in the shared tables and its own tables.
   It cannot be undone. Its settings are kept. Switch the module off on every camera first.
+
+While a module is off its tab keeps the switch, **Cameras**, **About**, **Resources**,
+**Permissions** and **Data**. **Settings** and **Shared** are not shown, and the values in them are
+kept for when the module is switched on again.
 
 Each module that has a screen also has a feature in the [user permissions](./users.md#features):
 **Licence plates** is offered there only while the module is on.

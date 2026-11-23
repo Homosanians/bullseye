@@ -14,7 +14,7 @@ import { Switch } from '../components/Switch';
 import { Table } from '../components/Table';
 import { ClockSetting } from '../screens/settings/fields';
 import { BacklogCard, BudgetCard, HourlyBudgetSetting } from '../screens/settings/ModulesBudget';
-import { ModuleResources, ModuleSwitch } from '../screens/settings/ModulesSection';
+import { ModuleResources, ModuleSwitch } from '../screens/settings/ModuleTab';
 import { ReindexCard, ReindexConfirm } from '../screens/settings/Reindex';
 import { BUDGET_PATHS } from '../screens/settings/sections';
 import { useSettingsScope, type SettingsScope } from '../screens/settings/useSettingsScope';
@@ -340,13 +340,17 @@ function Specimens() {
         }}
       />
 
-      <Sub>A module’s switch while it needs models (ModuleSwitch, Settings › Modules)</Sub>
+      <Sub>A module’s switch while it needs models (ModuleSwitch, a module's tab)</Sub>
       <DoDont
         good={{
           example: (
             <div className={styles.phoneFrame}>
               <CompactRows value>
-                <ModuleSwitch module={{ ...DEMO, state: 'needs_models' }} global={global} />
+                <ModuleSwitch
+                  module={{ ...DEMO, state: 'needs_models' }}
+                  global={global}
+                  devices={[]}
+                />
               </CompactRows>
             </div>
           ),
@@ -375,7 +379,7 @@ function Specimens() {
         }}
       />
 
-      <Sub>A module’s switch while it is not available yet (ModuleSwitch, Settings › Modules)</Sub>
+      <Sub>A module’s switch while it is not available yet (ModuleSwitch, a module's tab)</Sub>
       <DoDont
         good={{
           example: (
@@ -389,6 +393,7 @@ function Specimens() {
                     switch: 'detection.keep_weak',
                   }}
                   global={global}
+                  devices={[]}
                 />
               </CompactRows>
             </div>
@@ -402,6 +407,7 @@ function Specimens() {
                 <ModuleSwitch
                   module={{ ...DEMO, state: 'needs_models', switch: 'detection.keep_weak' }}
                   global={global}
+                  devices={[]}
                 />
               </CompactRows>
             </div>
@@ -410,7 +416,7 @@ function Specimens() {
         }}
       />
 
-      <Sub>A module’s resources (ModuleResources, Settings › Modules)</Sub>
+      <Sub>A module’s resources (ModuleResources, a module's tab)</Sub>
       <DoDont
         good={{
           example: <ModuleResources module={DEMO} />,

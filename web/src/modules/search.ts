@@ -1,12 +1,13 @@
 import type { ModuleInfo } from '../api/types';
 import { areaHref } from '../screens/areas';
+import { intelligenceTabHref } from '../screens/settings/intelligenceTabs';
 import { contributionsAt, drawnRows } from './contributions';
 import { fieldOf } from './fieldSpecs';
 import { SETTINGS_TARGETS } from './targets';
 
 /*
  * What the settings search finds of the modules, built from `GET modules`: each module's switch
- * (on Settings › Modules, found while the box has the module) and the rows each module that is on
+ * (on its tab of Settings › Intelligence, found while the server has the module) and the rows each module that is on
  * contributes, under the card they are drawn in. A move in a manifest moves the search hit too;
  * nothing here is written by hand for a module.
  */
@@ -41,17 +42,17 @@ export function moduleSearch(modules: readonly ModuleInfo[]): {
 } {
   const cards: ModuleSearchCard[] = [];
   const entries: ModuleSearchEntry[] = [];
-  // Each module's own card, its panel on Settings › Modules: its switch and its own settings.
+  // Each module's own card, its tab on Intelligence: its switch and its own settings.
   for (const module of modules) {
     if (module.switch === '') continue;
-    const id = moduleCardId(module.id, 'modules');
+    const id = moduleCardId(module.id, 'module');
     cards.push({
       id,
-      page: ['Modules'],
+      page: ['Intelligence', module.name],
       title: module.name,
-      href: `${areaHref('settings')}/modules/${encodeURIComponent(module.id)}`,
+      href: intelligenceTabHref(module.id),
       module: module.id,
-      target: 'modules',
+      target: 'module',
     });
     entries.push({
       key: module.switch,
@@ -75,8 +76,8 @@ export function moduleSearch(modules: readonly ModuleInfo[]): {
           target: target.id,
         });
         card = id;
-      } else if (target.kind === 'modules') {
-        card = moduleCardId(module.id, 'modules');
+      } else if (target.kind === 'module') {
+        card = moduleCardId(module.id, 'module');
       } else {
         card = target.id;
       }

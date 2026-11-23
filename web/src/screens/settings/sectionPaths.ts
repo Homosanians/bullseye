@@ -2,6 +2,7 @@ import type { ModuleInfo } from '../../api/types';
 import { contributedPlaces, sectionContributedPaths } from '../../modules/contributions';
 import { SETTINGS_TARGETS } from '../../modules/targets';
 import { areaHref } from '../areas';
+import { intelligenceTabHref } from './intelligenceTabs';
 import type { SettingPlace } from './SectionForm';
 import { SECTION_PATHS, SETTING_PLACES } from './sections';
 
@@ -9,10 +10,11 @@ import { SECTION_PATHS, SETTING_PLACES } from './sections';
  * A settings page's paths are its own (`SECTION_PATHS`) and what the modules that are on contribute
  * to its targets; Settings › Modules owns every module's switch. Its Save bar, dirty count and
  * "saved in …" links read these, so a contributed row saves, counts and links like the page's own
- * (the amendment): no page lists a module's paths by hand.
+ * (the amendment): no page lists a module's paths by hand. Every module's switch is on its
+ * tab of Settings › Intelligence (module settings tabs, Task 2).
  */
 
-/** The switches of the box's modules: the rows of Settings › Modules. */
+/** The switches of the server's modules: each on its module's tab of Intelligence. */
 export const moduleSwitches = (modules: readonly ModuleInfo[]): string[] =>
   modules.map((module) => module.switch).filter((path) => path !== '');
 
@@ -21,7 +23,7 @@ export function sectionPaths(section: string, modules: readonly ModuleInfo[]): r
   return [
     ...(SECTION_PATHS[section] ?? []),
     ...sectionContributedPaths(modules, section),
-    ...(section === 'modules' ? moduleSwitches(modules) : []),
+    ...(section === 'intelligence' ? moduleSwitches(modules) : []),
   ];
 }
 
@@ -45,7 +47,10 @@ export function settingPlaces(
         {
           label: place.label,
           where: place.where,
-          href: `${areaHref('settings')}/${place.section}`,
+          href:
+            place.tab === undefined
+              ? `${areaHref('settings')}/${place.section}`
+              : intelligenceTabHref(place.tab),
         },
       ] as const,
   );
@@ -57,8 +62,8 @@ export function settingPlaces(
           module.switch,
           {
             label: module.name,
-            where: 'Modules',
-            href: `${areaHref('settings')}/modules/${encodeURIComponent(module.id)}`,
+            where: 'Intelligence',
+            href: intelligenceTabHref(module.id),
           },
         ] as const,
     );
