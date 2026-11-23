@@ -19,6 +19,7 @@ using Bullseye.Security;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Wire = Bullseye.Contracts.Media;
 
 namespace Bullseye.Tests.Unit.ControlHost;
@@ -433,6 +434,64 @@ public sealed class ReplayApiTests
         Assert.Equal(Problems.AiUnavailable, (await JsonAsync(down)).GetProperty("type").GetString());
         Assert.Null(Sessions(host).Current);
         Assert.False(marker.IsReplaying);
+    }
+
+    [Fact]
+    public async Task A_chosen_installed_detector_reaches_the_ai_host_for_the_replay_alone_and_live_keeps_its_model()
+    {
+        await using ControlHostFixture host = await StartAsync(WithTestCatalogue);
+        SettingsStore settings = host.Services.GetRequiredService<SettingsStore>();
+        StoredSettings before = settings.Snapshot();
+
+        JsonElement started = await StartedAsync(host, new { from = host.Time.GetUtcNow().AddHours(-1), to = host.Time.GetUtcNow().AddHours(-1).AddSeconds(20), model = "base" });
+
+        ReplayRequest sent = Ai(host).Replays[^1];
+        Assert.Equal("base", sent.ReplayModel);
+        Assert.Equal(Model, sent.Model);
+        Assert.Equal("base", started.GetProperty("model").GetString());
+        Assert.Equal(Model, started.GetProperty("liveModel").GetString());
+        Assert.Contains("model_tried", started.GetProperty("notes").EnumerateArray().Select(note => note.GetString()));
+
+        // Nothing saved: detection.model and its revision are as they were.
+        StoredSettings after = settings.Snapshot();
+        Assert.Equal(before.Global, after.Global);
+        Assert.Equal(before.RevisionOf(null), after.RevisionOf(null));
+    }
+
+    [Fact]
+    public async Task Without_a_model_the_replay_runs_on_the_live_one_and_says_so()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        JsonElement started = await StartedAsync(host, Span(host));
+
+        Assert.Equal(string.Empty, Ai(host).Replays[^1].ReplayModel);
+        Assert.Equal(Model, started.GetProperty("model").GetString());
+        Assert.Equal(Model, started.GetProperty("liveModel").GetString());
+        Assert.DoesNotContain("model_tried", started.GetProperty("notes").EnumerateArray().Select(note => note.GetString()));
+    }
+
+    [Fact]
+    public async Task A_model_not_installed_or_not_a_detector_is_refused_in_words_before_anything_starts()
+    {
+        await using ControlHostFixture host = await StartAsync(WithTestCatalogue);
+        foreach ((string model, string words) in ((string, string)[])[("beta", "not installed"), ("no-such-model", "not installed"), ("plate-finder", "not a detector"), ("bad name!", "name")])
+        {
+            JsonElement problem = await RefusedAsync(host, new { from = host.Time.GetUtcNow().AddHours(-1), to = host.Time.GetUtcNow().AddHours(-1).AddSeconds(20), model }, HttpStatusCode.UnprocessableEntity);
+            JsonElement error = problem.GetProperty("errors")[0];
+            Assert.Equal("model", error.GetProperty("path").GetString());
+            Assert.Contains(words, error.GetProperty("message").GetString(), StringComparison.Ordinal);
+        }
+
+        Assert.Empty(Ai(host).Replays);
+        Assert.Null(Sessions(host).Current);
+    }
+
+    private static void WithTestCatalogue(IServiceCollection services)
+    {
+        services.RemoveAll<Bullseye.Control.Host.Library.ModelLibrary>();
+        services.AddSingleton(provider => new Bullseye.Control.Host.Library.ModelLibrary(
+            Path.Combine(provider.GetRequiredService<ControlOptions>().DataDirectory, "models"),
+            new Bullseye.Control.Host.Library.ModelCatalogue(ModelLibraryTests.Catalogue())));
     }
 
     [Fact]

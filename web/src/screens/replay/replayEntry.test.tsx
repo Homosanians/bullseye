@@ -148,6 +148,8 @@ function liveReplay(settingsOpen = false) {
         labels: ['person'],
         keepWeak: false,
       },
+      model: 'yolo26n',
+      liveModel: 'yolo26n',
     },
     'DELETE devices/{id}/replay/{replayId}': undefined,
   });

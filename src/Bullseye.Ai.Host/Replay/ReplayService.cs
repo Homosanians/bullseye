@@ -1,4 +1,5 @@
 using Bullseye.Ai.Domain.Decode;
+using Bullseye.Ai.Domain.Detection;
 using Bullseye.Ai.Domain.Pipeline;
 using Bullseye.Ai.Host.Tier2;
 using Bullseye.Contracts.Ai;
@@ -11,8 +12,11 @@ namespace Bullseye.Ai.Host.Replay;
 /// The AI host's <c>RunReplay</c>: one analysis replay at a time on the box, a second one answered <c>busy</c>. It checks the
 /// request, parses its camera as live parses a camera (<see cref="AnalysisRuntime.Parse"/>), picks the recorded stream and the
 /// width the request names, and runs a <see cref="ReplayJob"/> on the model live analysis has in force, which its first batch
-/// names. It never loads, switches or names a model itself: the model is the runtime's, set only by configuration pushes, so a
-/// box with no model in force yet (no configuration applied) answers <c>unavailable</c>.
+/// names. It never switches live's model: that is the runtime's, set only by configuration pushes, so a box with no model in force yet
+/// (no configuration applied) answers <c>unavailable</c>. A request naming another model (<c>replay_model</c>) gets that model loaded
+/// apart, off the worker's thread, for this replay alone (<see cref="InferenceWorker.LoadOwn"/>): its frames still wait at
+/// <see cref="DetectionPriority.Replay"/> on the one worker, live's model and tracks are untouched, and the model is released when the
+/// replay ends. One that cannot load ends the replay <c>model</c>.
 /// </summary>
 public sealed class ReplayService
 {
@@ -79,17 +83,50 @@ public sealed class ReplayService
                 return;
             }
 
+            string live = _worker.Status.Model;
+            string chosen = request.ReplayModel;
+            bool own = chosen.Length > 0 && chosen != live;
+
             // No model in force: loading one here would change live's model behind the runtime's back. A box with detection off on
             // every camera still has one named by its configuration push (the runtime applies the model whatever the cameras).
-            if (_worker.Status.Model.Length == 0)
+            if (!own && live.Length == 0)
             {
                 AiLog.ReplayFailed(_logger, request.ReplayId, "model", "no model is in force on this box");
                 await write(Ended(ReplayReasons.Unavailable)).ConfigureAwait(false);
                 return;
             }
 
-            using var job = new ReplayJob(request, settings, _reader, _decoders(request.HwDecode), _worker, width, role, _time, _logger, Watch);
-            await job.RunAsync(write, cancellation).ConfigureAwait(false);
+            IDetector? detector = null;
+            if (own)
+            {
+                try
+                {
+                    // Off the worker's thread: live inference goes on while it loads.
+                    detector = await Task.Run(() => _worker.LoadOwn(chosen, cancellation), cancellation).ConfigureAwait(false);
+                }
+                catch (Exception error) when (error is not (OutOfMemoryException or OperationCanceledException))
+                {
+                    AiLog.ReplayFailed(_logger, request.ReplayId, "model", $"the model {chosen} could not be loaded: {error.Message}");
+                    await write(Ended(ReplayReasons.Model)).ConfigureAwait(false);
+                    return;
+                }
+            }
+
+            ReplayJob job;
+            try
+            {
+                job = new ReplayJob(request, settings, _reader, _decoders(request.HwDecode), _worker, width, role, _time, _logger, Watch) { Detector = detector };
+            }
+            catch
+            {
+                detector?.Dispose();
+                throw;
+            }
+
+            using (job)
+            {
+                await job.RunAsync(write, cancellation).ConfigureAwait(false);
+            }
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {

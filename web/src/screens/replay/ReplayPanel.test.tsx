@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { expect, test, vi } from 'vitest';
 import { createApiClient } from '../../api/client';
 import { ApiContext } from '../../api/context';
+import { catalogueModel } from '../../api/mockModels';
 import { clientWithAnswers } from '../../api/testClient';
 import { PROBLEM_REPLAY_BUSY, type ReplayStarted } from '../../api/types';
 import { LiveSocketContext } from '../../video/context';
@@ -30,6 +31,19 @@ const STARTED: ReplayStarted = {
     labels: ['person'],
     keepWeak: false,
   },
+  model: 'yolo26n',
+  liveModel: 'yolo26n',
+};
+
+function card(name: string, offered: boolean, inUse = false) {
+  const found = catalogueModel(name);
+  if (found === undefined) throw new Error(`no catalogue model ${name}`);
+  return { ...found, offered, inUse, state: offered ? 'installed' : 'not_installed' };
+}
+
+const LIBRARY = {
+  models: [card('yolo26n', true, true), card('yolo26s', true), card('yolo11n', false)],
+  customFamilies: [],
 };
 
 /** The panel as the camera view hosts it: the replay starts on open, and closing cancels it. */
@@ -70,6 +84,7 @@ function setUp(
   api = clientWithAnswers({
     'POST devices/{id}/replay': STARTED,
     'DELETE devices/{id}/replay/{replayId}': undefined,
+    'GET intelligence/models': LIBRARY,
   }),
 ) {
   const sockets = fakeSockets();
@@ -123,6 +138,38 @@ test('Try other values replays with them and saves nothing', async () => {
   // Only the values changed are sent, and no setting is ever written.
   expect(again?.body).not.toHaveProperty('values.rateFps');
   expect(requests.some((one) => one.url.includes('/settings'))).toBe(false);
+});
+
+test('Try other values can replay on another installed detector, the live model unchanged', async () => {
+  const { socket, requests } = await running();
+  act(() => {
+    socket.text(end());
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Try other values' }));
+  const select = await screen.findByRole('combobox', { name: 'Detector model' });
+  expect(select).toHaveTextContent('yolo26n');
+  fireEvent.click(select);
+  // Only the installed detectors are offered.
+  expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+    'yolo26n (live)',
+    'yolo26s',
+  ]);
+  fireEvent.click(screen.getByRole('option', { name: 'yolo26s' }));
+  expect(screen.getByText(/The live model stays yolo26n/)).toBeInTheDocument();
+  fireEvent.click(screen.getByTestId('replay-again'));
+  await waitFor(() => {
+    expect(requests.filter((one) => one.method === 'POST')).toHaveLength(2);
+  });
+  expect(requests.filter((one) => one.method === 'POST')[1]?.body).toMatchObject({
+    model: 'yolo26s',
+  });
+  expect(requests.some((one) => one.url.includes('/settings'))).toBe(false);
+});
+
+test('the settings used name the model the replay ran on', async () => {
+  await running();
+  expect(await screen.findByText('Detector model')).toBeInTheDocument();
+  expect(screen.getByText('yolo26n, the live model')).toBeInTheDocument();
 });
 
 test("a value out of the camera row's range is refused and does not replay", async () => {

@@ -1,11 +1,13 @@
 import type { TFunction } from 'i18next';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useApi } from '../../api/context';
 import type { ReplayRequest, ReplayValues } from '../../api/types';
 import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
 import { Collapsible } from '../../components/Collapsible';
 import { NumberField } from '../../components/NumberField';
+import { Select } from '../../components/Select';
 import { SettingRow, SettingSubheading } from '../../components/SettingRow';
 import { KeyValueList, SidePanel } from '../../components/SidePanel';
 import { Switch } from '../../components/Switch';
@@ -55,6 +57,8 @@ interface Tried {
   numbers: Partial<Record<NumberKey, string>>;
   labels?: string[];
   keepWeak?: boolean;
+  /** An installed detector to replay on; left alone, the live model. */
+  model?: string;
 }
 
 const NOTHING_TRIED: Tried = { numbers: {} };
@@ -141,6 +145,8 @@ export function ReplayPanel({
   if (camera === null && started !== undefined && !started.notes.includes('values_tried')) {
     setCamera(started.settings);
   }
+  const liveModel = started?.liveModel ?? null;
+  const detectors = useDetectors();
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const series = useMemo(() => trace.series(playerStream), [trace, version, playerStream]);
@@ -173,6 +179,9 @@ export function ReplayPanel({
     return out;
   };
 
+  // A model other than live's is sent; the live one is the default, so it is left out.
+  const model = tried.model !== undefined && tried.model !== liveModel ? tried.model : null;
+
   const again = () => {
     const chosen = values();
     const request: ReplayRequest = {
@@ -181,6 +190,7 @@ export function ReplayPanel({
       playerStream: spanStream,
       stream: mainFull ? 'main_full' : 'auto',
       ...(Object.keys(chosen).length > 0 ? { values: chosen } : {}),
+      ...(model !== null ? { model } : {}),
     };
     replay.start(request);
   };
@@ -319,6 +329,17 @@ export function ReplayPanel({
                 label: t('detectionWeak.keep'),
                 value: used.keepWeak ? t('analysisReplay.panel.on') : t('analysisReplay.panel.off'),
               },
+              {
+                key: 'model',
+                label: t('analysisReplay.panel.model'),
+                value:
+                  started === undefined || started.model === started.liveModel
+                    ? t('analysisReplay.panel.liveUsed', { model: started?.model ?? '' })
+                    : t('analysisReplay.panel.otherUsed', {
+                        model: started.model,
+                        live: started.liveModel,
+                      }),
+              },
             ]}
           />
         </section>
@@ -388,6 +409,32 @@ export function ReplayPanel({
               />
             )}
           </SettingRow>
+          {liveModel !== null && detectors.length > 0 && (
+            <SettingRow
+              label={t('analysisReplay.panel.model')}
+              info={t('analysisReplay.panel.modelInfo')}
+            >
+              {(ids) => (
+                <Select
+                  id={ids.controlId}
+                  label={t('analysisReplay.panel.model')}
+                  hideLabel
+                  describedBy={ids.describedBy}
+                  value={tried.model ?? liveModel}
+                  options={detectorOptions(t, detectors, liveModel)}
+                  onChange={(event) => {
+                    const next = event.target.value;
+                    setTried((was) => ({ ...was, model: next }));
+                  }}
+                />
+              )}
+            </SettingRow>
+          )}
+          {model !== null && liveModel !== null && (
+            <p className={styles.about}>
+              {t('analysisReplay.panel.modelAbout', { live: liveModel, model })}
+            </p>
+          )}
           <SettingRow label={t('detectionWeak.keep')} labelFor="group">
             {(ids) => (
               <Switch
@@ -445,6 +492,36 @@ export function spanOn(
   if (from === to || offsetMs === null) return span;
   const shift = to === 'main' ? offsetMs : -offsetMs;
   return { fromMs: span.fromMs + shift, toMs: span.toMs + shift };
+}
+
+/** The installed detectors of the model library, by name: what a replay may run on. */
+function useDetectors(): string[] {
+  const api = useApi();
+  const [names, setNames] = useState<string[]>([]);
+  useEffect(() => {
+    let alive = true;
+    api.getModelLibrary().then(
+      (library) => {
+        if (alive) {
+          setNames(library.models.filter((card) => card.offered).map((card) => card.name));
+        }
+      },
+      // Without the library the panel offers no choice: the replay runs on the live model.
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+    };
+  }, [api]);
+  return names;
+}
+
+/** The live model first, marked; then the other installed detectors. */
+function detectorOptions(t: TFunction, detectors: readonly string[], live: string) {
+  return [
+    { value: live, label: t('analysisReplay.panel.liveOption', { model: live }) },
+    ...detectors.filter((name) => name !== live).map((name) => ({ value: name, label: name })),
+  ];
 }
 
 function sameSet(a: readonly string[], b: readonly string[]): boolean {

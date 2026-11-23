@@ -3003,7 +3003,9 @@ export const isReplayStarted = (value: unknown): value is ReplayStarted =>
   isNullable(isNumber)(value.offsetMs) &&
   Array.isArray(value.notes) &&
   value.notes.every(isString) &&
-  isReplayValues(value.settings);
+  isReplayValues(value.settings) &&
+  isString(value.model) &&
+  isString(value.liveModel);
 
 const isAbsentOr =
   <Value>(isValue: Guard<Value>) =>

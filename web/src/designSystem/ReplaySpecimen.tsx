@@ -238,8 +238,10 @@ const STARTED: ReplayStarted = {
   replayId: 'replay-ds',
   stream: 'sub',
   offsetMs: null,
-  notes: ['values_tried'],
+  notes: ['values_tried', 'model_tried'],
   settings: VALUES,
+  model: 'yolo26s',
+  liveModel: 'yolo26n',
 };
 const CLOCK = new ZoneClock('UTC', { clockFormat: '24h', dateFormat: 'dmy' });
 

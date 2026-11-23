@@ -31,6 +31,8 @@ const STARTED: ReplayStarted = {
     labels: ['person'],
     keepWeak: false,
   },
+  model: 'yolo26n',
+  liveModel: 'yolo26n',
 };
 
 function setUp(answers: Record<string, unknown> = {}) {

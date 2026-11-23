@@ -107,6 +107,60 @@ public class ReplayServiceTests
     }
 
     [Fact]
+    public async Task A_replay_on_a_chosen_model_runs_it_apart_and_releases_it_while_live_keeps_its_own()
+    {
+        using var rig = new ReplayRig();
+        rig.Recording.Add(0, 3);
+        rig.Scene = s => [Ai.PipelineRig.Walker(0.1 + (s * 0.05))];
+        ReplayRequest request = ReplayRig.Request(RuntimeRig.Camera("gate"), 0, 3);
+        request.ReplayModel = "blob-b";
+
+        await rig.RunAsync(request);
+
+        Assert.Equal(("blob-b", "2"), (rig.Batches[0].Start.Model, rig.Batches[0].Start.ModelVersion));
+        Assert.Equal(ReplayStates.Done, rig.End!.State);
+        Assert.Equal("blob-a", rig.Worker.Status.Model);
+        FakeDetector chosen = Assert.Single(rig.Factory.Built, d => d.Model == "blob-b");
+        Assert.True(chosen.Calls > 0);
+        ReplayRig.Until(() => chosen.Disposed, "the replay's own model released");
+
+        // Live's model was never ended for it.
+        Assert.DoesNotContain(rig.Factory.Built, d => d.Model == "blob-a" && d.Disposed);
+    }
+
+    [Fact]
+    public async Task A_replay_on_the_live_model_by_name_loads_nothing_more()
+    {
+        using var rig = new ReplayRig();
+        rig.Recording.Add(0, 3);
+        ReplayRequest request = ReplayRig.Request(RuntimeRig.Camera("gate"), 0, 3);
+        request.ReplayModel = "blob-a";
+
+        await rig.RunAsync(request);
+
+        Assert.Equal("blob-a", rig.Batches[0].Start.Model);
+        Assert.DoesNotContain("blob-b", rig.Factory.Loads);
+        Assert.True(rig.Factory.Loads.Count(name => name == "blob-a") <= 1);
+    }
+
+    [Fact]
+    public async Task A_chosen_model_that_cannot_load_ends_the_replay_with_its_reason_and_live_as_it_was()
+    {
+        using var rig = new ReplayRig(new FakeDetectorFactory("blob-b"));
+        rig.Recording.Add(0, 3);
+        ReplayRequest request = ReplayRig.Request(RuntimeRig.Camera("gate"), 0, 3);
+        request.ReplayModel = "blob-b";
+
+        await rig.RunAsync(request);
+
+        Assert.Equal((ReplayStates.Failed, ReplayReasons.Model), (rig.End!.State, rig.End.Reason));
+        Assert.Empty(rig.Recording.Windows);
+        Assert.Equal("blob-a", rig.Worker.Status.Model);
+        Assert.Equal(string.Empty, rig.Worker.Status.Refused);
+        Assert.False(rig.Service.Running);
+    }
+
+    [Fact]
     public async Task The_control_link_without_replays_ends_a_replay_unavailable()
     {
         string directory = Directory.CreateTempSubdirectory("bullseye-replay-").FullName;

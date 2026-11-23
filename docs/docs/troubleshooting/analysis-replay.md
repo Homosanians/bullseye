@@ -44,8 +44,9 @@ From the top, the panel shows:
 - **Along the span**: the strip (see below).
 - **Over the picture**: switches for the overlay's layers.
 - **Stream used**: which recording the replay read, and the **Main stream at full size** switch.
-- **Settings used**: the camera's detection values the replay ran with.
-- **Try other values**: replay again with different values.
+- **Settings used**: the camera's detection values the replay ran with, and the **Detector model**
+  it ran on.
+- **Try other values**: replay again with different values, or on another detector model.
 - **Notes**: anything that makes this replay differ from what live analysis saw, such as a stream
   live did not use.
 - **Known differences from live analysis**: the list at the end of this page.
@@ -157,6 +158,37 @@ Nothing is saved: the camera's settings stay as they are, and a note says that o
 tried. **Use the camera's values** puts every field back. To keep a value that helped, change it in
 the camera's settings.
 
+### Another detector model
+
+**Detector model** lists the detectors installed in the model library. The live model comes first,
+marked "(live)", and is chosen by default. Choose another one and press **Replay again** to see what
+that model would have found in the same span.
+
+**The live model is not changed.** Live detection keeps running its own model the whole time: its
+objects are not ended, `detection.model` is not written, and other cameras are not affected. A note
+says another model was tried, the first sentence of **What happened** names the model the replay ran
+on, and **Settings used** shows both models. To switch live detection to a model, use the model
+library (**Settings › Intelligence**).
+
+How it works: Bullseye loads the chosen model for this replay alone, beside the live one, and lets it
+go as soon as the replay ends, stops or fails. Its frames still wait behind every live camera's, as
+all replay frames do. Choosing the live model loads nothing extra.
+
+**What it costs.** While the replay runs, two models are in memory instead of one. The extra memory
+is about what the chosen model takes when it is live: its weights plus the inference runtime's
+working memory. For a small detector (an "n" model) that is tens of MB; a larger one can take a few
+hundred MB. The figures have not been measured on every model. Loading the model also takes a moment
+before the first frame. On a server with 4 GB of memory that also records, prefer small models for a
+replay, and replay while the server is quiet. If the model cannot be loaded (not enough memory, or
+no device can run it), the replay stops with "The chosen detector model could not be loaded" and
+live detection is not affected.
+
+Through the API, `POST devices/{id}/replay` takes an optional `model`, the name of an installed
+detector as the model library lists it. A name that is not installed, or a model that is not a
+detector, is refused with a 422 that says so on the `model` field. The 201 answer carries `model`
+(the model the replay runs on), `liveModel` (the model live detection runs, unchanged) and the note
+`model_tried` when they differ.
+
 ## Which stream is read
 
 A replay reads the stream live analysis looks at, the sub stream, when it was recorded for the span.
@@ -217,6 +249,7 @@ A replay is close to what live analysis did, but not the same:
 | Recordings are busy being read; try again in a minute | Wait a minute and replay again. |
 | The footage of this span is gone, or its start is no longer recorded | Retention removed it. Pick a later span. |
 | The footage could not be decoded | The recording is damaged at this point. Try a span next to it. |
+| The chosen detector model could not be loaded | Try a smaller model, or replay when the server is less busy. The live model is not affected. |
 | The connection to the box was lost | Reload the page and replay again. |
 
 ## Settings
