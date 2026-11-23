@@ -90,7 +90,7 @@
   border: calc(var(--border-width) * 2) solid var(--color-text-on-overlay);
 }
 
-/* A dropped box: dashed and muted; it takes the pointer for its reason. */
+/* A dropped box: dashed and muted, its label and score on its top line; it takes the pointer for its reason. */
 .dropped {
   border: calc(var(--border-width) * 2) dashed var(--color-replay-muted);
   pointer-events: auto;
@@ -121,6 +121,26 @@
 
 .tag {
   bottom: 100%;
+}
+
+/*
+ * A dropped or weak box's label and score: the same place and white words (readable over any
+ * picture), set apart from a kept box's by its box's own muted line, dashed or dotted. It never
+ * takes the pointer: the box under it does, for its reason.
+ */
+.dropped > .tag,
+.weak > .tag {
+  border: var(--border-width) dashed var(--color-replay-muted);
+  pointer-events: none;
+}
+
+.weak > .tag {
+  border-style: dotted;
+}
+
+/* Where a kept box's words and a dropped or weak box's meet, the kept box's stay on top. */
+.box > .tag {
+  z-index: 1;
 }
 
 /* The track's number under the box, with its marks. */

@@ -74,10 +74,18 @@ test("kept boxes draw in their label's line and dropped boxes dashed and muted",
   expect(dropped).toHaveLength(4);
   for (const box of dropped) {
     expect(box).toHaveAttribute('data-line', 'dashed');
-    // Muted: no label written on it; its reason is its tip, on hover or a tap.
+    // Muted, but its label and score written on its line as on a kept box; its reason is its tip,
+    // on hover or a tap.
+    const tag = box.querySelector('[data-tag]');
+    expect(tag).not.toBeNull();
+    expect(tag).toHaveAttribute('data-tag', 'muted');
+    expect(tag?.textContent).toMatch(/^\S+ \d\.\d\d$/);
     expect(box.querySelector('[role="tooltip"]')).not.toHaveAttribute('data-open');
-    expect(box.textContent).toBe(box.querySelector('[role="tooltip"]')?.textContent);
   }
+  // The package's words on screen, not only on hover.
+  expect(
+    dropped.some((box) => box.querySelector('[data-tag]')?.textContent === 'Package 0.71'),
+  ).toBe(true);
   // Never a raw code on screen.
   expect(document.body.textContent).not.toMatch(/_/);
 });
@@ -121,6 +129,8 @@ test('weak boxes are hidden until their layer is on', () => {
   const weak = document.querySelector('[data-box="weak"]');
   expect(weak).not.toBeNull();
   expect(weak).toHaveAttribute('data-line', 'dotted');
+  // Its label and score on its line, muted, not only on hover.
+  expect(weak?.querySelector('[data-tag="muted"]')).toHaveTextContent('Person 0.30');
   // On, the weak tracker's verdict replaces its twin: one box, not two.
   const person = screen.getAllByRole('button', { name: 'Person 0.30' });
   expect(person).toHaveLength(1);
