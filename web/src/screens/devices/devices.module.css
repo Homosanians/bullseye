@@ -339,3 +339,9 @@
   flex: none;
   color: var(--color-text-tertiary);
 }
+
+/* The removal question: its sentences and the footage choice, apart. */
+.removeChoice {
+  display: grid;
+  gap: var(--space-3);
+}
