@@ -112,7 +112,14 @@ test("a clip's head is the date over one line of length, camera and quality, on 
       expect(time.textContent).not.toContain(clip.cameraName);
       expect(time.parentElement).toBe(meta.parentElement);
       // Length, camera and quality, in that order, on the one muted line, with no separators.
-      const parts = [...meta.children].map((part) => part.textContent);
+      // A badge's explanation (its InfoTip, not displayed until opened) is not a part of the line.
+      const parts = [...meta.children].map((part) => {
+        const shown = part.cloneNode(true) as HTMLElement;
+        shown.querySelectorAll('[role="tooltip"]').forEach((tip) => {
+          tip.remove();
+        });
+        return shown.textContent;
+      });
       expect(parts[1]).toBe(clip.cameraName);
       // The quality, where the recorder still keeps any of the clip's span.
       expect(parts.length).toBeLessThanOrEqual(3);

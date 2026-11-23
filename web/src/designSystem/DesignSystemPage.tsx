@@ -138,7 +138,11 @@ import styles from './designSystem.module.css';
 import { PictureSwapSpecimen } from './PictureSwapSpecimen';
 import { PlayerControlsSpecimen } from './PlayerControlsSpecimen';
 import { InfoTipAreaSpecimen, ReplayPanelSpecimen, ReplaySpecimen } from './ReplaySpecimen';
-import { CaseClipHeadSpecimen, CaseClipsSpecimen } from './CaseClipsSpecimen';
+import {
+  CaseClipHeadSpecimen,
+  CaseClipQualitySpecimen,
+  CaseClipsSpecimen,
+} from './CaseClipsSpecimen';
 import { CasePlayerSpecimen } from './CasePlayerSpecimen';
 import { UserFeaturesSpecimen } from './UserFeaturesSpecimen';
 import { InfoBesideSpecimen } from './InfoBesideSpecimen';
@@ -3744,9 +3748,10 @@ function CaseClipHeadPattern() {
     <Block
       id="case-clip-head"
       title="A case clip's head"
-      rule="A clip's head, on the line and on a card: the date on the first line, and under it one muted line with the clip's length, the camera (its icon and name) and the quality kept (HQ or LQ on a subtle Badge, as the clip's quality has always been marked), spaced by the layout, no separators; Play, download and remove as one group at the right, centred on the two lines, or under them as a group where the row is too narrow; the date never wraps. A long camera name is shortened on that line with its whole name as the tooltip; the date and the quality never are. Nothing sits on the date's row but the date and the actions."
+      rule="A clip's head, on the line and on a card: the date on the first line, and under it one muted line with the clip's length, the camera (its icon and name) and the quality kept (HQ or LQ on a subtle Badge, as the clip's quality has always been marked), spaced by the layout, no separators; Play, download and remove as one group at the right, centred on the two lines, or under them as a group where the row is too narrow; the date never wraps. A long camera name is shortened on that line with its whole name as the tooltip; the date and the quality never are. Nothing sits on the date's row but the date and the actions. Where retention took the clip's own quality, the badge carries why (an InfoTip area over it, its tip the sentence of what is kept, on hover, focus or a tap); no sentence under the actions repeats it, so every card's note starts level."
     >
       <CaseClipHeadSpecimen />
+      <CaseClipQualitySpecimen />
     </Block>
   );
 }
