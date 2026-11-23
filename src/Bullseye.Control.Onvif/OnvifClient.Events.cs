@@ -50,7 +50,7 @@ public sealed partial class OnvifClient
             EventMessages.CreatePullPointAction).ConfigureAwait(false);
         Uri address = EventMessages.ParseSubscriptionAddress(reply)
             ?? throw new OnvifException("The camera's reply names no subscription.") { Failure = OnvifFailure.UnreadableReply };
-        return new EventSubscription(OnDeviceService(address));
+        return new EventSubscription(OnDeviceService(address)) { Life = EventMessages.ParseLife(reply) };
     }
 
     /// <summary>
@@ -71,7 +71,7 @@ public sealed partial class OnvifClient
             EventMessages.SubscribeAction).ConfigureAwait(false);
         Uri address = EventMessages.ParseSubscriptionAddress(reply)
             ?? throw new OnvifException("The camera's reply names no subscription.") { Failure = OnvifFailure.UnreadableReply };
-        return new EventSubscription(OnDeviceService(address));
+        return new EventSubscription(OnDeviceService(address)) { Life = EventMessages.ParseLife(reply) };
     }
 
     /// <summary>Waits up to <paramref name="timeout"/> for the camera's notifications, at most <paramref name="limit"/> of them.</summary>
@@ -86,11 +86,15 @@ public sealed partial class OnvifClient
             EventMessages.PullMessagesAction).ConfigureAwait(false));
     }
 
-    /// <summary>Asks the camera to keep the subscription for <paramref name="termination"/> more.</summary>
-    public async Task RenewAsync(EventSubscription subscription, TimeSpan termination, CancellationToken cancellationToken)
+    /// <summary>
+    /// Asks the camera to keep the subscription for <paramref name="termination"/> more. Returns how long the camera says it now lives
+    /// (<see cref="EventMessages.ParseLife"/>), or null when its answer does not say.
+    /// </summary>
+    public async Task<TimeSpan?> RenewAsync(EventSubscription subscription, TimeSpan termination, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(subscription);
-        await PostAsync(subscription.Address, EventMessages.Renew(termination), signed: true, cancellationToken, EventMessages.RenewAction).ConfigureAwait(false);
+        string reply = await PostAsync(subscription.Address, EventMessages.Renew(termination), signed: true, cancellationToken, EventMessages.RenewAction).ConfigureAwait(false);
+        return EventMessages.ParseLife(reply);
     }
 
     /// <summary>Ends the subscription, so that the camera does not keep a slot for it.</summary>

@@ -7,6 +7,7 @@ using Bullseye.Control.Domain.Filters;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Onvif;
+using Bullseye.Diagnostics;
 
 namespace Bullseye.Control.Host.Events;
 
@@ -152,6 +153,9 @@ internal sealed class CameraEventLoop(
     private DateTimeOffset _heardNoted = DateTimeOffset.MinValue;
     private bool _restartHandled;
     private bool _failureLogged;
+
+    // What the loop was doing when the camera last failed it (connecting, subscribing, renewing, pulling): said in the failure's log line.
+    private string _step = "connecting";
     private long _refusedSeen;
 
     /// <summary>Runs until <paramref name="stopping"/> is cancelled. Never throws for a camera's fault.</summary>
@@ -173,6 +177,7 @@ internal sealed class CameraEventLoop(
         while (!stopping.IsCancellationRequested)
         {
             DateTimeOffset begun = time.GetUtcNow();
+            _step = "connecting";
             try
             {
                 CameraEventTarget? login = target();
@@ -218,18 +223,20 @@ internal sealed class CameraEventLoop(
                 }
 
                 string kind = Describe(failure, out string reason);
+                string faultCode = FaultCodeOf(failure);
                 paths.Failed(camera.Id, reason, _path);
                 EndLeftovers();
                 int retrySeconds = (int)Math.Ceiling(_backoff.TotalSeconds);
                 if (_failureLogged)
                 {
-                    // A camera that stays away is told once; the health alert tells the owner when it has been gone for five minutes.
-                    ControlLog.CameraEventsStillFailing(logger, camera.Id, kind, retrySeconds);
+                    // A camera that stays away is warned about once; why each new subscription failed is still written, so a long failure
+                    // can be read from the log. The health alert tells the owner when it has been gone for five minutes.
+                    ControlLog.CameraEventsStillFailing(logger, camera.Id, _step, kind, faultCode, reason, retrySeconds);
                 }
                 else
                 {
                     _failureLogged = true;
-                    ControlLog.CameraEventsFailed(logger, camera.Id, kind, retrySeconds);
+                    ControlLog.CameraEventsFailed(logger, camera.Id, _step, kind, faultCode, reason, retrySeconds);
                 }
 
                 TimeSpan wait = Spread(_backoff);
@@ -284,13 +291,17 @@ internal sealed class CameraEventLoop(
     {
         string vendor = map.VendorOf(session.Manufacturer);
         _path = "pullpoint";
+        _step = "subscribing";
+
+        // The subscription's life is counted from when it was asked for, which is never later than the camera counts it from.
+        DateTimeOffset subscribeAsked = time.GetUtcNow();
         IEventPullPoint? point = await LimitedAsync(options.CallLimit, token => session.SubscribeAsync(options.Termination, token), stopping).ConfigureAwait(false);
         bool isBasic = false;
         if (point is null && paths.WorkedBy(camera.Id) == "pullpoint")
         {
             // A camera that has had PullPoint working refused it for now (no room for another subscription, say): PullPoint is tried again
             // after the wait. It is not moved to Basic Notification by one refusal.
-            throw new OnvifException("The camera refused a subscription.") { Failure = OnvifFailure.Fault };
+            throw new SubscriptionRefusedException(session.RefusalCode);
         }
 
         if (point is null)
@@ -301,7 +312,7 @@ internal sealed class CameraEventLoop(
             {
                 if (unavailable is null && paths.EverWorked(camera.Id))
                 {
-                    throw new OnvifException("The camera refused a subscription.") { Failure = OnvifFailure.Fault };
+                    throw new SubscriptionRefusedException(session.RefusalCode);
                 }
 
                 if (unavailable == CameraEventPaths.BasicNeedsReachReason && paths.WorkedBy(camera.Id) == "basic")
@@ -331,6 +342,11 @@ internal sealed class CameraEventLoop(
 
         DateTimeOffset subscribedAt = time.GetUtcNow();
         DateTimeOffset renewedAt = subscribedAt;
+
+        // When the subscription ends unless a renewal is answered, by the life the camera gave it; and when the next renewal is made. A
+        // renewal the camera does not answer is tried again at the next of these while the subscription lives (RenewAsync below).
+        DateTimeOffset endsAt = subscribeAsked + LifeOf(point.Life);
+        DateTimeOffset renewAt = subscribedAt + renewEvery;
 
         // When the camera was last heard before this subscription (null at the first of a run): what this subscription does not confirm
         // ended no later than that.
@@ -384,7 +400,12 @@ internal sealed class CameraEventLoop(
             while (!stopping.IsCancellationRequested)
             {
                 DateTimeOffset now = time.GetUtcNow();
-                if (now - renewedAt >= renewEvery)
+                if (now >= endsAt)
+                {
+                    throw new SubscriptionLapsedException();
+                }
+
+                if (now >= renewAt)
                 {
                     // A Basic Notification subscription follows the box's address: the route is looked up again at each renewal, and when the
                     // box now reaches the camera from another address (or not at all), the subscription is made again with a new consumer and id.
@@ -395,26 +416,47 @@ internal sealed class CameraEventLoop(
                         break;
                     }
 
+                    _step = "renewing";
                     try
                     {
-                        await LimitedAsync(options.CallLimit, async token =>
-                        {
-                            await point.RenewAsync(options.Termination, token).ConfigureAwait(false);
-                            return true;
-                        }, stopping).ConfigureAwait(false);
+                        TimeSpan? life = await LimitedAsync(options.CallLimit, token => point.RenewAsync(options.Termination, token), stopping).ConfigureAwait(false);
+                        renewedAt = now;
+                        endsAt = now + LifeOf(life);
+                        renewAt = now + renewEvery;
                     }
-                    catch (OperationCanceledException) when (!stopping.IsCancellationRequested)
+                    catch (Exception error) when (IsMissed(error, stopping))
                     {
-                        // Which call ran out of time, and when, is what tells a camera's own timing from a fault.
-                        ControlLog.CameraEventsRenewTimedOut(logger, camera.Id, Seconds(now - subscribedAt), Seconds(now - renewedAt), Seconds(options.Termination), Seconds(time.GetUtcNow() - now));
-                        throw;
-                    }
+                        // No answer is no refusal: the subscription is kept while it lives, pulled from if the pulls still answer, and the
+                        // renewal is tried again at the next tick, early enough that the last try can still land. Only a fault of the
+                        // camera (it no longer knows the subscription) or the end of its life makes a new one.
+                        DateTimeOffset after = time.GetUtcNow();
+                        if (after >= endsAt)
+                        {
+                            throw new SubscriptionLapsedException();
+                        }
 
-                    renewedAt = now;
+                        DateTimeOffset lastTry = endsAt - options.CallLimit;
+                        renewAt = now + renewEvery < lastTry ? now + renewEvery : lastTry;
+                        if (renewAt < after)
+                        {
+                            renewAt = after;
+                        }
+
+                        if (logger.IsEnabled(LogLevel.Information))
+                        {
+                            int sinceSubscribed = Seconds(now - subscribedAt);
+                            int sinceRenewed = Seconds(now - renewedAt);
+                            int waited = Seconds(after - now);
+                            int left = Seconds(endsAt - after);
+                            int retry = Seconds(renewAt - after);
+                            ControlLog.CameraEventsRenewMissed(logger, camera.Id, sinceSubscribed, sinceRenewed, waited, left, retry);
+                        }
+                    }
                 }
 
+                _step = "pulling";
                 DateTimeOffset asked = time.GetUtcNow();
-                TimeSpan timeout = Shortest(options.PullTimeout, renewedAt + renewEvery - asked);
+                TimeSpan timeout = Shortest(options.PullTimeout, renewAt - asked);
                 if (!posted)
                 {
                     timeout = Shortest(timeout, firstBy - asked);
@@ -601,6 +643,35 @@ internal sealed class CameraEventLoop(
         }
     }
 
+    /// <summary>A camera whose events worked refused a new subscription, with the fault code it gave (untrusted), if any.</summary>
+    private sealed class SubscriptionRefusedException(string? faultCode) : Exception("The camera refused a subscription.")
+    {
+        public string? FaultCode { get; } = faultCode;
+    }
+
+    /// <summary>The camera answered no renewal before the subscription's life ran out.</summary>
+    private sealed class SubscriptionLapsedException : Exception
+    {
+        public SubscriptionLapsedException()
+            : base("The camera did not answer the renewals, and the subscription ran out.")
+        {
+        }
+    }
+
+    // How long a subscription lives: what the camera said, never more than was asked, so a camera that claims a long life cannot hide a
+    // failure from the alert; what was asked when the camera did not say.
+    private TimeSpan LifeOf(TimeSpan? granted) =>
+        granted is { } life && life > TimeSpan.Zero && life < options.Termination ? life : options.Termination;
+
+    // A renewal the camera did not answer (no reply in time, no connection, a reply that cannot be read), not one it refused.
+    private static bool IsMissed(Exception error, CancellationToken stopping) =>
+        (error is OperationCanceledException && !stopping.IsCancellationRequested)
+        || error is OnvifException { Failure: OnvifFailure.Unreachable or OnvifFailure.UnreadableReply };
+
+    // The camera's fault code, cut down to harmless characters, or "none".
+    private static string FaultCodeOf(Exception failure) =>
+        ((failure as OnvifException)?.FaultCode ?? (failure as SubscriptionRefusedException)?.FaultCode) is { } code ? StreamAddressShape.Code(code) : "none";
+
     /// <summary>A camera that has posted to the box before cannot now: no route to it, or nothing came of a new subscription.</summary>
     private sealed class BasicUnreachableException : Exception
     {
@@ -677,7 +748,9 @@ internal sealed class CameraEventLoop(
         public Task<PullMessagesResult> PullAsync(TimeSpan timeout, int limit, CancellationToken cancellation) =>
             registration.PullAsync(timeout, limit, time, cancellation);
 
-        public Task RenewAsync(TimeSpan termination, CancellationToken cancellation) => subscription.RenewAsync(termination, cancellation);
+        public TimeSpan? Life => subscription.Life;
+
+        public Task<TimeSpan?> RenewAsync(TimeSpan termination, CancellationToken cancellation) => subscription.RenewAsync(termination, cancellation);
 
         public Task SynchronizeAsync(CancellationToken cancellation) => subscription.SynchronizeAsync(cancellation);
 
@@ -1176,6 +1249,12 @@ internal sealed class CameraEventLoop(
             case BasicUnreachableException:
                 reason = CameraEventPaths.BasicNeedsReachReason;
                 return "unreachable from the camera";
+            case SubscriptionRefusedException:
+                reason = "The camera refused a subscription.";
+                return "refused";
+            case SubscriptionLapsedException:
+                reason = "The camera did not answer the renewals, and the subscription ran out.";
+                return "renewals unanswered";
             case OperationCanceledException:
                 reason = "The camera did not answer in time.";
                 return "timeout";
