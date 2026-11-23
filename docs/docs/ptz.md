@@ -24,8 +24,8 @@ settles, its zones work again.
 
 By default, while the camera is away a filter's zone counts as that camera's whole picture: a filter
 "a person enters the Walkway" still makes an event for a person anywhere in the picture, and its
-notifications and rules run as usual. Listed under that filter, its card and details say "Camera was
-turned; the zone was not checked". Zones a filter leaves out exclude nothing while the camera is
+notifications and rules run as usual. Listed under that filter and opened, its details say "Camera
+was turned; the zone was not checked"; its card in the list does not. Zones a filter leaves out exclude nothing while the camera is
 away: the whole picture left out would silence everything. A follow rule never starts on such a
 match, only on a real zone entry at home. To keep a filter silent instead, switch on **While the camera is turned: stay silent**
 under **Where** in the filter. A filter about a line crossing still makes nothing while the camera

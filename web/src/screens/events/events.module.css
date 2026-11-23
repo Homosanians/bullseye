@@ -241,6 +241,13 @@
   color: var(--color-text-secondary);
 }
 
+/* "Camera was turned; the zone was not checked" on the phone's sheet, a muted line (patterns/events.md). */
+.eventsDetailsTurned {
+  margin: 0;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
 /* Every module's action is a control's height, whatever it is drawn as: a link is no smaller. */
 .eventsDetailsActions > a,
 .eventsDetailsActions > button {

@@ -3521,7 +3521,7 @@ function TurnedEventPattern() {
     <Block
       id="camera-turned"
       title="Camera was turned"
-      rule="An event seen while its PTZ camera was turned away from home (patterns/events.md, Camera was turned): a filter's zone stood for the whole picture, so its card, its row and its details say “Camera was turned; the zone was not checked” on a muted line of its own (the details: the What row's detail). Don't: a turned-camera event that looks like a zone event, a zone name, a badge, or a middle dot."
+      rule="An event seen while its PTZ camera was turned away from home (patterns/events.md, Camera was turned): a filter's zone stood for the whole picture, so its details say “Camera was turned; the zone was not checked” as the What row's detail, its muted second line (on a phone's sheet, a muted line of its own). Its card and its row say nothing of it: the note is for the opened event only. Don't: the note under every card in the grid, a turned-camera event that looks like a zone event, a zone name, a badge, or a middle dot."
     >
       <TurnedEventSpecimen />
     </Block>
