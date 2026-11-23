@@ -302,10 +302,14 @@ test('a module switched on before it became unavailable can still be switched of
 test('its tab says what it is and what it may touch', async () => {
   await renderApp('#/settings/intelligence/plates');
   const panel = await tab('Licence plates');
-  const permissions = await within(panel).findByRole('list', { name: 'Permissions' });
-  expect(within(permissions).getByText('Read recorded footage')).toBeInTheDocument();
-  expect(within(permissions).getByText('Sensitive')).toBeInTheDocument();
-  expect(within(panel).getByRole('list', { name: 'About' })).toHaveTextContent('1.0.0');
+  // Read afresh in one go: the tab's content is drawn again as the cameras come (each one nests a
+  // settings layer around it), so a list held from an earlier read can be one that left the page.
+  await waitFor(() => {
+    const permissions = within(panel).getByRole('list', { name: 'Permissions' });
+    expect(within(permissions).getByText('Read recorded footage')).toBeInTheDocument();
+    expect(within(permissions).getByText('Sensitive')).toBeInTheDocument();
+    expect(within(panel).getByRole('list', { name: 'About' })).toHaveTextContent('1.0.0');
+  });
 });
 
 test("deleting a module's data asks first, and goes while the module is off", async () => {

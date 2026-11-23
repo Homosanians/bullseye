@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useSyncExternalStore } from 'react';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test } from 'vitest';
 import { createApiClient, type Fetch } from '../../api/client';
 import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
@@ -31,8 +31,6 @@ beforeEach(() => {
 afterEach(() => {
   window.location.hash = '';
 });
-
-vi.setConfig({ testTimeout: 15_000 });
 
 async function openCamera(name: string, strategy?: 'days' | 'space') {
   const calls: string[] = [];
@@ -72,7 +70,7 @@ test('the old automatic AAC switch is gone: the wanted camera settings replace i
 });
 
 test('the audio retention row shows under record audio with its layer', async () => {
-  const { user, panel, form, calls } = await openCamera('Yard');
+  const { form } = await openCamera('Yard');
   const record = within(form).getByRole('switch', { name: 'Record audio' });
   const sooner = within(form).getByRole('switch', { name: 'Remove audio sooner than the video' });
   // Under "Record audio".
@@ -87,8 +85,15 @@ test('the audio retention row shows under record audio with its layer', async ()
   expect(
     within(form).queryByRole('button', { name: /Use the global value for Audio retention/ }),
   ).toBeNull();
+});
 
-  await user.click(sooner);
+// Its own test: two saves of the camera panel are seconds of rendering, and with the checks above
+// they ran past the 15 s this file used to allow while the whole suite ran.
+test("the audio retention saves a camera's own value and goes back to the global one", async () => {
+  const { user, panel, form, calls } = await openCamera('Yard');
+  await user.click(
+    within(form).getByRole('switch', { name: 'Remove audio sooner than the video' }),
+  );
   const days = within(form).getByRole('spinbutton', { name: 'Audio retention in days' });
   await user.clear(days);
   await user.type(days, '3');

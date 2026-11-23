@@ -29,6 +29,27 @@ afterEach(() => {
   window.location.hash = '';
 });
 
+/**
+ * Fake timers that move only when the test moves them. With `shouldAdvanceTime` the wall clock
+ * moved them too, so on a busy machine a second's stall between two steps fired a retry or ended a
+ * wait early and the step after it failed. Testing Library knows fake timers by a `jest` global:
+ * given one, its waits and the act() drain after each step advance the fake clock themselves
+ * instead of waiting on a timer that never fires. The returned function puts real timers back.
+ */
+function manualTimers(): () => void {
+  vi.useFakeTimers();
+  const global = globalThis as { jest?: unknown };
+  global.jest = {
+    advanceTimersByTime: (ms: number) => {
+      vi.advanceTimersByTime(ms);
+    },
+  };
+  return () => {
+    delete global.jest;
+    vi.useRealTimers();
+  };
+}
+
 const problem = (status: number, body: object, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify({ status, title: 'x', ...body }), {
     status,
@@ -339,7 +360,7 @@ test('a 401 while the server still says signed in keeps the user in the app', as
 });
 
 test('a 401 when the session cannot be asked keeps the app and asks again with a growing wait', async () => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const realTimers = manualTimers();
   try {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const { asked } = gateWith401((count) =>
@@ -365,7 +386,7 @@ test('a 401 when the session cannot be asked keeps the app and asks again with a
     await vi.advanceTimersByTimeAsync(60_000);
     expect(asked()).toBe(3);
   } finally {
-    vi.useRealTimers();
+    realTimers();
   }
 });
 
@@ -971,7 +992,7 @@ async function refuseWith429(headers: Record<string, string>) {
 }
 
 test('after a 429 the button stays off for the wait and then comes back', async () => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const realTimers = manualTimers();
   try {
     const form = await refuseWith429({ 'Retry-After': '30' });
     const button = within(form).getByRole('button', { name: 'Sign in' });
@@ -984,30 +1005,30 @@ test('after a 429 the button stays off for the wait and then comes back', async 
       expect(button).toBeEnabled();
     });
   } finally {
-    vi.useRealTimers();
+    realTimers();
   }
 });
 
 test('a 429 without a wait does not keep the button off', async () => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const realTimers = manualTimers();
   try {
     const form = await refuseWith429({});
     expect(within(form).getByRole('button', { name: 'Sign in' })).toBeEnabled();
     expect(form).toHaveTextContent('Try again later.');
   } finally {
-    vi.useRealTimers();
+    realTimers();
   }
 });
 
 test('the wait timer is cleared when the form goes away', async () => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const realTimers = manualTimers();
   try {
     await refuseWith429({ 'Retry-After': '600' });
     const before = vi.getTimerCount();
     cleanup();
     expect(vi.getTimerCount()).toBeLessThan(before);
   } finally {
-    vi.useRealTimers();
+    realTimers();
   }
 });
 
