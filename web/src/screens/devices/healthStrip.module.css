@@ -1,0 +1,98 @@
+/*
+ * The camera's health strip (HealthStrip.tsx), after the pressure strip: a title with the range
+ * beside it, one bar as wide as the panel whose spans are as wide as their share of the range, and
+ * the figures under it. The colours follow the timeline's track: recorded in the accent, low
+ * quality only in the accent made softer, no footage left empty; down and keeps dropping take the
+ * danger and warning colours. A span's words are its tooltip's and its label's, never colour alone.
+ */
+.healthStrip {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+}
+
+.title {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--line-height-sm);
+}
+
+/* The tooltip is placed inside this box, under the bar. */
+.chart {
+  position: relative;
+  min-width: 0;
+}
+
+.chart > [role='tooltip'] {
+  top: calc(var(--size-pressure-strip) * 2 + var(--space-2));
+}
+
+.bar {
+  display: flex;
+  min-width: 0;
+  height: calc(var(--size-pressure-strip) * 2);
+  overflow: hidden;
+  border-radius: var(--radius-control);
+  background: var(--color-surface-control);
+}
+
+/* Each span is a button only so that it takes the keyboard and a tap: no edge, no padding, no fill of its own. */
+.span {
+  flex: none;
+  min-width: 1px;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  appearance: none;
+  background: none;
+  cursor: default;
+}
+
+.span:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 1px;
+}
+
+.recording {
+  background: var(--color-accent);
+}
+
+.lowQuality {
+  background: var(--color-accent);
+  opacity: 0.55;
+}
+
+.down {
+  background: var(--color-status-danger);
+}
+
+.flapping {
+  background: var(--color-status-warning);
+}
+
+.gap {
+  background: transparent;
+}
+
+/* The tooltip row's mark: a small square in the span's colour; an empty one has an edge. */
+.mark {
+  flex: none;
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: var(--radius-control);
+}
+
+.mark.gap {
+  border: var(--border-width) solid var(--color-border);
+}

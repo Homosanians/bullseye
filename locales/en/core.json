@@ -1331,5 +1331,29 @@
     "hours": "{count} h",
     "hoursMinutes": "{hours} h {minutes} min",
     "daysHours": "{days} d {hours} h"
+  },
+  "healthStrip": {
+    "title": "Health",
+    "range": "Health over",
+    "day": "24 hours",
+    "week": "7 days",
+    "month": "30 days",
+    "bar": "Health over the last {range}",
+    "recording": "Recording",
+    "working": "Streams working",
+    "lowQuality": "Low quality only",
+    "down": "Down",
+    "flapping": "Keeps dropping",
+    "gap": "No footage",
+    "mixed": "Several states",
+    "availability": "Availability",
+    "percent": "{percent}%",
+    "notRecorded": "Not recorded",
+    "judged": "Judged by the current recording setting, from when the camera was added or its oldest footage kept",
+    "judgedEvents": "Judged by the current recording setting; gaps between events are left out",
+    "drops": "Stream drops",
+    "minutesLost": "Footage lost",
+    "minutes": "{count, plural, one {# minute} other {# minutes}}",
+    "loadFailed": "This camera's health could not be read"
   }
 }

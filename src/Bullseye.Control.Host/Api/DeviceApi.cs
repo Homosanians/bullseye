@@ -253,7 +253,9 @@ public static class DeviceApi
             CertificateModel.Of(camera.Certificate),
             CertificateModel.Of(camera.OfferedCertificate),
             reason,
-            dropped);
+            dropped,
+            // Which streams are recorded (recording.streams): a camera that records only its sub stream is never "low quality only".
+            RecordedStreams: settings.Streams switch { RecordedStreams.Main => "main", RecordedStreams.Sub => "sub", _ => "both" });
     }
 
     private static DeviceStreamModel Stream(Wire.StreamStatus stream) => new(

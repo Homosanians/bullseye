@@ -1736,6 +1736,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                             eventMarks
                             cameraName={device.name}
                             streams={roles}
+                            mainRecorded={device.recordedStreams !== 'sub'}
                             clock={clock}
                             heldAt={pausedAt}
                             playback={

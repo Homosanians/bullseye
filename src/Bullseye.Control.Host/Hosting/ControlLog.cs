@@ -572,6 +572,9 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Error, Message = "The system event watch failed on a pass ({ErrorType}); it tries again at the next")]
     public static partial void SystemEventWatchFailed(ILogger logger, string errorType);
 
+    [LoggerMessage(Level = LogLevel.Error, Message = "The recording gaps watch failed on a pass ({ErrorType}); it tries again at the next")]
+    public static partial void RecordingGapsWatchFailed(ILogger logger, string errorType);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "The audit queue of {Queue} is full: {Dropped} entries have been dropped so far")]
     public static partial void AuditDropped(ILogger logger, long dropped, int queue);
 

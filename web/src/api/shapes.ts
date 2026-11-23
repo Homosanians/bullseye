@@ -54,6 +54,7 @@ import {
   type AuditEntryModel,
   type BoxEventModel,
   type HealthProblem,
+  type CameraHealth,
   type EventListResponse,
   type BoxTime,
   type CameraClock,
@@ -335,6 +336,9 @@ export function isDevice(value: unknown): value is Device {
     (value.lastEventAt === null ||
       (isString(value.lastEventAt) && !Number.isNaN(Date.parse(value.lastEventAt)))) &&
     isOneOf(RECORDING_MODES, value.recordingMode) &&
+    (value.recordedStreams === undefined ||
+      value.recordedStreams === null ||
+      isString(value.recordedStreams)) &&
     Array.isArray(value.streams) &&
     value.streams.every(isDeviceStream) &&
     isOptionalCertificate(value.certificate) &&
@@ -1372,6 +1376,22 @@ export function isBoxEvent(value: unknown): value is BoxEventModel {
     (value.reason === undefined || isString(value.reason)) &&
     (value.count === undefined || isNumber(value.count)) &&
     (value.lostSeconds === undefined || isNumber(value.lostSeconds))
+  );
+}
+
+export function isCameraHealth(value: unknown): value is CameraHealth {
+  return (
+    isRecord(value) &&
+    isString(value.from) &&
+    isString(value.to) &&
+    isString(value.mode) &&
+    Array.isArray(value.spans) &&
+    value.spans.every(
+      (span) => isRecord(span) && isString(span.from) && isString(span.to) && isString(span.state),
+    ) &&
+    isNullable(isNumber)(value.availabilityPercent) &&
+    isNumber(value.drops) &&
+    isNumber(value.minutesLost)
   );
 }
 

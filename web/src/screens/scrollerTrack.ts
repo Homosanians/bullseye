@@ -4,7 +4,8 @@
  * resting on the track is told. The scroller only draws what these return.
  */
 import type { Coverage, Drop, StreamRole } from '../api/types';
-import { subtract, toSpans, type Span } from '../video/playbackSchedule';
+import { toSpans, type Span } from '../video/playbackSchedule';
+import { lowQualityBands } from './timeline/lowQualityBands';
 import { positionOf, spanOf, type ScaleView } from './timeScale';
 import { dropCauseWords } from './timelineWords';
 
@@ -34,6 +35,11 @@ export interface Qualities {
   main: Span[];
   sub: Span[];
   single: boolean;
+  /**
+   * False when the camera records only its sub stream (`recording.streams`): what it records is
+   * everything it should, never "low quality only". Recorded when absent.
+   */
+  mainRecorded?: boolean;
 }
 
 export function qualitiesOf(coverage: Coverage | null, roles: readonly StreamRole[]): Qualities {
@@ -44,9 +50,11 @@ export function qualitiesOf(coverage: Coverage | null, roles: readonly StreamRol
 
 /** The stretches recorded in both qualities, and those recorded in low quality only. */
 export function shadeSpans(q: Qualities): { full: Span[]; low: Span[] } {
-  // A camera with one stream: whatever that stream has is everything there is.
-  if (q.single) return { full: mergeSpans([...q.main, ...q.sub]), low: [] };
-  return { full: q.main, low: subtract(q.sub, q.main) };
+  // A camera with one stream, or one that records only its sub stream: whatever it has is
+  // everything there is.
+  if (q.single || q.mainRecorded === false)
+    return { full: mergeSpans([...q.main, ...q.sub]), low: [] };
+  return { full: q.main, low: lowQualityBands(q.main, q.sub, true) };
 }
 
 export function mergeSpans(spans: readonly Span[]): Span[] {
@@ -157,7 +165,7 @@ export function describeTrackAt(
   if (lost.length > 0) return `Lost: ${lostWords(lost)}`;
   const main = within(q.main, ms);
   const sub = within(q.sub, ms);
-  if (q.single) return main || sub ? 'Recorded' : 'Nothing recorded';
+  if (q.single || q.mainRecorded === false) return main || sub ? 'Recorded' : 'Nothing recorded';
   if (main && sub) return 'Both qualities';
   if (sub) return 'Low quality only';
   if (main) return 'High quality only';

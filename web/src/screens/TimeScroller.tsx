@@ -561,6 +561,12 @@ export interface TimeScrollerProps {
   cameras?: readonly CameraStreams[];
   /** The streams the camera has: a camera with one is recorded in "both" qualities by it. */
   streams?: readonly StreamRole[];
+  /**
+   * False when the camera records only its sub stream (`recording.streams` is sub, the device's
+   * `recordedStreams`): its footage is all it should record, never "low quality only". Recorded
+   * when absent.
+   */
+  mainRecorded?: boolean;
   /** The zone the labels are in; the browser's. */
   clock?: ZoneClock;
   /**
@@ -665,6 +671,7 @@ export function TimeScroller({
   deviceId,
   cameras,
   streams = ['main', 'sub'],
+  mainRecorded = true,
   clock: given,
   heldAt = null,
   playback = null,
@@ -1129,7 +1136,10 @@ export function TimeScroller({
     }
     return widest;
   }, [phone, clock]);
-  const qualities = useMemo(() => qualitiesOf(loaded?.value ?? null, streams), [loaded, streams]);
+  const qualities = useMemo(
+    () => ({ ...qualitiesOf(loaded?.value ?? null, streams), mainRecorded }),
+    [loaded, streams, mainRecorded],
+  );
   /** Where there is footage in either quality: what a clip range has, and its hatched holes. */
   const footageSpans = useMemo(
     () => mergeSpans([...qualities.main, ...qualities.sub]),

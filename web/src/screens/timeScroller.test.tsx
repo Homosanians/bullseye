@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { createApiClient } from '../api/client';
+import { createApiClient, type Fetch } from '../api/client';
 import { ApiContext } from '../api/context';
 import { createMockControlPlane } from '../api/mock';
 import { TimeCell } from './playback';
@@ -321,6 +321,57 @@ test('the track is drawn from both streams, and lost footage is a tick with its 
   expect(screen.getAllByTestId('lost').map((tick) => tick.dataset.reason)).toEqual([
     'Footage lost: the disk was too slow',
   ]);
+});
+
+test('a camera that records only its sub stream has no low quality shade: what it records is all it should', async () => {
+  // Three hours on the scale: the sub stream has all of it, the main stream the last hour only.
+  const box = createMockControlPlane(NOW);
+  const fetch: Fetch = (input, init) => {
+    if (input.includes('devices/gate/coverage')) {
+      const iso = (ms: number) => new Date(ms).toISOString();
+      const body = {
+        streams: [
+          { role: 'main', ranges: [{ start: iso(NOW - 60 * MINUTE), end: iso(NOW) }] },
+          { role: 'sub', ranges: [{ start: iso(NOW - 6 * 60 * MINUTE), end: iso(NOW) }] },
+        ],
+        drops: [],
+      };
+      return Promise.resolve(
+        new Response(JSON.stringify(body), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+      );
+    }
+    return box.fetch(input, init);
+  };
+  const draw = (mainRecorded?: boolean) =>
+    render(
+      <ApiContext value={createApiClient({ fetch })}>
+        <TimeScroller
+          deviceId="gate"
+          streams={['main', 'sub']}
+          zoom={4}
+          onPlayAt={vi.fn()}
+          onLive={vi.fn()}
+          {...(mainRecorded === undefined ? {} : { mainRecorded })}
+        />
+      </ApiContext>,
+    );
+  const shades = async () =>
+    (await screen.findAllByTestId('track')).map((bar) => bar.dataset.shade ?? '');
+
+  const first = draw();
+  await waitFor(async () => {
+    expect(await shades()).toContain('low');
+  });
+  first.unmount();
+
+  draw(false);
+  await waitFor(async () => {
+    expect(await shades()).toContain('full');
+  });
+  expect(await shades()).not.toContain('low');
 });
 
 /** The fake clock with timers too, from here on: the hold of a touch on the track is a timer. */

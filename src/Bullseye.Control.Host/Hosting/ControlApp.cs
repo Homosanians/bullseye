@@ -1273,6 +1273,14 @@ public static class ControlApp
             services.GetRequiredService<Bullseye.Control.Host.Health.CameraHealthPass>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>()));
+        builder.Services.AddSingleton(services => new Bullseye.Control.Host.Health.RecordingGapsWatch(
+            services.GetRequiredService<IMediaCore>(),
+            services.GetRequiredService<CameraStore>(),
+            services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<OpenEvents>(),
+            services.GetRequiredService<EventStore>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
         // The UI text catalogs: the shipped layer only; a language pack or an admin override is one more ICatalogLayer.
         builder.Services.AddSingleton<ICatalogLayer>(_ => ShippedCatalogs.Builtin());
         builder.Services.AddSingleton(services => new CatalogChain(services.GetServices<ICatalogLayer>()));
@@ -1632,6 +1640,7 @@ public static class ControlApp
         EventsApi.Map(api);
         ExplainEventApi.Map(api);
         CameraEventsApi.Map(api);
+        CameraHealthApi.Map(api);
         CameraNotifyApi.Map(api);
         LogsApi.Map(api);
         NotificationsApi.Map(api);
