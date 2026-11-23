@@ -93,3 +93,40 @@ test('a phone shows the list with its pictures and no switch', async () => {
   // The grid chosen on a wider screen is not the phone's: it shows the line.
   expect(clipList()).toHaveAttribute('data-view', 'list');
 });
+
+test("a clip's head is the date over one line of length, camera and quality, on the line and on a card", async () => {
+  const api = renderCase();
+  const user = userEvent.setup();
+  const clips = (await api.getCase('shed-break-in')).clips;
+  await screen.findAllByRole('button', { name: /^Play the clip/ });
+
+  const check = () => {
+    const rows = [...clipList().querySelectorAll<HTMLElement>(':scope > li')];
+    expect(rows).toHaveLength(clips.length);
+    rows.forEach((row, index) => {
+      const clip = clips[index];
+      const time = row.querySelector('time');
+      const meta = row.querySelector<HTMLElement>('[data-clip-meta]');
+      if (!clip || time === null || meta === null) throw new Error('a clip has no head');
+      // The date stands alone on its line; the camera and the quality are never beside it.
+      expect(time.textContent).not.toContain(clip.cameraName);
+      expect(time.parentElement).toBe(meta.parentElement);
+      // Length, camera and quality, in that order, on the one muted line, with no separators.
+      const parts = [...meta.children].map((part) => part.textContent);
+      expect(parts[1]).toBe(clip.cameraName);
+      // The quality, where the recorder still keeps any of the clip's span.
+      expect(parts.length).toBeLessThanOrEqual(3);
+      if (parts.length === 3) expect(parts[2]).toMatch(/^(HQ|LQ)$/);
+      expect(meta.textContent).not.toContain('·');
+    });
+  };
+
+  check();
+  await user.click(
+    within(screen.getByRole('radiogroup', { name: 'Show clips as' })).getByRole('radio', {
+      name: 'Grid',
+    }),
+  );
+  expect(clipList()).toHaveAttribute('data-view', 'grid');
+  check();
+});
