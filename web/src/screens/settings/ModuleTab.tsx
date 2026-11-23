@@ -512,7 +512,7 @@ function SharedCard({ module }: { module: ModuleInfo }) {
 
 /**
  * A module's switch and its own settings, as a settings search shows its card
- * (`module:<id>:module`): the switch as its tab draws it, and what it contributes to its tab.
+ * (`module:<id>`): the switch as its tab draws it, and what it contributes to its tab.
  */
 export function ModuleSwitchesCard({
   scope,

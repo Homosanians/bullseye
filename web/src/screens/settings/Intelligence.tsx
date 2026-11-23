@@ -903,6 +903,7 @@ export function IntelligenceSection({
   devicesFailure = null,
   onDirty,
   onSaved,
+  onCamerasKnown,
   searching = false,
 }: {
   /** The tab shown: `detection`, `budget`, `models`, or a module's id. */
@@ -919,6 +920,8 @@ export function IntelligenceSection({
   onDirty?: (count: number) => void;
   /** After a camera's layer is saved: the area reads "Settings saved" out. */
   onSaved?: () => void;
+  /** Whether every camera the page draws a layer for is known yet; false again as the page goes. */
+  onCamerasKnown?: (known: boolean) => void;
   /** A settings search shows over the page, which stays (hidden) with its edits. */
   searching?: boolean;
 }) {
@@ -941,6 +944,23 @@ export function IntelligenceSection({
       ...rows.map((row) => row.status.camera).filter((id) => !listed.includes(id)),
     ];
   }, [devices, rows]);
+  // The cameras are all known once the cameras list and the AI host's status are read (or cannot
+  // be): until then a camera more nests one layer more, and everything under the layers is drawn
+  // anew. A search's jump into a tab waits for it, so the row it focuses stays.
+  const camerasKnown = (devices !== null || devicesFailure !== null) && (status !== null || failed);
+  const reportKnown = useRef(onCamerasKnown);
+  useEffect(() => {
+    reportKnown.current = onCamerasKnown;
+  });
+  useEffect(() => {
+    reportKnown.current?.(camerasKnown);
+  }, [camerasKnown]);
+  useEffect(
+    () => () => {
+      reportKnown.current?.(false);
+    },
+    [],
+  );
   const configured = scope.stored(MODEL_PATH)?.value;
   const advised = rows.filter((row) => hasAdvice(row.status));
   // Q8 (1f Task 4): with detection off on every camera its cards are not drawn; its tab is then its

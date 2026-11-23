@@ -21,6 +21,11 @@ and **Models**, named after it (**Licence plates**, **Face recognition**, **Smar
 is the one place for everything about the module. Object detection's is the **Detection** tab. The tab
 is there whether the module is on or off: it is where you switch it on.
 
+The settings search finds a module's switch and its settings on that tab: a search for "plate
+height" shows **Intelligence › Licence plates**, and opening it goes to the tab with **Minimum plate
+height** focused. A setting Bullseye refused that sits on another tab is a link in the Save bar that
+goes to the same place. A camera's own values are not in the search; they are in the camera's panel.
+
 **Settings › Modules** lists the modules Bullseye has, with the cameras each runs on, its licence,
 where it runs and its version. Nothing is changed there: a row opens the module's tab. Its
 **Cameras** column says what is saved: **All**, **All but 1**, **2 cameras** or **Off**.
