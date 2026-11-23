@@ -101,6 +101,22 @@ public sealed class EventBus : IEventBus, IDisposable
         }
     }
 
+    /// <summary>
+    /// Waits until the subscriber <paramref name="name"/> has handled (or dropped) every change published to it so far: a test's way to know a change
+    /// reached its listener, as <c>AutotrackRuleStarter.SettledAsync</c> knows a start came to its outcome.
+    /// </summary>
+    internal async Task SettledAsync(string name)
+    {
+        foreach (Subscription subscription in _subscriptions.Where(each => string.Equals(each.Name, name, StringComparison.Ordinal)))
+        {
+            await subscription.SettledAsync().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Whether the subscriber <paramref name="name"/> has handled every change published to it so far.</summary>
+    internal bool IsSettled(string name) =>
+        _subscriptions.Where(each => string.Equals(each.Name, name, StringComparison.Ordinal)).All(each => each.IsSettled);
+
     private void Remove(Subscription subscription)
     {
         lock (_gate)
@@ -129,6 +145,11 @@ public sealed class EventBus : IEventBus, IDisposable
         private long _inRun;
         private int _disposed;
 
+        // Changes offered and changes handled or dropped, and a task completed at each handling: what SettledAsync waits on.
+        private long _offered;
+        private long _handled;
+        private TaskCompletionSource _progress = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         public Subscription(EventBus bus, string name, Func<EventChange, CancellationToken, ValueTask> handler)
         {
             _bus = bus;
@@ -142,12 +163,50 @@ public sealed class EventBus : IEventBus, IDisposable
                     SingleWriter = false,
                     AllowSynchronousContinuations = false,
                 },
-                _ => _bus.NoteDropped(_name, Interlocked.Increment(ref _inRun)));
+                _ =>
+                {
+                    _bus.NoteDropped(_name, Interlocked.Increment(ref _inRun));
+                    Handled();
+                });
         }
+
+        public string Name => _name;
+
+        public bool IsSettled => Volatile.Read(ref _disposed) != 0 || Interlocked.Read(ref _handled) >= Interlocked.Read(ref _offered);
 
         public void Start() => _ = Task.Run(PumpAsync);
 
-        public void Offer(EventChange change) => _queue.Writer.TryWrite(change);
+        public void Offer(EventChange change)
+        {
+            // Counted before it is written, so a wait begun after Publish returns waits for it.
+            Interlocked.Increment(ref _offered);
+            if (!_queue.Writer.TryWrite(change))
+            {
+                Handled();
+            }
+        }
+
+        public async Task SettledAsync()
+        {
+            long target = Interlocked.Read(ref _offered);
+            while (true)
+            {
+                // The task first, then the count: a handling between the two completes the task already taken.
+                Task progress = Volatile.Read(ref _progress).Task;
+                if (Volatile.Read(ref _disposed) != 0 || Interlocked.Read(ref _handled) >= target)
+                {
+                    return;
+                }
+
+                await progress.ConfigureAwait(false);
+            }
+        }
+
+        private void Handled()
+        {
+            Interlocked.Increment(ref _handled);
+            Interlocked.Exchange(ref _progress, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
+        }
 
         public void Dispose()
         {
@@ -159,6 +218,7 @@ public sealed class EventBus : IEventBus, IDisposable
             _bus.Remove(this);
             _queue.Writer.TryComplete();
             _stop.Cancel();
+            Volatile.Read(ref _progress).TrySetResult();
         }
 
         private async Task PumpAsync()
@@ -188,6 +248,10 @@ public sealed class EventBus : IEventBus, IDisposable
 #pragma warning restore CA1031
                         {
                             ControlLog.EventSubscriberFailed(_bus._logger, _name, error.GetType().Name);
+                        }
+                        finally
+                        {
+                            Handled();
                         }
                     }
                 }

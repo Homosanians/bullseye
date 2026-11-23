@@ -161,6 +161,13 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
             return ValueTask.CompletedTask;
         }
 
+        // A track's event is announced before the ingest writes its object, so whether this change finds the row was a race: one confirmation counted
+        // as one sighting or as two (a switch taken at a person's first sight). The update that follows, with the row written, is the sighting.
+        if (change.Phase == EventPhase.Started)
+        {
+            return ValueTask.CompletedTask;
+        }
+
         DateTimeOffset now = _time.GetUtcNow();
         FilterSnapshot snapshot = _cache.Current();
 

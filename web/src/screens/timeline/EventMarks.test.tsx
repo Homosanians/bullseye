@@ -941,9 +941,9 @@ test('The_popover_of_a_camera_in_sync_says_nothing_of_its_clock', async () => {
   expect(within(dialog).queryByText(/Camera clock is/)).toBeNull();
 });
 
-test('The_built_in_lead_in_is_three_seconds_and_a_clip_keeps_its_own_pre_roll', () => {
-  // ("3 s for everyone"): opening an event plays 3 s before it; a clip's range keeps the 5 s pre-roll.
-  expect(EVENT_LEAD_IN_MS).toBe(3_000);
+test('The_built_in_lead_in_is_two_seconds_and_a_clip_keeps_its_own_pre_roll', () => {
+  // Opening an event plays 2 s before it (playback.event_lead_in's default since 2026-11-18, was 3 s); a clip's range keeps the 5 s pre-roll.
+  expect(EVENT_LEAD_IN_MS).toBe(2_000);
   expect(PREROLL_MS).toBe(5_000);
 });
 
