@@ -709,3 +709,11 @@
   align-items: center;
   gap: var(--space-2) var(--space-4);
 }
+
+/*
+ * A camera block's "All cameras" link after its rows: the card's rhythm between rows, as a note
+ * there (12 px above, 8 px below), so it does not crowd the next row (module settings tabs, Task 3).
+ */
+.blockLinks {
+  padding: var(--space-3) 0 var(--space-2);
+}

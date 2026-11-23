@@ -905,6 +905,13 @@ export const english = {
         modelsOn: 'Its models are on the Models tab.',
         modelsLink: 'Models',
         modelsLinks: 'Models of {module}',
+        differ: 'Cameras that differ',
+        differInfo:
+          "The cameras with a value of their own for this module, in their panel's settings. The values on this tab are what every other camera uses.",
+        differCamera: 'Camera',
+        differIn: 'Differs in',
+        allCameras: 'All cameras',
+        allCamerasLinks: '{module} for all cameras',
       },
       budget: {
         title: 'Analysis budget',

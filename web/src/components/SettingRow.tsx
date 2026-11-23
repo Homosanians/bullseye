@@ -349,6 +349,7 @@ export function SettingSubheading({
   path,
   marked = false,
   reset,
+  block,
 }: {
   children: string;
   info?: ReactNode;
@@ -363,6 +364,8 @@ export function SettingSubheading({
   marked?: boolean;
   /** The setting's reset after the heading, as a row's. */
   reset?: SettingReset;
+  /** The module whose block in a camera's panel it opens (`data-module-block`): where a link to the block lands. */
+  block?: string;
 }) {
   const base = useId();
   const highlight = useContext(RowHighlightContext);
@@ -372,6 +375,7 @@ export function SettingSubheading({
     <div
       className={cx(styles.subheading, lit && styles.subheadingLit)}
       data-subheading=""
+      data-module-block={block}
       data-setting-path={path}
       data-setting-row={path}
       data-search-hit={lit ? '' : undefined}

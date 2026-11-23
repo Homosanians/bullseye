@@ -108,6 +108,8 @@ export interface CamerasSectionProps {
   openId: string | null;
   /** The tab the panel opens on, from the address (a link to a camera's Streams). */
   openTab?: CameraPanelTab;
+  /** The module whose block the panel's Settings tab lands on, from the address. */
+  openModule?: string;
   names: ReadonlyMap<string, string>;
   /** The global layer, for what a camera inherits. */
   global: SettingsScope;
@@ -127,6 +129,7 @@ export function CamerasSection({
   devices,
   openId,
   openTab,
+  openModule,
   names,
   global,
   onSaved,
@@ -230,6 +233,7 @@ export function CamerasSection({
           key={open.id}
           device={open}
           initialTab={openTab}
+          module={openModule}
           overview={<CameraFacts device={open} />}
           names={names}
           global={global}
