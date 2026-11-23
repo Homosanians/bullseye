@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Host.Api;
+using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Store;
 using Microsoft.AspNetCore.Routing;
@@ -74,7 +75,7 @@ public class DeletedCamerasApiTests
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(12_000_000L, (await JsonAsync(response)).GetProperty("leftBytes").GetInt64());
-        Wire.DeleteCameraFootageRequest asked = Assert.Single(host.Media.FootageDeletions);
+        Wire.DeleteCameraFootageRequest asked = Assert.Single(host.Media.FootageDeletions, request => !request.DryRun);
         Assert.Equal(("nvt-3", false), (asked.CameraId, asked.DryRun));
         Wire.LockedRange kept = Assert.Single(asked.Keep);
         Assert.Equal(("nvt-3", Noon.ToUnixTimeMilliseconds(), Noon.AddMinutes(2).ToUnixTimeMilliseconds()), (kept.CameraId, kept.StartUnixMs, kept.EndUnixMs));
@@ -133,6 +134,52 @@ public class DeletedCamerasApiTests
         using HttpResponseMessage response = await host.Client.DeleteAsync("api/v1/deleted-cameras/nvt-3/footage");
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_deletion_stopped_midway_is_logged_and_audited_with_what_went_so_far()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        await AuditHooksTests.StartAuditAsync(host);
+        bool asked = false;
+
+        // Its deadline passes while files go: before it, 5 segments would go; after it, 2 still would.
+        host.Media.DeleteFootage = request =>
+        {
+            if (!request.DryRun)
+            {
+                asked = true;
+                throw new MediaUnavailableException("The media core did not answer within 300 s.");
+            }
+
+            return asked
+                ? new Wire.DeleteCameraFootageReply { Segments = 2, DeletedBytes = 200_000_000, LeftSegments = 3, LeftBytes = 212_000_000 }
+                : new Wire.DeleteCameraFootageReply { Segments = 5, DeletedBytes = 500_000_000, LeftSegments = 6, LeftBytes = 512_000_000 };
+        };
+
+        using HttpResponseMessage response = await host.Client.DeleteAsync("api/v1/deleted-cameras/nvt-3/footage");
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Contains(host.Logs.Lines, line => line.Message.Contains("stopped", StringComparison.Ordinal) && line.Message.Contains("3 segment(s)", StringComparison.Ordinal) && line.Message.Contains("300000000", StringComparison.Ordinal));
+        StoredAudit row = Assert.Single(await AuditHooksTests.FlushAuditAsync(host), row => row.Action == AuditActions.FootageDeleted);
+        Assert.Equal("nvt-3", row.CameraId);
+        Assert.Contains("admin", row.Description, StringComparison.Ordinal);
+        Assert.Contains("Dune", row.Description, StringComparison.Ordinal);
+        Assert.Contains("stopped", row.Description, StringComparison.Ordinal);
+        Assert.Contains("300 MB", row.Description, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_deletion_that_runs_to_its_end_is_audited_with_the_user_the_camera_and_the_size()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        await AuditHooksTests.StartAuditAsync(host);
+
+        using HttpResponseMessage response = await host.Client.DeleteAsync("api/v1/deleted-cameras/nvt-3/footage");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        StoredAudit row = Assert.Single(await AuditHooksTests.FlushAuditAsync(host), row => row.Action == AuditActions.FootageDeleted);
+        Assert.Equal("admin deleted 228 MB of the footage of Dune, a deleted camera; what cases hold stays.", row.Description);
     }
 
     [Fact]
