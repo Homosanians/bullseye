@@ -116,6 +116,53 @@ test('faces on: its own settings are on its tab, and the Detection card has no f
   expect(screen.queryByText('Labs')).toBeNull();
 });
 
+test('faces tab draws middle tier as a choice: Automatic, On, Off', async () => {
+  const user = userEvent.setup();
+  window.location.hash = '#/settings/intelligence/faces';
+  const { writes } = await renderPage();
+  const panel = await screen.findByRole('tabpanel', { name: 'Face recognition' });
+  const card = await within(panel).findByRole('region', { name: 'Settings' });
+  const tier = within(card).getByRole('radiogroup', { name: 'Middle tier' });
+  expect(within(tier).getAllByRole('radio')).toEqual(
+    ['Automatic', 'On', 'Off'].map((name) => within(tier).getByRole('radio', { name })),
+  );
+  expect(within(tier).getByRole('radio', { name: 'Automatic' })).toBeChecked();
+  await user.click(within(tier).getByRole('radio', { name: 'Off' }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(writes.find((write) => write.startsWith('PATCH settings'))).toMatch(
+      /"faces\.middle_tier":"off"/,
+    );
+  });
+}, 30_000);
+
+test('face vectors row: kept for 14 days, 0 to 3650, its (i) says what 0 means', async () => {
+  window.location.hash = '#/settings/intelligence/faces';
+  await renderPage();
+  const panel = await screen.findByRole('tabpanel', { name: 'Face recognition' });
+  const card = await within(panel).findByRole('region', { name: 'Settings' });
+  const days = within(card).getByRole('spinbutton', {
+    name: 'Keep face vectors of unknown people for',
+  });
+  expect(days).toHaveValue(14);
+  expect(days).toHaveAttribute('min', '0');
+  expect(days).toHaveAttribute('max', '3650');
+  expect(within(card).getByText('days')).toBeInTheDocument();
+  expect(within(card).queryByText(/unknown_face_days|Faces of unknown people/)).toBeNull();
+});
+
+test("both new rows are in a camera's faces block", async () => {
+  const user = userEvent.setup();
+  window.location.hash = '#/settings/cameras/yard';
+  await renderPage();
+  const { group } = await cameraDetection(user, 'Yard');
+  await within(group).findByRole('switch', { name: 'Face recognition' });
+  expect(within(group).getByRole('radiogroup', { name: 'Middle tier' })).toBeInTheDocument();
+  expect(
+    within(group).getByRole('spinbutton', { name: 'Keep face vectors of unknown people for' }),
+  ).toHaveValue(14);
+}, 60_000);
+
 test('General has no face rows, on or off', async () => {
   window.location.hash = '#/settings/general';
   await renderPage();

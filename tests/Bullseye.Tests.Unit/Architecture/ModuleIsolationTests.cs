@@ -150,6 +150,8 @@ public partial class ModuleIsolationTests
         Assert.Matches(faces, "path={'analysis.face_recognition'}");
         Assert.Matches(faces, "const FACE_PATH = 'analysis.face_recognition';");
         Assert.DoesNotMatch(faces, "'analysis.unknown_face_days'");
+        // Face vector retention is the module's own, outside its namespace by the catalogue's leave.
+        Assert.Matches(faces, "'analysis.face_embedding_days'");
     }
 
     /// <summary>The control host (its manifests are JSON, not read here), the control domain, and the web app outside each module's folder; no tests.</summary>

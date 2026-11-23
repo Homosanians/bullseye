@@ -38,6 +38,15 @@ export interface DurationFieldSpec extends FieldBase {
   max: number;
 }
 
+/**
+ * One of a few values (`ChoiceSetting`, its segmented capsule): each value with the words it is
+ * shown by, in the order they are offered. A list to pick one of many is not this.
+ */
+export interface ChoiceFieldSpec extends FieldBase {
+  control: 'choice';
+  options: (words: FieldWords) => readonly { value: string; label: string }[];
+}
+
 /** A switch (`OnOffSetting`). */
 export interface OnOffFieldSpec extends FieldBase {
   control: 'onoff';
@@ -87,7 +96,12 @@ export interface FieldWords {
 }
 
 export type FieldSpec =
-  NumberFieldSpec | DurationFieldSpec | OnOffFieldSpec | RankedFieldSpec | CustomFieldSpec;
+  | NumberFieldSpec
+  | DurationFieldSpec
+  | ChoiceFieldSpec
+  | OnOffFieldSpec
+  | RankedFieldSpec
+  | CustomFieldSpec;
 
 /** What a module's `fields.ts` exports. */
 export interface FieldsModule {

@@ -73,6 +73,23 @@ While a module is off its tab keeps the switch, **Cameras**, **About**, **Resour
 **Permissions** and **Data**. **Settings**, **Cameras that differ** and **Shared** are not shown, and the values in them are
 kept for when the module is switched on again.
 
+### Face recognition
+
+The **Face recognition** tab's **Settings** card holds four rows. Each has a value for every camera,
+and a camera may have its own, in its block in the camera's panel.
+
+- **Match threshold:** how alike a face must be to a known person's to be named as them.
+- **Minimum face height:** faces shorter than this on the main stream's picture are not compared.
+- **Middle tier:** **Automatic**, **On** or **Off**. A face too small to name alone may still be
+  named, or suggested, from the other face crops of the same track, checked by the person's body
+  within that track. **Automatic** runs it on cameras whose main stream is 4 MP or less, where
+  faces are often small; **On** runs it on every camera, **Off** on none.
+- **Keep face vectors of unknown people for:** 0 to 3650 days, 14 by default. A face vector is what
+  Bullseye compares faces by. The vectors of faces that named nobody are deleted after this many
+  days; the face pictures themselves are not deleted by this row. **0** keeps the vectors as long
+  as the objects they belong to. The samples of a person you enrolled are not affected: they stay
+  until you delete the person. A shorter time keeps less about people you do not know.
+
 Each module that has a screen also has a feature in the [user permissions](./users.md#features):
 **Licence plates** is offered there only while the module is on.
 

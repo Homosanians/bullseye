@@ -3,10 +3,10 @@ import type { FieldSpec } from '../fieldSpecs';
 /*
  * How the face recognition module's settings draw (1h D1). Where they go is its manifest's
  * `contributes` (`src/Bullseye.Control.Host/Modules/manifests/faces.json`); the bounds are the
- * catalogue's (`SettingLimits.MinFaceMatchThreshold`, `MinFaceSize`). The switch is on Settings ›
- * Modules, and a camera's own value is its row in the camera's Detection group, as plates' is: the
- * core draws none of them. `faces.middle_tier` (auto, on, off) waits for a choice control here
- * (1h Task 14).
+ * catalogue's (`SettingLimits.MinFaceMatchThreshold`, `MinFaceSize`, face vectors 0 to 3650 days).
+ * All of them are on the module's tab, and a camera's own values are its block in the camera's
+ * Detection group, as plates' are: the core draws none of them. `analysis.unknown_face_days` is not
+ * drawn.
  */
 export const FIELDS: Readonly<Record<string, FieldSpec>> = {
   'analysis.face_recognition': {
@@ -30,5 +30,24 @@ export const FIELDS: Readonly<Record<string, FieldSpec>> = {
     min: 16,
     max: 400,
     keywords: ['faces', 'face size', 'small faces', 'pixels', 'distance'],
+  },
+  'faces.middle_tier': {
+    control: 'choice',
+    label: 'Middle tier',
+    options: () => [
+      { value: 'auto', label: 'Automatic' },
+      { value: 'on', label: 'On' },
+      { value: 'off', label: 'Off' },
+    ],
+    keywords: ['faces', 'small faces', 'track', 're-identification', 'body', 'crops'],
+  },
+  // Its (i) is the catalogue's description: 0 keeps the vectors as long as their objects.
+  'analysis.face_embedding_days': {
+    control: 'number',
+    label: 'Keep face vectors of unknown people for',
+    unit: 'days',
+    min: 0,
+    max: 3650,
+    keywords: ['faces', 'face vectors', 'embeddings', 'unknown people', 'retention', 'days', 'privacy'],
   },
 };

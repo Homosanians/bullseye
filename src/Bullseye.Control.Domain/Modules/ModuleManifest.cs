@@ -543,8 +543,11 @@ public static class ModuleManifestRules
         }
 
         // A module's settings are its own namespace (the switch aside, which may sit with its kind: analysis.demo), so no
-        // module can own a core setting or another module's.
-        foreach (string path in manifest.Settings.Where(path => path != manifest.Switch.Setting && !path.StartsWith(manifest.Id + ".", StringComparison.Ordinal)))
+        // module can own a core setting or another module's. A path the catalogue grants to this module, named before the rule,
+        // is its own too (SettingCatalog.OwnedOutsideNamespace).
+        foreach (string path in manifest.Settings.Where(path => path != manifest.Switch.Setting
+            && !path.StartsWith(manifest.Id + ".", StringComparison.Ordinal)
+            && !(SettingCatalog.OwnedOutsideNamespace.TryGetValue(path, out string? owner) && string.Equals(owner, manifest.Id, StringComparison.Ordinal))))
         {
             problems.Add($"{who} owns the setting {path}, which is outside its namespace {manifest.Id}.*.");
         }

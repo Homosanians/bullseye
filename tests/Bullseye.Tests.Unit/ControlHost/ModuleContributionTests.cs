@@ -135,6 +135,15 @@ public class ModuleContributionTests
     }
 
     [Fact]
+    public void A_setting_the_catalogue_grants_one_module_outside_its_namespace_is_still_outside_anothers()
+    {
+        JsonObject manifest = Demo();
+        manifest["settings"]!.AsArray().Add(SettingPaths.FaceEmbeddingDays);
+
+        Assert.Contains(ProblemsOf(manifest), problem => problem.Contains($"{SettingPaths.FaceEmbeddingDays}, which is outside its namespace demo.*", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void The_global_switch_is_never_a_contributed_row_but_a_cameras_own_value_may_be()
     {
         JsonObject page = Demo();

@@ -8,7 +8,7 @@ namespace Bullseye.Control.Host.Store;
 /// naming its crop file, and the crops' vectors in <c>embeddings</c> (owner an object, kind <c>face</c>). Rows are found by their kind,
 /// never by the module that wrote them: the core names no module (the amendment). A face enrichment's <c>search_key</c> is the id of the identity it named, null while the face is unknown. This is
 /// where that data is deleted short of the events purge and the module delete: a person's sightings (D11), unknown faces after
-/// <c>analysis.unknown_face_days</c>, and the vectors of unnamed faces after <c>analysis.face_embedding_days</c> (the callers turn
+/// <c>analysis.unknown_face_days</c>, and the vectors of unnamed faces after <see cref="Bullseye.Control.Domain.Settings.SettingPaths.FaceEmbeddingDays"/> (the callers turn
 /// the settings into cutoffs, Task 8). A person's gallery is not here: it is <see cref="FaceSampleStore"/>'s. Every delete takes the
 /// rows in one transaction and the crop files they named after it commits. May be used from several threads at once.
 /// </summary>
@@ -88,7 +88,7 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
     }
 
     /// <summary>
-    /// Face vector retention (<c>analysis.face_embedding_days</c>): deletes the face vectors made before <paramref name="before"/> of
+    /// Face vector retention (<see cref="Bullseye.Control.Domain.Settings.SettingPaths.FaceEmbeddingDays"/>): deletes the face vectors made before <paramref name="before"/> of
     /// objects, on <paramref name="cameraId"/> or on any camera when null, none of whose faces named an identity. Their crops stay
     /// (unknown-face retention decides those); an enrolled person's gallery vectors are never here. Returns how many vectors went.
     /// </summary>
