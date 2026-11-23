@@ -42,9 +42,17 @@ A module's tab, from the top:
 - **Cameras** picks the cameras it runs on: **All cameras**, or some of them. A camera the module
   runs on also has a block of the module's rows in its own panel, in the **Detection** group: its
   switch first, then the values that camera may have of its own. A camera the module does not run
-  on has no block; tick it here first.
+  on has no block; tick it here first. Each block ends with an **All cameras** link back to the
+  module's tab. A block changes that camera's values only.
 - **Settings** holds the module's own settings, for every camera. It is shown only while the
   module is on.
+- **Cameras that differ** lists the cameras that have a value of their own of any of the module's
+  settings, its switch included, and which settings those are. A camera's name opens its panel at
+  the module's block, where its own values are changed or reset. Changes not saved yet count: a
+  camera ticked under **Cameras** shows up at once. A camera that was deleted, or whose settings
+  are still being read, is not listed. With no camera different the list is not shown, and while
+  the module is off neither is it. A link to a camera the module is off for opens its **Detection**
+  group, since that camera has no block.
 - **Shared** says what the module uses with other modules, each with a link: the analysis budget
   ("Uses the analysis budget, shared with Smart search.") for a module that reads recorded
   footage, and its models, which are on the **Models** tab. It is shown only while the module is
@@ -57,7 +65,7 @@ A module's tab, from the top:
   It cannot be undone. Its settings are kept. Switch the module off on every camera first.
 
 While a module is off its tab keeps the switch, **Cameras**, **About**, **Resources**,
-**Permissions** and **Data**. **Settings** and **Shared** are not shown, and the values in them are
+**Permissions** and **Data**. **Settings**, **Cameras that differ** and **Shared** are not shown, and the values in them are
 kept for when the module is switched on again.
 
 Each module that has a screen also has a feature in the [user permissions](./users.md#features):

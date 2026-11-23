@@ -1,9 +1,12 @@
+import { Camera } from 'lucide-react';
 import { useState } from 'react';
 import { ActionLinks } from '../components/ActionLinks';
+import { FactList, FactRow } from '../components/FactRow';
 import { Button } from '../components/Button';
 import { NumberField } from '../components/NumberField';
-import { SettingGroup, SettingNote, SettingRow } from '../components/SettingRow';
+import { SettingGroup, SettingNote, SettingRow, SettingSubheading } from '../components/SettingRow';
 import { Switch } from '../components/Switch';
+import { Table, type TableColumn } from '../components/Table';
 import { DoDont } from './DoDont';
 
 /*
@@ -126,6 +129,101 @@ export function ModuleSharedSpecimen() {
           </SettingGroup>
         ),
         why: "a copy of the budget or the model list on a module's tab: two places to change one setting, and each module's tab says a different thing of what they share.",
+      }}
+    />
+  );
+}
+
+interface Differing {
+  camera: string;
+  differs: string;
+}
+
+const DIFFERING: readonly Differing[] = [
+  { camera: 'Gate', differs: 'Minimum confidence, Plate formats' },
+  { camera: 'Dune', differs: 'Minimum plate height' },
+];
+
+const DIFFERING_COLUMNS: readonly TableColumn<Differing>[] = [
+  {
+    key: 'camera',
+    header: 'Camera',
+    width: 120,
+    render: (row) => <a href="#modules">{row.camera}</a>,
+  },
+  {
+    key: 'differs',
+    header: 'Differs in',
+    wrap: true,
+    render: (row) => <span title={row.differs}>{row.differs}</span>,
+  },
+];
+
+/** The cameras with values of their own: a Table whose camera leads to its block; never a FactList. */
+export function CamerasThatDifferSpecimen() {
+  return (
+    <DoDont
+      good={{
+        example: (
+          <SettingGroup title="Cameras that differ">
+            <Table
+              label="Cameras that differ"
+              columns={DIFFERING_COLUMNS}
+              rows={DIFFERING}
+              rowKey={(row) => row.camera}
+            />
+          </SettingGroup>
+        ),
+        why: "a Table of links: each camera holding a value of its own, its name leading to its block in the camera's panel, what it differs in wrapping. It follows the page's unsaved camera drafts; none differs, no card.",
+      }}
+      bad={{
+        example: (
+          <SettingGroup title="Cameras that differ">
+            <FactList label="Cameras that differ">
+              {DIFFERING.map((row) => (
+                <FactRow
+                  key={row.camera}
+                  icon={Camera}
+                  tone="neutral"
+                  mark={row.camera}
+                  label={row.camera}
+                  value={row.differs}
+                />
+              ))}
+            </FactList>
+          </SettingGroup>
+        ),
+        why: 'a FactList: its rows only say, so nothing leads to the camera where the value is changed.',
+      }}
+    />
+  );
+}
+
+/** A camera's block edits that camera's values, and links to the tab where every camera's are. */
+export function CameraBlockSpecimen() {
+  return (
+    <DoDont
+      good={{
+        example: (
+          <SettingGroup title="Detection">
+            <SettingSubheading block="plates">Licence plates</SettingSubheading>
+            <MinimumConfidence />
+            <ActionLinks label="Licence plates for all cameras">
+              <a href="#modules">All cameras</a>
+            </ActionLinks>
+          </SettingGroup>
+        ),
+        why: "the camera's own values, inherited ones marked as the captions rule says, then one link, with no arrow, to the module's tab.",
+      }}
+      bad={{
+        example: (
+          <SettingGroup title="Detection">
+            <SettingSubheading>Licence plates</SettingSubheading>
+            <MinimumConfidence />
+            <SettingNote>Changes here apply to every camera.</SettingNote>
+          </SettingGroup>
+        ),
+        why: "a global value edited from a camera's panel: one camera's block changing what every camera uses.",
       }}
     />
   );

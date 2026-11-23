@@ -18,6 +18,12 @@ export const useCameraScope = (camera: string) => useContext(CameraScopes).get(c
 /** Every camera's layer on this page, by camera id. */
 export const useCameraScopes = () => useContext(CameraScopes);
 
+/** Whether a camera holds its own value of a setting, with its unsaved edit: a draft, or a stored camera value. */
+export const ownAtCamera = (camera: SettingsScope, path: string) => {
+  const edit = camera.draft[path];
+  return edit ? !edit.inherit : camera.stored(path)?.source === 'camera';
+};
+
 function CameraScope({
   camera,
   global,

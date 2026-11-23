@@ -1,6 +1,7 @@
 import { Fragment } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ModuleInfo, ModuleSettingsContribution } from '../api/types';
+import { ActionLinks } from '../components/ActionLinks';
 import { SettingGroup, SettingSubheading } from '../components/SettingRow';
 import { areaHref } from '../screens/areas';
 import { intelligenceTabHref } from '../screens/settings/intelligenceTabs';
@@ -129,6 +130,7 @@ export function ModuleSettings({
   module?: string;
   camera?: string;
 }) {
+  const { t } = useTranslation('core');
   const modules = useModules();
   const place = targetOf(target);
   if (!place) return null;
@@ -168,6 +170,23 @@ export function ModuleSettings({
         scope={scope}
         layer={layer}
       />
+    ) : place.kind === 'camera' ? (
+      // A camera's block: that camera's values only, where its tab's Cameras that differ lands,
+      // and a link to the tab, where every camera's are.
+      <Fragment key={owner.id}>
+        <SettingSubheading block={owner.id}>{contribution.title}</SettingSubheading>
+        <ContributedRows
+          module={owner.id}
+          contribution={contribution}
+          scope={scope}
+          layer={layer}
+        />
+        <ActionLinks label={t('tier2.modules.allCamerasLinks', { module: owner.name })}>
+          <a href={moduleHref(owner.id)} className={settingsStyles.link}>
+            {t('tier2.modules.allCameras')}
+          </a>
+        </ActionLinks>
+      </Fragment>
     ) : (
       <Fragment key={owner.id}>
         <SettingSubheading>{contribution.title}</SettingSubheading>

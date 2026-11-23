@@ -130,6 +130,30 @@ function DetectionGroup({ deviceId, scope }: { deviceId: string; scope: Settings
   );
 }
 
+/**
+ * Once the Settings tab is drawn with the modules read (`ready`): scrolls to the block of `module`
+ * (`data-module-block`) and focuses its heading, or the Detection group's when the module does not
+ * run on the camera (its block is not drawn). Once only: later renders leave the scroll alone.
+ */
+function useLandOnBlock(module: string | undefined, ready: boolean) {
+  const landed = useRef(module === undefined);
+  useEffect(() => {
+    if (landed.current || !ready || module === undefined) return;
+    landed.current = true;
+    const panel = document.querySelector('[data-scope="camera"]');
+    if (!panel) return;
+    const heading =
+      panel.querySelector(`[data-module-block="${CSS.escape(module)}"] h3`) ??
+      Array.from(panel.querySelectorAll('h3')).find(
+        (candidate) => candidate.textContent.trim() === 'Detection',
+      );
+    if (!(heading instanceof HTMLElement)) return;
+    if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
+    // jsdom has no scrollIntoView.
+    if (typeof heading.scrollIntoView === 'function') heading.scrollIntoView({ block: 'start' });
+    heading.focus({ preventScroll: true });
+  });
+}
 export interface CameraPanelProps {
   device: Device;
   /** Camera names by id, for refusals that name another camera. */
@@ -152,6 +176,11 @@ export interface CameraPanelProps {
   onTabChange?: (tab: CameraPanelTab) => void;
   /** Rising from the bottom edge, the page above it usable (`SidePanel` `sheet`): a phone's camera view. */
   sheet?: boolean;
+  /**
+   * A module whose block a link asked for (a module tab's Cameras that differ): the Settings tab is
+   * scrolled to it once, its heading focused; to the Detection group when the block is not drawn.
+   */
+  module?: string;
 }
 
 /**
@@ -173,6 +202,7 @@ export function CameraPanel({
   tab: heldTab,
   onTabChange,
   sheet = false,
+  module,
 }: CameraPanelProps) {
   const api = useApi();
   const { t } = useTranslation('core');
@@ -271,6 +301,7 @@ export function CameraPanel({
       ? FIXED_DAYS_PATHS
       : ['retention.high_quality_share', 'retention.quality_split', 'retention.max_days'];
   const isOwn = (path: string) => scope.stored(path)?.source === 'camera';
+  useLandOnBlock(module, tab === 'settings' && scope.settings !== null && modules.length > 0);
   const hidden = hiddenPaths.filter(isOwn);
   const overrides =
     panelPaths.filter((path) => isOwn(path) && !hiddenPaths.includes(path)).length +

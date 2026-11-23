@@ -111,7 +111,7 @@ const USERS_OWN_SECTIONS = ['general', 'notifications'];
 export function Settings({ path = '' }: Partial<ScreenProps>) {
   const api = useApi();
   const { where, query: addressQuery } = splitPath(path);
-  const [sectionId = '', sub = '', third = ''] = where.split('/');
+  const [sectionId = '', sub = '', third = '', fourth = ''] = where.split('/');
   // The search is typed here and written to the address without a history entry per key; a new
   // address (a link, Back) brings its own.
   const [query, setQuery] = useState(addressQuery);
@@ -428,6 +428,10 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
               third === 'notifications'
                 ? third
                 : undefined
+            }
+            // A module tab's Cameras that differ: `cameras/gate/settings/plates` lands on its block.
+            openModule={
+              third === 'settings' && fourth !== '' ? decodeURIComponent(fourth) : undefined
             }
             names={names}
             global={global}

@@ -34,7 +34,8 @@ import { contributionsAt, drawnRows } from '../../modules/contributions';
 import { ModuleSettings } from '../../modules/ModuleSettings';
 import { isModuleOn, MODULES_CHANGED, useModules } from '../../modules/useModules';
 import { describeError } from '../errors';
-import { useCameraScopes } from './cameraScopes';
+import { ownAtCamera, useCameraScopes } from './cameraScopes';
+import { CamerasThatDiffer } from './CamerasThatDiffer';
 import { current } from './fields';
 import { intelligenceTabHref } from './intelligenceTabs';
 import { SectionForm } from './SectionForm';
@@ -125,11 +126,6 @@ function onForCamera(camera: SettingsScope | undefined, global: SettingsScope, p
     return camera.stored(path)?.value === true;
   return current(global, path) === true;
 }
-
-const ownAtCamera = (camera: SettingsScope, path: string) => {
-  const edit = camera.draft[path];
-  return edit ? !edit.inherit : camera.stored(path)?.source === 'camera';
-};
 
 /** Where it runs: the worker it is placed on, this server (a null worker), or no worker (1f D17). */
 export const runsOn = (t: TFunction, module: ModuleInfo) =>
@@ -563,6 +559,8 @@ export function ModuleTab({
   // An off module's settings are not drawn, and their values are kept.
   const on = isModuleOn(modules, module.id);
   const ownRows = useHasOwnRows(module, global);
+  // The cameras listed by name: a camera only the AI host reports, or one deleted, has no row.
+  const names = new Map((devices ?? []).map((device) => [device.id, device.name]));
 
   async function deleteData() {
     setDeleting(true);
@@ -621,6 +619,7 @@ export function ModuleTab({
           </SettingGroup>
         )}
       </SectionForm>
+      {on && <CamerasThatDiffer module={module} names={names} />}
       {on && <SharedCard module={module} />}
       <SettingGroup title="About">
         <FactList label="About">
