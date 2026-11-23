@@ -30,9 +30,10 @@ function mockClient(): ApiClient {
   return createApiClient({ fetch: createMockControlPlane(NOW).fetch });
 }
 
-function renderSystem(api: ApiClient = mockClient()) {
+/** The page over the mock box, with `api`'s calls in place of its own (the Health section reads the rest). */
+function renderSystem(api: Partial<ApiClient> = {}) {
   return render(
-    <ApiContext value={api}>
+    <ApiContext value={{ ...mockClient(), ...api }}>
       <System />
     </ApiContext>,
   );
@@ -215,7 +216,7 @@ test('detection off everywhere leaves the detector chart Not measured yet', asyn
       ),
   };
   const getSystemMetrics = vi.fn().mockResolvedValue(off);
-  renderSystem({ getSystemMetrics } as unknown as ApiClient);
+  renderSystem({ getSystemMetrics });
 
   // The verdict, the chart and the table say the same thing.
   const verdict = await screen.findByRole('region', { name: 'Detection' });
@@ -265,7 +266,7 @@ test('a verdict whose cameras are gone now says so, and the filter clears', asyn
     detection: { ...whole.detection, cameraIds: ['removed-camera'] },
   };
   const user = userEvent.setup();
-  renderSystem({ getSystemMetrics: vi.fn().mockResolvedValue(gone) } as unknown as ApiClient);
+  renderSystem({ getSystemMetrics: vi.fn().mockResolvedValue(gone) });
   const detection = await screen.findByRole('region', { name: 'Detection' });
   await user.click(within(detection).getByRole('button', { name: 'Show the cameras' }));
 
@@ -299,7 +300,7 @@ test('on a phone a verdict whose cameras are gone says so, and the filter clears
     detection: { ...whole.detection, cameraIds: ['removed-camera'] },
   };
   const user = userEvent.setup();
-  renderSystem({ getSystemMetrics: vi.fn().mockResolvedValue(gone) } as unknown as ApiClient);
+  renderSystem({ getSystemMetrics: vi.fn().mockResolvedValue(gone) });
   const detection = await screen.findByRole('region', { name: 'Detection' });
   await user.click(within(detection).getByRole('button', { name: 'Show the cameras' }));
 
@@ -327,7 +328,7 @@ test('Up for moves on by itself while the polls bring nothing new', async () => 
     .fn()
     .mockResolvedValueOnce(first)
     .mockResolvedValue({ ...first, series: [] });
-  renderSystem({ getSystemMetrics } as unknown as ApiClient);
+  renderSystem({ getSystemMetrics });
   await act(async () => {
     await vi.advanceTimersByTimeAsync(0);
   });
@@ -360,7 +361,7 @@ test('while the first answer is on its way the page says neither Live nor Not up
         fail = reject;
       }),
   );
-  renderSystem({ getSystemMetrics } as unknown as ApiClient);
+  renderSystem({ getSystemMetrics });
   expect(screen.queryByText('Not updating')).not.toBeInTheDocument();
   expect(screen.queryByText('Live')).not.toBeInTheDocument();
   await act(async () => {

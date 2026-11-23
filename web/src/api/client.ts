@@ -2,6 +2,7 @@ import {
   isAdoption,
   isAuditEntry,
   isEventList,
+  isHealthProblem,
   isEventHit,
   isEventSearchResponse,
   isFootageDays,
@@ -265,6 +266,7 @@ import type {
   EncoderValues,
   FootageExtent,
   Health,
+  HealthProblem,
   ManualAdoptionRequest,
   ProbeCameraRequest,
   PtzAction,
@@ -494,6 +496,10 @@ export interface ApiClient {
   getCameraSettings(deviceId: string): Promise<Settings>;
   updateCameraSettings(deviceId: string, request: UpdateSettingsRequest): Promise<Settings>;
   getHealth(): Promise<Health>;
+  /** System, Health's active list (admin): the open server events, newest first. */
+  getHealthProblems(): Promise<HealthProblem[]>;
+  /** Dismisses an open warning (admin); 409 for an error, 404 once it is no longer open. */
+  dismissProblem(eventId: string): Promise<void>;
   /** Asks the light, sign-in-free health check; resolves when the box answers 2xx (the connection's probe). */
   getReady(): Promise<void>;
   /** What a camera stream's video encoder holds and offers, over ONVIF (admin). */
@@ -1014,6 +1020,8 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'GET health': isHealth,
   // Only whether it answers matters (the probe): its body is not read.
   'GET health/ready': null,
+  'GET health/problems': isListOf(isHealthProblem),
+  'POST health/problems/{eventId}/dismiss': null,
   'GET devices/{id}/ptz/capabilities': isPtzCapabilities,
   'POST devices/{id}/ptz/move': isPtzAction,
   'POST devices/{id}/ptz/stop': isPtzAction,
@@ -1247,9 +1255,10 @@ function queryOf(query: object): Record<string, string> {
 
 /** The event list's query: `camera` once for each of `cameras`, as the server takes a set. */
 function eventsQuery(query: EventQuery): URLSearchParams {
-  const { cameras, ...single } = query;
+  const { cameras, severity, ...single } = query;
   const search = new URLSearchParams(queryOf(single));
   for (const camera of cameras ?? []) search.append('camera', camera);
+  for (const each of severity ?? []) search.append('severity', each);
   return search;
 }
 
@@ -1543,6 +1552,12 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     getHealth() {
       return call('GET health', null, undefined);
+    },
+    async getHealthProblems() {
+      return (await call('GET health/problems', null, undefined)).items;
+    },
+    async dismissProblem(eventId) {
+      await call('POST health/problems/{eventId}/dismiss', eventId, undefined);
     },
     getStreamEncoder(owner, role) {
       return 'device' in owner

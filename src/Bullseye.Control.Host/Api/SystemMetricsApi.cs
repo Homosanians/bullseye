@@ -25,8 +25,9 @@ public sealed record StreamFiguresModel(string Role, double? InBitsPerSecond, do
 /// <summary>
 /// One camera now. Recording: its streams summed; <paramref name="LostPercent"/> counts only frames recording dropped (0–100), and
 /// <paramref name="LostCause"/> is <c>disk too slow</c>, <c>write queue too small</c> or <c>writer stopped</c>. Detection: as the AI
-/// host reports it; <paramref name="SkippedPercent"/> is the share of the last hour's asked-for frames it skipped (0–100). Null: not
-/// measured yet.
+/// host reports it; <paramref name="SkippedPercent"/> is the share of the last hour's asked-for frames it skipped (0–100). The tracker's
+/// shadow confirm rule (confirm at the second hit, counted, never applied): tracks it would have confirmed sooner and tracks it would have
+/// added, as running totals since the camera's analysis started and as tracks a minute over the last sample. Null: not measured yet.
 /// </summary>
 public sealed record CameraFiguresModel(
     string Id,
@@ -43,7 +44,11 @@ public sealed record CameraFiguresModel(
     string? DecodePath,
     double? SkippedPercent,
     bool Detecting,
-    IReadOnlyList<StreamFiguresModel> Streams);
+    IReadOnlyList<StreamFiguresModel> Streams,
+    long? ShadowEarlyTotal,
+    long? ShadowRescuedTotal,
+    double? ShadowEarlyPerMinute,
+    double? ShadowRescuedPerMinute);
 
 /// <summary>A codec in the Codecs table: <paramref name="Codec"/> is <c>h264</c>, <c>h265</c> or <c>av1</c>; <paramref name="BoxDecodes"/> is <c>hardware</c>, <c>software</c> or null (not measured yet).</summary>
 public sealed record CodecModel(string Codec, bool Records, string? BoxDecodes);
@@ -315,7 +320,11 @@ public static class SystemMetricsApi
             seen is { DecodePath.Length: > 0 } ? seen.DecodePath : null,
             skipped,
             detecting,
-            [.. streams.Select((stream, index) => Stream(stream, deltas[index], reading.UnixMs))]);
+            [.. streams.Select((stream, index) => Stream(stream, deltas[index], reading.UnixMs))],
+            seen?.ShadowEarlyTotal,
+            seen?.ShadowRescuedTotal,
+            seen is null ? null : Latest(history, SeriesKey.Camera(id, SeriesKey.ShadowEarly), reading),
+            seen is null ? null : Latest(history, SeriesKey.Camera(id, SeriesKey.ShadowRescued), reading));
 
         // The last 10 minutes: frames dropped by cause and reconnects from the streams' running totals; without a window, the history's
         // dropped frames (5-second points of frames a minute) put to the cause with the most since the media core started.

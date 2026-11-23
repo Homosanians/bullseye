@@ -25,6 +25,7 @@ const DONTS: Readonly<Record<string, readonly string[]>> = {
     'Added 31/10/2026, 00:21 · Last sent 07/11/2026, 17:54 · Not getting through',
   ],
   'designSystem/TurnedEventSpecimen.tsx': ['Person · Walkway'],
+  'designSystem/HealthProblemsSpecimen.tsx': ['For 1 h 37 min · 1 h 28 min lost'],
 };
 
 /** Files not scanned: none since the delivery settings rewrote Settings › Notifications' device rows. */

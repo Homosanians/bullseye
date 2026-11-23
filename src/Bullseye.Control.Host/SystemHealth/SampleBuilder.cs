@@ -52,6 +52,9 @@ internal sealed class SampleBuilder
 
     // Per camera, the AI host's running total of frames shed, of the AI host run in _aiStarted.
     private Dictionary<string, long> _shedTotals = new(StringComparer.Ordinal);
+
+    // The shadow confirm rule's running totals (tracks it would have confirmed sooner, tracks it would have added) at the last sample.
+    private Dictionary<string, (long Early, long Rescued)> _shadowTotals = new(StringComparer.Ordinal);
     private string? _aiStarted;
 
     /// <summary>One sample, with one interval for all three sources (each read at the same moment).</summary>
@@ -195,6 +198,8 @@ internal sealed class SampleBuilder
             values[SeriesKey.Camera(camera, "decoded")] = null;
             values[SeriesKey.Camera(camera, "analysed")] = null;
             values[SeriesKey.Camera(camera, "skipped")] = null;
+            values[SeriesKey.Camera(camera, SeriesKey.ShadowEarly)] = null;
+            values[SeriesKey.Camera(camera, SeriesKey.ShadowRescued)] = null;
         }
 
         values[SeriesKey.Inference] = null;
@@ -205,6 +210,7 @@ internal sealed class SampleBuilder
         {
             // Away: the next reply has nothing to be compared with.
             _shedTotals.Clear();
+            _shadowTotals.Clear();
             _aiStarted = null;
             return;
         }
@@ -213,10 +219,12 @@ internal sealed class SampleBuilder
         {
             // Started again: its totals began from zero, even where they have already passed the old ones.
             _shedTotals.Clear();
+            _shadowTotals.Clear();
             _aiStarted = ai.StartId;
         }
 
         var totals = new Dictionary<string, long>(StringComparer.Ordinal);
+        var shadowTotals = new Dictionary<string, (long Early, long Rescued)>(StringComparer.Ordinal);
         double shedAMinute = 0;
         bool anyShed = false;
         foreach (CameraAnalysisStatus camera in ai.Cameras)
@@ -227,6 +235,10 @@ internal sealed class SampleBuilder
 
             (double? skipped, double? shed) = Shed(camera, asked, elapsed, totals);
             values[SeriesKey.Camera(camera.CameraId, "skipped")] = skipped;
+
+            (double? early, double? rescued) = Shadow(camera, elapsed, shadowTotals);
+            values[SeriesKey.Camera(camera.CameraId, SeriesKey.ShadowEarly)] = early;
+            values[SeriesKey.Camera(camera.CameraId, SeriesKey.ShadowRescued)] = rescued;
             if (shed is double frames)
             {
                 shedAMinute += frames;
@@ -235,6 +247,7 @@ internal sealed class SampleBuilder
         }
 
         _shedTotals = totals;
+        _shadowTotals = shadowTotals;
 
         values[SeriesKey.Inference] = MeanOfMeasured(ai.Cameras.Select(camera => camera.InferenceMs));
         values[SeriesKey.Decode] = MeanOfMeasured(ai.Cameras.Select(camera => camera.DecodeMsPerFrame));
@@ -265,6 +278,24 @@ internal sealed class SampleBuilder
         double seconds = elapsed.TotalSeconds;
         long shed = camera.ShedFramesTotal - before;
         return (asked ? shed / (camera.RateInForce * seconds) * 100 : null, shed / seconds * SecondsAMinute);
+    }
+
+    /// <summary>
+    /// A camera's shadow confirm counts as tracks a minute over the interval, from their running totals: none on the camera's first sample, or
+    /// when a total went down (its analysis started again).
+    /// </summary>
+    private (double? Early, double? Rescued) Shadow(CameraAnalysisStatus camera, TimeSpan elapsed, Dictionary<string, (long Early, long Rescued)> totals)
+    {
+        (long Early, long Rescued) now = (camera.ShadowEarlyTotal, camera.ShadowRescuedTotal);
+        totals[camera.CameraId] = now;
+        if (elapsed <= TimeSpan.Zero || !_shadowTotals.TryGetValue(camera.CameraId, out (long Early, long Rescued) before)
+            || now.Early < before.Early || now.Rescued < before.Rescued)
+        {
+            return (null, null);
+        }
+
+        double perMinute = SecondsAMinute / elapsed.TotalSeconds;
+        return ((now.Early - before.Early) * perMinute, (now.Rescued - before.Rescued) * perMinute);
     }
 
     /// <summary>The mean of the figures above zero (a camera not measured yet reports 0); null when there is none.</summary>

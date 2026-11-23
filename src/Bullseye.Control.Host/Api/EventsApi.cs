@@ -34,7 +34,16 @@ public sealed record BoxEventModel(
     DateTimeOffset? End,
     string Message,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Ended = null,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Reason = null);
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Reason = null)
+{
+    /// <summary>How many episodes a health problem stands for (<see cref="HealthData.Count"/>, one when it never came back); left out for any other event.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? Count { get; init; }
+
+    /// <summary>Seconds of recorded video a health problem lost while it was open (<see cref="HealthData.LostSeconds"/>); left out for any other event.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public long? LostSeconds { get; init; }
+}
 
 /// <summary>
 /// The answer to <c>GET events</c>. <paramref name="Next"/> is left out unless the scan stopped before the end of the log with a page
@@ -151,7 +160,21 @@ public static class EventsApi
         e.EndUtc ?? ClearedAt(e),
         e.Message,
         e.EndUtc is not null && e.Data.TryGetValue(CameraEventData.Ended, out string? ended) && ended == CameraEventData.EndedByLimit ? ended : null,
-        e.Source == EventSources.System && e.Kind == SystemEventKinds.BullseyeOffline ? e.Data.GetValueOrDefault(OutageData.Reason) : null);
+        e.Source == EventSources.System && e.Kind == SystemEventKinds.BullseyeOffline ? e.Data.GetValueOrDefault(OutageData.Reason) : null)
+    {
+        Count = IsHealth(e) ? HealthCount(e) : null,
+        LostSeconds = IsHealth(e) ? HealthLost(e) : null,
+    };
+
+    private static bool IsHealth(BoxEvent e) => e.Source == EventSources.System && SystemEventKinds.Health.Contains(e.Kind);
+
+    /// <summary>A health problem's episodes: one when it opened, one more each time it came back; one when the event holds no count.</summary>
+    internal static int HealthCount(BoxEvent e) =>
+        int.TryParse(e.Data.GetValueOrDefault(HealthData.Count), NumberStyles.Integer, CultureInfo.InvariantCulture, out int count) && count > 0 ? count : 1;
+
+    /// <summary>A health problem's lost seconds; zero when the event holds none.</summary>
+    internal static long HealthLost(BoxEvent e) =>
+        long.TryParse(e.Data.GetValueOrDefault(HealthData.LostSeconds), NumberStyles.Integer, CultureInfo.InvariantCulture, out long lost) && lost > 0 ? lost : 0;
 
     private static DateTimeOffset? ClearedAt(BoxEvent e) =>
         e.Source == EventSources.System
@@ -165,7 +188,8 @@ public static class EventsApi
     private static IResult ListEvents(
         HttpContext context, EventStore store, CameraStore cameraStore, ZoneStore zones,
         string? from, string? to, string? source, string? kind, string[]? camera, string? before, string? limit,
-        string[]? notCamera, string[]? zone, string[]? notZone, string[]? label, string[]? notLabel, string[]? notSource, string[]? notKind)
+        string[]? notCamera, string[]? zone, string[]? notZone, string[]? label, string[]? notLabel, string[]? notSource, string[]? notKind,
+        string[]? severity)
     {
         (FeedFilter feedFilter, List<FieldError> errors) = FeedApi.QueryFilter(context.Request, FeedApi.ListParameters);
         ResolvedFilter filter = feedFilter.Resolve(FeedApi.ZonesOf(cameraStore, zones));
@@ -189,6 +213,21 @@ public static class EventsApi
             errors.Add(new FieldError("camera", $"At most {EventFilter.MaxCameras.ToString(CultureInfo.InvariantCulture)} cameras."));
         }
 
+        // Any of these severities (System, Health's history filters by it); repeatable.
+        List<EventSeverity> severities = [];
+        foreach (string name in severity ?? [])
+        {
+            if (name switch { "error" => EventSeverity.Error, "warning" => EventSeverity.Warning, "info" => EventSeverity.Info, _ => (EventSeverity?)null } is { } known)
+            {
+                severities.Add(known);
+            }
+            else
+            {
+                errors.Add(new FieldError("severity", "Must be error, warning or info."));
+                break;
+            }
+        }
+
         if (errors.Count > 0)
         {
             return Problems.Invalid([.. errors]);
@@ -208,7 +247,7 @@ public static class EventsApi
         for (int page = 0; page < MaxPages && kept.Count < count; page++)
         {
             more = false;
-            IReadOnlyList<BoxEvent> rows = store.List(new EventQuery(start, end, source, kind, null, cursor, count) { AnyCameraOf = cameras, Filter = filter });
+            IReadOnlyList<BoxEvent> rows = store.List(new EventQuery(start, end, source, kind, null, cursor, count) { AnyCameraOf = cameras, Filter = filter, AnySeverityOf = severities });
             foreach (BoxEvent row in rows)
             {
                 if (MaySee(viewer, row))

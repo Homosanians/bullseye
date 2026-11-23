@@ -142,6 +142,42 @@ public sealed class DetectorFactoryTests : IDisposable
     }
 
     [Fact]
+    public void A_replays_own_model_leaves_the_live_models_refused_devices_and_load_metrics_alone()
+    {
+        using var meter = new Meter("test.detector." + Guid.NewGuid().ToString("N"));
+        var metrics = new DetectorMetrics(meter);
+        using var listener = new MeterListener();
+        int loaded = -1;
+        int loadTimes = 0;
+        listener.InstrumentPublished = (instrument, l) =>
+        {
+            if (instrument.Meter == meter && instrument.Name is "bullseye.ai.model.loaded" or "bullseye.ai.model.load_duration")
+            {
+                l.EnableMeasurementEvents(instrument);
+            }
+        };
+        listener.SetMeasurementEventCallback<int>((_, value, _, _) => loaded = value);
+        listener.SetMeasurementEventCallback<double>((_, _, _, _) => loadTimes++);
+        listener.Start();
+        var refusing = new StubFamily("stub", refused: ["openvino-gpu: no device"]);
+        DetectorFactory factory = Factory([new ColorBlobFamily(), refusing], metrics, Json(Stub("stub-model", "stub")));
+        using var worker = new Bullseye.Ai.Host.InferenceWorker(factory, metrics, TimeProvider.System, NullLogger.Instance);
+        IDetector live = factory.Load("colorblob", CancellationToken.None);
+        int liveLoads = loadTimes;
+
+        using IDetector own = worker.LoadOwn("stub-model", CancellationToken.None);
+
+        Assert.Equal("stub-model", own.Model);
+        Assert.Empty(factory.RefusedDevices);
+        Assert.Equal(liveLoads, loadTimes);
+
+        // With live's model unloaded the gauge reads 0, though the replay's own model is still open.
+        live.Dispose();
+        listener.RecordObservableInstruments();
+        Assert.Equal(0, loaded);
+    }
+
+    [Fact]
     public void Two_families_that_claim_one_name_are_refused()
     {
         Assert.Throws<ArgumentException>(() => Factory([new StubFamily("same"), new StubFamily("same")]));
@@ -167,7 +203,7 @@ public sealed class DetectorFactoryTests : IDisposable
     private static string Json(ModelEntry entry) => System.Text.Json.JsonSerializer.Serialize(entry, CamelCase);
 
     /// <summary>A second family for the tests: its detector runs its own decoder on a made-up output with one person in it.</summary>
-    private sealed class StubFamily(string family) : IDetectorFamily
+    private sealed class StubFamily(string family, IReadOnlyList<string>? refused = null) : IDetectorFamily
     {
         public List<string> Built { get; } = [];
 
@@ -180,7 +216,7 @@ public sealed class DetectorFactoryTests : IDisposable
         public IDetector Create(ModelEntry entry, string modelsDirectory, CancellationToken cancellation)
         {
             Built.Add(entry.Name);
-            return new StubDetector(entry, Decoder);
+            return new StubDetector(entry, Decoder, refused ?? []);
         }
     }
 
@@ -197,8 +233,10 @@ public sealed class DetectorFactoryTests : IDisposable
         }
     }
 
-    private sealed class StubDetector(ModelEntry entry, IOutputDecoder decoder) : IDetector
+    private sealed class StubDetector(ModelEntry entry, IOutputDecoder decoder, IReadOnlyList<string> refused) : IDetector, IDeviceReport
     {
+        public IReadOnlyList<string> RefusedDevices => refused;
+
         private static readonly float[] Output = [10f];
 
         public string Model => entry.Name;

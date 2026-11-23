@@ -76,6 +76,38 @@ type. This keeps parked cars and a coat on a chair out of your events.
 A reported track sends its changes at once when it enters or leaves a zone, otherwise at most every
 2 seconds, and its whole path when it ends.
 
+### The two-hit shadow rule
+
+Three pictures in a row is strict: a person who is hard to see, at night say, can score high enough
+once or twice and then miss a picture, and the new track is dropped before it is confirmed. To
+measure what a looser rule would do, the tracker also runs a **shadow rule** beside its own. It
+never changes what the tracker does; it only counts.
+
+The shadow rule would confirm a new track at its **second** picture, when that second box scores at
+least the least score plus 0.1 (the score a new track starts from). Each camera keeps two counts:
+
+- **Sooner** (early): tracks the shadow rule would have confirmed that the tracker confirmed later
+  anyway. These show how much sooner objects could be seen; the average time saved is kept too.
+- **Added** (rescued): tracks the shadow rule would have confirmed that the tracker dropped before
+  confirming. Each is an object that would have been reported in addition, real or false. If these
+  are mostly people you missed, a looser rule would help; if they are mostly shadows and leaves, it
+  would only add false events.
+
+The counts are totals since the camera's analysis last started (they start again from zero when
+Bullseye restarts the AI service or the camera's analysis), and also a rate in tracks a minute.
+
+Where to see them:
+
+- **System**, **AI load**: open the **Detection** row. The **Cameras** table has the columns
+  **Sooner** and **Added** under "Confirmed at 2 hits, counted only": tracks a minute, and under it
+  the total since start.
+- The API: `GET system/ai-load` gives each camera's `shadowEarlyPerMinute`, `shadowEarlyMs`,
+  `shadowRescuedPerMinute`, `shadowEarlyTotal` and `shadowRescuedTotal`. `GET system/metrics` gives
+  each camera's `shadowEarlyTotal`, `shadowRescuedTotal`, `shadowEarlyPerMinute` and
+  `shadowRescuedPerMinute`, and the series `cam.<id>.shadow_early` and `cam.<id>.shadow_rescued`
+  (tracks a minute) over the range. The detector's series `shadow_early`, `shadow_early_ms` and
+  `shadow_rescued` of the AI load add up all cameras.
+
 ## Stationary objects
 
 A confirmed track that ends without ever moving is remembered as a stationary object: its box is

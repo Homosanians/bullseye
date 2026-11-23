@@ -293,6 +293,10 @@ function figuresOf(camera: MockCamera): CameraFigures {
     skippedPercent: analysed ? camera.skipped : null,
     detecting: camera.detecting,
     streams: [stream('main', 0.85), stream('sub', 0.15)],
+    shadowEarlyTotal: analysed ? 41 : null,
+    shadowRescuedTotal: analysed ? 12 : null,
+    shadowEarlyPerMinute: analysed ? 0.5 : null,
+    shadowRescuedPerMinute: analysed ? 0.2 : null,
   };
 }
 

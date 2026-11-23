@@ -341,7 +341,7 @@ public sealed class AiHostService : AiHostControl.AiHostControlBase
         try
         {
             // Never Load: that one is the cameras' and sets their refused devices and the loaded gauge.
-            detector = detectors is DetectorFactory factory ? factory.Open(request.Name, cancellation) : detectors.Load(request.Name, cancellation);
+            detector = detectors.Open(request.Name, cancellation);
         }
         catch (DetectorLoadException error)
         {

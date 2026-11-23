@@ -162,10 +162,14 @@ test('the events are the system ones and the front gate ones, newest first', asy
   const events = await client.listEvents({});
 
   expect(events.filter((event) => event.source === 'system').map((event) => event.kind)).toEqual([
+    'camera_stream_flapping',
     'camera_offline',
+    'recording_degraded',
     'bullseye_offline',
     'recorder_unreachable',
+    'cameras_down_together',
     'storage_problem',
+    'camera_stream_down',
     'bullseye_offline',
     'camera_offline',
     'camera_offline',
@@ -697,4 +701,32 @@ test('signing out ends an accepted invite, so the next sign-in is the box user a
   await client.signIn({ username: 'admin', password: MOCK_ADMIN_PASSWORD });
 
   expect((await client.getSession()).me?.name).toBe('Admin');
+});
+
+test('System, Health lists the open server events, dismisses a warning and refuses an error', async () => {
+  const { client } = box();
+  const problems = await client.getHealthProblems();
+  const warning = problems.find((problem) => problem.event.kind === 'recording_degraded');
+  const error = problems.find((problem) => problem.event.severity === 'error');
+  expect(warning).toMatchObject({ dismissed: false, count: 3, lostSeconds: 720 });
+  expect(problems.every((problem) => problem.event.end === null)).toBe(true);
+  if (!warning || !error) throw new Error('expected a warning and an error');
+
+  await client.dismissProblem(warning.event.id);
+  const after = await client.getHealthProblems();
+  expect(after.find((problem) => problem.event.id === warning.event.id)?.dismissed).toBe(true);
+  expect((await problemOf(client.dismissProblem(error.event.id))).status).toBe(409);
+  expect((await problemOf(client.dismissProblem('no-such-event'))).status).toBe(404);
+});
+
+test('the event list keeps the severities asked for', async () => {
+  const { client } = box();
+  const page = await client.listEventsPage({ source: 'system', severity: ['error'] });
+  expect(page.items.length).toBeGreaterThan(0);
+  expect(page.items.every((event) => event.severity === 'error')).toBe(true);
+});
+
+test('a user who is not an admin may not read the problems', async () => {
+  const { client } = box({ as: 'live' });
+  expect((await problemOf(client.getHealthProblems())).status).toBe(403);
 });

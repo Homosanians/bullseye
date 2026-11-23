@@ -1818,6 +1818,111 @@
         }
       }
     },
+    "/api/v1/health/problems": {
+      "get": {
+        "tags": [
+          "Health"
+        ],
+        "description": "System, Health\u0027s active list: the open server events, newest first. Left out: a health problem that has cleared and waits out health.merge_within (shown as ended), a recorder outage already told (quiet), and an event about a deleted camera. A dismissed warning is listed with dismissed: true.",
+        "operationId": "ListHealthProblems",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthProblemListModel"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/health/problems/{eventId}/dismiss": {
+      "post": {
+        "tags": [
+          "Health"
+        ],
+        "description": "Dismisses an open warning: it leaves the health indicator and stays in the event history. It holds while the same event stays open (a relapse within health.merge_within too); a problem that opens anew after it ended shows again. 409 for an error, which cannot be dismissed; 404 when the event is not open.",
+        "operationId": "DismissHealthProblem",
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/health/ready": {
       "get": {
         "tags": [
@@ -16438,6 +16543,16 @@
                 "type": "string"
               }
             }
+          },
+          {
+            "name": "severity",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
           }
         ],
         "responses": {
@@ -18355,6 +18470,12 @@
                     }
                   },
                   "playerStream": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
+                  "model": {
                     "type": [
                       "null",
                       "string"
@@ -22664,7 +22785,9 @@
           "lookbackFramesPerWake",
           "shadowEarlyPerMinute",
           "shadowEarlyMs",
-          "shadowRescuedPerMinute"
+          "shadowRescuedPerMinute",
+          "shadowEarlyTotal",
+          "shadowRescuedTotal"
         ],
         "type": "object",
         "properties": {
@@ -22763,6 +22886,24 @@
               "string"
             ],
             "format": "double"
+          },
+          "shadowEarlyTotal": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "shadowRescuedTotal": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
           }
         }
       },
@@ -23674,6 +23815,24 @@
               "null",
               "string"
             ]
+          },
+          "count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "lostSeconds": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
           }
         }
       },
@@ -23888,7 +24047,11 @@
           "decodePath",
           "skippedPercent",
           "detecting",
-          "streams"
+          "streams",
+          "shadowEarlyTotal",
+          "shadowRescuedTotal",
+          "shadowEarlyPerMinute",
+          "shadowRescuedPerMinute"
         ],
         "type": "object",
         "properties": {
@@ -23999,6 +24162,42 @@
             "items": {
               "$ref": "#/components/schemas/StreamFiguresModel"
             }
+          },
+          "shadowEarlyTotal": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "shadowRescuedTotal": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "shadowEarlyPerMinute": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "shadowRescuedPerMinute": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
           }
         }
       },
@@ -26503,6 +26702,53 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "HealthProblemListModel": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HealthProblemModel"
+            }
+          }
+        }
+      },
+      "HealthProblemModel": {
+        "required": [
+          "event",
+          "dismissed",
+          "count",
+          "lostSeconds"
+        ],
+        "type": "object",
+        "properties": {
+          "event": {
+            "$ref": "#/components/schemas/BoxEventModel"
+          },
+          "dismissed": {
+            "type": "boolean"
+          },
+          "count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "lostSeconds": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
           }
         }
       },
@@ -29587,7 +29833,9 @@
           "stream",
           "offsetMs",
           "notes",
-          "settings"
+          "settings",
+          "model",
+          "liveModel"
         ],
         "type": "object",
         "properties": {
@@ -29614,6 +29862,12 @@
           },
           "settings": {
             "$ref": "#/components/schemas/ReplayValuesModel"
+          },
+          "model": {
+            "type": "string"
+          },
+          "liveModel": {
+            "type": "string"
           }
         }
       },

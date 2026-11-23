@@ -148,6 +148,7 @@ import { StreamFallbackSpecimen } from './StreamFallbackSpecimen';
 import { TrickPlaySpecimen } from './TrickPlaySpecimen';
 import { Tier2Specimen } from './Tier2Specimen';
 import { AiLoadSpecimen } from './AiLoadSpecimen';
+import { HealthProblemsSpecimen } from './HealthProblemsSpecimen';
 import { TurnedEventSpecimen } from './TurnedEventSpecimen';
 import { AutotrackSpecimen } from './AutotrackSpecimen';
 import { ZonesSpecimen } from './ZonesSpecimen';
@@ -826,6 +827,7 @@ export function DesignSystemPage() {
         <ModulesPattern />
         <AnalysisBudgetPattern />
         <AiLoadPattern />
+        <HealthProblemsPattern />
         <AutotrackPattern />
         <ZonesPattern />
         <PrivacyMaskPattern />
@@ -3419,7 +3421,7 @@ function AnalysisReplayPanelPattern() {
     <Block
       id="analysis-replay-panel"
       title="Analysis replay panel"
-      rule="An administrator's replay of a span (ReplayPanel, a SidePanel: docked, a sheet when stacked, in the camera settings' place). Opened from the clip bar's Analysis replay (disabled past the longest replay, the cap on its tooltip) or an event's in the events dialog. The summary first, in sentences; then the strip, the layer chips, the stream used with Main stream at full size, the settings used, Try other values (the camera Detection group's own rows, never saved), the notes and the known differences. Replay again waits while a replay runs: no progress words. Closing the panel cancels the replay."
+      rule="An administrator's replay of a span (ReplayPanel, a SidePanel: docked, a sheet when stacked, in the camera settings' place). Opened from the clip bar's Analysis replay (disabled past the longest replay, the cap on its tooltip) or an event's in the events dialog. The summary first, in sentences; then the strip, the layer chips, the stream used with Main stream at full size, the settings used, Try other values (the camera Detection group's own rows and a Select of the installed detectors, the live model first and chosen by default; never saved, the live model never changed, and a muted line says so when another model is chosen), the notes and the known differences. The settings used and the summary's first sentence name the model the replay ran on. Replay again waits while a replay runs: no progress words. Closing the panel cancels the replay."
     >
       <ReplayPanelSpecimen />
     </Block>
@@ -3530,6 +3532,18 @@ function AiLoadPattern() {
       rule="System, AI load (patterns/system.md, AI load): a row for the detector and each module, measured by the AI service around every job. Its state is a dot and a word (Active now success, Loaded info, Idle neutral, Failed and Stuck danger, far over its usual a warning dot with quiet words after the state); CPU and accelerator in seconds a minute, memory, work, skipped, and the day as a Sparkline. A row opens onto its other facts, the module's own figures and its charts over the day. Don't: a TimeChart in a cell, or a coloured state word."
     >
       <AiLoadSpecimen />
+    </Block>
+  );
+}
+
+function HealthProblemsPattern() {
+  return (
+    <Block
+      id="health-problems"
+      title="System, Health"
+      rule="System, Health (recording health, 2026-11-23; patterns/system.md, Health): the open problems on top, a row each: a StatusDot of its severity, the camera (or Server) in bold and the problem's kind, the server's sentence, then a muted line of how long it has lasted, its drops and its lost footage, joined by commas. A warning has Dismiss, busy while it is sent; the row leaves once it is done. Below, History: camera, problem, severity and time, a Table from a tablet up and the same rows on a phone. Don't: Dismiss on an error, a red row for a dismissed warning, or a middle dot."
+    >
+      <HealthProblemsSpecimen />
     </Block>
   );
 }

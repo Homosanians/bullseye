@@ -19,6 +19,9 @@ public sealed record EventQuery(DateTimeOffset? From, DateTimeOffset? To, string
 
     /// <summary>The feed's one filter: include and leave out, zones by id, labels through the objects. Not applied when null.</summary>
     public Domain.Alerts.ResolvedFilter? Filter { get; init; }
+
+    /// <summary>Events of any one of these severities (System, Health's history). Not applied when null or empty.</summary>
+    public IReadOnlyList<Domain.Events.EventSeverity>? AnySeverityOf { get; init; }
 }
 
 /// <summary>
@@ -296,6 +299,19 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
             }
 
             where.Add("camera_id IN (" + string.Join(", ", names) + ")");
+        }
+
+        if (query.AnySeverityOf is { Count: > 0 } severities)
+        {
+            List<string> names = [];
+            foreach (Domain.Events.EventSeverity severity in severities.Distinct())
+            {
+                string name = "$severity" + names.Count.ToString(CultureInfo.InvariantCulture);
+                names.Add(name);
+                command.Parameters.AddWithValue(name, SeverityName(severity));
+            }
+
+            where.Add("severity IN (" + string.Join(", ", names) + ")");
         }
 
         if (query.BeforeId is not null)

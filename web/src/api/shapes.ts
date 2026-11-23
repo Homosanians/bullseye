@@ -53,6 +53,7 @@ import {
   type Adoption,
   type AuditEntryModel,
   type BoxEventModel,
+  type HealthProblem,
   type EventListResponse,
   type BoxTime,
   type CameraClock,
@@ -1368,7 +1369,19 @@ export function isBoxEvent(value: unknown): value is BoxEventModel {
     isNullableIso(value.end) &&
     isString(value.message) &&
     (value.ended === undefined || isString(value.ended)) &&
-    (value.reason === undefined || isString(value.reason))
+    (value.reason === undefined || isString(value.reason)) &&
+    (value.count === undefined || isNumber(value.count)) &&
+    (value.lostSeconds === undefined || isNumber(value.lostSeconds))
+  );
+}
+
+export function isHealthProblem(value: unknown): value is HealthProblem {
+  return (
+    isRecord(value) &&
+    isBoxEvent(value.event) &&
+    isBoolean(value.dismissed) &&
+    isNumber(value.count) &&
+    isNumber(value.lostSeconds)
   );
 }
 
@@ -2130,7 +2143,11 @@ const isCameraFigures = (value: unknown) =>
   isNullable(isNumber)(value.skippedPercent) &&
   isBoolean(value.detecting) &&
   Array.isArray(value.streams) &&
-  value.streams.every(isStreamFigures);
+  value.streams.every(isStreamFigures) &&
+  isNullable(isNumber)(value.shadowEarlyTotal) &&
+  isNullable(isNumber)(value.shadowRescuedTotal) &&
+  isNullable(isNumber)(value.shadowEarlyPerMinute) &&
+  isNullable(isNumber)(value.shadowRescuedPerMinute);
 
 const isSystemHardware = (value: unknown) =>
   isRecord(value) &&
@@ -2185,7 +2202,9 @@ const isAiLoadCamera = (value: unknown) =>
   isNullable(isNumber)(value.lookbackFramesPerWake) &&
   isNullable(isNumber)(value.shadowEarlyPerMinute) &&
   isNullable(isNumber)(value.shadowEarlyMs) &&
-  isNullable(isNumber)(value.shadowRescuedPerMinute);
+  isNullable(isNumber)(value.shadowRescuedPerMinute) &&
+  isNullable(isNumber)(value.shadowEarlyTotal) &&
+  isNullable(isNumber)(value.shadowRescuedTotal);
 
 const isAiLoadFigure = (value: unknown) =>
   isRecord(value) &&
@@ -3003,7 +3022,9 @@ export const isReplayStarted = (value: unknown): value is ReplayStarted =>
   isNullable(isNumber)(value.offsetMs) &&
   Array.isArray(value.notes) &&
   value.notes.every(isString) &&
-  isReplayValues(value.settings);
+  isReplayValues(value.settings) &&
+  isString(value.model) &&
+  isString(value.liveModel);
 
 const isAbsentOr =
   <Value>(isValue: Guard<Value>) =>

@@ -266,6 +266,8 @@ export const PROBLEM_LAST_ADMIN = 'urn:bullseye:problem:last-admin';
 export const PROBLEM_BUILTIN_RULE = 'urn:bullseye:problem:builtin-rule';
 /** 409: a user cannot delete their own account. */
 export const PROBLEM_CANNOT_DELETE_YOURSELF = 'urn:bullseye:problem:cannot-delete-yourself';
+/** 409: System, Health was asked to dismiss an error; only a warning can be dismissed. */
+export const PROBLEM_CANNOT_DISMISS_ERROR = 'urn:bullseye:problem:cannot-dismiss-error';
 /** 403 on every route but `GET session`, `PUT session/password` and `DELETE session` while the user must change their password. */
 export const PROBLEM_PASSWORD_CHANGE_REQUIRED = 'urn:bullseye:problem:password-change-required';
 /** 404: the invite is unknown, used or expired. */
@@ -1885,6 +1887,21 @@ export interface BoxEventModel {
   ended?: string;
   /** Why Bullseye was down, for a `system`/`bullseye_offline` event: `stopped`, `updated`, `lost_power` or `stopped_unexpectedly`; absent otherwise. */
   reason?: string;
+  /** A camera health problem's episodes: 1, or more when it came back within `health.merge_within`; absent for any other event. */
+  count?: number;
+  /** Seconds of recorded video a camera health problem lost while it was open; absent for any other event. */
+  lostSeconds?: number;
+}
+/**
+ * One open problem on System, Health (`GET health/problems`): the server event, whether it was
+ * dismissed (a warning only; an error never is), its episodes and its lost seconds (1 and 0 for
+ * an event that is not a camera health problem).
+ */
+export interface HealthProblem {
+  event: BoxEventModel;
+  dismissed: boolean;
+  count: number;
+  lostSeconds: number;
 }
 /**
  * The events socket's word of a camera's recording (`{"type":"recording","recording":…}`, beside
@@ -1910,6 +1927,8 @@ export interface EventQuery {
   cameras?: readonly string[];
   before?: string;
   limit?: number;
+  /** Events of any of these severities (System, Health's history). */
+  severity?: readonly EventSeverity[];
 }
 /**
  * An alarm is something happening in the scene or to the camera's integrity (motion, tamper, a
@@ -2639,6 +2658,10 @@ export interface ApiRoutes {
   'GET health': Route<undefined, Health>;
   /** The container's health check, with no session: the app's light probe while the box is away (`api/connection.ts`). */
   'GET health/ready': Route<undefined, { ready: boolean; mediaCore: string }>;
+  /** System, Health's active list (admin): the open server events, newest first; a cleared problem, a quiet outage and a deleted camera's are left out. */
+  'GET health/problems': Route<undefined, ListResponse<HealthProblem>>;
+  /** Dismisses an open warning (admin): 204; 409 `PROBLEM_CANNOT_DISMISS_ERROR` for an error; 404 when it is no longer open. */
+  'POST health/problems/{eventId}/dismiss': Route<undefined, undefined>;
   /** What the PTZ panel may offer for the camera (`PtzCapabilities`). A camera with no PTZ answers `hasPtz: false`. 404. */
   'GET devices/{id}/ptz/capabilities': Route<undefined, PtzCapabilities>;
   /**
@@ -3522,6 +3545,12 @@ export interface CameraFigures {
   skippedPercent: number | null;
   detecting: boolean;
   streams: StreamFigures[];
+  /** The tracker's shadow confirm rule (confirm at the second hit, counted, never applied): running totals since the camera's analysis started. */
+  shadowEarlyTotal: number | null;
+  shadowRescuedTotal: number | null;
+  /** The same as tracks a minute over the last sample. */
+  shadowEarlyPerMinute: number | null;
+  shadowRescuedPerMinute: number | null;
 }
 
 export interface CodecFigures {
@@ -3585,6 +3614,9 @@ export interface AiLoadCamera {
   shadowEarlyPerMinute: number | null;
   shadowEarlyMs: number | null;
   shadowRescuedPerMinute: number | null;
+  /** The two counts as running totals since the camera's analysis started; lower after a restart. */
+  shadowEarlyTotal: number | null;
+  shadowRescuedTotal: number | null;
 }
 
 /** One of a module's own figures, declared in its manifest. `label` is a key of the module's text catalog (namespace: the module id). */
@@ -3860,6 +3892,9 @@ export const PHASE_1B_ROUTES = [
   'GET events',
   'GET events/kinds',
   'GET events/counted',
+  // System, Health (recording health PR 3): the open problems and dismissing a warning, over the event log.
+  'GET health/problems',
+  'POST health/problems/{eventId}/dismiss',
   'GET logs/audit',
   'GET notifications/rules',
   'PUT notifications/rules',
@@ -5295,6 +5330,8 @@ export interface ReplayRequest {
   values?: Partial<ReplayValues>;
   /** The player's stream the span was picked on; left out, the stream read. The box moves the span by the sub-to-main offset. */
   playerStream?: 'main' | 'sub';
+  /** An installed detector to replay on, by name; left out, the live model. Live's model is never changed. */
+  model?: string;
 }
 
 /** The notes the box adds to a replay, as codes. */
@@ -5304,6 +5341,7 @@ export const REPLAY_NOTES = [
   'main_full_not_live',
   'offset_unmeasured',
   'values_tried',
+  'model_tried',
 ] as const;
 
 /**
@@ -5317,6 +5355,9 @@ export interface ReplayStarted {
   offsetMs: number | null;
   notes: string[];
   settings: ReplayValues;
+  /** The detector model the replay runs on, and the one live detection runs (unchanged by the replay). */
+  model: string;
+  liveModel: string;
 }
 
 /** The stage a trace record comes from (`TraceCodes.Stage`). */
@@ -5467,6 +5508,8 @@ export const REPLAY_END_REASONS = [
   'connection',
   // The pipeline threw: the replay stopped with an error (Task 7).
   'pipeline',
+  // The detector model chosen for the replay could not be loaded.
+  'model',
 ] as const;
 
 /** The last message. `reason` is empty when done with the whole span; `fragmentsSkipped` counts footage the reader could not use. */

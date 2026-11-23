@@ -221,6 +221,8 @@ export function noteWords(
       return t('analysisReplay.note.offsetUnmeasured');
     case 'values_tried':
       return t('analysisReplay.note.valuesTried');
+    case 'model_tried':
+      return t('analysisReplay.note.modelTried');
     default:
       return t('analysisReplay.other');
   }
@@ -271,6 +273,8 @@ export function errorWords(
       return t('analysisReplay.end.connection');
     case 'pipeline':
       return t('analysisReplay.end.pipeline');
+    case 'model':
+      return t('analysisReplay.end.model');
     case 'unknown':
       return t('analysisReplay.refusal.unknown');
     default:

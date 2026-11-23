@@ -464,6 +464,9 @@ message ReplayRequest {
   string stream = 8;                  // sub | main_scaled | main_full
   string grant = 9;                   // a range grant the control host issued; the AI host never makes or widens one
   repeated ReplayWake wakes = 10;     // in time order
+  // The detector model this replay runs on, an installed detector the control host checked; empty: live's model in force. One other
+  // than live's is loaded apart for the replay and released after it: live's model, its tracks and detection.model stay as they are.
+  string replay_model = 11;
 }
 message ReplayWake { int64 at_unix_ms = 1; int64 until_unix_ms = 2; }
 // The records of one second of footage.
@@ -476,7 +479,7 @@ message ReplayBatch {
 message ReplayStart { string stream = 1; int32 width = 2; int32 height = 3; string model = 4; string model_version = 5; }
 message ReplayEnd {
   string state = 1;                   // done | cancelled | failed
-  string reason = 2;                  // gone | start_gone | not_written | not_allowed | busy (another replay runs here) | read_busy (the media core's reads are all taken) | decoder | pipeline | unavailable; empty when done
+  string reason = 2;                  // gone | start_gone | not_written | not_allowed | busy (another replay runs here) | read_busy (the media core's reads are all taken) | decoder | pipeline | unavailable | model (the replay_model chosen could not be loaded); empty when done
   int32 fragments_skipped = 3;
 }
 // One verdict, its reason a code (worded at display).
