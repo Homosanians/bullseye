@@ -139,6 +139,7 @@ import { PictureSwapSpecimen } from './PictureSwapSpecimen';
 import { PlayerControlsSpecimen } from './PlayerControlsSpecimen';
 import { InfoTipAreaSpecimen, ReplayPanelSpecimen, ReplaySpecimen } from './ReplaySpecimen';
 import { CaseClipsSpecimen } from './CaseClipsSpecimen';
+import { CasePlayerSpecimen } from './CasePlayerSpecimen';
 import { UserFeaturesSpecimen } from './UserFeaturesSpecimen';
 import { InfoBesideSpecimen } from './InfoBesideSpecimen';
 import { LiveGridFillSpecimen } from './LiveGridFillSpecimen';
@@ -504,6 +505,7 @@ const NAV: readonly { group: string; items: readonly [string, string][] }[] = [
       ['camera-picker', 'Camera picker'],
       ['live-grid-tiles', 'Live grid tiles'],
       ['case-clips', "A case's clips"],
+      ['case-player', "A case's player"],
       ['info-beside', 'An (i) beside what it explains'],
       ['picture-swap', 'Picture swap'],
       ['trick-play', 'Drag preview'],
@@ -866,6 +868,7 @@ export function DesignSystemPage() {
         <CameraPickerPattern />
         <LiveGridFillPattern />
         <CaseClipsPattern />
+        <CasePlayerPattern />
         <UserFeaturesPattern />
         <InfoBesidePattern />
         <PictureSwapPattern />
@@ -3730,6 +3733,18 @@ function CaseClipsPattern() {
       rule="A case's clips are a line, oldest first, or a grid of cards, switched as Events' results are (list | grid, a SegmentedControl of two icons at the clips' top right; the choice kept in the browser; a phone always the line). Every clip shows Bullseye's picture of it (StillImage, 16:9, its time chip): beside its row on the line, --size-case-picture wide, or across the top of its card, the cards at least --size-case-card wide. A click on the picture plays the clip; the row's Play, download and remove stay, and the note under it."
     >
       <CaseClipsSpecimen />
+    </Block>
+  );
+}
+
+function CasePlayerPattern() {
+  return (
+    <Block
+      id="case-player"
+      title="A case's player"
+      rule="A case's clip plays in the clip player (ClipPlayer). A clip added from an event keeps that event, and its player has Open event in the header's actions, after Add to case: the header's own icon button (ListVideo, the Events area's icon), named Open event, its tooltip Open the event this clip was added from. It opens the event on the Events page, with its details and the module's actions (Find similar). On a phone the case's player has no Add to case, so the sheet's title, the camera's name, keeps its room. A clip of a time range has no event and no Open event, not a disabled one; an event is never guessed from overlapping times."
+    >
+      <CasePlayerSpecimen />
     </Block>
   );
 }

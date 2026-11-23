@@ -19,8 +19,8 @@ namespace Bullseye.Control.Host.Api;
 /// </summary>
 public sealed record CaseSummaryModel(string Id, string Title, string Status, int ClipCount, IReadOnlyList<string> CameraIds, string OwnerName, DateTimeOffset UpdatedAt, bool CanDelete = false);
 
-/// <summary>One clip of a case.</summary>
-public sealed record CaseClipModel(string Id, string CameraId, string CameraName, string Stream, DateTimeOffset Start, DateTimeOffset End, string Note, string AddedBy, DateTimeOffset AddedAt);
+/// <summary>One clip of a case. <paramref name="EventId"/>: the event it was added from, which the case player opens; null for a time range and for clips added before it was kept.</summary>
+public sealed record CaseClipModel(string Id, string CameraId, string CameraName, string Stream, DateTimeOffset Start, DateTimeOffset End, string Note, string AddedBy, DateTimeOffset AddedAt, string? EventId = null);
 
 /// <summary>A share link of a case as its owner sees it. <paramref name="Id"/> is the link's id in hex, never its token; <paramref name="State"/> is active, expired or revoked.</summary>
 public sealed record ShareLinkModel(string Id, DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt, int MaxViewers, int Viewers, string State);
@@ -44,8 +44,8 @@ public sealed record NewCaseRequest(string? Title);
 /// <summary>The body of <c>PATCH cases/{caseId}</c>; what is absent stays.</summary>
 public sealed record UpdateCaseRequest(string? Title, string? Summary, string? Status);
 
-/// <summary>The body of <c>POST cases/{caseId}/clips</c>.</summary>
-public sealed record NewClipRequest(string? CameraId, string? Stream, DateTimeOffset? Start, DateTimeOffset? End, string? Note);
+/// <summary>The body of <c>POST cases/{caseId}/clips</c>. <paramref name="EventId"/>: the event the clip is added from, if any.</summary>
+public sealed record NewClipRequest(string? CameraId, string? Stream, DateTimeOffset? Start, DateTimeOffset? End, string? Note, string? EventId = null);
 
 /// <summary>The body of <c>PATCH cases/{caseId}/clips/{clipId}</c>; what is absent stays.</summary>
 public sealed record UpdateClipRequest(string? Note, DateTimeOffset? Start, DateTimeOffset? End);
@@ -69,6 +69,9 @@ public sealed record UpdateClipRequest(string? Note, DateTimeOffset? Start, Date
 public static class CasesApi
 {
     public const int MaxBodyBytes = 64 * 1024;
+
+    /// <summary>The longest event id a clip keeps: longer than any the server makes.</summary>
+    private const int MaxEventId = 64;
 
     public static void Map(RouteGroupBuilder api)
     {
@@ -305,7 +308,7 @@ public static class CasesApi
         return Results.NoContent();
     }
 
-    private static async Task<IResult> AddClipAsync(string caseId, HttpContext context, CaseStore store, CameraStore cameras, MediaLink link, TimeProvider time, ILoggerFactory loggers)
+    private static async Task<IResult> AddClipAsync(string caseId, HttpContext context, CaseStore store, CameraStore cameras, EventStore events, MediaLink link, TimeProvider time, ILoggerFactory loggers)
     {
         if (Mine(context, store, caseId) is not { } owning)
         {
@@ -345,6 +348,11 @@ public static class CasesApi
             errors.Add(new FieldError("cameraId", "Choose the camera."));
         }
 
+        if (request.EventId is { Length: 0 or > MaxEventId })
+        {
+            errors.Add(new FieldError("eventId", "The event id is 1 to 64 characters, or left out for a time range."));
+        }
+
         if (errors.Count > 0)
         {
             return Problems.Invalid([.. errors]);
@@ -360,6 +368,13 @@ public static class CasesApi
         if (cameras.Find(cameraId) is null)
         {
             return Problems.Missing("The camera");
+        }
+
+        // An event of another camera is not where this clip came from. One not found is kept all the same: an event still going on
+        // may not be stored yet, and one pruned later is said to be gone where it is opened.
+        if (request.EventId is { } eventId && events.Find(eventId) is { } source && source.CameraId != cameraId)
+        {
+            return Problems.Invalid(new FieldError("eventId", "The event is of another camera than the clip."));
         }
 
         DateTimeOffset start = Millisecond(request.Start!.Value);
@@ -382,7 +397,7 @@ public static class CasesApi
         UserRecord user = context.SignedInUser()!;
         try
         {
-            ClipRecord added = store.AddClip(caseId, cameraId, request.Stream!, start, end, request.Note ?? string.Empty, user.Name);
+            ClipRecord added = store.AddClip(caseId, cameraId, request.Stream!, start, end, request.Note ?? string.Empty, user.Name, request.EventId);
             ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
             ControlLog.ClipAdded(logger, user.Id, caseId, added.Id, added.CameraId, added.Stream);
             return Results.Created($"/api/v1/cases/{caseId}/clips/{added.Id}", ClipView(added, CameraNames(cameras)));
@@ -750,7 +765,7 @@ public static class CasesApi
             : null;
 
     private static CaseClipModel ClipView(ClipRecord clip, IReadOnlyDictionary<string, string> names) =>
-        new(clip.Id, clip.CameraId, names.GetValueOrDefault(clip.CameraId, clip.CameraId), clip.Stream, clip.StartUtc, clip.EndUtc, clip.Note, clip.AddedBy, clip.AddedUtc);
+        new(clip.Id, clip.CameraId, names.GetValueOrDefault(clip.CameraId, clip.CameraId), clip.Stream, clip.StartUtc, clip.EndUtc, clip.Note, clip.AddedBy, clip.AddedUtc, clip.EventId);
 
     private static DateTimeOffset Millisecond(DateTimeOffset moment) => DateTimeOffset.FromUnixTimeMilliseconds(moment.ToUnixTimeMilliseconds());
 

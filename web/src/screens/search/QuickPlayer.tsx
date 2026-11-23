@@ -2,6 +2,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  ListVideo,
   LoaderCircle,
   Pause,
   Play,
@@ -55,6 +56,7 @@ import { useZoneClock } from '../useZoneClock';
 import { ZoomBadge, ZoomControl } from '../ZoomControl';
 import { downloadNote, MAX_CLIP_MS, useClipDownload } from './clipDownload';
 import { AddToCaseButton } from '../cases/AddToCaseDialog';
+import { eventHref } from '../events/eventsAddress';
 import {
   CLIP_SPEEDS,
   clipWindowOf,
@@ -147,6 +149,23 @@ export interface ClipPlayerProps {
   frame?: 'dialog' | 'pane';
   /** The facts and actions under the player (in a dialog, an alert's actions only). */
   details?: ReactNode;
+  /**
+   * The event the item is, or was added from: Add to case keeps it with the clip. Null or absent
+   * for a span of time with no event (a case's clip of a time range, a module's own result).
+   */
+  eventId?: string | null;
+  /**
+   * The header has Open event, to the event's details on the Events page (a case's clip, whose
+   * player has no details of its own). Only where `eventId` is set; the Events page's own player
+   * leaves it off, since its details are already there.
+   */
+  opensEvent?: boolean;
+  /**
+   * False: no Add to case on a phone (a case's own player). The sheet's title bar holds the camera's
+   * name and the actions on one row; with Open event there was no room left for the name, which is
+   * the only thing there that says what plays. A clip already in a case is seldom added to another.
+   */
+  addsToCaseOnPhone?: boolean;
 }
 
 /**
@@ -161,7 +180,15 @@ export interface ClipPlayerProps {
  */
 export function ClipPlayer(props: ClipPlayerProps & { playerKey: string }) {
   const phone = useMediaQuery(PHONE_QUERY);
-  const { playerKey, onClose, title, frame = 'dialog', details, ...rest } = props;
+  const {
+    playerKey,
+    onClose,
+    title,
+    frame = 'dialog',
+    details,
+    addsToCaseOnPhone = true,
+    ...rest
+  } = props;
   // The zoom outlives the player of one item: the next item of the same camera opens as it was.
   const keptZoom = useRef<KeptZoom | null>(null);
   // The last frame of the item before, held over the next item's picture until it has its own
@@ -187,6 +214,7 @@ export function ClipPlayer(props: ClipPlayerProps & { playerKey: string }) {
       header={header}
       keptZoomRef={keptZoom}
       keptFrameRef={keptFrame}
+      addsToCase={addsToCaseOnPhone || !phone}
       {...rest}
     />
   );
@@ -332,6 +360,9 @@ export function QuickPlayer({
       onClose={onClose}
       frame={frame}
       details={details}
+      // A feed row's id is not its event's: the event is what Open event and a link resolve.
+      // A module's own result (a scene) is no event, so its clip keeps none.
+      eventId={what !== undefined ? null : (hit.feedRow?.eventId ?? event.id)}
     />
   );
 }
@@ -350,7 +381,12 @@ function PlayerBody({
   header,
   keptZoomRef,
   keptFrameRef,
-}: Omit<ClipPlayerProps, 'onClose' | 'frame' | 'details'> & {
+  eventId = null,
+  opensEvent = false,
+  addsToCase,
+}: Omit<ClipPlayerProps, 'onClose' | 'frame' | 'details' | 'addsToCaseOnPhone'> & {
+  /** Add to case is in the header. */
+  addsToCase: boolean;
   /** The frame's header, where the items either side, the download and the timeline go. */
   header: HTMLElement | null;
   /** The zoom the frame keeps across its items. */
@@ -889,15 +925,28 @@ function PlayerBody({
               </button>
             </span>
             {/* The clip as the download takes it, into a case. */}
-            {playable && (
+            {playable && addsToCase && (
               <AddToCaseButton
                 cameraId={cameraId}
                 cameraName={title}
                 playheadMs={shownMs}
                 stream={shownRole}
                 range={{ startMs: clip.fromMs, endMs: clip.toMs }}
+                {...(eventId === null ? {} : { eventId })}
                 className={styles.playerButton}
               />
+            )}
+            {/* The event the clip came from: its details and Find similar. */}
+            {opensEvent && eventId !== null && (
+              <a
+                className={styles.playerButton}
+                data-trap-skip=""
+                href={eventHref(eventId)}
+                aria-label={tCore('player.openEvent')}
+                title={tCore('player.openEventTip')}
+              >
+                <Icon icon={ListVideo} />
+              </a>
             )}
             {playable && timelineHref !== null && (
               <a

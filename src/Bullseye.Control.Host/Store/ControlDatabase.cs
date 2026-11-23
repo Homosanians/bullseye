@@ -55,7 +55,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 31;
+    public const int SchemaVersion = 32;
 
     private const string SiteIdKey = "site_id";
     private const string SchemaVersionKey = "schema_version";
@@ -913,6 +913,12 @@ public sealed class ControlDatabase : IDisposable
             SELECT RAISE(ABORT, 'A zone or mask has 3 to 24 points.')
                 WHERE NOT json_valid(NEW.points) OR json_type(NEW.points) <> 'array' OR json_array_length(NEW.points) NOT BETWEEN 3 AND 24;
         END;
+        """,
+
+        // 32: A case clip keeps the event it was added from, so the case player can open that event (its details and Find similar). Null for a
+        // clip of a time range, and for every clip added before.
+        """
+        ALTER TABLE case_clips ADD COLUMN event_id TEXT;
         """,
     ];
 

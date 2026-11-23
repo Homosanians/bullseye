@@ -7,8 +7,8 @@ namespace Bullseye.Control.Host.Store;
 /// <summary>A case as it is stored. <paramref name="OwnerId"/> is null when the user who made it was deleted; only an admin reaches such a case.</summary>
 public sealed record CaseRecord(string Id, string Title, string Summary, string Status, string? OwnerId, string OwnerName, DateTimeOffset CreatedUtc, DateTimeOffset UpdatedUtc);
 
-/// <summary>One clip of a case: a span of one camera's one stream. The end is not part of the clip.</summary>
-public sealed record ClipRecord(string Id, string CaseId, string CameraId, string Stream, DateTimeOffset StartUtc, DateTimeOffset EndUtc, string Note, string AddedBy, DateTimeOffset AddedUtc);
+/// <summary>One clip of a case: a span of one camera's one stream. The end is not part of the clip. <paramref name="EventId"/> is the event it was added from; null for a time range and for clips added before it was kept.</summary>
+public sealed record ClipRecord(string Id, string CaseId, string CameraId, string Stream, DateTimeOffset StartUtc, DateTimeOffset EndUtc, string Note, string AddedBy, DateTimeOffset AddedUtc, string? EventId = null);
 
 /// <summary>The box or the case holds as many as it may (<see cref="CaseRules"/>).</summary>
 public sealed class CaseLimitException : Exception
@@ -37,7 +37,7 @@ public sealed class CaseLimitException : Exception
 public sealed class CaseStore(ControlDatabase database, TimeProvider time)
 {
     private const string CaseColumns = "id, title, summary, status, owner_id, owner_name, created_ms, updated_ms";
-    private const string ClipColumns = "id, case_id, camera_id, stream, start_ms, end_ms, note, added_by, added_ms";
+    private const string ClipColumns = "id, case_id, camera_id, stream, start_ms, end_ms, note, added_by, added_ms, event_id";
 
     /// <summary>
     /// The clips that lock their footage: those of open cases. A closed case's footage goes back to normal retention, and
@@ -240,7 +240,7 @@ public sealed class CaseStore(ControlDatabase database, TimeProvider time)
 
     /// <exception cref="KeyNotFoundException">There is no such case.</exception>
     /// <exception cref="CaseLimitException">The case or the box holds as many clips as it may.</exception>
-    public ClipRecord AddClip(string caseId, string cameraId, string stream, DateTimeOffset start, DateTimeOffset end, string note, string addedBy)
+    public ClipRecord AddClip(string caseId, string cameraId, string stream, DateTimeOffset start, DateTimeOffset end, string note, string addedBy, string? eventId = null)
     {
         ArgumentNullException.ThrowIfNull(caseId);
         ArgumentNullException.ThrowIfNull(cameraId);
@@ -265,8 +265,8 @@ public sealed class CaseStore(ControlDatabase database, TimeProvider time)
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
-                INSERT INTO case_clips (id, case_id, camera_id, stream, start_ms, end_ms, note, added_by, added_ms)
-                VALUES ($id, $case, $camera, $stream, $start, $end, $note, $by, $now);
+                INSERT INTO case_clips (id, case_id, camera_id, stream, start_ms, end_ms, note, added_by, added_ms, event_id)
+                VALUES ($id, $case, $camera, $stream, $start, $end, $note, $by, $now, $event);
                 """;
             command.Parameters.AddWithValue("$id", id);
             command.Parameters.AddWithValue("$case", caseId);
@@ -277,6 +277,7 @@ public sealed class CaseStore(ControlDatabase database, TimeProvider time)
             command.Parameters.AddWithValue("$note", note);
             command.Parameters.AddWithValue("$by", addedBy);
             command.Parameters.AddWithValue("$now", now);
+            command.Parameters.AddWithValue("$event", (object?)eventId ?? DBNull.Value);
             command.ExecuteNonQuery();
             Touch(connection, transaction, caseId, now);
             if (locks)
@@ -453,5 +454,6 @@ public sealed class CaseStore(ControlDatabase database, TimeProvider time)
         DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(5)),
         reader.GetString(6),
         reader.GetString(7),
-        DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(8)));
+        DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(8)),
+        reader.IsDBNull(9) ? null : reader.GetString(9));
 }

@@ -20441,6 +20441,12 @@
                       "null",
                       "string"
                     ]
+                  },
+                  "eventId": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
                   }
                 }
               }
@@ -24495,6 +24501,12 @@
           "addedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "eventId": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

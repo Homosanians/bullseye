@@ -43,6 +43,8 @@ export interface AddToCaseDialogProps {
   range?: ClipRange;
   /** The stream the view plays: `main` is HQ, `sub` LQ. */
   stream: StreamRole;
+  /** The event the clip is of (an event's player): the case keeps it, so its player can open it. */
+  eventId?: string;
   onClose: () => void;
   /** The clip is in the case. */
   onAdded: (added: { caseId: string; title: string }) => void;
@@ -60,6 +62,7 @@ export function AddToCaseDialog({
   playheadMs,
   range,
   stream,
+  eventId,
   onClose,
   onAdded,
 }: AddToCaseDialogProps) {
@@ -176,6 +179,7 @@ export function AddToCaseDialog({
         start: new Date(startMs).toISOString(),
         end: new Date(endMs).toISOString(),
         ...(note.trim() === '' ? {} : { note: note.trim() }),
+        ...(eventId === undefined ? {} : { eventId }),
       });
       onAdded({ caseId: target, title: targetTitle });
     } catch (error) {
@@ -298,6 +302,8 @@ export interface AddToCaseButtonProps {
   onSelect?: () => void;
   /** A span already chosen (an event's clip in the Events player): the dialog opens on it. */
   range?: ClipRange;
+  /** The event the clip is of, kept with it in the case. */
+  eventId?: string;
 }
 
 /** The toast after a clip was added, with a link to its case; in the page's corner. */
@@ -339,6 +345,7 @@ export function AddToCaseButton({
   className,
   onSelect,
   range,
+  eventId,
 }: AddToCaseButtonProps) {
   const { has } = usePermissions();
   const cases = useFeatureAccess(CASES_FEATURE);
@@ -368,6 +375,7 @@ export function AddToCaseButton({
           cameraName={cameraName}
           playheadMs={asking}
           {...(range === undefined ? {} : { range })}
+          {...(eventId === undefined ? {} : { eventId })}
           stream={stream}
           onClose={() => {
             setAsking(null);

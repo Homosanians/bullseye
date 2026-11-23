@@ -205,4 +205,44 @@ public sealed class CaseStoreTests
         Assert.Equal("Vera", orphan.OwnerName);
         Assert.Equal(2, store.Clips(made.Id).Count);
     }
+
+    [Fact]
+    public async Task A_clip_keeps_the_event_it_came_from_and_a_clip_of_a_time_range_has_none()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        var store = host.Services.GetRequiredService<CaseStore>();
+        UserRecord vera = AddUser(host, "Vera");
+        CaseRecord made = store.Create("Broken gate", vera.Id, vera.Name);
+
+        ClipRecord fromEvent = store.AddClip(made.Id, "gate", "main", Noon, Noon.AddMinutes(1), string.Empty, "Vera", "event-1");
+        ClipRecord fromRange = store.AddClip(made.Id, "gate", "main", Noon.AddMinutes(5), Noon.AddMinutes(6), string.Empty, "Vera");
+        store.UpdateClip(fromEvent.Id, "Seen.", Noon.AddSeconds(-10), null);
+
+        Assert.Equal(("event-1", null), (fromEvent.EventId, fromRange.EventId));
+        Assert.Equal(["event-1", null], store.Clips(made.Id).Select(clip => clip.EventId));
+        Assert.Equal("event-1", store.FindClip(fromEvent.Id)!.EventId);
+    }
+
+    [Fact]
+    public void A_clip_stored_before_the_event_was_kept_reads_back_without_one()
+    {
+        using var directory = new Storage.TempDirectory();
+        string path = Path.Combine(directory.Path, ControlDatabase.FileName);
+        using (ControlDatabase old = ControlDatabase.Open(path, [.. ControlDatabase.Migrations.Take(31)]))
+        {
+            using Microsoft.Data.Sqlite.SqliteConnection connection = old.Connect();
+            using Microsoft.Data.Sqlite.SqliteCommand insert = connection.CreateCommand();
+            insert.CommandText = """
+                INSERT INTO cases (id, title, summary, status, owner_id, owner_name, created_ms, updated_ms) VALUES ('c1', 'Old', '', 'closed', NULL, 'Vera', 0, 0);
+                INSERT INTO case_clips (id, case_id, camera_id, stream, start_ms, end_ms, note, added_by, added_ms) VALUES ('k1', 'c1', 'gate', 'main', 0, 5000, '', 'Vera', 0);
+                """;
+            insert.ExecuteNonQuery();
+        }
+
+        using ControlDatabase database = ControlDatabase.Open(path);
+        var store = new CaseStore(database, TimeProvider.System);
+
+        ClipRecord clip = Assert.Single(store.Clips("c1"));
+        Assert.Equal(("k1", null), (clip.Id, clip.EventId));
+    }
 }

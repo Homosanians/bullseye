@@ -1400,6 +1400,8 @@ export const english = {
     },
     player: {
       failed: 'Playback failed.',
+      openEvent: 'Open event',
+      openEventTip: 'Open the event this clip was added from',
     },
     startup: {
       failed: 'Bullseye could not be opened',
