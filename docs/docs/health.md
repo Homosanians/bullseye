@@ -181,7 +181,8 @@ Anyone who may watch the camera live sees its strip.
 
 ## Low quality only on the timeline
 
-On the timeline, a stretch where only the sub stream has footage is drawn thinner and softer, and says **Low quality only** when you point at it.
+On the timeline, a stretch where only the sub stream has footage is drawn thinner and softer, and says **Low quality only** when you point at it. A camera set
+to record only its sub stream has no such stretch: what it records is all it should.
 
 ## Cameras down together
 

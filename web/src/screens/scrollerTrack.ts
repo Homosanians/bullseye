@@ -165,7 +165,7 @@ export function describeTrackAt(
   if (lost.length > 0) return `Lost: ${lostWords(lost)}`;
   const main = within(q.main, ms);
   const sub = within(q.sub, ms);
-  if (q.single) return main || sub ? 'Recorded' : 'Nothing recorded';
+  if (q.single || q.mainRecorded === false) return main || sub ? 'Recorded' : 'Nothing recorded';
   if (main && sub) return 'Both qualities';
   if (sub) return 'Low quality only';
   if (main) return 'High quality only';

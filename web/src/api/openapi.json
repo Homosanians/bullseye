@@ -25042,6 +25042,12 @@
                 "$ref": "#/components/schemas/ZonePointModel"
               }
             }
+          },
+          "recordedStreams": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

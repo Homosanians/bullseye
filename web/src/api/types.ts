@@ -410,6 +410,11 @@ export interface Device {
   /** Null when the device has not reported an event yet. Always null in Phase 1. */
   lastEventAt: string | null;
   recordingMode: RecordingMode;
+  /**
+   * Which streams the camera records (`recording.streams`). A camera that records only its sub
+   * stream is never "low quality only" on the timeline. Absent from an older server: both.
+   */
+  recordedStreams?: 'main' | 'sub' | 'both' | null;
   /** Main first. A camera with one stream has one entry. */
   streams: DeviceStream[];
   /** The HTTPS certificate trusted for the camera's ONVIF service; null or absent when none is. */

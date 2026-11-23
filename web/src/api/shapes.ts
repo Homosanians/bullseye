@@ -336,6 +336,9 @@ export function isDevice(value: unknown): value is Device {
     (value.lastEventAt === null ||
       (isString(value.lastEventAt) && !Number.isNaN(Date.parse(value.lastEventAt)))) &&
     isOneOf(RECORDING_MODES, value.recordingMode) &&
+    (value.recordedStreams === undefined ||
+      value.recordedStreams === null ||
+      isString(value.recordedStreams)) &&
     Array.isArray(value.streams) &&
     value.streams.every(isDeviceStream) &&
     isOptionalCertificate(value.certificate) &&

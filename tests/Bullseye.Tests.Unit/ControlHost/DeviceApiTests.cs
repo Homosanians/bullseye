@@ -104,6 +104,17 @@ public class DeviceApiTests
     }
 
     [Fact]
+    public async Task A_camera_says_which_streams_it_records()
+    {
+        await using ControlHostFixture host = await HostWithGateAsync();
+        Assert.Equal("both", (await DeviceAsync(host)).GetProperty("recordedStreams").GetString());
+
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { Streams = RecordedStreams.Sub });
+
+        Assert.Equal("sub", (await DeviceAsync(host)).GetProperty("recordedStreams").GetString());
+    }
+
+    [Fact]
     public async Task A_camera_whose_login_does_not_open_shows_what_the_media_core_runs_for_it()
     {
         await using ControlHostFixture host = await HostWithGateAsync();

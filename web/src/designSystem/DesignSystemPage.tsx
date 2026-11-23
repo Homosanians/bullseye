@@ -3655,7 +3655,7 @@ function LowQualityPattern() {
     <Block
       id="timeline-low-quality"
       title="Low quality only on the timeline"
-      rule="Where a camera recorded its sub stream and not the main stream it should have (recording health, 2026-11-23; patterns/live-timeline.md), the track draws its muted shade, half as wide and softer than recorded, and a pointer resting there is told Low quality only. Don't: a coloured band for low quality, which reads as a fault, or a middle dot in the tooltip."
+      rule="Where a camera recorded its sub stream and not the main stream it should have (recording health, 2026-11-23; patterns/live-timeline.md), the track draws its muted shade, half as wide and softer than recorded, and a pointer resting there is told Low quality only. A camera that records only its sub stream has none: what it records is all it should. Don't: a coloured band for low quality, which reads as a fault, or a middle dot in the tooltip."
     >
       <LowQualitySpecimen />
     </Block>
