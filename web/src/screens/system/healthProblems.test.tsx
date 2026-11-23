@@ -46,11 +46,14 @@ interface Fake {
 
 function fake(problems: HealthProblem[], history: BoxEventModel[] = []): Fake {
   const state = { problems, history } as Fake;
+  // As the server pages: newest first, past `before`, at most `limit` rows.
   state.listEventsPage = vi.fn((query: EventQuery) => {
     const kept = state.history.filter(
       (row) => query.severity === undefined || query.severity.includes(row.severity),
     );
-    return Promise.resolve({ items: kept });
+    const after =
+      query.before === undefined ? 0 : kept.findIndex((row) => row.id === query.before) + 1;
+    return Promise.resolve({ items: kept.slice(after, after + (query.limit ?? kept.length)) });
   });
   state.dismissProblem = vi.fn(() => Promise.resolve());
   state.getHealthProblems = vi.fn(() => Promise.resolve(state.problems));
@@ -222,9 +225,9 @@ function deferred<Value>() {
   return { promise, resolve };
 }
 
-test('aLateShowMoreNeverReplacesANewerChoice', async () => {
+test('aLateLoadMoreNeverReplacesANewerChoice', async () => {
   const ended = new Date(NOW - 10 * MINUTE).toISOString();
-  const warnings = Array.from({ length: 50 }, (_, i) =>
+  const warnings = Array.from({ length: 12 }, (_, i) =>
     event(`w${String(100 + i)}`, {
       end: ended,
       start: new Date(NOW - (60 + i) * MINUTE).toISOString(),
@@ -238,11 +241,11 @@ test('aLateShowMoreNeverReplacesANewerChoice', async () => {
     const kept = state.history.filter(
       (row) => query.severity === undefined || query.severity.includes(row.severity),
     );
-    return Promise.resolve({ items: kept.slice(0, 50) });
+    return Promise.resolve({ items: kept.slice(0, query.limit) });
   });
   renderWith(state);
   const user = clicker();
-  await user.click(await screen.findByRole('button', { name: 'Show more' }));
+  await user.click(await screen.findByRole('button', { name: 'Load more' }));
 
   await user.click(screen.getByRole('radio', { name: 'Errors' }));
   const table = await screen.findByRole('table', { name: 'History' });
@@ -304,4 +307,81 @@ test('aDismissThatIsNotSentLeavesTheRowAndRaisesNothing', async () => {
   expect(
     within(activeList()).getByText('Yard is recording in low quality only.'),
   ).toBeInTheDocument();
+});
+
+/** Ended warnings, newest first. */
+function warnings(count: number): BoxEventModel[] {
+  const ended = new Date(NOW - 10 * MINUTE).toISOString();
+  return Array.from({ length: count }, (_, i) =>
+    event(`w${String(100 + i)}`, {
+      end: ended,
+      start: new Date(NOW - (60 + i) * MINUTE).toISOString(),
+    }),
+  );
+}
+
+async function historyRows(): Promise<number> {
+  const table = await screen.findByRole('table', { name: 'History' });
+  // Less the header row.
+  return within(table).getAllByRole('row').length - 1;
+}
+
+test('historyShowsFiveThenLoadMore', async () => {
+  renderWith(fake([], warnings(12)));
+
+  expect(await historyRows()).toBe(5);
+  expect(screen.getByRole('button', { name: 'Load more' })).toBeInTheDocument();
+});
+
+test('loadMoreShowsTheNextFiveThenGoes', async () => {
+  renderWith(fake([], warnings(12)));
+  const user = clicker();
+
+  await user.click(await screen.findByRole('button', { name: 'Load more' }));
+  await waitFor(async () => {
+    expect(await historyRows()).toBe(10);
+  });
+  await user.click(screen.getByRole('button', { name: 'Load more' }));
+  await waitFor(async () => {
+    expect(await historyRows()).toBe(12);
+  });
+  expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+});
+
+test.each([5, 3])('noLoadMoreForOnly%iRows', async (count) => {
+  renderWith(fake([], warnings(count)));
+
+  expect(await historyRows()).toBe(count);
+  expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+});
+
+test('aFilterChangeGoesBackToFiveRows', async () => {
+  renderWith(fake([], warnings(12)));
+  const user = clicker();
+  await user.click(await screen.findByRole('button', { name: 'Load more' }));
+  await waitFor(async () => {
+    expect(await historyRows()).toBe(10);
+  });
+
+  await user.click(screen.getByRole('radio', { name: 'Warnings' }));
+
+  await waitFor(async () => {
+    expect(await historyRows()).toBe(5);
+  });
+  expect(screen.getByRole('button', { name: 'Load more' })).toBeInTheDocument();
+});
+
+test('aRangeChangeGoesBackToFiveRows', async () => {
+  renderWith(fake([], warnings(12)));
+  const user = clicker();
+  await user.click(await screen.findByRole('button', { name: 'Load more' }));
+  await waitFor(async () => {
+    expect(await historyRows()).toBe(10);
+  });
+
+  await user.click(screen.getByRole('radio', { name: '7 d' }));
+
+  await waitFor(async () => {
+    expect(await historyRows()).toBe(5);
+  });
 });

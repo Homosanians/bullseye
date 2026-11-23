@@ -1446,7 +1446,7 @@ export const english = {
       since: 'Since {start}',
       historyEmpty: 'No problems in this time',
       historyFailed: 'The history could not be loaded',
-      showMore: 'Show more',
+      loadMore: 'Load more',
       seconds: '{count} s',
       minutes: '{count} min',
       hours: '{count} h',
