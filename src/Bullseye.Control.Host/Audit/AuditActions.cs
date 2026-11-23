@@ -85,6 +85,9 @@ public static class AuditActions
     /// <summary>A person started or stopped a PTZ camera's follow (1k autotrack): who, which camera, and what was followed.</summary>
     public const string PtzFollow = "ptz_follow";
 
+    /// <summary>An admin deleted a deleted camera's footage from Settings, Storage: its recordings and event footage, but what open cases hold.</summary>
+    public const string FootageDeleted = "footage_deleted";
+
     /// <summary>Every name above, in the contract's order.</summary>
     public static IReadOnlyList<string> All { get; } =
     [
@@ -93,5 +96,6 @@ public static class AuditActions
         DeviceAdded, DeviceChanged, DeviceDeleted, MediaReplaced, MailSettingsChanged, AccessRefused, TalkSession, TalkRefused,
         AlertRuleChanged, ArmedChanged, FilterChanged, SubscriptionChanged, FilterRuleChanged, DeliveryChanged, NoticeTested,
         ModuleDataDeleted, ReadGrantIssued, ListChanged, IdentityChanged, ReindexCancelled, ModelChanged, PtzFollow,
+        FootageDeleted,
     ];
 }

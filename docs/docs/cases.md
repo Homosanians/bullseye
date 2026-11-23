@@ -48,7 +48,8 @@ never removes it, whatever its age.
 - **Removing a camera releases its footage.** The clips of a camera that was removed are no longer
   kept: that footage ages out like the rest of the camera's. The clips stay in the case with their
   notes, but a download carries no footage for them, and a share link names their camera only as
-  "A removed camera".
+  "A removed camera". Deleting a removed camera's footage from Settings › Storage leaves the
+  footage that clips of open cases hold; it then ages out as above.
 - Deleting a case deletes its notes and its share links, and its footage is no longer kept.
 
 ## Downloading

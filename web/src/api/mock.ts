@@ -30,6 +30,7 @@ import {
   type PtzCapabilities,
   PROBLEM_ADOPTION_NOT_TESTED,
   PROBLEM_CAMERA_EXISTS,
+  PROBLEM_CAMERA_NOT_DELETED,
   PROBLEM_CAMERA_LOGIN_REFUSED,
   PROBLEM_CAMERA_NO_STREAM,
   PROBLEM_CAMERA_CERTIFICATE_UNTRUSTED,
@@ -56,6 +57,7 @@ import {
   type ApiRoutes,
   type CameraCertificate,
   type DeletedCamera,
+  type DeletedCameraFootage,
   type Device,
   type DeviceStream,
   type DiscoveredCamera,
@@ -916,6 +918,9 @@ export function createMockControlPlane(
     camera.presents !== undefined && !trustedNew.has(camera.id);
   const missing = () => notFound('The adoption was not found');
   const deviceMissing = () => notFound('The device was not found');
+  const deletedCameraMissing = () => notFound('The deleted camera was not found');
+  const deletedCameraExists = () =>
+    problem(409, 'This camera is not deleted', { type: PROBLEM_CAMERA_NOT_DELETED });
   /** The cameras' video encoders (wizard step 6). The router puts a route's `{role}` in the query. */
   const encoders = createMockEncoders();
   const roleOf = (query: URLSearchParams): 'main' | 'sub' =>
@@ -1034,6 +1039,23 @@ export function createMockControlPlane(
     // A deleted camera's footage has no budget and goes first for space, as the recorder plans it.
     settled: false,
   }));
+  /** Whether "Delete footage" took the deleted camera's footage: its row and its part of the bar go. */
+  let deletedFootageGone = false;
+  const deletedFootage = (dryRun: boolean): DeletedCameraFootage => {
+    const bytes = deletedFootageGone
+      ? 0
+      : DELETED_FOOTAGE.reduce((total, stream) => total + stream.usedBytes, 0);
+    return {
+      cameraId: DELETED_CAMERA.cameraId,
+      name: DELETED_CAMERA.name ?? DELETED_CAMERA.cameraId,
+      deletedBytes: bytes,
+      deletedSegments: bytes === 0 ? 0 : 7_200,
+      keptBytes: 0,
+      keptSegments: 0,
+      cases: 0,
+      leftBytes: dryRun ? bytes : 0,
+    };
+  };
 
   /**
    * The event footage a stream keeps under its camera's event mode, as the recorder
@@ -2154,6 +2176,20 @@ export function createMockControlPlane(
 
     'GET health/ready': () => ok(200, { ready: true, mediaCore: 'answers' }),
 
+    'GET deleted-cameras/{id}/footage': (_request, id) => {
+      if (findDevice(id)) return deletedCameraExists();
+      if (id !== DELETED_CAMERA.cameraId || deletedFootageGone) return deletedCameraMissing();
+      return ok(200, deletedFootage(true));
+    },
+
+    'DELETE deleted-cameras/{id}/footage': (_request, id) => {
+      if (findDevice(id)) return deletedCameraExists();
+      if (id !== DELETED_CAMERA.cameraId || deletedFootageGone) return deletedCameraMissing();
+      const done = deletedFootage(false);
+      deletedFootageGone = true;
+      return ok(200, done);
+    },
+
     'GET health': () =>
       ok(200, {
         status: cameraAlerts.some((alert) => alert.severity === 'error')
@@ -2179,9 +2215,11 @@ export function createMockControlPlane(
                   budgetBytes: 0,
                   estimatedDays: null,
                 }))
-              : [...streamEstimates(), ...DELETED_FOOTAGE],
+              : [...streamEstimates(), ...(deletedFootageGone ? [] : DELETED_FOOTAGE)],
           deletedCameras:
-            settingsStore.globalValue('retention.strategy') === 'days' ? [] : [DELETED_CAMERA],
+            settingsStore.globalValue('retention.strategy') === 'days' || deletedFootageGone
+              ? []
+              : [DELETED_CAMERA],
         },
       }),
   };

@@ -165,6 +165,7 @@ import { PhoneRowSpecimen } from './PhoneRowSpecimen';
 import { PtzStepsSpecimen } from './PtzStepsSpecimen';
 import { PtzSwitchSpecimen } from './PtzSwitchSpecimen';
 import { SectionTabsSpecimen } from './SectionTabsSpecimen';
+import { DeletedFootageSpecimen } from './DeletedFootageSpecimen';
 import {
   CameraBlockSpecimen,
   CamerasThatDifferSpecimen,
@@ -1377,6 +1378,8 @@ function Molecules() {
             A sortable table of every camera, as on the Retention settings page.
           </p>
         </Collapsible>
+        {/* patterns/settings.md, Storage per camera: a deleted camera's Delete footage (2026-11-23). */}
+        <DeletedFootageSpecimen />
         <Collapsible title="Advanced">
           <p className={styles.empty}>Rows that most people never change.</p>
         </Collapsible>

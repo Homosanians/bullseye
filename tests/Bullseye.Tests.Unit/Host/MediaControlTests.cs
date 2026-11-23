@@ -1299,6 +1299,82 @@ public sealed class MediaControlTests : IAsyncDisposable
         Assert.Equal(0, _previews.Count);
     }
 
+    /// <summary>A control whose deletion of a deleted camera's footage is recorded, not done.</summary>
+    private (MediaControl Control, List<(string Camera, IReadOnlyList<LockedRange> Keep, bool DryRun)> Asked) DeletingControl()
+    {
+        var asked = new List<(string, IReadOnlyList<LockedRange>, bool)>();
+        var control = new MediaControl(_core, _saved, _previews, () => _report, _log, _time, ServeStart.Clean)
+        {
+            CameraFootage = (camera, keep, dryRun, _) =>
+            {
+                asked.Add((camera, keep, dryRun));
+                return Task.FromResult(new CameraFootageDeletion(3, 300, 1, 100, 0, 1, 100));
+            },
+        };
+        return (control, asked);
+    }
+
+    [Fact]
+    public async Task Deleting_a_deleted_camera_s_footage_names_it_by_its_id_and_keeps_the_case_ranges()
+    {
+        (MediaControl control, var asked) = DeletingControl();
+        var request = new Wire.DeleteCameraFootageRequest { CameraId = "nvt-3", DryRun = true };
+        request.Keep.Add(new Wire.LockedRange { CameraId = "nvt-3", StartUnixMs = 1_000, EndUnixMs = 2_000 });
+
+        Wire.DeleteCameraFootageReply reply = await control.DeleteCameraFootageAsync(request, CancellationToken.None);
+
+        (string camera, IReadOnlyList<LockedRange> keep, bool dryRun) = Assert.Single(asked);
+        Assert.Equal(("nvt-3", true), (camera, dryRun));
+        Assert.Equal([new LockedRange("nvt-3", DateTimeOffset.FromUnixTimeMilliseconds(1_000), DateTimeOffset.FromUnixTimeMilliseconds(1_999))], keep);
+        Assert.Equal((3, 300L, 1, 100L, 0, 1, 100L), (reply.Segments, reply.DeletedBytes, reply.KeptSegments, reply.KeptBytes, reply.DeleteFailures, reply.LeftSegments, reply.LeftBytes));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("../gate")]
+    [InlineData("gate/../yard")]
+    public async Task Deleting_footage_under_an_id_that_is_not_a_camera_id_is_refused(string id)
+    {
+        (MediaControl control, var asked) = DeletingControl();
+
+        await Assert.ThrowsAsync<ArgumentException>(() => control.DeleteCameraFootageAsync(new Wire.DeleteCameraFootageRequest { CameraId = id }, CancellationToken.None));
+
+        Assert.Empty(asked);
+    }
+
+    [Fact]
+    public async Task Deleting_footage_with_a_kept_range_of_another_camera_or_of_no_length_is_refused()
+    {
+        (MediaControl control, var asked) = DeletingControl();
+        var other = new Wire.DeleteCameraFootageRequest { CameraId = "nvt-3" };
+        other.Keep.Add(new Wire.LockedRange { CameraId = "gate", StartUnixMs = 1_000, EndUnixMs = 2_000 });
+        var empty = new Wire.DeleteCameraFootageRequest { CameraId = "nvt-3" };
+        empty.Keep.Add(new Wire.LockedRange { CameraId = "nvt-3", StartUnixMs = 2_000, EndUnixMs = 2_000 });
+
+        await Assert.ThrowsAsync<ArgumentException>(() => control.DeleteCameraFootageAsync(other, CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => control.DeleteCameraFootageAsync(empty, CancellationToken.None));
+
+        Assert.Empty(asked);
+    }
+
+    [Fact]
+    public async Task Deleting_the_footage_of_a_camera_that_runs_is_refused_and_nothing_is_asked()
+    {
+        Start();
+        await _control.ApplyAsync(Desired(1, Camera("gate")));
+        (MediaControl control, var asked) = DeletingControl();
+
+        await Assert.ThrowsAsync<ArgumentException>(() => control.DeleteCameraFootageAsync(new Wire.DeleteCameraFootageRequest { CameraId = "gate" }, CancellationToken.None));
+
+        Assert.Empty(asked);
+    }
+
+    [Fact]
+    public async Task A_media_core_without_recordings_cannot_delete_footage_now()
+    {
+        await Assert.ThrowsAsync<MediaCoreNotReadyException>(() => _control.DeleteCameraFootageAsync(new Wire.DeleteCameraFootageRequest { CameraId = "nvt-3" }, CancellationToken.None));
+    }
+
     /// <summary>Moves the clock once the code under test waits on it, never before.</summary>
     private async Task AdvanceWhenWaitingAsync(TimeSpan by)
     {

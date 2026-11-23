@@ -122,6 +122,17 @@ public sealed class CaseStore(ControlDatabase database, TimeProvider time)
         return FindClip(connection, null, clipId);
     }
 
+    /// <summary>How many open cases hold a clip of this camera: the cases that keep some of its footage.</summary>
+    public int OpenCasesHolding(string cameraId)
+    {
+        ArgumentNullException.ThrowIfNull(cameraId);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = $"SELECT COUNT(DISTINCT case_id) FROM {LockingClips} AND camera_id = $camera;";
+        command.Parameters.AddWithValue("$camera", cameraId);
+        return (int)Convert.ToInt64(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
     /// <summary>Whether an open case holds a clip: whether the media core has anything to keep.</summary>
     public bool HasLockedClips()
     {

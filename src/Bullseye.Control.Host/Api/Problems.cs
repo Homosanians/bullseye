@@ -184,6 +184,9 @@ public static class Problems
     /// </summary>
     public const string CameraIdRetired = "urn:bullseye:problem:camera-id-retired";
 
+    /// <summary>409: a deleted camera's footage was asked for, and the camera exists (or the recorder still runs it).</summary>
+    public const string CameraNotDeleted = "urn:bullseye:problem:camera-not-deleted";
+
     /// <summary>
     /// 409: the media core previews as many cameras as it may at once (four), so this camera's stream test cannot run
     /// now. Another wizard is to be closed, or its adoption cancelled, and the test tried again.

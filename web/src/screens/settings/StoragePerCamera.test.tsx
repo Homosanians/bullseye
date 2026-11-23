@@ -1,10 +1,11 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createApiClient } from '../../api/client';
 import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
-import type { StorageHealth, StreamEstimate } from '../../api/types';
+import type { DeletedCameraFootage, Me, StorageHealth, StreamEstimate } from '../../api/types';
+import { ADMIN_ME, AsAdmin } from '../../test/asAdmin';
 import { goToPerCamera, StoragePerCamera } from './StoragePerCamera';
 
 const GB = 1e9;
@@ -107,7 +108,7 @@ test('each camera has its sizes with how long they last, and its oldest footage;
     within(table())
       .getAllByRole('columnheader')
       .map((header) => header.textContent),
-  ).toEqual(['Camera', 'High quality', 'Low quality', 'Oldest footage']);
+  ).toEqual(['Camera', 'High quality', 'Low quality', 'Oldest footage', 'Actions']);
   await within(table()).findByRole('cell', { name: /^Gate/ });
   const gate = cells(/^Gate/);
   expect(gate[1]).toBe('30.0 GB, ≈ 10 days');
@@ -246,3 +247,169 @@ test('with ten cameras or fewer there is no filter', async () => {
 
   expect(screen.queryByRole('searchbox')).toBeNull();
 });
+
+/** The section as an admin sees it, its deleted camera's footage asked about and deleted through `answers`. */
+function renderAsAdmin(
+  answers: {
+    preview?: () => Promise<DeletedCameraFootage>;
+    remove?: () => Promise<DeletedCameraFootage>;
+  } = {},
+  me: Me = ADMIN_ME,
+) {
+  const box = createMockControlPlane();
+  const footage = (left: number): DeletedCameraFootage => ({
+    cameraId: 'nvt-3',
+    name: 'Bakery',
+    deletedBytes: 7 * GB,
+    deletedSegments: 420,
+    keptBytes: left,
+    keptSegments: left === 0 ? 0 : 6,
+    cases: left === 0 ? 0 : 1,
+    leftBytes: left,
+  });
+  const preview = vi.fn(answers.preview ?? (() => Promise.resolve(footage(0))));
+  const remove = vi.fn(answers.remove ?? (() => Promise.resolve(footage(0))));
+  const api = {
+    ...createApiClient({ fetch: box.fetch }),
+    getDeletedCameraFootage: preview,
+    deleteDeletedCameraFootage: remove,
+  };
+  render(
+    <AsAdmin me={me}>
+      <ApiContext value={api}>
+        <StoragePerCamera storage={STORAGE} now={NOW} />
+      </ApiContext>
+    </AsAdmin>,
+  );
+  return { preview, remove, footage };
+}
+
+const deleteFootage = () => screen.getByRole('button', { name: 'Delete footage' });
+
+test("an admin gets Delete footage on a deleted camera's row only", async () => {
+  const user = userEvent.setup();
+  renderAsAdmin();
+  await user.click(toggle());
+  await within(table()).findByRole('cell', { name: /^Gate/ });
+
+  const bakery = within(table())
+    .getByRole('cell', { name: /^Bakery/ })
+    .closest('tr');
+  expect(bakery).not.toBeNull();
+  expect(
+    within(bakery as HTMLElement).getByRole('button', { name: 'Delete footage' }),
+  ).toBeInTheDocument();
+  expect(within(table()).getAllByRole('button', { name: 'Delete footage' })).toHaveLength(1);
+});
+
+test('someone who is not an admin gets no Delete footage', async () => {
+  const user = userEvent.setup();
+  renderAsAdmin({}, { ...ADMIN_ME, isAdmin: false, level: 'viewOnly' });
+  await user.click(toggle());
+  await within(table()).findByRole('cell', { name: /^Gate/ });
+
+  expect(screen.queryByRole('button', { name: 'Delete footage' })).toBeNull();
+});
+
+test('the confirmation names the camera and the size, says it cannot be undone and what cases keep', async () => {
+  const user = userEvent.setup();
+  const { preview, footage } = renderAsAdmin({
+    preview: () => Promise.resolve({ ...footage0(), keptBytes: 2 * GB, keptSegments: 6, cases: 1 }),
+  });
+  await user.click(toggle());
+  await user.click(deleteFootage());
+
+  const dialog = await screen.findByRole('dialog', { name: 'Delete footage of Bakery?' });
+  expect(dialog).toHaveTextContent(
+    'Bullseye deletes 7.00 GB of recordings and event footage of Bakery.',
+  );
+  expect(dialog).toHaveTextContent('This cannot be undone.');
+  expect(await within(dialog).findByText(/1 open case holds 2.00 GB of it/)).toBeInTheDocument();
+  expect(preview).toHaveBeenCalledWith('nvt-3');
+  expect(footage).toBeTypeOf('function');
+});
+
+test('with no case holding any of it, the confirmation says all of it goes', async () => {
+  const user = userEvent.setup();
+  renderAsAdmin();
+  await user.click(toggle());
+  await user.click(deleteFootage());
+
+  const dialog = await screen.findByRole('dialog');
+  expect(await within(dialog).findByText('No open case holds any of it.')).toBeInTheDocument();
+});
+
+test('confirming keeps the button busy until Bullseye answers, then the dialog closes and the row goes', async () => {
+  const user = userEvent.setup();
+  let finish: (value: DeletedCameraFootage) => void = () => undefined;
+  const { remove } = renderAsAdmin({
+    remove: () =>
+      new Promise<DeletedCameraFootage>((resolve) => {
+        finish = resolve;
+      }),
+  });
+  await user.click(toggle());
+  await user.click(deleteFootage());
+  const dialog = await screen.findByRole('dialog');
+
+  await user.click(within(dialog).getByRole('button', { name: 'Delete footage' }));
+
+  expect(remove).toHaveBeenCalledWith('nvt-3');
+  expect(within(dialog).getByRole('button', { name: 'Delete footage' })).toHaveAttribute(
+    'aria-busy',
+    'true',
+  );
+  await act(async () => {
+    finish(footage0());
+    await Promise.resolve();
+  });
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(within(table()).queryByRole('cell', { name: /^Bakery/ })).toBeNull();
+  expect(screen.queryByRole('status', { name: /deleted/i })).toBeNull();
+});
+
+test('footage cases keep leaves the row', async () => {
+  const user = userEvent.setup();
+  renderAsAdmin({ remove: () => Promise.resolve({ ...footage0(), leftBytes: 2 * GB }) });
+  await user.click(toggle());
+  await user.click(deleteFootage());
+  await user.click(
+    within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete footage' }),
+  );
+
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+  expect(within(table()).getByRole('cell', { name: /^Bakery/ })).toBeInTheDocument();
+});
+
+test('a refusal is marked on the link and the row stays', async () => {
+  const user = userEvent.setup();
+  renderAsAdmin({
+    remove: () => Promise.reject(new Error('Some of the footage could not be deleted')),
+  });
+  await user.click(toggle());
+  await user.click(deleteFootage());
+  await user.click(
+    within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete footage' }),
+  );
+
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+  expect(deleteFootage()).toHaveAttribute('data-save-failed');
+  expect(within(table()).getByRole('cell', { name: /^Bakery/ })).toBeInTheDocument();
+});
+
+function footage0(): DeletedCameraFootage {
+  return {
+    cameraId: 'nvt-3',
+    name: 'Bakery',
+    deletedBytes: 7 * GB,
+    deletedSegments: 420,
+    keptBytes: 0,
+    keptSegments: 0,
+    cases: 0,
+    leftBytes: 0,
+  };
+}

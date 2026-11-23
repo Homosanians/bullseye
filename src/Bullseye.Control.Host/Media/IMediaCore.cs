@@ -118,6 +118,13 @@ public interface IMediaCore
     /// <summary>Drops the outages with these ids from the media core's status. Only to be called for ids the status offered.</summary>
     Task<Wire.AcknowledgeOutagesReply> AcknowledgeOutagesAsync(Wire.AcknowledgeOutagesRequest request, CancellationToken cancellation);
 
+    /// <summary>
+    /// Deletes the footage of a camera the media core no longer runs (a deleted camera), except the kept ranges; with
+    /// <c>dry_run</c>, says what would go. A camera it still runs, or an id that is no camera's, throws
+    /// <see cref="MediaRefusedException"/>. A media core older than the method throws <see cref="MediaUnavailableException"/>.
+    /// </summary>
+    Task<Wire.DeleteCameraFootageReply> DeleteCameraFootageAsync(Wire.DeleteCameraFootageRequest request, CancellationToken cancellation);
+
     Task<Wire.CoverageReply> GetCoverageAsync(Wire.CoverageRequest request, CancellationToken cancellation);
 
     Task<Wire.SegmentsReply> ListSegmentsAsync(Wire.SegmentsRequest request, CancellationToken cancellation);

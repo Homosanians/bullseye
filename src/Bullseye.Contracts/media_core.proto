@@ -135,6 +135,16 @@ service MediaCoreControl {
   // and only for cameras the applied configuration marks with CameraSettings.tier2_reads; any other
   // camera, or one no longer configured, is answered at once with a single batch ending "not_allowed".
   rpc ReadRecorded(RecordedRead) returns (stream RecordedBatch);
+
+  // Deletes the footage of a camera the applied configuration does not have (a deleted camera): every
+  // closed segment of both its streams, file and index row, except a segment that shares an instant
+  // with a kept range (a clip of an open case). The camera is named by its exact id, never by a prefix
+  // or a path. A camera the configuration has, running or kept as it runs, is refused with
+  // INVALID_ARGUMENT and nothing is deleted. With dry_run nothing is deleted and the reply says what
+  // would go. Repeating the call deletes nothing more and does not fail. UNAVAILABLE while the index
+  // does not yet account for every file on the volume. A media core older than this method answers
+  // UNIMPLEMENTED.
+  rpc DeleteCameraFootage(DeleteCameraFootageRequest) returns (DeleteCameraFootageReply);
 }
 
 // Which of a camera's two streams.
@@ -1309,4 +1319,36 @@ message RecordedUnit {
   bool keyframe = 2;
   // The access unit in Annex-B form, start codes included, without parameter sets.
   bytes annex_b = 3;
+}
+
+// Which deleted camera's footage to delete, and what of it stays.
+message DeleteCameraFootageRequest {
+  // A camera id as the media core names them. Must not be one the applied configuration has.
+  string camera_id = 1;
+  // Spans to keep (clips of open cases), each of camera_id. Absent: none.
+  repeated LockedRange keep = 2;
+  // True: nothing is deleted, the reply says what would go.
+  bool dry_run = 3;
+}
+
+// What was deleted (or, with dry_run, would be), and what of the camera is left.
+message DeleteCameraFootageReply {
+  // The segments deleted, file and row.
+  int32 segments = 1;
+  // Their bytes, as the index counted them.
+  int64 deleted_bytes = 2;
+  // The segments a kept range keeps.
+  int32 kept_segments = 3;
+  // Their bytes.
+  int64 kept_bytes = 4;
+  // The segments that were to go and did not (the store refused, the index did not take the removal).
+  // A repeat of the call tries them again.
+  int32 delete_failures = 5;
+  // The closed segments of the camera left in the index after the call: the kept ones and the failed ones.
+  int32 left_segments = 6;
+  // Their bytes.
+  int64 left_bytes = 7;
+  // True when the call was cancelled midway: segments and deleted_bytes are what went so far, the rest is left for a
+  // repeat. Absent: it ran to its end.
+  bool stopped = 8;
 }
