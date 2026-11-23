@@ -105,7 +105,7 @@ public static class ModulesApi
             string[] all = [.. cameras.List().Select(camera => camera.Id)];
             var view = new StoredSettingsView(settings.Snapshot());
             return Results.Ok(Build(registry, view, all, id => AccessControl.Decide(viewer, AccessAction.ViewRecordings, id).Allowed, delivery.FailedModules,
-                workers.Current(), data.TablesOf, module => ControlApp.ModelsPresentFor(library, module), module => ModelsCatalogued(library, module)));
+                workers.Current(), data.TablesOf, module => ControlApp.ModelsPresentFor(library, module), module => Available(library, module)));
         })
         .WithName("GetModules").WithTags("Modules")
         .RequireAccess(AccessAction.UseApp)
@@ -229,7 +229,7 @@ public static class ModulesApi
     /// <param name="workers">The workers to place the modules on; null for the box's own as known without its word, one CPU.</param>
     /// <param name="tablesOf">The tables a module's data is in (<see cref="ModuleData.TablesOf"/>); null for its manifest's alone.</param>
     /// <param name="modelsPresent">Whether the model library has every model a module needs; null: all present.</param>
-    /// <param name="modelsCatalogued">Whether the model catalogue has a model of every task a module needs (<see cref="ModelsCatalogued"/>); null: all.</param>
+    /// <param name="modelsCatalogued">Whether a module is available (<see cref="Available(Library.ModelLibrary, ModuleManifest)"/>): not coming later, and the model catalogue has a model of every task it needs; null: all.</param>
     internal static IReadOnlyList<ModuleModel> Build(
         ModuleRegistry registry, ISettingsView settings, IReadOnlyList<string> cameras, Func<string, bool> sees, IReadOnlySet<string>? failed = null,
         IReadOnlyList<ModuleWorker>? workers = null, Func<ModuleManifest, IReadOnlyList<ModuleTable>>? tablesOf = null,
@@ -262,6 +262,25 @@ public static class ModulesApi
     ];
 
     /// <summary>
+    /// Whether the module is available (no switch without a working feature behind it): its manifest does not mark it
+    /// <see cref="ModuleManifest.ComingLater"/>, and the catalogue has a model of every task it names (<see cref="ModelsCatalogued(Library.ModelLibrary, ModuleManifest)"/>).
+    /// Not available, it reads <see cref="StateUnavailable"/> ("Coming later"), cannot be switched on, and starts nothing, whatever files
+    /// the library holds.
+    /// </summary>
+    public static bool Available(Library.ModelLibrary library, ModuleManifest module)
+    {
+        ArgumentNullException.ThrowIfNull(library);
+        return Available(library.Catalogue, module);
+    }
+
+    /// <summary>Whether the module is available against this catalogue (<see cref="Available(Library.ModelLibrary, ModuleManifest)"/>).</summary>
+    public static bool Available(Library.ModelCatalogue catalogue, ModuleManifest module)
+    {
+        ArgumentNullException.ThrowIfNull(module);
+        return !module.ComingLater && ModelsCatalogued(catalogue, module);
+    }
+
+    /// <summary>
     /// Whether the model catalogue has a model of every task the module names, downloaded or not: a module with a task nothing in the
     /// catalogue does is not available yet (<see cref="StateUnavailable"/>), since there is nothing to download. Read from the catalogue
     /// alone, with no look at the library's files, as the module gate asks it on every write.
@@ -281,7 +300,7 @@ public static class ModulesApi
     }
 
     /// <summary>
-    /// The refusal of a change that switches on a module that is not available yet (<see cref="ModelsCatalogued"/>), as the switch's
+    /// The refusal of a change that switches on a module that is not available yet (<see cref="Available(Library.ModelLibrary, ModuleManifest)"/>), as the switch's
     /// field error; null when the change switches none on. Switching one off is always allowed.
     /// </summary>
     public static FieldError? UnavailableSwitch(IReadOnlyDictionary<string, System.Text.Json.JsonElement> values, ModuleRegistry? registry, Library.ModelLibrary? library)
@@ -295,9 +314,11 @@ public static class ModulesApi
         foreach (ModuleManifest module in registry.All)
         {
             if (values.TryGetValue(module.Switch.Setting, out System.Text.Json.JsonElement value) && value.ValueKind == System.Text.Json.JsonValueKind.True
-                && !ModelsCatalogued(library, module))
+                && !Available(library, module))
             {
-                return new FieldError(module.Switch.Setting, $"{module.Name} is not available yet: there are no models for it to run.");
+                return new FieldError(module.Switch.Setting, module.ComingLater
+                    ? $"{module.Name} is not available yet: it comes in a later release."
+                    : $"{module.Name} is not available yet: there are no models for it to run.");
             }
         }
 

@@ -1093,7 +1093,7 @@ public static class ControlApp
                 services.GetRequiredService<ILoggerFactory>())
             {
                 ModuleAvailable = module => !services.GetRequiredService<ModuleRegistry>().IsFailed(module)
-                    && ModulesApi.ModelsCatalogued(services.GetRequiredService<Library.ModelLibrary>(), module),
+                    && ModulesApi.Available(services.GetRequiredService<Library.ModelLibrary>(), module),
                 ModelsPresent = module => ModelsPresentFor(services.GetRequiredService<Library.ModelLibrary>(), module),
                 Cameras = () => [.. services.GetRequiredService<CameraStore>().List().Select(camera => camera.Id)],
                 CameraLive = camera => CameraLiveFor(services, camera),
@@ -2000,7 +2000,7 @@ public static class ControlApp
 
         ModuleRegistry registry = services.GetRequiredService<ModuleRegistry>();
         return registry.Find(module) is { } manifest && !registry.IsFailed(manifest)
-            && ModulesApi.ModelsCatalogued(services.GetRequiredService<Library.ModelLibrary>(), manifest)
+            && ModulesApi.Available(services.GetRequiredService<Library.ModelLibrary>(), manifest)
             && Domain.Modules.ModuleState.IsOnIn(manifest, services.GetRequiredService<SettingsStore>().Resolve(camera).Settings);
     }
 

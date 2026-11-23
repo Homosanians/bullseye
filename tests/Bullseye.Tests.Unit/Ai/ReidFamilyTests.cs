@@ -98,26 +98,22 @@ public sealed class ReidFamilyTests
     }
 
     [Fact]
-    public void With_the_reid_entry_the_faces_module_is_catalogued_but_needs_its_files()
+    public void With_the_reid_entry_the_faces_module_is_catalogued_but_coming_later_with_no_files()
     {
         ModuleManifest faces = ModuleRegistry.Builtin().Find("faces")!;
         Assert.Contains(BodyReid.Task, faces.Models);
         Assert.True(ModulesApi.ModelsCatalogued(ModelCatalogue.Builtin(), faces));
 
-        // No file uploaded: never ready. Switched on, it reads needs_models; it is never on without its models.
+        // Its pipeline is not wired yet: unavailable, not needs_models, though the catalogue has every task.
+        Assert.True(faces.ComingLater);
+        Assert.False(ModulesApi.Available(ModelCatalogue.Builtin(), faces));
         string directory = Path.Combine(Path.GetTempPath(), "bullseye-reid-library-" + Guid.NewGuid().ToString("N"));
         try
         {
             using var library = new ModelLibrary(directory, ModelCatalogue.Builtin());
             Assert.False(ControlApp.ModelsPresentFor(library, faces));
-            var on = new StoredSettingsView(new StoredSettings(
-                new SettingsLayer { FaceRecognition = true }, new Dictionary<string, SettingsLayer>(), [], new Dictionary<string, long>()));
-            ModuleModel state = Assert.Single(
-                ModulesApi.Build(ModuleRegistry.Builtin(), on, ["gate"], _ => true,
-                    modelsPresent: module => ControlApp.ModelsPresentFor(library, module),
-                    modelsCatalogued: module => ModulesApi.ModelsCatalogued(library, module)),
-                module => module.Id == "faces");
-            Assert.Equal(ModulesApi.StateNeedsModels, state.State);
+            Assert.Equal(ModulesApi.StateUnavailable, FacesState(library));
+            Assert.NotNull(ModulesApi.UnavailableSwitch(SwitchOn(faces), ModuleRegistry.Builtin(), library));
         }
         finally
         {
@@ -129,7 +125,7 @@ public sealed class ReidFamilyTests
     }
 
     [Fact]
-    public void The_faces_module_is_ready_only_when_its_reid_file_is_present_too()
+    public void The_faces_module_stays_unavailable_with_every_file_present_until_its_manifest_drops_coming_later()
     {
         byte[] detector = [1, 2, 3], embedder = [4, 5, 6], reid = [7, 8, 9];
         string json = $$"""
@@ -154,7 +150,17 @@ public sealed class ReidFamilyTests
             File.WriteAllBytes(Path.Combine(directory, "reid.onnx"), reid);
             using (var library = new ModelLibrary(directory, new ModelCatalogue(json)))
             {
+                // Every model present: ready as far as files go, yet still Coming later, its switch refused and nothing started.
                 Assert.True(ControlApp.ModelsPresentFor(library, faces));
+                Assert.False(ModulesApi.Available(library, faces));
+                Assert.Equal(ModulesApi.StateUnavailable, FacesState(library));
+                Assert.NotNull(ModulesApi.UnavailableSwitch(SwitchOn(faces), ModuleRegistry.Builtin(), library));
+                Assert.DoesNotContain(
+                    Bullseye.Control.Host.Analysis.AnalysisConfigurationPusher.Working(ModuleRegistry.Builtin(), library.Catalogue),
+                    module => module.Id == "faces");
+
+                // The task that wires the pipeline drops the flag: then the same library makes it available.
+                Assert.True(ModulesApi.Available(library, faces with { ComingLater = false }));
             }
         }
         finally
@@ -162,6 +168,20 @@ public sealed class ReidFamilyTests
             Directory.Delete(directory, recursive: true);
         }
     }
+
+    private static string FacesState(ModelLibrary library)
+    {
+        var on = new StoredSettingsView(new StoredSettings(
+            new SettingsLayer { FaceRecognition = true }, new Dictionary<string, SettingsLayer>(), [], new Dictionary<string, long>()));
+        return Assert.Single(
+            ModulesApi.Build(ModuleRegistry.Builtin(), on, ["gate"], _ => true,
+                modelsPresent: module => ControlApp.ModelsPresentFor(library, module),
+                modelsCatalogued: module => ModulesApi.Available(library, module)),
+            module => module.Id == "faces").State;
+    }
+
+    private static Dictionary<string, System.Text.Json.JsonElement> SwitchOn(ModuleManifest module) =>
+        new() { [module.Switch.Setting] = System.Text.Json.JsonSerializer.SerializeToElement(true) };
 
     private static string Sha(byte[] bytes) => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
 }

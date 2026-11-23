@@ -67,6 +67,13 @@ public sealed record ModuleManifest(int Schema, string Id, string Version, strin
     /// field whose value names a set. Null for a module that has one model per task, or adds optional ones beside it.
     /// </summary>
     public ModuleModelChoice? ModelChoice { get; init; }
+
+    /// <summary>
+    /// Whether the module's work is not wired yet (schema 2: no switch without a working feature behind it): it reads
+    /// unavailable ("Coming later"), cannot be switched on and starts nothing, even with every model of its tasks present. The task that
+    /// wires its pipeline removes the field. False for most modules.
+    /// </summary>
+    public bool ComingLater { get; init; }
 }
 
 /// <summary>

@@ -261,6 +261,7 @@ public sealed partial class ModuleRegistry
                 ModelChoice = root.TryGetProperty("modelChoice", out JsonElement choice)
                     ? new ModuleModelChoice(Text(choice, "setting"), Text(choice, "by"))
                     : null,
+                ComingLater = root.TryGetProperty("comingLater", out JsonElement comingLater) && comingLater.GetBoolean(),
                 Identities = root.TryGetProperty("identities", out JsonElement identities)
                     ? new ModuleIdentities(Text(identities, "kind"), Text(identities, "member"), Text(identities, "route"))
                     : null,
