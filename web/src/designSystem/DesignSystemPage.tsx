@@ -28,6 +28,7 @@ import {
   SignalMedium,
   SignalZero,
   SlidersHorizontal,
+  TriangleAlert,
   Unplug,
   Users,
   Video,
@@ -3302,7 +3303,7 @@ function FeedPattern() {
         <Block
           id="connection"
           title="Connection"
-          rule="While Bullseye cannot be reached (a restart, a deploy, the network), the app says it once, calmly, and tries again by itself (1, 2, 5, 10 s, then every 10 s): a muted pill at the top with a spinner (ConnectionBar), the data a screen holds kept on screen, and where a screen has none a centred EmptyState (LoadFailure): Can't reach Bullseye, a muted line, a quiet Try now. When Bullseye answers every screen reads again. Back on another version: Bullseye was updated, with Reload; never a reload by itself. A real error (a 4xx, a refused action) keeps its own message."
+          rule="While Bullseye cannot be reached (a restart, a deploy, the network), the app says it once, calmly, and tries again by itself (1, 2, 5, 10 s, then every 10 s). One place says the connection is lost: from 600 px up the top bar's health (Reconnecting), on a phone a muted pill under the top bar with a spinner (ConnectionBar), never both; one hidden live region says losing it and getting it back. The data a screen holds kept on screen, and where a screen has none a centred EmptyState (LoadFailure): Can't reach Bullseye, a muted line, a quiet Try now. When Bullseye answers every screen reads again. Back on another version: Bullseye was updated, with Reload; never a reload by itself. A real error (a 4xx, a refused action) keeps its own message."
         >
           <DoDont
             good={{
@@ -3331,6 +3332,35 @@ function FeedPattern() {
               why: 'Red "server could not be reached" text on each screen while Bullseye restarts: alarming, said once per screen, and the user must press Try again on each.',
             }}
           />
+          <h3 className={styles.sub}>One place says the connection is lost</h3>
+          <DoDont
+            good={{
+              example: (
+                <div className={styles.connectionDemo}>
+                  <span className={styles.caption}>From 600 px</span>
+                  <DsConnectionTopBar words />
+                  <span className={styles.caption}>On a phone</span>
+                  <DsConnectionTopBar words={false} />
+                  <ConnectionContext value={DS_RECONNECTING}>
+                    <ConnectionBar placement="inline" />
+                  </ConnectionContext>
+                </div>
+              ),
+              why: "From 600 px up the top bar's health says Reconnecting, alone. On a phone its words give way to an icon, so the pill under the top bar says it instead.",
+            }}
+            bad={{
+              example: (
+                <div className={styles.connectionDemo}>
+                  <span className={styles.caption}>From 600 px</span>
+                  <DsConnectionTopBar words />
+                  <ConnectionContext value={DS_RECONNECTING}>
+                    <ConnectionBar placement="inline" />
+                  </ConnectionContext>
+                </div>
+              ),
+              why: 'The pill and the top bar’s Reconnecting shown together: the same thing said twice.',
+            }}
+          />
         </Block>
       </StillLoaderContext>
     </ApiContext>
@@ -3339,6 +3369,20 @@ function FeedPattern() {
 
 /** The Rules tab over an in-memory box: its day-one rules, the built-in one among them. */
 const DS_RULES_API = createApiClient({ fetch: createMockControlPlane().fetch });
+
+/**
+ * The right end of the app's top bar while Bullseye is away, at either width whatever the page's
+ * own (HealthIndicator picks its words by the window): the muted dot, then "Reconnecting" from
+ * 600 px up, the icon on a phone.
+ */
+function DsConnectionTopBar({ words }: { words: boolean }) {
+  return (
+    <div className={styles.connectionTopBar}>
+      <StatusDot tone="neutral" />
+      {words ? <span>Reconnecting</span> : <Icon icon={TriangleAlert} size="sm" />}
+    </div>
+  );
+}
 
 /** The Connection rule's specimens: a box that is away (never answers), and one back updated. */
 const DS_RECONNECTING = createConnection({ probe: () => new Promise<boolean>(() => undefined) });

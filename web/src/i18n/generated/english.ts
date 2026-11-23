@@ -1366,6 +1366,7 @@ export const english = {
     },
     connection: {
       reconnecting: 'Reconnecting to Bullseye…',
+      reconnected: 'Connected to Bullseye again.',
       unreachable: "Can't reach Bullseye",
       unreachableDetail: 'Bullseye is starting or the network is down. Trying again on its own.',
       tryNow: 'Try now',
