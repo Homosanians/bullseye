@@ -752,6 +752,28 @@ public sealed class ModelLibraryTests : IDisposable
     }
 
     [Fact]
+    public void A_catalogue_entry_without_a_file_is_never_present_nor_sent()
+    {
+        // A module's task catalogued before its file is known (no file, no hash): it must not make the module ready, nor be sent with no path.
+        byte[] finder = [1, 2, 3];
+        string json = $$"""
+            { "models": [
+              { "name": "plate-finder", "version": "1", "task": "plate_detect", "family": "plate-yolo-e2e", "file": "finder.onnx", "sha256": "{{Sha(finder)}}", "size": 3 },
+              { "name": "slots", "version": "1", "task": "plate_ocr", "family": "plate-ocr-slots", "file": null, "sha256": null, "size": 3 }
+            ] }
+            """;
+        Directory.CreateDirectory(_directory);
+        File.WriteAllBytes(Path.Combine(_directory, "finder.onnx"), finder);
+        Bullseye.Control.Domain.Modules.ModuleManifest plates = Bullseye.Control.Host.Modules.ModuleRegistry.Builtin().Find("plates")!;
+        using var library = new ModelLibrary(_directory, new ModelCatalogue(json));
+
+        Assert.True(library.Find("plate-finder")!.Present);
+        Assert.False(library.Find("slots")!.Present);
+        Assert.DoesNotContain(library.ToSend(), item => item.Name == "slots");
+        Assert.False(Bullseye.Control.Host.Hosting.ControlApp.ModelsPresentFor(library, plates));
+    }
+
+    [Fact]
     public void An_optional_reader_alone_never_makes_its_module_ready()
     {
         // Only the Cyrillic reader is in the library beside the finder: the fixed-slot reader is missing, so the module still needs models.
