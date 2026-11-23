@@ -54,7 +54,8 @@ public static class ClipApi
     /// </summary>
     private static async Task<IResult> DownloadAsync(string id, string? from, string? to, string? stream, HttpContext context, CameraStore cameras, SegmentReader segments, RecordingRelayLimit limit, TimeProvider time, ILoggerFactory loggers)
     {
-        if (!CameraIds.IsCanonical(id) || cameras.Find(id) is not { } camera)
+        // A deleted camera's footage is exported too, under the name it had (its retired id's).
+        if (!CameraIds.IsCanonical(id) || cameras.PlayableName(id) is not { } name)
         {
             return Problems.Missing("The device");
         }
@@ -82,7 +83,7 @@ public static class ClipApi
 
         HttpResponse response = context.Response;
         // Named again once the stream is chosen; the headers are set when the first byte goes out, after that.
-        string file = FileName(camera.Name, start, time.LocalTimeZone, "main");
+        string file = FileName(name, start, time.LocalTimeZone, "main");
         string chosen = stream ?? "main";
         response.OnStarting(() =>
         {
@@ -142,7 +143,7 @@ public static class ClipApi
 
             string userId = context.SignedInUser()!.Id;
             ControlLog.ClipDownloadStarted(logger, userId, id, chosen, listed.Count);
-            file = FileName(camera.Name, start, time.LocalTimeZone, chosen);
+            file = FileName(name, start, time.LocalTimeZone, chosen);
             ClipMp4Writer.Result result;
             MediaUnavailableException? unread = null;
             try
@@ -179,7 +180,7 @@ public static class ClipApi
 
                     chosen = other;
                     ControlLog.ClipDownloadStarted(logger, userId, id, chosen, theirs.Count);
-                    file = FileName(camera.Name, start, time.LocalTimeZone, chosen);
+                    file = FileName(name, start, time.LocalTimeZone, chosen);
                     result = await ClipMp4Writer.WriteAsync(id, chosen, theirs, start, end, segments, (_, _) => ValueTask.FromResult(Output()), context.RequestAborted).ConfigureAwait(false);
                 }
             }
@@ -233,7 +234,7 @@ public static class ClipApi
         if (response.HasStarted)
         {
             UserRecord user = context.SignedInUser()!;
-            context.Record(context.Audit(AuditActions.ClipDownloaded, $"{user.Name} downloaded a clip of {camera.Name}.", cameraId: id, target: camera.Name));
+            context.Record(context.Audit(AuditActions.ClipDownloaded, $"{user.Name} downloaded a clip of {name}.", cameraId: id, target: name));
         }
 
         return Results.Empty;

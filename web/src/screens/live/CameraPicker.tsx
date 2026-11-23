@@ -21,6 +21,8 @@ export interface PickerCamera {
 export interface CameraPickerProps {
   /** Every camera, in the grid's order. */
   cameras: PickerCamera[];
+  /** In Playback: the deleted cameras whose footage is kept, in their own group after the others. */
+  deleted?: PickerCamera[];
   /** The camera open now. */
   currentId: string;
   /** Another camera is picked: the screen opens it as a swipe does. */
@@ -43,11 +45,17 @@ const STILL_FRESH_MS = 60_000;
  * sheet of every camera as a tile, its name and its latest still, in two columns, the current
  * one marked; a press on another switches to it.
  */
-export function CameraPicker({ cameras, currentId, onPick, disabled = false }: CameraPickerProps) {
+export function CameraPicker({
+  cameras,
+  deleted = [],
+  currentId,
+  onPick,
+  disabled = false,
+}: CameraPickerProps) {
   const { t } = useTranslation();
   /** When the sheet opened (null while it is shut): each opening asks for the latest stills. */
   const [openedAt, setOpenedAt] = useState<number | null>(null);
-  const current = cameras.find((camera) => camera.id === currentId);
+  const current = [...cameras, ...deleted].find((camera) => camera.id === currentId);
   const name = current?.name ?? '';
   const close = () => {
     setOpenedAt(null);
@@ -86,6 +94,28 @@ export function CameraPicker({ cameras, currentId, onPick, disabled = false }: C
               </li>
             ))}
           </ul>
+          {deleted.length > 0 && (
+            <section className={styles.deleted} aria-label={t('cameraPicker.deleted')}>
+              <h3 className={styles.deletedTitle}>{t('cameraPicker.deleted')}</h3>
+              <ul className={styles.deletedList}>
+                {deleted.map((camera) => (
+                  <li key={camera.id}>
+                    <button
+                      type="button"
+                      className={styles.tile}
+                      aria-current={camera.id === currentId ? 'true' : undefined}
+                      onClick={() => {
+                        close();
+                        if (camera.id !== currentId) onPick(camera.id);
+                      }}
+                    >
+                      <span className={styles.tileName}>{camera.name}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
         </BottomSheet>
       )}
     </>

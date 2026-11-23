@@ -1041,6 +1041,10 @@ export function createMockControlPlane(
   }));
   /** Whether "Delete footage" took the deleted camera's footage: its row and its part of the bar go. */
   let deletedFootageGone = false;
+  /** Whether recordings are read by this id: a camera's, or the deleted camera's while its footage is kept. */
+  const playable = (id: string) =>
+    devices.some((candidate) => candidate.id === id) ||
+    (id === DELETED_CAMERA.cameraId && !deletedFootageGone);
   const deletedFootage = (dryRun: boolean): DeletedCameraFootage => {
     const bytes = deletedFootageGone
       ? 0
@@ -1476,7 +1480,7 @@ export function createMockControlPlane(
     },
 
     'GET devices/{id}/coverage': (_request, id, query) => {
-      if (!devices.some((candidate) => candidate.id === id)) return deviceMissing();
+      if (!playable(id)) return deviceMissing();
       const { from, to, errors } = readRange(query);
       if (errors.length > 0) return invalid('The range is not valid', errors);
       const within = (ranges: [number, number][]) =>
@@ -1507,7 +1511,7 @@ export function createMockControlPlane(
 
     // Both streams record the same stretches here; the drops are main's, and are cut out of it.
     'GET devices/{id}/footage/next': (_request, id, query) => {
-      if (!devices.some((candidate) => candidate.id === id)) return deviceMissing();
+      if (!playable(id)) return deviceMissing();
       const { role, at, count, errors } = readLookup(query, 'after');
       if (errors.length > 0) return invalid('The query is not valid', errors);
       const clipped = footageOf(id)
@@ -1520,7 +1524,7 @@ export function createMockControlPlane(
     },
 
     'GET devices/{id}/footage/previous': (_request, id, query) => {
-      if (!devices.some((candidate) => candidate.id === id)) return deviceMissing();
+      if (!playable(id)) return deviceMissing();
       const { role, at, count, errors } = readLookup(query, 'before');
       if (errors.length > 0) return invalid('The query is not valid', errors);
       const clipped = footageOf(id)
@@ -1533,7 +1537,7 @@ export function createMockControlPlane(
     },
 
     'GET devices/{id}/footage/extent': (_request, id) => {
-      if (!devices.some((candidate) => candidate.id === id)) return deviceMissing();
+      if (!playable(id)) return deviceMissing();
       const footage = footageOf(id);
       const first = footage[0];
       const last = footage.at(-1);
@@ -1546,7 +1550,7 @@ export function createMockControlPlane(
     },
 
     'GET devices/{id}/segments': (_request, id, query) => {
-      if (!devices.some((candidate) => candidate.id === id)) return deviceMissing();
+      if (!playable(id)) return deviceMissing();
       const { from, to, errors } = readRange(query);
       const role = STREAM_ROLES.find((candidate) => candidate === query.get('stream'));
       if (role === undefined) {
@@ -2175,6 +2179,9 @@ export function createMockControlPlane(
     },
 
     'GET health/ready': () => ok(200, { ready: true, mediaCore: 'answers' }),
+
+    'GET deleted-cameras': () =>
+      ok(200, { items: deletedFootageGone ? [] : [{ ...DELETED_CAMERA }] }),
 
     'GET deleted-cameras/{id}/footage': (_request, id) => {
       if (findDevice(id)) return deletedCameraExists();

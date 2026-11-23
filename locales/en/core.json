@@ -974,7 +974,8 @@
     "choose": "{name}. Choose a camera",
     "title": "Cameras",
     "offline": "Offline",
-    "offlineName": "{name}, offline"
+    "offlineName": "{name}, offline",
+    "deleted": "Deleted cameras"
   },
   "cases": {
     "viewLabel": "Show clips as",

@@ -15,7 +15,7 @@ import { useApi } from '../api/context';
 import { useTranslation } from 'react-i18next';
 import { ErrorBlock } from '../components/ErrorBlock';
 import { sessionLost } from '../api/sessionLost';
-import type { Device, StreamRole } from '../api/types';
+import type { DeletedCamera, Device, StreamRole } from '../api/types';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/Icon';
@@ -36,6 +36,8 @@ import { LoadFailure } from '../components/LoadFailure';
 import { focusIsFree } from './focusFree';
 import { rememberCamera } from './lastCamera';
 import { atIn, calibrateIn, liveHref, openedIn, withSettings } from './liveAddress';
+import { defaultMoment } from './Recordings';
+import { DeletedCamerasGroup, deletedDevice } from './live/DeletedCameras';
 import { usePermissions } from '../api/permissions';
 import { preparesMain, streamFor, useLiveSettings } from './liveQuality';
 import { LiveTile } from './LiveTile';
@@ -391,7 +393,37 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     [api],
   );
 
-  const devices = load.status === 'ready' ? load.devices : [];
+  // The deleted cameras whose footage is kept: Playback only, never live, PTZ or settings.
+  const [deletedCameras, setDeletedCameras] = useState<DeletedCamera[]>([]);
+  useEffect(() => {
+    if (!canPlay) return;
+    let current = true;
+    api.listDeletedCameras().then(
+      (found) => {
+        if (current) setDeletedCameras(found);
+      },
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [api, canPlay]);
+  // A deleted camera opened by the address is shown as a camera of the list while it is open, in Playback only.
+  const openedDeleted =
+    opened === null ||
+    load.status !== 'ready' ||
+    load.devices.some((device) => device.id === opened)
+      ? null
+      : (deletedCameras.find((camera) => camera.cameraId === opened) ?? null);
+  const devices = useMemo(
+    () =>
+      load.status !== 'ready'
+        ? []
+        : openedDeleted === null
+          ? load.devices
+          : [...load.devices, deletedDevice(openedDeleted)],
+    [load, openedDeleted],
+  );
   const deviceIds = useMemo(
     () => (load.status === 'ready' ? load.devices.map((device) => device.id) : []),
     [load],
@@ -412,7 +444,8 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   // The camera's settings over the view (admins), their tab in the address (`?settings=zones`).
   const cameraSettings = useCameraSettings({
     path,
-    device: openedDevice,
+    // A deleted camera has no settings left.
+    device: openedDeleted === null ? openedDevice : null,
     names: cameraNames,
     page,
   });
@@ -711,6 +744,8 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
 
   /** Back to live: through the live start of the tile, with the history as it was before. */
   const goLive = () => {
+    // A deleted camera has no live: its view stays in Playback.
+    if (openedDeleted !== null) return;
     setPaused(null);
     pendingSeek.current = null;
     // A camera that is not on this box has nothing to go back to.
@@ -730,6 +765,19 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   useEffect(() => {
     goLiveRef.current = goLive;
   });
+
+  // A deleted camera opened without a moment opens in Playback, where its footage is: never live.
+  const deletedId = openedDeleted?.cameraId ?? null;
+  useEffect(() => {
+    if (deletedId === null || addressAt !== null) return;
+    let current = true;
+    void defaultMoment(api, deletedId, Date.now()).then((at) => {
+      if (current) window.location.replace(liveHref(deletedId, at));
+    });
+    return () => {
+      current = false;
+    };
+  }, [api, deletedId, addressAt]);
 
   /**
    * The handle of the scroller is dragged from live: its first step plays that moment, which puts
@@ -1553,12 +1601,25 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                   // camera opens as a swipe opens it, Playback keeping its moment.
                   start: (
                     <CameraPicker
-                      cameras={devices}
+                      cameras={devices.filter((one) => one.id !== openedDeleted?.cameraId)}
+                      deleted={
+                        addressAt === null
+                          ? []
+                          : deletedCameras.map((camera) => ({
+                              id: camera.cameraId,
+                              name: camera.name ?? camera.cameraId,
+                            }))
+                      }
                       currentId={stagedId}
                       disabled={!canSwitch}
                       onPick={(id) => {
                         const next = devices.find((one) => one.id === id);
-                        if (next) pickThumbnail(next);
+                        if (next && next.id !== openedDeleted?.cameraId) {
+                          pickThumbnail(next);
+                        } else if (addressAt !== null) {
+                          // A deleted camera opens at the same moment, in Playback.
+                          window.location.hash = liveHref(id, addressAt);
+                        }
                       }}
                     />
                   ),
@@ -1734,6 +1795,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                           // goes as the screen reads: the thumbnails, the time, the picture.
                           <TimeScroller
                             deviceId={device.id}
+                            liveless={openedDeleted !== null}
                             eventMarks
                             cameraName={device.name}
                             streams={roles}
@@ -1955,6 +2017,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
             </ReplayEntryContext>
           </StageMenuSlotContext>
         )}
+        {gridMode && <DeletedCamerasGroup cameras={deletedCameras} at={gridAt ?? 0} />}
         {gridMode && devices.length > 0 && (
           <div className={styles.gridBar}>
             <PlaybackControls

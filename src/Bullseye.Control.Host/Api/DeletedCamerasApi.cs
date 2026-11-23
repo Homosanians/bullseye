@@ -33,6 +33,13 @@ public static class DeletedCamerasApi
     public static void Map(RouteGroupBuilder api)
     {
         ArgumentNullException.ThrowIfNull(api);
+        api.MapGet("deleted-cameras", ListAsync)
+            .WithName("ListDeletedCameras").WithTags("Storage")
+            .WithDescription("The deleted cameras whose footage is still kept, under either strategy, for Playback's Deleted cameras group: each one the caller may play back (ViewRecordings on its id, as before it was deleted), by id. Playback and export only: live, PTZ, talk and settings stay 404 for them. 503 while the recorder does not answer.")
+            .RequireAccess(AccessAction.UseApp)
+            .Produces<ListModel<DeletedCameraModel>>()
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+
         api.MapGet("deleted-cameras/{id}/footage", (string id, HttpContext context, CameraStore cameras, CaseStore cases, MediaLink link, IMediaCore media, ILoggerFactory loggers, CancellationToken cancellation) =>
                 FootageAsync(id, dryRun: true, context, cameras, cases, link, media, loggers, cancellation))
             .WithName("GetDeletedCameraFootage").WithTags("Storage")
@@ -52,6 +59,35 @@ public static class DeletedCamerasApi
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+    }
+
+    /// <summary>The retired ids the caller may play back whose footage the media core still holds, each asked of its extent.</summary>
+    private static async Task<IResult> ListAsync(HttpContext context, CameraStore cameras, IMediaCore media, CancellationToken cancellation)
+    {
+        Principal? who = context.Principal();
+        var listed = new List<DeletedCameraModel>();
+        try
+        {
+            foreach (RetiredCameraId retired in cameras.RetiredIds())
+            {
+                if (!CameraIds.IsCanonical(retired.Id) || !AccessControl.Decide(who, AccessAction.ViewRecordings, retired.Id).Allowed)
+                {
+                    continue;
+                }
+
+                Wire.ExtentReply extent = await media.GetExtentAsync(new Wire.ExtentRequest { CameraId = retired.Id }, cancellation).ConfigureAwait(false);
+                if (extent.Streams.Count > 0)
+                {
+                    listed.Add(new DeletedCameraModel(retired.Id, retired.Name, retired.RetiredUtc));
+                }
+            }
+        }
+        catch (MediaUnavailableException error)
+        {
+            return AdoptionApi.MediaDown(context, error);
+        }
+
+        return Results.Ok(new ListModel<DeletedCameraModel>(listed));
     }
 
     /// <summary>409: the camera exists, so its footage is not a deleted camera's.</summary>

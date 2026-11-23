@@ -580,6 +580,8 @@ export interface TimeScrollerProps {
   onPlayAt?: (timeMs: number) => void;
   /** Live again: the scroller left a picked moment or a pause. */
   onLive?: () => void;
+  /** A deleted camera's footage: no LIVE pill and no Live button, as there is no live to go back to. */
+  liveless?: boolean;
   /**
    * Playback: the recordings around the moment. When the moment is in a gap, a small chip on the
    * scale says where the next footage starts (the previous one's end when nothing is later) and
@@ -677,6 +679,7 @@ export function TimeScroller({
   playback = null,
   onPlayAt,
   onLive,
+  liveless = false,
   neighbours = null,
   onJump,
   zoom: givenZoom,
@@ -2007,6 +2010,7 @@ export function TimeScroller({
         {/* Now is at the top of the scale, and the time runs down from it. */}
         <span
           className={styles.scrollerLive}
+          hidden={liveless}
           data-pressed={live ? '' : undefined}
           aria-hidden="true"
         >
@@ -2063,7 +2067,7 @@ export function TimeScroller({
   );
   const phoneFoot = phone && (
     <div className={styles.scrollerPhoneFoot}>
-      {!live && (
+      {!live && !liveless && (
         <button
           type="button"
           className={styles.scrollerGoLive}
@@ -2149,6 +2153,7 @@ export function TimeScroller({
             <button
               type="button"
               className={styles.scrollerLive}
+              hidden={liveless}
               aria-pressed={live}
               aria-label={playing ? 'Back to live' : undefined}
               title={playing ? 'Back to live (L)' : undefined}

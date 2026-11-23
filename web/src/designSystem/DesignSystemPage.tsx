@@ -145,6 +145,7 @@ import { InfoBesideSpecimen } from './InfoBesideSpecimen';
 import { LiveGridFillSpecimen } from './LiveGridFillSpecimen';
 import { LiveStepSpecimen } from './LiveStepSpecimen';
 import { CameraPickerSpecimen } from './CameraPickerSpecimen';
+import { DeletedCamerasSpecimen } from './DeletedCamerasSpecimen';
 import { CameraSwipeSpecimen } from './CameraSwipeSpecimen';
 import { StreamFallbackSpecimen } from './StreamFallbackSpecimen';
 import { TrickPlaySpecimen } from './TrickPlaySpecimen';
@@ -3825,6 +3826,8 @@ function CameraPickerPattern() {
       rule="On a phone held upright one camera's name stands in the top bar with a ▾, in the title's place, live and in Playback (option A): never a row of its own over the picture. A press opens a bottom sheet, Cameras, with every camera in the grid's order as a tile in two columns, its latest still over its name, the current one marked. A press on another closes the sheet and switches as a swipe does: Playback keeps its moment, live stays live. Escape gives the focus back to the name. The tablet, the desktop and a phone held sideways keep the page's title."
     >
       <CameraPickerSpecimen />
+      {/* patterns/live-timeline.md, Deleted cameras in Playback (2026-11-23). */}
+      <DeletedCamerasSpecimen />
     </Block>
   );
 }
