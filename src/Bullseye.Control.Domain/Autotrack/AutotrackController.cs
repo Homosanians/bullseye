@@ -1154,6 +1154,17 @@ public sealed class AutotrackController
             return null;
         }
 
+        bool first = _stepDone is null && movedRight is null;
+        if (first)
+        {
+            // The follow's first move leads by the tracker's own velocity (the camera has not turned), but not by one no walker makes: a velocity past half
+            // the fastest speed on an axis is taken as spurious and led by not at all (review of PR 413: one at the fastest sent 2.5 s at full speed, 0.77
+            // of the picture, past a parked car and back).
+            double Plausible(double pace, IReadOnlyList<SpeedStep> steps) =>
+                steps.Count > 0 && Math.Abs(pace) <= steps.Max(step => step.ImageSpeed) / 2 ? pace : 0;
+            target = target with { Vx = Plausible(target.Vx, Scaled(_tuning.PanSpeeds)), Vy = Plausible(target.Vy, Scaled(_tuning.TiltSpeeds)) };
+        }
+
         AimPoint aim = AimAt(target, now, (movedRight, movedUp));
         double right = aim.X - 0.5;
         double up = 0.5 - aim.Y;
@@ -1184,7 +1195,9 @@ public sealed class AutotrackController
         double rest = (SettleFor(Math.Max(Math.Abs(right), Math.Abs(up))) + StillWait + (age > TimeSpan.Zero ? age : TimeSpan.Zero) + _tuning.CommandDelay).TotalSeconds / 2;
         double needPan = Need(pan, right + (target.Vx * rest), _escaping.Pan ? seenX - 0.5 : right);
         double needTilt = Need(tilt, up - (target.Vy * rest), _escaping.Tilt ? 0.5 - seenY : up);
-        (pan, tilt, TimeSpan length) = Plan((pan, needPan, target.Vx, panSpeeds), (tilt, needTilt, -target.Vy, tiltSpeeds));
+        // The first move is no longer than the steady window: its pace is the tracker's, not yet the still frames'.
+        TimeSpan longest = first ? AutotrackFigures.SteadyWindow : AutotrackFigures.ContinuousTimeout;
+        (pan, tilt, TimeSpan length) = Plan((pan, needPan, target.Vx, panSpeeds), (tilt, needTilt, -target.Vy, tiltSpeeds), longest);
         _sent = (pan, tilt);
         _sentAt = now;
         DateTimeOffset from = now + _tuning.CommandDelay;
@@ -1230,9 +1243,11 @@ public sealed class AutotrackController
     /// in that time. A short correction is a short move, so a camera turning fast (zoomed in) does not overshoot it.
     /// </summary>
     private static (double Pan, double Tilt, TimeSpan Length) Plan(
-        (double Velocity, double Need, double Pace, IReadOnlyList<SpeedStep> Steps) pan, (double Velocity, double Need, double Pace, IReadOnlyList<SpeedStep> Steps) tilt)
+        (double Velocity, double Need, double Pace, IReadOnlyList<SpeedStep> Steps) pan,
+        (double Velocity, double Need, double Pace, IReadOnlyList<SpeedStep> Steps) tilt,
+        TimeSpan longest)
     {
-        double cap = AutotrackFigures.ContinuousTimeout.TotalSeconds;
+        double cap = longest.TotalSeconds;
 
         // A faster speed is taken while the move would last longer than the steady window: a short move reacts sooner to a target that turns or stops.
         double preferred = AutotrackFigures.SteadyWindow.TotalSeconds;

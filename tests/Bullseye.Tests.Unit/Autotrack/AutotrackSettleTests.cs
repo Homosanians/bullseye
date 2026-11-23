@@ -228,6 +228,37 @@ public class AutotrackSettleTests
         Assert.Equal(0.08, Assert.IsType<AutotrackPlan>(controller.LastPlan).PaceRight, 9);
     }
 
+    [Theory]
+    [InlineData(0.307)]
+    [InlineData(0.5)]
+    public void A_spurious_fast_tracker_velocity_on_a_parked_target_sends_a_short_move_and_no_reversal(double vx)
+    {
+        // A parked car at 0.8 whose tracker reads it moving right at the fastest pan speed or faster before the follow's first move. The camera turns as
+        // planned, each move showing in the frames taken after it ends. The first move is short and not led by the velocity, and no move turns back.
+        var controller = new AutotrackController(Dune);
+        var sent = new List<AutotrackVelocity>();
+        var turns = new List<(double End, double Turn)>();
+        AutotrackPlan? plan = null;
+        for (double taken = 0; taken < 12; taken += 0.2)
+        {
+            double x = 0.8 - turns.Where(turn => turn.End <= taken).Sum(turn => turn.Turn);
+            double now = taken + 1.8;
+            if (controller.Next(Car(T(taken)) with { Box = new PictureBox(x - 0.12, 0.4, 0.24, 0.2), Vx = vx }, T(now)) is AutotrackVelocity move)
+            {
+                plan ??= controller.LastPlan;
+                turns.Add((now + Delay.TotalSeconds + move.Timeout.TotalSeconds, controller.LastPlan!.PlannedRight));
+                sent.Add(move);
+            }
+        }
+
+        Assert.NotEmpty(sent);
+        Assert.InRange(sent[0].Timeout, TimeSpan.Zero, AutotrackFigures.SteadyWindow);
+        Assert.Equal(0, Assert.IsType<AutotrackPlan>(plan).PaceRight, 9);
+        Assert.Equal(0, Reversals(sent.Select(move => move.Pan)));
+        Assert.True(sent.Count <= 2, $"{sent.Count} moves");
+        Assert.InRange(0.8 - turns.Sum(turn => turn.Turn), 0.5 - 0.15, 0.5 + 0.15);
+    }
+
     [Fact]
     public void A_tracker_velocity_the_still_frames_do_not_show_leads_nothing()
     {
