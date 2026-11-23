@@ -7,6 +7,8 @@ import type { CaseClip } from '../api/types';
 import { Badge } from '../components/Badge';
 import { Icon } from '../components/Icon';
 import { ClipRow, type ClipsView } from '../screens/cases/CasePage';
+import type { QualityChoice } from '../screens/cases/clipQualities';
+import { SavedText } from '../screens/cases/SavedText';
 import { formatMoment, formatSpan } from '../screens/cases/caseText';
 import { mockStillFetch } from '../search/mockStills';
 import { StillLoader, StillLoaderContext } from '../search/stills';
@@ -42,8 +44,17 @@ const CLIPS: readonly CaseClip[] = [
   },
 ];
 
+const OWN: QualityChoice = { stream: 'main', reason: 'own' };
+
 /** The case's clips as the page draws them: the real rows, on the demo box's stills. */
-function Clips({ view }: { view: ClipsView }) {
+function Clips({
+  view,
+  choiceOf = () => OWN,
+}: {
+  view: ClipsView;
+  /** The quality kept of each clip; its own HQ unless said. */
+  choiceOf?: (clip: CaseClip) => QualityChoice;
+}) {
   // The page has no box: the stills come from the demo pictures, as the picture swap's do.
   const loader = useMemo(() => new StillLoader({ fetch: mockStillFetch }), []);
   return (
@@ -55,7 +66,7 @@ function Clips({ view }: { view: ClipsView }) {
               key={clip.id}
               clip={clip}
               view={view}
-              choice={{ stream: 'main', reason: 'own' }}
+              choice={choiceOf(clip)}
               mayDownload
               editable
               downloading={false}
@@ -72,7 +83,7 @@ function Clips({ view }: { view: ClipsView }) {
 }
 
 /** A clip's head as `ClipRow` draws it: the date, and under it one muted line of length, camera, quality. */
-function ClipHead({ clip }: { clip: CaseClip }) {
+function ClipHead({ clip, quality = 'HQ' }: { clip: CaseClip; quality?: 'HQ' | 'LQ' }) {
   return (
     <div className={cases.clipHead}>
       <div className={cases.clipTime}>
@@ -85,7 +96,7 @@ function ClipHead({ clip }: { clip: CaseClip }) {
               {clip.cameraName}
             </span>
           </span>
-          <Badge variant="subtle">HQ</Badge>
+          <Badge variant="subtle">{quality}</Badge>
         </span>
       </div>
       <div className={cases.clipActions}>
@@ -190,6 +201,50 @@ export function CaseClipsSpecimen() {
       bad={{
         example: <WordsOnly />,
         why: 'a long case of times and camera names only: the clip that matters is found by playing them one by one.',
+      }}
+    />
+  );
+}
+
+/** The second clip has only LQ left: its HQ aged out. */
+const lqOnly = (clip: CaseClip): QualityChoice =>
+  clip.id === 'ds-2' ? { stream: 'sub', reason: 'missing' } : OWN;
+
+/** Cards before 2026-11-23: a sentence under the LQ card's actions that the badge already says. */
+function RepeatedQuality() {
+  return (
+    <ol className={cases.clipGrid}>
+      {CLIPS.map((clip) => (
+        <li key={clip.id} className={cases.clipCard}>
+          <div className={cases.clipBody}>
+            <ClipHead clip={clip} quality={clip.id === 'ds-2' ? 'LQ' : 'HQ'} />
+            {clip.id === 'ds-2' && (
+              <p className={cases.hint}>Only standard quality is kept for this clip.</p>
+            )}
+            <SavedText
+              label={`Note for the clip from ${clip.cameraName}`}
+              placeholder="Describe what this clip shows"
+              value={clip.note}
+              onSave={quiet}
+            />
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** The quality a clip has left: on its badge, whose tip says why; the cards stay level. */
+export function CaseClipQualitySpecimen() {
+  return (
+    <DoDont
+      good={{
+        example: <Clips view="grid" choiceOf={lqOnly} />,
+        why: "the LQ badge of a clip whose HQ aged out is the explanation's place: a hover, the focus or a tap on it says that only standard quality is kept. Every card's note starts at the same height.",
+      }}
+      bad={{
+        example: <RepeatedQuality />,
+        why: "a sentence under the actions that repeats the quality badge: it says LQ twice and pushes that card's note below its neighbours'.",
       }}
     />
   );

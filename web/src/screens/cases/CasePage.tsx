@@ -21,6 +21,7 @@ import { Collapsible } from '../../components/Collapsible';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { EmptyState } from '../../components/EmptyState';
 import { Icon } from '../../components/Icon';
+import { InfoTip } from '../../components/InfoTip';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
 import { Status } from '../../components/Status';
@@ -177,7 +178,23 @@ export function ClipRow({
                   {clip.cameraName}
                 </span>
               </span>
-              {stream !== null && <Badge variant="subtle">{stream === 'main' ? 'HQ' : 'LQ'}</Badge>}
+              {stream !== null && (
+                <Badge variant="subtle" className={styles.qualityBadge}>
+                  {stream === 'main' ? 'HQ' : 'LQ'}
+                  {/* Retention took the clip's own quality: the badge itself says what is left, on
+                      hover, focus or a tap, never a line of its own under the actions
+                      (it repeated the badge and pushed the note down). */}
+                  {reason !== 'own' && (
+                    <InfoTip
+                      area
+                      about="the quality kept"
+                      buttonLabel={stream === 'main' ? 'HQ' : 'LQ'}
+                    >
+                      {qualityWords(t, stream, reason === 'partial' ? 'clipWhole' : 'clipOnly')}
+                    </InfoTip>
+                  )}
+                </Badge>
+              )}
             </span>
           </div>
           {/* One group: where the date and the actions do not fit on one row, the actions go under it together. */}
@@ -226,12 +243,6 @@ export function ClipRow({
             )}
           </div>
         </div>
-        {/* Retention took the clip's own quality for this span: the case says what is left. */}
-        {stream !== null && reason !== 'own' && (
-          <p className={styles.hint}>
-            {qualityWords(t, stream, reason === 'partial' ? 'clipWhole' : 'clipOnly')}
-          </p>
-        )}
         {editable ? (
           <SavedText
             label={`Note for the clip from ${clip.cameraName} at ${formatMoment(clip.start)}`}
