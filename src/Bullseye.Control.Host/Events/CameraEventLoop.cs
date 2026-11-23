@@ -345,9 +345,33 @@ internal sealed class CameraEventLoop(
 
         // When the subscription ends unless a renewal is answered, by the life the camera gave it; and when the next renewal is made. A
         // renewal the camera does not answer is tried again at the next of these while the subscription lives (RenewAsync below).
-        // A camera that gives a shorter life than two renewal times is renewed at half of it, as a Basic Notification subscription is.
-        DateTimeOffset endsAt = subscribeAsked + LifeOf(point.Life);
-        DateTimeOffset renewAt = subscribedAt + RenewAfter(LifeOf(point.Life), renewEvery);
+        // The life is what the camera last said, never more than was asked; what was asked until it says. A camera that gives a shorter
+        // life than two renewal times is renewed at half of it, as a Basic Notification subscription is.
+        TimeSpan life = options.Termination;
+        DateTimeOffset endsAt = subscribeAsked + life;
+        DateTimeOffset renewAt = subscribedAt + RenewAfter(life, renewEvery);
+
+        // What the camera said of the subscription's life, counted from when it was asked (from), with the next renewal due after at. An
+        // answer that does not say keeps the life last known; a life of zero (the subscription ends now) has it renewed at once.
+        void Granted(TimeSpan? said, DateTimeOffset from, DateTimeOffset at)
+        {
+            if (said is { } given && given <= TimeSpan.Zero)
+            {
+                renewAt = at;
+                return;
+            }
+
+            if (said is { } known)
+            {
+                life = known < options.Termination ? known : options.Termination;
+            }
+
+            endsAt = from + life;
+            renewAt = at + RenewAfter(life, renewEvery);
+        }
+
+        Granted(point.Life, subscribeAsked, subscribedAt);
+        bool retriedAtOnce = false;
 
         // When the camera was last heard before this subscription (null at the first of a run): what this subscription does not confirm
         // ended no later than that.
@@ -403,6 +427,8 @@ internal sealed class CameraEventLoop(
                 DateTimeOffset now = time.GetUtcNow();
                 if (now >= endsAt)
                 {
+                    // Its life ran out with no answered renewal: what failed is the renewing, whatever the loop did last.
+                    _step = "renewing";
                     throw new SubscriptionLapsedException();
                 }
 
@@ -420,23 +446,24 @@ internal sealed class CameraEventLoop(
                     _step = "renewing";
                     try
                     {
-                        TimeSpan? life = await LimitedAsync(options.CallLimit, token => point.RenewAsync(options.Termination, token), stopping).ConfigureAwait(false);
+                        TimeSpan? said = await LimitedAsync(options.CallLimit, token => point.RenewAsync(options.Termination, token), stopping).ConfigureAwait(false);
                         renewedAt = now;
-                        endsAt = now + LifeOf(life);
-                        renewAt = now + RenewAfter(LifeOf(life), renewEvery);
+                        Granted(said, now, now);
                     }
                     catch (Exception error) when (IsMissed(error, stopping))
                     {
                         // No answer is no refusal: the subscription is kept while it lives, pulled from if the pulls still answer, and the
-                        // renewal is tried again at the next tick, early enough that the last try can still land. Only a fault of the
-                        // camera (it no longer knows the subscription) or the end of its life makes a new one.
+                        // renewal is tried again at the next tick. The last try is due early enough that a pull the camera holds to the
+                        // answer limit (PullTimeout + PullMargin) and a renewal answered as slowly as a call may be (CallLimit) still land
+                        // before the end, as RenewHeadroom reckons. Only a fault of the camera (it no longer knows the subscription) or the
+                        // end of its life makes a new one.
                         DateTimeOffset after = time.GetUtcNow();
                         if (after >= endsAt)
                         {
                             throw new SubscriptionLapsedException();
                         }
 
-                        DateTimeOffset lastTry = endsAt - options.CallLimit;
+                        DateTimeOffset lastTry = endsAt - (options.PullTimeout + options.PullMargin + options.CallLimit);
                         renewAt = now + renewEvery < lastTry ? now + renewEvery : lastTry;
                         if (renewAt < after)
                         {
@@ -452,9 +479,19 @@ internal sealed class CameraEventLoop(
                             int retry = Seconds(renewAt - after);
                             ControlLog.CameraEventsRenewMissed(logger, camera.Id, sinceSubscribed, sinceRenewed, waited, left, retry);
                         }
+
+                        // Past the last try, the next one is made at once: a pull first, which the camera may hold for the whole answer
+                        // limit, could carry it past the end. Once only before a pull, so a camera that refuses the connection at once is
+                        // not asked again and again.
+                        if (renewAt <= after && !retriedAtOnce)
+                        {
+                            retriedAtOnce = true;
+                            continue;
+                        }
                     }
                 }
 
+                retriedAtOnce = false;
                 _step = "pulling";
                 DateTimeOffset asked = time.GetUtcNow();
                 TimeSpan timeout = Shortest(options.PullTimeout, renewAt - asked);
@@ -608,6 +645,7 @@ internal sealed class CameraEventLoop(
             ControlLog.CameraEventsBasicUnheard(logger, camera.Id, (int)options.FirstNotificationWithin.TotalSeconds);
             if (paths.WorkedBy(camera.Id) == "basic")
             {
+                _step = "waiting for the camera's first notification";
                 // It posted to the box before: failing, tried again after the wait, and the alert says so if it lasts.
                 throw new BasicUnreachableException();
             }
@@ -658,11 +696,6 @@ internal sealed class CameraEventLoop(
         {
         }
     }
-
-    // How long a subscription lives: what the camera said, never more than was asked, so a camera that claims a long life cannot hide a
-    // failure from the alert; what was asked when the camera did not say.
-    private TimeSpan LifeOf(TimeSpan? granted) =>
-        granted is { } life && life > TimeSpan.Zero && life < options.Termination ? life : options.Termination;
 
     // When the next renewal is due: after the usual time, or half the subscription's life when that is sooner.
     private static TimeSpan RenewAfter(TimeSpan life, TimeSpan renewEvery) => life / 2 < renewEvery ? life / 2 : renewEvery;

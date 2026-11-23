@@ -209,7 +209,7 @@ public class EventMessagesTests
     }
 
     [Fact]
-    public void A_reply_without_both_times_or_with_a_life_already_over_gives_no_life()
+    public void A_reply_without_both_times_gives_no_life_and_one_already_over_a_life_of_zero()
     {
         const string NoCurrent = """
             <s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"><s:Body><wsnt:RenewResponse xmlns:wsnt="http://docs.oasis-open.org/wsn/b-2">
@@ -221,7 +221,7 @@ public class EventMessagesTests
             """;
 
         Assert.Null(EventMessages.ParseLife(NoCurrent));
-        Assert.Null(EventMessages.ParseLife(Over));
+        Assert.Equal(TimeSpan.Zero, EventMessages.ParseLife(Over));
         Assert.Null(EventMessages.ParseLife("not xml"));
         Assert.Null(EventMessages.ParseLife("<RenewResponse><TerminationTime>soon</TerminationTime><CurrentTime>now</CurrentTime></RenewResponse>"));
     }

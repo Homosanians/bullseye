@@ -661,7 +661,7 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "Camera {Camera} events failed while {Step} ({Failure}, camera fault code {FaultCode}): {Reason} A new subscription is tried in {RetrySeconds} s")]
     public static partial void CameraEventsFailed(ILogger logger, string camera, string step, string failure, string faultCode, string reason, int retrySeconds);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} events: the new subscription failed while {Step} ({Failure}, camera fault code {FaultCode}): {Reason} Another is tried in {RetrySeconds} s")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} events failed again while {Step} ({Failure}, camera fault code {FaultCode}): {Reason} A new subscription is tried in {RetrySeconds} s")]
     public static partial void CameraEventsStillFailing(ILogger logger, string camera, string step, string failure, string faultCode, string reason, int retrySeconds);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Camera {Camera} named more than {Limit} event keys at once; {Count} pulses were not folded and were dropped")]

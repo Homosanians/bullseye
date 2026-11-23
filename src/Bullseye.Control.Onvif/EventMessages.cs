@@ -181,7 +181,8 @@ public static class EventMessages
     /// <summary>
     /// How long the camera says a subscription lives, from its answer to <c>CreatePullPointSubscription</c>, <c>Subscribe</c> or <c>Renew</c>:
     /// its <c>TerminationTime</c> less its <c>CurrentTime</c>, both by the camera's own clock, so a camera whose clock is off is still read
-    /// right. Null when either is missing or unreadable, or the life is not above zero.
+    /// right. Zero when the termination is not after the current time (the subscription ends now). Null when either is missing or
+    /// unreadable: the answer does not say.
     /// </summary>
     public static TimeSpan? ParseLife(string xml)
     {
@@ -192,7 +193,12 @@ public static class EventMessages
         }
 
         DateTimeOffset? Read(string name) => ParseUtcTime(document.Descendants().FirstOrDefault(element => element.Name.LocalName == name)?.Value);
-        return Read("TerminationTime") is { } ends && Read("CurrentTime") is { } now && ends > now ? ends - now : null;
+        if (Read("TerminationTime") is not { } ends || Read("CurrentTime") is not { } now)
+        {
+            return null;
+        }
+
+        return ends > now ? ends - now : TimeSpan.Zero;
     }
 
     /// <summary>A UTC stamp with or without a trailing <c>Z</c> or offset; one with no zone is taken as UTC. Null when it cannot be read.</summary>

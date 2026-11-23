@@ -63,8 +63,8 @@ where each is explained.
 - **"This camera sends no events"**, or one of the Basic Notification lines: see
   [How events reach the server](../camera-events.md#how-events-reach-the-server).
 - **The `camera-events-failing` alert**: a camera whose events worked has failed for 5 minutes.
-  Check that it is online, and its login. The log line "the new subscription failed" says why each
-  try failed, with the camera's fault code when it gave one. A missed renewal alone does not raise
+  Check that it is online, and its login. The log lines "events failed" and "events failed again" say why
+  each try failed, and at which step, with the camera's fault code when it gave one. A missed renewal alone does not raise
   the alert: the subscription is kept while it lives (see
   [How events reach the server](../camera-events.md#how-events-reach-the-server)).
 - **Too many motion marks**: untick **Detect** for Motion on that camera. See
