@@ -9,11 +9,12 @@ where each is explained.
 
 ## Reconnecting to Bullseye
 
-- **"Reconnecting to Bullseye…" at the top of the page**: the app cannot reach Bullseye, most often
+- **"Reconnecting" at the right of the top bar, or on a phone "Reconnecting to Bullseye…" under
+  it**: only one of the two shows, by the width of the window. The app cannot reach Bullseye, most often
   because it is restarting after an update or a deploy, or because the network is down. What is on
   screen stays, a page with nothing loaded yet says "Can't reach Bullseye", and the app tries again
   by itself every few seconds; when Bullseye answers, every page reads its data again. If Bullseye
-  came back on a new version, the bar offers Reload. If the bar stays for minutes, check that the
+  came back on a new version, a note at the top offers Reload. If it stays for minutes, check that the
   server is on and that this device is on its network.
 
 ## Detection

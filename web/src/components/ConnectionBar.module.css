@@ -1,11 +1,13 @@
 /*
- * A calm pill at the top of the page, over the screen and under the dialogs: muted words on the
- * raised surface, never a status colour (patterns/feedback.md, Connection).
+ * A calm pill under the top bar, over the screen and under the dialogs: muted words on the raised
+ * surface, never a status colour (patterns/feedback.md, Connection). The shell it is placed in
+ * starts under the safe-area inset (#root's padding), so the top bar's height and one gap are its
+ * whole offset: adding the inset again would push it down twice.
  */
 .bar {
   position: absolute;
   z-index: var(--z-toast);
-  top: calc(var(--size-topbar) + var(--space-2));
+  top: calc(var(--size-topbar) + var(--space-3));
   left: 50%;
   transform: translateX(-50%);
   display: flex;

@@ -181,7 +181,10 @@ export function ModuleSettings({
           scope={scope}
           layer={layer}
         />
-        <ActionLinks label={t('tier2.modules.allCamerasLinks', { module: owner.name })}>
+        <ActionLinks
+          label={t('tier2.modules.allCamerasLinks', { module: owner.name })}
+          className={settingsStyles.blockLinks}
+        >
           <a href={moduleHref(owner.id)} className={settingsStyles.link}>
             {t('tier2.modules.allCameras')}
           </a>

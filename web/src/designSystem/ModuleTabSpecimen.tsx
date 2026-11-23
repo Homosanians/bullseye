@@ -7,6 +7,7 @@ import { NumberField } from '../components/NumberField';
 import { SettingGroup, SettingNote, SettingRow, SettingSubheading } from '../components/SettingRow';
 import { Switch } from '../components/Switch';
 import { Table, type TableColumn } from '../components/Table';
+import settingsStyles from '../screens/settings/settings.module.css';
 import { DoDont } from './DoDont';
 
 /*
@@ -208,7 +209,10 @@ export function CameraBlockSpecimen() {
           <SettingGroup title="Detection">
             <SettingSubheading block="plates">Licence plates</SettingSubheading>
             <MinimumConfidence />
-            <ActionLinks label="Licence plates for all cameras">
+            <ActionLinks
+              label="Licence plates for all cameras"
+              className={settingsStyles.blockLinks}
+            >
               <a href="#modules">All cameras</a>
             </ActionLinks>
           </SettingGroup>

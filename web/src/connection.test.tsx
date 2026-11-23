@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createApiClient, isUnreachable, type Fetch } from './api/client';
@@ -7,6 +7,7 @@ import { ApiContext } from './api/context';
 import { createMockControlPlane } from './api/mock';
 import { App } from './App';
 import { SessionGate } from './screens/SessionGate';
+import { stubViewportWidth } from './test/viewport';
 
 /*
  * While the box restarts (a deploy, an update), the app says so once, calmly, and tries again on
@@ -23,6 +24,7 @@ beforeEach(() => {
 afterEach(() => {
   connection?.dispose();
   connection = null;
+  vi.unstubAllGlobals();
 });
 
 /** The app over the mock, where `down` makes every request fail as a box that is not there does. */
@@ -72,12 +74,80 @@ test('going offline shows the calm bar and a centred state, with no red text', a
     screen.getByText('Bullseye is starting or the network is down. Trying again on its own.'),
   ).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Try now' })).toBeInTheDocument();
-  expect(screen.getByTestId('connection-bar')).toHaveTextContent('Reconnecting to Bullseye…');
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(document.body).not.toHaveTextContent('could not be reached');
   // The top bar's health says what is going on, not "unknown".
   expect(await screen.findByRole('button', { name: 'System health: Reconnecting' })).toBeVisible();
 });
+
+/** The live regions whose words say the connection is being sought again. */
+const reconnectingSaid = () =>
+  [...document.querySelectorAll('[role="status"], [aria-live]')].filter((region) =>
+    region.textContent.includes('Reconnecting to Bullseye'),
+  );
+
+test('on a desktop the top bar says it alone: its health reads Reconnecting and there is no pill', async () => {
+  stubViewportWidth(1440);
+  renderApp({ down: () => true });
+
+  const health = await screen.findByRole('button', { name: 'System health: Reconnecting' });
+  expect(health).toHaveTextContent('Reconnecting');
+  expect(screen.queryByTestId('connection-bar')).not.toBeInTheDocument();
+});
+
+test('on a phone, where the top bar has only its icon, the pill says it', async () => {
+  stubViewportWidth(390);
+  renderApp({ down: () => true });
+
+  expect(await screen.findByRole('button', { name: 'System health: Reconnecting' })).toBeVisible();
+  expect(screen.getByTestId('connection-bar')).toHaveTextContent('Reconnecting to Bullseye…');
+});
+
+test('at the phone breakpoint one of the two shows: the pill at 599 px, the top bar from 600 px', async () => {
+  stubViewportWidth(599);
+  renderApp({ down: () => true });
+  expect(await screen.findByTestId('connection-bar')).toBeInTheDocument();
+  cleanup();
+  connection?.dispose();
+
+  stubViewportWidth(600);
+  renderApp({ down: () => true });
+  expect(await screen.findByRole('button', { name: 'System health: Reconnecting' })).toBeVisible();
+  expect(screen.queryByTestId('connection-bar')).not.toBeInTheDocument();
+});
+
+test.each([1440, 390])(
+  'at %i px losing Bullseye is said once and getting it back is said',
+  async (width) => {
+    stubViewportWidth(width);
+    let down = false;
+    const { connection: made } = renderApp({ down: () => down });
+    // The health has been read (the Devices list is a table on a desktop, rows on a phone).
+    expect(
+      await screen.findByRole('button', { name: /^System health: (?!unknown)/ }),
+    ).toBeInTheDocument();
+    const announcer = screen.getByTestId('connection-announcer');
+    // Nothing is said while all is well.
+    expect(announcer.textContent).toBe('');
+
+    down = true;
+    act(() => {
+      made.report('unreachable');
+    });
+    expect(announcer).toHaveTextContent('Reconnecting to Bullseye…');
+    expect(reconnectingSaid()).toEqual([announcer]);
+
+    down = false;
+    await act(async () => {
+      made.retryNow();
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(announcer).toHaveTextContent('Connected to Bullseye again.');
+    });
+    expect(reconnectingSaid()).toEqual([]);
+  },
+);
 
 test('when the box answers again, the screen reads its data again by itself', async () => {
   let down = true;
@@ -106,7 +176,7 @@ test('a screen that holds data keeps it while the box is away, and reads it agai
   act(() => {
     made.report('unreachable');
   });
-  expect(screen.getByTestId('connection-bar')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'System health: Reconnecting' })).toBeVisible();
   expect(screen.getByRole('table', { name: 'Devices' })).toBeInTheDocument();
   expect(screen.queryByText("Can't reach Bullseye")).not.toBeInTheDocument();
 

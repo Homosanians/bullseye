@@ -476,6 +476,28 @@
   background: var(--color-surface-raised);
 }
 
+/* The Connection rule's specimens: a strip of the top bar, then what shows under it. */
+.connectionDemo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* The right end of the app's top bar: the health's muted dot and its words (or its icon). */
+.connectionTopBar {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  height: var(--size-topbar);
+  padding: 0 var(--space-3);
+  border-bottom: var(--border-width) solid var(--color-border);
+  background: var(--color-surface-raised);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
 /* A rule's Do and Don't side by side (DoDont): the right one first, each with its one-line why. */
 .doDont {
   display: grid;
