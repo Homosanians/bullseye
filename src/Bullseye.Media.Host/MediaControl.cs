@@ -255,6 +255,67 @@ public sealed class MediaControl
         }
     }
 
+    /// <summary>
+    /// Deletes the footage of a deleted camera (<see cref="RetentionExecutor.DeleteCameraFootageAsync"/>); null where the
+    /// media core keeps no recordings.
+    /// </summary>
+    internal Func<string, IReadOnlyList<LockedRange>, bool, CancellationToken, Task<CameraFootageDeletion>>? CameraFootage { get; init; }
+
+    /// <summary>
+    /// Deletes the footage of a camera the configuration does not have, except the kept ranges; with dry_run, says what
+    /// would go. Refused (<see cref="ArgumentException"/>) for an id that is not a camera id, for a camera the configuration
+    /// has, running, kept as it runs or refused, and for a kept range of another camera or of no length.
+    /// </summary>
+    public async Task<Wire.DeleteCameraFootageReply> DeleteCameraFootageAsync(Wire.DeleteCameraFootageRequest request, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        string cameraId = request.CameraId;
+        if (!SegmentPath.IsValidCameraId(cameraId))
+        {
+            throw new ArgumentException("The camera id is missing or is not a camera id.");
+        }
+
+        if (_core.Configuration.Cameras.Any(camera => string.Equals(camera.Id, cameraId, StringComparison.Ordinal))
+            || _core.Cameras.Any(camera => string.Equals(camera.CameraId, cameraId, StringComparison.Ordinal)))
+        {
+            throw new ArgumentException("The camera is configured: only the footage of a deleted camera can be deleted.");
+        }
+
+        var keep = new List<LockedRange>(request.Keep.Count);
+        foreach (Wire.LockedRange range in request.Keep)
+        {
+            if (!string.Equals(range.CameraId, cameraId, StringComparison.Ordinal))
+            {
+                throw new ArgumentException("A kept range names another camera.");
+            }
+
+            if (range.StartUnixMs < 0 || range.EndUnixMs <= range.StartUnixMs || range.EndUnixMs > DateTimeOffset.MaxValue.ToUnixTimeMilliseconds())
+            {
+                throw new ArgumentException("A kept range must be a time that ends after it starts.");
+            }
+
+            // The wire's end is exclusive; a kept range ends at the last millisecond kept, as a lock does.
+            keep.Add(new LockedRange(cameraId, DateTimeOffset.FromUnixTimeMilliseconds(range.StartUnixMs), DateTimeOffset.FromUnixTimeMilliseconds(range.EndUnixMs).AddMilliseconds(-1)));
+        }
+
+        if (CameraFootage is not { } delete)
+        {
+            throw new MediaCoreNotReadyException("This media core keeps no recordings to delete.");
+        }
+
+        CameraFootageDeletion done = await delete(cameraId, keep, request.DryRun, cancellation).ConfigureAwait(false);
+        return new Wire.DeleteCameraFootageReply
+        {
+            Segments = done.Segments,
+            DeletedBytes = done.DeletedBytes,
+            KeptSegments = done.KeptSegments,
+            KeptBytes = done.KeptBytes,
+            DeleteFailures = done.Failures,
+            LeftSegments = done.LeftSegments,
+            LeftBytes = done.LeftBytes,
+        };
+    }
+
     /// <summary>Drops the outages with these ids from the status for good; an id that is not held is ignored.</summary>
     public Wire.AcknowledgeOutagesReply AcknowledgeOutages(Wire.AcknowledgeOutagesRequest request)
     {

@@ -327,6 +327,22 @@ public partial class HealthApiTests
     }
 
     [Fact]
+    public async Task Under_fixed_days_a_deleted_camera_whose_footage_is_still_there_is_named_too_so_its_footage_can_be_deleted()
+    {
+        await using ControlHostFixture host = await SignedInAsync();
+        CameraStore cameras = host.Services.GetRequiredService<CameraStore>();
+        MediaLinkTests.AddCamera(host, "yard");
+        cameras.Delete("yard");
+        host.Media.Status.Storage = new Wire.StorageStatus { LimitBytes = 900, UsedBytes = 300, Strategy = Wire.RetentionStrategy.Days };
+        host.Media.Status.Storage.Estimates.Add(new Wire.StreamEstimate { CameraId = "yard", Role = Wire.StreamRole.Main, UsedBytes = 100 });
+        await host.SyncAsync();
+
+        JsonElement deleted = (await HealthAsync(host)).GetProperty("storage").GetProperty("deletedCameras");
+
+        Assert.Equal("yard", Assert.Single(deleted.EnumerateArray()).GetProperty("cameraId").GetString());
+    }
+
+    [Fact]
     public async Task An_alert_names_a_camera_only_by_the_id_of_a_device_that_exists()
     {
         await using ControlHostFixture host = await SignedInAsync();

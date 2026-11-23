@@ -1616,6 +1616,7 @@ public static class ControlApp
         InvitesApi.Map(api);
         DeviceApi.Map(api);
         HealthApi.Map(api);
+        DeletedCamerasApi.Map(api);
         MediaApi.Map(api);
         DiscoveryApi.Map(api);
         AdoptionApi.Map(api);

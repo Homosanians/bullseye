@@ -183,7 +183,7 @@ public sealed record RetentionReport(
 /// thread, which must not be a receive thread or the writing thread. <see cref="LastReport"/> may be read from any thread.
 /// </para>
 /// </summary>
-public sealed class RetentionExecutor : IDisposable
+public sealed partial class RetentionExecutor : IDisposable
 {
     /// <summary>The limit handed to the planner when no space limit is known: high enough never to bind, low enough not to overflow.</summary>
     private const long NoLimit = long.MaxValue / 4;

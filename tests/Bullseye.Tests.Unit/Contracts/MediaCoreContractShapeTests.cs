@@ -35,6 +35,7 @@ public partial class MediaCoreContractShapeTests
           rpc AcknowledgeOutages(AcknowledgeOutagesRequest) returns (AcknowledgeOutagesReply)
           rpc ProbeBackchannel(BackchannelProbeRequest) returns (BackchannelProbeReply)
           rpc ReadRecorded(RecordedRead) returns (stream RecordedBatch)
+          rpc DeleteCameraFootage(DeleteCameraFootageRequest) returns (DeleteCameraFootageReply)
         enum StreamRole
           0 STREAM_ROLE_UNSPECIFIED
           1 STREAM_ROLE_MAIN
@@ -447,6 +448,18 @@ public partial class MediaCoreContractShapeTests
           1 pts_unix_ms int64
           2 keyframe bool
           3 annex_b bytes
+        message DeleteCameraFootageRequest
+          1 camera_id string
+          2 keep repeated LockedRange
+          3 dry_run bool
+        message DeleteCameraFootageReply
+          1 segments int32
+          2 deleted_bytes int64
+          3 kept_segments int32
+          4 kept_bytes int64
+          5 delete_failures int32
+          6 left_segments int32
+          7 left_bytes int64
         """;
 
     [Fact]
@@ -492,7 +505,7 @@ public partial class MediaCoreContractShapeTests
         string[] counts =
         [
             "version", "applied_version", "runs_version", "streams_started", "streams_stopped", "streams_restarted", "contract_revision", "fragments_skipped",
-            "reconnects", "frames_dropped", "frames_dropped_slow_disk", "frames_dropped_too_large", "frames_dropped_writer_stopped", "frames_received", "frames_written", "disk_writes", "live_viewers", "live_viewers_too_slow", "storage_failures", "segments", "width", "height", "delete_failures", "count", "holes",
+            "reconnects", "frames_dropped", "frames_dropped_slow_disk", "frames_dropped_too_large", "frames_dropped_writer_stopped", "frames_received", "frames_written", "disk_writes", "live_viewers", "live_viewers_too_slow", "storage_failures", "segments", "kept_segments", "left_segments", "width", "height", "delete_failures", "count", "holes",
             "audio_channels", "audio_frames_dropped", "audio_frames_received", "audio_frames_filled", "audio_listeners", "listeners",
         ];
         // The analysis feed's packet times are microseconds (the file's UNITS rule): "unix_us" and "*_unix_us".
