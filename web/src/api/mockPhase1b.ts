@@ -958,6 +958,14 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     'yard',
     'Admin started a follow of a person on Yard.',
   );
+  addAudit(
+    119,
+    'footage_deleted',
+    'user',
+    'Admin',
+    'nvt-3',
+    'Admin deleted the footage of nvt-3, a deleted camera.',
+  );
   addAudit(120, 'share_revoked', 'user', 'Admin', null, 'Admin revoked a share link of Parcel.');
   addAudit(180, 'settings_changed', 'user', 'Admin', null, 'Admin changed the retention settings.');
   addAudit(240, 'mail_settings_changed', 'user', 'Admin', null, 'Admin changed the mail server.');
