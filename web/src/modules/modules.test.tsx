@@ -79,13 +79,15 @@ test('switching plates on in its tab adds the menu entry, the filter and its set
   expect(entry).toHaveAttribute('href', '#/plates');
 
   // Its settings are on its own tab now that it is on.
-  const card = await within(panel).findByRole('region', { name: 'Settings' });
-  expect(
-    await within(card).findByRole('spinbutton', { name: 'Minimum confidence' }),
-  ).toBeInTheDocument();
-  expect(
-    within(card).getByRole('spinbutton', { name: 'Minimum plate height' }),
-  ).toBeInTheDocument();
+  await waitFor(() => {
+    const card = within(panel).getByRole('region', { name: 'Settings' });
+    expect(
+      within(card).getByRole('spinbutton', { name: 'Minimum confidence' }),
+    ).toBeInTheDocument();
+    expect(
+      within(card).getByRole('spinbutton', { name: 'Minimum plate height' }),
+    ).toBeInTheDocument();
+  });
 
   stubViewportWidth(1600);
   window.location.hash = '#/events?show=all';
