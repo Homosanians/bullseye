@@ -239,6 +239,15 @@ async function start() {
       if (input.includes('/coverage')) coverageLog.push(input);
       return counting(input, init);
     };
+    // A browser test takes the mocked box away and back (`window.__mockDown(true)`, then `false`):
+    // every call then fails as one to a box that is not there, to see the connection's states.
+    let down = false;
+    (window as unknown as { __mockDown: (value: boolean) => void }).__mockDown = (value) => {
+      down = value;
+    };
+    const reaching = mockFetch;
+    mockFetch = (input, init) =>
+      down ? Promise.reject(new TypeError('Failed to fetch')) : reaching(input, init);
     const mockLive = await import('./video/mockLive');
     mockSocket = mockLive.createMockLiveSocket;
     // A browser test says an event to the open log screen as the server's events socket would (`window.__emitBoxEvent`).
