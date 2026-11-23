@@ -237,7 +237,12 @@ function CamerasList({
             id: ALL_CAMERAS,
             label: 'All cameras',
             data: { 'setting-path': path },
-            children: devices.map((device) => ({ id: device.id, label: device.name })),
+            // Cameras that differ focuses a camera's box here (`data-camera`).
+            children: devices.map((device) => ({
+              id: device.id,
+              label: device.name,
+              data: { camera: device.id },
+            })),
           },
         ]}
         checked={checked}

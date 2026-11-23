@@ -4,9 +4,11 @@ import { SettingGroup } from '../../components/SettingRow';
 import { Table, type TableColumn } from '../../components/Table';
 import { drawnRows } from '../../modules/contributions';
 import { fieldOf } from '../../modules/fieldSpecs';
+import { onForCamera } from '../../modules/ModuleSettings';
 import { targetOf } from '../../modules/targets';
 import { ownAtCamera, useCameraScopes } from './cameraScopes';
 import { cameraHref } from './CamerasSection';
+import { intelligenceTabHref } from './intelligenceTabs';
 import styles from './settings.module.css';
 import type { SettingsScope } from './useSettingsScope';
 
@@ -58,6 +60,17 @@ export function differingCameras(
 export const cameraModuleHref = (camera: string, module: string) =>
   `${cameraHref(camera, 'settings')}/${encodeURIComponent(module)}`;
 
+/** Scrolls to a camera's box in the tab's Cameras card (`data-camera`) and focuses it. */
+function focusCameraBox(camera: string) {
+  const box = document.querySelector<HTMLInputElement>(
+    `[data-camera="${CSS.escape(camera)}"] input[type="checkbox"]`,
+  );
+  if (!box) return;
+  // jsdom has no scrollIntoView.
+  if (typeof box.scrollIntoView === 'function') box.scrollIntoView({ block: 'center' });
+  box.focus({ preventScroll: true });
+}
+
 /**
  * The card: a `Table` of links (dense rows that lead somewhere), Camera and Differs in, the latter
  * wrapping. Not drawn while no camera differs.
@@ -79,11 +92,25 @@ export function CamerasThatDiffer({
       header: t('tier2.modules.differCamera'),
       // Narrow, so what it differs in has the room at a phone's width.
       width: 120,
-      render: (row) => (
-        <a className={styles.link} href={cameraModuleHref(row.camera, module.id)}>
-          {row.name}
-        </a>
-      ),
+      render: (row) =>
+        onForCamera(module, row.camera) ? (
+          <a className={styles.link} href={cameraModuleHref(row.camera, module.id)}>
+            {row.name}
+          </a>
+        ) : (
+          // Off for this camera: its panel has no block for the module, so the camera's box in
+          // this tab's Cameras card is where it differs.
+          <a
+            className={styles.link}
+            href={intelligenceTabHref(module.id)}
+            onClick={(event) => {
+              event.preventDefault();
+              focusCameraBox(row.camera);
+            }}
+          >
+            {row.name}
+          </a>
+        ),
     },
     {
       key: 'differs',

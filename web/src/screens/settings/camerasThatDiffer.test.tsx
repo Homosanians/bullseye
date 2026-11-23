@@ -27,14 +27,18 @@ async function renderApp(
   hash: string,
   prepare?: (api: ApiClient) => Promise<unknown>,
   hang: readonly string[] = [],
+  change?: (module: ModuleInfo) => ModuleInfo,
 ): Promise<ApiClient> {
   const box = createMockControlPlane(Date.now());
-  const fetch: typeof box.fetch = (input, init) => {
+  const fetch: typeof box.fetch = async (input, init) => {
+    const get = (init?.method ?? 'GET') === 'GET';
     const camera = /devices\/([^/]+)\/settings$/.exec(input)?.[1];
-    if ((init?.method ?? 'GET') === 'GET' && camera !== undefined && hang.includes(camera)) {
+    if (get && camera !== undefined && hang.includes(camera)) {
       return new Promise<Response>(() => undefined);
     }
-    return box.fetch(input, init);
+    const response = await box.fetch(input, init);
+    if (!change || !get || !/\/modules$/.test(input)) return response;
+    return Response.json(((await response.json()) as ModuleInfo[]).map(change));
   };
   const api = createApiClient({ fetch });
   await prepare?.(api);
@@ -186,18 +190,61 @@ test('camera link lands on the block', async () => {
   expect(heading.closest('[data-module-block="plates"]')).not.toBeNull();
 });
 
-test('a camera the module does not run on lands on its Detection group', async () => {
-  // Yard's own value turns plates off there: its panel draws no plates block.
-  await renderApp('#/settings/cameras/yard/settings/plates', async (api) => {
+test("a camera the module is off for leads to its box in the tab's Cameras", async () => {
+  // Yard's own value turns plates off there: its panel has no plates block to land on.
+  const user = userEvent.setup();
+  await renderApp('#/settings/intelligence/plates', async (api) => {
     await platesOn(api);
     await api.updateCameraSettings('yard', { values: { 'analysis.plates': false } });
   });
+  const panel = await tab();
+  const link = within(await differ(panel)).getByRole('link', { name: 'Yard' });
+  expect(link).toHaveAttribute('href', '#/settings/intelligence/plates');
+  await user.click(link);
+  const cameras = within(panel).getByRole('region', { name: 'Cameras' });
+  expect(within(cameras).getByRole('checkbox', { name: 'Yard' })).toHaveFocus();
+  expect(window.location.hash).toBe('#/settings/intelligence/plates');
+});
+
+test('a module with blocks in two groups lands on the one holding the camera’s own value', async () => {
+  // Plates given a second block, in Events, of Minimum confidence; Gate's own value is its plate
+  // height, which only the Detection block holds.
+  const twoBlocks = (module: ModuleInfo): ModuleInfo =>
+    module.id === 'plates'
+      ? {
+          ...module,
+          contributes: {
+            ...module.contributes,
+            settings: [
+              ...module.contributes.settings,
+              {
+                target: 'camera.events',
+                title: 'Licence plates',
+                order: 100,
+                rows: ['plates.min_confidence'],
+              },
+            ],
+          },
+        }
+      : module;
+  await renderApp(
+    '#/settings/cameras/gate/settings/plates',
+    async (api) => {
+      await platesOn(api);
+      await api.updateCameraSettings('gate', { values: { 'plates.min_height': 30 } });
+    },
+    [],
+    twoBlocks,
+  );
   const detection = await screen.findByRole('region', { name: 'Detection' });
-  const heading = within(detection).getByRole('heading', { name: 'Detection' });
+  const heading = await within(detection).findByRole('heading', {
+    name: 'Licence plates',
+    level: 3,
+  });
   await waitFor(() => {
     expect(heading).toHaveFocus();
   });
-  expect(document.querySelector('[data-module-block="plates"]')).toBeNull();
+  expect(document.querySelectorAll('[data-module-block="plates"]')).toHaveLength(2);
 });
 
 test('links to the module tab', async () => {

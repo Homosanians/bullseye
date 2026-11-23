@@ -51,8 +51,8 @@ A module's tab, from the top:
   the module's block, where its own values are changed or reset. Changes not saved yet count: a
   camera ticked under **Cameras** shows up at once. A camera that was deleted, or whose settings
   are still being read, is not listed. With no camera different the list is not shown, and while
-  the module is off neither is it. A link to a camera the module is off for opens its **Detection**
-  group, since that camera has no block.
+  the module is off neither is it. A camera the module is off for has no block, so its name takes
+  you to its box under **Cameras** on the same tab, where it is switched back on.
 - **Shared** says what the module uses with other modules, each with a link: the analysis budget
   ("Uses the analysis budget, shared with Smart search.") for a module that reads recorded
   footage, and its models, which are on the **Models** tab. It is shown only while the module is
