@@ -37,7 +37,7 @@ export interface TableColumn<Row> {
    * cell above theirs. A table with no group has no such row.
    */
   group?: string;
-  /** `dot`: the 24 px status column. `type`: the 60 px glyph column. */
+  /** `dot`: the 24 px status column (24 unless it sets a width). `type`: the 60 px glyph column. */
   kind?: 'text' | 'dot' | 'type';
   /** Layout width in px. Column widths follow the view, so they are not tokens. */
   width?: number;
@@ -293,6 +293,13 @@ function useUnstableColumnsWarning(label: string, columns: readonly { key: strin
 /** The least width, in px, of a column that has no width of its own (the table is fixed-layout). */
 const AUTO_COLUMN_MIN = 96;
 
+/** A status column's width when it sets none: a share of the spare width would push the next column mid-table. */
+const DOT_COLUMN = 24;
+
+function widthOf<Row>(column: TableColumn<Row>): number | undefined {
+  return column.width ?? (column.kind === 'dot' ? DOT_COLUMN : undefined);
+}
+
 /** The chevron's 44 px button and the gap after it, added to the first column of a table whose rows open. */
 const CHEVRON_SPACE = 48;
 
@@ -346,7 +353,7 @@ export function Table<Row>({
   }, [fitVisible]);
   // The table never squeezes a column to nothing: below this width it scrolls inside its box.
   const minWidth =
-    columns.reduce((sum, column) => sum + (column.width ?? column.minWidth ?? AUTO_COLUMN_MIN), 0) +
+    columns.reduce((sum, column) => sum + (widthOf(column) ?? column.minWidth ?? AUTO_COLUMN_MIN), 0) +
     (expansion ? CHEVRON_SPACE : 0);
 
   const sortButton = (
@@ -381,16 +388,19 @@ export function Table<Row>({
         style={{ '--table-min': `${String(minWidth)}px` } as CSSProperties}
       >
         <colgroup>
-          {columns.map((column, index) => (
-            <col
-              key={column.key}
-              style={
-                column.width
-                  ? { width: column.width + (expansion && index === 0 ? CHEVRON_SPACE : 0) }
-                  : undefined
-              }
-            />
-          ))}
+          {columns.map((column, index) => {
+            const width = widthOf(column);
+            return (
+              <col
+                key={column.key}
+                style={
+                  width
+                    ? { width: width + (expansion && index === 0 ? CHEVRON_SPACE : 0) }
+                    : undefined
+                }
+              />
+            );
+          })}
         </colgroup>
         <thead>
           {groups.length > 0 && (

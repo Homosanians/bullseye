@@ -74,15 +74,17 @@ const HISTORY: readonly HistoryRow[] = [
   { id: 'b', tone: 'warning', problem: 'Yard, Low quality only', lasted: '12 min' },
 ];
 
-/** History's Table from a tablet up, its severity column sized or, as the Don't, left to share. */
-function HistoryTable({ dotWidth }: { dotWidth?: number }) {
+/**
+ * History's Table from a tablet up: its severity column a `dot` column (24 px by Table's default)
+ * or, as the Don't, a plain column with no width, left a share of the spare width.
+ */
+function HistoryTable({ dot }: { dot: boolean }) {
   const columns: TableColumn<HistoryRow>[] = [
     {
       key: 'severity',
       header: 'Severity',
       hideHeader: true,
-      kind: 'dot',
-      width: dotWidth,
+      kind: dot ? 'dot' : undefined,
       render: (row) => <StatusDot tone={row.tone} />,
     },
     { key: 'problem', header: 'Problem', minWidth: 200, render: (row) => row.problem },
@@ -161,12 +163,12 @@ export function HealthProblemsSpecimen() {
       />
       <DoDont
         good={{
-          example: <HistoryTable dotWidth={24} />,
+          example: <HistoryTable dot />,
           why: 'The severity dot in a 24 px column, as every status column; Problem starts beside it.',
         }}
         bad={{
-          example: <HistoryTable />,
-          why: 'a severity column with no width: the fixed-layout table gives it a share of the spare width, so Problem starts mid-table.',
+          example: <HistoryTable dot={false} />,
+          why: 'a severity column drawn as a plain column with no width: the fixed-layout table gives it a share of the spare width, so Problem starts mid-table.',
         }}
       />
     </div>

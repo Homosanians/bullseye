@@ -446,7 +446,6 @@ function ProblemHistory({
         header: t('healthProblems.severity'),
         hideHeader: true,
         kind: 'dot',
-        width: 24,
         render: (row) => (
           <StatusDot tone={severityTone(row.severity)} label={severityWords(t, row.severity)} />
         ),

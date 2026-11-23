@@ -1485,7 +1485,6 @@ function Organisms() {
                 header: 'Status',
                 hideHeader: true,
                 kind: 'dot',
-                width: 24,
                 render: (row: Camera) => (
                   <StatusDot
                     tone={row.status === 'Online' ? 'success' : 'danger'}
