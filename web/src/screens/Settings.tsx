@@ -140,6 +140,8 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
   const [cameraDirty, setCameraDirty] = useState(0);
   const [usersDirty, setUsersDirty] = useState(false);
   const [tableDirty, setTableDirty] = useState(0);
+  /** Intelligence's cameras are all known: its tabs are drawn under a layer per camera. */
+  const [intelligenceCameras, setIntelligenceCameras] = useState(false);
   const [leaving, setLeaving] = useState<Leaving | null>(null);
   const phone = useMediaQuery(PHONE_QUERY);
   const docks = usePanelDocks();
@@ -252,6 +254,9 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
       return;
     }
     if (global.settings === null || searching) return;
+    // On Intelligence a camera that comes late draws the tab anew (a layer more around it), and a
+    // row focused before that loses the focus: the jump waits for the cameras.
+    if (section?.id === 'intelligence' && !intelligenceCameras) return;
     const found = drawnRow(jumping.keys);
     if (found) {
       pendingJump.current = null;
@@ -462,6 +467,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
             devicesFailure={devicesFailure}
             onDirty={setTableDirty}
             onSaved={onSaved}
+            onCamerasKnown={setIntelligenceCameras}
             searching={searching}
           />
         );

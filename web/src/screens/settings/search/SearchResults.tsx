@@ -16,6 +16,7 @@ import { BudgetCard } from '../ModulesBudget';
 import { isAdminOnlyHref } from '../sectionList';
 import { MailServerCard } from '../MailServerCard';
 import { ModuleSettings } from '../../../modules/ModuleSettings';
+import { parseModuleCardId } from '../../../modules/search';
 import { ModuleSwitchesCard } from '../ModuleTab';
 import { AutotrackCard } from '../AutotrackSettings';
 import { modulesOn, useModules } from '../../../modules/useModules';
@@ -179,10 +180,11 @@ export function CardView({
   scope: SettingsScope;
   health: Health | null;
 }) {
-  // A card a module adds to a page: `module:<id>:<target>`, drawn by the contribution slot.
-  if (id.startsWith('module:')) {
-    const [, module = '', target = ''] = id.split(':');
-    // A module's own card is its tab's: its switch and its own settings.
+  // A module's card: its tab's (`module:<id>`), its switch and its own settings; or one it adds to
+  // a page (`module:<id>:<target>`), drawn by the contribution slot.
+  const moduleCard = parseModuleCardId(id);
+  if (moduleCard) {
+    const { module, target } = moduleCard;
     if (target === 'module') return <ModuleSwitchesCard scope={scope} module={module} />;
     return <ModuleSettings target={target} module={module} scope={scope} />;
   }

@@ -12,13 +12,17 @@ import { SETTINGS_TARGETS } from './targets';
  * nothing here is written by hand for a module.
  */
 
-/** A card a module adds to a page: `module:<id>:<target>`. */
+/**
+ * A module's card: `module:<id>` for its tab on Intelligence, `module:<id>:<target>` for a card it
+ * adds to a page.
+ */
 export type ModuleCardId = `module:${string}`;
 
 export interface ModuleSearchCard {
   id: ModuleCardId;
   page: readonly string[];
-  title: string;
+  /** Null for a module's tab: the tab is the page, named last in `page`. */
+  title: string | null;
   href: string;
   module: string;
   target: string;
@@ -26,14 +30,24 @@ export interface ModuleSearchCard {
 
 export interface ModuleSearchEntry {
   key: string;
-  /** A card of the catalogue (`intelligence.detection`) or a module's own card (`module:<id>:<target>`). */
+  /** A card of the catalogue (`intelligence.detection`) or a module's own card (`module:<id>`). */
   card: string;
   label: string;
   keywords: readonly string[];
 }
 
-export const moduleCardId = (module: string, target: string): ModuleCardId =>
-  `module:${module}:${target}`;
+/** A module's card: its tab's (no target, or `module`), or the one it adds at a page target. */
+export const moduleCardId = (module: string, target?: string): ModuleCardId =>
+  target === undefined || target === 'module' ? `module:${module}` : `module:${module}:${target}`;
+
+/**
+ * The module and target a module's card names. The tab's card reads `module` as its target, also
+ * by the id it had before (`module:<id>:module`), so an id kept from then still finds it.
+ */
+export function parseModuleCardId(id: string): { module: string; target: string } | null {
+  const [kind, module = '', target = 'module'] = id.split(':');
+  return kind === 'module' && module !== '' ? { module, target } : null;
+}
 
 /** The search's cards and rows of the modules. */
 export function moduleSearch(modules: readonly ModuleInfo[]): {
@@ -45,11 +59,11 @@ export function moduleSearch(modules: readonly ModuleInfo[]): {
   // Each module's own card, its tab on Intelligence: its switch and its own settings.
   for (const module of modules) {
     if (module.switch === '') continue;
-    const id = moduleCardId(module.id, 'module');
+    const id = moduleCardId(module.id);
     cards.push({
       id,
       page: ['Intelligence', module.name],
-      title: module.name,
+      title: null,
       href: intelligenceTabHref(module.id),
       module: module.id,
       target: 'module',
@@ -77,7 +91,7 @@ export function moduleSearch(modules: readonly ModuleInfo[]): {
         });
         card = id;
       } else if (target.kind === 'module') {
-        card = moduleCardId(module.id, 'module');
+        card = moduleCardId(module.id);
       } else {
         card = target.id;
       }
