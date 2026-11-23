@@ -119,37 +119,92 @@ public class AutotrackRuleStarterTests
 
         public IReadOnlyList<AutotrackRuleFiring> FiringsOf(int n) => [.. Starter.Firings.Where(firing => firing.TrackId == TrackId(n))];
 
-        public async Task UntilAsync(Func<bool> done, string what, TimeSpan? step = null)
+        public Bullseye.Control.Host.Events.EventBus Bus => Host.Services.GetRequiredService<Bullseye.Control.Host.Events.EventBus>();
+
+        private TaskCompletionSource _changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>Notes a follow's change (started, ended): what a wait on work outside the bus and the starter (the PTZ camera's moves) waits for.</summary>
+        public void Changed() => Interlocked.Exchange(ref _changed, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
+
+        /// <summary>
+        /// Waits until every change fed so far has reached the starter, every start it made has come to its outcome and every follow has taken what it
+        /// was given, again while that published more: no real time passes, only the work done.
+        /// </summary>
+        public async Task QuietAsync()
         {
-            for (int i = 0; i < 400 && !done(); i++)
+            for (int round = 0; round < 100; round++)
             {
+                await Bus.SettledAsync("autotrack-rules").WaitAsync(TimeSpan.FromSeconds(30));
+                await Starter.SettledAsync().WaitAsync(TimeSpan.FromSeconds(30));
                 await Autotrack.SettledAsync();
-                if (done())
+                if (Bus.IsSettled("autotrack-rules") && Starter.SettledAsync().IsCompleted)
                 {
-                    break;
+                    return;
                 }
+            }
 
-                if (step is { } advance)
+            Assert.Fail("the starter never settled");
+        }
+
+        /// <summary>
+        /// Waits for <paramref name="done"/>, checked each time the work moved on: the bus delivered what was fed and the follows took what they were
+        /// given; then a start under way ended, a follow changed or the AI host was asked; with nothing under way, the fake clock moved on by
+        /// <paramref name="step"/> where given. Never a sleep: a deadline only bounds a wait for something that never comes. Once it holds, the work is
+        /// left settled (<see cref="QuietAsync"/>), so a change fed next is never dropped as one arriving while a start is under way; a test that holds a
+        /// start on purpose passes <paramref name="settle"/> false.
+        /// </summary>
+        public async Task UntilAsync(Func<bool> done, string what, TimeSpan? step = null, bool settle = true)
+        {
+            try
+            {
+                for (int i = 0; i < 400; i++)
                 {
-                    Host.Time.Advance(advance);
-                }
+                    Task changed = Volatile.Read(ref _changed).Task;
+                    await Bus.SettledAsync("autotrack-rules").WaitAsync(TimeSpan.FromSeconds(30));
+                    await Autotrack.SettledAsync();
+                    if (done())
+                    {
+                        if (settle)
+                        {
+                            await QuietAsync();
+                        }
 
-                await Task.Delay(10);
+                        return;
+                    }
+
+                    Task starting = Starter.SettledAsync();
+                    if (!starting.IsCompleted)
+                    {
+                        await Task.WhenAny(starting, changed).WaitAsync(TimeSpan.FromSeconds(10));
+                    }
+                    else if (step is { } advance)
+                    {
+                        Host.Time.Advance(advance);
+                    }
+                    else
+                    {
+                        await changed.WaitAsync(TimeSpan.FromSeconds(10));
+                    }
+                }
+            }
+            catch (TimeoutException)
+            {
+                // Nothing moved on: the check below says what never came.
             }
 
             Assert.True(done(), what);
         }
 
         /// <summary>
-        /// A change of track <paramref name="n"/> (its confirmation first, then a zone entry), sent again until it fires: a change while a start is under way
-        /// on the camera is dropped, not queued. Every change before it on the bus was then handled.
+        /// A change of track <paramref name="n"/> (its confirmation first, then a zone entry), sent again until it fires, each one only once the one
+        /// before came to its outcome, so a resend is never a sighting too many. Every change before it on the bus was then handled.
         /// </summary>
         public async Task FireAsync(int n, string label = "person")
         {
             int before = FiringsOf(n).Count;
             for (int attempt = 0; attempt < 10; attempt++)
             {
-                await Starter.SettledAsync();
+                await QuietAsync();
                 if (!Labels.ContainsKey(TrackId(n)))
                 {
                     Track("confirmed", n, label);
@@ -159,11 +214,7 @@ public class AutotrackRuleStarterTests
                     Track("updated", n, label, attempt % 2 == 0 ? Lawn : Drive);
                 }
 
-                for (int i = 0; i < 50 && FiringsOf(n).Count == before; i++)
-                {
-                    await Starter.SettledAsync();
-                    await Task.Delay(10);
-                }
+                await QuietAsync();
 
                 if (FiringsOf(n).Count > before)
                 {
@@ -255,7 +306,10 @@ public class AutotrackRuleStarterTests
             {
                 rig.Changes.Add(change);
             }
+
+            rig.Changed();
         });
+        rig.Ai.Asked = rig.Changed;
         if (withRule)
         {
             using HttpResponseMessage made = await rig.AddRuleAsync(filter.Id);
@@ -480,6 +534,7 @@ public class AutotrackRuleStarterTests
 
         // Said once per track, however often its event is updated.
         rig.Track("updated", 2, entered: Lawn);
+        await rig.QuietAsync();
         rig.Walk(3);
         await rig.FiredAsync(3);
         Assert.Single(rig.Host.Logs.Lines, line => line.ToString().Contains($"track {rig.TrackId(2)}", StringComparison.Ordinal) && line.ToString().Contains("already following", StringComparison.Ordinal));
@@ -746,11 +801,11 @@ public class AutotrackRuleStarterTests
         rig.Ai.FollowAnswer = (request, token) => request.TrackId == rig.TrackId(1) ? release.Task.WaitAsync(token) : Task.FromResult(new FollowReply { TrackId = request.TrackId, Label = "person" });
 
         rig.Walk(1);
-        await rig.UntilAsync(() => rig.Ai.Follows.Any(request => request.TrackId == rig.TrackId(1)), "the first pick asked");
+        await rig.UntilAsync(() => rig.Ai.Follows.Any(request => request.TrackId == rig.TrackId(1)), "the first pick asked", settle: false);
 
         // The bus goes on while the pick waits: the second match is handled, and dropped, since a start is under way on the camera.
         rig.Walk(2);
-        await rig.UntilAsync(() => rig.Starter.Dropped > 0, "the second match handled while the first pick waits");
+        await rig.UntilAsync(() => rig.Starter.Dropped > 0, "the second match handled while the first pick waits", settle: false);
         Assert.DoesNotContain(rig.Ai.Follows, request => request.TrackId == rig.TrackId(2));
 
         release.SetResult(new FollowReply { TrackId = rig.TrackId(1), Label = "person" });

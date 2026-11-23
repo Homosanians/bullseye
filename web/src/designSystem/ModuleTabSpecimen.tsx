@@ -207,7 +207,7 @@ export function CameraBlockSpecimen() {
       good={{
         example: (
           <SettingGroup title="Detection">
-            <SettingSubheading block="plates">Licence plates</SettingSubheading>
+            <SettingSubheading block="plate-reading">Licence plates</SettingSubheading>
             <MinimumConfidence />
             <ActionLinks
               label="Licence plates for all cameras"

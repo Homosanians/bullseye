@@ -1115,7 +1115,7 @@ export const english = {
       presetGoneNote:
         'This preset is no longer on the camera, so the camera goes home instead. Choose another to change it.',
       returnUnavailable: "This camera can't keep a home or presets.",
-      returnNothingSet: 'No home or presets set yet. Set them in the Presets panel on Live.',
+      returnNothingSet: 'Nothing to return to: set a home or presets in the Presets panel on Live.',
       lostAfter: 'Give up after',
       lostAfterInfo:
         'How long a followed target may be out of sight before the follow ends and the camera goes back, 1 to 60 seconds.',

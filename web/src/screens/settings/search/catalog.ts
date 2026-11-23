@@ -3,7 +3,7 @@ import { DETECTION, modulesDrawn } from '../../../modules/detection/detection';
 import { TALK_INFO } from '../../../audio/talk/talkWords';
 import { kindLabel } from '../../../events/eventWords';
 import { parseEventRecordPath } from '../../../api/eventRecordPaths';
-import { choiceText, describeValue } from '../fields';
+import { choiceText, describeValue, LONG_DURATION_UNITS } from '../fields';
 import { DIM_INFO, FIT_INFO, FOLLOW_INFO, LABELS_INFO } from '../../liveOptions';
 import { EVENT_LEAD_IN_INFO, EVENT_LEAD_IN_LABEL } from '../eventLeadInText';
 import { TALK_VOLUME_INFO } from '../talkText';
@@ -65,6 +65,9 @@ import type { IndexedRow } from './rank';
 
 /** What the index reads of a settings layer: the saved values only. */
 export type SavedSettings = Pick<SettingsScope, 'stored'>;
+
+/** The unit words of a session length (hours, days), as its unit choice draws them. */
+const SESSION_UNIT_WORDS = LONG_DURATION_UNITS.map((unit) => unit.label);
 
 /*
  * What the settings search finds: every row of the global settings pages, by the card it is in.
@@ -1493,6 +1496,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     card: 'system.sessions',
     label: english.core.sessionLimits.idle,
     help: english.core.sessionLimits.idleInfo,
+    options: SESSION_UNIT_WORDS,
     keywords: ['session', 'sign out', 'log out', 'logout', 'timeout', 'idle', 'inactivity'],
   },
   {
@@ -1500,6 +1504,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     card: 'system.sessions',
     label: english.core.sessionLimits.longest,
     help: english.core.sessionLimits.longestInfo,
+    options: SESSION_UNIT_WORDS,
     keywords: ['session', 'sign out', 'log out', 'logout', 'lifetime', 'expiry', 'sign in again'],
   },
   // ---------- Notifications ----------

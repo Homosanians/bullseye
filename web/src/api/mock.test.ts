@@ -96,6 +96,8 @@ test('every route but the open ones answers 401 without a session, and the clien
     'GET shared',
     'GET shared/clips/{clipId}/segments',
     'POST shared/download',
+    // The container's health check: no session (HealthApi).
+    'GET health/ready',
   ];
 
   for (const key of ROUTES.filter((route) => !OPEN.includes(route))) {
