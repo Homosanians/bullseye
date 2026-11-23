@@ -3742,7 +3742,7 @@ function CasePlayerPattern() {
     <Block
       id="case-player"
       title="A case's player"
-      rule="A case's clip plays in the clip player (ClipPlayer). A clip added from an event keeps that event, and its player has Open event in the header's actions, after Add to case: the header's own icon button (ListVideo, the Events area's icon), named Open event, its tooltip Open the event this clip was added from. It opens the event on the Events page, with its details and the module's actions (Find similar). A clip of a time range has no event and no Open event, not a disabled one; an event is never guessed from overlapping times."
+      rule="A case's clip plays in the clip player (ClipPlayer). A clip added from an event keeps that event, and its player has Open event in the header's actions, after Add to case: the header's own icon button (ListVideo, the Events area's icon), named Open event, its tooltip Open the event this clip was added from. It opens the event on the Events page, with its details and the module's actions (Find similar). On a phone the case's player has no Add to case, so the sheet's title, the camera's name, keeps its room. A clip of a time range has no event and no Open event, not a disabled one; an event is never guessed from overlapping times."
     >
       <CasePlayerSpecimen />
     </Block>

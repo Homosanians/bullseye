@@ -25,7 +25,8 @@ as an admin) you see, change and delete every case. See [Users and access](./use
   play such a clip in the case, its player has **Open event** in its header: it opens the event on
   the Events page, with what was detected, its scores and, where Smart search can compare the
   object, **Find similar**. A clip of a range you selected on the time scale has no event, so its
-  player has no **Open event**. Clips added before this was kept have none either. If the event
+  player has no **Open event**. Clips added before this was kept have none either. On a phone, a case's
+  player has no **Add to case**, so its title bar keeps room for the camera's name. If the event
   has since been removed by retention, the Events page says it is no longer kept; the clip itself
   stays in the case.
 - A clip's event is not looked up by time: several events can overlap one clip, and a clip's span
