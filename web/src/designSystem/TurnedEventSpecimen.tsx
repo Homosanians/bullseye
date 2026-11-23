@@ -1,4 +1,5 @@
 import { KeyValueList } from '../components/SidePanel';
+import events from '../screens/events/events.module.css';
 import search from '../screens/search/search.module.css';
 import { DoDont } from './DoDont';
 import styles from './designSystem.module.css';
@@ -42,16 +43,22 @@ export function TurnedEventSpecimen() {
       <DoDont
         good={{
           example: (
-            <div className={styles.panel}>
-              <KeyValueList
-                items={[
-                  { key: 'when', label: 'When', value: '22 Nov, 14:05:12' },
-                  { key: 'what', label: 'What', value: 'Person', detail: NOTE },
-                ]}
-              />
+            <div className={styles.stack}>
+              <div className={styles.panel}>
+                <KeyValueList
+                  items={[
+                    { key: 'when', label: 'When', value: '22 Nov, 14:05:12' },
+                    { key: 'what', label: 'What', value: 'Person', detail: NOTE },
+                  ]}
+                />
+              </div>
+              {/* The phone's sheet has no list: the same words on a muted line under the player. */}
+              <div className={styles.panel}>
+                <p className={events.eventsDetailsTurned}>{NOTE}</p>
+              </div>
             </div>
           ),
-          why: 'the kind alone, and under it on the muted second line that the zone was not checked.',
+          why: 'the kind alone, and under it on the muted second line that the zone was not checked; on a phone’s sheet, a muted line under the player.',
         }}
         bad={{
           example: (

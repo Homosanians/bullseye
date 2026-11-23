@@ -11,7 +11,8 @@ import styles from './designSystem.module.css';
 
 /*
  * System, Health on the design-system page (recording health, 2026-11-23): the two cards drawn by
- * their real component on the mock box, then the Dismiss rule beside its counter-examples.
+ * their real component on the mock box, then the Dismiss and History Load more rules beside their
+ * counter-examples.
  */
 
 const NOW = Date.now();
@@ -42,6 +43,22 @@ function Row({
       {dismiss && <Button variant="secondary">Dismiss</Button>}
     </li>
   );
+}
+
+/** History's rows as a phone draws them, newest first. */
+function historyRows(count: number) {
+  return Array.from({ length: count }, (_, i) => (
+    <Row
+      key={i}
+      tone={i % 3 === 0 ? 'danger' : 'warning'}
+      title={i % 3 === 0 ? 'Gate, Camera offline' : 'Yard, Low quality only'}
+      message={
+        i % 3 === 0 ? 'Gate stopped sending video.' : 'Yard is recording in low quality only.'
+      }
+      line={`${String(i + 1)} h ago, lasted 4 min, 1 drop`}
+      dismiss={false}
+    />
+  ));
 }
 
 export function HealthProblemsSpecimen() {
@@ -93,6 +110,23 @@ export function HealthProblemsSpecimen() {
             </ul>
           ),
           why: 'a Dismiss button on an error, a red row for a dismissed warning, or a middle dot in the muted line.',
+        }}
+      />
+      <DoDont
+        good={{
+          example: (
+            <div className={styles.stack}>
+              <ul className={systemStyles.problems}>{historyRows(5)}</ul>
+              <div className={systemStyles.more}>
+                <Button variant="secondary">Load more</Button>
+              </div>
+            </div>
+          ),
+          why: 'History shows the latest 5; Load more (waiting while its page comes) shows 5 more and goes once nothing is left. A new filter or time goes back to 5.',
+        }}
+        bad={{
+          example: <ul className={systemStyles.problems}>{historyRows(12)}</ul>,
+          why: 'every row of the range at once, a 30 d table running down the page.',
         }}
       />
     </div>

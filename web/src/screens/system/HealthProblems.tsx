@@ -30,8 +30,8 @@ import styles from './system.module.css';
 /** How often the active list is read again: as often as the top bar's health indicator. */
 export const HEALTH_PROBLEMS_POLL_MS = 15_000;
 
-/** A page of History. */
-const HISTORY_PAGE = 50;
+/** History's first rows, and how many more each Load more shows (far too many rows at once). */
+const HISTORY_PAGE = 5;
 
 const MINUTE_MS = 60_000;
 
@@ -372,7 +372,8 @@ function ProblemHistory({
   const [severity, setSeverity] = useState<SeverityChoice>('all');
   const [range, setRange] = useState<Range>('day');
   const [attempt, setAttempt] = useState(0);
-  const [more, setMore] = useState(false);
+  // The choice whose Load more is on its way: a newer choice's button never waits on it.
+  const [more, setMore] = useState<string | null>(null);
 
   const query = useMemo(
     () => ({
@@ -380,7 +381,8 @@ function ProblemHistory({
       ...(camera === ANY ? {} : { camera }),
       ...(kind === ANY ? {} : { kind }),
       ...(severity === 'all' ? {} : { severity: [severity] as EventSeverity[] }),
-      limit: HISTORY_PAGE,
+      // One row past the page, so the button is there only when something is left.
+      limit: HISTORY_PAGE + 1,
     }),
     [camera, kind, severity],
   );
@@ -395,8 +397,7 @@ function ProblemHistory({
     const from = new Date(Date.now() - RANGE_MS[range]).toISOString();
     api.listEventsPage({ ...query, from }).then(
       (page) => {
-        if (current)
-          setLoaded({ key, from, rows: page.items, next: nextOf(page.items, page.next) });
+        if (current) setLoaded({ key, from, ...pageOf(page.items, page.next) });
       },
       (error: unknown) => {
         if (current) setFailed({ key, error });
@@ -414,21 +415,17 @@ function ProblemHistory({
 
   const showMore = useCallback(() => {
     if (page === null || page.next === null) return;
-    setMore(true);
+    setMore(page.key);
     api
       .listEventsPage({ ...query, from: page.from, before: page.next })
       .then(
         // Only onto the page it was asked for: a late answer never replaces a newer choice's page.
         (answer) => {
-          setLoaded((held) =>
-            held?.key === page.key
-              ? {
-                  ...held,
-                  rows: [...held.rows, ...answer.items],
-                  next: nextOf(answer.items, answer.next),
-                }
-              : held,
-          );
+          setLoaded((held) => {
+            if (held?.key !== page.key) return held;
+            const shown = pageOf(answer.items, answer.next);
+            return { ...held, rows: [...held.rows, ...shown.rows], next: shown.next };
+          });
         },
         (error: unknown) => {
           // Never in place of a newer choice's own failure.
@@ -438,7 +435,7 @@ function ProblemHistory({
         },
       )
       .finally(() => {
-        setMore(false);
+        setMore((held) => (held === page.key ? null : held));
       });
   }, [api, page, query]);
 
@@ -602,8 +599,8 @@ function ProblemHistory({
           )}
           {next !== null && (
             <div className={styles.more}>
-              <Button variant="secondary" busy={more} onClick={showMore}>
-                {t('healthProblems.showMore')}
+              <Button variant="secondary" waiting={more === key} onClick={showMore}>
+                {t('healthProblems.loadMore')}
               </Button>
             </div>
           )}
@@ -621,8 +618,17 @@ interface HistoryPage {
   next: string | null;
 }
 
-/** Where the next page starts: the server's `next` for a short page it cut, the last row of a full one, or none. */
-function nextOf(items: readonly BoxEventModel[], next: string | undefined): string | null {
-  if (next !== undefined) return next;
-  return items.length === HISTORY_PAGE ? (items[items.length - 1]?.id ?? null) : null;
+/**
+ * The rows a page shows and where the next starts: past a page's worth, the page and its last row;
+ * a short page the server cut, its `next`; otherwise the end.
+ */
+function pageOf(
+  items: readonly BoxEventModel[],
+  next: string | undefined,
+): { rows: readonly BoxEventModel[]; next: string | null } {
+  if (items.length > HISTORY_PAGE) {
+    const rows = items.slice(0, HISTORY_PAGE);
+    return { rows, next: rows[rows.length - 1]?.id ?? null };
+  }
+  return { rows: items, next: next ?? null };
 }

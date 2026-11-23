@@ -91,7 +91,9 @@ The list reads itself again every 15 seconds. Left out:
 
 **History** lists the server's events, open and over, with their start, end, length, drops and
 lost video. Filter it by camera, by problem, by severity (errors or warnings) and by the last 24
-hours, 7 days or 30 days. On a phone each event is one row with the same facts.
+hours, 7 days or 30 days. On a phone each event is one row with the same facts. It shows the latest
+5 events; **Load more** shows the next 5 and goes away once every event in the time is shown.
+Changing a filter or the time goes back to the latest 5.
 
 Cameras that went down together are listed as the group and as each camera's own problem, each a
 row of its own.
