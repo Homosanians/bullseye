@@ -16,6 +16,7 @@ import {
   PERMISSIONS,
   PHASE_1B_ROUTES,
   PROBLEM_CANNOT_DELETE_YOURSELF,
+  PROBLEM_CANNOT_DISMISS_ERROR,
   PROBLEM_CASE_FULL,
   PROBLEM_CLIP_TOO_LONG,
   PROBLEM_CLOCK_SYNC_OFF,
@@ -495,6 +496,8 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
   // ---------- Events ----------
 
   const events: BoxEventModel[] = [];
+  // The open warnings an admin dismissed on System, Health.
+  const dismissedProblems = new Set<string>();
   // The kinds a camera said that were not kept, their Detect being off (`SeenKindStore`): the Event types tree lists them.
   const seenKinds: { cameraId: string; source: string; kind: string }[] = [];
   const addEvent = (
@@ -582,6 +585,62 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     -30 * MINUTE_MS,
     null,
     'Workshop is offline.',
+  );
+  // Camera health problems (System, Health): two open warnings, one that came back, and two over,
+  // with their episodes and lost footage.
+  const addProblem = (
+    kind: string,
+    cameraId: string | null,
+    severity: BoxEventModel['severity'],
+    startOffset: number,
+    durationMs: number | null,
+    message: string,
+    count: number,
+    lostSeconds: number,
+  ) => {
+    addEvent('system', kind, cameraId, severity, startOffset, durationMs, message);
+    const added = events[events.length - 1];
+    if (added) Object.assign(added, { count, lostSeconds });
+  };
+  addProblem(
+    'recording_degraded',
+    'yard',
+    'warning',
+    -40 * MINUTE_MS,
+    null,
+    'Yard is recording in low quality only: its main stream keeps dropping.',
+    3,
+    720,
+  );
+  addProblem(
+    'camera_stream_flapping',
+    'cellar',
+    'warning',
+    -12 * MINUTE_MS,
+    null,
+    'The sub stream of Cellar keeps dropping its connection.',
+    1,
+    0,
+  );
+  addProblem(
+    'cameras_down_together',
+    null,
+    'error',
+    -(3 * HOUR_MS + 20 * MINUTE_MS),
+    HOUR_MS + 37 * MINUTE_MS,
+    '3 cameras lost their streams at once.',
+    2,
+    5280,
+  );
+  addProblem(
+    'camera_stream_down',
+    'orchard',
+    'warning',
+    -(6 * HOUR_MS),
+    25 * MINUTE_MS,
+    'The detection stream of Orchard sends no video.',
+    1,
+    0,
   );
   addEvent('onvif_profile_m', 'vehicle', 'gate', 'info', -2 * HOUR_MS, 9000, 'Gate: vehicle');
   addEvent(
@@ -1455,11 +1514,13 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
       const kind = query.get('kind');
       // One camera, or several (a grid's) in one paged query.
       const cameras = new Set(query.getAll('camera'));
+      const severities = new Set(query.getAll('severity'));
       const rows = events.filter(
         (event) =>
           (source === null || event.source === source) &&
           (kind === null || event.kind === kind) &&
-          (cameras.size === 0 || (event.cameraId !== null && cameras.has(event.cameraId))),
+          (cameras.size === 0 || (event.cameraId !== null && cameras.has(event.cameraId))) &&
+          (severities.size === 0 || severities.has(event.severity)),
       );
       // Like the server: read pages of `limit` rows, keep what the user may see, and stop after five
       // pages; a short page that stopped before the log ended names where, in `next`.
@@ -1483,6 +1544,36 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
         ...(more && kept.length < limit && cursor !== null ? { next: cursor } : {}),
       });
     },
+
+    'GET health/problems': () =>
+      adminOnly(() =>
+        ok(200, {
+          items: events
+            .filter((event) => event.source === 'system' && event.end === null)
+            .sort((a, b) => b.start.localeCompare(a.start))
+            .map((event) => ({
+              event,
+              dismissed: dismissedProblems.has(event.id) && event.severity !== 'error',
+              count: event.count ?? 1,
+              lostSeconds: event.lostSeconds ?? 0,
+            })),
+        }),
+      ),
+
+    'POST health/problems/{eventId}/dismiss': (_request, eventId) =>
+      adminOnly(() => {
+        const open = events.find(
+          (event) => event.id === eventId && event.source === 'system' && event.end === null,
+        );
+        if (!open) return notFound('The open problem was not found');
+        if (open.severity === 'error') {
+          return problem(409, 'An error cannot be dismissed.', {
+            type: PROBLEM_CANNOT_DISMISS_ERROR,
+          });
+        }
+        dismissedProblems.add(open.id);
+        return noContent;
+      }),
 
     'GET events/counted': () =>
       ok(200, {

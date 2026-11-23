@@ -53,6 +53,7 @@ import {
   type Adoption,
   type AuditEntryModel,
   type BoxEventModel,
+  type HealthProblem,
   type EventListResponse,
   type BoxTime,
   type CameraClock,
@@ -1368,7 +1369,19 @@ export function isBoxEvent(value: unknown): value is BoxEventModel {
     isNullableIso(value.end) &&
     isString(value.message) &&
     (value.ended === undefined || isString(value.ended)) &&
-    (value.reason === undefined || isString(value.reason))
+    (value.reason === undefined || isString(value.reason)) &&
+    (value.count === undefined || isNumber(value.count)) &&
+    (value.lostSeconds === undefined || isNumber(value.lostSeconds))
+  );
+}
+
+export function isHealthProblem(value: unknown): value is HealthProblem {
+  return (
+    isRecord(value) &&
+    isBoxEvent(value.event) &&
+    isBoolean(value.dismissed) &&
+    isNumber(value.count) &&
+    isNumber(value.lostSeconds)
   );
 }
 

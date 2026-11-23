@@ -295,6 +295,9 @@ public static class Problems
     /// <summary>409: an analysis replay runs on the box already, one at a time; the <c>replayingUser</c> extension names whose.</summary>
     public const string ReplayBusy = "urn:bullseye:problem:replay-busy";
 
+    /// <summary>409: System, Health was asked to dismiss an error; only a warning can be dismissed.</summary>
+    public const string CannotDismissError = "urn:bullseye:problem:cannot-dismiss-error";
+
     /// <summary>5xx: something failed on the server. Nothing about it is in the answer; the log has the type and the stack.</summary>
     public const string Internal = "urn:bullseye:problem:internal-error";
 
