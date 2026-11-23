@@ -126,7 +126,7 @@ import { BudgetMeter, UsageBar } from '../components/UsageBar';
 import { StillImage } from '../search/StillImage';
 import { mockStillFetch } from '../search/mockStills';
 import { StillLoader, StillLoaderContext } from '../search/stills';
-import { formatClock } from '../time/boxTime';
+import { formatClock, type BoxFormat } from '../time/boxTime';
 import { EventGlyph, KindPictureBadge } from '../events/EventGlyph';
 import { DRAWN_SOURCES, kindLook, knownKinds } from '../events/eventKinds';
 import { sourceDrawn } from '../events/eventWords';
@@ -3563,32 +3563,44 @@ const WEEK: readonly number[] = Array.from(
   (_, i) => 30 + 14 * Math.sin((i / 24) * 2 * Math.PI) + 4 * Math.sin(i / 5),
 );
 const WEEK_LOAD: readonly number[] = WEEK.map((v) => v / 15);
+/* A fixed zone and clock, so the specimen reads the same for every viewer. */
+const WEEK_FORMATS: BoxFormat = { zone: 'UTC', clockFormat: '24h', dateFormat: 'mdy' };
+
+function WeekChart() {
+  return (
+    <Card title="CPU">
+      <TimeChart
+        label="CPU"
+        startMs={WEEK_START}
+        stepMs={WEEK_STEP}
+        areas={[{ key: 'cpu', label: 'CPU', color: 1, values: WEEK }]}
+        line={{ key: 'load', label: 'Load average', color: 5, values: WEEK_LOAD }}
+        leftUnit="%"
+        timeFormats={WEEK_FORMATS}
+      />
+    </Card>
+  );
+}
 
 function TimeAxisPattern() {
   return (
     <Block
       id="time-axis"
       title="Time chart, time axis"
-      rule="TimeChart's time axis (patterns/system.md, Time axis and the day): start, middle and end. Within one local day the time alone, HH:mm. A span over 24 h, or one across midnight, writes the day before the time on every tick, in the tooltip and in the chart's read-out name: Nov 16, 14:00, the day in the date order of Settings; on a chart narrower than 360 px the day sits over the time. Don't: times without a date on a 7 d chart, or a date on a chart within one day."
+      rule="TimeChart's time axis (patterns/system.md, Time axis and the day): start, middle and end. Every time in the server's zone, clock and date order. Within one day the time alone. A span over 24 h, or one across midnight, writes the day before the time on every tick, in the tooltip and in the chart's read-out name: Nov 16, 14:00, the day in the date order of Settings; on a chart narrower than 420 px the day sits over the time. Don't: times without a date on a 7 d chart, or a date on a chart within one day."
     >
       <DoDont
         stacked
         good={{
           example: (
-            <div className={styles.phoneFrame}>
-              <Card title="CPU">
-                <TimeChart
-                  label="CPU"
-                  startMs={WEEK_START}
-                  stepMs={WEEK_STEP}
-                  areas={[{ key: 'cpu', label: 'CPU', color: 1, values: WEEK }]}
-                  line={{ key: 'load', label: 'Load average', color: 5, values: WEEK_LOAD }}
-                  leftUnit="%"
-                />
-              </Card>
+            <div className={styles.stack}>
+              <WeekChart />
+              <div className={styles.phoneFrame}>
+                <WeekChart />
+              </div>
             </div>
           ),
-          why: 'a 7 d chart at 390 px: each tick carries its day, over its time where three would crowd one line.',
+          why: 'a 7 d chart: each tick carries its day, on one line where the chart is wide, the day over the time at a 390 px phone.',
         }}
         bad={{
           example: (

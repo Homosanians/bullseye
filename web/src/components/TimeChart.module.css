@@ -80,7 +80,7 @@
   gap: 0.25em;
 }
 
-@container (width < 360px) {
+@container (width < 420px) {
   .tick {
     flex-direction: column;
     gap: 0;
