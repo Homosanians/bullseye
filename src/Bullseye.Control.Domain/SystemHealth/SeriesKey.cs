@@ -31,7 +31,19 @@ public static class SeriesKey
     public const string Skipped = "lost.skipped";
     public const string Dropped = "lost.dropped";
 
-    /// <summary>One camera's figure: <c>in</c>, <c>received</c>, <c>written</c>, <c>dropped</c>, <c>decoded</c>, <c>analysed</c> or <c>skipped</c>.</summary>
+    /// <summary>
+    /// A camera's figure: tracks a minute the tracker's shadow confirm rule (confirm at the second hit) would have confirmed sooner than the
+    /// tracker did.
+    /// </summary>
+    public const string ShadowEarly = "shadow_early";
+
+    /// <summary>A camera's figure: tracks a minute the shadow confirm rule would have confirmed that the tracker dropped before confirming.</summary>
+    public const string ShadowRescued = "shadow_rescued";
+
+    /// <summary>
+    /// One camera's figure: <c>in</c>, <c>received</c>, <c>written</c>, <c>dropped</c>, <c>decoded</c>, <c>analysed</c>, <c>skipped</c>,
+    /// <see cref="ShadowEarly"/> or <see cref="ShadowRescued"/>.
+    /// </summary>
     public static string Camera(string cameraId, string figure) => $"cam.{cameraId}.{figure}";
 
     /// <summary>Losses, pressure and the time a write takes fold to their worst point; every other figure to its mean.</summary>

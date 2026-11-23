@@ -2143,7 +2143,11 @@ const isCameraFigures = (value: unknown) =>
   isNullable(isNumber)(value.skippedPercent) &&
   isBoolean(value.detecting) &&
   Array.isArray(value.streams) &&
-  value.streams.every(isStreamFigures);
+  value.streams.every(isStreamFigures) &&
+  isNullable(isNumber)(value.shadowEarlyTotal) &&
+  isNullable(isNumber)(value.shadowRescuedTotal) &&
+  isNullable(isNumber)(value.shadowEarlyPerMinute) &&
+  isNullable(isNumber)(value.shadowRescuedPerMinute);
 
 const isSystemHardware = (value: unknown) =>
   isRecord(value) &&
@@ -2198,7 +2202,9 @@ const isAiLoadCamera = (value: unknown) =>
   isNullable(isNumber)(value.lookbackFramesPerWake) &&
   isNullable(isNumber)(value.shadowEarlyPerMinute) &&
   isNullable(isNumber)(value.shadowEarlyMs) &&
-  isNullable(isNumber)(value.shadowRescuedPerMinute);
+  isNullable(isNumber)(value.shadowRescuedPerMinute) &&
+  isNullable(isNumber)(value.shadowEarlyTotal) &&
+  isNullable(isNumber)(value.shadowRescuedTotal);
 
 const isAiLoadFigure = (value: unknown) =>
   isRecord(value) &&
@@ -3016,7 +3022,9 @@ export const isReplayStarted = (value: unknown): value is ReplayStarted =>
   isNullable(isNumber)(value.offsetMs) &&
   Array.isArray(value.notes) &&
   value.notes.every(isString) &&
-  isReplayValues(value.settings);
+  isReplayValues(value.settings) &&
+  isString(value.model) &&
+  isString(value.liveModel);
 
 const isAbsentOr =
   <Value>(isValue: Guard<Value>) =>

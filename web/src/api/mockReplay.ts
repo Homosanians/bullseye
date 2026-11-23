@@ -375,11 +375,15 @@ export function createMockReplay(env: MockReplayEnv): { handlers: ReplayHandlers
         const replayId = `replay-${String(counter)}`;
         const settings = { ...valuesOf(cameraId), ...request.values };
         const tried = request.values !== undefined && Object.keys(request.values).length > 0;
+        const named = env.globalValue('detection.model');
+        const liveModel = typeof named === 'string' ? named : 'yolo26n';
+        const model = request.model ?? liveModel;
         const detectionOn = env.cameraValue(cameraId, 'detection.enabled') === true;
         const notes = [
           ...(detectionOn ? [] : ['detection_off']),
           ...(request.stream === 'main_full' ? ['main_full_not_live'] : []),
           ...(tried ? ['values_tried'] : []),
+          ...(model !== liveModel ? ['model_tried'] : []),
         ];
         replays.set(replayId, {
           replayId,
@@ -397,6 +401,8 @@ export function createMockReplay(env: MockReplayEnv): { handlers: ReplayHandlers
           offsetMs: 120,
           notes,
           settings,
+          model,
+          liveModel,
         };
         return { kind: 'ok', status: 201, body: started };
       },

@@ -155,6 +155,9 @@ export interface SummaryOf {
   settings: Pick<ReplayValues, 'minScore' | 'labels'>;
   notes: readonly string[];
   stream: string;
+  /** The detector model the replay ran on, and live's; left out, the summary does not name them. */
+  model?: string;
+  liveModel?: string;
 }
 
 /** A score as the panel and the overlay write it: two decimals. */
@@ -190,6 +193,13 @@ export function summarize(trace: ReplayTrace, of: SummaryOf, t: TFunction): stri
   const sentences: string[] = [];
   const least = scoreWords(facts.leastScore);
 
+  if (of.model !== undefined && of.liveModel !== undefined) {
+    sentences.push(
+      of.model === of.liveModel
+        ? t('analysisReplay.summary.liveModel', { model: of.model })
+        : t('analysisReplay.summary.model', { model: of.model, live: of.liveModel }),
+    );
+  }
   if (of.stream === 'main_full' || of.notes.includes('main_full_not_live')) {
     sentences.push(t('analysisReplay.summary.mainFull'));
   }

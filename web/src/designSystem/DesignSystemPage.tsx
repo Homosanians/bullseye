@@ -3419,7 +3419,7 @@ function AnalysisReplayPanelPattern() {
     <Block
       id="analysis-replay-panel"
       title="Analysis replay panel"
-      rule="An administrator's replay of a span (ReplayPanel, a SidePanel: docked, a sheet when stacked, in the camera settings' place). Opened from the clip bar's Analysis replay (disabled past the longest replay, the cap on its tooltip) or an event's in the events dialog. The summary first, in sentences; then the strip, the layer chips, the stream used with Main stream at full size, the settings used, Try other values (the camera Detection group's own rows, never saved), the notes and the known differences. Replay again waits while a replay runs: no progress words. Closing the panel cancels the replay."
+      rule="An administrator's replay of a span (ReplayPanel, a SidePanel: docked, a sheet when stacked, in the camera settings' place). Opened from the clip bar's Analysis replay (disabled past the longest replay, the cap on its tooltip) or an event's in the events dialog. The summary first, in sentences; then the strip, the layer chips, the stream used with Main stream at full size, the settings used, Try other values (the camera Detection group's own rows and a Select of the installed detectors, the live model first and chosen by default; never saved, the live model never changed, and a muted line says so when another model is chosen), the notes and the known differences. The settings used and the summary's first sentence name the model the replay ran on. Replay again waits while a replay runs: no progress words. Closing the panel cancels the replay."
     >
       <ReplayPanelSpecimen />
     </Block>

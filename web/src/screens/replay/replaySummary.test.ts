@@ -150,3 +150,13 @@ test('the summary of the canned trace says what was dropped, what held a track b
   // Words only: no code is ever said.
   expect(sentences.join(' ')).not.toMatch(/[a-z]+_[a-z]+/);
 });
+
+test('the summary says first which model the replay ran on, and that live keeps its own', () => {
+  const of = { settings: { minScore: 0.6, labels: ['person'] }, notes: [], stream: 'sub' };
+  expect(summarize(underLeast(), { ...of, model: 'yolo26s', liveModel: 'yolo26n' }, t)[0]).toBe(
+    'This replay ran on yolo26s. Live detection still runs yolo26n.',
+  );
+  expect(summarize(underLeast(), { ...of, model: 'yolo26n', liveModel: 'yolo26n' }, t)[0]).toBe(
+    'This replay ran on yolo26n, the live model.',
+  );
+});

@@ -80,6 +80,8 @@ const AWAKE_GAPS = {
   shadowEarlyPerMinute: 0.5,
   shadowEarlyMs: 400,
   shadowRescuedPerMinute: 0.2,
+  shadowEarlyTotal: 41,
+  shadowRescuedTotal: 12,
 };
 
 function rows(now: number): MockAiLoadRow[] {

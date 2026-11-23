@@ -39,11 +39,17 @@ public sealed class InferenceWorker : IDisposable
     private readonly Lock _gate = new();
     private readonly List<Client> _clients = [];
     private readonly ConcurrentQueue<ModelRequest> _requests = new();
+
+    // Clients' own detectors whose clients have gone: disposed on the worker's thread, between two inferences.
+    private readonly ConcurrentQueue<IDetector> _retired = new();
     private readonly AutoResetEvent _wake = new(false);
     private readonly CancellationTokenSource _stop = new();
     private readonly ITimer _idleTimer;
     private Thread? _thread;
     private bool _disposed;
+
+    // Set once the thread has ended in Dispose: a slot removed after that releases its own detector itself.
+    private bool _joined;
 
     // The worker thread's own state.
     private IDetector? _detector;
@@ -93,22 +99,77 @@ public sealed class InferenceWorker : IDisposable
     /// <paramref name="measured"/> false, the slot's inferences stay out of the camera's inference series, and its failures out
     /// of the camera's failure count and log (an analysis replay stores no metric, and its failure is reported by the replay).
     /// </summary>
-    public void Add(LatestFrameSlot slot, Action<SlotFrame, IReadOnlyList<Detection>, DetectorIdentity, TimeSpan> deliver, Action<long>? dropped, bool measured)
+    public void Add(LatestFrameSlot slot, Action<SlotFrame, IReadOnlyList<Detection>, DetectorIdentity, TimeSpan> deliver, Action<long>? dropped, bool measured) =>
+        Add(slot, deliver, dropped, measured, detector: null);
+
+    /// <summary>
+    /// Serves <paramref name="slot"/> as the other overloads do, its frames run on <paramref name="detector"/> when one is given (an analysis
+    /// replay on a model other than live's, from <see cref="LoadOwn"/>) and on live's model otherwise. The slot's frames keep their priority
+    /// among every other slot's: one thread, one inference at a time, whichever model. The worker owns <paramref name="detector"/> from here
+    /// on: it disposes it on its own thread once the slot is removed, or when it stops. Live's model, its idle timer and its status are
+    /// never touched by such a slot.
+    /// </summary>
+    public void Add(LatestFrameSlot slot, Action<SlotFrame, IReadOnlyList<Detection>, DetectorIdentity, TimeSpan> deliver, Action<long>? dropped, bool measured, IDetector? detector)
     {
         ArgumentNullException.ThrowIfNull(slot);
         ArgumentNullException.ThrowIfNull(deliver);
         lock (_gate)
         {
-            _clients.Add(new Client(slot, deliver, dropped, measured));
+            if (!_joined)
+            {
+                _clients.Add(new Client(slot, deliver, dropped, measured, detector));
+                return;
+            }
+        }
+
+        // Stopped: nothing will run it.
+        detector?.Dispose();
+    }
+
+    /// <summary>
+    /// Loads <paramref name="name"/> on the caller's thread, apart from live's model, for a slot of its own (<see cref="Add(LatestFrameSlot, Action{SlotFrame, IReadOnlyList{Detection}, DetectorIdentity, TimeSpan}, Action{long}?, bool, IDetector?)"/>):
+    /// live inference goes on meanwhile. Throws as <see cref="IDetectorFactory.Load"/> does when it cannot be loaded.
+    /// </summary>
+    public IDetector LoadOwn(string name, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+
+        // Never Load: that one is the cameras', and sets live's refused devices, the load metrics and the loaded gauge.
+        return _factory.Open(name, cancellation);
+    }
+
+    /// <summary>Stops serving <paramref name="slot"/>. A frame being inferred now may still be delivered once. Its own detector, if any, is released.</summary>
+    public void Remove(LatestFrameSlot slot)
+    {
+        bool stopped;
+        lock (_gate)
+        {
+            foreach (Client client in _clients.Where(c => ReferenceEquals(c.Slot, slot) && c.Own is not null))
+            {
+                _retired.Enqueue(client.Own!);
+            }
+
+            _clients.RemoveAll(c => ReferenceEquals(c.Slot, slot));
+            stopped = _joined;
+        }
+
+        if (stopped)
+        {
+            // The thread has ended: nothing else can call these detectors now.
+            Retire();
+        }
+        else
+        {
+            Wake();
         }
     }
 
-    /// <summary>Stops serving <paramref name="slot"/>. A frame being inferred now may still be delivered once.</summary>
-    public void Remove(LatestFrameSlot slot)
+    // The worker's thread (or after it ended): the own detectors of slots removed.
+    private void Retire()
     {
-        lock (_gate)
+        while (_retired.TryDequeue(out IDetector? detector))
         {
-            _clients.RemoveAll(c => ReferenceEquals(c.Slot, slot));
+            detector.Dispose();
         }
     }
 
@@ -175,6 +236,18 @@ public sealed class InferenceWorker : IDisposable
         // The thread has ended (or never ran): nothing else can call the detector now.
         _detector?.Dispose();
         _detector = null;
+        lock (_gate)
+        {
+            _joined = true;
+            foreach (Client client in _clients.Where(c => c.Own is not null))
+            {
+                _retired.Enqueue(client.Own!);
+            }
+
+            _clients.Clear();
+        }
+
+        Retire();
         _clock?.Dispose();
         while (_requests.TryDequeue(out ModelRequest? request))
         {
@@ -243,6 +316,12 @@ public sealed class InferenceWorker : IDisposable
             worked = true;
         }
 
+        if (!_retired.IsEmpty)
+        {
+            Retire();
+            worked = true;
+        }
+
         CheckIdle();
         Client? next = Next();
         if (next is null)
@@ -250,7 +329,8 @@ public sealed class InferenceWorker : IDisposable
             return worked;
         }
 
-        if (_detector is null && _modelName.Length > 0 && _modelName != StandingRefusal)
+        // A slot with a detector of its own never loads live's model.
+        if (next.Own is null && _detector is null && _modelName.Length > 0 && _modelName != StandingRefusal)
         {
             Load();
         }
@@ -261,7 +341,7 @@ public sealed class InferenceWorker : IDisposable
             return true;
         }
 
-        if (_detector is not { } detector)
+        if ((next.Own ?? _detector) is not { } detector)
         {
             // No model to run: the frame is dropped, as one the worker could not reach.
             Drop(next, frame);
@@ -306,7 +386,11 @@ public sealed class InferenceWorker : IDisposable
         }
 
         TimeSpan elapsed = _time.GetElapsedTime(started);
-        _lastUse = _time.GetTimestamp();
+        if (next.Own is null)
+        {
+            _lastUse = _time.GetTimestamp();
+        }
+
         NoteWait(next, frame, taken);
         if (next.Measured)
         {
@@ -559,7 +643,8 @@ public sealed class InferenceWorker : IDisposable
         LatestFrameSlot Slot,
         Action<SlotFrame, IReadOnlyList<Detection>, DetectorIdentity, TimeSpan> Deliver,
         Action<long>? Dropped,
-        bool Measured);
+        bool Measured,
+        IDetector? Own = null);
 
     private sealed class ModelRequest(string name, Action? beforeSwitch)
     {

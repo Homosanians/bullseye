@@ -3545,6 +3545,12 @@ export interface CameraFigures {
   skippedPercent: number | null;
   detecting: boolean;
   streams: StreamFigures[];
+  /** The tracker's shadow confirm rule (confirm at the second hit, counted, never applied): running totals since the camera's analysis started. */
+  shadowEarlyTotal: number | null;
+  shadowRescuedTotal: number | null;
+  /** The same as tracks a minute over the last sample. */
+  shadowEarlyPerMinute: number | null;
+  shadowRescuedPerMinute: number | null;
 }
 
 export interface CodecFigures {
@@ -3608,6 +3614,9 @@ export interface AiLoadCamera {
   shadowEarlyPerMinute: number | null;
   shadowEarlyMs: number | null;
   shadowRescuedPerMinute: number | null;
+  /** The two counts as running totals since the camera's analysis started; lower after a restart. */
+  shadowEarlyTotal: number | null;
+  shadowRescuedTotal: number | null;
 }
 
 /** One of a module's own figures, declared in its manifest. `label` is a key of the module's text catalog (namespace: the module id). */
@@ -5321,6 +5330,8 @@ export interface ReplayRequest {
   values?: Partial<ReplayValues>;
   /** The player's stream the span was picked on; left out, the stream read. The box moves the span by the sub-to-main offset. */
   playerStream?: 'main' | 'sub';
+  /** An installed detector to replay on, by name; left out, the live model. Live's model is never changed. */
+  model?: string;
 }
 
 /** The notes the box adds to a replay, as codes. */
@@ -5330,6 +5341,7 @@ export const REPLAY_NOTES = [
   'main_full_not_live',
   'offset_unmeasured',
   'values_tried',
+  'model_tried',
 ] as const;
 
 /**
@@ -5343,6 +5355,9 @@ export interface ReplayStarted {
   offsetMs: number | null;
   notes: string[];
   settings: ReplayValues;
+  /** The detector model the replay runs on, and the one live detection runs (unchanged by the replay). */
+  model: string;
+  liveModel: string;
 }
 
 /** The stage a trace record comes from (`TraceCodes.Stage`). */
@@ -5493,6 +5508,8 @@ export const REPLAY_END_REASONS = [
   'connection',
   // The pipeline threw: the replay stopped with an error (Task 7).
   'pipeline',
+  // The detector model chosen for the replay could not be loaded.
+  'model',
 ] as const;
 
 /** The last message. `reason` is empty when done with the whole span; `fragmentsSkipped` counts footage the reader could not use. */

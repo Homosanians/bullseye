@@ -23,13 +23,17 @@ public sealed class ReplaySlot : IDisposable
     private int _inferences;
 
     /// <param name="priority">Where its frames wait: below every live camera.</param>
-    public ReplaySlot(string cameraId, InferenceWorker worker, DetectionPriority priority = DetectionPriority.Replay)
+    /// <param name="detector">
+    /// The replay's own model (<see cref="InferenceWorker.LoadOwn"/>), run in place of live's for this slot's frames only; null: live's. The
+    /// worker owns it from here and releases it once the slot is disposed.
+    /// </param>
+    public ReplaySlot(string cameraId, InferenceWorker worker, DetectionPriority priority = DetectionPriority.Replay, IDetector? detector = null)
     {
         ArgumentNullException.ThrowIfNull(worker);
         _priority = priority;
         _slot = new LatestFrameSlot(cameraId);
         _worker = worker;
-        worker.Add(_slot, Deliver, Dropped, measured: false);
+        worker.Add(_slot, Deliver, Dropped, measured: false, detector);
     }
 
     /// <summary>Frames replaced before the worker took them: always 0, since one call waits for its answer before the next.</summary>
