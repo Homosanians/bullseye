@@ -122,11 +122,12 @@ test('the table gives each camera its high and low quality history and its oldes
   expect(await within(table).findByRole('cell', { name: /^Gate/ })).toBeInTheDocument();
   const rows = within(table).getAllByRole('row').slice(1);
   expect(rows.length).toBeGreaterThan(1);
+  // Actions: an admin may delete the deleted camera's footage (Bakery, in the mock).
   expect(
     within(table)
       .getAllByRole('columnheader')
       .map((header) => header.textContent),
-  ).toEqual(['Camera', 'High quality', 'Low quality', 'Oldest footage']);
+  ).toEqual(['Camera', 'High quality', 'Low quality', 'Oldest footage', 'Actions']);
   for (const row of rows) {
     const cells = within(row)
       .getAllByRole('cell')

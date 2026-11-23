@@ -26,6 +26,6 @@
   display: inline-flex;
   align-items: center;
   min-height: var(--size-touch);
-  color: var(--color-link);
+  color: var(--color-text-accent);
   overflow-wrap: anywhere;
 }
