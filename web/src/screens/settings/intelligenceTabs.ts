@@ -9,7 +9,8 @@ import { BUDGET_PATHS, SECTION_PATHS } from './sections';
 /*
  * The section tabs of Settings › Intelligence (module settings tabs, Task 1): the core tabs, then one
  * tab per module the server has, as Storage & Retention has its tabs. A module's tab is listed
- * whether the module is on or off: it is where it is switched on.
+ * whether the module is on or off: it is where it is switched on (module settings tabs, Task 2), and
+ * Detection's tab is detection's: listed while detection is off too, where it is switched back on.
  */
 
 /** A core tab, or a module's tab by the module's id. */
@@ -23,17 +24,17 @@ export interface IntelligenceTab {
 }
 
 /**
- * The tabs in order: Detection (while detection is shown), Analysis budget (an administrator's, while
- * any module but detection is on, as the page drew its card), Models, then every module but
+ * The tabs in order: Detection (detection's home, on or off), Analysis budget (an administrator's,
+ * while any module but detection is on, as the page drew its card), Models, then every module but
  * detection in the modules list's order, labelled by its manifest name.
  */
 export function intelligenceTabs(
   modules: readonly ModuleInfo[],
-  { detecting, admin }: { detecting: boolean; admin: boolean },
+  { admin }: { admin: boolean },
 ): IntelligenceTab[] {
   const tier2 = [...modulesOn(modules)].some((id) => id !== DETECTION);
   return [
-    ...(detecting ? [{ value: 'detection', label: 'Detection' }] : []),
+    { value: 'detection', label: 'Detection' },
     ...(tier2 && admin ? [{ value: 'budget', label: 'Analysis budget' }] : []),
     { value: 'models', label: 'Models' },
     ...modules
@@ -44,28 +45,29 @@ export function intelligenceTabs(
 
 /**
  * The global paths one tab draws: its Save bar's "here". A refusal of another tab's row is listed as
- * a link to that tab and row. The modules' own cards (target `intelligence`) are on the first tab
- * until their tabs draw them (Task 2); rows a module adds to the Detection card are Detection's.
+ * a link to that tab and row. Rows a module adds to the Detection card are Detection's; a module's
+ * tab draws its switch and its own rows (target `module`).
  */
 export function intelligenceTabPaths(
   tab: IntelligenceTabId,
   modules: readonly ModuleInfo[],
-  first: boolean,
 ): readonly string[] {
   const own = SECTION_PATHS.intelligence ?? [];
   const budget: readonly string[] = BUDGET_PATHS;
-  const paths =
-    tab === 'detection'
-      ? [
-          ...own.filter((path) => path !== MODEL_PATH && !budget.includes(path)),
-          ...contributedPaths(modules, ['intelligence.detection']),
-        ]
-      : tab === 'budget'
-        ? [...budget]
-        : tab === 'models'
-          ? [MODEL_PATH]
-          : [];
-  return first ? [...paths, ...contributedPaths(modules, ['intelligence'])] : paths;
+  if (tab === 'detection') {
+    return [
+      ...own.filter((path) => path !== MODEL_PATH && !budget.includes(path)),
+      ...contributedPaths(modules, ['intelligence.detection']),
+    ];
+  }
+  if (tab === 'budget') return [...budget];
+  if (tab === 'models') return [MODEL_PATH];
+  const module = modules.find((one) => one.id === tab);
+  if (!module) return [];
+  return [
+    ...(module.switch === '' ? [] : [module.switch]),
+    ...contributedPaths(modules, ['module']).filter((path) => module.settings.includes(path)),
+  ];
 }
 
 /** The address of a tab: `#/settings/intelligence/<tab>`. */

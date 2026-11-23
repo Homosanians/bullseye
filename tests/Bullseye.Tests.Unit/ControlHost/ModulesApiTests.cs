@@ -151,7 +151,7 @@ public class ModulesApiTests
 
         JsonElement plates = Plates(await host.Client.GetFromJsonAsync<JsonElement>("api/v1/modules"));
 
-        Assert.Equal(["intelligence", "camera.detection"], plates.GetProperty("contributes").GetProperty("settings").EnumerateArray().Select(entry => entry.GetProperty("target").GetString()!));
+        Assert.Equal(["module", "camera.detection"], plates.GetProperty("contributes").GetProperty("settings").EnumerateArray().Select(entry => entry.GetProperty("target").GetString()!));
         Assert.Equal(["global", "camera"], plates.GetProperty("switchScopes").EnumerateArray().Select(scope => scope.GetString()!));
         Assert.Equal("free", plates.GetProperty("licenceKind").GetString());
         Assert.Equal("sensitive", plates.GetProperty("permissions")[0].GetProperty("level").GetString());

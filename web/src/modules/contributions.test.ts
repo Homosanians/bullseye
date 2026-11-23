@@ -38,10 +38,7 @@ const demo = (order: number, on = true): ModuleInfo => ({
   eventKinds: [],
   apiPrefix: '/api/v1/demo',
   contributes: {
-    settings: [
-      { target: 'intelligence', title: 'Demo', order, rows: ['demo.level'] },
-      { target: 'modules', title: 'Worker', order: 100, rows: ['demo.worker'] },
-    ],
+    settings: [{ target: 'module', title: 'Demo', order, rows: ['demo.level', 'demo.worker'] }],
   },
   tables: [],
   on,
@@ -50,9 +47,9 @@ const demo = (order: number, on = true): ModuleInfo => ({
 });
 
 test('two modules at one target sit side by side, by order and then by module id', () => {
-  const before = contributionsAt([plates(true), demo(50)], 'intelligence');
-  const tie = contributionsAt([plates(true), demo(100)], 'intelligence');
-  const after = contributionsAt([demo(200), plates(true)], 'intelligence');
+  const before = contributionsAt([plates(true), demo(50)], 'module');
+  const tie = contributionsAt([plates(true), demo(100)], 'module');
+  const after = contributionsAt([demo(200), plates(true)], 'module');
 
   expect(before.map((entry) => entry.module.id)).toEqual(['demo', 'plates']);
   expect(tie.map((entry) => entry.module.id)).toEqual(['demo', 'plates']);
@@ -61,7 +58,7 @@ test('two modules at one target sit side by side, by order and then by module id
 });
 
 test('a module that is off contributes nothing, and its rows join no page', () => {
-  expect(contributionsAt([plates(false), demo(50, false)], 'intelligence')).toEqual([]);
+  expect(contributionsAt([plates(false), demo(50, false)], 'module')).toEqual([]);
   expect(sectionContributedPaths([plates(false)], 'intelligence')).toEqual([]);
   expect(cameraContributedPaths([plates(false)])).toEqual([]);
 });
@@ -85,7 +82,7 @@ test("a page's paths are its own plus what each module that is on contributes, a
     'plates.min_height',
     'plates.formats',
   ]);
-  expect(contributedPaths([plates(true), demo(50)], ['modules'])).toEqual([]);
+  expect(contributedPaths([plates(true), demo(50)], ['intelligence.detection'])).toEqual([]);
 });
 
 test('removing demo leaves no trace in any target, path, place or search entry', () => {
@@ -108,6 +105,7 @@ test("a contributed row's place is where its manifest puts it, so a move moves t
     label: 'Minimum plate height',
     where: 'Intelligence › Licence plates',
     section: 'intelligence',
+    tab: 'plates',
   });
   const moved: ModuleInfo = {
     ...plates(true),
