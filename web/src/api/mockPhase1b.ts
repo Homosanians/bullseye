@@ -37,6 +37,7 @@ import {
   type AuditEntryModel,
   type BoxEventModel,
   type BoxTime,
+  type HealthSpan,
   type CameraClock,
   type CameraEventPath,
   type CameraScopeModel,
@@ -2141,6 +2142,57 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
         200,
         eventPaths[id] ?? { path: null, state: 'checking', lastEventAt: null, reason: null },
       );
+    },
+
+    // Every state of the strip once a day: a flapping morning, an hour of low quality only, a
+    // camera down for 40 minutes and the gap before it came back.
+    'GET devices/{id}/health': (_request, id, query) => {
+      if (!cameraKnown(id)) return notFound('The device was not found');
+      if (!mayWatch(id)) return forbidden();
+      const range = query.get('range') ?? '24h';
+      const days = range === '24h' ? 1 : range === '7d' ? 7 : range === '30d' ? 30 : null;
+      if (days === null) {
+        return invalid('The range is not valid', [
+          { path: 'range', message: 'Must be 24h, 7d or 30d.' },
+        ]);
+      }
+      const hour = 3_600_000;
+      const from = now - days * 24 * hour;
+      const day: [number, number, HealthSpan['state']][] = [
+        [0, 6, 'recording'],
+        [6, 6.5, 'flapping'],
+        [6.5, 12, 'recording'],
+        [12, 13, 'low_quality'],
+        [13, 18, 'recording'],
+        [18, 18.67, 'down'],
+        [18.67, 18.75, 'gap'],
+        [18.75, 24, 'recording'],
+      ];
+      const spans: HealthSpan[] = [];
+      for (let d = 0; d < days; d += 1) {
+        for (const [start, end, state] of day) {
+          const last = spans.at(-1);
+          const fromMs = from + (d * 24 + start) * hour;
+          const toMs = from + (d * 24 + end) * hour;
+          if (last !== undefined && last.state === state) last.to = new Date(toMs).toISOString();
+          else
+            spans.push({
+              from: new Date(fromMs).toISOString(),
+              to: new Date(toMs).toISOString(),
+              state,
+            });
+        }
+      }
+      const mode = id === 'stairs' || id === 'cellar' ? 'never' : 'always';
+      return ok(200, {
+        from: new Date(from).toISOString(),
+        to: new Date(now).toISOString(),
+        mode,
+        spans: mode === 'never' ? [] : spans,
+        availabilityPercent: mode === 'never' ? null : 96.9,
+        drops: mode === 'never' ? 0 : 7 * days,
+        minutesLost: mode === 'never' ? 0 : 45 * days,
+      });
     },
   };
 

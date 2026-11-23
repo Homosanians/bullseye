@@ -1892,6 +1892,35 @@ export interface BoxEventModel {
   /** Seconds of recorded video a camera health problem lost while it was open; absent for any other event. */
   lostSeconds?: number;
 }
+/** The ranges a camera's health strip offers (`GET devices/{id}/health?range=`). */
+export const CAMERA_HEALTH_RANGES = ['24h', '7d', '30d'] as const;
+export type CameraHealthRange = (typeof CAMERA_HEALTH_RANGES)[number];
+
+/** What a stretch of a camera's health strip was; a state this build does not know is drawn as recording. */
+export type HealthSpanState = 'recording' | 'low_quality' | 'down' | 'flapping' | 'gap';
+
+/** One stretch of a camera's health strip, half-open like `TimeRange`. */
+export interface HealthSpan {
+  from: string;
+  to: string;
+  state: HealthSpanState | (string & {});
+}
+
+/**
+ * A camera's health over the last day, week or month (`GET devices/{id}/health`): its spans
+ * oldest first from `from` (the range's start, or the camera's creation when later) to `to`
+ * (now), its availability with expected downtime left out (null for a camera set to record
+ * nothing), its stream drops and the minutes of expected footage it lost.
+ */
+export interface CameraHealth {
+  from: string;
+  to: string;
+  mode: RecordingMode | (string & {});
+  spans: HealthSpan[];
+  availabilityPercent: number | null;
+  drops: number;
+  minutesLost: number;
+}
 /**
  * One open problem on System, Health (`GET health/problems`): the server event, whether it was
  * dismissed (a warning only; an error never is), its episodes and its lost seconds (1 and 0 for
@@ -2826,6 +2855,8 @@ export interface ApiRoutes {
   'POST devices/{id}/clock/sync': Route<undefined, CameraClock>;
   /** Needs Live on the camera. */
   'GET devices/{id}/events': Route<undefined, CameraEventPath>;
+  /** Needs Live on the camera. Query: `range`, `24h` (the default), `7d` or `30d`; 422 for another. */
+  'GET devices/{id}/health': Route<undefined, CameraHealth>;
   /**
    * Phase 1c. Query: `from`, `to`, repeatable `camera`, `source` and `type` (`<source>.<kind>`),
    * `before` (an event id) and `limit` (1 to 200, 50 by default). Newest first. 422 `PROBLEM_VALIDATION`.
@@ -3931,6 +3962,7 @@ export const PHASE_1B_ROUTES = [
   'GET devices/{id}/clock',
   'POST devices/{id}/clock/sync',
   'GET devices/{id}/events',
+  'GET devices/{id}/health',
 ] as const satisfies readonly RouteKey[];
 
 /** The routes Phase 1c adds (the still is a media route, below). */

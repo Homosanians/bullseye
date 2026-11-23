@@ -3,6 +3,7 @@ import {
   isAuditEntry,
   isEventList,
   isHealthProblem,
+  isCameraHealth,
   isEventHit,
   isEventSearchResponse,
   isFootageDays,
@@ -267,6 +268,8 @@ import type {
   FootageExtent,
   Health,
   HealthProblem,
+  CameraHealth,
+  CameraHealthRange,
   ManualAdoptionRequest,
   ProbeCameraRequest,
   PtzAction,
@@ -723,6 +726,8 @@ export interface ApiClient {
   getCameraClock(cameraId: string): Promise<CameraClock>;
   syncCameraClock(cameraId: string): Promise<CameraClock>;
   getCameraEventPath(cameraId: string): Promise<CameraEventPath>;
+  /** The camera's health strip over the last day, week or month (Live on the camera). */
+  getCameraHealth(cameraId: string, range: CameraHealthRange): Promise<CameraHealth>;
   listEventKinds(): Promise<EventKind[]>;
   /** The Alert types (`events.counted`) of each camera whose events the user may see. */
   listCountedEvents(): Promise<CameraCounted[]>;
@@ -1139,6 +1144,7 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'GET devices/{id}/clock': isCameraClock,
   'POST devices/{id}/clock/sync': isCameraClock,
   'GET devices/{id}/events': isCameraEventPath,
+  'GET devices/{id}/health': isCameraHealth,
   'GET live-views': isLiveViewsResponse,
   'POST live-views': isLiveView,
   'POST live-views/{viewId}/duplicate': isLiveView,
@@ -1968,6 +1974,9 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     getCameraEventPath(cameraId) {
       return call('GET devices/{id}/events', cameraId, undefined);
+    },
+    getCameraHealth(cameraId, range) {
+      return call('GET devices/{id}/health', cameraId, undefined, { range });
     },
     async listEventKinds() {
       return (await call('GET events/kinds', null, undefined)).items;
