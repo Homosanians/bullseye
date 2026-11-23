@@ -163,7 +163,7 @@ of the bar is one of:
 | **No footage** | A camera that records always recorded nothing. |
 
 Point at a stretch, tap it or move to it with Tab to read what it was, from when to when, and how
-long. Stretches too short to see on the bar (under 1/120 of the range) are shown together as
+long. Stretches too short to see on the bar (under 1/59 of the range; the bar never shows more than 120 stretches) are shown together as
 **Several states**, which lists how long the camera spent in each; the figures under the bar are
 always exact. Down and keeps dropping come from the camera's problems (see above); low quality only and no
 footage come from the footage itself, so they show where footage is missing for any reason.
@@ -190,7 +190,8 @@ Anyone who may watch the camera live sees its strip.
 ## Low quality only on the timeline
 
 On the timeline, a stretch where only the sub stream has footage is drawn thinner and softer, and says **Low quality only** when you point at it. A camera set
-to record only its sub stream has no such stretch: what it records is all it should.
+to record only its sub stream has no such stretch: what it records is all it should. This holds on
+the grid's timeline too, where all the cameras share one track.
 
 ## Cameras down together
 

@@ -174,7 +174,7 @@ function edgedCoverage(
 export function withLiveEdge(
   loaded: LoadedCoverage,
   nowMs: number,
-  grid?: readonly { id: string; streams: readonly StreamRole[] }[],
+  grid?: readonly { id: string; streams: readonly StreamRole[]; mainRecorded?: boolean }[],
   framesOf: (deviceId: string) => LiveFrames | undefined = liveFramesOf,
   recordedOf: (
     deviceId: string,
@@ -202,10 +202,12 @@ export function withLiveEdge(
   });
   if (each.every((one, at) => one === loaded.each?.[at])) return loaded;
   const rolesOf = new Map(grid?.map((camera) => [camera.id, camera.streams]));
+  const mainRecordedOf = new Map(grid?.map((camera) => [camera.id, camera.mainRecorded]));
   const value = unionCoverage(
     each.map((one) => ({
       id: one.deviceId,
       roles: rolesOf.get(one.deviceId) ?? one.value.streams.map((stream) => stream.role),
+      mainRecorded: mainRecordedOf.get(one.deviceId),
       coverage: one.value,
     })),
   );

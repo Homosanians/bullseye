@@ -11,6 +11,8 @@ import { mergeSpans } from './scrollerTrack';
 export interface CameraCoverage {
   id: string;
   roles: readonly StreamRole[];
+  /** False for a camera that records only its sub stream: all its footage is all it should record. */
+  mainRecorded?: boolean;
   coverage: Coverage;
 }
 
@@ -25,15 +27,16 @@ const toRanges = (spans: readonly Span[]): TimeRange[] =>
 
 /**
  * The cameras' coverage as one. The main stream of the union is where some camera has the best
- * footage it keeps (a camera with one stream counts all its footage as that), the sub stream is
+ * footage it keeps (a camera with one stream, or one that records only its sub stream, counts all
+ * its footage as that), the sub stream is
  * where some camera has low quality; the scroller shades the first as full and the second,
  * where the first is not, as low. The drops of all cameras are kept.
  */
 export function unionCoverage(items: readonly CameraCoverage[]): Coverage {
   const main: Span[] = [];
   const sub: Span[] = [];
-  for (const { roles, coverage } of items) {
-    const single = roles.length < 2;
+  for (const { roles, mainRecorded, coverage } of items) {
+    const single = roles.length < 2 || mainRecorded === false;
     for (const stream of coverage.streams) {
       const spans = toSpans(stream.ranges);
       if (single || stream.role === 'main') main.push(...spans);

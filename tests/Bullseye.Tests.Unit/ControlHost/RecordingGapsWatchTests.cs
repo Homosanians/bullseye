@@ -101,6 +101,43 @@ public sealed class RecordingGapsWatchTests : IDisposable
     }
 
     [Fact]
+    public async Task ABurstOfOtherEventsDoesNotHideTheLastEnd()
+    {
+        DateTimeOffset now = _rig.Now;
+        _rig.Events.Ensure(EventSources.System, SystemEventKinds.CameraOffline, "gate", "camera", EventSeverity.Error, "Gate stopped sending video.", startUtc: now.AddMinutes(-40));
+        _rig.Events.Close(EventSources.System, SystemEventKinds.CameraOffline, "gate", "camera", now.AddMinutes(-10));
+
+        // After it, more of the camera's other system events than one page of the log.
+        using var random = System.Security.Cryptography.RandomNumberGenerator.Create();
+        for (int i = 0; i < 300; i++)
+        {
+            DateTimeOffset start = now.AddMinutes(-9).AddSeconds(i);
+            _rig.Logs.Events.Insert(new BoxEvent(EventIds.New(start, random), EventSources.System, SystemEventKinds.RecorderUnreachable, "gate", EventSeverity.Info,
+                start, start.AddMilliseconds(500), "A message.", new Dictionary<string, string> { ["key"] = "k" + i.ToString(CultureInfo.InvariantCulture) }));
+        }
+
+        _rig.NewProcess();
+        _rig.Covered((now.AddMinutes(-10), now));
+        await _rig.PassAsync();
+
+        Assert.DoesNotContain(_rig.Open(), e => e.Kind == SystemEventKinds.RecordingGaps);
+    }
+
+    [Fact]
+    public async Task ALogRowLeftWithoutAnEndHoldsNothing()
+    {
+        // An offline whose end was never written: the log still has it open, but it is not open any more.
+        DateTimeOffset now = _rig.Now;
+        _rig.Logs.Events.Insert(new BoxEvent(EventIds.New(now.AddDays(-3), System.Security.Cryptography.RandomNumberGenerator.Create()), EventSources.System, SystemEventKinds.CameraOffline, "gate",
+            EventSeverity.Error, now.AddDays(-3), null, "Gate stopped sending video.", new Dictionary<string, string> { ["key"] = "stale" }));
+        _rig.Covered((now.AddHours(-3), now.AddMinutes(-30)), (now.AddMinutes(-27), now));
+
+        await _rig.PassAsync();
+
+        Assert.Contains(_rig.Open(), e => e.Kind == SystemEventKinds.RecordingGaps);
+    }
+
+    [Fact]
     public async Task AnUnrecordedStreamDownHoldsNothing()
     {
         // The sub stream feeds detection only and is down: that warning counts no recorded footage.

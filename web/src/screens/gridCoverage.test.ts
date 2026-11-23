@@ -74,6 +74,19 @@ describe('the union of the cameras’ coverage', () => {
     expect(full.length + low.length).toBeGreaterThan(0);
   });
 
+  test('counts all the footage of a camera that records only its sub stream as its best quality', () => {
+    const union = unionCoverage([
+      // Minutes 0-10: a camera set to record its sub stream only.
+      { id: 'a', roles: both, mainRecorded: false, coverage: coverage([], [[0, 10]]) },
+      // Minutes 20-30: another camera's main stream is missing there.
+      { id: 'b', roles: both, coverage: coverage([], [[20, 30]]) },
+    ]);
+    const at = (minute: number) => trackStateAt(qualitiesOf(union, both), T + minute * MIN);
+
+    expect(at(5)).toBe('full');
+    expect(at(25)).toBe('low');
+  });
+
   test('counts all the footage of a camera with one stream as its best quality', () => {
     const one = coverage([], [[0, 10]]);
     const union = unionCoverage([{ id: 'a', roles: ['sub'], coverage: one }]);

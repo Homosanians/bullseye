@@ -5,9 +5,8 @@ export const HEALTH_STATES = ['recording', 'low_quality', 'down', 'flapping', 'g
 export type HealthState = (typeof HEALTH_STATES)[number];
 
 /**
- * How many spans the strip shows at most across its width: a span shorter than this share of the
- * range folds with its narrow neighbours, so a camera that drops every few minutes for a month is
- * never thousands of tab stops.
+ * How many spans the strip shows at most, a hard cap: a camera that drops every few minutes for a
+ * month is never thousands of tab stops (`foldSpans`).
  */
 export const HEALTH_STRIP_SLOTS = 120;
 
@@ -31,17 +30,19 @@ export interface ShownSpan {
 }
 
 /**
- * The spans as the strip draws them. A span at least `1/slots` of the range is drawn alone;
- * narrower ones next to each other fold into one, until the fold is that wide. A fold of one
- * state is that state; of several, `mixed`, coloured by its worst part, its parts said in its
- * tooltip. The time in each state is kept exactly: only the drawing is coarser.
+ * The spans as the strip draws them, never more than `slots`. A span at least `1/w` of the range
+ * is drawn alone, where `w = floor((slots - 1) / 2)`; narrower ones next to each other fold into
+ * one, until the fold is that wide. At most `w` items are that wide, and at most `w + 1` shorter
+ * folds lie between and after them, so there are at most `2w + 1 <= slots` (59 wide and 60 short
+ * for 120). A fold of one state is that state; of several, `mixed`, coloured by its worst part, its
+ * parts said in its tooltip. The time in each state is kept exactly: only the drawing is coarser.
  */
 export function foldSpans(
   spans: readonly HealthSpan[],
   lengthMs: number,
   slots = HEALTH_STRIP_SLOTS,
 ): ShownSpan[] {
-  const narrow = lengthMs / slots;
+  const narrow = lengthMs / Math.max(1, Math.floor((slots - 1) / 2));
   const out: ShownSpan[] = [];
   let group: { fromMs: number; toMs: number; parts: Map<HealthState, number> } | null = null;
 
