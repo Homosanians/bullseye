@@ -25,6 +25,7 @@ import { Problem } from '../AdoptModal';
 import { CameraAudioCard } from '../audio/CameraAudioCard';
 import { CameraClockCard, CameraSettingsContext } from './CameraClockCard';
 import { CameraEventsCard } from './CameraEventsCard';
+import { HealthStrip } from './HealthStrip';
 import { CertificateFacts, fingerprintLines } from '../CertificateFacts';
 import {
   STREAM_LOGIN_FIELDS,
@@ -273,6 +274,7 @@ export function DeviceOverview({
         </Callout>
       )}
       <KeyValueList items={items} />
+      <HealthStrip cameraId={device.id} />
       <CameraClockCard cameraId={device.id} />
       <CameraEventsCard cameraId={device.id} />
       <CameraAudioCard deviceId={device.id} />
