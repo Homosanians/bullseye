@@ -1045,7 +1045,8 @@ test('By hand measures both axes by clicks and offers the fine measurement: Refi
   expect(refine).toHaveAccessibleDescription('A bigger turn, measured by Bullseye from the video.');
   fireEvent.click(refine);
   await within(guide).findByText('2 of 2: up and down', {}, LATE);
-  expect(within(guide).getByText('Measured automatically.')).toBeInTheDocument();
+  // The pan's result is drawn after the step moves on: waited for, not read at once.
+  expect(await within(guide).findByText('Measured automatically.', {}, LATE)).toBeInTheDocument();
   expect(spies.order()).toEqual(['start', 'step', 'point', 'step', 'point', 'step', 'point']);
   expect(sentScale(spies, 1)).toBe(FINE_SCALE);
   expect(sentScale(spies, 2)).toBe(FINE_SCALE);
