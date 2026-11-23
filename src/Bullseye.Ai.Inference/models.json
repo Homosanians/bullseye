@@ -406,6 +406,11 @@
     // no file has a public address of its own yet ("source": null): an admin uploads it, checked against its SHA-256, until the files are
     // mirrored at a pinned revision. Licences and sources: deploy/licenses/models/<name>/MODEL.md. Face quality has no model: the spike's
     // landmark, sharpness and size rules (Bullseye.Ai.Domain.Faces.FaceQuality).
+    // Body re-ID (task "reid", family "osnet", 1h Task 5 as amended on 2026-11-24): OSNet x0.25, ONNX FP32 at 256 x 128, upload only. Its
+    // entry ("name": "osnet-x0-25", "inputWidth": 128, "inputHeight": 256, "resize": "stretch", "channelOrder": "rgb", "scale": 1/255,
+    // ImageNet's mean and std, "dim": 512) is added with the file, SHA-256 and size of the owner's export (tools/ModelExport/osnet_reid.py).
+    // Not before: an entry without a file counts as present, and the faces module would look ready with no model.
+    // Licences: deploy/licenses/models/osnet-x0-25/MODEL.md.
     //
     // SCRFD-500M with five landmarks, at a canvas of at most 320 px (21 ms on the server's CPU, one thread; at 32 px and
     // above as accurate as SCRFD-10G, TAR 0.9925 against 0.9930 at FMR 1e-4 on LFW). Its input is any square multiple of 32; the region is
