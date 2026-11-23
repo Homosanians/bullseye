@@ -119,10 +119,10 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'analysis.replay_max_seconds': 120,
   'analysis.replay_preroll_seconds': 5,
   'analysis.replay_live_impact_percent': 10,
-  // Face recognition (1h): the threshold is provisional until the 1h spike and calibration (Q1);
-  // 80 px is the capability ladder's rule of thumb.
-  'faces.match_threshold': 0.5,
-  'faces.min_size': 80,
+  // Face recognition (1h): the 1h spike's provisional threshold until calibration (Q1), measured
+  // with ArcFace ResNet-50; 32 px is the spike's least face for SCRFD-500M.
+  'faces.match_threshold': 0.26,
+  'faces.min_size': 32,
   'faces.middle_tier': 'auto',
   'analysis.face_embedding_days': 14,
   // F7: weaker detections are an admin setting, off; the floor they are kept down to when on.

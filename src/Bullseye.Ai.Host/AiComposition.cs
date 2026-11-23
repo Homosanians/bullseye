@@ -285,6 +285,10 @@ public static class AiComposition
             // Smart search (1g Task 4): its image tower from the same cache, read at each load.
             families.Add(new Bullseye.Ai.Domain.SmartSearch.SmartSearchTier2Family(
                 cancellation => Bullseye.Ai.Inference.SmartSearch.ImageEmbedFamily.Load(options.SentModels, devices, cancellation), smartSearch));
+
+            // Faces (1h Task 4): the detector and the embedder from the same cache, read at each load.
+            families.Add(new Bullseye.Ai.Domain.Faces.FaceTier2Family(
+                cancellation => Bullseye.Ai.Inference.Faces.FaceModelFiles.Load(options.SentModels, devices, cancellation)));
 #endif
             return families;
         });

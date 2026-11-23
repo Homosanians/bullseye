@@ -308,8 +308,8 @@ public class ModuleManifestTests
     [Fact]
     public void The_face_settings_start_at_their_starting_values_and_take_a_camera_override()
     {
-        Assert.Equal(0.5, BuiltInDefaults.Settings.FaceMatchThreshold);
-        Assert.Equal(80, BuiltInDefaults.Settings.FaceMinSize);
+        Assert.Equal(0.26, BuiltInDefaults.Settings.FaceMatchThreshold);
+        Assert.Equal(32, BuiltInDefaults.Settings.FaceMinSize);
         Assert.Equal(MiddleTierMode.Auto, BuiltInDefaults.Settings.FaceMiddleTier);
         Assert.Equal(14, BuiltInDefaults.Settings.FaceEmbeddingDays);
         foreach (string path in new[] { SettingPaths.FaceMatchThreshold, SettingPaths.FaceMinSize, SettingPaths.FaceMiddleTier, SettingPaths.FaceEmbeddingDays })

@@ -111,8 +111,8 @@ test('faces on: its own settings are on its tab, and the Detection card has no f
   window.location.hash = '#/settings/intelligence/faces';
   const panel = await screen.findByRole('tabpanel', { name: 'Face recognition' });
   const card = await within(panel).findByRole('region', { name: 'Settings' });
-  expect(within(card).getByRole('spinbutton', { name: 'Match threshold' })).toHaveValue(50);
-  expect(within(card).getByRole('spinbutton', { name: 'Minimum face height' })).toHaveValue(80);
+  expect(within(card).getByRole('spinbutton', { name: 'Match threshold' })).toHaveValue(26);
+  expect(within(card).getByRole('spinbutton', { name: 'Minimum face height' })).toHaveValue(32);
   expect(screen.queryByText('Labs')).toBeNull();
 });
 

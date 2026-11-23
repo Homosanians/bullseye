@@ -103,6 +103,12 @@ public sealed record Tier2Frame(DecodedFrame Frame, CutOutArea Area, DateTimeOff
 
     /// <summary>Whether the job is a scene's (1g D7): no object, the whole frame searched.</summary>
     public bool Scene { get; init; }
+
+    /// <summary>
+    /// Whether the picture was enhanced or upscaled rather than decoded as recorded. Nothing makes such a picture today; the faces family
+    /// refuses one outright (1h: never match on an enhanced or upscaled face).
+    /// </summary>
+    public bool Enhanced { get; init; }
 }
 
 /// <summary>One thing a family found.</summary>

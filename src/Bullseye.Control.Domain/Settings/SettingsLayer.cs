@@ -1073,10 +1073,12 @@ public static class BuiltInDefaults
         // Start at 10 % and let Task 12 check it on the box.
         ReplayLiveImpactPercent = 10,
 
-        // Face recognition (1h): the threshold is provisional until the 1h spike and calibration replace it (Q1); 80 px is the
-        // capability ladder's rule of thumb; the middle tier on for small cameras; vectors of people not enrolled kept as their faces are.
-        FaceMatchThreshold = 0.5,
-        FaceMinSize = 80,
+        // Face recognition (1h): the threshold is the 1h spike's provisional one (Q1: ArcFace ResNet-50 at a false-match rate of 1 in
+        // 10,000 on LFW) until calibration replaces it; MobileFaceNet's own is still to be measured. 32 px is the spike's least face for
+        // SCRFD-500M: the owner's cameras gave faces of 30 to 80 px, and 80 would have seen none on four of five clips. The middle tier on
+        // for small cameras; vectors of people not enrolled kept as their faces are.
+        FaceMatchThreshold = 0.26,
+        FaceMinSize = 32,
         FaceMiddleTier = MiddleTierMode.Auto,
         FaceEmbeddingDays = 14,
         // F7: off, as before (owner: by default only what is most likely really there). The floor is the tracker's low threshold's double.
