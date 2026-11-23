@@ -353,8 +353,10 @@ export function Table<Row>({
   }, [fitVisible]);
   // The table never squeezes a column to nothing: below this width it scrolls inside its box.
   const minWidth =
-    columns.reduce((sum, column) => sum + (widthOf(column) ?? column.minWidth ?? AUTO_COLUMN_MIN), 0) +
-    (expansion ? CHEVRON_SPACE : 0);
+    columns.reduce(
+      (sum, column) => sum + (widthOf(column) ?? column.minWidth ?? AUTO_COLUMN_MIN),
+      0,
+    ) + (expansion ? CHEVRON_SPACE : 0);
 
   const sortButton = (
     key: string,

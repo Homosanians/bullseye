@@ -1051,6 +1051,9 @@ export const english = {
       viewLabel: 'Show clips as',
       viewGrid: 'Grid',
       viewList: 'List',
+      qualityHigh: 'HQ',
+      qualityStandard: 'LQ',
+      qualityAbout: 'the quality kept',
     },
     userFeatures: {
       heading: 'Features',
@@ -1500,6 +1503,34 @@ export const english = {
       minutesLost: 'Footage lost',
       minutes: '{count, plural, one {# minute} other {# minutes}}',
       loadFailed: "This camera's health could not be read",
+    },
+    removeCamera: {
+      confirm: 'Remove camera',
+      deleteFootage: 'Delete footage',
+      notDeleted: 'The camera was removed and its footage was not deleted yet.',
+      footageLeft:
+        '{name} was removed. Its footage is still there: delete it here, or later from Settings, Storage, Storage per camera.',
+      keptUntilRetention:
+        '{name} stops recording and leaves the list. Its footage is kept until retention removes it.',
+      stops: '{name} stops recording and leaves the list.',
+      footage: 'Its footage',
+      keep: 'Keep footage until space needs it',
+      delete: 'Delete its footage too',
+      keepWords: 'Its footage is kept, and goes first when space is needed.',
+      deleteWords:
+        'Its recordings and event footage are deleted, but what open cases hold. This cannot be undone.',
+    },
+    deletedFootage: {
+      title: 'Delete footage of {name}?',
+      deletes:
+        'Bullseye deletes {size} of recordings and event footage of {name}. This cannot be undone.',
+      casesStay: 'Footage that open cases hold stays.',
+      noCase: 'No open case holds any of it.',
+      casesHold:
+        '{count, plural, one {# open case holds} other {# open cases hold}} {size} of it: that stays until it ages out.',
+    },
+    deletedCameras: {
+      title: 'Deleted cameras',
     },
   },
   smart_search: {

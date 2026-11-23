@@ -51,7 +51,12 @@ function ChoiceSpecimen() {
         example: (
           <SettingGroup title="Settings">
             <SettingRow label="Middle tier">
-              <SegmentedControl label="Middle tier" options={TIERS} value={tier} onChange={setTier} />
+              <SegmentedControl
+                label="Middle tier"
+                options={TIERS}
+                value={tier}
+                onChange={setTier}
+              />
             </SettingRow>
             <VectorDays />
           </SettingGroup>

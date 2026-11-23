@@ -152,6 +152,7 @@ export function ClipRow({
 }) {
   const { t } = useTranslation();
   const { stream, reason } = choice;
+  const qualityBadge = stream === 'main' ? t('cases.qualityHigh') : t('cases.qualityStandard');
   const named = `the clip from ${clip.cameraName} at ${formatMoment(clip.start)}`;
   const tooLong = clipTooLong(clip);
   const downloadTitle = !mayDownload
@@ -180,16 +181,12 @@ export function ClipRow({
               </span>
               {stream !== null && (
                 <Badge variant="subtle" className={styles.qualityBadge}>
-                  {stream === 'main' ? 'HQ' : 'LQ'}
+                  {qualityBadge}
                   {/* Retention took the clip's own quality: the badge itself says what is left, on
                       hover, focus or a tap, never a line of its own under the actions
                       (it repeated the badge and pushed the note down). */}
                   {reason !== 'own' && (
-                    <InfoTip
-                      area
-                      about="the quality kept"
-                      buttonLabel={stream === 'main' ? 'HQ' : 'LQ'}
-                    >
+                    <InfoTip area about={t('cases.qualityAbout')} buttonLabel={qualityBadge}>
                       {qualityWords(t, stream, reason === 'partial' ? 'clipWhole' : 'clipOnly')}
                     </InfoTip>
                   )}
