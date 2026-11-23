@@ -1732,6 +1732,8 @@ export const SYSTEM_TRIGGERS = [
   'recording_gaps_ended',
   'cameras_down_together',
   'cameras_down_together_ended',
+  // Home and Away: the active mode changed. About no camera; off for everyone by default.
+  'mode_changed',
 ] as const;
 /**
  * Bullseye's own detector alerts, by label (`server_analytics.<label>`): a zone, a label and a

@@ -363,6 +363,30 @@ public sealed class NotificationsApiTests
     }
 
     [Fact]
+    public async Task A_user_who_turns_mode_changed_on_is_told_when_the_mode_is_switched()
+    {
+        var push = new FakeNotificationChannel("push");
+        await using ControlHostFixture host = await HostAsync(push);
+        HttpClient vera = await VeraAsync(host, Gate);
+        string veraId = host.Services.GetRequiredService<AccountStore>().ListUsers().Single(user => user.Name == "Vera").Id;
+        (_, JsonElement before) = await UsersApiTests.ReadAsync(await vera.GetAsync("api/v1/notifications/rules"));
+        Assert.False(Row(before, "mode_changed").GetProperty("push").GetBoolean());
+
+        (HttpStatusCode status, _) = await PutRulesAsync(vera, new[] { new { trigger = "mode_changed", push = true, email = false } });
+        Assert.Equal(HttpStatusCode.OK, status);
+        (HttpStatusCode switched, _) = await UsersApiTests.ReadAsync(await host.Client.PutAsJsonAsync("api/v1/modes/active", new { mode = "away", hold = "indefinite" }));
+        Assert.Equal(HttpStatusCode.OK, switched);
+
+        BoxEvent change = Assert.Single(host.Events.List(new EventQuery(null, null, EventSources.System, SystemEventKinds.ModeChanged, null, null, 10)));
+        await host.Services.GetRequiredService<NotificationDispatcher>().HandleAsync(new EventChange(change, EventPhase.Started), CancellationToken.None);
+
+        FakeNotificationChannel.Call told = Assert.Single(push.Calls, call => call.UserId == veraId);
+        Assert.Equal("Mode changed", told.Notice.Title);
+        Assert.Equal("Away, switched by admin, until changed.", told.Notice.Body);
+        Assert.DoesNotContain("·", told.Notice.Body, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Only_the_rows_a_user_changed_are_stored_so_the_rest_follow_later_defaults()
     {
         await using ControlHostFixture host = await HostAsync();

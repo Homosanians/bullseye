@@ -1194,4 +1194,7 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The mode clock failed to work the mode out ({ErrorType}); it tries again at the next hour")]
     public static partial void ModeClockFailed(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The Mode changed system filter could not be made ({ErrorType}); the next start tries again")]
+    public static partial void ModeFilterFailed(ILogger logger, string errorType);
 }

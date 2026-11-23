@@ -36,6 +36,29 @@ public sealed class ModesApiTests
     }
 
     [Fact]
+    public async Task A_server_moved_to_subscriptions_before_modes_gets_the_mode_changed_filter_once()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        ControlDatabase database = host.Services.GetRequiredService<ControlDatabase>();
+        string id = Bullseye.Control.Domain.Notifications.SystemFilters.IdOf("mode_changed");
+        Assert.Contains(host.Services.GetRequiredService<FilterStore>().All(), filter => filter.Id == id);
+        database.Write((connection, transaction) =>
+        {
+            using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            // As a server that moved before the row existed: the guard that keeps system filters is set aside to take this one away.
+            command.CommandText = "DROP TRIGGER filters_system_stay; DELETE FROM filters WHERE id = $id;";
+            command.Parameters.AddWithValue("$id", id);
+            return command.ExecuteNonQuery();
+        });
+        var step = new ModeSystemFilter(database, host.Time, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+
+        Assert.True(step.Run());
+        Assert.False(step.Run());
+        Assert.Contains(host.Services.GetRequiredService<FilterStore>().All(), filter => filter.Id == id);
+    }
+
+    [Fact]
     public async Task GetModesShape()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();

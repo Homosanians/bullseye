@@ -5,6 +5,7 @@ import {
   Clapperboard,
   Film,
   HardDrive,
+  House,
   Network,
   PowerOff,
   ServerCrash,
@@ -57,6 +58,7 @@ const BOX_TILES: Readonly<Record<BoxTrigger, { icon: typeof Video; tone: IconTil
   recording_gaps_ended: { icon: CircleCheckBig, tone: 'neutral' },
   cameras_down_together: { icon: Unplug, tone: 'neutral' },
   cameras_down_together_ended: { icon: Network, tone: 'neutral' },
+  mode_changed: { icon: House, tone: 'neutral' },
 };
 
 /**

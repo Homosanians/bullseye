@@ -608,6 +608,12 @@ public static class ControlApp
             services.GetRequiredService<IAuditLog>()));
         builder.Services.AddHostedService(services => services.GetRequiredService<HealthSystemFilters>());
 
+        // Home and Away: the Mode changed row's system filter on a box that moved to subscriptions before it existed.
+        builder.Services.AddHostedService(services => new HomeAway.ModeSystemFilter(
+            services.GetRequiredService<ControlDatabase>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
+
         // 1f Task 14: the lists made before their filters get one at start, every admin subscribed; idempotent.
         builder.Services.AddSingleton(services => new Modules.ListFilterBackfill(
             services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
