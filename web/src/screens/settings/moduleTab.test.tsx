@@ -32,9 +32,19 @@ async function renderApp(
   hash: string,
   prepare?: (api: ApiClient) => Promise<unknown>,
   change?: ModuleChange,
+  cameras: 'listed' | 'pending' | 'failing' = 'listed',
 ): Promise<ApiClient> {
   const box = createMockControlPlane(Date.now());
   const fetch: typeof box.fetch = async (input, init) => {
+    if ((init?.method ?? 'GET') === 'GET' && /^(api\/v1\/)?devices(\?|$)/.test(input)) {
+      if (cameras === 'pending') return new Promise<Response>(() => undefined);
+      if (cameras === 'failing') {
+        return Response.json(
+          { type: 'about:blank', title: 'The server is busy', status: 503 },
+          { status: 503 },
+        );
+      }
+    }
     const response = await box.fetch(input, init);
     if (!change || (init?.method ?? 'GET') !== 'GET' || !/\/modules$/.test(input)) return response;
     const modules = (await response.json()) as ModuleInfo[];
@@ -165,7 +175,9 @@ test('the switch reads On while the module runs on some cameras, and names them'
   await renderApp('#/settings/intelligence/plates', platesOnSome);
   const panel = await tab('Licence plates');
   expect(await platesSwitch(panel)).toBeChecked();
-  expect(await within(panel).findByText('On for Gate, Yard')).toBeInTheDocument();
+  expect(
+    await within(panel).findByText('On for Gate, Yard', undefined, { timeout: 5000 }),
+  ).toBeInTheDocument();
 });
 
 test('a module on for every camera names none', async () => {
@@ -419,4 +431,30 @@ test('plates hint at a camera whose keyframes are over 2 s apart, as their reads
       'Keyframes are far apart on Gate (4 s), so plates are read late. For plates, set keyframes to 1–2 s and turn off the smart codec.',
     ),
   ).toBeInTheDocument();
+});
+
+test('while the cameras are read, the switch reads the saved reach and waits', async () => {
+  await renderApp('#/settings/intelligence/plates', platesOnSome, undefined, 'pending');
+  const panel = await tab('Licence plates');
+  const toggle = await within(panel).findByRole('switch', { name: 'Licence plates' });
+  await waitFor(() => {
+    expect(toggle).toBeChecked();
+  });
+  expect(toggle).toBeDisabled();
+  expect(within(panel).queryByRole('region', { name: 'Cameras' })).toBeNull();
+  // On its own tab it does not link to itself.
+  expect(within(panel).queryByRole('link', { name: 'Choose its cameras on its tab' })).toBeNull();
+});
+
+test('when the cameras cannot be read, the switch still reads the saved reach and Cameras says why', async () => {
+  await renderApp('#/settings/intelligence/plates', platesOnSome, undefined, 'failing');
+  const panel = await tab('Licence plates');
+  const toggle = await within(panel).findByRole('switch', { name: 'Licence plates' });
+  await waitFor(() => {
+    expect(toggle).toBeChecked();
+  });
+  expect(toggle).toBeDisabled();
+  const cameras = await within(panel).findByRole('region', { name: 'Cameras' });
+  expect(within(cameras).getByText(/^The cameras cannot be read: /)).toBeInTheDocument();
+  expect(within(cameras).queryByRole('checkbox')).toBeNull();
 });

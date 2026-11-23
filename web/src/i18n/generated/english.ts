@@ -895,6 +895,7 @@ export const english = {
         notReported: 'Not reported by this system',
         onFor: 'On for {cameras}',
         chooseCameras: 'Choose its cameras on its tab',
+        camerasUnread: 'The cameras cannot be read: {reason}',
         settings: 'Settings',
         shared: 'Shared',
         budgetShared: 'Uses the analysis budget, shared with {modules}.',

@@ -41,7 +41,8 @@ are less reliable.
 1. **Switch object detection on for the camera.** Attributes are read only for the objects that
    detection tracks.
 2. **Switch Smart search on.** On **Settings › Intelligence**, open the **Smart search** tab, switch it on and pick
-   the cameras it runs on. A camera's own panel has the same switch in its **Detection** group. See
+   the cameras it runs on. A camera Smart search runs on has the same switch in its own panel, in
+   its **Detection** group. See
    [Modules and analysis](./modules.md#switching-a-module-on).
 3. **Install the models.** Until they are installed the switch says **Needs models**. The module
    needs two: one describes people, vehicles and whole pictures, the other reads the sentences you

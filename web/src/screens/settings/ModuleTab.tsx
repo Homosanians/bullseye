@@ -261,17 +261,20 @@ function CamerasList({
  * them under it at the card's width. Nothing while the module has no switch the settings list.
  *
  * `devices`: the cameras whose layers the page holds (`CameraScopesProvider`). Without them (a
- * settings search's card) it reads the saved reach, and a module on for some cameras only is
- * changed on its tab.
+ * settings search's card, or the cameras not read yet or not readable) a per-camera switch reads
+ * the saved reach and cannot be changed: Off could not reach every camera. `linkToTab` then says
+ * where it is changed (not on the tab itself).
  */
 export function ModuleSwitch({
   module,
   global,
   devices,
+  linkToTab = true,
 }: {
   module: ModuleInfo;
   global: SettingsScope;
   devices?: readonly Device[];
+  linkToTab?: boolean;
 }) {
   const { t, i18n } = useTranslation('core');
   const cameras = useCameraScopes();
@@ -285,10 +288,10 @@ export function ModuleSwitch({
   const reach = ready
     ? shown.filter((device) => onForCamera(cameras.get(device.id), global, path))
     : [];
-  // A search's card holds no camera layers: the saved reach, and no change it could not make whole.
+  // No camera layers here: the saved reach, and no change it could not make whole.
   const savedOnly = perCamera && devices === undefined;
-  const savedSome = savedOnly && !globalOn && global.draft[path] === undefined && module.on;
-  const on = globalOn || reach.length > 0 || savedSome;
+  const savedOn = savedOnly && global.draft[path] === undefined && module.on;
+  const on = globalOn || reach.length > 0 || savedOn;
   const why = switchWhy(t, i18n.language, module);
   const some = reach.length > 0 && reach.length < shown.length;
   const note =
@@ -327,14 +330,14 @@ export function ModuleSwitch({
             label={module.name}
             hideLabel
             checked={on}
-            disabled={switchBlocked(module) || !ready || savedSome}
+            disabled={switchBlocked(module) || !ready || savedOnly}
             invalid={ids.invalid}
             describedBy={ids.describedBy}
             onChange={set}
           />
         )}
       </SettingRow>
-      {savedSome && (
+      {savedOnly && linkToTab && (
         <SettingNote>
           <a href={intelligenceTabHref(module.id)} className={styles.link}>
             {t('tier2.modules.chooseCameras')}
@@ -538,10 +541,14 @@ export function ModuleTab({
   module,
   global,
   devices,
+  devicesFailure = null,
 }: {
   module: ModuleInfo;
   global: SettingsScope;
-  devices: readonly Device[];
+  /** The cameras; undefined while they are read or when they cannot be: the saved reach is shown. */
+  devices: readonly Device[] | undefined;
+  /** Why the cameras cannot be read, said where the Cameras list would be. */
+  devicesFailure?: string | null;
 }) {
   const api = useApi();
   const { t } = useTranslation('core');
@@ -551,7 +558,8 @@ export function ModuleTab({
   // What other modules lose with this one's data, said in the confirmation before anything goes.
   const dependents = useDataDependents(module);
   const blocked = switchBlocked(module);
-  const perCamera = module.switchScopes.includes('camera') && devices.length > 0;
+  const perCamera =
+    module.switchScopes.includes('camera') && (devices === undefined || devices.length > 0);
   // An off module's settings are not drawn, and their values are kept.
   const on = isModuleOn(modules, module.id);
   const ownRows = useHasOwnRows(module, global);
@@ -594,10 +602,17 @@ export function ModuleTab({
         </FactList>
       )}
       <SectionForm scope={global} name={module.name}>
-        <ModuleSwitch module={module} global={global} devices={devices} />
-        {perCamera && !blocked && (
+        <ModuleSwitch module={module} global={global} devices={devices} linkToTab={false} />
+        {/* While the cameras are read there is no list yet; when they cannot be, it says why. */}
+        {perCamera && !blocked && (devices !== undefined || devicesFailure !== null) && (
           <SettingGroup title="Cameras">
-            <CamerasList module={module} global={global} devices={devices} />
+            {devices === undefined ? (
+              <Callout tone="danger">
+                {t('tier2.modules.camerasUnread', { reason: devicesFailure ?? '' })}
+              </Callout>
+            ) : (
+              <CamerasList module={module} global={global} devices={devices} />
+            )}
           </SettingGroup>
         )}
         {on && ownRows && (

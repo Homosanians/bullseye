@@ -11,6 +11,7 @@ import { SearchField } from '../components/SearchField';
 import { SettingsLayout, SettingsMenu } from '../components/SettingsLayout';
 import { Tabs } from '../components/Tabs';
 import { Status } from '../components/Status';
+import { describeError } from './errors';
 import { areaHref, type ScreenProps } from './areas';
 import { CamerasSection, cameraHref } from './settings/CamerasSection';
 import { NotificationsSection } from './settings/NotificationsSection';
@@ -132,6 +133,8 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
 
   const [health, setHealth] = useState<Health | null>(null);
   const [devices, setDevices] = useState<Device[] | null>(null);
+  /** Why the cameras could not be read; null while they are read or once they are. */
+  const [devicesFailure, setDevicesFailure] = useState<string | null>(null);
   /** A save that took, only read out: Save's own state shows it (README rule 23). */
   const [said, setSaid] = useState<string | null>(null);
   const [cameraDirty, setCameraDirty] = useState(0);
@@ -180,8 +183,10 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
       (answer) => {
         if (current) setDevices(answer);
       },
-      () => {
-        if (current) setDevices([]);
+      (error: unknown) => {
+        if (!current) return;
+        setDevices([]);
+        setDevicesFailure(describeError(error).title);
       },
     );
     return () => {
@@ -450,6 +455,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
             scope={global}
             names={names}
             devices={devices}
+            devicesFailure={devicesFailure}
             onDirty={setTableDirty}
             onSaved={onSaved}
             searching={searching}

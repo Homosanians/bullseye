@@ -900,6 +900,7 @@ export function IntelligenceSection({
   scope,
   names,
   devices = null,
+  devicesFailure = null,
   onDirty,
   onSaved,
   searching = false,
@@ -912,6 +913,8 @@ export function IntelligenceSection({
   names: ReadonlyMap<string, string>;
   /** The cameras, for a module's Cameras list; null while they are read. */
   devices?: readonly Device[] | null;
+  /** Why the cameras could not be read: a module's tab says so where its Cameras would be. */
+  devicesFailure?: string | null;
   /** How many changes the camera table holds: the settings area asks before they are lost. */
   onDirty?: (count: number) => void;
   /** After a camera's layer is saved: the area reads "Settings saved" out. */
@@ -1016,7 +1019,15 @@ export function IntelligenceSection({
          * provider is drawn on every tab, so the cameras' drafts survive a tab switch.
          */}
         <CameraScopesProvider cameras={ids} global={scope} ownPaths={cameraPaths} onSaved={onSaved}>
-          {home && <ModuleTab module={home} global={scope} devices={devices ?? []} />}
+          {home && (
+            <ModuleTab
+              module={home}
+              global={scope}
+              // Not read yet, or not readable: the tab reads the saved reach, never an empty list.
+              devices={devices === null || devicesFailure !== null ? undefined : devices}
+              devicesFailure={devicesFailure}
+            />
+          )}
           {showDetection && rows.length > 0 && (
             // On a phone each camera is a card of its own under the heading, not a card in a card.
             <SettingGroup title="Cameras" variant={phone ? 'plain' : 'card'}>

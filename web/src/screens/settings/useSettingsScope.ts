@@ -102,6 +102,12 @@ export interface ScopeOptions {
   inheritedValue: (path: string) => SettingData | null | undefined;
   /** False while the layer this one inherits from has an unsaved edit of the setting. */
   inheritedSettled?: (path: string) => boolean;
+  /**
+   * True while the layer this one inherits from holds a real change of the setting that is saved
+   * in the same save as this layer (a page's one Save bar over both). A layer saved alone (a camera
+   * panel) leaves it out.
+   */
+  inheritedChanging?: (path: string) => boolean;
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -135,6 +141,7 @@ export function useSettingsScope({
   ownPaths,
   inheritedValue,
   inheritedSettled,
+  inheritedChanging,
 }: ScopeOptions): SettingsScope {
   const ownLayer = (value: SettingValue) => value.source === layer;
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -209,7 +216,7 @@ export function useSettingsScope({
         was !== undefined &&
         !ownLayer(was) &&
         layer === 'camera' &&
-        inheritedSettled?.(path) === false
+        inheritedChanging?.(path) === true
       ) {
         return true;
       }
