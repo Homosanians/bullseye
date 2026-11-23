@@ -102,6 +102,15 @@ test("Intelligence draws none of detection's cards while it is off: its tab is w
   expect(screen.queryByRole('table', { name: 'Cameras' })).toBeNull();
 });
 
+test('with nothing on, the Models tab says so and leads to the Detection tab', async () => {
+  await renderAt('#/settings/intelligence/models', false);
+  const panel = await screen.findByRole('tabpanel', { name: 'Models' });
+  expect(
+    await within(panel).findByText('Object detection is off on every camera'),
+  ).toBeInTheDocument();
+  expect(within(panel).getByRole('button', { name: 'Open Detection' })).toBeInTheDocument();
+});
+
 test("Intelligence draws detection's cards while it is on for a camera", async () => {
   await renderAt('#/settings/intelligence', true);
   expect(await screen.findByRole('region', { name: 'Detection status' })).toBeInTheDocument();

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Camera } from 'lucide-react';
+import { Camera, ScanEye } from 'lucide-react';
 import { useApi } from '../../api/context';
 import type { Device, IntelligenceStatus, SettingData } from '../../api/types';
 import { EmptyState } from '../../components/EmptyState';
@@ -51,7 +51,12 @@ import { BacklogCard, BudgetCard, useTier2 } from './ModulesBudget';
 import { ReindexCard } from './Reindex';
 import { usePermissions } from '../../api/permissions';
 import { SectionForm } from './SectionForm';
-import { intelligenceTabPaths, type IntelligenceTabId } from './intelligenceTabs';
+import {
+  intelligenceTabHref,
+  intelligenceTabPaths,
+  type IntelligenceTabId,
+} from './intelligenceTabs';
+import { navigate } from '../../navigation';
 import { TabPanel } from '../../components/Tabs';
 import { moduleSwitches, settingPlaces } from './sectionPaths';
 import type { SettingsScope } from './useSettingsScope';
@@ -861,6 +866,24 @@ function PageSaveBar({
   );
 }
 
+/** The Models tab with detection off on every camera and no module on: where to switch it on. */
+function NothingRuns() {
+  const { t } = useTranslation('core');
+  return (
+    <EmptyState
+      icon={ScanEye}
+      action={{
+        label: t('detectionModule.openDetection'),
+        onClick: () => {
+          navigate(intelligenceTabHref('detection'));
+        },
+      }}
+    >
+      {t('detectionModule.offEverywhere')}
+    </EmptyState>
+  );
+}
+
 /**
  * Settings › Intelligence: what detection runs on and with which model, what it costs per camera,
  * how many cameras the server can analyse, the advice, and the dataset of wrong detections, in
@@ -952,6 +975,8 @@ export function IntelligenceSection({
         />
       )}
       <TabPanel idBase={idBase} value={tab} className={styles.page}>
+        {/* Nothing runs on the AI host: the Models tab has none to list, and says where to start. */}
+        {tab === 'models' && !showModels && <NothingRuns />}
         {(showDetection || showBudget || showModels) && (
           <SectionForm scope={scope} name="Intelligence">
             {showModels && <ModelLibrarySection scope={scope} detector={detecting} />}

@@ -66,6 +66,8 @@ export const english = {
       alsoRows: 'This also removes {count, plural, one {# row} other {# rows}} of {module}.',
     },
     detectionModule: {
+      offEverywhere: 'Object detection is off on every camera',
+      openDetection: 'Open Detection',
       sourceOff: 'Object detection is off on every camera, so this source finds nothing new.',
     },
     detectionFeed: {
