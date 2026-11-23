@@ -149,6 +149,8 @@ import { TrickPlaySpecimen } from './TrickPlaySpecimen';
 import { Tier2Specimen } from './Tier2Specimen';
 import { AiLoadSpecimen } from './AiLoadSpecimen';
 import { HealthProblemsSpecimen } from './HealthProblemsSpecimen';
+import { HealthStripSpecimen } from './HealthStripSpecimen';
+import { LowQualitySpecimen } from './LowQualitySpecimen';
 import { TurnedEventSpecimen } from './TurnedEventSpecimen';
 import { AutotrackSpecimen } from './AutotrackSpecimen';
 import { ZonesSpecimen } from './ZonesSpecimen';
@@ -828,6 +830,7 @@ export function DesignSystemPage() {
         <AnalysisBudgetPattern />
         <AiLoadPattern />
         <HealthProblemsPattern />
+        <HealthStripPattern />
         <AutotrackPattern />
         <ZonesPattern />
         <PrivacyMaskPattern />
@@ -847,6 +850,7 @@ export function DesignSystemPage() {
         <StreamFallbackPattern />
         <FollowPattern />
         <LiveStepPattern />
+        <LowQualityPattern />
         <CameraSwipePattern />
         <CameraPickerPattern />
         <LiveGridFillPattern />
@@ -3536,6 +3540,18 @@ function AiLoadPattern() {
   );
 }
 
+function HealthStripPattern() {
+  return (
+    <Block
+      id="health-strip"
+      title="Camera health strip"
+      rule="The camera panel's Health (recording health, 2026-11-23; patterns/devices.md, Overview): a SegmentedControl of 24 hours, 7 days and 30 days, one bar of spans after the pressure strip's pattern, each as wide as its share of the range: recording in the accent, low quality only in the accent made softer, down in danger, keeps dropping in warning, no footage left empty. Each span tells its words, its times and how long in a ChartTooltip on hover, a tap or Tab. Under it a KeyValueList: availability with a muted line saying expected downtime is left out (Not recorded for a camera set to record nothing), stream drops and footage lost. Don't: a TimeChart for the strip, availability without saying expected downtime is left out, or a middle dot."
+    >
+      <HealthStripSpecimen />
+    </Block>
+  );
+}
+
 function HealthProblemsPattern() {
   return (
     <Block
@@ -3630,6 +3646,18 @@ function UserFeaturesPattern() {
       rule="A user's panel has a Features group after Level (and Custom's permissions), before the cameras (permissions layer 1). Each feature Bullseye offers, the core's Cases and each module's while it is on, is its name over a SegmentedControl of three, No access, View and Manage, filling the panel's width, and one quiet line under it saying what the chosen level lets them do. Picking a level shows every feature at that level's default, which is what is saved; a level picked for a feature after it stays. An admin's panel says Admins manage every feature. and offers no choice. Don't: a tick per feature, a Select, or features in the camera permission tree: the cameras say whose footage, the features say what they may do with it."
     >
       <UserFeaturesSpecimen />
+    </Block>
+  );
+}
+
+function LowQualityPattern() {
+  return (
+    <Block
+      id="timeline-low-quality"
+      title="Low quality only on the timeline"
+      rule="Where a camera recorded its sub stream and not the main stream it should have (recording health, 2026-11-23; patterns/live-timeline.md), the track draws its muted shade, half as wide and softer than recorded, and a pointer resting there is told Low quality only. Don't: a coloured band for low quality, which reads as a fault, or a middle dot in the tooltip."
+    >
+      <LowQualitySpecimen />
     </Block>
   );
 }

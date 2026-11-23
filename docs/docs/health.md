@@ -37,6 +37,10 @@ A camera has **one problem at a time**: the widest one that fits.
 | **Stream down** | A stream that is not recorded (for example the one detection reads) is down. | Warning |
 | **Stream keeps dropping** | A stream is flapping, without being down. | Warning |
 
+Beside these, a camera that records always can have **Recording gaps** (warning): more than
+`health.lost_minutes_per_hour` minutes (2 by default) of its expected recording are missing within
+the last hour. See below.
+
 A short dip does not turn one problem into another. A wider problem takes over only when it has
 lasted a full minute; until then the camera keeps the problem it had.
 
@@ -109,6 +113,73 @@ now) can be dismissed with **Dismiss**:
   opened, and its recovery notice still goes out when it is over.
 
 Only admins can dismiss, and only a warning. An error stays until it is over.
+
+## Recording gaps
+
+Once a minute Bullseye checks the footage of each camera that records **always**. When more than
+`health.lost_minutes_per_hour` minutes of the last hour have no footage of a recorded stream, it opens
+**Recording gaps** and tells it at once (gaps are never grouped). It ends like any problem: once the
+missing minutes in the hour fall below the limit and stay so for 5 minutes, it is over, dated where
+it cleared.
+
+The hour is shortened to what could be expected of the camera. It starts no earlier than:
+
+- when the camera was added;
+- when its recording mode or recorded streams last changed (as Bullseye saw it, checking once a
+  minute);
+- when the recorder last started (an update or a restart);
+- when the camera's last other problem ended.
+
+So a camera switched to always 20 minutes ago is measured over those 20 minutes, not the hour.
+
+It is not raised:
+
+- for a camera that records on events (gaps between events are normal) or not at all; a gaps problem
+  that was open ends without a recovery notice when the camera is set so, or deleted;
+- while the camera has another problem open (offline, a stream down or dropping, low quality only):
+  that problem already says so, and counts the lost video.
+
+The footage being written at this moment is counted as recorded.
+
+## A camera's health strip
+
+A camera's panel shows, on its **Overview**, a bar of the camera's **last 24 hours**; **7 days** and
+**30 days** use the same bar. It starts when the camera was added, if that was later. Each stretch
+of the bar is one of:
+
+| Stretch | When |
+|---|---|
+| **Recording** | Footage was recorded. For a camera that records on events, **Streams working**: nothing was wrong, whether or not it recorded. |
+| **Low quality only** | Only the sub stream was recorded where the main stream should have been. |
+| **Down** | The camera was offline, or one of its streams was down. |
+| **Keeps dropping** | A stream kept dropping its connection. |
+| **No footage** | A camera that records always recorded nothing. |
+
+Point at a stretch, tap it or move to it with Tab to read what it was, from when to when, and how
+long. Down and keeps dropping come from the camera's problems (see above); low quality only and no
+footage come from the footage itself, so they show where footage is missing for any reason.
+
+Under the bar:
+
+- **Availability**: how much of the time the camera did what it should, with expected downtime
+  left out. For a camera that records always, the share of the time with footage of a recorded
+  stream (low quality only still counts). For one that records on events, the gaps between events
+  are normal: the share of the time it was not offline and its recorded stream was not down, so it
+  could have recorded. A camera set to record nothing reads **Not recorded**.
+- **Stream drops**: how many times its problems began, each problem counting every time it came
+  back.
+- **Footage lost**: for a camera that records always, the minutes with no footage; for one that
+  records on events, the minutes its recorded stream sent nothing while a problem was open.
+
+The footage being written at this moment is in no list until its part is finished, a few seconds
+later; the strip counts it as recorded up to now.
+
+Anyone who may watch the camera live sees its strip.
+
+## Low quality only on the timeline
+
+On the timeline, a stretch with only the sub stream where the main stream should have been
+recorded is drawn thinner and softer, and says **Low quality only** when you point at it.
 
 ## Cameras down together
 
@@ -199,5 +270,4 @@ as **Stream counts as down after** (`health.stream_down_after`).
 
 Admins set them under **Settings › Notifications › Camera health**. All of them can be set for one
 camera, on its **Notifications** tab, except `health.group_count` and `health.group_window`, which
-are for the whole server. Bullseye does not raise recording gaps yet; its setting is ready for when
-it does.
+are for the whole server. Recording gaps are raised as described above.
