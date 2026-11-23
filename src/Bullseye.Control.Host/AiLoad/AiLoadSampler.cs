@@ -174,10 +174,15 @@ public sealed class AiLoadSampler(
 
     /// <summary>
     /// Whether the source's load of the last <see cref="RecentMinutes"/> minutes is far over its usual: more than <see cref="OverFactor"/>
-    /// times the 95th percentile of the day before them (at least <see cref="UsualMinutes"/> measured minutes), and over the floor.
+    /// times the 95th percentile of the day before them (at least <see cref="UsualMinutes"/> measured minutes), and over the floor. Its last
+    /// <see cref="ClearMinutes"/> minutes have to be over both as well: they are the stretch <see cref="Settled"/> judges, so a row that has
+    /// just settled (those minutes under <see cref="ClearFactor"/> times) is never over again on the busy minutes still in the 10, only on
+    /// new load that lifts its last minutes over <see cref="OverFactor"/> times themselves.
     /// </summary>
     public bool OverUsual(string source, long nowUnixMs) =>
-        Usual(source, nowUnixMs) is { } load && load.Recent > OverFloorSecondsPerMinute && load.Recent > load.Usual * OverFactor;
+        Usual(source, nowUnixMs) is { } load
+        && load.Recent > OverFloorSecondsPerMinute && load.Recent > load.Usual * OverFactor
+        && load.Last > OverFloorSecondsPerMinute && load.Last > load.Usual * OverFactor;
 
     /// <summary>Whether a row over its usual has settled: its last <see cref="ClearMinutes"/> minutes under <see cref="ClearFactor"/> times the usual, or under the floor.</summary>
     public bool Settled(string source, long nowUnixMs) =>
@@ -209,7 +214,8 @@ public sealed class AiLoadSampler(
                 continue;
             }
 
-            // Over at 3 times its usual; back only under 2 times for 5 minutes, so a load near the line does not flap the alarm.
+            // Over at 3 times its usual (the last 10 minutes and the last 5); back only under 2 times for 5 minutes, so a load near the
+            // line does not flap the alarm. Settled, the last 5 are under 2 times, so the busy minutes still in the 10 cannot reopen it.
             bool over = source.State is not null && (_over.Contains(source.Id) ? !Settled(source.Id, unixMs) : OverUsual(source.Id, unixMs));
             if (over)
             {
