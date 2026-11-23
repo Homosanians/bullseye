@@ -138,7 +138,7 @@ import styles from './designSystem.module.css';
 import { PictureSwapSpecimen } from './PictureSwapSpecimen';
 import { PlayerControlsSpecimen } from './PlayerControlsSpecimen';
 import { InfoTipAreaSpecimen, ReplayPanelSpecimen, ReplaySpecimen } from './ReplaySpecimen';
-import { CaseClipsSpecimen } from './CaseClipsSpecimen';
+import { CaseClipHeadSpecimen, CaseClipsSpecimen } from './CaseClipsSpecimen';
 import { CasePlayerSpecimen } from './CasePlayerSpecimen';
 import { UserFeaturesSpecimen } from './UserFeaturesSpecimen';
 import { InfoBesideSpecimen } from './InfoBesideSpecimen';
@@ -505,6 +505,7 @@ const NAV: readonly { group: string; items: readonly [string, string][] }[] = [
       ['camera-picker', 'Camera picker'],
       ['live-grid-tiles', 'Live grid tiles'],
       ['case-clips', "A case's clips"],
+      ['case-clip-head', "A case clip's head"],
       ['case-player', "A case's player"],
       ['info-beside', 'An (i) beside what it explains'],
       ['picture-swap', 'Picture swap'],
@@ -868,6 +869,7 @@ export function DesignSystemPage() {
         <CameraPickerPattern />
         <LiveGridFillPattern />
         <CaseClipsPattern />
+        <CaseClipHeadPattern />
         <CasePlayerPattern />
         <UserFeaturesPattern />
         <InfoBesidePattern />
@@ -3733,6 +3735,18 @@ function CaseClipsPattern() {
       rule="A case's clips are a line, oldest first, or a grid of cards, switched as Events' results are (list | grid, a SegmentedControl of two icons at the clips' top right; the choice kept in the browser; a phone always the line). Every clip shows Bullseye's picture of it (StillImage, 16:9, its time chip): beside its row on the line, --size-case-picture wide, or across the top of its card, the cards at least --size-case-card wide. A click on the picture plays the clip; the row's Play, download and remove stay, and the note under it."
     >
       <CaseClipsSpecimen />
+    </Block>
+  );
+}
+
+function CaseClipHeadPattern() {
+  return (
+    <Block
+      id="case-clip-head"
+      title="A case clip's head"
+      rule="A clip's head, on the line and on a card: the date on the first line, and under it one muted line with the clip's length, the camera (its icon and name) and the quality kept (HQ or LQ on a subtle Badge, as the clip's quality has always been marked), spaced by the layout, no separators; Play, download and remove as one group at the right, centred on the two lines, or under them as a group where the row is too narrow; the date never wraps. A long camera name is shortened on that line with its whole name as the tooltip; the date and the quality never are. Nothing sits on the date's row but the date and the actions."
+    >
+      <CaseClipHeadSpecimen />
     </Block>
   );
 }

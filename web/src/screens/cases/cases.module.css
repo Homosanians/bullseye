@@ -323,18 +323,38 @@
   gap: var(--space-2) var(--space-3);
 }
 
+/* The date, and under it one muted line: length, camera, quality. It is never narrower than the
+   date: where the date and the actions do not fit on one row, the actions go under it as a group.
+   The muted line takes the block's width without widening it, so a long camera name shortens. */
 .clipTime {
   display: flex;
+  flex: 1 0 auto;
   flex-direction: column;
+  gap: var(--space-0-5);
+  max-width: 100%;
   color: var(--color-text-accent);
   font-weight: var(--font-weight-bold);
   font-variant-numeric: tabular-nums;
 }
 
-.clipSpan {
+.clipMeta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  contain: inline-size;
   color: var(--color-text-tertiary-small);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-regular);
+  line-height: var(--line-height-sm);
+}
+
+.clipMeta > * {
+  flex: none;
+}
+
+.clipMeta > .clipCamera {
+  flex: 0 1 auto;
 }
 
 .clipCamera {
@@ -344,12 +364,25 @@
   min-width: 0;
 }
 
+.clipCameraName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Play, download and remove: one group at the head's right, under the date where the row is narrow. */
+.clipActions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-left: auto;
+}
+
 /* Play is a button that reads as the link it was: it opens the clip's player over the case. */
 .clipPlay {
   display: inline-flex;
   align-items: center;
   min-height: var(--size-control);
-  margin-left: auto;
   padding: 0 var(--space-2);
   border: 0;
   border-radius: var(--radius-control);

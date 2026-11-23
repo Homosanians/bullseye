@@ -164,57 +164,67 @@ export function ClipRow({
       <ClipPicture clip={clip} onPlay={onPlay} />
       <div className={styles.clipBody}>
         <div className={styles.clipHead}>
+          {/* When on the first line; how long, which camera and the quality kept on one muted line
+              under it, so nothing floats between the date and the actions at any width
+              (the header looked crooked). */}
           <div className={styles.clipTime}>
             <time dateTime={clip.start}>{formatMoment(clip.start)}</time>
-            <span className={styles.clipSpan}>{formatSpan(clip.start, clip.end)}</span>
+            <span className={styles.clipMeta} data-clip-meta="">
+              <span>{formatSpan(clip.start, clip.end)}</span>
+              <span className={styles.clipCamera}>
+                <Icon icon={Cctv} size="sm" />
+                <span className={styles.clipCameraName} title={clip.cameraName}>
+                  {clip.cameraName}
+                </span>
+              </span>
+              {stream !== null && <Badge variant="subtle">{stream === 'main' ? 'HQ' : 'LQ'}</Badge>}
+            </span>
           </div>
-          <span className={styles.clipCamera}>
-            <Icon icon={Cctv} size="sm" />
-            {clip.cameraName}
-            {stream !== null && <Badge variant="subtle">{stream === 'main' ? 'HQ' : 'LQ'}</Badge>}
-          </span>
-          <button
-            type="button"
-            className={styles.clipPlay}
-            aria-label={`Play ${named}`}
-            title="Play the clip here"
-            onClick={() => {
-              onPlay(clip);
-            }}
-          >
-            Play
-          </button>
-          {/* A disabled button gets no hover: the tooltip sits on its wrapper. */}
-          <span className={styles.clipTip} title={downloadTitle}>
+          {/* One group: where the date and the actions do not fit on one row, the actions go under it together. */}
+          <div className={styles.clipActions}>
             <button
               type="button"
-              className={styles.iconButton}
-              aria-label={`Download ${named}`}
-              aria-busy={downloading || undefined}
-              disabled={!mayDownload || tooLong}
+              className={styles.clipPlay}
+              aria-label={`Play ${named}`}
+              title="Play the clip here"
               onClick={() => {
-                onDownload(clip);
+                onPlay(clip);
               }}
             >
-              <Icon
-                icon={downloading ? LoaderCircle : Download}
-                className={downloading ? styles.spinning : undefined}
-              />
+              Play
             </button>
-          </span>
-          {editable && (
-            <button
-              type="button"
-              className={styles.iconButton}
-              aria-label={`Remove ${named}`}
-              title="Remove from the case"
-              onClick={() => {
-                onRemove(clip);
-              }}
-            >
-              <Icon icon={X} />
-            </button>
-          )}
+            {/* A disabled button gets no hover: the tooltip sits on its wrapper. */}
+            <span className={styles.clipTip} title={downloadTitle}>
+              <button
+                type="button"
+                className={styles.iconButton}
+                aria-label={`Download ${named}`}
+                aria-busy={downloading || undefined}
+                disabled={!mayDownload || tooLong}
+                onClick={() => {
+                  onDownload(clip);
+                }}
+              >
+                <Icon
+                  icon={downloading ? LoaderCircle : Download}
+                  className={downloading ? styles.spinning : undefined}
+                />
+              </button>
+            </span>
+            {editable && (
+              <button
+                type="button"
+                className={styles.iconButton}
+                aria-label={`Remove ${named}`}
+                title="Remove from the case"
+                onClick={() => {
+                  onRemove(clip);
+                }}
+              >
+                <Icon icon={X} />
+              </button>
+            )}
+          </div>
         </div>
         {/* Retention took the clip's own quality for this span: the case says what is left. */}
         {stream !== null && reason !== 'own' && (
