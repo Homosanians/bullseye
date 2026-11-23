@@ -1775,7 +1775,14 @@ const CAMERAS_WHERE = { where: 'Cameras', href: `${areaHref('settings')}/cameras
 const TIME_WHERE = { where: 'Time', href: `${areaHref('settings')}/time` };
 const NETWORK_WHERE = { where: 'Network', href: `${areaHref('settings')}/network` };
 const SYSTEM_WHERE = { where: 'System', href: `${areaHref('settings')}/system` };
-const INTELLIGENCE_WHERE = { where: 'Intelligence', href: `${areaHref('settings')}/intelligence` };
+/** A place on Settings › Intelligence: the page's name, the link to the tab that draws the row. */
+const intelligenceWhere = (tab: string) => ({
+  where: 'Intelligence',
+  href: `${areaHref('settings')}/intelligence/${tab}`,
+});
+const INTELLIGENCE_WHERE = intelligenceWhere('detection');
+const MODELS_WHERE = intelligenceWhere('models');
+const BUDGET_WHERE = intelligenceWhere('budget');
 
 /** Where each global setting's row is: a refusal of one not in the page links to it. */
 export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
@@ -1862,18 +1869,18 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
     DETECTION_PATHS.map((path) => [path, { label: DETECTION_LABELS[path], ...INTELLIGENCE_WHERE }]),
   ),
   'detection.motion_event_sensitivity': { label: MOTION_EVENT_SENSITIVITY_LABEL, ...EVENTS_WHERE },
-  [MODEL_PATH]: { label: MODEL_LABEL, ...INTELLIGENCE_WHERE },
+  [MODEL_PATH]: { label: MODEL_LABEL, ...MODELS_WHERE },
   'detection.keep_weak': { label: english.core.detectionWeak.keep, ...INTELLIGENCE_WHERE },
   'detection.weak_floor': { label: english.core.detectionWeak.floor, ...INTELLIGENCE_WHERE },
   'detection.weak_days': { label: english.core.detectionWeak.days, ...INTELLIGENCE_WHERE },
   // The analysis budget (1f D6), drawn while a module of recorded footage is on.
   'analysis.tier2_hourly_seconds': {
     label: english.core.tier2.budget.hourly,
-    ...INTELLIGENCE_WHERE,
+    ...BUDGET_WHERE,
   },
-  'analysis.overnight_from': { label: english.core.tier2.budget.nightFrom, ...INTELLIGENCE_WHERE },
-  'analysis.overnight_to': { label: english.core.tier2.budget.nightTo, ...INTELLIGENCE_WHERE },
-  'analysis.overnight_seconds': { label: english.core.tier2.budget.night, ...INTELLIGENCE_WHERE },
+  'analysis.overnight_from': { label: english.core.tier2.budget.nightFrom, ...BUDGET_WHERE },
+  'analysis.overnight_to': { label: english.core.tier2.budget.nightTo, ...BUDGET_WHERE },
+  'analysis.overnight_seconds': { label: english.core.tier2.budget.night, ...BUDGET_WHERE },
 };
 
 /** The analysis budget's settings (1f D6), on Settings › Intelligence while a tier-2 module is on. */

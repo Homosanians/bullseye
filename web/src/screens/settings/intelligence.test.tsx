@@ -517,6 +517,7 @@ const libraryOf =
     target === 'intelligence/models' ? json(200, { models, customFamilies: [] }) : undefined;
 
 test('the model library is a compact list: a row per model with its name, use, state, size and action, never a card', async () => {
+  window.location.hash = '#/settings/intelligence/models';
   renderPage();
   const library = await screen.findByRole('region', { name: 'Models' });
   const builtIn = await modelRow('yolo26n');
@@ -542,6 +543,7 @@ test('the model library is a compact list: a row per model with its name, use, s
 });
 
 test("a model's details say what it does, its licence and its speed, and hold its Remove", async () => {
+  window.location.hash = '#/settings/intelligence/models';
   // The tests' class names are not scoped: another sheet's `.chevron` takes the pointer away.
   const user = userEvent.setup({ pointerEventsCheck: 0 });
   renderPage(
@@ -565,6 +567,7 @@ test("a model's details say what it does, its licence and its speed, and hold it
 });
 
 test("a refused removal says who uses the model in the page's words, never the box's", async () => {
+  window.location.hash = '#/settings/intelligence/models';
   // The tests' class names are not scoped: another sheet's `.chevron` takes the pointer away.
   const user = userEvent.setup({ pointerEventsCheck: 0 });
   renderPage(
@@ -605,6 +608,7 @@ test("a refused removal says who uses the model in the page's words, never the b
 });
 
 test('a download shows its progress and its Stop in its row', async () => {
+  window.location.hash = '#/settings/intelligence/models';
   renderPage(
     undefined,
     undefined,
@@ -621,6 +625,7 @@ test('a download shows its progress and its Stop in its row', async () => {
 });
 
 test('a model the AI host did not keep says so in its row', async () => {
+  window.location.hash = '#/settings/intelligence/models';
   renderPage(
     undefined,
     undefined,
@@ -632,6 +637,7 @@ test('a model the AI host did not keep says so in its row', async () => {
 });
 
 test('while a chosen model is not loaded, the model that runs offers Use this model to go back', async () => {
+  window.location.hash = '#/settings/intelligence/models';
   renderPage(
     undefined,
     undefined,
@@ -651,6 +657,7 @@ test('while a chosen model is not loaded, the model that runs offers Use this mo
 });
 
 test('a chosen model the AI host does not run says Not loaded, and the one it runs stays In use', async () => {
+  window.location.hash = '#/settings/intelligence/models';
   // The tests' class names are not scoped: another sheet's `.chevron` takes the pointer away.
   const user = userEvent.setup({ pointerEventsCheck: 0 });
   renderPage(
@@ -675,6 +682,7 @@ test('a chosen model the AI host does not run says Not loaded, and the one it ru
 });
 
 test('a download says Installing once: the state in words, the figure on its button', async () => {
+  window.location.hash = '#/settings/intelligence/models';
   renderPage(
     undefined,
     undefined,
@@ -691,6 +699,7 @@ test('a download says Installing once: the state in words, the figure on its but
 });
 
 test('the details give the version whole, never the size the row says', async () => {
+  window.location.hash = '#/settings/intelligence/models';
   // The tests' class names are not scoped: another sheet's `.chevron` takes the pointer away.
   const user = userEvent.setup({ pointerEventsCheck: 0 });
   renderPage(
@@ -708,6 +717,7 @@ test('the details give the version whole, never the size the row says', async ()
 });
 
 test('a narrow box stacks the rows: the name whole, Not tested yet still a warning Badge', async () => {
+  window.location.hash = '#/settings/intelligence/models';
   stubViewportWidth(375);
   try {
     renderPage(
@@ -730,6 +740,7 @@ test('a narrow box stacks the rows: the name whole, Not tested yet still a warni
 });
 
 test('a row drawn again in another form keeps its upload going and its button busy', async () => {
+  window.location.hash = '#/settings/intelligence/models';
   // The list's box is measured: a ResizeObserver the test drives, and a width it sets.
   let width = 1200;
   const observers: (() => void)[] = [];
@@ -795,6 +806,7 @@ test('a row drawn again in another form keeps its upload going and its button bu
 });
 
 test('yolo26s, an export with no public copy, is offered as an upload and is chosen once uploaded', async () => {
+  window.location.hash = '#/settings/intelligence/models';
   const user = userEvent.setup();
   const { writes } = renderPage();
   const card = await modelRow('yolo26s');
@@ -814,6 +826,7 @@ test('yolo26s, an export with no public copy, is offered as an upload and is cho
 });
 
 test('an uploaded model joins the library and is chosen after one confirmation', async () => {
+  window.location.hash = '#/settings/intelligence/models';
   const user = userEvent.setup();
   const { writes } = renderPage();
   const card = await modelRow('yolo11n');
@@ -837,6 +850,7 @@ test('an uploaded model joins the library and is chosen after one confirmation',
 });
 
 test('a file that is not the model refuses on its button, never in a line of text', async () => {
+  window.location.hash = '#/settings/intelligence/models';
   const user = userEvent.setup();
   renderPage();
   const card = await modelRow('yolo11n');
@@ -854,6 +868,7 @@ const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
 test("the library shows its cards' places while it is first read, and a failed read offers Try again", async () => {
+  window.location.hash = '#/settings/intelligence/models';
   const user = userEvent.setup();
   let fail = true;
   renderPage(undefined, undefined, undefined, undefined, (target) =>
@@ -870,6 +885,7 @@ test("the library shows its cards' places while it is first read, and a failed r
 });
 
 test('a user who may not manage the box sees the model in use, read only', async () => {
+  window.location.hash = '#/settings/intelligence/models';
   renderPage(undefined, undefined, undefined, undefined, (target) =>
     target === 'intelligence/models'
       ? json(403, { type: 'urn:bullseye:problem:forbidden', title: 'No', status: 403 })
@@ -883,6 +899,7 @@ test('a user who may not manage the box sees the model in use, read only', async
 });
 
 test('a model in use that the library does not list still shows as in use, not in the library', async () => {
+  window.location.hash = '#/settings/intelligence/models';
   renderPage(undefined, undefined, undefined, undefined, (target) =>
     target === 'intelligence/models' ? json(200, { models: [], customFamilies: [] }) : undefined,
   );
@@ -892,6 +909,7 @@ test('a model in use that the library does not list still shows as in use, not i
 });
 
 test('a switch the box refuses keeps the dialog, its reason on the button', async () => {
+  window.location.hash = '#/settings/intelligence/models';
   const user = userEvent.setup();
   renderPage(undefined, undefined, (target) =>
     target.startsWith('PATCH settings')
@@ -918,6 +936,7 @@ test('a switch the box refuses keeps the dialog, its reason on the button', asyn
 });
 
 test('a custom model is uploaded with its output format, then waits for its test before it is added', async () => {
+  window.location.hash = '#/settings/intelligence/models';
   const user = userEvent.setup();
   const { writes } = renderPage();
   const library = await screen.findByRole('region', { name: 'Models' });
@@ -1298,7 +1317,9 @@ test('the detection card has no face switch while face recognition does not work
   const card = await screen.findByRole('region', { name: 'Detection' });
   await within(card).findByRole('checkbox', { name: 'Animal' });
   expect(within(card).queryByRole('checkbox', { name: 'Face recognition' })).toBeNull();
-  expect(screen.queryByText('Face recognition')).toBeNull();
+  // Its module's tab is listed (empty until module tabs are drawn); the page draws nothing of it.
+  const panel = screen.getByRole('tabpanel', { name: 'Detection' });
+  expect(within(panel).queryByText('Face recognition')).toBeNull();
 });
 
 test('a camera panel has no face switch while face recognition does not work yet', async () => {

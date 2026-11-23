@@ -16,6 +16,8 @@ import { CamerasSection, cameraHref } from './settings/CamerasSection';
 import { NotificationsSection } from './settings/NotificationsSection';
 import { TimeSection } from './settings/TimeSection';
 import { IntelligenceSection } from './settings/Intelligence';
+import { intelligenceTabHref, intelligenceTabs } from './settings/intelligenceTabs';
+import { detectionShown } from '../modules/detection/detection';
 import { focusRow, SaveBar, ScopeLoading } from './settings/SectionForm';
 import {
   EventsSection,
@@ -329,6 +331,14 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
     [devices],
   );
   const storageTab: StorageTabId = sub === 'retention' ? 'retention' : 'storage';
+  // Intelligence's tabs: an address with no tab, or one not listed, opens the first. The address is
+  // not rewritten: the modules list comes late, and a module's tab is listed once it has.
+  const intelligence = useMemo(
+    () => intelligenceTabs(modules, { detecting: detectionShown(modules), admin: isAdmin }),
+    [modules, isAdmin],
+  );
+  const intelligenceTab =
+    intelligence.find((tab) => tab.value === decodeURIComponent(sub)) ?? intelligence[0];
   // The server-wide settings are an admin's (403 to others): a user's own pages never wait on them.
   const needsGlobal =
     !['cameras', 'users'].includes(section?.id ?? '') &&
@@ -440,6 +450,9 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
       case 'intelligence':
         return (
           <IntelligenceSection
+            tab={intelligenceTab?.value ?? 'models'}
+            first={intelligenceTab === intelligence[0]}
+            idBase={tabsId}
             scope={global}
             names={names}
             onDirty={setTableDirty}
@@ -506,6 +519,16 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
               value={storageTab}
               onChange={(next) => {
                 window.location.hash = `${sectionHref('storage')}/${next}`;
+              }}
+            />
+          ) : section?.id === 'intelligence' && !searching && intelligenceTab ? (
+            <Tabs
+              label="Intelligence"
+              idBase={tabsId}
+              tabs={intelligence}
+              value={intelligenceTab.value}
+              onChange={(next) => {
+                window.location.hash = intelligenceTabHref(next);
               }}
             />
           ) : undefined

@@ -87,6 +87,7 @@ test('the scene interval row shows its per-camera override', async () => {
 });
 
 test("the module's models are rows on Intelligence, each opening onto what it does and its licence", async () => {
+  window.location.hash = '#/settings/intelligence/models';
   await renderPage({ on: true });
   // The tests' class names are not scoped: another sheet's `.chevron` takes the pointer away.
   const user = userEvent.setup({ pointerEventsCheck: 0 });

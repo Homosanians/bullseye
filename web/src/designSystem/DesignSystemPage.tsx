@@ -158,6 +158,7 @@ import { PrivacyMaskSpecimen } from './PrivacyMaskSpecimen';
 import { PhoneRowSpecimen } from './PhoneRowSpecimen';
 import { PtzStepsSpecimen } from './PtzStepsSpecimen';
 import { PtzSwitchSpecimen } from './PtzSwitchSpecimen';
+import { SectionTabsSpecimen } from './SectionTabsSpecimen';
 import { FollowPickSpecimen, FollowSpecimen, FollowStuckSpecimen } from './FollowSpecimen';
 
 /** One saved filter of the specimens: mine (private) or an admin's (public, Shared). */
@@ -824,6 +825,7 @@ export function DesignSystemPage() {
         <Organisms />
         <SettingsPattern />
         <SettingsTablePattern />
+        <SectionTabsPattern />
         <EventTypesPattern />
         <CheckboxListsPattern />
         <ModulesPattern />
@@ -1733,6 +1735,18 @@ function ExpandableTable() {
         ),
       }}
     />
+  );
+}
+
+function SectionTabsPattern() {
+  return (
+    <Block
+      id="section-tabs"
+      title="Section tabs at phone width scroll in their track"
+      rule="A settings section of several parts has capsule Tabs under its title, an address per tab (Storage & Retention; Settings › Intelligence: Detection, Analysis budget, Models, then a tab per module, module settings tabs 2026-11-23; patterns/settings.md, Section tabs at phone width scroll in their track). At 360, 390 and 430 px the bar scrolls sideways inside its own track; the chosen tab is scrolled into view when the page opens and when it changes; labels never shrink, wrap or cut, and the page never scrolls sideways. Don't: a Select standing in for the tabs, or labels cut to fit."
+    >
+      <SectionTabsSpecimen />
+    </Block>
   );
 }
 

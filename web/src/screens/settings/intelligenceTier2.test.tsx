@@ -37,14 +37,16 @@ const route = (input: string) => input.replace(/^api\/v1\//, '').replace(/\?.*$/
 
 /**
  * The page on the mock with plates on (globally, or for `cameras` alone); `read` changes a read's
- * answer by its route, and every write is kept.
+ * answer by its route, and every write is kept. It opens `tab`, the Analysis budget tab unless said.
  */
 async function renderPage({
   cameras,
   read,
+  tab = 'budget',
 }: {
   cameras?: readonly string[];
   read?: (target: string, body: unknown) => unknown;
+  tab?: string;
 } = {}) {
   const box = createMockControlPlane(Date.now());
   const api = createApiClient({ fetch: box.fetch });
@@ -66,7 +68,7 @@ async function renderPage({
     const changed = read(route(input), await answer.clone().json());
     return changed === undefined ? answer : Response.json(changed);
   };
-  window.location.hash = '#/settings/intelligence';
+  window.location.hash = `#/settings/intelligence/${tab}`;
   render(
     <ApiContext value={createApiClient({ fetch })}>
       <AsAdmin>
@@ -338,6 +340,7 @@ test('when held work resumes is said today, tomorrow, or with its date', () => {
 test('a model installed on Intelligence reads the modules again, so Needs models goes without a reload', async () => {
   let modulesRead = 0;
   await renderPage({
+    tab: 'models',
     read: (target) => {
       if (target === 'modules') modulesRead += 1;
       return undefined;

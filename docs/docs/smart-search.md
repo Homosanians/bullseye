@@ -45,7 +45,7 @@ are less reliable.
    [Modules and analysis](./modules.md#switching-a-module-on).
 3. **Install the models.** Until they are installed the switch says **Needs models**. The module
    needs two: one describes people, vehicles and whole pictures, the other reads the sentences you
-   search with. Both are in the **Models** card on **Settings › Intelligence**; see
+   search with. Both are on the **Models** tab of **Settings › Intelligence**; see
    [Installing the models](./plates.md#installing-the-models).
 4. **Check its settings** on **Settings › Intelligence**, in the **Smart search** card. See
    [Its settings](#its-settings).
@@ -159,7 +159,7 @@ Nothing that was removed comes back except through that run.
 
 ## Re-analyse footage
 
-**Re-analyse footage** on **Settings › Intelligence** runs Smart search's current model over recorded
+**Re-analyse footage** on the **Analysis budget** tab of **Settings › Intelligence** runs Smart search's current model over recorded
 footage again, such as after a model update, or to describe footage from before the module was on.
 Pick **Smart search** as the module; see [Re-analyse footage](./modules.md#re-analyse-footage) for the
 steps.

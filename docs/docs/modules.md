@@ -21,7 +21,7 @@ where it runs and its version. A row opens the module's panel:
 
 - **The switch** turns the module on or off. A badge beside it says when it cannot simply run:
   - **Needs models:** it is on, but its models are not installed yet. The link under the switch
-    leads to the models on **Settings › Intelligence**. See
+    leads to the **Models** tab of **Settings › Intelligence**. See
     [Installing the models](./plates.md#installing-the-models).
   - **Coming later:** there are no models for it to run yet; the switch stays off.
   - **No worker can run this:** no machine of this installation has the hardware it needs; the note says
@@ -42,7 +42,7 @@ Each module that has a screen also has a feature in the [user permissions](./use
 
 ## The analysis budget
 
-On **Settings › Intelligence**, **Analysis budget** shows how much time Bullseye has spent
+On **Settings › Intelligence**, the **Analysis budget** tab shows how much time Bullseye has spent
 analysing recorded footage in the last hour and tonight, decoding included, against what it may. It is shown to administrators while
 a module of recorded footage is on.
 
@@ -96,7 +96,7 @@ On a phone the backlog is summed per module, its cameras listed under it.
 ## Re-analyse footage
 
 **Re-analyse footage** (a re-index) runs a module's current model over recorded footage again,
-such as after a model update. It is on **Settings › Intelligence**, for administrators.
+such as after a model update. It is on the **Analysis budget** tab of **Settings › Intelligence**, for administrators.
 
 1. Press **Re-analyse**.
 2. Pick the **Module**, the **Cameras** (**All cameras** it is on for, or some) and the **Time**: a

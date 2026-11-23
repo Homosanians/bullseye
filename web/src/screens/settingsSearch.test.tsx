@@ -655,7 +655,10 @@ describe('the index covers every row', () => {
   const PAGES = SECTIONS.flatMap((section) =>
     section.id === 'storage'
       ? STORAGE_TABS.map((tab) => `#/settings/storage/${tab.value}`)
-      : [`#/settings/${section.id}`],
+      : section.id === 'intelligence'
+        ? // Its core tabs; a module's tab draws nothing yet.
+          ['detection', 'budget', 'models'].map((tab) => `#/settings/intelligence/${tab}`)
+        : [`#/settings/${section.id}`],
   );
   /** The pages the index has cards on; the others must draw no setting rows. */
   // Settings › Modules has a card per module (built from `GET modules`), not one of the catalogue.

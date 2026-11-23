@@ -83,11 +83,11 @@ footage was deleted before it could run, or after it failed three times.
 
 ## Where you see it
 
-- **Settings › Intelligence**, the **Analysis budget** card: this hour and tonight against the
-  budgets, how many jobs wait for the budget, and when work resumes.
+- **Settings › Intelligence**, the **Analysis budget** tab, its **Analysis budget** card: this
+  hour and tonight against the budgets, how many jobs wait for the budget, and when work resumes.
 - **Backlog**, under it: what waits per camera and module (**Waiting**, **Held**, **Oldest**,
   **Skipped**, **This hour**). Looking again at skipped moments is not in it.
-- **Re-analyse footage**, also on **Settings › Intelligence**: runs and their progress. See
+- **Re-analyse footage**, also on the **Analysis budget** tab: runs and their progress. See
   [Re-analyse footage](modules.md#re-analyse-footage).
 - **System**, **Look again at skipped moments**: what waits, what was looked at and found later,
   and what was dropped.

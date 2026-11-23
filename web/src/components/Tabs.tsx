@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react';
-import { useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { cx } from './cx';
 import { Icon } from './Icon';
 import styles from './Tabs.module.css';
@@ -45,6 +45,36 @@ export function Tabs<Value extends string>({
   className,
 }: TabsProps<Value>) {
   const list = useRef<HTMLDivElement>(null);
+  const listed = tabs.map((tab) => tab.value).join();
+  // Section tabs wider than a phone scroll in their own track: the selected one is kept in view, on
+  // open, on change, and when a tab listed late (the modules come after the page) moves the rest.
+  // Again when the track or a tab changes size: a resize, a turned phone, a font that loads late.
+  // Only the track scrolls (as `scrollIntoView` with `inline: 'nearest'` would,
+  // without moving the page or a panel up or down).
+  useEffect(() => {
+    const track = list.current;
+    if (!track) return;
+    const keepInView = () => {
+      const tab = track.querySelector<HTMLElement>(`#${CSS.escape(tabId(idBase, value))}`);
+      if (!tab) return;
+      // Inside the track's padding: the tab at an end keeps the inset it has at rest.
+      const style = getComputedStyle(track);
+      const box = track.getBoundingClientRect();
+      const left = box.left + (parseFloat(style.paddingLeft) || 0);
+      const right = box.right - (parseFloat(style.paddingRight) || 0);
+      const place = tab.getBoundingClientRect();
+      if (place.left < left) track.scrollLeft -= left - place.left;
+      else if (place.right > right) track.scrollLeft += place.right - right;
+    };
+    keepInView();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(keepInView);
+    observer.observe(track);
+    for (const tab of track.querySelectorAll('[role="tab"]')) observer.observe(tab);
+    return () => {
+      observer.disconnect();
+    };
+  }, [idBase, value, listed]);
 
   function onKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
     const index = tabs.findIndex((tab) => tab.value === value);

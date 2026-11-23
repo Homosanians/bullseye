@@ -286,7 +286,7 @@ test('plates show needs models until both are present', async () => {
   expect(await within(panel).findByText('Needs models')).toBeInTheDocument();
   expect(
     within(panel).getByRole('link', { name: 'Download its models on Intelligence' }),
-  ).toHaveAttribute('href', '#/settings/intelligence');
+  ).toHaveAttribute('href', '#/settings/intelligence/models');
   // Its switch is not blocked: the models are downloaded while it is on.
   expect(within(panel).getByRole('switch', { name: 'Licence plates' })).toBeEnabled();
   cleanup();
