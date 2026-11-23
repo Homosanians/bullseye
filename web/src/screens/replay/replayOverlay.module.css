@@ -137,12 +137,6 @@
 .weak > .tag {
   border-style: dotted;
 }
-
-/* Where a kept box's words and a dropped or weak box's meet, the kept box's stay on top. */
-.box > .tag {
-  z-index: 1;
-}
-
 /* The track's number under the box, with its marks. */
 .trackTag {
   top: 100%;

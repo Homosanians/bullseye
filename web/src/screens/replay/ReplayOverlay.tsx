@@ -88,7 +88,14 @@ export function ReplayOverlay({ frame, layers, zones, tracks = [] }: ReplayOverl
   );
   const shapes = useZoneShapes(places);
   const cells = layers.motion ? decodeCells(frame?.motion?.cells) : [];
-  const boxes = frame === null ? [] : frameBoxes(frame, { weak: layers.weak });
+  // Kept boxes last, so where their words meet a dropped or weak box's they stay on top, by the
+  // page's order alone: no z-index, so the privacy masks drawn after them still cover them all.
+  const boxes =
+    frame === null
+      ? []
+      : [...frameBoxes(frame, { weak: layers.weak })].sort(
+          (a, b) => Number(a.kind === 'kept') - Number(b.kind === 'kept'),
+        );
   const scores = useMemo(
     () =>
       new Intl.NumberFormat(i18n.language, { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
