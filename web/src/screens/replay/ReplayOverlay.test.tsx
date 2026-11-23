@@ -74,10 +74,21 @@ test("kept boxes draw in their label's line and dropped boxes dashed and muted",
   expect(dropped).toHaveLength(4);
   for (const box of dropped) {
     expect(box).toHaveAttribute('data-line', 'dashed');
-    // Muted: no label written on it; its reason is its tip, on hover or a tap.
+    // Muted, but its label and score written on its line as on a kept box; its reason is its tip,
+    // on hover or a tap.
+    const tag = box.querySelector('[data-tag]');
+    expect(tag).toHaveAttribute('data-tag', 'muted');
+    // Said once: the box's button names it to a screen reader, so the tag is hidden from one.
+    expect(tag).toHaveAttribute('aria-hidden', 'true');
     expect(box.querySelector('[role="tooltip"]')).not.toHaveAttribute('data-open');
-    expect(box.textContent).toBe(box.querySelector('[role="tooltip"]')?.textContent);
   }
+  // Their words on screen, not only on hover.
+  expect(dropped.map((box) => box.querySelector('[data-tag]')?.textContent).sort()).toEqual([
+    'Animal 0.66',
+    'Package 0.71',
+    'Person 0.30',
+    'Vehicle 0.82',
+  ]);
   // Never a raw code on screen.
   expect(document.body.textContent).not.toMatch(/_/);
 });
@@ -121,6 +132,8 @@ test('weak boxes are hidden until their layer is on', () => {
   const weak = document.querySelector('[data-box="weak"]');
   expect(weak).not.toBeNull();
   expect(weak).toHaveAttribute('data-line', 'dotted');
+  // Its label and score on its line, muted, not only on hover.
+  expect(weak?.querySelector('[data-tag="muted"]')).toHaveTextContent('Person 0.30');
   // On, the weak tracker's verdict replaces its twin: one box, not two.
   const person = screen.getAllByRole('button', { name: 'Person 0.30' });
   expect(person).toHaveLength(1);
@@ -234,4 +247,48 @@ test('a privacy mask is blacked out over everything, whatever layers are on, and
   expect(screen.getByTestId('replay-privacy').querySelectorAll('polygon')).toHaveLength(1);
   expect(container.querySelector('[data-kind="privacy_mask"]')).toBeNull();
   expect(screen.queryByText('Window')).toBeNull();
+});
+
+test('a privacy mask stays over every box and its words, kept, dropped and weak', () => {
+  const mask = {
+    id: 'mask-window',
+    name: 'Window',
+    kind: 'privacy_mask' as const,
+    points: [
+      { x: 0.1, y: 0.1 },
+      { x: 0.2, y: 0.1 },
+      { x: 0.2, y: 0.2 },
+    ],
+    color: 'series-2',
+  };
+  const trace = mockTrace();
+  render(
+    <ReplayOverlay
+      frame={frameAtFive(trace)}
+      layers={{ ...DEFAULT_REPLAY_LAYERS, weak: true }}
+      zones={[...ZONES, mask]}
+      tracks={trace.series().tracks}
+    />,
+  );
+  const privacy = screen.getByTestId('replay-privacy');
+  const layer = (element: Element) => {
+    const z = Number.parseInt(getComputedStyle(element).zIndex, 10);
+    return Number.isNaN(z) ? 0 : z;
+  };
+  const tags = [...document.querySelectorAll('[data-tag]')];
+  expect(tags.map((tag) => tag.getAttribute('data-tag')).sort()).toEqual([
+    'kept',
+    'muted',
+    'muted',
+    'muted',
+    'muted',
+  ]);
+  for (const tag of tags) {
+    // Over it in the stacking order, or level with it and after it in the page.
+    const over =
+      layer(privacy) > layer(tag) ||
+      (layer(privacy) === layer(tag) &&
+        Boolean(tag.compareDocumentPosition(privacy) & Node.DOCUMENT_POSITION_FOLLOWING));
+    expect(over, tag.textContent).toBe(true);
+  }
 });

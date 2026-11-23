@@ -67,8 +67,8 @@ function useZoneShapes(zones: readonly ReplayZone[]) {
 /**
  * What the pipeline did with one frame, over the player's picture (Analysis replay, 9a): motion
  * as a light heat area on its 16 by 9 cells, each kept box in a solid line with the label and
- * score on it, each dropped box dashed and muted with its reason in words on hover or a tap, weak
- * detections dotted (their own layer, off by default; on, each replaces the camera tracker's
+ * score on it, each dropped box dashed and muted with its label and score on it too and its reason
+ * in words on hover or a tap, weak detections dotted the same way (their own layer, off by default; on, each replaces the camera tracker's
  * dashed twin), track numbers with their confirmed and reported marks, and the zones as outlines
  * with their names. Each layer has its toggle.
  *
@@ -88,7 +88,14 @@ export function ReplayOverlay({ frame, layers, zones, tracks = [] }: ReplayOverl
   );
   const shapes = useZoneShapes(places);
   const cells = layers.motion ? decodeCells(frame?.motion?.cells) : [];
-  const boxes = frame === null ? [] : frameBoxes(frame, { weak: layers.weak });
+  // Kept boxes last, so where their words meet a dropped or weak box's they stay on top, by the
+  // page's order alone: no z-index, so the privacy masks drawn after them still cover them all.
+  const boxes =
+    frame === null
+      ? []
+      : [...frameBoxes(frame, { weak: layers.weak })].sort(
+          (a, b) => Number(a.kind === 'kept') - Number(b.kind === 'kept'),
+        );
   const scores = useMemo(
     () =>
       new Intl.NumberFormat(i18n.language, { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
@@ -194,7 +201,9 @@ export function ReplayOverlay({ frame, layers, zones, tracks = [] }: ReplayOverl
               style={placeOf(drawn.box)}
               {...edgesOf(drawn.box)}
             >
-              <span className={styles.tag}>{boxWords(drawn)}</span>
+              <span className={styles.tag} data-tag="kept">
+                {boxWords(drawn)}
+              </span>
               {trackTag(drawn, false)}
             </div>
           );
@@ -210,6 +219,10 @@ export function ReplayOverlay({ frame, layers, zones, tracks = [] }: ReplayOverl
             style={placeOf(drawn.box)}
             {...edgesOf(drawn.box)}
           >
+            {/* Its label and score on its line as on a kept box, in its own muted line; the button's name says them to a screen reader. */}
+            <span className={styles.tag} data-tag="muted" aria-hidden="true">
+              {boxWords(drawn)}
+            </span>
             {/* The name says the box; the reason is said once, as its description. */}
             <InfoTip area about={kindLabel(drawn.box.label)} buttonLabel={boxWords(drawn)}>
               {reason}
