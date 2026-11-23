@@ -116,7 +116,10 @@ public sealed class FaceTier2Family : ITier2Family
         }
 
         /// <summary>The best <see cref="FaceModule.BestCrops"/> faces by quality, best first, each with its own unit vector.</summary>
-        public IReadOnlyList<Tier2Conclusion> Conclude(IReadOnlyList<Tier2Finding> found)
+        public IReadOnlyList<Tier2Conclusion> Conclude(IReadOnlyList<Tier2Finding> found) => Conclude(found, default);
+
+        /// <summary>The same, the job's cancellation stopping the embedder between crops and inside it.</summary>
+        public IReadOnlyList<Tier2Conclusion> Conclude(IReadOnlyList<Tier2Finding> found, CancellationToken cancellation)
         {
             ArgumentNullException.ThrowIfNull(found);
             var faces = new List<(int Index, Aligned Face)>();
@@ -132,9 +135,13 @@ public sealed class FaceTier2Family : ITier2Family
                 .OrderByDescending(each => each.Face.Quality)
                 .ThenBy(each => each.Index)
                 .Take(FaceModule.BestCrops)
-                .Select(each => new Tier2Conclusion(each.Index, found[each.Index].ValueJson, found[each.Index].Confidence)
+                .Select(each =>
                 {
-                    Vector = TrackVector.Unit(stages.Embedder.Embed(each.Face.Crop, default)),
+                    cancellation.ThrowIfCancellationRequested();
+                    return new Tier2Conclusion(each.Index, found[each.Index].ValueJson, found[each.Index].Confidence)
+                    {
+                        Vector = TrackVector.Unit(stages.Embedder.Embed(each.Face.Crop, cancellation)),
+                    };
                 })];
         }
 

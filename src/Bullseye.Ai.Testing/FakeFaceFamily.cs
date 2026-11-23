@@ -115,6 +115,7 @@ public sealed class FakeFaceFamily : ITier2Family
 
         public float[] Embed(ReadOnlySpan<byte> aligned, CancellationToken cancellation)
         {
+            cancellation.ThrowIfCancellationRequested();
             lock (owner.Aligned)
             {
                 owner.Aligned.Add(aligned.ToArray());

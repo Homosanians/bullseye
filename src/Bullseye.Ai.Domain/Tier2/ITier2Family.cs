@@ -52,6 +52,12 @@ public interface ITier2Models : IDisposable
     }
 
     /// <summary>
+    /// The same, for a module whose reduction runs a model (the faces' embedder): the job's cancellation stops it. The executor calls this
+    /// one; by default it is <see cref="Conclude(IReadOnlyList{Tier2Finding})"/>.
+    /// </summary>
+    IReadOnlyList<Tier2Conclusion> Conclude(IReadOnlyList<Tier2Finding> found, CancellationToken cancellation) => Conclude(found);
+
+    /// <summary>
     /// The module's own figures now (AI load, 2026-11-15), read after each job: values of the metrics its manifest declares, by id
     /// (a counter as its running total, a gauge as its value). The host passes on at most 8 and the control host keeps only the
     /// declared ids with finite values. None by default.

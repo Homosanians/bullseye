@@ -137,32 +137,19 @@ public static class FaceDetectorFamily
             Fill(frame.Bgr.Span, frame.Width, region, scale, side, _canvas, _entry.Scale, _entry.Mean, _entry.Std);
             using OrtValue input = OrtValue.CreateTensorValueFromMemory(_canvas, [1, 3, side, side]);
             using IDisposableReadOnlyCollection<OrtValue> outputs = _session.Run(_run, [_input], [input], [.. _session.OutputNames]);
-            var byWidth = new Dictionary<long, List<float[]>> { [1] = [], [4] = [], [10] = [] };
+            var shaped = new List<(long[] Shape, float[] Values)>(outputs.Count);
             foreach (OrtValue output in outputs)
             {
                 OrtTensorTypeAndShapeInfo info = output.GetTensorTypeAndShape();
-                if (info.ElementDataType != TensorElementType.Float || info.Shape.Length == 0 || !byWidth.TryGetValue(info.Shape[^1], out List<float[]>? group))
+                if (info.ElementDataType != TensorElementType.Float)
                 {
-                    throw new InvalidOperationException($"The face detector {_entry.Name}'s outputs are not SCRFD's.");
+                    throw new InvalidOperationException($"The face detector {_entry.Name}'s outputs are not float.");
                 }
 
-                group.Add(output.GetTensorDataAsSpan<float>().ToArray());
+                shaped.Add((info.Shape, output.GetTensorDataAsSpan<float>().ToArray()));
             }
 
-            // Within each kind the largest output is stride 8's, then 16's, then 32's.
-            float[][] scores = [.. byWidth[1].OrderByDescending(values => values.Length)];
-            float[][] boxes = [.. byWidth[4].OrderByDescending(values => values.Length)];
-            float[][] points = [.. byWidth[10].OrderByDescending(values => values.Length)];
-            if (scores.Length != 3 || boxes.Length != 3 || points.Length != 3)
-            {
-                throw new InvalidOperationException($"The face detector {_entry.Name}'s outputs are not SCRFD's three strides.");
-            }
-
-            return ScrfdDecoder.Decode(
-                [new ScrfdLevel(8, scores[0], boxes[0], points[0]), new ScrfdLevel(16, scores[1], boxes[1], points[1]), new ScrfdLevel(32, scores[2], boxes[2], points[2])],
-                side,
-                scale,
-                region);
+            return ScrfdDecoder.Decode(ScrfdDecoder.Levels(shaped), side, scale, region, frame.Width, frame.Height);
         }
 
         public void Dispose()

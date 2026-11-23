@@ -10,7 +10,19 @@ As recorded by Phase 1h Task 1 (the 1h spike, "Candidates and licences") and the
   has no `source` for the file yet: it is uploaded until it is mirrored at a pinned revision.
 - **Input and output:** `[1,3,S,S]` float RGB, `(x - 127.5) / 128`, S any multiple of 32 (Bullseye uses at most 320); nine outputs,
   per stride 8, 16 and 32 a score, four distances and ten landmark offsets for each of two anchors per cell.
-- **Training data:** WIDER FACE, per insightface (to verify).
-- **Licence:** insightface's code is MIT. insightface's python-package README states that the pretrained models it provides are for
-  non-commercial research purposes only (to verify). Recorded; the licence is not a reason to drop the entry (owner,
-  2026-10-25). The licence text is not copied beside this file yet.
+- **Training data:** WIDER FACE, per insightface. Its images were selected from the WIDER dataset, which was gathered from web
+  searches. Its dataset card on Hugging Face (`CUHK-CSE/wider_face`, read 2026-11-24) gives the licence as Creative Commons
+  Attribution-NonCommercial-NoDerivatives 4.0 International (CC BY-NC-ND 4.0). The dataset's own site was not reachable on that date.
+
+## Licence (recorded; nothing is rejected on it)
+
+- **Code:** MIT. The `LICENSE` beside this file is insightface's MIT licence at commit `97740e33b297e498f481e6b818ee82449e104f7b`
+  (2022-12-15). insightface removed that file from its repository on 2023-07-20 (commit `fa209dbb`); the README still states MIT.
+- **Models:** insightface's README at commit `c6c3af7bd2d0a0bf4b78c78437357f3521aa5d52`
+  (`https://github.com/deepinsight/insightface/blob/c6c3af7bd2d0a0bf4b78c78437357f3521aa5d52/README.md#license`), read 2026-11-24:
+  > The training data containing the annotation (and the models trained with these data) are available for non-commercial research
+  > purposes only.
+
+  It adds that models downloaded by hand from its repository and by its python library both follow that policy.
+- **Commercial licences:** the same README (its "2025-11-24 Update") says insightface licenses its models commercially: for the
+  open-source face recognition packs, such as `buffalo_l`, through recognition-oss-pack@insightface.ai.

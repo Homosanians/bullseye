@@ -18,6 +18,9 @@ public static class ScrfdDecoder
     /// <summary>The anchors per cell of the insightface packs' SCRFD models.</summary>
     public const int Anchors = 2;
 
+    /// <summary>Its strides, finest first.</summary>
+    public static readonly IReadOnlyList<int> Strides = [8, 16, 32];
+
     /// <summary>The least score a face is kept at: the spike's (and insightface's) 0.5, at which SCRFD-500M found the owner's faces (V4).</summary>
     public const float ScoreFloor = 0.5f;
 
@@ -29,12 +32,16 @@ public static class ScrfdDecoder
     /// <param name="side">The canvas's side, in pixels.</param>
     /// <param name="scale">The scale the region was drawn on the canvas at (<see cref="FaceCanvas.For"/>).</param>
     /// <param name="region">Where in the frame the canvas's top left came from.</param>
+    /// <param name="frameWidth">The frame's width: a box is clamped to the frame, so its stored box and size are pixels that exist.</param>
+    /// <param name="frameHeight">The frame's height.</param>
     /// <exception cref="ArgumentException">An output is shorter than its grid.</exception>
-    public static IReadOnlyList<FaceBox> Decode(IReadOnlyList<ScrfdLevel> levels, int side, float scale, PixelRect region)
+    public static IReadOnlyList<FaceBox> Decode(IReadOnlyList<ScrfdLevel> levels, int side, float scale, PixelRect region, int frameWidth, int frameHeight)
     {
         ArgumentNullException.ThrowIfNull(levels);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(side);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(scale);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(frameWidth);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(frameHeight);
         var found = new List<(float X1, float Y1, float X2, float Y2, float Score, float[] Points)>();
         foreach (ScrfdLevel level in levels)
         {
@@ -80,8 +87,12 @@ public static class ScrfdDecoder
         var faces = new List<FaceBox>(kept.Count);
         foreach (var face in kept)
         {
-            int x1 = region.X + (int)MathF.Round(face.X1 / scale), y1 = region.Y + (int)MathF.Round(face.Y1 / scale);
-            int x2 = region.X + (int)MathF.Round(face.X2 / scale), y2 = region.Y + (int)MathF.Round(face.Y2 / scale);
+            // Clamped to the frame: SCRFD may put a box past the edge for a face the edge cuts. The landmarks are not: the alignment
+            // reads black outside the frame, as the spike's did.
+            int x1 = Math.Clamp(region.X + (int)MathF.Round(face.X1 / scale), 0, frameWidth);
+            int y1 = Math.Clamp(region.Y + (int)MathF.Round(face.Y1 / scale), 0, frameHeight);
+            int x2 = Math.Clamp(region.X + (int)MathF.Round(face.X2 / scale), 0, frameWidth);
+            int y2 = Math.Clamp(region.Y + (int)MathF.Round(face.Y2 / scale), 0, frameHeight);
             if (x2 <= x1 || y2 <= y1)
             {
                 continue;
@@ -97,6 +108,37 @@ public static class ScrfdDecoder
         }
 
         return faces;
+    }
+
+    /// <summary>
+    /// The model's nine outputs as its three strides: told apart by their last dimension (1 for a score, 4 for a box, 10 for the points)
+    /// and, within each kind, by size (stride 8's grid is the largest), whatever order the file lists them in.
+    /// </summary>
+    /// <param name="outputs">Each output's shape and values.</param>
+    /// <exception cref="InvalidOperationException">They are not SCRFD's three strides.</exception>
+    public static IReadOnlyList<ScrfdLevel> Levels(IReadOnlyList<(long[] Shape, float[] Values)> outputs)
+    {
+        ArgumentNullException.ThrowIfNull(outputs);
+        var byWidth = new Dictionary<long, List<float[]>> { [1] = [], [4] = [], [10] = [] };
+        foreach ((long[] shape, float[] values) in outputs)
+        {
+            if (shape.Length == 0 || !byWidth.TryGetValue(shape[^1], out List<float[]>? group))
+            {
+                throw new InvalidOperationException("The face detector's outputs are not SCRFD's.");
+            }
+
+            group.Add(values);
+        }
+
+        float[][] scores = [.. byWidth[1].OrderByDescending(values => values.Length)];
+        float[][] boxes = [.. byWidth[4].OrderByDescending(values => values.Length)];
+        float[][] points = [.. byWidth[10].OrderByDescending(values => values.Length)];
+        if (scores.Length != Strides.Count || boxes.Length != Strides.Count || points.Length != Strides.Count)
+        {
+            throw new InvalidOperationException("The face detector's outputs are not SCRFD's three strides.");
+        }
+
+        return [.. Strides.Select((stride, i) => new ScrfdLevel(stride, scores[i], boxes[i], points[i]))];
     }
 
     private static float Overlap(float ax1, float ay1, float ax2, float ay2, float bx1, float by1, float bx2, float by2)

@@ -122,6 +122,20 @@ public sealed class FaceFamilyTests
         Assert.Equal(FakeFaceFamily.EmbedModel, models.Model);
     }
 
+    [Fact]
+    public void The_job_s_cancellation_stops_the_embedding()
+    {
+        var rect = new PixelRect(100, 60, 112, 112);
+        var family = new FakeFaceFamily { Faces = [new FakeFace(rect, 0.9)] };
+        using ITier2Models models = family.Load(default);
+        byte[] bgr = new byte[Width * Height * 3];
+        FakeFaceFamily.Paint(bgr, Width, rect, id: 10, contrast: 40);
+        IReadOnlyList<Tier2Finding> found = models.Run(Frame(bgr), default);
+
+        Assert.ThrowsAny<OperationCanceledException>(() => models.Conclude(found, new CancellationToken(canceled: true)));
+        Assert.Empty(family.Aligned);
+    }
+
     private static double Cosine(float[] a, float[] b) => a.Zip(b, (x, y) => (double)x * y).Sum();
 
     private static Tier2Frame Frame(byte[] bgr, string? minSize = null)

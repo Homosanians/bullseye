@@ -428,16 +428,17 @@
       "std": [ 128.0, 128.0, 128.0 ],
       "outputNames": [],
       "classes": [],
-      "licence": "Code MIT (deepinsight/insightface); insightface states its packed pretrained models are for non-commercial research purposes only (to verify)",
-      "licenceUrl": "https://github.com/deepinsight/insightface/tree/master/python-package",
-      "trainingData": "WIDER FACE (to verify); det_500m.onnx of buffalo_sc.zip, insightface release v0.7, unchanged",
+      "licence": "Code MIT (deepinsight/insightface). Its README (read 2026-11-24): \"The training data containing the annotation (and the models trained with these data) are available for non-commercial research purposes only.\" insightface sells commercial licences (recognition-oss-pack@insightface.ai)",
+      "licenceUrl": "https://github.com/deepinsight/insightface/blob/c6c3af7bd2d0a0bf4b78c78437357f3521aa5d52/README.md#license",
+      "trainingData": "WIDER FACE (CC BY-NC-ND 4.0 per its Hugging Face dataset card, read 2026-11-24); det_500m.onnx of buffalo_sc.zip, insightface release v0.7, unchanged",
       "runtimes": [ "onnx" ]
     },
     // The face embedders: one family, two sizes. The first present is the one in use, so MobileFaceNet is the default (
     // on the server, a 4-vCPU Xeon without AVX2 or GPU, 56 ms per face against 720 for ResNet-50). ResNet-50 is the AI tier's: it holds on
     // small soft faces (TAR 0.989 at 48 px blurred and noisy, against 0.86 for MobileFaceNet). Vectors carry the embedder's name, so the two
-    // are never compared. faces.match_threshold's starting 0.26 was measured with ResNet-50 (FMR 1e-4 on LFW); MobileFaceNet's own
-    // threshold is still to be measured on the server.
+    // are never compared. faces.match_threshold starts at 0.28: the spike's cosine at a false-match rate of 1 in 10,000 on LFW was
+    // 0.284 for MobileFaceNet and 0.259 for ResNet-50, so 0.28 is stricter for ResNet-50. A threshold per model in this catalogue and
+    // calibration on reviewed matches (1h D10) come later.
     {
       "name": "arcface-mbf-w600k",
       "version": "2026-11-24-9cc6e4a7",
@@ -458,9 +459,9 @@
       "outputNames": [],
       "classes": [],
       "dim": 512,
-      "licence": "Code MIT (deepinsight/insightface); insightface states its packed pretrained models are for non-commercial research purposes only (to verify)",
-      "licenceUrl": "https://github.com/deepinsight/insightface/tree/master/python-package",
-      "trainingData": "WebFace600K, a WebFace260M subset (to verify); w600k_mbf.onnx of buffalo_sc.zip, insightface release v0.7, unchanged",
+      "licence": "Code MIT (deepinsight/insightface). Its README (read 2026-11-24): \"The training data containing the annotation (and the models trained with these data) are available for non-commercial research purposes only.\" insightface sells commercial licences (recognition-oss-pack@insightface.ai)",
+      "licenceUrl": "https://github.com/deepinsight/insightface/blob/c6c3af7bd2d0a0bf4b78c78437357f3521aa5d52/README.md#license",
+      "trainingData": "WebFace600K, a WebFace260M subset (faces downloaded from the Internet; no dataset terms found, to verify); w600k_mbf.onnx of buffalo_sc.zip, insightface release v0.7, unchanged",
       "runtimes": [ "onnx" ]
     },
     {
@@ -483,9 +484,9 @@
       "outputNames": [],
       "classes": [],
       "dim": 512,
-      "licence": "Code MIT (deepinsight/insightface); insightface states its packed pretrained models are for non-commercial research purposes only (to verify)",
-      "licenceUrl": "https://github.com/deepinsight/insightface/tree/master/python-package",
-      "trainingData": "WebFace600K, a WebFace260M subset (to verify); w600k_r50.onnx of buffalo_l.zip, insightface release v0.7, unchanged",
+      "licence": "Code MIT (deepinsight/insightface). Its README (read 2026-11-24): \"The training data containing the annotation (and the models trained with these data) are available for non-commercial research purposes only.\" insightface sells commercial licences (recognition-oss-pack@insightface.ai)",
+      "licenceUrl": "https://github.com/deepinsight/insightface/blob/c6c3af7bd2d0a0bf4b78c78437357f3521aa5d52/README.md#license",
+      "trainingData": "WebFace600K, a WebFace260M subset (faces downloaded from the Internet; no dataset terms found, to verify); w600k_r50.onnx of buffalo_l.zip, insightface release v0.7, unchanged",
       "runtimes": [ "onnx" ]
     }
   ]

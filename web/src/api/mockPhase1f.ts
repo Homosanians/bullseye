@@ -360,7 +360,7 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
         camera === undefined
           ? env.globalValue('faces.match_threshold')
           : env.cameraValue(camera, 'faces.match_threshold');
-      return typeof value === 'number' ? value : 0.26;
+      return typeof value === 'number' ? value : 0.28;
     },
     userName: () => env.userName(),
   });
