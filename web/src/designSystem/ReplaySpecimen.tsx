@@ -1,5 +1,8 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { createApiClient } from '../api/client';
+import { ApiContext } from '../api/context';
+import { createMockControlPlane } from '../api/mock';
 import { MOCK_REPLAY_ZONE, mockReplayMessages } from '../api/mockReplay';
 import type { ReplayStarted, ReplayValues } from '../api/types';
 import { TimeCell } from '../screens/playback';
@@ -311,26 +314,30 @@ export function ReplayPanelSpecimen() {
     return cell;
   });
   const [layers, setLayers] = useState<ReplayLayers>(DEFAULT_REPLAY_LAYERS);
+  // The panel asks the server for its detectors (the replay's own model): the mock server answers.
+  const api = useMemo(() => createApiClient({ fetch: createMockControlPlane(T0).fetch }), []);
   const sentences = summarize(trace, STARTED, t).slice(0, 4);
   return (
     <>
       <div className={styles.panelBox}>
-        <ReplayPanel
-          span={SPAN}
-          clock={CLOCK}
-          replay={replay}
-          playerStream="sub"
-          spanStream="sub"
-          time={time}
-          onSeek={(ms) => {
-            time.set(ms);
-          }}
-          layers={layers}
-          onLayers={setLayers}
-          sheet={false}
-          onClose={() => undefined}
-          zones={ZONES}
-        />
+        <ApiContext value={api}>
+          <ReplayPanel
+            span={SPAN}
+            clock={CLOCK}
+            replay={replay}
+            playerStream="sub"
+            spanStream="sub"
+            time={time}
+            onSeek={(ms) => {
+              time.set(ms);
+            }}
+            layers={layers}
+            onLayers={setLayers}
+            sheet={false}
+            onClose={() => undefined}
+            zones={ZONES}
+          />
+        </ApiContext>
       </div>
       <DoDont
         good={{
