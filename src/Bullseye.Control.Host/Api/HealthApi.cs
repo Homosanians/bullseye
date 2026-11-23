@@ -155,17 +155,26 @@ public static class HealthApi
             return Problems.Missing("The open problem");
         }
 
-        if (open.Severity == EventSeverity.Error)
+        // Decided again under the events' lock: the snapshot above may be stale (ended, a new episode, grown into an error).
+        (Events.MarkOutcome outcome, BoxEvent? now) = openEvents.Mark(
+            open.Source,
+            open.Kind,
+            open.CameraId,
+            key,
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                [HealthData.DismissedBy] = who.User.Id,
+                [HealthData.DismissedAt] = time.GetUtcNow().ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture),
+            },
+            open.Id,
+            e => e.Severity != EventSeverity.Error && !HealthData.IsCleared(e));
+        return outcome switch
         {
-            return Problems.Of(StatusCodes.Status409Conflict, Problems.CannotDismissError, "An error cannot be dismissed.");
-        }
-
-        openEvents.Mark(open.Source, open.Kind, open.CameraId, key, new Dictionary<string, string>(StringComparer.Ordinal)
-        {
-            [HealthData.DismissedBy] = who.User.Id,
-            [HealthData.DismissedAt] = time.GetUtcNow().ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture),
-        });
-        return Results.NoContent();
+            Events.MarkOutcome.Marked => Results.NoContent(),
+            Events.MarkOutcome.Refused when now is { Severity: EventSeverity.Error } =>
+                Problems.Of(StatusCodes.Status409Conflict, Problems.CannotDismissError, "An error cannot be dismissed."),
+            _ => Problems.Missing("The open problem"),
+        };
     }
 }
 

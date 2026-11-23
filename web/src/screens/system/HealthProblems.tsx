@@ -1,8 +1,7 @@
 import type { TFunction } from 'i18next';
 import { History as HistoryIcon, ShieldCheck } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState, type JSX } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ApiError } from '../../api/client';
 import { useApi } from '../../api/context';
 import type { BoxEventModel, EventSeverity, HealthProblem } from '../../api/types';
 import { Button } from '../../components/Button';
@@ -120,19 +119,21 @@ function ActiveProblems({ names }: { names: ReadonlyMap<string, string> }): JSX.
   const [dismissing, setDismissing] = useState<ReadonlySet<string>>(new Set());
   const [attempt, setAttempt] = useState(0);
 
-  const load = useCallback(
-    () =>
-      api.getHealthProblems().then(
-        (answer) => {
-          setProblems(answer);
-          setFailed(null);
-        },
-        (error: unknown) => {
-          setFailed({ error });
-        },
-      ),
-    [api],
-  );
+  // Only the newest read is drawn: a poll sent before a dismiss never brings its row back.
+  const sent = useRef(0);
+  const load = useCallback(() => {
+    const asked = ++sent.current;
+    return api.getHealthProblems().then(
+      (answer) => {
+        if (asked !== sent.current) return;
+        setProblems(answer);
+        setFailed(null);
+      },
+      (error: unknown) => {
+        if (asked === sent.current) setFailed({ error });
+      },
+    );
+  }, [api]);
 
   useEffect(() => {
     void load();
@@ -147,6 +148,8 @@ function ActiveProblems({ names }: { names: ReadonlyMap<string, string> }): JSX.
   const dismiss = useCallback(
     async (id: string) => {
       setDismissing((held) => new Set(held).add(id));
+      // A read already on its way may predate the dismiss: it is not drawn.
+      sent.current++;
       try {
         await api.dismissProblem(id);
         // The row leaves at once; the next read confirms it.
@@ -154,9 +157,9 @@ function ActiveProblems({ names }: { names: ReadonlyMap<string, string> }): JSX.
           (held) =>
             held?.map((row) => (row.event.id === id ? { ...row, dismissed: true } : row)) ?? held,
         );
-      } catch (error) {
-        // Ended or grown into an error meanwhile (404, 409): the list as it is now says so.
-        if (!(error instanceof ApiError)) throw error;
+      } catch {
+        // Ended or grown into an error meanwhile (404, 409), or not sent at all: the list as it is
+        // now says so, read again below; the button is enabled again.
       } finally {
         setDismissing((held) => {
           const next = new Set(held);
@@ -415,15 +418,23 @@ function ProblemHistory({
     api
       .listEventsPage({ ...query, from: page.from, before: page.next })
       .then(
+        // Only onto the page it was asked for: a late answer never replaces a newer choice's page.
         (answer) => {
-          setLoaded({
-            ...page,
-            rows: [...page.rows, ...answer.items],
-            next: nextOf(answer.items, answer.next),
-          });
+          setLoaded((held) =>
+            held?.key === page.key
+              ? {
+                  ...held,
+                  rows: [...held.rows, ...answer.items],
+                  next: nextOf(answer.items, answer.next),
+                }
+              : held,
+          );
         },
         (error: unknown) => {
-          setFailed({ key: page.key, error });
+          // Never in place of a newer choice's own failure.
+          setFailed((held) =>
+            held !== null && held.key !== page.key ? held : { key: page.key, error },
+          );
         },
       )
       .finally(() => {

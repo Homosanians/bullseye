@@ -137,6 +137,66 @@ public sealed class OpenEventsTests
         Assert.Empty(harness.Events.OpenEvents());
     }
 
+    private static readonly Dictionary<string, string> Dismissed = new() { [HealthData.DismissedBy] = "user-1", [HealthData.DismissedAt] = "1" };
+
+    [Fact]
+    public void A_guarded_mark_lands_on_the_event_it_names()
+    {
+        using var harness = new LogsHarness();
+        BoxEvent open = harness.Open.Ensure(Source, SystemEventKinds.RecordingDegraded, "gate", "main", EventSeverity.Warning, "m");
+
+        (MarkOutcome outcome, BoxEvent? marked) = harness.Open.Mark(Source, SystemEventKinds.RecordingDegraded, "gate", "main", Dismissed, open.Id, e => e.Severity != EventSeverity.Error);
+
+        Assert.Equal(MarkOutcome.Marked, outcome);
+        Assert.Equal("user-1", marked!.Data[HealthData.DismissedBy]);
+        Assert.Equal("user-1", harness.Events.Find(open.Id)!.Data[HealthData.DismissedBy]);
+    }
+
+    [Fact]
+    public void A_guarded_mark_never_lands_on_a_new_episode()
+    {
+        using var harness = new LogsHarness();
+        BoxEvent first = harness.Open.Ensure(Source, SystemEventKinds.RecordingDegraded, "gate", "main", EventSeverity.Warning, "m");
+        harness.Open.Close(Source, SystemEventKinds.RecordingDegraded, "gate", "main");
+        harness.Time.Advance(TimeSpan.FromSeconds(1));
+        BoxEvent again = harness.Open.Ensure(Source, SystemEventKinds.RecordingDegraded, "gate", "main", EventSeverity.Warning, "m");
+
+        (MarkOutcome outcome, _) = harness.Open.Mark(Source, SystemEventKinds.RecordingDegraded, "gate", "main", Dismissed, first.Id, e => e.Severity != EventSeverity.Error);
+
+        Assert.Equal(MarkOutcome.NotOpen, outcome);
+        Assert.False(harness.Open.Find(Source, SystemEventKinds.RecordingDegraded, "gate", "main")!.Data.ContainsKey(HealthData.DismissedBy));
+        Assert.False(harness.Events.Find(again.Id)!.Data.ContainsKey(HealthData.DismissedBy));
+    }
+
+    [Fact]
+    public void A_guarded_mark_is_refused_when_the_event_no_longer_passes()
+    {
+        using var harness = new LogsHarness();
+        BoxEvent open = harness.Open.Ensure(Source, SystemEventKinds.CameraStreamDown, "gate", "main", EventSeverity.Warning, "m");
+        harness.Open.Ensure(Source, SystemEventKinds.CameraStreamDown, "gate", "main", EventSeverity.Error, "m");
+
+        (MarkOutcome outcome, _) = harness.Open.Mark(Source, SystemEventKinds.CameraStreamDown, "gate", "main", Dismissed, open.Id, e => e.Severity != EventSeverity.Error);
+
+        Assert.Equal(MarkOutcome.Refused, outcome);
+        Assert.False(harness.Events.Find(open.Id)!.Data.ContainsKey(HealthData.DismissedBy));
+    }
+
+    [Fact]
+    public void Growing_into_an_error_clears_a_dismissal_in_the_log()
+    {
+        using var harness = new LogsHarness();
+        BoxEvent open = harness.Open.Ensure(Source, SystemEventKinds.CameraStreamDown, "gate", "main", EventSeverity.Warning, "m");
+        harness.Open.Mark(Source, SystemEventKinds.CameraStreamDown, "gate", "main", Dismissed);
+
+        harness.Open.Ensure(Source, SystemEventKinds.CameraStreamDown, "gate", "main", EventSeverity.Error, "m");
+        BoxEvent back = harness.Open.Ensure(Source, SystemEventKinds.CameraStreamDown, "gate", "main", EventSeverity.Warning, "m");
+
+        Assert.False(back.Data.ContainsKey(HealthData.DismissedBy));
+        Assert.False(back.Data.ContainsKey(HealthData.DismissedAt));
+        Assert.False(harness.Events.Find(open.Id)!.Data.ContainsKey(HealthData.DismissedBy));
+        Assert.False(HealthData.IsDismissed(back));
+    }
+
     private static Heard Listen(LogsHarness harness)
     {
         var heard = new Heard();

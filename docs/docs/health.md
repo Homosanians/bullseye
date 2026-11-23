@@ -103,7 +103,8 @@ now) can be dismissed with **Dismiss**:
   minutes, since that is still one problem.
 - Once it is over, a new problem of the same kind is a new event, and it shows again.
 - If the same problem grows into an **error** (a stream that was not recorded becomes the only
-  recorded one), it shows again: an error cannot be dismissed.
+  recorded one), it shows again: an error cannot be dismissed. The dismissal is gone for good
+  then: if the problem drops back to a warning, it still shows, and you can dismiss it again.
 - Dismissing tells no one and changes no notice. The problem's notice was already sent when it
   opened, and its recovery notice still goes out when it is over.
 

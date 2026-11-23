@@ -71,6 +71,16 @@ public sealed class OpenEvents
                 }
 
                 BoxEvent changed = existing with { Severity = severity, Message = message };
+
+                // An error is never dismissed: growing into one ends a warning's dismissal, so a drop back to a warning shows again.
+                if (severity == EventSeverity.Error && existing.Data.ContainsKey(HealthData.DismissedBy))
+                {
+                    var kept = new Dictionary<string, string>(existing.Data);
+                    kept.Remove(HealthData.DismissedBy);
+                    kept.Remove(HealthData.DismissedAt);
+                    changed = changed with { Data = kept };
+                }
+
                 _open[identity] = changed;
                 Write(changed, insert: false);
                 _bus.Publish(new EventChange(changed, EventPhase.Updated));
@@ -187,6 +197,32 @@ public sealed class OpenEvents
             Write(marked, insert: false);
             _bus.Publish(new EventChange(marked, EventPhase.Updated) { NewFacts = [.. facts.Keys.Where(name => !existing.Data.TryGetValue(name, out string? held) || held != facts[name])] });
             return marked;
+        }
+    }
+
+    /// <summary>
+    /// <see cref="Mark(string, string, string?, string, IReadOnlyDictionary{string, string})"/> on one event only, decided under the same lock as the
+    /// change: <see cref="MarkOutcome.NotOpen"/> when no event is open for the identity or the open one is not <paramref name="eventId"/> (a new
+    /// episode), <see cref="MarkOutcome.Refused"/> when it no longer passes <paramref name="allowed"/>, else <see cref="MarkOutcome.Marked"/>.
+    /// </summary>
+    public (MarkOutcome Outcome, BoxEvent? Event) Mark(string source, string kind, string? cameraId, string key, IReadOnlyDictionary<string, string> facts, string eventId, Func<BoxEvent, bool> allowed)
+    {
+        ArgumentNullException.ThrowIfNull(eventId);
+        ArgumentNullException.ThrowIfNull(allowed);
+        lock (_gate)
+        {
+            if (!_open.TryGetValue((source, kind, cameraId, key), out BoxEvent? existing) || existing.Id != eventId)
+            {
+                return (MarkOutcome.NotOpen, null);
+            }
+
+            if (!allowed(existing))
+            {
+                return (MarkOutcome.Refused, existing);
+            }
+
+            // The lock is re-entrant: the plain mark runs inside this decision.
+            return (MarkOutcome.Marked, Mark(source, kind, cameraId, key, facts));
         }
     }
 
@@ -401,4 +437,17 @@ public sealed class OpenEvents
             return false;
         }
     }
+}
+
+/// <summary>What a guarded <see cref="OpenEvents.Mark(string, string, string?, string, IReadOnlyDictionary{string, string}, string, Func{BoxEvent, bool})"/> did.</summary>
+public enum MarkOutcome
+{
+    /// <summary>The facts are on the event, written and published.</summary>
+    Marked,
+
+    /// <summary>No event is open for the identity, or the open one is another episode.</summary>
+    NotOpen,
+
+    /// <summary>The event is open and no longer passes the guard: nothing was changed.</summary>
+    Refused,
 }

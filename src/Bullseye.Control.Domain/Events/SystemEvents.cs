@@ -118,7 +118,7 @@ public static class HealthData
 
     /// <summary>
     /// True when a user dismissed the open event and it is still a warning (or less). An error is never dismissed, so a dismissed warning that
-    /// grows into an error on the same event shows again. A dismissal holds through a relapse within <c>health.merge_within</c> (the same
+    /// grows into an error on the same event shows again, and its dismissal is cleared then (<c>OpenEvents.Ensure</c>), so it still shows if it drops back to a warning. A dismissal holds through a relapse within <c>health.merge_within</c> (the same
     /// event); a problem that opens anew after the old one ended is a new event and shows again.
     /// </summary>
     public static bool IsDismissed(BoxEvent e)

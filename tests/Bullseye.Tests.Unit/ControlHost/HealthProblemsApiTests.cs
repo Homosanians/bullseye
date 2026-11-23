@@ -174,6 +174,13 @@ public sealed class HealthProblemsApiTests
 
         Assert.False(Problem(await GetAsync(host, "api/v1/health/problems"), down.Id).GetProperty("dismissed").GetBoolean());
         Assert.Contains((AlertKinds.CameraStreamDown, "yard"), HealthAlerts(await GetAsync(host, "api/v1/health")));
+
+        // Back to a warning on the same event: the dismissal was cleared when it became an error, so it shows still.
+        Raise(host, SystemEventKinds.CameraStreamDown, "yard", "main", EventSeverity.Warning);
+
+        Assert.False(Problem(await GetAsync(host, "api/v1/health/problems"), down.Id).GetProperty("dismissed").GetBoolean());
+        Assert.Contains((AlertKinds.CameraStreamDown, "yard"), HealthAlerts(await GetAsync(host, "api/v1/health")));
+        Assert.False(host.Events.Find(down.Id)!.Data.ContainsKey(HealthData.DismissedBy));
     }
 
     [Fact]

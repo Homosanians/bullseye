@@ -11,7 +11,7 @@ import type {
   EventQuery,
   HealthProblem,
 } from '../../api/types';
-import { HealthProblems } from './HealthProblems';
+import { HEALTH_PROBLEMS_POLL_MS, HealthProblems } from './HealthProblems';
 
 const NOW = Date.parse('2026-11-22T12:00:00Z');
 const MINUTE = 60_000;
@@ -41,6 +41,7 @@ interface Fake {
   history: BoxEventModel[];
   listEventsPage: ReturnType<typeof vi.fn<(query: EventQuery) => Promise<EventListResponse>>>;
   dismissProblem: ReturnType<typeof vi.fn<(id: string) => Promise<void>>>;
+  getHealthProblems: ReturnType<typeof vi.fn<() => Promise<HealthProblem[]>>>;
 }
 
 function fake(problems: HealthProblem[], history: BoxEventModel[] = []): Fake {
@@ -52,8 +53,9 @@ function fake(problems: HealthProblem[], history: BoxEventModel[] = []): Fake {
     return Promise.resolve({ items: kept });
   });
   state.dismissProblem = vi.fn(() => Promise.resolve());
+  state.getHealthProblems = vi.fn(() => Promise.resolve(state.problems));
   state.client = {
-    getHealthProblems: () => Promise.resolve(state.problems),
+    getHealthProblems: state.getHealthProblems,
     dismissProblem: state.dismissProblem,
     listEventsPage: state.listEventsPage,
     listDevices: () =>
@@ -209,4 +211,97 @@ test('noMiddleDot', async () => {
   await within(activeList()).findByText('Yard is recording in low quality only.');
 
   expect(container.textContent).not.toContain('·');
+});
+
+/** A promise the test settles when it chooses. */
+function deferred<Value>() {
+  let resolve: (value: Value) => void = () => undefined;
+  const promise = new Promise<Value>((settle) => {
+    resolve = settle;
+  });
+  return { promise, resolve };
+}
+
+test('aLateShowMoreNeverReplacesANewerChoice', async () => {
+  const ended = new Date(NOW - 10 * MINUTE).toISOString();
+  const warnings = Array.from({ length: 50 }, (_, i) =>
+    event(`w${String(100 + i)}`, {
+      end: ended,
+      start: new Date(NOW - (60 + i) * MINUTE).toISOString(),
+    }),
+  );
+  const errors = [event('e1', { severity: 'error', kind: 'camera_offline', end: ended })];
+  const state = fake([], [...warnings, ...errors]);
+  const late = deferred<EventListResponse>();
+  state.listEventsPage.mockImplementation((query: EventQuery) => {
+    if (query.before !== undefined) return late.promise;
+    const kept = state.history.filter(
+      (row) => query.severity === undefined || query.severity.includes(row.severity),
+    );
+    return Promise.resolve({ items: kept.slice(0, 50) });
+  });
+  renderWith(state);
+  const user = clicker();
+  await user.click(await screen.findByRole('button', { name: 'Show more' }));
+
+  await user.click(screen.getByRole('radio', { name: 'Errors' }));
+  const table = await screen.findByRole('table', { name: 'History' });
+  expect(await within(table).findByText('Yard, Camera offline')).toBeInTheDocument();
+  await act(async () => {
+    late.resolve({ items: [event('w999', { end: ended })] });
+    await Promise.resolve();
+  });
+
+  // The errors' page stays: no skeleton, and none of the warnings' second page.
+  expect(screen.getByRole('table', { name: 'History' })).toBeInTheDocument();
+  expect(screen.queryByText('Yard, Low quality only')).toBeNull();
+});
+
+test('aPollSentBeforeADismissNeverBringsTheRowBack', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+  vi.setSystemTime(NOW);
+  const state = fake([problem(event('w1'))]);
+  renderWith(state);
+  const button = await within(
+    await screen.findByRole('list', { name: 'Active problems' }),
+  ).findByRole('button', { name: /Dismiss/ });
+
+  // A poll goes out and its answer, read before the dismiss, comes back last.
+  const stale = deferred<HealthProblem[]>();
+  state.getHealthProblems.mockImplementationOnce(() => stale.promise);
+  act(() => {
+    vi.advanceTimersByTime(HEALTH_PROBLEMS_POLL_MS);
+  });
+  state.problems = [{ ...problem(event('w1')), dismissed: true }];
+  await act(async () => {
+    button.click();
+    await Promise.resolve();
+  });
+  await waitFor(() => {
+    expect(screen.getByText('Nothing is wrong now')).toBeInTheDocument();
+  });
+  await act(async () => {
+    stale.resolve([problem(event('w1'))]);
+    await Promise.resolve();
+  });
+
+  expect(screen.getByText('Nothing is wrong now')).toBeInTheDocument();
+});
+
+test('aDismissThatIsNotSentLeavesTheRowAndRaisesNothing', async () => {
+  const state = fake([problem(event('w1'))]);
+  state.dismissProblem.mockImplementation(() => Promise.reject(new TypeError('Failed to fetch')));
+  renderWith(state);
+  const button = await within(
+    await screen.findByRole('list', { name: 'Active problems' }),
+  ).findByRole('button', { name: /Dismiss/ });
+
+  await clicker().click(button);
+
+  await waitFor(() => {
+    expect(button).not.toHaveAttribute('aria-busy', 'true');
+  });
+  expect(
+    within(activeList()).getByText('Yard is recording in low quality only.'),
+  ).toBeInTheDocument();
 });
