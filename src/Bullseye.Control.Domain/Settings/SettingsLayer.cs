@@ -1073,9 +1073,11 @@ public static class BuiltInDefaults
         // Start at 10 % and let Task 12 check it on the box.
         ReplayLiveImpactPercent = 10,
 
-        // Face recognition (1h): the threshold is provisional until the 1h spike and calibration replace it (Q1); 80 px is the
-        // capability ladder's rule of thumb; the middle tier on for small cameras; vectors of people not enrolled kept as their faces are.
-        FaceMatchThreshold = 0.5,
+        // Face recognition (1h): the threshold is the 1h spike's provisional one (Q1) until calibration replaces it: MobileFaceNet's,
+        // the default embedder, at a false-match rate of 1 in 10,000 on LFW (0.284; ResNet-50's is 0.259, so stricter for it). The least
+        // face stays 80 px (smaller faces risk misses and, worse, false matches; a band for small faces may come later).
+        // The middle tier on for small cameras; vectors of people not enrolled kept as their faces are.
+        FaceMatchThreshold = 0.28,
         FaceMinSize = 80,
         FaceMiddleTier = MiddleTierMode.Auto,
         FaceEmbeddingDays = 14,

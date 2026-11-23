@@ -37,3 +37,10 @@ Python libraries (open_clip) on `EXTRA_PATH` and the models' Hugging Face cache 
 Recall on the spike's public set (R@10 at k = 3, EN / RU) and the text file's size: fp32 0.670 / 0.602, 1,077 MiB; the full vocabulary
 at int8 0.668 / 0.601, 529 MiB (over the cache's 512 MiB a file); trimmed fp32 0.670 / 0.602, 679 MiB; **trimmed fp16 0.670 / 0.602,
 508 MiB (shipped)**; trimmed int8 0.668 / 0.601, 422 MiB.
+
+## Body re-ID (1h Task 5)
+
+`osnet_reid.py` exports torchreid's `osnet_x0_25` (MSMT17, `combineall=True`, from torchreid's model zoo) to ONNX at `[1, 3, 256, 128]`,
+checks it against PyTorch, and prints the SHA-256 and size of the weights and of the export. It runs in its own virtual environment
+with torchreid at a pinned commit, not in this image (its docstring has the commands). The faces module's `reid` entry in
+`src/Bullseye.Ai.Inference/models.json` is added from its output; the licence record is `deploy/licenses/models/osnet-x0-25/MODEL.md`.

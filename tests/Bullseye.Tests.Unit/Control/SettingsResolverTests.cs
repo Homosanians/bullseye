@@ -337,7 +337,7 @@ public class SettingsResolverTests
         Assert.Equal(RegistryDefault(), d.DetectionModel);
         Assert.Equal(TimeSpan.FromSeconds(60), d.NotificationBreakTime);
         Assert.Equal(TimeSpan.FromSeconds(2), d.EventLeadIn);
-        Assert.Equal((0.5, 80, MiddleTierMode.Auto, 14), (d.FaceMatchThreshold, d.FaceMinSize, d.FaceMiddleTier, d.FaceEmbeddingDays));
+        Assert.Equal((0.28, 80, MiddleTierMode.Auto, 14), (d.FaceMatchThreshold, d.FaceMinSize, d.FaceMiddleTier, d.FaceEmbeddingDays));
 
         // Nothing is switched off or added until someone does so.
         Assert.Empty(d.DisabledAlertRules);

@@ -52,6 +52,12 @@ public interface ITier2Models : IDisposable
     }
 
     /// <summary>
+    /// The same, for a module whose reduction runs a model (the faces' embedder): the job's cancellation stops it. The executor calls this
+    /// one; by default it is <see cref="Conclude(IReadOnlyList{Tier2Finding})"/>.
+    /// </summary>
+    IReadOnlyList<Tier2Conclusion> Conclude(IReadOnlyList<Tier2Finding> found, CancellationToken cancellation) => Conclude(found);
+
+    /// <summary>
     /// The module's own figures now (AI load, 2026-11-15), read after each job: values of the metrics its manifest declares, by id
     /// (a counter as its running total, a gauge as its value). The host passes on at most 8 and the control host keeps only the
     /// declared ids with finite values. None by default.
@@ -103,6 +109,12 @@ public sealed record Tier2Frame(DecodedFrame Frame, CutOutArea Area, DateTimeOff
 
     /// <summary>Whether the job is a scene's (1g D7): no object, the whole frame searched.</summary>
     public bool Scene { get; init; }
+
+    /// <summary>
+    /// Whether the picture was enhanced or upscaled rather than decoded as recorded. Nothing makes such a picture today; the faces family
+    /// refuses one outright (1h: never match on an enhanced or upscaled face).
+    /// </summary>
+    public bool Enhanced { get; init; }
 }
 
 /// <summary>One thing a family found.</summary>
