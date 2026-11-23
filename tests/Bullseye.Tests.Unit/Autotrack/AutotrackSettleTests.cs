@@ -30,8 +30,8 @@ public class AutotrackSettleTests
         Mode = AutotrackMoveKind.Continuous, Aim = AutotrackAim.Centre, DeadZone = 0.15, CommandDelay = Delay, PanSpeeds = PanSpeeds, TiltSpeeds = TiltSpeeds,
     };
 
-    /// <summary>The end of a move sent at <paramref name="sent"/>: its command delay and its timeout.</summary>
-    private static double MoveEnd(double sent) => sent + Delay.TotalSeconds + AutotrackFigures.ContinuousTimeout.TotalSeconds;
+    /// <summary>The end of <paramref name="move"/> sent at <paramref name="sent"/>: its command delay and its length.</summary>
+    private static double MoveEnd(double sent, AutotrackVelocity move) => sent + Delay.TotalSeconds + move.Timeout.TotalSeconds;
 
     private static TargetSighting Car(DateTimeOffset at, double vx = 0, double vy = 0) =>
         new(14, DetectorLabels.Vehicle, new PictureBox(0.264 - (0.243 / 2), 0.277 - (0.195 / 2), 0.243, 0.195), vx, vy, at);
@@ -124,7 +124,7 @@ public class AutotrackSettleTests
 
         Assert.True(sent.Count >= 2, $"{sent.Count} moves");
         Assert.All(sent, s => Assert.True(s.Velocity.Tilt < 0, $"tilt {s.Velocity.Tilt} at {s.Now:F1} s"));
-        Assert.All(sent.Zip(sent.Skip(1)), pair => Assert.True(pair.Second.Taken >= MoveEnd(pair.First.Now), $"a frame from {pair.Second.Taken:F1} s"));
+        Assert.All(sent.Zip(sent.Skip(1)), pair => Assert.True(pair.Second.Taken >= MoveEnd(pair.First.Now, pair.First.Velocity), $"a frame from {pair.Second.Taken:F1} s"));
     }
 
     [Fact]
@@ -133,18 +133,20 @@ public class AutotrackSettleTests
         // Fresh frames every 0.1 s of a person far off to the right: the first is sent a move, and every later one waits until it is over and the camera is
         // still (the requests between are dropped, not kept for later).
         var controller = new AutotrackController(Dune);
-        var sentAt = new List<double>();
+        var sentAt = new List<(double At, AutotrackVelocity Move)>();
         for (int i = 0; i <= 80; i++)
         {
             double now = 0.1 * i;
-            if (controller.Next(Person(0.85, 0.5, T(now)), T(now)) is AutotrackVelocity)
+            if (controller.Next(Person(0.85, 0.5, T(now)), T(now)) is AutotrackVelocity move)
             {
-                sentAt.Add(now);
+                sentAt.Add((now, move));
             }
         }
 
         Assert.True(sentAt.Count >= 2, $"{sentAt.Count} moves");
-        Assert.All(sentAt.Zip(sentAt.Skip(1)), pair => Assert.True(pair.Second >= MoveEnd(pair.First) - 1e-9, $"{pair.Second:F1} s after {pair.First:F1} s"));
+        Assert.All(
+            sentAt.Zip(sentAt.Skip(1)),
+            pair => Assert.True(pair.Second.At >= MoveEnd(pair.First.At, pair.First.Move) - 1e-9, $"{pair.Second.At:F1} s after {pair.First.At:F1} s"));
     }
 
     [Fact]
@@ -196,6 +198,34 @@ public class AutotrackSettleTests
         }
 
         Assert.True(Assert.IsType<AutotrackVelocity>(sent).Pan < 0);
+    }
+
+    [Fact]
+    public void A_box_cut_off_at_an_end_of_the_picture_waits_for_still_frames_before_the_first_move()
+    {
+        // Its middle moves with what of it shows, so the tracker's velocity is no pace: the first move waits until the still frames show the edge that does.
+        var controller = new AutotrackController(Dune);
+        var cut = new TargetSighting(35, DetectorLabels.Person, new PictureBox(0.46, 0, 0.08, 0.25), 0, -0.2, T(0));
+
+        Assert.Null(controller.Next(cut, T(1.8)));
+        AutotrackCommand? sent = null;
+        for (double taken = 0.2; sent is null && taken < 2; taken += 0.2)
+        {
+            sent = controller.Next(cut with { At = T(taken) }, T(taken + 1.8));
+        }
+
+        Assert.True(Assert.IsType<AutotrackVelocity>(sent).Tilt > 0);
+        Assert.Equal(0, Assert.IsType<AutotrackPlan>(controller.LastPlan).PaceUp, 9);
+    }
+
+    [Fact]
+    public void A_walker_seen_before_the_first_move_is_led_by_the_trackers_velocity()
+    {
+        // The camera has stood still for all the tracker's frames: its velocity is clean, and the first move leads by it rather than waiting.
+        var controller = new AutotrackController(Dune);
+
+        Assert.IsType<AutotrackVelocity>(controller.Next(Person(0.80, 0.5, T(0), vx: 0.08), T(1.8)));
+        Assert.Equal(0.08, Assert.IsType<AutotrackPlan>(controller.LastPlan).PaceRight, 9);
     }
 
     [Fact]
@@ -314,7 +344,7 @@ public class AutotrackSettleTests
         Assert.True(axis.Count >= 2, $"{axis.Count} moves");
         Assert.Equal(0, Reversals(axis));
         Assert.All(run.Seen, at => Assert.InRange(at, 0, 1));
-        Assert.All(run.Commands.Zip(run.Commands.Skip(1)), pair => Assert.True(pair.Second.At >= MoveEnd(pair.First.At) - 1e-9));
+        Assert.All(run.Commands.Zip(run.Commands.Skip(1)), pair => Assert.True(pair.Second.At >= MoveEnd(pair.First.At, pair.First.Velocity) - 1e-9));
     }
 
     [Theory]

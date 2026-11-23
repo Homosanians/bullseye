@@ -34,9 +34,16 @@ public class AutotrackControllerTests
     {
         AutotrackTuning tuning = Continuous;
 
-        // Far to the right with a high gain: the demand is beyond the fastest step, so the fastest step is sent, for the longest move. (It ran away at 3 a
-        // second before 2026-11-23; a single sighting's tracker velocity is no longer led by, so the gain makes the demand.)
-        AutotrackCommand? far = new AutotrackController(tuning with { Gain = 3 }).Next(Person(0.95, 0.5, T0, vx: 3), T0);
+        // Running away to the right at 0.25 a second, its pace read from frames of a camera that has stood still: once out, the demand (the offset led by
+        // the pace, plus the pace) is beyond the fastest step, so the fastest step is sent.
+        var runner = new AutotrackController(tuning);
+        AutotrackCommand? far = null;
+        for (int i = 0; far is null && i <= 20; i++)
+        {
+            DateTimeOffset at = T0 + TimeSpan.FromMilliseconds(100 * i);
+            far = runner.Next(Person(0.5 + (0.025 * i), 0.5, at, vx: 0.25), at);
+        }
+
 
         // A little to the left: the demand falls between steps and is snapped to one of the camera's own velocities.
         AutotrackCommand? near = new AutotrackController(tuning).Next(Person(0.3, 0.5, T0), T0);
@@ -44,7 +51,7 @@ public class AutotrackControllerTests
         AutotrackVelocity fast = Assert.IsType<AutotrackVelocity>(far);
         Assert.Equal(tuning.PanSpeeds.Max(step => step.Velocity), fast.Pan);
         Assert.Equal(0, fast.Tilt);
-        Assert.Equal(AutotrackFigures.ContinuousTimeout, fast.Timeout);
+        Assert.InRange(fast.Timeout, PtzPulse.Shortest, AutotrackFigures.ContinuousTimeout);
         AutotrackVelocity slow = Assert.IsType<AutotrackVelocity>(near);
         Assert.True(slow.Pan < 0);
         Assert.Contains(tuning.PanSpeeds, step => step.Velocity == -slow.Pan);
@@ -143,15 +150,17 @@ public class AutotrackControllerTests
         var controller = new AutotrackController(Continuous);
 
         AutotrackVelocity go = Assert.IsType<AutotrackVelocity>(controller.Next(Person(0.8, 0.5, T0), T0));
+        AutotrackPlan? first = controller.LastPlan;
         Assert.InRange(go.Timeout, PtzPulse.Shortest, AutotrackFigures.ContinuousTimeout);
-        DateTimeOffset end = T0 + AutotrackFigures.CommandDelay + go.Timeout;
         for (int i = 1; i <= 25; i++)
         {
             DateTimeOffset at = T0 + TimeSpan.FromMilliseconds(200 * i);
             Assert.Null(controller.Next(Person(0.5, 0.5, at), at));
         }
 
-        Assert.True(end < T0 + TimeSpan.FromSeconds(5));
+        // The move was sized to its turn: about the 0.3 the target was off the middle, no more than one speed step's error either way.
+        AutotrackPlan plan = Assert.IsType<AutotrackPlan>(first);
+        Assert.InRange(plan.PlannedRight, 0.3 - 0.1, 0.3 + 0.1);
     }
 
     [Fact]
