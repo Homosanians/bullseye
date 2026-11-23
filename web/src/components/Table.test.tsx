@@ -90,6 +90,38 @@ test('renders the status dot column', () => {
   expect(cell?.querySelector('[data-tone="success"]')).not.toBeNull();
 });
 
+test('a dot column with no width of its own is 24 px, not a share of the spare width', () => {
+  render(<Cameras />);
+
+  const cols = screen.getByRole('table', { name: 'Cameras' }).querySelectorAll('col');
+  expect(cols[0]).toHaveStyle({ width: '24px' });
+  expect(cols[2]?.getAttribute('style')).toBeNull();
+});
+
+test('a dot column keeps a width it sets', () => {
+  render(
+    <Table
+      label="Wide dots"
+      columns={[
+        {
+          key: 'dot',
+          header: 'State',
+          hideHeader: true,
+          kind: 'dot',
+          width: 40,
+          render: () => <StatusDot />,
+        },
+        { key: 'name', header: 'Name', render: (camera: Camera) => camera.name },
+      ]}
+      rows={CAMERAS}
+      rowKey={(camera) => camera.id}
+    />,
+  );
+
+  const cols = screen.getByRole('table', { name: 'Wide dots' }).querySelectorAll('col');
+  expect(cols[0]).toHaveStyle({ width: '40px' });
+});
+
 test('a sortable header is a button; other headers are not', () => {
   render(<Cameras />);
 

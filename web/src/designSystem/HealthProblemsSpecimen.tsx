@@ -4,6 +4,7 @@ import { ApiContext } from '../api/context';
 import { createMockControlPlane } from '../api/mock';
 import { Button } from '../components/Button';
 import { StatusDot, type StatusTone } from '../components/StatusDot';
+import { Table, type TableColumn } from '../components/Table';
 import { HealthProblems } from '../screens/system/HealthProblems';
 import systemStyles from '../screens/system/system.module.css';
 import { DoDont } from './DoDont';
@@ -11,8 +12,8 @@ import styles from './designSystem.module.css';
 
 /*
  * System, Health on the design-system page (recording health, 2026-11-23): the two cards drawn by
- * their real component on the mock box, then the Dismiss and History Load more rules beside their
- * counter-examples.
+ * their real component on the mock box, then the Dismiss, History Load more and severity column
+ * rules beside their counter-examples.
  */
 
 const NOW = Date.now();
@@ -59,6 +60,37 @@ function historyRows(count: number) {
       dismiss={false}
     />
   ));
+}
+
+interface HistoryRow {
+  id: string;
+  tone: StatusTone;
+  problem: string;
+  lasted: string;
+}
+
+const HISTORY: readonly HistoryRow[] = [
+  { id: 'a', tone: 'danger', problem: 'Gate, Camera offline', lasted: '4 min' },
+  { id: 'b', tone: 'warning', problem: 'Yard, Low quality only', lasted: '12 min' },
+];
+
+/**
+ * History's Table from a tablet up: its severity column a `dot` column (24 px by Table's default)
+ * or, as the Don't, a plain column with no width, left a share of the spare width.
+ */
+function HistoryTable({ dot }: { dot: boolean }) {
+  const columns: TableColumn<HistoryRow>[] = [
+    {
+      key: 'severity',
+      header: 'Severity',
+      hideHeader: true,
+      kind: dot ? 'dot' : undefined,
+      render: (row) => <StatusDot tone={row.tone} />,
+    },
+    { key: 'problem', header: 'Problem', minWidth: 200, render: (row) => row.problem },
+    { key: 'lasted', header: 'Lasted', width: 80, render: (row) => row.lasted },
+  ];
+  return <Table label="History" columns={columns} rows={HISTORY} rowKey={(row) => row.id} />;
 }
 
 export function HealthProblemsSpecimen() {
@@ -127,6 +159,16 @@ export function HealthProblemsSpecimen() {
         bad={{
           example: <ul className={systemStyles.problems}>{historyRows(12)}</ul>,
           why: 'every row of the range at once, a 30 d table running down the page.',
+        }}
+      />
+      <DoDont
+        good={{
+          example: <HistoryTable dot />,
+          why: 'The severity dot in a 24 px column, as every status column; Problem starts beside it.',
+        }}
+        bad={{
+          example: <HistoryTable dot={false} />,
+          why: 'a severity column drawn as a plain column with no width: the fixed-layout table gives it a share of the spare width, so Problem starts mid-table.',
         }}
       />
     </div>
