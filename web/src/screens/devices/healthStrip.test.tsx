@@ -191,7 +191,7 @@ test('manyNarrowSpansFoldIntoFewWithExactTotals', async () => {
   expect(first).toHaveAttribute('data-state', 'mixed');
   fireEvent.focus(first);
   const tip = await screen.findByRole('tooltip');
-  // 12 minutes folded, 6 of each, said exactly.
-  expect(tip).toHaveTextContent('Down6 min');
-  expect(tip).toHaveTextContent('Recording6 min');
+  // 27 minutes folded (the fold reaches 1/59 of the day), 12 down and 15 recording, said exactly.
+  expect(tip).toHaveTextContent('Down12 min');
+  expect(tip).toHaveTextContent('Recording15 min');
 });

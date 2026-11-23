@@ -31,6 +31,8 @@ import {
 export interface CameraStreams {
   id: string;
   streams: readonly StreamRole[];
+  /** False for a camera that records only its sub stream (the device's `recordedStreams`). */
+  mainRecorded?: boolean;
 }
 
 export {
@@ -176,6 +178,7 @@ export function readBlocks(
     each.map((one, at) => ({
       id: one.deviceId,
       roles: cameras[at]?.streams ?? [],
+      mainRecorded: cameras[at]?.mainRecorded,
       coverage: one.value,
     })),
   );

@@ -48,6 +48,10 @@ public sealed class RecordingGapsWatch : BackgroundService
     /// <summary>The camera's newest events read to find its last problem's end: the last hour's, many times over.</summary>
     private const int RecentEvents = 200;
 
+    /// <summary>The kinds that can count a camera's missing recorded footage as their lost seconds (<see cref="CountsRecorded"/>).</summary>
+    private static readonly string[] CountingKinds =
+        [SystemEventKinds.CameraOffline, SystemEventKinds.CameraStreamDown, SystemEventKinds.CameraStreamFlapping, SystemEventKinds.RecordingDegraded];
+
     public RecordingGapsWatch(IMediaCore media, CameraStore cameras, SettingsStore settings, OpenEvents events, EventStore log, TimeProvider time, ILoggerFactory loggers)
     {
         ArgumentNullException.ThrowIfNull(media);
@@ -262,33 +266,26 @@ public sealed class RecordingGapsWatch : BackgroundService
 
     /// <summary>
     /// When the camera's last problem that already counts its missing recorded footage ended, read from the event log so a restart of this
-    /// process forgets nothing; <paramref name="holding"/> is true while one is open and not cleared. A problem that has cleared and waits
-    /// out its merge window counts as ended where it cleared.
+    /// process forgets nothing: each kind that can count footage is read on its own, so a burst of the camera's other events never pushes
+    /// that end off the page. A problem that has cleared and waits out its merge window counts as ended where it cleared.
+    /// <paramref name="holding"/> is true while one is open and not cleared, as the open events say: a row the log still has open (an end
+    /// that failed to be written) never holds the watch back.
     /// </summary>
     private DateTimeOffset? CountingProblems(string cameraId, RecordedStreams streams, DateTimeOffset since, out bool holding)
     {
         DateTimeOffset? lastEnd = null;
-        holding = false;
-        foreach (BoxEvent e in _log.List(new EventQuery(null, null, EventSources.System, null, cameraId, null, RecentEvents)))
+        foreach (string kind in CountingKinds)
         {
-            if (!CountsRecorded(e, streams))
+            foreach (BoxEvent e in _log.List(new EventQuery(null, null, EventSources.System, kind, cameraId, null, RecentEvents)))
             {
-                continue;
-            }
-
-            DateTimeOffset? ended = e.EndUtc ?? ClearedAt(e);
-            if (e.EndUtc is null && ended is null)
-            {
-                holding = true;
-            }
-            else if (ended is { } at && at > since && (lastEnd is not { } known || at > known))
-            {
-                lastEnd = at;
+                if (CountsRecorded(e, streams) && (e.EndUtc ?? ClearedAt(e)) is { } at && at > since && (lastEnd is not { } known || at > known))
+                {
+                    lastEnd = at;
+                }
             }
         }
 
-        // The log is read newest first and in pages: one open for longer than the page reaches is found among the open events.
-        holding |= SystemEventKinds.Health
+        holding = CountingKinds
             .SelectMany(kind => _events.OpenOf(EventSources.System, kind))
             .Select(item => item.Event)
             .Any(e => e.CameraId == cameraId && CountsRecorded(e, streams) && ClearedAt(e) is null);

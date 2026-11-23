@@ -522,6 +522,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
         ? load.devices.map((device) => ({
             id: device.id,
             streams: device.streams.map((s) => s.role),
+            mainRecorded: device.recordedStreams !== 'sub',
           }))
         : [],
     [load],
