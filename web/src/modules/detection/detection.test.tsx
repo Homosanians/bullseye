@@ -90,13 +90,25 @@ test('the zone editor is there while detection is on for a camera', async () => 
   expect(await within(panel).findByRole('tab', { name: 'Zones' })).toBeInTheDocument();
 });
 
-test("Intelligence draws none of detection's cards while it is off, and leads to its switch", async () => {
+test("Intelligence draws none of detection's cards while it is off: its tab is where it is switched on", async () => {
   await renderAt('#/settings/intelligence', false);
-  expect(await screen.findByText('Object detection is off on every camera')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Open Modules' })).toBeInTheDocument();
+  const panel = await screen.findByRole('tabpanel', { name: 'Detection' });
+  expect(
+    await within(panel).findByRole('switch', { name: 'Object detection' }),
+  ).toBeInTheDocument();
+  expect(within(panel).getByRole('region', { name: 'About' })).toBeInTheDocument();
   expect(screen.queryByRole('region', { name: 'Detection status' })).toBeNull();
   expect(screen.queryByRole('region', { name: 'Model' })).toBeNull();
-  expect(screen.queryByRole('switch', { name: 'Object detection' })).toBeNull();
+  expect(screen.queryByRole('table', { name: 'Cameras' })).toBeNull();
+});
+
+test('with nothing on, the Models tab says so and leads to the Detection tab', async () => {
+  await renderAt('#/settings/intelligence/models', false);
+  const panel = await screen.findByRole('tabpanel', { name: 'Models' });
+  expect(
+    await within(panel).findByText('Object detection is off on every camera'),
+  ).toBeInTheDocument();
+  expect(within(panel).getByRole('button', { name: 'Open Detection' })).toBeInTheDocument();
 });
 
 test("Intelligence draws detection's cards while it is on for a camera", async () => {
@@ -114,8 +126,8 @@ test('with plates on and detection off, Intelligence still says where the AI hos
 
 test("deleting detection's data says first what of plates goes with it", async () => {
   const user = userEvent.setup();
-  await renderAt('#/settings/modules/detection', false);
-  const panel = await screen.findByRole('complementary', { name: 'Object detection' });
+  await renderAt('#/settings/intelligence/detection', false);
+  const panel = await screen.findByRole('tabpanel', { name: 'Detection' });
   await user.click(await within(panel).findByRole('button', { name: "Delete this module's data" }));
   const dialog = await screen.findByRole('dialog');
   expect(

@@ -1,8 +1,9 @@
 import { Fragment } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { ModuleSettingsContribution } from '../api/types';
+import type { ModuleInfo, ModuleSettingsContribution } from '../api/types';
 import { SettingGroup, SettingSubheading } from '../components/SettingRow';
 import { areaHref } from '../screens/areas';
+import { intelligenceTabHref } from '../screens/settings/intelligenceTabs';
 import {
   current,
   DurationSetting,
@@ -17,9 +18,19 @@ import { fieldOf } from './fieldSpecs';
 import { layerOf, targetOf } from './targets';
 import { useModules } from './useModules';
 
-/** A module's panel on Settings › Modules. */
+/**
+ * A module's home: its tab on Settings › Intelligence (detection's is the Detection tab), or with no
+ * module the list of them, Settings › Modules.
+ */
 export const moduleHref = (id?: string) =>
-  `${areaHref('settings')}/modules${id ? `/${encodeURIComponent(id)}` : ''}`;
+  id ? intelligenceTabHref(id) : `${areaHref('settings')}/modules`;
+
+/**
+ * Whether a module runs on a camera, as saved: the server lists the camera among those it is on for,
+ * or its switch is global only and on, which is on for every camera.
+ */
+export const onForCamera = (module: ModuleInfo, camera: string): boolean =>
+  module.onCameras.includes(camera) || (module.on && !module.switchScopes.includes('camera'));
 
 /** The rows of one contribution, each drawn by its module's field spec at the target's layer. */
 function ContributedRows({
@@ -98,21 +109,25 @@ function ContributedRows({
 /**
  * The settings contribution point's one slot (the amendment): what the
  * modules that are on contribute to `target`, after the target's own rows, by order, then module
- * id. At a page it adds a card per contribution, with a link to the module's panel; at a card, a
- * camera-panel group or a module's panel it adds the rows under a subheading. It draws nothing
- * while no module that is on contributes here: no empty card, no disabled copy. It names no
- * module; adding one is its manifest and its folder.
+ * id. At a page it adds a card per contribution, with a link to the module's tab; at a card or a
+ * camera-panel group it adds the rows under a subheading; at a module's tab (`module`), whose card
+ * is already titled, the rows alone. It draws nothing while no module that is on contributes here:
+ * no empty card, no disabled copy. It names no module; adding one is its manifest and its folder.
  *
- * `module` keeps one module's contributions (the module's own panel, and a search result).
+ * `module` keeps one module's contributions (the module's own tab, and a search result). `camera`,
+ * at a camera group, keeps the modules on for that camera: a block per module running there, as
+ * the module's switch says.
  */
 export function ModuleSettings({
   target,
   scope,
   module,
+  camera,
 }: {
   target: string;
   scope: SettingsScope;
   module?: string;
+  camera?: string;
 }) {
   const modules = useModules();
   const place = targetOf(target);
@@ -121,6 +136,7 @@ export function ModuleSettings({
   const placed = contributionsAt(modules, target).filter(
     (entry) =>
       (module === undefined || entry.module.id === module) &&
+      (camera === undefined || onForCamera(entry.module, camera)) &&
       drawnRows(entry.module.id, entry.contribution).some(
         (path) => scope.stored(path) !== undefined,
       ),
@@ -144,6 +160,14 @@ export function ModuleSettings({
           layer={layer}
         />
       </SettingGroup>
+    ) : place.kind === 'module' ? (
+      <ContributedRows
+        key={owner.id}
+        module={owner.id}
+        contribution={contribution}
+        scope={scope}
+        layer={layer}
+      />
     ) : (
       <Fragment key={owner.id}>
         <SettingSubheading>{contribution.title}</SettingSubheading>

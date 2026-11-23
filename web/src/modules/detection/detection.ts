@@ -6,7 +6,8 @@ import { isReportedOff, useModules } from '../useModules';
  * a copy of the server's. Its code is the core's, since it predates modules, so unlike another
  * module its screens are drawn until the box says it is off everywhere (Q8, literal): the zone
  * editor, its settings rows, the Detections source of the filters and the Intelligence page's
- * detector cards. Its switch stays on Settings › Modules; zones already drawn are kept.
+ * detector cards. Its switch is on the Detection tab of Settings › Intelligence, its home while it
+ * is off; zones already drawn are kept.
  */
 
 /** The detection module's id, as its manifest names it. */

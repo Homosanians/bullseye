@@ -259,8 +259,8 @@ test("a camera's panel has its own hourly budget only while a module of footage 
   // Plates on for the gate alone.
   await renderPage({ cameras: ['gate'] });
   const user = userEvent.setup();
-  /** The camera panel's Detection group, once the plates rows the module list brings are in it. */
-  const detection = async (name: string) => {
+  /** The camera panel's Detection group, once the module list says where plates run. */
+  const detection = async (name: string, plates: boolean) => {
     window.location.hash = `#/settings/cameras/${name.toLowerCase()}`;
     const panel = await screen.findByRole('complementary', { name }, { timeout: 5000 });
     await user.click(within(panel).getByRole('tab', { name: 'Settings' }));
@@ -271,12 +271,16 @@ test("a camera's panel has its own hourly budget only while a module of footage 
     );
     // Text, not roles: the page behind is large and a role query over it is slow.
     await waitFor(() => {
-      expect(group.textContent).toContain('Minimum plate height');
+      expect(group.textContent).toContain('Woken by');
+      if (plates) expect(group.textContent).toContain('Minimum plate height');
     });
     return group;
   };
-  expect((await detection('Gate')).textContent).toContain('Hourly budget');
-  expect((await detection('Yard')).textContent).not.toContain('Hourly budget');
+  expect((await detection('Gate', true)).textContent).toContain('Hourly budget');
+  // Plates' block is only where plates run, and so is the budget.
+  const yard = await detection('Yard', false);
+  expect(yard.textContent).not.toContain('Hourly budget');
+  expect(yard.textContent).not.toContain('Minimum plate height');
 }, 60_000);
 
 test('a camera the module is off for is refused at the cameras, and the dialog stays', async () => {

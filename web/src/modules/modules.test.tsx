@@ -11,9 +11,9 @@ import { stubViewportWidth } from '../test/viewport';
 
 /*
  * The  UI rule: a module's screens, menu entries, search filters and settings exist only
- * while it is on. Its switch is a setting, in its panel on Settings › Modules; saving it brings
+ * while it is on. Its switch is a setting, on its tab of Settings › Intelligence; saving it brings
  * the rest at once, with no reload: its menu entry (its screen, 1f Task 17), its search filters on
- * the Events page (1f Task 18) and its contributed card on Intelligence among them.
+ * the Events page (1f Task 18) and its settings on its tab among them.
  */
 
 afterEach(() => {
@@ -56,11 +56,14 @@ test('the plate filter is absent while plates are off', async () => {
   expect(screen.queryByRole('button', { name: 'List' })).toBeNull();
 });
 
-test('switching plates on in its panel adds the menu entry, the filter and its card on Intelligence', async () => {
+test('switching plates on in its tab adds the menu entry, the filter and its settings', async () => {
   const user = userEvent.setup();
-  renderApp('#/settings/modules/plates');
-  const panel = await screen.findByRole('complementary', { name: 'Licence plates' });
+  renderApp('#/settings/intelligence/plates');
+  const panel = await screen.findByRole('tabpanel', { name: 'Licence plates' });
   const plates = await within(panel).findByRole('switch', { name: 'Licence plates' });
+  await waitFor(() => {
+    expect(plates).toBeEnabled();
+  });
 
   await user.click(plates);
   await user.click(await screen.findByRole('button', { name: 'Save' }));
@@ -73,18 +76,14 @@ test('switching plates on in its panel adds the menu entry, the filter and its c
   });
   expect(entry).toHaveAttribute('href', '#/plates');
 
-  window.location.hash = '#/settings/intelligence';
-  const card = await screen.findByRole('region', { name: 'Licence plates' });
+  // Its settings are on its own tab now that it is on.
+  const card = await within(panel).findByRole('region', { name: 'Settings' });
   expect(
     await within(card).findByRole('spinbutton', { name: 'Minimum confidence' }),
   ).toBeInTheDocument();
   expect(
     within(card).getByRole('spinbutton', { name: 'Minimum plate height' }),
   ).toBeInTheDocument();
-  expect(within(card).getByRole('link', { name: 'Module settings' })).toHaveAttribute(
-    'href',
-    '#/settings/modules/plates',
-  );
 
   stubViewportWidth(1600);
   window.location.hash = '#/events?show=all';
@@ -93,10 +92,11 @@ test('switching plates on in its panel adds the menu entry, the filter and its c
   expect(await screen.findByRole('checkbox', { name: 'Staff' })).toBeInTheDocument();
 });
 
-test('while plates are off Intelligence has no card of theirs', async () => {
-  renderApp('#/settings/intelligence');
-  await screen.findByRole('region', { name: 'Detection' });
-  expect(screen.queryByRole('region', { name: 'Licence plates' })).toBeNull();
+test('while plates are off their tab has no settings of theirs', async () => {
+  renderApp('#/settings/intelligence/plates');
+  const panel = await screen.findByRole('tabpanel', { name: 'Licence plates' });
+  await within(panel).findByRole('region', { name: 'About' });
+  expect(within(panel).queryByRole('region', { name: 'Settings' })).toBeNull();
   expect(screen.queryByRole('spinbutton', { name: 'Minimum confidence' })).toBeNull();
 });
 

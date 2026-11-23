@@ -36,7 +36,7 @@ public static class SettingsTargets
                     "page" => SettingsTargetKind.Page,
                     "card" => SettingsTargetKind.Card,
                     "camera" => SettingsTargetKind.CameraGroup,
-                    "modules" => SettingsTargetKind.ModulePanel,
+                    "module" => SettingsTargetKind.ModuleTab,
                     string other => throw new InvalidOperationException($"The settings target kind {other} is not known."),
                     null => throw new InvalidOperationException("A settings target has no kind."),
                 })),

@@ -47,7 +47,7 @@ const DEMO: ModuleInfo = {
   eventKinds: [],
   apiPrefix: '/api/v1/demo',
   contributes: {
-    settings: [{ target: 'intelligence', title: 'Demo', order: 100, rows: ['demo.order'] }],
+    settings: [{ target: 'events', title: 'Demo', order: 100, rows: ['demo.order'] }],
   },
   tables: [],
 };
@@ -83,7 +83,7 @@ function Demo({ onUpdate }: { onUpdate: (request: UpdateSettingsRequest) => void
   });
   return (
     <>
-      <ModuleSettings target="intelligence" scope={scope} />
+      <ModuleSettings target="events" scope={scope} />
       <button
         type="button"
         onClick={() => {

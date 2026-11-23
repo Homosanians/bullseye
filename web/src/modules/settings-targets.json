@@ -1,5 +1,5 @@
 {
-  "description": "The places in the settings UI a module may contribute settings to (manifest schema 2, contributes.settings[].target). One list for the control host, which checks every manifest against it at start, and the web app, which draws a ModuleSettings slot at each of them; web/src/modules/settings-targets.json is a copy that a test keeps equal. kind page: the module adds a card at the end of the page. card: rows at the end of that card (its id is the settings search's card id). camera: rows in that group of a camera's panel, at the camera layer. modules: the module's own panel on Settings › Modules. section is the settings section the target is in, place where it is as a breadcrumb reads, and link the words of a link to it.",
+  "description": "The places in the settings UI a module may contribute settings to (manifest schema 2, contributes.settings[].target). One list for the control host, which checks every manifest against it at start, and the web app, which draws a ModuleSettings slot at each of them; web/src/modules/settings-targets.json is a copy that a test keeps equal. kind page: the module adds a card at the end of the page. card: rows at the end of that card (its id is the settings search's card id). camera: rows in that group of a camera's panel, at the camera layer. module: the module's own tab on Settings › Intelligence, its one home. section is the settings section the target is in, place where it is as a breadcrumb reads, and link the words of a link to it.",
   "targets": [
     {
       "id": "general",
@@ -14,13 +14,6 @@
       "section": "general",
       "place": "General › Privacy",
       "link": "Privacy settings"
-    },
-    {
-      "id": "intelligence",
-      "kind": "page",
-      "section": "intelligence",
-      "place": "Intelligence",
-      "link": "Detection settings"
     },
     {
       "id": "intelligence.detection",
@@ -51,10 +44,10 @@
       "link": "Camera event settings"
     },
     {
-      "id": "modules",
-      "kind": "modules",
-      "section": "modules",
-      "place": "Modules",
+      "id": "module",
+      "kind": "module",
+      "section": "intelligence",
+      "place": "Intelligence",
       "link": "Module settings"
     }
   ]

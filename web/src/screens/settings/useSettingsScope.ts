@@ -102,6 +102,12 @@ export interface ScopeOptions {
   inheritedValue: (path: string) => SettingData | null | undefined;
   /** False while the layer this one inherits from has an unsaved edit of the setting. */
   inheritedSettled?: (path: string) => boolean;
+  /**
+   * True while the layer this one inherits from holds a real change of the setting that is saved
+   * in the same save as this layer (a page's one Save bar over both). A layer saved alone (a camera
+   * panel) leaves it out.
+   */
+  inheritedChanging?: (path: string) => boolean;
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -135,6 +141,7 @@ export function useSettingsScope({
   ownPaths,
   inheritedValue,
   inheritedSettled,
+  inheritedChanging,
 }: ScopeOptions): SettingsScope {
   const ownLayer = (value: SettingValue) => value.source === layer;
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -202,6 +209,17 @@ export function useSettingsScope({
       // A camera's own value, even one equal to the inherited value, touched back to that value
       // is saved as following it again: the row already says so.
       if (was !== undefined && ownLayer(was) && followsInherited(path, edit.wire)) return true;
+      // A camera's own value over an inherited one is saved while the value it inherits changes in
+      // the same save, even one equal to it now: it keeps the camera where it is (a module unticked
+      // for one camera stays on for the others as it goes off globally).
+      if (
+        was !== undefined &&
+        !ownLayer(was) &&
+        layer === 'camera' &&
+        inheritedChanging?.(path) === true
+      ) {
+        return true;
+      }
       return !same(edit.wire, was?.value ?? null);
     });
 
