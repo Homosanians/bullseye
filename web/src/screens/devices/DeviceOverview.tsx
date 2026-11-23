@@ -6,6 +6,7 @@ import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
 import {
   PROBLEM_CERTIFICATE_NOT_SHOWN,
+  PROBLEM_FOOTAGE_NOT_DELETED,
   PROBLEM_VALIDATION,
   type CameraCertificate,
   type Device,
@@ -16,6 +17,7 @@ import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
 import { ConfirmAction } from '../../components/ConfirmDialog';
 import { Modal, ModalActions } from '../../components/Modal';
+import { RadioGroup } from '../../components/Radio';
 import { Status } from '../../components/Status';
 import { Readings, SoftLink, type Reading } from '../../components/Readings';
 import { KeyValueList, type KeyValueItem } from '../../components/SidePanel';
@@ -118,6 +120,9 @@ export function DeviceOverview({
   }, [api, device.id, ptzOff]);
   const [removeFailure, setRemoveFailure] = useState<ErrorMessage | null>(null);
   const [removing, setRemoving] = useState(false);
+  // An admin chooses what becomes of the footage; keeping it, as before, is the default.
+  const { isAdmin } = usePermissions();
+  const [footageChoice, setFootageChoice] = useState<FootageChoice>('keep');
   const main = device.streams.find((stream) => stream.role === 'main');
   const sub = device.streams.find((stream) => stream.role === 'sub');
   const shown = sub ?? main;
@@ -306,14 +311,30 @@ export function DeviceOverview({
           onConfirm={() => {
             setRemoving(true);
             setRemoveFailure(null);
-            api.deleteDevice(device.id).then(onRemoved, (error: unknown) => {
+            const footage = isAdmin ? footageChoice : 'keep';
+            return api.deleteDevice(device.id, footage).then(onRemoved, (error: unknown) => {
+              // Removed, its footage not all deleted yet: Storage per camera lists it, to delete the rest.
+              if (error instanceof ApiError && error.problem.type === PROBLEM_FOOTAGE_NOT_DELETED) {
+                onRemoved();
+                return;
+              }
               setRemoving(false);
               setRemoveFailure(describeError(error));
             });
           }}
         >
-          {device.name} stops recording and leaves the list. Its footage is kept until retention
-          removes it, and stays on the timeline until then.
+          {isAdmin ? (
+            <RemoveFootageChoice
+              name={device.name}
+              value={footageChoice}
+              onChange={setFootageChoice}
+            />
+          ) : (
+            <>
+              {device.name} stops recording and leaves the list. Its footage is kept until retention
+              removes it.
+            </>
+          )}
         </ConfirmAction>
       </ActionLinks>
       {removeFailure && (
@@ -701,5 +722,43 @@ function ReplaceLoginDialog({
         </ModalActions>
       </form>
     </Modal>
+  );
+}
+
+type FootageChoice = 'keep' | 'delete';
+
+const FOOTAGE_CHOICES: readonly { value: FootageChoice; label: string }[] = [
+  { value: 'keep', label: 'Keep footage until space needs it' },
+  { value: 'delete', label: 'Delete its footage too' },
+];
+
+/**
+ * The removal's question to an admin: keep the footage until space needs it,
+ * as before and by default each time the dialog opens, or delete it with the camera. Deleting
+ * says it cannot be undone and that what open cases hold stays.
+ */
+function RemoveFootageChoice({
+  name,
+  value,
+  onChange,
+}: {
+  name: string;
+  value: FootageChoice;
+  onChange: (value: FootageChoice) => void;
+}) {
+  // Each time the dialog opens it starts from keeping the footage.
+  useEffect(() => {
+    onChange('keep');
+  }, [onChange]);
+  return (
+    <div className={styles.removeChoice}>
+      <p>{name} stops recording and leaves the list.</p>
+      <RadioGroup label="Its footage" options={FOOTAGE_CHOICES} value={value} onChange={onChange} />
+      <p>
+        {value === 'keep'
+          ? 'Its footage is kept, and goes first when space is needed.'
+          : 'Its recordings and event footage are deleted, but what open cases hold. This cannot be undone.'}
+      </p>
+    </div>
   );
 }

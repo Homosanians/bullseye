@@ -433,8 +433,11 @@ export interface ApiClient {
   signIn(request: Credentials): Promise<Session>;
   signOut(): Promise<void>;
   listDevices(): Promise<Device[]>;
-  /** Stops and forgets the camera. Its footage stays until retention removes it. */
-  deleteDevice(deviceId: string): Promise<void>;
+  /**
+   * Stops and forgets the camera. Its footage stays until retention removes it, unless `footage`
+   * is `delete` (an admin only): then it is deleted too, but what open cases hold.
+   */
+  deleteDevice(deviceId: string, footage?: 'keep' | 'delete'): Promise<void>;
   /** Gives the camera another name; its id stays. */
   renameDevice(deviceId: string, request: RenameDeviceRequest): Promise<Device>;
   /** Gives the camera its login and stream addresses again. */
@@ -1470,8 +1473,13 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     async listDevices() {
       return (await call('GET devices', null, undefined)).items.map(knownKind);
     },
-    deleteDevice(deviceId) {
-      return call('DELETE devices/{id}', deviceId, undefined);
+    deleteDevice(deviceId, footage = 'keep') {
+      return call(
+        'DELETE devices/{id}',
+        deviceId,
+        undefined,
+        footage === 'delete' ? { footage } : undefined,
+      );
     },
     renameDevice(deviceId, body) {
       return call('PATCH devices/{id}', deviceId, body).then(knownKind);

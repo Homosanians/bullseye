@@ -188,6 +188,8 @@ export const PROBLEM_CAMERA_NO_STREAM = 'urn:bullseye:problem:camera-no-stream';
 export const PROBLEM_CAMERA_ID_RETIRED = 'urn:bullseye:problem:camera-id-retired';
 /** 409: a deleted camera's footage was asked for, and the camera exists (or the recorder still runs it). */
 export const PROBLEM_CAMERA_NOT_DELETED = 'urn:bullseye:problem:camera-not-deleted';
+/** 503: a camera was removed with its footage, and some of the footage was not deleted yet; Storage per camera deletes the rest. */
+export const PROBLEM_FOOTAGE_NOT_DELETED = 'urn:bullseye:problem:footage-not-deleted';
 /**
  * 422 on `POST discovery/probe`, `POST adoptions` and the certificate routes: the camera answers over
  * HTTPS with a certificate the box does not trust. `certificate` is what the box saw;
@@ -2595,7 +2597,7 @@ export interface ApiRoutes {
   /** Signs out (204). Without a session it is a 401 like any other call. */
   'DELETE session': Route<undefined, undefined>;
   'GET devices': Route<undefined, ListResponse<Device>>;
-  /** Stops and forgets the camera (204). Its footage stays until retention removes it. 404. */
+  /** Stops and forgets the camera (204). `?footage=delete` (admin, else 403) deletes its footage too, but what open cases hold; 503 `PROBLEM_FOOTAGE_NOT_DELETED` when some was left. Without it the footage stays until retention removes it. 404. */
   'DELETE devices/{id}': Route<undefined, undefined>;
   /** Renames the camera (200, the device). 404; 422 (see `RenameDeviceRequest`). */
   'PATCH devices/{id}': Route<RenameDeviceRequest, Device>;

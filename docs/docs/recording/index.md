@@ -112,6 +112,13 @@ Once a minute, and once at start, retention removes footage that has aged out an
 
 ### A deleted camera's footage
 
+When an administrator removes a camera (Devices, the camera's Overview, **Remove camera**), the confirmation asks what becomes of its footage:
+
+- **Keep footage until space needs it** (chosen each time, as before): the camera goes and its footage stays, as below.
+- **Delete its footage too:** the camera goes, and once the recorder has let it go Bullseye deletes its footage the way **Delete footage** below does, keeping what open cases hold. This cannot be undone. If some of it cannot be deleted at that moment, the camera is still removed and Storage per camera lists the rest, to delete again.
+
+Someone who may remove cameras but is not an administrator is not asked: the footage is kept.
+
 Removing a camera stops its recording and keeps its footage. Until that footage ages out, Settings › Storage › Retention lists the camera in "Storage per camera", tagged "deleted", after the cameras that still exist. Its footage has no space of its own: under the automatic retention it goes first when space is needed.
 
 An administrator can delete that footage at once with **Delete footage** on the camera's row. The confirmation names the camera and how much goes, which Bullseye works out when the dialog opens, and says what stays:

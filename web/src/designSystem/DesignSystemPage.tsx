@@ -162,6 +162,7 @@ import { PtzStepsSpecimen } from './PtzStepsSpecimen';
 import { PtzSwitchSpecimen } from './PtzSwitchSpecimen';
 import { SectionTabsSpecimen } from './SectionTabsSpecimen';
 import { DeletedFootageSpecimen } from './DeletedFootageSpecimen';
+import { RemoveCameraFootageSpecimen } from './RemoveCameraFootageSpecimen';
 import {
   CameraBlockSpecimen,
   CamerasThatDifferSpecimen,
@@ -1376,6 +1377,8 @@ function Molecules() {
         </Collapsible>
         {/* patterns/settings.md, Storage per camera: a deleted camera's Delete footage (2026-11-23). */}
         <DeletedFootageSpecimen />
+        {/* patterns/devices.md, Remove camera asks about its footage (2026-11-23). */}
+        <RemoveCameraFootageSpecimen />
         <Collapsible title="Advanced">
           <p className={styles.empty}>Rows that most people never change.</p>
         </Collapsible>

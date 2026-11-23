@@ -45,8 +45,21 @@ public static class DeviceApi
         .RequireAccess(AccessAction.UseApp)
         .Produces<ListModel<DeviceModel>>();
 
-        api.MapDelete("devices/{id}", async (string id, HttpContext context, CameraStore cameras, MediaLink link, CameraStates states, Bullseye.Control.Host.Ptz.IPtzSessionEnds ptz, ILoggerFactory loggers) =>
+        api.MapDelete("devices/{id}", async (string id, string? footage, HttpContext context, CameraStore cameras, CaseStore cases, IMediaCore media, MediaLink link, CameraStates states, Bullseye.Control.Host.Ptz.IPtzSessionEnds ptz, ILoggerFactory loggers, CancellationToken cancellation) =>
         {
+            // What becomes of its footage: kept until space needs it (as before, and when nothing is said), or deleted with it.
+            if (footage is not (null or "keep" or "delete"))
+            {
+                return Problems.Invalid(new FieldError("footage", "Say keep or delete."));
+            }
+
+            bool deleteFootage = footage == "delete";
+            if (deleteFootage && !AccessControl.Decide(context.Principal(), AccessAction.ChangeSystemSettings).Allowed)
+            {
+                // Only an admin deletes footage; nothing is deleted, the camera neither.
+                return Problems.Of(StatusCodes.Status403Forbidden, Problems.Forbidden, "You may not do this", "Only an administrator deletes footage. Remove the camera and keep its footage instead.");
+            }
+
             // A camera that may be moving is stopped before its login is gone.
             string? deletedName = cameras.Find(id)?.Name;
             if (deletedName is not null)
@@ -75,12 +88,25 @@ public static class DeviceApi
             ControlLog.CameraDeleted(logger, id, user);
             context.Record(AuditActions.DeviceDeleted, $"{user} deleted {deletedName ?? id}.", CameraIds.IsCanonical(id) ? id : null);
             link.Changed();
-            return Results.NoContent();
+            if (!deleteFootage)
+            {
+                return Results.NoContent();
+            }
+
+            // The deletion of a deleted camera's footage, which waits for the push that leaves the camera out of the media core.
+            IResult deleted = await DeletedCamerasApi.FootageAsync(id, dryRun: false, context, cameras, cases, link, media, loggers, cancellation).ConfigureAwait(false);
+            return deleted is IStatusCodeHttpResult { StatusCode: StatusCodes.Status200OK }
+                ? Results.NoContent()
+                : Problems.Of(StatusCodes.Status503ServiceUnavailable, Problems.FootageNotDeleted, "The camera was removed and its footage was not deleted yet", "Delete it from Settings, Storage, Storage per camera, where the camera is listed as deleted.");
         })
         .WithName("DeleteDevice").WithTags("Devices")
+        .WithDescription("Removes the camera. footage=keep (the default) keeps its footage until space needs it; footage=delete (admins only, else 403 and nothing is removed) deletes it too, but what open cases hold. 503 footage-not-deleted when the camera was removed and some of its footage was not deleted yet.")
         .RequireAccess(AccessAction.DeleteCamera)
         .Produces(StatusCodes.Status204NoContent)
-        .ProducesProblem(StatusCodes.Status404NotFound);
+        .ProducesProblem(StatusCodes.Status403Forbidden)
+        .ProducesProblem(StatusCodes.Status404NotFound)
+        .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+        .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
         api.MapPatch("devices/{id}", RenameAsync)
         .WithName("RenameDevice").WithTags("Devices")
