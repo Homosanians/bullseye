@@ -41,7 +41,12 @@ the skipped hour's schedule hour is not read.
 **A new time zone.** The schedule is read on the new clock from then on. If that moves the end of
 a switch but the mode and its reason stay the same, nothing is logged.
 
-**A restart** keeps the schedule and the switch, and logs nothing.
+**A restart** keeps the schedule and the switch. If the mode changed while the server was
+stopped (the schedule changed mode, or a switch's hold ended), Bullseye logs that once as it
+starts, "while Bullseye was stopped". Otherwise a restart logs nothing.
+
+**The server's clock set back.** A switch that then lies in the future is taken as made now, so
+it keeps holding and nothing false is logged.
 
 ## Who may switch
 
@@ -64,6 +69,7 @@ says which mode, and why:
 | A switch with no scheduled change ahead | Away, switched by Anna. |
 | A switch ended at its hour | Home, the hold ended at 18:00. |
 | Someone went back to the schedule | Home, by the schedule, after Anna went back to it. |
+| The mode changed while the server was stopped | Away, by the schedule, while Bullseye was stopped. |
 
 Each switch, and each return to the schedule, also writes an audit row, **Switched the mode**.
 Saving the schedule writes **Changed settings**.
@@ -75,7 +81,7 @@ turn it on. See [Notifications](./notifications.md).
 
 | Method and path | Who | What |
 | --- | --- | --- |
-| `GET /api/v1/modes` | any signed-in user | The active mode and why, the modes, the schedule, the switch, and the next scheduled change |
+| `GET /api/v1/modes` | any signed-in user | The active mode and why, the modes, the schedule, the switch while it decides the mode, and the next scheduled change |
 | `PUT /api/v1/modes/active` | Switch the mode | `{ "mode": "away", "hold": "schedule" }` or `"indefinite"`. A body that names a time is refused (400). |
 | `DELETE /api/v1/modes/active` | Switch the mode | Back to the schedule |
 | `PUT /api/v1/modes/schedule` | admins | `{ "hours": [168 mode ids] }`, or `null` for no schedule. An unknown mode is refused (422). |

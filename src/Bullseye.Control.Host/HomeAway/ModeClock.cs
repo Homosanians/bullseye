@@ -19,8 +19,10 @@ namespace Bullseye.Control.Host.HomeAway;
 /// </list>
 /// <see cref="Changed"/> is raised whenever the mode, the reason or the hold's end differs. A <c>mode_changed</c> event is written only when the
 /// mode or the reason differs: a new time zone or a saved schedule can move the hold's end with nothing real changing, and that is not logged.
-/// Working it out as the server starts logs nothing; a restart is no change. Each new event is stamped with the mode active as it is written
-/// (<see cref="EventStore.ActiveMode"/>).
+/// The active mode is stored as it changes. As the server starts, a mode that differs from the stored one (a scheduled change, or the end of a
+/// hold, that fell while the server was stopped) is logged once, "while Bullseye was stopped"; a restart with nothing changed logs nothing.
+/// A switch dated after now (the server's clock went back) is taken as made now, so it neither stops nor logs a false change. Each new event
+/// is stamped with the mode active as it is written (<see cref="EventStore.ActiveMode"/>).
 /// </summary>
 public sealed class ModeClock : IHostedService, IDisposable
 {
@@ -31,7 +33,6 @@ public sealed class ModeClock : IHostedService, IDisposable
         public const string Reason = "reason";
         public const string Until = "until";
         public const string ByKind = "by_kind";
-        public const string ById = "by_id";
         public const string ByName = "by_name";
     }
 
@@ -69,7 +70,7 @@ public sealed class ModeClock : IHostedService, IDisposable
         _logger = loggers.CreateLogger(ControlLog.HostCategory);
         _state = store.Read();
         _zoneId = Zone().Id;
-        _current = new Box(Modes.Active(_state.Schedule, _state.Manual, LocalNow()));
+        _current = new Box(Compute());
         eventStore.ActiveMode = () => _current.Mode.Mode;
     }
 
@@ -156,6 +157,13 @@ public sealed class ModeClock : IHostedService, IDisposable
         lock (_gate)
         {
             // Anything that changed between the constructor and now (a switch made before the start) is already in _current.
+            ActiveMode now = _current.Mode;
+            if (_store.LastActive() is { } last && (last.Mode != now.Mode || last.Reason != now.Reason))
+            {
+                Log(last, now, Cause.Start, _state.By);
+            }
+
+            _store.SaveLastActive(now);
             Arm();
         }
 
@@ -188,6 +196,7 @@ public sealed class ModeClock : IHostedService, IDisposable
         Back,
         Schedule,
         Zone,
+        Start,
     }
 
     private void SettingsChanged()
@@ -233,13 +242,14 @@ public sealed class ModeClock : IHostedService, IDisposable
     private ActiveMode Evaluate(Cause cause, ModeActor? by)
     {
         ActiveMode before = _current.Mode;
-        ActiveMode after = Modes.Active(_state.Schedule, _state.Manual, LocalNow());
+        ActiveMode after = Compute();
         if (after == before)
         {
             return after;
         }
 
         _current = new Box(after);
+        _store.SaveLastActive(after);
         if (after.Mode != before.Mode || after.Reason != before.Reason)
         {
             Log(before, after, cause, by ?? _state.By);
@@ -266,10 +276,14 @@ public sealed class ModeClock : IHostedService, IDisposable
             ActiveModeReason.ManualUntil => $"{name}, switched by {who}, until {Clock(after.Until!.Value)}.",
             ActiveModeReason.ManualHeld => $"{name}, switched by {who}, until changed.",
             ActiveModeReason.ManualNoScheduledChange => $"{name}, switched by {who}.",
-            _ when cause == Cause.Tick && before is { Reason: ActiveModeReason.ManualUntil, Until: { } ended } => $"{name}, the hold ended at {Clock(ended)}.",
+            _ when cause is Cause.Tick or Cause.Start && before is { Reason: ActiveModeReason.ManualUntil, Until: { } ended } => $"{name}, the hold ended at {Clock(ended)}.",
             _ when cause == Cause.Back && by is not null => $"{name}, by the schedule, after {who} went back to it.",
             _ => $"{name}, by the schedule.",
         };
+        if (cause == Cause.Start)
+        {
+            message = message[..^1] + ", while Bullseye was stopped.";
+        }
 
         DateTimeOffset now = _time.GetUtcNow();
         var data = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -284,8 +298,8 @@ public sealed class ModeClock : IHostedService, IDisposable
 
         if (by is not null && (after.Reason != ActiveModeReason.Schedule || cause == Cause.Back))
         {
+            // Everyone may read this event: who switched by name, never by id.
             data[Data.ByKind] = by.Kind;
-            data[Data.ById] = by.Id;
             data[Data.ByName] = by.Name;
         }
 
@@ -308,6 +322,23 @@ public sealed class ModeClock : IHostedService, IDisposable
         {
             // Dropped.
         }
+    }
+
+    /// <summary>
+    /// The mode at now. A switch dated after now (the clock went back) is taken as made now and stored so: <see cref="Modes.Active"/> would
+    /// leave it out until the clock caught up, which would end it and log a false change. Called under the lock, or from the constructor.
+    /// </summary>
+    private ActiveMode Compute()
+    {
+        DateTimeOffset now = LocalNow();
+        if (_state.Manual is { } manual && manual.SetAt > now)
+        {
+            ManualModeSelection clamped = manual with { SetAt = now };
+            _store.SaveManual(clamped, _state.By);
+            _state = _state with { Manual = clamped };
+        }
+
+        return Modes.Active(_state.Schedule, _state.Manual, now);
     }
 
     /// <summary>Arms the timer for the next hour boundary on the <c>time.zone</c> clock. Called under the lock.</summary>

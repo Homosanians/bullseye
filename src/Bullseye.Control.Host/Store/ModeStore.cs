@@ -102,6 +102,41 @@ public sealed class ModeStore(ControlDatabase database)
         });
     }
 
+    /// <summary>The active mode as the clock last stored it; null before it ever did.</summary>
+    public ActiveMode? LastActive()
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT last_mode, last_reason, last_until FROM mode_state WHERE id = 1;";
+        using SqliteDataReader reader = command.ExecuteReader();
+        if (!reader.Read() || reader.IsDBNull(0) || reader.IsDBNull(1) || !Enum.TryParse(reader.GetString(1), out ActiveModeReason reason))
+        {
+            return null;
+        }
+
+        DateTimeOffset? until = !reader.IsDBNull(2)
+            && DateTimeOffset.TryParse(reader.GetString(2), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTimeOffset end) ? end : null;
+        return new ActiveMode(reader.GetString(0), reason, until);
+    }
+
+    /// <summary>Stores the active mode as the clock worked it out.</summary>
+    public void SaveLastActive(ActiveMode active)
+    {
+        database.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                INSERT INTO mode_state (id, last_mode, last_reason, last_until) VALUES (1, $mode, $reason, $until)
+                ON CONFLICT (id) DO UPDATE SET last_mode = excluded.last_mode, last_reason = excluded.last_reason, last_until = excluded.last_until;
+                """;
+            command.Parameters.AddWithValue("$mode", active.Mode);
+            command.Parameters.AddWithValue("$reason", active.Reason.ToString());
+            command.Parameters.AddWithValue("$until", (object?)active.Until?.ToString("O", CultureInfo.InvariantCulture) ?? DBNull.Value);
+            return command.ExecuteNonQuery();
+        });
+    }
+
     /// <summary>The box-wide layer of settings of a mode; null when none is stored.</summary>
     public SettingsLayer? Layer(string modeId)
     {

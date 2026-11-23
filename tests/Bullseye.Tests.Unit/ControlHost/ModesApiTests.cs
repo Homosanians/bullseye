@@ -59,6 +59,24 @@ public sealed class ModesApiTests
     }
 
     [Fact]
+    public async Task A_switch_whose_hold_ended_is_no_longer_shown()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await UsersApiTests.SignInAdminAsync(host);
+        string[] hours = [.. Enumerable.Range(0, 168).Select(i => i % 24 is >= 18 and < 22 ? "away" : "home")];
+        await host.Client.PutAsJsonAsync(Schedule, new { hours });
+        (_, JsonElement switched) = await UsersApiTests.ReadAsync(await host.Client.PutAsJsonAsync(Active, new { mode = "away", hold = "schedule" }));
+        Assert.Equal(JsonValueKind.Object, switched.GetProperty("manual").ValueKind);
+
+        DateTimeOffset until = switched.GetProperty("active").GetProperty("until").GetDateTimeOffset();
+        host.Time.Advance(until - host.Time.GetUtcNow());
+        (_, JsonElement after) = await UsersApiTests.ReadAsync(await host.Client.GetAsync(Modes));
+
+        Assert.Equal("schedule", after.GetProperty("active").GetProperty("reason").GetString());
+        Assert.Equal(JsonValueKind.Null, after.GetProperty("manual").ValueKind);
+    }
+
+    [Fact]
     public async Task GetModesShape()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();

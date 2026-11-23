@@ -265,6 +265,64 @@ public sealed class ModeClockTests
     }
 
     [Fact]
+    public void ClockGoingBackKeepsTheSwitchAndLogsNothing()
+    {
+        using var rig = new Rig(MondayTen);
+        rig.SaveSchedule(EveningsAway);
+        rig.Clock.Switch(BuiltInModes.Away, ManualHold.UntilNextScheduledChange, Anna);
+
+        // The server's clock is set two hours back: the switch now lies in its future.
+        rig.Time.StepWallClock(TimeSpan.FromHours(-2));
+        rig.Time.Advance(TimeSpan.FromHours(1));
+
+        Assert.Equal(new ActiveMode(BuiltInModes.Away, ActiveModeReason.ManualUntil, Berlin(12, 18)), rig.Clock.Current);
+        Assert.Single(rig.ModeEvents());
+        Assert.Equal(Berlin(12, 9), rig.Clock.State.Manual!.SetAt);
+    }
+
+    [Fact]
+    public void ScheduledChangeWhileStoppedIsLoggedOnceAtStart()
+    {
+        using var rig = new Rig(MondayTen);
+        rig.SaveSchedule(EveningsAway);
+
+        rig.Restart(downFor: TimeSpan.FromHours(9));
+
+        Assert.Equal(new ActiveMode(BuiltInModes.Away, ActiveModeReason.Schedule), rig.Clock.Current);
+        BoxEvent logged = Assert.Single(rig.ModeEvents());
+        AssertText("Away, by the schedule, while Bullseye was stopped.", logged.Message);
+
+        rig.Restart();
+        Assert.Single(rig.ModeEvents());
+    }
+
+    [Fact]
+    public void HoldEndWhileStoppedIsLoggedOnceAtStart()
+    {
+        using var rig = new Rig(MondayTen);
+        rig.SaveSchedule(DaysAway);
+        rig.Time.Advance(TimeSpan.FromMinutes(1));
+        rig.Clock.Switch(BuiltInModes.Home, ManualHold.UntilNextScheduledChange, Anna);
+
+        rig.Restart(downFor: TimeSpan.FromHours(9));
+
+        Assert.Equal(new ActiveMode(BuiltInModes.Home, ActiveModeReason.Schedule), rig.Clock.Current);
+        AssertText("Home, the hold ended at 18:00, while Bullseye was stopped.", rig.ModeEvents()[^1].Message);
+        Assert.Equal(3, rig.ModeEvents().Count);
+    }
+
+    [Fact]
+    public void TheEventNamesWhoSwitchedButNotTheirId()
+    {
+        using var rig = new Rig(MondayTen);
+        rig.Clock.Switch(BuiltInModes.Away, ManualHold.Indefinite, Anna);
+
+        BoxEvent logged = Assert.Single(rig.ModeEvents());
+        Assert.Equal("Anna", logged.Data[ModeClock.Data.ByName]);
+        Assert.DoesNotContain(logged.Data.Values, value => value == Anna.Id);
+    }
+
+    [Fact]
     public void ModeLayersAreStoredPerMode()
     {
         using var rig = new Rig(MondayTen);
@@ -343,10 +401,15 @@ public sealed class ModeClockTests
         public IReadOnlyList<BoxEvent> ModeEvents() =>
             [.. Logs.Events.List(new EventQuery(null, null, EventSources.System, SystemEventKinds.ModeChanged, null, null, 100)).OrderBy(e => e.StartUtc).ThenBy(e => e.Id, StringComparer.Ordinal)];
 
-        public void Restart()
+        public void Restart(TimeSpan? downFor = null)
         {
             Stop();
             _control.Dispose();
+            if (downFor is { } down)
+            {
+                Time.Advance(down);
+            }
+
             Open();
             Begin();
         }

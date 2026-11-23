@@ -160,7 +160,8 @@ public static class ModesApi
     {
         ActiveMode active = clock.Current;
         ModeState state = clock.State;
-        ManualModeModel? manual = state.Manual is { } m
+        // The switch only while it is what decides: once its hold has ended, the schedule does, and no switch is shown.
+        ManualModeModel? manual = state.Manual is { } m && active.Reason != ActiveModeReason.Schedule
             ? new ManualModeModel(
                 m.Mode,
                 m.SetAt,
