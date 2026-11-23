@@ -127,16 +127,34 @@ public static class DeletedCamerasApi
             request.Keep.Add(new Wire.LockedRange { CameraId = cameraId, StartUnixMs = start.ToUnixTimeMilliseconds(), EndUnixMs = end.ToUnixTimeMilliseconds() });
         }
 
-        Wire.DeleteCameraFootageReply reply;
+        string name = camera.Name ?? camera.Id;
+        if (dryRun)
+        {
+            try
+            {
+                Wire.DeleteCameraFootageReply asked = await media.DeleteCameraFootageAsync(request, cancellation).ConfigureAwait(false);
+                return Results.Ok(Model(camera.Id, name, asked, cases));
+            }
+            catch (MediaUnavailableException error)
+            {
+                return AdoptionApi.MediaDown(context, error);
+            }
+            catch (MediaRefusedException)
+            {
+                return StillExists();
+            }
+        }
+
+        ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
+        string user = context.SignedInUser()?.Name ?? "-";
+        Wire.DeleteCameraFootageReply before;
         try
         {
-            if (!dryRun)
-            {
-                // A camera deleted a moment ago may still run in the media core until the push that leaves it out lands.
-                await link.SyncOnceAsync(cancellation).ConfigureAwait(false);
-            }
+            // A camera deleted a moment ago may still run in the media core until the push that leaves it out lands.
+            await link.SyncOnceAsync(cancellation).ConfigureAwait(false);
 
-            reply = await media.DeleteCameraFootageAsync(request, cancellation).ConfigureAwait(false);
+            // What would go, asked first: should the deletion be stopped midway, what went is what no longer would.
+            before = await media.DeleteCameraFootageAsync(request.Clone().WithDryRun(), cancellation).ConfigureAwait(false);
         }
         catch (MediaUnavailableException error)
         {
@@ -147,24 +165,87 @@ public static class DeletedCamerasApi
             return StillExists();
         }
 
-        string name = camera.Name ?? camera.Id;
-        var model = new DeletedCameraFootageModel(camera.Id, name, reply.DeletedBytes, reply.Segments, reply.KeptBytes, reply.KeptSegments, cases.OpenCasesHolding(camera.Id), reply.LeftBytes);
-        if (dryRun)
+        Wire.DeleteCameraFootageReply reply;
+        try
         {
-            return Results.Ok(model);
+            // Confirmed, it runs to its end: a tab closed meanwhile does not stop it halfway.
+            reply = await media.DeleteCameraFootageAsync(request, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (MediaUnavailableException error)
+        {
+            // Stopped midway (its deadline, the media core gone): files may have gone. Ask what is left, and record what went.
+            Wire.DeleteCameraFootageReply? after = null;
+            try
+            {
+                after = await media.DeleteCameraFootageAsync(request.Clone().WithDryRun(), CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception asked) when (asked is MediaUnavailableException or MediaRefusedException)
+            {
+                // Not known now: said as unknown.
+            }
+
+            RecordStopped(context, logger, user, camera.Id, name, before, after);
+            return AdoptionApi.MediaDown(context, error, "The deletion was stopped midway. Delete footage again to delete the rest.");
+        }
+        catch (MediaRefusedException)
+        {
+            return StillExists();
         }
 
-        string user = context.SignedInUser()?.Name ?? "-";
-        ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
+        if (reply.Stopped)
+        {
+            RecordStopped(context, logger, user, camera.Id, name, before, reply);
+            return Problems.Of(StatusCodes.Status503ServiceUnavailable, Problems.MediaUnavailable, "The deletion was stopped midway", "Delete footage again to delete the rest.");
+        }
+
         ControlLog.DeletedCameraFootageDeleted(logger, reply.Segments, reply.DeletedBytes, reply.KeptSegments, reply.DeleteFailures);
         if (reply.Segments > 0)
         {
             string kept = reply.KeptSegments > 0 ? "; what cases hold stays" : string.Empty;
-            context.Record(AuditActions.FootageDeleted, $"{user} deleted the footage of {name}, a deleted camera{kept}.", camera.Id);
+            context.Record(AuditActions.FootageDeleted, $"{user} deleted {Size(reply.DeletedBytes)} of the footage of {name}, a deleted camera{kept}.", camera.Id);
         }
 
         return reply.DeleteFailures > 0
             ? Problems.Of(StatusCodes.Status503ServiceUnavailable, Problems.MediaUnavailable, "Some of the footage could not be deleted", "Bullseye deleted what it could. Try again to delete the rest.")
-            : Results.Ok(model);
+            : Results.Ok(Model(camera.Id, name, reply, cases));
+    }
+
+    private static DeletedCameraFootageModel Model(string cameraId, string name, Wire.DeleteCameraFootageReply reply, CaseStore cases) =>
+        new(cameraId, name, reply.DeletedBytes, reply.Segments, reply.KeptBytes, reply.KeptSegments, cases.OpenCasesHolding(cameraId), reply.LeftBytes);
+
+    /// <summary>
+    /// A deletion stopped midway, logged and audited with what went so far: what would have gone before less what still would
+    /// (or the media core's own count, when it stopped itself). Unknown when what is left could not be read.
+    /// </summary>
+    private static void RecordStopped(HttpContext context, ILogger logger, string user, string cameraId, string name, Wire.DeleteCameraFootageReply before, Wire.DeleteCameraFootageReply? after)
+    {
+        if (after is null)
+        {
+            ControlLog.DeletedCameraFootageStoppedUnknown(logger);
+            context.Record(AuditActions.FootageDeleted, $"{user} deleted part of the footage of {name}, a deleted camera; the deletion was stopped midway and what went could not be read.", cameraId);
+            return;
+        }
+
+        (int segments, long bytes) = after.Stopped
+            ? (after.Segments, after.DeletedBytes)
+            : (Math.Max(0, before.Segments - after.Segments), Math.Max(0, before.DeletedBytes - after.DeletedBytes));
+        ControlLog.DeletedCameraFootageStopped(logger, segments, bytes);
+        context.Record(AuditActions.FootageDeleted, $"{user} deleted {Size(bytes)} of the footage of {name}, a deleted camera; the deletion was stopped midway.", cameraId);
+    }
+
+    /// <summary>A size in the audit's words: "228 MB", "1.4 GB".</summary>
+    internal static string Size(long bytes) => bytes >= 1_000_000_000
+        ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{bytes / 1e9:0.#} GB")
+        : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{Math.Max(0, bytes) / 1_000_000} MB");
+}
+
+/// <summary>The same request as a dry run.</summary>
+internal static class DeleteCameraFootageRequests
+{
+    public static Wire.DeleteCameraFootageRequest WithDryRun(this Wire.DeleteCameraFootageRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        request.DryRun = true;
+        return request;
     }
 }

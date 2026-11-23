@@ -313,6 +313,7 @@ public sealed class MediaControl
             DeleteFailures = done.Failures,
             LeftSegments = done.LeftSegments,
             LeftBytes = done.LeftBytes,
+            Stopped = done.Stopped,
         };
     }
 

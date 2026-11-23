@@ -460,6 +460,7 @@ public partial class MediaCoreContractShapeTests
           5 delete_failures int32
           6 left_segments int32
           7 left_bytes int64
+          8 stopped bool
         """;
 
     [Fact]
