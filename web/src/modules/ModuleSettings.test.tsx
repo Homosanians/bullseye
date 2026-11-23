@@ -25,6 +25,16 @@ const DEMO_FIELDS: Readonly<Record<string, FieldSpec>> = {
     ],
     empty: () => 'None: nothing is ordered',
   },
+  'demo.mode': {
+    control: 'choice',
+    label: 'Demo mode',
+    keywords: [],
+    options: () => [
+      { value: 'auto', label: 'Automatic' },
+      { value: 'on', label: 'On' },
+      { value: 'off', label: 'Off' },
+    ],
+  },
 };
 
 vi.mock('./fieldSpecs', async (importOriginal) => ({
@@ -41,13 +51,13 @@ const DEMO: ModuleInfo = {
   onCameras: [],
   state: 'on',
   switch: 'analysis.demo',
-  settings: ['analysis.demo', 'demo.order'],
+  settings: ['analysis.demo', 'demo.order', 'demo.mode'],
   screens: [],
   searchFilters: [],
   eventKinds: [],
   apiPrefix: '/api/v1/demo',
   contributes: {
-    settings: [{ target: 'events', title: 'Demo', order: 100, rows: ['demo.order'] }],
+    settings: [{ target: 'events', title: 'Demo', order: 100, rows: ['demo.order', 'demo.mode'] }],
   },
   tables: [],
 };
@@ -66,6 +76,13 @@ const STORED: Settings = {
       unit: 'kinds',
       description: 'The kinds, first preferred.',
     },
+    {
+      path: 'demo.mode',
+      value: 'auto',
+      source: 'global',
+      unit: 'mode',
+      description: 'Automatic, on or off.',
+    },
   ],
   revision: 1,
 };
@@ -78,7 +95,7 @@ function Demo({ onUpdate }: { onUpdate: (request: UpdateSettingsRequest) => void
       onUpdate(request);
       return Promise.resolve(STORED);
     },
-    ownPaths: ['demo.order'],
+    ownPaths: ['demo.order', 'demo.mode'],
     inheritedValue: () => [],
   });
   return (
@@ -116,4 +133,23 @@ test("a module's ranked spec is drawn as the shared ordered list, and a move is 
   expect(update).toHaveBeenCalledWith(
     expect.objectContaining({ values: { 'demo.order': ['aa-two', 'aa-one'] } }),
   );
+});
+
+test("a module's choice spec is drawn as a segmented choice, its options in order, and a pick is saved", async () => {
+  const user = userEvent.setup();
+  const update = vi.fn();
+  render(<Demo onUpdate={update} />);
+
+  const card = await screen.findByRole('region', { name: 'Demo' });
+  const mode = within(card).getByRole('radiogroup', { name: 'Demo mode' });
+  expect(within(mode).getAllByRole('radio')).toEqual(
+    ['Automatic', 'On', 'Off'].map((name) => within(mode).getByRole('radio', { name })),
+  );
+  expect(within(mode).getByRole('radio', { name: 'Automatic' })).toBeChecked();
+
+  await user.click(within(mode).getByRole('radio', { name: 'Off' }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+
+  const [request] = update.mock.lastCall as [UpdateSettingsRequest];
+  expect(request.values?.['demo.mode']).toBe('off');
 });
