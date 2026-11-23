@@ -31,19 +31,20 @@ better.
   run together.
 - **Keyframes 1 to 2 seconds apart.** A read comes about one keyframe gap after the frame it is
   read from. On a camera whose main stream has keyframes further apart, plates are read late, and
-  the module's panel on **Settings › Modules** says so: for plates, set keyframes to 1–2 s and turn
+  the **Licence plates** tab of **Settings › Intelligence** says so: for plates, set keyframes to 1–2 s and turn
   off the smart codec.
 
 ## Setting it up
 
 1. **Switch object detection on for the camera.** Plates are read only from the vehicles that
    detection tracks, so a camera without detection reads none.
-2. **Switch plates on.** On **Settings › Modules**, open **Licence plates**, switch it on and pick
-   the cameras it runs on. A camera's own panel has the same switch in its **Detection** group. See
+2. **Switch plates on.** On **Settings › Intelligence**, open the **Licence plates** tab, switch it
+   on and pick the cameras it runs on. A camera plates run on has the same switch in its own
+   panel, in its **Detection** group. See
    [Modules and analysis](./modules.md#switching-a-module-on).
 3. **Install the models.** Until they are installed the switch says **Needs models**; see below.
-4. **Check its settings** on **Settings › Intelligence**, in the **Licence plates** card. Each can
-   be set for one camera in that camera's **Detection** group.
+4. **Check its settings** on the same tab, in its **Settings** card. Each but **Own plate formats**
+   can be set for one camera in that camera's **Detection** group.
 5. **Make your lists**, if you want to be told when a vehicle comes: see
    [Plate lists](#plate-lists).
 
@@ -154,7 +155,7 @@ of 512 MiB, oldest day first, so a picture can go before its read. Lists and kno
 kept until you delete them.
 
 Switching the module off keeps every read, list and vehicle, and switching it on again brings them
-back. To delete them, use **Data** in the module's panel on **Settings › Modules**.
+back. To delete them, use **Data** on the **Licence plates** tab of **Settings › Intelligence**.
 
 ## Plate formats
 
@@ -164,7 +165,7 @@ The plate reader sees one character per place and is often torn between look-ali
 - **Formats of many countries ship**: Europe, the CIS, North America and others, each with where it is stated (a regulation or a public page), so it can be checked. Only the Russian car format is on by default; add the others to the list.
 - **Alphabets.** Each format names its script (Latin, Cyrillic, Greek, kana). The reader reads Latin letters and digits, so a Cyrillic or Greek letter that looks like a Latin one is read as its twin, and the read is shown back in its script (a Russian plate in Cyrillic). Search takes either script: А123ВЕ00 and A123BE00 find the same reads.
 - **A format whose letters the reader cannot read** (Mongolian Ө, Japanese kana) is listed, but cannot be added: it says it needs a reader of its script. A format that leaves a few of its country's letters out says which (Germany's Ä, Ö, Ü): a plate with one is kept as unknown format. One whose longest forms are longer than the reader reads (10 characters) stops short of them and says so (India, car (longest forms not read)).
-- **Settings › Intelligence › Licence plates › Plate formats** lists the formats tried, first preferred. A camera can have its own list in its panel's Detection group.
+- **Plate formats**, on the **Licence plates** tab of **Settings › Intelligence**, lists the formats tried, first preferred. A camera can have its own list in its panel's Detection group.
 - **The best fit wins, not the first.** Each read is fitted to every listed format, and the format the reader had to be pushed least to fit is kept. The order only settles near-ties, so a foreign car is never forced into the first format.
 - **Not a replacement of characters afterwards.** The read is decoded from the reader's own confidence in every character, place by place: a sure character costs much to change, a doubtful one little.
 - **The frames of one vehicle vote within one format.** The format most of the frames fit, most surely, is the vehicle's; its characters are then voted.
@@ -172,7 +173,7 @@ The plate reader sees one character per place and is often torn between look-ali
 ## Own formats
 
 For plates no listed country has (a site's own passes, a country not listed yet), an administrator
-defines formats of their own under **Settings › Intelligence › Licence plates › Own plate formats**:
+defines formats of their own in **Own plate formats**, on the **Licence plates** tab of **Settings › Intelligence**:
 a name, a country if there is one, the script its letters are in, its sets of letters (typed in that
 script), and a mask:
 

@@ -38,18 +38,18 @@ public sealed record ModuleContributions(IReadOnlyList<ModuleSettingsContributio
 
 /// <summary>
 /// Some of a module's own settings, put at one <see cref="SettingsTarget"/>: <paramref name="Title"/> is the card's heading on a
-/// page, or the subheading over the rows in a card, a camera-panel group or the module's own panel. Moving them is a change of
+/// page, or the subheading over the rows in a card, a camera-panel group or the module's own tab. Moving them is a change of
 /// <paramref name="Target"/> alone.
 /// </summary>
 public sealed record ModuleSettingsContribution(string Target, string Title, int Order, IReadOnlyList<string> Rows);
 
-/// <summary>What a settings target is: a page (the module adds a card), a card or a camera-panel group (it adds rows), or the module's own panel on Settings › Modules.</summary>
+/// <summary>What a settings target is: a page (the module adds a card), a card or a camera-panel group (it adds rows), or the module's own tab on Settings › Intelligence.</summary>
 public enum SettingsTargetKind
 {
     Page,
     Card,
     CameraGroup,
-    ModulePanel,
+    ModuleTab,
 }
 
 /// <summary>One place in the settings UI a module may contribute settings to, from <c>src/Bullseye.Contracts/settings-targets.json</c>.</summary>

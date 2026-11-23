@@ -53,7 +53,12 @@ import {
 } from '../DetectionSettings';
 import { english } from '../../../i18n/generated/english';
 import type { ModuleInfo } from '../../../api/types';
-import { moduleSearch, type ModuleCardId } from '../../../modules/search';
+import {
+  moduleCardId,
+  moduleSearch,
+  parseModuleCardId,
+  type ModuleCardId,
+} from '../../../modules/search';
 import type { SettingsScope } from '../useSettingsScope';
 import { words } from './match';
 import type { IndexedRow } from './rank';
@@ -1685,7 +1690,10 @@ export interface IndexInputs {
 /** A card by its id: the catalogue's, or one a module adds (`moduleSearch`). */
 export function searchCardOf(id: SearchCardId, modules: readonly ModuleInfo[]): SearchCard {
   if (id in SEARCH_CARDS) return SEARCH_CARDS[id as CardId];
-  const added = moduleSearch(modules).cards.find((card) => card.id === id);
+  // A module's tab card is `module:<id>`; the id it had before (`module:<id>:module`) finds it too.
+  const parsed = parseModuleCardId(id);
+  const wanted = parsed ? moduleCardId(parsed.module, parsed.target) : id;
+  const added = moduleSearch(modules).cards.find((card) => card.id === wanted);
   return added
     ? { id: added.id, page: added.page, title: added.title, href: added.href, adminOnly: true }
     : { id, page: [], title: null, href: `${settings}/modules`, adminOnly: true };

@@ -124,12 +124,59 @@ function DetectionGroup({ deviceId, scope }: { deviceId: string; scope: Settings
   return (
     <SettingGroup title="Detection">
       <DetectionRows scope={scope} layer="camera" ptz={ptz} />
-      <ModuleSettings target="camera.detection" scope={scope} />
+      <ModuleSettings target="camera.detection" scope={scope} camera={deviceId} />
       {footage && <HourlyBudgetSetting scope={scope} layer="camera" />}
     </SettingGroup>
   );
 }
 
+/** Whether a module's block holds a row of these: the elements after its subheading, to the next one. */
+function blockHolds(block: Element, isOwn: (path: string) => boolean): boolean {
+  for (let next = block.nextElementSibling; next; next = next.nextElementSibling) {
+    if (next.hasAttribute('data-subheading')) return false;
+    const rows = [next, ...Array.from(next.querySelectorAll('[data-setting-row]'))];
+    if (
+      rows.some((row) => {
+        const path = row.getAttribute('data-setting-row');
+        return path !== null && isOwn(path);
+      })
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Once the Settings tab is drawn with the modules read (`ready`): scrolls to the block of `module`
+ * (`data-module-block`) and focuses its heading. A module with blocks in several groups lands on the
+ * first that holds a value of this camera's own (`isOwn`), else on the first in order. A module not
+ * on for the camera has no block, and the tab stays at its top: Cameras that differ sends such a
+ * camera to its tab's Cameras card instead. Once only: later renders leave the scroll alone.
+ */
+function useLandOnBlock(
+  module: string | undefined,
+  ready: boolean,
+  isOwn: (path: string) => boolean,
+) {
+  const landed = useRef(module === undefined);
+  useEffect(() => {
+    if (landed.current || !ready || module === undefined) return;
+    landed.current = true;
+    const panel = document.querySelector('[data-scope="camera"]');
+    if (!panel) return;
+    const blocks = Array.from(
+      panel.querySelectorAll(`[data-module-block="${CSS.escape(module)}"]`),
+    );
+    const block = blocks.find((candidate) => blockHolds(candidate, isOwn)) ?? blocks[0];
+    const heading = block?.querySelector('h3');
+    if (!heading) return;
+    if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
+    // jsdom has no scrollIntoView.
+    if (typeof heading.scrollIntoView === 'function') heading.scrollIntoView({ block: 'start' });
+    heading.focus({ preventScroll: true });
+  });
+}
 export interface CameraPanelProps {
   device: Device;
   /** Camera names by id, for refusals that name another camera. */
@@ -152,6 +199,11 @@ export interface CameraPanelProps {
   onTabChange?: (tab: CameraPanelTab) => void;
   /** Rising from the bottom edge, the page above it usable (`SidePanel` `sheet`): a phone's camera view. */
   sheet?: boolean;
+  /**
+   * A module whose block a link asked for (a module tab's Cameras that differ): the Settings tab is
+   * scrolled to it once, its heading focused.
+   */
+  module?: string;
 }
 
 /**
@@ -173,6 +225,7 @@ export function CameraPanel({
   tab: heldTab,
   onTabChange,
   sheet = false,
+  module,
 }: CameraPanelProps) {
   const api = useApi();
   const { t } = useTranslation('core');
@@ -271,6 +324,11 @@ export function CameraPanel({
       ? FIXED_DAYS_PATHS
       : ['retention.high_quality_share', 'retention.quality_split', 'retention.max_days'];
   const isOwn = (path: string) => scope.stored(path)?.source === 'camera';
+  useLandOnBlock(
+    module,
+    tab === 'settings' && scope.settings !== null && modules.length > 0,
+    isOwn,
+  );
   const hidden = hiddenPaths.filter(isOwn);
   const overrides =
     panelPaths.filter((path) => isOwn(path) && !hiddenPaths.includes(path)).length +
@@ -381,7 +439,7 @@ export function CameraPanel({
               </SettingGroup>
               <SettingGroup title="Events" info={EVENT_TYPES_TIP}>
                 <EventTypeSettings scope={scope} layer="camera" cameraId={device.id} />
-                <ModuleSettings target="camera.events" scope={scope} />
+                <ModuleSettings target="camera.events" scope={scope} camera={device.id} />
               </SettingGroup>
               <DetectionGroup deviceId={device.id} scope={scope} />
               <SettingGroup title="Live view">

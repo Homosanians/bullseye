@@ -28,6 +28,7 @@ import {
   SignalMedium,
   SignalZero,
   SlidersHorizontal,
+  TriangleAlert,
   Unplug,
   Users,
   Video,
@@ -159,6 +160,13 @@ import { PhoneRowSpecimen } from './PhoneRowSpecimen';
 import { PtzStepsSpecimen } from './PtzStepsSpecimen';
 import { PtzSwitchSpecimen } from './PtzSwitchSpecimen';
 import { SectionTabsSpecimen } from './SectionTabsSpecimen';
+import {
+  CameraBlockSpecimen,
+  CamerasThatDifferSpecimen,
+  ModuleHomeSpecimen,
+  ModuleSharedSpecimen,
+  ModuleSwitchReachSpecimen,
+} from './ModuleTabSpecimen';
 import { FollowPickSpecimen, FollowSpecimen, FollowStuckSpecimen } from './FollowSpecimen';
 
 /** One saved filter of the specimens: mine (private) or an admin's (public, Shared). */
@@ -2828,50 +2836,18 @@ function WakeCellExample({
 }
 
 function ModulesPattern() {
-  const [plates, setPlates] = useState(true);
-  const [confidence, setConfidence] = useState('90');
   const [formats, setFormats] = useState<string[]>(['ru-car']);
-  const rows = (
-    <SettingRow label="Minimum confidence">
-      <NumberField
-        label="Minimum confidence"
-        hideLabel
-        value={confidence}
-        onChange={setConfidence}
-        unit="%"
-      />
-    </SettingRow>
-  );
   return (
     <Block
       id="modules"
       title="Modules"
-      rule="A module's screens, menu entries, search filters and settings exist only while it is on. Its switch is in its panel on the Modules settings page. Its everyday tuning is contributed, through its manifest, to the section where people look for it (a card on Intelligence, a camera panel's Detection group); its machinery and data stay in its panel. The two link to each other, and the slot (ModuleSettings) draws them: off, nothing is drawn, not disabled."
+      rule="A module's screens, menu entries, search filters and settings exist only while it is on. A module's tab on Settings › Intelligence is its one home (module settings tabs, 2026-11-23): its switch, the cameras it runs on, its own settings while it is on, what it shares (a sentence and a link to the core tab, never a copy), what it is and its data. Its switch reads On while it runs on any camera and names them when not all. Settings › Modules lists the modules and links to their tabs; a camera's own values stay in that camera's panel, a block only where the module runs, with an All cameras link to the tab; the tab's Cameras that differ, a Table of links, leads to each block. The slot (ModuleSettings) draws the rows from the manifest: off, nothing is drawn, not disabled."
     >
-      <DoDont
-        good={{
-          example: (
-            <SettingGroup
-              title="Licence plates"
-              action={<Button variant="link">Module settings</Button>}
-            >
-              {rows}
-            </SettingGroup>
-          ),
-          why: "the module's tuning as its own card on Intelligence, drawn by the slot from its manifest, linked to its panel.",
-        }}
-        bad={{
-          example: (
-            <SettingGroup title="Modules">
-              <SettingRow label="Licence plates">
-                <Switch label="Licence plates" hideLabel checked={plates} onChange={setPlates} />
-              </SettingRow>
-              {plates && rows}
-            </SettingGroup>
-          ),
-          why: "a Modules card on Intelligence, the switch and the module's rows hard-wired into a page.",
-        }}
-      />
+      <ModuleHomeSpecimen />
+      <ModuleSwitchReachSpecimen />
+      <CamerasThatDifferSpecimen />
+      <CameraBlockSpecimen />
+      <ModuleSharedSpecimen />
       <DoDont
         good={{
           example: (
@@ -3302,7 +3278,7 @@ function FeedPattern() {
         <Block
           id="connection"
           title="Connection"
-          rule="While Bullseye cannot be reached (a restart, a deploy, the network), the app says it once, calmly, and tries again by itself (1, 2, 5, 10 s, then every 10 s): a muted pill at the top with a spinner (ConnectionBar), the data a screen holds kept on screen, and where a screen has none a centred EmptyState (LoadFailure): Can't reach Bullseye, a muted line, a quiet Try now. When Bullseye answers every screen reads again. Back on another version: Bullseye was updated, with Reload; never a reload by itself. A real error (a 4xx, a refused action) keeps its own message."
+          rule="While Bullseye cannot be reached (a restart, a deploy, the network), the app says it once, calmly, and tries again by itself (1, 2, 5, 10 s, then every 10 s). One place says the connection is lost: from 600 px up the top bar's health (Reconnecting), on a phone a muted pill under the top bar with a spinner (ConnectionBar), never both; one hidden live region says losing it and getting it back. The data a screen holds kept on screen, and where a screen has none a centred EmptyState (LoadFailure): Can't reach Bullseye, a muted line, a quiet Try now. When Bullseye answers every screen reads again. Back on another version: Bullseye was updated, with Reload; never a reload by itself. A real error (a 4xx, a refused action) keeps its own message."
         >
           <DoDont
             good={{
@@ -3331,6 +3307,35 @@ function FeedPattern() {
               why: 'Red "server could not be reached" text on each screen while Bullseye restarts: alarming, said once per screen, and the user must press Try again on each.',
             }}
           />
+          <h3 className={styles.sub}>One place says the connection is lost</h3>
+          <DoDont
+            good={{
+              example: (
+                <div className={styles.connectionDemo}>
+                  <span className={styles.caption}>From 600 px</span>
+                  <DsConnectionTopBar words />
+                  <span className={styles.caption}>On a phone</span>
+                  <DsConnectionTopBar words={false} />
+                  <ConnectionContext value={DS_RECONNECTING}>
+                    <ConnectionBar placement="inline" />
+                  </ConnectionContext>
+                </div>
+              ),
+              why: "From 600 px up the top bar's health says Reconnecting, alone. On a phone its words give way to an icon, so the pill under the top bar says it instead.",
+            }}
+            bad={{
+              example: (
+                <div className={styles.connectionDemo}>
+                  <span className={styles.caption}>From 600 px</span>
+                  <DsConnectionTopBar words />
+                  <ConnectionContext value={DS_RECONNECTING}>
+                    <ConnectionBar placement="inline" />
+                  </ConnectionContext>
+                </div>
+              ),
+              why: 'The pill and the top bar’s Reconnecting shown together: the same thing said twice.',
+            }}
+          />
         </Block>
       </StillLoaderContext>
     </ApiContext>
@@ -3339,6 +3344,20 @@ function FeedPattern() {
 
 /** The Rules tab over an in-memory box: its day-one rules, the built-in one among them. */
 const DS_RULES_API = createApiClient({ fetch: createMockControlPlane().fetch });
+
+/**
+ * The right end of the app's top bar while Bullseye is away, at either width whatever the page's
+ * own (HealthIndicator picks its words by the window): the muted dot, then "Reconnecting" from
+ * 600 px up, the icon on a phone.
+ */
+function DsConnectionTopBar({ words }: { words: boolean }) {
+  return (
+    <div className={styles.connectionTopBar}>
+      <StatusDot tone="neutral" />
+      {words ? <span>Reconnecting</span> : <Icon icon={TriangleAlert} size="sm" />}
+    </div>
+  );
+}
 
 /** The Connection rule's specimens: a box that is away (never answers), and one back updated. */
 const DS_RECONNECTING = createConnection({ probe: () => new Promise<boolean>(() => undefined) });
@@ -3524,7 +3543,7 @@ function AnalysisBudgetPattern() {
     <Block
       id="analysis-budget"
       title="Analysis budget and re-analysis"
-      rule="Settings › Intelligence, while a module of recorded footage is on (1f Task 19): the budget as meters of used and left with its settings, a camera's own hourly budget in its panel, the backlog per camera and module, and re-analysing footage in a card with its runs and a two-step dialog. A module's switch, state and resources are in its panel on Settings › Modules, whose rows are compact (patterns/settings.md, Budget meters; a module's own hint is in its specimens)."
+      rule="Settings › Intelligence, while a module of recorded footage is on (1f Task 19): the budget as meters of used and left with its settings, a camera's own hourly budget in its panel, the backlog per camera and module, and re-analysing footage in a card with its runs and a two-step dialog. A module's switch, state and resources are on its tab of Settings › Intelligence, whose rows are compact (patterns/settings.md, Budget meters; a module's own hint is in its specimens)."
     >
       <Tier2Specimen />
     </Block>

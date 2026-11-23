@@ -87,12 +87,14 @@ A list with nothing in it is an `EmptyState`: a muted icon, one plain line namin
 
 While Bullseye cannot be reached (a restart after a deploy or an update, the network going), the app says so once, calmly, and tries again by itself. One connection state for the whole app (`api/connection.ts`): set when a call gets no answer, or when the events socket drops; a gateway's 502/503/504 with no answer of Bullseye behind it sets it only when the light probe (the health) fails right after, so one slow request a proxy timed out stays that request's own error (an ErrorBlock). Cleared by the first answer. It tries again 1, 2, 5 and 10 s apart, then every 10 s; when Bullseye answers, every screen reads its data again.
 
-- **The bar:** a muted pill at the top of the app (`ConnectionBar`), a spinner and "Reconnecting to Bullseye…"; never a status colour. The top bar's health says "Reconnecting", never "unknown".
+- **One place says the connection is lost** (the pill and the top bar's "Reconnecting" said the same thing twice). From 600 px up the top bar's health says "Reconnecting" with a muted dot, never "unknown", and there is no pill. On a phone (`PHONE_QUERY`, up to 599 px) the health's words give way to its icon, so a muted pill under the top bar says it instead (`ConnectionBar`): a spinner and "Reconnecting to Bullseye…", `--space-3` below the top bar, which sits under the safe-area inset already; never a status colour. Both follow the same query, so at every width exactly one shows.
+- **Said once to a screen reader:** the pill is no live region. One hidden live region in the shell (`ConnectionAnnouncer`) says "Reconnecting to Bullseye…" when Bullseye is lost, "Connected to Bullseye again." when it answers, and the update line; nothing at startup.
+- **Do:** at 1440 px, the top bar's "Reconnecting" alone; at 390 px, the pill under the top bar's icon. **Don't:** the pill and the top bar's "Reconnecting" shown together.
 - **What a screen holds stays** on screen, stale, with no message of its own. A part that sits beside it ("Load more", marks on the scroller, a strip) says nothing while the bar is up (`LoadFailure quiet`).
 - **A screen with nothing yet** shows the centred `EmptyState` in its content area (`LoadFailure`): a cloud icon, "Can't reach Bullseye", the muted line "Bullseye is starting or the network is down. Trying again on its own.", and a quiet "Try now".
-- **Back on another version:** "Bullseye was updated. Reload to get the new version." with Reload in the bar. Never a reload by itself: the user may be typing.
+- **Back on another version:** "Bullseye was updated. Reload to get the new version." with Reload in the pill, at every width (the top bar does not say it). Never a reload by itself: the user may be typing.
 - **A real error** (a 4xx, a refused action, a bad request) keeps its own message ([Error](#error)).
-- **Do:** the bar and the centred "Can't reach Bullseye", which goes away by itself. **Don't:** red "The devices could not be loaded. The server could not be reached." with a Try again button on each screen while Bullseye restarts.
+- **Do:** one connection indicator and the centred "Can't reach Bullseye", which goes away by itself. **Don't:** red "The devices could not be loaded. The server could not be reached." with a Try again button on each screen while Bullseye restarts.
 
 ## Error
 

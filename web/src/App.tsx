@@ -10,7 +10,7 @@ import {
 // Registers the leave guard's address listener before the shell subscribes to the address.
 import { navigate, parseRoute } from './navigation';
 import styles from './App.module.css';
-import { ConnectionBar } from './components/ConnectionBar';
+import { ConnectionAnnouncer, ConnectionBar } from './components/ConnectionBar';
 import { cx } from './components/cx';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { BottomNav } from './components/BottomNav';
@@ -224,8 +224,10 @@ export function App({
             userName={session.userName ?? ''}
             onSignOut={onSignOut}
           />
-          {/* While the box cannot be reached, or came back updated: one calm word for every screen. */}
+          {/* While Bullseye cannot be reached (on a phone; wider, the top bar says it), or came back
+              updated: one calm word for every screen, and one live region that says it once. */}
           <ConnectionBar />
+          <ConnectionAnnouncer />
           {!phone && <IconRail items={mainItems} footerItems={footerItems} activeId={activeId} />}
           <main ref={main} tabIndex={-1} className={styles.main}>
             <h1 className="sr-only">{title}</h1>

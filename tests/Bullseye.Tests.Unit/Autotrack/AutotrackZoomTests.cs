@@ -169,23 +169,28 @@ public class AutotrackZoomTests
     }
 
     [Fact]
-    public void No_zoom_before_a_stop_has_reached_the_camera()
+    public void No_zoom_before_the_move_under_way_is_over()
     {
-        // Continuous mode: the camera was keeping pace, then the target stopped in the middle. The stop takes the command delay to reach the camera; no zoom
-        // goes before that, and none on a sighting taken before it.
+        // Continuous mode: one move toward the target, which then stands in the middle. No zoom goes while the move runs, none on a sighting taken before it
+        // was over, and the first once the still frames show where the target is (2026-11-23: before, a stop and the command delay).
         var tuning = Zooming(AutotrackMoveKind.Continuous);
         var controller = new AutotrackController(tuning);
         controller.ReadZoom(0, settled: false);
         var walking = new TargetSighting(1, DetectorLabels.Person, new PictureBox(0.78, 0.465, 0.04, 0.1), 0.1, 0, T0);
-        Assert.IsType<AutotrackVelocity>(controller.Next(walking, T0));
-        DateTimeOffset stopAt = T0 + TimeSpan.FromMilliseconds(400);
-        var standing = walking with { Box = new PictureBox(0.48, 0.465, 0.04, 0.1), Vx = 0, At = stopAt };
-        Assert.IsType<AutotrackStop>(controller.Next(standing, stopAt));
+        AutotrackVelocity move = Assert.IsType<AutotrackVelocity>(controller.Next(walking, T0));
+        DateTimeOffset end = T0 + tuning.CommandDelay + move.Timeout;
+        var standing = walking with { Box = new PictureBox(0.48, 0.465, 0.04, 0.1), Vx = 0 };
 
-        DateTimeOffset soon = stopAt + TimeSpan.FromMilliseconds(200);
-        Assert.Null(controller.Next(standing with { At = soon }, soon));
-        DateTimeOffset settled = stopAt + tuning.CommandDelay + TimeSpan.FromMilliseconds(200);
-        Assert.IsType<AutotrackZoom>(controller.Next(standing with { At = settled }, settled));
+        Assert.Null(controller.Next(standing with { At = T0 + TimeSpan.FromMilliseconds(400) }, T0 + TimeSpan.FromMilliseconds(400)));
+        Assert.Null(controller.Next(standing with { At = end - TimeSpan.FromMilliseconds(100) }, end + TimeSpan.FromMilliseconds(100)));
+        AutotrackCommand? first = null;
+        for (int i = 1; first is null && i < 20; i++)
+        {
+            DateTimeOffset at = end + TimeSpan.FromMilliseconds(200 * i);
+            first = controller.Next(standing with { At = at }, at);
+        }
+
+        Assert.IsType<AutotrackZoom>(first);
     }
 
     [Fact]

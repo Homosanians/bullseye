@@ -18,6 +18,12 @@ export const useCameraScope = (camera: string) => useContext(CameraScopes).get(c
 /** Every camera's layer on this page, by camera id. */
 export const useCameraScopes = () => useContext(CameraScopes);
 
+/** Whether a camera holds its own value of a setting, with its unsaved edit: a draft, or a stored camera value. */
+export const ownAtCamera = (camera: SettingsScope, path: string) => {
+  const edit = camera.draft[path];
+  return edit ? !edit.inherit : camera.stored(path)?.source === 'camera';
+};
+
 function CameraScope({
   camera,
   global,
@@ -43,6 +49,8 @@ function CameraScope({
       return value === undefined ? settingDefault(path) : value.value;
     },
     inheritedSettled: (path) => global.draft[path] === undefined,
+    // The page's one Save bar saves the global layer with this one.
+    inheritedChanging: (path) => global.changed([path]).length > 0,
     onSaved,
   });
   const value = useMemo(() => new Map(parent).set(camera, scope), [parent, camera, scope]);

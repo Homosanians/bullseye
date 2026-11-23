@@ -50,7 +50,7 @@
   "permissions": [{ "name": "footage.read", "level": "sensitive" }],
   "contributes": {
     "settings": [
-      { "target": "intelligence", "title": "Licence plates", "order": 100, "rows": ["plates.min_confidence", "plates.min_height", "plates.formats", "plates.own_formats"] },
+      { "target": "module", "title": "Licence plates", "order": 100, "rows": ["plates.min_confidence", "plates.min_height", "plates.formats", "plates.own_formats"] },
       { "target": "camera.detection", "title": "Licence plates", "order": 100, "rows": ["analysis.plates", "plates.min_confidence", "plates.min_height", "plates.formats"] }
     ],
     "filterConditions": ["list_match", "text_match"]

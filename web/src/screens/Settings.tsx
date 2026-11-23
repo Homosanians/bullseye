@@ -11,13 +11,13 @@ import { SearchField } from '../components/SearchField';
 import { SettingsLayout, SettingsMenu } from '../components/SettingsLayout';
 import { Tabs } from '../components/Tabs';
 import { Status } from '../components/Status';
+import { describeError } from './errors';
 import { areaHref, type ScreenProps } from './areas';
 import { CamerasSection, cameraHref } from './settings/CamerasSection';
 import { NotificationsSection } from './settings/NotificationsSection';
 import { TimeSection } from './settings/TimeSection';
 import { IntelligenceSection } from './settings/Intelligence';
 import { intelligenceTabHref, intelligenceTabs } from './settings/intelligenceTabs';
-import { detectionShown } from '../modules/detection/detection';
 import { focusRow, SaveBar, ScopeLoading } from './settings/SectionForm';
 import {
   EventsSection,
@@ -111,7 +111,7 @@ const USERS_OWN_SECTIONS = ['general', 'notifications'];
 export function Settings({ path = '' }: Partial<ScreenProps>) {
   const api = useApi();
   const { where, query: addressQuery } = splitPath(path);
-  const [sectionId = '', sub = '', third = ''] = where.split('/');
+  const [sectionId = '', sub = '', third = '', fourth = ''] = where.split('/');
   // The search is typed here and written to the address without a history entry per key; a new
   // address (a link, Back) brings its own.
   const [query, setQuery] = useState(addressQuery);
@@ -133,11 +133,15 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
 
   const [health, setHealth] = useState<Health | null>(null);
   const [devices, setDevices] = useState<Device[] | null>(null);
+  /** Why the cameras could not be read; null while they are read or once they are. */
+  const [devicesFailure, setDevicesFailure] = useState<string | null>(null);
   /** A save that took, only read out: Save's own state shows it (README rule 23). */
   const [said, setSaid] = useState<string | null>(null);
   const [cameraDirty, setCameraDirty] = useState(0);
   const [usersDirty, setUsersDirty] = useState(false);
   const [tableDirty, setTableDirty] = useState(0);
+  /** Intelligence's cameras are all known: its tabs are drawn under a layer per camera. */
+  const [intelligenceCameras, setIntelligenceCameras] = useState(false);
   const [leaving, setLeaving] = useState<Leaving | null>(null);
   const phone = useMediaQuery(PHONE_QUERY);
   const docks = usePanelDocks();
@@ -181,8 +185,10 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
       (answer) => {
         if (current) setDevices(answer);
       },
-      () => {
-        if (current) setDevices([]);
+      (error: unknown) => {
+        if (!current) return;
+        setDevices([]);
+        setDevicesFailure(describeError(error).title);
       },
     );
     return () => {
@@ -248,6 +254,9 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
       return;
     }
     if (global.settings === null || searching) return;
+    // On Intelligence a camera that comes late draws the tab anew (a layer more around it), and a
+    // row focused before that loses the focus: the jump waits for the cameras.
+    if (section?.id === 'intelligence' && !intelligenceCameras) return;
     const found = drawnRow(jumping.keys);
     if (found) {
       pendingJump.current = null;
@@ -334,11 +343,16 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
   // Intelligence's tabs: an address with no tab, or one not listed, opens the first. The address is
   // not rewritten: the modules list comes late, and a module's tab is listed once it has.
   const intelligence = useMemo(
-    () => intelligenceTabs(modules, { detecting: detectionShown(modules), admin: isAdmin }),
+    () => intelligenceTabs(modules, { admin: isAdmin }),
     [modules, isAdmin],
   );
   const intelligenceTab =
     intelligence.find((tab) => tab.value === decodeURIComponent(sub)) ?? intelligence[0];
+  // A module's old address, `#/settings/modules/<id>`, is its tab now: replaced, so Back skips it.
+  const oldModule = sectionId === 'modules' && sub !== '' ? decodeURIComponent(sub) : null;
+  useEffect(() => {
+    if (oldModule !== null) window.location.replace(intelligenceTabHref(oldModule));
+  }, [oldModule]);
   // The server-wide settings are an admin's (403 to others): a user's own pages never wait on them.
   const needsGlobal =
     !['cameras', 'users'].includes(section?.id ?? '') &&
@@ -347,6 +361,8 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
     ? Array.from(pathsOf(search.hits, modules))
     : sectionPaths(section?.id === 'storage' ? storageTab : (section?.id ?? ''), modules);
   const cameraName = names.get(decodeURIComponent(sub)) ?? 'this camera';
+  // Intelligence draws its own Save bar, which saves its camera layers too; a search shows the area's.
+  const ownBar = section?.id === 'intelligence' && !searching;
 
   function content() {
     if ((searching || needsGlobal) && global.settings === null) {
@@ -378,15 +394,14 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
         )}
         {/*
          * While searching the page goes, its rows being in the results, except an open camera's
-         * panel, the Intelligence page and Modules (their camera layers' edits): hidden, not closed, so their
+         * panel and the Intelligence page (its camera layers' edits): hidden, not closed, so their
          * unsaved edits stay. The wrapper keeps them in place.
          */}
         <div hidden={searching} className={styles.page}>
           {(!searching ||
             section?.id === 'cameras' ||
             section?.id === 'users' ||
-            section?.id === 'intelligence' ||
-            section?.id === 'modules') &&
+            section?.id === 'intelligence') &&
             page()}
         </div>
       </>
@@ -419,6 +434,10 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
                 ? third
                 : undefined
             }
+            // A module tab's Cameras that differ: `cameras/gate/settings/plates` lands on its block.
+            openModule={
+              third === 'settings' && fourth !== '' ? decodeURIComponent(fourth) : undefined
+            }
             names={names}
             global={global}
             onSaved={loadHealth}
@@ -434,29 +453,21 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
       case 'network':
         return <NetworkSection scope={global} />;
       case 'modules':
-        return (
-          <ModulesSection
-            scope={global}
-            devices={devices}
-            names={names}
-            openId={sub === '' ? null : decodeURIComponent(sub)}
-            onDirty={setTableDirty}
-            onSaved={onSaved}
-            searching={searching}
-          />
-        );
+        return <ModulesSection devices={devices} />;
       case 'system':
         return <SystemSection scope={global} names={names} health={health} />;
       case 'intelligence':
         return (
           <IntelligenceSection
             tab={intelligenceTab?.value ?? 'models'}
-            first={intelligenceTab === intelligence[0]}
             idBase={tabsId}
             scope={global}
             names={names}
+            devices={devices}
+            devicesFailure={devicesFailure}
             onDirty={setTableDirty}
             onSaved={onSaved}
+            onCamerasKnown={setIntelligenceCameras}
             searching={searching}
           />
         );
@@ -540,17 +551,16 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
           className={openCamera !== null && docks ? styles.dockedRoom : undefined}
         >
           {content()}
-          {/* Intelligence and Modules draw their own bar: it saves their camera layers too. */}
-          {global.settings !== null &&
-            ((section?.id !== 'intelligence' && section?.id !== 'modules') || searching) && (
-              <SaveBar
-                scope={global}
-                names={names}
-                places={settingPlaces(modules)}
-                isHere={(path) => ownsPath(shownPaths, path)}
-                rows={shownPaths.length > 0}
-              />
-            )}
+          {/* Intelligence draws its own bar: it saves its camera layers too. */}
+          {global.settings !== null && !ownBar && (
+            <SaveBar
+              scope={global}
+              names={names}
+              places={settingPlaces(modules)}
+              isHere={(path) => ownsPath(shownPaths, path)}
+              rows={shownPaths.length > 0}
+            />
+          )}
         </div>
       </SettingsLayout>
       {leaving && (

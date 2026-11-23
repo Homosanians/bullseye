@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useTranslation } from 'react-i18next';
 import { Camera, ScanEye } from 'lucide-react';
 import { useApi } from '../../api/context';
-import type { IntelligenceStatus, SettingData } from '../../api/types';
+import type { Device, IntelligenceStatus, SettingData } from '../../api/types';
 import { EmptyState } from '../../components/EmptyState';
 import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
@@ -40,20 +40,25 @@ import {
 } from './fields';
 import styles from './intelligence.module.css';
 import settingStyles from './settings.module.css';
-import { contributionsAt } from '../../modules/contributions';
+import { cameraContributedPaths } from '../../modules/contributions';
 import { DETECTION, useDetectionShown } from '../../modules/detection/detection';
-import { ModuleSettings, moduleHref } from '../../modules/ModuleSettings';
+import { ModuleSettings } from '../../modules/ModuleSettings';
 import { modulesOn, useModules } from '../../modules/useModules';
-import { navigate } from '../../navigation';
 import { CameraScopesProvider, LayersSaveBar, useCameraScope } from './cameraScopes';
+import { ModuleTab } from './ModuleTab';
 import { ModelLibrarySection } from './ModelLibrary';
 import { BacklogCard, BudgetCard, useTier2 } from './ModulesBudget';
 import { ReindexCard } from './Reindex';
 import { usePermissions } from '../../api/permissions';
 import { SectionForm } from './SectionForm';
-import { intelligenceTabPaths, type IntelligenceTabId } from './intelligenceTabs';
+import {
+  intelligenceTabHref,
+  intelligenceTabPaths,
+  type IntelligenceTabId,
+} from './intelligenceTabs';
+import { navigate } from '../../navigation';
 import { TabPanel } from '../../components/Tabs';
-import { settingPlaces } from './sectionPaths';
+import { moduleSwitches, settingPlaces } from './sectionPaths';
 import type { SettingsScope } from './useSettingsScope';
 
 /** How often the page reads the AI host's status while it is shown. */
@@ -837,14 +842,12 @@ function PageSaveBar({
   scope,
   names,
   tab,
-  first,
   onDirty,
   hidden,
 }: {
   scope: SettingsScope;
   /** The tab shown: its rows are here, another tab's refusal links to that tab and row. */
   tab: IntelligenceTabId;
-  first: boolean;
   names: ReadonlyMap<string, string>;
   onDirty?: (count: number) => void;
   /** While a settings search shows: the page stays, its edits kept, and the area's bar shows. */
@@ -856,23 +859,23 @@ function PageSaveBar({
       scope={scope}
       names={names}
       places={settingPlaces(modules)}
-      ownPaths={intelligenceTabPaths(tab, modules, first)}
+      ownPaths={intelligenceTabPaths(tab, modules)}
       onDirty={onDirty}
       hidden={hidden}
     />
   );
 }
 
-/** The page with detection off on every camera and nothing else on it: where to switch it on. */
-function DetectionOff() {
+/** The Models tab with detection off on every camera and no module on: where to switch it on. */
+function NothingRuns() {
   const { t } = useTranslation('core');
   return (
     <EmptyState
       icon={ScanEye}
       action={{
-        label: t('detectionModule.openModules'),
+        label: t('detectionModule.openDetection'),
         onClick: () => {
-          navigate(moduleHref(DETECTION));
+          navigate(intelligenceTabHref('detection'));
         },
       }}
     >
@@ -885,34 +888,40 @@ function DetectionOff() {
  * Settings › Intelligence: what detection runs on and with which model, what it costs per camera,
  * how many cameras the server can analyse, the advice, and the dataset of wrong detections, in
  * section tabs (module settings tabs, Task 1): Detection, Analysis budget, Models, then one tab per
- * module (empty until Task 2 draws them). The status card stays above the panels. The global layer's
- * drafts are the area's and the cameras' are the provider's, drawn around every panel: a draft
- * survives a tab switch, and the one Save bar saves them all. With detection off
- * on every camera its cards are not drawn (1f Task 4, Q8): only what the modules that are on
- * contribute, or where to switch it on.
+ * module, its one home (Task 2). The status card stays above the panels. The global layer's drafts
+ * are the area's and the cameras' are the provider's, drawn around every panel: a draft survives a
+ * tab switch, and the one Save bar saves them all. With detection off on every
+ * camera its cards are not drawn (1f Task 4, Q8): the Detection tab is then detection's home as a
+ * module's tab is, where it is switched back on.
  */
 export function IntelligenceSection({
   tab,
-  first = true,
   idBase,
   scope,
   names,
+  devices = null,
+  devicesFailure = null,
   onDirty,
   onSaved,
+  onCamerasKnown,
   searching = false,
 }: {
   /** The tab shown: `detection`, `budget`, `models`, or a module's id. */
   tab: IntelligenceTabId;
-  /** Whether the tab shown is the first listed: the modules' own cards stay there until Task 2. */
-  first?: boolean;
   /** The tabs' id base: the panel is labelled by its tab. */
   idBase: string;
   scope: SettingsScope;
   names: ReadonlyMap<string, string>;
+  /** The cameras, for a module's Cameras list; null while they are read. */
+  devices?: readonly Device[] | null;
+  /** Why the cameras could not be read: a module's tab says so where its Cameras would be. */
+  devicesFailure?: string | null;
   /** How many changes the camera table holds: the settings area asks before they are lost. */
   onDirty?: (count: number) => void;
   /** After a camera's layer is saved: the area reads "Settings saved" out. */
   onSaved?: () => void;
+  /** Whether every camera the page draws a layer for is known yet; false again as the page goes. */
+  onCamerasKnown?: (known: boolean) => void;
   /** A settings search shows over the page, which stays (hidden) with its edits. */
   searching?: boolean;
 }) {
@@ -926,14 +935,51 @@ export function IntelligenceSection({
       })),
     [status, names],
   );
-  const ids = useMemo(() => rows.map((row) => row.status.camera), [rows]);
+  // Every camera's layer, those of the cameras list first (a module's Cameras list needs each), then
+  // any camera only the AI host reports.
+  const ids = useMemo(() => {
+    const listed = (devices ?? []).map((device) => device.id);
+    return [
+      ...listed,
+      ...rows.map((row) => row.status.camera).filter((id) => !listed.includes(id)),
+    ];
+  }, [devices, rows]);
+  // The cameras are all known once the cameras list and the AI host's status are read (or cannot
+  // be): until then a camera more nests one layer more, and everything under the layers is drawn
+  // anew. A search's jump into a tab waits for it, so the row it focuses stays.
+  const camerasKnown = (devices !== null || devicesFailure !== null) && (status !== null || failed);
+  const reportKnown = useRef(onCamerasKnown);
+  useEffect(() => {
+    reportKnown.current = onCamerasKnown;
+  });
+  useEffect(() => {
+    reportKnown.current?.(camerasKnown);
+  }, [camerasKnown]);
+  useEffect(
+    () => () => {
+      reportKnown.current?.(false);
+    },
+    [],
+  );
   const configured = scope.stored(MODEL_PATH)?.value;
   const advised = rows.filter((row) => hasAdvice(row.status));
-  // Q8 (1f Task 4): with detection off on every camera its cards are not drawn; the page keeps what
-  // the modules that are on contribute, and says so when that is nothing.
+  // Q8 (1f Task 4): with detection off on every camera its cards are not drawn; its tab is then its
+  // home as a module's tab is.
   const detecting = useDetectionShown();
   const modules = useModules();
-  const contributed = contributionsAt(modules, 'intelligence').length > 0;
+  const homeId = tab === 'detection' ? (detecting ? null : DETECTION) : tab;
+  const home = modules.find((module) => module.id === homeId);
+  // Each camera's own layer holds detection's rows and every module's switch and camera rows.
+  const cameraPaths = useMemo(
+    () => [
+      ...new Set([
+        ...DETECTION_PATHS,
+        ...moduleSwitches(modules),
+        ...cameraContributedPaths(modules),
+      ]),
+    ],
+    [modules],
+  );
   // A module on runs on the AI host with detection off: where it runs stays said.
   const tier2 = [...modulesOn(modules)].some((id) => id !== DETECTION);
   // 1f Task 19: the modules, the budget, the backlog and the re-analysis are an administrator's.
@@ -951,15 +997,14 @@ export function IntelligenceSection({
           configured={typeof configured === 'string' ? configured : null}
         />
       )}
-      {!detecting && !contributed && !tier2 && <DetectionOff />}
       <TabPanel idBase={idBase} value={tab} className={styles.page}>
-        {(showDetection || showBudget || showModels || (first && contributed)) && (
+        {/* Nothing runs on the AI host: the Models tab has none to list, and says where to start. */}
+        {tab === 'models' && !showModels && <NothingRuns />}
+        {(showDetection || showBudget || showModels) && (
           <SectionForm scope={scope} name="Intelligence">
             {showModels && <ModelLibrarySection scope={scope} detector={detecting} />}
             {showDetection && <DetectionCard scope={scope} />}
             {showDetection && admin && <ReplaySettingsCard scope={scope} />}
-            {/* The modules' own cards stay on the first tab until their tabs draw them (Task 2). */}
-            {first && <ModuleSettings target="intelligence" scope={scope} />}
             {showBudget && <BudgetCard scope={scope} backlog={backlog} readAt={readAt} />}
           </SectionForm>
         )}
@@ -993,12 +1038,16 @@ export function IntelligenceSection({
          * they nest a layer per camera, and the cards above stay drawn when the cameras come. The
          * provider is drawn on every tab, so the cameras' drafts survive a tab switch.
          */}
-        <CameraScopesProvider
-          cameras={ids}
-          global={scope}
-          ownPaths={DETECTION_PATHS}
-          onSaved={onSaved}
-        >
+        <CameraScopesProvider cameras={ids} global={scope} ownPaths={cameraPaths} onSaved={onSaved}>
+          {home && (
+            <ModuleTab
+              module={home}
+              global={scope}
+              // Not read yet, or not readable: the tab reads the saved reach, never an empty list.
+              devices={devices === null || devicesFailure !== null ? undefined : devices}
+              devicesFailure={devicesFailure}
+            />
+          )}
           {showDetection && rows.length > 0 && (
             // On a phone each camera is a card of its own under the heading, not a card in a card.
             <SettingGroup title="Cameras" variant={phone ? 'plain' : 'card'}>
@@ -1028,14 +1077,7 @@ export function IntelligenceSection({
             </SettingGroup>
           )}
           {showDetection && <DatasetCard status={status} onCleared={refresh} />}
-          <PageSaveBar
-            scope={scope}
-            names={names}
-            tab={tab}
-            first={first}
-            onDirty={onDirty}
-            hidden={searching || (!detecting && !contributed && !tier2)}
-          />
+          <PageSaveBar scope={scope} names={names} tab={tab} onDirty={onDirty} hidden={searching} />
         </CameraScopesProvider>
       </TabPanel>
     </div>

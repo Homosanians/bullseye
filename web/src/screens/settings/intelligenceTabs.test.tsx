@@ -39,7 +39,7 @@ const MODULES: readonly ModuleInfo[] = [
 const values = (tabs: { value: string }[]) => tabs.map((tab) => tab.value);
 
 test('lists core tabs then modules', () => {
-  const tabs = intelligenceTabs(MODULES, { detecting: true, admin: true });
+  const tabs = intelligenceTabs(MODULES, { admin: true });
   expect(tabs.map((tab) => tab.label)).toEqual([
     'Detection',
     'Analysis budget',
@@ -62,20 +62,21 @@ test('lists core tabs then modules', () => {
   expect(intelligenceTabHref('plates')).toBe('#/settings/intelligence/plates');
 });
 
-test('hides Detection when detection is reported off', () => {
-  const tabs = intelligenceTabs(MODULES, { detecting: false, admin: true });
-  expect(values(tabs)).not.toContain('detection');
-  expect(values(tabs)[0]).toBe('budget');
+test('keeps Detection when detection is reported off: it is where detection is switched back on', () => {
+  const off = MODULES.map((module) =>
+    module.id === 'detection' ? { ...module, on: false, state: 'off' as const } : module,
+  );
+  const tabs = intelligenceTabs(off, { admin: true });
+  expect(values(tabs)[0]).toBe('detection');
+  expect(values(tabs).filter((value) => value === 'detection')).toHaveLength(1);
 });
 
 test('hides Analysis budget for a non-admin or with no tier2 module on', () => {
-  expect(values(intelligenceTabs(MODULES, { detecting: true, admin: false }))).not.toContain(
-    'budget',
-  );
+  expect(values(intelligenceTabs(MODULES, { admin: false }))).not.toContain('budget');
   const allOff = MODULES.map((module) =>
     module.id === 'detection' ? module : { ...module, on: false, state: 'off' as const },
   );
-  expect(values(intelligenceTabs(allOff, { detecting: true, admin: true }))).toEqual([
+  expect(values(intelligenceTabs(allOff, { admin: true }))).toEqual([
     'detection',
     'models',
     'plates',
@@ -85,7 +86,7 @@ test('hides Analysis budget for a non-admin or with no tier2 module on', () => {
 });
 
 test('the chosen tab is scrolled into view in its own track', () => {
-  const tabs = intelligenceTabs(MODULES, { detecting: true, admin: true });
+  const tabs = intelligenceTabs(MODULES, { admin: true });
   // A 320 px track of 120 px tabs: Smart search, the sixth, ends at 720 px.
   const rect = (left: number, width: number) =>
     ({ left, right: left + width, top: 0, bottom: 40, width, height: 40 }) as DOMRect;

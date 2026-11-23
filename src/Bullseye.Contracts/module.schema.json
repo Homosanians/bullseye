@@ -256,7 +256,7 @@
       "required": ["settings"],
       "properties": {
         "settings": {
-          "description": "Settings contributions: each puts some of the module's own settings at one target of settings-targets.json (a page, a card, a camera-panel group, or the module's panel on Settings › Modules), drawn while the module is on, after the target's own rows and ordered by order, then module id.",
+          "description": "Settings contributions: each puts some of the module's own settings at one target of settings-targets.json (a page, a card, a camera-panel group, or the module's own tab on Settings › Intelligence), drawn while the module is on, after the target's own rows and ordered by order, then module id.",
           "type": "array",
           "items": {
             "type": "object",

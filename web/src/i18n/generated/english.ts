@@ -67,7 +67,7 @@ export const english = {
     },
     detectionModule: {
       offEverywhere: 'Object detection is off on every camera',
-      openModules: 'Open Modules',
+      openDetection: 'Open Detection',
       sourceOff: 'Object detection is off on every camera, so this source finds nothing new.',
     },
     detectionFeed: {
@@ -893,6 +893,25 @@ export const english = {
         perHour: '{span} an hour',
         notDeclared: 'Not declared yet',
         notReported: 'Not reported by this system',
+        onFor: 'On for {cameras}',
+        chooseCameras: 'Choose its cameras on its tab',
+        camerasUnread: 'The cameras cannot be read: {reason}',
+        settings: 'Settings',
+        shared: 'Shared',
+        budgetShared: 'Uses the analysis budget, shared with {modules}.',
+        budgetAlone: 'Uses the analysis budget.',
+        budgetLink: 'Analysis budget',
+        budgetLinks: 'Analysis budget of {module}',
+        modelsOn: 'Its models are on the Models tab.',
+        modelsLink: 'Models',
+        modelsLinks: 'Models of {module}',
+        differ: 'Cameras that differ',
+        differInfo:
+          "The cameras with a value of their own for this module, in their panel's settings. The values on this tab are what every other camera uses.",
+        differCamera: 'Camera',
+        differIn: 'Differs in',
+        allCameras: 'All cameras',
+        allCamerasLinks: '{module} for all cameras',
       },
       budget: {
         title: 'Analysis budget',
@@ -1366,6 +1385,7 @@ export const english = {
     },
     connection: {
       reconnecting: 'Reconnecting to Bullseye…',
+      reconnected: 'Connected to Bullseye again.',
       unreachable: "Can't reach Bullseye",
       unreachableDetail: 'Bullseye is starting or the network is down. Trying again on its own.',
       tryNow: 'Try now',

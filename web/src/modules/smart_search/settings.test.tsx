@@ -55,8 +55,10 @@ test('smart search rows appear only while the module is on', async () => {
   expect(screen.queryByRole('spinbutton', { name: 'Minimum confidence' })).toBeNull();
 
   document.body.innerHTML = '';
+  window.location.hash = '#/settings/intelligence/smart_search';
   await renderPage({ on: true });
-  const card = await screen.findByRole('region', { name: 'Smart search' });
+  const panel = await screen.findByRole('tabpanel', { name: 'Smart search' });
+  const card = await within(panel).findByRole('region', { name: 'Settings' });
   expect(within(card).getByRole('spinbutton', { name: 'Minimum confidence' })).toHaveValue(50);
   expect(within(card).getByRole('spinbutton', { name: 'Keep descriptions for' })).toHaveValue(0);
 });

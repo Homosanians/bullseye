@@ -72,7 +72,7 @@
   "contributes": {
     "settings": [
       {
-        "target": "intelligence",
+        "target": "module",
         "title": "Smart search",
         "order": 120,
         "rows": ["smart_search.min_confidence", "smart_search.scene_interval", "smart_search.vector_days"]
