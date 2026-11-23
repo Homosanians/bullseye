@@ -26,7 +26,11 @@ public sealed record CameraFootagePlan(IReadOnlyList<IndexedSegment> Delete, IRe
 /// <param name="Failures">The segments that were to go and did not; a repeat tries them again.</param>
 /// <param name="LeftSegments">The camera's closed segments still in the index afterwards.</param>
 /// <param name="LeftBytes">Their bytes.</param>
-public sealed record CameraFootageDeletion(int Segments, long DeletedBytes, int KeptSegments, long KeptBytes, int Failures, int LeftSegments, long LeftBytes);
+public sealed record CameraFootageDeletion(int Segments, long DeletedBytes, int KeptSegments, long KeptBytes, int Failures, int LeftSegments, long LeftBytes)
+{
+    /// <summary>True when the caller stopped it midway (it went away, or its deadline passed): what went is counted, the rest is left for a repeat.</summary>
+    public bool Stopped { get; init; }
+}
 
 public sealed partial class RetentionExecutor
 {
@@ -119,7 +123,7 @@ public sealed partial class RetentionExecutor
                 return new CameraFootageDeletion(plan.Delete.Count, plan.DeleteBytes, plan.Kept.Count, plan.KeptBytes, 0, rows.Count, rows.Sum(row => row.SizeBytes));
             }
 
-            (int gone, long goneBytes, int failures) = await DeleteSetAsync(plan.Delete, cancellation).ConfigureAwait(false);
+            (int gone, long goneBytes, int failures, bool stopped) = await DeleteSetAsync(plan.Delete, cancellation).ConfigureAwait(false);
             int leftSegments;
             long leftBytes;
             try
@@ -133,13 +137,22 @@ public sealed partial class RetentionExecutor
                 (leftSegments, leftBytes) = (rows.Count - gone, rows.Sum(row => row.SizeBytes) - goneBytes);
             }
 
-            HostLog.CameraFootageDeleted(_logger, gone, goneBytes, plan.Kept.Count, failures);
+            if (stopped)
+            {
+                // Stopped midway: what went is said all the same, so a partial deletion never goes unrecorded.
+                HostLog.CameraFootageDeletionStopped(_logger, gone, goneBytes, leftSegments);
+            }
+            else
+            {
+                HostLog.CameraFootageDeleted(_logger, gone, goneBytes, plan.Kept.Count, failures);
+            }
+
             if (leftSegments == 0)
             {
                 Forget(cameraId);
             }
 
-            return new CameraFootageDeletion(gone, goneBytes, plan.Kept.Count, plan.KeptBytes, failures, leftSegments, leftBytes);
+            return new CameraFootageDeletion(gone, goneBytes, plan.Kept.Count, plan.KeptBytes, failures, leftSegments, leftBytes) { Stopped = stopped };
         }
         finally
         {
@@ -154,15 +167,21 @@ public sealed partial class RetentionExecutor
     /// <summary>
     /// Deletes the set, a batch at a time on the writing thread: a file, then, off that thread, the rows of the files that
     /// went. A file the store refuses, or one being written, stays with its row. Rows the index does not take stop it.
+    /// A cancellation stops it between batches: the batch on the writing thread is waited for and its rows removed, so
+    /// what went is counted and every file left keeps its row; Stopped says so.
     /// </summary>
-    private async Task<(int Gone, long GoneBytes, int Failures)> DeleteSetAsync(IReadOnlyList<IndexedSegment> set, CancellationToken cancellation)
+    private async Task<(int Gone, long GoneBytes, int Failures, bool Stopped)> DeleteSetAsync(IReadOnlyList<IndexedSegment> set, CancellationToken cancellation)
     {
         int gone = 0;
         long goneBytes = 0;
         int failures = 0;
         foreach (IndexedSegment[] batch in set.Chunk(_options.DeleteBatch))
         {
-            cancellation.ThrowIfCancellationRequested();
+            if (cancellation.IsCancellationRequested)
+            {
+                return (gone, goneBytes, failures, true);
+            }
+
             var went = new List<IndexedSegment>(batch.Length);
             int refused = 0;
             var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -204,10 +223,11 @@ public sealed partial class RetentionExecutor
             if (!queued)
             {
                 // The writing thread takes no more: the process is ending. What is left stays, file and row.
-                return (gone, goneBytes, set.Count - gone);
+                return (gone, goneBytes, set.Count - gone, false);
             }
 
-            await done.Task.WaitAsync(cancellation).ConfigureAwait(false);
+            // Never cut short: the batch's files may be going, and their rows must follow them.
+            await done.Task.ConfigureAwait(false);
             failures += refused;
             if (went.Count == 0)
             {
@@ -222,14 +242,14 @@ public sealed partial class RetentionExecutor
             {
                 // The files are gone and their rows stay: the next call finds no file and removes the rows. Nothing more goes now.
                 HostLog.RetentionRowsNotRemoved(_logger, error, went.Count);
-                return (gone, goneBytes, set.Count - gone);
+                return (gone, goneBytes, set.Count - gone, false);
             }
 
             gone += went.Count;
             goneBytes += went.Sum(segment => segment.SizeBytes);
         }
 
-        return (gone, goneBytes, failures);
+        return (gone, goneBytes, failures, cancellation.IsCancellationRequested && gone + failures < set.Count);
     }
 
     /// <summary>Takes a camera that has no footage left out of the last report, so the storage figures stop naming it before the next pass.</summary>

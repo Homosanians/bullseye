@@ -1348,4 +1348,7 @@ message DeleteCameraFootageReply {
   int32 left_segments = 6;
   // Their bytes.
   int64 left_bytes = 7;
+  // True when the call was cancelled midway: segments and deleted_bytes are what went so far, the rest is left for a
+  // repeat. Absent: it ran to its end.
+  bool stopped = 8;
 }

@@ -319,6 +319,64 @@ public sealed class CameraFootageDeletionTests : IDisposable
     }
 
     [Fact]
+    public async Task A_deletion_stopped_midway_says_what_it_deleted_so_far_and_leaves_each_file_with_its_row()
+    {
+        SegmentId[] target = [Recorded(10), Recorded(9), Recorded(8), Recorded(7), Recorded(6), Recorded(5)];
+        using var stop = new CancellationTokenSource();
+        int deletes = 0;
+
+        // Stopped (the caller went away, or its deadline passed) while the second batch of two is on the writing thread.
+        _store.FailWhen = operation =>
+        {
+            if (operation == "delete" && ++deletes == 3)
+            {
+                stop.Cancel();
+            }
+
+            return false;
+        };
+
+        CameraFootageDeletion done = await Executor().DeleteCameraFootageAsync(Deleted, [], dryRun: false, stop.Token);
+
+        Assert.True(done.Stopped);
+        Assert.Equal((4, 40 * U, 2, 20 * U), (done.Segments, done.DeletedBytes, done.LeftSegments, done.LeftBytes));
+        Assert.Equal(OnDisk, Rows);
+        Assert.Equal(2, OnDisk.Count);
+        LoggedLine line = Assert.Single(_log.Lines);
+        Assert.Contains("stopped", line.Message, StringComparison.Ordinal);
+        Assert.Contains("4 segment(s)", line.Message, StringComparison.Ordinal);
+        Assert.Contains((40 * U).ToString(System.Globalization.CultureInfo.InvariantCulture), line.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(Deleted, line.Message, StringComparison.Ordinal);
+        Assert.All(target.Take(4), id => Assert.Null(_index.Find(id)));
+    }
+
+    [Fact]
+    public void A_case_clip_that_crosses_a_segment_boundary_keeps_both_segments_and_one_that_ends_before_a_segment_keeps_none_of_it()
+    {
+        SegmentId first = Recorded(5);
+        SegmentId second = Id(5 - (1.0 / 60));
+        using (ISegmentWriter writer = _store.Inner.Begin(second, new byte[10 * U]))
+        {
+            writer.Complete();
+        }
+
+        _index.Opened(second, 10 * U);
+        _index.Grown(second, 10 * U, (long)(60 * MediaTime.ClockRate), new KeyframeEntry(0, 1));
+        _index.Closed(second);
+        SegmentId later = Recorded(4);
+
+        // From 10 s before the first segment ends to 10 s after the second begins; and one whose last kept millisecond
+        // is the one before the later segment starts (the wire's exclusive end, as MediaControl maps it).
+        var crossing = new LockedRange(Deleted, second.StartUtc.AddSeconds(-10), second.StartUtc.AddSeconds(10));
+        var endsBefore = new LockedRange(Deleted, later.StartUtc.AddMinutes(-5), later.StartUtc.AddMilliseconds(-1));
+
+        CameraFootagePlan plan = RetentionExecutor.PlanCameraFootage(Deleted, _index.AllClosed(), [crossing, endsBefore]);
+
+        Assert.Equal(new HashSet<SegmentId> { first, second }, [.. plan.Kept.Select(row => row.Id)]);
+        Assert.Equal([later], plan.Delete.Select(row => row.Id));
+    }
+
+    [Fact]
     public async Task One_line_says_the_count_and_the_size_and_no_path_and_no_camera()
     {
         Recorded(10);

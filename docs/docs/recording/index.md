@@ -126,7 +126,7 @@ An administrator can delete that footage at once with **Delete footage** on the 
 - **What goes:** every recording of both qualities, the event footage among it, and the index entries of those files. The pictures made from that footage (event thumbnails) are cleared by their own sweep within ten minutes.
 - **What stays:** the footage that clips of open cases hold. It stays for now, and ages out later like the rest of a removed camera's footage (see [Cases](../cases.md)). The events, the audit log and the cases themselves are not touched.
 - **Only that camera:** Bullseye deletes by the id it keeps for the deleted camera, never by a name or a path. A camera that still exists is refused (409), even one whose id or name looks alike, and so is an id that belongs to no deleted camera (404).
-- **It cannot be undone.** The button stays busy while Bullseye works and the dialog closes when it is done. When nothing is left, the row goes. If some files could not be deleted, the button says so; pressing again deletes the rest and nothing more.
+- **It cannot be undone.** The button stays busy while Bullseye works and the dialog closes when it is done. When nothing is left, the row goes. If some files could not be deleted, the button says so; pressing again deletes the rest and nothing more. Closing the tab does not stop a confirmed deletion. If it is stopped midway all the same (the recorder stops answering), what went so far is in the audit log and the log, and pressing again deletes the rest.
 
 Only administrators see the action, and Bullseye refuses it to anyone else. Each deletion is written to the audit log ("footage deleted") and logged with the number of files and bytes.
 
