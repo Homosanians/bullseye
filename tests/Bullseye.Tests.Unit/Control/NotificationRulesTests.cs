@@ -224,7 +224,7 @@ public sealed class NotificationRulesTests
                 "camera_offline", "camera_online", "recorder_unreachable", "bullseye_offline", "storage_problem",
                 "camera_stream_down", "camera_stream_down_ended", "camera_stream_flapping", "camera_stream_flapping_ended",
                 "recording_degraded", "recording_degraded_ended", "recording_gaps", "recording_gaps_ended",
-                "cameras_down_together", "cameras_down_together_ended",
+                "cameras_down_together", "cameras_down_together_ended", "mode_changed",
                 "onvif_profile_t.motion", "onvif_profile_t.tamper", "onvif_profile_t.audio_alarm", "onvif_profile_t.io_input",
                 "onvif_profile_m.person", "onvif_profile_m.vehicle", "onvif_profile_m.face", "onvif_profile_m.plate", "onvif_profile_m.line_cross", "onvif_profile_m.intrusion",
                 "server_analytics.person", "server_analytics.vehicle", "server_analytics.animal",
@@ -235,6 +235,20 @@ public sealed class NotificationRulesTests
         Assert.Equal("onvif_profile_m", NotificationTriggers.GroupOf("onvif_profile_m.person"));
         Assert.Equal("cameras", NotificationTriggers.GroupOf("camera_offline"));
         Assert.Equal("system", NotificationTriggers.GroupOf("storage_problem"));
+    }
+
+    [Fact]
+    public void Mode_changed_is_a_row_for_everyone_off_by_default_told_at_its_start()
+    {
+        foreach (bool isAdmin in new[] { true, false })
+        {
+            Assert.Equal(new RuleSetting("mode_changed", false, false), NotificationRules.Defaults(isAdmin).Single(rule => rule.Trigger == "mode_changed"));
+            Assert.True(NotificationRules.IsListedFor(isAdmin, "mode_changed"));
+        }
+
+        var change = new BoxEvent("e1", EventSources.System, SystemEventKinds.ModeChanged, null, EventSeverity.Info, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, "Away, by the schedule.", new Dictionary<string, string>());
+        Assert.Equal("mode_changed", NotificationRules.TriggerOf(new EventChange(change, EventPhase.Started)));
+        Assert.Equal("system", NotificationTriggers.GroupOf("mode_changed"));
     }
 
     [Fact]

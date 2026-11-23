@@ -78,6 +78,8 @@ public class AccessControlTests
             // Every shape here leaves the view scope holding at least one camera, so cases are open.
             (Role.Viewer or Role.Editor, AccessAction.UseApp or AccessAction.ManageCases) => Allow(AccessReason.RoleAllows),
             (Role.Editor, AccessAction.DeleteCamera or AccessAction.DeleteFootage) => Deny(AccessReason.PermissionMissing),
+            // Switching the mode is the SwitchMode permission's, which neither role holds by default (spec 2026-11-23, O4).
+            (Role.Viewer or Role.Editor, AccessAction.SwitchMode) => Deny(AccessReason.PermissionMissing),
 
             (Role.Editor, AccessAction.ViewLive or AccessAction.ViewRecordings or AccessAction.Export or AccessAction.ViewEvents or AccessAction.Talk or AccessAction.MovePtz) =>
                 inView ? Allow(AccessReason.InViewScope)
@@ -158,7 +160,7 @@ public class AccessControlTests
 
     [Theory]
     [InlineData(-1)]
-    [InlineData(18)]
+    [InlineData(19)]
     [InlineData(99)]
     public void An_action_value_outside_the_enum_is_denied_for_every_role_with_or_without_a_camera(int value)
     {

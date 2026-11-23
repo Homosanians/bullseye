@@ -25,7 +25,7 @@ public sealed class NotificationsApiTests
         "recording_degraded", "recording_degraded_ended", "recording_gaps", "recording_gaps_ended",
     ];
     private static readonly string[] HealthGroups = [.. HealthRows.Select(_ => "cameras")];
-    private static readonly string[] AllRows = ["camera_offline", "camera_online", "recorder_unreachable", "bullseye_offline", "storage_problem", .. HealthRows, "cameras_down_together", "cameras_down_together_ended", .. EventRows];
+    private static readonly string[] AllRows = ["camera_offline", "camera_online", "recorder_unreachable", "bullseye_offline", "storage_problem", .. HealthRows, "cameras_down_together", "cameras_down_together_ended", "mode_changed", .. EventRows];
     private static readonly string[] Gate = ["gate"];
     private static readonly string[] Nowhere = ["nowhere"];
     private static readonly string[] Yard = ["yard"];
@@ -98,7 +98,7 @@ public sealed class NotificationsApiTests
     }
 
     [Fact]
-    public async Task A_non_admin_gets_only_the_camera_rows_the_recorder_row_and_the_outage_row()
+    public async Task A_non_admin_gets_only_the_camera_rows_the_recorder_row_the_outage_row_and_the_mode_row()
     {
         await using ControlHostFixture host = await HostAsync();
         HttpClient vera = await VeraAsync(host);
@@ -107,8 +107,8 @@ public sealed class NotificationsApiTests
         (_, JsonElement admins) = await UsersApiTests.ReadAsync(await host.Client.GetAsync("api/v1/notifications/rules"));
 
         // The ruling on Q3 and Q20: the recorder not answering and an outage are listed for everyone, off by default; storage is for admins.
-        Assert.Equal([.. CameraRows, "recorder_unreachable", "bullseye_offline", .. HealthRows, .. EventRows], Triggers(hers));
-        Assert.Equal(["cameras", "cameras", "system", "system", .. HealthGroups, .. EventGroups], hers.GetProperty("rules").EnumerateArray().Select(row => row.GetProperty("group").GetString()));
+        Assert.Equal([.. CameraRows, "recorder_unreachable", "bullseye_offline", .. HealthRows, "mode_changed", .. EventRows], Triggers(hers));
+        Assert.Equal(["cameras", "cameras", "system", "system", .. HealthGroups, "system", .. EventGroups], hers.GetProperty("rules").EnumerateArray().Select(row => row.GetProperty("group").GetString()));
         Assert.False(Row(hers, "recorder_unreachable").GetProperty("push").GetBoolean());
         Assert.False(Row(hers, "recorder_unreachable").GetProperty("email").GetBoolean());
         Assert.False(Row(hers, "bullseye_offline").GetProperty("push").GetBoolean());
@@ -116,7 +116,7 @@ public sealed class NotificationsApiTests
         Assert.True(Row(admins, "bullseye_offline").GetProperty("push").GetBoolean());
         Assert.True(Row(admins, "bullseye_offline").GetProperty("email").GetBoolean());
         Assert.Equal(AllRows, Triggers(admins));
-        Assert.Equal(["cameras", "cameras", "system", "system", "system", .. HealthGroups, "system", "system", .. EventGroups], admins.GetProperty("rules").EnumerateArray().Select(row => row.GetProperty("group").GetString()));
+        Assert.Equal(["cameras", "cameras", "system", "system", "system", .. HealthGroups, "system", "system", "system", .. EventGroups], admins.GetProperty("rules").EnumerateArray().Select(row => row.GetProperty("group").GetString()));
 
         // Her matrix is the default one: push for a camera offline, the camera-event defaults of D26, nothing by e-mail.
         Assert.True(Row(hers, "camera_offline").GetProperty("push").GetBoolean());
