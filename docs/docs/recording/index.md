@@ -110,6 +110,19 @@ Once a minute, and once at start, retention removes footage that has aged out an
 - **A file you deleted yourself** stays listed in the index until retention comes to it; then its entry is dropped. The player answers "not found" for it meanwhile.
 - **When the volume's size cannot be read** (some network shares), retention says so in the log and uses the configured byte limit alone, or the percent of the size the volume last had. With only a percent and a size never read, footage is removed by age only.
 
+### A deleted camera's footage
+
+Removing a camera stops its recording and keeps its footage. Until that footage ages out, Settings › Storage › Retention lists the camera in "Storage per camera", tagged "deleted", after the cameras that still exist. Its footage has no space of its own: under the automatic retention it goes first when space is needed.
+
+An administrator can delete that footage at once with **Delete footage** on the camera's row. The confirmation names the camera and how much goes, which Bullseye works out when the dialog opens, and says what stays:
+
+- **What goes:** every recording of both qualities, the event footage among it, and the index entries of those files. The pictures made from that footage (event thumbnails) are cleared by their own sweep within ten minutes.
+- **What stays:** the footage that clips of open cases hold. It stays for now, and ages out later like the rest of a removed camera's footage (see [Cases](../cases.md)). The events, the audit log and the cases themselves are not touched.
+- **Only that camera:** Bullseye deletes by the id it keeps for the deleted camera, never by a name or a path. A camera that still exists is refused (409), even one whose id or name looks alike, and so is an id that belongs to no deleted camera (404).
+- **It cannot be undone.** The button stays busy while Bullseye works and the dialog closes when it is done. When nothing is left, the row goes. If some files could not be deleted, the button says so; pressing again deletes the rest and nothing more.
+
+Only administrators see the action, and Bullseye refuses it to anyone else. Each deletion is written to the audit log ("footage deleted") and logged with the number of files and bytes.
+
 If something other than Bullseye fills the volume completely, the index may not open: the recorder then exits with code 3 and the message names the full disk, and retention cannot run without the index. Free some space on the volume (for example by moving the oldest day directories of a camera elsewhere) and start the recorder again; the index notices the missing files at its next pass. The reserve exists so that Bullseye itself never fills the volume to that point.
 
 ## Other limits

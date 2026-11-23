@@ -128,6 +128,7 @@ import {
   type FootageExtent,
   type FieldError,
   type Health,
+  type DeletedCameraFootage,
   type ListResponse,
   type PortTried,
   type ProblemDetails,
@@ -627,6 +628,17 @@ const isDeletedCamera = (value: unknown): boolean =>
   isString(value.cameraId) &&
   isNullable(isString)(value.name) &&
   isIso(value.deletedAt);
+
+export function isDeletedCameraFootage(value: unknown): value is DeletedCameraFootage {
+  return (
+    isRecord(value) &&
+    isString(value.cameraId) &&
+    isString(value.name) &&
+    ['deletedBytes', 'deletedSegments', 'keptBytes', 'keptSegments', 'cases', 'leftBytes'].every(
+      (key) => typeof value[key] === 'number',
+    )
+  );
+}
 
 export function isHealth(value: unknown): value is Health {
   if (!isRecord(value)) return false;

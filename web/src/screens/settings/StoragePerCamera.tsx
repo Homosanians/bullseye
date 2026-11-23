@@ -1,14 +1,19 @@
 import { HardDrive, SearchX } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import type { StorageHealth, StreamEstimate } from '../../api/types';
+import { useApi } from '../../api/context';
+import { usePermissions } from '../../api/permissions';
+import type { DeletedCameraFootage, StorageHealth, StreamEstimate } from '../../api/types';
 import { CellStack } from '../../components/CellStack';
 import { Collapsible } from '../../components/Collapsible';
+import { ConfirmAction } from '../../components/ConfirmDialog';
+import { useSaveFailures, type SaveFailure } from '../../components/saveFailure';
 import { EmptyState } from '../../components/EmptyState';
 import { SearchField } from '../../components/SearchField';
 import { Table, type SortState, type TableColumn } from '../../components/Table';
 import { UsageDot } from '../../components/UsageBar';
 import { areaHref } from '../areas';
 import { formatBytes } from '../dashboardFacts';
+import { describeError } from '../errors';
 import { formatLastEvent } from '../format';
 import { setPerCameraOpen, takeGoTo, usePerCameraOpen, openPerCameraAndGo } from './perCameraOpen';
 import { formatHistory } from './retentionPreview';
@@ -25,6 +30,8 @@ export const PER_CAMERA_FILTER_FROM = 10;
 
 /** What a deleted camera's footage does: it has no space of its own and goes first, only as much as space needs. */
 export const DELETED_ESTIMATE = 'goes first for space';
+/** The deleted camera row's action, the dialog's title verb and its confirm button. */
+export const DELETE_FOOTAGE = 'Delete footage';
 
 const DAY_MS = 86_400_000;
 
@@ -153,13 +160,33 @@ export function StoragePerCamera({ storage, now: at }: { storage: StorageHealth;
   const names = useCameraNames(open);
   const [sort, setSort] = useState<SortState>({ key: 'camera', direction: 'ascending' });
   const [filter, setFilter] = useState('');
+  const api = useApi();
+  const { isAdmin } = usePermissions();
+  const failures = useSaveFailures();
+  // Deleted cameras whose footage was deleted here, all of it: their rows go before the figures are read again.
+  const [cleared, setCleared] = useState<ReadonlySet<string>>(() => new Set());
 
   // Opened from another page's line: it goes to itself once drawn.
   useEffect(() => {
     if (takeGoTo()) scrollToSection(document.getElementById(PER_CAMERA_ID));
   }, []);
 
-  const all = useMemo(() => cameraFootage(storage, names), [storage, names]);
+  const all = useMemo(
+    () => cameraFootage(storage, names).filter((row) => !cleared.has(row.id)),
+    [storage, names, cleared],
+  );
+  // Only an admin deletes footage; the column is there only while a deleted camera is.
+  const deletes = isAdmin && all.some((row) => row.deleted);
+  const deleteFootage = (row: CameraFootageRow) =>
+    api.deleteDeletedCameraFootage(row.id).then(
+      (done) => {
+        failures.succeed(row.id);
+        if (done.leftBytes === 0) setCleared((was) => new Set([...was, row.id]));
+      },
+      (error: unknown) => {
+        failures.fail(row.id, DELETE_FOOTAGE, describeError(error).title);
+      },
+    );
   // A deleted camera has no settings left to have an override in; under fixed days no share applies.
   const ids = useMemo(
     () =>
@@ -248,8 +275,27 @@ export function StoragePerCamera({ storage, now: at }: { storage: StorageHealth;
           return oldest === undefined ? '–' : formatLastEvent(oldest, now);
         },
       },
+      ...(deletes
+        ? [
+            {
+              key: 'actions',
+              header: 'Actions',
+              hideHeader: true,
+              width: 130,
+              render: (row: CameraFootageRow) =>
+                row.deleted ? (
+                  <DeleteFootageAction
+                    row={row}
+                    failure={failures.of(row.id)}
+                    onConfirm={() => deleteFootage(row)}
+                  />
+                ) : null,
+            },
+          ]
+        : []),
     ];
-  }, [keepsEvents, now, shares, splits, storage.strategy]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the failures and the deletion are read as the cells draw
+  }, [keepsEvents, now, shares, splits, storage.strategy, deletes, failures.of]);
 
   return (
     <Collapsible
@@ -290,7 +336,77 @@ export function StoragePerCamera({ storage, now: at }: { storage: StorageHealth;
             </EmptyState>
           }
         />
+        {failures.announcer}
       </div>
     </Collapsible>
+  );
+}
+
+/**
+ * "Delete footage" on a deleted camera's row: a destructive `ConfirmAction`
+ * whose dialog names the camera and the size that goes, says it cannot be undone, and what open
+ * cases keep. Its button stays busy until Bullseye answers; the dialog then closes, and a refusal
+ * is marked on the link.
+ */
+function DeleteFootageAction({
+  row,
+  failure,
+  onConfirm,
+}: {
+  row: CameraFootageRow;
+  failure: SaveFailure | null;
+  onConfirm: () => Promise<void>;
+}) {
+  return (
+    <ConfirmAction
+      label={DELETE_FOOTAGE}
+      title={`${DELETE_FOOTAGE} of ${row.name}?`}
+      confirmLabel={DELETE_FOOTAGE}
+      destructive
+      saveFailure={failure}
+      onConfirm={onConfirm}
+    >
+      <FootageToDelete row={row} />
+    </ConfirmAction>
+  );
+}
+
+/**
+ * The dialog's words: what goes, asked of Bullseye when it opens (the row's total until it
+ * answers), and what the open cases that hold some of it keep.
+ */
+function FootageToDelete({ row }: { row: CameraFootageRow }) {
+  const api = useApi();
+  const [asked, setAsked] = useState<DeletedCameraFootage | 'failed' | null>(null);
+  useEffect(() => {
+    let current = true;
+    api.getDeletedCameraFootage(row.id).then(
+      (answer) => {
+        if (current) setAsked(answer);
+      },
+      () => {
+        if (current) setAsked('failed');
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [api, row.id]);
+  const known = asked !== null && asked !== 'failed' ? asked : null;
+  return (
+    <div className={styles.confirmText}>
+      <p>
+        Bullseye deletes {formatBytes(known?.deletedBytes ?? row.total)} of recordings and event
+        footage of {row.name}. This cannot be undone.
+      </p>
+      {asked === 'failed' && <p>Footage that open cases hold stays.</p>}
+      {known !== null && (
+        <p>
+          {known.cases === 0
+            ? 'No open case holds any of it.'
+            : `${String(known.cases)} open ${known.cases === 1 ? 'case holds' : 'cases hold'} ${formatBytes(known.keptBytes)} of it: that stays until it ages out.`}
+        </p>
+      )}
+    </div>
   );
 }
