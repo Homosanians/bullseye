@@ -21,6 +21,16 @@ as an admin) you see, change and delete every case. See [Users and access](./use
   all.
 - On the case's page you can play each clip, edit its note, remove it, write the **Summary**, and
   mark the case **Closed** (or reopen it).
+- A clip added from an event's player (in **Events** or a search) remembers that event. When you
+  play such a clip in the case, its player has **Open event** in its header: it opens the event on
+  the Events page, with what was detected, its scores and, where Smart search can compare the
+  object, **Find similar**. A clip of a range you selected on the time scale has no event, so its
+  player has no **Open event**. Clips added before this was kept have none either. If the event
+  has since been removed by retention, the Events page says it is no longer kept; the clip itself
+  stays in the case.
+- A clip's event is not looked up by time: several events can overlap one clip, and a clip's span
+  includes the camera's pre-roll and post-roll and can be edited, so only the event it was added
+  from is linked.
 
 ## Footage in a case is kept
 

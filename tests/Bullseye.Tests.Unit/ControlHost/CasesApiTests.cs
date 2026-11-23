@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Cases;
+using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Store;
 using Microsoft.Extensions.DependencyInjection;
@@ -469,5 +470,53 @@ public sealed class CasesApiTests
 
         Assert.Equal([HttpStatusCode.UnprocessableEntity, HttpStatusCode.UnprocessableEntity, HttpStatusCode.UnprocessableEntity, HttpStatusCode.UnprocessableEntity], [empty, tooLong, badStatus, bigSummary]);
         Assert.Equal("Padded", whole.GetProperty("title").GetString());
+    }
+
+    [Fact]
+    public async Task A_clip_keeps_the_event_it_was_added_from_and_a_time_range_has_none()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        string eventId = EventIds.New(Noon, System.Security.Cryptography.RandomNumberGenerator.Create());
+        host.Events.Insert(new BoxEvent(eventId, "camera", "motion", "gate", EventSeverity.Info, Noon, Noon.AddMinutes(1), "Motion", new Dictionary<string, string>()));
+        string caseId = await MakeCaseAsync(host.Client);
+
+        (HttpStatusCode fromEvent, JsonElement added) = await SendAsync(host.Client, HttpMethod.Post, $"cases/{caseId}/clips",
+            new { cameraId = "gate", stream = "main", start = Noon, end = Noon.AddMinutes(2), eventId });
+        (HttpStatusCode fromRange, JsonElement plain) = await SendAsync(host.Client, HttpMethod.Post, $"cases/{caseId}/clips", Clip("gate", 10, 12));
+        // An event not (yet) stored is kept as given: one still going on may not be written yet.
+        (HttpStatusCode unknown, JsonElement ongoing) = await SendAsync(host.Client, HttpMethod.Post, $"cases/{caseId}/clips",
+            new { cameraId = "gate", stream = "main", start = Noon.AddMinutes(20), end = Noon.AddMinutes(21), eventId = "not-stored-yet" });
+        // A note changed keeps the event.
+        await SendAsync(host.Client, HttpMethod.Patch, $"cases/{caseId}/clips/{added.GetProperty("id").GetString()}", new { note = "Seen." });
+        (_, JsonElement whole) = await SendAsync(host.Client, HttpMethod.Get, $"cases/{caseId}");
+
+        Assert.Equal((HttpStatusCode.Created, HttpStatusCode.Created, HttpStatusCode.Created), (fromEvent, fromRange, unknown));
+        Assert.Equal(eventId, added.GetProperty("eventId").GetString());
+        Assert.Equal(JsonValueKind.Null, plain.GetProperty("eventId").ValueKind);
+        Assert.Equal("not-stored-yet", ongoing.GetProperty("eventId").GetString());
+        Assert.Equal(
+            [eventId, null, "not-stored-yet"],
+            whole.GetProperty("clips").EnumerateArray().Select(clip => clip.GetProperty("eventId").ValueKind == JsonValueKind.Null ? null : clip.GetProperty("eventId").GetString()));
+    }
+
+    [Fact]
+    public async Task A_clip_refuses_an_event_of_another_camera_and_an_empty_or_overlong_id()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        string eventId = EventIds.New(Noon, System.Security.Cryptography.RandomNumberGenerator.Create());
+        host.Events.Insert(new BoxEvent(eventId, "camera", "motion", "yard", EventSeverity.Info, Noon, Noon.AddMinutes(1), "Motion", new Dictionary<string, string>()));
+        string caseId = await MakeCaseAsync(host.Client);
+
+        (HttpStatusCode other, JsonElement problem) = await SendAsync(host.Client, HttpMethod.Post, $"cases/{caseId}/clips",
+            new { cameraId = "gate", stream = "main", start = Noon, end = Noon.AddMinutes(2), eventId });
+        (HttpStatusCode empty, _) = await SendAsync(host.Client, HttpMethod.Post, $"cases/{caseId}/clips",
+            new { cameraId = "gate", stream = "main", start = Noon, end = Noon.AddMinutes(2), eventId = "" });
+        (HttpStatusCode overlong, _) = await SendAsync(host.Client, HttpMethod.Post, $"cases/{caseId}/clips",
+            new { cameraId = "gate", stream = "main", start = Noon, end = Noon.AddMinutes(2), eventId = new string('e', 65) });
+        (_, JsonElement whole) = await SendAsync(host.Client, HttpMethod.Get, $"cases/{caseId}");
+
+        Assert.Equal([HttpStatusCode.UnprocessableEntity, HttpStatusCode.UnprocessableEntity, HttpStatusCode.UnprocessableEntity], [other, empty, overlong]);
+        Assert.Contains("eventId", problem.GetRawText(), StringComparison.Ordinal);
+        Assert.Empty(whole.GetProperty("clips").EnumerateArray());
     }
 }

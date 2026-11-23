@@ -586,6 +586,8 @@ export function CasePage({ caseId }: { caseId: string }) {
           window={{ fromMs: Date.parse(played.start), toMs: Date.parse(played.end), span: null }}
           access="play"
           downloadStream={choiceOf(played).stream ?? played.stream}
+          eventId={played.eventId ?? null}
+          opensEvent
           tooLongWords="A clip over 30 minutes is downloaded with the case: use the case's Download."
           neighbours={{
             noun: 'clip',

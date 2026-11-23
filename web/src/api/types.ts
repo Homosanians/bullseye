@@ -2189,6 +2189,8 @@ export interface CaseClip {
   note: string;
   addedBy: string;
   addedAt: string;
+  /** The event the clip was added from, which the case player opens; null (or absent from an older server) for a time range. */
+  eventId?: string | null;
 }
 export interface ShareLinkModel {
   id: string;
@@ -2232,6 +2234,8 @@ export interface NewClipRequest {
   start: string;
   end: string;
   note?: string;
+  /** The event the clip is added from; left out for a time range. */
+  eventId?: string;
 }
 export interface UpdateClipRequest {
   note?: string;

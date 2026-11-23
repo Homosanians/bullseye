@@ -1579,7 +1579,8 @@ export function isCaseClip(value: unknown): value is CaseClip {
     isIso(value.end) &&
     isString(value.note) &&
     isString(value.addedBy) &&
-    isIso(value.addedAt)
+    isIso(value.addedAt) &&
+    (value.eventId === undefined || value.eventId === null || isString(value.eventId))
   );
 }
 

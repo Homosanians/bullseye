@@ -2,6 +2,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  ListVideo,
   LoaderCircle,
   Pause,
   Play,
@@ -55,6 +56,7 @@ import { useZoneClock } from '../useZoneClock';
 import { ZoomBadge, ZoomControl } from '../ZoomControl';
 import { downloadNote, MAX_CLIP_MS, useClipDownload } from './clipDownload';
 import { AddToCaseButton } from '../cases/AddToCaseDialog';
+import { eventHref } from '../events/eventsAddress';
 import {
   CLIP_SPEEDS,
   clipWindowOf,
@@ -147,6 +149,17 @@ export interface ClipPlayerProps {
   frame?: 'dialog' | 'pane';
   /** The facts and actions under the player (in a dialog, an alert's actions only). */
   details?: ReactNode;
+  /**
+   * The event the item is, or was added from: Add to case keeps it with the clip. Null or absent
+   * for a span of time with no event (a case's clip of a time range, a module's own result).
+   */
+  eventId?: string | null;
+  /**
+   * The header has Open event, to the event's details on the Events page (a case's clip, whose
+   * player has no details of its own). Only where `eventId` is set; the Events page's own player
+   * leaves it off, since its details are already there.
+   */
+  opensEvent?: boolean;
 }
 
 /**
@@ -332,6 +345,9 @@ export function QuickPlayer({
       onClose={onClose}
       frame={frame}
       details={details}
+      // A feed row's id is not its event's: the event is what Open event and a link resolve.
+      // A module's own result (a scene) is no event, so its clip keeps none.
+      eventId={what !== undefined ? null : (hit.feedRow?.eventId ?? event.id)}
     />
   );
 }
@@ -350,6 +366,8 @@ function PlayerBody({
   header,
   keptZoomRef,
   keptFrameRef,
+  eventId = null,
+  opensEvent = false,
 }: Omit<ClipPlayerProps, 'onClose' | 'frame' | 'details'> & {
   /** The frame's header, where the items either side, the download and the timeline go. */
   header: HTMLElement | null;
@@ -896,8 +914,21 @@ function PlayerBody({
                 playheadMs={shownMs}
                 stream={shownRole}
                 range={{ startMs: clip.fromMs, endMs: clip.toMs }}
+                {...(eventId === null ? {} : { eventId })}
                 className={styles.playerButton}
               />
+            )}
+            {/* The event the clip came from: its details and Find similar. */}
+            {opensEvent && eventId !== null && (
+              <a
+                className={styles.playerButton}
+                data-trap-skip=""
+                href={eventHref(eventId)}
+                aria-label={tCore('player.openEvent')}
+                title={tCore('player.openEventTip')}
+              >
+                <Icon icon={ListVideo} />
+              </a>
             )}
             {playable && timelineHref !== null && (
               <a
