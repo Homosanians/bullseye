@@ -16,10 +16,10 @@ namespace Bullseye.Control.Host.Health;
 /// within the last hour, checked once a minute against the media core's coverage.
 /// <list type="bullet">
 /// <item><b>Expected:</b> from the latest of an hour ago, the camera's creation, the last change of its recording mode or streams this watch
-/// saw, the media core's start, and the end of the camera's last health problem; up to now, the fragment being written counted as recorded.
+/// saw, the media core's start, and the end of the camera's last problem that counted its lost footage (read from the log, so a restart forgets none); up to now, the fragment being written counted as recorded.
 /// Missing is where no recorded stream has footage.</item>
-/// <item><b>Held back:</b> nothing opens while the camera has another health problem open: that problem already says it, and its footage is
-/// its lost seconds.</item>
+/// <item><b>Held back:</b> nothing opens while the camera has a problem open that already counts its missing recorded footage (offline, the
+/// recorded stream down, dropping or in low quality only); a stream that is not recorded being down holds nothing.</item>
 /// <item><b>Merged and told:</b> it clears through the same rule as the stream problems (<see cref="HealthData.ClearedAt"/>, ended there once
 /// clear for <c>health.merge_within</c>), and is told as it opens, since gaps are never grouped.</item>
 /// </list>
@@ -37,6 +37,7 @@ public sealed class RecordingGapsWatch : BackgroundService
     private readonly CameraStore _cameras;
     private readonly SettingsStore _settings;
     private readonly OpenEvents _events;
+    private readonly EventStore _log;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -44,21 +45,23 @@ public sealed class RecordingGapsWatch : BackgroundService
     /// <summary>What each camera recorded at the last pass, and when this watch saw it change.</summary>
     private readonly Dictionary<string, (RecordingMode Mode, RecordedStreams Streams, DateTimeOffset? ChangedAt)> _seen = new(StringComparer.Ordinal);
 
-    /// <summary>The camera's other health problems open at the last pass, and when the last of them ended.</summary>
-    private readonly Dictionary<string, (HashSet<string> Open, DateTimeOffset? LastEnd)> _problems = new(StringComparer.Ordinal);
+    /// <summary>The camera's newest events read to find its last problem's end: the last hour's, many times over.</summary>
+    private const int RecentEvents = 200;
 
-    public RecordingGapsWatch(IMediaCore media, CameraStore cameras, SettingsStore settings, OpenEvents events, TimeProvider time, ILoggerFactory loggers)
+    public RecordingGapsWatch(IMediaCore media, CameraStore cameras, SettingsStore settings, OpenEvents events, EventStore log, TimeProvider time, ILoggerFactory loggers)
     {
         ArgumentNullException.ThrowIfNull(media);
         ArgumentNullException.ThrowIfNull(cameras);
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(events);
+        ArgumentNullException.ThrowIfNull(log);
         ArgumentNullException.ThrowIfNull(time);
         ArgumentNullException.ThrowIfNull(loggers);
         _media = media;
         _cameras = cameras;
         _settings = settings;
         _events = events;
+        _log = log;
         _time = time;
         _logger = loggers.CreateLogger(ControlLog.HostCategory);
     }
@@ -101,7 +104,6 @@ public sealed class RecordingGapsWatch : BackgroundService
             foreach (string gone in _seen.Keys.Where(id => !present.Contains(id)).ToList())
             {
                 _seen.Remove(gone);
-                _problems.Remove(gone);
             }
 
             foreach (CameraRecord camera in cameras)
@@ -171,11 +173,10 @@ public sealed class RecordingGapsWatch : BackgroundService
                 EndNotExpected(quiet.Event, quiet.Key);
             }
 
-            _problems.Remove(camera.Id);
             return;
         }
 
-        DateTimeOffset? lastEnd = OtherProblems(camera.Id, out bool holding);
+        DateTimeOffset? lastEnd = CountingProblems(camera.Id, settings.Streams, now - Window, out bool holding);
         if (holding)
         {
             return;
@@ -260,43 +261,53 @@ public sealed class RecordingGapsWatch : BackgroundService
     }
 
     /// <summary>
-    /// When the camera's last other health problem ended, as far as this watch saw it end; <paramref name="holding"/> is true while one is open
-    /// and not cleared. A problem that has cleared and waits out its merge window counts as ended where it cleared.
+    /// When the camera's last problem that already counts its missing recorded footage ended, read from the event log so a restart of this
+    /// process forgets nothing; <paramref name="holding"/> is true while one is open and not cleared. A problem that has cleared and waits
+    /// out its merge window counts as ended where it cleared.
     /// </summary>
-    private DateTimeOffset? OtherProblems(string cameraId, out bool holding)
+    private DateTimeOffset? CountingProblems(string cameraId, RecordedStreams streams, DateTimeOffset since, out bool holding)
     {
-        (HashSet<string> wasOpen, DateTimeOffset? lastEnd) = _problems.TryGetValue(cameraId, out var known) ? known : ([], null);
-        var open = SystemEventKinds.Health
-            .Where(kind => kind != SystemEventKinds.RecordingGaps)
-            .SelectMany(kind => _events.OpenOf(EventSources.System, kind))
-            .Select(item => item.Event)
-            .Where(e => e.CameraId == cameraId)
-            .ToList();
+        DateTimeOffset? lastEnd = null;
         holding = false;
-        foreach (BoxEvent e in open)
+        foreach (BoxEvent e in _log.List(new EventQuery(null, null, EventSources.System, null, cameraId, null, RecentEvents)))
         {
-            if (ClearedAt(e) is { } cleared)
+            if (!CountsRecorded(e, streams))
             {
-                lastEnd = lastEnd is { } at && at >= cleared ? at : cleared;
+                continue;
             }
-            else
+
+            DateTimeOffset? ended = e.EndUtc ?? ClearedAt(e);
+            if (e.EndUtc is null && ended is null)
             {
                 holding = true;
             }
-        }
-
-        // One seen open at the last pass and gone now ended: its end is in the log.
-        foreach (string id in wasOpen.Where(id => !open.Exists(e => e.Id == id)))
-        {
-            if (_events.FindRecorded(id)?.EndUtc is { } end)
+            else if (ended is { } at && at > since && (lastEnd is not { } known || at > known))
             {
-                lastEnd = lastEnd is { } at && at >= end ? at : end;
+                lastEnd = at;
             }
         }
 
-        _problems[cameraId] = ([.. open.Select(e => e.Id)], lastEnd);
+        // The log is read newest first and in pages: one open for longer than the page reaches is found among the open events.
+        holding |= SystemEventKinds.Health
+            .SelectMany(kind => _events.OpenOf(EventSources.System, kind))
+            .Select(item => item.Event)
+            .Any(e => e.CameraId == cameraId && CountsRecorded(e, streams) && ClearedAt(e) is null);
         return lastEnd;
     }
+
+    /// <summary>
+    /// A problem that already counts the camera's missing recorded footage as its lost seconds: offline or the recorded stream down (errors),
+    /// or a recorded stream dropping or in low quality only. A stream that is not recorded being down or dropping counts none.
+    /// </summary>
+    private static bool CountsRecorded(BoxEvent e, RecordedStreams streams) => e.Kind switch
+    {
+        SystemEventKinds.RecordingGaps => false,
+        SystemEventKinds.CameraOffline => true,
+        SystemEventKinds.CameraStreamDown => e.Severity == EventSeverity.Error,
+        SystemEventKinds.CameraStreamFlapping or SystemEventKinds.RecordingDegraded =>
+            streams.Includes(e.Data.GetValueOrDefault(HealthData.Role) == "sub" ? StreamRole.Sub : StreamRole.Main),
+        _ => false,
+    };
 
     private void Open(CameraRecord camera, string key, long missing, DateTimeOffset now)
     {

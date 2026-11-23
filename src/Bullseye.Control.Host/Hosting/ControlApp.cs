@@ -1278,6 +1278,7 @@ public static class ControlApp
             services.GetRequiredService<CameraStore>(),
             services.GetRequiredService<SettingsStore>(),
             services.GetRequiredService<OpenEvents>(),
+            services.GetRequiredService<EventStore>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>()));
         // The UI text catalogs: the shipped layer only; a language pack or an admin override is one more ICatalogLayer.

@@ -2,6 +2,7 @@ using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Health;
 using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Store;
 using Bullseye.Media.Domain;
@@ -30,6 +31,9 @@ public static class CameraHealthApi
     /// <summary>The most events a strip reads: a month of a camera that drops every few minutes is far fewer, since episodes merge.</summary>
     private const int MostEvents = 5000;
 
+    /// <summary>How long before the range a closed problem is still looked for: one that started earlier and ended inside the range.</summary>
+    private static readonly TimeSpan LookBack = TimeSpan.FromDays(90);
+
     public static void Map(RouteGroupBuilder api)
     {
         ArgumentNullException.ThrowIfNull(api);
@@ -53,7 +57,7 @@ public static class CameraHealthApi
         _ => null,
     };
 
-    private static async Task<IResult> GetAsync(string id, string? range, CameraStore cameras, SettingsStore settings, IMediaCore media, EventStore events, TimeProvider time, CancellationToken cancellation)
+    private static async Task<IResult> GetAsync(string id, string? range, CameraStore cameras, SettingsStore settings, IMediaCore media, EventStore events, OpenEvents open, TimeProvider time, CancellationToken cancellation)
     {
         if (!VideoApi.IsDevice(id, cameras) || cameras.Find(id) is not { } camera)
         {
@@ -95,7 +99,7 @@ public static class CameraHealthApi
             }
         }
 
-        IReadOnlyList<BoxEvent> health = HealthEventsOf(events, id, from, to);
+        IReadOnlyList<BoxEvent> health = HealthEventsOf(events, open, camera, from, to);
         CameraHealthSummary summary = HealthSpans.Build(from, to, effective.Mode, effective.Streams, coverage, health, keptSince: keptSince);
         return Results.Ok(new CameraHealthModel(
             // Where the strip starts: later than asked when retention removed the oldest footage.
@@ -160,9 +164,30 @@ public static class CameraHealthApi
     }
 
     /// <summary>
-    /// The camera's health events that overlap the range, however long ago they started: a problem open for days is in today's strip.
+    /// The camera's health events that overlap the range: each kind read on its own, from <see cref="LookBack"/> before the range (or the
+    /// camera's creation), so no other kind and nothing older crowds it out; and every one still open, however long ago it started, so a
+    /// problem open for months is in today's strip.
     /// </summary>
-    private static List<BoxEvent> HealthEventsOf(EventStore events, string cameraId, DateTimeOffset from, DateTimeOffset to) =>
-        [.. events.List(new EventQuery(null, to, EventSources.System, null, cameraId, null, MostEvents))
-            .Where(e => SystemEventKinds.Health.Contains(e.Kind) && (e.EndUtc is not { } end || end > from))];
+    private static List<BoxEvent> HealthEventsOf(EventStore events, OpenEvents open, CameraRecord camera, DateTimeOffset from, DateTimeOffset to)
+    {
+        DateTimeOffset since = from - LookBack > camera.CreatedUtc ? from - LookBack : camera.CreatedUtc;
+        var found = new Dictionary<string, BoxEvent>(StringComparer.Ordinal);
+        foreach (string kind in SystemEventKinds.Health)
+        {
+            foreach (BoxEvent e in events.List(new EventQuery(since, to, EventSources.System, kind, camera.Id, null, MostEvents)))
+            {
+                found[e.Id] = e;
+            }
+
+            foreach ((string _, BoxEvent e) in open.OpenOf(EventSources.System, kind))
+            {
+                if (e.CameraId == camera.Id && e.StartUtc < to)
+                {
+                    found[e.Id] = e;
+                }
+            }
+        }
+
+        return [.. found.Values.Where(e => e.EndUtc is not { } end || end > from)];
+    }
 }

@@ -26,7 +26,7 @@ public static class HealthSpans
     /// <summary>
     /// The camera's strip over <paramref name="from"/> to <paramref name="to"/>, starting no earlier than <paramref name="createdUtc"/>:
     /// <list type="bullet">
-    /// <item><b>Spans:</b> <c>down</c> under <c>camera_offline</c> and <c>camera_stream_down</c>, <c>flapping</c> under
+    /// <item><b>Spans:</b> <c>down</c> under <c>camera_offline</c> and an error <c>camera_stream_down</c> (a recorded stream; a warning one is a stream not recorded, and draws nothing), <c>flapping</c> under
     /// <c>camera_stream_flapping</c>; then, for a camera that records always, <c>gap</c> where no recorded stream has footage and
     /// <c>low_quality</c> where the sub stream has footage and a recorded main has none (or, recording on events, where
     /// <c>recording_degraded</c> was open); <c>recording</c> otherwise. The first that holds wins, in that order.</item>
@@ -78,7 +78,9 @@ public static class HealthSpans
         var events = healthEvents.Select(e => (Event: e, From: Max(e.StartUtc, from), To: Min(EndOf(e, to), to))).Where(item => item.To > item.From).ToList();
         int drops = events.Where(item => item.Event.Kind != SystemEventKinds.RecordingGaps).Sum(item => CountOf(item.Event));
 
-        List<(DateTimeOffset, DateTimeOffset)> down = Union(events.Where(item => item.Event.Kind is SystemEventKinds.CameraOffline or SystemEventKinds.CameraStreamDown).Select(item => (item.From, item.To)));
+        // Down is the camera offline, or its recorded stream down (an error); a stream that is not recorded being down is a warning, and
+        // the recording it does not touch stays as it is.
+        List<(DateTimeOffset, DateTimeOffset)> down = Union(events.Where(item => IsUnable(item.Event)).Select(item => (item.From, item.To)));
         List<(DateTimeOffset, DateTimeOffset)> flapping = Union(events.Where(item => item.Event.Kind == SystemEventKinds.CameraStreamFlapping).Select(item => (item.From, item.To)));
         List<(DateTimeOffset, DateTimeOffset)> degraded = Union(events.Where(item => item.Event.Kind == SystemEventKinds.RecordingDegraded).Select(item => (item.From, item.To)));
         List<(DateTimeOffset, DateTimeOffset)> main = Union(RangesOf(coverage, StreamRole.Main, from, to));
@@ -95,22 +97,32 @@ public static class HealthSpans
         var spans = new List<HealthSpan>();
         TimeSpan gapTime = TimeSpan.Zero;
         DateTimeOffset[] points = [.. cuts];
+
+        // The cuts only move forward: each list is walked once beside them.
+        var inMain = new Walk(main);
+        var inSub = new Walk(sub);
+        var inDown = new Walk(down);
+        var inFlapping = new Walk(flapping);
+        var inDegraded = new Walk(degraded);
         for (int i = 0; i + 1 < points.Length; i++)
         {
             DateTimeOffset a = points[i];
             DateTimeOffset b = points[i + 1];
-            bool hasMain = Holds(main, a);
-            bool hasSub = Holds(sub, a);
+            bool hasMain = inMain.Holds(a);
+            bool hasSub = inSub.Holds(a);
             bool recorded = (mainRecorded && hasMain) || (subRecorded && hasSub);
             if (always && !recorded)
             {
                 gapTime += b - a;
             }
 
-            string state = Holds(down, a) ? Down
-                : Holds(flapping, a) ? Flapping
+            bool isDown = inDown.Holds(a);
+            bool isFlapping = inFlapping.Holds(a);
+            bool isDegraded = inDegraded.Holds(a);
+            string state = isDown ? Down
+                : isFlapping ? Flapping
                 : always && !recorded ? Gap
-                : (always && mainRecorded && !hasMain && hasSub && !(mainKeptSince > a)) || (!always && Holds(degraded, a)) ? LowQuality
+                : (always && mainRecorded && !hasMain && hasSub && !(mainKeptSince > a)) || (!always && isDegraded) ? LowQuality
                 : Recording;
             if (spans.Count > 0 && spans[^1].State == state && spans[^1].To == a)
             {
@@ -129,10 +141,7 @@ public static class HealthSpans
         }
 
         // On events: the time the camera could not have recorded, offline or with its recorded stream down.
-        List<(DateTimeOffset, DateTimeOffset)> unable = Union(events
-            .Where(item => item.Event.Kind == SystemEventKinds.CameraOffline || (item.Event.Kind == SystemEventKinds.CameraStreamDown && item.Event.Severity == EventSeverity.Error))
-            .Select(item => (item.From, item.To)));
-        double unableMs = unable.Sum(item => (item.Item2 - item.Item1).TotalMilliseconds);
+        double unableMs = down.Sum(item => (item.Item2 - item.Item1).TotalMilliseconds);
         long lostSeconds = events.Sum(item => LostSecondsOf(item.Event));
         return new CameraHealthSummary(spans, Percent(range - unableMs, range), drops, (int)Math.Round(lostSeconds / 60.0));
     }
@@ -204,7 +213,25 @@ public static class HealthSpans
         return merged;
     }
 
-    private static bool Holds(List<(DateTimeOffset, DateTimeOffset)> ranges, DateTimeOffset at) => ranges.Exists(range => range.Item1 <= at && at < range.Item2);
+    /// <summary>The camera could not record: offline, or its recorded stream down (<c>camera_stream_down</c> at error).</summary>
+    private static bool IsUnable(BoxEvent e) =>
+        e.Kind == SystemEventKinds.CameraOffline || (e.Kind == SystemEventKinds.CameraStreamDown && e.Severity == EventSeverity.Error);
+
+    /// <summary>Sorted, joined ranges walked beside moments that only move forward: each asked in amortised constant time.</summary>
+    private sealed class Walk(List<(DateTimeOffset, DateTimeOffset)> ranges)
+    {
+        private int _next;
+
+        public bool Holds(DateTimeOffset at)
+        {
+            while (_next < ranges.Count && ranges[_next].Item2 <= at)
+            {
+                _next++;
+            }
+
+            return _next < ranges.Count && ranges[_next].Item1 <= at;
+        }
+    }
 
     private static DateTimeOffset Max(DateTimeOffset a, DateTimeOffset b) => a >= b ? a : b;
 

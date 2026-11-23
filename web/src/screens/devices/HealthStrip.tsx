@@ -1,7 +1,7 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type JSX } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
-import type { CameraHealth, CameraHealthRange, HealthSpan } from '../../api/types';
+import type { CameraHealth, CameraHealthRange } from '../../api/types';
 import { ChartTooltip } from '../../components/ChartTooltip';
 import { tooltipLeft } from '../../components/chartScale';
 import { cx } from '../../components/cx';
@@ -11,16 +11,10 @@ import { Skeleton } from '../../components/Skeleton';
 import { Status } from '../../components/Status';
 import { formatDateTime } from '../../time/boxTime';
 import { spanWords } from '../system/healthProblemWords';
+import { foldSpans, type HealthState, type ShownSpan } from './healthSpans';
 import styles from './healthStrip.module.css';
 
-/** The states the strip draws; one this build does not know is drawn, and said, as recording. */
-const STATES = ['recording', 'low_quality', 'down', 'flapping', 'gap'] as const;
-type State = (typeof STATES)[number];
-
-const stateOf = (span: HealthSpan): State =>
-  (STATES as readonly string[]).includes(span.state) ? (span.state as State) : 'recording';
-
-const STATE_CLASS: Record<State, string | undefined> = {
+const STATE_CLASS: Record<HealthState, string | undefined> = {
   recording: styles.recording,
   low_quality: styles.lowQuality,
   down: styles.down,
@@ -28,18 +22,26 @@ const STATE_CLASS: Record<State, string | undefined> = {
   gap: styles.gap,
 };
 
+/** What was read, and for which camera and range: an answer for another range is never shown under this one. */
+interface Answer {
+  cameraId: string;
+  range: CameraHealthRange;
+  health: CameraHealth | null;
+  failed: boolean;
+}
+
 /**
  * "Health" in the camera's panel Overview: the last 24 hours, 7 days or 30 days as one bar of
- * spans (recording, low quality only, down, keeps dropping, no footage), each telling its words
- * and times on hover, a tap or the keyboard's focus, and under it the availability (expected
- * downtime left out), the stream drops and the minutes of footage lost.
+ * spans (recording, low quality only, down, keeps dropping, no footage; spans too narrow to show
+ * fold together, `foldSpans`), each telling its words and times on hover, a tap or the keyboard's
+ * focus, and under it the availability, the stream drops and the minutes of footage lost. A new
+ * range shows its skeleton until its answer, and says so when it cannot be read.
  */
 export function HealthStrip({ cameraId }: { cameraId: string }): JSX.Element {
   const api = useApi();
   const { t } = useTranslation('core');
   const [range, setRange] = useState<CameraHealthRange>('24h');
-  const [health, setHealth] = useState<CameraHealth | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [answer, setAnswer] = useState<Answer | null>(null);
   const [tip, setTip] = useState<number | null>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const tipRef = useRef<HTMLDivElement>(null);
@@ -48,13 +50,11 @@ export function HealthStrip({ cameraId }: { cameraId: string }): JSX.Element {
   useEffect(() => {
     let live = true;
     api.getCameraHealth(cameraId, range).then(
-      (answer) => {
-        if (!live) return;
-        setHealth(answer);
-        setFailed(false);
+      (health) => {
+        if (live) setAnswer({ cameraId, range, health, failed: false });
       },
       () => {
-        if (live) setFailed(true);
+        if (live) setAnswer({ cameraId, range, health: null, failed: true });
       },
     );
     return () => {
@@ -62,10 +62,13 @@ export function HealthStrip({ cameraId }: { cameraId: string }): JSX.Element {
     };
   }, [api, cameraId, range]);
 
+  const current = answer?.cameraId === cameraId && answer.range === range ? answer : null;
+  const health = current?.health ?? null;
+  const failed = current?.failed === true;
   const fromMs = health === null ? 0 : Date.parse(health.from);
   const toMs = health === null ? 0 : Date.parse(health.to);
   const lengthMs = Math.max(1, toMs - fromMs);
-  const spans = health?.spans ?? [];
+  const spans = useMemo(() => foldSpans(health?.spans ?? [], lengthMs), [health, lengthMs]);
   const tipped = tip === null ? undefined : spans[tip];
 
   // Beside its span, inside the bar's width, once its own width is known.
@@ -73,13 +76,15 @@ export function HealthStrip({ cameraId }: { cameraId: string }): JSX.Element {
     const element = tipRef.current;
     const bar = barRef.current;
     if (!element || !bar || tipped === undefined) return;
-    const middle = (Date.parse(tipped.from) + Date.parse(tipped.to)) / 2;
+    const middle = (tipped.fromMs + tipped.toMs) / 2;
     const width = bar.clientWidth;
     element.style.left = `${String(tooltipLeft(((middle - fromMs) / lengthMs) * width, element.offsetWidth, width))}px`;
   }, [tipped, fromMs, lengthMs]);
 
-  const words = (state: State): string => {
+  const words = (state: HealthState | 'mixed'): string => {
     switch (state) {
+      case 'mixed':
+        return t('healthStrip.mixed');
       case 'low_quality':
         return t('healthStrip.lowQuality');
       case 'down':
@@ -92,8 +97,13 @@ export function HealthStrip({ cameraId }: { cameraId: string }): JSX.Element {
         return health?.mode === 'events' ? t('healthStrip.working') : t('healthStrip.recording');
     }
   };
-  const when = (span: HealthSpan) =>
-    t('healthProblems.span', { start: formatDateTime(span.from), end: formatDateTime(span.to) });
+  const when = (span: ShownSpan) =>
+    t('healthProblems.span', {
+      start: formatDateTime(span.fromMs),
+      end: formatDateTime(span.toMs),
+    });
+  const partsWords = (span: ShownSpan) =>
+    span.parts.map((part) => `${words(part.state)} ${spanWords(t, part.ms)}`).join(', ');
   const rangeWords: Record<CameraHealthRange, string> = {
     '24h': t('healthStrip.day'),
     '7d': t('healthStrip.week'),
@@ -115,8 +125,8 @@ export function HealthStrip({ cameraId }: { cameraId: string }): JSX.Element {
         health === null || health.availabilityPercent === null
           ? undefined
           : health.mode === 'events'
-            ? t('healthStrip.leftOutEvents')
-            : t('healthStrip.leftOut'),
+            ? t('healthStrip.judgedEvents')
+            : t('healthStrip.judged'),
     },
     {
       key: 'drops',
@@ -152,7 +162,7 @@ export function HealthStrip({ cameraId }: { cameraId: string }): JSX.Element {
           }}
         />
       </div>
-      {failed && health === null ? (
+      {failed ? (
         <Status>{t('healthStrip.loadFailed')}</Status>
       ) : (
         <>
@@ -166,53 +176,44 @@ export function HealthStrip({ cameraId }: { cameraId: string }): JSX.Element {
                 setTip(null);
               }}
             >
-              {spans.map((span, i) => {
-                const state = stateOf(span);
-                const share = ((Date.parse(span.to) - Date.parse(span.from)) / lengthMs) * 100;
-                return (
-                  <button
-                    type="button"
-                    key={span.from}
-                    data-testid="health-span"
-                    data-state={state}
-                    aria-label={`${words(state)}, ${when(span)}`}
-                    aria-describedby={tip === i ? tipId : undefined}
-                    className={cx(styles.span, STATE_CLASS[state])}
-                    style={{ width: `${String(share)}%` }}
-                    onPointerEnter={() => {
-                      setTip(i);
-                    }}
-                    onClick={() => {
-                      setTip(i);
-                    }}
-                    onFocus={() => {
-                      setTip(i);
-                    }}
-                    onBlur={() => {
-                      setTip(null);
-                    }}
-                  />
-                );
-              })}
+              {spans.map((span, i) => (
+                <button
+                  type="button"
+                  key={span.fromMs}
+                  data-testid="health-span"
+                  data-state={span.state}
+                  aria-label={`${span.state === 'mixed' ? partsWords(span) : words(span.state)}, ${when(span)}`}
+                  aria-describedby={tip === i ? tipId : undefined}
+                  className={cx(styles.span, STATE_CLASS[span.worst])}
+                  style={{ width: `${String(((span.toMs - span.fromMs) / lengthMs) * 100)}%` }}
+                  onPointerEnter={() => {
+                    setTip(i);
+                  }}
+                  onClick={() => {
+                    setTip(i);
+                  }}
+                  onFocus={() => {
+                    setTip(i);
+                  }}
+                  onBlur={() => {
+                    setTip(null);
+                  }}
+                />
+              ))}
             </div>
             {tipped !== undefined && (
               <ChartTooltip
                 ref={tipRef}
                 id={tipId}
                 heading={when(tipped)}
-                rows={[
-                  {
-                    key: 'state',
-                    name: words(stateOf(tipped)),
-                    value: spanWords(t, Date.parse(tipped.to) - Date.parse(tipped.from)),
-                    mark: (
-                      <span
-                        aria-hidden="true"
-                        className={cx(styles.mark, STATE_CLASS[stateOf(tipped)])}
-                      />
-                    ),
-                  },
-                ]}
+                rows={tipped.parts.map((part) => ({
+                  key: part.state,
+                  name: words(part.state),
+                  value: spanWords(t, part.ms),
+                  mark: (
+                    <span aria-hidden="true" className={cx(styles.mark, STATE_CLASS[part.state])} />
+                  ),
+                }))}
               />
             )}
           </div>

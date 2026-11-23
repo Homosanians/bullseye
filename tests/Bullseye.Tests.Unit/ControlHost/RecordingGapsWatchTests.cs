@@ -86,6 +86,34 @@ public sealed class RecordingGapsWatchTests : IDisposable
     }
 
     [Fact]
+    public async Task AProblemThatEndedBeforeARestartStillShortensWindow()
+    {
+        DateTimeOffset now = _rig.Now;
+        _rig.Events.Ensure(EventSources.System, SystemEventKinds.CameraOffline, "gate", "camera", EventSeverity.Error, "Gate stopped sending video.", startUtc: now.AddMinutes(-40));
+        _rig.Events.Close(EventSources.System, SystemEventKinds.CameraOffline, "gate", "camera", now.AddMinutes(-10));
+
+        // The control host restarts: its first pass never saw the offline open, which already counted that footage as lost.
+        _rig.NewProcess();
+        _rig.Covered((now.AddMinutes(-10), now));
+        await _rig.PassAsync();
+
+        Assert.DoesNotContain(_rig.Open(), e => e.Kind == SystemEventKinds.RecordingGaps);
+    }
+
+    [Fact]
+    public async Task AnUnrecordedStreamDownHoldsNothing()
+    {
+        // The sub stream feeds detection only and is down: that warning counts no recorded footage.
+        DateTimeOffset now = _rig.Now;
+        _rig.Events.Ensure(EventSources.System, SystemEventKinds.CameraStreamDown, "gate", "sub", EventSeverity.Warning, "The sub stream of Gate sends no video.", startUtc: now.AddHours(-2));
+        _rig.Covered((now.AddHours(-3), now.AddMinutes(-30)), (now.AddMinutes(-27), now));
+
+        await _rig.PassAsync();
+
+        Assert.Contains(_rig.Open(), e => e.Kind == SystemEventKinds.RecordingGaps);
+    }
+
+    [Fact]
     public async Task AProblemThatEndedShortensWindow()
     {
         DateTimeOffset now = _rig.Now;
@@ -213,7 +241,7 @@ public sealed class RecordingGapsWatchTests : IDisposable
             Logs.Time.Advance(TimeSpan.FromDays(1));
             Settings.SaveGlobal(new SettingsLayer { Streams = RecordedStreams.Main });
             Events = new OpenEvents(Logs.Events, Bus, Logs.Time, Logs.Loggers);
-            Watch = new RecordingGapsWatch(Media, Cameras, Settings, Events, Logs.Time, Logs.Loggers);
+            Watch = new RecordingGapsWatch(Media, Cameras, Settings, Events, Logs.Events, Logs.Time, Logs.Loggers);
         }
 
         public LogsHarness Logs { get; }
@@ -224,7 +252,10 @@ public sealed class RecordingGapsWatchTests : IDisposable
 
         public FakeMediaCore Media { get; }
 
-        public RecordingGapsWatch Watch { get; }
+        public RecordingGapsWatch Watch { get; private set; }
+
+        /// <summary>A new control host on the same logs: the watch remembers nothing.</summary>
+        public void NewProcess() => Watch = new RecordingGapsWatch(Media, Cameras, Settings, Events, Logs.Events, Logs.Time, Logs.Loggers);
 
         public DateTimeOffset Now => Logs.Time.GetUtcNow();
 

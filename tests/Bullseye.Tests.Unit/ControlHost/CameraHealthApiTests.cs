@@ -143,6 +143,33 @@ public sealed class CameraHealthApiTests
     }
 
     [Fact]
+    public async Task AnOldOpenProblemIsFoundBehindManyNewerEvents()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await host.SignInAsync();
+        AddedLongAgo(host, "gate", TimeSpan.FromDays(200));
+        DateTimeOffset now = host.Time.GetUtcNow();
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { Mode = RecordingMode.EventsOnly });
+
+        // Offline for 100 days, and since then more short events than one read of the log holds.
+        host.Services.GetRequiredService<OpenEvents>().Ensure(EventSources.System, SystemEventKinds.CameraOffline, "gate", "camera", EventSeverity.Error, "Gate stopped sending video.",
+            startUtc: now.AddDays(-100));
+        EventStore store = host.Services.GetRequiredService<EventStore>();
+        using var random = System.Security.Cryptography.RandomNumberGenerator.Create();
+        for (int i = 0; i < 5001; i++)
+        {
+            DateTimeOffset start = now.AddDays(-60).AddMinutes(i);
+            store.Insert(new BoxEvent(EventIds.New(start, random), EventSources.System, SystemEventKinds.RecorderUnreachable, "gate",
+                EventSeverity.Info, start, start.AddSeconds(1), "A message.", new Dictionary<string, string> { ["key"] = "k" + i }));
+        }
+
+        JsonElement health = await GetAsync(host.Client, "api/v1/devices/gate/health");
+
+        JsonElement only = Assert.Single(health.GetProperty("spans").EnumerateArray());
+        Assert.Equal("down", only.GetProperty("state").GetString());
+    }
+
+    [Fact]
     public async Task NeverRecordingAsksNoCoverageAndHasNoAvailability()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();

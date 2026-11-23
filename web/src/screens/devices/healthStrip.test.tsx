@@ -115,3 +115,83 @@ test('noMiddleDot', async () => {
     fireEvent.blur(span);
   }
 });
+
+function renderWith(
+  getCameraHealth: (id: string, range: CameraHealthRange) => Promise<CameraHealth>,
+) {
+  const api = { getCameraHealth } as unknown as ApiClient;
+  render(
+    <ApiContext value={api}>
+      <HealthStrip cameraId="gate" />
+    </ApiContext>,
+  );
+}
+
+test('availabilitySaysWhatItJudges', async () => {
+  renderStrip();
+  expect(
+    await screen.findByText(
+      'Judged by the current recording setting, from when the camera was added or its oldest footage kept',
+    ),
+  ).toBeInTheDocument();
+  expect(screen.queryByText('Time it was not set to record is left out')).toBeNull();
+});
+
+test('aNewRangeShowsNoOldSpans', async () => {
+  let answerWeek: (value: CameraHealth) => void = () => undefined;
+  renderWith((_id, range) =>
+    range === '24h'
+      ? Promise.resolve(DAY)
+      : new Promise<CameraHealth>((resolve) => {
+          answerWeek = resolve;
+        }),
+  );
+  await waitFor(() => {
+    expect(spans()).toHaveLength(7);
+  });
+  await userEvent.click(screen.getByRole('radio', { name: '7 days' }));
+  expect(screen.queryAllByTestId('health-span')).toHaveLength(0);
+  expect(screen.queryByText('95.8%')).toBeNull();
+  answerWeek(DAY);
+  await waitFor(() => {
+    expect(spans()).toHaveLength(7);
+  });
+});
+
+test('aFailedRangeSaysSoInsteadOfTheOldOne', async () => {
+  renderWith((_id, range) =>
+    range === '24h' ? Promise.resolve(DAY) : Promise.reject(new Error('down')),
+  );
+  await waitFor(() => {
+    expect(spans()).toHaveLength(7);
+  });
+  await userEvent.click(screen.getByRole('radio', { name: '30 days' }));
+  expect(await screen.findByText("This camera's health could not be read")).toBeInTheDocument();
+  expect(screen.queryAllByTestId('health-span')).toHaveLength(0);
+});
+
+test('manyNarrowSpansFoldIntoFewWithExactTotals', async () => {
+  // A day of a camera that drops every few minutes: 480 spans of 3 minutes, recording and down in turn.
+  const many: CameraHealth['spans'] = [];
+  for (let i = 0; i < 480; i += 1) {
+    many.push({
+      from: iso(i * 0.05),
+      to: iso((i + 1) * 0.05),
+      state: i % 2 === 0 ? 'recording' : 'down',
+    });
+  }
+  renderStrip({ ...DAY, spans: many });
+  await waitFor(() => {
+    expect(spans().length).toBeGreaterThan(0);
+  });
+  // Never more tab stops than the strip can show.
+  expect(spans().length).toBeLessThanOrEqual(120);
+  const first = spans()[0];
+  if (first === undefined) throw new Error('no span');
+  expect(first).toHaveAttribute('data-state', 'mixed');
+  fireEvent.focus(first);
+  const tip = await screen.findByRole('tooltip');
+  // 12 minutes folded, 6 of each, said exactly.
+  expect(tip).toHaveTextContent('Down6 min');
+  expect(tip).toHaveTextContent('Recording6 min');
+});

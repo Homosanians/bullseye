@@ -128,7 +128,7 @@ The hour is shortened to what could be expected of the camera. It starts no earl
 - when its recording mode or recorded streams last changed (as Bullseye saw it, checking once a
   minute);
 - when the recorder last started (an update or a restart);
-- when the camera's last other problem ended.
+- when the camera's last problem that counted lost video ended.
 
 So a camera switched to always 20 minutes ago is measured over those 20 minutes, not the hour.
 
@@ -136,8 +136,12 @@ It is not raised:
 
 - for a camera that records on events (gaps between events are normal) or not at all; a gaps problem
   that was open ends without a recovery notice when the camera is set so, or deleted;
-- while the camera has another problem open (offline, a stream down or dropping, low quality only):
-  that problem already says so, and counts the lost video.
+- while the camera has a problem open that already counts the lost video: offline, its recorded
+  stream down, a recorded stream dropping, or low quality only. A stream that is not recorded being
+  down or dropping holds nothing back.
+
+When that last problem ended is read from the event log, so a restart of Bullseye
+does not count video another problem already counted.
 
 The footage being written at this moment is counted as recorded.
 
@@ -154,21 +158,25 @@ of the bar is one of:
 |---|---|
 | **Recording** | Footage was recorded. For a camera that records on events, **Streams working**: nothing was wrong, whether or not it recorded. |
 | **Low quality only** | Only the sub stream was recorded where the main stream should have been. |
-| **Down** | The camera was offline, or one of its streams was down. |
+| **Down** | The camera was offline, or its recorded stream was down. A stream that is not recorded (one only detection reads) being down is not shown here. |
 | **Keeps dropping** | A stream kept dropping its connection. |
 | **No footage** | A camera that records always recorded nothing. |
 
 Point at a stretch, tap it or move to it with Tab to read what it was, from when to when, and how
-long. Down and keeps dropping come from the camera's problems (see above); low quality only and no
+long. Stretches too short to see on the bar (under 1/120 of the range) are shown together as
+**Several states**, which lists how long the camera spent in each; the figures under the bar are
+always exact. Down and keeps dropping come from the camera's problems (see above); low quality only and no
 footage come from the footage itself, so they show where footage is missing for any reason.
 
 Under the bar:
 
-- **Availability**: how much of the time the camera did what it should, with expected downtime
-  left out. For a camera that records always, the share of the time with footage of a recorded
-  stream (low quality only still counts). For one that records on events, the gaps between events
-  are normal: the share of the time it was not offline and its recorded stream was not down, so it
-  could have recorded. A camera set to record nothing reads **Not recorded**.
+- **Availability**: how much of the time the camera did what it should. The whole range is judged
+  by the camera's recording setting as it is now (a camera switched from events to always yesterday
+  is judged as always for the whole week). For a camera that records always, the share of the time
+  with footage of a recorded stream (low quality only still counts), from when it was added or from
+  its oldest footage still kept. For one that records on events, the gaps between events are normal:
+  the share of the time it was not offline and its recorded stream was not down, so it could have
+  recorded. A camera set to record nothing reads **Not recorded**.
 - **Stream drops**: how many times its problems began, each problem counting every time it came
   back.
 - **Footage lost**: for a camera that records always, the minutes with no footage; for one that

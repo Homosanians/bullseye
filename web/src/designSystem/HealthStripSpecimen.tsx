@@ -34,14 +34,15 @@ export function HealthStripSpecimen() {
                     key: 'availability',
                     label: 'Availability',
                     value: '96.9%',
-                    detail: 'Time it was not set to record is left out',
+                    detail:
+                      'Judged by the current recording setting, from when the camera was added or its oldest footage kept',
                   },
                   { key: 'lost', label: 'Footage lost', value: '45 minutes' },
                 ]}
               />
             </div>
           ),
-          why: 'The strip is one bar of spans after the pressure strip; availability says that expected downtime is left out, on its muted line.',
+          why: 'The strip is one bar of spans after the pressure strip; availability says how it is judged, on its muted line; spans too narrow to show fold into one.',
         }}
         bad={{
           example: (
@@ -53,7 +54,7 @@ export function HealthStripSpecimen() {
               />
             </div>
           ),
-          why: 'A TimeChart for the strip; availability without saying expected downtime is left out; figures joined by a middle dot.',
+          why: 'A TimeChart for the strip; availability without saying how it is judged; a tab stop for every short drop; figures joined by a middle dot.',
         }}
       />
     </div>

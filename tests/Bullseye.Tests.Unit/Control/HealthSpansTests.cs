@@ -96,6 +96,38 @@ public class HealthSpansTests
     }
 
     [Fact]
+    public void AnUnrecordedStreamDownIsNotDown()
+    {
+        // The sub stream feeds detection only and is down; the recorded main stream records all day.
+        CameraHealthSummary summary = HealthSpans.Build(From, To, RecordingMode.Always, RecordedStreams.Main,
+            [Covered(StreamRole.Main, (0, 24))], [Event(SystemEventKinds.CameraStreamDown, 6, 12, EventSeverity.Warning)]);
+
+        Assert.Equal([new HealthSpan(At(0), At(24), HealthSpans.Recording)], summary.Spans);
+        Assert.Equal(100, summary.AvailabilityPercent);
+    }
+
+    [Fact]
+    public void ManyRangesAreWalkedNotSearched()
+    {
+        // A month of a main stream that stalls every few seconds: one walk, not a search of every range at every cut.
+        const int count = 100_000;
+        var ranges = new List<(DateTimeOffset, DateTimeOffset)>(count);
+        for (int i = 0; i < count; i++)
+        {
+            DateTimeOffset start = From.AddSeconds(i * 10);
+            ranges.Add((start, start.AddSeconds(9)));
+        }
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        CameraHealthSummary summary = HealthSpans.Build(From, From.AddSeconds(count * 10), RecordingMode.Always, RecordedStreams.Main,
+            [(StreamRole.Main, ranges)], []);
+        watch.Stop();
+
+        Assert.Equal(2 * count, summary.Spans.Count);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"Took {watch.Elapsed}.");
+    }
+
+    [Fact]
     public void NeverHasNoAvailability()
     {
         CameraHealthSummary summary = HealthSpans.Build(From, To, RecordingMode.Never, RecordedStreams.Both, [], []);
