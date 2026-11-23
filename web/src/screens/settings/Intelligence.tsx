@@ -51,6 +51,8 @@ import { BacklogCard, BudgetCard, useTier2 } from './ModulesBudget';
 import { ReindexCard } from './Reindex';
 import { usePermissions } from '../../api/permissions';
 import { SectionForm } from './SectionForm';
+import type { IntelligenceTabId } from './intelligenceTabs';
+import { TabPanel } from '../../components/Tabs';
 import { sectionPaths, settingPlaces } from './sectionPaths';
 import type { SettingsScope } from './useSettingsScope';
 
@@ -876,18 +878,30 @@ function DetectionOff() {
 
 /**
  * Settings › Intelligence: what detection runs on and with which model, what it costs per camera,
- * how many cameras the box can analyse, the advice, and the dataset of wrong detections. The model
- * and the Detection card edit the global layer, the camera table each camera's own; one Save bar
- * saves them all. With detection off on every camera none of that is drawn
- * (1f Task 4, Q8): only what the modules that are on contribute, or where to switch it on.
+ * how many cameras the server can analyse, the advice, and the dataset of wrong detections, in
+ * section tabs (module settings tabs, Task 1): Detection, Analysis budget, Models, then one tab per
+ * module (empty until Task 2 draws them). The status card stays above the panels. The global layer's
+ * drafts are the area's and the cameras' are the provider's, drawn around every panel: a draft
+ * survives a tab switch, and the one Save bar saves them all. With detection off
+ * on every camera its cards are not drawn (1f Task 4, Q8): only what the modules that are on
+ * contribute, or where to switch it on.
  */
 export function IntelligenceSection({
+  tab,
+  first = true,
+  idBase,
   scope,
   names,
   onDirty,
   onSaved,
   searching = false,
 }: {
+  /** The tab shown: `detection`, `budget`, `models`, or a module's id. */
+  tab: IntelligenceTabId;
+  /** Whether the tab shown is the first listed: the modules' own cards stay there until Task 2. */
+  first?: boolean;
+  /** The tabs' id base: the panel is labelled by its tab. */
+  idBase: string;
   scope: SettingsScope;
   names: ReadonlyMap<string, string>;
   /** How many changes the camera table holds: the settings area asks before they are lost. */
@@ -920,6 +934,9 @@ export function IntelligenceSection({
   // 1f Task 19: the modules, the budget, the backlog and the re-analysis are an administrator's.
   const admin = usePermissions().isAdmin;
   const { backlog, readAt, stale, reloadStale } = useTier2(tier2 && admin);
+  const showDetection = tab === 'detection' && detecting;
+  const showBudget = tab === 'budget' && tier2 && admin;
+  const showModels = tab === 'models' && (detecting || tier2);
   return (
     <div className={styles.page}>
       {(detecting || tier2) && (
@@ -930,81 +947,90 @@ export function IntelligenceSection({
         />
       )}
       {!detecting && !contributed && !tier2 && <DetectionOff />}
-      <SectionForm scope={scope} name="Intelligence">
-        {(detecting || tier2) && <ModelLibrarySection scope={scope} detector={detecting} />}
-        <DetectionCard scope={scope} />
-        {detecting && admin && <ReplaySettingsCard scope={scope} />}
-        <ModuleSettings target="intelligence" scope={scope} />
-        {tier2 && admin && <BudgetCard scope={scope} backlog={backlog} readAt={readAt} />}
-      </SectionForm>
-      {tier2 && admin && (
-        <BacklogCard
-          backlog={backlog}
-          readAt={readAt}
-          names={names}
-          modules={modules}
-          phone={phone}
-        />
-      )}
-      {tier2 && admin && (
-        <ReindexCard
-          modules={modules}
-          names={names}
-          stale={stale}
-          phone={phone}
-          onRunDone={reloadStale}
-        />
-      )}
-      {detecting && <LoadCard status={status} />}
-      {detecting && rows.length === 0 && status !== null ? (
-        // The cameras' layers are drawn around the cards once the cameras are known: the table is
-        // drawn once, inside them, and not drawn again when they come. A first load shows nothing.
-        <SettingGroup title="Cameras">
-          <EmptyState icon={Camera}>No cameras yet</EmptyState>
-        </SettingGroup>
-      ) : null}
-      <CameraScopesProvider
-        cameras={ids}
-        global={scope}
-        ownPaths={DETECTION_PATHS}
-        onSaved={onSaved}
-      >
-        {detecting && rows.length > 0 && (
-          // On a phone each camera is a card of its own under the heading, not a card in a card.
-          <SettingGroup title="Cameras" variant={phone ? 'plain' : 'card'}>
-            {phone ? (
-              <div className={styles.cards}>
-                {rows.map((row) => (
-                  <CameraCard key={row.status.camera} row={row} />
+      <TabPanel idBase={idBase} value={tab} className={styles.page}>
+        {(showDetection || showBudget || showModels || (first && contributed)) && (
+          <SectionForm scope={scope} name="Intelligence">
+            {showModels && <ModelLibrarySection scope={scope} detector={detecting} />}
+            {showDetection && <DetectionCard scope={scope} />}
+            {showDetection && admin && <ReplaySettingsCard scope={scope} />}
+            {/* The modules' own cards stay on the first tab until their tabs draw them (Task 2). */}
+            {first && <ModuleSettings target="intelligence" scope={scope} />}
+            {showBudget && <BudgetCard scope={scope} backlog={backlog} readAt={readAt} />}
+          </SectionForm>
+        )}
+        {showBudget && (
+          <BacklogCard
+            backlog={backlog}
+            readAt={readAt}
+            names={names}
+            modules={modules}
+            phone={phone}
+          />
+        )}
+        {showBudget && (
+          <ReindexCard
+            modules={modules}
+            names={names}
+            stale={stale}
+            phone={phone}
+            onRunDone={reloadStale}
+          />
+        )}
+        {showDetection && <LoadCard status={status} />}
+        {showDetection && rows.length === 0 && status !== null ? (
+          // A first load shows nothing.
+          <SettingGroup title="Cameras">
+            <EmptyState icon={Camera}>No cameras yet</EmptyState>
+          </SettingGroup>
+        ) : null}
+        {/*
+         * The cameras' layers are drawn once the cameras are known, around the camera cards only:
+         * they nest a layer per camera, and the cards above stay drawn when the cameras come. The
+         * provider is drawn on every tab, so the cameras' drafts survive a tab switch.
+         */}
+        <CameraScopesProvider
+          cameras={ids}
+          global={scope}
+          ownPaths={DETECTION_PATHS}
+          onSaved={onSaved}
+        >
+          {showDetection && rows.length > 0 && (
+            // On a phone each camera is a card of its own under the heading, not a card in a card.
+            <SettingGroup title="Cameras" variant={phone ? 'plain' : 'card'}>
+              {phone ? (
+                <div className={styles.cards}>
+                  {rows.map((row) => (
+                    <CameraCard key={row.status.camera} row={row} />
+                  ))}
+                </div>
+              ) : (
+                <Table
+                  label="Cameras"
+                  columns={COLUMNS}
+                  rows={rows}
+                  rowKey={(row) => row.status.camera}
+                />
+              )}
+            </SettingGroup>
+          )}
+          {showDetection && advised.length > 0 && (
+            <SettingGroup title="Advice">
+              <ul className={styles.adviceList}>
+                {advised.map((row) => (
+                  <CameraAdvice key={row.status.camera} row={row} />
                 ))}
-              </div>
-            ) : (
-              <Table
-                label="Cameras"
-                columns={COLUMNS}
-                rows={rows}
-                rowKey={(row) => row.status.camera}
-              />
-            )}
-          </SettingGroup>
-        )}
-        {detecting && advised.length > 0 && (
-          <SettingGroup title="Advice">
-            <ul className={styles.adviceList}>
-              {advised.map((row) => (
-                <CameraAdvice key={row.status.camera} row={row} />
-              ))}
-            </ul>
-          </SettingGroup>
-        )}
-        {detecting && <DatasetCard status={status} onCleared={refresh} />}
-        <PageSaveBar
-          scope={scope}
-          names={names}
-          onDirty={onDirty}
-          hidden={searching || (!detecting && !contributed && !tier2)}
-        />
-      </CameraScopesProvider>
+              </ul>
+            </SettingGroup>
+          )}
+          {showDetection && <DatasetCard status={status} onCleared={refresh} />}
+          <PageSaveBar
+            scope={scope}
+            names={names}
+            onDirty={onDirty}
+            hidden={searching || (!detecting && !contributed && !tier2)}
+          />
+        </CameraScopesProvider>
+      </TabPanel>
     </div>
   );
 }

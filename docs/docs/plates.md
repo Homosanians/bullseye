@@ -50,7 +50,7 @@ better.
 ### Installing the models
 
 The module needs two models: one finds licence plates, the other reads them. They are in the
-**Models** card on **Settings › Intelligence**, listed while the module is on, each with what it
+**Models** tab of **Settings › Intelligence**, listed while the module is on, each with what it
 does, its size and its licence. Press **Install** on each; the card shows its progress. A model
 that has no download says so: upload its file on the same card instead. Once both are installed,
 the module starts reading. What each plate model does is on

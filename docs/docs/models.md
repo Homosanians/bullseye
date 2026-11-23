@@ -4,7 +4,7 @@ title: Model library
 
 # Model library
 
-The **Models** card on **Settings › Intelligence** lists the models this server can run: the detector
+The **Models** tab of **Settings › Intelligence** lists the models this server can run: the detector
 models, and the models the modules use. Only the model that comes with Bullseye is ready at first;
 you install any other there, see [Installing the models](plates.md#installing-the-models). This page
 explains which models there are, how a module's choice of model works, what happens to search when

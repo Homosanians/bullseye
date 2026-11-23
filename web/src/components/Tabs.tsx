@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react';
-import { useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { cx } from './cx';
 import { Icon } from './Icon';
 import styles from './Tabs.module.css';
@@ -45,6 +45,22 @@ export function Tabs<Value extends string>({
   className,
 }: TabsProps<Value>) {
   const list = useRef<HTMLDivElement>(null);
+  // Section tabs wider than a phone scroll in their own track: the selected one is kept in view, on
+  // open and on change. Only the track scrolls (as `scrollIntoView` with `inline: 'nearest'` would,
+  // without moving the page or a panel up or down).
+  useEffect(() => {
+    const track = list.current;
+    const tab = track?.querySelector<HTMLElement>(`#${CSS.escape(tabId(idBase, value))}`);
+    if (!track || !tab) return;
+    // Inside the track's padding: the tab at an end keeps the inset it has at rest.
+    const style = getComputedStyle(track);
+    const box = track.getBoundingClientRect();
+    const left = box.left + (parseFloat(style.paddingLeft) || 0);
+    const right = box.right - (parseFloat(style.paddingRight) || 0);
+    const place = tab.getBoundingClientRect();
+    if (place.left < left) track.scrollLeft -= left - place.left;
+    else if (place.right > right) track.scrollLeft += place.right - right;
+  }, [idBase, value]);
 
   function onKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
     const index = tabs.findIndex((tab) => tab.value === value);

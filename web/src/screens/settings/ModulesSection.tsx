@@ -45,6 +45,7 @@ import { SectionForm } from './SectionForm';
 import { moduleSwitches, sectionPaths, settingPlaces } from './sectionPaths';
 import styles from './settings.module.css';
 import type { SettingsScope } from './useSettingsScope';
+import { intelligenceTabHref } from './intelligenceTabs';
 
 /*
  * Settings › Modules: the platform's one home for its modules, as
@@ -293,7 +294,7 @@ export function ModuleSwitch({ module, global }: { module: ModuleInfo; global: S
       {/* At the card's width: the switch's column is too narrow for a sentence. */}
       {why === null && module.state === 'needs_models' && (
         <SettingNote>
-          <a href={`${areaHref('settings')}/intelligence`} className={styles.link}>
+          <a href={intelligenceTabHref('models')} className={styles.link}>
             {t('tier2.modules.downloadModels')}
           </a>
         </SettingNote>

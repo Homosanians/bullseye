@@ -9,9 +9,15 @@ becomes tracks: one object followed from picture to picture. A track that matter
 and an event on **Events**, and feeds filters, notifications, rules, autotrack and the modules that
 read recorded footage. This page explains each step and the settings that drive it.
 
-Detection is set for all cameras on **Settings › Intelligence**, in the **Detection** card, and per
-camera in the camera's **Detection** group. It is off until you switch it on
-(`detection.enabled`).
+Detection is set for all cameras on **Settings › Intelligence**, on the **Detection** tab, in the
+**Detection** card, and per camera in the camera's **Detection** group. It is off until you switch
+it on (`detection.enabled`).
+
+**Settings › Intelligence** has tabs: **Detection**, **Analysis budget** (for administrators, while a
+module that reads recorded footage is on), **Models**, then one tab per module. The tab is in the
+address (`#/settings/intelligence/models`); an address with no tab opens the first. A change not yet
+saved on one tab is kept when you open another, and **Save** saves the changes of every tab. On a
+phone the tab bar scrolls sideways on its own.
 
 ## 1. Waking the detector
 
@@ -207,7 +213,7 @@ which live never does. See [Known differences from live analysis](troubleshootin
 ## The detector model
 
 The detector model (`detection.model`, `yolo26n` by default, global only) is the model that
-finds the objects. It is chosen in the **Models** card on **Settings › Intelligence**. A change ends the tracks being followed and loads the new model; objects already stored
+finds the objects. It is chosen on the **Models** tab of **Settings › Intelligence**. A change ends the tracks being followed and loads the new model; objects already stored
 keep the model that found them. See [Model library](models.md).
 
 ## Its settings

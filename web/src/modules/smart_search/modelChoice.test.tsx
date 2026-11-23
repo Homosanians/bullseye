@@ -38,7 +38,7 @@ async function renderWith(
   render(
     <ApiContext value={createApiClient({ fetch })}>
       <AsAdmin>
-        <Settings path="intelligence" />
+        <Settings path="intelligence/models" />
       </AsAdmin>
     </ApiContext>,
   );
