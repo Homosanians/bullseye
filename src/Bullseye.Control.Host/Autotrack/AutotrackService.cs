@@ -1081,7 +1081,9 @@ public sealed class AutotrackService : BackgroundService
                     await _ptz.PulseAsync(cameraId, runner.Holder, pulse.Plan, PtzLeases.AutotrackPriority, token).ConfigureAwait(false);
                     break;
                 case AutotrackVelocity velocity:
-                    await _ptz.MoveAsync(cameraId, runner.Holder, velocity.Pan, velocity.Tilt, 0, velocity.Timeout, PtzLeases.AutotrackPriority, token).ConfigureAwait(false);
+                    // One timed move (2026-11-23): it ends on its timeout, with no watchdog grace after it, as the controller sends nothing more until then.
+                    await _ptz.MoveAsync(
+                        cameraId, runner.Holder, velocity.Pan, velocity.Tilt, 0, velocity.Timeout, PtzLeases.AutotrackPriority, token, grace: TimeSpan.Zero).ConfigureAwait(false);
                     break;
                 case AutotrackZoom zoom:
                     // 1k Task 12: a timed zoom while the camera is otherwise still, by continuous zoom whatever turns it (steps, pulses or continuous moves).

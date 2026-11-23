@@ -385,8 +385,13 @@ public sealed partial class PtzService(
     public Task<PtzActionResult> MoveAsync(string cameraId, PtzHolder holder, double pan, double tilt, double zoom, TimeSpan timeout, CancellationToken cancellationToken) =>
         MoveAsync(cameraId, holder, pan, tilt, zoom, timeout, PtzLeases.ManualPriority, cancellationToken);
 
-    /// <summary>A continuous move at the lease <paramref name="priority"/> of its holder (autotrack's is <see cref="PtzLeases.AutotrackPriority"/>); a person's is manual.</summary>
-    public async Task<PtzActionResult> MoveAsync(string cameraId, PtzHolder holder, double pan, double tilt, double zoom, TimeSpan timeout, int priority, CancellationToken cancellationToken)
+    /// <summary>
+    /// A continuous move at the lease <paramref name="priority"/> of its holder (autotrack's is <see cref="PtzLeases.AutotrackPriority"/>); a person's is manual.
+    /// <paramref name="grace"/> null is a held move (the watchdog's grace after its timeout, the camera's long timeout); <see cref="TimeSpan.Zero"/> is a timed
+    /// move that ends on its timeout, the camera's own timeout with it (autotrack's moves, 2026-11-23: the next waits for its end).
+    /// </summary>
+    public async Task<PtzActionResult> MoveAsync(
+        string cameraId, PtzHolder holder, double pan, double tilt, double zoom, TimeSpan timeout, int priority, CancellationToken cancellationToken, TimeSpan? grace = null)
     {
         long begun = time.GetTimestamp();
         CameraRecord camera = Camera(cameraId);
@@ -411,7 +416,7 @@ public sealed partial class PtzService(
         // The one place the person's axis corrections are applied: every client, and every later plugin, asks for "up" and gets it.
         (double sentPan, double sentTilt) = AxesOf(cameraId).Apply(askedPan, askedTilt);
         TimeSpan prepare = time.GetElapsedTime(begun);
-        (bool sent, PtzSendTiming timing) = await ThroughActorAsync(WithActorAsync(cameraId, actor => actor.MoveTimedAsync(new PtzVelocity(sentPan, sentTilt, zoom), timeout, lease.Epoch, cancellationToken)), PtzOperation.Move).ConfigureAwait(false);
+        (bool sent, PtzSendTiming timing) = await ThroughActorAsync(WithActorAsync(cameraId, actor => actor.MoveTimedAsync(new PtzVelocity(sentPan, sentTilt, zoom), timeout, lease.Epoch, cancellationToken, grace)), PtzOperation.Move).ConfigureAwait(false);
         ControlLog.PtzMoveTimed(_logger, cameraId, (long)prepare.TotalMilliseconds, (long)timing.Queue.TotalMilliseconds, (long)timing.Send.TotalMilliseconds, sent);
         return new PtzActionResult(true, false, sent ? "The camera was told to move. It stops by itself when the commands stop." : "A newer move took the place of this one.", Superseded: !sent, Timing: new PtzTiming(prepare, timing.Queue, timing.Send));
     }

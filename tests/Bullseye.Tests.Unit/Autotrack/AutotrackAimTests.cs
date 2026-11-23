@@ -183,7 +183,7 @@ public class AutotrackAimTests
     }
 
     [Fact]
-    public void Edges_continuous_keeps_moving_until_the_edge_is_inside_the_smaller_band()
+    public void Edges_continuous_turns_once_and_a_still_camera_does_not_start_for_an_edge_between_the_bands()
     {
         var chasing = new AutotrackController(Tuning(AutotrackMoveKind.Continuous, AutotrackAim.Edges));
         DateTimeOffset later = T0 + TimeSpan.FromMilliseconds(600);
@@ -191,14 +191,19 @@ public class AutotrackAimTests
         // The bottom is out: the camera turns down.
         AutotrackVelocity start = Assert.IsType<AutotrackVelocity>(chasing.Next(Seen(DetectorLabels.Person, 0.45, 0.5, 0.55, 0.95, T0), T0));
 
-        // Back inside the safe area but not yet the smaller band: a camera already turning keeps on; a still one does not start.
+        // Back inside the safe area but not yet the smaller band. While the turn runs nothing is sent (2026-11-23: before, a camera already turning kept
+        // on); once it is over the camera is still, and a still one does not start for it.
         TargetSighting between = Seen(DetectorLabels.Person, 0.45, 0.47, 0.55, 0.92, later);
-        AutotrackVelocity on = Assert.IsType<AutotrackVelocity>(chasing.Next(between, later));
-        AutotrackCommand? still = new AutotrackController(Tuning(AutotrackMoveKind.Continuous, AutotrackAim.Edges)).Next(between, later);
+        Assert.Null(chasing.Next(between, later));
+        DateTimeOffset settled = T0 + AutotrackFigures.CommandDelay + start.Timeout;
+        for (int i = 1; i <= 10; i++)
+        {
+            DateTimeOffset at = settled + TimeSpan.FromMilliseconds(200 * i);
+            Assert.Null(chasing.Next(between with { At = at }, at));
+        }
 
         Assert.True(start.Tilt < 0);
-        Assert.True(on.Tilt < 0);
-        Assert.Null(still);
+        Assert.Null(new AutotrackController(Tuning(AutotrackMoveKind.Continuous, AutotrackAim.Edges)).Next(between, later));
     }
 
     [Fact]
@@ -241,14 +246,13 @@ public class AutotrackAimTests
     [Fact]
     public void Edges_continuous_a_cut_off_box_that_settled_stays_still_through_jitter()
     {
-        // A car too wide to fit, cut off at the right: the camera turns right until its left end reaches the inner band, then rests.
+        // A car too wide to fit, cut off at the right: the camera turns right until its left end reaches the inner band, then rests (2026-11-23: by sending
+        // nothing more, where it sent a stop before).
         List<(double At, AutotrackCommand Command)> sent = RunContinuous(0.32, 1.4, 30, frame => frame % 2 == 0 ? 0.01 : -0.01, out double camera);
 
         Assert.Contains(sent, command => command.Command is AutotrackVelocity { Pan: > 0 });
         Assert.True(PanReversals(sent) == 0, $"{PanReversals(sent)} reversals");
-        int settled = sent.FindIndex(command => command.Command is AutotrackStop);
-        Assert.True(settled >= 0, "never stopped");
-        Assert.DoesNotContain(sent.Skip(settled), command => command.Command is AutotrackVelocity);
+        Assert.DoesNotContain(sent, command => command.At > 20);
         Assert.True(0.32 - camera > Margin, $"left end at {0.32 - camera}");
     }
 

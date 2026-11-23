@@ -36,8 +36,12 @@ public static class AutotrackFigures
     /// <summary>The proportional gain of a continuous move: the image speed asked per share of the picture off the middle, a second. Stand-in until the spike's S5.</summary>
     public const double Gain = 1.0;
 
-    /// <summary>How long a continuous move runs unless it is sent again; the controller sends it again after half of this.</summary>
-    public static readonly TimeSpan ContinuousTimeout = TimeSpan.FromSeconds(1);
+    /// <summary>
+    /// The longest continuous move (2026-11-23): one move, sized to its turn and the target's pace (no shorter than <see cref="PtzPulse.Shortest"/>), then
+    /// nothing until it is over and the camera still. 2.5 s, so a camera whose fastest speed is a little above a walker's pace still keeps up over one move
+    /// (review of PR 413); before, a 1 s move was sent again every half second.
+    /// </summary>
+    public static readonly TimeSpan ContinuousTimeout = TimeSpan.FromSeconds(2.5);
 
     /// <summary>Where on a person's box the camera aims: this share of its height down from its top.</summary>
     public const double PersonAim = 0.35;
@@ -619,9 +623,13 @@ public sealed record AutotrackStop : AutotrackCommand
 /// longer for a large step) is acted on: it shows the picture mid-move. One follow's steps go no further than
 /// <see cref="AutotrackFigures.MostViewsAway"/> pictures from where it began unless the box is seen out that way.</item>
 /// <item><b>Continuous:</b> the image speed asked is the gain times the predicted offset plus the target's own (compensated) velocity, the derivative term:
-/// the camera keeps pace with the target and closes the gap. It is clamped to the camera's range and snapped to its nearest speed step, sent with a timeout
-/// and sent again before it runs out. Inside the dead zone the camera only keeps pace with a target that moves at least its slowest speed, and stops for one
-/// that does not. A camera that moves one axis at a time gets the larger axis only.</item>
+/// the camera keeps pace with the target and closes the gap. It is clamped to the camera's range and snapped to its nearest speed step, and sent as one
+/// timed move sized to its turn and the target's pace (another recorder's predicted displacement, <see cref="Plan"/>; <see cref="AutotrackFigures.ContinuousTimeout"/>
+/// at most). Settle before the next move (2026-11-23, Dune: velocity commands 0.65 to 1.2 s apart reversed each other on boxes 1.8 s old shifted by the
+/// turn planned, not the turn made): nothing more is sent until the move is over and the camera still, no box from a frame taken before then is aimed on
+/// (so no box is shifted for a turn), and the target's pace, the lead, is read only from frames taken since, once they span most of
+/// <see cref="AutotrackFigures.SteadyWindow"/> (before the follow's first move, the tracker's own, as the camera has not turned). Inside the dead zone the
+/// camera only keeps pace with a target that moves at least its slowest speed. A camera that moves one axis at a time gets the larger axis only.</item>
 /// <item><b>Zoom</b> (<see cref="AutotrackTuning.Zoom"/>, 1k Task 12): only while the target is inside the dead zone and the camera is otherwise still, a timed
 /// zoom brings the target's height into its band (<see cref="AutotrackFigures.HeightBand"/>); a lost target is zoomed out of fully, before the camera goes
 /// back.</item>
@@ -639,7 +647,7 @@ public sealed class AutotrackController
     private readonly List<ImageMotion> _own = [];
     private readonly Queue<TargetSighting> _recent = new();
 
-    /// <summary>When the last step is over: its step time for a step, the end of its turn for a pulse.</summary>
+    /// <summary>When the last move is over: its step time for a step, the end of its turn for a pulse or a continuous move.</summary>
     private DateTimeOffset? _stepDone;
 
     /// <summary>How long after <see cref="_stepDone"/> a sighting is still taken as mid-move (<see cref="AutotrackFigures.Settle"/>, longer for a large step).</summary>
@@ -830,6 +838,8 @@ public sealed class AutotrackController
             _seen.Dequeue();
         }
 
+        DropUnsettled(_seen);
+
         TargetSighting then = _seen.Peek();
         double span = (target.At - then.At).TotalSeconds;
         if (span < AutotrackFigures.SteadyWindow.TotalSeconds * 0.6)
@@ -911,6 +921,13 @@ public sealed class AutotrackController
         Save();
         LastPlan = null;
         ArgumentNullException.ThrowIfNull(target);
+        if (_tuning.Mode == AutotrackMoveKind.Continuous && !Settled(now, target.At))
+        {
+            // Settle before the next move (2026-11-23, Dune): while a move runs, and for a box from a frame taken before it was over and the camera
+            // still, nothing is sent. The request is dropped, not kept: the first box from after the move decides on its own.
+            return null;
+        }
+
         _escaping = Escaping(target);
         if (!target.Matched)
         {
@@ -932,12 +949,19 @@ public sealed class AutotrackController
     /// The last command failed or was answered late, at <paramref name="answered"/> (later than one command delay after it was decided): the next decision
     /// is made on no box taken earlier than one command delay before the answer (2026-11-22, Dune: a tilt down the camera did not answer went out 2.5 s
     /// late, and the decision after it would have stood on a box as old). The PR 379 guard (frames older than the turn) acts only on an axis the box is
-    /// escaping on; the logged tilt came from the aim, so this gate stands on its own, as a step's settle does (<see cref="NextStep"/>).
+    /// escaping on; the logged tilt came from the aim, so this gate stands on its own, as a step's settle does (<see cref="NextStep"/>). A continuous move
+    /// just sent and answered late runs its delay and length from the answer, and the next move waits for that end (2026-11-23).
     /// </summary>
     public void AnsweredLate(DateTimeOffset answered)
     {
         DateTimeOffset fresh = answered - _tuning.CommandDelay;
         _freshFrom = _freshFrom is { } earlier && earlier > fresh ? earlier : fresh;
+        if (_tuning.Mode == AutotrackMoveKind.Continuous && _saved is not null && _sent is not null && _stepDone is { } done)
+        {
+            // The continuous move just sent was taken late: it runs its delay and length from the answer, and the next waits for that.
+            DateTimeOffset end = answered + (done - _sentAt);
+            _stepDone = end > done ? end : done;
+        }
     }
 
     private DateTimeOffset? _freshFrom;
@@ -983,6 +1007,27 @@ public sealed class AutotrackController
         && (_stillFrom is not { } still || (now >= still && seen >= still));
 
     /// <summary>
+    /// Every mode's settle: the last move is over at <paramref name="now"/> (a step's step time, a pulse's or a continuous move's end), and a sighting taken at
+    /// <paramref name="seen"/> was taken once the camera was still again, the settle after it (<see cref="_settle"/>). A box from before shows the picture
+    /// mid-move, or older than the move: it is no measure of where the target is now.
+    /// </summary>
+    private bool Settled(DateTimeOffset now, DateTimeOffset seen) => _stepDone is not { } done || (now >= done && seen >= done + _settle);
+
+    /// <summary>In continuous mode, the earliest frame the windows of sightings (<see cref="_seen"/>, <see cref="_recent"/>) keep: the camera still since.</summary>
+    private DateTimeOffset StillSince =>
+        _tuning.Mode == AutotrackMoveKind.Continuous && _stepDone is { } done ? done + _settle : DateTimeOffset.MinValue;
+
+    /// <summary>Drops the sightings taken before the camera was last still (<see cref="StillSince"/>): a pace or a guard read across a move reads the turn.</summary>
+    private void DropUnsettled(Queue<TargetSighting> window)
+    {
+        DateTimeOffset since = StillSince;
+        while (window.Count > 1 && window.Peek().At < since)
+        {
+            window.Dequeue();
+        }
+    }
+
+    /// <summary>
     /// The command the last <see cref="Next"/> or <see cref="Hold"/> asked for never reached the camera: the controller forgets it, its own motion included, as if
     /// it had not been asked (a refused step is no step to wait for, and no motion to take away from the target).
     /// </summary>
@@ -1020,7 +1065,7 @@ public sealed class AutotrackController
     private AutotrackCommand? NextStep(TargetSighting target, DateTimeOffset now)
     {
         // A sighting from before the camera settled shows the picture mid-move: nothing is sent on it.
-        if ((_stepDone is { } done && (now < done || target.At < done + _settle)) || Zooming(now, target.At))
+        if (!Settled(now, target.At) || Zooming(now, target.At))
         {
             return null;
         }
@@ -1101,6 +1146,25 @@ public sealed class AutotrackController
 
         target = Paced(target);
         (double? movedRight, double? movedUp) = Moved(target);
+        if (movedRight is null && (_stepDone is not null || CutOff(target.Box)))
+        {
+            // After a move, the next waits for still frames over most of the window (2026-11-23): the target's pace, and so the lead, is read from them,
+            // never from frames taken during the turn. A box cut off at an end of the picture waits for them before the first move too: the tracker's
+            // velocity is its middle's, which moves with what of it shows (Paced).
+            return null;
+        }
+
+        bool first = _stepDone is null && movedRight is null;
+        if (first)
+        {
+            // The follow's first move leads by the tracker's own velocity (the camera has not turned), but not by one no walker makes: a velocity past half
+            // the fastest speed on an axis is taken as spurious and led by not at all (review of PR 413: one at the fastest sent 2.5 s at full speed, 0.77
+            // of the picture, past a parked car and back).
+            double Plausible(double pace, IReadOnlyList<SpeedStep> steps) =>
+                steps.Count > 0 && Math.Abs(pace) <= steps.Max(step => step.ImageSpeed) / 2 ? pace : 0;
+            target = target with { Vx = Plausible(target.Vx, Scaled(_tuning.PanSpeeds)), Vy = Plausible(target.Vy, Scaled(_tuning.TiltSpeeds)) };
+        }
+
         AimPoint aim = AimAt(target, now, (movedRight, movedUp));
         double right = aim.X - 0.5;
         double up = 0.5 - aim.Y;
@@ -1120,24 +1184,113 @@ public sealed class AutotrackController
 
         if (pan == 0 && tilt == 0)
         {
-            return Moving(now) ? Stop(now) : Size(target, aim, now);
+            // No stop: a decision is only made once the last move is over and the camera still (Next), so there is nothing under way to stop.
+            return Size(target, aim, now);
         }
 
-        if (_sent == (pan, tilt) && Moving(now) && now - _sentAt < AutotrackFigures.ContinuousTimeout / 2)
-        {
-            return null;
-        }
-
+        // The turn each axis needs (another recorder's predicted displacement): the aim, led to when the move starts, plus its walk during the move itself (Plan),
+        // plus half its walk until the next move can take effect: the settle, the still frames the next decision waits for, and the frame's age and the
+        // command delay again. The target then ends the move as far behind the middle as it walks ahead of it before the next one lands.
+        TimeSpan age = now - target.At;
+        double rest = (SettleFor(Math.Max(Math.Abs(right), Math.Abs(up))) + StillWait + (age > TimeSpan.Zero ? age : TimeSpan.Zero) + _tuning.CommandDelay).TotalSeconds / 2;
+        double needPan = Need(pan, right + (target.Vx * rest), _escaping.Pan ? seenX - 0.5 : right);
+        double needTilt = Need(tilt, up - (target.Vy * rest), _escaping.Tilt ? 0.5 - seenY : up);
+        // The first move is no longer than the steady window: its pace is the tracker's, not yet the still frames'.
+        TimeSpan longest = first ? AutotrackFigures.SteadyWindow : AutotrackFigures.ContinuousTimeout;
+        (pan, tilt, TimeSpan length) = Plan((pan, needPan, target.Vx, panSpeeds), (tilt, needTilt, -target.Vy, tiltSpeeds), longest);
         _sent = (pan, tilt);
         _sentAt = now;
         DateTimeOffset from = now + _tuning.CommandDelay;
+        double panSpeed = ImageSpeed(pan, panSpeeds);
+        double tiltSpeed = ImageSpeed(tilt, tiltSpeeds);
+        double seconds = length.TotalSeconds;
+
         // The picture turns no further than the camera can: near the end of its range the speed planned is what that room allows over the move.
-        double seconds = AutotrackFigures.ContinuousTimeout.TotalSeconds;
-        double panSpeed = Math.Min(ImageSpeed(pan, panSpeeds), Room.Pan(pan) / seconds);
-        double tiltSpeed = Math.Min(ImageSpeed(tilt, tiltSpeeds), Room.Tilt(tilt) / seconds);
-        Record(new ImageMotion(from, from + AutotrackFigures.ContinuousTimeout, Math.Sign(pan) * panSpeed, Math.Sign(tilt) * tiltSpeed), now);
+        panSpeed = Math.Min(panSpeed, Room.Pan(pan) / seconds);
+        tiltSpeed = Math.Min(tiltSpeed, Room.Tilt(tilt) / seconds);
+        Record(new ImageMotion(from, from + length, Math.Sign(pan) * panSpeed, Math.Sign(tilt) * tiltSpeed), now);
+
+        // One move, then nothing until it is over and the camera still (2026-11-23): its delay and its length, then a settle that grows with the turn.
+        _stepDone = from + length;
+        _settle = SettleFor(Math.Max(panSpeed, tiltSpeed) * seconds);
         LastPlan = new AutotrackPlan(_tuning.Mode, aim.X, aim.Y, target.Box, target.Vx, -target.Vy, Math.Sign(pan) * panSpeed * seconds, Math.Sign(tilt) * tiltSpeed * seconds, false);
-        return new AutotrackVelocity(pan, tilt, AutotrackFigures.ContinuousTimeout);
+        return new AutotrackVelocity(pan, tilt, length);
+    }
+
+    /// <summary>The box reaches an end of the picture (within <see cref="AutotrackFigures.EdgeTouch"/>): what of the object shows is cut off there.</summary>
+    private static bool CutOff(PictureBox box) =>
+        box.Left <= AutotrackFigures.EdgeTouch || box.Top <= AutotrackFigures.EdgeTouch
+        || box.Left + box.Width >= 1 - AutotrackFigures.EdgeTouch || box.Top + box.Height >= 1 - AutotrackFigures.EdgeTouch;
+
+    /// <summary>After a continuous move, how long the still frames the next decision reads the pace from must span (as <see cref="Moved"/> asks).</summary>
+    private static TimeSpan StillWait => AutotrackFigures.SteadyWindow * 0.6;
+
+    /// <summary>
+    /// The turn a move of <paramref name="velocity"/> on an axis is to make, signed (right or up positive): the aim's (<paramref name="aimed"/>, led over the
+    /// rest of the cycle) where the move goes its way, else the box as seen (<paramref name="seen"/>, the guard's way); none for an axis left alone or one
+    /// that goes neither way.
+    /// </summary>
+    private static double Need(double velocity, double aimed, double seen) =>
+        velocity == 0 ? 0 : Math.Sign(velocity) == Math.Sign(aimed) ? aimed : Math.Sign(velocity) == Math.Sign(seen) ? seen : 0;
+
+    /// <summary>
+    /// One continuous move for both axes (review of PR 413, another recorder's predicted displacement): each axis is given <c>(Need, Pace)</c>, the turn it needs and
+    /// the target's own pace on it (still frames only), and its move must cover the need plus the target's walk during the move, so at speed s the move lasts
+    /// L = |need| / (s - pace) (the pace taken the way of the need). The axis's speed is its asked one, or the next faster one while that would take longer
+    /// than <see cref="AutotrackFigures.SteadyWindow"/> (or never catches up), so a move stays short where the camera can; no move lasts longer than
+    /// <see cref="AutotrackFigures.ContinuousTimeout"/>. The move lasts as long as
+    /// the axis that needs longest (no shorter than <see cref="PtzPulse.Shortest"/>), and each axis then takes the speed nearest to what covers its own turn
+    /// in that time. A short correction is a short move, so a camera turning fast (zoomed in) does not overshoot it.
+    /// </summary>
+    private static (double Pan, double Tilt, TimeSpan Length) Plan(
+        (double Velocity, double Need, double Pace, IReadOnlyList<SpeedStep> Steps) pan,
+        (double Velocity, double Need, double Pace, IReadOnlyList<SpeedStep> Steps) tilt,
+        TimeSpan longest)
+    {
+        double cap = longest.TotalSeconds;
+
+        // A faster speed is taken while the move would last longer than the steady window: a short move reacts sooner to a target that turns or stops.
+        double preferred = AutotrackFigures.SteadyWindow.TotalSeconds;
+        static double Toward(double need, double pace) => need == 0 ? 0 : Math.Sign(need) * pace;
+        static double Seconds(double need, double toward, double speed) => speed > toward ? Math.Abs(need) / (speed - toward) : double.PositiveInfinity;
+
+        double Longest((double Velocity, double Need, double Pace, IReadOnlyList<SpeedStep> Steps) axis)
+        {
+            if (axis.Velocity == 0 || axis.Steps.Count == 0)
+            {
+                return 0;
+            }
+
+            double toward = Toward(axis.Need, axis.Pace);
+            double asked = ImageSpeed(axis.Velocity, axis.Steps);
+            double seconds = Seconds(axis.Need, toward, asked);
+            foreach (SpeedStep step in axis.Steps.Where(step => step.ImageSpeed > asked).OrderBy(step => step.ImageSpeed))
+            {
+                if (seconds <= preferred)
+                {
+                    break;
+                }
+
+                seconds = Seconds(axis.Need, toward, step.ImageSpeed);
+            }
+
+            return Math.Min(seconds, cap);
+        }
+
+        double length = Math.Clamp(Math.Max(Longest(pan), Longest(tilt)), PtzPulse.Shortest.TotalSeconds, cap);
+
+        double Velocity((double Velocity, double Need, double Pace, IReadOnlyList<SpeedStep> Steps) axis)
+        {
+            if (axis.Velocity == 0 || axis.Steps.Count == 0)
+            {
+                return axis.Velocity;
+            }
+
+            double wanted = (Math.Abs(axis.Need) / length) + Toward(axis.Need, axis.Pace);
+            return Math.Sign(axis.Velocity) * axis.Steps.MinBy(step => Math.Abs(step.ImageSpeed - wanted)).Velocity;
+        }
+
+        return (Velocity(pan), Velocity(tilt), TimeSpan.FromMilliseconds(Math.Round(length * 1000)));
     }
 
     /// <summary>
@@ -1146,17 +1299,17 @@ public sealed class AutotrackController
     /// middle's, so a change of the box's size moves it as much as the object does:
     /// <list type="bullet">
     /// <item>A box cut off at one end of the picture on the axis (within <see cref="AutotrackFigures.EdgeTouch"/>, in any matched sighting of the window):
-    /// the cut edge moves with what of the object shows, so the velocity is held to what the other edge shows over the window
-    /// (<see cref="AutotrackFigures.SteadyWindow"/>, the camera's own motion taken away): no faster than that edge moved, and none where it moved the other way
-    /// or not at all, or until the window is long enough (as <see cref="Moved"/> asks); cut off at both ends, none. Held to it, not replaced by it: the
-    /// edge reads a camera's turn beyond its plan at once where the tracker's filter lags it, and taking it whole made the simulated Dune camera swing.</item>
-    /// <item>Else, a box whose size on the axis changed across the window by more than twice <see cref="AutotrackFigures.BoxJitter"/> (its size is the gap
-    /// between two edges, each with that jitter; the camera's own zoom taken away; first sighting to last, so the frame rate does not matter): the velocity is
-    /// held, in the same way, to what the box's middle moved over the window. A walker coming nearer or going away, or one whose width swings with its stride,
-    /// keeps its pace; a box changing size about a still middle has none. The tracker's filter keeps such a velocity a while after the change, and the window
-    /// still holds the change then.</item>
-    /// <item>Else the tracker's.</item>
+    /// the cut edge moves with what of the object shows, so the pace is what the other edge did over the window (<see cref="AutotrackFigures.SteadyWindow"/>);
+    /// cut off at both ends, none.</item>
+    /// <item>Else the pace is what the box's middle did over the window (first sighting to last, so the frame rate does not matter). A walker coming nearer or
+    /// going away, or one whose width swings with its stride, keeps its pace; a box changing size about a still middle has none.</item>
     /// </list>
+    /// Review of PR 413: the pace is the box's own over the still frames, not the tracker's, which may neither shrink nor veto it; a move within the jitter of
+    /// two sightings (twice <see cref="AutotrackFigures.BoxJitter"/>) is none. Until 2026-11-23 the tracker's velocity was held to the box's (taken whole, the
+    /// edge read a camera's turn beyond its plan; with only still frames in the window there is no turn to read).
+    /// Settle before the next move (2026-11-23): the window holds only frames taken since the camera was last still (<see cref="DropUnsettled"/>), and until
+    /// they span most of it there is no pace at all. The tracker's velocity was read across the turn as well (the AI host shifts its boxes by the turn
+    /// planned), so a box that stood still since keeps none of it, whatever its size did.
     /// </summary>
     private TargetSighting Paced(TargetSighting target)
     {
@@ -1166,7 +1319,10 @@ public sealed class AutotrackController
         return vx == target.Vx && vy == target.Vy ? target : target with { Vx = vx, Vy = vy };
     }
 
-    /// <summary>One axis of <see cref="Paced"/>: <paramref name="reported"/>, the tracker's velocity on it (right or down positive), or what replaces it.</summary>
+    /// <summary>
+    /// One axis of <see cref="Paced"/>: the box's pace on it over the still frames (right or down positive); <paramref name="reported"/>, the tracker's, only
+    /// before the follow's first move while the frames are too few.
+    /// </summary>
     private double AxisPace(TargetSighting[] window, double reported, Func<PictureBox, (double Low, double Size)> axis, bool pan)
     {
         TargetSighting then = window[0];
@@ -1176,39 +1332,26 @@ public sealed class AutotrackController
         double seconds = (last.At - then.At).TotalSeconds;
         (double low0, double size0) = axis(then.Box);
         (double low1, double size1) = axis(last.Box);
-        double point0;
-        double point1;
-        if (lowCut || highCut)
+        if ((lowCut && highCut) || seconds < AutotrackFigures.SteadyWindow.TotalSeconds * 0.6)
         {
-            if ((lowCut && highCut) || seconds < AutotrackFigures.SteadyWindow.TotalSeconds * 0.6)
-            {
-                return 0;
-            }
-
-            // The edge that shows.
-            point0 = lowCut ? low0 + size0 : low0;
-            point1 = lowCut ? low1 + size1 : low1;
+            // Too few frames behind it (2026-11-23). After a move the tracker's velocity was read across the turn, so nothing is led by (the next decision
+            // waits for the still frames). Before this follow's first move the camera has stood still for all of the tracker's frames, so its velocity is
+            // clean and the first move leads by it, unless the box is cut off at an end of the picture, where its middle moves with what shows.
+            return _stepDone is null && !lowCut && !highCut ? reported : 0;
         }
-        else
-        {
-            // The size across the window (not between two frames, so the frame rate does not matter), the camera's own zoom taken away: within the jitter of
-            // its two edges, the tracker's velocity stands as it is.
-            double grown = size1 - (size0 * Math.Exp(MotionPredictor.OwnScale(then.At, last.At, _own)));
-            if (seconds <= 0 || Math.Abs(grown) <= 2 * AutotrackFigures.BoxJitter)
-            {
-                return reported;
-            }
 
-            // The middle: a box growing or shrinking as its object walks keeps its pace where its middle moves with it; one changing size about a still
-            // middle has none.
-            point0 = low0 + (size0 / 2);
-            point1 = low1 + (size1 / 2);
-        }
+        // The edge that shows of a box cut off at one end; else the middle: a box growing or shrinking as its object walks keeps its pace where its middle
+        // moves with it, one changing size about a still middle has none, and a velocity the tracker kept from a turn is held to what the box did since.
+        double point0 = lowCut ? low0 + size0 : highCut ? low0 : low0 + (size0 / 2);
+        double point1 = lowCut ? low1 + size1 : highCut ? low1 : low1 + (size1 / 2);
 
         // Carried from the oldest sighting to the last by the camera's own motion, as a still point of the scene would be.
         (double carriedX, double carriedY) = MotionPredictor.Carry(pan ? point0 : 0.5, pan ? 0.5 : point0, then.At, last.At, _own);
-        double shown = (point1 - (pan ? carriedX : carriedY)) / seconds;
-        return Math.Sign(shown) == Math.Sign(reported) ? Math.Sign(reported) * Math.Min(Math.Abs(reported), Math.Abs(shown)) : 0;
+        // The box's own pace over the still frames, not the tracker's: its velocity was read across the turn as well (the AI host shifts its boxes by the
+        // turn planned), so it may neither shrink nor veto what the still frames show (review of PR 413). A move within the jitter of two sightings of an
+        // edge (twice BoxJitter, one each way) is no pace.
+        double moved = point1 - (pan ? carriedX : carriedY);
+        return Math.Abs(moved) <= 2 * AutotrackFigures.BoxJitter ? 0 : moved / seconds;
     }
 
     /// <summary>
@@ -1230,6 +1373,7 @@ public sealed class AutotrackController
             target = target with { Vx = 0, Vy = 0 };
         }
 
+        // Led to when the command takes effect; a continuous move's own length, and the rest of its cycle, are led by in its plan (Plan), once.
         DateTimeOffset at = now + _tuning.CommandDelay;
         if (_tuning.Aim == AutotrackAim.Edges)
         {
@@ -1303,6 +1447,8 @@ public sealed class AutotrackController
         {
             _recent.Dequeue();
         }
+
+        DropUnsettled(_recent);
 
         TargetSighting then = _recent.Peek();
         double seconds = (target.At - then.At).TotalSeconds;
@@ -1472,8 +1618,8 @@ public sealed class AutotrackController
         return AutotrackStop.Instance;
     }
 
-    /// <summary>A continuous move was sent and has not run out.</summary>
-    private bool Moving(DateTimeOffset now) => _sent is not null && now < _sentAt + _tuning.CommandDelay + AutotrackFigures.ContinuousTimeout;
+    /// <summary>A continuous move was sent and has not run out (its delay and its length, <see cref="_stepDone"/>).</summary>
+    private bool Moving(DateTimeOffset now) => _sent is not null && _stepDone is { } done && now < done;
 
     /// <summary>Adds a stretch of own motion: the one before ends where it starts, and stretches long past are dropped.</summary>
     private void Record(ImageMotion motion, DateTimeOffset now)
