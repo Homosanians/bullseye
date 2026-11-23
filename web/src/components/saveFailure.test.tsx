@@ -25,7 +25,7 @@ function Harness({ save }: { save: () => Promise<void> }) {
       },
       () => {
         set(was);
-        failures.fail(key, label, 'The box is busy.');
+        failures.fail(key, label, 'Bullseye is busy.');
       },
     );
   };
@@ -124,10 +124,10 @@ test.each([
       expect(control()).toHaveAttribute('aria-invalid', 'true');
     });
     expect(back()).toBe(old);
-    expect(control()).toHaveAttribute('title', 'The box is busy.');
-    expect(control()).toHaveAccessibleDescription('The box is busy.');
+    expect(control()).toHaveAttribute('title', 'Bullseye is busy.');
+    expect(control()).toHaveAccessibleDescription('Bullseye is busy.');
     const said = screen.getByRole('status');
-    expect(said).toHaveTextContent(`${label} was not changed. The box is busy.`);
+    expect(said).toHaveTextContent(`${label} was not changed. Bullseye is busy.`);
     expect(said).toHaveClass('sr-only');
     expect(visibleText(place)).toBe(textBefore);
 

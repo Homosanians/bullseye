@@ -576,7 +576,7 @@ test("a refused removal says who uses the model in the page's words, never the b
             type: PROBLEM_MODEL_LIBRARY,
             title: 'The model library did not do that',
             status: 409,
-            detail: 'Words of the box',
+            detail: 'Words of Bullseye',
             reason: 'InUse',
             usedBy: 'detection',
           })
@@ -601,7 +601,7 @@ test("a refused removal says who uses the model in the page's words, never the b
   await waitFor(() => {
     expect(page()).toContain(`Remove was not changed. ${said}`);
   });
-  expect(page()).not.toContain('Words of the box');
+  expect(page()).not.toContain('Words of Bullseye');
 });
 
 test('a download shows its progress and its Stop in its row', async () => {

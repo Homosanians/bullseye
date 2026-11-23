@@ -102,7 +102,7 @@ On the flat "What notifies me" list: "looks terrible". The approved design (`scr
 
 - **The head:** the title "Notifications"; at its right a search icon button, shown only past ten rows (it opens a `SearchField` under the head), and a `SegmentedControl` "Filters | Cameras".
 - **Groups,** each a small secondary heading over one bordered list with hairlines between its rows: "Bullseye" (Bullseye's own notices: camera offline, back online, the recorder not answering, Bullseye offline, storage) first, then the filter groups as every filter list draws them (`filters/filterGroups` `filterSections`: the server's `group` and `groups`, System, Mine, Shared, Other people's and any a module adds). Someone else's private filter can never notify me, so it is not listed. An empty group is left out.
-- **"Cameras":** the same rows under each camera's name, everything that can notify from it (a filter with no camera condition under every camera); the notices about the whole system (recorder, Bullseye, storage) stay in "Bullseye" at the top.
+- **"Cameras":** the same rows under each camera's name, everything that can notify from it (a filter with no camera condition under every camera); the notices about the whole system (recorder, the server, storage) stay in "Bullseye" at the top.
 - **A row** is `SwitchRow`'s list form (52 px; 64 on touch):
   - an `IconTile` before the name for Bullseye's own notices only; a user's filter never has an icon;
   - the name in plain words, never a raw id;

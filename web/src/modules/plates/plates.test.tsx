@@ -48,7 +48,7 @@ async function box(options: MockOptions = {}, refuse?: (request: string) => bool
     if (refuse?.(request)) {
       return Promise.resolve(
         Response.json(
-          { type: 'about:blank', title: 'The box is busy', status: 503 },
+          { type: 'about:blank', title: 'Bullseye is busy', status: 503 },
           { status: 503, headers: { 'Content-Type': 'application/problem+json' } },
         ),
       );
