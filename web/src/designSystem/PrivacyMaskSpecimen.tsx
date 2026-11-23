@@ -55,7 +55,7 @@ export function PrivacyMaskSpecimen() {
             <PrivacyMaskLayer masks={WINDOW} />
           </Picture>
         ),
-        why: 'Opaque black in both themes, the same black the box burns into stills and exports: nothing under the mask shows, and it moves with the zoom.',
+        why: 'Opaque black in both themes, the same black Bullseye burns into stills and exports: nothing under the mask shows, and it moves with the zoom.',
       }}
       bad={{
         example: (

@@ -438,7 +438,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
   ): FieldError[] =>
     Object.entries(requested ?? {}).flatMap(([id, level]) =>
       !MOCK_FEATURES.some((feature) => feature.id === id)
-        ? [{ path: 'features', message: 'One of the features is not one this box has.' }]
+        ? [{ path: 'features', message: 'One of the features is not one Bullseye offers.' }]
         : level !== null && !(FEATURE_LEVELS as readonly string[]).includes(level)
           ? [{ path: `features.${id}`, message: 'Choose none, view or manage.' }]
           : [],
@@ -829,7 +829,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     null,
     'Admin created the alert rule Gate at night.',
   );
-  addAudit(114, 'armed_changed', 'user', 'Ann', null, 'Ann disarmed the box.');
+  addAudit(114, 'armed_changed', 'user', 'Ann', null, 'Ann disarmed Bullseye.');
   addAudit(116, 'filter_changed', 'user', 'Admin', null, 'Admin created the filter Front door.');
   addAudit(
     117,

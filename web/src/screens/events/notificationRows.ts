@@ -26,7 +26,7 @@ export type BoxTrigger = (typeof SYSTEM_TRIGGERS)[number];
 
 /** "The box": the box's own notices, above the filter groups. */
 export const BOX_GROUP = 'box';
-export const BOX_LABEL = 'The box';
+export const BOX_LABEL = 'Bullseye';
 
 /** The trigger of a system filter's `builtIn`; null for any other filter. */
 export function systemTriggerOf(filter: Pick<SavedFilter, 'builtIn'>): string | null {

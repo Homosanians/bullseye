@@ -160,8 +160,8 @@ public static class SessionApi
                 StatusCodes.Status422UnprocessableEntity,
                 Problems.SetupCodeRefused,
                 "The setup code is missing or wrong",
-                "The box prints its setup code to its log when it starts (docker logs <container>).",
-                errors: [new FieldError(SetupCodeField, "This is not the setup code the box printed to its log.")]);
+                "Bullseye prints its setup code to its log when it starts (docker logs <container>).",
+                errors: [new FieldError(SetupCodeField, "This is not the setup code Bullseye printed to its log.")]);
         }
 
         throttle.Succeeded(source, SetupThrottleName);

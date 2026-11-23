@@ -337,5 +337,5 @@ test('an attribute the box does not ship is refused on the What row, named in wo
   await waitFor(() => {
     expect(what).toHaveAttribute('aria-invalid', 'true');
   });
-  expect(within(card).getByText('Give an attribute the box can tell apart.')).toBeInTheDocument();
+  expect(within(card).getByText('Give an attribute Bullseye can tell apart.')).toBeInTheDocument();
 });

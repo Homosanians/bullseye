@@ -22,7 +22,7 @@ public sealed class BoxMemory(Func<long?> bytes)
 
     /// <summary>The note for a box under the Analysis tier; null for one at or above it, or when its memory cannot be told.</summary>
     public string? Note() => Bytes() is { } total && total < AnalysisTierBytes
-        ? string.Create(CultureInfo.InvariantCulture, $"Detection needs an Analysis-tier box (about {AnalysisTierBytes / Megabyte} MB of memory; this one has {total / Megabyte})")
+        ? string.Create(CultureInfo.InvariantCulture, $"Detection needs an Analysis-tier server (about {AnalysisTierBytes / Megabyte} MB of memory; this one has {total / Megabyte})")
         : null;
 
     /// <summary>This machine's memory, read as the class says.</summary>

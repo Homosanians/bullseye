@@ -1074,7 +1074,7 @@ test('gpu figures and the capacity are shown in plain words when measured', asyn
   renderPage((status) => ({ ...status, gpuBusy: 0.354, capacityEstimate: 6 }));
   const load = await screen.findByRole('region', { name: 'Load' });
   expect(
-    await within(load).findByText('This box can analyse about 6 cameras at 5 fps'),
+    await within(load).findByText('This server can analyse about 6 cameras at 5 fps'),
   ).toBeInTheDocument();
   expect(within(load).getByText('35 %')).toBeInTheDocument();
 });

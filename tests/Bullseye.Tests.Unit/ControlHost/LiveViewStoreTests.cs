@@ -311,7 +311,7 @@ public sealed class LiveViewStoreTests : IDisposable
         LiveViewWrite refused = _store.Create(_bob, Auto("One more", [], shared: true));
 
         Assert.Equal(LiveViewWriteOutcome.Invalid, refused.Outcome);
-        Assert.Equal(new LiveViewFieldError("name", "The box has 50 shared views. Delete one first."), refused.Error);
+        Assert.Equal(new LiveViewFieldError("name", "Bullseye already has 50 shared views. Delete one first."), refused.Error);
     }
 
     [Fact]
@@ -337,7 +337,7 @@ public sealed class LiveViewStoreTests : IDisposable
 
         StoredLiveView mine = Made(_ann, Auto("Mine", []));
         LiveViewWrite blocked = _store.Update(mine.Id, 1, Auto("Mine", [], shared: true));
-        Assert.Equal(new LiveViewFieldError("name", "The box has 50 shared views. Delete one first."), blocked.Error);
+        Assert.Equal(new LiveViewFieldError("name", "Bullseye already has 50 shared views. Delete one first."), blocked.Error);
 
         // Room is made in the shared group: the move now goes through, and back again.
         Assert.True(_store.Delete(_store.ListFor(_ann).First(v => v.Shared).Id));

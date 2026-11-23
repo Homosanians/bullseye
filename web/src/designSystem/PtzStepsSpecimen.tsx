@@ -43,7 +43,7 @@ function Specimen() {
             </p>
           </CompactRows>
         ),
-        why: 'how a click turns the camera, as the box saw it, with Try steps again busy on its button; Click to move kept and called approximate in its own name and hint; a camera nothing turns says so as the one need, with no fix, and its Pick a target is not drawn.',
+        why: 'how a click turns the camera, as Bullseye saw it, with Try steps again busy on its button; Click to move kept and called approximate in its own name and hint; a camera nothing turns says so as the one need, with no fix, and its Pick a target is not drawn.',
       }}
       bad={{
         example: (

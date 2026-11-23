@@ -412,10 +412,10 @@ test('each group says in its (i) where its events come from', async () => {
     "The camera's own analytics, over ONVIF Profile M.",
   );
   expect(tipOf(table, 'Bullseye detections')).toHaveAccessibleDescription(
-    'Found by Bullseye on the box.',
+    'Found by Bullseye on the server.',
   );
   expect(tipOf(table, 'Bullseye motion')).toHaveAccessibleDescription(
-    'Found by Bullseye on the box.',
+    'Found by Bullseye on the server.',
   );
 });
 
@@ -436,7 +436,7 @@ test("in a camera's panel the (i) also says whether this camera offers the profi
     /^The camera's own analytics, over ONVIF Profile M\. This camera does not offer Profile M\.$/,
   );
   expect(tipOf(table, 'Bullseye motion')).toHaveAccessibleDescription(
-    'Found by Bullseye on the box.',
+    'Found by Bullseye on the server.',
   );
 
   expect(panel).toBeVisible();

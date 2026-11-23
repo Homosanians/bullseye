@@ -92,7 +92,7 @@ public sealed class NoticeTextsTests
 
         BoxEvent group = Problem(SystemEventKinds.CamerasDownTogether, EventSeverity.Error, null, (HealthData.Members, "a,b,c")) with { CameraId = null };
         Notice together = Text(NotificationTriggers.CamerasDownTogether, group);
-        Assert.Equal(("3 cameras lost their streams at once", "The network between the box and the cameras is the likely cause."), (together.Title, together.Body));
+        Assert.Equal(("3 cameras lost their streams at once", "The network between the server and the cameras is the likely cause."), (together.Title, together.Body));
 
         BoxEvent groupEnded = group with { EndUtc = Start.AddMinutes(90), Data = new Dictionary<string, string> { [HealthData.Members] = "a,b", [HealthData.MemberLost] = "a:5280,b:6840" } };
         Notice backTogether = Text(NotificationTriggers.CamerasDownTogetherEnded, groupEnded, id => id == "a" ? "Gate" : "Yard");

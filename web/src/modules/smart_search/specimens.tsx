@@ -150,7 +150,7 @@ function DescribesSpecimen() {
             <Strength />
           </SettingGroup>
         ),
-        why: "the box's refusal under the field it is about; how sure in words.",
+        why: "Bullseye's refusal under the field it is about; how sure in words.",
       }}
       bad={{
         example: (
@@ -257,13 +257,13 @@ export const SPECIMENS: readonly Specimen[] = [
   {
     id: 'appearance-condition',
     title: 'Smart search: Appearance',
-    rule: "Filters (1g Task 14): an Appearance condition is its own card, contributed by Smart search. What is a Select of the attributes the box can tell apart, in words; Values are the attribute's values as toggle chips, any of them; At least is Good or Strong, never a number. Its words come from the module's catalog.",
+    rule: "Filters (1g Task 14): an Appearance condition is its own card, contributed by Smart search. What is a Select of the attributes Bullseye can tell apart, in words; Values are the attribute's values as toggle chips, any of them; At least is Good or Strong, never a number. Its words come from the module's catalog.",
     draw: () => <AppearanceSpecimen />,
   },
   {
     id: 'describes-condition',
     title: 'Smart search: Described as',
-    rule: "Filters (1g Task 14): a Described as condition is a sentence and how sure, Good or Strong. A sentence the box cannot read is refused at the field, and the editor's one Save carries the mark: no status line.",
+    rule: "Filters (1g Task 14): a Described as condition is a sentence and how sure, Good or Strong. A sentence Bullseye cannot read is refused at the field, and the editor's one Save carries the mark: no status line.",
     draw: () => <DescribesSpecimen />,
   },
   {

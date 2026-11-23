@@ -748,7 +748,7 @@ export function ModulesSection({
               columns={columns}
               rows={modules}
               rowKey={(module) => module.id}
-              empty="This box has no modules."
+              empty="Bullseye has no modules installed."
               selection={{
                 columnKey: 'name',
                 selectedKey: open?.id ?? null,

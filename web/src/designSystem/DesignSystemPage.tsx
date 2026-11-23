@@ -1128,7 +1128,7 @@ function Atoms() {
               </span>
             </span>
           ),
-          why: 'A player waiting on the box: the last frame stays, and past --motion-busy-delay the shared spinner shows over it (usePictureBusy, the picture aria-busy). Pause and Play still answer.',
+          why: 'A player waiting on Bullseye: the last frame stays, and past --motion-busy-delay the shared spinner shows over it (usePictureBusy, the picture aria-busy). Pause and Play still answer.',
         }}
         bad={{
           example: (
@@ -1141,7 +1141,7 @@ function Atoms() {
               </span>
             </span>
           ),
-          why: 'The busy spinner on a playback toggle: a busy button drops its clicks, so the viewer cannot pause or play until the box answers.',
+          why: 'The busy spinner on a playback toggle: a busy button drops its clicks, so the viewer cannot pause or play until Bullseye answers.',
         }}
       />
     </Block>
@@ -1853,7 +1853,9 @@ function EventTypesPattern() {
               id: 'ours',
               label: 'Bullseye detections',
               title: 'Bullseye detections',
-              after: <InfoTip about="Bullseye detections">Found by Bullseye on the box.</InfoTip>,
+              after: (
+                <InfoTip about="Bullseye detections">Found by Bullseye on the server.</InfoTip>
+              ),
               fold: 'open',
               children: [
                 {
@@ -2206,7 +2208,7 @@ function ModelRows({ modules = true }: { modules?: boolean }) {
             label: 'Licence',
             value: model.name === 'yolo26n' ? 'Ultralytics licence' : 'Apache-2.0',
           },
-          { key: 'speed', label: 'Speed on this box', value: '12 ms a frame' },
+          { key: 'speed', label: 'Speed on this server', value: '12 ms a frame' },
         ]}
       />
     ),
@@ -2683,7 +2685,7 @@ function SettingsPattern() {
         }}
         bad={{
           example: <HealthThresholdRows layer="global" />,
-          why: 'the group settings offered per camera: "cameras down together" is about the box, so a camera’s own value has nothing to mean.',
+          why: 'the group settings offered per camera: "cameras down together" is about Bullseye as a whole, so a camera’s own value has nothing to mean.',
         }}
       />
       <DoDont
@@ -3279,7 +3281,7 @@ function FeedPattern() {
         <Block
           id="connection"
           title="Connection"
-          rule="While the box cannot be reached (a restart, a deploy, the network), the app says it once, calmly, and tries again by itself (1, 2, 5, 10 s, then every 10 s): a muted pill at the top with a spinner (ConnectionBar), the data a screen holds kept on screen, and where a screen has none a centred EmptyState (LoadFailure): Can't reach the box, a muted line, a quiet Try now. When the box answers every screen reads again. Back on another version: Bullseye was updated, with Reload; never a reload by itself. A real error (a 4xx, a refused action) keeps its own message."
+          rule="While Bullseye cannot be reached (a restart, a deploy, the network), the app says it once, calmly, and tries again by itself (1, 2, 5, 10 s, then every 10 s): a muted pill at the top with a spinner (ConnectionBar), the data a screen holds kept on screen, and where a screen has none a centred EmptyState (LoadFailure): Can't reach Bullseye, a muted line, a quiet Try now. When Bullseye answers every screen reads again. Back on another version: Bullseye was updated, with Reload; never a reload by itself. A real error (a 4xx, a refused action) keeps its own message."
         >
           <DoDont
             good={{
@@ -3305,7 +3307,7 @@ function FeedPattern() {
                   <Button>Try again</Button>
                 </div>
               ),
-              why: 'Red "server could not be reached" text on each screen while the box restarts: alarming, said once per screen, and the user must press Try again on each.',
+              why: 'Red "server could not be reached" text on each screen while Bullseye restarts: alarming, said once per screen, and the user must press Try again on each.',
             }}
           />
         </Block>
@@ -3453,7 +3455,7 @@ function PrivacyMaskPattern() {
     <Block
       id="privacy-mask"
       title="Privacy mask"
-      rule="A privacy mask is blacked out wherever its camera's picture is shown (a privacy mask over everything): PrivacyMaskLayer, the last child of the box that holds the picture, in --color-privacy-mask, opaque black in both themes, with an edge of the same black so no rim is blended; it moves with the digital zoom and covers the held frames and keyframes too. While a player does not know the masks yet, the whole picture is black. Pictures the box makes (stills, the zone editor's picture, best frames, exports) carry the same black, burned in on the box. In the zone editor a privacy mask is drawn as it will show, black with its edge in its colour, and its form says what it does in place of size and labels. A camera that turns takes none yet."
+      rule="A privacy mask is blacked out wherever its camera's picture is shown (a privacy mask over everything): PrivacyMaskLayer, the last child of the box that holds the picture, in --color-privacy-mask, opaque black in both themes, with an edge of the same black so no rim is blended; it moves with the digital zoom and covers the held frames and keyframes too. While a player does not know the masks yet, the whole picture is black. Pictures Bullseye makes (stills, the zone editor's picture, best frames, exports) carry the same black, burned in on the server. In the zone editor a privacy mask is drawn as it will show, black with its edge in its colour, and its form says what it does in place of size and labels. A camera that turns takes none yet."
     >
       <PrivacyMaskSpecimen />
     </Block>
@@ -3477,7 +3479,7 @@ function PtzStepsPattern() {
     <Block
       id="ptz-steps"
       title="Click to move that the camera ignores"
-      rule="Click to move on a camera whose steps do not turn it (patterns/settings.md, Click to move that the camera ignores): the box checks a click by the camera's position, or by its picture where the position does not change, tries its steps once more, then turns it by short timed turns. Click to move stays, called approximate in its own name and hint (Click to move, approximate), never a mark on the picture. The camera's PTZ group has a Click to move row: how a click turns it, as the box saw it, and Try steps again (a Button, busy on itself) wherever what was seen took its steps away. A camera nothing turns has no Click to move and no Pick a target, and its Autotrack card says so as the one need, a warning Callout with no fix (This camera can't turn, so it can't follow.), never the switch's usual needs; a camera turned by short turns has a note that following is rougher. Don't: an Approximate badge with no why and no way back, the usual needs on a camera that cannot turn, or Pick a target offered for it."
+      rule="Click to move on a camera whose steps do not turn it (patterns/settings.md, Click to move that the camera ignores): Bullseye checks a click by the camera's position, or by its picture where the position does not change, tries its steps once more, then turns it by short timed turns. Click to move stays, called approximate in its own name and hint (Click to move, approximate), never a mark on the picture. The camera's PTZ group has a Click to move row: how a click turns it, as Bullseye saw it, and Try steps again (a Button, busy on itself) wherever what was seen took its steps away. A camera nothing turns has no Click to move and no Pick a target, and its Autotrack card says so as the one need, a warning Callout with no fix (This camera can't turn, so it can't follow.), never the switch's usual needs; a camera turned by short turns has a note that following is rougher. Don't: an Approximate badge with no why and no way back, the usual needs on a camera that cannot turn, or Pick a target offered for it."
     >
       <PtzStepsSpecimen />
     </Block>
@@ -3537,7 +3539,7 @@ function TrickPlayPattern() {
     <Block
       id="trick-play"
       title="Drag preview"
-      rule="The grid's drag preview and 32× to 128× show the cameras' own keyframes, which the box sends as recorded and the browser decodes (scrubbing by the handle was slow). Ten moments a second, the next keyframes fetched in the drag's direction, a moment within a keyframe's span already here costing no request. A camera the browser cannot decode (H.265 in some browsers), or a browser without WebCodecs, keeps the box's stills at four a second. The release plays the exact moment in the video."
+      rule="The grid's drag preview and 32× to 128× show the cameras' own keyframes, which Bullseye sends as recorded and the browser decodes (scrubbing by the handle was slow). Ten moments a second, the next keyframes fetched in the drag's direction, a moment within a keyframe's span already here costing no request. A camera the browser cannot decode (H.265 in some browsers), or a browser without WebCodecs, keeps Bullseye's stills at four a second. The release plays the exact moment in the video."
     >
       <TrickPlaySpecimen />
     </Block>
@@ -3549,7 +3551,7 @@ function FollowPattern() {
     <Block
       id="follow"
       title="Follow on Live"
-      rule="A PTZ camera that follows (1k D12; patterns/live-timeline.md, Follow on Live): Pick a target (Lucide Target) is a picture mode beside Click to move, off whenever the page opens, and the two exclude each other; it never switches autotrack. In the badge's place, without opening PTZ, a chip says the camera's Follow automatically (Auto-follow: off, everything or the filter, an admin's read); while a follow runs the badge says Following once with Stop, and a chip beside it only the target and who started it (Person, started by Anna). The only mark on the picture is the bracket on the target, four accent corners in the zoom layer, dashed while it is not seen for a moment. Following stands at the top right of the tile for every viewer, in the tile's one picture badge (.pictureBadge, as LQ), Following (rule: Dune people) when a filter started it (1k D13); Stop beside it in the one-camera view, for a user with PTZ, busy on the button. The end is said once in the badge's place as the PTZ notice itself (.ptzNotice), a Stop or a take-over once the name of who did it is known, then goes. A camera that can't find its way home (no position, no working home, moved in a way the box can't undo) says Position unknown, zones paused in the chip's place to a user with PTZ, with Camera is home beside it: never silently stuck away."
+      rule="A PTZ camera that follows (1k D12; patterns/live-timeline.md, Follow on Live): Pick a target (Lucide Target) is a picture mode beside Click to move, off whenever the page opens, and the two exclude each other; it never switches autotrack. In the badge's place, without opening PTZ, a chip says the camera's Follow automatically (Auto-follow: off, everything or the filter, an admin's read); while a follow runs the badge says Following once with Stop, and a chip beside it only the target and who started it (Person, started by Anna). The only mark on the picture is the bracket on the target, four accent corners in the zoom layer, dashed while it is not seen for a moment. Following stands at the top right of the tile for every viewer, in the tile's one picture badge (.pictureBadge, as LQ), Following (rule: Dune people) when a filter started it (1k D13); Stop beside it in the one-camera view, for a user with PTZ, busy on the button. The end is said once in the badge's place as the PTZ notice itself (.ptzNotice), a Stop or a take-over once the name of who did it is known, then goes. A camera that can't find its way home (no position, no working home, moved in a way Bullseye can't undo) says Position unknown, zones paused in the chip's place to a user with PTZ, with Camera is home beside it: never silently stuck away."
     >
       <FollowSpecimen />
       <FollowPickSpecimen />
@@ -3599,7 +3601,7 @@ function CaseClipsPattern() {
     <Block
       id="case-clips"
       title="A case's clips"
-      rule="A case's clips are a line, oldest first, or a grid of cards, switched as Events' results are (list | grid, a SegmentedControl of two icons at the clips' top right; the choice kept in the browser; a phone always the line). Every clip shows the box's picture of it (StillImage, 16:9, its time chip): beside its row on the line, --size-case-picture wide, or across the top of its card, the cards at least --size-case-card wide. A click on the picture plays the clip; the row's Play, download and remove stay, and the note under it."
+      rule="A case's clips are a line, oldest first, or a grid of cards, switched as Events' results are (list | grid, a SegmentedControl of two icons at the clips' top right; the choice kept in the browser; a phone always the line). Every clip shows Bullseye's picture of it (StillImage, 16:9, its time chip): beside its row on the line, --size-case-picture wide, or across the top of its card, the cards at least --size-case-card wide. A click on the picture plays the clip; the row's Play, download and remove stay, and the note under it."
     >
       <CaseClipsSpecimen />
     </Block>
@@ -3611,7 +3613,7 @@ function UserFeaturesPattern() {
     <Block
       id="user-features"
       title="Features in the user panel"
-      rule="A user's panel has a Features group after Level (and Custom's permissions), before the cameras (permissions layer 1). Each feature the box offers, the core's Cases and each module's while it is on, is its name over a SegmentedControl of three, No access, View and Manage, filling the panel's width, and one quiet line under it saying what the chosen level lets them do. Picking a level shows every feature at that level's default, which is what is saved; a level picked for a feature after it stays. An admin's panel says Admins manage every feature. and offers no choice. Don't: a tick per feature, a Select, or features in the camera permission tree: the cameras say whose footage, the features say what they may do with it."
+      rule="A user's panel has a Features group after Level (and Custom's permissions), before the cameras (permissions layer 1). Each feature Bullseye offers, the core's Cases and each module's while it is on, is its name over a SegmentedControl of three, No access, View and Manage, filling the panel's width, and one quiet line under it saying what the chosen level lets them do. Picking a level shows every feature at that level's default, which is what is saved; a level picked for a feature after it stays. An admin's panel says Admins manage every feature. and offers no choice. Don't: a tick per feature, a Select, or features in the camera permission tree: the cameras say whose footage, the features say what they may do with it."
     >
       <UserFeaturesSpecimen />
     </Block>
@@ -3835,9 +3837,9 @@ function NotificationsTabPattern() {
     <Block
       id="notifications-tab"
       title="Notifications tab"
-      rule="Everything that can notify me, grouped: The box (its own notices, each with its icon tile), then System, Mine, Shared, Other people's; or by camera. A row: the name in plain words, the urgency under it (an override's channels too), the last time it fired, a switch; an off row is quieter. A press opens its panel: Send a test, Pause 1 h, Edit the filter (patterns/events.md)."
+      rule="Everything that can notify me, grouped: Bullseye (its own notices, each with its icon tile), then System, Mine, Shared, Other people's; or by camera. A row: the name in plain words, the urgency under it (an override's channels too), the last time it fired, a switch; an off row is quieter. A press opens its panel: Send a test, Pause 1 h, Edit the filter (patterns/events.md)."
     >
-      <h3 className={styles.sub}>Icon tiles: the box&rsquo;s own notices only</h3>
+      <h3 className={styles.sub}>Icon tiles: Bullseye&rsquo;s own notices only</h3>
       <div className={styles.row}>
         <IconTile icon={VideoOff} tone="danger" />
         <IconTile icon={Video} tone="success" />
@@ -3861,7 +3863,7 @@ function NotificationsTabPattern() {
               <IconTile icon={Network} tone="neutral" />
             </div>
           ),
-          why: 'the health notices in the box, each problem and its end: one tone, a pictogram of its own for every row.',
+          why: 'the health notices in the Bullseye group, each problem and its end: one tone, a pictogram of its own for every row.',
         }}
         bad={{
           example: (
@@ -3915,7 +3917,7 @@ function NotificationsTabPattern() {
               </li>
             </ul>
           ),
-          why: 'Groups, plain names, the urgency under the name, a muted time and a switch; a tile for the box’s own notices only.',
+          why: 'Groups, plain names, the urgency under the name, a muted time and a switch; a tile for Bullseye’s own notices only.',
         }}
         bad={{
           example: old([
@@ -3955,7 +3957,7 @@ function NotificationsTabPattern() {
               </li>
             </ul>
           ),
-          why: 'The same rows, only those the box says can notify about this camera; a press opens the row’s panel on Events › Notifications, where its filter is edited. An administrator reads how many others each one notifies.',
+          why: 'The same rows, only those Bullseye says can notify about this camera; a press opens the row’s panel on Events › Notifications, where its filter is edited. An administrator reads how many others each one notifies.',
         }}
         bad={{
           example: old([
@@ -4270,6 +4272,23 @@ function FiltersDoDontPattern() {
           <span key="b">Why is this here? Gate: Gate · person · its zone</span>,
         ])}
       />
+      <h3 className={styles.sub}>Bullseye or server, never the box</h3>
+      <DoDont
+        good={{
+          example: bad([
+            <span key="a">Can&rsquo;t reach Bullseye</span>,
+            <span key="b">Speed on this server</span>,
+          ]),
+          why: 'Bullseye when it acts or answers, server for the hardware; a drawn box (a detection’s box, a checkbox) keeps its word.',
+        }}
+        bad={{
+          example: bad([
+            <span key="a">Can&rsquo;t reach the box</span>,
+            <span key="b">Speed on this box</span>,
+          ]),
+          why: 'Don’t call the device “the box”: jargon a camera owner never chose.',
+        }}
+      />
       <FilterDoDont
         title="A squeezed name"
         why="The name cut to a few letters so its badges and count keep one line: 'Obj ec…'."
@@ -4296,7 +4315,7 @@ function FiltersDoDontPattern() {
       />
       <FilterDoDont
         title="Delete, asked first"
-        why="A confirmation that closes at once and leaves the link idle while the box still works: no sign it is deleting, and a refusal lands nowhere."
+        why="A confirmation that closes at once and leaves the link idle while Bullseye still works: no sign it is deleting, and a refusal lands nowhere."
         good={
           <ConfirmAction
             label="Delete filter"
@@ -4479,7 +4498,7 @@ function FiltersDoDontPattern() {
       />
       <FilterDoDont
         title="What happened says why"
-        why="'No_channel to inna', 'FootageKept' (a value that says nothing) and 'Not sent: held back' with no reason: a code on screen, and a hold that does not say what held it. The numbers are the ones the box stored with the notice."
+        why="'No_channel to inna', 'FootageKept' (a value that says nothing) and 'Not sent: held back' with no reason: a code on screen, and a hold that does not say what held it. The numbers are the ones Bullseye stored with the notice."
         good={
           <div className={styles.doDontSpecimen}>
             <FactList label="What happened, a specimen">
@@ -4547,10 +4566,10 @@ function FiltersDoDontPattern() {
       />
       <FilterDoDont
         title="A range keeps the keyboard in the calendar"
-        why="Picking the first day remounted the calendar and the focus fell to the page; the days were the browser's, not the box's (review, 2026-11-10)."
+        why="Picking the first day remounted the calendar and the focus fell to the page; the days were the browser's, not the server's (review, 2026-11-10)."
         good={bad([
           <span key="a">Pick the first day: 5 Nov, then the focus is on the last day</span>,
-          <span key="b">6 to 9 Nov marked as in the range, the box's days</span>,
+          <span key="b">6 to 9 Nov marked as in the range, the server's days</span>,
         ])}
         bad={bad([<span key="a">Pick 5 Nov, and the focus is lost</span>])}
       />
@@ -4700,7 +4719,7 @@ function FiltersDoDontPattern() {
               label="Seamless tiles"
               checked={false}
               onChange={() => undefined}
-              saveFailure={{ reason: 'The box is busy.', onEnd: () => undefined }}
+              saveFailure={{ reason: 'Bullseye is busy.', onEnd: () => undefined }}
             />
           </span>
         }

@@ -469,7 +469,7 @@ test('a box without cameras points to Devices, and a list that cannot be loaded 
       down ? Promise.reject(new TypeError('Failed to fetch')) : box.fetch(input, init),
   });
   // A box that is away is the calm connection state, not a red error (patterns/feedback.md, Connection).
-  expect(await screen.findByText("Can't reach the box")).toBeInTheDocument();
+  expect(await screen.findByText("Can't reach Bullseye")).toBeInTheDocument();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
   down = false;

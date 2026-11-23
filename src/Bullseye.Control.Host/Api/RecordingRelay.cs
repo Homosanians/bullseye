@@ -78,7 +78,7 @@ public static class RecordingRelay
                     // The view asked for audio in a format the media core cannot make of this segment (D19).
                     measurements.RecordingAnswered(status);
                     ControlLog.RecordingServed(logger, cameraId, stream, start, status, who);
-                    return Problems.Of(status, Problems.AudioFormatUnavailable, "The recording's audio cannot be played in that format", "Play it without sound, or in a format the box can make of it.");
+                    return Problems.Of(status, Problems.AudioFormatUnavailable, "The recording's audio cannot be played in that format", "Play it without sound, or in a format Bullseye can make of it.");
                 case StatusCodes.Status401Unauthorized:
                     // The relay's ticket, not the browser's session: the browser is told the recorder does not answer.
                     measurements.Refused("recording", "ticket_refused");

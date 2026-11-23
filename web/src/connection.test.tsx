@@ -67,12 +67,12 @@ function renderApp(options: {
 test('going offline shows the calm bar and a centred state, with no red text', async () => {
   renderApp({ down: () => true });
 
-  expect(await screen.findByText("Can't reach the box")).toBeInTheDocument();
+  expect(await screen.findByText("Can't reach Bullseye")).toBeInTheDocument();
   expect(
     screen.getByText('Bullseye is starting or the network is down. Trying again on its own.'),
   ).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Try now' })).toBeInTheDocument();
-  expect(screen.getByTestId('connection-bar')).toHaveTextContent('Reconnecting to the box…');
+  expect(screen.getByTestId('connection-bar')).toHaveTextContent('Reconnecting to Bullseye…');
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(document.body).not.toHaveTextContent('could not be reached');
   // The top bar's health says what is going on, not "unknown".
@@ -82,7 +82,7 @@ test('going offline shows the calm bar and a centred state, with no red text', a
 test('when the box answers again, the screen reads its data again by itself', async () => {
   let down = true;
   const { connection: made } = renderApp({ down: () => down });
-  expect(await screen.findByText("Can't reach the box")).toBeInTheDocument();
+  expect(await screen.findByText("Can't reach Bullseye")).toBeInTheDocument();
 
   down = false;
   await act(async () => {
@@ -91,7 +91,7 @@ test('when the box answers again, the screen reads its data again by itself', as
   });
 
   expect(await screen.findByRole('table', { name: 'Devices' })).toBeInTheDocument();
-  expect(screen.queryByText("Can't reach the box")).not.toBeInTheDocument();
+  expect(screen.queryByText("Can't reach Bullseye")).not.toBeInTheDocument();
   await waitFor(() => {
     expect(screen.queryByTestId('connection-bar')).not.toBeInTheDocument();
   });
@@ -108,7 +108,7 @@ test('a screen that holds data keeps it while the box is away, and reads it agai
   });
   expect(screen.getByTestId('connection-bar')).toBeVisible();
   expect(screen.getByRole('table', { name: 'Devices' })).toBeInTheDocument();
-  expect(screen.queryByText("Can't reach the box")).not.toBeInTheDocument();
+  expect(screen.queryByText("Can't reach Bullseye")).not.toBeInTheDocument();
 
   const before = calls.filter((call) => call === 'GET devices').length;
   down = false;
@@ -171,7 +171,7 @@ test('the Events list goes through the same state: centred, no "Search failed" i
   let down = true;
   const { connection: made } = renderApp({ down: () => down });
 
-  expect(await screen.findByText("Can't reach the box")).toBeInTheDocument();
+  expect(await screen.findByText("Can't reach Bullseye")).toBeInTheDocument();
   expect(screen.queryByText(/Search failed/)).not.toBeInTheDocument();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
@@ -181,7 +181,7 @@ test('the Events list goes through the same state: centred, no "Search failed" i
     await Promise.resolve();
   });
   await waitFor(() => {
-    expect(screen.queryByText("Can't reach the box")).not.toBeInTheDocument();
+    expect(screen.queryByText("Can't reach Bullseye")).not.toBeInTheDocument();
   });
 });
 
@@ -207,7 +207,7 @@ test('a reload while the box restarts waits calmly at the sign-in gate, and goes
     </ConnectionContext>,
   );
 
-  expect(await screen.findByText("Can't reach the box")).toBeInTheDocument();
+  expect(await screen.findByText("Can't reach Bullseye")).toBeInTheDocument();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
   down = false;
@@ -230,7 +230,7 @@ test('a 4xx is a real error: shown as before, not as the box being away', async 
   const alert = await screen.findByRole('alert');
   expect(alert).toHaveTextContent('The devices could not be loaded');
   expect(alert).toHaveTextContent('Not allowed');
-  expect(screen.queryByText("Can't reach the box")).not.toBeInTheDocument();
+  expect(screen.queryByText("Can't reach Bullseye")).not.toBeInTheDocument();
   expect(screen.queryByTestId('connection-bar')).not.toBeInTheDocument();
 });
 
@@ -247,13 +247,13 @@ test("a 504 on one heavy request, with the light probe answering, stays that req
     expect(made.getState().reachable).toBe(true);
   });
   expect(screen.queryByTestId('connection-bar')).not.toBeInTheDocument();
-  expect(screen.queryByText("Can't reach the box")).not.toBeInTheDocument();
+  expect(screen.queryByText("Can't reach Bullseye")).not.toBeInTheDocument();
 });
 
 test('recovery reads a failed screen again once, not in a storm', async () => {
   let down = true;
   const { connection: made, calls } = renderApp({ down: () => down });
-  expect(await screen.findByText("Can't reach the box")).toBeInTheDocument();
+  expect(await screen.findByText("Can't reach Bullseye")).toBeInTheDocument();
   const before = calls.filter((call) => call === 'GET devices').length;
 
   down = false;
@@ -297,7 +297,7 @@ test('a gateway 502 at startup, with the probe failing too, is the calm state, a
     down ? Promise.resolve(new Response('Bad gateway', { status: 502 })) : box.fetch(input, init),
   );
 
-  expect(await screen.findByText("Can't reach the box")).toBeInTheDocument();
+  expect(await screen.findByText("Can't reach Bullseye")).toBeInTheDocument();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(made.getState().reachable).toBe(false);
 
@@ -319,8 +319,8 @@ test('a real answer at startup is a plain ErrorBlock: a human title, the status 
 
   const alert = await screen.findByRole('alert');
   expect(alert).toHaveTextContent('Bullseye could not be opened');
-  expect(alert).toHaveTextContent('The box answered 404.');
+  expect(alert).toHaveTextContent('Bullseye answered 404.');
   expect(alert).not.toHaveTextContent('The server answered 404');
   expect(within(alert).getByRole('button', { name: 'Try again' })).toBeInTheDocument();
-  expect(screen.queryByText("Can't reach the box")).not.toBeInTheDocument();
+  expect(screen.queryByText("Can't reach Bullseye")).not.toBeInTheDocument();
 });

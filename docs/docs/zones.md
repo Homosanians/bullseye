@@ -87,7 +87,7 @@ user, administrators too:
   editor's picture and notification pictures;
 - downloads: a clip download and a case archive (a share link's too) are encoded again with the masks
   burned in, so they take longer to prepare than a plain copy, and are H.264 without sound. One such
-  download is prepared at a time: another is asked to wait, and the box needs 2 GB free to prepare
+  download is prepared at a time: another is asked to wait, and the server needs 2 GB free to prepare
   one.
 
 What it does not do, in this release:

@@ -713,7 +713,7 @@ function LoadCard({ status }: { status: IntelligenceStatus | null }) {
             value:
               capacity === null || capacity <= 0
                 ? NOT_MEASURED
-                : `This box can analyse about ${String(capacity)} camera${capacity === 1 ? '' : 's'} at 5 fps`,
+                : `This server can analyse about ${String(capacity)} camera${capacity === 1 ? '' : 's'} at 5 fps`,
           },
           {
             key: 'gpu',

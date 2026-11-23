@@ -169,7 +169,7 @@ function AddToListSpecimen() {
           <Said
             lines={[
               'List: Staff, or New list… with its name under it',
-              '[Add] busy while the box answers; the dialog closes when it is done',
+              '[Add] busy while Bullseye answers; the dialog closes when it is done',
               'A new list made before a refused Add stays chosen: the next Add uses it',
             ]}
           />
@@ -294,7 +294,7 @@ export const SPECIMENS: readonly Specimen[] = [
   {
     id: 'plate-reads',
     title: 'Plate reads',
-    rule: "The Plates screen's Recent reads (1f Task 17): one row per read, never a wide table, so a phone never scrolls sideways. The plate's crop in its own 4 by 1 slot (StillImage aspect), the text as read in the mono face, the camera and the time, the plate format in words on its own muted line (the country's name in the user's language, Unknown format for a read that fits no enabled format, nothing for a read stored before formats; never a flag, a code or a percentage), how a search matched in words (Similar characters, Near match, one character off, Part of the plate; a part, or a part one character off, marked in the plate with a tint, the text kept as it is), the confidence in a word, the lists as neutral badges and the known vehicle's name. The row is a link that plays its moment from the box's lead-in.",
+    rule: "The Plates screen's Recent reads (1f Task 17): one row per read, never a wide table, so a phone never scrolls sideways. The plate's crop in its own 4 by 1 slot (StillImage aspect), the text as read in the mono face, the camera and the time, the plate format in words on its own muted line (the country's name in the user's language, Unknown format for a read that fits no enabled format, nothing for a read stored before formats; never a flag, a code or a percentage), how a search matched in words (Similar characters, Near match, one character off, Part of the plate; a part, or a part one character off, marked in the plate with a tint, the text kept as it is), the confidence in a word, the lists as neutral badges and the known vehicle's name. The row is a link that plays its moment from Bullseye's lead-in.",
     draw: () => <ReadsSpecimen />,
   },
   {
@@ -306,7 +306,7 @@ export const SPECIMENS: readonly Specimen[] = [
   {
     id: 'add-to-list',
     title: 'Add to list',
-    rule: 'Anything a module reads (a plate now, a face in 1h) goes on a list through one dialog (AddToListDialog, web/src/components): the lists there are, or a new one by name. Add is busy until the box answers and the dialog closes on success; a refused name is said under its field, any other refusal marked on Add.',
+    rule: 'Anything a module reads (a plate now, a face in 1h) goes on a list through one dialog (AddToListDialog, web/src/components): the lists there are, or a new one by name. Add is busy until Bullseye answers and the dialog closes on success; a refused name is said under its field, any other refusal marked on Add.',
     draw: () => <AddToListSpecimen />,
   },
   {

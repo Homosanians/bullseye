@@ -65,7 +65,7 @@ export function pictureWords(still: StillResult | null, late: boolean): string {
     case 'not-yet':
       return 'No picture recorded yet. Refresh in a minute.';
     case 'busy':
-      return 'The box is busy. Refresh in a minute.';
+      return 'Bullseye is busy. Refresh in a minute.';
     default:
       return 'The picture could not be read. Refresh to ask again.';
   }

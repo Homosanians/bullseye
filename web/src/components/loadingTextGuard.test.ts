@@ -42,7 +42,7 @@ const ALLOWED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   // The connection bar's words (patterns/feedback.md, Connection):
   // the box restarting, which can last, not a wait for an answer on the page.
   'i18n/generated/english.ts': {
-    'Reconnecting to the box…':
+    'Reconnecting to Bullseye…':
       "the connection bar (connection.reconnecting): the box's state while it restarts, which can last",
   },
   'screens/LiveTile.tsx': {

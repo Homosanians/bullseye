@@ -139,7 +139,7 @@ Stop the recorder with Ctrl+C or SIGTERM. It completes the open segments first, 
 
 ## Analysis replay settings
 
-These are not keys of the recorder's file. An administrator sets them in the web app, under **Settings › Intelligence**, in the **Analysis replay** card. They apply to the whole box, not per camera, and take effect for the next replay. See [Analysis replay](../troubleshooting/analysis-replay.md).
+These are not keys of the recorder's file. An administrator sets them in the web app, under **Settings › Intelligence**, in the **Analysis replay** card. They apply to all of Bullseye, not per camera, and take effect for the next replay. See [Analysis replay](../troubleshooting/analysis-replay.md).
 
 | Setting | Key | Default | Range | Meaning |
 | --- | --- | --- | --- | --- |

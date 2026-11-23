@@ -539,7 +539,7 @@ public static class UsersApi
         {
             if (registry.Feature(id) is null)
             {
-                errors.Add(new FieldError("features", "One of the features is not one this box has."));
+                errors.Add(new FieldError("features", "One of the features is not one Bullseye offers."));
                 continue;
             }
 

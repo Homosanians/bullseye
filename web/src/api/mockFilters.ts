@@ -574,7 +574,7 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
     const name = env.cameraName?.(cameraId);
     const field = (message: string) =>
       invalid('The request cannot be used as it is', [{ path: 'params.camera_id', message }]);
-    if (name === undefined) return field('Pick a camera of this box.');
+    if (name === undefined) return field('Pick a camera added to Bullseye.');
     if (filter.builtIn !== null)
       return field(
         `${filter.name} is built in, so it cannot start a follow. Make a filter for ${name} and pick that one.`,
@@ -1300,7 +1300,7 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
         const target = find(wanted);
         if (!target)
           return invalid('The request cannot be used as it is', [
-            { path: 'filterId', message: 'Pick a filter of this box.' },
+            { path: 'filterId', message: 'Pick a filter saved in Bullseye.' },
           ]);
         const kept = current.find((rule) => rule.filterId === wanted);
         if (kept) {

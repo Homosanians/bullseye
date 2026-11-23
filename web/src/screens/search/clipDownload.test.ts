@@ -60,7 +60,7 @@ test('an error page of a proxy keeps the general words', () => {
 
 test('no answer at all says the box did not answer', () => {
   expect(downloadWords(new NetworkError(new TypeError('Failed to fetch')), t)).toBe(
-    'The box did not answer. Check the connection, then try again.',
+    'Bullseye did not answer. Check the connection, then try again.',
   );
 });
 

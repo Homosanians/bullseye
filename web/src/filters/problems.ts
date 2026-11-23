@@ -8,7 +8,7 @@ import { describeError } from '../screens/errors';
  */
 export const SWITCH_OVER_WORDS = 'Editing comes with the switch-over';
 export const SWITCH_OVER_DETAIL =
-  'This filter is still an alert rule or a view of the last release. It can be edited here once the box has moved to filters.';
+  'This filter is still an alert rule or a view of the last release. It can be edited here once Bullseye has moved to filters.';
 
 export const isFilterInUse = (failure: unknown) =>
   failure instanceof ApiError &&

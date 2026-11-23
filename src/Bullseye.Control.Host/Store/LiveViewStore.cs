@@ -324,7 +324,7 @@ public sealed class LiveViewStore(ControlDatabase database, TimeProvider time)
             long count = (long)command.ExecuteScalar()!;
             if (shared && count >= LiveViewRules.SharedMax)
             {
-                return new LiveViewFieldError("name", "The box has 50 shared views. Delete one first.");
+                return new LiveViewFieldError("name", "Bullseye already has 50 shared views. Delete one first.");
             }
 
             if (!shared && count >= LiveViewRules.PrivateMax)

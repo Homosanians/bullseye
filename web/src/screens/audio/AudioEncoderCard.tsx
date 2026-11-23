@@ -25,7 +25,7 @@ import { pickWanted, wantedLine } from '../../api/wantedCodecs';
 import styles from './AudioEncoderCard.module.css';
 
 export const AAC_RECOMMENDED =
-  'AAC is recommended: every browser plays it without the box converting it.';
+  'AAC is recommended: every browser plays it without Bullseye converting it.';
 
 const ROLE_TITLE: Record<StreamRole, string> = {
   main: 'Main stream audio',

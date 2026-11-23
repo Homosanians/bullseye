@@ -28,7 +28,7 @@ export function TrickPlaySpecimen() {
       }}
       bad={{
         example: <SecondOfDrag pictures={4} label="1 s of a drag: 4 stills" />,
-        why: 'a still the box makes for every moment (one ffmpeg run each, two at a time): four a second at best, and a fast hand outruns them.',
+        why: 'a still Bullseye makes for every moment (one ffmpeg run each, two at a time): four a second at best, and a fast hand outruns them.',
       }}
     />
   );

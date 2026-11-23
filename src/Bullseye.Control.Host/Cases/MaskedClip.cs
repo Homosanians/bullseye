@@ -153,7 +153,7 @@ public sealed class ClipMasking(PrivacyMasks masks, IClipMasker masker, string d
         if (_freeBytes(dataDirectory) < MinFreeBytes)
         {
             slot.Dispose();
-            throw new ClipMaskUnavailableException("The box has too little free space to prepare a download with a privacy mask.", busy: false);
+            throw new ClipMaskUnavailableException("The server has too little free space to prepare a download with a privacy mask.", busy: false);
         }
 
         return MaskedClip.Create(Folder, address, slot);

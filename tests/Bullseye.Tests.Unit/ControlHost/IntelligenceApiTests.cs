@@ -68,7 +68,7 @@ public sealed class IntelligenceApiTests
         JsonElement status = await small.Client.GetFromJsonAsync<JsonElement>("api/v1/intelligence");
 
         JsonElement gate = Assert.Single(status.GetProperty("cameras").EnumerateArray());
-        Assert.Equal("Detection needs an Analysis-tier box (about 6144 MB of memory; this one has 4096)", gate.GetProperty("note").GetString());
+        Assert.Equal("Detection needs an Analysis-tier server (about 6144 MB of memory; this one has 4096)", gate.GetProperty("note").GetString());
 
         await using ControlHostFixture large = await ControlHostFixture.StartAsync(services =>
         {

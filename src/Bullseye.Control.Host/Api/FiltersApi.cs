@@ -1825,7 +1825,7 @@ public static class FiltersApi
         {
             if ((filter = filters.Find(wanted)) is null)
             {
-                return Problems.Invalid(new FieldError("filterId", "Pick a filter of this box."));
+                return Problems.Invalid(new FieldError("filterId", "Pick a filter saved in Bullseye."));
             }
 
             if (OldRouteOwns(filter, alertRules, views, paths) is { } owned)
@@ -1955,7 +1955,7 @@ public static class FiltersApi
         ArgumentNullException.ThrowIfNull(ptzService);
         if (cameras.Find(target.CameraId) is not { } camera)
         {
-            return Problems.Invalid(new FieldError("params.camera_id", "Pick a camera of this box."));
+            return Problems.Invalid(new FieldError("params.camera_id", "Pick a camera added to Bullseye."));
         }
 
         if (filter.BuiltIn is not null)
@@ -1983,7 +1983,7 @@ public static class FiltersApi
         ArgumentNullException.ThrowIfNull(ptzService);
         if (cameras.Find(cameraId) is not { } camera)
         {
-            return Problems.Invalid(new FieldError("params.camera_id", "Pick a camera of this box."));
+            return Problems.Invalid(new FieldError("params.camera_id", "Pick a camera added to Bullseye."));
         }
 
         Bullseye.Control.Domain.Settings.EffectiveSettings effective = Autotrack.AutotrackApi.Effective(settings.Resolve(camera.Id), ptz.Capabilities(camera.Id));

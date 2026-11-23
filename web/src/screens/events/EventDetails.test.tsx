@@ -40,7 +40,7 @@ test('a detection found on a second look says so in plain words', () => {
 
   expect(screen.getByText('Noticed')).toBeInTheDocument();
   expect(
-    screen.getByText('Found later, when the box looked at the recording again'),
+    screen.getByText('Found later, when Bullseye looked at the recording again'),
   ).toBeInTheDocument();
 });
 

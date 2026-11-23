@@ -178,7 +178,7 @@ public sealed class NotificationDispatcherTests
         // The viewer, through their camera offline subscription: the start and the end, naming only the Gate.
         var hers = push.Calls.Where(call => call.UserId == vera.Id).Select(call => (call.Notice.Title, call.Notice.Body)).ToList();
         Assert.Equal(
-            [("Gate lost its stream", "The network between the box and the cameras is the likely cause."), ("Gate is back", "Gate lost 1 h 28 min.")],
+            [("Gate lost its stream", "The network between the server and the cameras is the likely cause."), ("Gate is back", "Gate lost 1 h 28 min.")],
             hers);
 
         // The admin, through the group's own row; a viewer who may see none of its cameras, nothing.

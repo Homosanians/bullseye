@@ -35,7 +35,7 @@ test('at phone width, Settings says how notices reach me and Events what notifie
   await page.goto('./#/events/notifications');
   await expect(page.getByRole('heading', { name: 'Notifications', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Notices sent' })).toBeVisible();
-  const box = page.getByRole('list', { name: 'The box' });
+  const box = page.getByRole('list', { name: 'Bullseye' });
   await expect(box.getByRole('listitem').first()).toContainText('Camera offline');
   await box.getByRole('switch', { name: 'Camera offline' }).click();
   await expect(box.getByRole('switch', { name: 'Camera offline' })).toHaveAttribute(
@@ -59,7 +59,7 @@ for (const [width, height] of [
     await page.setViewportSize({ width, height });
     await page.emulateMedia({ colorScheme: 'dark' });
     await page.goto('./#/events/notifications');
-    const box = page.getByRole('list', { name: 'The box' });
+    const box = page.getByRole('list', { name: 'Bullseye' });
     await expect(box.getByRole('listitem').first()).toContainText('Camera offline');
     await expect(box.locator('[data-icon-tile]').first()).toBeVisible();
     const system = page.getByRole('list', { name: 'System' });

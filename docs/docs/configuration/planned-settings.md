@@ -11,7 +11,7 @@ None of the settings on this page can be set today. The recorder reads only the 
 This page is out of date and is due to be rewritten. Most of the storage and retention settings
 below can now be set in the web app, under **Settings › Storage & Retention**, `retention.event_days`
 (**Event footage**) among them. Which events keep their footage is a filter's **Keep footage** on the
-Events page; the box's own "Camera alarms" filter keeps the camera's alarms that used to be ticked
+Events page; Bullseye's own "Camera alarms" filter keeps the camera's alarms that used to be ticked
 **Alert** under [Camera events](../camera-events.md#detect-and-alert).
 
 :::
@@ -31,7 +31,7 @@ Events page; the box's own "Camera alarms" filter keeps the camera's alarms that
 | `retention.tiered` | boolean | global, camera | false | Switches the high/low quality feature on. |
 | `retention.high_quality_days` | integer, at least 1 | global, camera | 14 | Used only when `retention.tiered` is on. Must not exceed `retention.total_days`. |
 | `retention.event_days` | integer, at least 1, optional | global, camera | unset: same as `retention.total_days` | How long event footage is kept. |
-| `retention.strategy` | `space` or `days` | global | `space` | How footage ages out. `space`: the box shares the space limit between cameras by their measured bitrate, and the days settings above are kept but not applied. `days`: the days above apply. |
+| `retention.strategy` | `space` or `days` | global | `space` | How footage ages out. `space`: Bullseye shares the space limit between cameras by their measured bitrate, and the days settings above are kept but not applied. `days`: the days above apply. |
 | `retention.high_quality_share` | percent, 10 to 90 | global, camera | 30 | Under `space`: with `retention.quality_split` `time`, high quality is kept for this part of the history; with `space`, this part of the camera's space is for the main stream. The newest hour of every sub stream is always kept. |
 | `retention.camera_sharing` | `equal_time` or `equal_space` | global | `equal_time` | Under `space`: `equal_time` gives every camera the same history (busy cameras get more of the disk); `equal_space` gives every camera the same space (busy cameras keep fewer days). |
 | `retention.quality_split` | `time` or `space` | global, camera | `time` | Under `space`: whether `retention.high_quality_share` divides the history (`time`) or the camera's space (`space`). |

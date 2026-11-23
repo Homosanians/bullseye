@@ -61,7 +61,7 @@ test("a camera lists what can notify about it, as the box reads it: its own filt
   });
   const { container } = show(harness.gate, harness);
 
-  const box = await screen.findByRole('list', { name: 'The box' });
+  const box = await screen.findByRole('list', { name: 'Bullseye' });
   // Camera offline, back online and the camera health notices are about a camera; the box-wide notices are not.
   expect(names(box)).toEqual([
     'Camera offline',
@@ -122,12 +122,12 @@ test('an administrator reads how many other people each one notifies; anyone els
   });
   show(harness.gate, harness);
 
-  const box = await screen.findByRole('list', { name: 'The box' });
+  const box = await screen.findByRole('list', { name: 'Bullseye' });
   expect(within(box).getAllByRole('listitem')[0]).toHaveTextContent('1 other person subscribed');
 
   const viewer = await setup('view');
   const { container } = show(viewer.gate, viewer);
-  await within(container).findByRole('list', { name: 'The box' });
+  await within(container).findByRole('list', { name: 'Bullseye' });
   expect(container.textContent).not.toContain('subscribed');
 });
 
@@ -143,5 +143,5 @@ test('a camera I left out of the cameras I hear about says so over its rows', as
   expect(
     await screen.findByText(/You don't get notifications about Gate: it is left out/),
   ).toBeInTheDocument();
-  expect(await screen.findByRole('list', { name: 'The box' })).toBeInTheDocument();
+  expect(await screen.findByRole('list', { name: 'Bullseye' })).toBeInTheDocument();
 });

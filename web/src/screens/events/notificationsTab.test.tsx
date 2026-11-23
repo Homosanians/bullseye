@@ -106,7 +106,7 @@ test('the groups: the box first, then System, Mine, Shared; built-ins first in S
   expect(
     groupsByKind(rows).map((group) => [group.label, group.rows.map((row) => row.filter.id)]),
   ).toEqual([
-    ['The box', ['offline', 'storage']],
+    ['Bullseye', ['offline', 'storage']],
     // A kind's own system filter is not in the design: left out while I am not subscribed to it.
     ['System', ['all']],
     ['Mine', ['mine']],
@@ -218,7 +218,7 @@ test('the Cameras view: box-wide notices on top, then under each camera what can
       group.rows.map((row) => row.filter.id),
     ]),
   ).toEqual([
-    ['The box', ['storage']],
+    ['Bullseye', ['storage']],
     ['Gate', ['offline', 'gate-only']],
     ['Yard', ['offline']],
   ]);
@@ -231,7 +231,7 @@ test('the tab: the box first with its tiles, plain names, no icon on a filter ro
   await harness.api.putMyFilterSubscription(gate.id, { channels: ['email'], level: 'normal' });
   const { container } = show(<NotificationsList devices={[]} />, harness);
 
-  const box = await screen.findByRole('list', { name: 'The box' });
+  const box = await screen.findByRole('list', { name: 'Bullseye' });
   expect(within(box).getAllByRole('listitem')[0]).toHaveTextContent('Camera offline');
   expect(box.querySelectorAll('[data-icon-tile]').length).toBeGreaterThan(0);
   const shared = await screen.findByRole('list', { name: 'Shared' });
@@ -258,14 +258,14 @@ test('the tab: the box first with its tiles, plain names, no icon on a filter ro
   expect(words).not.toMatch(/[·›]/);
   expect(words).not.toContain('Loading');
   // The box's group comes before every filter group.
-  expect(words.indexOf('The box')).toBeLessThan(words.indexOf('System'));
+  expect(words.indexOf('Bullseye')).toBeLessThan(words.indexOf('System'));
 });
 
 test('the switch subscribes and unsubscribes', async () => {
   const harness = setup();
   show(<NotificationsList devices={[]} />, harness);
   const user = userEvent.setup();
-  const box = await screen.findByRole('list', { name: 'The box' });
+  const box = await screen.findByRole('list', { name: 'Bullseye' });
   const offline = within(box).getByRole('switch', { name: 'Camera offline' });
   expect(offline).toHaveAttribute('aria-checked', 'false');
 

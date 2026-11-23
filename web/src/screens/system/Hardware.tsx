@@ -172,7 +172,7 @@ const CODEC_COLUMNS: readonly TableColumn<CodecRow>[] = [
   },
   {
     key: 'box',
-    header: 'Box decodes',
+    header: 'Server decodes',
     width: 128,
     render: (row) => codecCell(row.boxDecodes === null ? null : decodesWords(row.boxDecodes)),
   },
@@ -206,7 +206,7 @@ export function Hardware({
   return (
     <div className={styles.hardwareBox}>
       <div className={styles.hardware}>
-        <Card title="Box">
+        <Card title="Server">
           <KeyValueList items={boxItems(hardware)} />
         </Card>
         <Card title="Acceleration">

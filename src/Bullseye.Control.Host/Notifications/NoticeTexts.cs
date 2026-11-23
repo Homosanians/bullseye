@@ -68,7 +68,7 @@ public static class NoticeTexts
                 e.StartUtc),
             NotificationTriggers.CamerasDownTogether => (
                 GroupTitle(MembersOf(e), nameOf, "lost their streams at once", "lost its stream"),
-                "The network between the box and the cameras is the likely cause.",
+                "The network between the server and the cameras is the likely cause.",
                 "#/system",
                 e.StartUtc),
             NotificationTriggers.CameraOnline or NotificationTriggers.RecordingDegradedEnded or NotificationTriggers.RecordingGapsEnded

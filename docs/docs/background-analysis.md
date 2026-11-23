@@ -18,7 +18,7 @@ what order it runs, and what limits it. The settings and screens are also descri
 | **Plate reads** | Reads the licence plate of a vehicle track from the main stream, up to 3 moments per track | [Licence plates](plates.md) |
 | **Descriptions of objects** | Describes a person or vehicle track so smart search can find it | [Smart search](smart-search.md) |
 | **Scene descriptions** | Describes the camera's whole picture (see [How scenes are made](smart-search.md#how-scenes-are-made)) | Smart search |
-| **Stream offset** | Measures how far a camera's sub and main streams are apart, about once a day per camera | the box |
+| **Stream offset** | Measures how far a camera's sub and main streams are apart, about once a day per camera | Bullseye |
 | **Re-analyse footage** | Runs a module's current model over a chosen span again (a re-index) | an administrator, or a model switch |
 | **Catch-up** | Describes older footage that has no description of the model in use, newest hour first | Smart search |
 | **Look again at skipped moments** | Looks at moments the live detector had no time for | [Detection](detection.md#skipped-frames-and-looking-again) |
@@ -51,11 +51,11 @@ Background work is limited by time, counted as each job's whole time, decoding o
 included, over the last hour, rolling.
 
 - **The hourly budget** (`analysis.tier2_hourly_seconds`, 600 seconds by default, 0 to 3600) is the
-  most background work the box does in any hour, all modules together.
+  most background work Bullseye does in any hour, all modules together.
 - **A camera's own budget.** The same setting can be set on a camera. It is then a separate limit
-  for that camera's work: the work stops at it even when the box has room. A camera without its own
-  value is limited by the box's value, as its own separate limit.
-- **The night** (`analysis.overnight_from`, 01:00, to `analysis.overnight_to`, 06:00, in the box's
+  for that camera's work: the work stops at it even when Bullseye has room. A camera without its own
+  value is limited by the global value, as its own separate limit.
+- **The night** (`analysis.overnight_from`, 01:00, to `analysis.overnight_to`, 06:00, in the server's
   time zone). When the hour is full, held work may run in the night window, up to the night budget
   (`analysis.overnight_seconds`, 3600 seconds by default, 0 to 86400), on top of the hourly one. With
   both times the same there is no night.
@@ -69,13 +69,13 @@ included, over the last hour, rolling.
 Work that does not fit waits, marked held, with no expiry. A job is dropped and counted when its
 footage was deleted before it could run, or after it failed three times.
 
-## How it shares the box with live detection
+## How it shares the server with live detection
 
 - **Live detection comes first.** Background work runs at the lowest priority of the machine, below
   the detector.
 - **Few at once.** The analysis worker runs background jobs on at most half its CPU cores, and never
   more than 3 at once. While the detector is busy (it skipped a picture for lack of time in the last
-  5 seconds), it runs one at a time, and the box waits longer before it sends the next.
+  5 seconds), it runs one at a time, and Bullseye waits longer before it sends the next.
 - **One per module and camera.** Two jobs of one module for the same camera never run at once, and
   when several can run, the last place is kept for new-footage work.
 - **Looking again at skipped moments** runs one job at a time, and also slows itself down picture by
@@ -94,7 +94,7 @@ footage was deleted before it could run, or after it failed three times.
 
 ## A redesign is planned
 
-Today the budget is counted in seconds of work an hour. A redesign that shares the box's CPU between
+Today the budget is counted in seconds of work an hour. A redesign that shares the server's CPU between
 live detection and background work by share instead is planned. Until it ships, the settings on
 this page are the ones that apply.
 
@@ -102,8 +102,8 @@ this page are the ones that apply.
 
 | Setting | Key | Default | Range |
 | --- | --- | --- | --- |
-| Hourly budget | `analysis.tier2_hourly_seconds` | 600 seconds | 0 to 3600 seconds, for the box and per camera |
-| Night starts | `analysis.overnight_from` | 01:00 | a time of day, for the box only |
-| Night ends | `analysis.overnight_to` | 06:00 | a time of day, for the box only |
-| Night budget | `analysis.overnight_seconds` | 3600 seconds | 0 to 86400 seconds, for the box only |
-| Look again at skipped moments | `detection.recheck_skipped` | Off | on or off, for the box and per camera |
+| Hourly budget | `analysis.tier2_hourly_seconds` | 600 seconds | 0 to 3600 seconds, globally and per camera |
+| Night starts | `analysis.overnight_from` | 01:00 | a time of day, globally only |
+| Night ends | `analysis.overnight_to` | 06:00 | a time of day, globally only |
+| Night budget | `analysis.overnight_seconds` | 3600 seconds | 0 to 86400 seconds, globally only |
+| Look again at skipped moments | `detection.recheck_skipped` | Off | on or off, globally and per camera |

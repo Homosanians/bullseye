@@ -48,7 +48,7 @@ Motion is off because many cameras report it all day. Storage problem and Camera
 are listed for admins only. Anyone who gets Camera offline and would not get a group's notice by its own
 row (everyone but admins, and an admin who turned that row off) is told of a group of cameras they may
 see through it, on a server whose notices run on subscriptions; on the old notification matrix,
-cameras in a group send no Camera offline (see [Camera and recording health](./health.md#who-is-told)). A box that already had its notices moved to subscriptions gets the
+cameras in a group send no Camera offline (see [Camera and recording health](./health.md#who-is-told)). A server that already had its notices moved to subscriptions gets the
 health rows once, at the first start of this version, with every admin subscribed as above.
 
 ### How often you are told
