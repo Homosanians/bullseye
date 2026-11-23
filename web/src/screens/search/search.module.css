@@ -224,19 +224,6 @@ button.rowBody:focus-visible {
   color: var(--color-text-secondary);
 }
 
-/* "Camera was turned; the zone was not checked": a muted line of its own (patterns/events.md). */
-.rowTurned,
-.cardTurned {
-  min-width: 0;
-  color: var(--color-text-secondary);
-  overflow-wrap: anywhere;
-}
-
-.cardTurned {
-  display: block;
-  padding-top: var(--space-1);
-}
-
 .more {
   position: relative;
   flex: none;

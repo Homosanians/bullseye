@@ -45,9 +45,9 @@ cover the wrong place, so Bullseye does not check zones. Detection goes on.
   Walkway" still makes an event for a person anywhere in that camera's picture, and its
   notifications and rules run as usual. The whole picture is only that zone's own camera's: a turned
   camera never lets in events from another camera.
-- **The event says so.** Listed under such a filter, its card and its details show "Camera was
+- **The event says so.** Listed under such a filter and opened, its details show "Camera was
   turned; the zone was not checked" on a muted line, so it is not mistaken for someone seen in the
-  zone.
+  zone. Its card in the list stays as any other, so the note does not repeat under every one.
 - **Zones left out don't apply.** A filter that leaves a zone out ("not in the Street") excludes
   nothing while the camera is turned: the whole picture left out would silence everything.
 - **Autotrack is not started by it.** A follow rule starts only on a real zone entry at home, so a

@@ -12,7 +12,7 @@ import styles from './events.module.css';
  * an alert's rule, label and confidence; for an alert, its "⋯" (Why is this here?, Mute this rule
  * for 1 h, and for an administrator Edit rule). The way to the camera at that moment and the clip's
  * download are the player's own buttons. `full` false: the alert's actions alone (the phone's sheet,
- * whose title and first line already say the rest).
+ * whose title and first line already say the rest), after the turned camera's note when it has one.
  */
 export function EventDetails({
   hit,
@@ -93,6 +93,10 @@ export function EventDetails({
   if (!full) {
     return (
       <div className={styles.eventsDetails}>
+        {/* The sheet has no list: seen with the camera turned, a muted line of its own under the player. */}
+        {details.ptzAway === true && (
+          <p className={styles.eventsDetailsTurned}>{t('eventDetails.ptzAway')}</p>
+        )}
         {read}
         {actions}
       </div>

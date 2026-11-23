@@ -24,7 +24,6 @@ import {
   type ResultAccess,
 } from './searchWords';
 import styles from './search.module.css';
-import { TurnedNote } from './TurnedNote';
 
 export interface ResultProps {
   hit: EventHit;
@@ -118,7 +117,6 @@ function Facts({
         )}
         {note !== null && <span className={styles.rowNote}>, {note}</span>}
       </span>
-      <TurnedNote turned={hit.details.ptzAway === true} className={styles.rowTurned} />
       <HitRead hit={hit} cameraName={cameraName} place="row" />
     </span>
   );

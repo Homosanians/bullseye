@@ -66,3 +66,25 @@ test('an event seen at home says nothing of the camera', () => {
 
   expect(screen.queryByText('Camera was turned; the zone was not checked')).toBeNull();
 });
+
+test("on a phone's sheet an event seen while the PTZ camera was turned says so on a muted line", () => {
+  const turned = hit();
+  const { container } = render(
+    <EventDetails
+      hit={{ ...turned, details: { ...turned.details, ptzAway: true } }}
+      clock={{} as ZoneClock}
+      full={false}
+    />,
+  );
+
+  const note = screen.getByText('Camera was turned; the zone was not checked');
+  // A line of its own, never joined to anything by a separator.
+  expect(note.tagName).toBe('P');
+  expect(container.textContent).not.toContain('·');
+});
+
+test("on a phone's sheet an event seen at home says nothing of the camera", () => {
+  render(<EventDetails hit={hit()} clock={{} as ZoneClock} full={false} />);
+
+  expect(screen.queryByText('Camera was turned; the zone was not checked')).toBeNull();
+});
