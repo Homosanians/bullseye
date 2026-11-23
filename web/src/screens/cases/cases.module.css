@@ -364,6 +364,11 @@
   min-width: 0;
 }
 
+/* The quality badge holds its own explanation: an InfoTip `area` covers it where the clip's own quality is gone. */
+.qualityBadge {
+  position: relative;
+}
+
 .clipCameraName {
   overflow: hidden;
   text-overflow: ellipsis;
