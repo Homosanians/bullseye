@@ -456,6 +456,7 @@ export const english = {
         mainFullNotLive: 'Main stream at full size: live does not work this way',
         offsetUnmeasured: 'Streams not yet aligned: boxes may lead or trail by up to a second',
         valuesTried: 'Other values tried: nothing is saved',
+        modelTried: 'Another detector model tried: the live model is not changed',
         partlyRead: 'Only part of this span was read',
       },
       refusal: {
@@ -480,6 +481,7 @@ export const english = {
         unavailable: 'The analysis service stopped answering',
         connection: 'The connection to the box was lost',
         pipeline: 'Analysis stopped with an error',
+        model: 'The chosen detector model could not be loaded; the live model is not changed',
         unknown: 'The replay stopped',
       },
       settings: {
@@ -509,6 +511,13 @@ export const english = {
         tryOtherAbout:
           "Replay again with these values. Nothing is saved: the camera's settings stay as they are.",
         useCamera: "Use the camera's values",
+        model: 'Detector model',
+        modelInfo:
+          'Replays on another installed detector to compare. Bullseye loads it for this replay alone and lets it go after; live detection keeps its own model, and nothing is saved.',
+        liveOption: '{model} (live)',
+        liveUsed: '{model}, the live model',
+        otherUsed: '{model}, the live model stays {live}',
+        modelAbout: 'The live model stays {live}: only this replay runs on {model}.',
         notes: 'Notes',
         known: 'Known differences from live analysis',
         on: 'On',
@@ -542,6 +551,8 @@ export const english = {
         gaps: '{count, plural, one {# stretch} other {# stretches}} of the span had no footage ({seconds, plural, one {# second} other {# seconds}}).',
         mainFull:
           'This replay read the main stream at full size: live analysis does not work this way.',
+        model: 'This replay ran on {model}. Live detection still runs {live}.',
+        liveModel: 'This replay ran on {model}, the live model.',
         notLookedFor: 'This camera does not look for {labels}: live would not have reported it.',
       },
       known: {

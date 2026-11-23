@@ -18359,6 +18359,12 @@
                       "null",
                       "string"
                     ]
+                  },
+                  "model": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
                   }
                 }
               }
@@ -29647,7 +29653,9 @@
           "stream",
           "offsetMs",
           "notes",
-          "settings"
+          "settings",
+          "model",
+          "liveModel"
         ],
         "type": "object",
         "properties": {
@@ -29674,6 +29682,12 @@
           },
           "settings": {
             "$ref": "#/components/schemas/ReplayValuesModel"
+          },
+          "model": {
+            "type": "string"
+          },
+          "liveModel": {
+            "type": "string"
           }
         }
       },

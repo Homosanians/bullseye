@@ -123,6 +123,12 @@ public sealed class ReplayJob : IDisposable
         _tiles = request.Stream == MainFull ? new TiledDetector() : null;
     }
 
+    /// <summary>
+    /// The replay's own model (<see cref="InferenceWorker.LoadOwn"/>), run on the worker in place of live's for the replay's frames, still at
+    /// its priority; null: live's model. The job owns it: the worker releases it once the replay's slot leaves, or the job does when it never ran.
+    /// </summary>
+    public IDetector? Detector { get; init; }
+
     /// <summary>The footage is of a PTZ camera away from home (a second look at frames skipped then): run with its zones paused. Needs the camera's PTZ on.</summary>
     public bool Away { get; init; }
 
@@ -152,7 +158,7 @@ public sealed class ReplayJob : IDisposable
             Background: _priority == DetectionPriority.Recheck);
         _feed = new RecordedFeed(_reader, window, buffer, _recorder, _to, stop.Token);
         _ = _feed.Completed.ContinueWith(_ => _batches.Writer.TryComplete(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-        _slot = new ReplaySlot(_request.Camera.CameraId, _worker, _priority);
+        _slot = new ReplaySlot(_request.Camera.CameraId, _worker, _priority, Detector);
         _decoding = new CameraDecoding(_feed, _decoder, _width, metrics: null, _time, _logger, OnFrame, OnEnded, initialFormat: null, DecodeFrom, buffer, ThreadPriority.Lowest, _computing);
         Exception? writeFailed = null;
         long reached = _from.ToUnixTimeMilliseconds();
@@ -236,6 +242,12 @@ public sealed class ReplayJob : IDisposable
         }
 
         _decoding?.Dispose();
+        if (_slot is null)
+        {
+            // Never handed to the worker: the replay's own model is the job's to release.
+            Detector?.Dispose();
+        }
+
         _slot?.Dispose();
     }
 
@@ -418,8 +430,8 @@ public sealed class ReplayJob : IDisposable
             Stream = _request.Stream,
             Width = width,
             Height = height,
-            Model = _model?.Model ?? worker.Model,
-            ModelVersion = _model?.Version ?? worker.ModelVersion,
+            Model = _model?.Model ?? Detector?.Model ?? worker.Model,
+            ModelVersion = _model?.Version ?? Detector?.ModelVersion ?? worker.ModelVersion,
         };
         return batch;
     }
@@ -464,4 +476,7 @@ public static class ReplayReasons
 
     /// <summary>The detector or the recording could not be reached, or this host runs no replays.</summary>
     public const string Unavailable = "unavailable";
+
+    /// <summary>The model chosen for the replay (<c>replay_model</c>) could not be loaded on this host.</summary>
+    public const string Model = "model";
 }

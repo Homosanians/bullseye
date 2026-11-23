@@ -17,9 +17,12 @@ namespace Bullseye.Control.Host.Analysis;
 /// <c>POST devices/{id}/replay</c>: a span of the camera's recording to run through its analysis again. <paramref name="Stream"/> is
 /// <c>auto</c> (or left out) or <c>main_full</c>; <paramref name="Values"/> are the values to try, each left out for the camera's own.
 /// <paramref name="PlayerStream"/> is the stream the span was picked on (<c>main</c> or <c>sub</c>); left out, the stream read. The span
-/// moves by the camera's sub-to-main offset when the two differ. A field the route does not know is refused (422).
+/// moves by the camera's sub-to-main offset when the two differ. <paramref name="Model"/> is the detector model to replay on, by its name in
+/// the model library as <c>detection.model</c> names one: an installed detector, loaded apart for this replay and released after it;
+/// left out, the model live analysis runs. Live's model is never changed. A field the route does not know is refused (422).
 /// </summary>
-public sealed record ReplayRequestModel(DateTimeOffset? From, DateTimeOffset? To, string? Stream = null, ReplayValuesRequest? Values = null, string? PlayerStream = null);
+public sealed record ReplayRequestModel(
+    DateTimeOffset? From, DateTimeOffset? To, string? Stream = null, ReplayValuesRequest? Values = null, string? PlayerStream = null, string? Model = null);
 
 /// <summary>The values a replay tries, each null for the camera's own (Least score, Smallest object, motion sensitivity, rate, Look for, keep weak).</summary>
 public sealed record ReplayValuesRequest(
@@ -35,9 +38,11 @@ public sealed record ReplayValuesModel(double MinScore, double MinBoxHeight, int
 
 /// <summary>
 /// The 201: the replay's id, the stream sent to the AI host (<c>sub</c>, <c>main_scaled</c> or <c>main_full</c>), the camera's
-/// sub-to-main offset in ms (main = sub + offset; null while unmeasured), the notes as codes, and the values it runs with.
+/// sub-to-main offset in ms (main = sub + offset; null while unmeasured), the notes as codes, the values it runs with, the detector model
+/// it runs on and the one live analysis runs (unchanged by the replay; the two differ when a model was chosen, with the note
+/// <c>model_tried</c>).
 /// </summary>
-public sealed record ReplayStartedModel(string ReplayId, string Stream, long? OffsetMs, IReadOnlyList<string> Notes, ReplayValuesModel Settings);
+public sealed record ReplayStartedModel(string ReplayId, string Stream, long? OffsetMs, IReadOnlyList<string> Notes, ReplayValuesModel Settings, string Model, string LiveModel);
 
 /// <summary>
 /// The analysis replay's API (analysis replay Task 7). An admin (<see cref="AccessAction.ChangeSystemSettings"/>) who may watch the
@@ -132,6 +137,11 @@ public static class ReplayApi
             return Problems.Invalid([.. problems.Select(problem => new FieldError("values." + problem.Path, problem.Message))]);
         }
 
+        if (ask.Model is { } chosen && ModelRefusal(chosen, context.RequestServices.GetService<Library.ModelLibrary>()) is { } refusal)
+        {
+            return Problems.Invalid(new FieldError("model", refusal));
+        }
+
         UserRecord user = context.SignedInUser()!;
         if (sessions.TryReserve(id, user.Id, user.Name, SessionMiddleware.SessionToken(context), out string? replaying) is not { } replay)
         {
@@ -141,7 +151,7 @@ public static class ReplayApi
         bool running = false;
         try
         {
-            IResult result = await RunAsync(replay, id, from, to, asked, ask.PlayerStream, values, stored, global, context, sessions, zones, ptz, database, events, media, grants, cancellation).ConfigureAwait(false);
+            IResult result = await RunAsync(replay, id, from, to, asked, ask.PlayerStream, values, ask.Model, stored, global, context, sessions, zones, ptz, database, events, media, grants, cancellation).ConfigureAwait(false);
             running = replay.Started;
             return result;
         }
@@ -155,7 +165,7 @@ public static class ReplayApi
     }
 
     private static async Task<IResult> RunAsync(
-        ReplaySessions.Replay replay, string id, DateTimeOffset from, DateTimeOffset to, string asked, string? playerStream, ReplayValues values, StoredSettings stored,
+        ReplaySessions.Replay replay, string id, DateTimeOffset from, DateTimeOffset to, string asked, string? playerStream, ReplayValues values, string? chosenModel, StoredSettings stored,
         EffectiveSettings global, HttpContext context, ReplaySessions sessions, ZoneStore zones, PtzStore ptz, ControlDatabase database, EventStore events,
         IMediaCore media, ReadGrants grants, CancellationToken cancellation)
     {
@@ -210,6 +220,9 @@ public static class ReplayApi
             return AiDown();
         }
 
+        // A model chosen for the replay alone: the AI host loads it apart and releases it after; live's stays in force.
+        string replayModel = chosenModel is { } named && named != model ? named : string.Empty;
+
         UserRecord? user = context.SignedInUser();
         (DateTimeOffset grantFrom, DateTimeOffset grantTo) = ReplayPlan.GrantWindow(from, to, preroll);
         TimeSpan lifetime = ReplayPlan.GrantLifetime(from, to, preroll);
@@ -226,6 +239,7 @@ public static class ReplayApi
             ToUnixMs = to.ToUnixTimeMilliseconds(),
             Stream = stream,
             Grant = grant,
+            ReplayModel = replayModel,
         };
         request.Wakes.AddRange(wakes.Select(wake => new Ai.ReplayWake
         {
@@ -282,13 +296,45 @@ public static class ReplayApi
             notes.Add("values_tried");
         }
 
+        if (replayModel.Length > 0)
+        {
+            notes.Add("model_tried");
+        }
+
         var answer = new ReplayStartedModel(
             replay.Id,
             stream,
             offset is { } measured ? (long)measured.TotalMilliseconds : null,
             notes,
-            new ReplayValuesModel(tried.DetectionMinScore, tried.DetectionMinBoxHeight, tried.MotionSensitivity, tried.DetectionRateFps, tried.DetectionLabels, tried.DetectionKeepWeak));
+            new ReplayValuesModel(tried.DetectionMinScore, tried.DetectionMinBoxHeight, tried.MotionSensitivity, tried.DetectionRateFps, tried.DetectionLabels, tried.DetectionKeepWeak),
+            replayModel.Length > 0 ? replayModel : model,
+            model);
         return Results.Created($"devices/{id}/replay/{replay.Id}", answer);
+    }
+
+    /// <summary>
+    /// Why <paramref name="name"/> cannot be replayed on, in words; null when it can: an installed detector of the model library, as
+    /// <c>detection.model</c> may name one. Without a library (a host that has none) only the name's shape is checked; the AI host still
+    /// refuses a model it cannot load.
+    /// </summary>
+    internal static string? ModelRefusal(string name, Library.ModelLibrary? library)
+    {
+        if (!Ai.ModelLimits.IsName(name))
+        {
+            return "Must be the name of a model: letters, digits, dots, dashes or underscores.";
+        }
+
+        if (library?.Find(name) is not { } entry)
+        {
+            return library is null ? null : "This model is not installed. Install it in the model library first.";
+        }
+
+        if (entry.Model.Task != Library.ModelCatalogue.DetectTask)
+        {
+            return "This model is not a detector: a replay runs only on an object detector.";
+        }
+
+        return entry.Offered ? null : "This model is not installed. Install it in the model library first.";
     }
 
     private static ReplayValues ValuesOf(ReplayValuesRequest? values) => values is null

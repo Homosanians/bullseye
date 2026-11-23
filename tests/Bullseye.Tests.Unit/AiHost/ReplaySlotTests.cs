@@ -100,6 +100,69 @@ public sealed class ReplaySlotTests : IDisposable
     }
 
     [Fact]
+    public async Task A_replay_on_its_own_model_runs_beside_live_which_keeps_its_model_and_its_order()
+    {
+        _ = _worker.UseModelAsync("blob-a");
+        var served = new List<string>();
+        var liveModels = new List<string>();
+        var live = new LatestFrameSlot("gate");
+        _worker.Add(live, (frame, _, model, _) =>
+        {
+            served.Add("live");
+            liveModels.Add(model.Model);
+            live.Return(frame);
+        });
+
+        IDetector own = _worker.LoadOwn("blob-b", CancellationToken.None);
+        using var replay = new ReplaySlot("gate", _worker, detector: own);
+        Task<(IReadOnlyList<Detection> Found, DetectorIdentity Model)> detect = replay.DetectAsync(Frame(0), CancellationToken.None);
+        live.Offer(Frame(1), DetectionPriority.TierZero, 1);
+
+        // Still below every live camera: the live frame first, on the live model.
+        _worker.Step();
+        Assert.Equal(["live"], served);
+        Assert.False(detect.IsCompleted);
+        RunWorker();
+
+        (_, DetectorIdentity model) = await detect;
+        Assert.Equal(new DetectorIdentity("blob-b", "2"), model);
+        Assert.Equal(["blob-a"], liveModels);
+        Assert.Equal("blob-a", _worker.Status.Model);
+        Assert.Equal(1, _factory.Built.Single(d => d.Model == "blob-a").Calls);
+        Assert.Equal(1, _factory.Built.Single(d => d.Model == "blob-b").Calls);
+    }
+
+    [Fact]
+    public async Task A_replays_own_model_is_released_on_the_workers_thread_once_the_replay_leaves()
+    {
+        _ = _worker.UseModelAsync("blob-a");
+        IDetector own = _worker.LoadOwn("blob-b", CancellationToken.None);
+        var replay = new ReplaySlot("gate", _worker, detector: own);
+        Task<(IReadOnlyList<Detection> Found, DetectorIdentity Model)> detect = replay.DetectAsync(Frame(0), CancellationToken.None);
+        RunWorker();
+        await detect;
+        FakeDetector built = _factory.Built.Single(d => d.Model == "blob-b");
+
+        replay.Dispose();
+        Assert.False(built.Disposed);
+        RunWorker();
+
+        Assert.True(built.Disposed);
+        Assert.Equal(0, _factory.Built.Count(d => d.Model == "blob-a" && d.Disposed));
+    }
+
+    [Fact]
+    public void A_replays_own_model_left_with_the_worker_is_released_when_the_worker_stops()
+    {
+        IDetector own = _worker.LoadOwn("blob-b", CancellationToken.None);
+        _ = new ReplaySlot("gate", _worker, detector: own);
+
+        _worker.Dispose();
+
+        Assert.True(Assert.Single(_factory.Built).Disposed);
+    }
+
+    [Fact]
     public async Task A_replay_frame_is_never_shed()
     {
         _ = _worker.UseModelAsync("blob-a");
