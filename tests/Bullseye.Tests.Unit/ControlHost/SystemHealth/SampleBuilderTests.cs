@@ -78,6 +78,42 @@ public sealed class SampleBuilderTests
         Assert.Equal(60.0, values[SeriesKey.Skipped]);
     }
 
+    private static AiWire.CameraAnalysisStatus Shadow(string camera, long early, long rescued) =>
+        new() { CameraId = camera, DecodedFps = 6, RateInForce = 5, ShadowEarlyTotal = early, ShadowRescuedTotal = rescued };
+
+    [Fact]
+    public void The_shadow_confirm_counts_are_tracks_a_minute_per_camera_from_their_running_totals()
+    {
+        var builder = new SampleBuilder();
+        IReadOnlyDictionary<string, double?> first = builder.Build(Host(), media: null, Detection("run-1", Shadow("gate", 10, 4)), TimeSpan.Zero);
+        IReadOnlyDictionary<string, double?> values = builder.Build(Host(), media: null, Detection("run-1", Shadow("gate", 12, 5)), FiveSeconds);
+
+        Assert.Null(first[SeriesKey.Camera("gate", "shadow_early")]);
+        Assert.Null(first[SeriesKey.Camera("gate", "shadow_rescued")]);
+        Assert.Equal(24.0, values[SeriesKey.Camera("gate", "shadow_early")]);
+        Assert.Equal(12.0, values[SeriesKey.Camera("gate", "shadow_rescued")]);
+    }
+
+    [Fact]
+    public void Shadow_counts_that_went_down_or_an_AI_host_that_started_again_give_no_figure()
+    {
+        var builder = new SampleBuilder();
+        builder.Build(Host(), media: null, Detection("run-1", Shadow("gate", 10, 4)), TimeSpan.Zero);
+
+        IReadOnlyDictionary<string, double?> lower = builder.Build(Host(), media: null, Detection("run-1", Shadow("gate", 3, 1)), FiveSeconds);
+        IReadOnlyDictionary<string, double?> next = builder.Build(Host(), media: null, Detection("run-1", Shadow("gate", 4, 1)), FiveSeconds);
+        IReadOnlyDictionary<string, double?> restarted = builder.Build(Host(), media: null, Detection("run-2", Shadow("gate", 50, 9)), FiveSeconds);
+        IReadOnlyDictionary<string, double?> away = builder.Build(Host(), media: null, ai: null, FiveSeconds);
+
+        Assert.Null(lower[SeriesKey.Camera("gate", "shadow_early")]);
+        Assert.Null(lower[SeriesKey.Camera("gate", "shadow_rescued")]);
+        Assert.Equal(12.0, next[SeriesKey.Camera("gate", "shadow_early")]);
+        Assert.Equal(0.0, next[SeriesKey.Camera("gate", "shadow_rescued")]);
+        Assert.Null(restarted[SeriesKey.Camera("gate", "shadow_early")]);
+        Assert.Null(restarted[SeriesKey.Camera("gate", "shadow_rescued")]);
+        Assert.False(away.ContainsKey(SeriesKey.Camera("gate", "shadow_early")) && away[SeriesKey.Camera("gate", "shadow_early")] is not null);
+    }
+
     [Fact]
     public void A_skipped_counter_that_went_down_gives_no_figure_for_that_interval()
     {

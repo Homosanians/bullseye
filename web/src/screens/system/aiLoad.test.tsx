@@ -102,6 +102,22 @@ test("the detector's row opens onto its cameras and why it skipped frames", asyn
   expect(screen.getByText('Skipped, detector busy', { selector: 'dt' })).toBeInTheDocument();
 });
 
+test("the detector's cameras show the two-hit rule's counts a minute, their totals under them", async () => {
+  const user = clicker();
+  renderView(aiLoadOf(NOW));
+
+  await user.click(within(rowOf('Detection')).getByRole('button', { expanded: false }));
+
+  const cameras = await screen.findByRole('table', { name: 'Cameras' });
+  expect(within(cameras).getByRole('columnheader', { name: /Sooner/ })).toBeInTheDocument();
+  expect(within(cameras).getByRole('columnheader', { name: /Added/ })).toBeInTheDocument();
+  const yard = within(cameras).getByText('Yard').closest('tr') as HTMLElement;
+  expect(within(yard).getByText('0.5/min')).toBeInTheDocument();
+  expect(within(yard).getByText('41 since start')).toBeInTheDocument();
+  expect(within(yard).getByText('0.2/min')).toBeInTheDocument();
+  expect(within(yard).getByText('12 since start')).toBeInTheDocument();
+});
+
 test('a stuck module says since when', async () => {
   const user = clicker();
   renderView(aiLoadOf(NOW));

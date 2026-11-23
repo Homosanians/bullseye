@@ -3522,6 +3522,12 @@ export interface CameraFigures {
   skippedPercent: number | null;
   detecting: boolean;
   streams: StreamFigures[];
+  /** The tracker's shadow confirm rule (confirm at the second hit, counted, never applied): running totals since the camera's analysis started. */
+  shadowEarlyTotal: number | null;
+  shadowRescuedTotal: number | null;
+  /** The same as tracks a minute over the last sample. */
+  shadowEarlyPerMinute: number | null;
+  shadowRescuedPerMinute: number | null;
 }
 
 export interface CodecFigures {
@@ -3585,6 +3591,9 @@ export interface AiLoadCamera {
   shadowEarlyPerMinute: number | null;
   shadowEarlyMs: number | null;
   shadowRescuedPerMinute: number | null;
+  /** The two counts as running totals since the camera's analysis started; lower after a restart. */
+  shadowEarlyTotal: number | null;
+  shadowRescuedTotal: number | null;
 }
 
 /** One of a module's own figures, declared in its manifest. `label` is a key of the module's text catalog (namespace: the module id). */

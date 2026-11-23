@@ -22664,7 +22664,9 @@
           "lookbackFramesPerWake",
           "shadowEarlyPerMinute",
           "shadowEarlyMs",
-          "shadowRescuedPerMinute"
+          "shadowRescuedPerMinute",
+          "shadowEarlyTotal",
+          "shadowRescuedTotal"
         ],
         "type": "object",
         "properties": {
@@ -22763,6 +22765,24 @@
               "string"
             ],
             "format": "double"
+          },
+          "shadowEarlyTotal": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "shadowRescuedTotal": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
           }
         }
       },
@@ -23888,7 +23908,11 @@
           "decodePath",
           "skippedPercent",
           "detecting",
-          "streams"
+          "streams",
+          "shadowEarlyTotal",
+          "shadowRescuedTotal",
+          "shadowEarlyPerMinute",
+          "shadowRescuedPerMinute"
         ],
         "type": "object",
         "properties": {
@@ -23999,6 +24023,42 @@
             "items": {
               "$ref": "#/components/schemas/StreamFiguresModel"
             }
+          },
+          "shadowEarlyTotal": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "shadowRescuedTotal": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "shadowEarlyPerMinute": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "shadowRescuedPerMinute": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
           }
         }
       },

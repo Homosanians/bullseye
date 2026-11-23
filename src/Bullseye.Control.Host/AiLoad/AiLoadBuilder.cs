@@ -21,7 +21,9 @@ public sealed record AiLoadCameraNow(
     double? LookbackFramesPerWake = null,
     double? ShadowEarlyPerMinute = null,
     double? ShadowEarlyMs = null,
-    double? ShadowRescuedPerMinute = null);
+    double? ShadowRescuedPerMinute = null,
+    long? ShadowEarlyTotal = null,
+    long? ShadowRescuedTotal = null);
 
 /// <summary>One of a module's own figures now: a gauge's value, or a counter's rate a second; null until it reports one.</summary>
 public sealed record AiLoadFigureNow(string Id, string Label, string Unit, string Kind, double? Value);
@@ -182,11 +184,12 @@ public sealed class AiLoadBuilder
                 }
 
                 cameras.Add(new AiLoadCameraNow(camera.CameraId, Round(dAnalysed / s), Round(dBusy / s * 60), Round(dCapped / s * 60), gapP50, gapP95, gapMax, perWake,
-                    early, earlyMs, rescued));
+                    early, earlyMs, rescued, camera.ShadowEarlyTotal, camera.ShadowRescuedTotal));
             }
             else
             {
-                cameras.Add(new AiLoadCameraNow(camera.CameraId, null, null, null));
+                // No rate yet, but the running totals since the camera's analysis started are known already.
+                cameras.Add(new AiLoadCameraNow(camera.CameraId, null, null, null, ShadowEarlyTotal: camera.ShadowEarlyTotal, ShadowRescuedTotal: camera.ShadowRescuedTotal));
             }
         }
 

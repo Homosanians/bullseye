@@ -199,6 +199,28 @@ public sealed class AiLoadFrameSeriesTests
     }
 
     [Fact]
+    public void A_camera_row_carries_the_shadow_running_totals_even_before_a_rate()
+    {
+        _shadowEarly = 7;
+        _shadowRescued = 2;
+        var builder = new AiLoadBuilder();
+
+        // The first sample has nothing to compare with: no rate, but the totals since the camera's analysis started.
+        (AiLoadNow first, _) = Sample(builder, Status(), 0);
+        AiLoadCameraNow camera = Assert.Single(first.Sources[0].Cameras);
+        Assert.Null(camera.ShadowEarlyPerMinute);
+        Assert.Equal(7, camera.ShadowEarlyTotal);
+        Assert.Equal(2, camera.ShadowRescuedTotal);
+
+        _shadowEarly = 9;
+        (AiLoadNow later, _) = Sample(builder, Status(), 10_000);
+        AiLoadCameraNow next = Assert.Single(later.Sources[0].Cameras);
+        Assert.Equal(12, next.ShadowEarlyPerMinute);
+        Assert.Equal(9, next.ShadowEarlyTotal);
+        Assert.Equal(2, next.ShadowRescuedTotal);
+    }
+
+    [Fact]
     public void A_minutes_shadow_counts_add_up_its_samples()
     {
         var minute = new AiLoadFrameWindow();

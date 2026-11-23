@@ -177,6 +177,37 @@ public sealed class SystemMetricsApiTests
     }
 
     [Fact]
+    public async Task A_camera_serves_its_shadow_confirm_totals_and_their_rates_with_a_series_each()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        AddCamera(host, "gate", "Gate");
+        AddCamera(host, "yard", "Yard");
+        long now = host.Time.GetUtcNow().ToUnixTimeMilliseconds();
+        host.Services.GetRequiredService<MetricHistory>().Add(now, new Dictionary<string, double?>
+        {
+            [SeriesKey.Camera("gate", "shadow_early")] = 6,
+            [SeriesKey.Camera("gate", "shadow_rescued")] = 1.5,
+        });
+        var ai = new AiWire.AiStatusReply { Device = "cpu" };
+        ai.Cameras.Add(new AiWire.CameraAnalysisStatus { CameraId = "gate", RateInForce = 5, ShadowEarlyTotal = 40, ShadowRescuedTotal = 9 });
+        host.Services.GetRequiredService<SystemFacts>().Set(new SystemFactsReading(Host, new Wire.StatusReply(), ai, null, null, now));
+        await host.SignInAsync();
+
+        JsonElement metrics = await host.Client.GetFromJsonAsync<JsonElement>("api/v1/system/metrics?range=1h");
+
+        Dictionary<string, JsonElement> cameras = metrics.GetProperty("cameras").EnumerateArray().ToDictionary(camera => camera.GetProperty("id").GetString()!);
+        Assert.Equal(40, cameras["gate"].GetProperty("shadowEarlyTotal").GetInt64());
+        Assert.Equal(9, cameras["gate"].GetProperty("shadowRescuedTotal").GetInt64());
+        Assert.Equal(6, cameras["gate"].GetProperty("shadowEarlyPerMinute").GetDouble());
+        Assert.Equal(1.5, cameras["gate"].GetProperty("shadowRescuedPerMinute").GetDouble());
+
+        // Not analysed: nothing counted, not zero.
+        Assert.Equal(JsonValueKind.Null, cameras["yard"].GetProperty("shadowEarlyTotal").ValueKind);
+        Assert.Equal(JsonValueKind.Null, cameras["yard"].GetProperty("shadowEarlyPerMinute").ValueKind);
+        Assert.Equal<double?>([6], Values(Series(metrics, SeriesKey.Camera("gate", "shadow_early"))));
+    }
+
+    [Fact]
     public async Task Dropped_frames_make_recording_a_problem_with_their_cause()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
