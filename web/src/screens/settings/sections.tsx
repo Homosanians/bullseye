@@ -1775,13 +1775,14 @@ const CAMERAS_WHERE = { where: 'Cameras', href: `${areaHref('settings')}/cameras
 const TIME_WHERE = { where: 'Time', href: `${areaHref('settings')}/time` };
 const NETWORK_WHERE = { where: 'Network', href: `${areaHref('settings')}/network` };
 const SYSTEM_WHERE = { where: 'System', href: `${areaHref('settings')}/system` };
-const intelligenceWhere = (tab: string, label: string) => ({
-  where: `Intelligence › ${label}`,
+/** A place on Settings › Intelligence: the page's name, the link to the tab that draws the row. */
+const intelligenceWhere = (tab: string) => ({
+  where: 'Intelligence',
   href: `${areaHref('settings')}/intelligence/${tab}`,
 });
-const INTELLIGENCE_WHERE = intelligenceWhere('detection', 'Detection');
-const MODELS_WHERE = intelligenceWhere('models', 'Models');
-const BUDGET_WHERE = intelligenceWhere('budget', 'Analysis budget');
+const INTELLIGENCE_WHERE = intelligenceWhere('detection');
+const MODELS_WHERE = intelligenceWhere('models');
+const BUDGET_WHERE = intelligenceWhere('budget');
 
 /** Where each global setting's row is: a refusal of one not in the page links to it. */
 export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
