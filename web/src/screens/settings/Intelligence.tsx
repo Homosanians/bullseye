@@ -51,9 +51,9 @@ import { BacklogCard, BudgetCard, useTier2 } from './ModulesBudget';
 import { ReindexCard } from './Reindex';
 import { usePermissions } from '../../api/permissions';
 import { SectionForm } from './SectionForm';
-import type { IntelligenceTabId } from './intelligenceTabs';
+import { intelligenceTabPaths, type IntelligenceTabId } from './intelligenceTabs';
 import { TabPanel } from '../../components/Tabs';
-import { sectionPaths, settingPlaces } from './sectionPaths';
+import { settingPlaces } from './sectionPaths';
 import type { SettingsScope } from './useSettingsScope';
 
 /** How often the page reads the AI host's status while it is shown. */
@@ -836,10 +836,15 @@ function useIntelligence() {
 function PageSaveBar({
   scope,
   names,
+  tab,
+  first,
   onDirty,
   hidden,
 }: {
   scope: SettingsScope;
+  /** The tab shown: its rows are here, another tab's refusal links to that tab and row. */
+  tab: IntelligenceTabId;
+  first: boolean;
   names: ReadonlyMap<string, string>;
   onDirty?: (count: number) => void;
   /** While a settings search shows: the page stays, its edits kept, and the area's bar shows. */
@@ -851,7 +856,7 @@ function PageSaveBar({
       scope={scope}
       names={names}
       places={settingPlaces(modules)}
-      ownPaths={sectionPaths('intelligence', modules)}
+      ownPaths={intelligenceTabPaths(tab, modules, first)}
       onDirty={onDirty}
       hidden={hidden}
     />
@@ -1026,6 +1031,8 @@ export function IntelligenceSection({
           <PageSaveBar
             scope={scope}
             names={names}
+            tab={tab}
+            first={first}
             onDirty={onDirty}
             hidden={searching || (!detecting && !contributed && !tier2)}
           />

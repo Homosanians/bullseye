@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useSyncExternalStore } from 'react';
 import { beforeEach, expect, test, vi } from 'vitest';
-import { createApiClient } from '../../api/client';
+import { createApiClient, type Fetch } from '../../api/client';
 import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
 import {
@@ -123,15 +123,44 @@ function Routed() {
   return <Settings path={hash.replace(/^#\/settings\/?/, '')} />;
 }
 
-function renderPage() {
+const route = (input: string) => input.replace(/^api\/v1\//, '');
+
+/** The page on the mock; every write is kept, and `answerWrite` may answer one instead. */
+function renderPage(answerWrite?: (target: string) => Response | undefined) {
   const box = createMockControlPlane(Date.now());
+  const writes: string[] = [];
+  const fetch: Fetch = async (input, init) => {
+    const method = init?.method ?? 'GET';
+    if (method !== 'GET') {
+      writes.push(`${method} ${route(input)} ${typeof init?.body === 'string' ? init.body : ''}`);
+      const own = answerWrite?.(`${method} ${route(input)}`);
+      if (own) return own;
+    }
+    return box.fetch(input, init);
+  };
   render(
-    <ApiContext value={createApiClient({ fetch: box.fetch })}>
+    <ApiContext value={createApiClient({ fetch })}>
       <AsAdmin>
         <Routed />
       </AsAdmin>
     </ApiContext>,
   );
+  return { writes };
+}
+
+/** Frames a second on the Detection tab's card, set to `value`. */
+async function editRate(user: ReturnType<typeof userEvent.setup>, value: string) {
+  const panel = await screen.findByRole('tabpanel', { name: 'Detection' });
+  const card = await within(panel).findByRole('region', { name: 'Detection' });
+  const rate = await within(card).findByRole('spinbutton', { name: 'Frames a second, at most' });
+  await user.clear(rate);
+  await user.type(rate, value);
+  expect(await screen.findByText('1 unsaved change')).toBeInTheDocument();
+}
+
+async function openTab(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await user.click(within(await tabs()).getByRole('tab', { name }));
+  return screen.findByRole('tabpanel', { name });
 }
 
 const tabs = () => screen.findByRole('tablist', { name: 'Intelligence' });
@@ -181,4 +210,106 @@ test('keeps a draft across tabs', async () => {
   expect(
     await within(back).findByRole('spinbutton', { name: 'Frames a second, at most' }),
   ).toHaveValue(3);
+});
+
+test('an unknown tab opens the first', async () => {
+  window.location.hash = '#/settings/intelligence/nothing-here';
+  renderPage();
+  const list = await tabs();
+  expect(within(list).getByRole('tab', { name: 'Detection' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  const panel = await screen.findByRole('tabpanel', { name: 'Detection' });
+  expect(await within(panel).findByRole('region', { name: 'Detection' })).toBeInTheDocument();
+});
+
+test('saving from another tab writes the draft', async () => {
+  const user = userEvent.setup();
+  const { writes } = renderPage();
+  await editRate(user, '3');
+  await openTab(user, 'Models');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(writes.some((write) => write.startsWith('PATCH settings'))).toBe(true);
+  });
+  expect(writes.find((write) => write.startsWith('PATCH settings'))).toContain(
+    '"detection.rate_fps":3',
+  );
+  await waitFor(() => {
+    expect(screen.queryByText(/unsaved change/)).toBeNull();
+  });
+});
+
+test("a refusal of another tab's row links to that tab and its row", async () => {
+  const user = userEvent.setup();
+  renderPage((target) =>
+    target.startsWith('PATCH settings')
+      ? Response.json(
+          {
+            type: 'urn:bullseye:problem:validation',
+            title: 'No',
+            status: 422,
+            errors: [{ path: 'detection.rate_fps', message: 'Too fast for this server.' }],
+          },
+          { status: 422 },
+        )
+      : undefined,
+  );
+  await editRate(user, '3');
+  await openTab(user, 'Models');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  expect(await screen.findByText('Refused on another page:')).toBeInTheDocument();
+  const link = screen.getByRole('link', { name: 'Frames a second, at most, in Intelligence' });
+  expect(link).toHaveAttribute('href', '#/settings/intelligence/detection');
+  await user.click(link);
+  const panel = await screen.findByRole('tabpanel', { name: 'Detection' });
+  const row = await waitFor(() => {
+    const drawn = panel.querySelector('[data-setting-path="detection.rate_fps"]');
+    if (!drawn) throw new Error('no row');
+    return drawn;
+  });
+  expect(within(row as HTMLElement).getByText('Too fast for this server.')).toBeInTheDocument();
+  await waitFor(() => {
+    expect(row).toContainElement(document.activeElement as HTMLElement);
+  });
+});
+
+test('a camera table draft survives a tab switch', async () => {
+  const user = userEvent.setup();
+  renderPage();
+  const table = await screen.findByRole('table', { name: 'Cameras' });
+  const toggle = await within(table).findByRole('switch', { name: 'Detection on Gate' });
+  const was = toggle.getAttribute('aria-checked');
+  await user.click(toggle);
+  expect(await screen.findByText('1 unsaved change')).toBeInTheDocument();
+  await openTab(user, 'Models');
+  expect(screen.getByText('1 unsaved change')).toBeInTheDocument();
+  await openTab(user, 'Detection');
+  const again = await within(await screen.findByRole('table', { name: 'Cameras' })).findByRole(
+    'switch',
+    { name: 'Detection on Gate' },
+  );
+  expect(again.getAttribute('aria-checked')).not.toBe(was);
+  expect(screen.getByText('1 unsaved change')).toBeInTheDocument();
+});
+
+test('a search hit opens its tab at the row', async () => {
+  const user = userEvent.setup();
+  window.location.hash = '#/settings/intelligence/models';
+  renderPage();
+  await screen.findByRole('tabpanel', { name: 'Models' });
+  const field = screen.getByRole('searchbox', { name: 'Search settings' });
+  await user.type(field, 'frames a second at most');
+  await screen.findByText('Search results');
+  await user.keyboard('{Enter}');
+  await waitFor(() => {
+    expect(window.location.hash).toBe('#/settings/intelligence/detection');
+  });
+  const panel = await screen.findByRole('tabpanel', { name: 'Detection' });
+  await waitFor(() => {
+    expect(panel.querySelector('[data-setting-path="detection.rate_fps"]')).toContainElement(
+      document.activeElement as HTMLElement,
+    );
+  });
 });

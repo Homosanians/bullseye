@@ -168,7 +168,7 @@ that model would have found in the same span.
 objects are not ended, `detection.model` is not written, and other cameras are not affected. A note
 says another model was tried, the first sentence of **What happened** names the model the replay ran
 on, and **Settings used** shows both models. To switch live detection to a model, use the model
-library (**Settings › Intelligence**).
+library (the **Models** tab of **Settings › Intelligence**).
 
 How it works: Bullseye loads the chosen model for this replay alone, beside the live one, and lets it
 go as soon as the replay ends, stops or fails. Its frames still wait behind every live camera's, as
@@ -255,6 +255,6 @@ A replay is close to what live analysis did, but not the same:
 
 ## Settings
 
-The replay's own settings are under **Settings › Intelligence**, in the **Analysis replay** card,
+The replay's own settings are under **Settings › Intelligence**, on the **Detection** tab, in the **Analysis replay** card,
 for an administrator. They apply to all of Bullseye. See
 [Analysis replay settings](../configuration/index.md#analysis-replay-settings).

@@ -14,7 +14,7 @@ Detection is set for all cameras on **Settings › Intelligence**, on the **Dete
 it on (`detection.enabled`).
 
 **Settings › Intelligence** has tabs: **Detection**, **Analysis budget** (for administrators, while a
-module that reads recorded footage is on), **Models**, then one tab per module. The tab is in the
+module other than detection is on), **Models**, then one tab per module. The tab is in the
 address (`#/settings/intelligence/models`); an address with no tab opens the first. A change not yet
 saved on one tab is kept when you open another, and **Save** saves the changes of every tab. On a
 phone the tab bar scrolls sideways on its own.
