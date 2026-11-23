@@ -233,7 +233,7 @@ function Body({
               amber={amber.has('cpu') && (box.controlCpuPercent ?? 0) > CPU_PERCENT}
             />
             <Row
-              label="CPU box"
+              label="CPU server"
               value={percent(box.systemCpuPercent)}
               amber={amber.has('cpu') && (box.systemCpuPercent ?? 0) > CPU_PERCENT}
             />

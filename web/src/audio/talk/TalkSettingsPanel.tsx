@@ -38,7 +38,7 @@ export const STOP_TEST = 'Stop test';
 export const PLAY_PREVIEW = 'Play as the camera hears it';
 export const RESET_TALK = 'Reset to defaults';
 export const TEST_REFUSED = 'The browser did not allow the microphone.';
-export const TEST_INSECURE = "Testing needs the box's secure address.";
+export const TEST_INSECURE = "Testing needs Bullseye's secure address.";
 export const AI_NOISE_REMOVAL = 'AI noise removal';
 export const AI_STRENGTH = 'Strength';
 

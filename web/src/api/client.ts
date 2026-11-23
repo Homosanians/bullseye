@@ -365,7 +365,7 @@ export class ApiError extends Error {
 /** The request got no answer: the box is off, unreachable, or the connection dropped. */
 export class NetworkError extends Error {
   constructor(cause: unknown) {
-    super('The box did not answer', { cause });
+    super('Bullseye did not answer', { cause });
     this.name = 'NetworkError';
   }
 }

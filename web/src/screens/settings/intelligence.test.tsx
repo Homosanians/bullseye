@@ -576,7 +576,7 @@ test("a refused removal says who uses the model in the page's words, never the b
             type: PROBLEM_MODEL_LIBRARY,
             title: 'The model library did not do that',
             status: 409,
-            detail: 'Words of the box',
+            detail: 'Words of Bullseye',
             reason: 'InUse',
             usedBy: 'detection',
           })
@@ -601,7 +601,7 @@ test("a refused removal says who uses the model in the page's words, never the b
   await waitFor(() => {
     expect(page()).toContain(`Remove was not changed. ${said}`);
   });
-  expect(page()).not.toContain('Words of the box');
+  expect(page()).not.toContain('Words of Bullseye');
 });
 
 test('a download shows its progress and its Stop in its row', async () => {
@@ -1074,7 +1074,7 @@ test('gpu figures and the capacity are shown in plain words when measured', asyn
   renderPage((status) => ({ ...status, gpuBusy: 0.354, capacityEstimate: 6 }));
   const load = await screen.findByRole('region', { name: 'Load' });
   expect(
-    await within(load).findByText('This box can analyse about 6 cameras at 5 fps'),
+    await within(load).findByText('This server can analyse about 6 cameras at 5 fps'),
   ).toBeInTheDocument();
   expect(within(load).getByText('35 %')).toBeInTheDocument();
 });

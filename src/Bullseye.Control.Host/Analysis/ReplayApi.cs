@@ -370,7 +370,7 @@ public static class ReplayApi
 
     private static IResult Busy(string? replayingUser) =>
         Problems.Of(StatusCodes.Status409Conflict, Problems.ReplayBusy, "A replay runs already",
-            "The box runs one analysis replay at a time.",
+            "Bullseye runs one analysis replay at a time.",
             extensions: replayingUser is null ? null : new Dictionary<string, object?> { ["replayingUser"] = replayingUser });
 
     private static JsonSerializerOptions? _strict;

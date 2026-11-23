@@ -162,7 +162,7 @@ function Specimens() {
               </CompactRows>
             </SettingGroup>
           ),
-          why: 'typed on the box’s clock (12 or 24 hours), as wide as the other values; words that are no time said under it.',
+          why: 'typed on the server’s clock (12 or 24 hours), as wide as the other values; words that are no time said under it.',
         }}
         bad={{
           example: (
@@ -183,7 +183,7 @@ function Specimens() {
               </CompactRows>
             </SettingGroup>
           ),
-          why: 'a list of 48 half hours in 24-hour words on a 12-hour box.',
+          why: 'a list of 48 half hours in 24-hour words on a server set to a 12-hour clock.',
         }}
       />
 
@@ -213,7 +213,7 @@ function Specimens() {
               </SettingRow>
             </SettingGroup>
           ),
-          why: 'a second field of its own words and a fixed unit, with no way back to the box’s value.',
+          why: 'a second field of its own words and a fixed unit, with no way back to the global value.',
         }}
       />
 
@@ -332,7 +332,7 @@ function Specimens() {
               />
             </div>
           ),
-          why: 'what will happen and how much footage, as facts, before Start; Start busy until the box answers.',
+          why: 'what will happen and how much footage, as facts, before Start; Start busy until Bullseye answers.',
         }}
         bad={{
           example: <Button variant="primary">Re-analyse all footage now</Button>,
@@ -350,7 +350,7 @@ function Specimens() {
               </CompactRows>
             </div>
           ),
-          why: 'the box’s state as a badge beside the switch, the way to the models under it at the card’s width; the switch stays usable.',
+          why: 'the module’s state as a badge beside the switch, the way to the models under it at the card’s width; the switch stays usable.',
         }}
         bad={{
           example: (

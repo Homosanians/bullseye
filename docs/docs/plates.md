@@ -9,8 +9,8 @@ main stream. Each read is shown on the **Plates** screen with its crop, its text
 the time, and with the events of that vehicle wherever they are shown. A read on one of your
 plate lists can notify you.
 
-Plates are read on a box whose analysis worker can run the module, and the module is off until
-you switch it on. It reads the vehicles that the box's own object detection finds (a car, truck, bus,
+Plates are read on a server whose analysis worker can run the module, and the module is off until
+you switch it on. It reads the vehicles that Bullseye's own object detection finds (a car, truck, bus,
 motorcycle or vehicle), so detection must be on for the camera too.
 
 ## Placing the camera
@@ -60,11 +60,11 @@ the module starts reading. What each plate model does is on
 
 | Setting | Key | Default | Range |
 | --- | --- | --- | --- |
-| Licence plates | `analysis.plates` | Off | on or off, for the box and per camera |
+| Licence plates | `analysis.plates` | Off | on or off, globally and per camera |
 | Minimum confidence | `plates.min_confidence` | 60 % | 50 to 99 % |
 | Minimum plate height | `plates.min_height` | 38 pixels | 8 to 200 pixels |
 | Plate formats | `plates.formats` | Russia, car | see [Plate formats](#plate-formats) |
-| Own plate formats | `plates.own_formats` | None | for the box only; see [Own formats](#own-formats) |
+| Own plate formats | `plates.own_formats` | None | globally only; see [Own formats](#own-formats) |
 
 **Minimum confidence** is how sure the reader must be of a read before it can notify. A read below
 it is still kept and shown, marked **Unsure**, and never notifies.

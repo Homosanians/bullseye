@@ -419,13 +419,13 @@ public static class SettingCatalog
         SettingPaths.DetectionEnabled, GlobalAndCamera, "on/off", "Look for people, vehicles and animals in the camera's sub stream; off unless switched on.");
 
     public static SettingInfo DetectionWake { get; } = new(
-        SettingPaths.DetectionWake, GlobalAndCamera, "wake", "What wakes the detector: always (it runs at the frame-rate cap all the time, the full cost), or any of motion (the box looks for motion in the sub stream), camera_events (the camera's own motion and object events) and sound (the camera's audio alarm), at least one.");
+        SettingPaths.DetectionWake, GlobalAndCamera, "wake", "What wakes the detector: always (it runs at the frame-rate cap all the time, the full cost), or any of motion (Bullseye looks for motion in the sub stream), camera_events (the camera's own motion and object events) and sound (the camera's audio alarm), at least one.");
 
     public static SettingInfo MotionSensitivity { get; } = new(
-        SettingPaths.MotionSensitivity, GlobalAndCamera, "sensitivity", "How little change in the picture counts as motion for the box, 1 to 100; higher finds smaller changes.");
+        SettingPaths.MotionSensitivity, GlobalAndCamera, "sensitivity", "How little change in the picture counts as motion for Bullseye, 1 to 100; higher finds smaller changes.");
 
     public static SettingInfo MotionEventSensitivity { get; } = new(
-        SettingPaths.MotionEventSensitivity, GlobalAndCamera, "sensitivity", "How little change in the picture the box keeps as a Bullseye motion event, 1 to 100; higher finds smaller changes. Motion sensitivity decides what wakes the detector; this decides what is kept as a motion event.");
+        SettingPaths.MotionEventSensitivity, GlobalAndCamera, "sensitivity", "How little change in the picture Bullseye keeps as a motion event of its own, 1 to 100; higher finds smaller changes. Motion sensitivity decides what wakes the detector; this decides what is kept as a motion event.");
 
     public static SettingInfo DetectionRateFps { get; } = new(
         SettingPaths.DetectionRateFps, GlobalAndCamera, "frames per second", "The most frames a second the detector looks at on this camera, 1 to 10.");
@@ -443,13 +443,13 @@ public static class SettingCatalog
         SettingPaths.MotionLookbackSeconds, GlobalAndCamera, "seconds", "When motion the server finds itself wakes the detector, it also looks at the frames of this many seconds before, so a fast object half across the picture before motion built up is still found. 0 to 3; 0 is off. Each such camera keeps those frames in memory, at most 16 MB.");
 
     public static SettingInfo DetectionRecheckSkipped { get; } = new(
-        SettingPaths.DetectionRecheckSkipped, GlobalAndCamera, "on/off", "When the detector is too busy for some frames, look at those moments again later from the recording, alongside the live cameras and slowing down whenever live frames would be skipped for it. What this finds is marked as found later: it never notifies, fires a rule or keeps footage. Costs about 14 seconds of detector time per skipped minute on a fast PC, more on a small box.");
+        SettingPaths.DetectionRecheckSkipped, GlobalAndCamera, "on/off", "When the detector is too busy for some frames, look at those moments again later from the recording, alongside the live cameras and slowing down whenever live frames would be skipped for it. What this finds is marked as found later: it never notifies, fires a rule or keeps footage. Costs about 14 seconds of detector time per skipped minute on a fast PC, more on a small server.");
 
     public static SettingInfo PtzAwayAlerts { get; } = new(
         SettingPaths.PtzAwayAlerts, GlobalAndCamera, "on/off", "While a PTZ camera is away from its home position its zones pause; when on, an alert label anywhere in the picture alerts instead.");
 
     public static SettingInfo NotificationBreakTime { get; } = new(
-        SettingPaths.NotificationBreakTime, GlobalAndCamera, "seconds", "After a push about a camera, the next push about it waits this long; what comes in between is counted into it. Tamper, the box's own notices and critical notices are never held. 0 to 3600; 0 is off.");
+        SettingPaths.NotificationBreakTime, GlobalAndCamera, "seconds", "After a push about a camera, the next push about it waits this long; what comes in between is counted into it. Tamper, Bullseye's own notices and critical notices are never held. 0 to 3600; 0 is off.");
 
     // Licence plates (1f, D10): the plates module's switch and the reader's thresholds, global with a per-camera override.
     public static SettingInfo Plates { get; } = new(
@@ -469,13 +469,13 @@ public static class SettingCatalog
 
     // The tier-2 budget (1f D6, D6b, Q3): one cap shared by every tier-2 module, counted in whole-job wall time (decoding included).
     public static SettingInfo Tier2HourlySeconds { get; } = new(
-        SettingPaths.Tier2HourlySeconds, GlobalAndCamera, "seconds", "How many seconds of recorded-footage analysis (plates, faces) may run in any hour, 0 to 3600: globally the box's total, on a camera that camera's share. Alerts are never held by it, only counted; other work waits for the next hour or the night.");
+        SettingPaths.Tier2HourlySeconds, GlobalAndCamera, "seconds", "How many seconds of recorded-footage analysis (plates, faces) may run in any hour, 0 to 3600: globally Bullseye's total, on a camera that camera's share. Alerts are never held by it, only counted; other work waits for the next hour or the night.");
 
     public static SettingInfo OvernightFrom { get; } = new(
-        SettingPaths.OvernightFrom, GlobalOnly, "HH:MM", "When the night's catch-up budget starts, in the box's time zone.");
+        SettingPaths.OvernightFrom, GlobalOnly, "HH:MM", "When the night's catch-up budget starts, in the server's time zone.");
 
     public static SettingInfo OvernightTo { get; } = new(
-        SettingPaths.OvernightTo, GlobalOnly, "HH:MM", "When the night's catch-up budget ends, in the box's time zone; before the start means the next morning.");
+        SettingPaths.OvernightTo, GlobalOnly, "HH:MM", "When the night's catch-up budget ends, in the server's time zone; before the start means the next morning.");
 
     public static SettingInfo OvernightSeconds { get; } = new(
         SettingPaths.OvernightSeconds, GlobalOnly, "seconds", "How many seconds of held analysis work may run over the night, on top of the hourly cap, 0 to 86400.");
@@ -513,7 +513,7 @@ public static class SettingCatalog
         SettingPaths.FaceEmbeddingDays, GlobalAndCamera, "days", "How long face vectors of people who are not enrolled are kept, 0 to 3650 days: 0 keeps them as long as their objects.");
 
     public static SettingInfo HardwareDecode { get; } = new(
-        SettingPaths.HardwareDecode, GlobalOnly, "decoder", "How the box decodes video for detection: auto (VA-API when it works, else software), software or vaapi.");
+        SettingPaths.HardwareDecode, GlobalOnly, "decoder", "How Bullseye decodes video for detection: auto (VA-API when it works, else software), software or vaapi.");
 
     public static SettingInfo DetectionModel { get; } = new(
         SettingPaths.DetectionModel, GlobalOnly, "model name", "The detector model, by its name in the model registry. A change ends the objects being followed and loads the new model; stored objects keep theirs.");

@@ -23,7 +23,7 @@ export function describeError(error: unknown): ErrorMessage {
   // its centred LoadFailure; an action that got no answer (a save, a sign-in) says them inline.
   if (error instanceof NetworkError) {
     return {
-      title: "Can't reach the box",
+      title: "Can't reach Bullseye",
       detail: 'Bullseye is starting or the network is down.',
     };
   }

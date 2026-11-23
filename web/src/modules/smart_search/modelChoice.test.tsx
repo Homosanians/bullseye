@@ -223,7 +223,7 @@ test('a refused reindex after the switch: the retry asks for the reindex alone, 
   let refuse = true;
   const override: Override = (method, path) => {
     if (method === 'POST' && path === 'reindex/stale' && refuse) {
-      return json(503, { title: 'The box is busy', status: 503 });
+      return json(503, { title: 'Bullseye is busy', status: 503 });
     }
     if (method === 'GET' && path === 'reindex/stale') {
       return json(200, {

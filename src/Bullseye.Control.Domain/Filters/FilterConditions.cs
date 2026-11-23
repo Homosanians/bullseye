@@ -289,7 +289,7 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
         SmartSearch.VocabularyEntry[] entries = [.. SmartSearch.Vocabulary.All.Where(entry => entry.Attribute == attribute.Attribute)];
         if (entries.Length == 0)
         {
-            problems.Add(new RuleProblem(at + ".attribute", "Give an attribute the box can tell apart."));
+            problems.Add(new RuleProblem(at + ".attribute", "Give an attribute Bullseye can tell apart."));
         }
         else if (attribute.Values.Count is 0 or > AlertRuleRules.MaxEntries)
         {
@@ -297,7 +297,7 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
         }
         else if (attribute.Values.Any(value => !entries.Any(entry => entry.Values.Contains(value, StringComparer.Ordinal))))
         {
-            problems.Add(new RuleProblem(at + ".values", "Pick only values the box can tell apart for this."));
+            problems.Add(new RuleProblem(at + ".values", "Pick only values Bullseye can tell apart for this."));
         }
 
         if (attribute.MinConfidence is { } min && (double.IsNaN(min) || min < 0 || min > 1))

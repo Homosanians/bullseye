@@ -127,7 +127,7 @@ test('the catch-up says in words how much is left and what can no longer be done
 
   expect(
     await screen.findByText(
-      /Licence plates is describing older footage when the box has time to spare: 937 tracks and 1 hour left\. 2 tracks and hours have no footage left to read\./,
+      /Licence plates is describing older footage when Bullseye has time to spare: 937 tracks and 1 hour left\. 2 tracks and hours have no footage left to read\./,
     ),
   ).toBeInTheDocument();
 });
@@ -153,7 +153,7 @@ test('the second look at skipped moments says how much waits and what it came to
 
   expect(
     await screen.findByText(
-      /Skipped moments waiting for a second look: 12 \(3 min of footage\)\. 3 detections found later\. 2 moments were deleted before the box could look\./,
+      /Skipped moments waiting for a second look: 12 \(3 min of footage\)\. 3 detections found later\. 2 moments were deleted before Bullseye could look\./,
     ),
   ).toBeInTheDocument();
 });

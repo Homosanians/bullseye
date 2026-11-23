@@ -4,8 +4,8 @@ title: Model library
 
 # Model library
 
-The **Models** card on **Settings › Intelligence** lists the models this box can run: the detector
-models, and the models the modules use. Only the model that comes with the box is ready at first;
+The **Models** card on **Settings › Intelligence** lists the models this server can run: the detector
+models, and the models the modules use. Only the model that comes with Bullseye is ready at first;
 you install any other there, see [Installing the models](plates.md#installing-the-models). This page
 explains which models there are, how a module's choice of model works, what happens to search when
 you switch, and why some models cannot be removed.
@@ -28,7 +28,7 @@ added to the library.
 
 ## The detector
 
-The detector model (`detection.model`, `yolo26n` by default, for the box only) finds the objects on
+The detector model (`detection.model`, `yolo26n` by default, global only) finds the objects on
 every camera. Switching it ends the tracks being followed and loads the new model ("Live tracks end
 and the new model loads; objects already stored keep their model."). Nothing is re-analysed: objects
 already stored keep the model that found them. See [How detection works](detection.md).
@@ -44,8 +44,8 @@ and they are installed, chosen and switched together.
 - **A set can be used only when both its models are installed, at the same version.** Otherwise the
   card says what is missing ("Install both models to use it", "Update both to the same version").
 - **SigLIP 2 B/16** reads English and Russian. **MobileCLIP2-S0** reads English only, in about a fifth
-  of SigLIP 2's time per picture: a choice for a box too slow for SigLIP 2.
-- **Which set is used** is `smart_search.model` (for the box only). Empty, the default, uses the first
+  of SigLIP 2's time per picture: a choice for a server too slow for SigLIP 2.
+- **Which set is used** is `smart_search.model` (global only). Empty, the default, uses the first
   complete set in the library's order. A chosen set that is not complete is not used; the first
   complete one is.
 
@@ -66,17 +66,17 @@ set in use, at the same version. So a switch changes what search can find:
 When you choose another set, the dialog offers **Switch and reindex**. It saves the choice and
 starts a re-index of every camera the module is on for, over the hours that hold descriptions of
 another set. The re-index runs in the background within the
-[analysis budget](background-analysis.md#the-budget), after the cameras' own work, so on a busy box it
+[analysis budget](background-analysis.md#the-budget), after the cameras' own work, so on a busy server it
 takes a while. If it could not start, the card says how many hours of older footage are not read with
 the set in use, with **Retry**. Smart search's automatic catch-up also describes older hours that
-have no description of the set in use, when the box has time to spare.
+have no description of the set in use, when Bullseye has time to spare.
 
 A re-index replaces the old descriptions of each object it reads again. It notifies no one.
 
 ## Why a model in use cannot be removed
 
-**Remove** deletes a model's file from the box, and can be undone only by installing it again. A
-model the box needs right now is refused, so that nothing stops working:
+**Remove** deletes a model's file from the server, and can be undone only by installing it again. A
+model Bullseye needs right now is refused, so that nothing stops working:
 
 - **the detector model** the cameras use: "The cameras use this model. Choose another model first.";
 - **a module's model in use**, such as the smart search set in use or a plate model: "In use by
@@ -84,7 +84,7 @@ model the box needs right now is refused, so that nothing stops working:
 - **a model used when needed**, such as the Cyrillic plate reader.
 
 To remove one, choose another model first. A set that is installed but not chosen shows **Not in
-use** and can be removed. The model that comes with the box can never be removed.
+use** and can be removed. The model that comes with Bullseye can never be removed.
 
 ## The plate models
 
@@ -102,5 +102,5 @@ The [Licence plates](plates.md) module needs two models, and can use a third:
 
 | Setting | Key | Default | Range |
 | --- | --- | --- | --- |
-| Detector model | `detection.model` | `yolo26n` | a detector model in the library, for the box only |
-| Smart search model | `smart_search.model` | empty (the first complete set) | a set in the library, for the box only |
+| Detector model | `detection.model` | `yolo26n` | a detector model in the library, globally only |
+| Smart search model | `smart_search.model` | empty (the first complete set) | a set in the library, globally only |

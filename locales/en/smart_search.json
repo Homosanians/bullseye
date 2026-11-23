@@ -15,7 +15,7 @@
   },
   "conditions": {
     "appearance": "Appearance",
-    "appearanceInfo": "What a person or vehicle looked like, as Smart search read it: any of the values picked. The box reads it a few seconds after the object is seen.",
+    "appearanceInfo": "What a person or vehicle looked like, as Smart search read it: any of the values picked. Bullseye reads it a few seconds after the object is seen.",
     "attribute": "What",
     "values": "Values",
     "anyValue": "Pick at least one",

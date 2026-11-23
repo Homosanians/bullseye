@@ -197,7 +197,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['detection.wake'] ?? null,
     unit: 'wake',
     description:
-      "What wakes the detector: always (it runs at the frame-rate cap all the time, the full cost), or any of motion (the box looks for motion in the sub stream), camera_events (the camera's own motion and object events) and sound (the camera's audio alarm), at least one.",
+      "What wakes the detector: always (it runs at the frame-rate cap all the time, the full cost), or any of motion (Bullseye looks for motion in the sub stream), camera_events (the camera's own motion and object events) and sound (the camera's audio alarm), at least one.",
     check: detectorWake,
   },
   {
@@ -206,7 +206,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['detection.motion_sensitivity'] ?? null,
     unit: 'sensitivity',
     description:
-      'How little change in the picture counts as motion for the box, 1 to 100; higher finds smaller changes.',
+      'How little change in the picture counts as motion for Bullseye, 1 to 100; higher finds smaller changes.',
     check: between(1, 100, true),
   },
   {
@@ -215,7 +215,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['detection.motion_event_sensitivity'] ?? null,
     unit: 'sensitivity',
     description:
-      'How little change in the picture the box keeps as a Bullseye motion event, 1 to 100; higher finds smaller changes. Motion sensitivity decides what wakes the detector; this decides what is kept as a motion event.',
+      'How little change in the picture Bullseye keeps as a motion event of its own, 1 to 100; higher finds smaller changes. Motion sensitivity decides what wakes the detector; this decides what is kept as a motion event.',
     check: between(1, 100, true),
   },
   {
@@ -267,7 +267,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['detection.recheck_skipped'] ?? null,
     unit: 'on/off',
     description:
-      'When the detector is too busy for some frames, look at those moments again later from the recording, alongside the live cameras and slowing down whenever live frames would be skipped for it. What this finds is marked as found later: it never notifies, fires a rule or keeps footage. Costs about 14 seconds of detector time per skipped minute on a fast PC, more on a small box.',
+      'When the detector is too busy for some frames, look at those moments again later from the recording, alongside the live cameras and slowing down whenever live frames would be skipped for it. What this finds is marked as found later: it never notifies, fires a rule or keeps footage. Costs about 14 seconds of detector time per skipped minute on a fast PC, more on a small server.',
     check: onOff,
   },
   {
@@ -884,7 +884,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['notifications.break_time'] ?? null,
     unit: 'seconds',
     description:
-      "After a push about a camera, the next push about it waits this long; what comes in between is counted into it. Tamper, the box's own notices and critical notices are never held. 0 to 3600; 0 is off.",
+      "After a push about a camera, the next push about it waits this long; what comes in between is counted into it. Tamper, Bullseye's own notices and critical notices are never held. 0 to 3600; 0 is off.",
     check: seconds(0, 3600),
   },
   {
@@ -1007,7 +1007,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['analysis.tier2_hourly_seconds'] ?? null,
     unit: 'seconds',
     description:
-      "How many seconds of recorded-footage analysis (plates, faces) may run in any hour, 0 to 3600: globally the box's total, on a camera that camera's share. Alerts are never held by it, only counted; other work waits for the next hour or the night.",
+      "How many seconds of recorded-footage analysis (plates, faces) may run in any hour, 0 to 3600: globally Bullseye's total, on a camera that camera's share. Alerts are never held by it, only counted; other work waits for the next hour or the night.",
     check: between(0, 3600, true, ' seconds'),
   },
   {
@@ -1015,7 +1015,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     levels: GLOBAL,
     fallback: SETTING_DEFAULTS['analysis.overnight_from'] ?? null,
     unit: 'HH:MM',
-    description: "When the night's catch-up budget starts, in the box's time zone.",
+    description: "When the night's catch-up budget starts, in the server's time zone.",
     check: clockTime,
   },
   {
@@ -1024,7 +1024,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['analysis.overnight_to'] ?? null,
     unit: 'HH:MM',
     description:
-      "When the night's catch-up budget ends, in the box's time zone; before the start means the next morning.",
+      "When the night's catch-up budget ends, in the server's time zone; before the start means the next morning.",
     check: clockTime,
   },
   {

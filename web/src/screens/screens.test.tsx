@@ -167,7 +167,7 @@ test('devices: an unreachable server is the calm connection state, with Try now'
     ).fetch,
   );
 
-  expect(await screen.findByText("Can't reach the box")).toBeInTheDocument();
+  expect(await screen.findByText("Can't reach Bullseye")).toBeInTheDocument();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(screen.queryByRole('table')).not.toBeInTheDocument();
 
@@ -175,7 +175,7 @@ test('devices: an unreachable server is the calm connection state, with Try now'
   await user.click(screen.getByRole('button', { name: 'Try now' }));
 
   expect(await screen.findByRole('table', { name: 'Devices' })).toBeInTheDocument();
-  expect(screen.queryByText("Can't reach the box")).not.toBeInTheDocument();
+  expect(screen.queryByText("Can't reach Bullseye")).not.toBeInTheDocument();
 });
 
 test('devices: a 2xx without items is an error, not an empty list', async () => {
@@ -278,7 +278,7 @@ test('find: an unreachable server is the calm connection state, not a red block'
 
   const find = await openFind(user);
 
-  expect(await within(find).findByText("Can't reach the box")).toBeInTheDocument();
+  expect(await within(find).findByText("Can't reach Bullseye")).toBeInTheDocument();
   expect(within(find).queryByRole('alert')).not.toBeInTheDocument();
 
   down = false;

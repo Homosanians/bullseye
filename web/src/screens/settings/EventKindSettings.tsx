@@ -121,7 +121,7 @@ export const SOURCE_TIPS: Readonly<Record<string, string>> = {
 };
 
 /** Where Bullseye's own groups come from. */
-export const OURS_TIP = 'Found by Bullseye on the box.';
+export const OURS_TIP = 'Found by Bullseye on the server.';
 
 /**
  * Whether this camera offers the profile its group's events come over, as the box read it from

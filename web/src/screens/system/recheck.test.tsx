@@ -61,7 +61,7 @@ test('counts from before the box dated them say so without a date', () => {
 test('falling behind is one plain line with its evidence; keeping up says nothing', () => {
   const { unmount } = renderView(recheckOf(NOW));
   expect(
-    screen.getByText('It falls behind: moments come in faster than the box can look at them.'),
+    screen.getByText('It falls behind: moments come in faster than Bullseye can look at them.'),
   ).toBeInTheDocument();
   expect(screen.getByText('96 more moments wait than 3 h ago.')).toBeInTheDocument();
   unmount();

@@ -107,7 +107,7 @@ export function CaseClipsSpecimen() {
             <Clips view="grid" />
           </>
         ),
-        why: "each clip shows the box's picture of it, beside its row on the line or across the top of its card in the grid; a click on the picture plays the clip, and the row's Play is the same action for the keyboard.",
+        why: "each clip shows Bullseye's picture of it, beside its row on the line or across the top of its card in the grid; a click on the picture plays the clip, and the row's Play is the same action for the keyboard.",
       }}
       bad={{
         example: <WordsOnly />,

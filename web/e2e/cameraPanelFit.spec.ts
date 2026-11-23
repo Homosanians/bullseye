@@ -162,7 +162,7 @@ for (const theme of ['light', 'dark'] as const) {
             .getByRole('img', { name: 'The picture of Yard' })
             .or(
               zones.getByText(
-                /^(The picture did not come|Nothing recorded yet|No picture recorded yet|The box is busy|The picture could not be read)/,
+                /^(The picture did not come|Nothing recorded yet|No picture recorded yet|Bullseye is busy|The picture could not be read)/,
               ),
             ),
         ).toBeVisible({ timeout: 20_000 });

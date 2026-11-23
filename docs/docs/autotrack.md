@@ -187,7 +187,7 @@ and stops by a person are written to the audit log.
 
 | Setting | Key | Default | Range | Where |
 | --- | --- | --- | --- | --- |
-| Autotrack | `autotrack.enabled` | Off | on or off, for the box and per camera | **Settings › Cameras**, a camera's **Autotrack** card |
+| Autotrack | `autotrack.enabled` | Off | on or off, globally and per camera | **Settings › Cameras**, a camera's **Autotrack** card |
 | Follow automatically: Everything | `autotrack.follow_everything` | Off | per camera only | a camera's **Autotrack** card |
 | How it moves | `autotrack.move_mode` | Auto | Auto, Steps or Continuous, per camera only | a camera's **Autotrack** card |
 | Aim at | `autotrack.aim` | Head and body | Head and body, Box centre or Box edges | **Settings › Cameras**, a camera's **Autotrack** card |

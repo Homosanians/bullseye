@@ -18,21 +18,21 @@ camera in the camera's **Detection** group. It is off until you switch it on
 The detector does not look at every picture all the time. **Woken by** (`detection.wake`) says what
 wakes it:
 
-- **Motion** (the default): the box finds motion in the sub stream itself.
+- **Motion** (the default): Bullseye finds motion in the sub stream itself.
 - **Camera events**: the camera's own motion and object events.
 - **Sound**: the camera's audio alarm.
 - **Always**: it runs all the time, at the full cost.
 
 While it is awake, the detector looks at up to **Frames a second, at most** (`detection.rate_fps`,
-5 by default, 1 to 10). Each picture costs one run of the detector, so a lower number lets the box
+5 by default, 1 to 10). Each picture costs one run of the detector, so a lower number lets the server
 analyse more cameras. While a PTZ camera moves, or while it follows someone, the detector is awake
 too.
 
 Once something has been reported, the detector keeps looking once a second while that track lives,
 even after motion has stopped, so a person who stands still is not lost.
 
-**Look back on motion** (`detection.motion_lookback_seconds`, 1 second by default, 0 to 3). When the
-box's own motion wakes the detector, it also looks at the pictures of this many seconds before the
+**Look back on motion** (`detection.motion_lookback_seconds`, 1 second by default, 0 to 3). When
+Bullseye's own motion detection wakes the detector, it also looks at the pictures of this many seconds before the
 wake, oldest first. A fast car can be halfway across the picture before motion builds up; looking
 back lets it be seen often enough to count. Each camera keeps those pictures in memory, never more
 than 16 MB.
@@ -139,7 +139,7 @@ way it was crossed. While a PTZ camera is away, a filter about a line crossing m
 
 ## Weak detections
 
-**Keep weaker detections** (`detection.keep_weak`, off by default, for the box only) also keeps
+**Keep weaker detections** (`detection.keep_weak`, off by default, global only) also keeps
 detections under a camera's least score, down to **Keep down to** (`detection.weak_floor`, 0.2 by
 default, 0.1 to 0.3), marked weak.
 
@@ -174,19 +174,19 @@ track an object mask held back at home, nor a weak one.
 
 ## Skipped frames, and looking again
 
-When the box is too busy, the detector can miss pictures it should have looked at. **Look again at
-skipped moments** (`detection.recheck_skipped`, off by default) has the box look at those moments
+When the server is too busy, the detector can miss pictures it should have looked at. **Look again at
+skipped moments** (`detection.recheck_skipped`, off by default) has Bullseye look at those moments
 again later, from the recording, when nothing else needs the compute. It slows down whenever live
 pictures would be skipped for it.
 
-- What it finds is marked **Found later**, with the note "Found later, when the box looked at the
+- What it finds is marked **Found later**, with the note "Found later, when Bullseye looked at the
   recording again". It never notifies, fires a rule or keeps footage.
-- It costs about 14 seconds of detector time per skipped minute on a fast PC, more on a small box.
+- It costs about 14 seconds of detector time per skipped minute on a fast PC, more on a small server.
 - Footage deleted before it was looked at is not looked at.
 - Its progress is on **System**, in **Look again at skipped moments**: what waits, what was looked
   at, what was found later, and what was dropped.
 
-How it shares the box with other work is on [Background analysis](background-analysis.md).
+How it shares the server with other work is on [Background analysis](background-analysis.md).
 
 ## Why Analysis replay can see more than live
 
@@ -206,7 +206,7 @@ which live never does. See [Known differences from live analysis](troubleshootin
 
 ## The detector model
 
-The detector model (`detection.model`, `yolo26n` by default, for the box only) is the model that
+The detector model (`detection.model`, `yolo26n` by default, global only) is the model that
 finds the objects. It is chosen in the **Models** card on **Settings › Intelligence**. A change ends the tracks being followed and loads the new model; objects already stored
 keep the model that found them. See [Model library](models.md).
 
@@ -214,7 +214,7 @@ keep the model that found them. See [Model library](models.md).
 
 | Setting | Key | Default | Range |
 | --- | --- | --- | --- |
-| Object detection | `detection.enabled` | Off | on or off, for the box and per camera |
+| Object detection | `detection.enabled` | Off | on or off, globally and per camera |
 | Woken by | `detection.wake` | Motion | Always, or any of Motion, Camera events and Sound |
 | Motion sensitivity | `detection.motion_sensitivity` | 50 | 1 to 100 |
 | Look back on motion | `detection.motion_lookback_seconds` | 1 second | 0 (off) to 3 seconds |
@@ -223,7 +223,7 @@ keep the model that found them. See [Model library](models.md).
 | Least score | `detection.min_score` | 0.5 | 0.3 to 0.85 |
 | Smallest object | `detection.min_box_height` | 3 % | 0 to 30 % |
 | Look again at skipped moments | `detection.recheck_skipped` | Off | on or off |
-| Keep weaker detections | `detection.keep_weak` | Off | on or off, for the box only |
-| Keep down to | `detection.weak_floor` | 0.2 | 0.1 to 0.3, for the box only |
-| Keep weak detections for | `detection.weak_days` | 7 days | 1 day to the event log's days, for the box only |
-| Detector model | `detection.model` | `yolo26n` | a model in the library, for the box only |
+| Keep weaker detections | `detection.keep_weak` | Off | on or off, globally only |
+| Keep down to | `detection.weak_floor` | 0.2 | 0.1 to 0.3, globally only |
+| Keep weak detections for | `detection.weak_days` | 7 days | 1 day to the event log's days, globally only |
+| Detector model | `detection.model` | `yolo26n` | a model in the library, globally only |

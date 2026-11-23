@@ -639,11 +639,13 @@ export function createSmartSearchMock(env: SmartSearchMockEnv): SmartSearchMock 
       if (condition.kind === 'attribute') {
         const entry = VOCABULARY.find((one) => one.attribute === condition.attribute);
         if (entry === undefined)
-          return [{ path: 'attribute', message: 'Give an attribute the box can tell apart.' }];
+          return [{ path: 'attribute', message: 'Give an attribute Bullseye can tell apart.' }];
         if (condition.values.length === 0)
           return [{ path: 'values', message: 'Give 1 to 64 values.' }];
         if (condition.values.some((value) => !entry.values.some((one) => one.value === value)))
-          return [{ path: 'values', message: 'Pick only values the box can tell apart for this.' }];
+          return [
+            { path: 'values', message: 'Pick only values Bullseye can tell apart for this.' },
+          ];
         return [];
       }
       if (condition.kind !== 'describes') return [];

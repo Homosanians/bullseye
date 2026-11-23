@@ -61,7 +61,7 @@ Read later from a Dahua PTZ camera with a speaker (DH-IPC-PT1239HP-PV), with the
 
 - **Its backchannel offers 25 formats on one line**, L16/8000 first, then L16, PCMA, PCMU, G.726-40 and AAC at 8 to 64 kHz, on the stream address that ends in `unicast=true&proto=Onvif`. The same address without `proto=Onvif` offers PCMA/8000 alone.
 - **It plays what each packet's number says.** PCMA and L16 in network order played clearly; L16 in the other byte order played as gibberish.
-- **Its HTTP audio API (`/cgi-bin/audio.cgi?action=postAudio`) restarted the camera on every request**, in every format tried. The box talks to it over the backchannel.
+- **Its HTTP audio API (`/cgi-bin/audio.cgi?action=postAudio`) restarted the camera on every request**, in every format tried. Bullseye talks to it over the backchannel.
 
 ### Identity
 

@@ -25,7 +25,7 @@ import {
 import styles from './TalkButton.module.css';
 
 export const MIC_REFUSED = 'The browser did not allow the microphone.';
-export const MIC_INSECURE = "Talking needs the box's secure address.";
+export const MIC_INSECURE = "Talking needs Bullseye's secure address.";
 export const TALK_BUSY = 'Someone else is talking on this camera.';
 export const TALK_UNSUPPORTED = 'This camera cannot play your voice.';
 export const TALK_SPEAKER_LOST = 'The camera stopped taking your voice.';

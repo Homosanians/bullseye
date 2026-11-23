@@ -140,7 +140,7 @@ public sealed class CameraGroups
         List<string> members = [.. best.Select(pair => pair.Key).Order(StringComparer.Ordinal)];
         DateTimeOffset startUtc = now - _time.GetElapsedTime(best[0].Value.At, stamp);
         BoxEvent opened = _events.Ensure(EventSources.System, SystemEventKinds.CamerasDownTogether, null, Key, EventSeverity.Error,
-            string.Create(CultureInfo.InvariantCulture, $"{members.Count} cameras lost their streams at once; the network between the box and the cameras is the likely cause."),
+            string.Create(CultureInfo.InvariantCulture, $"{members.Count} cameras lost their streams at once; the network between the server and the cameras is the likely cause."),
             startUtc,
             new Dictionary<string, string>(StringComparer.Ordinal) { [HealthData.Members] = string.Join(",", members), [HealthData.Count] = "1" });
         _groupOpened = stamp;

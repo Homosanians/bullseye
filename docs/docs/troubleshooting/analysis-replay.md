@@ -15,7 +15,7 @@ camera and span.
 
 ## Who can use it, and where
 
-A replay needs an administrator who may watch the camera, and object detection on the box. It
+A replay needs an administrator who may watch the camera, and object detection switched on. It
 starts from the one-camera view in **Playback**, for the camera shown large:
 
 - **From the clip bar.** Select a span on the time scale and choose **Analysis replay**. The button
@@ -28,10 +28,10 @@ starts from the one-camera view in **Playback**, for the camera shown large:
 The panel opens beside the view, in the place of the camera's settings. If the camera's settings are
 open with changes not yet saved, they ask first, and the replay starts only once they have closed.
 
-One replay runs on the box at a time. A second one is refused with the name of who is replaying.
+Bullseye runs one replay at a time. A second one is refused with the name of who is replaying.
 Closing the panel, pressing Escape, moving to another camera or going live cancels the replay.
 
-A replay runs at the lowest priority: live analysis always goes first, so on a busy box a replay
+A replay runs at the lowest priority: live analysis always goes first, so on a busy server a replay
 takes longer than the span itself.
 
 ## The panel
@@ -214,7 +214,7 @@ If the main stream was not recorded for the span, this choice is refused.
 
 ### When boxes lead or trail the picture
 
-The sub and main streams of a camera do not start at quite the same moment. The box measures the
+The sub and main streams of a camera do not start at quite the same moment. Bullseye measures the
 difference for each camera, and the replay uses it to put its boxes on the stream the player shows.
 Until the difference has been measured, the note **Streams not yet aligned** says the boxes may lead
 or trail the picture by up to a second.
@@ -251,10 +251,10 @@ A replay is close to what live analysis did, but not the same:
 | The footage of this span is gone, or its start is no longer recorded | Retention removed it. Pick a later span. |
 | The footage could not be decoded | The recording is damaged at this point. Try a span next to it. |
 | The chosen detector model could not be loaded | Try a smaller model, or replay when the server is less busy. The live model is not affected. |
-| The connection to the box was lost | Reload the page and replay again. |
+| The connection to Bullseye was lost | Reload the page and replay again. |
 
 ## Settings
 
 The replay's own settings are under **Settings › Intelligence**, in the **Analysis replay** card,
-for an administrator. They apply to the whole box. See
+for an administrator. They apply to all of Bullseye. See
 [Analysis replay settings](../configuration/index.md#analysis-replay-settings).

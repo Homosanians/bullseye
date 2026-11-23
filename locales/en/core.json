@@ -81,11 +81,11 @@
   },
   "eventDetails": {
     "noticed": "Noticed",
-    "foundLater": "Found later, when the box looked at the recording again",
+    "foundLater": "Found later, when Bullseye looked at the recording again",
     "ptzAway": "Camera was turned; the zone was not checked"
   },
   "detectionRecheck": {
-    "info": "When the detector is too busy for some frames, the box looks at those moments again later from the recording, when nothing else needs the compute. Anyone it finds shows up as found later: no notification, no rule, and no footage is kept for it. It costs about 14 seconds of detector time for each skipped minute on a fast PC, and more on a small box. Skipped footage already deleted is not looked at."
+    "info": "When the detector is too busy for some frames, Bullseye looks at those moments again later from the recording, when nothing else needs the compute. Anyone it finds shows up as found later: no notification, no rule, and no footage is kept for it. It costs about 14 seconds of detector time for each skipped minute on a fast PC, and more on a small server. Skipped footage already deleted is not looked at."
   },
   "detectionWeak": {
     "keep": "Keep weaker detections",
@@ -222,7 +222,7 @@
     "noModels": "Not available yet: there are no models for it to run."
   },
   "modulePlacement": {
-    "thisBox": "This box",
+    "thisBox": "This server",
     "noWorker": "No worker can run this",
     "needs": "Needs {hardware}, which no worker has",
     "hardware": {
@@ -233,7 +233,7 @@
   },
   "modelLibrary": {
     "title": "Models",
-    "info": "The models this box can run. Only the one that comes with the box is ready at first; you install any other here.",
+    "info": "The models this server can run. Only the one that comes with Bullseye is ready at first; you install any other here.",
     "taskDetect": "Finds people, vehicles and animals",
     "taskOther": "Used by a module",
     "stateBuiltIn": "Built in",
@@ -248,7 +248,7 @@
     "custom": "Custom",
     "size": "Size",
     "licence": "Licence",
-    "speed": "Speed on this box",
+    "speed": "Speed on this server",
     "speedValue": "{ms} ms a frame",
     "notMeasured": "Not measured yet",
     "notRecorded": "Not recorded",
@@ -304,7 +304,7 @@
     "confirm": "Add to the library",
     "discard": "Remove it",
     "pictureUnreadable": "This picture cannot be read. Choose a JPEG or PNG.",
-    "reasonBuiltIn": "The model that comes with the box cannot be changed.",
+    "reasonBuiltIn": "The model that comes with Bullseye cannot be changed.",
     "reasonNoSource": "This model has no download. Upload its file instead.",
     "reasonPresent": "It is installed already.",
     "reasonHashDiffers": "This file is not the model's published file.",
@@ -435,7 +435,7 @@
       "noRecording": "There is no recording of this span",
       "validation": "This span cannot be replayed",
       "forbidden": "Only an administrator who may watch this camera can replay it",
-      "network": "The box could not be reached",
+      "network": "Bullseye could not be reached",
       "unknown": "The replay did not start",
       "mainNotRecorded": "The main stream was not recorded for this span"
     },
@@ -448,7 +448,7 @@
       "busy": "Another replay is running",
       "decoder": "The footage could not be decoded",
       "unavailable": "The analysis service stopped answering",
-      "connection": "The connection to the box was lost",
+      "connection": "The connection to Bullseye was lost",
       "pipeline": "Analysis stopped with an error",
       "model": "The chosen detector model could not be loaded; the live model is not changed",
       "unknown": "The replay stopped"
@@ -635,7 +635,7 @@
     "noFootage": "No footage was kept of this clip.",
     "busy": "Another download is under way. Try again when it ends.",
     "refused": "The server will not make a clip of this span.",
-    "noAnswer": "The box did not answer. Check the connection, then try again.",
+    "noAnswer": "Bullseye did not answer. Check the connection, then try again.",
     "brokeOff": "The download broke off before the whole clip came. Try again.",
     "failed": "The clip could not be downloaded. Try again."
   },
@@ -829,7 +829,7 @@
       "cpu": "CPU",
       "gpu": "GPU time",
       "restarts": "Restarts",
-      "figuresInfo": "What the module declares it uses, marked estimated until it has been measured on a box. GPU time is accelerator seconds an hour.",
+      "figuresInfo": "What the module declares it uses, marked estimated until it has been measured on a server. GPU time is accelerator seconds an hour.",
       "estimate": "{value}, estimated",
       "mib": "{count} MiB",
       "cpuShare": "{share}% of the CPU",
@@ -839,7 +839,7 @@
     },
     "budget": {
       "title": "Analysis budget",
-      "info": "How much recorded footage the box may analyse for modules such as plates. Alerts always run and count against the hour; other work waits for the next hour or the night.",
+      "info": "How much recorded footage Bullseye may analyse for modules such as plates. Alerts always run and count against the hour; other work waits for the next hour or the night.",
       "hour": "This hour",
       "hourMeter": "Analysis in the last hour",
       "tonight": "Tonight, {from} to {to}",
@@ -879,8 +879,8 @@
       "usedOfCap": "{used} of {cap}"
     },
     "catchUp": {
-      "leftBoth": "{module} is describing older footage when the box has time to spare: {tracks} and {hours} left.",
-      "leftOne": "{module} is describing older footage when the box has time to spare: {what} left.",
+      "leftBoth": "{module} is describing older footage when Bullseye has time to spare: {tracks} and {hours} left.",
+      "leftOne": "{module} is describing older footage when Bullseye has time to spare: {what} left.",
       "tracks": "{count, plural, one {# track} other {# tracks}}",
       "hours": "{count, plural, one {# hour} other {# hours}}",
       "done": "{module} has described all the footage it can.",
@@ -891,7 +891,7 @@
       "waiting": "Skipped moments waiting for a second look: {count} ({length} of footage).",
       "none": "No skipped moments are waiting for a second look.",
       "found": "{count, plural, one {# detection} other {# detections}} found later.",
-      "gone": "{count, plural, one {# moment was} other {# moments were}} deleted before the box could look.",
+      "gone": "{count, plural, one {# moment was} other {# moments were}} deleted before Bullseye could look.",
       "tooMany": "{count, plural, one {# moment was} other {# moments were}} dropped because too many were waiting.",
       "failed": "{count, plural, one {# moment} other {# moments}} could not be looked at."
     }
@@ -1195,7 +1195,7 @@
       "failed": "Failed",
       "since": "Counted since {date}.",
       "sinceUnknown": "Counted since the option was first turned on.",
-      "behind": "It falls behind: moments come in faster than the box can look at them.",
+      "behind": "It falls behind: moments come in faster than Bullseye can look at them.",
       "behindGrew": "{count, plural, one {# more moment waits} other {# more moments wait}} than {hours} h ago.",
       "behindDropped": "{count, plural, one {# moment was} other {# moments were}} dropped in the last {hours} h because too many were waiting.",
       "chartMoments": "Moments a minute",
@@ -1244,8 +1244,8 @@
     "showDetails": "Show details for {row}"
   },
   "connection": {
-    "reconnecting": "Reconnecting to the box…",
-    "unreachable": "Can't reach the box",
+    "reconnecting": "Reconnecting to Bullseye…",
+    "unreachable": "Can't reach Bullseye",
     "unreachableDetail": "Bullseye is starting or the network is down. Trying again on its own.",
     "tryNow": "Try now",
     "updated": "Bullseye was updated. Reload to get the new version.",
@@ -1262,7 +1262,7 @@
   },
   "startup": {
     "failed": "Bullseye could not be opened",
-    "status": "The box answered {status}."
+    "status": "Bullseye answered {status}."
   },
   "timeScroller": {
     "marksFailed": "Event marks could not be loaded.",

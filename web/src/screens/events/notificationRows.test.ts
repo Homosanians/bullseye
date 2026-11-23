@@ -30,7 +30,7 @@ test('cameras down together is about the box, never under a camera; a camera hea
 
   const groups = groupsByCamera(rows, devices);
 
-  expect(groups.map((group) => group.label)).toEqual(['The box', 'Gate']);
+  expect(groups.map((group) => group.label)).toEqual(['Bullseye', 'Gate']);
   expect(groups[0]?.rows.map((row) => row.name)).toEqual([
     'Cameras down together',
     'Cameras back together',

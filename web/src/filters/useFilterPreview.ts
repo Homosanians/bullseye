@@ -119,7 +119,7 @@ export function previewWords(state: PreviewState): string {
     case 'ready':
       return words(state.preview);
     case 'busy':
-      return `The box is counting other previews; trying again in ${String(state.retryInS)} s.`;
+      return `Bullseye is counting other previews; trying again in ${String(state.retryInS)} s.`;
     case 'failed':
       return 'The preview could not be counted.';
   }

@@ -9,10 +9,10 @@ cameras see, so you can find them later by their colours, by the way they went, 
 such as "a man in a red jacket at the gate yesterday". Results come best first, each with the reason
 it is there.
 
-Smart search runs on a box whose analysis worker can run it, and the module is off until you switch
-it on. It describes the objects that the box's own object detection tracks (people and vehicles), so
+Smart search runs on a server whose analysis worker can run it, and the module is off until you switch
+it on. It describes the objects that Bullseye's own object detection tracks (people and vehicles), so
 detection must be on for the camera too. Smart search belongs to the Analysis tier and runs on the
-analysis worker's CPU, faster with an Intel or NVIDIA GPU; a box of the Recorder tier, with 4 GB of
+analysis worker's CPU, faster with an Intel or NVIDIA GPU; a server of the Recorder tier, with 4 GB of
 memory, only records and leaves it off. See [Hardware](./hardware.md).
 
 ## What it finds
@@ -50,7 +50,7 @@ are less reliable.
 4. **Check its settings** on **Settings › Intelligence**, in the **Smart search** card. See
    [Its settings](#its-settings).
 
-Describing the footage is analysis of recorded footage: it shares the box's
+Describing the footage is analysis of recorded footage: it shares Bullseye's
 [analysis budget](./modules.md#the-analysis-budget) with the other modules.
 
 ## Searching with a sentence
@@ -208,7 +208,7 @@ use **Data** in the module's panel on **Settings › Modules**.
 
 | Setting | Key | Default | Range | Where |
 | --- | --- | --- | --- | --- |
-| Smart search | `analysis.smart_search` | Off | on or off, for the box and per camera | **Settings › Modules**, a camera's **Detection** group |
+| Smart search | `analysis.smart_search` | Off | on or off, globally and per camera | **Settings › Modules**, a camera's **Detection** group |
 | Minimum confidence | `smart_search.min_confidence` | 50 % | 20 to 99 % | **Settings › Intelligence** |
 | Describe the whole picture every | `smart_search.scene_interval` | 5 minutes | 0, or 1 minute to 1 hour | **Settings › Intelligence**, a camera's **Detection** group |
 | Keep descriptions for | `smart_search.vector_days` | 0 days | 0 to 3650 days | **Settings › Intelligence** |

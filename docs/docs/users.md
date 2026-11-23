@@ -149,7 +149,7 @@ The actions in a user's panel:
 
 ## How long a sign-in lasts
 
-Under **Settings › System › Sign-in** (admins, for the whole box):
+Under **Settings › System › Sign-in** (admins, for all of Bullseye):
 
 | Setting | Default | Range |
 | --- | --- | --- |
@@ -162,7 +162,7 @@ The time of inactivity is at most the longest session. A change applies to devic
 in, at their next request. A user has at most 16 sessions: a 17th sign-in ends the one used longest ago.
 
 The app on a phone that has just woken, or is not on the network yet, keeps you signed in and asks
-the box again when it can; only the box saying you are signed out shows the sign-in form. Each
+Bullseye again when it can; only Bullseye saying you are signed out shows the sign-in form. Each
 request that came without a live session is counted in `bullseye.control.sessions.refused` by its
 reason. A session that ended (unknown session, idle, past the longest session, user not active, dated
 ahead of the clock) is also logged at Information with the reason; a request with no session cookie

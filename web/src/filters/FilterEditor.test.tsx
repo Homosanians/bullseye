@@ -298,7 +298,7 @@ test('a busy box (429) is waited on calmly, the last count kept', async () => {
   await screen.findByText('Would have matched 12 times in the last 24 h');
   await user.click(screen.getByRole('switch', { name: 'Only events with a detected object' }));
   expect(
-    await screen.findByText('The box is counting other previews; trying again in 1 s.'),
+    await screen.findByText('Bullseye is counting other previews; trying again in 1 s.'),
   ).toBeInTheDocument();
   expect(screen.queryByRole('alert')).toBeNull();
   busy = false;

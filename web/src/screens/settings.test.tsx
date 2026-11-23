@@ -1545,7 +1545,7 @@ test("a row of the camera's Notifications tab, pressed with a staged break, asks
   await type(user, form, 'Break between pushes', '5');
   const before = window.location.hash;
 
-  const box = await within(panel).findByRole('list', { name: 'The box' });
+  const box = await within(panel).findByRole('list', { name: 'Bullseye' });
   await user.click(within(box).getByRole('button', { name: /^Camera offline/ }));
 
   const dialog = await screen.findByRole('dialog', { name: 'Discard changes to Gate?' });

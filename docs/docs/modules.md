@@ -10,13 +10,13 @@ no menu entry, no search filter, no setting. Its data is kept while it is off, s
 on brings back what it made.
 
 Modules that read recorded footage, such as licence plates, share one queue of work and one
-**analysis budget**, so the box never spends more time on them than you allow. This page covers
-the switch, the budget, the backlog and **Re-analyse footage**. A module runs on a box whose
+**analysis budget**, so Bullseye never spends more time on them than you allow. This page covers
+the switch, the budget, the backlog and **Re-analyse footage**. A module runs on a server whose
 analysis worker can run it; when none can, its switch says so (see below).
 
 ## Switching a module on
 
-**Settings › Modules** lists the modules this box has, with the cameras each runs on, its licence,
+**Settings › Modules** lists the modules Bullseye has, with the cameras each runs on, its licence,
 where it runs and its version. A row opens the module's panel:
 
 - **The switch** turns the module on or off. A badge beside it says when it cannot simply run:
@@ -24,15 +24,15 @@ where it runs and its version. A row opens the module's panel:
     leads to the models on **Settings › Intelligence**. See
     [Installing the models](./plates.md#installing-the-models).
   - **Coming later:** there are no models for it to run yet; the switch stays off.
-  - **No worker can run this:** no machine of the box has the hardware it needs; the note says
+  - **No worker can run this:** no machine of this installation has the hardware it needs; the note says
     which.
-  - **Failed:** its manifest did not pass the box's checks; the panel says why.
+  - **Failed:** its manifest did not pass Bullseye's checks; the panel says why.
 - **Cameras** picks the cameras it runs on: **All cameras**, or some of them. Each camera also
   has the switch in its own panel, in the **Detection** group.
 - **Its settings** links to where the module's settings are drawn.
 - **About** says its licence, where it runs and where it runs faster, its version, its models and
   who signed it. **Resources** shows the memory, CPU and GPU time it declares, marked estimated
-  until they are measured on a box.
+  until they are measured on a server.
 - **Permissions** lists what it may do, such as read recorded footage, and how sensitive that is.
 - **Data** deletes everything the module made: its rows in the shared tables and its own tables.
   It cannot be undone. Its settings are kept. Switch the module off on every camera first.
@@ -42,7 +42,7 @@ Each module that has a screen also has a feature in the [user permissions](./use
 
 ## The analysis budget
 
-On **Settings › Intelligence**, **Analysis budget** shows how much time the box has spent
+On **Settings › Intelligence**, **Analysis budget** shows how much time Bullseye has spent
 analysing recorded footage in the last hour and tonight, decoding included, against what it may. It is shown to administrators while
 a module of recorded footage is on.
 
@@ -57,8 +57,8 @@ a module of recorded footage is on.
   decoding of the footage included, of every module together.
 - **A camera can have its own share.** The hourly budget is also in each camera's panel, under
   **Detection**, while a module of recorded footage is on: that camera's work stops at its own
-  share even when the box has room. Without one, a camera may use the whole box's budget.
-- **The night is extra.** Between **Night starts** and **Night ends**, in the box's time zone, work
+  share even when Bullseye has room. Without one, a camera may use the whole global budget.
+- **The night is extra.** Between **Night starts** and **Night ends**, in the server's time zone, work
   the hour holds back may run within the night budget, on top of the hourly one. A night that ends
   before it starts ends the next morning; with both the same there is no night.
 - **Alerts are never held.** Work that can raise an alert runs at once: a vehicle that is already
@@ -75,7 +75,7 @@ The queue takes work that can raise an alert first, then the other reads of new 
 **Re-analyse footage**, so a long re-analysis never holds up new footage. Only Smart search's catch-up
 of older footage and the second look at skipped moments come after it. Among work of the same kind,
 the module that has used least of the last hour goes first. The whole order, and how background work
-shares the box with live detection, is on [Background analysis](./background-analysis.md).
+shares the server with live detection, is on [Background analysis](./background-analysis.md).
 
 ## The backlog
 

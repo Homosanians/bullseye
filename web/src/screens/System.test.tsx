@@ -110,7 +110,7 @@ test('a non-admin sees the Codecs table alone, and the figures are never asked',
   const table = await screen.findByRole('table', { name: 'Codecs' });
   expect(within(table).getByText('H.264')).toBeVisible();
   expect(within(table).getByText('Software')).toBeVisible();
-  expect(screen.queryByRole('heading', { name: 'Box' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Server' })).not.toBeInTheDocument();
   expect(screen.queryByRole('heading', { name: 'Acceleration' })).not.toBeInTheDocument();
   expect(getSystemMetrics).not.toHaveBeenCalled();
 });
@@ -332,7 +332,7 @@ test('Up for moves on by itself while the polls bring nothing new', async () => 
   await act(async () => {
     await vi.advanceTimersByTimeAsync(0);
   });
-  const box = screen.getByRole('region', { name: 'Box' });
+  const box = screen.getByRole('region', { name: 'Server' });
   expect(within(box).getByText('Up for').nextElementSibling?.textContent).toBe('1 hour');
 
   await act(async () => {

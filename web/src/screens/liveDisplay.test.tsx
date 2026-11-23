@@ -476,7 +476,7 @@ test('a change the box could not save goes back, marks its control with why, say
       if (init?.method === 'PATCH' && /\/settings$/.test(input)) {
         return Promise.resolve(
           new Response(
-            JSON.stringify({ type: 'about:blank', title: 'The box is busy', status: 503 }),
+            JSON.stringify({ type: 'about:blank', title: 'Bullseye is busy', status: 503 }),
             { status: 503, headers: { 'Content-Type': 'application/problem+json' } },
           ),
         );
@@ -497,8 +497,8 @@ test('a change the box could not save goes back, marks its control with why, say
     expect(tiles).toHaveAttribute('aria-invalid', 'true');
   });
   expect(tiles).toHaveAttribute('aria-checked', was);
-  expect(tiles).toHaveAttribute('title', expect.stringContaining('The box is busy'));
-  expect(tiles).toHaveAccessibleDescription(expect.stringContaining('The box is busy'));
+  expect(tiles).toHaveAttribute('title', expect.stringContaining('Bullseye is busy'));
+  expect(tiles).toHaveAccessibleDescription(expect.stringContaining('Bullseye is busy'));
   // Said once, out of sight; no line in the popover.
   const said = screen
     .getAllByRole('status')
