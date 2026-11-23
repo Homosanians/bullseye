@@ -184,6 +184,17 @@ public static class SettingCatalog
     private const SettingLevels GlobalAndCamera = SettingLevels.Global | SettingLevels.Camera;
     private const SettingLevels AllLevels = GlobalAndCamera | SettingLevels.Mode;
 
+    /// <summary>
+    /// The settings a module owns outside its namespace (<c>&lt;id&gt;.*</c>), by path, with the module's id. They were named before
+    /// the module rule and keep their paths, so values already stored keep working. A manifest may own one only when it is listed
+    /// here for that module: a manifest alone never claims a core setting. The switch, which may sit with its kind, needs no entry.
+    /// The faces module owns face vector retention.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string> OwnedOutsideNamespace { get; } = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        [SettingPaths.FaceEmbeddingDays] = "faces",
+    };
+
     public static SettingInfo Mode { get; } = new(
         SettingPaths.Mode, AllLevels, "mode", "Always, Events only or Never.");
 

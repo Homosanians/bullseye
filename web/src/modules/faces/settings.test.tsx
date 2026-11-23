@@ -116,6 +116,22 @@ test('faces on: its own settings are on its tab, and the Detection card has no f
   expect(screen.queryByText('Labs')).toBeNull();
 });
 
+test('middle tier and face vectors are not drawn until face analysis reads them', async () => {
+  const user = userEvent.setup();
+  window.location.hash = '#/settings/intelligence/faces';
+  await renderPage();
+  const panel = await screen.findByRole('tabpanel', { name: 'Face recognition' });
+  const card = await within(panel).findByRole('region', { name: 'Settings' });
+  await within(card).findByRole('spinbutton', { name: 'Match threshold' });
+  expect(within(card).queryByRole('radiogroup', { name: 'Middle tier' })).toBeNull();
+  expect(within(card).queryByText(/face vectors/i)).toBeNull();
+
+  const { group } = await cameraDetection(user, 'Yard');
+  await within(group).findByRole('switch', { name: 'Face recognition' });
+  expect(within(group).queryByRole('radiogroup', { name: 'Middle tier' })).toBeNull();
+  expect(within(group).queryByText(/face vectors/i)).toBeNull();
+}, 60_000);
+
 test('General has no face rows, on or off', async () => {
   window.location.hash = '#/settings/general';
   await renderPage();

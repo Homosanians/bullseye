@@ -6,6 +6,7 @@ import { SettingGroup, SettingSubheading } from '../components/SettingRow';
 import { areaHref } from '../screens/areas';
 import { intelligenceTabHref } from '../screens/settings/intelligenceTabs';
 import {
+  ChoiceSetting,
   current,
   DurationSetting,
   NumberSetting,
@@ -83,6 +84,17 @@ function ContributedRows({
             label={field.label}
             min={field.min}
             max={field.max}
+          />
+        );
+      case 'choice':
+        return (
+          <ChoiceSetting
+            key={path}
+            scope={scope}
+            layer={layer}
+            path={path}
+            label={field.label}
+            choices={field.options(words)}
           />
         );
       case 'ranked':

@@ -3,10 +3,11 @@ import type { FieldSpec } from '../fieldSpecs';
 /*
  * How the face recognition module's settings draw (1h D1). Where they go is its manifest's
  * `contributes` (`src/Bullseye.Control.Host/Modules/manifests/faces.json`); the bounds are the
- * catalogue's (`SettingLimits.MinFaceMatchThreshold`, `MinFaceSize`). The switch is on Settings ›
- * Modules, and a camera's own value is its row in the camera's Detection group, as plates' is: the
- * core draws none of them. `faces.middle_tier` (auto, on, off) waits for a choice control here
- * (1h Task 14).
+ * catalogue's (`SettingLimits.MinFaceMatchThreshold`, `MinFaceSize`). All of them are on the
+ * module's tab, and a camera's own values are its block in the camera's Detection group, as plates'
+ * are: the core draws none of them. `faces.middle_tier` and `analysis.face_embedding_days` are the
+ * module's but not drawn until face analysis reads them (1h Task 8: no setting without
+ * a working feature behind it). `analysis.unknown_face_days` is not drawn.
  */
 export const FIELDS: Readonly<Record<string, FieldSpec>> = {
   'analysis.face_recognition': {

@@ -73,6 +73,10 @@ While a module is off its tab keeps the switch, **Cameras**, **About**, **Resour
 **Permissions** and **Data**. **Settings**, **Cameras that differ** and **Shared** are not shown, and the values in them are
 kept for when the module is switched on again.
 
+### Face recognition
+
+More face recognition settings arrive with face analysis.
+
 Each module that has a screen also has a feature in the [user permissions](./users.md#features):
 **Licence plates** is offered there only while the module is on.
 
