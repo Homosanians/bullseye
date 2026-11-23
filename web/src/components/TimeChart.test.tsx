@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
+import { setBoxFormat, type BoxFormat } from '../time/boxTime';
 import { ChartCrosshair, TimeChart, type ChartSeries } from './TimeChart';
 
 const START = Date.UTC(2026, 10, 1, 9, 0);
@@ -17,6 +18,7 @@ const load: ChartSeries = { key: 'load', label: 'Load average', color: 5, values
 
 afterEach(() => {
   vi.restoreAllMocks();
+  setBoxFormat(null);
 });
 
 function rows(container: HTMLElement): string[] {
@@ -219,4 +221,138 @@ test('a series with no measured value stays in the legend and says Not measured 
 
   const items = screen.getAllByRole('listitem').map((item) => item.textContent);
   expect(items).toEqual(['Recording', 'DetectionNot measured yet', 'Load averageright scale']);
+});
+
+function ticks(container: HTMLElement): string[] {
+  return [...container.querySelectorAll('.axisTime > span')].map((tick) =>
+    // The day and the time are side by side, or one over the other on a narrow chart.
+    [...tick.children].length > 0
+      ? [...tick.children].map((part) => part.textContent).join(' ')
+      : tick.textContent,
+  );
+}
+
+function tipTime(container: HTMLElement, clientX: number): string {
+  const plot = container.querySelector('.plot');
+  if (!plot) throw new Error('no plot');
+  fireEvent.pointerMove(plot, { clientX, pointerType: 'mouse' });
+  return container.querySelector('.tipTime')?.textContent ?? '';
+}
+
+function flat(key: string, count: number): ChartSeries {
+  return { key, label: 'Load', color: 1, values: Array.from({ length: count }, () => 1) };
+}
+
+/** The server's time settings, as the app holds them once it has answered. */
+function serverFormats(changes: Partial<BoxFormat> = {}): void {
+  setBoxFormat({ zone: 'UTC', clockFormat: '24h', dateFormat: 'mdy', ...changes });
+}
+
+const WEEK_START = Date.UTC(2026, 10, 16, 14, 0);
+const HOUR = 60 * 60_000;
+
+test('a 7 d chart writes the day on its ticks, in its tooltip and in its name', () => {
+  stubBox();
+  serverFormats();
+  const { container } = render(
+    <TimeChart
+      label="CPU"
+      startMs={WEEK_START}
+      stepMs={HOUR}
+      areas={[flat('week', 169)]}
+      leftUnit="%"
+    />,
+  );
+
+  expect(ticks(container)).toEqual(['Nov 16, 14:00', 'Nov 20, 02:00', 'Nov 23, 14:00']);
+  expect(screen.getByRole('img', { name: 'CPU, Nov 16, 14:00 to Nov 23, 14:00' })).toHaveAttribute(
+    'tabindex',
+    '0',
+  );
+  expect(tipTime(container, 0)).toBe('Nov 16, 14:00');
+});
+
+test('a 1 h chart keeps its times alone', () => {
+  stubBox();
+  serverFormats();
+  const { container } = render(
+    <TimeChart label="CPU" startMs={START} stepMs={STEP} areas={[flat('hour', 61)]} leftUnit="%" />,
+  );
+
+  expect(ticks(container)).toEqual(['09:00', '09:30', '10:00']);
+  expect(container.querySelector('.tick')).toBeNull();
+  expect(screen.getByRole('img', { name: 'CPU' })).toBeInTheDocument();
+  expect(tipTime(container, 100)).toBe('10:00');
+});
+
+test('a chart across midnight writes the day on each tick and in its tooltip', () => {
+  stubBox();
+  serverFormats();
+  const { container } = render(
+    <TimeChart
+      label="CPU"
+      startMs={Date.UTC(2026, 10, 21, 23, 30)}
+      stepMs={STEP}
+      areas={[flat('night', 61)]}
+      leftUnit="%"
+    />,
+  );
+
+  expect(ticks(container)).toEqual(['Nov 21, 23:30', 'Nov 22, 00:00', 'Nov 22, 00:30']);
+  expect(tipTime(container, 100)).toBe('Nov 22, 00:30');
+});
+
+test("the times follow the server's 12-hour clock, day-first order and zone", () => {
+  serverFormats({ clockFormat: '12h', dateFormat: 'dmy', zone: 'Asia/Tokyo' });
+  // 14:30 to 15:30 UTC is within one UTC day, but 23:30 to 00:30 across midnight in Tokyo.
+  const { container } = render(
+    <TimeChart
+      label="CPU"
+      startMs={Date.UTC(2026, 10, 21, 14, 30)}
+      stepMs={STEP}
+      areas={[flat('tokyo', 61)]}
+      leftUnit="%"
+    />,
+  );
+
+  expect(ticks(container)).toEqual(['21 Nov, 11:30 PM', '22 Nov, 12:00 AM', '22 Nov, 12:30 AM']);
+  expect(
+    screen.getByRole('img', { name: 'CPU, 21 Nov, 11:30 PM to 22 Nov, 12:30 AM' }),
+  ).toBeInTheDocument();
+});
+
+test('a day tick holds its day and its time apart, so a narrow chart can stack them', () => {
+  serverFormats();
+  const { container } = render(
+    <TimeChart
+      label="CPU"
+      startMs={WEEK_START}
+      stepMs={HOUR}
+      areas={[flat('w', 169)]}
+      leftUnit="%"
+    />,
+  );
+
+  expect(container.querySelectorAll('.axisTime > .tick')).toHaveLength(3);
+  const [dayPart, timePart] = [...(container.querySelector('.axisTime > .tick')?.children ?? [])];
+  // The comma is its own span: the narrow layout hides it when the day sits over the time.
+  expect(dayPart?.querySelector('.tickComma')?.textContent).toBe(',');
+  expect(dayPart?.textContent).toBe('Nov 16,');
+  expect(timePart?.textContent).toBe('14:00');
+});
+
+test('a chart given its own time formats writes them whatever the server says', () => {
+  serverFormats({ zone: 'Asia/Tokyo', clockFormat: '12h' });
+  const { container } = render(
+    <TimeChart
+      label="CPU"
+      startMs={WEEK_START}
+      stepMs={HOUR}
+      areas={[flat('fixed', 169)]}
+      leftUnit="%"
+      timeFormats={{ zone: 'UTC', clockFormat: '24h', dateFormat: 'dmy' }}
+    />,
+  );
+
+  expect(ticks(container)).toEqual(['16 Nov, 14:00', '20 Nov, 02:00', '23 Nov, 14:00']);
 });

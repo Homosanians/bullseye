@@ -19,6 +19,7 @@ import {
   tooltipLeft,
 } from './chartScale';
 import { ChartTooltip } from './ChartTooltip';
+import { formatClock, formatDateWords, useBoxFormat, type BoxFormat } from '../time/boxTime';
 import { cx } from './cx';
 import styles from './TimeChart.module.css';
 
@@ -51,6 +52,8 @@ export interface TimeChartProps {
   rightUnit?: string;
   /** How a figure is written; up to three significant digits by default. */
   format?: (v: number) => string;
+  /** The time formats to write its times in; the server's when left out. */
+  timeFormats?: BoxFormat;
 }
 
 /* The plot's own coordinates; the SVG stretches them to its box, and the text stays HTML. */
@@ -72,15 +75,59 @@ function withUnit(text: string, unit: string): string {
   return `${text} ${unit}`;
 }
 
-function pad(value: number): string {
-  return String(value).padStart(2, '0');
+/*
+ * The chart writes its times as the rest of the app does: in the server's zone,
+ * on its 12-hour or 24-hour clock, the day in its date order. `undefined` is the formats in
+ * force; a caller that holds the formats itself (a specimen in a fixed zone) passes them.
+ */
+type Formats = BoxFormat | null | undefined;
+
+/** The time of day: "09:30" or "9:30 AM", with seconds when the steps are shorter than a minute. */
+function clock(ms: number, seconds: boolean, formats: Formats): string {
+  return formatClock(ms, { seconds, format: formats });
 }
 
-/** Local time of day: "09:30", with seconds when the steps are shorter than a minute. */
-function clock(ms: number, seconds: boolean): string {
-  const date = new Date(ms);
-  const time = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
-  return seconds ? `${time}:${pad(date.getSeconds())}` : time;
+/** The day in words, in the date order of Settings: "Nov 21" or "21 Nov". */
+function day(ms: number, formats: Formats): string {
+  return formatDateWords(ms, { year: false, format: formats });
+}
+
+const DAY_MS = 24 * 60 * 60_000;
+
+/** Whether a span runs over more than one day in the server's zone: its times alone would not say which. */
+function spansDays(startMs: number, endMs: number, formats: Formats): boolean {
+  if (endMs - startMs > DAY_MS) return true;
+  return (
+    formatDateWords(startMs, { format: formats }) !== formatDateWords(endMs, { format: formats })
+  );
+}
+
+/** A moment on the chart: "09:30" within one day, "Nov 21, 09:30" on a span of several. */
+function moment(ms: number, seconds: boolean, withDay: boolean, formats: Formats): string {
+  const time = clock(ms, seconds, formats);
+  return withDay ? `${day(ms, formats)}, ${time}` : time;
+}
+
+/** A tick under the plot: the time, or the day then the time (over it where the chart is narrow). */
+function Tick({
+  ms,
+  withDay,
+  formats,
+}: {
+  ms: number;
+  withDay: boolean;
+  formats: Formats;
+}): JSX.Element {
+  if (!withDay) return <span>{clock(ms, false, formats)}</span>;
+  return (
+    <span className={styles.tick}>
+      <span>
+        {day(ms, formats)}
+        <span className={styles.tickComma}>,</span>
+      </span>
+      <span>{clock(ms, false, formats)}</span>
+    </span>
+  );
 }
 
 function measured(values: readonly (number | null)[]): number[] {
@@ -210,12 +257,15 @@ export function TimeChart({
   leftUnit,
   rightUnit = '',
   format = defaultFormat,
+  timeFormats,
 }: TimeChartProps): JSX.Element {
   const chartRef = useRef<HTMLDivElement>(null);
   const plotRef = useRef<HTMLDivElement>(null);
   const tipRef = useRef<HTMLDivElement>(null);
   const { timeMs, setTimeMs } = useCrosshair();
   const [focused, setFocused] = useState(false);
+  // The times follow the zone, clock and date order in Settings; a change redraws the chart.
+  useBoxFormat();
 
   const shape = useMemo(() => geometry(areas, line, stacked), [areas, line, stacked]);
   const { count, leftMax, rightMax } = shape;
@@ -293,9 +343,13 @@ export function TimeChart({
           })),
           ...(line ? [{ series: line, dashed: true, text: value(line, rightUnit, shown) }] : []),
         ];
-  const tipTime = shown === null ? '' : clock(startMs + shown * stepMs, seconds);
-
   const endMs = startMs + Math.max(0, count - 1) * stepMs;
+  const withDay = count > 1 && spansDays(startMs, endMs, timeFormats);
+  const tipTime =
+    shown === null ? '' : moment(startMs + shown * stepMs, seconds, withDay, timeFormats);
+  const name = withDay
+    ? `${label}, ${moment(startMs, false, true, timeFormats)} to ${moment(endMs, false, true, timeFormats)}`
+    : label;
   const scale = (max: number | null, unit: string) =>
     max === null ? ['', '', ''] : [max, max / 2, 0].map((v) => withUnit(format(v), unit));
 
@@ -305,7 +359,7 @@ export function TimeChart({
       <div
         ref={chartRef}
         role="img"
-        aria-label={label}
+        aria-label={name}
         // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the chart takes the keyboard's crosshair
         tabIndex={0}
         className={styles.chart}
@@ -395,12 +449,12 @@ export function TimeChart({
           {line && scale(rightMax, rightUnit).map((text, i) => <span key={i}>{text}</span>)}
         </div>
         <div className={cx(styles.axisTime, count === 1 && styles.single)}>
-          {count === 1 && <span>{clock(startMs, false)}</span>}
+          {count === 1 && <span>{clock(startMs, false, timeFormats)}</span>}
           {count > 1 && (
             <>
-              <span>{clock(startMs, false)}</span>
-              <span>{clock((startMs + endMs) / 2, false)}</span>
-              <span>{clock(endMs, false)}</span>
+              <Tick ms={startMs} withDay={withDay} formats={timeFormats} />
+              <Tick ms={(startMs + endMs) / 2} withDay={withDay} formats={timeFormats} />
+              <Tick ms={endMs} withDay={withDay} formats={timeFormats} />
             </>
           )}
         </div>
