@@ -368,6 +368,46 @@ public sealed class AiLoadTests
     }
 
     [Fact]
+    public void A_burst_that_settled_never_reopens_on_its_own_minutes_but_a_new_burst_does()
+    {
+        using var directory = new TempDirectory();
+        var time = new ManualTimeProvider(T0);
+        var ring = new AiLoadRing(Path.Combine(directory.Path, "ai-load.bin"), NullLogger<AiLoadRing>.Instance);
+        ring.Load(T0.ToUnixTimeMilliseconds());
+        var facts = new SystemFacts();
+        AiLoadSampler sampler = Sampler(ring, facts, time);
+        long start = T0.ToUnixTimeMilliseconds();
+        long now = start + ((AiLoadRing.Slots - 1) * 60_000L);
+
+        // Every sample reads a new status of the same minute, so the sampler writes nothing into the ring the test lays out.
+        bool Over(params double[] last)
+        {
+            Day(ring, start, last);
+            var ai = new AiWire.AiStatusReply { StartId = "s1" };
+            ai.Modules.Add(new AiWire.ModuleStatus { Module = "plates", State = "loaded" });
+            facts.Set(new SystemFactsReading(null, null, ai, null, null, now, Stamp: 0));
+            sampler.SampleOnce();
+            return sampler.Troubles.Any(trouble => trouble.Source == "plates" && !trouble.Stuck);
+        }
+
+        // A long burst at 100 (usual 18): over.
+        Assert.True(Over([.. Enumerable.Repeat(100.0, 10)]));
+
+        // Its last 5 minutes back at 30, under 2 times: settled. The 10 minutes still average 65, over 3 times, yet the next samples
+        // stay closed: those busy minutes were already judged.
+        Assert.False(Over([.. Enumerable.Repeat(100.0, 5), .. Enumerable.Repeat(30.0, 5)]));
+        for (int sample = 0; sample < 6; sample++)
+        {
+            Assert.False(Over([.. Enumerable.Repeat(100.0, 5), .. Enumerable.Repeat(30.0, 5)]));
+        }
+
+        Assert.False(Over([.. Enumerable.Repeat(100.0, 4), .. Enumerable.Repeat(30.0, 6)]));
+
+        // A new burst after the clear, its own last 5 minutes at 70, over 3 times: over again.
+        Assert.True(Over([.. Enumerable.Repeat(100.0, 2), .. Enumerable.Repeat(30.0, 3), .. Enumerable.Repeat(70.0, 5)]));
+    }
+
+    [Fact]
     public void Less_than_half_a_day_measured_is_no_usual_load_to_be_over()
     {
         using var directory = new TempDirectory();

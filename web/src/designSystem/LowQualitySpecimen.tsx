@@ -45,7 +45,7 @@ export function LowQualitySpecimen() {
         }}
         bad={{
           example: <Track band />,
-          why: "A coloured band for low quality, which reads as a fault; '·' in the tooltip.",
+          why: 'A coloured band for low quality, which reads as a fault; a middle dot in the tooltip.',
         }}
       />
     </div>
