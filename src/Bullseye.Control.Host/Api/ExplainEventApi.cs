@@ -117,7 +117,7 @@ public static class ExplainEventApi
             return notViewed;
         }
 
-        (FilterEvent read, FilterContext box) = FilterEvents.Read(e, objects, zones, settings, SmartSearch.FilterVectors.From(context.RequestServices));
+        (FilterEvent read, FilterContext box) = FilterEvents.Read(e, objects, zones, settings, SmartSearch.FilterVectors.From(context.RequestServices), events: events);
         IReadOnlyList<ConditionExplained> lines = stored.Conditions is { } conditions ? FilterExplain.Check(conditions, read, box) : [];
         Dictionary<string, string> zoneNames = box.Zones.ToDictionary(zone => zone.ZoneId, zone => zone.Name, StringComparer.Ordinal);
 

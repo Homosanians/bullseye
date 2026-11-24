@@ -51,6 +51,12 @@ public sealed record FilterEvent(string Id, string? CameraId, string Source, str
     /// </summary>
     public string? ObjectId { get; init; }
 
+    /// <summary>
+    /// The mode the event started in (<c>events.mode</c>: <c>home</c>, <c>away</c>); null for an event from before modes existed, which no
+    /// <see cref="ModeCondition"/> passes. Read from the log, never from the mode of the moment, so an update after a switch reads the same.
+    /// </summary>
+    public string? Mode { get; init; }
+
     /// <summary>A weak detection's event (F7): its data says so (<c>events.weak</c>), or an object of it is weak.</summary>
     public bool Weak => Analysis.WeakDetections.Of(this.Data) || Objects.Any(o => o.Weak);
 }

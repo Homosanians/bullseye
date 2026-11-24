@@ -63,6 +63,8 @@ export function conditionWords(
       }${tail}`;
     case 'time':
       return `${head}: ${String(hoursCount(condition.days))} of 168 hours`;
+    case 'mode':
+      return `${head}: ${orWords(condition.include.map(modeName))}`;
     case 'dwell':
       return `${head}: ${zoneWords(condition.zones)}, ${String(condition.seconds)} s or more.${tail}`;
     case 'moving':
@@ -94,6 +96,10 @@ export function conditionWords(
       return `${head}: ${condition.text}`;
   }
 }
+
+/** A mode's name in the filters' words (Home and Away, spec 2026-11-23); another id as it is. */
+export const modeName = (mode: string) =>
+  mode === 'home' ? 'Home' : mode === 'away' ? 'Away' : mode;
 
 /** "a, b or c". */
 export function orWords(words: readonly string[]): string {
@@ -155,6 +161,8 @@ export function filterSummary(all: readonly FilterCondition[], names: SummaryNam
         return [orWords(condition.include) || not(condition.leaveOut)];
       case 'time':
         return ['at some hours'];
+      case 'mode':
+        return [`started in ${orWords(condition.include.map(modeName))}`];
       case 'dwell':
         return [`stays ${String(condition.seconds)} s or more`];
       case 'moving':

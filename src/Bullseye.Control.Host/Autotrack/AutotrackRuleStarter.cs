@@ -85,6 +85,9 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
     /// <summary>What a <c>describes</c> condition reads; null: none passes.</summary>
     public SmartSearch.FilterVectors? Vectors { get; init; }
 
+    /// <summary>Where a Mode condition reads the mode the event started in (<c>events.mode</c>); null: no event has a mode.</summary>
+    public EventStore? Events { get; init; }
+
     /// <summary>The cameras whose tracks the starter keeps anything of (a test's look: what it keeps goes when a track ends or its camera goes).</summary>
     public IReadOnlyCollection<string> Remembering
     {
@@ -232,7 +235,7 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
         // (detection.keep_weak) is none, as a filter finds none unless it asks for one.
         // A filter's zone standing for the whole picture while the camera turned never starts a follow (PR 396 review): a follow turns the camera, and
         // what it saw then would start the next one. Only a real zone entry at home does.
-        (FilterEvent read, FilterContext readContext) = FilterEvents.Read(e, _objects, _zones, _settings, Vectors, alerting: true);
+        (FilterEvent read, FilterContext readContext) = FilterEvents.Read(e, _objects, _zones, _settings, Vectors, alerting: true, events: Events);
         FilterContext context = readContext with { WholePictureWhenTurned = false };
         Filter[] matched;
         bool any;

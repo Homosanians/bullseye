@@ -84,7 +84,6 @@ public class RecorderBoundSettingsTests
 
     [Theory]
     [InlineData(SettingPaths.Jurisdiction)]
-    [InlineData(SettingPaths.DisabledAlertRules)]
     [InlineData(SettingPaths.LogRules)]
     [InlineData(SettingPaths.CountedEvents)]
     [InlineData(SettingPaths.FaceRecognition)] // the faces module reads nothing until it is built (Phase 1g)

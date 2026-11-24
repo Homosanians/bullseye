@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Analysis;
+using Bullseye.Control.Domain.Settings;
 
 namespace Bullseye.Control.Domain.Filters;
 
@@ -176,6 +177,9 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
                     break;
                 case TimeCondition:
                     break;
+                case ModeCondition mode:
+                    CheckModes(mode.Modes, at, problems);
+                    break;
                 case CountedCondition:
                     // F8 item 7: the built-in camera events rule's condition is retired; a stored filter's is still read, never a new one.
                     problems.Add(new RuleProblem(at, "Retired: name the cameras' sources and event types instead, as Camera alarms does."));
@@ -306,6 +310,31 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
         }
     }
 
+    /// <summary>
+    /// A Mode condition names one mode or more, each a mode Bullseye has, and leaves none out: a leave-out list would let through the events
+    /// from before modes existed, which no Mode condition matches.
+    /// </summary>
+    private static void CheckModes(Pick<string> pick, string at, List<RuleProblem> problems)
+    {
+        if (pick.Include.Count == 0)
+        {
+            problems.Add(new RuleProblem(at + ".include", "Pick at least one mode."));
+        }
+
+        for (int i = 0; i < pick.Include.Count; i++)
+        {
+            if (!BuiltInModes.All.Contains(pick.Include[i], StringComparer.Ordinal))
+            {
+                problems.Add(new RuleProblem(Invariant($"{at}.include[{i}]"), $"There is no mode '{pick.Include[i]}'."));
+            }
+        }
+
+        if (pick.LeaveOut.Count > 0)
+        {
+            problems.Add(new RuleProblem(at + ".leaveOut", "Name the modes to match; a Mode condition leaves none out."));
+        }
+    }
+
     private static void CheckPick(Pick<string> pick, string at, List<RuleProblem> problems)
     {
         CheckEntries(pick, at, problems);
@@ -387,6 +416,16 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
                     break;
                 case TimeCondition time:
                     WriteHours(json, time.Hours);
+                    break;
+                case ModeCondition mode:
+                    // Only an include list: the wire form is {"kind": "mode", "include": ["away"]}.
+                    json.WriteStartArray("include");
+                    foreach (string value in mode.Modes.Include)
+                    {
+                        json.WriteStringValue(value);
+                    }
+
+                    json.WriteEndArray();
                     break;
                 case DwellCondition dwell:
                     WriteZones(json, "zones", dwell.Zones);
@@ -576,6 +615,8 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
                 List<ZonePick>? leaveOut = ReadZones(item, "leaveOut");
                 bool wholeFrame = ReadTurned(item);
                 return include is null || leaveOut is null ? null : new ZoneCondition(new Pick<ZonePick>(include, leaveOut), wholeFrame);
+            case ModeCondition.Name:
+                return ReadPick(item) is { } modes ? new ModeCondition(modes) : null;
             case TimeCondition.Name:
                 return item.TryGetProperty("days", out _) && ReadHours(item, out WeekSchedule? hours) && hours is not null ? new TimeCondition(hours) : null;
             case DwellCondition.Name:

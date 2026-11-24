@@ -15,7 +15,7 @@ public abstract record FilterCondition
     public abstract string Kind { get; }
 }
 
-/// <summary>A condition on the event itself: its camera, source, kind or time.</summary>
+/// <summary>A condition on the event itself: its camera, source, kind, time or mode.</summary>
 public abstract record EventCondition : FilterCondition
 {
     /// <summary>The in-memory form.</summary>
@@ -97,6 +97,30 @@ public sealed record TimeCondition(WeekSchedule Hours) : EventCondition
         ArgumentNullException.ThrowIfNull(sql);
         ArgumentNullException.ThrowIfNull(context);
         return $"{FilterSqlWriter.WeekOnFunction}({sql.Value(string.Concat(Hours.Days))}, {e}.start_ms, {sql.Value(context.BoxZone.Id)}) = 1";
+    }
+}
+
+/// <summary>
+/// The mode the event started in (Home and Away, spec 2026-11-23): <c>events.mode</c>, stamped once as the event is written, so an event that
+/// runs past a switch keeps its mode. Only an include list (one mode or more); an event from before modes existed has no mode and passes
+/// none, in both forms.
+/// </summary>
+public sealed record ModeCondition(Pick<string> Modes) : EventCondition
+{
+    public const string Name = "mode";
+
+    public override string Kind => Name;
+
+    public override bool Passes(FilterEvent e, FilterContext context)
+    {
+        ArgumentNullException.ThrowIfNull(e);
+        return e.Mode is { } mode && Modes.Include.Contains(mode, StringComparer.Ordinal);
+    }
+
+    public override string Sql(FilterSqlWriter sql, FilterContext context, string e)
+    {
+        ArgumentNullException.ThrowIfNull(sql);
+        return Modes.Include.Count == 0 ? "0" : $"({e}.mode IS NOT NULL AND {e}.mode IN ({sql.List(Modes.Include)}))";
     }
 }
 

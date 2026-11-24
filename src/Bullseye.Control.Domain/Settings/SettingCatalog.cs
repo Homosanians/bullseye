@@ -42,7 +42,6 @@ public static class SettingPaths
     public const string MainSilenceTimeout = "streams.main.silence_timeout";
     public const string SubSilenceTimeout = "streams.sub.silence_timeout";
     public const string LogRules = "system.log_rules";
-    public const string DisabledAlertRules = "alerts.disabled_rules";
     public const string Jurisdiction = "privacy.jurisdiction";
     public const string FaceRecognition = "analysis.face_recognition";
     public const string UnknownFaceDays = "analysis.unknown_face_days";
@@ -263,9 +262,6 @@ public static class SettingCatalog
 
     public static SettingInfo LogRules { get; } = new(
         SettingPaths.LogRules, GlobalOnly, "rules", "Minimum log level by component or by attribute.");
-
-    public static SettingInfo DisabledAlertRules { get; } = new(
-        SettingPaths.DisabledAlertRules, SettingLevels.Mode, "rule ids", "The alert rules a mode switches off; unset or empty means every rule is active.");
 
     public static SettingInfo FaceRecognition { get; } = new(
         SettingPaths.FaceRecognition, GlobalAndCamera, "on/off", "Recognize faces; off unless switched on.");
@@ -632,7 +628,6 @@ public static class SettingCatalog
         MainSilenceTimeout,
         SubSilenceTimeout,
         LogRules,
-        DisabledAlertRules,
         Jurisdiction,
         FaceRecognition,
         UnknownFaceDays,

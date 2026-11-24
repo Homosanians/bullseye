@@ -36,7 +36,6 @@ public class SettingsCodecTests
         [SettingPaths.MainSilenceTimeout] = "45",
         [SettingPaths.SubSilenceTimeout] = "40.5",
         [SettingPaths.LogRules] = """[{"level":"warning","category_prefix":"Bullseye.Media"},{"level":"debug","attribute_name":"camera","attribute_value":"gate"}]""",
-        [SettingPaths.DisabledAlertRules] = """["camera_offline"]""",
         [SettingPaths.Jurisdiction] = "\"eu\"",
         [SettingPaths.FaceRecognition] = "true",
         [SettingPaths.UnknownFaceDays] = "7",
@@ -363,9 +362,6 @@ public class SettingsCodecTests
     [InlineData("""{ "privacy.jurisdiction": 3 }""", "privacy.jurisdiction")]
     [InlineData("""{ "analysis.unknown_face_days": "forever" }""", "analysis.unknown_face_days")]
     [InlineData("""{ "analysis.unknown_face_days": 7.5 }""", "analysis.unknown_face_days")]
-    [InlineData("""{ "alerts.disabled_rules": "camera_offline" }""", "alerts.disabled_rules")]
-    [InlineData("""{ "alerts.disabled_rules": ["a", 2] }""", "alerts.disabled_rules[1]")]
-    [InlineData("""{ "alerts.disabled_rules": [null] }""", "alerts.disabled_rules[0]")]
     [InlineData("""{ "system.log_rules": [{"level": "loud"}] }""", "system.log_rules[0].level")]
     [InlineData("""{ "system.log_rules": [{"category_prefix": "x"}] }""", "system.log_rules[0].level")]
     [InlineData("""{ "system.log_rules": [{"level": "debug", "attribute_name": 1}] }""", "system.log_rules[0].attribute_name")]
@@ -428,6 +424,19 @@ public class SettingsCodecTests
         Assert.Equal(new SettingsLayer { RetentionTotalDays = 14 }, stored);
         Assert.Equal("ptz.move_mode", Assert.Single(changeProblems).Path);
         Assert.Null(changed.PtzMoveMode);
+    }
+
+    [Fact]
+    public void DropsDisabledAlertRules()
+    {
+        // Home and Away, Task 3: the mode's disabled alert rules are retired (a project decision moved the rules they named onto filters).
+        (SettingsLayer stored, List<SettingProblem> storedProblems) = Parse("""{ "alerts.disabled_rules": ["camera_offline"], "retention.total_days": 14 }""");
+        (_, List<SettingProblem> changeProblems) = Apply("""{ "alerts.disabled_rules": ["camera_offline"] }""");
+
+        Assert.Empty(storedProblems);
+        Assert.Equal(new SettingsLayer { RetentionTotalDays = 14 }, stored);
+        Assert.Equal("alerts.disabled_rules", Assert.Single(changeProblems).Path);
+        Assert.False(SettingsCodec.IsSetting("alerts.disabled_rules"));
     }
 
     [Fact]

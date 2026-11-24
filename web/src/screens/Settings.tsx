@@ -30,6 +30,7 @@ import {
 import styles from './settings/settings.module.css';
 import { groupsFor, SECTIONS } from './settings/sectionList';
 import { ModulesSection } from './settings/ModulesSection';
+import { ModeFiltersCard } from './settings/ModeFiltersCard';
 import { ModesSection } from './settings/ModesSection';
 import { NetworkSection } from './settings/NetworkSection';
 import { globalPaths, sectionPaths, settingPlaces } from './settings/sectionPaths';
@@ -450,7 +451,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
       case 'notifications':
         return <NotificationsSection scope={global} />;
       case 'modes':
-        return <ModesSection />;
+        return <ModesSection cards={<ModeFiltersCard />} />;
       case 'users':
         return <UsersSection onDirty={setUsersDirty} />;
       case 'network':

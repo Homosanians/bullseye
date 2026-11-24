@@ -342,3 +342,67 @@ export function PickGroup({
     </SettingGroup>
   );
 }
+
+const ALL_MODES = 'modes-all';
+
+/**
+ * The Mode card (Home and Away, spec 2026-11-23): a tick per mode under its "All modes" row, after
+ * the Schedule. Nothing ticked is any mode, said "Any" on the title line; one or more ticked is
+ * "Any of these". There is no All except: an event from before modes has no mode, and no tick
+ * matches it.
+ */
+export function ModeGroup({
+  modes,
+  onChange,
+  error,
+}: {
+  /** The modes ticked, by id; none is any mode. */
+  modes: readonly string[];
+  onChange: (modes: string[]) => void;
+  error?: ReactNode;
+}) {
+  const { t } = useTranslation('core');
+  const title = t('filters.fields.mode');
+  const options = [
+    { value: 'home', label: t('modes.home') },
+    { value: 'away', label: t('modes.away') },
+  ];
+  return (
+    <SettingGroup
+      title={title}
+      info={t('filters.fields.modeInfo')}
+      titleAfter={
+        <span className={styles.filtersCombine}>
+          {modes.length === 0 ? t('filters.fields.any') : t('filters.fields.anyOfThese')}
+        </span>
+      }
+    >
+      <CheckboxTree
+        label={title}
+        tickParents
+        items={[
+          {
+            id: ALL_MODES,
+            label: t('filters.fields.allModes'),
+            fold: 'open',
+            children: options.map((option) => ({
+              id: option.value,
+              label: option.label,
+              title: option.label,
+            })),
+          },
+        ]}
+        mixedTicksAll
+        // "All modes" is ticked while any mode is: mixed while some are, and its click ticks them all
+        // (from none, or from some) or clears them all (from all).
+        checked={new Set(modes.length > 0 ? [ALL_MODES, ...modes] : [])}
+        onChange={(next) => {
+          const ticked = options.map((option) => option.value).filter((value) => next.has(value));
+          const allFromNone = modes.length === 0 && ticked.length === 0 && next.has(ALL_MODES);
+          onChange(allFromNone ? options.map((option) => option.value) : ticked);
+        }}
+      />
+      {error}
+    </SettingGroup>
+  );
+}

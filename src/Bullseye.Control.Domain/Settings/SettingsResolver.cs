@@ -73,7 +73,6 @@ public static class SettingsResolver
             MainSilenceTimeout = pass.Value(SettingCatalog.MainSilenceTimeout, layer => layer.MainSilenceTimeout, defaults.MainSilenceTimeout),
             SubSilenceTimeout = pass.Value(SettingCatalog.SubSilenceTimeout, layer => layer.SubSilenceTimeout, defaults.SubSilenceTimeout),
             LogRules = pass.Reference(SettingCatalog.LogRules, layer => layer.LogRules, defaults.LogRules) ?? [],
-            DisabledAlertRules = pass.Reference(SettingCatalog.DisabledAlertRules, layer => layer.DisabledAlertRules, defaults.DisabledAlertRules) ?? [],
             FaceRecognition = pass.Value(SettingCatalog.FaceRecognition, layer => layer.FaceRecognition, defaults.FaceRecognition),
             Jurisdiction = pass.Reference(SettingCatalog.Jurisdiction, layer => layer.Jurisdiction, defaults.Jurisdiction) ?? "none",
             UnknownFaceRetention = pass.Value(SettingCatalog.UnknownFaceDays, layer => layer.UnknownFaceRetention, defaults.UnknownFaceRetention),

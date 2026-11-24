@@ -776,7 +776,7 @@ public sealed partial class NotificationDispatcher
     }
 
     /// <summary>The event as a filter's in-memory form reads it: its data as now, its object as the log holds it, the zones and cameras of the moment.</summary>
-    private (FilterEvent Event, FilterContext Context) ReadForFilters(BoxEvent e) => FilterEvents.Read(e, _objects, _zones, _settings, Vectors, alerting: true);
+    private (FilterEvent Event, FilterContext Context) ReadForFilters(BoxEvent e) => FilterEvents.Read(e, _objects, _zones, _settings, Vectors, alerting: true, events: _events);
 }
 
 /// <summary>How the host reads one event for the filters' in-memory form (the dispatcher's subscriptions, F3; the rules' reader, F4).</summary>
@@ -786,10 +786,11 @@ public static class FilterEvents
     /// The event as a filter's in-memory form reads it: its data as now, its object as the log holds it, a module's read's object (its data's
     /// <see cref="FilterEvent.ObjectKey"/>, 1g D4), the zones and cameras of the moment, and, given <paramref name="vectors"/>, the
     /// <c>describes</c> condition's lookups. <paramref name="alerting"/> for a reading that can alert (a notice, a rule, autotrack:
-    /// <see cref="FilterContext.Alerting"/>); off for the explain view.
+    /// <see cref="FilterContext.Alerting"/>); off for the explain view. Given <paramref name="events"/>, the mode the event started in as the log
+    /// stored it (<see cref="FilterEvent.Mode"/>), never the mode of the moment: an update after a switch reads the mode it started in.
     /// </summary>
     public static (FilterEvent Event, FilterContext Context) Read(BoxEvent e, ObjectStore? objectStore, ZoneStore? zoneStore, SettingsStore settingsStore,
-        SmartSearch.FilterVectors? vectors = null, bool alerting = false)
+        SmartSearch.FilterVectors? vectors = null, bool alerting = false, EventStore? events = null)
     {
         ArgumentNullException.ThrowIfNull(e);
         ArgumentNullException.ThrowIfNull(settingsStore);
@@ -816,7 +817,13 @@ public static class FilterEvents
         }
 
         var context = new FilterContext(zones, settingsStore.ResolveGlobal().Settings.TimeZone, cameras) { Alerting = alerting };
-        return (new FilterEvent(e.Id, e.CameraId, e.Source, e.Kind, e.StartUtc, objects, e.Data) { ReadObjects = read, ObjectId = ownObject }, vectors?.Over(context) ?? context);
+        FilterEvent filterEvent = new(e.Id, e.CameraId, e.Source, e.Kind, e.StartUtc, objects, e.Data)
+        {
+            ReadObjects = read,
+            ObjectId = ownObject,
+            Mode = events?.ModeOf(e.Id),
+        };
+        return (filterEvent, vectors?.Over(context) ?? context);
     }
 
     /// <summary>

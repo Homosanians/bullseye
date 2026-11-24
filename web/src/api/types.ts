@@ -4249,6 +4249,9 @@ type FilterConditionBody =
       wholeFrameWhenPtzAway?: boolean;
     }
   | { kind: 'time'; days: WeekSchedule }
+  // The mode the event started in (Home and Away): one mode id or more, never a leave-out list.
+  // An event from before modes existed has no mode and matches no Mode condition.
+  | { kind: 'mode'; include: string[] }
   | ({ kind: 'dwell'; zones: FilterZonePick[]; seconds: number } & FilterHours & FilterFactScore)
   | ({
       kind: 'moving';

@@ -74,7 +74,6 @@ public class SettingsResolverTests
         new(SettingCatalog.MainSilenceTimeout, (l, n) => l with { MainSilenceTimeout = Seconds(40 + n) }, s => s.MainSilenceTimeout, n => Seconds(40 + n)),
         new(SettingCatalog.SubSilenceTimeout, (l, n) => l with { SubSilenceTimeout = Seconds(50 + n) }, s => s.SubSilenceTimeout, n => Seconds(50 + n)),
         new(SettingCatalog.LogRules, (l, n) => l with { LogRules = Rules(n) }, s => string.Join(',', s.LogRules), n => string.Join<LogRuleSetting>(',', Rules(n))),
-        new(SettingCatalog.DisabledAlertRules, (l, n) => l with { DisabledAlertRules = AlertRules(n) }, s => string.Join(',', s.DisabledAlertRules), n => string.Join(',', AlertRules(n))),
         new(SettingCatalog.FaceRecognition, (l, n) => l with { FaceRecognition = n != 2 }, s => s.FaceRecognition, n => n != 2),
         new(SettingCatalog.Jurisdiction, (l, n) => l with { Jurisdiction = $"preset-{n}" }, s => s.Jurisdiction, n => $"preset-{n}"),
         new(SettingCatalog.UnknownFaceDays, (l, n) => l with { UnknownFaceRetention = Faces(n) }, s => s.UnknownFaceRetention, n => Faces(n)),
@@ -340,16 +339,16 @@ public class SettingsResolverTests
         Assert.Equal((0.28, 80, MiddleTierMode.Auto, 14), (d.FaceMatchThreshold, d.FaceMinSize, d.FaceMiddleTier, d.FaceEmbeddingDays));
 
         // Nothing is switched off or added until someone does so.
-        Assert.Empty(d.DisabledAlertRules);
         Assert.Empty(d.LogRules);
     }
 
     [Fact]
-    public void A_mode_may_change_exactly_the_recording_mode_and_the_disabled_alert_rules()
+    public void A_mode_may_change_exactly_the_recording_mode()
     {
         IEnumerable<string> modeLevel = SettingCatalog.All.Where(info => info.AllowedAt(SettingLayer.Mode)).Select(info => info.Path);
 
-        Assert.Equal(["alerts.disabled_rules", "recording.mode"], modeLevel.Order(StringComparer.Ordinal));
+        // Home and Away, Task 3: the mode's disabled alert rules are retired.
+        Assert.Equal(["recording.mode"], modeLevel.Order(StringComparer.Ordinal));
     }
 
     [Fact]
@@ -448,13 +447,12 @@ public class SettingsResolverTests
     }
 
     [Fact]
-    public void A_mode_changes_the_recording_mode_and_switches_alert_rules_off_and_nothing_else()
+    public void A_mode_changes_the_recording_mode_and_nothing_else()
     {
         var camera = new SettingsLayer { RetentionTotalDays = 20, PreRoll = Seconds(7) };
         var away = new SettingsLayer
         {
             Mode = RecordingMode.EventsOnly,
-            DisabledAlertRules = ["gate-person"],
             RetentionTotalDays = 1,
             RetentionEventMode = RetentionEventMode.Days,
             PreRoll = Seconds(1),
@@ -464,27 +462,10 @@ public class SettingsResolverTests
         ResolvedSettings resolved = SettingsResolver.Resolve(Defaults, SettingsLayer.Empty, camera, away);
 
         Assert.Equal(RecordingMode.EventsOnly, resolved.Settings.Mode);
-        Assert.False(resolved.Settings.AlertRuleEnabled("gate-person"));
-
-        // A rule the mode does not name stays active: one made later, renamed, or mistyped in the list.
-        Assert.True(resolved.Settings.AlertRuleEnabled("yard-vehicle"));
-        Assert.True(resolved.Settings.AlertRuleEnabled("Gate-Person"));
         Assert.Equal(20, resolved.Settings.RetentionTotalDays);
         Assert.Equal(RetentionEventMode.Off, resolved.Settings.RetentionEventMode);
         Assert.Equal(Seconds(7), resolved.Settings.PreRoll);
         Assert.False(resolved.Settings.Audio);
-    }
-
-    [Fact]
-    public void With_no_list_or_an_empty_list_every_alert_rule_is_active()
-    {
-        EffectiveSettings noList = SettingsResolver.Resolve(Defaults, SettingsLayer.Empty, null, SettingsLayer.Empty).Settings;
-        EffectiveSettings emptyList = SettingsResolver.Resolve(Defaults, SettingsLayer.Empty, null, new SettingsLayer { DisabledAlertRules = [] }).Settings;
-
-        Assert.Empty(noList.DisabledAlertRules);
-        Assert.Empty(emptyList.DisabledAlertRules);
-        Assert.True(noList.AlertRuleEnabled("anything"));
-        Assert.True(emptyList.AlertRuleEnabled("anything"));
     }
 
     [Fact]
@@ -537,7 +518,6 @@ public class SettingsResolverTests
 
     private static OwnPlateFormat[] OwnFormats(int n) => [new OwnPlateFormat($"own-f{n}", $"F{n}", null, "latin", new string('9', n), null, [new OwnPlateSet("W", "Q")])];
 
-    private static string[] AlertRules(int n) => [$"rule-{n}"];
 
     private static UnknownFaceRetention Faces(int n) => n == 2 ? UnknownFaceRetention.Indefinite : UnknownFaceRetention.OfDays(n);
 }

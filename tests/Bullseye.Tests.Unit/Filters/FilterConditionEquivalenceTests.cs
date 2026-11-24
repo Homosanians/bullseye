@@ -3,6 +3,7 @@ using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Filters;
+using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Domain.SmartSearch;
 using Bullseye.Control.Host.Store;
 using Bullseye.Tests.Unit.Media;
@@ -152,6 +153,9 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
         ["time: nights on the box clock, across DST"] = (Of(new TimeCondition(Week(_ => true, hour => hour >= 22 || hour < 6))), false),
         ["time: Sunday only"] = (Of(new TimeCondition(Week(day => day == 6, _ => true))), false),
         ["time: the hour DST skips and the one after"] = (Of(new TimeCondition(Week(day => day == 6, hour => hour is 2 or 3))), false),
+        ["mode: Away (no mode matches nothing)"] = (Of(new ModeCondition(Pick.Only(BuiltInModes.Away))), false),
+        ["mode: Home or Away (no mode still matches nothing)"] = (Of(new ModeCondition(Pick.Only(BuiltInModes.Home, BuiltInModes.Away))), false),
+        ["mode: Away, a person at the door"] = (Of(new ModeCondition(Pick.Only(BuiltInModes.Away)), new CameraCondition(Pick.Only("door")), new LabelCondition(Pick.Only("person"), null)), false),
         ["label and zone bind to one object"] = (Of(new LabelCondition(Pick.Only("person"), null), new ZoneCondition(Pick.Only(ZonePick.ByName("Porch")))), false),
         ["OR group of event conditions"] = (Of(new AnyOfCondition([[new CameraCondition(Pick.Only("door"))], [new KindCondition(Pick.Only("car"))]])), false),
         ["OR group binding objects per group"] = (Of(new AnyOfCondition(
@@ -490,7 +494,8 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
             }
         }
 
-        return events;
+        // Home and Away (Task 3): each event's mode as it started, a third from before modes existed (none).
+        return [.. events.Select((e, i) => e with { Mode = (i % 3) switch { 0 => null, 1 => BuiltInModes.Home, _ => BuiltInModes.Away } })];
     }
 
     /// <summary>
@@ -619,9 +624,10 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
         using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
-            INSERT INTO events (id, source, kind, camera_id, severity, start_ms, end_ms, message, data, updated_ms, weak)
-            VALUES ($id, $source, $kind, $camera, 'info', $start, NULL, 'fixture', $data, $start, $weak);
+            INSERT INTO events (id, source, kind, camera_id, severity, start_ms, end_ms, message, data, updated_ms, weak, mode)
+            VALUES ($id, $source, $kind, $camera, 'info', $start, NULL, 'fixture', $data, $start, $weak, $mode);
             """;
+        command.Parameters.AddWithValue("$mode", (object?)e.Mode ?? DBNull.Value);
         command.Parameters.AddWithValue("$weak", WeakDetections.Of(e.Data) ? 1 : 0);
         command.Parameters.AddWithValue("$id", e.Id);
         command.Parameters.AddWithValue("$source", e.Source);
