@@ -155,7 +155,7 @@
       }
     },
     "tier2": {
-      "description": "Schema 2: what the module reads from recorded footage. kind: its enrichments' kind; labels: the track labels it reads (never weak tracks); event: the source.kind each track's best read is, one of eventKinds; minConfidence: its setting below which a read is kept as low; text: its reads carry a text that is folded into the search key and redacted in logs; moments: the best moments the second pass reads; cropCapMiB: its crops' cap on the disk, 0 for none; calibratedKey (optional): the key of its reads' value that is false for a read of a reader not yet calibrated, which is kept and searchable but alerts no one; consensusKey (optional): the key of its reads' value that holds how many frames a consensus read pooled, the read the track's event, lists and alerts follow (the others are kept as the raw record), and the only read that skips the second pass, which then reads its moments near each other in one job; unfittedKey (optional): the key of its reads' value that is true for a read that fitted none of its formats, which is kept low at its own confidence: searchable, never alerting, never skipping the second pass.",
+      "description": "Schema 2: what the module reads from recorded footage. kind: its enrichments' kind; labels: the track labels it reads (never weak tracks); event: the source.kind each track's best read is, one of eventKinds; minConfidence: its setting below which a read is kept as low; text: its reads carry a text that is folded into the search key and redacted in logs; moments: the best moments the second pass reads; cropCapMiB: its crops' cap on the disk, 0 for none; calibratedKey (optional): the key of its reads' value that is false for a read of a reader not yet calibrated, which is kept and searchable but alerts no one; consensusKey (optional): the key of its reads' value that holds how many frames a consensus read pooled, the read the track's event, lists and alerts follow (the others are kept as the raw record), and the only read that skips the second pass, which then reads its moments near each other in one job; unfittedKey (optional): the key of its reads' value that is true for a read that cannot stand alone (a plate that fitted none of its formats, a face below the least size kept for the middle tier), which never skips the second pass; a plate read so is kept low at its own confidence: searchable, never alerting.",
       "type": "object",
       "additionalProperties": false,
       "required": ["kind", "labels", "minConfidence", "text", "moments", "cropCapMiB"],
@@ -167,6 +167,7 @@
         "catchUp": { "description": "What a track or a scene hour lacks of the module's model in use is made up later from the recordings, by the catch-up sweep, at the lowest priority.", "type": "boolean" },
         "keptDays": { "description": "The setting of how many days the module's vectors are kept, 0 for as long as what they describe: the catch-up reaches no further back. One of the module's settings.", "type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)+$" },
         "subFallback": { "description": "The module can work from the sub stream where the main stream is gone. Left out: its jobs read the main stream only.", "type": "boolean" },
+        "poolMoments": { "description": "The second pass reads its moments near each other in one job, as with consensusKey, while every read counts against minConfidence. Left out: one job per moment unless consensusKey pools them.", "type": "boolean" },
         "minConfidence": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)+$" },
         "text": { "type": "boolean" },
         "moments": { "type": "integer", "minimum": 1, "maximum": 5 },
@@ -190,6 +191,12 @@
     "comingLater": {
       "description": "Schema 2: true while the module's work is not wired yet: it reads unavailable (Coming later), cannot be switched on and starts nothing, even with every model of its tasks present. The task that wires its pipeline removes it.",
       "type": "boolean"
+    },
+    "optionalModels": {
+      "description": "Schema 2: of its models, the tasks it uses when present but can run without (the faces' body re-ID, needed only by the middle tier). Their absence never keeps the module from being ready.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" }
     },
     "modelChoice": {
       "description": "Schema 2: the admin's choice among the module's models. setting: one of the module's own settings, naming the set in use (empty: the first complete set in the catalogue's order); by: the catalogue field whose value names a set, so the models of the module's tasks with the same value are used together.",

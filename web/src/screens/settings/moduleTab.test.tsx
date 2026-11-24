@@ -165,7 +165,9 @@ test('shared names the other tier2 modules', async () => {
   await waitFor(() => {
     const shared = within(panel).getByRole('region', { name: 'Shared' });
     expect(
-      within(shared).getByText('Uses the analysis budget, shared with Smart search.'),
+      within(shared).getByText(
+        'Uses the analysis budget, shared with Face recognition and Smart search.',
+      ),
     ).toBeInTheDocument();
     expect(within(shared).getByRole('link', { name: 'Analysis budget' })).toHaveAttribute(
       'href',
@@ -178,12 +180,14 @@ test('shared names the other tier2 modules', async () => {
   });
   cleanup();
 
-  // Faces does no tier-2 work: no budget line, only its models.
+  // Faces reads recorded footage too (1h Task 6): it names the others, and its models.
   await renderApp('#/settings/intelligence/faces', platesOn, smartOn);
   const faces = await tab('Face recognition');
   await waitFor(() => {
     const facesShared = within(faces).getByRole('region', { name: 'Shared' });
-    expect(within(facesShared).queryByText(/analysis budget/)).toBeNull();
+    expect(
+      within(facesShared).getByText(/^Uses the analysis budget, shared with /),
+    ).toBeInTheDocument();
     expect(within(facesShared).getByText('Its models are on the Models tab.')).toBeInTheDocument();
   });
 });

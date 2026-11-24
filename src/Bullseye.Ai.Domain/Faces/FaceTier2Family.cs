@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Bullseye.Ai.Domain.SmartSearch;
 using Bullseye.Ai.Domain.Tier2;
 
@@ -14,6 +15,15 @@ namespace Bullseye.Ai.Domain.Faces;
 /// is never aligned or embedded, and a picture flagged enhanced is refused before anything looks at it. The vectors carry the embedder's
 /// name and version, so vectors of different embedders are never compared. What loads the two models is given: ONNX Runtime on the
 /// model library's files in the product, a fake in tests.
+/// <para>
+/// The middle tier's half (1h Task 6, D5 as amended on 2026-11-24), on a camera where <see cref="FaceModule.MiddleTierOn"/>: a face below
+/// the least size is kept too, marked <c>small</c> (it only links the track: it never names or suggests), and each frame with a face has its person crop (the track's box)
+/// run through body re-ID once it passes <see cref="ReidGates"/>. Each answered crop is then scored against a body gallery of the job's
+/// other frames (<see cref="ReidGallery"/>, built in time order: the first vector, then each one <see cref="ReidLink"/> links), and its value
+/// gains <c>middle_tier</c>, <c>body</c> (the top-3 score, null when unchecked) and <c>body_linked</c>. The body vectors never leave the
+/// job (1h Q4): only the scores do. A job holds one track and its frames carry no other person's box, so the overlap gate has nothing to
+/// compare with and the link's margin over a next track holds; the job's track is confirmed, so the detector-confidence gate is met.
+/// </para>
 /// </summary>
 public sealed class FaceTier2Family : ITier2Family
 {
@@ -78,6 +88,11 @@ public sealed class FaceTier2Family : ITier2Family
         // leaves nothing behind. A crop is 112 x 112 x 3 bytes.
         private readonly ConditionalWeakTable<Tier2Finding, Aligned> _aligned = [];
 
+        // The body re-ID model, loaded at the first middle-tier frame (null after that when none was sent).
+        private readonly Lock _bodyGate = new();
+        private IBodyEmbedder? _body;
+        private bool _bodyLoaded;
+
         // The vectors are the embedder's: they carry its name and version (the executor sends the models' own as the vector's model).
         public string Model => stages.Embedder.Model;
 
@@ -96,23 +111,115 @@ public sealed class FaceTier2Family : ITier2Family
             }
 
             int least = MinSize(frame.Settings);
+            // The middle tier needs the body re-ID model: auto without it runs single faces; on without it says the model is needed.
+            bool wanted = FaceModule.MiddleTierOn(frame.Settings, frame.Frame.Width, frame.Frame.Height);
+            bool middle = wanted && Embedder(cancellation) is not null;
+            bool missing = wanted && !middle && FaceModule.MiddleTierForced(frame.Settings);
             var found = new List<Tier2Finding>();
+            Body? body = null;
             foreach (FaceBox face in stages.Detector.Detect(frame.Frame, region, cancellation))
             {
-                if (face.Rect.Height < least || face.Rect.Width <= 0 || face.Landmarks.Count != FaceAlign.Template.Count)
+                bool small = face.Rect.Height < least;
+                if ((small && !middle) || face.Rect.Width <= 0 || face.Landmarks.Count != FaceAlign.Template.Count)
                 {
                     continue;
                 }
 
                 cancellation.ThrowIfCancellationRequested();
+
+                // The frame's person crop goes through body re-ID once, at its first face kept.
+                body ??= middle ? new Body(BodyVector(frame, cancellation)) : null;
                 byte[] crop = FaceAlign.Align(frame.Frame.Bgr.Span, frame.Frame.Width, frame.Frame.Height, face.Landmarks);
                 double quality = FaceQuality.Score(face.Rect.Height, FaceQuality.Sharpness(crop, FaceAlign.Size), FaceQuality.Pose(face.Landmarks), face.Score);
-                var finding = new Tier2Finding(FaceModule.Kind, ValueJson(face, quality, stages.Detector.Model), face.Score, face.Rect);
-                _aligned.AddOrUpdate(finding, new Aligned(crop, quality));
+                string value = ValueJson(face, quality, stages.Detector.Model);
+                if (small || missing)
+                {
+                    var marked = (JsonObject)JsonNode.Parse(value)!;
+                    if (small)
+                    {
+                        marked["small"] = true;
+                    }
+
+                    if (missing)
+                    {
+                        marked[FaceModule.ReidMissingKey] = true;
+                    }
+
+                    value = marked.ToJsonString();
+                }
+
+                var finding = new Tier2Finding(FaceModule.Kind, value, face.Score, face.Rect);
+                _aligned.AddOrUpdate(finding, new Aligned(crop, quality, frame.At, body));
                 found.Add(finding);
             }
 
             return found;
+        }
+
+        /// <summary>
+        /// The frame's person crop as a unit body vector; null when there is no box, it fails a gate, or no body re-ID model was sent.
+        /// The model is loaded at the first call, so a camera without the middle tier never loads it.
+        /// </summary>
+        private float[]? BodyVector(Tier2Frame frame, CancellationToken cancellation)
+        {
+            if (frame.Target is not { } person
+                || ReidGates.Check(person, 1, [], frame.Frame.Width, frame.Frame.Height) != ReidGate.Passed
+                || Embedder(cancellation) is not { } embedder)
+            {
+                return null;
+            }
+
+            int width = frame.Frame.Width;
+            byte[] pixels = new byte[person.Width * person.Height * 3];
+            ReadOnlySpan<byte> source = frame.Frame.Bgr.Span;
+            for (int y = 0; y < person.Height; y++)
+            {
+                source.Slice((((person.Y + y) * width) + person.X) * 3, person.Width * 3).CopyTo(pixels.AsSpan(y * person.Width * 3));
+            }
+
+            return BodyReid.Normalise(embedder.Embed(pixels, person.Width, person.Height, cancellation));
+        }
+
+        private IBodyEmbedder? Embedder(CancellationToken cancellation)
+        {
+            lock (_bodyGate)
+            {
+                if (!_bodyLoaded)
+                {
+                    _body = stages.Body?.Invoke(cancellation);
+                    _bodyLoaded = true;
+                }
+
+                return _body;
+            }
+        }
+
+        /// <summary>
+        /// The answered crop's body check, as its value carries it: its top-3 score against a gallery of the job's other frames (the first
+        /// vector, then each one linked, in time order) and whether it is linked. Null score when its frame or every other frame was unchecked.
+        /// </summary>
+        private (double? Score, bool Linked) BodyCheck(Aligned face, IReadOnlyList<Aligned> frames)
+        {
+            if (face.Body?.Vector is not { } own || _body is null || BodyReid.ThresholdOf(_body.Model) is not { } threshold)
+            {
+                return (null, false);
+            }
+
+            var gallery = new ReidGallery();
+            foreach (Aligned other in frames.Where(each => each.At != face.At && each.Body?.Vector is not null).OrderBy(each => each.At))
+            {
+                if (gallery.Count == 0 || gallery.Score(other.Body!.Vector) >= threshold)
+                {
+                    gallery.Admit(other.Body!.Vector);
+                }
+            }
+
+            if (gallery.Score(own) is not { } score)
+            {
+                return (null, false);
+            }
+
+            return (score, ReidLink.Decide([("track", score)], threshold).Track is not null);
         }
 
         /// <summary>The best <see cref="FaceModule.BestCrops"/> faces by quality, best first, each with its own unit vector.</summary>
@@ -131,6 +238,8 @@ public sealed class FaceTier2Family : ITier2Family
                 }
             }
 
+            // One body vector per frame: frames with several faces share theirs.
+            Aligned[] frames = [.. faces.Select(each => each.Face).DistinctBy(each => each.At)];
             return [.. faces
                 .OrderByDescending(each => each.Face.Quality)
                 .ThenBy(each => each.Index)
@@ -138,7 +247,18 @@ public sealed class FaceTier2Family : ITier2Family
                 .Select(each =>
                 {
                     cancellation.ThrowIfCancellationRequested();
-                    return new Tier2Conclusion(each.Index, found[each.Index].ValueJson, found[each.Index].Confidence)
+                    string value = found[each.Index].ValueJson;
+                    if (each.Face.Body is not null)
+                    {
+                        (double? score, bool linked) = BodyCheck(each.Face, frames);
+                        var checkedValue = (JsonObject)JsonNode.Parse(value)!;
+                        checkedValue["middle_tier"] = true;
+                        checkedValue["body"] = score is { } s ? Math.Round(s, 4) : null;
+                        checkedValue["body_linked"] = linked;
+                        value = checkedValue.ToJsonString();
+                    }
+
+                    return new Tier2Conclusion(each.Index, value, found[each.Index].Confidence)
                     {
                         Vector = TrackVector.Unit(stages.Embedder.Embed(each.Face.Crop, cancellation)),
                     };
@@ -149,8 +269,17 @@ public sealed class FaceTier2Family : ITier2Family
         {
             stages.Detector.Dispose();
             stages.Embedder.Dispose();
+            lock (_bodyGate)
+            {
+                _body?.Dispose();
+                _body = null;
+            }
         }
 
-        private sealed record Aligned(byte[] Crop, double Quality);
+        /// <summary>A kept face's aligned crop and quality, its frame's moment, and its frame's body check (null: the middle tier is off).</summary>
+        private sealed record Aligned(byte[] Crop, double Quality, DateTimeOffset At, Body? Body);
+
+        /// <summary>A frame's body vector; null inside when the frame's person crop could not be checked. Never leaves the job.</summary>
+        private sealed record Body(float[]? Vector);
     }
 }

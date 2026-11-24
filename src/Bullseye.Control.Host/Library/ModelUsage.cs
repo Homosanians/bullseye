@@ -151,7 +151,8 @@ public static class ModelUsage
         ArgumentNullException.ThrowIfNull(roles);
         ArgumentNullException.ThrowIfNull(entries);
         ArgumentNullException.ThrowIfNull(module);
-        return module.Models.All(task => entries.Any(entry => entry.Model.Task == task && entry.Present && !entry.Model.Optional
+        // A task the manifest marks optional (the faces' body re-ID) is used when present and never keeps the module from being ready.
+        return module.Models.Where(task => !module.OptionalModels.Contains(task, StringComparer.Ordinal)).All(task => entries.Any(entry => entry.Model.Task == task && entry.Present && !entry.Model.Optional
             && (task == ModelCatalogue.DetectTask || (roles.TryGetValue(entry.Model.Name, out ModelRole? role) && role.Usage == InUse))));
     }
 

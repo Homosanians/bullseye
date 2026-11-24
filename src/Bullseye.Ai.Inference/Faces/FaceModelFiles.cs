@@ -23,12 +23,24 @@ public static class FaceModelFiles
         IFaceDetector detector = FaceDetectorFamily.Create(detectorEntry, detectorPath, options, cancellation);
         try
         {
-            return new FaceStages(detector, FaceEmbedderFamily.Create(embedderEntry, embedderPath, options, cancellation));
+            return new FaceStages(detector, FaceEmbedderFamily.Create(embedderEntry, embedderPath, options, cancellation))
+            {
+                // 1h Task 6: the body re-ID model only when a middle-tier frame first needs it; none sent, no body check.
+                Body = bodyCancellation => entries.Any(entry => entry.Task == BodyReid.Task && entry.Family == ReidFamily.Name)
+                    ? LoadBody(entries, directory, options, bodyCancellation)
+                    : null,
+            };
         }
         catch
         {
             detector.Dispose();
             throw;
         }
+    }
+
+    private static IBodyEmbedder LoadBody(IReadOnlyList<ModelEntry> entries, string directory, DetectorOptions options, CancellationToken cancellation)
+    {
+        (ModelEntry entry, string path) = PlateModelFiles.Pick(entries, directory, BodyReid.Task, ReidFamily.Name);
+        return ReidFamily.Create(entry, path, options, cancellation);
     }
 }

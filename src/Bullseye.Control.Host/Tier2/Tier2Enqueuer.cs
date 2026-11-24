@@ -28,7 +28,8 @@ namespace Bullseye.Control.Host.Tier2;
 /// The ingest only hands the stored object over (<see cref="Stored"/>, under its lock); the queue is written here, off that lock, in the
 /// order the changes came (<see cref="ProcessPending"/>, run by the service loop).
 /// The class is <c>alert</c> when the track is already an alert, or an active rule could fire on its read (<see cref="RulesOn"/>, Task
-/// 14's list matches); else <c>detection</c>. A queue that cannot be written is logged; the track's next pass asks again.
+/// 14's list matches; for faces, 1h D2, a face rule once 1h Task 11 contributes its condition); else <c>detection</c>. This is the one place
+/// a job's priority class is chosen: the analysis budget's redesign changes it here. A queue that cannot be written is logged; the track's next pass asks again.
 /// </summary>
 public sealed class Tier2Enqueuer : BackgroundService, ITrackListener
 {
@@ -264,9 +265,9 @@ public sealed class Tier2Enqueuer : BackgroundService, ITrackListener
 
         string klass = Klass(stored, module);
         List<DateTimeOffset> alone = [.. best];
-        if (tier2.ConsensusKey is not null)
+        if (tier2.Pooled)
         {
-            // One job pools the moments within PooledSpan of the earliest, so its consensus is made of all of them; a moment farther off (a
+            // One job pools the moments within PooledSpan of the earliest, so its consensus (or the faces' body check) is made of all of them; a moment farther off (a
             // long stay) stays a job of its own. The first window is not read again: the job holds at most the module's moments, as many
             // frames as the one-moment jobs it replaces, so it stays as far under the AI host's job bound as they did.
             DateTimeOffset earliest = best.Min();

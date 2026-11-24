@@ -152,8 +152,19 @@ public sealed class FaceSampleStore(ControlDatabase database, string module, Tim
         }
 
         DeleteFiles(files);
+        if (added)
+        {
+            Changed?.Invoke();
+        }
+
         return added ? sample : null;
     }
+
+    /// <summary>
+    /// Raised after a sample was added, removed or replaced, or a person's gallery deleted, once the change is committed: the face index
+    /// reads the galleries again (1h Task 6, D4).
+    /// </summary>
+    public event Action? Changed;
 
     /// <summary>A person's samples, best quality first.</summary>
     public IReadOnlyList<FaceSample> Samples(string identityId)
@@ -163,6 +174,28 @@ public sealed class FaceSampleStore(ControlDatabase database, string module, Tim
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = $"SELECT {Columns} FROM faces_samples WHERE identity_id = $identity ORDER BY quality DESC, added_ms, id;";
         command.Parameters.AddWithValue("$identity", identityId);
+        return Read(command);
+    }
+
+    /// <summary>
+    /// Every enrolled person's samples, by person, best quality first: the galleries matching compares with (1h D4). Only people of this
+    /// module, of kind <c>person</c>.
+    /// </summary>
+    public IReadOnlyList<FaceSample> All()
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = $"""
+            SELECT {Columns} FROM faces_samples
+            WHERE identity_id IN (SELECT id FROM identities WHERE module = $module AND kind = 'person')
+            ORDER BY identity_id, quality DESC, added_ms, id;
+            """;
+        command.Parameters.AddWithValue("$module", module);
+        return Read(command);
+    }
+
+    private static List<FaceSample> Read(SqliteCommand command)
+    {
         var samples = new List<FaceSample>();
         using SqliteDataReader reader = command.ExecuteReader();
         while (reader.Read())
@@ -200,6 +233,11 @@ public sealed class FaceSampleStore(ControlDatabase database, string module, Tim
             return files.Count;
         });
         DeleteFiles(files);
+        if (files.Count > 0)
+        {
+            Changed?.Invoke();
+        }
+
         return files.Count > 0;
     }
 
@@ -249,6 +287,7 @@ public sealed class FaceSampleStore(ControlDatabase database, string module, Tim
         {
             // The freed pages are zeroed (secure_delete); emptying the log takes the old copies out of it too.
             WalCheckpoint.Truncate(database.Connect);
+            Changed?.Invoke();
         }
 
         return deleted;

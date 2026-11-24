@@ -24,6 +24,48 @@ public static class FaceModule
     /// </summary>
     public const string MinSizeSetting = "faces.min_size";
 
+    /// <summary>
+    /// The setting of the middle tier (<c>faces.middle_tier</c>, 1h D5): <c>auto</c>, <c>on</c> or <c>off</c>. With it on, each face crop is
+    /// checked by body re-ID within the job, and faces below <see cref="MinSizeSetting"/> are kept, marked small, for the middle tier.
+    /// </summary>
+    public const string MiddleTierSetting = "faces.middle_tier";
+
+    /// <summary>
+    /// <c>auto</c>'s line: the middle tier is on for a main stream of at most this many pixels ("4 MP or less": 2688 x 1520 is 4.09 million,
+    /// a 5 MP 2592 x 1944 is 5.04 million). The job reads it off the decoded main-stream frame, so no stream size is sent.
+    /// </summary>
+    public const int MiddleTierMostPixels = 4_200_000;
+
+    /// <summary>
+    /// Whether the middle tier runs on a frame of <paramref name="width"/> x <paramref name="height"/> under the job's settings: <c>on</c>,
+    /// or <c>auto</c> on a main stream of at most <see cref="MiddleTierMostPixels"/>. Off when the job sent no value (a control host before
+    /// it). Case is ignored: the control host sends the setting's invariant text.
+    /// </summary>
+    public static bool MiddleTierOn(IReadOnlyDictionary<string, string> settings, int width, int height)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        if (!settings.TryGetValue(MiddleTierSetting, out string? mode))
+        {
+            return false;
+        }
+
+        return mode.Equals("on", StringComparison.OrdinalIgnoreCase)
+            || (mode.Equals("auto", StringComparison.OrdinalIgnoreCase) && (long)width * height <= MiddleTierMostPixels);
+    }
+
+    /// <summary>Whether the job's settings set the middle tier <c>on</c> outright (not <c>auto</c>): then a missing re-ID model is reported.</summary>
+    public static bool MiddleTierForced(IReadOnlyDictionary<string, string> settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return settings.TryGetValue(MiddleTierSetting, out string? mode) && mode.Equals("on", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// The key of a face's value that is true when the middle tier is set on but no body re-ID model was sent: the job runs single faces
+    /// and the control host says the model is needed.
+    /// </summary>
+    public const string ReidMissingKey = "reid_missing";
+
     /// <summary>D3: the best this many face crops of a job are embedded, by quality (<see cref="FaceQuality"/>).</summary>
     public const int BestCrops = 3;
 

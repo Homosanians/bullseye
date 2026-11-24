@@ -74,6 +74,12 @@ public sealed record ModuleManifest(int Schema, string Id, string Version, strin
     /// wires its pipeline removes the field. False for most modules.
     /// </summary>
     public bool ComingLater { get; init; }
+
+    /// <summary>
+    /// Of its <see cref="Models"/>, the tasks it uses when present but can run without (schema 2, optional): the faces' body re-ID, which only
+    /// the middle tier needs. They are sent and shown like the others; their absence never keeps the module from being ready.
+    /// </summary>
+    public IReadOnlyList<string> OptionalModels { get; init; } = [];
 }
 
 /// <summary>
@@ -319,8 +325,9 @@ public sealed record ModuleTier2(string Kind, IReadOnlyList<string> Labels, stri
     public string? ConsensusKey { get; init; }
 
     /// <summary>
-    /// The key of its reads' value that is true for a read that fitted none of its formats (optional): such a read is low whatever its
-    /// confidence (kept and searchable, never alerting, never skipping the second pass). Null: no read of the module is held so.
+    /// The key of its reads' value that is true for a read that cannot stand alone (optional): a plate that fitted none of its formats, a
+    /// face below the least size (1h Task 6: kept for the middle tier only). Such a read never skips the second pass whatever its
+    /// confidence; a plate read so is also kept low (searchable, never alerting). Null: no read of the module is held so.
     /// </summary>
     public string? UnfittedKey { get; init; }
 
@@ -341,6 +348,16 @@ public sealed record ModuleTier2(string Kind, IReadOnlyList<string> Labels, stri
     /// nothing, as a plate read from a small picture could name the wrong car.
     /// </summary>
     public bool SubFallback { get; init; }
+
+    /// <summary>
+    /// The second pass reads its moments near each other in one job, as a module with a <see cref="ConsensusKey"/> does, but every read
+    /// counts against the confidence setting (1h Task 6: the faces' body re-ID checks a track's crops within one job, so its best moments
+    /// meet there). False: one job per moment, unless the module pools for a consensus.
+    /// </summary>
+    public bool PoolMoments { get; init; }
+
+    /// <summary>Whether the second pass reads the moments near each other in one job: <see cref="PoolMoments"/> or a <see cref="ConsensusKey"/>.</summary>
+    public bool Pooled => PoolMoments || ConsensusKey is not null;
 
     /// <summary>Whether a read's value says it fitted no format: the module's <see cref="UnfittedKey"/> is true in it; false without the key.</summary>
     public bool Unfitted(System.Text.Json.Nodes.JsonObject value) =>

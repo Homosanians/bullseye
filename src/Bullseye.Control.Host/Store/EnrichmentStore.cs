@@ -282,7 +282,7 @@ public sealed class EnrichmentStore(LogDatabase database, TimeProvider time, IEn
     }
 
     /// <summary>Writes the row if its object is there; false when it is not.</summary>
-    private static bool Insert(SqliteConnection connection, SqliteTransaction transaction, Enrichment row, bool orIgnore = false)
+    internal static bool Insert(SqliteConnection connection, SqliteTransaction transaction, Enrichment row, bool orIgnore = false)
     {
         using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;

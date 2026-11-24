@@ -252,6 +252,7 @@ public sealed partial class ModuleRegistry
                         CatchUp = tier2.TryGetProperty("catchUp", out JsonElement catchUp) && catchUp.GetBoolean(),
                         KeptDays = tier2.TryGetProperty("keptDays", out JsonElement keptDays) ? keptDays.GetString() : null,
                         SubFallback = tier2.TryGetProperty("subFallback", out JsonElement subFallback) && subFallback.GetBoolean(),
+                        PoolMoments = tier2.TryGetProperty("poolMoments", out JsonElement pool) && pool.GetBoolean(),
                     }
                     : null,
                 RetiredEventKinds = root.TryGetProperty("retiredEventKinds", out _) ? Texts(root, "retiredEventKinds") : [],
@@ -262,6 +263,7 @@ public sealed partial class ModuleRegistry
                     ? new ModuleModelChoice(Text(choice, "setting"), Text(choice, "by"))
                     : null,
                 ComingLater = root.TryGetProperty("comingLater", out JsonElement comingLater) && comingLater.GetBoolean(),
+                OptionalModels = root.TryGetProperty("optionalModels", out _) ? Texts(root, "optionalModels") : [],
                 Identities = root.TryGetProperty("identities", out JsonElement identities)
                     ? new ModuleIdentities(Text(identities, "kind"), Text(identities, "member"), Text(identities, "route"))
                     : null,

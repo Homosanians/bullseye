@@ -1,0 +1,474 @@
+using System.Diagnostics.Metrics;
+using System.Text.Json;
+using Bullseye.Ai.Testing;
+using Bullseye.Contracts.Ai;
+using Bullseye.Control.Domain.Analysis;
+using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Faces;
+using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Domain.Tier2;
+using Bullseye.Control.Host.Analysis;
+using Bullseye.Control.Host.Faces;
+using Bullseye.Control.Host.Modules;
+using Bullseye.Control.Host.Store;
+using Bullseye.Control.Host.Tier2;
+using Google.Protobuf;
+
+namespace Bullseye.Tests.Unit.ControlHost;
+
+/// <summary>
+/// 1h Task 6: a person track's face jobs are queued (D2), and a done job's face crops become enrichments, crop files, vectors and one
+/// <c>server_analytics.face</c> event per track, named only against the people an admin enrolled (D4) and through the middle tier (D5), on
+/// a real log database, event store, settings and crop folder. Vectors are synthetic (<see cref="FakeFaceFamily.VectorOf"/>); crops are
+/// placeholder bytes. No real face.
+/// </summary>
+public sealed class FaceIngestTests : IDisposable
+{
+    private const string Model = FakeFaceFamily.EmbedModel, Version = "1";
+    private const int Ann = 10, Stranger = 20;
+
+    private static readonly DateTimeOffset B = LogsHarness.Start.AddMinutes(-30);
+
+    private readonly LogsHarness _harness = new();
+    private readonly Meter _meter = new("Bullseye.Control.FaceIngestTests." + Guid.NewGuid().ToString("N"));
+    private readonly ControlDatabase _control;
+    private readonly SettingsStore _settings;
+    private readonly ObjectStore _objects;
+    private readonly EnrichmentCropStore _crops;
+    private readonly EnrichmentStore _enrichments;
+    private readonly EmbeddingStore _embeddings;
+    private readonly Tier2JobStore _jobs;
+    private readonly AnalysisResultsIngest _ingest;
+    private readonly Tier2Enqueuer _enqueuer;
+    private readonly ListStore _lists;
+    private readonly IdentityStore _people;
+    private readonly FaceSampleStore _samples;
+    private readonly FaceIngest _faces;
+    private bool _rulesOn;
+
+    public FaceIngestTests()
+    {
+        _control = ControlDatabase.Open(Path.Combine(_harness.Directory.Path, ControlDatabase.FileName));
+        _settings = new SettingsStore(_control, _harness.Time, _meter);
+        Assert.True(_settings.SaveGlobal(new SettingsLayer { FaceRecognition = true, FaceMatchThreshold = 0.28 }).IsSaved);
+        new CameraStore(_control, new Bullseye.Security.SecretBox([.. Enumerable.Range(1, 32).Select(i => (byte)i)], Bullseye.Security.SecretPurposes.CameraCredential), _harness.Time).Add(
+            new CameraRecord("gate", "Gate", "Acme", "Dome", "192.0.2.10", null, null, null, _harness.Time.GetUtcNow()),
+            new CameraSecret(string.Empty, string.Empty, new Uri("rtsp://192.0.2.10/main"), null));
+        _objects = new ObjectStore(_harness.Database, _harness.Time);
+        _crops = new EnrichmentCropStore(_harness.Directory.Path, _harness.Loggers);
+        _enrichments = new EnrichmentStore(_harness.Database, _harness.Time, _crops);
+        _embeddings = new EmbeddingStore(_harness.Database, _harness.Time);
+        _jobs = new Tier2JobStore(_harness.Database, _harness.Time);
+        ModuleRegistry registry = ModuleRegistry.Builtin();
+        _enqueuer = new Tier2Enqueuer(registry.All, _jobs, _enrichments, _objects, _settings, _harness.Time, _harness.Loggers) { RulesOn = (_, _) => _rulesOn };
+        _ingest = new AnalysisResultsIngest(_objects, _harness.Open, new BestFrameStore(_harness.Directory.Path, _harness.Loggers), new FakeAiHost(),
+            "0123456789abcdef", _harness.Time, _harness.Loggers, settings: _settings)
+        {
+            Tracks = _enqueuer,
+        };
+        _lists = new ListStore(_control, _harness.Time);
+        _people = new IdentityStore(_control, _harness.Time);
+        _samples = new FaceSampleStore(_control, "faces", _harness.Time, _crops, _harness.Database);
+        _faces = new FaceIngest(registry.Find("faces")!, new FaceSightingStore(_harness.Database, _crops), _enrichments, _embeddings,
+            new FaceCropStore(_crops, "faces"), _objects, _harness.Events, _harness.Open, _settings, new FaceIndex(_samples), _people, _lists,
+            _harness.Time, _harness.Loggers);
+    }
+
+    public void Dispose()
+    {
+        _ingest.Dispose();
+        _control.Dispose();
+        _meter.Dispose();
+        _harness.Dispose();
+    }
+
+    [Fact]
+    public void A_confirmed_person_on_a_camera_with_faces_on_gets_a_face_job()
+    {
+        Tier2QueuedJob job = ConfirmedPerson();
+
+        Assert.Equal("faces", job.Module);
+        Assert.Equal(Tier2Classes.Detection, job.Klass);
+    }
+
+    [Fact]
+    public void Face_jobs_are_alert_class_where_a_face_rule_could_fire()
+    {
+        _rulesOn = true;
+
+        Assert.Equal(Tier2Classes.Alert, ConfirmedPerson().Klass);
+    }
+
+    [Fact]
+    public void A_person_s_second_pass_reads_its_best_moments_in_one_job()
+    {
+        Tier2QueuedJob first = ConfirmedPerson();
+        _faces.Accept(first, Reply(first, Crop(Stranger)));
+        _jobs.Complete(first.Id);
+
+        _harness.Time.Advance(TimeSpan.FromMinutes(1));
+        Apply(EndedWithPath());
+
+        // The body check meets the crops of one job only, so the moments are read together.
+        Tier2QueuedJob second = Assert.Single(Jobs());
+        Assert.True(second.Moments.Count >= 2);
+    }
+
+    /// <summary>The person's track ended, with three boxes inside the picture past the first pass's window.</summary>
+    private static TrackChange EndedWithPath()
+    {
+        const int After = 1_810_000;
+        TrackChange ended = Person("ended", end: B.AddSeconds(8));
+        ended.BoxPath = ByteString.CopyFrom(Bullseye.Ai.Domain.Paths.PathCodec.WriteBoxes([
+            (After + 1000, new Bullseye.Ai.Domain.Detection.Box(0.40f, 0.20f, 0.50f, 0.60f)),
+            (After + 3000, new Bullseye.Ai.Domain.Detection.Box(0.30f, 0.20f, 0.45f, 0.70f)),
+            (After + 4000, new Bullseye.Ai.Domain.Detection.Box(0.30f, 0.10f, 0.50f, 0.80f)),
+        ]));
+        return ended;
+    }
+
+    [Fact]
+    public void The_middle_tier_setting_reaches_the_AI_host_as_a_value_it_reads()
+    {
+        Bullseye.Control.Domain.Modules.ModuleManifest faces = ModuleRegistry.Builtin().Find("faces")!;
+
+        IReadOnlyDictionary<string, string> sent = Bullseye.Control.Domain.Modules.ModuleSettingValues.For(faces, BuiltInDefaults.Settings);
+        IReadOnlyDictionary<string, string> off = Bullseye.Control.Domain.Modules.ModuleSettingValues.For(faces,
+            _settings.Resolve("gate").Settings with { FaceMiddleTier = MiddleTierMode.Off });
+
+        Assert.True(Bullseye.Ai.Domain.Faces.FaceModule.MiddleTierOn(sent, 1920, 1080));
+        Assert.False(Bullseye.Ai.Domain.Faces.FaceModule.MiddleTierOn(sent, 3840, 2160));
+        Assert.False(Bullseye.Ai.Domain.Faces.FaceModule.MiddleTierOn(off, 1920, 1080));
+    }
+
+    [Fact]
+    public void A_small_crop_at_the_threshold_does_not_skip_the_second_pass()
+    {
+        Enrol(Ann, "Ann", onList: false);
+        Tier2QueuedJob first = ConfirmedPerson();
+
+        // A small face scores above the threshold but names no one alone: the second pass may bring the middle tier its second crop.
+        _faces.Accept(first, Reply(first, Near(Ann, 0.4) with { Small = true }));
+        _jobs.Complete(first.Id);
+        _harness.Time.Advance(TimeSpan.FromMinutes(1));
+        Apply(EndedWithPath());
+
+        Assert.Single(Jobs());
+    }
+
+    [Fact]
+    public void A_named_track_skips_the_second_pass()
+    {
+        Enrol(Ann, "Ann", onList: false);
+        Tier2QueuedJob first = ConfirmedPerson();
+
+        _faces.Accept(first, Reply(first, Crop(Ann)));
+        _jobs.Complete(first.Id);
+        _harness.Time.Advance(TimeSpan.FromMinutes(1));
+        Apply(EndedWithPath());
+
+        Assert.Empty(Jobs());
+    }
+
+    [Fact]
+    public void An_enrolled_person_above_threshold_is_named_with_method_face()
+    {
+        (string ann, string list) = Enrol(Ann, "Ann", onList: true);
+        Tier2QueuedJob job = ConfirmedPerson();
+
+        _faces.Accept(job, Reply(job, Crop(Ann)));
+
+        BoxEvent face = Assert.Single(FaceEvents());
+        Assert.Equal(ann, face.Data["identityId"]);
+        Assert.Equal("Ann", face.Data["name"]);
+        Assert.Equal(MiddleTier.FaceMethod, face.Data["method"]);
+        Assert.Equal("likely", face.Data["word"]);
+        Assert.Equal("1.000", face.Data["confidence"]);
+        Assert.Equal([list], JsonSerializer.Deserialize<string[]>(face.Data[EnrichmentIngest.ListsData])!);
+        Assert.False(face.Data.ContainsKey("suggestion"));
+
+        // The crop is kept as an enrichment naming the person, its file, and its own vector.
+        Bullseye.Control.Host.Store.Enrichment row = Assert.Single(_enrichments.ForObject(job.ObjectId!, "faces"));
+        Assert.Equal(ann, row.SearchKey);
+        Assert.NotNull(row.CropRef);
+        Assert.NotNull(_crops.PathOf(row.CropRef!));
+        Embedding vector = Assert.Single(_embeddings.ForOwner("object", job.ObjectId!, "face"));
+        Assert.Equal(row.Id, vector.Id);
+        Assert.Equal(Model, vector.Model);
+    }
+
+    [Fact]
+    public void A_face_below_threshold_stays_unknown()
+    {
+        Enrol(Ann, "Ann", onList: true);
+        Tier2QueuedJob job = ConfirmedPerson();
+
+        _faces.Accept(job, Reply(job, Crop(Stranger)));
+
+        BoxEvent face = Assert.Single(FaceEvents());
+        Assert.False(face.Data.ContainsKey("identityId"));
+        Assert.False(face.Data.ContainsKey("suggestion"));
+        Assert.Equal("[]", face.Data[EnrichmentIngest.ListsData]);
+        Assert.Null(Assert.Single(_enrichments.ForObject(job.ObjectId!, "faces")).SearchKey);
+    }
+
+    [Fact]
+    public void A_middle_tier_near_miss_is_a_suggestion_and_never_an_alert()
+    {
+        (string ann, _) = Enrol(Ann, "Ann", onList: true);
+        Tier2QueuedJob job = ConfirmedPerson();
+
+        _faces.Accept(job, Reply(job, Near(Ann, 0.26), Near(Ann, 0.25)));
+
+        BoxEvent face = Assert.Single(FaceEvents());
+        Assert.False(face.Data.ContainsKey("identityId"));
+        Assert.False(face.Data.ContainsKey(EnrichmentIngest.ListIdentitiesData));
+        Assert.Equal("[]", face.Data[EnrichmentIngest.ListsData]);
+        JsonElement suggestion = JsonDocument.Parse(face.Data["suggestion"]).RootElement;
+        Assert.Equal(ann, suggestion.GetProperty("identityId").GetString());
+        Assert.Equal(MiddleTier.CropsAndBodyMethod, suggestion.GetProperty("method").GetString());
+
+        // A suggestion names no one in the search key either: unknown-face retention and list matching see an unknown face.
+        Assert.All(_enrichments.ForObject(job.ObjectId!, "faces"), row => Assert.Null(row.SearchKey));
+    }
+
+    [Fact]
+    public void Small_crops_name_and_suggest_no_one_across_the_track()
+    {
+        Enrol(Ann, "Ann", onList: true);
+        Tier2QueuedJob first = ConfirmedPerson();
+
+        // Two jobs' small crops of one person, each body-linked in its own job and well above the threshold: still unknown.
+        _faces.Accept(first, Reply(first, Near(Ann, 0.6) with { Small = true }, Near(Ann, 0.55) with { Small = true }));
+        Tier2QueuedJob second = _jobs.Claim(_jobs.Enqueue(first.ObjectId!, first.CameraId, "faces", Tier2Classes.Detection, B.AddSeconds(5), B.AddSeconds(6)).Id)!;
+        _faces.Accept(second, Reply(second, Near(Ann, 0.5) with { Small = true }));
+
+        BoxEvent face = Assert.Single(FaceEvents());
+        Assert.False(face.Data.ContainsKey("identityId"));
+        Assert.False(face.Data.ContainsKey("suggestion"));
+        Assert.Equal("[]", face.Data[EnrichmentIngest.ListsData]);
+        Assert.All(_enrichments.ForObject(first.ObjectId!, "faces"), row => Assert.Null(row.SearchKey));
+    }
+
+    [Fact]
+    public void A_middle_tier_set_on_without_the_reid_model_is_said_once_per_camera()
+    {
+        Tier2QueuedJob job = ConfirmedPerson();
+        Tier2Reply reply = Reply(job, Crop(Stranger));
+        reply.Enrichments[0].ValueJson = """{"quality":0.7,"reid_missing":true}""";
+
+        _faces.Accept(job, reply);
+        _faces.Accept(job, reply);
+
+        Assert.Single(_harness.Logs.Lines, line => line.Message.Contains("body re-ID model (reid) is not installed", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Body_linked_crops_of_two_jobs_do_not_agree()
+    {
+        (string ann, _) = Enrol(Ann, "Ann", onList: false);
+        Tier2QueuedJob first = ConfirmedPerson();
+
+        // Each job's crop was linked only to its own job's body gallery: the name is a face's, not the middle tier's.
+        _faces.Accept(first, Reply(first, Near(Ann, 0.4)));
+        Tier2QueuedJob second = _jobs.Claim(_jobs.Enqueue(first.ObjectId!, first.CameraId, "faces", Tier2Classes.Detection, B.AddSeconds(5), B.AddSeconds(6)).Id)!;
+        _faces.Accept(second, Reply(second, Near(Ann, 0.35)));
+
+        BoxEvent face = Assert.Single(FaceEvents());
+        Assert.Equal(ann, face.Data["identityId"]);
+        Assert.Equal(MiddleTier.FaceMethod, face.Data["method"]);
+        Assert.Equal("0.400", face.Data["confidence"]);
+
+        // Two large linked crops of one job do agree.
+        Tier2QueuedJob third = _jobs.Claim(_jobs.Enqueue(first.ObjectId!, first.CameraId, "faces", Tier2Classes.Detection, B.AddSeconds(7), B.AddSeconds(8)).Id)!;
+        _faces.Accept(third, Reply(third, Near(Ann, 0.45), Near(Ann, 0.42)));
+        Assert.Equal(MiddleTier.CropsAndBodyMethod, Assert.Single(FaceEvents()).Data["method"]);
+    }
+
+    [Fact]
+    public void A_camera_override_of_match_threshold_wins()
+    {
+        Enrol(Ann, "Ann", onList: false);
+        SettingsSaveResult saved = _settings.SaveCamera("gate", new SettingsLayer { FaceMatchThreshold = 0.6 });
+        Assert.True(saved.IsSaved, string.Join("; ", saved.Problems.Select(problem => problem.ToString())));
+        Tier2QueuedJob job = ConfirmedPerson();
+
+        // 0.5 names her at the global 0.28, but not at the camera's 0.6 (nor suggests: below 0.55).
+        _faces.Accept(job, Reply(job, Near(Ann, 0.5)));
+
+        BoxEvent face = Assert.Single(FaceEvents());
+        Assert.False(face.Data.ContainsKey("identityId"));
+        Assert.False(face.Data.ContainsKey("suggestion"));
+    }
+
+    [Fact]
+    public void No_identity_is_ever_matched_that_no_admin_enrolled()
+    {
+        // A person record with no gallery, and an earlier sighting's vector of the same face, name no one: only samples are matched.
+        _people.Create("faces", "person", "Nobody enrolled", "admin");
+        Tier2QueuedJob earlier = ConfirmedPerson(track: 1);
+        _faces.Accept(earlier, Reply(earlier, Crop(Stranger)));
+        Tier2QueuedJob later = ConfirmedPerson(track: 2);
+
+        _faces.Accept(later, Reply(later, Crop(Stranger)));
+
+        Assert.All(FaceEvents(), face => Assert.False(face.Data.ContainsKey("identityId") || face.Data.ContainsKey("suggestion")));
+        Assert.Equal(2, _embeddings.ForOwner("object", earlier.ObjectId!, "face").Count + _embeddings.ForOwner("object", later.ObjectId!, "face").Count);
+    }
+
+    [Fact]
+    public void A_person_enrolled_after_a_sighting_is_matched_from_the_next_one()
+    {
+        Tier2QueuedJob before = ConfirmedPerson(track: 1);
+        _faces.Accept(before, Reply(before, Crop(Ann)));
+        Assert.False(Assert.Single(FaceEvents()).Data.ContainsKey("identityId"));
+
+        (string ann, _) = Enrol(Ann, "Ann", onList: false);
+        Tier2QueuedJob after = ConfirmedPerson(track: 2);
+        _faces.Accept(after, Reply(after, Crop(Ann)));
+
+        Assert.Single(FaceEvents(), face => face.Data.GetValueOrDefault("identityId") == ann);
+    }
+
+    [Fact]
+    public void A_job_tried_again_stores_nothing_twice()
+    {
+        Tier2QueuedJob job = ConfirmedPerson();
+        Tier2Reply reply = Reply(job, Crop(Stranger), Crop(Stranger + 1));
+
+        _faces.Accept(job, reply);
+        _faces.Accept(job, reply);
+
+        Assert.Equal(2, _enrichments.ForObject(job.ObjectId!, "faces").Count);
+        Assert.Equal(2, _embeddings.ForOwner("object", job.ObjectId!, "face").Count);
+        Assert.Single(FaceEvents());
+    }
+
+    [Fact]
+    public void A_face_vector_is_never_stored_from_an_answer_without_one()
+    {
+        Tier2QueuedJob job = ConfirmedPerson();
+        Tier2Reply reply = Reply(job, Crop(Ann));
+        reply.Enrichments[0].Vector.Clear();
+
+        _faces.Accept(job, reply);
+
+        Assert.Empty(_enrichments.ForObject(job.ObjectId!, "faces"));
+        Assert.Empty(FaceEvents());
+    }
+
+    /// <summary>A synthetic person enrolled with one sample of their vector, on a list when asked: their id and the list's (or empty).</summary>
+    private (string Identity, string List) Enrol(int face, string name, bool onList)
+    {
+        Identity person = _people.Create("faces", "person", name, "admin");
+        Assert.NotNull(_samples.Add(person.Id, "faces_gallery/" + person.Id + "/2026-11-24/s1.jpg", "upload", null, 0.9, Model, Version,
+            FakeFaceFamily.VectorOf(face), "admin"));
+        if (!onList)
+        {
+            return (person.Id, string.Empty);
+        }
+
+        IdentityList list = _lists.Create("faces", "Family")!;
+        Assert.True(_lists.AddMember("faces", list.Id, person.Id, "admin"));
+        return (person.Id, list.Id);
+    }
+
+    private void Apply(TrackChange change)
+    {
+        _ingest.Apply(new AnalysisResult { Track = change });
+        _enqueuer.ProcessPending();
+    }
+
+    private static TrackChange Person(string phase, DateTimeOffset? end = null, int track = 1) =>
+        AnalysisResultsIngestTests.Track(phase, trackId: $"0123456789abcdef:{AnalysisResultsIngestTests.S1}:{track}", label: DetectorLabels.Person, start: B,
+            end: end, jpeg: [0xFF, 0xD8, 1]);
+
+    private Tier2QueuedJob ConfirmedPerson(int track = 1)
+    {
+        Apply(Person("confirmed", track: track));
+        return Assert.Single(Jobs());
+    }
+
+    private Tier2QueuedJob[] Jobs()
+    {
+        var jobs = new List<Tier2QueuedJob>();
+        while (_jobs.Ready() is { Count: > 0 } ready)
+        {
+            jobs.AddRange(ready.Select(each => _jobs.Claim(each.Id)!));
+        }
+
+        return [.. jobs];
+    }
+
+    private BoxEvent[] FaceEvents() =>
+        [.. _harness.Events.List(new EventQuery(null, null, AnalysisSources.ServerAnalytics, null, null, null, 100)).Where(e => e.Kind == "face")];
+
+    /// <summary>A crop of the synthetic face <paramref name="face"/>: its own vector, cosine 1 to its sample.</summary>
+    private static SentCrop Crop(int face) => new(FakeFaceFamily.VectorOf(face));
+
+    /// <summary>A crop at <paramref name="cosine"/> to the synthetic face <paramref name="face"/>, body-linked in its job.</summary>
+    private static SentCrop Near(int face, double cosine)
+    {
+        float[] axis = FakeFaceFamily.VectorOf(face);
+        float[] other = FakeFaceFamily.VectorOf(face + 100);
+        double along = axis.Zip(other, (a, b) => (double)a * b).Sum();
+        double[] apart = [.. other.Select((value, i) => value - (along * axis[i]))];
+        double length = Math.Sqrt(apart.Sum(value => value * value));
+        double rest = Math.Sqrt(1 - (cosine * cosine));
+        return new SentCrop([.. axis.Select((value, i) => (float)((cosine * value) + (rest * apart[i] / length)))]) { Body = 0.8, BodyLinked = true };
+    }
+
+    private static Tier2Reply Reply(Tier2QueuedJob job, params SentCrop[] crops)
+    {
+        var reply = new Tier2Reply { JobId = job.Id, State = "done", WallSeconds = 1, StreamRead = "main" };
+        byte n = 2;
+        foreach (SentCrop crop in crops)
+        {
+            var value = new Dictionary<string, object?>
+            {
+                ["box"] = new[] { 10, 10, 40, 40 },
+                ["quality"] = 0.7,
+                ["size_px"] = crop.Small ? 24 : 60,
+                ["detector"] = "fake-face-detect",
+            };
+            if (crop.Small)
+            {
+                value["small"] = true;
+            }
+
+            if (crop.Body is { } body)
+            {
+                value["middle_tier"] = true;
+                value["body"] = body;
+                value["body_linked"] = crop.BodyLinked;
+            }
+
+            var enrichment = new Bullseye.Contracts.Ai.Enrichment
+            {
+                Kind = "face",
+                Model = Model,
+                ModelVersion = Version,
+                ValueJson = JsonSerializer.Serialize(value),
+                Confidence = 0.9,
+                CropJpeg = ByteString.CopyFrom([0xFF, 0xD8, n++]),
+                AtUnixMs = B.AddSeconds(1).ToUnixTimeMilliseconds(),
+                CropWindow = { 0.5f, 0.2f, 0.05f, 0.1f },
+                VectorModel = Model,
+                VectorModelVersion = Version,
+            };
+            enrichment.Vector.AddRange(crop.Vector);
+            reply.Enrichments.Add(enrichment);
+        }
+
+        return reply;
+    }
+
+    private sealed record SentCrop(float[] Vector)
+    {
+        public bool Small { get; init; }
+
+        public double? Body { get; init; }
+
+        public bool BodyLinked { get; init; }
+    }
+}

@@ -514,10 +514,10 @@ public static class SettingCatalog
         SettingPaths.FaceMatchThreshold, GlobalAndCamera, "score", "How close a face must be to an enrolled person to name them, 0.2 to 0.99. Below it the face stays unknown. Not calibrated yet: the starting value is provisional until reviewed matches calibrate it.");
 
     public static SettingInfo FaceMinSize { get; } = new(
-        SettingPaths.FaceMinSize, GlobalAndCamera, "pixels", "Faces shorter than this many pixels on the main stream's picture are not compared, 16 to 400. The middle tier may still use them within a track.");
+        SettingPaths.FaceMinSize, GlobalAndCamera, "pixels", "Faces shorter than this many pixels on the main stream's picture never name or suggest anyone, 16 to 400. The middle tier may still use them to link a person's track.");
 
     public static SettingInfo FaceMiddleTier { get; } = new(
-        SettingPaths.FaceMiddleTier, GlobalAndCamera, "mode", "Combine the face crops of one track, checked by body re-identification within that track, to name or suggest small faces: auto (on for cameras whose main stream is 4 MP or less), on or off.");
+        SettingPaths.FaceMiddleTier, GlobalAndCamera, "mode", "Check the face crops of one track by body re-identification within that track. Small faces only link the track; they never name anyone. Needs the body re-ID model: auto (on for cameras whose main stream is 4 MP or less, when the model is installed), on or off.");
 
     // Embedding retention (1h Q5): face vectors of people who are not enrolled; an enrolled person's samples stay until they are deleted.
     public static SettingInfo FaceEmbeddingDays { get; } = new(

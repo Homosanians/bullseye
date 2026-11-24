@@ -33,7 +33,19 @@
     { "database": "control", "table": "faces_identity_deletions", "shared": false }
   ],
   "models": ["face_detect", "face_embed", "reid"],
+  "optionalModels": ["reid"],
   "comingLater": true,
+  "tier2": {
+    "kind": "face",
+    "labels": ["person"],
+    "event": "server_analytics.face",
+    "minConfidence": "faces.match_threshold",
+    "text": false,
+    "moments": 5,
+    "cropCapMiB": 1024,
+    "unfittedKey": "small",
+    "poolMoments": true
+  },
   "budget": { "memoryMiB": 0, "cpuShare": 0, "gpuSecondsPerHour": 0, "measured": false },
   "placement": { "requires": ["cpu"], "prefers": ["intel_gpu", "nvidia"] },
   "permissions": [{ "name": "footage.read", "level": "sensitive" }],

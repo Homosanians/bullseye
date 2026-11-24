@@ -976,6 +976,8 @@ public static class ControlApp
         builder.Services.AddSingleton(services => new FaceSampleStore(services.GetRequiredService<ControlDatabase>(),
             FaceSampleStore.ModuleOf(services.GetRequiredService<ModuleRegistry>()), services.GetRequiredService<TimeProvider>(),
             services.GetService<IEnrichmentCrops>(), services.GetRequiredService<LogDatabase>()));
+        // 1h Task 6: the enrolled galleries in memory, read again on every gallery change.
+        builder.Services.AddSingleton(services => new Faces.FaceIndex(services.GetRequiredService<FaceSampleStore>()));
 
         // 1f Task 9: the persistent tier-2 queue, its dispatcher and budget, and the read grants it sends with each job (key rotated at start).
         builder.Services.AddSingleton(services => new Tier2.Tier2JobStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
@@ -1054,7 +1056,24 @@ public static class ControlApp
         builder.Services.AddSingleton<IReadOnlyList<Tier2.ITier2Results>>(services =>
         [
             .. services.GetRequiredService<IReadOnlyList<AppearanceIngest>>(),
-            .. services.GetRequiredService<ModuleRegistry>().All.Where(module => module.Tier2 is not null && module.Tier2.Kind != AppearanceIngest.Tier2Kind).Select(module => new Tier2.EnrichmentIngest(
+            // 1h Task 6: the module whose tier-2 kind is a face (by its manifest) matches its crops against the enrolled galleries.
+            .. services.GetRequiredService<ModuleRegistry>().All.Where(module => module.Tier2?.Kind == FaceSightingStore.Kind).Select(module => new Faces.FaceIngest(
+                module,
+                services.GetRequiredService<FaceSightingStore>(),
+                services.GetRequiredService<EnrichmentStore>(),
+                services.GetRequiredService<EmbeddingStore>(),
+                new Faces.FaceCropStore(services.GetRequiredService<EnrichmentCropStore>(), module.Id),
+                services.GetRequiredService<ObjectStore>(),
+                services.GetRequiredService<EventStore>(),
+                services.GetRequiredService<OpenEvents>(),
+                services.GetRequiredService<SettingsStore>(),
+                services.GetRequiredService<Faces.FaceIndex>(),
+                services.GetRequiredService<IdentityStore>(),
+                services.GetRequiredService<ListStore>(),
+                services.GetRequiredService<TimeProvider>(),
+                services.GetRequiredService<ILoggerFactory>())),
+            .. services.GetRequiredService<ModuleRegistry>().All.Where(module => module.Tier2 is not null && module.Tier2.Kind != AppearanceIngest.Tier2Kind
+                && module.Tier2.Kind != FaceSightingStore.Kind).Select(module => new Tier2.EnrichmentIngest(
                 module,
                 services.GetRequiredService<EnrichmentStore>(),
                 services.GetRequiredService<EnrichmentCropStore>(),
