@@ -116,20 +116,55 @@ test('faces on: its own settings are on its tab, and the Detection card has no f
   expect(screen.queryByText('Labs')).toBeNull();
 });
 
-test('middle tier and face vectors are not drawn until face analysis reads them', async () => {
+test('faces tab draws middle tier as a choice: Automatic, On, Off', async () => {
   const user = userEvent.setup();
+  window.location.hash = '#/settings/intelligence/faces';
+  const { writes } = await renderPage();
+  const panel = await screen.findByRole('tabpanel', { name: 'Face recognition' });
+  const card = await within(panel).findByRole('region', { name: 'Settings' });
+  const tier = await within(card).findByRole('radiogroup', { name: 'Middle tier' });
+  expect(within(tier).getAllByRole('radio')).toEqual(
+    ['Automatic', 'On', 'Off'].map((name) => within(tier).getByRole('radio', { name })),
+  );
+  expect(within(tier).getByRole('radio', { name: 'Automatic' })).toBeChecked();
+  await user.click(within(tier).getByRole('radio', { name: 'Off' }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(
+    () => {
+      expect(writes.find((write) => write.startsWith('PATCH settings'))).toMatch(
+        /"faces\.middle_tier":"off"/,
+      );
+    },
+    { timeout: 5000 },
+  );
+}, 30_000);
+
+test('face vectors row: kept for 14 days, 0 to 3650, and unknown faces stay undrawn', async () => {
   window.location.hash = '#/settings/intelligence/faces';
   await renderPage();
   const panel = await screen.findByRole('tabpanel', { name: 'Face recognition' });
   const card = await within(panel).findByRole('region', { name: 'Settings' });
-  await within(card).findByRole('spinbutton', { name: 'Match threshold' });
-  expect(within(card).queryByRole('radiogroup', { name: 'Middle tier' })).toBeNull();
-  expect(within(card).queryByText(/face vectors/i)).toBeNull();
+  const days = await within(card).findByRole('spinbutton', {
+    name: 'Keep face vectors of unknown people for',
+  });
+  expect(days).toHaveValue(14);
+  expect(days).toHaveAttribute('min', '0');
+  expect(days).toHaveAttribute('max', '3650');
+  expect(within(card).getByText('days')).toBeInTheDocument();
+  expect(within(card).queryByText(/unknown_face_days|Faces of unknown people/)).toBeNull();
+});
 
+test("both rows are in a camera's faces block", async () => {
+  const user = userEvent.setup();
+  window.location.hash = '#/settings/cameras/yard';
+  await renderPage();
   const { group } = await cameraDetection(user, 'Yard');
   await within(group).findByRole('switch', { name: 'Face recognition' });
-  expect(within(group).queryByRole('radiogroup', { name: 'Middle tier' })).toBeNull();
-  expect(within(group).queryByText(/face vectors/i)).toBeNull();
+  expect(within(group).getByRole('radiogroup', { name: 'Middle tier' })).toBeInTheDocument();
+  expect(
+    within(group).getByRole('spinbutton', { name: 'Keep face vectors of unknown people for' }),
+  ).toHaveValue(14);
+  expect(within(group).queryByText(/Faces of unknown people/)).toBeNull();
 }, 60_000);
 
 test('General has no face rows, on or off', async () => {
