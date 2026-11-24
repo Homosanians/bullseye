@@ -131,11 +131,18 @@ public sealed class AnalysisConfigurationPusherTests
     [Fact]
     public void A_module_the_catalogue_has_no_models_for_starts_nothing_though_its_switch_was_stored_on()
     {
-        // Faces switched on before the upgrade, and no face model in the catalogue.
+        // Faces switched on before the upgrade, and no face model in the catalogue. The built-in catalogue
+        // now has all three of its tasks, so this one has the plates' models only.
         var registry = Bullseye.Control.Host.Modules.ModuleRegistry.Builtin();
         EffectiveSettings faces = SettingsResolver.Resolve(BuiltInDefaults.Settings, new SettingsLayer { FaceRecognition = true, DetectionEnabled = false }, null).Settings;
+        var catalogue = new Bullseye.Control.Host.Library.ModelCatalogue($$"""
+            { "models": [
+              { "name": "finder", "version": "1", "task": "plate_detect", "family": "plate-yolo-e2e", "file": "finder.onnx", "sha256": "{{new string('a', 64)}}", "size": 3 },
+              { "name": "reader", "version": "1", "task": "plate_ocr", "family": "plate-ocr-slots", "file": "reader.onnx", "sha256": "{{new string('b', 64)}}", "size": 3 }
+            ] }
+            """);
 
-        IReadOnlyList<Bullseye.Control.Domain.Modules.ModuleManifest> working = AnalysisConfigurationPusher.Working(registry, Bullseye.Control.Host.Library.ModelCatalogue.Builtin());
+        IReadOnlyList<Bullseye.Control.Domain.Modules.ModuleManifest> working = AnalysisConfigurationPusher.Working(registry, catalogue);
         AnalysisPlan plan = AnalysisConfigurationBuilder.Build("site", faces, [new AnalysisCameraInput("gate", faces, false, [])], working);
 
         Assert.DoesNotContain(working, module => module.Id == "faces");
