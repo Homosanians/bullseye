@@ -1627,11 +1627,12 @@ export const english = {
       suggestedPick: 'The perimeter',
       suggestedPickHint: "Required. Pick each camera's whole picture, or only some of its zones.",
       suggestedNeedsPick: "Pick the perimeter's cameras or zones first.",
+      suggestedCamerasUnread: 'The cameras could not be read',
       suggestedNotDone: 'Set up as suggested',
       suggestedDone:
         'Set up as suggested is done: {perimeter} and {anyPerson} are in the list. Edit them there, or delete them to undo it.',
       suggestedMatrix:
-        "The notification matrix under Settings › Notifications is not changed: each user's rows there notify in every mode until they turn them off.",
+        "The notification matrix in Notifications settings is not changed: each user's rows there notify in every mode until they turn them off.",
       autotrackTitle: 'Automatic autotrack',
       autotrackInfo:
         "Whether a PTZ camera follows by itself, from a filter or Everything, in each mode. As usual leaves it to each camera's Autotrack setting. A click on a picture still follows in every mode.",

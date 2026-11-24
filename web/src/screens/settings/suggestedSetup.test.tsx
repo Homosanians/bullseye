@@ -147,6 +147,27 @@ test('a refusal stays on the Set up button and the dialog stays open', async () 
   expect(screen.getByRole('dialog', { name: 'Set up as suggested' })).toBeInTheDocument();
 });
 
+test('cameras that could not be read say so with Try again, and only cameras are offered', async () => {
+  const user = userEvent.setup();
+  const api = show();
+  api.listDevices
+    .mockImplementationOnce(() => Promise.reject(new Error('down')))
+    .mockImplementationOnce(() =>
+      Promise.resolve([
+        { id: 'yard', name: 'Yard', kind: 'camera' },
+        { id: 'nvr', name: 'Recorder', kind: 'nvr' },
+      ]),
+    );
+
+  await user.click(await screen.findByRole('button', { name: 'Set up as suggested' }));
+  const dialog = screen.getByRole('dialog', { name: 'Set up as suggested' });
+  expect(await within(dialog).findByText('The cameras could not be read')).toBeInTheDocument();
+  await user.click(within(dialog).getByRole('button', { name: 'Try again' }));
+
+  expect(await within(dialog).findByRole('checkbox', { name: 'Yard' })).toBeInTheDocument();
+  expect(within(dialog).queryByRole('checkbox', { name: 'Recorder' })).toBeNull();
+});
+
 test('the matrix line: the notification rows are not changed by modes', async () => {
   show();
   expect(await screen.findByText(/notification matrix/i)).toBeInTheDocument();

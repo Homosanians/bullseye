@@ -3,8 +3,10 @@ import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
 import type { SavedFilter } from '../../api/types';
 import { Button } from '../../components/Button';
+import { Callout } from '../../components/Callout';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { useSaveFailures } from '../../components/saveFailure';
+import { Skeleton, SkeletonGroup } from '../../components/Skeleton';
 import { CameraPlaces, type SheetCamera } from '../../filters/CameraPlaces';
 import { useZones } from '../../filters/FilterEditor';
 import { NO_PLACES, type Places } from '../../filters/places';
@@ -19,6 +21,7 @@ import { useModeValues } from '../useModeValues';
 import styles from './settings.module.css';
 
 const FAILURE = 'modes.suggested';
+const NO_CAMERAS: readonly SheetCamera[] = [];
 
 /**
  * The dialog's pick of the perimeter: the filter editor's own `CameraPlaces`, each camera its whole
@@ -27,33 +30,66 @@ const FAILURE = 'modes.suggested';
 function PerimeterPick({ value, onChange }: { value: Places; onChange: (places: Places) => void }) {
   const { t } = useTranslation('core');
   const api = useApi();
-  const [cameras, setCameras] = useState<SheetCamera[]>([]);
+  // null while the cameras are read; 'failed' when they could not be.
+  const [cameras, setCameras] = useState<SheetCamera[] | null | 'failed'>(null);
+  const [asks, setAsks] = useState(0);
   useEffect(() => {
     let live = true;
     api.listDevices().then(
       (devices) => {
-        if (live) setCameras(devices.map(({ id, name }) => ({ id, name })));
+        if (!live) return;
+        setCameras(
+          devices
+            .filter((device) => device.kind === 'camera')
+            .map(({ id, name }) => ({ id, name })),
+        );
       },
-      () => undefined,
+      () => {
+        if (live) setCameras('failed');
+      },
     );
     return () => {
       live = false;
     };
-  }, [api]);
-  const { byCamera } = useZones(cameras);
+  }, [api, asks]);
+  const { byCamera } = useZones(Array.isArray(cameras) ? cameras : NO_CAMERAS);
+  const label = t('modes.suggestedPick');
   return (
     <div className={styles.modeSuggestedPick}>
       <p className={styles.modeCaption}>
-        <span>{t('modes.suggestedPick')}</span>
+        <span>{label}</span>
         <span className={styles.modeZone}>{t('modes.suggestedPickHint')}</span>
       </p>
-      <CameraPlaces
-        cameras={cameras}
-        zones={byCamera}
-        value={value}
-        admin={false}
-        onChange={onChange}
-      />
+      {cameras === null ? (
+        <SkeletonGroup label={label}>
+          <Skeleton shape="block" width="100%" height={120} />
+        </SkeletonGroup>
+      ) : cameras === 'failed' ? (
+        <Callout
+          tone="danger"
+          action={
+            <Button
+              variant="link"
+              onClick={() => {
+                setCameras(null);
+                setAsks((n) => n + 1);
+              }}
+            >
+              {t('modes.tryAgain')}
+            </Button>
+          }
+        >
+          {t('modes.suggestedCamerasUnread')}
+        </Callout>
+      ) : (
+        <CameraPlaces
+          cameras={cameras}
+          zones={byCamera}
+          value={value}
+          admin={false}
+          onChange={onChange}
+        />
+      )}
     </div>
   );
 }
