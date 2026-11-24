@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.Text.Json.Serialization;
 using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Filters;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
@@ -46,6 +48,16 @@ public sealed record ModeTokenCreatedModel(ModeTokenModel Token, string Secret);
 /// <summary>A new mode token's name: what the "Mode changed" log names it by, such as Home Assistant.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record CreateModeTokenRequest(string? Name);
+
+/// <summary>
+/// Set up as suggested: where the perimeter is, as the filter editor's places. <paramref name="Whole"/> the cameras on their whole picture,
+/// <paramref name="Zoned"/> each camera in some of its zones (camera id to zone ids). At least one is required: the perimeter is never guessed.
+/// </summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record SuggestedSetupRequest(IReadOnlyList<string?>? Whole, IReadOnlyDictionary<string, IReadOnlyList<string?>?>? Zoned);
+
+/// <summary>The suggested filters, Perimeter at night then Any person, and <paramref name="Already"/> true when both were there, so nothing was made.</summary>
+public sealed record SuggestedSetupModel(IReadOnlyList<string> FilterIds, bool Already);
 
 /// <summary>
 /// Home and Away (spec 2026-11-23). <c>GET modes</c> for any signed-in user; <c>PUT</c> and <c>DELETE modes/active</c> (switch, and back to the
@@ -103,7 +115,127 @@ public static class ModesApi
             .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        modes.MapPost("suggested", SetUpAsSuggestedAsync)
+            .WithName("SetUpModesAsSuggested")
+            .RequireAccess(AccessAction.ChangeSystemSettings)
+            .TakesJson<SuggestedSetupRequest>()
+            .Produces<SuggestedSetupModel>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
+            .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         MapTokens(modes);
+    }
+
+    /// <summary>
+    /// Set up as suggested (owner's O3): the two filters, the admin's subscriptions, and automatic autotrack per mode where no value is set.
+    /// Only when asked; a second run makes nothing and answers the filters there are.
+    /// </summary>
+    private static async Task<IResult> SetUpAsSuggestedAsync(
+        HttpContext context, ControlDatabase database, CameraStore cameras, ZoneStore zones, ModeStore modes, SettingsStore settings, ModeClock clock, TimeProvider time)
+    {
+        JsonBody.Read<SuggestedSetupRequest> body = await JsonBody.ReadAsync<SuggestedSetupRequest>(context, MaxBodyBytes).ConfigureAwait(false);
+        if (body.Problem is not null)
+        {
+            return body.Problem;
+        }
+
+        (SuggestedPlaces? places, List<FieldError> errors) = PlacesOf(body.Value!, cameras, zones);
+        if (errors.Count > 0)
+        {
+            return Problems.Invalid([.. errors]);
+        }
+
+        UserRecord user = context.SignedInUser()!;
+        SuggestedResult result = SuggestedSetup.Run(database, user.Id, places!, time.GetUtcNow());
+        if (result.NeedsPlaces)
+        {
+            return Problems.Invalid(new FieldError("whole", NeedsPlaces));
+        }
+
+        if (result.Already)
+        {
+            return Results.Ok(new SuggestedSetupModel(result.FilterIds, Already: true));
+        }
+
+        foreach (Filter made in result.Made)
+        {
+            context.Record(context.Audit(AuditActions.FilterChanged, $"{user.Name} created the filter {made.Name} (Set up as suggested).", target: made.Id));
+        }
+
+        IReadOnlyList<string> set = SuggestedSetup.SetAutotrack(modes);
+        foreach (string mode in set)
+        {
+            context.Record(AuditActions.SettingsChanged, $"{user.Name} changed the settings of {ModeClock.NameOf(mode)}: {SettingPaths.AutotrackEnabled}.", null);
+        }
+
+        if (set.Contains(clock.Current.Mode, StringComparer.Ordinal))
+        {
+            settings.NoteActiveModeChanged();
+        }
+
+        return Results.Ok(new SuggestedSetupModel(result.FilterIds, Already: false));
+    }
+
+    private const string NeedsPlaces = "Pick the cameras or zones of the perimeter: Bullseye does not guess them.";
+
+    /// <summary>
+    /// The places picked, each camera known and each zone its camera's. None picked is no places: refused only when the perimeter is to be
+    /// made (<see cref="SuggestedResult.NeedsPlaces"/>), as a run that makes only Any person needs none.
+    /// </summary>
+    private static (SuggestedPlaces? Places, List<FieldError> Errors) PlacesOf(SuggestedSetupRequest request, CameraStore cameras, ZoneStore zones)
+    {
+        var errors = new List<FieldError>();
+        IReadOnlyList<string?> wholeSent = request.Whole ?? [];
+        IReadOnlyDictionary<string, IReadOnlyList<string?>?> zonedSent = request.Zoned ?? new Dictionary<string, IReadOnlyList<string?>?>();
+
+        var whole = new List<string>();
+        for (int i = 0; i < wholeSent.Count; i++)
+        {
+            if (wholeSent[i] is not { } id || cameras.Find(id) is null)
+            {
+                errors.Add(new FieldError(string.Create(CultureInfo.InvariantCulture, $"whole[{i}]"), "No such camera."));
+            }
+            else if (!whole.Contains(id, StringComparer.Ordinal))
+            {
+                whole.Add(id);
+            }
+        }
+
+        var zoned = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+        foreach ((string cameraId, IReadOnlyList<string?>? sent) in zonedSent)
+        {
+            string field = $"zoned.{cameraId}";
+            if (cameras.Find(cameraId) is null)
+            {
+                errors.Add(new FieldError(field, "No such camera."));
+                continue;
+            }
+
+            if (whole.Contains(cameraId, StringComparer.Ordinal))
+            {
+                errors.Add(new FieldError(field, "Pick the camera's whole picture or some of its zones, not both."));
+                continue;
+            }
+
+            IReadOnlyCollection<string> own = zones.Ids(cameraId);
+            string[] ids = [.. (sent ?? []).OfType<string>().Distinct(StringComparer.Ordinal)];
+            if (ids.Length == 0)
+            {
+                errors.Add(new FieldError(field, "Pick at least one of the camera's zones, or its whole picture."));
+            }
+            else if (ids.FirstOrDefault(id => !own.Contains(id)) is { } unknown)
+            {
+                errors.Add(new FieldError(field, $"The camera has no zone {unknown}."));
+            }
+            else
+            {
+                zoned[cameraId] = ids;
+            }
+        }
+
+        return errors.Count > 0 ? (null, errors) : (new SuggestedPlaces(whole, zoned), errors);
     }
 
     private static void MapTokens(RouteGroupBuilder modes)

@@ -1094,7 +1094,8 @@ interface FoundZones {
   complete: boolean;
 }
 
-function useZones(cameras: readonly SheetCamera[]): FoundZones {
+/** Each camera's zones (drawn zones only), read once per list of cameras. */
+export function useZones(cameras: readonly SheetCamera[]): FoundZones {
   const api = useApi();
   const [found, setFound] = useState<FoundZones>({
     byId: new Map(),

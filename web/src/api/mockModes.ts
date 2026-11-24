@@ -24,7 +24,16 @@ import {
   type ModeToken,
   type ModesView,
   type ProblemDetails,
+  type FilterConditions,
+  type SavedFilter,
 } from './types';
+import {
+  ANY_PERSON_NAME,
+  anyPersonConditions,
+  findSuggested,
+  PERIMETER_NAME,
+  perimeterConditions,
+} from '../filters/suggestedFilters';
 
 type Answer<Body> =
   | { kind: 'ok'; status: 200 | 201 | 202 | 204; body: Body }
@@ -95,11 +104,21 @@ function hourOfWeek(at: number, zone: string): number {
 export function createMockModes({
   me,
   zone,
+  suggested,
 }: {
   /** The signed-in user (the 1b mock's). */
   me: () => Me;
   /** The box's `time.zone`. */
   zone: () => string;
+  /**
+   * Set up as suggested's reach into the mock's filters: the filters I see, and one made public
+   * with the caller subscribed (and a `keep_footage` rule); null when it was not made.
+   */
+  suggested: {
+    cameraIds: () => string[];
+    list: () => SavedFilter[];
+    make: (name: string, conditions: FilterConditions, keepsFootage: boolean) => string | null;
+  };
 }): { handlers: ModesHandlers } {
   let schedule: string[] | null = null;
   let manual: ModesView['manual'] = null;
@@ -279,6 +298,65 @@ export function createMockModes({
       }
       tokens.splice(at, 1);
       return { kind: 'ok', status: 204, body: undefined };
+    },
+    'POST modes/suggested': (request) => {
+      if (!me().isAdmin) return forbidden();
+      // Typed, but a request may send anything: checked as the server checks it.
+      const whole: unknown[] = Array.isArray(request.whole) ? request.whole : [];
+      const zoned = Object.entries(
+        typeof request.zoned === 'object' ? (request.zoned as Record<string, unknown>) : {},
+      );
+      const found = findSuggested(suggested.list());
+      // The perimeter is never guessed: asked for only when it is to be made.
+      if (found.perimeter === null && whole.length === 0 && zoned.length === 0) {
+        return invalid([
+          {
+            path: 'whole',
+            message: 'Pick the cameras or zones of the perimeter: Bullseye does not guess them.',
+          },
+        ]);
+      }
+      const known = suggested.cameraIds();
+      const errors: FieldError[] = [
+        ...whole.flatMap((id, at) =>
+          typeof id === 'string' && known.includes(id)
+            ? []
+            : [{ path: `whole[${String(at)}]`, message: 'No such camera.' }],
+        ),
+        ...zoned.flatMap(([id, zones]) =>
+          known.includes(id) && Array.isArray(zones) && zones.length > 0
+            ? []
+            : [
+                {
+                  path: `zoned.${id}`,
+                  message: "Pick at least one of the camera's zones, or its whole picture.",
+                },
+              ],
+        ),
+      ];
+      if (errors.length > 0) return invalid(errors);
+      if (found.perimeter !== null && found.anyPerson !== null) {
+        return ok({ filterIds: [found.perimeter.id, found.anyPerson.id], already: true });
+      }
+      const perimeter =
+        found.perimeter?.id ?? suggested.make(PERIMETER_NAME, perimeterConditions(request), false);
+      const anyPerson =
+        found.anyPerson?.id ?? suggested.make(ANY_PERSON_NAME, anyPersonConditions(), true);
+      if (perimeter === null || anyPerson === null) {
+        return problem(409, 'The filters were not made', {
+          detail: 'A filter of that name is there.',
+        });
+      }
+      // Automatic autotrack per mode, only where the mode has no value yet: Home off, Away on.
+      for (const [mode, on] of [
+        ['home', false],
+        ['away', true],
+      ] as const) {
+        const values = modeValues.get(mode) ?? {};
+        if (values['autotrack.enabled'] === undefined)
+          modeValues.set(mode, { ...values, 'autotrack.enabled': on });
+      }
+      return ok({ filterIds: [perimeter, anyPerson], already: false });
     },
   };
   return { handlers };
