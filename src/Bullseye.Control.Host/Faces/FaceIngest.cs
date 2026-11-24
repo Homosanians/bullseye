@@ -1,0 +1,305 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Bullseye.Control.Domain.Analysis;
+using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Faces;
+using Bullseye.Control.Domain.Modules;
+using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Domain.Tier2;
+using Bullseye.Control.Host.Events;
+using Bullseye.Control.Host.Hosting;
+using Bullseye.Control.Host.Store;
+using Bullseye.Control.Host.Tier2;
+using Wire = Bullseye.Contracts.Ai;
+
+namespace Bullseye.Control.Host.Faces;
+
+/// <summary>
+/// The faces module's done jobs (1h Task 6, D3 to D6), through <see cref="ITier2Results"/> like the plate reads:
+/// <list type="bullet">
+/// <item>Each face crop of the answer is one <c>enrichments</c> row of kind <c>face</c> (its value as the AI host sent it: box, landmarks,
+/// quality, <c>small</c>, and the middle tier's body check), its crop file (<see cref="FaceCropStore"/>), and its vector in
+/// <c>embeddings</c> under the row's id, with the embedder's name and version. A crop without a vector is not kept. The row's confidence is
+/// its best score against the enrolled galleries (0 for none), so the second pass is skipped once a crop reaches
+/// <see cref="Domain.Settings.SettingPaths.FaceMatchThreshold"/>. A re-index replaces the object's faces.</item>
+/// <item>Then the track is decided again from all its face crops so far, across its jobs (<see cref="MiddleTier"/>), against
+/// <see cref="FaceIndex"/> (enrolled samples only) at the camera's <see cref="Domain.Settings.SettingPaths.FaceMatchThreshold"/>. The crops a name rests on carry the
+/// person's id as their <c>search_key</c>; a suggestion or an unknown face carries none, so nothing keyed on it (unknown-face retention,
+/// lists) takes a suggestion for a name.</item>
+/// <item>The track has one event <c>server_analytics.face</c> (a decision-67 switch like every kind: off, the faces are kept and no event
+/// is), made at its first face and rewritten when the decision changes. Its data: <c>objectId</c>, <c>enrichmentId</c> (the leading crop),
+/// <c>model</c>, <c>modelVersion</c>, <c>lists</c> (always; empty unless named); when named, <c>identityId</c>, <c>name</c>,
+/// <c>method</c>, <c>confidence</c>, <c>word</c> and <c>listIdentities</c>; when suggested, <c>suggestion</c> only (its identity, name,
+/// confidence and method as JSON), never in <c>lists</c>, so a suggestion never alerts (the fusion rule). A re-index's or a found-later
+/// track's lists are quiet.</item>
+/// </list>
+/// Identity deletion (D11, Task 16) must find suggested sightings by the event's <c>suggestion</c> too, not by the search key alone.
+/// </summary>
+public sealed class FaceIngest : ITier2Results
+{
+    /// <summary>The names of the face event's data beyond the plate reads' shared ones.</summary>
+    public const string IdentityData = "identityId", NameData = "name", MethodData = "method", WordData = "word", SuggestionData = "suggestion";
+
+    private readonly ModuleManifest _module;
+    private readonly ModuleTier2 _tier2;
+    private readonly FaceSightingStore _sightings;
+    private readonly EnrichmentStore _enrichments;
+    private readonly EmbeddingStore _embeddings;
+    private readonly FaceCropStore _crops;
+    private readonly ObjectStore _objects;
+    private readonly EventStore _events;
+    private readonly OpenEvents _open;
+    private readonly SettingsStore _settings;
+    private readonly FaceIndex _index;
+    private readonly IdentityStore _identities;
+    private readonly ListStore _lists;
+    private readonly TimeProvider _time;
+    private readonly ILogger _logger;
+    private readonly Lock _gate = new();
+    private readonly Dictionary<string, CameraEventRecording> _recording = new(StringComparer.Ordinal);
+
+    /// <param name="module">The faces module: its manifest declares tier-2 work of kind <c>face</c>.</param>
+    public FaceIngest(ModuleManifest module, FaceSightingStore sightings, EnrichmentStore enrichments, EmbeddingStore embeddings, FaceCropStore crops,
+        ObjectStore objects, EventStore events, OpenEvents open, SettingsStore settings, FaceIndex index, IdentityStore identities, ListStore lists,
+        TimeProvider time, ILoggerFactory loggers)
+    {
+        _module = module ?? throw new ArgumentNullException(nameof(module));
+        _tier2 = module.Tier2 ?? throw new ArgumentException("The module declares no tier-2 work.", nameof(module));
+        _sightings = sightings ?? throw new ArgumentNullException(nameof(sightings));
+        _enrichments = enrichments ?? throw new ArgumentNullException(nameof(enrichments));
+        _embeddings = embeddings ?? throw new ArgumentNullException(nameof(embeddings));
+        _crops = crops ?? throw new ArgumentNullException(nameof(crops));
+        _objects = objects ?? throw new ArgumentNullException(nameof(objects));
+        _events = events ?? throw new ArgumentNullException(nameof(events));
+        _open = open ?? throw new ArgumentNullException(nameof(open));
+        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+        _index = index ?? throw new ArgumentNullException(nameof(index));
+        _identities = identities ?? throw new ArgumentNullException(nameof(identities));
+        _lists = lists ?? throw new ArgumentNullException(nameof(lists));
+        _time = time ?? throw new ArgumentNullException(nameof(time));
+        _logger = (loggers ?? throw new ArgumentNullException(nameof(loggers))).CreateLogger(ControlLog.AiCategory);
+    }
+
+    public string ModuleId => _module.Id;
+
+    /// <summary>The event's message: who was seen is in its data, never in a message.</summary>
+    public string Message => $"{_module.Name}: face";
+
+    public void Accept(Tier2QueuedJob job, Wire.Tier2Reply reply)
+    {
+        ArgumentNullException.ThrowIfNull(job);
+        ArgumentNullException.ThrowIfNull(reply);
+        if (job.ObjectId is not { } objectId || _objects.Find(objectId) is not { } row)
+        {
+            // Purged while the job ran: nothing of it is kept.
+            return;
+        }
+
+        Wire.Enrichment[] faces = [.. reply.Enrichments.Where(read => read.Kind == _tier2.Kind && read.Vector.Count > 0)];
+        if (faces.Length == 0)
+        {
+            return;
+        }
+
+        IReadOnlyList<GalleryFace> gallery = _index.Gallery();
+        DateTimeOffset now = _time.GetUtcNow();
+        var rows = new List<Store.Enrichment>(faces.Length);
+        var vectors = new List<Embedding>(faces.Length);
+        var written = new List<string>();
+        try
+        {
+            for (int i = 0; i < faces.Length; i++)
+            {
+                Wire.Enrichment face = faces[i];
+                string id = EnrichmentIngest.ReadIdOf(job.Id, i);
+                string? crop = null;
+                if (!face.CropJpeg.IsEmpty)
+                {
+                    crop = _crops.WriteSighting(row.CameraId, row.Start, id, face.CropJpeg.Span);
+                    written.Add(crop);
+                }
+
+                string model = face.VectorModel is { Length: > 0 } vectorModel ? vectorModel : face.Model;
+                string version = face.VectorModel is { Length: > 0 } ? face.VectorModelVersion : face.ModelVersion;
+                FaceCrop matched = CropOf(id, ValueOf(face.ValueJson), [.. face.Vector], model, version);
+                double score = FaceMatcher.Scores(matched, gallery) is [{ } top, ..] ? top.Score : 0;
+                rows.Add(new Store.Enrichment(id, objectId, _module.Id, _tier2.Kind, Tier2Tracks.Source, face.Model, face.ModelVersion,
+                    ValueOf(face.ValueJson).ToJsonString(), Math.Round(score, 4), null, crop,
+                    face.AtUnixMs > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(face.AtUnixMs) : null, now,
+                    EnrichmentWindows.Of(face.CropWindow, null).Text));
+                vectors.Add(new Embedding(id, "object", objectId, _module.Id, FaceSightingStore.Kind, model, version, [.. face.Vector], now)
+                {
+                    Stream = reply.StreamRead is { Length: > 0 } stream ? stream : null,
+                });
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            _crops.Delete(written);
+            ControlLog.EnrichmentNotStored(_logger, _module.Id, row.CameraId, error.GetType().Name);
+            throw;
+        }
+
+        if (!_sightings.Write(objectId, rows, vectors, Tier2Classes.IsBackfill(job.Klass), out IReadOnlyList<string> gone))
+        {
+            // The object went while the crops were written: they go too.
+            _crops.Delete(written);
+            return;
+        }
+
+        _crops.Delete(gone);
+        Decide(row, quiet: Tier2Classes.IsBackfill(job.Klass), gallery);
+    }
+
+    /// <summary>The track's decision from all its faces so far, written to their search keys and to its event, under one lock.</summary>
+    private void Decide(ObjectRow row, bool quiet, IReadOnlyList<GalleryFace> gallery)
+    {
+        lock (_gate)
+        {
+            Dictionary<string, Embedding> vectors = _embeddings.ForOwner("object", row.Id, FaceSightingStore.Kind)
+                .Where(vector => vector.Module == _module.Id)
+                .ToDictionary(vector => vector.Id, StringComparer.Ordinal);
+            Store.Enrichment[] faces = [.. _enrichments.ForObject(row.Id, _module.Id).Where(face => face.Kind == _tier2.Kind && vectors.ContainsKey(face.Id))];
+            if (faces.Length == 0)
+            {
+                return;
+            }
+
+            FaceCrop[] crops = [.. faces.Select(face => CropOf(face.Id, ValueOf(face.Value), vectors[face.Id].Vector, vectors[face.Id].Model, vectors[face.Id].ModelVersion))];
+            double threshold = _settings.Resolve(row.CameraId).Settings.FaceMatchThreshold;
+            FaceDecision decision = MiddleTier.Decide(crops, gallery, threshold);
+            bool named = decision.Outcome == FaceOutcome.Named;
+            _sightings.SetNamed(row.Id, named ? decision.IdentityId : null, named ? decision.Crops : []);
+
+            // The crop the event leads with: the one the decision rests on, else the best by quality.
+            Store.Enrichment lead = decision.Crops is [{ } first, ..]
+                ? faces.First(face => face.Id == first)
+                : faces.Zip(crops).OrderByDescending(each => each.Second.Quality).ThenBy(each => each.First.Id, StringComparer.Ordinal).First().First;
+            Event(row, decision, lead, quiet);
+        }
+    }
+
+    private void Event(ObjectRow row, FaceDecision decision, Store.Enrichment lead, bool quiet)
+    {
+        (string source, string kind) = _tier2.EventParts;
+        if (!Records(row.CameraId, source, kind))
+        {
+            return;
+        }
+
+        BoxEvent? track = row.EventId is { } eventId ? _events.Find(eventId) : null;
+        bool foundLater = FoundLater.Of(track?.Data);
+        bool lateKept = LateKept.Of(track?.Data);
+        var data = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [EnrichmentIngest.ObjectData] = row.Id,
+            [EnrichmentIngest.EnrichmentData] = lead.Id,
+            [EnrichmentIngest.ModelData] = lead.Model,
+            [EnrichmentIngest.ModelVersionData] = lead.ModelVersion,
+            [EnrichmentIngest.ListsData] = "[]",
+        };
+        string? name = decision.IdentityId is { } who ? _identities.Get(who)?.Name : null;
+        if (decision.Outcome == FaceOutcome.Named && decision.IdentityId is { } identity)
+        {
+            data[IdentityData] = identity;
+            if (name is not null)
+            {
+                data[NameData] = name;
+            }
+
+            data[MethodData] = decision.Method!;
+            data[EnrichmentIngest.ConfidenceData] = decision.Confidence.ToString("0.000", CultureInfo.InvariantCulture);
+
+            // Before calibration (Q1, Task 9) a name is "likely" at most.
+            data[WordData] = MiddleTier.UncalibratedWord;
+            string[] lists = [.. _lists.ListsOf(identity).Where(list => list.Module == _module.Id).Select(list => list.Id)];
+            data[EnrichmentIngest.ListsData] = JsonSerializer.Serialize(lists);
+            if (lists.Length > 0)
+            {
+                data[EnrichmentIngest.ListIdentitiesData] = JsonSerializer.Serialize(lists.ToDictionary(list => list, _ => identity, StringComparer.Ordinal));
+                if (quiet || foundLater)
+                {
+                    data[EnrichmentIngest.ListsQuietData] = "true";
+                }
+            }
+        }
+        else if (decision.Outcome == FaceOutcome.Suggested && decision.IdentityId is { } suggested)
+        {
+            data[SuggestionData] = new JsonObject
+            {
+                ["identityId"] = suggested,
+                ["name"] = name,
+                ["confidence"] = Math.Round(decision.Confidence, 3),
+                ["method"] = decision.Method,
+            }.ToJsonString();
+        }
+
+        if (foundLater)
+        {
+            data[FoundLater.Data] = FoundLater.Yes;
+        }
+
+        if (lateKept)
+        {
+            data[LateKept.Data] = LateKept.Yes;
+        }
+
+        string id = EnrichmentIngest.EventIdOf(_module.Id, row.Id);
+        DateTimeOffset end = row.End ?? (lead.At is { } at && at > row.Start ? at : row.Start);
+        var made = new BoxEvent(id, source, kind, row.CameraId, EventSeverity.Info, row.Start, end, Message, data);
+        if (_events.Find(id) is not { } held)
+        {
+            _open.Record(made);
+            return;
+        }
+
+        if (!Same(held.Data, data))
+        {
+            _open.Revise(held, made with { EndUtc = held.EndUtc is { } heldEnd && heldEnd > end ? heldEnd : end });
+        }
+    }
+
+    private static bool Same(IReadOnlyDictionary<string, string> held, Dictionary<string, string> data) =>
+        held.Count == data.Count && data.All(each => held.TryGetValue(each.Key, out string? value) && value == each.Value);
+
+    private bool Records(string camera, string source, string kind)
+    {
+        lock (_recording)
+        {
+            if (!_recording.TryGetValue(camera, out CameraEventRecording? recording))
+            {
+                recording = new CameraEventRecording(_settings, camera, _logger);
+                _recording[camera] = recording;
+            }
+
+            return recording.Records(source, kind);
+        }
+    }
+
+    /// <summary>A crop as the matcher sees it, from its stored value: its quality, <c>small</c> and the middle tier's body check.</summary>
+    private static FaceCrop CropOf(string id, JsonObject value, IReadOnlyList<float> vector, string model, string version) =>
+        new(id, vector, model, version, Number(value, "quality") ?? 0)
+        {
+            Small = Flag(value, "small"),
+            Body = Number(value, "body"),
+            BodyLinked = Flag(value, "body_linked"),
+        };
+
+    private static JsonObject ValueOf(string? json)
+    {
+        try
+        {
+            return JsonNode.Parse(string.IsNullOrEmpty(json) ? "{}" : json) as JsonObject ?? [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
+
+    private static double? Number(JsonObject value, string key) =>
+        value[key] is JsonValue node && node.TryGetValue(out double number) && double.IsFinite(number) ? number : null;
+
+    private static bool Flag(JsonObject value, string key) => value[key] is JsonValue node && node.TryGetValue(out bool flag) && flag;
+}

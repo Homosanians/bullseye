@@ -342,6 +342,16 @@ public sealed record ModuleTier2(string Kind, IReadOnlyList<string> Labels, stri
     /// </summary>
     public bool SubFallback { get; init; }
 
+    /// <summary>
+    /// The second pass reads its moments near each other in one job, as a module with a <see cref="ConsensusKey"/> does, but every read
+    /// counts against the confidence setting (1h Task 6: the faces' body re-ID checks a track's crops within one job, so its best moments
+    /// meet there). False: one job per moment, unless the module pools for a consensus.
+    /// </summary>
+    public bool PoolMoments { get; init; }
+
+    /// <summary>Whether the second pass reads the moments near each other in one job: <see cref="PoolMoments"/> or a <see cref="ConsensusKey"/>.</summary>
+    public bool Pooled => PoolMoments || ConsensusKey is not null;
+
     /// <summary>Whether a read's value says it fitted no format: the module's <see cref="UnfittedKey"/> is true in it; false without the key.</summary>
     public bool Unfitted(System.Text.Json.Nodes.JsonObject value) =>
         UnfittedKey is { } key && value is not null && value[key] is System.Text.Json.Nodes.JsonValue flag && flag.TryGetValue(out bool unfitted) && unfitted;

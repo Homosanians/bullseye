@@ -32,8 +32,18 @@ public interface IFaceEmbedder : IDisposable
     float[] Embed(ReadOnlySpan<byte> aligned, CancellationToken cancellation);
 }
 
-/// <summary>The faces module's models, loaded together: the detector and the embedder.</summary>
-public sealed record FaceStages(IFaceDetector Detector, IFaceEmbedder Embedder);
+/// <summary>
+/// The faces module's models, loaded together: the detector and the embedder; and the body re-ID model's loader, run only at the first
+/// job of a camera with the middle tier on (1h Task 6).
+/// </summary>
+public sealed record FaceStages(IFaceDetector Detector, IFaceEmbedder Embedder)
+{
+    /// <summary>
+    /// Loads the body re-ID model; returns null when none was sent (the middle tier then checks no crop). Throws when one was sent but does
+    /// not load (the job fails "model"). Null: no body re-ID at all.
+    /// </summary>
+    public Func<CancellationToken, IBodyEmbedder?>? Body { get; init; }
+}
 
 /// <summary>
 /// The face detector's square canvas for a region (the spike's <c>ADAPT</c>): the region's longer side rounded up to a multiple of 32, at

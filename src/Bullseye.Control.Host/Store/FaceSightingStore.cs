@@ -23,6 +23,84 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
     private static string Named(string owner) =>
         $"EXISTS (SELECT 1 FROM enrichments n WHERE n.object_id = {owner} AND n.kind = 'face' AND n.search_key IS NOT NULL)";
 
+    /// <summary>
+    /// Stores one face job's answer about one object (1h Task 6): its face rows (each naming its crop file) and their vectors, one vector per
+    /// row under the row's id, in one transaction. A row or vector already there is left as it is (a job tried again). With
+    /// <paramref name="replace"/> (a re-index) the object's face rows and vectors go first, and the crops they named are returned in
+    /// <paramref name="gone"/> for the caller to delete once this has committed. False when the object is gone: nothing is written.
+    /// </summary>
+    public bool Write(string objectId, IReadOnlyList<Enrichment> rows, IReadOnlyList<Embedding> vectors, bool replace, out IReadOnlyList<string> gone)
+    {
+        ArgumentNullException.ThrowIfNull(objectId);
+        ArgumentNullException.ThrowIfNull(rows);
+        ArgumentNullException.ThrowIfNull(vectors);
+        if (rows.Any(row => row.ObjectId != objectId || row.Kind != Kind)
+            || vectors.Any(vector => vector.OwnerKind != "object" || vector.OwnerId != objectId || vector.Kind != Kind))
+        {
+            throw new ArgumentException("Every row and vector must be a face of the object given.");
+        }
+
+        var files = new List<string>();
+        bool stored = database.Write((connection, transaction) =>
+        {
+            files.Clear();
+            using (SqliteCommand exists = connection.CreateCommand())
+            {
+                exists.Transaction = transaction;
+                exists.CommandText = "SELECT EXISTS (SELECT 1 FROM objects WHERE id = $object);";
+                exists.Parameters.AddWithValue("$object", objectId);
+                if (Convert.ToInt64(exists.ExecuteScalar(), CultureInfo.InvariantCulture) == 0)
+                {
+                    return false;
+                }
+            }
+
+            if (replace)
+            {
+                DeleteFaceRows(connection, transaction, [objectId], files);
+            }
+
+            foreach (Enrichment row in rows)
+            {
+                EnrichmentStore.Insert(connection, transaction, row, orIgnore: true);
+            }
+
+            foreach (Embedding vector in vectors)
+            {
+                EmbeddingStore.Insert(connection, transaction, vector, orIgnore: true);
+            }
+
+            return true;
+        });
+        gone = [.. files.Distinct(StringComparer.Ordinal).Where(file => !rows.Any(row => row.CropRef == file))];
+        return stored;
+    }
+
+    /// <summary>
+    /// Sets which of the object's faces name a person (their <c>search_key</c>): <paramref name="identityId"/> on the rows of
+    /// <paramref name="named"/>, none on every other face of the object. Null names no one: a suggestion or an unknown face. Returns how
+    /// many rows changed.
+    /// </summary>
+    public int SetNamed(string objectId, string? identityId, IReadOnlyCollection<string> named)
+    {
+        ArgumentNullException.ThrowIfNull(objectId);
+        ArgumentNullException.ThrowIfNull(named);
+        return database.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                UPDATE enrichments SET search_key = CASE WHEN $identity IS NOT NULL AND id IN (SELECT value FROM json_each($named)) THEN $identity END
+                WHERE object_id = $object AND kind = 'face'
+                AND search_key IS NOT (CASE WHEN $identity IS NOT NULL AND id IN (SELECT value FROM json_each($named)) THEN $identity END);
+                """;
+            command.Parameters.AddWithValue("$object", objectId);
+            command.Parameters.AddWithValue("$identity", (object?)identityId ?? DBNull.Value);
+            command.Parameters.AddWithValue("$named", System.Text.Json.JsonSerializer.Serialize(named));
+            return command.ExecuteNonQuery();
+        });
+    }
+
     /// <summary>The objects with a face that named <paramref name="identityId"/>, through <c>enrichments_by_key</c>.</summary>
     public IReadOnlyList<string> NamingObjects(string identityId)
     {
