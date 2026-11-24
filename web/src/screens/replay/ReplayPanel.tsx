@@ -30,7 +30,7 @@ import type { ReplaySpan } from './replayEntry';
 import type { ReplayLayers } from './replayLayers';
 import { summarize } from './replaySummary';
 import type { PlayerStream } from './replayTrace';
-import { errorWords, noteWords, partlyReadWords, streamWords } from './replayWords';
+import { errorWords, noteWords, partlyReadWords, progressWords, streamWords } from './replayWords';
 import type { Replay } from './useReplay';
 import styles from './replayPanel.module.css';
 
@@ -231,8 +231,13 @@ export function ReplayPanel({
           rangeWords({ startMs: span.fromMs, endMs: span.toMs }, clock, now),
         )}
       </p>
+      {replay.state === 'running' && replay.progress !== undefined && (
+        <p className={styles.progress} role="status" data-testid="replay-progress">
+          {progressWords(t, replay.progress)}
+        </p>
+      )}
       {error !== null && (
-        <Callout tone={replay.partlyRead ? 'warning' : 'danger'}>
+        <Callout tone={replay.partlyRead ? 'warning' : 'danger'} className={styles.underSpan}>
           <span data-testid="replay-error">
             {replay.partlyRead
               ? `${partlyReadWords(t)}: ${errorWords(t, error)}`

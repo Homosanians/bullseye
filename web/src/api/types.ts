@@ -5740,6 +5740,17 @@ export interface ReplayStartInfo {
   modelVersion: string;
 }
 
+/**
+ * What a replay waits for before its first footage, on a message of its own: `loading_model` (its
+ * own model, named in `model`) or `waiting_detector` (live cameras keep the detector busy; the replay
+ * gets its share of it).
+ */
+export const REPLAY_PHASES = ['loading_model', 'waiting_detector'] as const;
+export interface ReplayProgressInfo {
+  phase: string;
+  model: string;
+}
+
 /** How a replay ended. `done` with a reason read only part of the span (the reason says why). */
 export const REPLAY_END_STATES = ['done', 'cancelled', 'failed'] as const;
 /**
@@ -5782,6 +5793,7 @@ export interface ReplayTraceMessage {
   records?: TraceRecord[];
   reachedMs?: number;
   end?: ReplayEndInfo;
+  progress?: ReplayProgressInfo;
 }
 
 // ---------- Phase 1g: Smart search ----------

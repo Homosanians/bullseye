@@ -5,6 +5,20 @@
   font-variant-numeric: tabular-nums;
 }
 
+/*
+ * The failure under the span line: the space a heading keeps above its first content
+ * (--space-under-title), never touching the line (design-system/components.md, ReplayPanel).
+ */
+.underSpan {
+  margin-top: var(--space-under-title);
+}
+
+/* What a running replay waits for, before its first footage: a muted line under the span. */
+.progress {
+  margin: var(--space-row) 0 0;
+  color: var(--color-text-secondary);
+}
+
 .section {
   display: flex;
   flex-direction: column;

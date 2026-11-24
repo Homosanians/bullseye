@@ -9,6 +9,7 @@ import {
   PROBLEM_REPLAY_TOO_LONG,
   PROBLEM_VALIDATION,
   type ReplayEndInfo,
+  type ReplayProgressInfo,
   type ReplayRequest,
   type ReplayStarted,
   type ReplayStartInfo,
@@ -60,6 +61,11 @@ export interface Replay {
   started?: ReplayStarted;
   /** The first message: the decoded size and the model. */
   info?: ReplayStartInfo;
+  /**
+   * What a running replay waits for before its first footage (its own model loading, the detector
+   * busy with live cameras), as the box last said; gone once the footage comes.
+   */
+  progress?: ReplayProgressInfo;
   /** How it ended, as the box said. */
   end?: ReplayEndInfo;
   /**
@@ -107,6 +113,8 @@ export function refusalOf(error: unknown): ReplayError {
 
 interface Active {
   generation: number;
+  /** Aborts the start while the box has not answered: a panel closed then frees the box at once. */
+  starting: AbortController | null;
   replayId: string | null;
   socket: WebSocketLike | null;
   /** Set once the box said the end, or the replay was cancelled here: a close then is not a drop. */
@@ -119,6 +127,7 @@ interface View {
   state: ReplayState;
   started?: ReplayStarted;
   info?: ReplayStartInfo;
+  progress?: ReplayProgressInfo;
   end?: ReplayEndInfo;
   error: ReplayError | null;
   trace: ReplayTrace;
@@ -150,6 +159,9 @@ export function useReplay(cameraId: string): Replay {
     generation.current += 1;
     if (!current || current.over) return false;
     current.over = true;
+    // Still starting: the request is called off, so the box releases the replay at once rather than
+    // holding it until its start ends (it has no id yet to cancel).
+    current.starting?.abort();
     current.socket?.close();
     if (current.replayId !== null) {
       api.cancelReplay(cameraId, current.replayId).catch(() => undefined);
@@ -161,8 +173,10 @@ export function useReplay(cameraId: string): Replay {
     (request: ReplayRequest) => {
       // "Replay again" while one runs: this user's own replay would answer busy.
       stop();
+      const starting = new AbortController();
       const mine: Active = {
         generation: generation.current,
+        starting,
         replayId: null,
         socket: null,
         over: false,
@@ -171,8 +185,9 @@ export function useReplay(cameraId: string): Replay {
       const current = () => active.current === mine && generation.current === mine.generation;
       setView({ cameraId, state: 'starting', error: null, trace: new ReplayTrace(), version: 0 });
 
-      api.startReplay(cameraId, request).then(
+      api.startReplay(cameraId, request, starting.signal).then(
         (started) => {
+          mine.starting = null;
           if (!current()) {
             // Cancelled or gone before the box answered: free the box at once.
             api.cancelReplay(cameraId, started.replayId).catch(() => undefined);
@@ -196,8 +211,9 @@ export function useReplay(cameraId: string): Replay {
             // Only this replay's messages; any other type is not for this socket.
             const read = readReplayTraceMessage(parsed);
             if (read?.replayId !== started.replayId) return;
-            const { start: info, records, reachedMs, end } = read;
-            if (records !== undefined || reachedMs !== undefined)
+            const { start: info, records, reachedMs, end, progress } = read;
+            // A word of what the replay waits for carries no footage.
+            if (progress === undefined && (records !== undefined || reachedMs !== undefined))
               trace.add(records ?? [], reachedMs);
             if (end !== undefined) {
               mine.over = true;
@@ -206,7 +222,8 @@ export function useReplay(cameraId: string): Replay {
             }
             setView((before) => ({
               ...before,
-              ...(info ? { info } : {}),
+              ...(info ? { info, progress: undefined } : {}),
+              ...(progress && !before.info ? { progress } : {}),
               ...(end
                 ? {
                     end,
@@ -232,6 +249,7 @@ export function useReplay(cameraId: string): Replay {
           };
         },
         (error: unknown) => {
+          mine.starting = null;
           if (!current()) return;
           active.current = null;
           setView((before) => ({ ...before, state: 'failed', error: refusalOf(error) }));

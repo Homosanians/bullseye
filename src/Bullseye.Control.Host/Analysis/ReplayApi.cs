@@ -240,6 +240,7 @@ public static class ReplayApi
             Stream = stream,
             Grant = grant,
             ReplayModel = replayModel,
+            LiveImpactPercent = global.ReplayLiveImpactPercent,
         };
         request.Wakes.AddRange(wakes.Select(wake => new Ai.ReplayWake
         {

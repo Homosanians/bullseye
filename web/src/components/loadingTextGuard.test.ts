@@ -44,6 +44,12 @@ const ALLOWED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   'i18n/generated/english.ts': {
     'Reconnecting to Bullseye…':
       "the connection bar (connection.reconnecting): the box's state while it restarts, which can last",
+    // An analysis replay before its first footage (honest progress, never "did
+    // not start" after a minute): what the AI host says it waits for, which can last a minute.
+    'Waiting for the detector':
+      'a running replay held back by live cameras on a saturated detector (analysisReplay.panel.waitingDetector)',
+    'Loading model {model}':
+      "a running replay's own model loading on the AI host, which can take a minute on a weak CPU (analysisReplay.panel.loadingModel)",
   },
   'screens/LiveTile.tsx': {
     'Catching up…':

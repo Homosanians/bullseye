@@ -82,6 +82,76 @@ public sealed class ReplaySlotTests : IDisposable
         Assert.Equal("blob-a", model.Model);
     }
 
+    [Theory]
+    [InlineData(DetectionPriority.TierZero, 10)]
+    [InlineData(DetectionPriority.ConfirmedTrack, 10)]
+    [InlineData(DetectionPriority.TierZero, 25)]
+    public void A_replay_with_a_share_gets_it_while_live_cameras_keep_the_detector_busy(DetectionPriority live, int share)
+    {
+        (int replayed, int served, bool passedOver) = Saturate(live, share, steps: 200);
+
+        // About its share of the detector's time (every inference takes as long here), and live keeps the rest.
+        double got = replayed * 100.0 / 200;
+        Assert.InRange(got, share - 2, share + 2);
+        Assert.Equal(200 - replayed, served);
+        Assert.True(passedOver);
+    }
+
+    [Fact]
+    public void A_replay_never_goes_before_a_camera_with_a_track_in_an_alert_zone()
+    {
+        (int replayed, int served, _) = Saturate(DetectionPriority.AlertZoneTrack, share: 100, steps: 50);
+
+        Assert.Equal(0, replayed);
+        Assert.Equal(50, served);
+    }
+
+    [Fact]
+    public void A_replay_without_a_share_waits_behind_live_as_before()
+    {
+        (int replayed, _, _) = Saturate(DetectionPriority.TierZero, share: 0, steps: 50);
+
+        Assert.Equal(0, replayed);
+    }
+
+    // A live camera whose slot is filled again as soon as its frame is taken, and a replay asking for one frame after another, on a worker
+    // whose every inference takes 100 ms of a clock of the test's. The worker is stepped by hand.
+    private static (int Replayed, int Served, bool PassedOver) Saturate(DetectionPriority live, int share, int steps)
+    {
+        var time = new Bullseye.Tests.Unit.Media.ManualTimeProvider(Start);
+        var factory = new FakeDetectorFactory { OnDetect = () => time.Advance(TimeSpan.FromMilliseconds(100)) };
+        using var worker = new InferenceWorker(factory, null, time, NullLogger.Instance);
+        _ = worker.UseModelAsync("blob-a");
+        long order = 0;
+        int served = 0;
+        var camera = new LatestFrameSlot("busy");
+        worker.Add(camera, (frame, _, _, _) =>
+        {
+            camera.Return(frame);
+            served++;
+            camera.Offer(Frame(1), live, ++order);
+        });
+        camera.Offer(Frame(1), live, ++order);
+        bool passedOver = false;
+        using var replay = new ReplaySlot("gate", worker, share: share, passedOver: () => passedOver = true);
+        int replayed = 0;
+        Task detect = replay.DetectAsync(Frame(0), CancellationToken.None);
+        for (int i = 0; i < steps; i++)
+        {
+            worker.Step();
+
+            // Its answer is set on the worker's thread, inside the step: the next frame is asked at once, as the decoding thread would.
+            if (detect.IsCompleted)
+            {
+                detect.GetAwaiter().GetResult();
+                replayed++;
+                detect = replay.DetectAsync(Frame(0), CancellationToken.None);
+            }
+        }
+
+        return (replayed, served, passedOver);
+    }
+
     [Fact]
     public async Task A_replay_frame_is_taken_when_live_slots_are_empty()
     {

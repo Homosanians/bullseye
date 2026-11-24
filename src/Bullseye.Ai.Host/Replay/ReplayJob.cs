@@ -16,7 +16,9 @@ namespace Bullseye.Ai.Host.Replay;
 /// fresh <see cref="CameraPipelineDriver"/> with the request's settings and its own track numbers from 1 decides which units are
 /// decoded and what goes to the detector. The camera events' wakes are applied as the footage reaches them, each as if it arrived
 /// at its time. A frame due for the detector waits for its detections at <see cref="DetectionPriority.Replay"/>, below every live
-/// camera, and they are applied before the next frame (live applies them a frame or more later: a known difference). So are the
+/// camera but with its share of the detector while they keep it busy (<c>live_impact_percent</c>, see <see cref="ReplaySlot"/>; the
+/// first time it is passed over before any footage went out, a <c>waiting_detector</c> progress batch says so), and they are applied
+/// before the next frame (live applies them a frame or more later: a known difference). So are the
 /// frames from before a server-motion wake (<c>detection.motion_lookback_seconds</c>): each goes back to its ring as soon as its
 /// detections are applied, where live gives it back when the camera's thread next empties its inbox; the ring keeps no frame
 /// before all are back, and the camera stays awake (motion's end comes seconds later) well past either: a known difference. The trace
@@ -77,6 +79,8 @@ public sealed class ReplayJob : IDisposable
     private (int Width, int Height)? _frameSize;
     private DetectorIdentity? _model;
     private bool _threadReady;
+    private bool _footageSent;
+    private int _waitingSaid;
 
     /// <param name="settings">The request's camera, parsed as live parses it; the replay keeps it to its end.</param>
     /// <param name="decoder">The replay's own decoder; the job owns it.</param>
@@ -150,7 +154,8 @@ public sealed class ReplayJob : IDisposable
             _driver.Pipeline.SetPtz(atHome: false, moving: false);
         }
 
-        _batches = Channel.CreateBounded<ReplayBatch>(new BoundedChannelOptions(BatchesAhead) { FullMode = BoundedChannelFullMode.Wait, SingleReader = true, SingleWriter = true });
+        // Two writers: the decoding thread's batches, and the worker's one word that the replay waits for the detector.
+        _batches = Channel.CreateBounded<ReplayBatch>(new BoundedChannelOptions(BatchesAhead) { FullMode = BoundedChannelFullMode.Wait, SingleReader = true, SingleWriter = false });
         var buffer = new PacketBuffer();
         TimeSpan ahead = _to - _time.GetUtcNow();
         var window = new RecordedWindow(
@@ -158,7 +163,11 @@ public sealed class ReplayJob : IDisposable
             Background: _priority == DetectionPriority.Recheck);
         _feed = new RecordedFeed(_reader, window, buffer, _recorder, _to, stop.Token);
         _ = _feed.Completed.ContinueWith(_ => _batches.Writer.TryComplete(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-        _slot = new ReplaySlot(_request.Camera.CameraId, _worker, _priority, Detector);
+        // An analysis replay has its share of the detector while live cameras keep it busy, and says once that it waits for it; a second
+        // look at skipped frames keeps to its own pace (RecheckPacing) below everything.
+        bool replay = _priority == DetectionPriority.Replay;
+        _slot = new ReplaySlot(
+            _request.Camera.CameraId, _worker, _priority, Detector, share: replay ? Math.Clamp(_request.LiveImpactPercent, 0, 100) : 0, passedOver: replay ? WaitingForDetector : null);
         _decoding = new CameraDecoding(_feed, _decoder, _width, metrics: null, _time, _logger, OnFrame, OnEnded, initialFormat: null, DecodeFrom, buffer, ThreadPriority.Lowest, _computing);
         Exception? writeFailed = null;
         long reached = _from.ToUnixTimeMilliseconds();
@@ -175,7 +184,10 @@ public sealed class ReplayJob : IDisposable
                 try
                 {
                     await write(batch).ConfigureAwait(false);
-                    reached = batch.ReachedUnixMs;
+                    if (batch.Progress is null)
+                    {
+                        reached = batch.ReachedUnixMs;
+                    }
                 }
                 catch (Exception error) when (error is not OutOfMemoryException)
                 {
@@ -408,6 +420,18 @@ public sealed class ReplayJob : IDisposable
         }
     }
 
+    // The worker's thread: the replay's frame was passed over for a live one. Before its first footage, the control host and the panel
+    // hear it once, so a replay that waits says so rather than looking stuck. Never blocks the worker: a full queue has footage in it.
+    private void WaitingForDetector()
+    {
+        if (Volatile.Read(ref _footageSent) || Interlocked.Exchange(ref _waitingSaid, 1) != 0)
+        {
+            return;
+        }
+
+        _batches?.Writer.TryWrite(new ReplayBatch { Progress = new ReplayProgress { Phase = ReplayPhases.WaitingDetector } });
+    }
+
     private void Fail(string reason)
     {
         _failure = reason;
@@ -423,6 +447,7 @@ public sealed class ReplayJob : IDisposable
         }
 
         _started = true;
+        Volatile.Write(ref _footageSent, true);
         (int width, int height) = _frameSize ?? FormatSize();
         WorkerStatus worker = _worker.Status;
         batch.Start = new ReplayStart
@@ -457,6 +482,16 @@ public static class ReplayStates
     public const string Done = "done";
     public const string Cancelled = "cancelled";
     public const string Failed = "failed";
+}
+
+/// <summary>What a replay waits for before its first footage (<c>ReplayProgress.phase</c>).</summary>
+public static class ReplayPhases
+{
+    /// <summary>Its own model (<c>replay_model</c>) loads.</summary>
+    public const string LoadingModel = "loading_model";
+
+    /// <summary>Live cameras hold the detector: its frame waits for its share.</summary>
+    public const string WaitingDetector = "waiting_detector";
 }
 
 /// <summary>Why a replay ended short (<c>ReplayEnd.reason</c>), beside the media core's own reasons, passed on as they are.</summary>

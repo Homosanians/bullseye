@@ -101,6 +101,8 @@ test('refusals and end reasons are said in words, with who and how long', () => 
   expect(errorWords(t, { reason: 'replay_busy', replayingUser: 'Dana' })).toBe(
     'Dana is replaying now',
   );
+  // No name (Bullseye's own replay still ending): never " is replaying now".
+  expect(errorWords(t, { reason: 'replay_busy' })).toBe('Another replay is running');
   expect(errorWords(t, { reason: 'replay_too_long', maxSeconds: 120 })).toBe(
     'A replay takes at most 120 seconds',
   );

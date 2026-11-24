@@ -118,7 +118,9 @@ public class ReplayServiceTests
 
         await rig.RunAsync(request);
 
-        Assert.Equal(("blob-b", "2"), (rig.Batches[0].Start.Model, rig.Batches[0].Start.ModelVersion));
+        // First the word that it loads, then the footage, whose first batch names the model.
+        Assert.Equal(ReplayPhases.LoadingModel, rig.Batches[0].Progress?.Phase);
+        Assert.Equal(("blob-b", "2"), (rig.Batches[1].Start.Model, rig.Batches[1].Start.ModelVersion));
         Assert.Equal(ReplayStates.Done, rig.End!.State);
         Assert.Equal("blob-a", rig.Worker.Status.Model);
         FakeDetector chosen = Assert.Single(rig.Factory.Built, d => d.Model == "blob-b");

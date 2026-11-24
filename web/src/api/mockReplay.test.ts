@@ -5,7 +5,6 @@ import { createMockControlPlane, MOCK_ADMIN_PASSWORD, MOCK_ADMIN_USERNAME } from
 import { MOCK_REPLAY_SECONDS, mockReplayMessages } from './mockReplay';
 import { isReplayTraceMessage } from './shapes';
 import {
-  PROBLEM_REPLAY_BUSY,
   PROBLEM_REPLAY_TOO_LONG,
   TRACE_ASSOCIATION_CODES,
   TRACE_DECODE_CODES,
@@ -77,17 +76,14 @@ const span = (seconds: number) => ({
   to: new Date(T0 + seconds * 1000).toISOString(),
 });
 
-test('the mocked box starts a replay, refuses a second and a span over the cap', async () => {
+test('the mocked box starts a replay, lets the same user take it over, and refuses a span over the cap', async () => {
   const { api, cameraId } = await signedIn();
+  const first = await api.startReplay(cameraId, span(30));
   const started = await api.startReplay(cameraId, { ...span(30), values: { minScore: 0.4 } });
+  expect(started.replayId).not.toBe(first.replayId);
   expect(started.stream).toBe('sub');
   expect(started.settings.minScore).toBe(0.4);
   expect(started.notes).toContain('values_tried');
-
-  const busy = await api.startReplay(cameraId, span(30)).catch((error: unknown) => error);
-  expect(busy).toBeInstanceOf(ApiError);
-  expect((busy as ApiError).problem).toMatchObject({ type: PROBLEM_REPLAY_BUSY });
-  expect((busy as ApiError).problem.replayingUser).toBeTruthy();
 
   await api.cancelReplay(cameraId, started.replayId);
   const long = await api.startReplay(cameraId, span(121)).catch((error: unknown) => error);

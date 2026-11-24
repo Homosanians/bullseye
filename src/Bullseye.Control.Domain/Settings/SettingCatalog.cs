@@ -500,9 +500,11 @@ public static class SettingCatalog
     public static SettingInfo ReplayPrerollSeconds { get; } = new(
         SettingPaths.ReplayPrerollSeconds, GlobalOnly, "seconds", "How many seconds before the chosen span an analysis replay starts, so objects already in the picture are followed from the span's first frame, 0 to 30. Never shown and not counted against the longest span.");
 
-    // The most a replay may slow live analysis. Stored now; the replay paces itself by it once Task 12 lands.
+    // The most a replay may slow live analysis. Since 2026-11-25 it is also the replay's share of the detector while
+    // live cameras keep it busy: without one a replay on a saturated box never got an inference (the AI host's InferenceWorker).
     public static SettingInfo ReplayLiveImpactPercent { get; } = new(
-        SettingPaths.ReplayLiveImpactPercent, GlobalOnly, "percent", "The most an analysis replay may slow live analysis, 1 to 100 percent of its pace. Enforced from a later release.");
+        SettingPaths.ReplayLiveImpactPercent, GlobalOnly, "percent",
+        "The most an analysis replay may slow live analysis, 1 to 100 percent of the detector's time. While live cameras keep the detector busy, a replay gets this share of it, never ahead of a camera with a track in an alert zone.");
 
     // Face recognition (1h, D1 to D5): the matcher's thresholds and the middle tier, global with a per-camera override. The threshold's
     // starting value is provisional until the 1h spike measures it and calibration on reviewed matches replaces it (1h Q1).

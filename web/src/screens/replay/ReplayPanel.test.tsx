@@ -239,6 +239,51 @@ test('the busy refusal names who is replaying', async () => {
   expect(await screen.findByTestId('replay-error')).toHaveTextContent('Dana is replaying now');
 });
 
+test('the error sits apart from the span line, never touching it', async () => {
+  const api = createApiClient({
+    fetch: () =>
+      Promise.resolve(
+        Response.json(
+          { type: PROBLEM_REPLAY_BUSY, title: 'Busy', status: 409, replayingUser: 'Dana' },
+          { status: 409 },
+        ),
+      ),
+  });
+  setUp({ api, requests: [] });
+  const error = await screen.findByTestId('replay-error');
+  const callout = error.parentElement?.parentElement?.parentElement;
+  expect(callout?.className).toMatch(/underSpan/);
+  expect(screen.getByTestId('replay-span').nextElementSibling).toBe(callout);
+});
+
+test('while the replay waits before its first footage, the panel says what for', async () => {
+  const { socket } = await running();
+  act(() => {
+    socket.text({
+      type: 'replayTrace',
+      replayId: 'r1',
+      progress: { phase: 'loading_model', model: 'yolo26s' },
+    });
+  });
+  expect(screen.getByTestId('replay-progress')).toHaveTextContent('Loading model yolo26s');
+  act(() => {
+    socket.text({
+      type: 'replayTrace',
+      replayId: 'r1',
+      progress: { phase: 'waiting_detector', model: '' },
+    });
+  });
+  expect(screen.getByTestId('replay-progress')).toHaveTextContent('Waiting for the detector');
+  act(() => {
+    socket.text({
+      type: 'replayTrace',
+      replayId: 'r1',
+      start: { stream: 'sub', width: 640, height: 360, model: 'm', modelVersion: '1' },
+    });
+  });
+  expect(screen.queryByTestId('replay-progress')).toBeNull();
+});
+
 test('missing footage is said in words', async () => {
   const { socket } = await running();
   act(() => {

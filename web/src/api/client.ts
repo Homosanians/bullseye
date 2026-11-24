@@ -988,7 +988,11 @@ export interface ApiClient {
   /** "Send a test": one notice of my subscription, marked as a test, to me only. */
   testSubscription(subscriptionId: string): Promise<SubscriptionTest>;
   /** Analysis replay (admin): runs a span of the camera's recording through its analysis; the records come on `replaySocketUrl`. */
-  startReplay(cameraId: string, request: ReplayRequest): Promise<ReplayStarted>;
+  startReplay(
+    cameraId: string,
+    request: ReplayRequest,
+    signal?: AbortSignal,
+  ): Promise<ReplayStarted>;
   /** Stops a replay and frees the box for the next one. */
   cancelReplay(cameraId: string, replayId: string): Promise<void>;
   /** The events socket bound to one replay: it carries only that replay's `ReplayTraceMessage`s. */
@@ -2531,8 +2535,8 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
         signal,
       );
     },
-    startReplay(cameraId, request) {
-      return call('POST devices/{id}/replay', cameraId, request);
+    startReplay(cameraId, request, signal) {
+      return call('POST devices/{id}/replay', cameraId, request, undefined, undefined, signal);
     },
     cancelReplay(cameraId, replayId) {
       return call(
