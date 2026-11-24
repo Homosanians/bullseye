@@ -44,18 +44,25 @@ COPY src/ src/
 COPY locales/ locales/
 # The version and the commit the image is built from: every host's informational version is <BULLSEYE_VERSION>+<BULLSEYE_COMMIT>
 # (ProductVersion; --version, system/metrics and the start-up log lines print it). CI passes the git tag without its "v"
-# (0.0.0-edge on main) and the commit; deploy/lan.sh passes 0.0.0-lan and its commit. Without them the image is 0.0.0-dev,
-# never a bare 1.0.0. A start after a deploy is told apart from a plain restart by it (RunJournal: a clean stop is "updated"
-# when the version changed). Declared after the restore, so a new version or commit keeps the restore layers cached.
+# (0.0.0-edge on main) and the commit; deploy/lan.sh passes 0.0.0-lan and its commit. Given neither, the image is
+# 0.0.0-dev+unknown, never a bare 1.0.0. A start after a deploy is told apart from a plain restart by it (RunJournal: a clean
+# stop is "updated" when the version changed). Declared after the restore, so a new version or commit keeps the restore
+# layers cached.
 ARG BULLSEYE_VERSION=0.0.0-dev
-ARG BULLSEYE_COMMIT=
-# SemVer 2 (X.Y.Z[-prerelease], no build part: the commit is that) and a 7 to 40 digit hex commit, or none: anything else stops
-# the build here, rather than giving an image a version nothing can compare.
-RUN if ! printf '%s\n' "$BULLSEYE_VERSION" | grep -Eqx '(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?'; then \
-      echo "BULLSEYE_VERSION '$BULLSEYE_VERSION' is not a SemVer version X.Y.Z[-prerelease]; give a tag without its v" >&2; exit 1; \
+ARG BULLSEYE_COMMIT=unknown
+# The check (deploy/version-check.test.sh runs it): anything else stops the build here, rather than giving an image a version
+# nothing can compare.
+# - Both are refused whole when they hold a newline or a character outside [0-9A-Za-z.+-]: grep -x below checks line by line.
+# - The version is SemVer 2 X.Y.Z[-prerelease]. A build part (1.2.3+abc) is refused on purpose: the commit is the build part.
+# - The commit is 7 to 40 lowercase hex digits, or "unknown" when the builder gave none.
+RUN case "$BULLSEYE_VERSION$BULLSEYE_COMMIT" in *[!0-9A-Za-z.+-]*) \
+      echo "BULLSEYE_VERSION and BULLSEYE_COMMIT may hold only 0-9, A-Z, a-z, '.', '+' and '-', on one line" >&2; exit 1 ;; \
+    esac \
+ && if ! printf '%s\n' "$BULLSEYE_VERSION" | grep -Eqx '(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?'; then \
+      echo "BULLSEYE_VERSION '$BULLSEYE_VERSION' is not a SemVer version X.Y.Z[-prerelease] (no +build: the commit is that); give a tag without its v" >&2; exit 1; \
     fi \
- && if [ -n "$BULLSEYE_COMMIT" ] && ! printf '%s\n' "$BULLSEYE_COMMIT" | grep -Eqx '[0-9a-f]{7,40}'; then \
-      echo "BULLSEYE_COMMIT '$BULLSEYE_COMMIT' is not a commit of 7 to 40 lowercase hex digits" >&2; exit 1; \
+ && if [ "$BULLSEYE_COMMIT" != unknown ] && ! printf '%s\n' "$BULLSEYE_COMMIT" | grep -Eqx '[0-9a-f]{7,40}'; then \
+      echo "BULLSEYE_COMMIT '$BULLSEYE_COMMIT' is not a commit of 7 to 40 lowercase hex digits, nor unknown" >&2; exit 1; \
     fi
 # The AI host brings ONNX Runtime's native library for the architecture through the package's runtimes/<rid>/native/. Its
 # built-in models.json is not kept beside it: /app/models holds the one copy, with the model files (the models stage).

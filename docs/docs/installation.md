@@ -312,7 +312,8 @@ restarts.
 `X.Y.Z+<commit>`: the release's tag without its `v`, then the commit it was built from. The
 start-up lines of the log carry the same version for the control plane, the recorder and the AI
 service, and the image's `org.opencontainers.image.version` label carries it without the commit.
-Images built from `main` say `0.0.0-edge`, and images built without a version say `0.0.0-dev`.
+Images built from `main` say `0.0.0-edge`, and images built without a version say `0.0.0-dev`;
+one built without its commit ends in `+unknown`.
 
 ## Troubleshooting
 

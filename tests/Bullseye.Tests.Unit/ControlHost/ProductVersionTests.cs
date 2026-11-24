@@ -22,6 +22,15 @@ public sealed class ProductVersionTests
         Assert.Equal("0.1.0-rc.1", version.ToString());
     }
 
+    // An image built without BULLSEYE_COMMIT: the Dockerfile's default commit is "unknown".
+    [Fact]
+    public void ParsesAnImageWithoutItsCommit()
+    {
+        Assert.True(ProductVersion.TryParse("0.0.0-dev+unknown", out ProductVersion version));
+
+        Assert.Equal(new ProductVersion(0, 0, 0, "dev", "unknown"), version);
+    }
+
     [Fact]
     public void PrereleaseSortsBelowRelease()
     {

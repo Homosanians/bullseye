@@ -40,11 +40,11 @@ compose up --detach --wait --wait-timeout 120 || fail "the container did not bec
 location="$(curl --silent --output /dev/null --write-out '%{redirect_url}' http://localhost:18080/)"
 [ "$location" = "$base/" ] || fail "plain HTTP redirects to '$location', not $base/"
 
-# The version the image was built as (ProductVersion): SemVer with the commit as build metadata, never a bare 1.0.0. The image
-# must be built with BULLSEYE_COMMIT (CI and lan.sh pass it); BULLSEYE_VERSION may be left to its 0.0.0-dev.
+# The version the image was built as (ProductVersion): SemVer with the commit as build metadata, never a bare 1.0.0. A build
+# given no BULLSEYE_COMMIT says "unknown" there, and one given no BULLSEYE_VERSION is 0.0.0-dev.
 version="$(in_box 'dotnet /app/control/Bullseye.Control.Host.dll --version' </dev/null || true)"
-[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?\+[0-9a-f]{7,40}$ ]] \
-  || fail "--version printed '$version', not X.Y.Z[-pre]+<commit>; build the image with --build-arg BULLSEYE_COMMIT=<sha>"
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?\+([0-9a-f]{7,40}|unknown)$ ]] \
+  || fail "--version printed '$version', not X.Y.Z[-pre]+<commit or unknown>"
 echo "smoke: version $version"
 
 # ffmpeg makes the stills of search: it runs as the image's user, and the licence and the source note travel with it.

@@ -17,7 +17,7 @@
 #                                       container was made (after a failed update, typically the new image)
 #   bash deploy/lan.sh logs [N]         the last N lines of the box's log (default 200)
 #   bash deploy/lan.sh status           the container, also when stopped or only created, the commit, and the version
-#                                       the running box reports (--version: 0.0.0-lan+<commit>)
+#                                       of its image (its label, 0.0.0-lan, and src/COMMIT; nothing is run in it)
 #   bash deploy/lan.sh down             stop the box (its data and recordings stay)
 #   bash deploy/lan.sh info             the machine's Docker set-up, for diagnosing a failed build
 #
@@ -288,7 +288,15 @@ case "${1:-update}" in
   update) shift || true; update "${1:-HEAD}" ;;
   start) start ;;
   logs) remote "cd '$dir' && $compose logs --no-color --tail '${2:-200}' bullseye" ;;
-  status) remote "cd '$dir' && $compose ps -a && echo \"commit: \$(cat src/COMMIT 2>/dev/null || echo none)\" && echo \"version: \$($compose exec -T bullseye dotnet /app/control/Bullseye.Control.Host.dll --version 2>/dev/null </dev/null || echo 'unknown (not running)')\"" ;;
+  # The version is the container's image label (the Dockerfile's BULLSEYE_VERSION) with the commit in src/COMMIT. Nothing is
+  # run in the container: an image older than --version would start a second control plane there, fighting for the database
+  # and the ports. An image built before the label says so.
+  status) remote "cd '$dir' && $compose ps -a && echo \"commit: \$(cat src/COMMIT 2>/dev/null || echo none)\" \
+    && id=\"\$($compose ps -a -q bullseye 2>/dev/null | head -n 1)\" \
+    && if [ -z \"\$id\" ]; then echo 'version: none (no container)'; \
+       else v=\"\$($docker_cmd inspect --format '{{index .Config.Labels \"org.opencontainers.image.version\"}}' \"\$id\" 2>/dev/null)\"; \
+         if [ -z \"\$v\" ]; then echo 'version: older build (no version label)'; \
+         else echo \"version: \$v+\$(cat src/COMMIT 2>/dev/null || echo unknown)\"; fi; fi" ;;
   down) remote "cd '$dir' && $compose down" ;;
   info) remote "uname -srm; (systemd-detect-virt 2>/dev/null || echo virt: unknown); id -nG; $docker_cmd version --format 'client {{.Client.Version}} server {{.Server.Version}}'; $docker_cmd info --format 'driver={{.Driver}} security={{.SecurityOptions}} root={{.DockerRootDir}}' 2>&1; $docker_cmd buildx version 2>&1; command -v snap >/dev/null && snap list docker 2>/dev/null; ls -ld /var/lib/docker/tmp 2>&1" ;;
   *) fail "unknown command $1 (update, start, logs, status, down, info)" ;;
