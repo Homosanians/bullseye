@@ -218,7 +218,7 @@ public sealed class FaceIngestTests : IDisposable
         (string ann, _) = Enrol(Ann, "Ann", onList: true);
         Tier2QueuedJob job = ConfirmedPerson();
 
-        _faces.Accept(job, Reply(job, Near(Ann, 0.26) with { Small = true }, Near(Ann, 0.25) with { Small = true }));
+        _faces.Accept(job, Reply(job, Near(Ann, 0.26), Near(Ann, 0.25)));
 
         BoxEvent face = Assert.Single(FaceEvents());
         Assert.False(face.Data.ContainsKey("identityId"));
@@ -233,24 +233,56 @@ public sealed class FaceIngestTests : IDisposable
     }
 
     [Fact]
-    public void The_middle_tier_names_with_two_agreeing_body_linked_crops_across_the_track()
+    public void Small_crops_name_and_suggest_no_one_across_the_track()
+    {
+        Enrol(Ann, "Ann", onList: true);
+        Tier2QueuedJob first = ConfirmedPerson();
+
+        // Two jobs' small crops of one person, each body-linked in its own job and well above the threshold: still unknown.
+        _faces.Accept(first, Reply(first, Near(Ann, 0.6) with { Small = true }, Near(Ann, 0.55) with { Small = true }));
+        Tier2QueuedJob second = _jobs.Claim(_jobs.Enqueue(first.ObjectId!, first.CameraId, "faces", Tier2Classes.Detection, B.AddSeconds(5), B.AddSeconds(6)).Id)!;
+        _faces.Accept(second, Reply(second, Near(Ann, 0.5) with { Small = true }));
+
+        BoxEvent face = Assert.Single(FaceEvents());
+        Assert.False(face.Data.ContainsKey("identityId"));
+        Assert.False(face.Data.ContainsKey("suggestion"));
+        Assert.Equal("[]", face.Data[EnrichmentIngest.ListsData]);
+        Assert.All(_enrichments.ForObject(first.ObjectId!, "faces"), row => Assert.Null(row.SearchKey));
+    }
+
+    [Fact]
+    public void A_middle_tier_set_on_without_the_reid_model_is_said_once_per_camera()
+    {
+        Tier2QueuedJob job = ConfirmedPerson();
+        Tier2Reply reply = Reply(job, Crop(Stranger));
+        reply.Enrichments[0].ValueJson = """{"quality":0.7,"reid_missing":true}""";
+
+        _faces.Accept(job, reply);
+        _faces.Accept(job, reply);
+
+        Assert.Single(_harness.Logs.Lines, line => line.Message.Contains("body re-ID model (reid) is not installed", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Body_linked_crops_of_two_jobs_do_not_agree()
     {
         (string ann, _) = Enrol(Ann, "Ann", onList: false);
         Tier2QueuedJob first = ConfirmedPerson();
 
-        // One small crop is a suggestion; a second job's small crop of the same person, body-linked in its own job, names her.
-        _faces.Accept(first, Reply(first, Near(Ann, 0.4) with { Small = true }));
-        Assert.True(Assert.Single(FaceEvents()).Data.ContainsKey("suggestion"));
-
+        // Each job's crop was linked only to its own job's body gallery: the name is a face's, not the middle tier's.
+        _faces.Accept(first, Reply(first, Near(Ann, 0.4)));
         Tier2QueuedJob second = _jobs.Claim(_jobs.Enqueue(first.ObjectId!, first.CameraId, "faces", Tier2Classes.Detection, B.AddSeconds(5), B.AddSeconds(6)).Id)!;
-        _faces.Accept(second, Reply(second, Near(Ann, 0.35) with { Small = true }));
+        _faces.Accept(second, Reply(second, Near(Ann, 0.35)));
 
         BoxEvent face = Assert.Single(FaceEvents());
         Assert.Equal(ann, face.Data["identityId"]);
-        Assert.Equal(MiddleTier.CropsAndBodyMethod, face.Data["method"]);
+        Assert.Equal(MiddleTier.FaceMethod, face.Data["method"]);
         Assert.Equal("0.400", face.Data["confidence"]);
-        Assert.False(face.Data.ContainsKey("suggestion"));
-        Assert.All(_enrichments.ForObject(first.ObjectId!, "faces"), row => Assert.Equal(ann, row.SearchKey));
+
+        // Two large linked crops of one job do agree.
+        Tier2QueuedJob third = _jobs.Claim(_jobs.Enqueue(first.ObjectId!, first.CameraId, "faces", Tier2Classes.Detection, B.AddSeconds(7), B.AddSeconds(8)).Id)!;
+        _faces.Accept(third, Reply(third, Near(Ann, 0.45), Near(Ann, 0.42)));
+        Assert.Equal(MiddleTier.CropsAndBodyMethod, Assert.Single(FaceEvents()).Data["method"]);
     }
 
     [Fact]

@@ -41,6 +41,29 @@ public sealed class FaceIngest : ITier2Results
     /// <summary>The names of the face event's data beyond the plate reads' shared ones.</summary>
     public const string IdentityData = "identityId", NameData = "name", MethodData = "method", WordData = "word", SuggestionData = "suggestion";
 
+    /// <summary>The key of a face row's value that names the job it came from.</summary>
+    public const string JobKey = "job";
+
+    /// <summary>
+    /// The key of a face row's value that is true when the camera's middle tier is set on but the AI host has no body re-ID model: the
+    /// control host says so in its log once per camera.
+    /// </summary>
+    public const string ReidMissingKey = "reid_missing";
+
+    /// <summary>The model library's task of the body re-ID model, named in that log line.</summary>
+    private const string ReidTask = "reid";
+
+    private readonly HashSet<string> _reidMissingSaid = new(StringComparer.Ordinal);
+
+    /// <summary>True the first time a camera is found without the re-ID model it is set to use.</summary>
+    private bool TellReidMissing(string camera)
+    {
+        lock (_reidMissingSaid)
+        {
+            return _reidMissingSaid.Add(camera);
+        }
+    }
+
     /// <summary>Every key of the event's data this ingest may write.</summary>
     private static readonly string[] Written =
     [
@@ -130,10 +153,18 @@ public sealed class FaceIngest : ITier2Results
 
                 string model = face.VectorModel is { Length: > 0 } vectorModel ? vectorModel : face.Model;
                 string version = face.VectorModel is { Length: > 0 } ? face.VectorModelVersion : face.ModelVersion;
-                FaceCrop matched = CropOf(id, ValueOf(face.ValueJson), [.. face.Vector], model, version);
+                // The job the crop came from: its body check holds within that job only (crops agree only within one).
+                JsonObject value = ValueOf(face.ValueJson);
+                value[JobKey] = job.Id;
+                if (Flag(value, ReidMissingKey) && TellReidMissing(row.CameraId))
+                {
+                    ControlLog.FaceReidMissing(_logger, row.CameraId, ReidTask);
+                }
+
+                FaceCrop matched = CropOf(id, value, [.. face.Vector], model, version);
                 double score = FaceMatcher.Scores(matched, gallery) is [{ } top, ..] ? top.Score : 0;
                 rows.Add(new Store.Enrichment(id, objectId, _module.Id, _tier2.Kind, Tier2Tracks.Source, face.Model, face.ModelVersion,
-                    ValueOf(face.ValueJson).ToJsonString(), Math.Round(score, 4), null, crop,
+                    value.ToJsonString(), Math.Round(score, 4), null, crop,
                     face.AtUnixMs > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(face.AtUnixMs) : null, now,
                     EnrichmentWindows.Of(face.CropWindow, null).Text));
                 vectors.Add(new Embedding(id, "object", objectId, _module.Id, FaceSightingStore.Kind, model, version, [.. face.Vector], now)
@@ -294,6 +325,7 @@ public sealed class FaceIngest : ITier2Results
             Small = Flag(value, "small"),
             Body = Number(value, "body"),
             BodyLinked = Flag(value, "body_linked"),
+            Job = value[JobKey] is JsonValue job && job.TryGetValue(out string? jobId) ? jobId : null,
         };
 
     private static JsonObject ValueOf(string? json)

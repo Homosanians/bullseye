@@ -74,6 +74,12 @@ public sealed record ModuleManifest(int Schema, string Id, string Version, strin
     /// wires its pipeline removes the field. False for most modules.
     /// </summary>
     public bool ComingLater { get; init; }
+
+    /// <summary>
+    /// Of its <see cref="Models"/>, the tasks it uses when present but can run without (schema 2, optional): the faces' body re-ID, which only
+    /// the middle tier needs. They are sent and shown like the others; their absence never keeps the module from being ready.
+    /// </summary>
+    public IReadOnlyList<string> OptionalModels { get; init; } = [];
 }
 
 /// <summary>

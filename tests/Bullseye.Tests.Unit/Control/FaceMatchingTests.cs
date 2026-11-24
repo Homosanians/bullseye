@@ -36,30 +36,51 @@ public sealed class FaceMatchingTests
     }
 
     [Fact]
-    public void The_middle_tier_names_only_with_two_agreeing_crops()
+    public void Small_crops_never_name_or_suggest_alone_or_in_agreement()
     {
-        // Small faces (below faces.min_size) never name alone: one body-linked small crop above the threshold is a suggestion.
-        FaceCrop one = Crop("c1", person: 0, cosine: 0.4) with { Small = true, Body = 0.8, BodyLinked = true };
-        FaceDecision alone = MiddleTier.Decide([one], Gallery(("ann", 0)), Threshold);
-        Assert.Equal(FaceOutcome.Suggested, alone.Outcome);
+        // Below faces.min_size (the owner's 80, against false matches): small crops only link a track, whatever they score.
+        FaceCrop one = Crop("c1", person: 0, cosine: 0.9) with { Small = true, Body = 0.8, BodyLinked = true, Job = "j1" };
+        FaceCrop two = Crop("c2", person: 0, cosine: 0.8) with { Small = true, Body = 0.75, BodyLinked = true, Job = "j1" };
+        FaceCrop near = Crop("c3", person: 0, cosine: Threshold - 0.02) with { Small = true, Body = 0.8, BodyLinked = true, Job = "j1" };
 
-        // Two body-linked crops agreeing on one person name them, with the middle tier's method and the best crop's score.
-        FaceCrop two = Crop("c2", person: 0, cosine: 0.35) with { Small = true, Body = 0.75, BodyLinked = true };
+        Assert.Equal(FaceOutcome.Unknown, MiddleTier.Decide([one], Gallery(("ann", 0)), Threshold).Outcome);
+        Assert.Equal(FaceOutcome.Unknown, MiddleTier.Decide([one, two], Gallery(("ann", 0)), Threshold).Outcome);
+        Assert.Equal(FaceOutcome.Unknown, MiddleTier.Decide([near], Gallery(("ann", 0)), Threshold).Outcome);
+    }
+
+    [Fact]
+    public void Small_crops_add_no_certainty_to_a_name()
+    {
+        FaceCrop large = Crop("big", person: 0, cosine: 0.4) with { Body = 0.8, BodyLinked = true, Job = "j1" };
+        FaceCrop small = Crop("small", person: 0, cosine: 0.9) with { Small = true, Body = 0.8, BodyLinked = true, Job = "j1" };
+
+        FaceDecision decision = MiddleTier.Decide([large, small], Gallery(("ann", 0)), Threshold);
+
+        Assert.Equal(FaceOutcome.Named, decision.Outcome);
+        Assert.Equal(MiddleTier.FaceMethod, decision.Method);
+        Assert.Equal(0.4, decision.Confidence, 6);
+        Assert.Equal(["big"], decision.Crops);
+    }
+
+    [Fact]
+    public void The_middle_tier_method_needs_two_large_crops_body_linked_in_one_job()
+    {
+        FaceCrop one = Crop("c1", person: 0, cosine: 0.4) with { Body = 0.8, BodyLinked = true, Job = "j1" };
+        FaceCrop two = Crop("c2", person: 0, cosine: 0.35) with { Body = 0.75, BodyLinked = true, Job = "j1" };
+
         FaceDecision named = MiddleTier.Decide([one, two], Gallery(("ann", 0)), Threshold);
         Assert.Equal(FaceOutcome.Named, named.Outcome);
-        Assert.Equal("ann", named.IdentityId);
         Assert.Equal(MiddleTier.CropsAndBodyMethod, named.Method);
         Assert.Equal(0.4, named.Confidence, 6);
         Assert.Equal(["c1", "c2"], named.Crops);
 
-        // Two crops that body re-ID did not link to the track (a tracker switch) do not agree for it.
-        FaceDecision unlinked = MiddleTier.Decide([one, two with { BodyLinked = false }], Gallery(("ann", 0)), Threshold);
-        Assert.Equal(FaceOutcome.Suggested, unlinked.Outcome);
+        // Crops of two jobs were never linked to each other: no agreement across jobs.
+        FaceDecision apart = MiddleTier.Decide([one, two with { Job = "j2" }], Gallery(("ann", 0)), Threshold);
+        Assert.Equal(MiddleTier.FaceMethod, apart.Method);
+        Assert.Equal(["c1"], apart.Crops);
 
-        // Two linked crops naming two different people agree on no one.
-        FaceDecision split = MiddleTier.Decide([one, Crop("c3", person: 1, cosine: 0.4) with { Small = true, Body = 0.8, BodyLinked = true }],
-            Gallery(("ann", 0), ("bob", 1)), Threshold);
-        Assert.Equal(FaceOutcome.Suggested, split.Outcome);
+        // Unlinked crops (a tracker switch) do not agree either.
+        Assert.Equal(MiddleTier.FaceMethod, MiddleTier.Decide([one, two with { BodyLinked = false }], Gallery(("ann", 0)), Threshold).Method);
     }
 
     [Fact]

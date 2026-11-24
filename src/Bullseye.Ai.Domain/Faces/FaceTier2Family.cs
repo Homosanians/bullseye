@@ -17,7 +17,7 @@ namespace Bullseye.Ai.Domain.Faces;
 /// model library's files in the product, a fake in tests.
 /// <para>
 /// The middle tier's half (1h Task 6, D5 as amended on 2026-11-24), on a camera where <see cref="FaceModule.MiddleTierOn"/>: a face below
-/// the least size is kept too, marked <c>small</c> (it never names alone), and each frame with a face has its person crop (the track's box)
+/// the least size is kept too, marked <c>small</c> (it only links the track: it never names or suggests), and each frame with a face has its person crop (the track's box)
 /// run through body re-ID once it passes <see cref="ReidGates"/>. Each answered crop is then scored against a body gallery of the job's
 /// other frames (<see cref="ReidGallery"/>, built in time order: the first vector, then each one <see cref="ReidLink"/> links), and its value
 /// gains <c>middle_tier</c>, <c>body</c> (the top-3 score, null when unchecked) and <c>body_linked</c>. The body vectors never leave the
@@ -111,7 +111,10 @@ public sealed class FaceTier2Family : ITier2Family
             }
 
             int least = MinSize(frame.Settings);
-            bool middle = FaceModule.MiddleTierOn(frame.Settings, frame.Frame.Width, frame.Frame.Height);
+            // The middle tier needs the body re-ID model: auto without it runs single faces; on without it says the model is needed.
+            bool wanted = FaceModule.MiddleTierOn(frame.Settings, frame.Frame.Width, frame.Frame.Height);
+            bool middle = wanted && Embedder(cancellation) is not null;
+            bool missing = wanted && !middle && FaceModule.MiddleTierForced(frame.Settings);
             var found = new List<Tier2Finding>();
             Body? body = null;
             foreach (FaceBox face in stages.Detector.Detect(frame.Frame, region, cancellation))
@@ -129,10 +132,19 @@ public sealed class FaceTier2Family : ITier2Family
                 byte[] crop = FaceAlign.Align(frame.Frame.Bgr.Span, frame.Frame.Width, frame.Frame.Height, face.Landmarks);
                 double quality = FaceQuality.Score(face.Rect.Height, FaceQuality.Sharpness(crop, FaceAlign.Size), FaceQuality.Pose(face.Landmarks), face.Score);
                 string value = ValueJson(face, quality, stages.Detector.Model);
-                if (small)
+                if (small || missing)
                 {
                     var marked = (JsonObject)JsonNode.Parse(value)!;
-                    marked["small"] = true;
+                    if (small)
+                    {
+                        marked["small"] = true;
+                    }
+
+                    if (missing)
+                    {
+                        marked[FaceModule.ReidMissingKey] = true;
+                    }
+
                     value = marked.ToJsonString();
                 }
 

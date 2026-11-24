@@ -192,6 +192,12 @@
       "description": "Schema 2: true while the module's work is not wired yet: it reads unavailable (Coming later), cannot be switched on and starts nothing, even with every model of its tasks present. The task that wires its pipeline removes it.",
       "type": "boolean"
     },
+    "optionalModels": {
+      "description": "Schema 2: of its models, the tasks it uses when present but can run without (the faces' body re-ID, needed only by the middle tier). Their absence never keeps the module from being ready.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" }
+    },
     "modelChoice": {
       "description": "Schema 2: the admin's choice among the module's models. setting: one of the module's own settings, naming the set in use (empty: the first complete set in the catalogue's order); by: the catalogue field whose value names a set, so the models of the module's tasks with the same value are used together.",
       "type": "object",

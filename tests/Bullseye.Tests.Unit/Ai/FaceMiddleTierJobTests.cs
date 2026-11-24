@@ -129,6 +129,35 @@ public sealed class FaceMiddleTierJobTests
     }
 
     [Fact]
+    public void Auto_without_the_reid_model_runs_single_faces_only()
+    {
+        var small = new PixelRect(140, 90, 24, 24);
+        var family = new FakeFaceFamily { Faces = [new FakeFace(Face, 0.9), new FakeFace(small, 0.9)] };
+        using ITier2Models models = family.Load(default);
+
+        IReadOnlyList<Tier2Finding> found = models.Run(Frame(face: 10, body: 7, middleTier: "Auto", minSize: "32"), default);
+
+        Tier2Finding kept = Assert.Single(found);
+        Assert.Equal(Face, kept.Crop);
+        JsonElement value = JsonDocument.Parse(Assert.Single(models.Conclude(found)).ValueJson).RootElement;
+        Assert.False(value.TryGetProperty("middle_tier", out _));
+        Assert.False(value.TryGetProperty("reid_missing", out _));
+    }
+
+    [Fact]
+    public void On_without_the_reid_model_says_the_model_is_needed()
+    {
+        var family = new FakeFaceFamily { Faces = [new FakeFace(Face, 0.9)] };
+        using ITier2Models models = family.Load(default);
+
+        Tier2Conclusion answer = Assert.Single(models.Conclude(models.Run(Frame(face: 10, body: 7, middleTier: "On"), default)));
+
+        JsonElement value = JsonDocument.Parse(answer.ValueJson).RootElement;
+        Assert.True(value.GetProperty("reid_missing").GetBoolean());
+        Assert.False(value.TryGetProperty("middle_tier", out _));
+    }
+
+    [Fact]
     public void With_the_middle_tier_off_a_crop_carries_no_body_check()
     {
         var family = new FakeFaceFamily { Faces = [new FakeFace(Face, 0.9)], WithBody = true };

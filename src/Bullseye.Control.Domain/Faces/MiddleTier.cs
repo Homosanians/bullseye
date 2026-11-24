@@ -25,14 +25,16 @@ public sealed record FaceDecision(FaceOutcome Outcome, string? IdentityId, doubl
 /// <summary>
 /// The face decision of one track (1h D5 as amended on 2026-11-24, owner approved), from its face crops scored apart against the enrolled
 /// galleries (<see cref="FaceMatcher"/>). No vector of the track is ever averaged (owner rule): each crop keeps its own vector and score,
-/// and the decision is scored by its best crop. In order:
+/// and the decision is scored by its best crop. A <see cref="FaceCrop.Small"/> crop (below <see cref="Settings.SettingPaths.FaceMinSize"/>,
+/// the owner's guard against false matches) only links a track: it never names, suggests or adds certainty, alone or in agreement.
 /// <list type="number">
-/// <item><b>Face:</b> a crop at or above <see cref="Settings.SettingPaths.FaceMatchThreshold"/> that is not <see cref="FaceCrop.Small"/> names its best person.</item>
-/// <item><b>Face crops + body (the middle tier):</b> at least <see cref="AgreeingCrops"/> crops that body re-ID linked to the track
-/// (<see cref="FaceCrop.BodyLinked"/>: the amendment's gallery, gates, top-3 score and link rule, run on the AI host within the job), each at
-/// or above the threshold with the same best person, name that person; small crops may take part.</item>
-/// <item><b>Suggestion:</b> otherwise the best crop at or above the threshold minus <see cref="SuggestMargin"/> suggests its person, with
-/// the middle tier's method when two linked crops agree at that level.</item>
+/// <item><b>Name:</b> the best large crop at or above <see cref="Settings.SettingPaths.FaceMatchThreshold"/> names its best person. Only
+/// such a crop ever names anyone.</item>
+/// <item><b>Suggestion:</b> otherwise the best large crop at or above the threshold minus <see cref="SuggestMargin"/> suggests its person.</item>
+/// <item><b>Method:</b> <see cref="CropsAndBodyMethod"/> when at least <see cref="AgreeingCrops"/> large crops of the best crop's own job,
+/// each body-linked there (<see cref="FaceCrop.BodyLinked"/>: the amendment's gallery, gates, top-3 score and link rule), agree on the same
+/// person at that level; else <see cref="FaceMethod"/>. Crops of different jobs were never linked to each other, so they never agree. The
+/// method changes only what is shown; the confidence stays the best crop's.</item>
 /// </list>
 /// Pure.
 /// </summary>
@@ -55,7 +57,7 @@ public static class MiddleTier
     /// </summary>
     public const string UncalibratedWord = "likely";
 
-    /// <summary>How many body-linked crops must agree on one person for the middle tier to name them.</summary>
+    /// <summary>How many body-linked large crops of one job must agree on one person for the middle tier's method.</summary>
     public const int AgreeingCrops = 2;
 
     /// <summary>The track's decision; <see cref="FaceDecision.Unknown"/> when no crop comes near an enrolled person.</summary>
@@ -64,8 +66,9 @@ public static class MiddleTier
     {
         ArgumentNullException.ThrowIfNull(crops);
         ArgumentNullException.ThrowIfNull(gallery);
+        // Small crops only link a track: they are never scored for a name, a suggestion or its certainty.
         var scored = new List<(FaceCrop Crop, IdentityScore Top)>();
-        foreach (FaceCrop crop in crops)
+        foreach (FaceCrop crop in crops.Where(crop => !crop.Small))
         {
             if (FaceMatcher.Scores(crop, gallery) is [{ } top, ..])
             {
@@ -78,40 +81,33 @@ public static class MiddleTier
             .OrderByDescending(each => each.each.Top.Score)
             .ThenBy(each => each.index)
             .Select(each => each.each)];
-
-        foreach ((FaceCrop crop, IdentityScore top) in ranked)
+        if (ranked is not [var best, ..])
         {
-            if (!crop.Small && top.Score >= threshold)
-            {
-                return new FaceDecision(FaceOutcome.Named, top.IdentityId, top.Score, FaceMethod, [crop.Id]);
-            }
+            return FaceDecision.Unknown;
         }
 
-        if (Agreeing(ranked, threshold) is { } named)
+        double least = best.Top.Score >= threshold ? threshold : threshold - SuggestMargin;
+        if (best.Top.Score < least)
         {
-            return named with { Outcome = FaceOutcome.Named };
+            return FaceDecision.Unknown;
         }
 
-        double near = threshold - SuggestMargin;
-        if (Agreeing(ranked, near) is { } agreed)
-        {
-            return agreed with { Outcome = FaceOutcome.Suggested };
-        }
-
-        return ranked.FirstOrDefault(each => each.Top.Score >= near) is { Crop: { } best, Top: { } person }
-            ? new FaceDecision(FaceOutcome.Suggested, person.IdentityId, person.Score, FaceMethod, [best.Id])
-            : FaceDecision.Unknown;
+        FaceOutcome outcome = best.Top.Score >= threshold ? FaceOutcome.Named : FaceOutcome.Suggested;
+        string[] agreeing = Agreeing(ranked, best, least);
+        return agreeing.Length >= AgreeingCrops
+            ? new FaceDecision(outcome, best.Top.IdentityId, best.Top.Score, CropsAndBodyMethod, agreeing)
+            : new FaceDecision(outcome, best.Top.IdentityId, best.Top.Score, FaceMethod, [best.Crop.Id]);
     }
 
-    /// <summary>The person at least <see cref="AgreeingCrops"/> body-linked crops at or above <paramref name="least"/> agree on; the best such group.</summary>
-    private static FaceDecision? Agreeing((FaceCrop Crop, IdentityScore Top)[] ranked, double least)
-    {
-        IGrouping<string, (FaceCrop Crop, IdentityScore Top)>? group = ranked
-            .Where(each => each.Crop.BodyLinked && each.Top.Score >= least)
-            .GroupBy(each => each.Top.IdentityId, StringComparer.Ordinal)
-            .FirstOrDefault(each => each.Count() >= AgreeingCrops);
-        return group is null
-            ? null
-            : new FaceDecision(FaceOutcome.Named, group.Key, group.First().Top.Score, CropsAndBodyMethod, [.. group.Select(each => each.Crop.Id)]);
-    }
+    /// <summary>
+    /// The crops that agree with the best one: body-linked in its own job (crops of two jobs were never linked to each other), the same
+    /// best person, at or above <paramref name="least"/>; the best first. None when the best crop is not linked.
+    /// </summary>
+    private static string[] Agreeing((FaceCrop Crop, IdentityScore Top)[] ranked, (FaceCrop Crop, IdentityScore Top) best, double least) =>
+        !best.Crop.BodyLinked || best.Crop.Job is not { } job
+            ? []
+            : [.. ranked
+                .Where(each => each.Crop.BodyLinked && each.Crop.Job == job && each.Top.Score >= least
+                    && string.Equals(each.Top.IdentityId, best.Top.IdentityId, StringComparison.Ordinal))
+                .Select(each => each.Crop.Id)];
 }

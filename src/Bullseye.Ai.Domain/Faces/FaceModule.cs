@@ -53,6 +53,19 @@ public static class FaceModule
             || (mode.Equals("auto", StringComparison.OrdinalIgnoreCase) && (long)width * height <= MiddleTierMostPixels);
     }
 
+    /// <summary>Whether the job's settings set the middle tier <c>on</c> outright (not <c>auto</c>): then a missing re-ID model is reported.</summary>
+    public static bool MiddleTierForced(IReadOnlyDictionary<string, string> settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return settings.TryGetValue(MiddleTierSetting, out string? mode) && mode.Equals("on", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// The key of a face's value that is true when the middle tier is set on but no body re-ID model was sent: the job runs single faces
+    /// and the control host says the model is needed.
+    /// </summary>
+    public const string ReidMissingKey = "reid_missing";
+
     /// <summary>D3: the best this many face crops of a job are embedded, by quality (<see cref="FaceQuality"/>).</summary>
     public const int BestCrops = 3;
 

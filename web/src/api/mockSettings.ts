@@ -1108,7 +1108,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['faces.min_size'] ?? null,
     unit: 'pixels',
     description:
-      "Faces shorter than this many pixels on the main stream's picture are not compared, 16 to 400. The middle tier may still use them within a track.",
+      "Faces shorter than this many pixels on the main stream's picture never name or suggest anyone, 16 to 400. The middle tier may still use them to link a person's track.",
     check: between(16, 400, true),
   },
   {
@@ -1117,7 +1117,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['faces.middle_tier'] ?? null,
     unit: 'mode',
     description:
-      'Combine the face crops of one track, checked by body re-identification within that track, to name or suggest small faces: auto (on for cameras whose main stream is 4 MP or less), on or off.',
+      'Check the face crops of one track by body re-identification within that track. Small faces only link the track; they never name anyone. Needs the body re-ID model: auto (on for cameras whose main stream is 4 MP or less, when the model is installed), on or off.',
     check: oneOf(['auto', 'on', 'off']),
   },
   {

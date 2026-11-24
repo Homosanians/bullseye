@@ -16,6 +16,12 @@ public sealed record FaceCrop(string Id, IReadOnlyList<float> Vector, string Mod
 
     /// <summary>Body re-ID linked the crop's person to the track (score at or above the re-ID model's T): it may agree in the middle tier.</summary>
     public bool BodyLinked { get; init; }
+
+    /// <summary>
+    /// The job the crop came from: body re-ID linked it only against that job's frames, so crops agree only within one job. Null: it
+    /// agrees with none.
+    /// </summary>
+    public string? Job { get; init; }
 }
 
 /// <summary>One gallery vector of an enrolled person: a sample of <c>faces_samples</c>, with the model and version that made it.</summary>

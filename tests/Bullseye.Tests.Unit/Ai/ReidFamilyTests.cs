@@ -144,8 +144,19 @@ public sealed class ReidFamilyTests
             File.WriteAllBytes(Path.Combine(directory, "embed.onnx"), embedder);
             using (var library = new ModelLibrary(directory, new ModelCatalogue(json)))
             {
+                // Re-ID is optional for faces (its manifest's optionalModels): without it face jobs still run, with single faces only.
+                Assert.Contains(BodyReid.Task, faces.OptionalModels);
+                Assert.True(ControlApp.ModelsPresentFor(library, faces));
+            }
+
+            // Its detector or embedder missing is not optional.
+            File.Delete(Path.Combine(directory, "embed.onnx"));
+            using (var library = new ModelLibrary(directory, new ModelCatalogue(json)))
+            {
                 Assert.False(ControlApp.ModelsPresentFor(library, faces));
             }
+
+            File.WriteAllBytes(Path.Combine(directory, "embed.onnx"), embedder);
 
             File.WriteAllBytes(Path.Combine(directory, "reid.onnx"), reid);
             using (var library = new ModelLibrary(directory, new ModelCatalogue(json)))
