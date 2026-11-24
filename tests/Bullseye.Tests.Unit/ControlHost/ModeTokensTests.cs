@@ -120,14 +120,16 @@ public sealed class ModeTokensTests
 
         Assert.Equal(TokenRoutes.Length, allowed);
 
-        // The OpenAPI document and a route that does not exist refuse it as well.
+        // The OpenAPI document (outside api/) and a route that does not exist refuse it as well.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await ha.GetAsync("openapi/v1.json")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await ha.GetAsync("api/v1/no-such-route")).StatusCode);
 
-        // A token with a signed-in session is refused elsewhere all the same.
+        // A token with an admin's signed-in session is refused elsewhere all the same.
         HttpClient both = host.NewBrowser(IPAddress.Parse("192.0.2.31"));
         await UsersApiTests.SignInAdminAsync(host, both);
         both.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", secret);
         Assert.Equal(HttpStatusCode.Unauthorized, (await both.GetAsync("api/v1/devices")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await both.GetAsync("openapi/v1.json")).StatusCode);
 
         // GET devices twice more from the same source: one audit row for it, counted.
         await ha.GetAsync("api/v1/devices");
