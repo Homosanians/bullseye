@@ -3952,6 +3952,60 @@ export const PHASE_1K_ROUTES = [
   'GET devices/{id}/ptz/follow',
 ] as const satisfies readonly RouteKey[];
 
+// ---------- Home and Away (modes plan, Task 2) ----------
+
+/** The built-in modes. A mode is an id on the wire; its name is the app's words. */
+export const MODE_IDS = ['home', 'away'] as const;
+export type ModeId = (typeof MODE_IDS)[number];
+/** The schedule has one mode per hour of the week, Monday 00:00 first, on the server's clock. */
+export const MODE_SCHEDULE_HOURS = 168;
+/**
+ * Why the active mode is active: the schedule, a switch until the schedule changes (`until`), a
+ * switch until someone changes it, or a switch with no scheduled change ahead.
+ */
+export const MODE_REASONS = [
+  'schedule',
+  'manual_until',
+  'manual_held',
+  'manual_no_scheduled_change',
+] as const;
+export type ModeReason = (typeof MODE_REASONS)[number];
+/** How long a switch holds: until the schedule changes, or until someone changes it. */
+export type ModeHold = 'schedule' | 'indefinite';
+export interface ModeActor {
+  kind: 'user' | 'token';
+  id: string;
+  name: string;
+}
+/** `GET modes`: the active mode and why, the modes, the schedule, the switch while it decides, and the next scheduled change. */
+export interface ModesView {
+  active: { mode: string; reason: ModeReason; until: string | null };
+  modes: { id: string; builtIn: boolean }[];
+  /** 168 mode ids, or null: no schedule, Home all week. */
+  schedule: string[] | null;
+  manual: { mode: string; setAt: string; hold: ModeHold; by: ModeActor | null } | null;
+  nextChange: string | null;
+}
+
+export interface ApiRoutes {
+  /** Any signed-in user. */
+  'GET modes': Route<undefined, ModesView>;
+  /** Needs `switchMode` (403). The server stamps the time. 422 at `mode` or `hold`. */
+  'PUT modes/active': Route<{ mode: string; hold: ModeHold }, ModesView>;
+  /** Back to the schedule. Needs `switchMode` (403). */
+  'DELETE modes/active': Route<undefined, ModesView>;
+  /** Admins (403). 168 known mode ids, or null for no schedule; 422 at `hours`. */
+  'PUT modes/schedule': Route<{ hours: string[] | null }, ModesView>;
+}
+
+/** The routes of Home and Away. */
+export const MODES_ROUTES = [
+  'GET modes',
+  'PUT modes/active',
+  'DELETE modes/active',
+  'PUT modes/schedule',
+] as const satisfies readonly RouteKey[];
+
 /** The routes Phase 1b adds. */
 export const PHASE_1B_ROUTES = [
   'PUT session/password',
@@ -4676,6 +4730,7 @@ export const ROUTES = [
   ...FILTERS_ROUTES,
   ...REPLAY_ROUTES,
   ...PHASE_1K_ROUTES,
+  ...MODES_ROUTES,
 ] as const satisfies readonly RouteKey[];
 
 // Fails to compile when a route is in ApiRoutes and not in ROUTES.

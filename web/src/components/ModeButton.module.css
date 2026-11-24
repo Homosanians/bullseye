@@ -1,0 +1,116 @@
+/*
+ * The top bar's mode button (ModeButton.tsx): borderless, the mode's icon and name in the
+ * secondary text colour, never a status colour or a dot. On a phone the icon alone, a 44 px target.
+ */
+.root {
+  position: relative;
+  display: inline-flex;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--size-control);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.button:hover {
+  background: var(--color-surface-hover);
+}
+
+.name {
+  white-space: nowrap;
+}
+
+/* Before the mode is known, or when it could not be read: the same box, nothing to open. */
+.button[aria-disabled='true'] {
+  color: var(--color-text-tertiary);
+  cursor: default;
+}
+
+.button[aria-disabled='true']:hover {
+  background: transparent;
+}
+
+@media (max-width: 599px) {
+  .button {
+    min-width: 44px;
+    height: 44px;
+    justify-content: center;
+    padding: 0;
+  }
+}
+
+/* The popup on a wider screen: a modal's width, on the raised surface, as Talk settings'. */
+.popover {
+  box-sizing: border-box;
+  width: min(var(--size-modal), calc(100vw - 2 * var(--space-2)));
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-raised);
+  color: var(--color-text-primary);
+  box-shadow: var(--shadow-popover);
+  max-height: var(--popover-room, none);
+  overflow-y: auto;
+}
+
+.title {
+  margin: 0 0 var(--space-4);
+  font-size: var(--font-size-lg);
+  line-height: var(--line-height-lg);
+  font-weight: var(--font-weight-bold);
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.panel:focus-visible {
+  outline: 0;
+}
+
+.state {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  color: var(--color-text-secondary);
+}
+
+.option {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-row);
+}
+
+.label {
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  color: var(--color-text-secondary);
+}
+
+/* The switch first, Back to the schedule after it; they wrap rather than run past a narrow sheet. */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}

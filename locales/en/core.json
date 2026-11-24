@@ -1442,5 +1442,37 @@
   },
   "deletedCameras": {
     "title": "Deleted cameras"
+  },
+  "modes": {
+    "home": "Home",
+    "away": "Away",
+    "homeMode": "Home mode",
+    "awayMode": "Away mode",
+    "title": "Mode",
+    "button": "Mode: {mode}",
+    "bySchedule": "{mode}, by the schedule",
+    "switchedUntil": "{mode}, switched by {name}, until {time}",
+    "switchedHeld": "{mode}, switched by {name}, until changed",
+    "switched": "{mode}, switched by {name}",
+    "switchedUntilNoName": "{mode}, switched until {time}",
+    "switchedHeldNoName": "{mode}, switched until changed",
+    "switchedNoName": "{mode}, switched",
+    "unknown": "The mode could not be read",
+    "unreadable": "The mode could not be read: {reason}",
+    "theMode": "The mode",
+    "choose": "Mode to switch to",
+    "howLong": "How long",
+    "untilSchedule": "Until the schedule changes ({time})",
+    "untilChanged": "Until I change it",
+    "switchTo": "Switch to {mode}",
+    "tryAgain": "Try again",
+    "backToSchedule": "Back to the schedule",
+    "scheduleTitle": "Schedule",
+    "scheduleInfo": "Bullseye is in Away during the painted hours and in Home during the rest, on the server's clock. A switch from the top bar holds until the schedule changes, or until someone changes it. With no hour painted there is no schedule: Home all week.",
+    "scheduleCaption": "Painted hours are Away",
+    "scheduleZone": "On the server's clock, {zone}",
+    "save": "Save",
+    "discard": "Discard",
+    "scheduleNotSaved": "The schedule"
   }
 }
