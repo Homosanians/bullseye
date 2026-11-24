@@ -6,6 +6,7 @@ import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
 import {
   PROBLEM_CERTIFICATE_NOT_SHOWN,
+  PROBLEM_FOOTAGE_NOT_DELETED,
   PROBLEM_VALIDATION,
   type CameraCertificate,
   type Device,
@@ -14,8 +15,10 @@ import {
 import { ActionLinks, StatusText } from '../../components/ActionLinks';
 import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
-import { ConfirmAction } from '../../components/ConfirmDialog';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
+import type { SaveFailure } from '../../components/saveFailure';
 import { Modal, ModalActions } from '../../components/Modal';
+import { RadioGroup } from '../../components/Radio';
 import { Status } from '../../components/Status';
 import { Readings, SoftLink, type Reading } from '../../components/Readings';
 import { KeyValueList, type KeyValueItem } from '../../components/SidePanel';
@@ -118,6 +121,19 @@ export function DeviceOverview({
   }, [api, device.id, ptzOff]);
   const [removeFailure, setRemoveFailure] = useState<ErrorMessage | null>(null);
   const [removing, setRemoving] = useState(false);
+  // An admin chooses what becomes of the footage; keeping it, as before, is the default.
+  const { isAdmin } = usePermissions();
+  const [footageChoice, setFootageChoice] = useState<FootageChoice>('keep');
+  const [removeOpen, setRemoveOpen] = useState(false);
+  // The camera went and its footage did not (`footage-not-deleted`): the dialog now deletes the footage.
+  const [footageLeft, setFootageLeft] = useState(false);
+  const [footageFailure, setFootageFailure] = useState<SaveFailure | null>(null);
+  const failureOn = (reason: string): SaveFailure => ({
+    reason,
+    onEnd: () => {
+      setFootageFailure(null);
+    },
+  });
   const main = device.streams.find((stream) => stream.role === 'main');
   const sub = device.streams.find((stream) => stream.role === 'sub');
   const shown = sub ?? main;
@@ -297,25 +313,71 @@ export function DeviceOverview({
         >
           Replace login
         </Button>
-        <ConfirmAction
-          label="Remove camera"
-          title={`Remove ${device.name}?`}
-          confirmLabel="Remove camera"
-          destructive
+        <Button
+          variant="linkDanger"
+          aria-haspopup="dialog"
           disabled={removing}
+          onClick={() => {
+            setFootageLeft(false);
+            setFootageFailure(null);
+            setRemoveOpen(true);
+          }}
+        >
+          Remove camera
+        </Button>
+      </ActionLinks>
+      {removeOpen && (
+        // A ConfirmDialog of its own, not a ConfirmAction: when the camera goes and its footage does not, it stays open with
+        // the failure on its button (README rule 23), and pressing it again deletes the footage left behind.
+        <ConfirmDialog
+          title={`Remove ${device.name}?`}
+          confirmLabel={footageLeft ? t('removeCamera.deleteFootage') : t('removeCamera.confirm')}
+          destructive
+          busy={removing}
+          saveFailure={footageFailure}
           onConfirm={() => {
             setRemoving(true);
+            setFootageFailure(null);
+            if (footageLeft) {
+              api.deleteDeletedCameraFootage(device.id).then(onRemoved, (error: unknown) => {
+                setRemoving(false);
+                setFootageFailure(failureOn(describeError(error).title));
+              });
+              return;
+            }
             setRemoveFailure(null);
-            api.deleteDevice(device.id).then(onRemoved, (error: unknown) => {
+            const footage = isAdmin ? footageChoice : 'keep';
+            api.deleteDevice(device.id, footage).then(onRemoved, (error: unknown) => {
               setRemoving(false);
+              if (error instanceof ApiError && error.problem.type === PROBLEM_FOOTAGE_NOT_DELETED) {
+                // Removed, its footage not deleted yet: the dialog stays to say so and to delete it again.
+                setFootageLeft(true);
+                setFootageFailure(failureOn(t('removeCamera.notDeleted')));
+                return;
+              }
+              setRemoveOpen(false);
               setRemoveFailure(describeError(error));
             });
           }}
+          onCancel={() => {
+            setRemoveOpen(false);
+            // The camera is gone already: the panel goes with it, its footage left in Storage per camera.
+            if (footageLeft) onRemoved();
+          }}
         >
-          {device.name} stops recording and leaves the list. Its footage is kept until retention
-          removes it, and stays on the timeline until then.
-        </ConfirmAction>
-      </ActionLinks>
+          {footageLeft ? (
+            <p>{t('removeCamera.footageLeft', { name: device.name })}</p>
+          ) : isAdmin ? (
+            <RemoveFootageChoice
+              name={device.name}
+              value={footageChoice}
+              onChange={setFootageChoice}
+            />
+          ) : (
+            t('removeCamera.keptUntilRetention', { name: device.name })
+          )}
+        </ConfirmDialog>
+      )}
       {removeFailure && (
         <Problem
           message={{
@@ -701,5 +763,44 @@ function ReplaceLoginDialog({
         </ModalActions>
       </form>
     </Modal>
+  );
+}
+
+type FootageChoice = 'keep' | 'delete';
+
+/**
+ * The removal's question to an admin: keep the footage until space needs it,
+ * as before and by default each time the dialog opens, or delete it with the camera. Deleting
+ * says it cannot be undone and that what open cases hold stays.
+ */
+function RemoveFootageChoice({
+  name,
+  value,
+  onChange,
+}: {
+  name: string;
+  value: FootageChoice;
+  onChange: (value: FootageChoice) => void;
+}) {
+  const { t } = useTranslation('core');
+  const choices: readonly { value: FootageChoice; label: string }[] = [
+    { value: 'keep', label: t('removeCamera.keep') },
+    { value: 'delete', label: t('removeCamera.delete') },
+  ];
+  // Each time the dialog opens it starts from keeping the footage.
+  useEffect(() => {
+    onChange('keep');
+  }, [onChange]);
+  return (
+    <div className={styles.removeChoice}>
+      <p>{t('removeCamera.stops', { name })}</p>
+      <RadioGroup
+        label={t('removeCamera.footage')}
+        options={choices}
+        value={value}
+        onChange={onChange}
+      />
+      <p>{value === 'keep' ? t('removeCamera.keepWords') : t('removeCamera.deleteWords')}</p>
+    </div>
   );
 }

@@ -142,10 +142,13 @@ test('a case page asks the coverage once per camera, and not again when a note i
 test('a HQ clip whose HQ covers only part of it takes LQ and says it is kept for the whole clip', async () => {
   const { api } = box(['main', 'sub'], { mainFromMinute: 1 });
   renderWith(api, <CasePage caseId="shed-break-in" />);
-  expect(
-    await screen.findAllByText('Only standard quality is kept for the whole clip.'),
-  ).toHaveLength(2);
-  expect(within(screen.getByRole('region', { name: 'Clips' })).queryByText('HQ')).toBeNull();
+  const list = await screen.findByRole('region', { name: 'Clips' });
+  const explained = await within(list).findAllByRole('button', { name: 'LQ' });
+  expect(explained).toHaveLength(2);
+  for (const badge of explained) {
+    expect(badge).toHaveAccessibleDescription('Only standard quality is kept for the whole clip.');
+  }
+  expect(within(list).queryByText('HQ')).toBeNull();
 });
 
 test('a download the box answers in LQ where HQ was asked says so in the result line', async () => {
@@ -165,18 +168,22 @@ test('a download the box answers in LQ where HQ was asked says so in the result 
   ).toBeInTheDocument();
 });
 
-test('a HQ clip whose HQ aged out shows LQ, says so, and downloads the sub stream', async () => {
+test('a HQ clip whose HQ aged out shows LQ, its badge says so, and downloads the sub stream', async () => {
   Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:clip'), revokeObjectURL: vi.fn() });
   const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
   const { api, requests } = box(['sub']);
   renderWith(api, <CasePage caseId="shed-break-in" />);
   const user = userEvent.setup();
 
-  // clip-1 and clip-3 were added in HQ; only LQ is kept of them now.
-  expect(await screen.findAllByText('Only standard quality is kept for this clip.')).toHaveLength(
-    2,
-  );
-  const list = screen.getByRole('region', { name: 'Clips' });
+  // clip-1 and clip-3 were added in HQ; only LQ is kept of them now. Their LQ badge says so, on
+  // hover, focus or a tap; no line of its own repeats it under the actions.
+  const list = await screen.findByRole('region', { name: 'Clips' });
+  const explained = await within(list).findAllByRole('button', { name: 'LQ' });
+  expect(explained).toHaveLength(2);
+  for (const badge of explained) {
+    expect(badge).toHaveAccessibleDescription('Only standard quality is kept for this clip.');
+  }
+  expect(within(list).queryByText(/quality is kept/, { selector: 'p' })).toBeNull();
   expect(within(list).queryByText('HQ')).toBeNull();
   expect(within(list).getAllByText('LQ')).toHaveLength(3);
 
@@ -195,6 +202,8 @@ test('a clip whose HQ is kept stays HQ and says nothing', async () => {
   await waitFor(() => {
     expect(screen.getAllByText('HQ')).toHaveLength(2);
   });
+  // An HQ clip kept in its own quality has no explanation: its badge is no button and says nothing more.
+  expect(screen.queryByRole('button', { name: 'HQ' })).toBeNull();
   expect(screen.queryByText(/quality is kept for this clip/)).toBeNull();
 });
 
@@ -207,6 +216,7 @@ test('a clip whose span kept no footage at all claims no quality', async () => {
     expect(within(list).queryByText('LQ')).toBeNull();
   });
   expect(within(list).queryByText('HQ')).toBeNull();
+  expect(within(list).queryByRole('button', { name: /^(HQ|LQ)$/ })).toBeNull();
   expect(screen.queryByText(/quality is kept for this clip/)).toBeNull();
 });
 
@@ -217,7 +227,7 @@ test('the player of a clip with only LQ kept offers no HQ', async () => {
   const { api } = box(['sub']);
   renderWith(api, <CasePage caseId="shed-break-in" />);
   const user = userEvent.setup();
-  await screen.findAllByText('Only standard quality is kept for this clip.');
+  await screen.findAllByRole('button', { name: 'LQ' });
 
   const plays = await screen.findAllByRole('button', { name: /^Play the clip from Shed/ });
   await user.click(plays[0] as HTMLElement);

@@ -363,7 +363,7 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
     /// </summary>
     internal static IReadOnlyList<ModuleManifest> Working(ModuleRegistry registry, Library.ModelCatalogue? catalogue = null) =>
         [.. registry.All.Where(module => !registry.IsFailed(module) && ModuleLicence.IsGranted(module.Id)
-            && (catalogue is null || Modules.ModulesApi.ModelsCatalogued(catalogue, module)))];
+            && (catalogue is null || Modules.ModulesApi.Available(catalogue, module)))];
 
     /// <summary>Wakes a pass after the backoff, which doubles from the client's first to its longest with every failure in a row.</summary>
     private void ArmRetry()

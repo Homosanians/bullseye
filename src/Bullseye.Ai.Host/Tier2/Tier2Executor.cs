@@ -729,7 +729,7 @@ public sealed class Tier2Executor
                 }
 
                 Outcome? finished = null;
-                await ComputeAsync(() => finished = Finish(), cancellation).ConfigureAwait(false);
+                await ComputeAsync(() => finished = Finish(cancellation), cancellation).ConfigureAwait(false);
                 return finished!;
             }
             catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
@@ -770,7 +770,7 @@ public sealed class Tier2Executor
             }
         }
 
-        private Outcome Finish()
+        private Outcome Finish(CancellationToken cancellation)
         {
             switch (_readReason)
             {
@@ -782,11 +782,11 @@ public sealed class Tier2Executor
 
             return _frames == 0
                 ? new Outcome(Tier2States.NoFootage, _readReason.Length > 0 ? _readReason : Tier2Reasons.Empty, [], _inModels)
-                : new Outcome(Tier2States.Done, _readReason, Conclude(), _inModels);
+                : new Outcome(Tier2States.Done, _readReason, Conclude(cancellation), _inModels);
         }
 
         /// <summary>The module's reduction of the job's findings (<see cref="ITier2Models.Conclude"/>), each with its finding's pictures and moment.</summary>
-        private List<Enrichment> Conclude()
+        private List<Enrichment> Conclude(CancellationToken cancellation)
         {
             if (_found.Count == 0)
             {
@@ -797,7 +797,7 @@ public sealed class Tier2Executor
             long started = owner._time.GetTimestamp();
             try
             {
-                conclusions = _models!.Conclude(_found);
+                conclusions = _models!.Conclude(_found, cancellation);
             }
             catch (Exception error) when (error is not OperationCanceledException)
             {

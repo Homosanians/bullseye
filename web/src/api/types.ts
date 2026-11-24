@@ -186,6 +186,10 @@ export const PROBLEM_CAMERA_NO_STREAM = 'urn:bullseye:problem:camera-no-stream';
  * recordings are still kept. The title and detail say what to do.
  */
 export const PROBLEM_CAMERA_ID_RETIRED = 'urn:bullseye:problem:camera-id-retired';
+/** 409: a deleted camera's footage was asked for, and the camera exists (or the recorder still runs it). */
+export const PROBLEM_CAMERA_NOT_DELETED = 'urn:bullseye:problem:camera-not-deleted';
+/** 503: a camera was removed with its footage, and some of the footage was not deleted yet; Storage per camera deletes the rest. */
+export const PROBLEM_FOOTAGE_NOT_DELETED = 'urn:bullseye:problem:footage-not-deleted';
 /**
  * 422 on `POST discovery/probe`, `POST adoptions` and the certificate routes: the camera answers over
  * HTTPS with a certificate the box does not trust. `certificate` is what the box saw;
@@ -1626,6 +1630,22 @@ export interface DeletedCamera {
   deletedAt: string;
 }
 
+/**
+ * What deleting a deleted camera's footage deletes (asked first: would delete), and what stays
+ * because open cases hold it. `leftBytes` is what the camera keeps afterwards (asked first: now).
+ */
+export interface DeletedCameraFootage {
+  cameraId: string;
+  name: string;
+  deletedBytes: number;
+  deletedSegments: number;
+  keptBytes: number;
+  keptSegments: number;
+  /** How many open cases hold some of its footage. */
+  cases: number;
+  leftBytes: number;
+}
+
 export type RetentionStrategy = 'space' | 'days';
 
 /**
@@ -2029,6 +2049,7 @@ export const AUDIT_ACTIONS = [
   'read_grant_issued',
   'model_changed',
   'ptz_follow',
+  'footage_deleted',
   'switched_mode',
 ] as const;
 /** `description` is one plain sentence naming who and what; `count` is above 1 for refusals folded within a minute. */
@@ -2194,6 +2215,8 @@ export interface CaseClip {
   note: string;
   addedBy: string;
   addedAt: string;
+  /** The event the clip was added from, which the case player opens; null (or absent from an older server) for a time range. */
+  eventId?: string | null;
 }
 export interface ShareLinkModel {
   id: string;
@@ -2237,6 +2260,8 @@ export interface NewClipRequest {
   start: string;
   end: string;
   note?: string;
+  /** The event the clip is added from; left out for a time range. */
+  eventId?: string;
 }
 export interface UpdateClipRequest {
   note?: string;
@@ -2577,7 +2602,7 @@ export interface ApiRoutes {
   /** Signs out (204). Without a session it is a 401 like any other call. */
   'DELETE session': Route<undefined, undefined>;
   'GET devices': Route<undefined, ListResponse<Device>>;
-  /** Stops and forgets the camera (204). Its footage stays until retention removes it. 404. */
+  /** Stops and forgets the camera (204). `?footage=delete` (admin, else 403) deletes its footage too, but what open cases hold; 503 `PROBLEM_FOOTAGE_NOT_DELETED` when some was left. Without it the footage stays until retention removes it. 404. */
   'DELETE devices/{id}': Route<undefined, undefined>;
   /** Renames the camera (200, the device). 404; 422 (see `RenameDeviceRequest`). */
   'PATCH devices/{id}': Route<RenameDeviceRequest, Device>;
@@ -2697,6 +2722,12 @@ export interface ApiRoutes {
   'GET health': Route<undefined, Health>;
   /** The container's health check, with no session: the app's light probe while the box is away (`api/connection.ts`). */
   'GET health/ready': Route<undefined, { ready: boolean; mediaCore: string }>;
+  /** The deleted cameras whose footage is kept and that the caller may play back, for Playback's Deleted cameras group. */
+  'GET deleted-cameras': Route<undefined, ListResponse<DeletedCamera>>;
+  /** What deleting a deleted camera's footage would delete and what open cases keep (admin). 404 for no deleted camera's id; 409 for a camera that exists. */
+  'GET deleted-cameras/{id}/footage': Route<undefined, DeletedCameraFootage>;
+  /** Deletes a deleted camera's footage but what open cases hold (admin). Cannot be undone; 503 when some is left (asking again finishes it). */
+  'DELETE deleted-cameras/{id}/footage': Route<undefined, DeletedCameraFootage>;
   /** System, Health's active list (admin): the open server events, newest first; a cleared problem, a quiet outage and a deleted camera's are left out. */
   'GET health/problems': Route<undefined, ListResponse<HealthProblem>>;
   /** Dismisses an open warning (admin): 204; 409 `PROBLEM_CANNOT_DISMISS_ERROR` for an error; 404 when it is no longer open. */
@@ -3887,6 +3918,9 @@ const PHASE_1_ROUTES = [
   'PATCH devices/{id}/settings',
   'GET health',
   'GET health/ready',
+  'GET deleted-cameras',
+  'GET deleted-cameras/{id}/footage',
+  'DELETE deleted-cameras/{id}/footage',
   'GET devices/{id}/ptz/capabilities',
   'POST devices/{id}/ptz/move',
   'POST devices/{id}/ptz/stop',

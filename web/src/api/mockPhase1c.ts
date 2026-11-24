@@ -29,7 +29,16 @@ import {
   type FootageState,
   type StreamRole,
 } from './types';
-import { forbidden, invalid, mockClassOf, notFound, ok, problem, type Answer } from './mockPhase1b';
+import {
+  forbidden,
+  invalid,
+  mockClassOf,
+  notFound,
+  ok,
+  problem,
+  SHED_DOOR_EVENT,
+  type Answer,
+} from './mockPhase1b';
 import type { MockEventFacts } from './mockFilters';
 import { mockOverlapsTimeOfDay, mockTimeOfDayOf } from './mockTimeOfDay';
 
@@ -228,7 +237,23 @@ function makeEvents(now: number, count: number = EVENT_COUNT): Stored[] {
       };
     }),
   );
-  return [...seeded, ...walks].sort((a, b) => b.event.start.localeCompare(a.event.start));
+  // The person who forced the shed door, ten hours ago: the event the demo case's first clip was
+  // added from (`SHED_DOOR_EVENT`), so the case player's Open event finds it.
+  const shedDoorMs = now - 10 * 3_600_000 + 30_000;
+  const shedDoor: Stored = {
+    event: {
+      id: SHED_DOOR_EVENT,
+      source: 'onvif_profile_m',
+      kind: 'person',
+      cameraId: SHED,
+      severity: 'info',
+      start: new Date(shedDoorMs).toISOString(),
+      end: new Date(shedDoorMs + 40_000).toISOString(),
+      message: `${SEARCH_CAMERAS[SHED] ?? SHED}: person`,
+    },
+    details: { rule: null, objectClass: 'person', confidence: 0.93, timeSource: 'camera' },
+  };
+  return [...seeded, ...walks, shedDoor].sort((a, b) => b.event.start.localeCompare(a.event.start));
 }
 
 const CAMERA_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;

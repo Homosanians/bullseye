@@ -70,6 +70,8 @@ import {
   isScanNetworks,
   isFootageExtent,
   isHealth,
+  isDeletedCameraFootage,
+  isDeletedCamera,
   isListOf,
   isLiveOrder,
   isLiveView,
@@ -267,6 +269,8 @@ import type {
   EncoderValues,
   FootageExtent,
   Health,
+  DeletedCamera,
+  DeletedCameraFootage,
   HealthProblem,
   CameraHealth,
   CameraHealthRange,
@@ -431,8 +435,11 @@ export interface ApiClient {
   signIn(request: Credentials): Promise<Session>;
   signOut(): Promise<void>;
   listDevices(): Promise<Device[]>;
-  /** Stops and forgets the camera. Its footage stays until retention removes it. */
-  deleteDevice(deviceId: string): Promise<void>;
+  /**
+   * Stops and forgets the camera. Its footage stays until retention removes it, unless `footage`
+   * is `delete` (an admin only): then it is deleted too, but what open cases hold.
+   */
+  deleteDevice(deviceId: string, footage?: 'keep' | 'delete'): Promise<void>;
   /** Gives the camera another name; its id stays. */
   renameDevice(deviceId: string, request: RenameDeviceRequest): Promise<Device>;
   /** Gives the camera its login and stream addresses again. */
@@ -499,6 +506,12 @@ export interface ApiClient {
   getCameraSettings(deviceId: string): Promise<Settings>;
   updateCameraSettings(deviceId: string, request: UpdateSettingsRequest): Promise<Settings>;
   getHealth(): Promise<Health>;
+  /** The deleted cameras whose footage is kept and that I may play back: Playback's Deleted cameras group. */
+  listDeletedCameras(): Promise<DeletedCamera[]>;
+  /** What deleting a deleted camera's footage would delete, and what open cases keep (admin). Deletes nothing. */
+  getDeletedCameraFootage(cameraId: string): Promise<DeletedCameraFootage>;
+  /** Deletes a deleted camera's footage but what open cases hold (admin). Cannot be undone. */
+  deleteDeletedCameraFootage(cameraId: string): Promise<DeletedCameraFootage>;
   /** System, Health's active list (admin): the open server events, newest first. */
   getHealthProblems(): Promise<HealthProblem[]>;
   /** Dismisses an open warning (admin); 409 for an error, 404 once it is no longer open. */
@@ -1025,6 +1038,9 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'GET health': isHealth,
   // Only whether it answers matters (the probe): its body is not read.
   'GET health/ready': null,
+  'GET deleted-cameras': isListOf(isDeletedCamera),
+  'GET deleted-cameras/{id}/footage': isDeletedCameraFootage,
+  'DELETE deleted-cameras/{id}/footage': isDeletedCameraFootage,
   'GET health/problems': isListOf(isHealthProblem),
   'POST health/problems/{eventId}/dismiss': null,
   'GET devices/{id}/ptz/capabilities': isPtzCapabilities,
@@ -1462,8 +1478,13 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     async listDevices() {
       return (await call('GET devices', null, undefined)).items.map(knownKind);
     },
-    deleteDevice(deviceId) {
-      return call('DELETE devices/{id}', deviceId, undefined);
+    deleteDevice(deviceId, footage = 'keep') {
+      return call(
+        'DELETE devices/{id}',
+        deviceId,
+        undefined,
+        footage === 'delete' ? { footage } : undefined,
+      );
     },
     renameDevice(deviceId, body) {
       return call('PATCH devices/{id}', deviceId, body).then(knownKind);
@@ -1558,6 +1579,15 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     getHealth() {
       return call('GET health', null, undefined);
+    },
+    async listDeletedCameras() {
+      return (await call('GET deleted-cameras', null, undefined)).items;
+    },
+    getDeletedCameraFootage(cameraId) {
+      return call('GET deleted-cameras/{id}/footage', cameraId, undefined);
+    },
+    deleteDeletedCameraFootage(cameraId) {
+      return call('DELETE deleted-cameras/{id}/footage', cameraId, undefined);
     },
     async getHealthProblems() {
       return (await call('GET health/problems', null, undefined)).items;

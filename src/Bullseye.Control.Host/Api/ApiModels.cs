@@ -290,7 +290,7 @@ public sealed record StorageHealthModel(long LimitBytes, long UsedBytes, long? F
     /// <summary>Under <c>space</c>: what each stream is given and how long that holds.</summary>
     public IReadOnlyList<StreamEstimateModel> Streams { get; init; } = [];
 
-    /// <summary>The deleted cameras whose footage is in <see cref="Streams"/> until it ages out, by id.</summary>
+    /// <summary>The deleted cameras whose footage is in <see cref="Streams"/> until it ages out or is deleted, by id; under either strategy.</summary>
     public IReadOnlyList<DeletedCameraModel> DeletedCameras { get; init; } = [];
 
     /// <summary>

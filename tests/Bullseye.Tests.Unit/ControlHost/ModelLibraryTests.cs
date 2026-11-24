@@ -702,8 +702,19 @@ public sealed class ModelLibraryTests : IDisposable
 
         Assert.Equal("yolo26n", catalogue.Default);
         Assert.Equal(
-            ["yolo26n", "yolo26s", "yolo11n", "dfine-n", "oim-v9t-384", "fpo-cct-xs-v2", "easyocr-cyrillic-g2", "siglip2-b16-224-image", "siglip2-b16-224-text", "mobileclip2-s0-image", "mobileclip2-s0-text"],
+            ["yolo26n", "yolo26s", "yolo11n", "dfine-n", "oim-v9t-384", "fpo-cct-xs-v2", "easyocr-cyrillic-g2", "siglip2-b16-224-image", "siglip2-b16-224-text", "mobileclip2-s0-image", "mobileclip2-s0-text", "scrfd-500m", "arcface-mbf-w600k", "arcface-r50-w600k", "osnet-x0-25"],
             catalogue.Models.Select(model => model.Name));
+
+        // 1h Task 4: the face models are insightface's files, uploaded (its release ships only zips); MobileFaceNet comes before
+        // ResNet-50, so it is the embedder in use when both are present.
+        Assert.Equal("face_detect", catalogue.Find("scrfd-500m")!.Task);
+        Assert.Equal(["arcface-mbf-w600k", "arcface-r50-w600k"], catalogue.Models.Where(model => model.Task == "face_embed").Select(model => model.Name));
+        Assert.All(catalogue.Models.Where(model => model.Task.StartsWith("face_", StringComparison.Ordinal)), model =>
+        {
+            Assert.Null(model.Source);
+            Assert.False(model.BuiltIn);
+            Assert.Contains("non-commercial", model.Licence, StringComparison.Ordinal);
+        });
         Assert.True(catalogue.Find("yolo26n")!.BuiltIn);
         // YOLO26s is our own export, mirrored on Hugging Face: downloaded on an admin's action, never in the image.
         Assert.False(catalogue.Find("yolo26s")!.BuiltIn);
@@ -738,6 +749,28 @@ public sealed class ModelLibraryTests : IDisposable
                 modelsPresent: module => Bullseye.Control.Host.Hosting.ControlApp.ModelsPresentFor(library, module)),
             module => module.Id == "plates");
         Assert.Equal(Bullseye.Control.Host.Modules.ModulesApi.StateNeedsModels, state.State);
+    }
+
+    [Fact]
+    public void A_catalogue_entry_without_a_file_is_never_present_nor_sent()
+    {
+        // A module's task catalogued before its file is known (no file, no hash): it must not make the module ready, nor be sent with no path.
+        byte[] finder = [1, 2, 3];
+        string json = $$"""
+            { "models": [
+              { "name": "plate-finder", "version": "1", "task": "plate_detect", "family": "plate-yolo-e2e", "file": "finder.onnx", "sha256": "{{Sha(finder)}}", "size": 3 },
+              { "name": "slots", "version": "1", "task": "plate_ocr", "family": "plate-ocr-slots", "file": null, "sha256": null, "size": 3 }
+            ] }
+            """;
+        Directory.CreateDirectory(_directory);
+        File.WriteAllBytes(Path.Combine(_directory, "finder.onnx"), finder);
+        Bullseye.Control.Domain.Modules.ModuleManifest plates = Bullseye.Control.Host.Modules.ModuleRegistry.Builtin().Find("plates")!;
+        using var library = new ModelLibrary(_directory, new ModelCatalogue(json));
+
+        Assert.True(library.Find("plate-finder")!.Present);
+        Assert.False(library.Find("slots")!.Present);
+        Assert.DoesNotContain(library.ToSend(), item => item.Name == "slots");
+        Assert.False(Bullseye.Control.Host.Hosting.ControlApp.ModelsPresentFor(library, plates));
     }
 
     [Fact]

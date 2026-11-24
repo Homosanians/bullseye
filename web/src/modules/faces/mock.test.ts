@@ -136,7 +136,7 @@ test('calibration proposes nothing until enough matches are reviewed', async () 
     reviewed: 1,
     wrong: 0,
     proposed: null,
-    current: 0.5,
+    current: 0.28,
     calibrated: false,
   });
   expect((await problemOf(api.acceptFaceCalibration())).status).toBe(409);

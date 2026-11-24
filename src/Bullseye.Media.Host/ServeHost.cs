@@ -501,6 +501,7 @@ public static class ServeHost
                 FeedProblem = () => feedHealth.Problem,
                 Journal = services.GetRequiredService<RunJournalService>(),
                 AudioTranscodes = services.GetRequiredService<AudioTranscodes>(),
+                CameraFootage = retention.DeleteCameraFootageAsync,
             };
         });
         builder.Services.AddSingleton(services =>

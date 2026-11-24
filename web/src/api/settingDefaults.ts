@@ -119,9 +119,10 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'analysis.replay_max_seconds': 120,
   'analysis.replay_preroll_seconds': 5,
   'analysis.replay_live_impact_percent': 10,
-  // Face recognition (1h): the threshold is provisional until the 1h spike and calibration (Q1);
-  // 80 px is the capability ladder's rule of thumb.
-  'faces.match_threshold': 0.5,
+  // Face recognition (1h): the 1h spike's provisional threshold until calibration (Q1),
+  // MobileFaceNet's at a false-match rate of 1 in 10,000 on LFW (0.284; stricter for ResNet-50);
+  // the least face stays 80 px.
+  'faces.match_threshold': 0.28,
   'faces.min_size': 80,
   'faces.middle_tier': 'auto',
   'analysis.face_embedding_days': 14,

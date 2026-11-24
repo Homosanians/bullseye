@@ -26,7 +26,8 @@
     { "database": "control", "table": "reindex_runs", "shared": true },
     { "database": "control", "table": "faces_identity_deletions", "shared": false }
   ],
-  "models": ["face_detect", "face_embed", "face_quality", "reid"],
+  "models": ["face_detect", "face_embed", "reid"],
+  "comingLater": true,
   "budget": { "memoryMiB": 0, "cpuShare": 0, "gpuSecondsPerHour": 0, "measured": false },
   "placement": { "requires": ["cpu"], "prefers": ["intel_gpu", "nvidia"] },
   "permissions": [{ "name": "footage.read", "level": "sensitive" }],

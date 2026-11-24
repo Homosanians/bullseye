@@ -116,6 +116,15 @@ public sealed class GrpcMediaCore : IMediaCore, IDisposable
         return CallAsync(options => _client.AcknowledgeOutagesAsync(request, options), CallTimeout, cancellation);
     }
 
+    /// <summary>How long a deletion of a deleted camera's footage may take: its files go a batch at a time between segment writes.</summary>
+    public static readonly TimeSpan DeleteFootageTimeout = TimeSpan.FromMinutes(5);
+
+    public Task<Wire.DeleteCameraFootageReply> DeleteCameraFootageAsync(Wire.DeleteCameraFootageRequest request, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return CallAsync(options => _client.DeleteCameraFootageAsync(request, options), request.DryRun ? CallTimeout : DeleteFootageTimeout, cancellation);
+    }
+
     public Task<Wire.CoverageReply> GetCoverageAsync(Wire.CoverageRequest request, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(request);

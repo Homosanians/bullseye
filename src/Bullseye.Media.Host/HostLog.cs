@@ -209,6 +209,12 @@ internal static partial class HostLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "The files of {Count} segment(s) were deleted but the index could not take the removal of their rows; nothing more is deleted in this pass, and the next one removes the rows")]
     public static partial void RetentionRowsNotRemoved(ILogger logger, Exception error, int count);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "The footage of a deleted camera was deleted: {Segments} segment(s), {Bytes} bytes; {Kept} segment(s) kept for cases, {Failures} not deleted and left for a retry")]
+    public static partial void CameraFootageDeleted(ILogger logger, int segments, long bytes, int kept, int failures);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The deletion of a deleted camera's footage was stopped midway: {Segments} segment(s), {Bytes} bytes deleted so far; {Left} segment(s) left for a repeat")]
+    public static partial void CameraFootageDeletionStopped(ILogger logger, int segments, long bytes, int left);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "The audio of {Count} segment(s) of {Camera}/{Stream} passed its retention and was removed in place; the picture is kept")]
     public static partial void RetentionAudioExpired(ILogger logger, string camera, string stream, int count);
 

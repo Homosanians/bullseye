@@ -55,7 +55,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 32;
+    public const int SchemaVersion = 33;
 
     private const string SiteIdKey = "site_id";
     private const string SchemaVersionKey = "schema_version";
@@ -915,7 +915,13 @@ public sealed class ControlDatabase : IDisposable
         END;
         """,
 
-        // 32: Home and Away (spec 2026-11-23). The one row of the mode state: the weekly schedule (JSON, 168 mode ids, or null for none) and
+        // 32: A case clip keeps the event it was added from, so the case player can open that event (its details and Find similar). Null for a
+        // clip of a time range, and for every clip added before.
+        """
+        ALTER TABLE case_clips ADD COLUMN event_id TEXT;
+        """,
+
+        // 33: Home and Away (spec 2026-11-23). The one row of the mode state: the weekly schedule (JSON, 168 mode ids, or null for none) and
         // the manual switch with who made it, and the active mode as last worked out (to log a change that fell while the server was
         // stopped). No row is the first run: no schedule and no switch, so Home all week. And each mode's layer of
         // settings; version 1 writes only the box-wide one (camera_id NULL).

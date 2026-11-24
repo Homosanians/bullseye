@@ -220,14 +220,14 @@ export function NumberSetting({
   const stored = scope.stored(path);
   if (!stored) return null;
   const edit = scope.draft[path];
-  const text = edit?.text ?? (typeof stored.value === 'number' ? String(stored.value / scale) : '');
+  // Rounded, so a stored 0.26 shown in hundredths reads 26, not 26.000000000000004.
+  const shown = (value: number) => String(Math.round((value / scale) * 1e6) / 1e6);
+  const text = edit?.text ?? (typeof stored.value === 'number' ? shown(stored.value) : '');
   const format =
     scale === 1
       ? undefined
       : (value: SettingData | null) =>
-          typeof value === 'number'
-            ? `${String(value / scale)} ${unit}`
-            : describeValue(value, stored.unit);
+          typeof value === 'number' ? `${shown(value)} ${unit}` : describeValue(value, stored.unit);
   return (
     <>
       <SettingRow

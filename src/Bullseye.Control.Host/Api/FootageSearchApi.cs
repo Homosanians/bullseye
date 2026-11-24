@@ -62,7 +62,7 @@ public static class FootageSearchApi
 
     private static async Task<IResult> DaysAsync(string id, string? from, string? to, CameraStore cameras, SettingsStore settings, IMediaCore media, TimeProvider time, ILoggerFactory loggers, CancellationToken cancellation)
     {
-        if (!CameraIds.IsCanonical(id) || cameras.Find(id) is null)
+        if (!VideoApi.IsPlayable(id, cameras))
         {
             return Problems.Missing("The device");
         }
@@ -175,7 +175,7 @@ public static class FootageSearchApi
     private static async Task<IResult> StillAsync(string id, string? at, string? stream, HttpContext context, CameraStore cameras, StillService stills, StillRelayLimit limit, StillMeasurements measurements, ILoggerFactory loggers)
     {
         stream ??= "sub";
-        if (!CameraIds.IsCanonical(id) || cameras.Find(id) is null || stream is not ("main" or "sub"))
+        if (!VideoApi.IsPlayable(id, cameras) || stream is not ("main" or "sub"))
         {
             return Problems.Missing("The recording");
         }
@@ -204,7 +204,7 @@ public static class FootageSearchApi
     private static async Task<IResult> KeyframesAsync(string id, string? at, string? stream, HttpContext context, CameraStore cameras, IMediaCore media, MediaTickets tickets, KeyframeRelayLimit limit, VideoMeasurements measurements, ILoggerFactory loggers, TimeProvider time)
     {
         stream ??= "sub";
-        if (!CameraIds.IsCanonical(id) || cameras.Find(id) is null || stream is not ("main" or "sub"))
+        if (!VideoApi.IsPlayable(id, cameras) || stream is not ("main" or "sub"))
         {
             return Problems.Missing("The recording");
         }

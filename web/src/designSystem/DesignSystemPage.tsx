@@ -138,12 +138,18 @@ import styles from './designSystem.module.css';
 import { PictureSwapSpecimen } from './PictureSwapSpecimen';
 import { PlayerControlsSpecimen } from './PlayerControlsSpecimen';
 import { InfoTipAreaSpecimen, ReplayPanelSpecimen, ReplaySpecimen } from './ReplaySpecimen';
-import { CaseClipsSpecimen } from './CaseClipsSpecimen';
+import {
+  CaseClipHeadSpecimen,
+  CaseClipQualitySpecimen,
+  CaseClipsSpecimen,
+} from './CaseClipsSpecimen';
+import { CasePlayerSpecimen } from './CasePlayerSpecimen';
 import { UserFeaturesSpecimen } from './UserFeaturesSpecimen';
 import { InfoBesideSpecimen } from './InfoBesideSpecimen';
 import { LiveGridFillSpecimen } from './LiveGridFillSpecimen';
 import { LiveStepSpecimen } from './LiveStepSpecimen';
 import { CameraPickerSpecimen } from './CameraPickerSpecimen';
+import { DeletedCamerasSpecimen } from './DeletedCamerasSpecimen';
 import { CameraSwipeSpecimen } from './CameraSwipeSpecimen';
 import { StreamFallbackSpecimen } from './StreamFallbackSpecimen';
 import { TrickPlaySpecimen } from './TrickPlaySpecimen';
@@ -160,6 +166,8 @@ import { PhoneRowSpecimen } from './PhoneRowSpecimen';
 import { PtzStepsSpecimen } from './PtzStepsSpecimen';
 import { PtzSwitchSpecimen } from './PtzSwitchSpecimen';
 import { SectionTabsSpecimen } from './SectionTabsSpecimen';
+import { DeletedFootageSpecimen } from './DeletedFootageSpecimen';
+import { RemoveCameraFootageSpecimen } from './RemoveCameraFootageSpecimen';
 import {
   CameraBlockSpecimen,
   CamerasThatDifferSpecimen,
@@ -504,6 +512,8 @@ const NAV: readonly { group: string; items: readonly [string, string][] }[] = [
       ['camera-picker', 'Camera picker'],
       ['live-grid-tiles', 'Live grid tiles'],
       ['case-clips', "A case's clips"],
+      ['case-clip-head', "A case clip's head"],
+      ['case-player', "A case's player"],
       ['info-beside', 'An (i) beside what it explains'],
       ['picture-swap', 'Picture swap'],
       ['trick-play', 'Drag preview'],
@@ -866,6 +876,8 @@ export function DesignSystemPage() {
         <CameraPickerPattern />
         <LiveGridFillPattern />
         <CaseClipsPattern />
+        <CaseClipHeadPattern />
+        <CasePlayerPattern />
         <UserFeaturesPattern />
         <InfoBesidePattern />
         <PictureSwapPattern />
@@ -1368,6 +1380,10 @@ function Molecules() {
             A sortable table of every camera, as on the Retention settings page.
           </p>
         </Collapsible>
+        {/* patterns/settings.md, Storage per camera: a deleted camera's Delete footage (2026-11-23). */}
+        <DeletedFootageSpecimen />
+        {/* patterns/devices.md, Remove camera asks about its footage (2026-11-23). */}
+        <RemoveCameraFootageSpecimen />
         <Collapsible title="Advanced">
           <p className={styles.empty}>Rows that most people never change.</p>
         </Collapsible>
@@ -3734,6 +3750,31 @@ function CaseClipsPattern() {
   );
 }
 
+function CaseClipHeadPattern() {
+  return (
+    <Block
+      id="case-clip-head"
+      title="A case clip's head"
+      rule="A clip's head, on the line and on a card: the date on the first line, and under it one muted line with the clip's length, the camera (its icon and name) and the quality kept (HQ or LQ on a subtle Badge, as the clip's quality has always been marked), spaced by the layout, no separators; Play, download and remove as one group at the right, centred on the two lines, or under them as a group where the row is too narrow; the date never wraps. A long camera name is shortened on that line with its whole name as the tooltip; the date and the quality never are. Nothing sits on the date's row but the date and the actions. Where retention took the clip's own quality, the badge carries why (an InfoTip area over it, its tip the sentence of what is kept, on hover, focus or a tap); no sentence under the actions repeats it, so every card's note starts level."
+    >
+      <CaseClipHeadSpecimen />
+      <CaseClipQualitySpecimen />
+    </Block>
+  );
+}
+
+function CasePlayerPattern() {
+  return (
+    <Block
+      id="case-player"
+      title="A case's player"
+      rule="A case's clip plays in the clip player (ClipPlayer). A clip added from an event keeps that event, and its player has Open event in the header's actions, after Add to case: the header's own icon button (ListVideo, the Events area's icon), named Open event, its tooltip Open the event this clip was added from. It opens the event on the Events page, with its details and the module's actions (Find similar). On a phone the case's player has no Add to case, so the sheet's title, the camera's name, keeps its room. A clip of a time range has no event and no Open event, not a disabled one; an event is never guessed from overlapping times."
+    >
+      <CasePlayerSpecimen />
+    </Block>
+  );
+}
+
 function UserFeaturesPattern() {
   return (
     <Block
@@ -3790,6 +3831,8 @@ function CameraPickerPattern() {
       rule="On a phone held upright one camera's name stands in the top bar with a ▾, in the title's place, live and in Playback (option A): never a row of its own over the picture. A press opens a bottom sheet, Cameras, with every camera in the grid's order as a tile in two columns, its latest still over its name, the current one marked. A press on another closes the sheet and switches as a swipe does: Playback keeps its moment, live stays live. Escape gives the focus back to the name. The tablet, the desktop and a phone held sideways keep the page's title."
     >
       <CameraPickerSpecimen />
+      {/* patterns/live-timeline.md, Deleted cameras in Playback (2026-11-23). */}
+      <DeletedCamerasSpecimen />
     </Block>
   );
 }

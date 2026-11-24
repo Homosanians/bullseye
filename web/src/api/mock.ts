@@ -30,6 +30,7 @@ import {
   type PtzCapabilities,
   PROBLEM_ADOPTION_NOT_TESTED,
   PROBLEM_CAMERA_EXISTS,
+  PROBLEM_CAMERA_NOT_DELETED,
   PROBLEM_CAMERA_LOGIN_REFUSED,
   PROBLEM_CAMERA_NO_STREAM,
   PROBLEM_CAMERA_CERTIFICATE_UNTRUSTED,
@@ -56,6 +57,7 @@ import {
   type ApiRoutes,
   type CameraCertificate,
   type DeletedCamera,
+  type DeletedCameraFootage,
   type Device,
   type DeviceStream,
   type DiscoveredCamera,
@@ -916,6 +918,9 @@ export function createMockControlPlane(
     camera.presents !== undefined && !trustedNew.has(camera.id);
   const missing = () => notFound('The adoption was not found');
   const deviceMissing = () => notFound('The device was not found');
+  const deletedCameraMissing = () => notFound('The deleted camera was not found');
+  const deletedCameraExists = () =>
+    problem(409, 'This camera is not deleted', { type: PROBLEM_CAMERA_NOT_DELETED });
   /** The cameras' video encoders (wizard step 6). The router puts a route's `{role}` in the query. */
   const encoders = createMockEncoders();
   const roleOf = (query: URLSearchParams): 'main' | 'sub' =>
@@ -1034,6 +1039,27 @@ export function createMockControlPlane(
     // A deleted camera's footage has no budget and goes first for space, as the recorder plans it.
     settled: false,
   }));
+  /** Whether "Delete footage" took the deleted camera's footage: its row and its part of the bar go. */
+  let deletedFootageGone = false;
+  /** Whether recordings are read by this id: a camera's, or the deleted camera's while its footage is kept. */
+  const playable = (id: string) =>
+    devices.some((candidate) => candidate.id === id) ||
+    (id === DELETED_CAMERA.cameraId && !deletedFootageGone);
+  const deletedFootage = (dryRun: boolean): DeletedCameraFootage => {
+    const bytes = deletedFootageGone
+      ? 0
+      : DELETED_FOOTAGE.reduce((total, stream) => total + stream.usedBytes, 0);
+    return {
+      cameraId: DELETED_CAMERA.cameraId,
+      name: DELETED_CAMERA.name ?? DELETED_CAMERA.cameraId,
+      deletedBytes: bytes,
+      deletedSegments: bytes === 0 ? 0 : 7_200,
+      keptBytes: 0,
+      keptSegments: 0,
+      cases: 0,
+      leftBytes: dryRun ? bytes : 0,
+    };
+  };
 
   /**
    * The event footage a stream keeps under its camera's event mode, as the recorder
@@ -1454,7 +1480,7 @@ export function createMockControlPlane(
     },
 
     'GET devices/{id}/coverage': (_request, id, query) => {
-      if (!devices.some((candidate) => candidate.id === id)) return deviceMissing();
+      if (!playable(id)) return deviceMissing();
       const { from, to, errors } = readRange(query);
       if (errors.length > 0) return invalid('The range is not valid', errors);
       const within = (ranges: [number, number][]) =>
@@ -1485,7 +1511,7 @@ export function createMockControlPlane(
 
     // Both streams record the same stretches here; the drops are main's, and are cut out of it.
     'GET devices/{id}/footage/next': (_request, id, query) => {
-      if (!devices.some((candidate) => candidate.id === id)) return deviceMissing();
+      if (!playable(id)) return deviceMissing();
       const { role, at, count, errors } = readLookup(query, 'after');
       if (errors.length > 0) return invalid('The query is not valid', errors);
       const clipped = footageOf(id)
@@ -1498,7 +1524,7 @@ export function createMockControlPlane(
     },
 
     'GET devices/{id}/footage/previous': (_request, id, query) => {
-      if (!devices.some((candidate) => candidate.id === id)) return deviceMissing();
+      if (!playable(id)) return deviceMissing();
       const { role, at, count, errors } = readLookup(query, 'before');
       if (errors.length > 0) return invalid('The query is not valid', errors);
       const clipped = footageOf(id)
@@ -1511,7 +1537,7 @@ export function createMockControlPlane(
     },
 
     'GET devices/{id}/footage/extent': (_request, id) => {
-      if (!devices.some((candidate) => candidate.id === id)) return deviceMissing();
+      if (!playable(id)) return deviceMissing();
       const footage = footageOf(id);
       const first = footage[0];
       const last = footage.at(-1);
@@ -1524,7 +1550,7 @@ export function createMockControlPlane(
     },
 
     'GET devices/{id}/segments': (_request, id, query) => {
-      if (!devices.some((candidate) => candidate.id === id)) return deviceMissing();
+      if (!playable(id)) return deviceMissing();
       const { from, to, errors } = readRange(query);
       const role = STREAM_ROLES.find((candidate) => candidate === query.get('stream'));
       if (role === undefined) {
@@ -2154,6 +2180,23 @@ export function createMockControlPlane(
 
     'GET health/ready': () => ok(200, { ready: true, mediaCore: 'answers' }),
 
+    'GET deleted-cameras': () =>
+      ok(200, { items: deletedFootageGone ? [] : [{ ...DELETED_CAMERA }] }),
+
+    'GET deleted-cameras/{id}/footage': (_request, id) => {
+      if (findDevice(id)) return deletedCameraExists();
+      if (id !== DELETED_CAMERA.cameraId || deletedFootageGone) return deletedCameraMissing();
+      return ok(200, deletedFootage(true));
+    },
+
+    'DELETE deleted-cameras/{id}/footage': (_request, id) => {
+      if (findDevice(id)) return deletedCameraExists();
+      if (id !== DELETED_CAMERA.cameraId || deletedFootageGone) return deletedCameraMissing();
+      const done = deletedFootage(false);
+      deletedFootageGone = true;
+      return ok(200, done);
+    },
+
     'GET health': () =>
       ok(200, {
         status: cameraAlerts.some((alert) => alert.severity === 'error')
@@ -2179,9 +2222,11 @@ export function createMockControlPlane(
                   budgetBytes: 0,
                   estimatedDays: null,
                 }))
-              : [...streamEstimates(), ...DELETED_FOOTAGE],
+              : [...streamEstimates(), ...(deletedFootageGone ? [] : DELETED_FOOTAGE)],
           deletedCameras:
-            settingsStore.globalValue('retention.strategy') === 'days' ? [] : [DELETED_CAMERA],
+            settingsStore.globalValue('retention.strategy') === 'days' || deletedFootageGone
+              ? []
+              : [DELETED_CAMERA],
         },
       }),
   };

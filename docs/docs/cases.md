@@ -21,6 +21,21 @@ as an admin) you see, change and delete every case. See [Users and access](./use
   all.
 - On the case's page you can play each clip, edit its note, remove it, write the **Summary**, and
   mark the case **Closed** (or reopen it).
+- A clip added from an event's player (in **Events** or a search) remembers that event. When you
+  play such a clip in the case, its player has **Open event** in its header: it opens the event on
+  the Events page, with what was detected, its scores and, where Smart search can compare the
+  object, **Find similar**. A clip of a range you selected on the time scale has no event, so its
+  player has no **Open event**. Clips added before this was kept have none either. On a phone, a case's
+  player has no **Add to case**, so its title bar keeps room for the camera's name. If the event
+  has since been removed by retention, the Events page says it is no longer kept; the clip itself
+  stays in the case.
+- Each clip shows the quality kept of it, **HQ** or **LQ**, beside its length and camera. If the
+  quality the clip was added in is no longer kept, for example HQ that aged out before the clip
+  was added, the badge shows the one that is, and hovering, focusing or tapping it says so ("Only
+  standard quality is kept for this clip.").
+- A clip's event is not looked up by time: several events can overlap one clip, and a clip's span
+  includes the camera's pre-roll and post-roll and can be edited, so only the event it was added
+  from is linked.
 
 ## Footage in a case is kept
 
@@ -33,7 +48,8 @@ never removes it, whatever its age.
 - **Removing a camera releases its footage.** The clips of a camera that was removed are no longer
   kept: that footage ages out like the rest of the camera's. The clips stay in the case with their
   notes, but a download carries no footage for them, and a share link names their camera only as
-  "A removed camera".
+  "A removed camera". Deleting a removed camera's footage from Settings › Storage leaves the
+  footage that clips of open cases hold; it then ages out as above.
 - Deleting a case deletes its notes and its share links, and its footage is no longer kept.
 
 ## Downloading

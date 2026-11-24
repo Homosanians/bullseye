@@ -112,6 +112,9 @@ export type Phase1bHandlers = {
   ) => Answer<ApiRoutes[Key]['response']>;
 };
 
+/** The event the demo case's first clip was added from: the shed door, ten hours ago (mockPhase1c seeds it). */
+export const SHED_DOOR_EVENT = 'shed-door';
+
 export const ok = <Body>(status: 200 | 201, body: Body): Answer<Body> => ({
   kind: 'ok',
   status,
@@ -958,6 +961,14 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
   );
   addAudit(
     119,
+    'footage_deleted',
+    'user',
+    'Admin',
+    'nvt-3',
+    'Admin deleted the footage of nvt-3, a deleted camera.',
+  );
+  addAudit(
+    119,
     'switched_mode',
     'user',
     'Admin',
@@ -1132,6 +1143,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     startOffset: number,
     minutes: number,
     note: string,
+    eventId: string | null = null,
   ): CaseClip => ({
     id,
     cameraId,
@@ -1142,6 +1154,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     note,
     addedBy: 'Admin',
     addedAt: at(-3 * HOUR_MS),
+    eventId,
   });
   cases.push(
     {
@@ -1154,7 +1167,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
       createdAt: at(-5 * HOUR_MS),
       updatedAt: at(-2 * HOUR_MS),
       clips: [
-        clip('clip-1', 'shed', 'main', -10 * HOUR_MS, 3, 'The door opens.'),
+        clip('clip-1', 'shed', 'main', -10 * HOUR_MS, 3, 'The door opens.', SHED_DOOR_EVENT),
         clip('clip-2', 'shed', 'sub', -10 * HOUR_MS + 5 * MINUTE_MS, 2, ''),
         clip('clip-3', 'gate', 'main', -10 * HOUR_MS + 8 * MINUTE_MS, 4, 'Leaves by the gate.'),
       ],
@@ -1934,6 +1947,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
           note: request.note ?? '',
           addedBy: current().name,
           addedAt: at(0),
+          eventId: request.eventId ?? null,
         };
         c.clips.push(added);
         c.clips.sort((a, b) => Date.parse(a.start) - Date.parse(b.start));

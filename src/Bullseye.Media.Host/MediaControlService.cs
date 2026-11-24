@@ -105,6 +105,12 @@ public sealed class MediaControlService(MediaControl control, AnalysisFeeds? fee
         return Guarded(() => control.ProbeBackchannelAsync(request, context.CancellationToken));
     }
 
+    public override Task<Wire.DeleteCameraFootageReply> DeleteCameraFootage(Wire.DeleteCameraFootageRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return Guarded(() => control.DeleteCameraFootageAsync(request, context.CancellationToken));
+    }
+
     private static async Task<T> Guarded<T>(Func<Task<T>> call)
     {
         try

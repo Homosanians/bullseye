@@ -1,0 +1,57 @@
+using Bullseye.Ai.Domain.Decode;
+using Bullseye.Ai.Domain.Tier2;
+
+namespace Bullseye.Ai.Domain.Faces;
+
+/// <summary>A face the detector found: its box and its five landmarks (eyes, nose, mouth corners) in the frame's own pixels, and its score.</summary>
+public sealed record FaceBox(PixelRect Rect, double Score, IReadOnlyList<FacePoint> Landmarks);
+
+/// <summary>A loaded face detector. One call at a time; disposing it unloads it.</summary>
+public interface IFaceDetector : IDisposable
+{
+    string Model { get; }
+
+    string ModelVersion { get; }
+
+    string Device { get; }
+
+    /// <summary>The faces in <paramref name="region"/> of the frame, in the frame's pixels, best first.</summary>
+    IReadOnlyList<FaceBox> Detect(DecodedFrame frame, PixelRect region, CancellationToken cancellation);
+}
+
+/// <summary>A loaded face embedder. One call at a time; disposing it unloads it.</summary>
+public interface IFaceEmbedder : IDisposable
+{
+    string Model { get; }
+
+    string ModelVersion { get; }
+
+    string Device { get; }
+
+    /// <summary>The vector of an aligned crop (<see cref="FaceAlign.Size"/> squared, packed BGR), of any length; the family makes it unit length.</summary>
+    float[] Embed(ReadOnlySpan<byte> aligned, CancellationToken cancellation);
+}
+
+/// <summary>The faces module's models, loaded together: the detector and the embedder.</summary>
+public sealed record FaceStages(IFaceDetector Detector, IFaceEmbedder Embedder);
+
+/// <summary>
+/// The face detector's square canvas for a region (the spike's <c>ADAPT</c>): the region's longer side rounded up to a multiple of 32, at
+/// most the model's input; the region placed at its top left, scaled down when larger and never up. Pure.
+/// </summary>
+public static class FaceCanvas
+{
+    /// <summary>The detector's strides all divide this.</summary>
+    public const int Multiple = 32;
+
+    /// <summary>The canvas side and the scale the region is drawn at, never above 1.</summary>
+    public static (int Side, float Scale) For(int width, int height, int maxSide)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxSide, Multiple);
+        int longer = Math.Max(width, height);
+        int side = Math.Min(maxSide, Multiple * (int)Math.Ceiling(longer / (double)Multiple));
+        return (side, Math.Min(1f, (float)side / longer));
+    }
+}

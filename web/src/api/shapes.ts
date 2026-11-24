@@ -128,6 +128,8 @@ import {
   type FootageExtent,
   type FieldError,
   type Health,
+  type DeletedCameraFootage,
+  type DeletedCamera,
   type ListResponse,
   type PortTried,
   type ProblemDetails,
@@ -622,11 +624,22 @@ const isStreamEstimate = (value: unknown): boolean =>
   isNullable(isIso)(value.oldest) &&
   typeof value.settled === 'boolean';
 
-const isDeletedCamera = (value: unknown): boolean =>
+export const isDeletedCamera = (value: unknown): value is DeletedCamera =>
   isRecord(value) &&
   isString(value.cameraId) &&
   isNullable(isString)(value.name) &&
   isIso(value.deletedAt);
+
+export function isDeletedCameraFootage(value: unknown): value is DeletedCameraFootage {
+  return (
+    isRecord(value) &&
+    isString(value.cameraId) &&
+    isString(value.name) &&
+    ['deletedBytes', 'deletedSegments', 'keptBytes', 'keptSegments', 'cases', 'leftBytes'].every(
+      (key) => typeof value[key] === 'number',
+    )
+  );
+}
 
 export function isHealth(value: unknown): value is Health {
   if (!isRecord(value)) return false;
@@ -1588,7 +1601,8 @@ export function isCaseClip(value: unknown): value is CaseClip {
     isIso(value.end) &&
     isString(value.note) &&
     isString(value.addedBy) &&
-    isIso(value.addedAt)
+    isIso(value.addedAt) &&
+    (value.eventId === undefined || value.eventId === null || isString(value.eventId))
   );
 }
 

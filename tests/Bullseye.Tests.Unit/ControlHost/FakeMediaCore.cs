@@ -328,6 +328,26 @@ internal sealed class FakeMediaCore : IMediaCore
 
     public Task<Wire.FootageReply> GetPreviousFootageAsync(Wire.PreviousFootageRequest request, CancellationToken cancellation) => Task.FromResult(Up(() => PreviousFootage(request)));
 
+    /// <summary>The answer to a deletion of a deleted camera's footage; deletes nothing unless a test sets one.</summary>
+    public Func<Wire.DeleteCameraFootageRequest, Wire.DeleteCameraFootageReply> DeleteFootage { get; set; } = static _ => new Wire.DeleteCameraFootageReply();
+
+    /// <summary>Every deletion of a deleted camera's footage asked for, in order (copies).</summary>
+    public List<Wire.DeleteCameraFootageRequest> FootageDeletions { get; } = [];
+
+    public Task<Wire.DeleteCameraFootageReply> DeleteCameraFootageAsync(Wire.DeleteCameraFootageRequest request, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return Task.FromResult(Up(() =>
+        {
+            lock (_gate)
+            {
+                FootageDeletions.Add(request.Clone());
+            }
+
+            return DeleteFootage(request);
+        }));
+    }
+
     public Task<Wire.ExtentReply> GetExtentAsync(Wire.ExtentRequest request, CancellationToken cancellation) => Task.FromResult(Up(() => Extent(request)));
 
     public Task<Wire.FootageDaysReply> GetFootageDaysAsync(Wire.FootageDaysRequest request, CancellationToken cancellation) => Task.FromResult(Up(() => FootageDays(request)));

@@ -186,6 +186,15 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} was deleted by {User}; its footage stays until retention removes it")]
     public static partial void CameraDeleted(ILogger logger, string camera, string user);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "A deleted camera's footage was deleted: {Segments} segment(s), {Bytes} bytes; {Kept} segment(s) kept for cases, {Failures} left for a retry")]
+    public static partial void DeletedCameraFootageDeleted(ILogger logger, int segments, long bytes, int kept, int failures);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A deleted camera's footage deletion was stopped midway: {Segments} segment(s), {Bytes} bytes deleted so far")]
+    public static partial void DeletedCameraFootageStopped(ILogger logger, int segments, long bytes);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A deleted camera's footage deletion was stopped midway; what was deleted so far could not be read")]
+    public static partial void DeletedCameraFootageStoppedUnknown(ILogger logger);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} was renamed by {User}")]
     public static partial void CameraRenamed(ILogger logger, string camera, string user);
 
