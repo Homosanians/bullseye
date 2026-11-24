@@ -1,3 +1,4 @@
+using Bullseye.Ai.Domain.Pipeline;
 using Bullseye.Ai.Host;
 using Bullseye.Ai.Host.Replay;
 using Bullseye.Contracts.Ai;
@@ -172,6 +173,108 @@ public class ReplayServiceTests
         Assert.Equal("blob-a", rig.Worker.Status.Model);
         Assert.Equal(string.Empty, rig.Worker.Status.Refused);
         Assert.False(rig.Service.Running);
+    }
+
+    [Fact]
+    public async Task A_replay_makes_progress_while_live_cameras_keep_the_detector_saturated()
+    {
+        // Live skipped about 312 frames a minute, so a live frame always waited at the worker and a
+        // replay at priority -1 never got one inference: no first batch, and the control host gave up after a minute.
+        using var rig = new ReplayRig();
+        rig.Factory.OnDetect = () => Thread.Sleep(2);
+        using var saturated = new Saturated(rig.Worker, DetectionPriority.TierZero);
+        rig.Recording.Add(0, 2);
+        rig.Scene = s => [Ai.PipelineRig.Walker(0.1 + (s * 0.05))];
+        ReplayRequest request = ReplayRig.Request(RuntimeRig.Camera("gate"), 0, 2);
+        request.LiveImpactPercent = 10;
+
+        await rig.RunAsync(request).WaitAsync(TimeSpan.FromSeconds(20));
+
+        Assert.Equal(ReplayStates.Done, rig.End?.State);
+        Assert.Contains(rig.Records, record => record.Stage == "detector");
+        Assert.True(saturated.Served > 0);
+    }
+
+    [Fact]
+    public async Task A_replay_says_it_loads_its_own_model_before_the_load_ends()
+    {
+        // A slow load of the replay's own model: the control host hears at once what the replay waits for, not silence for a minute.
+        var factory = new FakeDetectorFactory();
+        using var gate = new ManualResetEventSlim(false);
+        factory.LoadGates["blob-b"] = gate;
+        using var rig = new ReplayRig(factory);
+        rig.Recording.Add(0, 2);
+        ReplayRequest request = ReplayRig.Request(RuntimeRig.Camera("gate"), 0, 2);
+        request.ReplayModel = "blob-b";
+
+        Task run = rig.RunAsync(request);
+        ReplayRig.Until(() => Snapshot(rig).Count > 0, "a word before the load ends");
+        ReplayBatch first = Snapshot(rig)[0];
+        Assert.Equal(("loading_model", "blob-b"), (first.Progress?.Phase, first.Progress?.Model));
+        Assert.Null(first.Start);
+        Assert.False(run.IsCompleted);
+
+        gate.Set();
+        await run.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal(ReplayStates.Done, rig.End?.State);
+        Assert.Equal("blob-b", rig.Batches.First(batch => batch.Start is not null).Start.Model);
+    }
+
+    [Fact]
+    public async Task A_replay_cancelled_while_its_model_loads_frees_the_host_at_once()
+    {
+        var factory = new FakeDetectorFactory();
+        using var gate = new ManualResetEventSlim(false);
+        factory.LoadGates["blob-b"] = gate;
+        using var rig = new ReplayRig(factory);
+        rig.Recording.Add(0, 2);
+        ReplayRequest request = ReplayRig.Request(RuntimeRig.Camera("gate"), 0, 2);
+        request.ReplayModel = "blob-b";
+        using var cancel = new CancellationTokenSource();
+
+        Task run = rig.RunAsync(request, cancel.Token);
+        ReplayRig.Until(() => Snapshot(rig).Count > 0, "the load under way");
+        await cancel.CancelAsync();
+        await run.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.False(rig.Service.Running);
+        gate.Set();
+    }
+
+    private static List<ReplayBatch> Snapshot(ReplayRig rig)
+    {
+        lock (rig.Batches)
+        {
+            return [.. rig.Batches];
+        }
+    }
+
+    /// <summary>A live camera whose slot is refilled as soon as the worker takes its frame: the detector never runs out of live work.</summary>
+    internal sealed class Saturated : IDisposable
+    {
+        private readonly InferenceWorker _worker;
+        private readonly LatestFrameSlot _slot = new("busy");
+        private long _order;
+        private int _served;
+
+        public Saturated(InferenceWorker worker, DetectionPriority priority)
+        {
+            _worker = worker;
+            _worker.Add(_slot, (frame, _, _, _) =>
+            {
+                _slot.Return(frame);
+                Interlocked.Increment(ref _served);
+                _slot.Offer(Frame(), priority, Interlocked.Increment(ref _order));
+            });
+            _slot.Offer(Frame(), priority, Interlocked.Increment(ref _order));
+            _worker.Wake();
+        }
+
+        public int Served => Volatile.Read(ref _served);
+
+        public void Dispose() => _worker.Remove(_slot);
+
+        private static Bullseye.Ai.Domain.Decode.DecodedFrame Frame() =>
+            new(ReplayRig.Start, 64, 36, new byte[64 * 36 * 3], new Bullseye.Ai.Domain.Frames.GreyPlane(160, 90, new byte[160 * 90]));
     }
 
     [Fact]
