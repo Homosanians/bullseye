@@ -189,3 +189,47 @@ test('Alerts and Detections ask the feed for the hours too', async () => {
   );
   expect(asked[0]).toMatchObject({ timeOfDayFrom: '20:00', timeOfDayTo: '02:30' });
 });
+
+test('an event that arrives while the search changes comes into the new search once it lands', async () => {
+  // The server's events: each ask answers what it held when it was asked.
+  const stored = [hit('a', 10), hit('b', 20)];
+  let land: (() => void) | null = null;
+  const api = {
+    searchEvents: (query: EventSearchQuery): Promise<EventSearchResponse> => {
+      const page = { items: [...stored].sort((x, y) => startOf(y) - startOf(x)) };
+      // The new search's first page is asked before the event comes, and lands after it.
+      if ((query.sources ?? []).length > 0 && land === null) {
+        return new Promise((resolve) => {
+          land = () => {
+            resolve(page);
+          };
+        });
+      }
+      return Promise.resolve(page);
+    },
+  } as unknown as ApiClient;
+  const startOf = (one: EventHit) => Date.parse(one.event.start);
+  const first: EventSearchState = { range: '30d', cameras: [], sources: [], types: [] };
+  const second: EventSearchState = { ...first, sources: ['onvif_profile_t'] };
+  const { result, rerender } = renderHook(
+    ({ state }: { state: EventSearchState }) => useEventSearch(api, state, 'UTC'),
+    { initialProps: { state: first } },
+  );
+  await waitFor(() => {
+    expect(ids(result.current.items)).toEqual(['a', 'b']);
+  });
+  rerender({ state: second });
+  expect(land).not.toBeNull();
+  stored.push(hit('new', 1));
+  act(() => {
+    result.current.refreshTop();
+  });
+  await act(async () => {
+    land?.();
+    await Promise.resolve();
+  });
+  expect(result.current.stale).toBe(false);
+  await waitFor(() => {
+    expect(ids(result.current.items)).toEqual(['new', 'a', 'b']);
+  });
+});

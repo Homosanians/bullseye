@@ -62,6 +62,55 @@ test('a new event reads the first page again and keeps the pages read below it',
   expect(result.current.done).toBe(true);
 });
 
+test('a first page that lands after a refresh does not take out the event the refresh brought in', async () => {
+  // The server's rows: each ask answers what it held when it was asked.
+  let stored = [row('a1')];
+  let land: (() => void) | null = null;
+  const fetch: Fetch = () => {
+    const body = { items: stored };
+    // The first page is asked before the event comes and lands after the refresh it makes.
+    if (land === null) {
+      return new Promise((resolve) => {
+        land = () => {
+          resolve(Response.json(body));
+        };
+      });
+    }
+    return Promise.resolve(Response.json(body));
+  };
+  const sockets = fakeSockets();
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <ApiContext value={createApiClient({ fetch })}>
+      <LiveSocketContext value={sockets.create}>{children}</LiveSocketContext>
+    </ApiContext>
+  );
+  const filter = {};
+  vi.useFakeTimers();
+  const { result } = renderHook(() => useFeed('detections', filter, null, true), { wrapper });
+  expect(land).not.toBeNull();
+  stored = [row('x'), row('a1')];
+  act(() => {
+    for (const socket of sockets.opened) {
+      socket.open();
+      socket.text({
+        type: 'event',
+        event: { ...row('x'), cameraId: 'gate', kind: 'person', severity: 'info', message: '' },
+      });
+    }
+  });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(FEED_REFRESH_MS + 10);
+  });
+  await act(async () => {
+    land?.();
+    await vi.advanceTimersByTimeAsync(10);
+  });
+  vi.useRealTimers();
+  await waitFor(() => {
+    expect(result.current.rows.map((one) => one.id)).toEqual(['x', 'a1']);
+  });
+});
+
 test('a custom time made again with the same instants does not ask again', async () => {
   let asks = 0;
   const fetch: Fetch = () => {
