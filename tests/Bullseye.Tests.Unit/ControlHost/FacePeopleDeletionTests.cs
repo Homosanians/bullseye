@@ -194,6 +194,80 @@ public sealed class FacePeopleDeletionTests : IDisposable
         Assert.False(_crops.Exists("g/a.jpg"));
     }
 
+    [Fact]
+    public void A_delete_stopped_after_the_person_finishes_when_tried_again()
+    {
+        Identity a = Person("Person A");
+        Sample(a, "g/a.jpg");
+        Sighting("seen", "000000000001aaaa", "s/seen.jpg", identity: a.Id);
+        // A crash left the person gone and the sightings still naming them.
+        Assert.True(_samples.DeleteIdentity(a.Id));
+
+        Assert.True(_people.Delete(a.Id));
+
+        Assert.Equal("0", Count($"SELECT count(*) FROM enrichments WHERE search_key = '{a.Id}';"));
+        Assert.Equal("0", Count("SELECT count(*) FROM embeddings WHERE owner_id = 'seen';"));
+        Assert.False(_crops.Exists("s/seen.jpg"));
+        Assert.False(_people.Delete(a.Id));
+    }
+
+    [Fact]
+    public void A_delete_that_fails_at_the_sightings_keeps_the_person_and_finishes_when_tried_again()
+    {
+        Identity a = Person("Person A");
+        Sample(a, "g/a.jpg");
+        Sighting("seen", "000000000001aaaa", "s/seen.jpg", identity: a.Id);
+        Run(_logs.Database, "CREATE TRIGGER injected BEFORE DELETE ON enrichments BEGIN SELECT RAISE(ABORT, 'injected'); END;");
+
+        Assert.ThrowsAny<SqliteException>(() => _people.Delete(a.Id));
+        // The person is still there to be found by the retry.
+        Assert.NotNull(_identities.Get(a.Id));
+        Run(_logs.Database, "DROP TRIGGER injected;");
+
+        Assert.True(_people.Delete(a.Id));
+        Assert.Null(_identities.Get(a.Id));
+        Assert.Equal("0", Count($"SELECT count(*) FROM enrichments WHERE search_key = '{a.Id}';"));
+    }
+
+    [Fact]
+    public void A_delete_that_fails_at_the_person_finishes_when_tried_again()
+    {
+        Identity a = Person("Person A");
+        Sample(a, "g/a.jpg");
+        Sighting("seen", "000000000001aaaa", "s/seen.jpg", identity: a.Id);
+        RunControl("CREATE TRIGGER injected BEFORE DELETE ON identities BEGIN SELECT RAISE(ABORT, 'injected'); END;");
+
+        Assert.ThrowsAny<SqliteException>(() => _people.Delete(a.Id));
+        RunControl("DROP TRIGGER injected;");
+
+        Assert.True(_people.Delete(a.Id));
+        Assert.Null(_identities.Get(a.Id));
+        Assert.Empty(_samples.Samples(a.Id));
+        Assert.False(_crops.Exists("g/a.jpg"));
+        Assert.Equal("0", Count($"SELECT count(*) FROM enrichments WHERE search_key = '{a.Id}';"));
+    }
+
+    [Fact]
+    public void A_sample_crop_a_sighting_still_names_is_kept_when_the_sample_goes()
+    {
+        Identity a = Person("Person A");
+        Sighting("seen", "000000000001aaaa", "s/shared.jpg", identity: null);
+        // A sample that names the sighting's own file (made before samples were copies): its file is the sighting's too.
+        FaceSample sample = _samples.Add(a.Id, "s/shared.jpg", "sighting", "seen", 0.8, "face_embed", "v1", Vector(5), "admin")!;
+
+        Assert.True(_people.RemoveSample(a.Id, sample.Id));
+
+        Assert.True(_crops.Exists("s/shared.jpg"));
+    }
+
+    private void RunControl(string sql) => _control.Write((connection, transaction) =>
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = sql;
+        return command.ExecuteNonQuery();
+    });
+
     private static void Run(LogDatabase database, string sql)
     {
         using SqliteConnection connection = database.Connect();

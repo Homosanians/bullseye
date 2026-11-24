@@ -202,11 +202,15 @@ public static class FacesApi
         .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
         .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
-    /// <summary>Whether the user may see the module's people and lists: an admin, or a user who may see every camera's recordings.</summary>
+    /// <summary>
+    /// Whether the user may see the module's people and lists: an admin, or a user who may see every camera's recordings, of at least one.
+    /// With no camera nobody but an admin does: every camera of none would let any signed-in user see the faces.
+    /// </summary>
     private static bool Readable(HttpContext context) =>
         context.Principal() is { } principal
         && (AccessControl.Decide(principal, AccessAction.ChangeSystemSettings).Allowed
-            || context.RequestServices.GetRequiredService<CameraStore>().List().All(camera => AccessControl.Decide(principal, AccessAction.ViewRecordings, camera.Id).Allowed));
+            || (context.RequestServices.GetRequiredService<CameraStore>().List() is { Count: > 0 } cameras
+                && cameras.All(camera => AccessControl.Decide(principal, AccessAction.ViewRecordings, camera.Id).Allowed)));
 
     private static string User(HttpContext context) => context.SignedInUser()?.Name ?? "-";
 
@@ -442,7 +446,8 @@ public static class FacesApi
     private static IResult DeletePerson(HttpContext context, ModuleManifest module, IdentityStore identities, FaceSampleStore samples, FacePeople people,
         string id, string? confirm)
     {
-        if (!people.IsPerson(id))
+        // A person, or what a stopped delete left of one: their sightings still naming the id.
+        if (!people.HasData(id))
         {
             return Problems.Missing("The person");
         }

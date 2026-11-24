@@ -27,20 +27,35 @@ public sealed class FacePeople(string module, IdentityStore identities, FaceSamp
         return IsPerson(identityId) && samples.Remove(identityId, sampleId);
     }
 
-    /// <summary>Deletes a person of the module and the faces of every sighting that named them. False when there is no such person.</summary>
+    /// <summary>
+    /// Deletes a person of the module and the faces of every sighting that named them. A delete stopped after the person went (their
+    /// sightings still naming the gone id) is finished too: those faces would otherwise stay named for ever, out of reach of unknown-face
+    /// retention. False when there was nothing of such a person left, and always for another module's identity or another kind.
+    /// </summary>
     public bool Delete(string identityId)
     {
         ArgumentNullException.ThrowIfNull(identityId);
-        if (!IsPerson(identityId))
+        Identity? identity = identities.Get(identityId);
+        if (identity is not null && !IsPerson(identity))
         {
             return false;
         }
 
-        sightings.DeleteObjects(sightings.NamingObjects(identityId));
-        return samples.DeleteIdentity(identityId);
+        // Logs first, the person last: a delete stopped between the two finds the person again when tried again.
+        int faces = sightings.DeleteObjects(sightings.NamingObjects(identityId));
+        bool person = identity is not null && samples.DeleteIdentity(identityId);
+        return person || faces > 0;
+    }
+
+    /// <summary>Whether anything of a person of this module is left: the person, or a sighting that still names their id.</summary>
+    public bool HasData(string identityId)
+    {
+        ArgumentNullException.ThrowIfNull(identityId);
+        return identities.Get(identityId) is { } identity ? IsPerson(identity) : sightings.NamingObjects(identityId).Count > 0;
     }
 
     /// <summary>Whether the id is a person of this module: never another module's identity, nor a kind other than <c>person</c>.</summary>
-    public bool IsPerson(string identityId) =>
-        identities.Get(identityId) is { } identity && identity.Module == module && identity.Kind == "person";
+    public bool IsPerson(string identityId) => identities.Get(identityId) is { } identity && IsPerson(identity);
+
+    private bool IsPerson(Identity identity) => identity.Module == module && identity.Kind == "person";
 }

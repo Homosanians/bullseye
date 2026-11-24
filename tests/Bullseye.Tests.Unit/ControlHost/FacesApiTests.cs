@@ -320,6 +320,80 @@ public sealed class FacesApiTests
         Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
     }
 
+    /// <summary>A person with one uploaded sample, made through the stores (no API write, so faces need not be on).</summary>
+    private static (string Person, string Sample) Stored(ControlHostFixture host, string name, int seed)
+    {
+        Identity person = host.Services.GetRequiredService<IdentityStore>().Create("faces", "person", name, "admin");
+        string crop = host.Services.GetRequiredService<EnrichmentCropStore>().Write("faces_gallery", person.Id, DateTimeOffset.UtcNow, $"s{seed}", [0xFF, 0xD8, (byte)seed, 0xFF, 0xD9]);
+        FaceSample sample = host.Services.GetRequiredService<FaceSampleStore>().Add(person.Id, crop, "upload", null, 0.8, "arcface", "1", Vector(seed), "admin")!;
+        return (person.Id, sample.Id);
+    }
+
+    [Fact]
+    public async Task With_no_camera_a_viewer_sees_no_people_and_no_face()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(services => services.AddSingleton(FacesAvailable()));
+        await host.SignInAsync();
+        (string person, string sample) = Stored(host, "Person A", 1);
+        HttpClient viewer = host.NewBrowser(IPAddress.Parse("192.0.2.71"));
+        await ScopedUser.ViewOnly("vera").SignInAsync(host, viewer);
+
+        // "Every camera" of none is no camera at all: a gallery is never shown for it.
+        Assert.Empty((await viewer.GetFromJsonAsync<JsonElement>(People)).GetProperty("items").EnumerateArray());
+        Assert.Equal(HttpStatusCode.NotFound, (await viewer.GetAsync($"{People}/{person}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await viewer.GetAsync($"{People}/{person}/samples/{sample}/crop")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.GetAsync($"{People}/{person}/samples/{sample}/crop")).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_sample_picture_is_served_only_through_its_own_person()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        (string a, string mine) = Stored(host, "Person A", 1);
+        (_, string theirs) = Stored(host, "Person B", 2);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.GetAsync($"{People}/{a}/samples/{theirs}/crop")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.GetAsync($"{People}/{a}/samples/{mine}/crop")).StatusCode);
+    }
+
+    [Fact]
+    public async Task With_the_shipped_manifest_writes_are_refused_reads_are_empty_and_a_delete_finds_nobody()
+    {
+        // The manifest as it ships: faces are "Coming later", whatever the camera's switch says.
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { FaceRecognition = true });
+        await host.SignInAsync();
+
+        using HttpResponseMessage list = await host.Client.PostAsJsonAsync(Lists, new { name = "Staff" });
+        using HttpResponseMessage enrol = await host.Client.PostAsJsonAsync(People, new { name = "Person A" });
+        using HttpResponseMessage deleted = await host.Client.DeleteAsync($"{People}/nobody?confirm=nobody");
+
+        Assert.Equal(HttpStatusCode.Conflict, list.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, enrol.StatusCode);
+        Assert.Empty((await host.Client.GetFromJsonAsync<JsonElement>(People)).GetProperty("items").EnumerateArray());
+        Assert.Empty((await host.Client.GetFromJsonAsync<JsonElement>(Lists)).GetProperty("items").EnumerateArray());
+        Assert.Equal(HttpStatusCode.NotFound, deleted.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_person_delete_retried_after_the_person_went_finishes_the_sightings()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        string seen = Sighting(host, "gate", new Face(120, 0.8));
+        string a = (await Enrol(host, "Person A", seen)).GetProperty("id").GetString()!;
+        host.Services.GetRequiredService<FaceSightingStore>().SetNamed(seen, a, [.. host.Services.GetRequiredService<EnrichmentStore>().ForObject(seen).Select(face => face.Id)]);
+        // A delete that stopped after the person: the sightings still name them.
+        host.Services.GetRequiredService<FaceSampleStore>().DeleteIdentity(a);
+
+        using HttpResponseMessage retried = await host.Client.DeleteAsync($"{People}/{a}?confirm={a}");
+        using HttpResponseMessage again = await host.Client.DeleteAsync($"{People}/{a}?confirm={a}");
+
+        Assert.Equal(HttpStatusCode.NoContent, retried.StatusCode);
+        Assert.Empty(host.Services.GetRequiredService<EnrichmentStore>().ForObject(seen));
+        Assert.Equal(HttpStatusCode.NotFound, again.StatusCode);
+    }
+
     private static long LogRows(ControlHostFixture host, string table)
     {
         using SqliteConnection connection = host.Services.GetRequiredService<LogDatabase>().Connect();
