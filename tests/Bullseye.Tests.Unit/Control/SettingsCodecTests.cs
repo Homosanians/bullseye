@@ -36,7 +36,7 @@ public class SettingsCodecTests
         [SettingPaths.MainSilenceTimeout] = "45",
         [SettingPaths.SubSilenceTimeout] = "40.5",
         [SettingPaths.LogRules] = """[{"level":"warning","category_prefix":"Bullseye.Media"},{"level":"debug","attribute_name":"camera","attribute_value":"gate"}]""",
-        [SettingPaths.Jurisdiction] = "\"eu\"",
+        [SettingPaths.Jurisdiction] = "\"eu-gdpr\"",
         [SettingPaths.FaceRecognition] = "true",
         [SettingPaths.UnknownFaceDays] = "7",
         [SettingPaths.TlsTrust] = "\"require_trusted\"",

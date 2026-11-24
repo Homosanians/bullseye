@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "notice": "Each preset describes starting values drawn from the sources it names. It is not legal advice and has not been checked by a qualified person. You are responsible for meeting the law where your cameras are.",
+  "notice": "Each preset's values are Bullseye's conservative choices, informed by the sources it names; they are not legal requirements, as none of these laws sets a number of days. A preset is not legal advice and has not been checked by a qualified person. You are responsible for meeting the law where your cameras are.",
   "presets": [
     {
       "id": "eu-gdpr",
       "name": "European Union (GDPR)",
       "verified": false,
       "hostedSearch": false,
-      "summary": "Under the GDPR, a face processed to identify someone is biometric data, a special category (Article 9), and personal data is kept no longer than its purpose needs (Article 5(1)(e)).",
+      "summary": "Under the GDPR, a face processed to identify someone is biometric data, a special category (Article 9), and personal data is kept no longer than its purpose needs (Article 5(1)(e)). The GDPR sets no number of days; the 3 days are Bullseye's choice, following the EDPB guidance that a few days is usual and a longer period needs justification.",
       "values": [
         {
           "path": "analysis.unknown_face_days",
@@ -63,22 +63,22 @@
       "name": "United States, Illinois (BIPA)",
       "verified": false,
       "hostedSearch": false,
-      "summary": "Illinois' Biometric Information Privacy Act asks for a person's written release before their face geometry is collected (740 ILCS 14/15(b)) and for a published retention schedule (740 ILCS 14/15(a)).",
+      "summary": "Illinois' Biometric Information Privacy Act asks for a published retention schedule and destruction guidelines (740 ILCS 14/15(a)) and for informed written consent before face geometry is captured (740 ILCS 14/15(b)). It sets no number of days to keep unknown faces; 0 is Bullseye's choice. It lowers exposure but meets neither requirement.",
       "values": [
         {
           "path": "analysis.unknown_face_days",
           "value": 0,
-          "reason": "An unknown person has given no written release, so their face pictures and face data are discarded right after matching."
+          "reason": "An unknown person has given no written consent, so their face pictures and face data are deleted at the next hourly check, within about an hour."
         },
         {
           "path": "analysis.face_embedding_days",
           "value": 1,
-          "reason": "The shortest period this setting takes; the face data of unknown people is already discarded right after matching."
+          "reason": "The shortest period this setting takes; the face data of unknown people already goes within about an hour."
         },
         {
           "path": "recording.audio",
           "value": false,
-          "reason": "Illinois' eavesdropping law (720 ILCS 5/14-2) covers recording private conversations without the consent of all parties. The preset keeps sound off, as it is by default."
+          "reason": "Illinois' eavesdropping law (720 ILCS 5/14-2) covers surreptitiously recording private conversations without the consent of all parties. The preset keeps sound off, as it is by default."
         }
       ],
       "sources": [

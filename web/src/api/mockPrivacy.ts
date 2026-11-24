@@ -6,7 +6,7 @@ import type { PrivacyPresets } from './types';
  */
 export const MOCK_PRIVACY_PRESETS: PrivacyPresets = {
   notice:
-    'Each preset describes starting values drawn from the sources it names. It is not legal advice and has not been checked by a qualified person. You are responsible for meeting the law where your cameras are.',
+    "Each preset's values are Bullseye's conservative choices, informed by the sources it names; they are not legal requirements, as none of these laws sets a number of days. A preset is not legal advice and has not been checked by a qualified person. You are responsible for meeting the law where your cameras are.",
   presets: [
     {
       id: 'eu-gdpr',
@@ -40,9 +40,9 @@ export const MOCK_PRIVACY_PRESETS: PrivacyPresets = {
       name: 'United States, Illinois (BIPA)',
       verified: false,
       hostedSearch: false,
-      summary: 'BIPA asks for a written release before face geometry is collected.',
+      summary: 'BIPA asks for informed written consent before face geometry is captured.',
       values: [
-        { path: 'analysis.unknown_face_days', value: 0, reason: 'Discarded right after matching.' },
+        { path: 'analysis.unknown_face_days', value: 0, reason: 'Deleted within about an hour.' },
         { path: 'analysis.face_embedding_days', value: 1, reason: 'The shortest period it takes.' },
         { path: 'recording.audio', value: false, reason: 'Off, as it is by default.' },
       ],

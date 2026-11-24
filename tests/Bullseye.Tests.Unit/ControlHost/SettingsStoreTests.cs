@@ -475,15 +475,15 @@ public sealed class SettingsStoreTests : IDisposable
         AddCamera("gate");
         long version = _database.ConfigVersion;
 
-        SettingsSaveResult jurisdiction = _store.SaveGlobal(new SettingsLayer { Jurisdiction = "eu" });
-        SettingsSaveResult alerts = _store.SaveGlobal(new SettingsLayer { Jurisdiction = "eu", LogRules = [new LogRuleSetting(LogSeverity.Debug)] });
+        SettingsSaveResult jurisdiction = _store.SaveGlobal(new SettingsLayer { Jurisdiction = "eu-gdpr" });
+        SettingsSaveResult alerts = _store.SaveGlobal(new SettingsLayer { Jurisdiction = "eu-gdpr", LogRules = [new LogRuleSetting(LogSeverity.Debug)] });
 
         Assert.True(jurisdiction.IsSaved && alerts.IsSaved);
         Assert.Null(jurisdiction.ConfigVersion);
         Assert.Null(alerts.ConfigVersion);
         Assert.Contains(jurisdiction.Changes, change => change.Change.Path == SettingPaths.Jurisdiction);
         Assert.Equal(version, _database.ConfigVersion);
-        Assert.Equal("eu", _store.Global().Jurisdiction);
+        Assert.Equal("eu-gdpr", _store.Global().Jurisdiction);
     }
 
     [Fact]
