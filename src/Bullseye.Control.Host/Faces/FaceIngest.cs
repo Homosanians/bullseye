@@ -41,6 +41,14 @@ public sealed class FaceIngest : ITier2Results
     /// <summary>The names of the face event's data beyond the plate reads' shared ones.</summary>
     public const string IdentityData = "identityId", NameData = "name", MethodData = "method", WordData = "word", SuggestionData = "suggestion";
 
+    /// <summary>Every key of the event's data this ingest may write.</summary>
+    private static readonly string[] Written =
+    [
+        EnrichmentIngest.ObjectData, EnrichmentIngest.EnrichmentData, EnrichmentIngest.ModelData, EnrichmentIngest.ModelVersionData,
+        EnrichmentIngest.ListsData, EnrichmentIngest.ListIdentitiesData, EnrichmentIngest.ListsQuietData, EnrichmentIngest.ConfidenceData,
+        IdentityData, NameData, MethodData, WordData, SuggestionData, FoundLater.Data, LateKept.Data,
+    ];
+
     private readonly ModuleManifest _module;
     private readonly ModuleTier2 _tier2;
     private readonly FaceSightingStore _sightings;
@@ -260,8 +268,10 @@ public sealed class FaceIngest : ITier2Results
         }
     }
 
+    /// <summary>Whether the held event says what this decision says, on the keys this ingest writes only: a key another part adds is left out.</summary>
     private static bool Same(IReadOnlyDictionary<string, string> held, Dictionary<string, string> data) =>
-        held.Count == data.Count && data.All(each => held.TryGetValue(each.Key, out string? value) && value == each.Value);
+        Written.Concat(data.Keys).Distinct(StringComparer.Ordinal)
+            .All(key => held.GetValueOrDefault(key) == data.GetValueOrDefault(key));
 
     private bool Records(string camera, string source, string kind)
     {

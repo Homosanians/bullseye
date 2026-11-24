@@ -107,6 +107,16 @@ public sealed class FaceIngestTests : IDisposable
         _jobs.Complete(first.Id);
 
         _harness.Time.Advance(TimeSpan.FromMinutes(1));
+        Apply(EndedWithPath());
+
+        // The body check meets the crops of one job only, so the moments are read together.
+        Tier2QueuedJob second = Assert.Single(Jobs());
+        Assert.True(second.Moments.Count >= 2);
+    }
+
+    /// <summary>The person's track ended, with three boxes inside the picture past the first pass's window.</summary>
+    private static TrackChange EndedWithPath()
+    {
         const int After = 1_810_000;
         TrackChange ended = Person("ended", end: B.AddSeconds(8));
         ended.BoxPath = ByteString.CopyFrom(Bullseye.Ai.Domain.Paths.PathCodec.WriteBoxes([
@@ -114,11 +124,50 @@ public sealed class FaceIngestTests : IDisposable
             (After + 3000, new Bullseye.Ai.Domain.Detection.Box(0.30f, 0.20f, 0.45f, 0.70f)),
             (After + 4000, new Bullseye.Ai.Domain.Detection.Box(0.30f, 0.10f, 0.50f, 0.80f)),
         ]));
-        Apply(ended);
+        return ended;
+    }
 
-        // The body check meets the crops of one job only, so the moments are read together.
-        Tier2QueuedJob second = Assert.Single(Jobs());
-        Assert.True(second.Moments.Count >= 2);
+    [Fact]
+    public void The_middle_tier_setting_reaches_the_AI_host_as_a_value_it_reads()
+    {
+        Bullseye.Control.Domain.Modules.ModuleManifest faces = ModuleRegistry.Builtin().Find("faces")!;
+
+        IReadOnlyDictionary<string, string> sent = Bullseye.Control.Domain.Modules.ModuleSettingValues.For(faces, BuiltInDefaults.Settings);
+        IReadOnlyDictionary<string, string> off = Bullseye.Control.Domain.Modules.ModuleSettingValues.For(faces,
+            _settings.Resolve("gate").Settings with { FaceMiddleTier = MiddleTierMode.Off });
+
+        Assert.True(Bullseye.Ai.Domain.Faces.FaceModule.MiddleTierOn(sent, 1920, 1080));
+        Assert.False(Bullseye.Ai.Domain.Faces.FaceModule.MiddleTierOn(sent, 3840, 2160));
+        Assert.False(Bullseye.Ai.Domain.Faces.FaceModule.MiddleTierOn(off, 1920, 1080));
+    }
+
+    [Fact]
+    public void A_small_crop_at_the_threshold_does_not_skip_the_second_pass()
+    {
+        Enrol(Ann, "Ann", onList: false);
+        Tier2QueuedJob first = ConfirmedPerson();
+
+        // A small face scores above the threshold but names no one alone: the second pass may bring the middle tier its second crop.
+        _faces.Accept(first, Reply(first, Near(Ann, 0.4) with { Small = true }));
+        _jobs.Complete(first.Id);
+        _harness.Time.Advance(TimeSpan.FromMinutes(1));
+        Apply(EndedWithPath());
+
+        Assert.Single(Jobs());
+    }
+
+    [Fact]
+    public void A_named_track_skips_the_second_pass()
+    {
+        Enrol(Ann, "Ann", onList: false);
+        Tier2QueuedJob first = ConfirmedPerson();
+
+        _faces.Accept(first, Reply(first, Crop(Ann)));
+        _jobs.Complete(first.Id);
+        _harness.Time.Advance(TimeSpan.FromMinutes(1));
+        Apply(EndedWithPath());
+
+        Assert.Empty(Jobs());
     }
 
     [Fact]

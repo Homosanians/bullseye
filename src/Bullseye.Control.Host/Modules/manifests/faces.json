@@ -36,6 +36,7 @@
     "text": false,
     "moments": 5,
     "cropCapMiB": 1024,
+    "unfittedKey": "small",
     "poolMoments": true
   },
   "budget": { "memoryMiB": 0, "cpuShare": 0, "gpuSecondsPerHour": 0, "measured": false },

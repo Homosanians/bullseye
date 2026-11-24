@@ -319,8 +319,9 @@ public sealed record ModuleTier2(string Kind, IReadOnlyList<string> Labels, stri
     public string? ConsensusKey { get; init; }
 
     /// <summary>
-    /// The key of its reads' value that is true for a read that fitted none of its formats (optional): such a read is low whatever its
-    /// confidence (kept and searchable, never alerting, never skipping the second pass). Null: no read of the module is held so.
+    /// The key of its reads' value that is true for a read that cannot stand alone (optional): a plate that fitted none of its formats, a
+    /// face below the least size (1h Task 6: kept for the middle tier only). Such a read never skips the second pass whatever its
+    /// confidence; a plate read so is also kept low (searchable, never alerting). Null: no read of the module is held so.
     /// </summary>
     public string? UnfittedKey { get; init; }
 
