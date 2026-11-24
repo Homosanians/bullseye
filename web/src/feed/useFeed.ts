@@ -85,42 +85,6 @@ export function useFeed(
   const ticket = useRef(0);
   const refreshTicket = useRef(0);
 
-  const read = useCallback(
-    (before: string | undefined) => {
-      const mine = ++ticket.current;
-      api.getFeed(show, asked, { ...when(), limit: FEED_PAGE, ...(before ? { before } : {}) }).then(
-        (page) => {
-          if (mine !== ticket.current) return;
-          setHeld((last) => {
-            if (last.key !== key) return last;
-            // A refresh may have put rows of this page in already: each row is held once.
-            const seen = new Set(last.rows.map((row) => row.id));
-            const rows =
-              before === undefined
-                ? page.items
-                : [...last.rows, ...page.items.filter((row) => !seen.has(row.id))];
-            return {
-              key,
-              rows,
-              groups: before === undefined ? (page.groups ?? []) : last.groups,
-              before: page.next ?? null,
-              loading: false,
-              failed: false,
-              error: null,
-            };
-          });
-        },
-        (error: unknown) => {
-          if (mine !== ticket.current) return;
-          setHeld((last) =>
-            last.key === key ? { ...last, loading: false, failed: true, error } : last,
-          );
-        },
-      );
-    },
-    [api, show, asked, key, when],
-  );
-
   /**
    * The first page again (a new event on the socket): its rows go in at their place, the rows held
    * already are replaced, and the later pages read stay with their cursor.
@@ -156,6 +120,46 @@ export function useFeed(
       },
     );
   }, [api, show, asked, key, when]);
+
+  const read = useCallback(
+    (before: string | undefined) => {
+      const mine = ++ticket.current;
+      const refreshes = refreshTicket.current;
+      api.getFeed(show, asked, { ...when(), limit: FEED_PAGE, ...(before ? { before } : {}) }).then(
+        (page) => {
+          if (mine !== ticket.current) return;
+          // A new event came while the first page was on its way: that page may be older than the
+          // refresh it made, and replaces it below, so the first page is asked once more after it.
+          if (before === undefined && refreshTicket.current !== refreshes) refresh();
+          setHeld((last) => {
+            if (last.key !== key) return last;
+            // A refresh may have put rows of this page in already: each row is held once.
+            const seen = new Set(last.rows.map((row) => row.id));
+            const rows =
+              before === undefined
+                ? page.items
+                : [...last.rows, ...page.items.filter((row) => !seen.has(row.id))];
+            return {
+              key,
+              rows,
+              groups: before === undefined ? (page.groups ?? []) : last.groups,
+              before: page.next ?? null,
+              loading: false,
+              failed: false,
+              error: null,
+            };
+          });
+        },
+        (error: unknown) => {
+          if (mine !== ticket.current) return;
+          setHeld((last) =>
+            last.key === key ? { ...last, loading: false, failed: true, error } : last,
+          );
+        },
+      );
+    },
+    [api, show, asked, key, when, refresh],
+  );
 
   // The first page as soon as the list is open, and again for another choice or filter.
   useEffect(() => {

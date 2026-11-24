@@ -175,6 +175,8 @@ interface Held {
   failed: unknown;
   /** The results a refresh of the top brought in after the first page (they show their arrival). */
   fresh: ReadonlySet<string>;
+  /** The refreshes of the top asked before these results were (`useEventSearch`'s count of them). */
+  upTo: number;
 }
 
 const NONE_FRESH: ReadonlySet<string> = new Set();
@@ -301,11 +303,20 @@ export function useEventSearch(
     latest.current = { held, loadingMore, key };
   });
 
+  /**
+   * The refreshes of the top asked so far. The results answer the ones asked before their own ask
+   * (`Held.upTo`); one asked later, while another search was loading or another refresh was on its
+   * way, is made once the results of the search shown now are in, so no new event is lost.
+   */
+  const asks = useRef(0);
+  const [asked, setAsked] = useState(0);
+
   useEffect(() => {
     let current = true;
     const { from: fromIso, to: toIso } = askedRange(state, Date.now(), zone);
     // Every event type or every camera cleared: nothing to ask for (the answer is made below).
     if (searchesNothing(state)) return;
+    const upTo = asks.current;
     searchPage(api, state, queryOf(state, fromIso, toIso), mayPlay).then(
       (page) => {
         if (!current) return;
@@ -319,6 +330,7 @@ export function useEventSearch(
           to: toIso,
           failed: null,
           fresh: NONE_FRESH,
+          upTo,
         });
       },
       (error: unknown) => {
@@ -333,6 +345,7 @@ export function useEventSearch(
           to: toIso,
           failed: error,
           fresh: NONE_FRESH,
+          upTo,
         });
       },
     );
@@ -385,48 +398,47 @@ export function useEventSearch(
     setAttempt((count) => count + 1);
   }, []);
 
-  // One refresh of the top at a time; asks while it is on the way make one more after it.
-  const topAsk = useRef({ busy: false, again: false });
   const refreshTop = useCallback(() => {
+    asks.current += 1;
+    setAsked(asks.current);
+  }, []);
+  // One refresh of the top at a time, made once the results shown are the search's own and loaded:
+  // asks while one is on the way, or while a new search loads, make one more after it.
+  const topAsk = useRef({ busy: false, gaveUpAt: 0 });
+  const [settled, setSettled] = useState(0);
+  useEffect(() => {
     const ask = topAsk.current;
-    function run() {
-      if (ask.busy) {
-        ask.again = true;
-        return;
-      }
-      const { held: now, key: wanted } = latest.current;
-      if (now === null || now.key !== wanted || now.failed !== null) return;
-      const base = now;
-      ask.busy = true;
-      // The start stays where the first page put it; a relative range's end is now again.
-      const toIso = askedRange(base.state, Date.now(), zone).to;
-      const done = () => {
+    if (held === null || held.key !== key || held.failed !== null || ask.busy) return;
+    if (held.upTo >= asked || ask.gaveUpAt >= asked) return;
+    const base = held;
+    const upTo = asks.current;
+    ask.busy = true;
+    // The start stays where the first page put it; a relative range's end is now again.
+    const toIso = askedRange(base.state, Date.now(), zone).to;
+    searchPage(
+      api,
+      base.state,
+      queryOf(base.state, base.from, toIso > base.to ? toIso : base.to),
+      mayPlay,
+    ).then(
+      (page) => {
+        // Results of another search ask for themselves (their own `upTo`).
+        setHeld((last) =>
+          last?.key !== base.key || last.failed !== null
+            ? last
+            : { ...last, ...mergeTop(last, page), upTo: Math.max(last.upTo, upTo) },
+        );
         ask.busy = false;
-        if (ask.again) {
-          ask.again = false;
-          run();
-        }
-      };
-      searchPage(
-        api,
-        base.state,
-        queryOf(base.state, base.from, toIso > base.to ? toIso : base.to),
-        mayPlay,
-      ).then(
-        (page) => {
-          setHeld((last) =>
-            last?.key !== base.key || last.failed !== null
-              ? last
-              : { ...last, ...mergeTop(last, page) },
-          );
-          done();
-        },
+        setSettled((count) => count + 1);
+      },
+      () => {
         // A refresh that failed leaves the results as they are; the next new event asks again.
-        done,
-      );
-    }
-    run();
-  }, [api, zone, mayPlay]);
+        ask.busy = false;
+        ask.gaveUpAt = upTo;
+        setSettled((count) => count + 1);
+      },
+    );
+  }, [api, zone, mayPlay, held, key, asked, settled]);
   // The box answers again after a restart: the results shown are read again from the top (a
   // failed search loads again through its LoadFailure).
   useReconnected(refreshTop);
