@@ -217,6 +217,13 @@ export function ReplayPanel({
         <Button
           variant="primary"
           waiting={replay.busy}
+          // Why it waits, on the control that waits (README rule 24): never a status line.
+          {...(replay.state === 'running' && replay.progress !== undefined
+            ? {
+                title: progressWords(t, replay.progress),
+                'aria-description': progressWords(t, replay.progress),
+              }
+            : {})}
           disabled={invalid}
           onClick={again}
           data-testid="replay-again"
@@ -231,11 +238,6 @@ export function ReplayPanel({
           rangeWords({ startMs: span.fromMs, endMs: span.toMs }, clock, now),
         )}
       </p>
-      {replay.state === 'running' && replay.progress !== undefined && (
-        <p className={styles.progress} role="status" data-testid="replay-progress">
-          {progressWords(t, replay.progress)}
-        </p>
-      )}
       {error !== null && (
         <Callout tone={replay.partlyRead ? 'warning' : 'danger'} className={styles.underSpan}>
           <span data-testid="replay-error">

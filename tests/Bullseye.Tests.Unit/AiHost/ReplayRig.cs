@@ -23,7 +23,7 @@ internal sealed class ReplayRig : IDisposable
     public static readonly DateTimeOffset Start = RuntimeRig.Start;
 
     /// <param name="model">The model in force on the rig's own worker, as a configuration push names it; null for a box with none yet.</param>
-    public ReplayRig(FakeDetectorFactory? factory = null, InferenceWorker? worker = null, bool startWorker = true, string? model = "blob-a")
+    public ReplayRig(FakeDetectorFactory? factory = null, InferenceWorker? worker = null, bool startWorker = true, string? model = "blob-a", TimeProvider? time = null)
     {
         Factory = factory ?? new FakeDetectorFactory();
         OwnsWorker = worker is null;
@@ -45,7 +45,7 @@ internal sealed class ReplayRig : IDisposable
             Assert.Null(named.WaitAsync(TimeSpan.FromSeconds(30)).GetAwaiter().GetResult());
         }
 
-        Service = new ReplayService(Worker, Recording, _ => new Decoder(this), () => AnalysisWidth, camera => LiveFormats.GetValueOrDefault(camera), TimeProvider.System, NullLogger.Instance)
+        Service = new ReplayService(Worker, Recording, _ => new Decoder(this), () => AnalysisWidth, camera => LiveFormats.GetValueOrDefault(camera), time ?? TimeProvider.System, NullLogger.Instance)
         {
             Watch = Sink,
         };

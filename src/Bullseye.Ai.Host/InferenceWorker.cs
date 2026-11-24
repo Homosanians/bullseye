@@ -41,6 +41,9 @@ public sealed class InferenceWorker : IDisposable
 
     // The worker's thread: the slots with a share that had a frame waiting at the last pick.
     private readonly List<Client> _wanting = [];
+
+    // The worker's thread: no alert zone's frame waited at the last pick, so the slots with a share were eligible for it.
+    private bool _shareEligible;
     private readonly ConcurrentQueue<ModelRequest> _requests = new();
 
     // Clients' own detectors whose clients have gone: disposed on the worker's thread, between two inferences.
@@ -512,7 +515,9 @@ public sealed class InferenceWorker : IDisposable
             }
         }
 
-        if (owed is not null && bestKey.Priority < DetectionPriority.AlertZoneTrack)
+        // An alert zone's frame waits: a share has no say, and the time is on no one's books.
+        _shareEligible = best is not null && bestKey.Priority < DetectionPriority.AlertZoneTrack;
+        if (owed is not null && _shareEligible)
         {
             best = owed;
         }
@@ -528,16 +533,18 @@ public sealed class InferenceWorker : IDisposable
         return best;
     }
 
-    // The worker's thread: the time of the frame just run, on the books of every slot with a share that wanted the detector meanwhile.
+    // The worker's thread: the time of the frame just run, on the books of every slot with a share that was eligible for it: its frame
+    // waited and no alert zone's did. Time under an alert burst is no debt, and an idle detector's is no credit beyond one inference.
     private void Account(Client ran, TimeSpan elapsed)
     {
+        if (!_shareEligible)
+        {
+            return;
+        }
+
         foreach (Client client in _wanting)
         {
-            client.WantedTicks += elapsed.Ticks;
-            if (ReferenceEquals(client, ran))
-            {
-                client.UsedTicks += elapsed.Ticks;
-            }
+            client.Settle(elapsed.Ticks, ReferenceEquals(client, ran));
         }
     }
 
@@ -704,14 +711,31 @@ public sealed class InferenceWorker : IDisposable
         int Share = 0,
         Action? PassedOver = null)
     {
-        /// <summary>The worker's thread: the detector time its own frames took, since it joined.</summary>
-        public long UsedTicks { get; set; }
+        /// <summary>
+        /// The worker's thread: what it had of the detector against its share, in percent-ticks: up by 100 for each tick of its own frames,
+        /// down by <see cref="Share"/> for each tick of every frame run while it was eligible (a frame of its waiting, none of an alert
+        /// zone's). Kept within one of its own inferences either way (<see cref="Settle"/>), so neither a burst of alerts nor an idle
+        /// detector it had to itself carries over.
+        /// </summary>
+        public long Balance { get; set; }
 
-        /// <summary>The worker's thread: the detector time of every frame run while one of its frames waited or ran, since it joined.</summary>
-        public long WantedTicks { get; set; }
+        /// <summary>The worker's thread: how long its last inference took; before its first, the last frame's run while it waited.</summary>
+        public long OneInference { get; set; }
 
-        /// <summary>Below its share of the detector's time while it wanted it: its frame goes before a frame below an alert zone's.</summary>
-        public bool Owed => Share > 0 && UsedTicks * 100 < (long)Share * WantedTicks;
+        /// <summary>At or under its share of the detector's time while eligible: its frame goes before a frame below an alert zone's.</summary>
+        public bool Owed => Share > 0 && Balance <= 0;
+
+        /// <summary>The worker's thread: one frame of <paramref name="ticks"/> run while it was eligible, its own or another's.</summary>
+        public void Settle(long ticks, bool own)
+        {
+            if (own || OneInference == 0)
+            {
+                OneInference = ticks;
+            }
+
+            long bound = 100 * OneInference;
+            Balance = Math.Clamp(Balance + ((own ? 100 : 0) * ticks) - (Share * ticks), -bound, bound);
+        }
     }
 
     private sealed class ModelRequest(string name, Action? beforeSwitch)

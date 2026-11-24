@@ -218,6 +218,54 @@ public sealed class ReplayApiTests
     }
 
     [Fact]
+    public async Task A_replay_whose_ai_host_goes_silent_before_its_first_footage_ends_as_not_started()
+    {
+        // Review of PR 449: a progress word starts the replay, so a hung AI host would show "Loading model" until the grant lapsed.
+        // Silent for ProgressMissed beats before any footage, the replay ends failed, not_started, and frees Bullseye.
+        await using ControlHostFixture host = await StartAsync();
+        Ai(host).RunReplay = (_, cancellation) => OneWordThenSilence(cancellation);
+        string replayId = (await StartedAsync(host, Span(host))).GetProperty("replayId").GetString()!;
+        using WebSocket socket = await ReplaySocketAsync(host, replayId);
+        Assert.Equal("loading_model", (await NextAsync(socket)).GetProperty("progress").GetProperty("phase").GetString());
+
+        // Under the silence, it holds on.
+        host.Time.Advance(ReplayLimits.ProgressSilence - TimeSpan.FromSeconds(1));
+        await Task.Delay(100);
+        Assert.Equal(replayId, Sessions(host).Current?.Id);
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        while (Sessions(host).Current is not null)
+        {
+            host.Time.Advance(TimeSpan.FromSeconds(1));
+            await Task.Delay(20, timeout.Token);
+        }
+
+        JsonElement end = (await NextAsync(socket)).GetProperty("end");
+        Assert.Equal(("failed", ReplayEndReasons.NotStarted), (end.GetProperty("state").GetString(), end.GetProperty("reason").GetString()));
+        await UntilAsync(() => Ai(host).ReplaysCancelled == 1);
+    }
+
+    [Fact]
+    public async Task Repeated_words_keep_a_waiting_replay_alive_past_the_silence()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        var beat = new SemaphoreSlim(0);
+        Ai(host).RunReplay = (_, cancellation) => WordsOnBeat(beat, cancellation);
+        string replayId = (await StartedAsync(host, Span(host))).GetProperty("replayId").GetString()!;
+        using WebSocket socket = await ReplaySocketAsync(host, replayId);
+        for (int i = 0; i < 2 * ReplayLimits.ProgressMissed; i++)
+        {
+            Assert.Equal("waiting_detector", (await NextAsync(socket)).GetProperty("progress").GetProperty("phase").GetString());
+            host.Time.Advance(ReplayLimits.ProgressEvery);
+            beat.Release();
+        }
+
+        Assert.Equal("waiting_detector", (await NextAsync(socket)).GetProperty("progress").GetProperty("phase").GetString());
+
+        Assert.Equal(replayId, Sessions(host).Current?.Id);
+    }
+
+    [Fact]
     public async Task The_live_impact_setting_reaches_the_ai_host_as_the_replays_share()
     {
         await using ControlHostFixture host = await StartAsync();
@@ -952,6 +1000,23 @@ public sealed class ReplayApiTests
     {
         await Task.Delay(Timeout.Infinite, cancellation);
         yield break;
+    }
+
+    private static async IAsyncEnumerable<ReplayBatch> OneWordThenSilence([EnumeratorCancellation] CancellationToken cancellation)
+    {
+        await Task.Yield();
+        yield return new ReplayBatch { Progress = new ReplayProgress { Phase = "loading_model", Model = "blob-b" } };
+        await Task.Delay(Timeout.Infinite, cancellation);
+    }
+
+    private static async IAsyncEnumerable<ReplayBatch> WordsOnBeat(SemaphoreSlim beat, [EnumeratorCancellation] CancellationToken cancellation)
+    {
+        await Task.Yield();
+        while (true)
+        {
+            yield return new ReplayBatch { Progress = new ReplayProgress { Phase = "waiting_detector" } };
+            await beat.WaitAsync(cancellation);
+        }
     }
 
     private static async IAsyncEnumerable<ReplayBatch> Progressing(ReplayRequest request, [EnumeratorCancellation] CancellationToken cancellation)

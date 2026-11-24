@@ -354,6 +354,7 @@ public sealed class ReplaySessions : IDisposable
         try
         {
             bool more = first;
+            bool footage = false;
             while (more)
             {
                 ReplayBatch batch = batches.Current;
@@ -371,7 +372,28 @@ public sealed class ReplaySessions : IDisposable
                     return;
                 }
 
-                more = await batches.MoveNextAsync().ConfigureAwait(false);
+                footage |= batch.Progress is null;
+                Task<bool> moving = batches.MoveNextAsync().AsTask();
+                if (!footage)
+                {
+                    // Only words of what it waits for so far: the AI host repeats them every ReplayLimits.ProgressEvery, and one silent for
+                    // ProgressSilence has not started the replay (a hung host never shows a wait for ever).
+                    try
+                    {
+                        more = await moving.WaitAsync(ReplayLimits.ProgressSilence, _time, replay.Stopping).ConfigureAwait(false);
+                    }
+                    catch (TimeoutException)
+                    {
+                        EndWith(replay, ReplayEndReasons.NotStarted);
+                        Release(replay, keepForSocket: true);
+                        await QuietlyAsync(moving).ConfigureAwait(false);
+                        return;
+                    }
+
+                    continue;
+                }
+
+                more = await moving.ConfigureAwait(false);
             }
 
             // The stream closed without an end: the web is told, never left waiting.
@@ -403,6 +425,20 @@ public sealed class ReplaySessions : IDisposable
         if (replay.TryEnd())
         {
             replay.Final = Message(replay, end: new ReplayEnd { State = ReplayEndStates.Failed, Reason = reason });
+        }
+    }
+
+    // A step of the AI host's call that was given up on: it ends once the call is cancelled, whatever it ends with.
+    private static async Task QuietlyAsync(Task<bool> moving)
+    {
+        try
+        {
+            await moving.ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is OperationCanceledException or AiHostUnavailableException or ReplayRefusedException or ObjectDisposedException
+            or InvalidOperationException)
+        {
+            // Cancelled with the replay.
         }
     }
 
@@ -551,6 +587,12 @@ public static class ReplayEndReasons
 
     /// <summary>The AI host could not run it, or its call broke.</summary>
     public const string Unavailable = "unavailable";
+
+    /// <summary>
+    /// The AI host said what the replay waited for, then went silent for <see cref="ReplayLimits.ProgressSilence"/> before any footage:
+    /// the replay did not start.
+    /// </summary>
+    public const string NotStarted = "not_started";
 
     /// <summary>The replay broke in the forwarding itself (the AI host's word for its own pipeline failing, reused).</summary>
     public const string Pipeline = "pipeline";

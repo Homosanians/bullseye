@@ -13,12 +13,6 @@
   margin-top: var(--space-under-title);
 }
 
-/* What a running replay waits for, before its first footage: a muted line under the span. */
-.progress {
-  margin: var(--space-row) 0 0;
-  color: var(--color-text-secondary);
-}
-
 .section {
   display: flex;
   flex-direction: column;

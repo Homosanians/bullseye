@@ -79,8 +79,11 @@ public sealed class ReplayJob : IDisposable
     private (int Width, int Height)? _frameSize;
     private DetectorIdentity? _model;
     private bool _threadReady;
+    // Under _said: whether footage has gone out, and whether the replay has said it waits for the detector. A word is never queued
+    // after the first footage, whichever thread says it.
+    private readonly Lock _said = new();
     private bool _footageSent;
-    private int _waitingSaid;
+    private bool _waitingSaid;
 
     /// <param name="settings">The request's camera, parsed as live parses it; the replay keeps it to its end.</param>
     /// <param name="decoder">The replay's own decoder; the job owns it.</param>
@@ -171,6 +174,8 @@ public sealed class ReplayJob : IDisposable
         _decoding = new CameraDecoding(_feed, _decoder, _width, metrics: null, _time, _logger, OnFrame, OnEnded, initialFormat: null, DecodeFrom, buffer, ThreadPriority.Lowest, _computing);
         Exception? writeFailed = null;
         long reached = _from.ToUnixTimeMilliseconds();
+        // Said again every ProgressEvery until the first footage: the control host gives a silent replay up (ReplayLimits).
+        using ITimer beat = _time.CreateTimer(_ => SayWaiting(again: true), null, ReplayLimits.ProgressEvery, ReplayLimits.ProgressEvery);
         try
         {
             _decoding.Start();
@@ -421,15 +426,22 @@ public sealed class ReplayJob : IDisposable
     }
 
     // The worker's thread: the replay's frame was passed over for a live one. Before its first footage, the control host and the panel
-    // hear it once, so a replay that waits says so rather than looking stuck. Never blocks the worker: a full queue has footage in it.
-    private void WaitingForDetector()
-    {
-        if (Volatile.Read(ref _footageSent) || Interlocked.Exchange(ref _waitingSaid, 1) != 0)
-        {
-            return;
-        }
+    // hear it, so a replay that waits says so rather than looking stuck. Never blocks the worker: a full queue has footage in it.
+    private void WaitingForDetector() => SayWaiting(again: false);
 
-        _batches?.Writer.TryWrite(new ReplayBatch { Progress = new ReplayProgress { Phase = ReplayPhases.WaitingDetector } });
+    // The first word once passed over; then, from the beat, the same word again while no footage has gone out. Never after it.
+    private void SayWaiting(bool again)
+    {
+        lock (_said)
+        {
+            if (_footageSent || _waitingSaid != again)
+            {
+                return;
+            }
+
+            _waitingSaid = true;
+            _batches?.Writer.TryWrite(new ReplayBatch { Progress = new ReplayProgress { Phase = ReplayPhases.WaitingDetector } });
+        }
     }
 
     private void Fail(string reason)
@@ -447,7 +459,12 @@ public sealed class ReplayJob : IDisposable
         }
 
         _started = true;
-        Volatile.Write(ref _footageSent, true);
+        lock (_said)
+        {
+            // Before this batch is queued: no word of waiting follows it.
+            _footageSent = true;
+        }
+
         (int width, int height) = _frameSize ?? FormatSize();
         WorkerStatus worker = _worker.Status;
         batch.Start = new ReplayStart

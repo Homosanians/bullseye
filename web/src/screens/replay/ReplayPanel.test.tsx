@@ -256,7 +256,7 @@ test('the error sits apart from the span line, never touching it', async () => {
   expect(screen.getByTestId('replay-span').nextElementSibling).toBe(callout);
 });
 
-test('while the replay waits before its first footage, the panel says what for', async () => {
+test('while the replay waits before its first footage, Replay again says what for, and no line does', async () => {
   const { socket } = await running();
   act(() => {
     socket.text({
@@ -265,7 +265,10 @@ test('while the replay waits before its first footage, the panel says what for',
       progress: { phase: 'loading_model', model: 'yolo26s' },
     });
   });
-  expect(screen.getByTestId('replay-progress')).toHaveTextContent('Loading model yolo26s');
+  const why = 'The replay starts once the model yolo26s has loaded';
+  expect(screen.getByTestId('replay-again')).toHaveAttribute('title', why);
+  expect(screen.getByTestId('replay-again')).toHaveAttribute('aria-description', why);
+  expect(screen.queryByText(why)).toBeNull();
   act(() => {
     socket.text({
       type: 'replayTrace',
@@ -273,7 +276,10 @@ test('while the replay waits before its first footage, the panel says what for',
       progress: { phase: 'waiting_detector', model: '' },
     });
   });
-  expect(screen.getByTestId('replay-progress')).toHaveTextContent('Waiting for the detector');
+  expect(screen.getByTestId('replay-again')).toHaveAttribute(
+    'title',
+    'Live cameras are keeping the detector busy; the replay gets its share of it',
+  );
   act(() => {
     socket.text({
       type: 'replayTrace',
@@ -281,7 +287,7 @@ test('while the replay waits before its first footage, the panel says what for',
       start: { stream: 'sub', width: 640, height: 360, model: 'm', modelVersion: '1' },
     });
   });
-  expect(screen.queryByTestId('replay-progress')).toBeNull();
+  expect(screen.getByTestId('replay-again')).not.toHaveAttribute('title');
 });
 
 test('missing footage is said in words', async () => {

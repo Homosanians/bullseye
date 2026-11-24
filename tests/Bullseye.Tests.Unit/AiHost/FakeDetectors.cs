@@ -36,6 +36,9 @@ internal sealed class FakeDetectorFactory : IDetectorFactory
     /// <summary>Raised by a test as a registry read again (a model sent or taken away) raises it.</summary>
     public long Generation { get; set; }
 
+    /// <summary>A gated load does not stop when cancelled, as a model compiling on a device does not.</summary>
+    public bool Unstoppable { get; set; }
+
     /// <summary>Loads of these names wait until their gate is set, as a slow first load does.</summary>
     public Dictionary<string, ManualResetEventSlim> LoadGates { get; } = [];
 
@@ -59,7 +62,14 @@ internal sealed class FakeDetectorFactory : IDetectorFactory
             held = LoadGates.GetValueOrDefault(modelName);
         }
 
-        held?.Wait(cancellation);
+        if (Unstoppable)
+        {
+            held?.Wait(CancellationToken.None);
+        }
+        else
+        {
+            held?.Wait(cancellation);
+        }
         lock (_gate)
         {
             Loads.Add(modelName);

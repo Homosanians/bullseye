@@ -225,7 +225,7 @@ public class ReplayServiceTests
     [Fact]
     public async Task A_replay_cancelled_while_its_model_loads_frees_the_host_at_once()
     {
-        var factory = new FakeDetectorFactory();
+        var factory = new FakeDetectorFactory { Unstoppable = true };
         using var gate = new ManualResetEventSlim(false);
         factory.LoadGates["blob-b"] = gate;
         using var rig = new ReplayRig(factory);
@@ -237,9 +237,50 @@ public class ReplayServiceTests
         Task run = rig.RunAsync(request, cancel.Token);
         ReplayRig.Until(() => Snapshot(rig).Count > 0, "the load under way");
         await cancel.CancelAsync();
+
+        // The call ends at once, but the host stays taken while the load it cannot stop runs: a quick restart must not load a
+        // second model beside it on a 4 GB server (review of PR 449).
         await run.WaitAsync(TimeSpan.FromSeconds(10));
-        Assert.False(rig.Service.Running);
+        Assert.True(rig.Service.Running);
+        var again = new List<ReplayBatch>();
+        await rig.Service.RunAsync(request, batch =>
+        {
+            again.Add(batch);
+            return Task.CompletedTask;
+        }, CancellationToken.None);
+        Assert.Equal(ReplayReasons.Busy, Assert.Single(again).End?.Reason);
+        Assert.DoesNotContain("blob-b", rig.Factory.Loads);
+
         gate.Set();
+        ReplayRig.Until(() => !rig.Service.Running, "the host free once the load ended");
+        ReplayRig.Until(() => rig.Factory.Built.Where(d => d.Model == "blob-b").All(d => d.Disposed), "the late model released");
+    }
+
+    [Fact]
+    public async Task A_replay_repeats_what_it_waits_for_while_its_model_loads()
+    {
+        // The control host fails a replay whose word goes silent: the AI host says it again every ProgressEvery while it waits.
+        var time = new Bullseye.Tests.Unit.Media.ManualTimeProvider(ReplayRig.Start.AddHours(1));
+        var factory = new FakeDetectorFactory();
+        using var gate = new ManualResetEventSlim(false);
+        factory.LoadGates["blob-b"] = gate;
+        using var rig = new ReplayRig(factory, time: time);
+        rig.Recording.Add(0, 2);
+        ReplayRequest request = ReplayRig.Request(RuntimeRig.Camera("gate"), 0, 2);
+        request.ReplayModel = "blob-b";
+
+        Task run = rig.RunAsync(request);
+        ReplayRig.Until(() => Snapshot(rig).Count == 1, "the first word");
+        for (int beat = 2; beat <= 3; beat++)
+        {
+            time.Advance(ReplayLimits.ProgressEvery);
+            int expected = beat;
+            ReplayRig.Until(() => Snapshot(rig).Count == expected, $"word {expected}");
+        }
+
+        Assert.All(Snapshot(rig), batch => Assert.Equal(("loading_model", "blob-b"), (batch.Progress?.Phase, batch.Progress?.Model)));
+        gate.Set();
+        await run.WaitAsync(TimeSpan.FromSeconds(30));
     }
 
     private static List<ReplayBatch> Snapshot(ReplayRig rig)

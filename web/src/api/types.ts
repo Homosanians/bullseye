@@ -5772,6 +5772,8 @@ export const REPLAY_END_REASONS = [
   'pipeline',
   // The detector model chosen for the replay could not be loaded.
   'model',
+  // The analysis service said what the replay waited for, then went silent before any footage.
+  'not_started',
 ] as const;
 
 /** The last message. `reason` is empty when done with the whole span; `fragmentsSkipped` counts footage the reader could not use. */

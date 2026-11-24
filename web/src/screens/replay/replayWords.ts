@@ -253,6 +253,7 @@ export function errorWords(
         ? t('analysisReplay.refusal.replayBusy', { user: error.replayingUser })
         : t('analysisReplay.end.busy');
     case 'ai_unavailable':
+    case 'not_started':
       return t('analysisReplay.refusal.aiUnavailable');
     case 'no_recording':
       return t('analysisReplay.refusal.noRecording');

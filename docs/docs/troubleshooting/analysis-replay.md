@@ -38,9 +38,10 @@ A replay runs below live analysis: live cameras go first, so on a busy server a 
 than the span itself. When live cameras keep the detector busy all the time, a replay still gets a
 small share of it, **Most it may slow live analysis** (`analysis.replay_live_impact_percent`, 10 % by
 default), so it always moves forward. That share is never taken from a camera with a track in an
-alert zone. Until the first footage is analysed, the panel says what the replay waits for: **Waiting
-for the detector**, or **Loading model** with the model's name when the replay runs on a model of its
-own.
+alert zone. Until the first footage is analysed, **Replay again** stays busy, and its tooltip says
+what the replay waits for: live cameras keeping the detector busy, or its own model still loading.
+If the analysis service goes silent for 15 seconds before any footage, the replay ends with **The
+analysis service did not start**.
 
 ## The panel
 

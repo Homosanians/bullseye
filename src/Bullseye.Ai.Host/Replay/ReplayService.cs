@@ -74,6 +74,9 @@ public sealed class ReplayService
             return;
         }
 
+        // A load of the replay's own model the caller left: this host stays taken until it ends, so a quick restart never loads a second
+        // model beside it (4 GB servers).
+        Task? abandoned = null;
         try
         {
             (CameraSettings settings, RecordedRole role, int width) = Check(request, _analysisWidth());
@@ -99,22 +102,40 @@ public sealed class ReplayService
             IDetector? detector = null;
             if (own)
             {
-                // A load can take long on a weak CPU: the control host and the panel hear what the replay waits for at once.
-                await write(new ReplayBatch { Progress = new ReplayProgress { Phase = ReplayPhases.LoadingModel, Model = chosen } }).ConfigureAwait(false);
+                // A load can take long on a weak CPU: the control host and the panel hear what the replay waits for at once, and again
+                // every ReplayLimits.ProgressEvery while it loads (the control host gives a silent one up).
+                var progress = new ReplayBatch { Progress = new ReplayProgress { Phase = ReplayPhases.LoadingModel, Model = chosen } };
+                await write(progress).ConfigureAwait(false);
                 try
                 {
-                    // Off the worker's thread: live inference goes on while it loads. A cancel frees this host at once; a load that
-                    // cannot stop releases its model when it ends.
+                    // Off the worker's thread: live inference goes on while it loads. A cancel answers the caller at once; a load that
+                    // cannot stop releases its model, and this host, when it ends.
                     Task<IDetector> loading = Task.Run(() => _worker.LoadOwn(chosen, cancellation), CancellationToken.None);
                     try
                     {
-                        detector = await loading.WaitAsync(cancellation).ConfigureAwait(false);
+                        while (detector is null)
+                        {
+                            try
+                            {
+                                detector = await loading.WaitAsync(ReplayLimits.ProgressEvery, _time, cancellation).ConfigureAwait(false);
+                            }
+                            catch (TimeoutException)
+                            {
+                                await write(progress).ConfigureAwait(false);
+                            }
+                        }
                     }
                     catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
                     {
-                        _ = loading.ContinueWith(
-                            loaded => loaded.Result.Dispose(), CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion | TaskContinuationOptions.ExecuteSynchronously,
-                            TaskScheduler.Default);
+                        abandoned = loading.ContinueWith(
+                            loaded =>
+                            {
+                                if (loaded.IsCompletedSuccessfully)
+                                {
+                                    loaded.Result.Dispose();
+                                }
+                            },
+                            CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
                         throw;
                     }
                 }
@@ -154,7 +175,14 @@ public sealed class ReplayService
         }
         finally
         {
-            Volatile.Write(ref _running, 0);
+            if (abandoned is null)
+            {
+                Volatile.Write(ref _running, 0);
+            }
+            else
+            {
+                _ = abandoned.ContinueWith(_ => Volatile.Write(ref _running, 0), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            }
         }
     }
 
