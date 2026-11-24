@@ -75,7 +75,9 @@ public sealed record AutotrackEndMessage(string Type, string Reason);
 /// </para>
 /// <para>
 /// Ends (D9): lost for <c>autotrack.lost_after</c>, the longest follow, detection off and the AI host gone bring the camera back to
-/// <c>autotrack.return_preset</c> (home when unset or gone); Stop and a take-over leave it where it is; a camera gone lets it go. The camera is dealt with
+/// <c>autotrack.return_preset</c> (home when unset or gone); Stop and a take-over leave it where it is; a camera gone lets it go. Automatic autotrack
+/// going off under a filter's or Everything's follow (the mode switched to Home; modes spec 2026-11-23) stops it, then brings it back as well, unless its
+/// position is unknown; a person's follow never reads the mode. The camera is dealt with
 /// first and the AI host told after, so a slow AI host never holds the camera up. A follow is the camera's until its end is wholly done: a new click during
 /// the return cancels the return (a person wins) and starts once the old follow has ended. In memory (D10): a restart ends every follow and resumes none.
 /// </para>
@@ -164,6 +166,7 @@ public sealed class AutotrackService : BackgroundService
         _signals.Target += Accept;
         _signals.AiGone += AiGone;
         _settings.Changed += Recheck;
+        _settings.ActiveModeChanged += Recheck;
         _cameras.Changed += Recheck;
         _ptz.CommandSent += Sent;
         _ptz.PresetReached += PresetReached;
@@ -295,7 +298,8 @@ public sealed class AutotrackService : BackgroundService
                 return new AutotrackRuleStart(AutotrackRuleOutcome.Off);
             }
 
-            EffectiveSettings settings = AutotrackApi.Effective(_settings.Resolve(cameraId), _store.Capabilities(cameraId));
+            // An automatic start: autotrack as the active mode has it (Home: off).
+            EffectiveSettings settings = AutomaticSettings(cameraId);
             if (AutotrackApi.Off(camera, settings, _store.Capabilities(cameraId)) is not null)
             {
                 return new AutotrackRuleStart(AutotrackRuleOutcome.Off);
@@ -403,7 +407,7 @@ public sealed class AutotrackService : BackgroundService
             return keep;
         }
 
-        EffectiveSettings settings = AutotrackApi.Effective(_settings.Resolve(cameraId), _store.Capabilities(cameraId));
+        EffectiveSettings settings = AutomaticSettings(cameraId);
         PtzStepRoute route = await RouteAsync(cameraId, cancellationToken).ConfigureAwait(false);
         if (AutotrackApi.Off(camera, settings, _store.Capabilities(cameraId), route) is not null)
         {
@@ -821,6 +825,7 @@ public sealed class AutotrackService : BackgroundService
         _signals.Target -= Accept;
         _signals.AiGone -= AiGone;
         _settings.Changed -= Recheck;
+        _settings.ActiveModeChanged -= Recheck;
         _cameras.Changed -= Recheck;
         _ptz.CommandSent -= Sent;
         _ptz.PresetReached -= PresetReached;
@@ -888,7 +893,13 @@ public sealed class AutotrackService : BackgroundService
         }
     }
 
-    /// <summary>The settings or the cameras changed: the end it comes to (the camera deleted, detection off, autotrack or PTZ controls off), or null.</summary>
+    /// <summary>
+    /// The settings, the cameras or the active mode changed: the end it comes to (the camera deleted, detection off, autotrack or PTZ controls off), or null.
+    /// A person's follow reads autotrack without the mode, so "Home: off" never ends it (O1). An automatic follow (a filter's, Everything's) reads it as the
+    /// active mode has it, and when that is off it stops and goes back to its return point (<see cref="Input.End.Return"/>): no one drives it, and a camera
+    /// left looking away keeps its zones paused, Home's own filters among them. PTZ controls off end every follow where it is, and take the camera home
+    /// themselves (<see cref="PtzService.ReturnSwitchedOffAsync"/>).
+    /// </summary>
     private Input.End? Check(Runner runner)
     {
         string cameraId = runner.Follow.CameraId;
@@ -897,10 +908,24 @@ public sealed class AutotrackService : BackgroundService
             return new Input.End(FollowEnd.CameraGone, null, null);
         }
 
-        EffectiveSettings settings = AutotrackApi.Effective(_settings.Resolve(cameraId), _store.Capabilities(cameraId));
+        EffectiveSettings settings = runner.Follow.Starter.ByRule ? AutomaticSettings(cameraId) : AutotrackApi.Effective(_settings.Resolve(cameraId), _store.Capabilities(cameraId));
         return !settings.DetectionEnabled ? new Input.End(FollowEnd.DetectionOff, null, null)
-            : !settings.AutotrackEnabled || !settings.PtzEnabled ? new Input.End(FollowEnd.Stopped, null, null)
+            : !settings.PtzEnabled ? new Input.End(FollowEnd.Stopped, null, null)
+            : !settings.AutotrackEnabled ? new Input.End(FollowEnd.Stopped, null, null, Return: runner.Follow.Starter.ByRule)
             : null;
+    }
+
+    /// <summary>
+    /// The camera's settings for an automatic follow (a filter's, Everything's): its own, with <c>autotrack.enabled</c> as the active mode has it
+    /// (<see cref="AutotrackDefault.Automatic"/>). A person's click reads <see cref="AutotrackApi.Effective"/> without the mode.
+    /// </summary>
+    private EffectiveSettings AutomaticSettings(string cameraId)
+    {
+        ResolvedSettings own = _settings.Resolve(cameraId);
+        PtzCapabilities? capabilities = _store.Capabilities(cameraId);
+        EffectiveSettings settings = AutotrackApi.Effective(own, capabilities);
+        bool enabled = AutotrackDefault.Automatic(own, _settings.ResolveActive(cameraId), capabilities);
+        return enabled == settings.AutotrackEnabled ? settings : settings with { AutotrackEnabled = enabled };
     }
 
     /// <summary>One input of a follow's loop; the end it comes to, or null to go on.</summary>
@@ -1349,6 +1374,15 @@ public sealed class AutotrackService : BackgroundService
                         break;
                     case FollowEnd.Stopped:
                         await Quietly(cameraId, () => _ptz.StopAsync(cameraId, runner.Holder, false, PtzLeases.AutotrackPriority, token)).ConfigureAwait(false);
+
+                        // Automatic autotrack went off under an automatic follow: back to the return point, through the same return (and, on a camera
+                        // that can't say where it points, the undo of the box's moves). A camera whose position is unknown is sent nothing: the
+                        // undo can't run, and a preset would move it where nothing counts it home. It stays "position unknown" until a person says.
+                        if (end.Return && !_ptz.PositionUnknown(cameraId) && await ReturnAsync(runner, token).ConfigureAwait(false))
+                        {
+                            CooldownOf(cameraId, state => state.Back(_time.GetUtcNow()));
+                        }
+
                         break;
                     default:
                         if (reason == FollowEnd.AiGone)
@@ -1708,7 +1742,9 @@ public sealed class AutotrackService : BackgroundService
         }
 
         /// <summary>An end: from outside the loop (Stop, a new start, the AI host gone; kept on the runner, never in the inbox), or the loop's own.</summary>
-        public sealed record End(FollowEnd Reason, string? By, AutotrackStarter? Stopper) : Input;
+        /// <param name="Return">A <see cref="FollowEnd.Stopped"/> no one asked for: automatic autotrack went off under an automatic follow (a mode switch, its
+        /// value saved), so after the Stop the camera goes back to its return point as after a follow that ended by itself, unless its position is unknown.</param>
+        public sealed record End(FollowEnd Reason, string? By, AutotrackStarter? Stopper, bool Return = false) : Input;
 
         /// <summary>A test's mark: done once everything before it was taken.</summary>
         public sealed record Mark(TaskCompletionSource Done) : Input;

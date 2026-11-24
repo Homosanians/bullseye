@@ -31,6 +31,7 @@ import {
   isRuleSummary,
   isBoxTime,
   isModesView,
+  isModeSettingsView,
   isCameraClock,
   isCameraEventPath,
   isCase,
@@ -156,6 +157,8 @@ import type {
   BoxTime,
   ModeHold,
   ModesView,
+  ModeSettingValues,
+  ModeSettingsView,
   CameraClock,
   CameraEventPath,
   CameraScopeModel,
@@ -747,6 +750,10 @@ export interface ApiClient {
   backToSchedule(): Promise<ModesView>;
   /** Admins: 168 mode ids, Monday 00:00 first, or null for no schedule (Home all week). */
   saveModeSchedule(hours: string[] | null): Promise<ModesView>;
+  /** Admins: a mode's own values (`autotrack.enabled`); a path left out is as without a mode. */
+  getModeSettings(modeId: string): Promise<ModeSettingsView>;
+  /** Admins: replaces a mode's own values; a path left out is no longer set in the mode. */
+  saveModeSettings(modeId: string, values: ModeSettingValues): Promise<ModeSettingsView>;
   getCameraClock(cameraId: string): Promise<CameraClock>;
   syncCameraClock(cameraId: string): Promise<CameraClock>;
   getCameraEventPath(cameraId: string): Promise<CameraEventPath>;
@@ -1172,6 +1179,8 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'PUT modes/active': isModesView,
   'DELETE modes/active': isModesView,
   'PUT modes/schedule': isModesView,
+  'GET settings/modes/{modeId}': isModeSettingsView,
+  'PUT settings/modes/{modeId}': isModeSettingsView,
   'GET devices/{id}/clock': isCameraClock,
   'POST devices/{id}/clock/sync': isCameraClock,
   'GET devices/{id}/events': isCameraEventPath,
@@ -2022,6 +2031,12 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     saveModeSchedule(hours) {
       return call('PUT modes/schedule', null, { hours });
+    },
+    getModeSettings(modeId) {
+      return call('GET settings/modes/{modeId}', modeId, undefined);
+    },
+    saveModeSettings(modeId, values) {
+      return call('PUT settings/modes/{modeId}', modeId, { values });
     },
     getCameraClock(cameraId) {
       return call('GET devices/{id}/clock', cameraId, undefined);

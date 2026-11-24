@@ -172,9 +172,9 @@ public sealed record SettingInfo(string Path, SettingLevels Levels, string Unit,
 /// Every setting the control domain knows. The resolver and the validator both read
 /// levels from here, so a setting's levels are stated once.
 ///
-/// Owner ruling, 2026-10-13: a mode changes recording and alerts only. So the mode
-/// level holds the recording mode and the list of alert rules switched off, and nothing else;
-/// retention never depends on the mode.
+/// Owner ruling, 2026-10-13, updated 2026-11-23 (modes spec): a mode changes recording, alerts and automatic autotrack; retention never
+/// depends on the mode. Alerts follow the mode through a filter's Mode condition, not a setting. So the mode level holds the recording
+/// mode and <c>autotrack.enabled</c>, and nothing else; only automatic follows read the mode's <c>autotrack.enabled</c>.
 /// </summary>
 public static class SettingCatalog
 {
@@ -538,7 +538,7 @@ public static class SettingCatalog
 
     // Autotrack (1k): a PTZ camera follows a person or a vehicle by itself, driven by its detector's box.
     public static SettingInfo AutotrackEnabled { get; } = new(
-        SettingPaths.AutotrackEnabled, GlobalAndCamera, "on/off", "Lets a PTZ camera follow a person or a vehicle by itself, from a click on its live picture or from a filter. It also needs detection on for the camera, and a PTZ that moves by steps or continuously. Off unless switched on.");
+        SettingPaths.AutotrackEnabled, AllLevels, "on/off", "Lets a PTZ camera follow a person or a vehicle by itself, from a click on its live picture or from a filter. It also needs detection on for the camera, and a PTZ that moves by steps or continuously. Off unless switched on. A mode's value acts on automatic follows only; a click on the picture follows in every mode.");
 
     public static SettingInfo AutotrackMoveMode { get; } = new(
         SettingPaths.AutotrackMoveMode, CameraOnly, "mode", "Set per camera only, since it depends on the camera. How autotrack moves the camera: auto (continuous where the camera's response measurement found continuous moves with a table of speeds, else steps), steps (moves by an amount through the camera's move mode) or continuous (velocity moves; refused until the measurement found them).");

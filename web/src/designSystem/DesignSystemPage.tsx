@@ -158,6 +158,7 @@ import { AiLoadSpecimen } from './AiLoadSpecimen';
 import { HealthProblemsSpecimen } from './HealthProblemsSpecimen';
 import { ModeButtonSpecimen, ModeScheduleSpecimen } from './ModeButtonSpecimen';
 import { ModeConditionSpecimen, ModeFiltersSpecimen } from './ModeFiltersSpecimen';
+import { ModeAutotrackSpecimen, ModeCaptionSpecimen } from './ModeAutotrackSpecimen';
 import { HealthStripSpecimen } from './HealthStripSpecimen';
 import { LowQualitySpecimen } from './LowQualitySpecimen';
 import { TurnedEventSpecimen } from './TurnedEventSpecimen';
@@ -856,6 +857,8 @@ export function DesignSystemPage() {
         <HealthStripPattern />
         <ModeButtonPattern />
         <ModeSchedulePattern />
+        <ModeAutotrackPattern />
+        <ModeCaptionPattern />
         <ModeConditionPattern />
         <ModeFiltersPattern />
         <AutotrackPattern />
@@ -3690,6 +3693,30 @@ function ModeSchedulePattern() {
       rule="Settings › Modes (admins, after Notifications; patterns/settings.md, Modes): the Schedule card is one WeekScheduleField, captioned Painted hours are Away, the server's zone named on a muted second line; the rest of the week is Home, and an empty grid is no schedule (Home all week). The card's own Save in its footer, off until an edit, busy while Bullseye answers, a refusal its ring with the reason; Discard after it while edited. Saved whole, never as each hour is painted. Don't: a third mode for the night; a grid that saves itself; Saved as status text."
     >
       <ModeScheduleSpecimen />
+    </Block>
+  );
+}
+
+function ModeAutotrackPattern() {
+  return (
+    <Block
+      id="mode-autotrack"
+      title="Settings, Modes: automatic autotrack"
+      rule="Settings › Modes, Automatic autotrack (modes plan, Task 4; patterns/settings.md, Modes): after the Schedule, a row per mode (Home, Away), each a SegmentedControl As usual | Off | On of the mode's own autotrack.enabled; As usual is no value, so each camera's Autotrack decides. Only automatic follows (a filter's, Everything's) read it; a click on a picture follows in every mode, which the card's (i) says. The card's own Save in its footer, off until an edit, busy while Bullseye answers, a refusal its ring; Discard after it while edited. Don't: a switch per mode, which cannot say as without a mode."
+    >
+      <ModeAutotrackSpecimen />
+    </Block>
+  );
+}
+
+function ModeCaptionPattern() {
+  return (
+    <Block
+      id="mode-caption"
+      title="A mode's value on a setting's own row"
+      rule="A mode value changes what Bullseye does at a time the page cannot show, so the setting's own row says it (modes plan, Task 4; patterns/settings.md, Modes): the Autotrack row, on the global card and a camera's, keeps its stored value and gets a muted line under the switch, Home: off, Away: on., then Set in Modes, a link to Settings › Modes (ModeCaption). Drawn only when some mode sets the value, and only for admins, who alone read the modes. Don't: a mode's value edited inline on the Autotrack card; silent inheritance, the row saying only that it follows the global setting."
+    >
+      <ModeCaptionSpecimen />
     </Block>
   );
 }

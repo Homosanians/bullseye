@@ -10,8 +10,9 @@ page explains how the active mode is chosen, who may switch it, and what is logg
 
 The mode changes nothing on its own: recording, notifications, footage and autotrack work as
 before. A filter can check the mode (see [A filter's Mode condition](#a-filters-mode-condition)),
-and that filter then decides which events notify and which keep their footage. A later release
-lets automatic autotrack follow the mode. Retention never depends on the mode.
+and that filter then decides which events notify and which keep their footage. A mode can turn
+automatic autotrack on or off (see [Automatic autotrack per mode](#automatic-autotrack-per-mode)).
+Retention never depends on the mode.
 
 ## The mode in the top bar
 
@@ -60,6 +61,44 @@ are on the server's clock, and the card names its time zone.
 - **A refused save** keeps your painted hours and marks the Save button, with the reason on its
   tooltip.
 - A saved schedule shows in the top bar at once.
+
+## Automatic autotrack per mode
+
+Admins set whether PTZ cameras follow by themselves in each mode under **Settings › Modes**, in
+the **Automatic autotrack** card, after the Schedule. It has a row for Home and a row for Away,
+each with three choices:
+
+- **As usual**, the default: the mode sets nothing, and each camera's own **Autotrack** setting
+  decides, as without modes. A new server starts so, so nothing changes until an admin chooses.
+- **Off**: no follow starts by itself while the mode is active, on any camera.
+- **On**: follows start by themselves on every camera that can follow, even one whose own
+  **Autotrack** is off.
+
+**Save** is off until you change a choice and spins while Bullseye saves; **Discard** puts the
+choices back. A refused save marks the Save button, with the reason on its tooltip.
+
+What the mode's value changes, and what it does not:
+
+- **Only the automatic starts read it:** a camera's **Follow automatically** (Everything or a
+  filter). **Pick a target** in Live follows in every mode, as long as the camera's own
+  **Autotrack** is on.
+- **The mode's value wins** over the global and the camera's **Autotrack** while the mode is
+  active. A camera whose autotrack is experimental is the exception: a mode can switch it off, but
+  it follows by itself only when it is switched on on the camera itself.
+- **The other settings screens show the stored value.** The **Autotrack** row on **Settings ›
+  Cameras** and on each camera keeps its own value, and a line under it says what each mode does,
+  "Home: off, Away: on. Set in Modes", with a link here. The line is shown only when a mode sets
+  the value, and only to admins.
+
+**A switch while a follow runs.** When the mode changes to one where automatic autotrack is off
+(or an admin saves Off for the active mode), a follow that started by itself ends at once: the
+camera stops, then goes back to its return point, as after a lost target, so it does not stay
+turned away with its zones paused. A camera whose position is already unknown is sent no move;
+it waits for a person to turn it home. A follow started by a click keeps running. A switch to a
+mode where it is on starts nothing by itself: the next match starts a follow. See
+[How a follow ends](./autotrack.md#how-a-follow-ends-and-where-the-camera-goes).
+
+Saving the card writes **Changed settings** to the audit log.
 
 ## A filter's Mode condition
 
@@ -133,7 +172,7 @@ it keeps holding and nothing false is logged.
 
 - **Switching** (Home or Away, or back to the schedule) needs the **Switch the mode** permission.
   Admins have it. View only and Live only users do not, and are refused with 403.
-- **Editing the schedule** is for admins only.
+- **Editing the schedule** and a mode's values (Automatic autotrack) is for admins only.
 - **Reading the mode** is open to every signed-in user.
 
 ## What is logged
@@ -166,6 +205,8 @@ turn it on. See [Notifications](./notifications.md).
 | `PUT /api/v1/modes/active` | Switch the mode | `{ "mode": "away", "hold": "schedule" }` or `"indefinite"`. A body that names a time is refused (400). |
 | `DELETE /api/v1/modes/active` | Switch the mode | Back to the schedule |
 | `PUT /api/v1/modes/schedule` | admins | `{ "hours": [168 mode ids] }`, or `null` for no schedule. An unknown mode is refused (422). |
+| `GET /api/v1/settings/modes/{modeId}` | admins | A mode's own values: `{ "mode": "home", "values": { "autotrack.enabled": false } }`. A value the mode does not set is left out. An unknown mode is 404. |
+| `PUT /api/v1/settings/modes/{modeId}` | admins | `{ "values": { "autotrack.enabled": true } }` replaces the mode's values; a value left out is no longer set in the mode. Only `autotrack.enabled` varies by mode: any other setting, or a value that is not `true` or `false`, is refused (422). |
 
 The reason is one of `schedule`, `manual_until` (with `until`), `manual_held` and
 `manual_no_scheduled_change`.

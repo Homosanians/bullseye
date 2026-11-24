@@ -10,13 +10,16 @@
 import {
   MODE_IDS,
   MODE_SCHEDULE_HOURS,
+  MODE_SETTING_PATHS,
   MODES_ROUTES,
   PROBLEM_FORBIDDEN,
+  PROBLEM_NOT_FOUND,
   PROBLEM_VALIDATION,
   type ApiRoutes,
   type FieldError,
   type Me,
   type ModeHold,
+  type ModeSettingValues,
   type ModesView,
   type ProblemDetails,
 } from './types';
@@ -83,6 +86,14 @@ export function createMockModes({
 }): { handlers: ModesHandlers } {
   let schedule: string[] | null = null;
   let manual: ModesView['manual'] = null;
+  /** Each mode's own values (`settings/modes/{modeId}`): none on the first run. */
+  const modeValues = new Map<string, ModeSettingValues>();
+  const knownMode = (id: string) => (MODE_IDS as readonly string[]).includes(id);
+  const noMode = () =>
+    problem(404, 'The mode was not found', {
+      type: PROBLEM_NOT_FOUND,
+      detail: 'There is no such mode.',
+    });
 
   const scheduled = (at: number) => schedule?.[hourOfWeek(at, zone())] ?? 'home';
 
@@ -182,6 +193,27 @@ export function createMockModes({
       }
       schedule = hours === null ? null : [...hours];
       return ok(view());
+    },
+    'GET settings/modes/{modeId}': (_request, id) => {
+      if (!me().isAdmin) return forbidden();
+      if (!knownMode(id)) return noMode();
+      return ok({ mode: id, values: { ...modeValues.get(id) } });
+    },
+    'PUT settings/modes/{modeId}': (request, id) => {
+      if (!me().isAdmin) return forbidden();
+      if (!knownMode(id)) return noMode();
+      // Typed, but a request may send anything: checked as the server checks it.
+      const values: Record<string, unknown> = request.values;
+      const errors: FieldError[] = Object.entries(values).flatMap(([path, value]) =>
+        !(MODE_SETTING_PATHS as readonly string[]).includes(path)
+          ? [{ path, message: `Only ${MODE_SETTING_PATHS.join(', ')} varies by mode.` }]
+          : typeof value !== 'boolean'
+            ? [{ path, message: 'Give true or false.' }]
+            : [],
+      );
+      if (errors.length > 0) return invalid(errors);
+      modeValues.set(id, { ...request.values });
+      return ok({ mode: id, values: { ...request.values } });
     },
   };
   return { handlers };
