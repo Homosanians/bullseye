@@ -47,6 +47,13 @@ const RANGE_MS: Record<Range, number> = {
 /** Every value of the camera and kind filters: none chosen. */
 const ANY = '';
 
+/**
+ * Kinds History leaves out unless one is chosen: entries kept for a camera's log, not problems. A
+ * corrected camera clock: Bullseye corrects it itself, and its kind in the
+ * list still finds it.
+ */
+const LOG_ONLY_KINDS: readonly string[] = ['camera_clock_rate_corrected'];
+
 /** The clock, read again once a minute so that "For 40 min" moves on by itself. */
 function useMinuteClock(): number {
   const [now, setNow] = useState(() => Date.now());
@@ -379,7 +386,7 @@ function ProblemHistory({
     () => ({
       source: 'system',
       ...(camera === ANY ? {} : { camera }),
-      ...(kind === ANY ? {} : { kind }),
+      ...(kind === ANY ? { notKind: LOG_ONLY_KINDS } : { kind }),
       ...(severity === 'all' ? {} : { severity: [severity] as EventSeverity[] }),
       // One row past the page, so the button is there only when something is left.
       limit: HISTORY_PAGE + 1,

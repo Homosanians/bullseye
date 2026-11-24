@@ -1070,6 +1070,11 @@ public sealed class MediaControlTests : IAsyncDisposable
         Assert.Contains("0.50× real time", alert.Message, StringComparison.Ordinal);
         Assert.Equal(ClockCorrectionMode.RateCorrected, Assert.Single(_core.Status()).ClockCorrection.Mode);
 
+        // The stream says so too, with the rate as a figure: the control plane logs it once per stream from these.
+        Wire.StreamStatus wired = Assert.Single(_control.Status().Streams);
+        Assert.Equal(Wire.StreamClockCorrection.RateCorrected, wired.ClockCorrection);
+        Assert.Equal(0.5, wired.ClockMediaSecondsPerSecond, 2);
+
         // The clock comes right, and after a few minutes of it the correction ends and the alert with it.
         for (int i = 0; i < 25 * 360; i++)
         {
@@ -1079,6 +1084,9 @@ public sealed class MediaControlTests : IAsyncDisposable
         }
 
         Assert.DoesNotContain(_control.Status().Alerts, alert => alert.Kind == "camera-clock-rate-corrected");
+        Wire.StreamStatus right = Assert.Single(_control.Status().Streams);
+        Assert.Equal(Wire.StreamClockCorrection.Unspecified, right.ClockCorrection);
+        Assert.False(right.HasClockMediaSecondsPerSecond);
     }
 
     [Fact]

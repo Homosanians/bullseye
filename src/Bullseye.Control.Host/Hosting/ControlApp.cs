@@ -1322,7 +1322,13 @@ public static class ControlApp
             () => services.GetRequiredService<AnalysisConfigurationPusher>().Last,
             services.GetRequiredService<Bullseye.Control.Host.Health.AlertSourcesKnown>(),
             services.GetRequiredService<TimeProvider>(),
-            services.GetRequiredService<ILoggerFactory>()));
+            services.GetRequiredService<ILoggerFactory>(),
+            new Bullseye.Control.Host.Health.ClockRateEntries(
+                () => services.GetRequiredService<MediaLink>().Snapshot.Status?.Streams ?? (IReadOnlyList<Bullseye.Contracts.Media.StreamStatus>)[],
+                camera => services.GetRequiredService<CameraStore>().Find(camera)?.Name,
+                services.GetRequiredService<EventStore>(),
+                services.GetRequiredService<OpenEvents>(),
+                services.GetRequiredService<TimeProvider>())));
         builder.Services.AddSingleton(services => new SystemEventWatch(
             services.GetRequiredService<MediaLink>(),
             services.GetRequiredService<CameraStore>(),

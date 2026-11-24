@@ -549,6 +549,9 @@ public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdi
             where.Add(notRetired);
         }
 
+        // The box's entries kept for the camera's log only (a corrected camera clock): never a row of the feed.
+        where.Add($"NOT (events.source = {sql.List([EventSources.System])} AND events.kind IN ({sql.List(SystemEventKinds.NotInFeed)}))");
+
         Common(command, sql, where, query with { Cameras = null }, "events.id", "events.start_ms", "events.end_ms", "events.camera_id");
         Saved(command, where, query, "events.id", "events.weak");
         string filter = sql.Where(query.Filter, "events.camera_id", "events.source", "events.kind", "o.event_id = events.id");

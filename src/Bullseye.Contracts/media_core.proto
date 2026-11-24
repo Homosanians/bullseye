@@ -559,6 +559,24 @@ message StreamStatus {
   // Frames dropped since the stream was started because they were offered after the writing
   // thread had stopped taking work. Absent or 0: none, or a media core older than the field.
   int64 frames_dropped_writer_stopped = 35;
+  // How the stream's frames are stamped now (cameras.timestamps): corrected for a camera clock
+  // that runs at the wrong rate, or by their arrival. Absent: the camera's own timestamps, or a
+  // media core older than the field. The control plane logs it once per stream from this, never as
+  // an open problem; the camera-clock-rate-corrected alert says it while it lasts.
+  StreamClockCorrection clock_correction = 36;
+  // While clock_correction is RATE_CORRECTED: how much media time the camera's clock advances per
+  // second of real time (0.5 for a clock at half the speed). Absent otherwise.
+  optional double clock_media_seconds_per_second = 37;
+}
+
+// What the media core does about a camera clock that runs at the wrong rate.
+enum StreamClockCorrection {
+  // Nothing: the camera's own timestamps. Also a value this reader does not know.
+  STREAM_CLOCK_CORRECTION_UNSPECIFIED = 0;
+  // The camera's timestamps, scaled by the rate its clock was measured to run at.
+  STREAM_CLOCK_CORRECTION_RATE_CORRECTED = 1;
+  // The camera's rate keeps changing: frames are stamped by their arrival, smoothed.
+  STREAM_CLOCK_CORRECTION_ARRIVAL_STAMPED = 2;
 }
 
 // One live audio transcode of a stream (D8): what it makes, for how many listeners, at what cost.

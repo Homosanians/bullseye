@@ -181,6 +181,9 @@ public static class AlertKinds
     /// Info, for a camera: its media clock runs at the wrong rate (cheap firmware whose timestamps advance at half the speed of real
     /// time), and the media core corrects its timestamps, or stamps frames by their arrival when the rate keeps changing. Nothing is
     /// wrong with the recording from then on; the first minute or two, before the rate was measured, were stamped at the wrong rate.
+    /// It stays on the camera's health while the correction lasts, but is no open problem: it is never kept as a
+    /// system event with a span (<see cref="Health.HealthAlertEvents.Skipped"/>); <see cref="Health.ClockRateEntries"/> logs one
+    /// finished information entry per camera and stream instead.
     /// </summary>
     public const string CameraClockRateCorrected = "camera-clock-rate-corrected";
 

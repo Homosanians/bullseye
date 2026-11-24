@@ -2027,6 +2027,8 @@ export interface EventQuery {
   limit?: number;
   /** Events of any of these severities (System, Health's history). */
   severity?: readonly EventSeverity[];
+  /** Kinds left out (System, Health's history leaves out the entries kept for a camera's log only). */
+  notKind?: readonly string[];
 }
 /**
  * An alarm is something happening in the scene or to the camera's integrity (motion, tamper, a

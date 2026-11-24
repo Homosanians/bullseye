@@ -362,7 +362,10 @@ wrong. Five of its kinds need a word here:
   the clock, which takes about ten times as long as the time it was ahead (a camera that ran two minutes
   ahead takes about twenty minutes). The playback timeline shows footage in the future until then. A camera whose rate keeps changing has its frames
   stamped by the time they arrive instead. Nothing needs to be done; the alert clears when the camera's
-  clock comes right. The setting `cameras.timestamps` (global, with a camera override) can force
+  clock comes right. It shows on the camera's alerts only, and is not a problem with a length: the
+  log keeps one information entry per camera and stream when the correction is first applied, and one
+  more only if the rate later moves by 2 % or more or the frames come to be stamped by their arrival
+  (see [Health](./health.md)). The setting `cameras.timestamps` (global, with a camera override) can force
   `camera` (always trust the camera's timestamps) or `arrival` (always use the arrival time); the
   default is `auto`.
 - `configuration-not-saved`: the recorder runs the newest settings but could not save them in

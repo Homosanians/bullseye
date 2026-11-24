@@ -727,6 +727,15 @@ test('the event list keeps the severities asked for', async () => {
   expect(page.items.every((event) => event.severity === 'error')).toBe(true);
 });
 
+test('the event list leaves out the kinds asked to', async () => {
+  const { client } = box();
+  const all = await client.listEventsPage({ source: 'system' });
+  const left = all.items[0]?.kind ?? '';
+  expect(left).not.toBe('');
+  const page = await client.listEventsPage({ source: 'system', notKind: [left] });
+  expect(page.items.some((event) => event.kind === left)).toBe(false);
+});
+
 test('a user who is not an admin may not read the problems', async () => {
   const { client } = box({ as: 'live' });
   expect((await problemOf(client.getHealthProblems())).status).toBe(403);

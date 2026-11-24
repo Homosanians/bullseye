@@ -399,7 +399,8 @@ public sealed class MediaControl
 
             if (stream.ClockCorrection.IsActive)
             {
-                // Info: nothing is wrong with the recording, the camera's clock is. Raised for as long as the correction goes on.
+                // Info: nothing is wrong with the recording, the camera's clock is. Raised for as long as the correction goes on, for the
+                // camera's health; the control plane logs it once per stream from the stream's clock fields, never as an open problem.
                 string what = stream.ClockCorrection.Mode == ClockCorrectionMode.ArrivalStamped
                     ? $"{stream.CameraId}/{role}: the camera's clock does not keep a steady rate, so its frames are stamped by the time they arrive."
                     : string.Create(CultureInfo.InvariantCulture, $"{stream.CameraId}/{role}: the camera's clock runs at {stream.ClockCorrection.MediaRate:0.00}× real time; its timestamps are corrected so the footage keeps pace with real time.");
@@ -888,6 +889,16 @@ public sealed class MediaControl
         if (stream.ClockDriftMilliseconds is { } drift)
         {
             status.ClockDriftMs = drift;
+        }
+
+        if (stream.ClockCorrection.Mode == ClockCorrectionMode.RateCorrected)
+        {
+            status.ClockCorrection = Wire.StreamClockCorrection.RateCorrected;
+            status.ClockMediaSecondsPerSecond = stream.ClockCorrection.MediaRate;
+        }
+        else if (stream.ClockCorrection.Mode == ClockCorrectionMode.ArrivalStamped)
+        {
+            status.ClockCorrection = Wire.StreamClockCorrection.ArrivalStamped;
         }
 
         if (stream.LastStall is { } stall)

@@ -83,6 +83,10 @@ public partial class MediaCoreContractShapeTests
           2 STREAM_STATUS_STATE_RECEIVING
           3 STREAM_STATUS_STATE_RECONNECTING
           4 STREAM_STATUS_STATE_STOPPED
+        enum StreamClockCorrection
+          0 STREAM_CLOCK_CORRECTION_UNSPECIFIED
+          1 STREAM_CLOCK_CORRECTION_RATE_CORRECTED
+          2 STREAM_CLOCK_CORRECTION_ARRIVAL_STAMPED
         enum AlertSeverity
           0 ALERT_SEVERITY_UNSPECIFIED
           1 ALERT_SEVERITY_WARNING
@@ -205,6 +209,8 @@ public partial class MediaCoreContractShapeTests
           33 frames_dropped_slow_disk int64
           34 frames_dropped_too_large int64
           35 frames_dropped_writer_stopped int64
+          36 clock_correction StreamClockCorrection
+          37 clock_media_seconds_per_second optional double
         message AudioTranscodeStatus
           1 target string
           2 audio_sample_rate int32
