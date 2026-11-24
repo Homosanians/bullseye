@@ -77,6 +77,24 @@ kept for when the module is switched on again.
 
 More face recognition settings arrive with face analysis.
 
+Face recognition is coming later. When it is available, these rules hold for the people it knows:
+
+- **Only an administrator enrols a person,** and every enrolment, rename, sample added or removed,
+  list change and delete is written to the audit log with who did it.
+- **A person's sample is a face Bullseye saw clearly.** Of the faces of one sighting, Bullseye
+  takes the best that is at least 80 pixels high (or the camera's minimum face size, if that is
+  larger) and sharp and frontal enough. A smaller face never becomes a sample, never names anyone
+  and never suggests a name. If a sighting has no such face, nobody is enrolled from it.
+- **Each sample is kept on its own.** A person has up to 20 samples; a better face replaces the
+  weakest. Bullseye never averages a person's faces into one: a face is compared with every
+  sample, and the closest one counts.
+- **A sample is a copy.** It stays when the sighting it came from is deleted by retention, and it
+  goes only when it is removed or its person is deleted.
+- **Deleting a person deletes their samples, their place on lists, and the face pictures and face
+  data of every sighting that named them.** The events stay, so the history still shows that a
+  face was seen. Nobody else's samples are touched. A person can be deleted while face
+  recognition is switched off.
+
 Each module that has a screen also has a feature in the [user permissions](./users.md#features):
 **Licence plates** is offered there only while the module is on.
 

@@ -5208,7 +5208,8 @@ export interface FaceSuggestion {
 /**
  * One face sighting (1h D6): a track's face result. `identity` is null for an unknown face, and then
  * `confidence` and `word` are null too. Every claim carries its method and confidence. `cropUrl`
- * is the aligned face (JPEG).
+ * is the aligned face (JPEG). A sighting is a person track: its `id` is the track's, the same as
+ * `objectId`, and a sample's `sightingId` names it (1h Task 7).
  */
 export interface FaceSighting {
   id: string;
@@ -5323,7 +5324,11 @@ export interface SaveFaceIdentityRequest {
   name: string;
 }
 
-/** Adds a sighting's face as a sample. (An uploaded photo, 1h Q6, is a multipart body that comes with 1h Task 7.) */
+/**
+ * Adds a sighting's face as a sample: the best of its faces at least 80 px high (and the camera's
+ * `faces.min_size`) that passes quality; 422 at `sightingId` when it has none. (An uploaded photo,
+ * 1h Q6, is a multipart body that comes with the photo upload.)
+ */
 export interface AddFaceSampleRequest {
   sightingId: string;
 }

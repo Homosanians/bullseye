@@ -1,0 +1,503 @@
+using System.Globalization;
+using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Modules;
+using Bullseye.Control.Host.Api;
+using Bullseye.Control.Host.Audit;
+using Bullseye.Control.Host.Hosting;
+using Bullseye.Control.Host.Modules;
+using Bullseye.Control.Host.Store;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Bullseye.Control.Host.Faces;
+
+/// <summary>A face list ("Staff", "Watch"): its members and the filter born with it that alerts for it (Task 11 wires its condition).</summary>
+public sealed record FaceListModel(string Id, string Name, int MemberCount, string? RuleId);
+
+/// <summary>The faces module's lists, by name.</summary>
+public sealed record FaceListsResponse(IReadOnlyList<FaceListModel> Items);
+
+/// <summary>A face list's name.</summary>
+public sealed record SaveFaceListRequest(string? Name);
+
+/// <summary>A person on a list: how many samples they have and their best sample's picture (null with none).</summary>
+public sealed record FaceListMemberModel(string IdentityId, string Name, int SampleCount, string? CropUrl);
+
+/// <summary>A list's people, by when they were put on it.</summary>
+public sealed record FaceListMembersResponse(IReadOnlyList<FaceListMemberModel> Items);
+
+/// <summary>Puts a person on a list.</summary>
+public sealed record AddFaceListMemberRequest(string? IdentityId);
+
+/// <summary>
+/// One sample of a person's gallery (D8): from a sighting (<paramref name="SightingId"/>, the track it was cut from) or an uploaded photo.
+/// </summary>
+public sealed record FaceSampleModel(string Id, string Source, string? SightingId, double Quality, string AddedBy, DateTimeOffset AddedAt, string CropUrl);
+
+/// <summary>A person as the list of people shows them.</summary>
+public sealed record FaceIdentitySummaryModel(string Id, string Name, int SampleCount, IReadOnlyList<ModuleNamedRef> Lists, string? CropUrl);
+
+/// <summary>The faces module's people, by when they were enrolled.</summary>
+public sealed record FaceIdentitiesResponse(IReadOnlyList<FaceIdentitySummaryModel> Items);
+
+/// <summary>One person with their samples, best first.</summary>
+public sealed record FaceIdentityModel(string Id, string Name, IReadOnlyList<ModuleNamedRef> Lists, IReadOnlyList<FaceSampleModel> Samples, DateTimeOffset CreatedAt);
+
+/// <summary>Enrols a person: a name, and the sighting whose face is their first sample, if any.</summary>
+public sealed record CreateFaceIdentityRequest(string? Name, string? SightingId);
+
+/// <summary>A person's name.</summary>
+public sealed record SaveFaceIdentityRequest(string? Name);
+
+/// <summary>Adds a sighting's face to a person.</summary>
+public sealed record AddFaceSampleRequest(string? SightingId);
+
+/// <summary>
+/// The faces module's people, lists and samples (1h Task 7), under its API prefix. A sighting is a person track, named by the track's
+/// object id. Every write is an admin's and audited (with the user and the person's name; never a face, a vector or a file); writes are
+/// refused (409) while face recognition is off on every camera, except deleting a person, which is always allowed. People and lists are
+/// read by admins and by users who may see every camera's recordings (a gallery is every camera's): anyone else gets none. A name never
+/// reaches a log line.
+/// <list type="bullet">
+/// <item><c>lists</c>: the module's lists through the core's list store, each born with its filter (1f Q1).</item>
+/// <item><c>identities</c>: enrolment with an optional first sample from a sighting, renaming, deleting (<see cref="FacePeople"/>, with
+/// <c>confirm</c> set to the person's id), and the samples: added from a sighting (<see cref="FaceGallery"/>), removed, and their pictures.</item>
+/// </list>
+/// </summary>
+public static class FacesApi
+{
+    /// <summary>The longest name of a list or a person.</summary>
+    public const int MaxNameLength = 64;
+
+    private const int MaxBodyBytes = 16 * 1024;
+    private const string ApiRoot = "/api/v1/";
+    private const string Person = "person";
+
+    public static void Map(RouteGroupBuilder api, ModuleRegistry registry)
+    {
+        ArgumentNullException.ThrowIfNull(api);
+        ArgumentNullException.ThrowIfNull(registry);
+        foreach (ModuleManifest module in registry.All.Where(module => module.Tier2?.Kind == FaceSightingStore.Kind && module.ApiPrefix.StartsWith(ApiRoot, StringComparison.Ordinal)))
+        {
+            MapModule(api.MapGroup(module.ApiPrefix[ApiRoot.Length..]).WithTags(module.Name), module);
+        }
+    }
+
+    private static void MapModule(RouteGroupBuilder group, ModuleManifest module)
+    {
+        string name = char.ToUpperInvariant(module.Id[0]) + module.Id[1..];
+
+        group.MapGet("lists", (HttpContext context, ListStore lists) => Results.Ok(new FaceListsResponse(
+                Readable(context) ? [.. lists.List(module.Id).Select(list => ListModel(lists, list))] : [])))
+            .WithName($"Get{name}Lists").RequireAccess(AccessAction.UseApp)
+            .Produces<FaceListsResponse>();
+
+        group.MapPost("lists", (HttpContext context, ListStore lists) => CreateList(context, module, lists))
+            .WithName($"Create{name}List").RequireAccess(AccessAction.ChangeSystemSettings).TakesJson<SaveFaceListRequest>()
+            .Produces<FaceListModel>(StatusCodes.Status201Created).Writes();
+
+        group.MapPut("lists/{id}", (string id, HttpContext context, ListStore lists) => RenameList(context, module, lists, id))
+            .WithName($"Save{name}List").RequireAccess(AccessAction.ChangeSystemSettings).TakesJson<SaveFaceListRequest>()
+            .Produces<FaceListModel>().ProducesProblem(StatusCodes.Status404NotFound).Writes();
+
+        group.MapDelete("lists/{id}", (string id, HttpContext context, ListStore lists) => DeleteList(context, module, lists, id))
+            .WithName($"Delete{name}List").RequireAccess(AccessAction.ChangeSystemSettings)
+            .Produces(StatusCodes.Status204NoContent).ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapGet("lists/{id}/members", (string id, HttpContext context, ListStore lists, IdentityStore identities, FaceSampleStore samples) =>
+                Readable(context) && lists.Get(id) is { } list && list.Module == module.Id
+                    ? Results.Ok(new FaceListMembersResponse([.. lists.Members(id).Select(member => identities.Get(member.IdentityId)).OfType<Identity>()
+                        .Select(identity => MemberModel(module, samples, identity))]))
+                    : Problems.Missing("The list"))
+            .WithName($"Get{name}ListMembers").RequireAccess(AccessAction.UseApp)
+            .Produces<FaceListMembersResponse>().ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapPost("lists/{id}/members", (string id, HttpContext context, ListStore lists, IdentityStore identities, FaceSampleStore samples, FacePeople people) =>
+                AddMember(context, module, lists, identities, samples, people, id))
+            .WithName($"Add{name}ListMember").RequireAccess(AccessAction.ChangeSystemSettings).TakesJson<AddFaceListMemberRequest>()
+            .Produces<FaceListMemberModel>(StatusCodes.Status201Created).ProducesProblem(StatusCodes.Status404NotFound).Writes();
+
+        group.MapDelete("lists/{id}/members/{identityId}", (string id, string identityId, HttpContext context, ListStore lists, IdentityStore identities) =>
+            {
+                if (lists.Get(id) is not { } list || list.Module != module.Id || !lists.RemoveMember(id, identityId))
+                {
+                    return Problems.Missing("The member");
+                }
+
+                context.Record(AuditActions.ListChanged, $"{User(context)} took {Shown(identities, identityId)} off the list {list.Name} of {module.Name}.");
+                return Results.NoContent();
+            })
+            .WithName($"Remove{name}ListMember").RequireAccess(AccessAction.ChangeSystemSettings)
+            .Produces(StatusCodes.Status204NoContent).ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapGet("identities", (HttpContext context, IdentityStore identities, ListStore lists, FaceSampleStore samples) => Results.Ok(new FaceIdentitiesResponse(
+                Readable(context) ? [.. identities.List(module.Id, Person).Select(identity => SummaryModel(module, lists, samples, identity))] : [])))
+            .WithName($"Get{name}Identities").RequireAccess(AccessAction.UseApp)
+            .Produces<FaceIdentitiesResponse>();
+
+        group.MapPost("identities", (HttpContext context, IdentityStore identities, ListStore lists, FaceSampleStore samples, FaceGallery gallery) =>
+                Enrol(context, module, identities, lists, samples, gallery))
+            .WithName($"Create{name}Identity").RequireAccess(AccessAction.ChangeSystemSettings).TakesJson<CreateFaceIdentityRequest>()
+            .Produces<FaceIdentityModel>(StatusCodes.Status201Created).Writes();
+
+        group.MapGet("identities/{id}", (string id, HttpContext context, IdentityStore identities, ListStore lists, FaceSampleStore samples, FacePeople people) =>
+                Readable(context) && people.IsPerson(id)
+                    ? Results.Ok(IdentityModel(module, lists, samples, identities.Get(id)!))
+                    : Problems.Missing("The person"))
+            .WithName($"Get{name}Identity").RequireAccess(AccessAction.UseApp)
+            .Produces<FaceIdentityModel>().ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapPut("identities/{id}", (string id, HttpContext context, IdentityStore identities, ListStore lists, FaceSampleStore samples, FacePeople people) =>
+                Rename(context, module, identities, lists, samples, people, id))
+            .WithName($"Save{name}Identity").RequireAccess(AccessAction.ChangeSystemSettings).TakesJson<SaveFaceIdentityRequest>()
+            .Produces<FaceIdentityModel>().ProducesProblem(StatusCodes.Status404NotFound).Writes();
+
+        group.MapDelete("identities/{id}", (string id, string? confirm, HttpContext context, IdentityStore identities, FaceSampleStore samples, FacePeople people) =>
+                DeletePerson(context, module, identities, samples, people, id, confirm))
+            .WithName($"Delete{name}Identity").RequireAccess(AccessAction.ChangeSystemSettings)
+            // A person's data is always deleted on request, with face recognition off too.
+            .AnswersWhileModuleOff()
+            .Produces(StatusCodes.Status204NoContent).ProducesProblem(StatusCodes.Status404NotFound).ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapPost("identities/{id}/samples", (string id, HttpContext context, IdentityStore identities, FaceGallery gallery, FacePeople people) =>
+                AddSample(context, module, identities, gallery, people, id))
+            .WithName($"Add{name}IdentitySample").RequireAccess(AccessAction.ChangeSystemSettings).TakesJson<AddFaceSampleRequest>()
+            .Produces<FaceSampleModel>(StatusCodes.Status201Created).ProducesProblem(StatusCodes.Status404NotFound).Writes();
+
+        group.MapDelete("identities/{id}/samples/{sampleId}", (string id, string sampleId, HttpContext context, IdentityStore identities, FacePeople people) =>
+            {
+                if (!people.RemoveSample(id, sampleId))
+                {
+                    return Problems.Missing("The sample");
+                }
+
+                context.Record(AuditActions.IdentityChanged, $"{User(context)} removed a sample of {Shown(identities, id)} of {module.Name}.");
+                return Results.NoContent();
+            })
+            .WithName($"Remove{name}IdentitySample").RequireAccess(AccessAction.ChangeSystemSettings)
+            .Produces(StatusCodes.Status204NoContent).ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapGet("identities/{id}/samples/{sampleId}/crop", (string id, string sampleId, HttpContext context, FaceSampleStore samples, FacePeople people,
+                EnrichmentCropStore crops) =>
+            {
+                if (!Readable(context) || !people.IsPerson(id) || samples.Samples(id).FirstOrDefault(sample => sample.Id == sampleId) is not { } found
+                    || crops.PathOf(found.CropRef) is not { } path)
+                {
+                    return Problems.Missing("The picture");
+                }
+
+                context.Response.Headers.CacheControl = "private, no-cache";
+                return Results.File(path, "image/jpeg");
+            })
+            .WithName($"Get{name}IdentitySampleCrop").RequireAccess(AccessAction.UseApp)
+            .Produces<byte[]>(StatusCodes.Status200OK, "image/jpeg").ProducesProblem(StatusCodes.Status404NotFound);
+    }
+
+    private static RouteHandlerBuilder Writes(this RouteHandlerBuilder route) => route
+        .ProducesProblem(StatusCodes.Status400BadRequest)
+        .ProducesProblem(StatusCodes.Status409Conflict)
+        .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
+        .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
+        .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+    /// <summary>Whether the user may see the module's people and lists: an admin, or a user who may see every camera's recordings.</summary>
+    private static bool Readable(HttpContext context) =>
+        context.Principal() is { } principal
+        && (AccessControl.Decide(principal, AccessAction.ChangeSystemSettings).Allowed
+            || context.RequestServices.GetRequiredService<CameraStore>().List().All(camera => AccessControl.Decide(principal, AccessAction.ViewRecordings, camera.Id).Allowed));
+
+    private static string User(HttpContext context) => context.SignedInUser()?.Name ?? "-";
+
+    /// <summary>A person as an audit row names them.</summary>
+    private static string Shown(IdentityStore identities, string identityId) =>
+        identities.Get(identityId)?.Name is { Length: > 0 } named ? $"\"{named}\"" : "a person";
+
+    private static string SampleUrl(ModuleManifest module, string identityId, string sampleId) =>
+        $"{module.ApiPrefix.TrimStart('/')}/identities/{Uri.EscapeDataString(identityId)}/samples/{Uri.EscapeDataString(sampleId)}/crop";
+
+    private static FaceSampleModel SampleModel(ModuleManifest module, FaceSample sample) =>
+        new(sample.Id, sample.Source, sample.Source == "sighting" ? sample.SourceObjectId : null, Math.Round(sample.Quality, 4), sample.AddedBy, sample.Added,
+            SampleUrl(module, sample.IdentityId, sample.Id));
+
+    private static IReadOnlyList<ModuleNamedRef> ListsOf(ModuleManifest module, ListStore lists, string identityId) =>
+        [.. lists.ListsOf(identityId).Where(list => list.Module == module.Id).Select(list => new ModuleNamedRef(list.Id, list.Name))];
+
+    private static FaceListModel ListModel(ListStore lists, IdentityList list) => new(list.Id, list.Name, lists.Members(list.Id).Count, list.RuleId);
+
+    private static FaceListMemberModel MemberModel(ModuleManifest module, FaceSampleStore samples, Identity identity)
+    {
+        IReadOnlyList<FaceSample> gallery = samples.Samples(identity.Id);
+        return new FaceListMemberModel(identity.Id, identity.Name ?? string.Empty, gallery.Count, gallery.Count > 0 ? SampleUrl(module, identity.Id, gallery[0].Id) : null);
+    }
+
+    private static FaceIdentitySummaryModel SummaryModel(ModuleManifest module, ListStore lists, FaceSampleStore samples, Identity identity)
+    {
+        IReadOnlyList<FaceSample> gallery = samples.Samples(identity.Id);
+        return new FaceIdentitySummaryModel(identity.Id, identity.Name ?? string.Empty, gallery.Count, ListsOf(module, lists, identity.Id),
+            gallery.Count > 0 ? SampleUrl(module, identity.Id, gallery[0].Id) : null);
+    }
+
+    private static FaceIdentityModel IdentityModel(ModuleManifest module, ListStore lists, FaceSampleStore samples, Identity identity) =>
+        new(identity.Id, identity.Name ?? string.Empty, ListsOf(module, lists, identity.Id), [.. samples.Samples(identity.Id).Select(sample => SampleModel(module, sample))],
+            identity.Created);
+
+    private static FieldError? NameProblem(string? name) =>
+        name is null || name.Trim().Length == 0 || name.Trim().Length > MaxNameLength || name.Any(char.IsControl)
+            ? new FieldError("name", string.Create(CultureInfo.InvariantCulture, $"Give it a name of 1 to {MaxNameLength} characters."))
+            : null;
+
+    private static FieldError UnusableSighting(string path, int least) => new(path, string.Create(CultureInfo.InvariantCulture,
+        $"This sighting has no face of at least {least} pixels that is sharp and frontal enough to enrol."));
+
+    private static async Task<IResult> CreateList(HttpContext context, ModuleManifest module, ListStore lists)
+    {
+        JsonBody.Read<SaveFaceListRequest> body = await JsonBody.ReadAsync<SaveFaceListRequest>(context, MaxBodyBytes).ConfigureAwait(false);
+        if (body.Problem is not null)
+        {
+            return body.Problem;
+        }
+
+        if (NameProblem(body.Value!.Name) is { } problem)
+        {
+            return Problems.Invalid(problem);
+        }
+
+        string name = body.Value.Name!.Trim();
+        // The list's filter is made with it (1f Q1); its maker's subscription too, unless an API token made it.
+        string? creator = context.SignedInUser()?.Id;
+        if (lists.Create(module.Id, name, born: (connection, transaction, made) =>
+                ListFilters.Make(connection, transaction, made, creator, creator is null ? [] : [creator])) is not { } list)
+        {
+            return Problems.Invalid(new FieldError("name", "A list of that name is there already."));
+        }
+
+        context.Record(AuditActions.ListChanged, $"{User(context)} made the list {name} of {module.Name}.");
+        return Results.Created((string?)null, ListModel(lists, list));
+    }
+
+    private static async Task<IResult> RenameList(HttpContext context, ModuleManifest module, ListStore lists, string id)
+    {
+        JsonBody.Read<SaveFaceListRequest> body = await JsonBody.ReadAsync<SaveFaceListRequest>(context, MaxBodyBytes).ConfigureAwait(false);
+        if (body.Problem is not null)
+        {
+            return body.Problem;
+        }
+
+        if (lists.Get(id) is not { } list || list.Module != module.Id)
+        {
+            return Problems.Missing("The list");
+        }
+
+        if (NameProblem(body.Value!.Name) is { } problem)
+        {
+            return Problems.Invalid(problem);
+        }
+
+        string name = body.Value.Name!.Trim();
+        DateTimeOffset now = context.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
+        if (!lists.Update(id, name, list.Cooldown, list.RuleId, (connection, transaction, before) =>
+                ListFilters.Rename(connection, transaction, before.RuleId, before.Name, name, now)))
+        {
+            return lists.Get(id) is null ? Problems.Missing("The list") : Problems.Invalid(new FieldError("name", "A list of that name is there already."));
+        }
+
+        if (name != list.Name)
+        {
+            context.Record(AuditActions.ListChanged, $"{User(context)} renamed the list {list.Name} of {module.Name} to {name}.");
+        }
+
+        return Results.Ok(ListModel(lists, lists.Get(id)!));
+    }
+
+    private static IResult DeleteList(HttpContext context, ModuleManifest module, ListStore lists, string id)
+    {
+        if (lists.Get(id) is not { } list || list.Module != module.Id)
+        {
+            return Problems.Missing("The list");
+        }
+
+        int members = lists.Members(id).Count;
+        if (!lists.Delete(id, (connection, transaction, before) => ListFilters.Delete(connection, transaction, before.RuleId)))
+        {
+            return Problems.Missing("The list");
+        }
+
+        context.Record(AuditActions.ListChanged,
+            string.Create(CultureInfo.InvariantCulture, $"{User(context)} deleted the list {list.Name} of {module.Name}, with its {members} people on it; the people stay."));
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> AddMember(HttpContext context, ModuleManifest module, ListStore lists, IdentityStore identities, FaceSampleStore samples,
+        FacePeople people, string id)
+    {
+        JsonBody.Read<AddFaceListMemberRequest> body = await JsonBody.ReadAsync<AddFaceListMemberRequest>(context, MaxBodyBytes).ConfigureAwait(false);
+        if (body.Problem is not null)
+        {
+            return body.Problem;
+        }
+
+        if (lists.Get(id) is not { } list || list.Module != module.Id)
+        {
+            return Problems.Missing("The list");
+        }
+
+        if (body.Value!.IdentityId is not { } identityId || !people.IsPerson(identityId))
+        {
+            return Problems.Invalid(new FieldError("identityId", "The person was not found."));
+        }
+
+        string user = User(context);
+        if (!lists.AddMember(module.Id, id, identityId, user))
+        {
+            return Problems.Missing("The list");
+        }
+
+        context.Record(AuditActions.ListChanged, $"{user} put {Shown(identities, identityId)} on the list {list.Name} of {module.Name}.");
+        return Results.Created((string?)null, MemberModel(module, samples, identities.Get(identityId)!));
+    }
+
+    private static async Task<IResult> Enrol(HttpContext context, ModuleManifest module, IdentityStore identities, ListStore lists, FaceSampleStore samples,
+        FaceGallery gallery)
+    {
+        JsonBody.Read<CreateFaceIdentityRequest> body = await JsonBody.ReadAsync<CreateFaceIdentityRequest>(context, MaxBodyBytes).ConfigureAwait(false);
+        if (body.Problem is not null)
+        {
+            return body.Problem;
+        }
+
+        CreateFaceIdentityRequest request = body.Value!;
+        var errors = new List<FieldError>();
+        if (NameProblem(request.Name) is { } nameProblem)
+        {
+            errors.Add(nameProblem);
+        }
+
+        // The sighting is checked before anyone is made: a refused enrolment leaves no person behind.
+        if (request.SightingId is { } sightingId)
+        {
+            (Store.Enrichment? face, _, int least, bool found) = gallery.Pick(sightingId);
+            if (!found)
+            {
+                errors.Add(new FieldError("sightingId", "The sighting was not found."));
+            }
+            else if (face is null)
+            {
+                errors.Add(UnusableSighting("sightingId", least));
+            }
+        }
+
+        if (errors.Count > 0)
+        {
+            return Problems.Invalid([.. errors]);
+        }
+
+        string name = request.Name!.Trim();
+        string user = User(context);
+        Identity identity = identities.Create(module.Id, Person, name, user);
+        if (request.SightingId is { } from && gallery.AddFromSighting(identity.Id, from, user) is { Outcome: not EnrolOutcome.Added } refused)
+        {
+            // Its face went between the check and the copy (retention, a purge): nothing is kept of the person.
+            identities.Delete(identity.Id);
+            return Problems.Invalid(UnusableSighting("sightingId", refused.LeastSize));
+        }
+
+        context.Record(AuditActions.IdentityChanged, request.SightingId is null
+            ? $"{user} enrolled \"{name}\" of {module.Name}, with no sample yet."
+            : $"{user} enrolled \"{name}\" of {module.Name} from a sighting.");
+        return Results.Created((string?)null, IdentityModel(module, lists, samples, identities.Get(identity.Id)!));
+    }
+
+    private static async Task<IResult> Rename(HttpContext context, ModuleManifest module, IdentityStore identities, ListStore lists, FaceSampleStore samples,
+        FacePeople people, string id)
+    {
+        JsonBody.Read<SaveFaceIdentityRequest> body = await JsonBody.ReadAsync<SaveFaceIdentityRequest>(context, MaxBodyBytes).ConfigureAwait(false);
+        if (body.Problem is not null)
+        {
+            return body.Problem;
+        }
+
+        if (!people.IsPerson(id))
+        {
+            return Problems.Missing("The person");
+        }
+
+        if (NameProblem(body.Value!.Name) is { } problem)
+        {
+            return Problems.Invalid(problem);
+        }
+
+        string name = body.Value.Name!.Trim();
+        string? old = identities.Get(id)?.Name;
+        if (old != name)
+        {
+            identities.Rename(id, name);
+            context.Record(AuditActions.IdentityChanged, $"{User(context)} renamed {(old is { Length: > 0 } ? $"\"{old}\"" : "a person")} of {module.Name} \"{name}\".");
+        }
+
+        return Results.Ok(IdentityModel(module, lists, samples, identities.Get(id)!));
+    }
+
+    private static IResult DeletePerson(HttpContext context, ModuleManifest module, IdentityStore identities, FaceSampleStore samples, FacePeople people,
+        string id, string? confirm)
+    {
+        if (!people.IsPerson(id))
+        {
+            return Problems.Missing("The person");
+        }
+
+        if (!string.Equals(confirm, id, StringComparison.Ordinal))
+        {
+            return Problems.Invalid(new FieldError("confirm", "Confirm with the person's id."));
+        }
+
+        string shown = Shown(identities, id);
+        int count = samples.Samples(id).Count;
+        if (!people.Delete(id))
+        {
+            return Problems.Missing("The person");
+        }
+
+        context.Record(AuditActions.IdentityChanged, string.Create(CultureInfo.InvariantCulture,
+            $"{User(context)} deleted {shown} of {module.Name}, with their {count} samples, their lists' entries and the faces of the sightings that named them."));
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> AddSample(HttpContext context, ModuleManifest module, IdentityStore identities, FaceGallery gallery, FacePeople people, string id)
+    {
+        JsonBody.Read<AddFaceSampleRequest> body = await JsonBody.ReadAsync<AddFaceSampleRequest>(context, MaxBodyBytes).ConfigureAwait(false);
+        if (body.Problem is not null)
+        {
+            return body.Problem;
+        }
+
+        if (!people.IsPerson(id))
+        {
+            return Problems.Missing("The person");
+        }
+
+        if (body.Value!.SightingId is not { } sightingId)
+        {
+            return Problems.Invalid(new FieldError("sightingId", "Give the sighting whose face to add."));
+        }
+
+        string user = User(context);
+        EnrolResult result = gallery.AddFromSighting(id, sightingId, user);
+        switch (result.Outcome)
+        {
+            case EnrolOutcome.NoPerson:
+                return Problems.Missing("The person");
+            case EnrolOutcome.NoSighting:
+                return Problems.Invalid(new FieldError("sightingId", "The sighting was not found."));
+            case EnrolOutcome.NoUsableFace:
+                return Problems.Invalid(UnusableSighting("sightingId", result.LeastSize));
+            case EnrolOutcome.NotBetter:
+                return Problems.Invalid(new FieldError("sightingId", string.Create(CultureInfo.InvariantCulture,
+                    $"This person has {FaceSampleStore.MostPerIdentity} samples, all at least as good as this face.")));
+        }
+
+        context.Record(AuditActions.IdentityChanged, $"{user} added a sample to {Shown(identities, id)} of {module.Name} from a sighting.");
+        return Results.Created((string?)null, SampleModel(module, result.Sample!));
+    }
+}
