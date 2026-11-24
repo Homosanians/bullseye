@@ -1401,6 +1401,7 @@ export const english = {
       unreachableDetail: 'Bullseye is starting or the network is down. Trying again on its own.',
       tryNow: 'Try now',
       updated: 'Bullseye was updated. Reload to get the new version.',
+      updatedShort: 'Bullseye updated',
       reload: 'Reload',
       health: 'Reconnecting',
     },

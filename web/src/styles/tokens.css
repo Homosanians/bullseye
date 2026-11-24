@@ -183,8 +183,10 @@
   --size-bottom-nav: 56px;                /* the phone's bottom navigation bar, above the safe-area inset */
   /* The home indicator's strip less 20 px: a bottom bar sits on it as a native tab bar does (the full inset was "too much above"; less 12 px was "still a bit" high). */
   --inset-bottom-nav: max(0px, env(safe-area-inset-bottom, 0px) - var(--space-5));
-  /* Where the page starts under the top bar: the status bar's inset (the app is drawn under it) and the bar. */
-  --shell-top: calc(env(safe-area-inset-top, 0px) + var(--size-topbar));
+  /* The connection strip's height under the top bar: 0 while all is well, --size-control while it shows (ConnectionBar sets it). */
+  --shell-notice: 0px;
+  /* Where the page starts under the top bar: the status bar's inset (the app is drawn under it), the bar and the connection strip. */
+  --shell-top: calc(env(safe-area-inset-top, 0px) + var(--size-topbar) + var(--shell-notice));
   --size-touch: 48px;                     /* the target of a phone sheet's title bar, close and bar items */
   --size-sheet-bar: 56px;                 /* a phone sheet's title bar */
   --size-sheet-max: 85%;                  /* the most of the screen's height a phone sheet from the bottom edge takes */

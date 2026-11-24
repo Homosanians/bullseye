@@ -112,7 +112,7 @@ export function HealthIndicator({ pollMs = 15_000 }: { pollMs?: number }) {
 
   const storage = health?.storage ?? null;
   // While Bullseye restarts the health is not "unknown": the app is reconnecting. From 600 px
-  // up these words are the only ones on screen (ConnectionBar shows its pill on a phone only).
+  // up these words are the only ones on screen (ConnectionBar shows its strip on a phone only).
   const reason = !reachable ? t('connection.health') : shortReason(health, names);
   const quiet =
     reachable && health !== null && health.alerts.every((alert) => alert.severity === 'info');

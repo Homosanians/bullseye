@@ -483,6 +483,41 @@
   gap: var(--space-2);
 }
 
+/* A phone's top of the Live screen at 360 px: the top bar, then (or not) the strip, then a tile. */
+.connectionPhone {
+  display: flex;
+  flex-direction: column;
+  width: 360px;
+  max-width: 100%;
+  border: var(--border-width) solid var(--color-border);
+  overflow: hidden;
+}
+
+/* A camera's live picture, 16:9, its name in the corner as a tile shows it. */
+.connectionTile {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  padding: var(--space-2);
+  background: var(--color-surface-offline);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+/* The Don't: the old pill floating over the picture, wrapping as it did on the owner's phone. */
+.connectionOver {
+  position: absolute;
+  top: var(--space-3);
+  left: 50%;
+  transform: translateX(-50%);
+  width: 220px;
+  padding: var(--space-1) var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-round);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-toast);
+  line-height: var(--line-height-sm);
+}
+
 /* The right end of the app's top bar: the health's muted dot and its words (or its icon). */
 .connectionTopBar {
   display: flex;

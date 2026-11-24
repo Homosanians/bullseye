@@ -14,7 +14,8 @@ where each is explained.
   because it is restarting after an update or a deploy, or because the network is down. What is on
   screen stays, a page with nothing loaded yet says "Can't reach Bullseye", and the app tries again
   by itself every few seconds; when Bullseye answers, every page reads its data again. If Bullseye
-  came back on a new version, a note at the top offers Reload. If it stays for minutes, check that the
+  came back on a new version, a strip under the top bar says "Bullseye was updated" (on a phone,
+  "Bullseye updated") and offers Reload; it pushes the page down rather than covering it. If it stays for minutes, check that the
   server is on and that this device is on its network.
 
 ## Detection
