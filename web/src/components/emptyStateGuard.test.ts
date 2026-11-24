@@ -55,6 +55,7 @@ const ALLOWED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     'No plates read yet': "the Plates screen's EmptyState words (plates.noReads)",
     'No filter checks the mode yet':
       "Settings › Modes' EmptyState words (modes.filtersNone, ModeFiltersCard)",
+    'No token yet': "Settings › Modes' EmptyState words (modes.tokensNone, ModeTokensCard)",
   },
   'screens/Logs.tsx': {
     'No events yet': "the Logs EmptyState's words (emptyText)",

@@ -1287,6 +1287,28 @@ export function createMockControlPlane(
       const zone = settingsStore.globalValue('time.zone');
       return typeof zone === 'string' ? zone : 'UTC';
     },
+    // Set up as suggested writes through the mock's own filter routes, as the server's stores do.
+    suggested: {
+      cameraIds: () => devices.map((device) => device.id),
+      list: () => {
+        const listed = filters.handlers['GET filters'](undefined, '', new URLSearchParams());
+        return listed.kind === 'ok' ? listed.body.filters : [];
+      },
+      make: (name, conditions, keepsFootage) => {
+        const query = new URLSearchParams();
+        const made = filters.handlers['POST filters'](
+          { name, visibility: 'public', conditions },
+          '',
+          query,
+        );
+        if (made.kind !== 'ok') return null;
+        const id = made.body.id;
+        if (keepsFootage)
+          filters.handlers['POST filters/{id}/rules']({ kind: 'keep_footage' }, id, query);
+        filters.handlers['PUT filters/{id}/subscription']({ channels: null, nudge: 0 }, id, query);
+        return id;
+      },
+    },
   });
 
   // The demo box detects on its last camera (1f Task 4), so detection's screens are drawn; a test

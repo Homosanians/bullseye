@@ -9,6 +9,7 @@ import { SettingGroup } from '../../components/SettingRow';
 import { Skeleton, SkeletonGroup } from '../../components/Skeleton';
 import { useFilters } from '../../filters/useFilters';
 import { filterHref } from '../events/eventsAddress';
+import { SuggestedSetup } from './SuggestedSetup';
 
 /** Whether the conditions hold a Mode condition, at the top or in one of their OR groups. */
 export function checksMode(all: readonly FilterCondition[]): boolean {
@@ -30,7 +31,8 @@ export const modeFilters = (filters: readonly SavedFilter[]): SavedFilter[] =>
 /**
  * Settings › Modes, "Filters that check the mode" (spec 2026-11-23, card 3): a read-only list of
  * the filters with a Mode condition, each a link to its editor on Events. The filter decides what
- * matches; each user's delivery (quiet hours, Pause all) still applies after it.
+ * matches; each user's delivery (quiet hours, Pause all) still applies after it. Its foot is Set
+ * up as suggested (Task 5), once the filters are read.
  */
 export function ModeFiltersCard() {
   const { t } = useTranslation('core');
@@ -38,7 +40,13 @@ export function ModeFiltersCard() {
   const title = t('modes.filtersTitle');
   const listed = modeFilters(filters);
   return (
-    <SettingGroup title={title} info={t('modes.filtersInfo')}>
+    <SettingGroup
+      title={title}
+      info={t('modes.filtersInfo')}
+      {...(loaded && !failed
+        ? { footer: <SuggestedSetup filters={filters} reload={reload} /> }
+        : {})}
+    >
       {!loaded ? (
         <SkeletonGroup label={title}>
           <Skeleton shape="line" width="60%" />

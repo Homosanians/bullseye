@@ -129,6 +129,54 @@ the mode**: a list of links to each filter's editor on Events. The list shows th
 and the admin's own; other users' private filters are left out, as they notify only their owner.
 The mode is edited in the filter, never here.
 
+## Set up as suggested
+
+Under **Settings › Modes**, at the foot of **Filters that check the mode**, an admin can press
+**Set up as suggested**. It makes a common Home and Away setup out of ordinary parts. It never runs
+by itself: a new server, an update and a restart make nothing.
+
+The button opens a dialog that lists what it makes:
+
+- **Perimeter at night**, a public filter: mode Home, from 22:00 to 07:00 every day on the server's
+  clock, on the cameras and zones you pick in the dialog. Bullseye does not guess the perimeter, so
+  **Set up** stays off until you pick at least one camera (its whole picture) or one zone. The
+  places are stored as the filter editor stores them, so the filter opens on Events with your
+  cameras and zones ticked.
+- **Any person**, a public filter: mode Away, a person on any camera, with a `keep_footage` rule.
+  The rule marks the footage of events that start in Away with a person as event footage. **While
+  event footage is Off, which is the default, nothing is kept longer.** Turn it on under
+  **Settings › Storage & Retention**, Retention tab (see
+  [How old footage is removed](./recording/index.md#how-old-footage-is-removed)): how long event
+  footage stays is then set by each camera's event days (or its share of the space). The dialog
+  says which holds now, with the days when they are fixed. This is how Away keeps more: retention
+  itself never depends on the mode.
+- **Automatic autotrack**: off in Home and on in Away, only where you have not chosen yet. A choice
+  you made in the **Automatic autotrack** card stays.
+
+You are subscribed to both filters, at your level's channels in your own settings, as **Notify me**
+would do it. No other user is subscribed; each can subscribe on Events. **Set up** spins until
+Bullseye answers; the dialog closes once it is done, and the two filters appear in the list. A
+refusal keeps the dialog open and marks **Set up**, with the reason on its tooltip.
+
+**They are ordinary filters.** Rename them, change their hours, cameras, zones or rules on Events
+like any other filter. **To undo the setup, delete the two filters** (and set the Automatic
+autotrack card back to **As usual** if you want). Bullseye stores no flag of its own.
+
+**Pressing it again makes nothing twice.** Bullseye finds the earlier filters by their conditions
+alone, never by name: a public filter whose mode is exactly Home, with a time condition, that
+notifies someone; and a public filter whose mode is exactly Away, with the person label, that
+notifies someone. Renaming them, or editing their places, hours and rules, does not hide them.
+Once both are there the button gives way to a line that says so. If you deleted one, the button
+makes only that one, and asks for the perimeter only when Perimeter at night is the one missing. If
+a public filter of that name is already there and is something else, the new one is named with a
+number, such as "Any person (2)".
+
+**The notification matrix is not changed.** Its rows under **Settings › Notifications** notify in
+every mode until each user turns them off. A line under the button says so.
+
+Making the filters writes **Changed a filter** to the audit log for each, and setting automatic
+autotrack writes **Changed settings** for each mode it set.
+
 **Retired: a mode's disabled alert rules.** Older releases stored `alerts.disabled_rules`, a list
 of alert rules a mode switched off. Alert rules became filters, so the list named nothing. A stored
 value is now ignored, and a save that names it is refused.
@@ -286,6 +334,7 @@ turn it on. See [Notifications](./notifications.md).
 | `GET /api/v1/modes/tokens` | admins | `{ "items": [{ "id", "name", "createdBy", "created", "lastUsed" }] }`, the live tokens, never a secret |
 | `POST /api/v1/modes/tokens` | admins | `{ "name": "Home Assistant" }` makes a token (201) and answers `{ "token", "secret" }`, the one answer that holds the secret. An empty, long (over 60 characters) or taken name is refused (422). |
 | `DELETE /api/v1/modes/tokens/{tokenId}` | admins | Revokes the token (204); 404 for none or one already revoked |
+| `POST /api/v1/modes/suggested` | admins | Set up as suggested: `{ "whole": ["yard"], "zoned": { "gate": ["zone-id"] } }`, the perimeter's cameras on their whole picture and cameras in some of their zones. Answers `{ "filterIds": [perimeter, anyPerson], "already": false }`, or `"already": true` with the filters there and nothing made. Nothing picked while Perimeter at night is to be made, an unknown camera, or a zone of another camera is refused (422). |
 
 The reason is one of `schedule`, `manual_until` (with `until`), `manual_held` and
 `manual_no_scheduled_change`.

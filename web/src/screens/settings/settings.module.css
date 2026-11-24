@@ -747,6 +747,55 @@
   color: var(--color-text-secondary);
 }
 
+/*
+ * Filters that check the mode, its foot (modes plan, Task 5): Set up as suggested, then a muted
+ * line that takes the rest of the row, or a line of its own on a phone.
+ */
+.modeSuggestedNote {
+  flex: 1 1 16rem;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  color: var(--color-text-tertiary-small);
+}
+
+/* Its dialog: what it makes, a name in bold over its line each, then the perimeter's pick. */
+.modeSuggested {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.modeSuggestedLead {
+  margin: 0;
+}
+
+.modeSuggestedList {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.modeSuggestedList li {
+  display: grid;
+  gap: var(--space-row);
+}
+
+.modeSuggestedList span {
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  color: var(--color-text-secondary);
+}
+
+.modeSuggestedPick {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
 /* Switch from Home Assistant (modes plan, Task 6): the secret shown once, as the invite link is. */
 .modeTokenHint {
   margin: 0;

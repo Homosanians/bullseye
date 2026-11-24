@@ -34,6 +34,7 @@ import {
   isModeSettingsView,
   isModeTokens,
   isModeTokenCreated,
+  isSuggestedSetupResult,
   isCameraClock,
   isCameraEventPath,
   isCase,
@@ -164,6 +165,8 @@ import type {
   ModeSettingsView,
   ModeToken,
   ModeTokenCreated,
+  SuggestedSetupPick,
+  SuggestedSetupResult,
   CameraClock,
   CameraEventPath,
   CameraScopeModel,
@@ -765,6 +768,8 @@ export interface ApiClient {
   createModeToken(name: string): Promise<ModeTokenCreated>;
   /** Admins: revokes a mode token; it is refused from the next request on. */
   revokeModeToken(tokenId: string): Promise<void>;
+  /** Admins: Set up as suggested, with the perimeter picked; makes only what is missing. */
+  setUpModesAsSuggested(pick: SuggestedSetupPick): Promise<SuggestedSetupResult>;
   getCameraClock(cameraId: string): Promise<CameraClock>;
   syncCameraClock(cameraId: string): Promise<CameraClock>;
   getCameraEventPath(cameraId: string): Promise<CameraEventPath>;
@@ -1195,6 +1200,7 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'GET modes/tokens': isModeTokens,
   'POST modes/tokens': isModeTokenCreated,
   'DELETE modes/tokens/{tokenId}': null,
+  'POST modes/suggested': isSuggestedSetupResult,
   'GET devices/{id}/clock': isCameraClock,
   'POST devices/{id}/clock/sync': isCameraClock,
   'GET devices/{id}/events': isCameraEventPath,
@@ -2061,6 +2067,9 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     async revokeModeToken(tokenId) {
       await call('DELETE modes/tokens/{tokenId}', tokenId, undefined);
+    },
+    setUpModesAsSuggested(pick) {
+      return call('POST modes/suggested', null, pick);
     },
     getCameraClock(cameraId) {
       return call('GET devices/{id}/clock', cameraId, undefined);
