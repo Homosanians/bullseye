@@ -149,6 +149,11 @@ public static class ModesApi
 
         UserRecord user = context.SignedInUser()!;
         SuggestedResult result = SuggestedSetup.Run(database, user.Id, places!, time.GetUtcNow());
+        if (result.NeedsPlaces)
+        {
+            return Problems.Invalid(new FieldError("whole", NeedsPlaces));
+        }
+
         if (result.Already)
         {
             return Results.Ok(new SuggestedSetupModel(result.FilterIds, Already: true));
@@ -173,17 +178,17 @@ public static class ModesApi
         return Results.Ok(new SuggestedSetupModel(result.FilterIds, Already: false));
     }
 
-    /// <summary>The places picked, each camera known and each zone its camera's; none picked is refused.</summary>
+    private const string NeedsPlaces = "Pick the cameras or zones of the perimeter: Bullseye does not guess them.";
+
+    /// <summary>
+    /// The places picked, each camera known and each zone its camera's. None picked is no places: refused only when the perimeter is to be
+    /// made (<see cref="SuggestedResult.NeedsPlaces"/>), as a run that makes only Any person needs none.
+    /// </summary>
     private static (SuggestedPlaces? Places, List<FieldError> Errors) PlacesOf(SuggestedSetupRequest request, CameraStore cameras, ZoneStore zones)
     {
         var errors = new List<FieldError>();
         IReadOnlyList<string?> wholeSent = request.Whole ?? [];
         IReadOnlyDictionary<string, IReadOnlyList<string?>?> zonedSent = request.Zoned ?? new Dictionary<string, IReadOnlyList<string?>?>();
-        if (wholeSent.Count == 0 && zonedSent.Count == 0)
-        {
-            errors.Add(new FieldError("whole", "Pick the cameras or zones of the perimeter: Bullseye does not guess them."));
-            return (null, errors);
-        }
 
         var whole = new List<string>();
         for (int i = 0; i < wholeSent.Count; i++)

@@ -157,7 +157,11 @@ import { Tier2Specimen } from './Tier2Specimen';
 import { AiLoadSpecimen } from './AiLoadSpecimen';
 import { HealthProblemsSpecimen } from './HealthProblemsSpecimen';
 import { ModeButtonSpecimen, ModeScheduleSpecimen } from './ModeButtonSpecimen';
-import { ModeConditionSpecimen, ModeFiltersSpecimen } from './ModeFiltersSpecimen';
+import {
+  ModeConditionSpecimen,
+  ModeFiltersSpecimen,
+  SuggestedSetupSpecimen,
+} from './ModeFiltersSpecimen';
 import { ModeAutotrackSpecimen, ModeCaptionSpecimen } from './ModeAutotrackSpecimen';
 import { ModeTokensSpecimen } from './ModeTokensSpecimen';
 import { HealthStripSpecimen } from './HealthStripSpecimen';
@@ -862,6 +866,7 @@ export function DesignSystemPage() {
         <ModeCaptionPattern />
         <ModeConditionPattern />
         <ModeFiltersPattern />
+        <SuggestedSetupPattern />
         <ModeTokensPattern />
         <AutotrackPattern />
         <ZonesPattern />
@@ -3755,6 +3760,18 @@ function ModeFiltersPattern() {
       rule="Settings › Modes, Filters that check the mode (modes plan, Task 3; patterns/settings.md, Modes): a read-only list of the filters with a Mode condition (in an OR group too; never other users' private ones), each a link to its editor on Events in ActionLinks; while they are read a skeleton line, a refusal a danger Callout with Try again, and none an EmptyState saying where a mode is ticked. Don't: a filter's mode edited here."
     >
       <ModeFiltersSpecimen />
+    </Block>
+  );
+}
+
+function SuggestedSetupPattern() {
+  return (
+    <Block
+      id="mode-suggested"
+      title="Settings, Modes: set up as suggested"
+      rule="Settings › Modes, Set up as suggested (modes plan, Task 5; the owner's O3; patterns/settings.md, Modes): in the foot of Filters that check the mode, a secondary button that asks first in a ConfirmDialog: what it makes (Perimeter at night: Home, 22:00 to 07:00, the places picked; Any person: Away, a person, its footage kept as event footage; automatic autotrack off in Home and on in Away where unset), then the perimeter picked in CameraPlaces, required: Set up is off until then, the reason on it (confirmDisabledReason). Busy until Bullseye answers, a refusal on Set up, the dialog closing on success. Once both filters are there, a muted line says so in place of the button. Under it, always, the line that the notification matrix is not changed. Don't: a switch that hides the setup, or a perimeter guessed as every camera."
+    >
+      <SuggestedSetupSpecimen />
     </Block>
   );
 }

@@ -10,6 +10,7 @@ import {
   type ModeSettingsView,
   type ModeToken,
   type ModeTokenCreated,
+  type SuggestedSetupResult,
   MODEL_STATES,
   type ModelCard,
   type ModelLibrary,
@@ -3384,6 +3385,16 @@ export function isModeTokens(value: unknown): value is { items: ModeToken[] } {
 export function isModeTokenCreated(value: unknown): value is ModeTokenCreated {
   return (
     isRecord(value) && isModeToken(value.token) && isString(value.secret) && value.secret.length > 0
+  );
+}
+
+/** `POST modes/suggested`: the two filters' ids, and whether they were there already. */
+export function isSuggestedSetupResult(value: unknown): value is SuggestedSetupResult {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.filterIds) &&
+    value.filterIds.every(isString) &&
+    typeof value.already === 'boolean'
   );
 }
 

@@ -3,7 +3,8 @@ import type { ApiClient } from '../api/client';
 import { ApiContext } from '../api/context';
 import type { SavedFilter, WeekSchedule } from '../api/types';
 import { SegmentedControl } from '../components/SegmentedControl';
-import { SettingGroup } from '../components/SettingRow';
+import { SettingGroup, SettingRow } from '../components/SettingRow';
+import { Switch } from '../components/Switch';
 import { WeekScheduleField } from '../components/WeekScheduleField';
 import { ModeGroup } from '../filters/FilterFields';
 import { ModeFiltersCard } from '../screens/settings/ModeFiltersCard';
@@ -38,6 +39,65 @@ const DS_MODE_API = {
   listFilters: () => Promise.resolve({ filters: DS_MODE_FILTERS, others: [] }),
   getFilterPlaces: () => Promise.resolve([]),
 } as unknown as ApiClient;
+
+/**
+ * A box with no suggested filter yet, two cameras, the Gate's Fence zone, and a Set up that only
+ * waits: Set up as suggested's dialog drawn from made-up answers, making nothing.
+ */
+const DS_SUGGESTED_API = {
+  listFilters: () => Promise.resolve({ filters: [], others: [] }),
+  getFilterPlaces: () => Promise.resolve([]),
+  listDevices: () =>
+    Promise.resolve([
+      { id: 'ds-gate', name: 'Gate' },
+      { id: 'ds-yard', name: 'Yard' },
+    ]),
+  getZones: (id: string) =>
+    Promise.resolve(
+      id === 'ds-gate'
+        ? [
+            {
+              id: 'ds-fence',
+              name: 'Fence',
+              kind: 'zone',
+              points: [],
+              labels: [],
+              minBoxHeight: null,
+              color: 'zone-1',
+            },
+          ]
+        : [],
+    ),
+  setUpModesAsSuggested: () => new Promise(() => undefined),
+} as unknown as ApiClient;
+
+/** Settings › Modes: Set up as suggested, asked first, beside a switch that would hide it. */
+export function SuggestedSetupSpecimen() {
+  const [on, setOn] = useState(false);
+  return (
+    <DoDont
+      stacked
+      good={{
+        example: (
+          <ApiContext value={DS_SUGGESTED_API}>
+            <ModeFiltersCard />
+          </ApiContext>
+        ),
+        why: 'a secondary Set up as suggested that asks first (ConfirmDialog): it lists what it makes, needs the perimeter picked (CameraPlaces), Set up off until then with the reason on it, busy until Bullseye answers, the dialog closing on success. The matrix line under it.',
+      }}
+      bad={{
+        example: (
+          <SettingGroup title="Filters that check the mode">
+            <SettingRow label="Suggested Home and Away" note="Notifies at night from every camera.">
+              <Switch label="Suggested Home and Away" hideLabel checked={on} onChange={setOn} />
+            </SettingRow>
+          </SettingGroup>
+        ),
+        why: 'a hidden switch: nothing to edit or delete, the perimeter guessed as every camera, and no word of the filters it makes (owner’s O3).',
+      }}
+    />
+  );
+}
 
 /** Evenings painted, as a Mode drawn as hours would look. */
 const EVENINGS: WeekSchedule = Array.from({ length: 7 }, () =>

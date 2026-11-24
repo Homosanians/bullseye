@@ -4057,6 +4057,20 @@ export interface ModeTokenCreated {
 /** The longest name of a mode token, in characters. */
 export const MODE_TOKEN_NAME_MAX = 60;
 
+/**
+ * `POST modes/suggested`: where the perimeter is, as the filter editor's places: cameras on their
+ * whole picture, and cameras in some of their zones (camera id → zone ids). One at least.
+ */
+export interface SuggestedSetupPick {
+  whole: string[];
+  zoned: Record<string, string[]>;
+}
+/** The suggested filters, Perimeter at night then Any person; `already` when both were there and nothing was made. */
+export interface SuggestedSetupResult {
+  filterIds: string[];
+  already: boolean;
+}
+
 export interface ApiRoutes {
   /** Any signed-in user, or a mode token. */
   'GET modes': Route<undefined, ModesView>;
@@ -4076,6 +4090,12 @@ export interface ApiRoutes {
   'POST modes/tokens': Route<{ name: string }, ModeTokenCreated>;
   /** Admins (403). Revokes a token (204): it is refused from the next request on, and no longer listed. 404 for none. */
   'DELETE modes/tokens/{tokenId}': Route<undefined, undefined>;
+  /**
+   * Admins (403). Set up as suggested: makes what is missing of Perimeter at night and Any person,
+   * subscribes the caller, and sets automatic autotrack per mode where unset. 422 when nothing is
+   * picked, or a camera or zone is not there.
+   */
+  'POST modes/suggested': Route<SuggestedSetupPick, SuggestedSetupResult>;
 }
 
 /** The routes of Home and Away. */
@@ -4089,6 +4109,7 @@ export const MODES_ROUTES = [
   'GET modes/tokens',
   'POST modes/tokens',
   'DELETE modes/tokens/{tokenId}',
+  'POST modes/suggested',
 ] as const satisfies readonly RouteKey[];
 
 /** The routes Phase 1b adds. */

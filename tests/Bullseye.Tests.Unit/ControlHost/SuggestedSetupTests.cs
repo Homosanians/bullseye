@@ -200,8 +200,10 @@ public sealed class SuggestedSetupTests
         using HttpResponseMessage deleted = await host.Client.DeleteAsync($"api/v1/filters/{ids[1]}");
         Assert.True(deleted.IsSuccessStatusCode);
 
-        (_, JsonElement second) = await RunAsync(host.Client);
+        // Only Any person is missing: no perimeter is asked for.
+        (HttpStatusCode status, JsonElement second) = await RunAsync(host.Client, new { whole = Array.Empty<string>(), zoned = new Dictionary<string, string[]>() });
 
+        Assert.Equal(HttpStatusCode.OK, status);
         Assert.False(second.GetProperty("already").GetBoolean());
         Assert.Equal(ids[0], Ids(second)[0]);
         Assert.NotEqual(ids[1], Ids(second)[1]);

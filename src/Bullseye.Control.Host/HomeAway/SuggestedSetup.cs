@@ -22,8 +22,11 @@ public sealed record SuggestedPlaces(IReadOnlyList<string> Whole, IReadOnlyDicti
     public bool IsEmpty => Whole.Count == 0 && Zoned.Count == 0;
 }
 
-/// <summary>The suggested filters, in their order (Perimeter at night, Any person), and whether both were there already, so nothing was made.</summary>
-public sealed record SuggestedResult(IReadOnlyList<string> FilterIds, IReadOnlyList<Filter> Made, bool Already);
+/// <summary>
+/// The suggested filters, in their order (Perimeter at night, Any person), and whether both were there already, so nothing was made.
+/// <see cref="NeedsPlaces"/>: the perimeter was to be made and nothing was picked, so nothing was made.
+/// </summary>
+public sealed record SuggestedResult(IReadOnlyList<string> FilterIds, IReadOnlyList<Filter> Made, bool Already, bool NeedsPlaces = false);
 
 /// <summary>
 /// Set up as suggested (modes spec 2026-11-23, §4 card 3; the owner's O3): two ordinary public filters that an admin edits and deletes as any
@@ -131,6 +134,12 @@ public static partial class SuggestedSetup
             if (perimeter is not null && anyPerson is not null)
             {
                 return new SuggestedResult([perimeter.Id, anyPerson.Id], [], Already: true);
+            }
+
+            // The perimeter is never guessed: with nothing picked it is not made, and neither is the rest.
+            if (perimeter is null && places.IsEmpty)
+            {
+                return new SuggestedResult([], [], Already: false, NeedsPlaces: true);
             }
 
             var made = new List<Filter>();

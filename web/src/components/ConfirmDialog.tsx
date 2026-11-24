@@ -17,6 +17,13 @@ export interface ConfirmDialogProps {
   busy?: boolean;
   /** The box refused the confirmed action: the dialog stays, the reason on its confirm button (README rule 23). */
   saveFailure?: SaveFailure | null;
+  /**
+   * The confirm button is off until the dialog's required choice is made, and this says which, in
+   * words ("Pick the perimeter's cameras or zones first."): on its wrapper's tooltip, as a disabled
+   * button gets no hover, and in its description. Only for a choice inside the dialog itself. A
+   * dialog with such a choice passes null once it is made, so its button stays the same element.
+   */
+  confirmDisabledReason?: string | null;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -33,9 +40,24 @@ export function ConfirmDialog({
   destructive = false,
   busy = false,
   saveFailure = null,
+  confirmDisabledReason,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
+  const off = typeof confirmDisabledReason === 'string';
+  const confirm = (
+    <Button
+      variant={destructive ? 'destructive' : 'primary'}
+      block
+      busy={busy}
+      saveFailure={saveFailure}
+      disabled={off}
+      {...(off ? { 'aria-description': confirmDisabledReason } : {})}
+      onClick={onConfirm}
+    >
+      {confirmLabel}
+    </Button>
+  );
   return (
     <Modal title={title} onClose={onCancel} compact>
       <div style={{ marginTop: 'var(--space-4)' }}>{children}</div>
@@ -43,15 +65,16 @@ export function ConfirmDialog({
         <Button block onClick={onCancel}>
           {cancelLabel}
         </Button>
-        <Button
-          variant={destructive ? 'destructive' : 'primary'}
-          block
-          busy={busy}
-          saveFailure={saveFailure}
-          onClick={onConfirm}
-        >
-          {confirmLabel}
-        </Button>
+        {confirmDisabledReason === undefined ? (
+          confirm
+        ) : (
+          <span
+            {...(off ? { title: confirmDisabledReason } : {})}
+            style={{ display: 'flex', flex: '1 1 0' }}
+          >
+            {confirm}
+          </span>
+        )}
       </ModalActions>
     </Modal>
   );

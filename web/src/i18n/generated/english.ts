@@ -1615,6 +1615,23 @@ export const english = {
       filtersNone: 'No filter checks the mode yet',
       filtersNoneDetail: "Tick a mode in a filter's Mode card, under What on Events.",
       filtersUnread: 'The filters could not be read',
+      suggested: 'Set up as suggested',
+      suggestedConfirm: 'Set up',
+      suggestedLead:
+        'Bullseye makes these ordinary filters and subscribes you to them. Edit them on Events like any other, or delete them to undo this.',
+      suggestedPerimeter:
+        "Notifies in Home, from 22:00 to 07:00 on the server's clock, of events on the cameras and zones you pick below.",
+      suggestedAnyPerson:
+        'Notifies in Away of a person on any camera, and keeps that footage as event footage, for as long as the event footage settings under Retention say.',
+      suggestedAutotrack: 'Off in Home and on in Away, only where you have not chosen yet.',
+      suggestedPick: 'The perimeter',
+      suggestedPickHint: "Required. Pick each camera's whole picture, or only some of its zones.",
+      suggestedNeedsPick: "Pick the perimeter's cameras or zones first.",
+      suggestedNotDone: 'Set up as suggested',
+      suggestedDone:
+        'Set up as suggested is done: {perimeter} and {anyPerson} are in the list. Edit them there, or delete them to undo it.',
+      suggestedMatrix:
+        "The notification matrix under Settings › Notifications is not changed: each user's rows there notify in every mode until they turn them off.",
       autotrackTitle: 'Automatic autotrack',
       autotrackInfo:
         "Whether a PTZ camera follows by itself, from a filter or Everything, in each mode. As usual leaves it to each camera's Autotrack setting. A click on a picture still follows in every mode.",
