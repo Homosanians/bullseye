@@ -2319,7 +2319,8 @@ export function isSystemMetrics(value: unknown): value is SystemMetrics {
     Array.isArray(value.cameras) &&
     value.cameras.every(isCameraFigures) &&
     Array.isArray(value.series) &&
-    value.series.every(isMetricsSeries)
+    value.series.every(isMetricsSeries) &&
+    typeof value.version === 'string'
   );
 }
 

@@ -50,12 +50,14 @@ EOF
 cat >"$work/bin/docker" <<'EOF'
 #!/usr/bin/env bash
 case "$1" in
-  build) echo "build" >>"$STUB/log"; [ ! -f "$STUB/build_fails" ] ;;
+  build) echo "build $*" >>"$STUB/log"; [ ! -f "$STUB/build_fails" ] ;;
   save) echo "image bytes" ;;
   load) cat >/dev/null; echo "load" >>"$STUB/log"; [ ! -f "$STUB/load_fails" ] ;;
   images | image) exit 0 ;;
   inspect)
     case "$*" in *Healthcheck*) echo "40000000000 120000000000"; exit 0 ;; esac
+    # The image's version label, as the container carries it: $STUB/label, empty for an image built before the label.
+    case "$*" in *image.version*) echo "label" >>"$STUB/log"; cat "$STUB/label" 2>/dev/null || echo; exit 0 ;; esac
     echo "inspect" >>"$STUB/log"
     [ -f "$STUB/states" ] || exit 1
     head -n 1 "$STUB/states"
@@ -79,6 +81,9 @@ case "$1" in
         if [ "${*#*-q}" != "$*" ]; then [ -f "$STUB/states" ] && echo 0123456789ab; exit 0; fi
         echo "NAME STATUS"; [ -f "$STUB/states" ] && echo "bullseye-lan-bullseye-1 $(head -n 1 "$STUB/states")"; exit 0 ;;
       build) [ ! -f "$STUB/build_fails" ] ;;
+      # The control host's --version in a running container; a stopped or created one cannot exec.
+      # status must never start a host in the container: an older image has no --version and would start a second control plane.
+      exec) echo "compose exec" >>"$STUB/log"; exit 1 ;;
     esac ;;
 esac
 EOF
@@ -267,6 +272,17 @@ if [ "$rc" -eq 0 ] && [ "$(commit_there)" = "$sha" ] && grep -q "^compose build"
   pass "update built there, healthy: zero"
 else fail "update built there, healthy" "rc=$rc commit=$(commit_there) $(cat "$STUB/out")"; fi
 
+# Either way the image is built as the LAN version with the commit, so its --version reads 0.0.0-lan+<commit>.
+if grep -q -- "^compose build --build-arg BULLSEYE_VERSION=0.0.0-lan --build-arg BULLSEYE_COMMIT=$sha$" "$STUB/log"; then
+  box update-version-local
+  run update
+  if [ "$rc" -eq 0 ] && grep -q -- "^build .*--build-arg BULLSEYE_VERSION=0.0.0-lan --build-arg BULLSEYE_COMMIT=$sha " "$STUB/log"; then
+    pass "update: built as 0.0.0-lan with the commit, here and there"
+  else fail "version build args, built here" "rc=$rc log=$(tr '
+' ';' <"$STUB/log")"; fi
+else fail "version build args, built there" "log=$(tr '
+' ';' <"$STUB/log")"; fi
+
 # The lock: a healthy update takes it to copy, to load, to swap and start (where the detached up inherits it) and to clean up.
 box lock-healthy
 run update
@@ -309,6 +325,27 @@ run status
 if [ "$rc" -eq 0 ] && grep -q "^compose ps -a" "$STUB/log" && grep -q "bullseye-lan-bullseye-1 created" "$STUB/out" && grep -q "commit: $old" "$STUB/out"; then
   pass "status: shows a created container and the commit"
 else fail "status" "rc=$rc $(cat "$STUB/out")"; fi
+
+# status: the version from the container's image label and the commit from src/COMMIT, read without running anything in it;
+# an image built before the label says so; no container, no version.
+echo "0.0.0-lan" >"$STUB/label"
+run status
+if [ "$rc" -eq 0 ] && grep -q "^version: 0.0.0-lan+$old$" "$STUB/out" && grep -q "^label$" "$STUB/log" && ! grep -q "^compose exec" "$STUB/log"; then
+  pass "status: the version from the image label and the commit, nothing run in the container"
+else fail "status version, labelled" "rc=$rc log=$(tr '
+' ';' <"$STUB/log") $(cat "$STUB/out")"; fi
+box status-old-image
+echo "running healthy" >"$STUB/states"
+run status
+if [ "$rc" -eq 0 ] && grep -q "^version: older build (no version label)$" "$STUB/out" && ! grep -q "^compose exec" "$STUB/log"; then
+  pass "status: an image older than the label is an older build, nothing run in it"
+else fail "status version, old image" "rc=$rc log=$(tr '
+' ';' <"$STUB/log") $(cat "$STUB/out")"; fi
+box status-none
+run status
+if [ "$rc" -eq 0 ] && grep -q "^version: none (no container)$" "$STUB/out"; then
+  pass "status: no container, no version"
+else fail "status version, no container" "rc=$rc $(cat "$STUB/out")"; fi
 
 # ssh writes the machine, the user and their home to standard error: what reaches the screen has placeholders.
 box scrub

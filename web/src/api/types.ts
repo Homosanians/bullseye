@@ -3703,6 +3703,8 @@ export interface SystemMetrics {
   hardware: SystemHardware;
   cameras: CameraFigures[];
   series: MetricsSeries[];
+  /** The version the server runs, `X.Y.Z[-prerelease][+commit]` (SemVer; `0.0.0-dev` when built without one). */
+  version: string;
 }
 
 // ---------- AI load (2026-11-15) ----------

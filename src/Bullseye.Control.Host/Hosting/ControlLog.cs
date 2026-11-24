@@ -18,8 +18,8 @@ internal static partial class ControlLog
     /// <summary>The category of the start-up lines.</summary>
     public const string HostCategory = "Bullseye.Control.Host";
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Control plane starting: data in {DataDirectory}, keys in {KeyDirectory}, media core at {MediaCore}")]
-    public static partial void Starting(ILogger logger, string dataDirectory, string keyDirectory, string mediaCore);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Control plane {ProductVersion} starting: data in {DataDirectory}, keys in {KeyDirectory}, media core at {MediaCore}")]
+    public static partial void Starting(ILogger logger, string productVersion, string dataDirectory, string keyDirectory, string mediaCore);
 
     [LoggerMessage(Level = LogLevel.Critical, Message = "The control plane cannot start: {Problem}")]
     public static partial void CannotStart(ILogger logger, string problem);

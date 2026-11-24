@@ -6,6 +6,13 @@ using Bullseye.Control.Host.Hosting;
 // a listener that cannot bind included. Where it listens: ListenSetup (HTTPS on 8443 and a redirect on 8080 by default).
 // Started with --health it is the container's health check instead (HealthProbe): 0 when the running control
 // plane answers on the loopback, 1 otherwise, an environment that cannot be used included (Docker reserves 2).
+// Started with --version it prints the version it was built as (ProductVersion, X.Y.Z[-pre][+commit]) and exits 0.
+if (args is ["--version"])
+{
+    await Console.Out.WriteLineAsync(ProductVersion.Current.ToString()).ConfigureAwait(false);
+    return 0;
+}
+
 if (args is ["--health"])
 {
     // Before any Build: the probe opens no database (the running process holds its lock) and makes no key.

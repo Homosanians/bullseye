@@ -74,7 +74,7 @@ internal sealed class RunJournalService : BackgroundService
         }
     }
 
-    /// <summary>The entry assembly's informational version (<c>1.0.0+sha</c>); "unknown" when it has none.</summary>
+    /// <summary>The entry assembly's informational version (<c>X.Y.Z[-pre]+sha</c>, <c>0.0.0-dev</c> unversioned); "unknown" when it has none.</summary>
     public static string CurrentVersion() =>
         Assembly.GetEntryAssembly()?.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
 

@@ -1739,7 +1739,8 @@ public static class ControlApp
     {
         ILogger logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory);
         string mediaCore = options.MediaCoreAddress.GetLeftPart(UriPartial.Authority);
-        ControlLog.Starting(logger, options.DataDirectory, options.Keys, mediaCore);
+        string productVersion = ProductVersion.Current.ToString();
+        ControlLog.Starting(logger, productVersion, options.DataDirectory, options.Keys, mediaCore);
         try
         {
             CreateOwnerOnly(options.DataDirectory);

@@ -222,7 +222,8 @@ public sealed class MediaCore : IAsyncDisposable
         MeasureWriteQueues();
         MeasureLive();
 
-        HostLog.Starting(_logger, _streams.Count, plan.Effective.Cameras.Count, configuration.SegmentLength.TotalSeconds, volumeRoot);
+        string productVersion = RunJournalService.CurrentVersion();
+        HostLog.Starting(_logger, productVersion, _streams.Count, plan.Effective.Cameras.Count, configuration.SegmentLength.TotalSeconds, volumeRoot);
         HostLog.WriteQueueBudget(_logger, budgetBytes, plan.Effective.SlowDiskPriority, priority);
     }
 

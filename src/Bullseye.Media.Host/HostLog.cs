@@ -12,8 +12,8 @@ namespace Bullseye.Media.Host;
 /// </summary>
 internal static partial class HostLog
 {
-    [LoggerMessage(Level = LogLevel.Information, Message = "Media core starting: {Streams} stream(s) of {Cameras} camera(s), segments of {SegmentSeconds} s under {VolumeRoot}")]
-    public static partial void Starting(ILogger logger, int streams, int cameras, double segmentSeconds, string volumeRoot);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Media core {ProductVersion} starting: {Streams} stream(s) of {Cameras} camera(s), segments of {SegmentSeconds} s under {VolumeRoot}")]
+    public static partial void Starting(ILogger logger, string productVersion, int streams, int cameras, double segmentSeconds, string volumeRoot);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Recording {Camera}/{Stream} from {Address}, login {Login}")]
     public static partial void StreamConfigured(ILogger logger, string camera, string stream, string address, string login);

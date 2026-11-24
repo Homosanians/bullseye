@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
@@ -145,7 +146,9 @@ public static class AiComposition
         string startId = app.Services.GetRequiredService<StartId>().Value;
         long savedVersion = saved?.Version ?? 0;
         int savedCameras = saved?.Cameras.Count ?? 0;
-        AiLog.Starting(logger, startId, listen, savedVersion, savedCameras);
+        // The build's version (X.Y.Z[-pre][+commit]), the same one the control plane's --version and system/metrics report.
+        string productVersion = typeof(AiComposition).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
+        AiLog.Starting(logger, productVersion, startId, listen, savedVersion, savedCameras);
         _ = app.Services.GetRequiredService<AiMetrics>();
         WarnOfOpenSecrets(logger, options);
 

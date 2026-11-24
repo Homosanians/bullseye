@@ -42,17 +42,35 @@ RUN dotnet restore src/Bullseye.Media.Host/Bullseye.Media.Host.csproj --runtime 
 COPY src/ src/
 # The UI text catalogs: the control host embeds locales/<lang>/<ns>.json from the repository's root.
 COPY locales/ locales/
-# The commit the image is built from (deploy/lan.sh passes it). It ends the hosts' informational version (1.0.0+<commit>),
-# so a start after a deploy is told apart from a plain restart (RunJournal: a clean stop is "updated" when the version changed).
-# Empty, the version is the bare 1.0.0. Declared after the restore, so a new commit keeps the restore layers cached.
-ARG BULLSEYE_COMMIT=
+# The version and the commit the image is built from: every host's informational version is <BULLSEYE_VERSION>+<BULLSEYE_COMMIT>
+# (ProductVersion; --version, system/metrics and the start-up log lines print it). CI passes the git tag without its "v"
+# (0.0.0-edge on main) and the commit; deploy/lan.sh passes 0.0.0-lan and its commit. Given neither, the image is
+# 0.0.0-dev+unknown, never a bare 1.0.0. A start after a deploy is told apart from a plain restart by it (RunJournal: a clean
+# stop is "updated" when the version changed). Declared after the restore, so a new version or commit keeps the restore
+# layers cached.
+ARG BULLSEYE_VERSION=0.0.0-dev
+ARG BULLSEYE_COMMIT=unknown
+# The check (deploy/version-check.test.sh runs it): anything else stops the build here, rather than giving an image a version
+# nothing can compare.
+# - Both are refused whole when they hold a newline or a character outside [0-9A-Za-z.+-]: grep -x below checks line by line.
+# - The version is SemVer 2 X.Y.Z[-prerelease]. A build part (1.2.3+abc) is refused on purpose: the commit is the build part.
+# - The commit is 7 to 40 lowercase hex digits, or "unknown" when the builder gave none.
+RUN case "$BULLSEYE_VERSION$BULLSEYE_COMMIT" in *[!0-9A-Za-z.+-]*) \
+      echo "BULLSEYE_VERSION and BULLSEYE_COMMIT may hold only 0-9, A-Z, a-z, '.', '+' and '-', on one line" >&2; exit 1 ;; \
+    esac \
+ && if ! printf '%s\n' "$BULLSEYE_VERSION" | grep -Eqx '(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?'; then \
+      echo "BULLSEYE_VERSION '$BULLSEYE_VERSION' is not a SemVer version X.Y.Z[-prerelease] (no +build: the commit is that); give a tag without its v" >&2; exit 1; \
+    fi \
+ && if [ "$BULLSEYE_COMMIT" != unknown ] && ! printf '%s\n' "$BULLSEYE_COMMIT" | grep -Eqx '[0-9a-f]{7,40}'; then \
+      echo "BULLSEYE_COMMIT '$BULLSEYE_COMMIT' is not a commit of 7 to 40 lowercase hex digits, nor unknown" >&2; exit 1; \
+    fi
 # The AI host brings ONNX Runtime's native library for the architecture through the package's runtimes/<rid>/native/. Its
 # built-in models.json is not kept beside it: /app/models holds the one copy, with the model files (the models stage).
-RUN dotnet publish src/Bullseye.Media.Host/Bullseye.Media.Host.csproj -p:SourceRevisionId="$BULLSEYE_COMMIT" \
+RUN dotnet publish src/Bullseye.Media.Host/Bullseye.Media.Host.csproj -p:Version="$BULLSEYE_VERSION" -p:SourceRevisionId="$BULLSEYE_COMMIT" \
       --no-restore --configuration Release --runtime "linux-$(cat /arch)" --no-self-contained --output /out/media \
- && dotnet publish src/Bullseye.Control.Host/Bullseye.Control.Host.csproj -p:SourceRevisionId="$BULLSEYE_COMMIT" \
+ && dotnet publish src/Bullseye.Control.Host/Bullseye.Control.Host.csproj -p:Version="$BULLSEYE_VERSION" -p:SourceRevisionId="$BULLSEYE_COMMIT" \
       --no-restore --configuration Release --runtime "linux-$(cat /arch)" --no-self-contained --output /out/control \
- && dotnet publish src/Bullseye.Ai.Host/Bullseye.Ai.Host.csproj -p:BULLSEYE_E2E="$BULLSEYE_E2E" -p:SourceRevisionId="$BULLSEYE_COMMIT" \
+ && dotnet publish src/Bullseye.Ai.Host/Bullseye.Ai.Host.csproj -p:BULLSEYE_E2E="$BULLSEYE_E2E" -p:Version="$BULLSEYE_VERSION" -p:SourceRevisionId="$BULLSEYE_COMMIT" \
       --no-restore --configuration Release --runtime "linux-$(cat /arch)" --no-self-contained --output /out/ai \
  && rm -rf /out/ai/models \
  && test -s /out/ai/libonnxruntime.so
@@ -163,6 +181,9 @@ RUN --mount=type=bind,target=/context bash /context/deploy/fetch-models.sh --sta
 FROM mcr.microsoft.com/dotnet/aspnet:10.0.14@sha256:de0ee358cdd672f7017a003bed21e9ac9ed48a27c922a59b18175b6e82fa7fee AS final
 # The .NET images ship the unprivileged user "app" with this id.
 ARG APP_UID=1654
+# The build stage's version, as the image's OCI label too (publish.yml sets the same through its metadata labels).
+ARG BULLSEYE_VERSION=0.0.0-dev
+LABEL org.opencontainers.image.version="${BULLSEYE_VERSION}"
 # Both processes read the same data and key directories: the shared identity of their mutual-TLS
 # link (the media core listens on 127.0.0.1:7443, the control plane dials it there), the media
 # core's key with the configuration it saved, and the control plane's database and keys.
