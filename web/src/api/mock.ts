@@ -12,6 +12,7 @@ import { mockCatalogResponse } from './mockI18n';
 import { mockStreamStats } from './mockStats';
 import { createMockPhase1b, forbidden } from './mockPhase1b';
 import { createMockPhase1j } from './mockPhase1j';
+import { createMockModes } from './mockModes';
 import { createMockPhase1f } from './mockPhase1f';
 import { modelTasksOf } from './mockModels';
 import { createMockReplay } from './mockReplay';
@@ -1278,6 +1279,15 @@ export function createMockControlPlane(
     userName: (userId) => phase1b.userName(userId),
   });
 
+  /** Home and Away: the active mode, a switch and the weekly schedule, on the box's clock. */
+  const modes = createMockModes({
+    me: () => phase1b.me(),
+    zone: () => {
+      const zone = settingsStore.globalValue('time.zone');
+      return typeof zone === 'string' ? zone : 'UTC';
+    },
+  });
+
   // The demo box detects on its last camera (1f Task 4), so detection's screens are drawn; a test
   // asks for a box where it is off on every camera. Seeded once the event log exists, which a
   // settings answer reads.
@@ -1350,6 +1360,7 @@ export function createMockControlPlane(
   const handlers: MockHandlers = {
     ...phase1b.handlers,
     ...phase1j.handlers,
+    ...modes.handlers,
     ...phase1f.handlers,
     ...replay.handlers,
     ...phase1c.handlers,

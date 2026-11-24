@@ -156,6 +156,7 @@ import { TrickPlaySpecimen } from './TrickPlaySpecimen';
 import { Tier2Specimen } from './Tier2Specimen';
 import { AiLoadSpecimen } from './AiLoadSpecimen';
 import { HealthProblemsSpecimen } from './HealthProblemsSpecimen';
+import { ModeButtonSpecimen, ModeScheduleSpecimen } from './ModeButtonSpecimen';
 import { HealthStripSpecimen } from './HealthStripSpecimen';
 import { LowQualitySpecimen } from './LowQualitySpecimen';
 import { TurnedEventSpecimen } from './TurnedEventSpecimen';
@@ -852,6 +853,8 @@ export function DesignSystemPage() {
         <TimeAxisPattern />
         <HealthProblemsPattern />
         <HealthStripPattern />
+        <ModeButtonPattern />
+        <ModeSchedulePattern />
         <AutotrackPattern />
         <ZonesPattern />
         <PrivacyMaskPattern />
@@ -3660,6 +3663,30 @@ function HealthStripPattern() {
       rule="The camera panel's Health (recording health, 2026-11-23; patterns/devices.md, Overview): a SegmentedControl of 24 hours, 7 days and 30 days, one bar of spans after the pressure strip's pattern, each as wide as its share of the range: recording in the accent, low quality only in the accent made softer, down in danger, keeps dropping in warning, no footage left empty. Each span tells its words, its times and how long in a ChartTooltip on hover, a tap or Tab. Under it a KeyValueList: availability with a muted line saying it is judged by the current recording setting (Not recorded for a camera set to record nothing), stream drops and footage lost. At most 120 spans: spans narrower than 1/59 of the range fold together; a fold of several states is Several states, its tooltip listing each state's exact time. Don't: a TimeChart for the strip, availability without saying how it is judged, a tab stop for every short drop, or a middle dot."
     >
       <HealthStripSpecimen />
+    </Block>
+  );
+}
+
+function ModeButtonPattern() {
+  return (
+    <Block
+      id="mode-button"
+      title="Home and Away in the top bar"
+      rule="The mode button (modes plan, Task 2; components.md, ModeButton): in the top bar before the health indicator, a borderless button with the mode's icon and name, House Home or DoorOpen Away, its tooltip the reason (Away, switched by Anna, until 18:00); on a phone the icon alone, a 44 px target named Mode: Away. It is a mode, never a status: no dot, no warning tone. It opens a Popover (a BottomSheet on a phone): the state line; for a user who may switch, Home | Away (a SegmentedControl, the focus on it), How long (a RadioGroup: Until the schedule changes (18:00), the default, or Until I change it; hidden when no change is ahead), the primary Switch to Away, busy until Bullseye answers, the popup closing on success, a refusal an ErrorBlock in the popup and the button Try again; Back to the schedule while a switch holds. A view-only user sees the state line only. Don't: the mode as a coloured badge or dot beside the health indicator; a one-tap flip with no hold choice; Mode · Away."
+    >
+      <ModeButtonSpecimen />
+    </Block>
+  );
+}
+
+function ModeSchedulePattern() {
+  return (
+    <Block
+      id="mode-schedule"
+      title="Settings, Modes: the schedule"
+      rule="Settings › Modes (admins, after Notifications; patterns/settings.md, Modes): the Schedule card is one WeekScheduleField, captioned Painted hours are Away, the server's zone named on a muted second line; the rest of the week is Home, and an empty grid is no schedule (Home all week). The card's own Save in its footer, off until an edit, busy while Bullseye answers, a refusal its ring with the reason; Discard after it while edited. Saved whole, never as each hour is painted. Don't: a third mode for the night; a grid that saves itself; Saved as status text."
+    >
+      <ModeScheduleSpecimen />
     </Block>
   );
 }
