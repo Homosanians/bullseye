@@ -218,7 +218,13 @@ public sealed class FaceSampleStore(ControlDatabase database, string module, Tim
     }
 
     /// <summary>Removes one sample with its vector, then its crop file. False when there was none.</summary>
-    public bool Remove(string sampleId)
+    public bool Remove(string sampleId) => Remove(null, sampleId);
+
+    /// <summary>
+    /// Removes one sample of one person with its vector, then its crop file: by both ids, so a sample of another person is never reached
+    /// through this person (the people API's delete). False when this person has no such sample.
+    /// </summary>
+    public bool Remove(string? identityId, string sampleId)
     {
         ArgumentNullException.ThrowIfNull(sampleId);
         var files = new List<string>();
@@ -227,8 +233,9 @@ public sealed class FaceSampleStore(ControlDatabase database, string module, Tim
             files.Clear();
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
-            command.CommandText = "DELETE FROM faces_samples WHERE id = $id RETURNING crop_ref;";
+            command.CommandText = "DELETE FROM faces_samples WHERE id = $id AND ($identity IS NULL OR identity_id = $identity) RETURNING crop_ref;";
             command.Parameters.AddWithValue("$id", sampleId);
+            command.Parameters.AddWithValue("$identity", (object?)identityId ?? DBNull.Value);
             ReadFiles(command, files);
             return files.Count;
         });
