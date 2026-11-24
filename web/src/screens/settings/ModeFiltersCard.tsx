@@ -1,10 +1,12 @@
+import { ListFilter } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { FilterCondition, SavedFilter } from '../../api/types';
 import { ActionLinks } from '../../components/ActionLinks';
 import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
-import { SettingGroup, SettingNote } from '../../components/SettingRow';
-import { Skeleton } from '../../components/Skeleton';
+import { EmptyState } from '../../components/EmptyState';
+import { SettingGroup } from '../../components/SettingRow';
+import { Skeleton, SkeletonGroup } from '../../components/Skeleton';
 import { useFilters } from '../../filters/useFilters';
 import { filterHref } from '../events/eventsAddress';
 
@@ -17,20 +19,13 @@ export function checksMode(all: readonly FilterCondition[]): boolean {
   );
 }
 
-/** The filters that check the mode, each once, in the lists' order (mine, then other users'). */
-export function modeFilters(
-  filters: readonly SavedFilter[],
-  others: readonly SavedFilter[],
-): SavedFilter[] {
-  const seen = new Set<string>();
-  return [...filters, ...others].filter((filter) => {
-    if (seen.has(filter.id) || filter.conditions === null || !checksMode(filter.conditions.all)) {
-      return false;
-    }
-    seen.add(filter.id);
-    return true;
-  });
-}
+/**
+ * The filters that check the mode, in the list's order: the public ones and my own, the ones the
+ * Events page opens. Other users' private filters are left out: they notify only their owner, and
+ * Events has no editor for them.
+ */
+export const modeFilters = (filters: readonly SavedFilter[]): SavedFilter[] =>
+  filters.filter((filter) => filter.conditions !== null && checksMode(filter.conditions.all));
 
 /**
  * Settings › Modes, "Filters that check the mode" (spec 2026-11-23, card 3): a read-only list of
@@ -39,13 +34,15 @@ export function modeFilters(
  */
 export function ModeFiltersCard() {
   const { t } = useTranslation('core');
-  const { loaded, failed, filters, others, reload } = useFilters();
+  const { loaded, failed, filters, reload } = useFilters();
   const title = t('modes.filtersTitle');
-  const listed = modeFilters(filters, others);
+  const listed = modeFilters(filters);
   return (
     <SettingGroup title={title} info={t('modes.filtersInfo')}>
       {!loaded ? (
-        <Skeleton shape="line" width="60%" />
+        <SkeletonGroup label={title}>
+          <Skeleton shape="line" width="60%" />
+        </SkeletonGroup>
       ) : failed ? (
         <Callout
           tone="danger"
@@ -63,7 +60,9 @@ export function ModeFiltersCard() {
           {t('modes.filtersUnread')}
         </Callout>
       ) : listed.length === 0 ? (
-        <SettingNote>{t('modes.filtersNone')}</SettingNote>
+        <EmptyState icon={ListFilter} detail={t('modes.filtersNoneDetail')}>
+          {t('modes.filtersNone')}
+        </EmptyState>
       ) : (
         <ActionLinks label={title}>
           {listed.map((filter) => (

@@ -33,7 +33,7 @@ function show(filters: SavedFilter[], others: SavedFilter[] = []) {
   );
 }
 
-test('lists the filters with a Mode condition as links to their editor, an OR group and other users’ too', async () => {
+test('lists the filters with a Mode condition as links to their editor, one in an OR group too, never other users’ private ones', async () => {
   show(
     [
       filter('any-person', 'Any person', [{ kind: 'mode', include: ['away'] }]),
@@ -44,19 +44,20 @@ test('lists the filters with a Mode condition as links to their editor, an OR gr
     ],
     [filter('anna', 'Anna’s porch', [{ kind: 'mode', include: ['home', 'away'] }])],
   );
-  const links = await screen.findByRole('group', { name: 'Filters that check the mode' });
+  await screen.findByRole('link', { name: 'Any person' });
+  const links = screen.getByRole('group', { name: 'Filters that check the mode' });
   expect(
     within(links)
       .getAllByRole('link')
       .map((link) => link.textContent),
-  ).toEqual(['Any person', 'Perimeter at night', 'Anna’s porch']);
+  ).toEqual(['Any person', 'Perimeter at night']);
   expect(within(links).getByRole('link', { name: 'Any person' })).toHaveAttribute(
     'href',
     expect.stringContaining('filter') as string,
   );
 });
 
-test('none yet: a muted line says where a mode is ticked', async () => {
+test('none yet: an empty state says where a mode is ticked', async () => {
   show([filter('gate', 'Gate', [{ kind: 'camera', include: ['gate'], leaveOut: [] }])]);
   expect(await screen.findByText(/No filter checks the mode yet/)).toBeInTheDocument();
   expect(screen.queryByRole('link')).toBeNull();

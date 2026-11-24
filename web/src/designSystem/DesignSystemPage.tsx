@@ -3711,7 +3711,7 @@ function ModeFiltersPattern() {
     <Block
       id="mode-filters"
       title="Settings, Modes: the filters that check the mode"
-      rule="Settings › Modes, Filters that check the mode (modes plan, Task 3; patterns/settings.md, Modes): a read-only list of the filters with a Mode condition (in an OR group too, other users' private ones for an admin), each a link to its editor on Events in ActionLinks; while they are read a skeleton line, a refusal a danger Callout with Try again, and none a muted SettingNote saying where a mode is ticked. Don't: a filter's mode edited here."
+      rule="Settings › Modes, Filters that check the mode (modes plan, Task 3; patterns/settings.md, Modes): a read-only list of the filters with a Mode condition (in an OR group too; never other users' private ones), each a link to its editor on Events in ActionLinks; while they are read a skeleton line, a refusal a danger Callout with Try again, and none an EmptyState saying where a mode is ticked. Don't: a filter's mode edited here."
     >
       <ModeFiltersSpecimen />
     </Block>

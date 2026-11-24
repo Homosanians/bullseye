@@ -180,7 +180,7 @@ const modelName = (value: SettingData) =>
 const bytesAtLeast = (min: number, unit: string) => (value: SettingData) =>
   isInteger(value) && value >= min ? null : `Must be at least ${min} ${unit}.`;
 
-/** The catalog, in the server's order; `alerts.disabled_rules` is a mode-only setting and not listed. */
+/** The catalog, in the server's order. */
 export const MOCK_SETTINGS: readonly MockSetting[] = [
   {
     path: 'detection.enabled',

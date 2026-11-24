@@ -77,7 +77,7 @@ export function ModeFiltersSpecimen() {
             <ModeFiltersCard />
           </ApiContext>
         ),
-        why: 'a read-only list, each filter a link to its editor on Events (ActionLinks); a muted line when none checks the mode.',
+        why: 'a read-only list, each filter a link to its editor on Events (ActionLinks); an EmptyState when none checks the mode.',
       }}
       bad={{
         example: (

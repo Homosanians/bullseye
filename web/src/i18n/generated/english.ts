@@ -1571,8 +1571,8 @@ export const english = {
       filtersTitle: 'Filters that check the mode',
       filtersInfo:
         "The filters with a Mode condition, for the feed, search and notifications alike. Each user's quiet hours and Pause all still apply after the filter. Open one to change it.",
-      filtersNone:
-        "No filter checks the mode yet. Tick a mode in a filter's Mode card, under What on Events.",
+      filtersNone: 'No filter checks the mode yet',
+      filtersNoneDetail: "Tick a mode in a filter's Mode card, under What on Events.",
       filtersUnread: 'The filters could not be read',
     },
   },
