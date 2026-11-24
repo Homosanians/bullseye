@@ -72,6 +72,9 @@ public sealed class ModeClock : IHostedService, IDisposable
         _zoneId = Zone().Id;
         _current = new Box(Compute());
         eventStore.ActiveMode = () => _current.Mode.Mode;
+
+        // What Bullseye does by itself reads the active mode's layer (an automatic follow; modes spec 2026-11-23); the settings screens never do.
+        settings.ActiveModeLayer = () => store.Layer(_current.Mode.Mode);
     }
 
     /// <summary>The active mode now, as last worked out.</summary>
@@ -257,6 +260,12 @@ public sealed class ModeClock : IHostedService, IDisposable
 
         try
         {
+            if (after.Mode != before.Mode)
+            {
+                // Another mode's layer applies: running automatic follows are checked again (a handler only takes note).
+                _settings.NoteActiveModeChanged();
+            }
+
             Changed?.Invoke(after, by);
         }
         catch (Exception error) when (error is not OperationCanceledException)

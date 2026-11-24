@@ -6,6 +6,8 @@ import {
   ACCESS_LEVELS,
   MODE_REASONS,
   type ModesView,
+  MODE_SETTING_PATHS,
+  type ModeSettingsView,
   MODEL_STATES,
   type ModelCard,
   type ModelLibrary,
@@ -3350,6 +3352,15 @@ const isModeActor = (value: unknown): boolean =>
   isString(value.name);
 
 /** `GET modes`, and the answer of every route that changes the mode or its schedule. */
+/** A mode's own values: each a setting that varies by mode, on or off. A path the app does not know is left alone, as an older app would. */
+export function isModeSettingsView(value: unknown): value is ModeSettingsView {
+  if (!isRecord(value) || !isString(value.mode) || !isRecord(value.values)) return false;
+  const values = value.values;
+  return MODE_SETTING_PATHS.every(
+    (path) => values[path] === undefined || typeof values[path] === 'boolean',
+  );
+}
+
 export function isModesView(value: unknown): value is ModesView {
   if (!isRecord(value)) return false;
   const { active, manual } = value;

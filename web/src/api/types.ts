@@ -4027,9 +4027,24 @@ export interface ModesView {
   nextChange: string | null;
 }
 
+/** The settings that vary by mode (modes plan, Task 4): `autotrack.enabled` alone, read by automatic follows. */
+export const MODE_SETTING_PATHS = ['autotrack.enabled'] as const;
+export type ModeSettingPath = (typeof MODE_SETTING_PATHS)[number];
+/** A mode's own values, by path: only those the mode sets. A path left out is as without a mode. */
+export type ModeSettingValues = Partial<Record<ModeSettingPath, boolean>>;
+/** `GET settings/modes/{modeId}`: a mode's own values. */
+export interface ModeSettingsView {
+  mode: string;
+  values: ModeSettingValues;
+}
+
 export interface ApiRoutes {
   /** Any signed-in user. */
   'GET modes': Route<undefined, ModesView>;
+  /** Admins (403). 404 for a mode that is not there. */
+  'GET settings/modes/{modeId}': Route<undefined, ModeSettingsView>;
+  /** Admins (403). Replaces the mode's values; a path left out is no longer set. 422 at a path that does not vary by mode, or a value that is not one. */
+  'PUT settings/modes/{modeId}': Route<{ values: ModeSettingValues }, ModeSettingsView>;
   /** Needs `switchMode` (403). The server stamps the time. 422 at `mode` or `hold`. */
   'PUT modes/active': Route<{ mode: string; hold: ModeHold }, ModesView>;
   /** Back to the schedule. Needs `switchMode` (403). */
@@ -4044,6 +4059,8 @@ export const MODES_ROUTES = [
   'PUT modes/active',
   'DELETE modes/active',
   'PUT modes/schedule',
+  'GET settings/modes/{modeId}',
+  'PUT settings/modes/{modeId}',
 ] as const satisfies readonly RouteKey[];
 
 /** The routes Phase 1b adds. */
