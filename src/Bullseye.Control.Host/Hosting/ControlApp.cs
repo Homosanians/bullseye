@@ -1682,6 +1682,7 @@ public static class ControlApp
         PtzApi.Map(api);
         Autotrack.AutotrackApi.Map(api);
         SettingsApi.Map(api);
+        PrivacyPresetsApi.Map(api);
         VideoApi.Map(api);
         Talk.TalkApi.Map(api);
         FootageSearchApi.Map(api);

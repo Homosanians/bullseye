@@ -1332,6 +1332,13 @@ public static class SettingsValidator
                     CultureInfo.InvariantCulture,
                     $"Must be a preset's name of at most {SettingLimits.MaxJurisdictionLength} characters, without surrounding whitespace; \"none\" for no preset."));
             }
+            else if (jurisdiction is not null
+                && jurisdiction != Privacy.JurisdictionPresets.None
+                && Privacy.JurisdictionPresets.Find(jurisdiction) is null)
+            {
+                // The value is never repeated: it may be anything a user pasted.
+                Add(SettingPaths.Jurisdiction, "No such preset; \"none\" for no preset.");
+            }
         }
 
         /// <summary>

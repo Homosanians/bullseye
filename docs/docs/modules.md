@@ -127,6 +127,44 @@ Face recognition is coming later. When it is available, these rules hold for the
   face was seen. Nobody else's samples are touched. A person can be deleted while face
   recognition is switched off.
 
+### Jurisdiction presets
+
+A jurisdiction preset (`privacy.jurisdiction`, global, `none` by default) suggests starting values
+for how long face data of unknown people is kept and whether sound is recorded. Choosing presets
+is coming later, with face recognition; until then the picker offers **No preset** only.
+
+**The presets are not legal advice.** None has been checked by a qualified person, and each is
+marked unverified. Their values are Bullseye's conservative choices, informed by the sources
+named, not legal requirements: none of these laws sets a number of days. You are responsible for
+meeting the law where your cameras are.
+
+- **European Union and United Kingdom:** the 3 days follow the EDPB guidance that a few days of
+  footage is usual and a longer period needs justification. UK law names no period either.
+- **Illinois:** BIPA asks for a published retention schedule and destruction guidelines
+  (740 ILCS 14/15(a)) and for informed written consent before face geometry is captured
+  (740 ILCS 14/15(b)). Keeping unknown faces for 0 days lowers exposure but meets neither
+  requirement, so they remain yours. Illinois' eavesdropping law (720 ILCS 5/14-2) covers
+  surreptitiously recording private conversations, which is why the preset keeps sound off.
+
+| Preset | Unknown faces kept (`analysis.unknown_face_days`) | Face vectors of unknown people (`analysis.face_embedding_days`) | Sound (`recording.audio`) | Sources |
+| --- | --- | --- | --- | --- |
+| European Union (GDPR) `eu-gdpr` | 3 days | 3 days | Off | GDPR Articles 5 and 9; EDPB Guidelines 3/2019 on video devices |
+| United Kingdom (UK GDPR) `uk-gdpr` | 3 days | 3 days | Off | UK GDPR Articles 5 and 9, Data Protection Act 2018; ICO video surveillance guidance |
+| United States, Illinois (BIPA) `us-il-bipa` | 0 (deleted at the next hourly check, within about an hour) | 1 day | Off | 740 ILCS 14/15; 720 ILCS 5/14-2 |
+
+No preset allows hosted search; Bullseye has none. How a preset behaves:
+
+- **Choosing a preset sets only values still at their starting value.** A value is at its starting
+  value when it equals the previous preset's, or the built-in default when there was none. A value
+  you set yourself stays. Choosing **No preset** changes nothing.
+- **A preset never locks a value.** Saving a value beyond the preset (keeping faces longer, keeping
+  face vectors as long as their objects with **0**, or switching sound on), globally or for one
+  camera, asks you to confirm first. A value that was beyond the preset already does not hold up
+  other changes.
+- **Both are written to the audit log:** choosing a preset with each value it set, and each value
+  saved beyond the preset with who saved it, the setting, the old and new value and what the preset
+  suggests. No face data is ever written there.
+
 Each module that has a screen also has a feature in the [user permissions](./users.md#features):
 **Licence plates** is offered there only while the module is on.
 

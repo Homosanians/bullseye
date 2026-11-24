@@ -285,11 +285,11 @@ public class SettingsApiTests
         int applied = host.Media.Applied.Count;
         long version = ConfigVersion(host);
 
-        (HttpStatusCode status, JsonElement settings, _) = await SetAsync(host.Client, "settings", new() { [SettingPaths.Jurisdiction] = "eu" });
+        (HttpStatusCode status, JsonElement settings, _) = await SetAsync(host.Client, "settings", new() { [SettingPaths.Jurisdiction] = "eu-gdpr" });
         await host.SyncAsync();
 
         Assert.Equal(HttpStatusCode.OK, status);
-        Assert.Equal(("eu", "global"), (Of(settings, SettingPaths.Jurisdiction).Value.GetString(), Of(settings, SettingPaths.Jurisdiction).Source));
+        Assert.Equal(("eu-gdpr", "global"), (Of(settings, SettingPaths.Jurisdiction).Value.GetString(), Of(settings, SettingPaths.Jurisdiction).Source));
         Assert.Equal(version, ConfigVersion(host));
         Assert.Equal(applied, host.Media.Applied.Count);
     }
@@ -411,10 +411,10 @@ public class SettingsApiTests
         (HttpStatusCode kind, _, string kindText) = await SetAsync(host.Client, "settings", new() { [SettingPaths.CountedEvents] = new object[] { new { source = "onvif_profile_m", kind = "Upper-" + Marker } } });
         (HttpStatusCode jurisdiction, _, string jurisdictionText) = await SetAsync(host.Client, "settings", new() { [SettingPaths.Jurisdiction] = longText });
         (HttpStatusCode wrongKind, _, string wrongKindText) = await SetAsync(host.Client, "devices/gate/settings", new() { [SettingPaths.RetentionTotalDays] = Marker });
-        (HttpStatusCode saved, _, _) = await SetAsync(host.Client, "settings", new() { [SettingPaths.Jurisdiction] = "eu-" + Marker });
+        (HttpStatusCode unknown, _, string unknownText) = await SetAsync(host.Client, "settings", new() { [SettingPaths.Jurisdiction] = "eu-" + Marker });
 
-        Assert.Equal((HttpStatusCode.UnprocessableEntity, HttpStatusCode.UnprocessableEntity, HttpStatusCode.UnprocessableEntity, HttpStatusCode.OK), (kind, jurisdiction, wrongKind, saved));
-        Assert.All([kindText, jurisdictionText, wrongKindText, host.Logs.Text], text => Assert.DoesNotContain("marker", text, StringComparison.OrdinalIgnoreCase));
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, HttpStatusCode.UnprocessableEntity, HttpStatusCode.UnprocessableEntity, HttpStatusCode.UnprocessableEntity), (kind, jurisdiction, wrongKind, unknown));
+        Assert.All([kindText, jurisdictionText, wrongKindText, unknownText, host.Logs.Text], text => Assert.DoesNotContain("marker", text, StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]

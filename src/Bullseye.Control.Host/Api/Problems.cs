@@ -149,6 +149,12 @@ public static class Problems
     public const string SettingsUnreadable = "urn:bullseye:problem:settings-unreadable";
 
     /// <summary>
+    /// 409 (1h Task 10): the save keeps something longer than the chosen jurisdiction preset suggests, or turns sound on against it. Nothing
+    /// was saved; each field error names one setting. Sent again with <c>confirmBeyondPreset</c>, it is saved and audited.
+    /// </summary>
+    public const string BeyondPreset = "urn:bullseye:problem:beyond-preset";
+
+    /// <summary>
     /// 400: the request came by a name that is not the box's (DNS rebinding): not an IP address,
     /// <c>localhost</c>, a local name or a name listed in <c>BULLSEYE_HOSTNAMES</c>. Every request
     /// is checked, the first-run setup included. The answer does not repeat the name.

@@ -165,6 +165,12 @@ export const PROBLEM_VALIDATION = 'urn:bullseye:problem:validation';
 export const PROBLEM_SETTINGS_UNREADABLE = 'urn:bullseye:problem:settings-unreadable';
 /** 409: the settings changed since the `revision` the request was based on. Nothing was saved. */
 export const PROBLEM_SETTINGS_CHANGED = 'urn:bullseye:problem:settings-changed';
+/**
+ * 409 (1h Task 10): the save keeps something longer than the chosen jurisdiction preset suggests,
+ * or turns sound on against it. Nothing was saved; one `errors` entry per setting. Sent again with
+ * `confirmBeyondPreset: true`, it is saved and audited.
+ */
+export const PROBLEM_BEYOND_PRESET = 'urn:bullseye:problem:beyond-preset';
 /** 409: the camera is already a device. */
 export const PROBLEM_CAMERA_EXISTS = 'urn:bullseye:problem:camera-exists';
 /** 409: recording starts only after the stream test passed. */
@@ -1505,7 +1511,12 @@ export interface Settings {
  *   camera's settings are the problem);
  * - 409 `PROBLEM_SETTINGS_CHANGED` when `revision` is given and is not the layer's;
  * - 409 `PROBLEM_SETTINGS_UNREADABLE` when the stored layer has unreadable parts and
- *   `discardUnreadable` is not true.
+ *   `discardUnreadable` is not true;
+ * - 409 `PROBLEM_BEYOND_PRESET` when a value goes beyond the chosen jurisdiction preset and
+ *   `confirmBeyondPreset` is not true.
+ *
+ * Choosing a preset (`privacy.jurisdiction`, global) also sets each privacy value still at its
+ * starting value to the preset's, in the same save; values someone set stay.
  */
 export interface UpdateSettingsRequest {
   values?: Record<string, SettingData | null>;
@@ -1514,6 +1525,33 @@ export interface UpdateSettingsRequest {
   revision?: number;
   /** True to let the save drop the parts of the stored layer that cannot be read. */
   discardUnreadable?: boolean;
+  /** True to save a value beyond the chosen jurisdiction preset; the save is audited with both values. */
+  confirmBeyondPreset?: boolean;
+}
+
+/** One starting value of a jurisdiction preset, as the settings API takes it, and why. */
+export interface PrivacyPresetValue {
+  path: string;
+  value: SettingData;
+  reason: string;
+}
+
+/** A jurisdiction preset (1h D12). `verified` is false until a qualified person has checked it. */
+export interface PrivacyPreset {
+  id: string;
+  name: string;
+  verified: boolean;
+  /** Always false today: no hosted search exists. */
+  hostedSearch: boolean;
+  summary: string;
+  values: PrivacyPresetValue[];
+  sources: string[];
+}
+
+/** Every preset and the notice shown with them: not legal advice, the owner's responsibility. */
+export interface PrivacyPresets {
+  notice: string;
+  presets: PrivacyPreset[];
 }
 
 // ---------- Health ----------
@@ -3096,6 +3134,8 @@ export interface ApiRoutes {
   'GET faces/calibration': Route<undefined, FaceCalibration>;
   /** Admin, audited: sets `faces.match_threshold` to the proposed value. 409 while none is proposed. */
   'POST faces/calibration/accept': Route<undefined, FaceCalibration>;
+  /** Admin (system settings). The jurisdiction presets; the choice is `privacy.jurisdiction` through the settings routes. */
+  'GET privacy/presets': Route<undefined, PrivacyPresets>;
   /**
    * Phase 1g (D15): the ranked answer of Smart search. Only the cameras whose recordings the
    * caller may see; 422 `PROBLEM_VALIDATION` without a `filter`, `text` or other query word, or
@@ -4125,6 +4165,9 @@ export const PHASE_1D_ROUTES = [
   'PUT feed-views/order',
 ] as const satisfies readonly RouteKey[];
 
+/** The jurisdiction presets (1h Task 10); the choice itself is a setting. */
+export const PRIVACY_ROUTES = ['GET privacy/presets'] as const satisfies readonly RouteKey[];
+
 /** The System page's route. */
 export const SYSTEM_ROUTES = [
   'GET system/metrics',
@@ -4744,6 +4787,7 @@ export const ROUTES = [
   ...PHASE_1E_ROUTES,
   ...PHASE_1J_ROUTES,
   ...SYSTEM_ROUTES,
+  ...PRIVACY_ROUTES,
   ...PHASE_1F_ROUTES,
   ...PHASE_1H_ROUTES,
   ...PHASE_1G_ROUTES,
