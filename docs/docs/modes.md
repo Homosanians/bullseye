@@ -72,7 +72,8 @@ each with three choices:
   decides, as without modes. A new server starts so, so nothing changes until an admin chooses.
 - **Off**: no follow starts by itself while the mode is active, on any camera.
 - **On**: follows start by themselves on every camera that can follow, even one whose own
-  **Autotrack** is off.
+  **Autotrack** is off. A camera still needs its own **Follow automatically** on (Everything or a
+  filter): On never picks what a camera follows.
 
 **Save** is off until you change a choice and spins while Bullseye saves; **Discard** puts the
 choices back. A refused save marks the Save button, with the reason on its tooltip.

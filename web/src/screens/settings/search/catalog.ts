@@ -110,6 +110,7 @@ export const CARD_IDS = [
   'notifications.health',
   'notifications.mail',
   'notifications.pushes',
+  'modes.autotrack',
 ] as const;
 
 export type CardId = (typeof CARD_IDS)[number];
@@ -312,6 +313,13 @@ export const SEARCH_CARDS: Readonly<Record<CardId, SearchCard>> = {
     page: ['Notifications'],
     title: 'Camera pushes',
     href: `${settings}/notifications`,
+    adminOnly: true,
+  },
+  'modes.autotrack': {
+    id: 'modes.autotrack',
+    page: ['Modes'],
+    title: english.core.modes.autotrackTitle,
+    href: `${settings}/modes`,
     adminOnly: true,
   },
 };
@@ -1369,6 +1377,23 @@ export const CATALOG: readonly CatalogEntry[] = [
     parent: 'clock.sync',
     keywords: ['ntp', 'time server', 'pool', 'sntp'],
   },
+  // ---------- Modes ----------
+  // Automatic autotrack per mode (modes plan, Task 4): a row per mode, the mode's own autotrack.enabled.
+  ...(['home', 'away'] as const).map((mode): CatalogEntry => ({
+    key: `label:${english.core.modes[mode]}`,
+    card: 'modes.autotrack',
+    label: english.core.modes[mode],
+    options: [english.core.modes.asUsual, english.core.modes.off, english.core.modes.on],
+    keywords: [
+      'automatic autotrack',
+      'follow automatically',
+      'autotrack',
+      'ptz',
+      'mode',
+      'home',
+      'away',
+    ],
+  })),
   // ---------- Network ----------
   {
     key: 'label:Host name',
