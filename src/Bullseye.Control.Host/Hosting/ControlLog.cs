@@ -1177,6 +1177,16 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "The crop files were not swept ({ErrorType}); the next sweep tries again")]
     public static partial void CropsNotSwept(ILogger logger, string errorType);
 
+    // Face retention (1h Task 8) logs counts only: never a camera, an object, a person or a crop.
+    [LoggerMessage(Level = LogLevel.Information, Message = "Face retention deleted {UnknownRows} rows of unknown faces and {Vectors} face vectors")]
+    public static partial void FaceRetentionSwept(ILogger logger, int unknownRows, int vectors);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Face retention did not finish on {Failed} cameras ({ErrorType}); the next sweep tries again")]
+    public static partial void FaceRetentionFailed(ILogger logger, int failed, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Face retention skipped this sweep: the wall clock moved ahead of the time that passed; the next sweep goes by the clock as it is then")]
+    public static partial void FaceRetentionClockJumped(ILogger logger);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Module {Module} read {Text} on {Camera} at {Confidence:0.00}{Low}")]
     public static partial void EnrichmentRead(ILogger logger, string module, string text, string camera, double confidence, string low);
 

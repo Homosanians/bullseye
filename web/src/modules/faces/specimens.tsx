@@ -157,7 +157,7 @@ export const SPECIMENS: readonly Specimen[] = [
   {
     id: 'module-choice',
     title: 'Face recognition: a choice of a few',
-    rule: "Module settings tabs, Task 5: a module's setting of two to four values is a `choice` field spec, drawn as ChoiceSetting's segmented capsule on its tab and in a camera's block. Middle tier (Automatic, On, Off) will be one once face analysis reads it; it is not drawn before.",
+    rule: "Module settings tabs, Task 5: a module's setting of two to four values is a `choice` field spec, drawn as ChoiceSetting's segmented capsule on its tab and in a camera's block (Middle tier: Automatic, On, Off); a number of days is a number with its unit, its (i) the server's description (Keep face vectors of unknown people for: 0 keeps them as long as their objects). Unknown faces' own days are not drawn.",
     draw: () => <ChoiceSpecimen />,
   },
   {

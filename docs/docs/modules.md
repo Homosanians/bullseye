@@ -75,7 +75,39 @@ kept for when the module is switched on again.
 
 ### Face recognition
 
-More face recognition settings arrive with face analysis.
+The **Face recognition** tab's **Settings** card holds four rows. Each has a value for every camera,
+and a camera may have its own, in its block in the camera's panel.
+
+- **Match threshold:** how alike a face must be to a known person's to be named as them.
+- **Minimum face height:** faces shorter than this on the main stream's picture are not compared.
+- **Middle tier:** **Automatic**, **On** or **Off**. A face too small to name alone may still be
+  named, or suggested, from the other face crops of the same track, checked by the person's body
+  within that track. **Automatic** runs it on cameras whose main stream is 4 MP or less, where
+  faces are often small; **On** runs it on every camera, **Off** on none.
+- **Keep face vectors of unknown people for:** 0 to 3650 days, 14 by default. A face vector is what
+  Bullseye compares faces by. The vectors of sightings whose faces named nobody are deleted once
+  they are this many days old; the face pictures are not deleted by this row. **0** keeps the
+  vectors as long as the objects they belong to. A shorter time keeps less about people you do not
+  know.
+
+**How face data of unknown people is deleted.** Bullseye checks once an hour, camera by camera,
+with each camera's own values; a camera that was removed follows the values for all cameras, and
+switching face recognition off does not stop the deletes.
+
+- The face pictures and vectors of a sighting whose faces named nobody are deleted once its newest
+  face is older than `analysis.unknown_face_days` (14 days by default; 0 deletes them at the next
+  check, indefinitely keeps them). This setting has no row of its own.
+- A check is skipped when the server's clock has jumped ahead of the time that really passed since
+  the check before. This only delays a jump that lasts: the next check, about an hour later, goes
+  by the clock as it is then. The first check after Bullseye starts has nothing to compare with, so
+  it goes by the clock as it is.
+- The vectors go earlier when **Keep face vectors of unknown people for** is shorter.
+- Never deleted by these checks: the samples of a person you enrolled, the faces of a sighting
+  that named a person (deleting the person takes those), the events and objects themselves, other
+  modules' data, and the faces of any sighting a case holds, open or closed: one whose event is a
+  clip of the case, or whose time meets a clip of the case on the same camera.
+- Only files in the face pictures' own folder are deleted. If a picture cannot be deleted at that
+  moment, its record is gone already and the hourly crop clean-up takes the file.
 
 Face recognition is coming later. When it is available, these rules hold for the people it knows:
 

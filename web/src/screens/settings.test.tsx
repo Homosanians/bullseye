@@ -116,6 +116,7 @@ test('the menu lists the sections in two groups and marks the current one', asyn
     'Events',
     'Time',
     'Notifications',
+    'Modes',
     'Users & Access',
     'Network',
     'Modules',

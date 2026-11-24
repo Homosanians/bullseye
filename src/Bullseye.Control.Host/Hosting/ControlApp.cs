@@ -974,7 +974,13 @@ public static class ControlApp
         builder.Services.AddHostedService<TextIndexFill>();
         // 1h Task 3: the vectors of objects and scenes, the face data of sightings, and the faces module's galleries.
         builder.Services.AddSingleton(services => new EmbeddingStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
-        builder.Services.AddSingleton(services => new FaceSightingStore(services.GetRequiredService<LogDatabase>(), services.GetService<IEnrichmentCrops>()));
+        // Its deletes take only files in the faces module's own crop folder (1h Task 8).
+        builder.Services.AddSingleton(services => new FaceSightingStore(services.GetRequiredService<LogDatabase>(), services.GetService<IEnrichmentCrops>(),
+            FaceSampleStore.ModuleOf(services.GetRequiredService<ModuleRegistry>())));
+        // 1h Task 8: unknown faces and face vectors per camera, hourly.
+        builder.Services.AddHostedService(services => new Faces.FaceRetentionSweep(services.GetRequiredService<FaceSightingStore>(),
+            services.GetRequiredService<FaceSampleStore>(), services.GetRequiredService<SettingsStore>(), services.GetRequiredService<CameraStore>(),
+            services.GetRequiredService<CaseStore>(), services.GetRequiredService<TimeProvider>(), services.GetRequiredService<ILoggerFactory>()));
         builder.Services.AddSingleton(services => new FaceSampleStore(services.GetRequiredService<ControlDatabase>(),
             FaceSampleStore.ModuleOf(services.GetRequiredService<ModuleRegistry>()), services.GetRequiredService<TimeProvider>(),
             services.GetService<IEnrichmentCrops>(), services.GetRequiredService<LogDatabase>()));
