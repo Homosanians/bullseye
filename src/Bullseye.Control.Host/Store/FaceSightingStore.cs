@@ -3,17 +3,88 @@ using Microsoft.Data.Sqlite;
 
 namespace Bullseye.Control.Host.Store;
 
+/// <summary>A span of one camera's footage a case holds; the end is not part of it.</summary>
+public readonly record struct HeldSpan(string CameraId, DateTimeOffset Start, DateTimeOffset End);
+
+/// <summary>
+/// What face retention never deletes, computed by the caller from the other database (1h Task 8): the objects of the events a case holds
+/// and of the spans its clips cover, and the crop files a sample names.
+/// </summary>
+public sealed record FaceHolds(IReadOnlyCollection<string> EventIds, IReadOnlyCollection<HeldSpan> Spans, IReadOnlySet<string> Crops)
+{
+    /// <summary>Nothing held.</summary>
+    public static FaceHolds None { get; } = new([], [], new HashSet<string>(StringComparer.Ordinal));
+}
+
 /// <summary>
 /// The face data of sightings in <c>logs.sqlite</c> (1h Task 3, D6): per crop kept, one <c>enrichments</c> row of kind <c>face</c>
 /// naming its crop file, and the crops' vectors in <c>embeddings</c> (owner an object, kind <c>face</c>). Rows are found by their kind,
 /// never by the module that wrote them: the core names no module (the amendment). A face enrichment's <c>search_key</c> is the id of the identity it named, null while the face is unknown. This is
 /// where that data is deleted short of the events purge and the module delete: a person's sightings (D11), unknown faces after
 /// <c>analysis.unknown_face_days</c>, and the vectors of unnamed faces after <see cref="Bullseye.Control.Domain.Settings.SettingPaths.FaceEmbeddingDays"/> (the callers turn
-/// the settings into cutoffs, Task 8). A person's gallery is not here: it is <see cref="FaceSampleStore"/>'s. Every delete takes the
-/// rows in one transaction and the crop files they named after it commits. May be used from several threads at once.
+/// the settings into cutoffs: <see cref="Faces.FaceRetentionSweep"/>, Task 8). A person's gallery is not here: it is <see cref="FaceSampleStore"/>'s. Every delete takes the
+/// rows in one transaction and the crop files they named after it commits; with <c>cropFolder</c> given, only files inside that folder,
+/// so a row naming anything else (another module's crop, a step out of the folder) never deletes it. The sweeps never take the faces of
+/// objects named in <see cref="FaceHolds"/>, nor a file a sample names. May be used from several threads at once.
 /// </summary>
-public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? crops = null)
+public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? crops = null, string? cropFolder = null)
 {
+    /// <summary>The cameras of every object that has face data, sorted: what retention sweeps beside the stored cameras.</summary>
+    public IReadOnlyList<string> Cameras()
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT DISTINCT o.camera_id FROM objects o
+            WHERE EXISTS (SELECT 1 FROM enrichments e WHERE e.object_id = o.id AND e.kind = 'face')
+            OR EXISTS (SELECT 1 FROM embeddings v WHERE v.owner_kind = 'object' AND v.owner_id = o.id AND v.kind = 'face')
+            ORDER BY o.camera_id;
+            """;
+        return ReadIds(command);
+    }
+
+    /// <summary>
+    /// An object a case holds (1h Task 8): its event is a clip's, or its span meets a clip's on its camera (a clip's end is not part of
+    /// it). Read from <c>$held_events</c> and <c>$held_spans</c> (<see cref="AddHolds"/>).
+    /// </summary>
+    private static string Held(string owner) => $"""
+        EXISTS (SELECT 1 FROM objects h WHERE h.id = {owner} AND (
+            h.event_id IN (SELECT value FROM json_each($held_events))
+            OR EXISTS (SELECT 1 FROM json_each($held_spans) s
+                WHERE json_extract(s.value, '$[0]') = h.camera_id
+                AND h.start_ms < json_extract(s.value, '$[2]')
+                AND coalesce(h.end_ms, h.start_ms) >= json_extract(s.value, '$[1]'))))
+        """;
+
+    private static void AddHolds(SqliteCommand command, FaceHolds holds)
+    {
+        command.Parameters.AddWithValue("$held_events", System.Text.Json.JsonSerializer.Serialize(holds.EventIds));
+        command.Parameters.AddWithValue("$held_spans", System.Text.Json.JsonSerializer.Serialize(
+            holds.Spans.Select(span => new object[] { span.CameraId, span.Start.ToUnixTimeMilliseconds(), span.End.ToUnixTimeMilliseconds() })));
+    }
+
+    /// <summary>
+    /// Whether a sweep may delete the file of a ref a face row named: only a ref inside the faces folder (<c>cropFolder</c>, when
+    /// given), with no step out of it, that no sample names. Anything else stays, whatever the row says.
+    /// </summary>
+    private bool MayDelete(string reference, FaceHolds holds)
+    {
+        if (holds.Crops.Contains(reference))
+        {
+            return false;
+        }
+
+        if (cropFolder is null)
+        {
+            return true;
+        }
+
+        string[] steps = reference.Split('/');
+        return steps.Length > 1 && steps[0] == cropFolder
+            && !reference.Contains('\\', StringComparison.Ordinal) && !reference.Contains(':', StringComparison.Ordinal)
+            && steps.All(step => step.Length > 0 && step != "." && step != "..");
+    }
+
     /// <summary>The kind of a face enrichment and a face vector.</summary>
     public const string Kind = "face";
 
@@ -130,7 +201,7 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
             files.Clear();
             return DeleteFaceRows(connection, transaction, [.. objectIds.Distinct(StringComparer.Ordinal)], files);
         });
-        Finish(rows, files);
+        Finish(rows, files, FaceHolds.None);
         return rows;
     }
 
@@ -140,8 +211,9 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
     /// <paramref name="before"/> and none of whose faces named an identity. An object with one face newer than the cutoff keeps all of
     /// them until that one ages out too. Returns how many rows went.
     /// </summary>
-    public int SweepUnknown(string? cameraId, DateTimeOffset before)
+    public int SweepUnknown(string? cameraId, DateTimeOffset before, FaceHolds? holds = null)
     {
+        FaceHolds kept = holds ?? FaceHolds.None;
         var files = new List<string>();
         int rows = database.Write((connection, transaction) =>
         {
@@ -155,13 +227,15 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
                     SELECT owner_id, created_ms FROM embeddings WHERE kind = 'face' AND owner_kind = 'object') AS face
                 WHERE ($camera IS NULL OR EXISTS (SELECT 1 FROM objects o WHERE o.id = face.owner AND o.camera_id = $camera))
                 AND NOT {Named("face.owner")}
+                AND NOT {Held("face.owner")}
                 GROUP BY face.owner HAVING max(face.created_ms) < $before;
                 """;
             select.Parameters.AddWithValue("$before", before.ToUnixTimeMilliseconds());
             select.Parameters.AddWithValue("$camera", (object?)cameraId ?? DBNull.Value);
+            AddHolds(select, kept);
             return DeleteFaceRows(connection, transaction, ReadIds(select), files);
         });
-        Finish(rows, files);
+        Finish(rows, files, kept);
         return rows;
     }
 
@@ -170,7 +244,7 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
     /// objects, on <paramref name="cameraId"/> or on any camera when null, none of whose faces named an identity. Their crops stay
     /// (unknown-face retention decides those); an enrolled person's gallery vectors are never here. Returns how many vectors went.
     /// </summary>
-    public int SweepVectors(string? cameraId, DateTimeOffset before)
+    public int SweepVectors(string? cameraId, DateTimeOffset before, FaceHolds? holds = null)
     {
         int rows = database.Write((connection, transaction) =>
         {
@@ -179,13 +253,15 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
             command.CommandText = $"""
                 DELETE FROM embeddings WHERE kind = 'face' AND owner_kind = 'object' AND created_ms < $before
                 AND ($camera IS NULL OR EXISTS (SELECT 1 FROM objects o WHERE o.id = embeddings.owner_id AND o.camera_id = $camera))
-                AND NOT {Named("embeddings.owner_id")};
+                AND NOT {Named("embeddings.owner_id")}
+                AND NOT {Held("embeddings.owner_id")};
                 """;
             command.Parameters.AddWithValue("$before", before.ToUnixTimeMilliseconds());
             command.Parameters.AddWithValue("$camera", (object?)cameraId ?? DBNull.Value);
+            AddHolds(command, holds ?? FaceHolds.None);
             return command.ExecuteNonQuery();
         });
-        Finish(rows, []);
+        Finish(rows, [], FaceHolds.None);
         return rows;
     }
 
@@ -236,16 +312,26 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
     }
 
     /// <summary>After a delete has committed: its crop files, then the log emptied so no freed page keeps a vector (secure_delete zeroed them).</summary>
-    private void Finish(int rows, List<string> files)
+    /// <remarks>
+    /// Only files <see cref="MayDelete"/> allows go; the log is emptied even when a file delete throws. A file left behind is named by no
+    /// row any more, so the crop sweep takes it.
+    /// </remarks>
+    private void Finish(int rows, List<string> files, FaceHolds holds)
     {
-        if (files.Count > 0)
+        try
         {
-            crops?.Delete([.. files.Distinct(StringComparer.Ordinal)]);
+            string[] deletable = [.. files.Distinct(StringComparer.Ordinal).Where(file => MayDelete(file, holds))];
+            if (deletable.Length > 0)
+            {
+                crops?.Delete(deletable);
+            }
         }
-
-        if (rows > 0)
+        finally
         {
-            WalCheckpoint.Truncate(database.Connect);
+            if (rows > 0)
+            {
+                WalCheckpoint.Truncate(database.Connect);
+            }
         }
     }
 

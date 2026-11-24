@@ -194,6 +194,25 @@ public sealed class FaceSampleStore(ControlDatabase database, string module, Tim
         return Read(command);
     }
 
+    /// <summary>
+    /// The crop of every sample, of any person and any module: files face retention never deletes, whatever a sighting's row names (1h
+    /// Task 8).
+    /// </summary>
+    public IReadOnlySet<string> CropRefs()
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT crop_ref FROM faces_samples WHERE crop_ref IS NOT NULL;";
+        var refs = new HashSet<string>(StringComparer.Ordinal);
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            refs.Add(reader.GetString(0));
+        }
+
+        return refs;
+    }
+
     private static List<FaceSample> Read(SqliteCommand command)
     {
         var samples = new List<FaceSample>();

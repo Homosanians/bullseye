@@ -92,6 +92,25 @@ public sealed class CaseStore(ControlDatabase database, TimeProvider time)
         return clips;
     }
 
+    /// <summary>
+    /// The clips of every case, open or closed, oldest first: what face retention keeps (1h Task 8). A closed case still holds its clips
+    /// until it is deleted, and a delete of face data cannot be undone.
+    /// </summary>
+    public IReadOnlyList<ClipRecord> AllClips()
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = $"SELECT {ClipColumns} FROM case_clips ORDER BY start_ms, end_ms, id;";
+        var clips = new List<ClipRecord>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            clips.Add(ReadClip(reader));
+        }
+
+        return clips;
+    }
+
     /// <summary>The clips of every case counted per camera, for the list: case id to (camera id, clips), cameras sorted.</summary>
     public IReadOnlyDictionary<string, IReadOnlyList<(string Camera, int Clips)>> Overview()
     {
