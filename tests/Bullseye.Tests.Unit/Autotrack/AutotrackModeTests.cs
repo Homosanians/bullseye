@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using Bullseye.Contracts.Ai;
 using Bullseye.Control.Domain.Autotrack;
 using Bullseye.Control.Domain.Ptz;
 using Bullseye.Control.Domain.Settings;
@@ -71,6 +72,31 @@ public sealed class AutotrackModeTests
         Assert.Null(Ended(rig)!.By);
         Assert.True(rig.Count("Stop") > stops, string.Join(", ", rig.Calls));
         Assert.True(rig.Calls.ToList().LastIndexOf("Stop") < rig.Calls.ToList().LastIndexOf("GotoHomePosition"));
+        Assert.Empty(rig.Autotrack.Following);
+    }
+
+    [Fact]
+    public async Task A_switch_to_home_during_the_pick_stops_the_follow_it_starts()
+    {
+        await using Rig rig = await ModesAsync();
+        Switch(rig, BuiltInModes.Away);
+
+        // The mode changes while the AI host picks: after the start's own check, before the follow's loop is there to hear it.
+        Func<FollowRequest, FollowReply> reply = rig.Ai.FollowReply!;
+        rig.Ai.FollowAnswer = (request, _) =>
+        {
+            if (!request.Stop)
+            {
+                Switch(rig, BuiltInModes.Home);
+            }
+
+            return Task.FromResult(reply(request));
+        };
+        Assert.Equal(AutotrackRuleOutcome.Started, (await AutomaticAsync(rig)).Outcome);
+
+        await rig.UntilAsync(() => Ended(rig) is not null, "the end", TimeSpan.Zero);
+
+        Assert.Equal(AutotrackService.Reason(FollowEnd.Stopped), Ended(rig)!.Reason);
         Assert.Empty(rig.Autotrack.Following);
     }
 

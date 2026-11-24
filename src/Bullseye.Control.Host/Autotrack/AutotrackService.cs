@@ -525,6 +525,10 @@ public sealed class AutotrackService : BackgroundService
         }
 
         _runners[cameraId] = runner;
+
+        // The settings were read before the route, the hold and the pick: a change meanwhile (a switch to Home at a schedule boundary) found no runner to
+        // check, so the loop checks once at its first input.
+        runner.RequestCheck();
         runner.Renewing = Task.Run(() => RenewAsync(runner), CancellationToken.None);
         runner.Loop = Task.Run(() => LoopAsync(runner), CancellationToken.None);
         string label = follow.SubLabel ?? follow.Label;
