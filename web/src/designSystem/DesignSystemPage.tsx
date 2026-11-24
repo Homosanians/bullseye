@@ -157,6 +157,7 @@ import { Tier2Specimen } from './Tier2Specimen';
 import { AiLoadSpecimen } from './AiLoadSpecimen';
 import { HealthProblemsSpecimen } from './HealthProblemsSpecimen';
 import { ModeButtonSpecimen, ModeScheduleSpecimen } from './ModeButtonSpecimen';
+import { ModeConditionSpecimen, ModeFiltersSpecimen } from './ModeFiltersSpecimen';
 import { HealthStripSpecimen } from './HealthStripSpecimen';
 import { LowQualitySpecimen } from './LowQualitySpecimen';
 import { TurnedEventSpecimen } from './TurnedEventSpecimen';
@@ -855,6 +856,8 @@ export function DesignSystemPage() {
         <HealthStripPattern />
         <ModeButtonPattern />
         <ModeSchedulePattern />
+        <ModeConditionPattern />
+        <ModeFiltersPattern />
         <AutotrackPattern />
         <ZonesPattern />
         <PrivacyMaskPattern />
@@ -3687,6 +3690,30 @@ function ModeSchedulePattern() {
       rule="Settings › Modes (admins, after Notifications; patterns/settings.md, Modes): the Schedule card is one WeekScheduleField, captioned Painted hours are Away, the server's zone named on a muted second line; the rest of the week is Home, and an empty grid is no schedule (Home all week). The card's own Save in its footer, off until an edit, busy while Bullseye answers, a refusal its ring with the reason; Discard after it while edited. Saved whole, never as each hour is painted. Don't: a third mode for the night; a grid that saves itself; Saved as status text."
     >
       <ModeScheduleSpecimen />
+    </Block>
+  );
+}
+
+function ModeConditionPattern() {
+  return (
+    <Block
+      id="mode-condition"
+      title="Filters: the Mode condition"
+      rule="A filter's Mode card (modes plan, Task 3; patterns/filters.md, What): after the Schedule, always on the page, a tick per mode (Home, Away) in a CheckboxTree under All modes, Any or Any of these on the title line. Nothing ticked is no condition, any mode; one or more is the condition, which matches the mode the event started in (an event keeps it after a switch). All modes is not the same as none: events from before modes existed have no mode and match no tick. No Only | All except. Don't: Mode drawn as hours."
+    >
+      <ModeConditionSpecimen />
+    </Block>
+  );
+}
+
+function ModeFiltersPattern() {
+  return (
+    <Block
+      id="mode-filters"
+      title="Settings, Modes: the filters that check the mode"
+      rule="Settings › Modes, Filters that check the mode (modes plan, Task 3; patterns/settings.md, Modes): a read-only list of the filters with a Mode condition (in an OR group too, other users' private ones for an admin), each a link to its editor on Events in ActionLinks; while they are read a skeleton line, a refusal a danger Callout with Try again, and none a muted SettingNote saying where a mode is ticked. Don't: a filter's mode edited here."
+    >
+      <ModeFiltersSpecimen />
     </Block>
   );
 }
