@@ -309,11 +309,13 @@ public static class UsersApi
         }
 
         UserRecord updated;
+        IReadOnlyList<string> revokedTokens;
         try
         {
             updated = accounts.UpdateUser(
                 userId,
-                new UserChange(request.Name, email, clearEmail, role, permissions, view, edit, request.Disabled, features.Count == 0 ? null : features));
+                new UserChange(request.Name, email, clearEmail, role, permissions, view, edit, request.Disabled, features.Count == 0 ? null : features),
+                out revokedTokens);
         }
         catch (AccountConflictException conflict)
         {
@@ -387,6 +389,13 @@ public static class UsersApi
 
         string what = fields.Count == 0 ? "nothing" : string.Join(", ", fields);
         context.Record(context.Audit(AuditActions.UserChanged, $"{admin.Name} changed {updated.Name}: {what}.", target: updated.Name));
+
+        // An admin no more: the mode tokens they made were revoked in the same change.
+        foreach (string revoked in revokedTokens)
+        {
+            context.Record(AuditActions.SettingsChanged, $"{updated.Name} is no longer an admin, so the mode token {revoked} was revoked.");
+        }
+
         return Results.Ok(UserSummaryModel.Of(updated, admin.Id, registry.Features));
     }
 
@@ -401,9 +410,10 @@ public static class UsersApi
         }
 
         string? deletedName = accounts.FindUser(userId)?.Name;
+        IReadOnlyList<string> revokedTokens;
         try
         {
-            if (!accounts.DeleteUser(userId))
+            if (!accounts.DeleteUser(userId, out revokedTokens))
             {
                 return Problems.Missing("The user");
             }
@@ -416,6 +426,13 @@ public static class UsersApi
         ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
         ControlLog.UserDeleted(logger, admin.Name, userId);
         context.Record(context.Audit(AuditActions.UserDeleted, $"{admin.Name} deleted {deletedName ?? "a user"}.", target: deletedName));
+
+        // The mode tokens the user made went with them, in the same transaction: revoked, their rows kept for the audit.
+        foreach (string revoked in revokedTokens)
+        {
+            context.Record(AuditActions.SettingsChanged, $"Deleting {deletedName ?? "a user"} revoked the mode token {revoked}.");
+        }
+
         return Results.NoContent();
     }
 

@@ -32,6 +32,8 @@ import {
   isBoxTime,
   isModesView,
   isModeSettingsView,
+  isModeTokens,
+  isModeTokenCreated,
   isCameraClock,
   isCameraEventPath,
   isCase,
@@ -160,6 +162,8 @@ import type {
   ModesView,
   ModeSettingValues,
   ModeSettingsView,
+  ModeToken,
+  ModeTokenCreated,
   CameraClock,
   CameraEventPath,
   CameraScopeModel,
@@ -755,6 +759,12 @@ export interface ApiClient {
   getModeSettings(modeId: string): Promise<ModeSettingsView>;
   /** Admins: replaces a mode's own values; a path left out is no longer set in the mode. */
   saveModeSettings(modeId: string, values: ModeSettingValues): Promise<ModeSettingsView>;
+  /** Admins: the Home Assistant mode tokens, without their secrets. */
+  listModeTokens(): Promise<ModeToken[]>;
+  /** Admins: makes a mode token; the answer holds its secret, the one time it is shown. */
+  createModeToken(name: string): Promise<ModeTokenCreated>;
+  /** Admins: revokes a mode token; it is refused from the next request on. */
+  revokeModeToken(tokenId: string): Promise<void>;
   getCameraClock(cameraId: string): Promise<CameraClock>;
   syncCameraClock(cameraId: string): Promise<CameraClock>;
   getCameraEventPath(cameraId: string): Promise<CameraEventPath>;
@@ -1182,6 +1192,9 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'PUT modes/schedule': isModesView,
   'GET settings/modes/{modeId}': isModeSettingsView,
   'PUT settings/modes/{modeId}': isModeSettingsView,
+  'GET modes/tokens': isModeTokens,
+  'POST modes/tokens': isModeTokenCreated,
+  'DELETE modes/tokens/{tokenId}': null,
   'GET devices/{id}/clock': isCameraClock,
   'POST devices/{id}/clock/sync': isCameraClock,
   'GET devices/{id}/events': isCameraEventPath,
@@ -2039,6 +2052,15 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     saveModeSettings(modeId, values) {
       return call('PUT settings/modes/{modeId}', modeId, { values });
+    },
+    async listModeTokens() {
+      return (await call('GET modes/tokens', null, undefined)).items;
+    },
+    createModeToken(name) {
+      return call('POST modes/tokens', null, { name });
+    },
+    async revokeModeToken(tokenId) {
+      await call('DELETE modes/tokens/{tokenId}', tokenId, undefined);
     },
     getCameraClock(cameraId) {
       return call('GET devices/{id}/clock', cameraId, undefined);

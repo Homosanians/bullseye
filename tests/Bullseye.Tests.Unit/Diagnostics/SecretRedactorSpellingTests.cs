@@ -86,6 +86,19 @@ public class SecretRedactorSpellingTests
         Assert.Equal(expected, SecretRedactor.RedactAddress(text));
     }
 
+    [Theory]
+    [InlineData("refused Bearer Zm9vYmFy_-x.y~z+/=", "refused Bearer ***")]
+    [InlineData("header was bearer abc123 from 192.0.2.30", "header was bearer *** from 192.0.2.30")]
+    [InlineData("[\"Bearer\tsecret-value\"]", "[\"Bearer\t***\"]")]
+    [InlineData("Bearer", "Bearer")]
+    [InlineData("a bearer: none", "a bearer: none")]
+    [InlineData("forbearer abc", "forbearer abc")]
+    public void A_bearer_credential_on_its_own_is_masked(string text, string expected)
+    {
+        Assert.Equal(expected, SecretRedactor.RedactAddress(text));
+        Assert.Equal(expected != text, SecretRedactor.HoldsPasswordParameter(text));
+    }
+
     [Fact]
     public void A_value_ends_at_a_double_quote_so_a_json_line_keeps_its_other_fields()
     {

@@ -66,6 +66,15 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "{User} signed out")]
     public static partial void SignedOut(ILogger logger, string user);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A mode token from {Source} was refused {Method} {Route}: a mode token only reads and switches the mode")]
+    public static partial void ModeTokenElsewhere(ILogger logger, IPAddress? source, string method, string route);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A mode token from {Source} was not valid")]
+    public static partial void ModeTokenNotValid(ILogger logger, IPAddress? source);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Mode tokens from {Source} were turned away for {RetryAfterSeconds} s: too many that were not valid")]
+    public static partial void ModeTokenTurnedAway(ILogger logger, IPAddress? source, int retryAfterSeconds);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "{UserId} was denied {Action} on camera {Camera}: {Reason}")]
     public static partial void AccessDenied(ILogger logger, string userId, AccessAction action, string camera, AccessReason reason);
 

@@ -16,7 +16,7 @@ public sealed class ApiMeasurements
         _refusals = meter.CreateCounter<long>(
             "bullseye.control.api.refusals",
             "{request}",
-            "API requests refused before their route ran, by reason: unknown_host, cross_origin, session_required, forbidden, body_too_large, body_unreadable, body_not_json.");
+            "API requests refused before their route ran, by reason: unknown_host, cross_origin, session_required, forbidden, mode_token, body_too_large, body_unreadable, body_not_json.");
     }
 
     public void Refused(string reason) => _refusals.Add(1, new KeyValuePair<string, object?>("reason", reason));

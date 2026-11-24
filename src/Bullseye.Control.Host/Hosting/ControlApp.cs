@@ -1274,6 +1274,8 @@ public static class ControlApp
         // Home and Away (spec 2026-11-23): the stored schedule and switch, and the clock that keeps the active mode, logs each change and
         // stamps each new event with it.
         builder.Services.AddSingleton(services => new ModeStore(services.GetRequiredService<ControlDatabase>()));
+        builder.Services.AddSingleton(services => new HomeAway.ModeTokens(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new Api.ModeTokenGuard(services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new HomeAway.ModeClock(
             services.GetRequiredService<ModeStore>(),
             services.GetRequiredService<SettingsStore>(),
@@ -1654,6 +1656,7 @@ public static class ControlApp
         }
 
         app.UseRouting();
+        app.UseModeTokens();
         app.UseSessionGate();
         app.UseModuleGate();
         if (options.ExposeOpenApi)
