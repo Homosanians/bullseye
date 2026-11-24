@@ -3370,7 +3370,7 @@ function FeedPattern() {
                 <div className={styles.connectionPhone}>
                   <DsConnectionTopBar words={false} />
                   <ConnectionContext value={DS_UPDATED}>
-                    <ConnectionBar phone />
+                    <ConnectionBar placement="inline" phone />
                   </ConnectionContext>
                   <div className={styles.connectionTile}>Gate</div>
                 </div>

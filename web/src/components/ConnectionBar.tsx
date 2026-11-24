@@ -42,6 +42,8 @@ export function ConnectionBar({
     <div
       className={cx(styles.bar, placement === 'inline' && styles.inline)}
       data-testid="connection-bar"
+      // The shell's strip moves --shell-top down by its height (ConnectionBar.module.css).
+      data-shell-notice={placement === 'page' ? '' : undefined}
     >
       {!reachable ? (
         <>

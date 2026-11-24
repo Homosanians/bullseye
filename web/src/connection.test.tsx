@@ -1,5 +1,7 @@
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createApiClient, isUnreachable, type Fetch } from './api/client';
 import { ConnectionContext, createConnection, type Connection } from './api/connection';
@@ -234,6 +236,48 @@ test('a box that comes back updated offers a reload, and does not reload by itse
   expect(reload).not.toHaveBeenCalled();
   await user.click(within(bar).getByRole('button', { name: 'Reload' }));
   expect(reload).toHaveBeenCalledTimes(1);
+});
+
+test('at 1440 px a single camera starts under the update strip: --shell-top counts the strip while it shows', async () => {
+  window.location.hash = '#/live/gate';
+  stubViewportWidth(1440);
+  let down = false;
+  const { connection: made } = renderApp({
+    down: () => down,
+    version: './assets/index-old.js',
+    readVersion: () => Promise.resolve('./assets/index-new.js'),
+  });
+  await screen.findByRole('button', { name: /^System health/ });
+  expect(document.querySelector('[data-shell-notice]')).toBeNull();
+
+  down = true;
+  act(() => {
+    made.report('unreachable');
+  });
+  down = false;
+  await act(async () => {
+    made.retryNow();
+    await Promise.resolve();
+  });
+  await waitFor(() => {
+    expect(screen.getByTestId('connection-bar')).toHaveTextContent('Bullseye was updated.');
+  });
+  // The shell's strip marks itself, and that mark moves --shell-top down by the strip's height,
+  // the offset every fixed layer under the top bar (the staged picture, its list, a side panel)
+  // starts from. jsdom has no layout, so the chain is read from the style sheets.
+  const bar = screen.getByTestId('connection-bar');
+  expect(bar).toHaveAttribute('data-shell-notice');
+  const css = (path: string) => readFileSync(join(import.meta.dirname, path), 'utf8');
+  expect(css('styles/tokens.css')).toMatch(
+    /--shell-top: calc\([^;]*var\(--size-topbar\) \+ var\(--shell-notice\)\);/,
+  );
+  expect(css('components/ConnectionBar.module.css')).toMatch(
+    /:root:has\(\[data-shell-notice\]\) \{\s*--shell-notice: var\(--size-control\);/,
+  );
+  expect(css('components/ConnectionBar.module.css')).toMatch(
+    /\.bar \{[^}]*height: var\(--size-control\);/,
+  );
+  expect(css('screens/screens.module.css')).toMatch(/\.tileStaged \{[^}]*top: var\(--shell-top\);/);
 });
 
 test('on a phone the update is one short line in a row of its own above the screen, said once in full', async () => {
