@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Store;
@@ -79,6 +80,21 @@ public sealed class ModeTokensTests
     }
 
     [Fact]
+    public async Task ExactlyTheThreeModeRoutesAcceptAToken()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        string[] marked =
+        [
+            .. host.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
+                .Where(endpoint => endpoint.Metadata.GetMetadata<ModeTokenGate.AcceptsModeTokenMetadata>() is not null)
+                .Select(endpoint => RouteRequests.KeyOf(endpoint).TrimEnd('/'))
+                .Order(StringComparer.Ordinal),
+        ];
+
+        Assert.Equal(TokenRoutes.Order(StringComparer.Ordinal), marked);
+    }
+
+    [Fact]
     public async Task RefusedElsewhere()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
@@ -88,48 +104,52 @@ public sealed class ModeTokensTests
         (_, string secret) = await CreateAsync(host);
         HttpClient ha = Bearer(host, secret);
 
-        // Every route of the host, open ones and the token routes themselves included: only the three answer the token.
-        RouteEndpoint[] routes = [.. RouteRequests.ApiRoutes(host)];
-        Assert.Contains(routes, route => RouteRequests.KeyOf(route) == "GET api/v1/modes/tokens");
-        int allowed = 0;
-        foreach (RouteEndpoint route in routes)
-        {
-            string key = RouteRequests.KeyOf(route).TrimEnd('/');
-            if (RouteRequests.MethodOf(route) == "CONNECT")
-            {
-                continue;
-            }
-
-            using HttpRequestMessage request = RouteRequests.RequestFor(route, "gate");
-            if (TokenRoutes.Contains(key) && request.Method == HttpMethod.Put)
-            {
-                request.Content = JsonContent.Create(new { mode = "away", hold = "schedule" });
-            }
-
-            using HttpResponseMessage response = await ha.SendAsync(request);
-            if (TokenRoutes.Contains(key))
-            {
-                allowed++;
-                Assert.True(response.StatusCode == HttpStatusCode.OK, $"{key} -> {(int)response.StatusCode}, but a token may call it");
-            }
-            else
-            {
-                Assert.True(response.StatusCode == HttpStatusCode.Unauthorized, $"{key} -> {(int)response.StatusCode}, but a token may not call it");
-            }
-        }
-
-        Assert.Equal(TokenRoutes.Length, allowed);
-
-        // The OpenAPI document (outside api/) and a route that does not exist refuse it as well.
-        Assert.Equal(HttpStatusCode.Unauthorized, (await ha.GetAsync("openapi/v1.json")).StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await ha.GetAsync("api/v1/no-such-route")).StatusCode);
-
-        // A token with an admin's signed-in session is refused elsewhere all the same.
+        // The same walk with an admin's session beside the token: the session would let every route in, so a 401 there is the token
+        // gate's, not the session gate's.
         HttpClient both = host.NewBrowser(IPAddress.Parse("192.0.2.31"));
         await UsersApiTests.SignInAdminAsync(host, both);
         both.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", secret);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await both.GetAsync("api/v1/devices")).StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await both.GetAsync("openapi/v1.json")).StatusCode);
+
+        // Every route of the host, open ones and the token routes themselves included: only the three answer the token.
+        RouteEndpoint[] routes = [.. RouteRequests.ApiRoutes(host)];
+        Assert.Contains(routes, route => RouteRequests.KeyOf(route) == "GET api/v1/modes/tokens");
+        foreach (HttpClient client in new[] { ha, both })
+        {
+            int allowed = 0;
+            foreach (RouteEndpoint route in routes)
+            {
+                string key = RouteRequests.KeyOf(route).TrimEnd('/');
+                if (RouteRequests.MethodOf(route) == "CONNECT")
+                {
+                    continue;
+                }
+
+                using HttpRequestMessage request = RouteRequests.RequestFor(route, "gate");
+                if (TokenRoutes.Contains(key) && request.Method == HttpMethod.Put)
+                {
+                    request.Content = JsonContent.Create(new { mode = "away", hold = "schedule" });
+                }
+
+                using HttpResponseMessage response = await client.SendAsync(request);
+                if (TokenRoutes.Contains(key))
+                {
+                    allowed++;
+                    Assert.True(response.StatusCode == HttpStatusCode.OK, $"{key} -> {(int)response.StatusCode}, but a token may call it");
+                }
+                else
+                {
+                    Assert.True(response.StatusCode == HttpStatusCode.Unauthorized, $"{key} -> {(int)response.StatusCode}, but a token may not call it");
+                    (_, JsonElement problem) = await UsersApiTests.ReadAsync(response);
+                    Assert.Equal(Problems.ModeTokenRefused, problem.GetProperty("type").GetString());
+                }
+            }
+
+            Assert.Equal(TokenRoutes.Length, allowed);
+
+            // The OpenAPI document (outside api/) and a route that does not exist refuse it as well.
+            Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("openapi/v1.json")).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("api/v1/no-such-route")).StatusCode);
+        }
 
         // GET devices twice more from the same source: one audit row for it, counted.
         await ha.GetAsync("api/v1/devices");
@@ -139,6 +159,40 @@ public sealed class ModeTokensTests
         Assert.Single(devices);
         Assert.Equal(3, devices[0].Count);
         Assert.All(rows, row => Assert.DoesNotContain(secret, row.Description, StringComparison.Ordinal));
+
+        // Hundreds of refusals from one source: one warning for it in the window, not one per request.
+        Assert.Single(RefusalWarnings(host, "192.0.2.30"));
+        Assert.Single(RefusalWarnings(host, "192.0.2.31"));
+    }
+
+    private static CapturedLogs.Line[] RefusalWarnings(ControlHostFixture host, string source) =>
+        [.. host.Logs.Lines.Where(line => line.Level == Microsoft.Extensions.Logging.LogLevel.Warning
+            && line.Message.StartsWith($"A mode token from {source} was refused", StringComparison.Ordinal))];
+
+    [Fact]
+    public async Task RefusalsFoldPerIpv6NetworkAndWarnOncePerWindow()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await AuditHooksTests.StartAuditAsync(host);
+        await UsersApiTests.SignInAdminAsync(host);
+        (_, string secret) = await CreateAsync(host);
+
+        // Two addresses of one /64 are one source.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Bearer(host, secret, "2001:db8:1:2::10").GetAsync("api/v1/devices")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Bearer(host, secret, "2001:db8:1:2::20").GetAsync("api/v1/devices")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Bearer(host, secret, "2001:db8:1:3::10").GetAsync("api/v1/devices")).StatusCode);
+        Assert.Equal(2, host.Logs.Lines.Count(line => line.Level == Microsoft.Extensions.Logging.LogLevel.Warning
+            && line.Message.StartsWith("A mode token from 2001:db8:1:", StringComparison.Ordinal)));
+
+        // After the window, the same source is said again.
+        host.Time.Advance(TimeSpan.FromMinutes(2));
+        await Bearer(host, secret, "2001:db8:1:2::30").GetAsync("api/v1/devices");
+        Assert.Equal(3, host.Logs.Lines.Count(line => line.Level == Microsoft.Extensions.Logging.LogLevel.Warning
+            && line.Message.StartsWith("A mode token from 2001:db8:1:", StringComparison.Ordinal)));
+
+        IReadOnlyList<StoredAudit> rows = await AuditHooksTests.FlushAuditAsync(host);
+        StoredAudit[] refused = [.. rows.Where(row => row.Action == AuditActions.AccessRefused && row.Description.Contains("GET api/v1/devices.", StringComparison.Ordinal))];
+        Assert.Equal([2, 1, 1], refused.Select(row => row.Count).Order().Reverse());
     }
 
     [Fact]
@@ -249,7 +303,6 @@ public sealed class ModeTokensTests
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         await UsersApiTests.SignInAdminAsync(host);
-        (_, string secret) = await CreateAsync(host);
         HttpClient guesser = Bearer(host, "not-the-secret", "192.0.2.35");
 
         for (int attempt = 0; attempt < SignInThrottle.PairFailuresBeforeDelay; attempt++)
@@ -261,13 +314,110 @@ public sealed class ModeTokensTests
         Assert.Equal(HttpStatusCode.TooManyRequests, waiting.StatusCode);
         Assert.NotNull(waiting.Headers.RetryAfter);
 
-        // The right secret from the same source waits too; from another source it is let in.
-        Assert.Equal(HttpStatusCode.TooManyRequests, (await Bearer(host, secret, "192.0.2.35").GetAsync(Modes)).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await Bearer(host, secret, "192.0.2.36").GetAsync(Modes)).StatusCode);
-
         host.Time.Advance(SignInThrottle.FirstDelay);
-        Assert.Equal(HttpStatusCode.OK, (await Bearer(host, secret, "192.0.2.35").GetAsync(Modes)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await guesser.GetAsync(Modes)).StatusCode);
     }
+
+    [Fact]
+    public async Task AValidTokenWorksWhileItsSourceIsThrottled()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await UsersApiTests.SignInAdminAsync(host);
+        (_, string secret) = await CreateAsync(host);
+        HttpClient guesser = Bearer(host, "not-the-secret", "192.0.2.35");
+        for (int attempt = 0; attempt <= SignInThrottle.PairFailuresBeforeDelay; attempt++)
+        {
+            await guesser.GetAsync(Modes);
+        }
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await guesser.GetAsync(Modes)).StatusCode);
+
+        // Someone who shares Home Assistant's source cannot keep the switch blocked: the right token is checked first.
+        HttpClient ha = Bearer(host, secret, "192.0.2.35");
+        Assert.Equal(HttpStatusCode.OK, (await ha.GetAsync(Modes)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await ha.PutAsJsonAsync(Active, new { mode = "away", hold = "indefinite" })).StatusCode);
+        Assert.Equal("away", host.Services.GetRequiredService<Bullseye.Control.Host.HomeAway.ModeClock>().Current.Mode);
+    }
+
+    [Fact]
+    public async Task TokenFailuresLeaveSignInAlone()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await UsersApiTests.SignInAdminAsync(host);
+        HttpClient guesser = Bearer(host, "not-the-secret", "192.0.2.39");
+
+        // More failures than a source may have at sign-in before it waits, each let in after the last wait.
+        for (int attempt = 0; attempt < SignInThrottle.AddressFailuresBeforeDelay + 5; attempt++)
+        {
+            host.Time.Advance(SignInThrottle.MaxDelay);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await guesser.GetAsync(Modes)).StatusCode);
+        }
+
+        // The owner signs in from that source at once, after the last failure.
+
+        HttpClient owner = host.NewBrowser(IPAddress.Parse("192.0.2.39"));
+        await UsersApiTests.SignInAdminAsync(host, owner);
+        Assert.Equal(HttpStatusCode.OK, (await owner.GetAsync("api/v1/session")).StatusCode);
+    }
+
+    [Fact]
+    public async Task TokensOfADeletedAdminAreRevokedAndKept()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await AuditHooksTests.StartAuditAsync(host);
+        await UsersApiTests.SignInAdminAsync(host);
+        (_, string mine) = await CreateAsync(host);
+        JsonElement ada = await UsersApiTests.CreateAsync(host.Client, new { name = "Ada", level = "full", password = "a-long-enough-password" });
+        HttpClient adaClient = host.NewBrowser(IPAddress.Parse("192.0.2.40"));
+        await UsersApiTests.SignInAndChooseOwnPasswordAsync(adaClient, "Ada");
+        (HttpStatusCode made, JsonElement body) = await UsersApiTests.ReadAsync(await adaClient.PostAsJsonAsync(Tokens, new { name = "Gantry tablet" }));
+        Assert.Equal(HttpStatusCode.Created, made);
+        string adas = body.GetProperty("secret").GetString()!;
+        Assert.Equal("Ada", body.GetProperty("token").GetProperty("createdBy").GetString());
+
+        (_, JsonElement before) = await UsersApiTests.ReadAsync(await host.Client.GetAsync(Tokens));
+        Assert.Equal(
+            [("Gantry tablet", "Ada"), ("Home Assistant", "admin")],
+            before.GetProperty("items").EnumerateArray().Select(item => (item.GetProperty("name").GetString(), item.GetProperty("createdBy").GetString())).Order());
+        Assert.Equal(HttpStatusCode.OK, (await Bearer(host, adas, "192.0.2.41").GetAsync(Modes)).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.DeleteAsync($"api/v1/users/{ada.GetProperty("user").GetProperty("id").GetString()}")).StatusCode);
+
+        // Her token stops at once; the admin's own goes on.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Bearer(host, adas, "192.0.2.41").GetAsync(Modes)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Bearer(host, mine, "192.0.2.42").GetAsync(Modes)).StatusCode);
+        (_, JsonElement after) = await UsersApiTests.ReadAsync(await host.Client.GetAsync(Tokens));
+        Assert.Equal(["Home Assistant"], after.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("name").GetString()));
+
+        // The row stays, marked revoked, for the audit; its name may be used again.
+        Assert.Equal(1, Count(host, "SELECT count(*) FROM mode_tokens WHERE name = 'Gantry tablet' AND revoked IS NOT NULL;"));
+        Assert.Equal(HttpStatusCode.Created, (await host.Client.PostAsJsonAsync(Tokens, new { name = "Gantry tablet" })).StatusCode);
+
+        IReadOnlyList<StoredAudit> rows = await AuditHooksTests.FlushAuditAsync(host);
+        Assert.Contains(rows, row => row.Action == AuditActions.SettingsChanged && row.Description == "Deleting Ada revoked the mode token Gantry tablet.");
+    }
+
+    [Fact]
+    public async Task ARevokedTokenIsKeptAsRevoked()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await UsersApiTests.SignInAdminAsync(host);
+        (string id, _) = await CreateAsync(host);
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.DeleteAsync($"{Tokens}/{id}")).StatusCode);
+
+        Assert.Equal(1, Count(host, "SELECT count(*) FROM mode_tokens WHERE revoked IS NOT NULL;"));
+        (_, JsonElement list) = await UsersApiTests.ReadAsync(await host.Client.GetAsync(Tokens));
+        Assert.Equal(0, list.GetProperty("items").GetArrayLength());
+    }
+
+    private static long Count(ControlHostFixture host, string sql) =>
+        host.Services.GetRequiredService<ControlDatabase>().Write((connection, transaction) =>
+        {
+            using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = sql;
+            return (long)command.ExecuteScalar()!;
+        });
 
     [Fact]
     public async Task AnEmptyOrMalformedBearerIsRefused()

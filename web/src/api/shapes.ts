@@ -3339,6 +3339,7 @@ export function isModeToken(value: unknown): value is ModeToken {
     isRecord(value) &&
     isString(value.id) &&
     isString(value.name) &&
+    isString(value.createdBy) &&
     isIso(value.created) &&
     isNullable(isIso)(value.lastUsed)
   );

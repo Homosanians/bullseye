@@ -259,6 +259,7 @@ export function createMockModes({
       const token: ModeToken = {
         id: randomHex(16),
         name,
+        createdBy: me().name,
         created: new Date().toISOString(),
         lastUsed: null,
       };

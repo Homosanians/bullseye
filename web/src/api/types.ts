@@ -4004,6 +4004,8 @@ export interface ModeSettingsView {
 export interface ModeToken {
   id: string;
   name: string;
+  /** The name of the admin who made it, as it was then. */
+  createdBy: string;
   created: string;
   lastUsed: string | null;
 }
@@ -4032,7 +4034,7 @@ export interface ApiRoutes {
   'GET modes/tokens': Route<undefined, { items: ModeToken[] }>;
   /** Admins (403). Makes a token (201) and answers its secret, once. 422 at `name`: empty, too long, or taken. */
   'POST modes/tokens': Route<{ name: string }, ModeTokenCreated>;
-  /** Admins (403). Revokes a token (204): it is refused from the next request on. 404 for none. */
+  /** Admins (403). Revokes a token (204): it is refused from the next request on, and no longer listed. 404 for none. */
   'DELETE modes/tokens/{tokenId}': Route<undefined, undefined>;
 }
 

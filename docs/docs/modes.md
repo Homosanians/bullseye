@@ -187,7 +187,7 @@ example to Away when everyone has left, and back to the schedule when someone co
 **New token**, names it (Home Assistant to start with) and presses **Create**. The next dialog
 shows the token once, with **Copy** and the three addresses it may call. Copy it then: Bullseye
 keeps only a hash of it (SHA-256) and cannot show it again. If it is lost, revoke it and make a
-new one. The card lists each token with when it was made and when it was last used.
+new one. The card lists each token with when it was made, by which admin, and when it was last used.
 
 **What a token can do.** It reads the mode and switches it, and nothing else:
 
@@ -237,14 +237,18 @@ must trust Bullseye's certificate: see
 switched by Home Assistant, until changed." The audit row **Switched the mode** names the token
 and the address it came from. The token itself is never logged, stored or shown again.
 
-**Revoke.** **Revoke** on a token's row asks first, then deletes it. The next request with it is
-refused (401); one already being answered finishes.
+**Revoke.** **Revoke** on a token's row asks first, then revokes it. The next request with it is
+refused (401); one already being answered finishes. Deleting an admin revokes every token they
+made, and the audit log says so. A revoked token leaves the list, but Bullseye keeps its row (name,
+maker, dates, never the secret) for the audit, and its name can be used again.
 
 **Wrong tokens.** A wrong or revoked token is refused with 401 and written to the audit log.
-Wrong tokens are counted per address, as wrong passwords are at sign-in: after five, that address
-waits 30 seconds before its next try, then twice as long after each further one, up to 15
-minutes (429, with `Retry-After`). A right token from that address waits too until then; one from
-another address does not.
+Wrong tokens are counted per address (an IPv6 address by its /64), with the rules of sign-in but
+in a count of their own, so they never slow down a sign-in: after five, a wrong token from that
+address waits 30 seconds before it is checked again, then twice as long after each further one, up
+to 15 minutes (429, with `Retry-After`). The token is checked first, so a right token is never
+kept waiting, whatever else comes from its address. The server log says each kind of refusal once
+a minute per address.
 
 ## What is logged
 
@@ -279,10 +283,9 @@ turn it on. See [Notifications](./notifications.md).
 | `PUT /api/v1/modes/schedule` | admins | `{ "hours": [168 mode ids] }`, or `null` for no schedule. An unknown mode is refused (422). |
 | `GET /api/v1/settings/modes/{modeId}` | admins | A mode's own values: `{ "mode": "home", "values": { "autotrack.enabled": false } }`. A value the mode does not set is left out. An unknown mode is 404. |
 | `PUT /api/v1/settings/modes/{modeId}` | admins | `{ "values": { "autotrack.enabled": true } }` replaces the mode's values; a value left out is no longer set in the mode. Only `autotrack.enabled` varies by mode: any other setting, or a value that is not `true` or `false`, is refused (422). |
-
-| `GET /api/v1/modes/tokens` | admins | `{ "items": [{ "id", "name", "created", "lastUsed" }] }`, never a secret |
+| `GET /api/v1/modes/tokens` | admins | `{ "items": [{ "id", "name", "createdBy", "created", "lastUsed" }] }`, the live tokens, never a secret |
 | `POST /api/v1/modes/tokens` | admins | `{ "name": "Home Assistant" }` makes a token (201) and answers `{ "token", "secret" }`, the one answer that holds the secret. An empty, long (over 60 characters) or taken name is refused (422). |
-| `DELETE /api/v1/modes/tokens/{tokenId}` | admins | Revokes the token (204); 404 for none |
+| `DELETE /api/v1/modes/tokens/{tokenId}` | admins | Revokes the token (204); 404 for none or one already revoked |
 
 The reason is one of `schedule`, `manual_until` (with `until`), `manual_held` and
 `manual_no_scheduled_change`.

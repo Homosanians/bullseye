@@ -229,7 +229,10 @@ export function ModeTokensCard({ origin = window.location.origin }: { origin?: s
         <CellStack
           whole
           value={token.name}
-          detail={t('modes.tokenMadeOn', { date: formatDate(token.created) })}
+          detail={t('modes.tokenMadeOn', {
+            date: formatDate(token.created),
+            name: token.createdBy,
+          })}
         />
       ),
     },

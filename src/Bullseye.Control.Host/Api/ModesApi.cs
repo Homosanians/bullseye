@@ -34,8 +34,8 @@ public sealed record SwitchModeRequest(string? Mode, string? Hold);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record ModeScheduleRequest(IReadOnlyList<string>? Hours);
 
-/// <summary>A Home Assistant mode token as it is listed: its name, when it was made and when it was last used. Never its secret.</summary>
-public sealed record ModeTokenModel(string Id, string Name, DateTimeOffset Created, DateTimeOffset? LastUsed);
+/// <summary>A Home Assistant mode token as it is listed: its name, who made it (their name then), when, and when it was last used. Never its secret.</summary>
+public sealed record ModeTokenModel(string Id, string Name, string CreatedBy, DateTimeOffset Created, DateTimeOffset? LastUsed);
 
 /// <summary>The mode tokens, oldest first.</summary>
 public sealed record ModeTokensModel(IReadOnlyList<ModeTokenModel> Items);
@@ -154,7 +154,7 @@ public static class ModesApi
         }
 
         UserRecord user = context.SignedInUser()!;
-        if (tokens.Create(name, user.Id) is not { } made)
+        if (tokens.Create(name, user.Id, user.Name) is not { } made)
         {
             return Problems.Invalid(new FieldError("name", "A token with this name exists. Choose another name."));
         }
@@ -166,7 +166,7 @@ public static class ModesApi
         return Results.Json(new ModeTokenCreatedModel(TokenModel(made.Token), made.Secret), statusCode: StatusCodes.Status201Created);
     }
 
-    private static ModeTokenModel TokenModel(ModeToken token) => new(token.Id, token.Name, token.Created, token.LastUsed);
+    private static ModeTokenModel TokenModel(ModeToken token) => new(token.Id, token.Name, token.CreatedByName, token.Created, token.LastUsed);
 
     private static async Task<IResult> SwitchAsync(HttpContext context, ModeClock clock)
     {

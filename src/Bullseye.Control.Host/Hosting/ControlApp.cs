@@ -1275,6 +1275,7 @@ public static class ControlApp
         // stamps each new event with it.
         builder.Services.AddSingleton(services => new ModeStore(services.GetRequiredService<ControlDatabase>()));
         builder.Services.AddSingleton(services => new HomeAway.ModeTokens(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new Api.ModeTokenGuard(services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new HomeAway.ModeClock(
             services.GetRequiredService<ModeStore>(),
             services.GetRequiredService<SettingsStore>(),

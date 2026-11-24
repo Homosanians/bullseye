@@ -30370,6 +30370,7 @@
         "required": [
           "id",
           "name",
+          "createdBy",
           "created",
           "lastUsed"
         ],
@@ -30379,6 +30380,9 @@
             "type": "string"
           },
           "name": {
+            "type": "string"
+          },
+          "createdBy": {
             "type": "string"
           },
           "created": {

@@ -1641,7 +1641,7 @@ export const english = {
       tokenNameHint: 'The Mode changed log names each switch by this name.',
       cancel: 'Cancel',
       create: 'Create',
-      tokenMadeOn: 'Made {date}',
+      tokenMadeOn: 'Made {date} by {name}',
       tokenLastUsed: 'Last used',
       tokenNeverUsed: 'Never',
       revoke: 'Revoke',

@@ -13,10 +13,13 @@ namespace Bullseye.Control.Host.Api;
 /// <item>Routed anywhere but a route marked <see cref="AcceptsModeToken"/> (<c>GET modes</c>, <c>PUT</c> and <c>DELETE modes/active</c>), it
 /// answers 401 before anything else runs, a session cookie or not. The secret is not even looked at there. It is logged and audited as
 /// "Access refused", folded per source and route.</item>
-/// <item>On such a route, the attempt is counted by the sign-in throttle under the source's address (<see cref="SignInThrottle"/>, as an
-/// invite is), so a guesser waits as at sign-in: 429 with <c>Retry-After</c>. A secret that is not a live token's answers 401, logged and
-/// audited; a right one takes the count back, and the token is the request's (<see cref="ModeToken(HttpContext)"/>), which the route's
-/// access filter lets through (<see cref="Access.RequireAccess"/>).</item>
+/// <item>A source is an IPv4 address or an IPv6 /64 (<see cref="SignInThrottle.BucketOf"/>), for the audit's folding and for the log, which
+/// says each kind of refusal once per source per <see cref="ModeTokenGuard.LogWindow"/>.</item>
+/// <item>On such a route, the secret is checked first: a live token's is let in at once, whatever else came from its source, and is the
+/// request's (<see cref="ModeToken(HttpContext)"/>), which the route's access filter lets through (<see cref="Access.RequireAccess"/>). A
+/// secret that is not a live token's is counted per source in the tokens' own throttle (<see cref="ModeTokenGuard.Throttle"/>, the sign-in
+/// throttle's rules in an instance of its own, so it never delays a sign-in): 401, logged and audited, and 429 with <c>Retry-After</c>
+/// while that source waits.</item>
 /// </list>
 /// A token is never a <see cref="Bullseye.Control.Domain.Access.Principal"/>, so no other access filter can let it through. The secret is
 /// never logged, audited or answered. After <c>UseRouting</c>, before <see cref="Access.UseSessionGate"/>.
@@ -59,46 +62,59 @@ public static class ModeTokenGate
         }
 
         IPAddress? source = ClientAddress.Of(context);
+        string bucket = SignInThrottle.BucketOf(source);
         ILogger logger = context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.ApiCategory);
         ApiMeasurements measurements = context.RequestServices.GetRequiredService<ApiMeasurements>();
+        ModeTokenGuard guard = context.RequestServices.GetRequiredService<ModeTokenGuard>();
         string method = context.Request.Method;
         if (!Accepts(context))
         {
             string route = context.GetEndpoint() is RouteEndpoint endpoint && endpoint.Metadata.GetMetadata<Access.FallbackMetadata>() is null
                 ? endpoint.RoutePattern.RawText?.TrimStart('/') ?? "a route"
                 : "a route that does not exist";
-            ControlLog.ModeTokenElsewhere(logger, source, method, route);
+            if (guard.FirstInWindow("elsewhere", bucket))
+            {
+                ControlLog.ModeTokenElsewhere(logger, source, method, route);
+            }
+
             measurements.Refused("mode_token");
-            Audit(context, source, $"A mode token was refused {method} {route}.", string.Join('|', "elsewhere", source, method, route));
+            Audit(context, source, $"A mode token was refused {method} {route}.", string.Join('|', "elsewhere", bucket, method, route));
             await Refusal("A mode token only reads and switches the mode.").ExecuteAsync(context).ConfigureAwait(false);
             return;
         }
 
-        SignInThrottle throttle = context.RequestServices.GetRequiredService<SignInThrottle>();
-        SignInAdmission admission = throttle.Begin(source, ThrottleName);
+        // The secret first: 256 random bits cost one hash to check, so a right token is never kept waiting for what others sent from its
+        // source. Only a wrong one is counted, in the tokens' own throttle (never sign-in's).
+        ModeToken? token = context.RequestServices.GetRequiredService<ModeTokens>().Verify(presented);
+        if (token is not null)
+        {
+            context.Items[TokenKey] = token;
+            await next(context).ConfigureAwait(false);
+            return;
+        }
+
+        measurements.Refused("mode_token");
+        SignInAdmission admission = guard.Throttle.Begin(source, ThrottleName);
         if (!admission.Allowed)
         {
-            ControlLog.ModeTokenTurnedAway(logger, source, admission.RetryAfterSeconds);
-            measurements.Refused("mode_token");
+            if (guard.FirstInWindow("waiting", bucket))
+            {
+                ControlLog.ModeTokenTurnedAway(logger, source, admission.RetryAfterSeconds);
+            }
+
             context.Response.Headers.RetryAfter = admission.RetryAfterSeconds.ToString(CultureInfo.InvariantCulture);
             await Problems.Of(StatusCodes.Status429TooManyRequests, Problems.TooManyAttempts, "Too many attempts", "Wait as long as Retry-After says and try again.")
                 .ExecuteAsync(context).ConfigureAwait(false);
             return;
         }
 
-        ModeToken? token = context.RequestServices.GetRequiredService<ModeTokens>().Verify(presented);
-        if (token is null)
+        if (guard.FirstInWindow("not-valid", bucket))
         {
             ControlLog.ModeTokenNotValid(logger, source);
-            measurements.Refused("mode_token");
-            Audit(context, source, "A mode token that is not valid was refused.", string.Join('|', "not-valid", source));
-            await Refusal("The token is not valid. It may have been revoked.").ExecuteAsync(context).ConfigureAwait(false);
-            return;
         }
 
-        throttle.Succeeded(source, ThrottleName);
-        context.Items[TokenKey] = token;
-        await next(context).ConfigureAwait(false);
+        Audit(context, source, "A mode token that is not valid was refused.", string.Join('|', "not-valid", bucket));
+        await Refusal("The token is not valid. It may have been revoked.").ExecuteAsync(context).ConfigureAwait(false);
     });
 
     /// <summary>The secret of a <c>Bearer</c> authorization (empty when it has none); null when the request carries no bearer at all.</summary>
@@ -134,4 +150,54 @@ public static class ModeTokenGate
 
     /// <summary>A route a mode token may call.</summary>
     public sealed class AcceptsModeTokenMetadata;
+}
+
+/// <summary>
+/// What the mode-token gate remembers between requests: its own throttle for wrong tokens (the sign-in throttle's rules, apart from
+/// sign-in's counts), and when each kind of refusal was last logged for a source, so a flood is one warning per source per window.
+/// In memory, at most <see cref="MaxSources"/> sources; a restart forgets it. Threads: any.
+/// </summary>
+public sealed class ModeTokenGuard(TimeProvider time)
+{
+    /// <summary>How long a source's refusal of one kind is logged once.</summary>
+    public static readonly TimeSpan LogWindow = TimeSpan.FromMinutes(1);
+
+    /// <summary>The sources remembered for the log at most.</summary>
+    public const int MaxSources = 10_000;
+
+    private readonly Lock _gate = new();
+    private readonly Dictionary<string, long> _logged = new(StringComparer.Ordinal);
+
+    /// <summary>Wrong tokens, per source.</summary>
+    public SignInThrottle Throttle { get; } = new(time);
+
+    /// <summary>True for the first refusal of <paramref name="kind"/> from <paramref name="bucket"/> in a window: the one to log.</summary>
+    public bool FirstInWindow(string kind, string bucket)
+    {
+        string key = kind + "|" + bucket;
+        long now = time.GetTimestamp();
+        lock (_gate)
+        {
+            if (_logged.TryGetValue(key, out long at) && time.GetElapsedTime(at, now) < LogWindow)
+            {
+                return false;
+            }
+
+            if (_logged.Count >= MaxSources)
+            {
+                foreach (string old in _logged.Where(entry => time.GetElapsedTime(entry.Value, now) >= LogWindow).Select(entry => entry.Key).ToList())
+                {
+                    _logged.Remove(old);
+                }
+
+                if (_logged.Count >= MaxSources)
+                {
+                    _logged.Clear();
+                }
+            }
+
+            _logged[key] = now;
+            return true;
+        }
+    }
 }

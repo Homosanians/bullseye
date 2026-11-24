@@ -390,7 +390,7 @@ public static class UsersApi
         return Results.Ok(UserSummaryModel.Of(updated, admin.Id, registry.Features));
     }
 
-    private static IResult Delete(string userId, HttpContext context, AccountStore accounts, ILoggerFactory loggers)
+    private static IResult Delete(string userId, HttpContext context, AccountStore accounts, HomeAway.ModeTokens modeTokens, ILoggerFactory loggers)
     {
         UserRecord admin = context.SignedInUser()!;
 
@@ -416,6 +416,13 @@ public static class UsersApi
         ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
         ControlLog.UserDeleted(logger, admin.Name, userId);
         context.Record(context.Audit(AuditActions.UserDeleted, $"{admin.Name} deleted {deletedName ?? "a user"}.", target: deletedName));
+
+        // The mode tokens the user made go with them: revoked at once, their rows kept for the audit.
+        foreach (HomeAway.ModeToken revoked in modeTokens.RevokeMadeBy(userId))
+        {
+            context.Record(AuditActions.SettingsChanged, $"Deleting {deletedName ?? "a user"} revoked the mode token {revoked.Name}.");
+        }
+
         return Results.NoContent();
     }
 

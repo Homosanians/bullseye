@@ -948,15 +948,18 @@ public sealed class ControlDatabase : IDisposable
         """,
 
         // 34: Home Assistant mode tokens (modes plan, Task 6): a named secret that may only read and switch the mode. Only the secret's
-        // SHA-256 is kept (lower-case hex); the secret itself is shown once, when the token is made. created_by is the admin's user id.
+        // SHA-256 is kept (lower-case hex); the secret itself is shown once, when the token is made. created_by is the admin's user id,
+        // created_by_name their name then. A revoked token (by an admin, or with the admin who made it) keeps its row, for the audit.
         """
         CREATE TABLE mode_tokens (
             id TEXT PRIMARY KEY,
             name TEXT NOT NULL,
             hash TEXT NOT NULL UNIQUE,
             created_by TEXT NOT NULL,
+            created_by_name TEXT NOT NULL,
             created TEXT NOT NULL,
-            last_used TEXT
+            last_used TEXT,
+            revoked TEXT
         );
         """,
     ];

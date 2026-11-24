@@ -16,6 +16,7 @@ const DS_TOKENS: ModeToken[] = [
   {
     id: 'ds-token',
     name: 'Home Assistant',
+    createdBy: 'Anna',
     created: '2026-11-20T10:00:00Z',
     lastUsed: '2026-11-23T18:00:00Z',
   },
@@ -26,7 +27,13 @@ const DS_TOKENS_API = {
   listModeTokens: () => Promise.resolve([...DS_TOKENS]),
   createModeToken: (name: string) =>
     Promise.resolve({
-      token: { id: `ds-${name}`, name, created: new Date().toISOString(), lastUsed: null },
+      token: {
+        id: `ds-${name}`,
+        name,
+        createdBy: 'Anna',
+        created: new Date().toISOString(),
+        lastUsed: null,
+      },
       secret: 'q9Zx3lV0w2Rk7bTn4sYc1uHm8dJf6aPe5gLo-_QiWvE',
     }),
   revokeModeToken: () => Promise.resolve(),

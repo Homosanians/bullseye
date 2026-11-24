@@ -11,6 +11,7 @@ const SECRET = 'q9Zx3lV0w2Rk7bTn4sYc1uHm8dJf6aPe5gLo-_QiWvE';
 const used: ModeToken = {
   id: 't1',
   name: 'Gantry tablet',
+  createdBy: 'Anna',
   created: '2026-11-20T10:00:00Z',
   lastUsed: '2026-11-23T18:00:00Z',
 };
@@ -20,7 +21,13 @@ function setup(
   calls: Partial<Pick<ApiClient, 'createModeToken' | 'revokeModeToken'>> = {},
 ) {
   const created: ModeTokenCreated = {
-    token: { id: 't2', name: 'Home Assistant', created: '2026-11-24T09:00:00Z', lastUsed: null },
+    token: {
+      id: 't2',
+      name: 'Home Assistant',
+      createdBy: 'admin',
+      created: '2026-11-24T09:00:00Z',
+      lastUsed: null,
+    },
     secret: SECRET,
   };
   const api = {
@@ -96,6 +103,7 @@ test('Revoke asks first, then removes the row', async () => {
   const api = setup([used]);
   const table = await screen.findByRole('table', { name: 'Switch from Home Assistant' });
   expect(within(table).getByText('Gantry tablet')).toBeInTheDocument();
+  expect(within(table).getByText(/^Made .* by Anna$/)).toBeInTheDocument();
 
   await userEvent.click(within(table).getByRole('button', { name: 'Revoke' }));
   const ask = screen.getByRole('dialog', { name: 'Revoke Gantry tablet?' });
