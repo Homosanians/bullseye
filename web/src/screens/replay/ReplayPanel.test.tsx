@@ -262,6 +262,15 @@ test('while the replay waits before its first footage, Replay again says what fo
     socket.text({
       type: 'replayTrace',
       replayId: 'r1',
+      progress: { phase: 'starting', model: '' },
+    });
+  });
+  // Taken and starting: the waiting button is all there is to say.
+  expect(screen.getByTestId('replay-again')).not.toHaveAttribute('title');
+  act(() => {
+    socket.text({
+      type: 'replayTrace',
+      replayId: 'r1',
       progress: { phase: 'loading_model', model: 'yolo26s' },
     });
   });

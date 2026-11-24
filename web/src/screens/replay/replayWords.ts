@@ -229,10 +229,19 @@ export function noteWords(
 }
 
 /** What a running replay waits for before its first footage, in words (`REPLAY_PHASES`). */
-export function progressWords(t: TFunction, progress: { phase: string; model: string }): string {
-  return progress.phase === 'loading_model'
-    ? t('analysisReplay.panel.loadingModel', { model: progress.model })
-    : t('analysisReplay.panel.waitingDetector');
+export function progressWords(
+  t: TFunction,
+  progress: { phase: string; model: string },
+): string | null {
+  switch (progress.phase) {
+    case 'loading_model':
+      return t('analysisReplay.panel.loadingModel', { model: progress.model });
+    case 'waiting_detector':
+      return t('analysisReplay.panel.waitingDetector');
+    default:
+      // `starting`: nothing to say beyond the waiting button.
+      return null;
+  }
 }
 
 /**

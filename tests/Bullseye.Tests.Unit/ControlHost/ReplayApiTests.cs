@@ -246,6 +246,31 @@ public sealed class ReplayApiTests
     }
 
     [Fact]
+    public async Task An_ai_host_that_says_nothing_at_all_is_given_up_after_the_silence_not_a_minute()
+    {
+        // Re-review of PR 449: the AI host says a word as soon as it takes a replay, so the silence limit holds from the start;
+        // StartWithin stays the ceiling.
+        await using ControlHostFixture host = await StartAsync();
+        Ai(host).RunReplay = (_, cancellation) => Silent(cancellation);
+        Task<HttpResponseMessage> starting = StartReplayAsync(host, Span(host));
+        await UntilAsync(() => Ai(host).Replays.Count == 1);
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        TimeSpan advanced = TimeSpan.Zero;
+        while (!starting.IsCompleted)
+        {
+            host.Time.Advance(TimeSpan.FromSeconds(1));
+            advanced += TimeSpan.FromSeconds(1);
+            await Task.Delay(20, timeout.Token);
+        }
+
+        using HttpResponseMessage response = await starting;
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.InRange(advanced, ReplayLimits.ProgressSilence, ReplayLimits.ProgressSilence + TimeSpan.FromSeconds(3));
+        Assert.Null(Sessions(host).Current);
+    }
+
+    [Fact]
     public async Task Repeated_words_keep_a_waiting_replay_alive_past_the_silence()
     {
         await using ControlHostFixture host = await StartAsync();

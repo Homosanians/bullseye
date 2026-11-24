@@ -175,7 +175,8 @@ public sealed class ReplayJob : IDisposable
         Exception? writeFailed = null;
         long reached = _from.ToUnixTimeMilliseconds();
         // Said again every ProgressEvery until the first footage: the control host gives a silent replay up (ReplayLimits).
-        using ITimer beat = _time.CreateTimer(_ => SayWaiting(again: true), null, ReplayLimits.ProgressEvery, ReplayLimits.ProgressEvery);
+        // A second look at skipped frames has no control host waiting on it: no beat.
+        using ITimer? beat = replay ? _time.CreateTimer(_ => Beat(), null, ReplayLimits.ProgressEvery, ReplayLimits.ProgressEvery) : null;
         try
         {
             _decoding.Start();
@@ -427,20 +428,32 @@ public sealed class ReplayJob : IDisposable
 
     // The worker's thread: the replay's frame was passed over for a live one. Before its first footage, the control host and the panel
     // hear it, so a replay that waits says so rather than looking stuck. Never blocks the worker: a full queue has footage in it.
-    private void WaitingForDetector() => SayWaiting(again: false);
-
-    // The first word once passed over; then, from the beat, the same word again while no footage has gone out. Never after it.
-    private void SayWaiting(bool again)
+    private void WaitingForDetector()
     {
         lock (_said)
         {
-            if (_footageSent || _waitingSaid != again)
+            if (_footageSent || _waitingSaid)
             {
                 return;
             }
 
             _waitingSaid = true;
             _batches?.Writer.TryWrite(new ReplayBatch { Progress = new ReplayProgress { Phase = ReplayPhases.WaitingDetector } });
+        }
+    }
+
+    // The beat, every ProgressEvery until the first footage, passed over or not (a slow warm-up with no live camera says so too):
+    // waiting for the detector once passed over, starting before. Never after the first footage.
+    private void Beat()
+    {
+        lock (_said)
+        {
+            if (_footageSent)
+            {
+                return;
+            }
+
+            _batches?.Writer.TryWrite(new ReplayBatch { Progress = new ReplayProgress { Phase = _waitingSaid ? ReplayPhases.WaitingDetector : ReplayPhases.Starting } });
         }
     }
 
@@ -504,6 +517,9 @@ public static class ReplayStates
 /// <summary>What a replay waits for before its first footage (<c>ReplayProgress.phase</c>).</summary>
 public static class ReplayPhases
 {
+    /// <summary>Taken, and analysing its way to the first footage (the warm-up before the span included).</summary>
+    public const string Starting = "starting";
+
     /// <summary>Its own model (<c>replay_model</c>) loads.</summary>
     public const string LoadingModel = "loading_model";
 

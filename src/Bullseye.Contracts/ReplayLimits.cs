@@ -1,10 +1,10 @@
 namespace Bullseye.Contracts.Ai;
 
 /// <summary>
-/// What both ends of <c>RunReplay</c> agree on about a replay that waits before its first footage (review of PR 449). The AI host says
-/// what it waits for (<c>ReplayProgress</c>) at once and again every <see cref="ProgressEvery"/> until the first footage goes out; the
-/// control host fails a replay that went <see cref="ProgressSilence"/> without a word before its first footage, as one that did not
-/// start, so a hung AI host never shows a wait for ever.
+/// What both ends of <c>RunReplay</c> agree on about a replay before its first footage (review of PR 449). The AI host says a word
+/// (<c>ReplayProgress</c>) as soon as it takes the replay, and again every <see cref="ProgressEvery"/> until the first footage goes out;
+/// the control host fails a replay that went <see cref="ProgressSilence"/> without a word before its first footage, from the start, as
+/// one that did not start, so a hung AI host never shows a wait for ever.
 /// </summary>
 public static class ReplayLimits
 {

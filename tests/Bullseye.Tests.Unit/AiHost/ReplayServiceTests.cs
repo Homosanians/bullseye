@@ -104,7 +104,7 @@ public class ReplayServiceTests
 
         Assert.Equal("blob-b", rig.Worker.Status.Model);
         Assert.DoesNotContain("blob-a", rig.Factory.Loads);
-        Assert.Equal(("blob-b", "2"), (rig.Batches[0].Start.Model, rig.Batches[0].Start.ModelVersion));
+        Assert.Equal(("blob-b", "2"), (rig.Footage[0].Start.Model, rig.Footage[0].Start.ModelVersion));
     }
 
     [Fact]
@@ -118,9 +118,9 @@ public class ReplayServiceTests
 
         await rig.RunAsync(request);
 
-        // First the word that it loads, then the footage, whose first batch names the model.
-        Assert.Equal(ReplayPhases.LoadingModel, rig.Batches[0].Progress?.Phase);
-        Assert.Equal(("blob-b", "2"), (rig.Batches[1].Start.Model, rig.Batches[1].Start.ModelVersion));
+        // First the word that it was taken, then that it loads, then the footage, whose first batch names the model.
+        Assert.Equal([ReplayPhases.Starting, ReplayPhases.LoadingModel], rig.Batches.Take(2).Select(batch => batch.Progress?.Phase));
+        Assert.Equal(("blob-b", "2"), (rig.Footage[0].Start.Model, rig.Footage[0].Start.ModelVersion));
         Assert.Equal(ReplayStates.Done, rig.End!.State);
         Assert.Equal("blob-a", rig.Worker.Status.Model);
         FakeDetector chosen = Assert.Single(rig.Factory.Built, d => d.Model == "blob-b");
@@ -155,7 +155,7 @@ public class ReplayServiceTests
 
         await rig.RunAsync(request);
 
-        Assert.Equal("blob-a", rig.Batches[0].Start.Model);
+        Assert.Equal("blob-a", rig.Footage[0].Start.Model);
         Assert.DoesNotContain("blob-b", rig.Factory.Loads);
         Assert.True(rig.Factory.Loads.Count(name => name == "blob-a") <= 1);
     }
@@ -210,8 +210,9 @@ public class ReplayServiceTests
         request.ReplayModel = "blob-b";
 
         Task run = rig.RunAsync(request);
-        ReplayRig.Until(() => Snapshot(rig).Count > 0, "a word before the load ends");
-        ReplayBatch first = Snapshot(rig)[0];
+        ReplayRig.Until(() => Snapshot(rig).Count > 1, "a word before the load ends");
+        Assert.Equal(ReplayPhases.Starting, Snapshot(rig)[0].Progress?.Phase);
+        ReplayBatch first = Snapshot(rig)[1];
         Assert.Equal(("loading_model", "blob-b"), (first.Progress?.Phase, first.Progress?.Model));
         Assert.Null(first.Start);
         Assert.False(run.IsCompleted);
@@ -257,6 +258,46 @@ public class ReplayServiceTests
     }
 
     [Fact]
+    public async Task A_replay_says_a_word_at_once_and_keeps_saying_it_through_a_slow_warm_up_with_no_live_frames()
+    {
+        // Re-review of PR 449: the beat ran only once the replay had been passed over, so a slow warm-up with no live camera went
+        // silent and the control host ended a working replay not_started. A word goes out as soon as the replay is taken, then every
+        // ProgressEvery until the first footage, passed over or not.
+        var time = new Bullseye.Tests.Unit.Media.ManualTimeProvider(ReplayRig.Start.AddHours(1));
+        var factory = new FakeDetectorFactory();
+        using var held = new ManualResetEventSlim(false);
+        factory.DetectGate = held;
+        using var rig = new ReplayRig(factory, time: time);
+        rig.Recording.Add(0, 2);
+        rig.Scene = s => [Ai.PipelineRig.Walker(0.1 + (s * 0.05))];
+
+        Task run = rig.RunAsync(ReplayRig.Request(RuntimeRig.Camera("gate"), 0, 2));
+        try
+        {
+            ReplayRig.Until(() => Snapshot(rig).Count == 1, "the word as the replay is taken");
+            for (int beat = 2; beat <= 5; beat++)
+            {
+                time.Advance(ReplayLimits.ProgressEvery);
+                int expected = beat;
+                ReplayRig.Until(() => Snapshot(rig).Count == expected, $"word {expected}, {(expected - 1) * 5} s into the warm-up");
+            }
+
+            Assert.All(Snapshot(rig), batch => Assert.NotNull(batch.Progress));
+        }
+        finally
+        {
+            // The worker's thread waits on the gate: it must open before the rig stops it.
+            held.Set();
+        }
+
+        await run.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal(ReplayStates.Done, rig.End?.State);
+        List<ReplayBatch> all = Snapshot(rig);
+        int footage = all.FindIndex(batch => batch.Progress is null);
+        Assert.DoesNotContain(all.Skip(footage), batch => batch.Progress is not null);
+    }
+
+    [Fact]
     public async Task A_replay_repeats_what_it_waits_for_while_its_model_loads()
     {
         // The control host fails a replay whose word goes silent: the AI host says it again every ProgressEvery while it waits.
@@ -270,15 +311,15 @@ public class ReplayServiceTests
         request.ReplayModel = "blob-b";
 
         Task run = rig.RunAsync(request);
-        ReplayRig.Until(() => Snapshot(rig).Count == 1, "the first word");
-        for (int beat = 2; beat <= 3; beat++)
+        ReplayRig.Until(() => Snapshot(rig).Count == 2, "the first words");
+        for (int beat = 3; beat <= 4; beat++)
         {
             time.Advance(ReplayLimits.ProgressEvery);
             int expected = beat;
             ReplayRig.Until(() => Snapshot(rig).Count == expected, $"word {expected}");
         }
 
-        Assert.All(Snapshot(rig), batch => Assert.Equal(("loading_model", "blob-b"), (batch.Progress?.Phase, batch.Progress?.Model)));
+        Assert.All(Snapshot(rig).Skip(1), batch => Assert.Equal(("loading_model", "blob-b"), (batch.Progress?.Phase, batch.Progress?.Model)));
         gate.Set();
         await run.WaitAsync(TimeSpan.FromSeconds(30));
     }

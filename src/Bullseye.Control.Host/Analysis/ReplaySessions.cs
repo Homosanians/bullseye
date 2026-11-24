@@ -187,7 +187,9 @@ public sealed class ReplaySessions : IDisposable
 
             try
             {
-                using var timeout = new CancellationTokenSource(StartWithin, _time);
+                // The AI host says a word as soon as it takes a replay: silent for ProgressSilence, it has not, and StartWithin is the
+                // ceiling whatever the limits say.
+                using var timeout = new CancellationTokenSource(ReplayLimits.ProgressSilence < StartWithin ? ReplayLimits.ProgressSilence : StartWithin, _time);
                 using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, timeout.Token);
                 try
                 {

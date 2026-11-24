@@ -196,6 +196,10 @@ export function ReplayPanel({
   };
 
   const error = replay.error;
+  const why =
+    replay.state === 'running' && replay.progress !== undefined
+      ? progressWords(t, replay.progress)
+      : null;
   const notes = started === undefined ? [] : [...started.notes];
   const aligned = trace.alignmentNote(playerStream);
   if (aligned !== null && !notes.includes(aligned)) notes.push(aligned);
@@ -218,12 +222,7 @@ export function ReplayPanel({
           variant="primary"
           waiting={replay.busy}
           // Why it waits, on the control that waits (README rule 24): never a status line.
-          {...(replay.state === 'running' && replay.progress !== undefined
-            ? {
-                title: progressWords(t, replay.progress),
-                'aria-description': progressWords(t, replay.progress),
-              }
-            : {})}
+          {...(why !== null ? { title: why, 'aria-description': why } : {})}
           disabled={invalid}
           onClick={again}
           data-testid="replay-again"

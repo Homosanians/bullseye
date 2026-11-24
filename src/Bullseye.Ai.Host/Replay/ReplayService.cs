@@ -99,6 +99,9 @@ public sealed class ReplayService
                 return;
             }
 
+            // Taken: the control host hears so at once, so its silence limit holds from the start (ReplayLimits).
+            await write(new ReplayBatch { Progress = new ReplayProgress { Phase = ReplayPhases.Starting } }).ConfigureAwait(false);
+
             IDetector? detector = null;
             if (own)
             {

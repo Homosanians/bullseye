@@ -425,9 +425,9 @@ public class ReplayJobTests
 
         await rig.RunAsync(ReplayRig.Request(RuntimeRig.Camera("gate"), 0, 3));
 
-        ReplayStart start = rig.Batches[0].Start;
+        ReplayStart start = rig.Footage[0].Start;
         Assert.Equal(new ReplayStart { Stream = ReplayJob.Sub, Width = SceneRenderer.Width, Height = SceneRenderer.Height, Model = "blob-a", ModelVersion = "1" }, start);
-        Assert.All(rig.Batches.Skip(1), batch => Assert.Null(batch.Start));
+        Assert.All(rig.Footage.Skip(1), batch => Assert.Null(batch.Start));
     }
 
     [Fact]
@@ -472,7 +472,7 @@ public class ReplayJobTests
 
         await rig.RunAsync(ReplayRig.Request(RuntimeRig.Camera("gate"), 2, 7, preroll: 2));
 
-        List<ReplayBatch> seconds = [.. rig.Batches.Where(b => b.End is null)];
+        List<ReplayBatch> seconds = [.. rig.Footage.Where(b => b.End is null)];
         Assert.Equal([3, 4, 5, 6, 7], seconds.Select(b => (b.ReachedUnixMs - ReplayRig.Ms(0)) / 1000));
 
         // A second holds its start, not its end; the span's last one holds its end too (the read takes the unit at the end).

@@ -132,6 +132,20 @@ public sealed class ReplaySlotTests : IDisposable
         Assert.InRange(rig.ReplayTimeShare, 8, 12);
     }
 
+    [Theory]
+    [InlineData(50, 400)]
+    [InlineData(400, 50)]
+    [InlineData(120, 120)]
+    public void The_share_is_of_the_detectors_time_whatever_each_inference_takes(int liveMs, int replayMs)
+    {
+        using var rig = new ShareRig(share: 10, live: TimeSpan.FromMilliseconds(liveMs), replay: TimeSpan.FromMilliseconds(replayMs));
+        rig.Live = DetectionPriority.TierZero;
+        rig.Run(1000);
+
+        Assert.InRange(rig.ReplayTimeShare, 8, 12);
+        Assert.True(rig.LongestReplayRun <= 2, $"the replay ran {rig.LongestReplayRun} frames back to back");
+    }
+
     [Fact]
     public void Time_the_replay_had_the_idle_detector_to_itself_is_no_credit_against_live()
     {

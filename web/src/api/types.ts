@@ -5745,7 +5745,7 @@ export interface ReplayStartInfo {
  * own model, named in `model`) or `waiting_detector` (live cameras keep the detector busy; the replay
  * gets its share of it).
  */
-export const REPLAY_PHASES = ['loading_model', 'waiting_detector'] as const;
+export const REPLAY_PHASES = ['starting', 'loading_model', 'waiting_detector'] as const;
 export interface ReplayProgressInfo {
   phase: string;
   model: string;

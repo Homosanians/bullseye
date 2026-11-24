@@ -87,6 +87,9 @@ internal sealed class ReplayRig : IDisposable
 
     public List<ReplayBatch> Batches { get; } = [];
 
+    /// <summary>The batches of footage: <see cref="Batches"/> without the words of what the replay waits for before it.</summary>
+    public List<ReplayBatch> Footage => [.. Batches.Where(batch => batch.Progress is null)];
+
     public List<TraceRecord> Records => [.. Batches.SelectMany(batch => batch.Records)];
 
     public ReplayEnd? End => Batches.LastOrDefault()?.End;
