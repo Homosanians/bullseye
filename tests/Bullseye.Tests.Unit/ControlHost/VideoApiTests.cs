@@ -511,7 +511,10 @@ public class VideoApiTests
                 break;
             case "lapsed":
                 // Nothing tells the socket; its watch looks again every minute. Holding the socket open is not a use.
-                host.Time.Advance(AccountStore.SessionIdleLimit + SessionWatch.Interval);
+                // The wall clock jumps past the limit (Advance would fire every timer of the running host for 30 days and never finish),
+                // then one watch interval passes for the watch to find the lapse.
+                host.Time.StepWallClock(AccountStore.SessionIdleLimit);
+                host.Time.Advance(SessionWatch.Interval);
                 break;
             default:
                 using (var signOut = new HttpRequestMessage(HttpMethod.Delete, "api/v1/session"))

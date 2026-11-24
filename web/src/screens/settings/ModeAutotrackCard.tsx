@@ -139,7 +139,7 @@ export function ModeAutotrackCard() {
       }
     >
       {MODE_IDS.map((mode) => {
-        const name = t(`modes.${mode}`);
+        const name = mode === 'away' ? t('modes.away') : t('modes.home');
         return (
           <SettingRow key={mode} label={name} labelFor="group">
             {(ids) => (
