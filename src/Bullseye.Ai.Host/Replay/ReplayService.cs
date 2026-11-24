@@ -16,7 +16,7 @@ namespace Bullseye.Ai.Host.Replay;
 /// (no configuration applied) answers <c>unavailable</c>. A request naming another model (<c>replay_model</c>) gets that model loaded
 /// apart, off the worker's thread, for this replay alone (<see cref="InferenceWorker.LoadOwn"/>): its frames still wait at
 /// <see cref="DetectionPriority.Replay"/> on the one worker, live's model and tracks are untouched, and the model is released when the
-/// replay ends. One that cannot load ends the replay <c>model</c>.
+/// replay ends. One that cannot load ends the replay <c>model</c>. While it loads, a <c>loading_model</c> progress batch has said so.
 /// </summary>
 public sealed class ReplayService
 {
@@ -74,6 +74,9 @@ public sealed class ReplayService
             return;
         }
 
+        // A load of the replay's own model the caller left: this host stays taken until it ends, so a quick restart never loads a second
+        // model beside it (4 GB servers).
+        Task? abandoned = null;
         try
         {
             (CameraSettings settings, RecordedRole role, int width) = Check(request, _analysisWidth());
@@ -96,13 +99,48 @@ public sealed class ReplayService
                 return;
             }
 
+            // Taken: the control host hears so at once, so its silence limit holds from the start (ReplayLimits).
+            await write(new ReplayBatch { Progress = new ReplayProgress { Phase = ReplayPhases.Starting } }).ConfigureAwait(false);
+
             IDetector? detector = null;
             if (own)
             {
+                // A load can take long on a weak CPU: the control host and the panel hear what the replay waits for at once, and again
+                // every ReplayLimits.ProgressEvery while it loads (the control host gives a silent one up).
+                var progress = new ReplayBatch { Progress = new ReplayProgress { Phase = ReplayPhases.LoadingModel, Model = chosen } };
+                await write(progress).ConfigureAwait(false);
                 try
                 {
-                    // Off the worker's thread: live inference goes on while it loads.
-                    detector = await Task.Run(() => _worker.LoadOwn(chosen, cancellation), cancellation).ConfigureAwait(false);
+                    // Off the worker's thread: live inference goes on while it loads. A cancel answers the caller at once; a load that
+                    // cannot stop releases its model, and this host, when it ends.
+                    Task<IDetector> loading = Task.Run(() => _worker.LoadOwn(chosen, cancellation), CancellationToken.None);
+                    try
+                    {
+                        while (detector is null)
+                        {
+                            try
+                            {
+                                detector = await loading.WaitAsync(ReplayLimits.ProgressEvery, _time, cancellation).ConfigureAwait(false);
+                            }
+                            catch (TimeoutException)
+                            {
+                                await write(progress).ConfigureAwait(false);
+                            }
+                        }
+                    }
+                    catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+                    {
+                        abandoned = loading.ContinueWith(
+                            loaded =>
+                            {
+                                if (loaded.IsCompletedSuccessfully)
+                                {
+                                    loaded.Result.Dispose();
+                                }
+                            },
+                            CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                        throw;
+                    }
                 }
                 catch (Exception error) when (error is not (OutOfMemoryException or OperationCanceledException))
                 {
@@ -140,7 +178,14 @@ public sealed class ReplayService
         }
         finally
         {
-            Volatile.Write(ref _running, 0);
+            if (abandoned is null)
+            {
+                Volatile.Write(ref _running, 0);
+            }
+            else
+            {
+                _ = abandoned.ContinueWith(_ => Volatile.Write(ref _running, 0), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            }
         }
     }
 

@@ -239,6 +239,66 @@ test('the busy refusal names who is replaying', async () => {
   expect(await screen.findByTestId('replay-error')).toHaveTextContent('Dana is replaying now');
 });
 
+test('the error sits apart from the span line, never touching it', async () => {
+  const api = createApiClient({
+    fetch: () =>
+      Promise.resolve(
+        Response.json(
+          { type: PROBLEM_REPLAY_BUSY, title: 'Busy', status: 409, replayingUser: 'Dana' },
+          { status: 409 },
+        ),
+      ),
+  });
+  setUp({ api, requests: [] });
+  const error = await screen.findByTestId('replay-error');
+  const callout = error.parentElement?.parentElement?.parentElement;
+  expect(callout?.className).toMatch(/underSpan/);
+  expect(screen.getByTestId('replay-span').nextElementSibling).toBe(callout);
+});
+
+test('while the replay waits before its first footage, Replay again says what for, and no line does', async () => {
+  const { socket } = await running();
+  act(() => {
+    socket.text({
+      type: 'replayTrace',
+      replayId: 'r1',
+      progress: { phase: 'starting', model: '' },
+    });
+  });
+  // Taken and starting: the waiting button is all there is to say.
+  expect(screen.getByTestId('replay-again')).not.toHaveAttribute('title');
+  act(() => {
+    socket.text({
+      type: 'replayTrace',
+      replayId: 'r1',
+      progress: { phase: 'loading_model', model: 'yolo26s' },
+    });
+  });
+  const why = 'The replay starts once the model yolo26s has loaded';
+  expect(screen.getByTestId('replay-again')).toHaveAttribute('title', why);
+  expect(screen.getByTestId('replay-again')).toHaveAttribute('aria-description', why);
+  expect(screen.queryByText(why)).toBeNull();
+  act(() => {
+    socket.text({
+      type: 'replayTrace',
+      replayId: 'r1',
+      progress: { phase: 'waiting_detector', model: '' },
+    });
+  });
+  expect(screen.getByTestId('replay-again')).toHaveAttribute(
+    'title',
+    'Live cameras are keeping the detector busy; the replay gets its share of it',
+  );
+  act(() => {
+    socket.text({
+      type: 'replayTrace',
+      replayId: 'r1',
+      start: { stream: 'sub', width: 640, height: 360, model: 'm', modelVersion: '1' },
+    });
+  });
+  expect(screen.getByTestId('replay-again')).not.toHaveAttribute('title');
+});
+
 test('missing footage is said in words', async () => {
   const { socket } = await running();
   act(() => {

@@ -5,6 +5,14 @@
   font-variant-numeric: tabular-nums;
 }
 
+/*
+ * The failure under the span line: the space a heading keeps above its first content
+ * (--space-under-title), never touching the line (design-system/components.md, ReplayPanel).
+ */
+.underSpan {
+  margin-top: var(--space-under-title);
+}
+
 .section {
   display: flex;
   flex-direction: column;

@@ -14,7 +14,8 @@ public sealed record ReplayTraceMessage(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReplayStartModel? Start,
     IReadOnlyList<TraceRecordModel> Records,
     long ReachedMs,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReplayEndModel? End)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReplayEndModel? End,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReplayProgressModel? Progress = null)
 {
     public const string TypeName = "replayTrace";
 
@@ -34,7 +35,8 @@ public sealed record ReplayTraceMessage(
             batch?.Start is { } start ? new ReplayStartModel(start.Stream, start.Width, start.Height, start.Model, start.ModelVersion) : null,
             batch is null ? [] : [.. batch.Records.Select(Record)],
             batch?.ReachedUnixMs is { } at && at > 0 ? at : reached,
-            last is null ? null : new ReplayEndModel(last.State, last.Reason, last.FragmentsSkipped));
+            last is null ? null : new ReplayEndModel(last.State, last.Reason, last.FragmentsSkipped),
+            batch?.Progress is { } progress ? new ReplayProgressModel(progress.Phase, progress.Model) : null);
     }
 
     private static TraceRecordModel Record(TraceRecord record) => new(
@@ -53,6 +55,12 @@ public sealed record ReplayTraceMessage(
 
 /// <summary>The first batch's <c>start</c>: the stream read, its decoded size, and the model.</summary>
 public sealed record ReplayStartModel(string Stream, int Width, int Height, string Model, string ModelVersion);
+
+/// <summary>
+/// What the replay waits for before its first footage, on a message of its own: <c>loading_model</c> (its own model, named) or
+/// <c>waiting_detector</c> (live cameras hold the detector).
+/// </summary>
+public sealed record ReplayProgressModel(string Phase, string Model);
 
 /// <summary>The last batch's <c>end</c>: <c>done</c>, <c>cancelled</c> or <c>failed</c>, the reason (empty when done with all of it), and the fragments skipped.</summary>
 public sealed record ReplayEndModel(string State, string Reason, int FragmentsSkipped);

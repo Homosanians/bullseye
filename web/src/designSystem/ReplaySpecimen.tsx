@@ -19,6 +19,7 @@ import overlay from '../screens/replay/replayOverlay.module.css';
 import { ChartTooltip } from '../components/ChartTooltip';
 import { InfoTip } from '../components/InfoTip';
 import { trackTip } from '../screens/replay/stripTips';
+import { Callout } from '../components/Callout';
 import { DoDont } from './DoDont';
 import styles from './replaySpecimen.module.css';
 
@@ -360,6 +361,28 @@ export function ReplayPanelSpecimen() {
             </ul>
           ),
           why: 'the box’s codes and counts: true, and no answer for the owner who asked why a person was missed.',
+        }}
+      />
+      <DoDont
+        good={{
+          example: (
+            <div>
+              <p className={styles.spanLine}>00:03:12 to 00:04:09</p>
+              <Callout tone="danger" className={styles.underSpan}>
+                The analysis service did not start
+              </Callout>
+            </div>
+          ),
+          why: 'the failure sits --space-under-title under the span line, as content under a heading.',
+        }}
+        bad={{
+          example: (
+            <div>
+              <p className={styles.spanLine}>00:03:12 to 00:04:09</p>
+              <Callout tone="danger">The analysis service did not start</Callout>
+            </div>
+          ),
+          why: 'the box touching the span line: the two read as one cramped block.',
         }}
       />
     </>

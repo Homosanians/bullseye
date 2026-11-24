@@ -5740,6 +5740,17 @@ export interface ReplayStartInfo {
   modelVersion: string;
 }
 
+/**
+ * What a replay waits for before its first footage, on a message of its own: `loading_model` (its
+ * own model, named in `model`) or `waiting_detector` (live cameras keep the detector busy; the replay
+ * gets its share of it).
+ */
+export const REPLAY_PHASES = ['starting', 'loading_model', 'waiting_detector'] as const;
+export interface ReplayProgressInfo {
+  phase: string;
+  model: string;
+}
+
 /** How a replay ended. `done` with a reason read only part of the span (the reason says why). */
 export const REPLAY_END_STATES = ['done', 'cancelled', 'failed'] as const;
 /**
@@ -5761,6 +5772,8 @@ export const REPLAY_END_REASONS = [
   'pipeline',
   // The detector model chosen for the replay could not be loaded.
   'model',
+  // The analysis service said what the replay waited for, then went silent before any footage.
+  'not_started',
 ] as const;
 
 /** The last message. `reason` is empty when done with the whole span; `fragmentsSkipped` counts footage the reader could not use. */
@@ -5782,6 +5795,7 @@ export interface ReplayTraceMessage {
   records?: TraceRecord[];
   reachedMs?: number;
   end?: ReplayEndInfo;
+  progress?: ReplayProgressInfo;
 }
 
 // ---------- Phase 1g: Smart search ----------

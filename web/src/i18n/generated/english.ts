@@ -502,6 +502,9 @@ export const english = {
       panel: {
         title: 'Analysis replay',
         span: '{from} to {to}',
+        waitingDetector:
+          'Live cameras are keeping the detector busy; the replay gets its share of it',
+        loadingModel: 'The replay starts once the model {model} has loaded',
         summary: 'What happened',
         along: 'Along the span',
         layers: 'Over the picture',

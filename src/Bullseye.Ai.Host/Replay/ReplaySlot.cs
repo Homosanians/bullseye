@@ -6,8 +6,10 @@ namespace Bullseye.Ai.Host.Replay;
 
 /// <summary>
 /// D3: an analysis replay's way to the live <see cref="InferenceWorker"/>. Its frames wait at <see cref="DetectionPriority.Replay"/>,
-/// below every live slot, so the worker takes one only when no live camera has a frame waiting: live analysis waits at most for the
-/// one replay inference already running. The replay offers one frame and waits for its detections before it offers the next, so a
+/// below every live slot, so the worker takes one when no live camera has a frame waiting, or, with a share
+/// (<c>analysis.replay_live_impact_percent</c>), when the replay has had less than that share of the detector's time while it waited:
+/// on a box whose live cameras never leave the worker idle, it would wait forever otherwise. A camera with a track in an alert zone
+/// still goes first. The replay offers one frame and waits for its detections before it offers the next, so a
 /// frame in this slot is never replaced and never shed. Its inferences stay out of the camera's inference series.
 /// </summary>
 public sealed class ReplaySlot : IDisposable
@@ -27,13 +29,19 @@ public sealed class ReplaySlot : IDisposable
     /// The replay's own model (<see cref="InferenceWorker.LoadOwn"/>), run in place of live's for this slot's frames only; null: live's. The
     /// worker owns it from here and releases it once the slot is disposed.
     /// </param>
-    public ReplaySlot(string cameraId, InferenceWorker worker, DetectionPriority priority = DetectionPriority.Replay, IDetector? detector = null)
+    /// <param name="share">
+    /// The percent of the detector's time the slot gets while live cameras keep the worker busy (<c>analysis.replay_live_impact_percent</c>),
+    /// never taken from a camera with a track in an alert zone; 0: it waits until no live frame does.
+    /// </param>
+    /// <param name="passedOver">Told on the worker's thread each time this slot's waiting frame was passed over for another.</param>
+    public ReplaySlot(
+        string cameraId, InferenceWorker worker, DetectionPriority priority = DetectionPriority.Replay, IDetector? detector = null, int share = 0, Action? passedOver = null)
     {
         ArgumentNullException.ThrowIfNull(worker);
         _priority = priority;
         _slot = new LatestFrameSlot(cameraId);
         _worker = worker;
-        worker.Add(_slot, Deliver, Dropped, measured: false, detector);
+        worker.Add(_slot, Deliver, Dropped, measured: false, detector, share, passedOver);
     }
 
     /// <summary>Frames replaced before the worker took them: always 0, since one call waits for its answer before the next.</summary>

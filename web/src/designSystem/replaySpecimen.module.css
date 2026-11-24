@@ -92,3 +92,14 @@
   font-family: var(--font-family-mono);
   list-style: none;
 }
+
+/* The span line and its failure, as the panel draws them (replayPanel.module.css). */
+.spanLine {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.underSpan {
+  margin-top: var(--space-under-title);
+}

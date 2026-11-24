@@ -3160,6 +3160,9 @@ const isLooseEnd = (value: unknown): value is Record<string, unknown> =>
   isStringOrDefault(value.reason) &&
   isNumberOrDefault(value.fragmentsSkipped);
 
+const isLooseProgress = (value: unknown): value is Record<string, unknown> =>
+  isRecord(value) && isStringOrDefault(value.phase) && isStringOrDefault(value.model);
+
 const textOf = (value: unknown): string => (isString(value) ? value : '');
 const countOf = (value: unknown): number => (isNumber(value) ? value : 0);
 
@@ -3211,7 +3214,8 @@ export function readReplayTraceMessage(value: unknown): ReplayTraceMessage | nul
       (Array.isArray(value.records) && value.records.every(isLooseTraceRecord))
     ) ||
     !isNumberOrDefault(value.reachedMs) ||
-    !(value.end === undefined || isLooseEnd(value.end))
+    !(value.end === undefined || isLooseEnd(value.end)) ||
+    !(value.progress === undefined || isLooseProgress(value.progress))
   ) {
     return null;
   }
@@ -3235,6 +3239,9 @@ export function readReplayTraceMessage(value: unknown): ReplayTraceMessage | nul
       reason: textOf(value.end.reason),
       fragmentsSkipped: countOf(value.end.fragmentsSkipped),
     };
+  }
+  if (isLooseProgress(value.progress)) {
+    message.progress = { phase: textOf(value.progress.phase), model: textOf(value.progress.model) };
   }
   return message;
 }

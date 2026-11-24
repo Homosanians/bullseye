@@ -228,6 +228,22 @@ export function noteWords(
   }
 }
 
+/** What a running replay waits for before its first footage, in words (`REPLAY_PHASES`). */
+export function progressWords(
+  t: TFunction,
+  progress: { phase: string; model: string },
+): string | null {
+  switch (progress.phase) {
+    case 'loading_model':
+      return t('analysisReplay.panel.loadingModel', { model: progress.model });
+    case 'waiting_detector':
+      return t('analysisReplay.panel.waitingDetector');
+    default:
+      // `starting`: nothing to say beyond the waiting button.
+      return null;
+  }
+}
+
 /**
  * Why a replay did not start or did not finish: a refusal (`REPLAY_REFUSALS`) or the box's end
  * reason (`REPLAY_END_REASONS`).
@@ -240,8 +256,13 @@ export function errorWords(
     case 'replay_too_long':
       return t('analysisReplay.refusal.replayTooLong', { seconds: error.maxSeconds ?? 0 });
     case 'replay_busy':
-      return t('analysisReplay.refusal.replayBusy', { user: error.replayingUser ?? '' });
+      // Only another user's replay is named; with no name (Bullseye's own replay still ending) it is
+      // never a name-less " is replaying now".
+      return error.replayingUser
+        ? t('analysisReplay.refusal.replayBusy', { user: error.replayingUser })
+        : t('analysisReplay.end.busy');
     case 'ai_unavailable':
+    case 'not_started':
       return t('analysisReplay.refusal.aiUnavailable');
     case 'no_recording':
       return t('analysisReplay.refusal.noRecording');

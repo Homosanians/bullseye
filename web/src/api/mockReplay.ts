@@ -365,11 +365,18 @@ export function createMockReplay(env: MockReplayEnv): { handlers: ReplayHandlers
             maxSeconds,
           });
         }
-        if (running !== null) {
+        if (running !== null && running.user !== env.userName()) {
           return problem(409, 'A replay runs already', {
             type: PROBLEM_REPLAY_BUSY,
             replayingUser: running.user,
           });
+        }
+        if (running !== null) {
+          // The same user again (a reload, another tab, a panel closed while starting): their own
+          // replay gives way, as the box's does.
+          const mine = replays.get(running.replayId);
+          if (mine) mine.cancelled = true;
+          mine?.finish();
         }
         counter += 1;
         const replayId = `replay-${String(counter)}`;

@@ -66,20 +66,22 @@ public sealed class ReplaySessions : IDisposable
 
     /// <summary>
     /// Takes the box's one place for a replay of <paramref name="cameraId"/> by <paramref name="userName"/>, or answers who holds it:
-    /// null and <paramref name="replayingUser"/> set when another session's replay runs. The same session asking again ("Replay
-    /// again", whose cancel of the one before may arrive after it) replaces its own replay, which ends <c>cancelled</c>; the AI host
+    /// null and <paramref name="replayingUser"/> set when another user's replay holds it. The same user asking again replaces their own
+    /// replay, started or still starting, which ends <c>cancelled</c>: "Replay again" (whose cancel of the one before may arrive after
+    /// it), a panel closed while its replay was starting (no replay id yet to cancel), a reload, another tab or browser. The AI host
     /// stays held across the change.
     /// </summary>
     /// <param name="sessionToken">The session that asks: only it may bind the replay's socket. Kept as a hash.</param>
     public Replay? TryReserve(string cameraId, string userId, string userName, string? sessionToken, out string? replayingUser)
     {
         ArgumentException.ThrowIfNullOrEmpty(cameraId);
+        ArgumentException.ThrowIfNullOrEmpty(userId);
         string? key = KeyOf(sessionToken);
         Replay fresh = new(Guid.NewGuid().ToString("N"), cameraId, userId, userName, key);
         Replay? replaced;
         lock (_gate)
         {
-            if (_current is { } running && (key is null || running.SessionKey != key || !running.Started))
+            if (_current is { } running && running.UserId != userId)
             {
                 replayingUser = running.UserName;
                 return null;
@@ -93,6 +95,7 @@ public sealed class ReplaySessions : IDisposable
 
             // The new replay takes the old one's hold on the AI host in the same step, so the marker never drops in between.
             fresh.HoldsMarker = replaced?.HoldsMarker == true;
+            fresh.TookOver = replaced is not null;
             _current = fresh;
             _unbound = null;
             SyncMarker();
@@ -167,38 +170,67 @@ public sealed class ReplaySessions : IDisposable
 
         await Task.WhenAny(previous, Task.Delay(PreviousWithin, _time, cancellation)).ConfigureAwait(false);
 
-        IAsyncEnumerator<ReplayBatch> batches = _ai.ReplayAsync(request, replay.Stopping).GetAsyncEnumerator(replay.Stopping);
-        Task<bool> moving = batches.MoveNextAsync().AsTask();
+        // The call before may still be ending on the AI host (a replay of the same user's taken over, cancelled a moment ago): its own
+        // "busy" is asked again, each second, for as long as the call before is given to end.
+        long asked = _time.GetTimestamp();
+        IAsyncEnumerator<ReplayBatch> batches;
         bool first;
-        try
+        while (true)
         {
-            using var timeout = new CancellationTokenSource(StartWithin, _time);
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, timeout.Token);
+            batches = _ai.ReplayAsync(request, replay.Stopping).GetAsyncEnumerator(replay.Stopping);
+            Task<bool> moving = batches.MoveNextAsync().AsTask();
+            lock (_gate)
+            {
+                // From its first step, not its first batch: a replay taken over while still starting is waited for by the next one.
+                _previous = moving.ContinueWith(_ => { }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            }
+
             try
             {
-                first = await moving.WaitAsync(linked.Token).ConfigureAwait(false);
+                // The AI host says a word as soon as it takes a replay: silent for ProgressSilence, it has not, and StartWithin is the
+                // ceiling whatever the limits say.
+                using var timeout = new CancellationTokenSource(ReplayLimits.ProgressSilence < StartWithin ? ReplayLimits.ProgressSilence : StartWithin, _time);
+                using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, timeout.Token);
+                try
+                {
+                    first = await moving.WaitAsync(linked.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellation.IsCancellationRequested)
+                {
+                    throw new AiHostUnavailableException("The AI host did not start the replay in time.");
+                }
             }
-            catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellation.IsCancellationRequested)
+            catch (Exception error) when (replay.Stopping.IsCancellationRequested && !cancellation.IsCancellationRequested
+                && error is OperationCanceledException or AiHostUnavailableException)
             {
-                throw new AiHostUnavailableException("The AI host did not start the replay in time.");
-            }
-        }
-        catch
-        {
-            // A call still waiting for its first batch ends when the caller releases the replay (its stop token); only a finished
-            // step may be disposed.
-            if (moving.IsCompleted)
-            {
+                // Taken over by the same user's next start, or released: this start is over, and the next one holds the box.
                 await DisposeQuietlyAsync(batches).ConfigureAwait(false);
+                return false;
+            }
+            catch
+            {
+                // A call still waiting for its first batch ends when the caller releases the replay (its stop token); only a finished
+                // step may be disposed.
+                if (moving.IsCompleted)
+                {
+                    await DisposeQuietlyAsync(batches).ConfigureAwait(false);
+                }
+
+                throw;
             }
 
-            throw;
-        }
+            if (!first || batches.Current.End is not { Reason: ReplayEndReasons.Busy })
+            {
+                break;
+            }
 
-        if (first && batches.Current.End is { Reason: ReplayEndReasons.Busy })
-        {
             await DisposeQuietlyAsync(batches).ConfigureAwait(false);
-            return false;
+            if (!replay.TookOver || _time.GetElapsedTime(asked) >= PreviousWithin)
+            {
+                return false;
+            }
+
+            await Task.Delay(Poll, _time, cancellation).ConfigureAwait(false);
         }
 
         replay.Started = true;
@@ -324,6 +356,7 @@ public sealed class ReplaySessions : IDisposable
         try
         {
             bool more = first;
+            bool footage = false;
             while (more)
             {
                 ReplayBatch batch = batches.Current;
@@ -341,7 +374,28 @@ public sealed class ReplaySessions : IDisposable
                     return;
                 }
 
-                more = await batches.MoveNextAsync().ConfigureAwait(false);
+                footage |= batch.Progress is null;
+                Task<bool> moving = batches.MoveNextAsync().AsTask();
+                if (!footage)
+                {
+                    // Only words of what it waits for so far: the AI host repeats them every ReplayLimits.ProgressEvery, and one silent for
+                    // ProgressSilence has not started the replay (a hung host never shows a wait for ever).
+                    try
+                    {
+                        more = await moving.WaitAsync(ReplayLimits.ProgressSilence, _time, replay.Stopping).ConfigureAwait(false);
+                    }
+                    catch (TimeoutException)
+                    {
+                        EndWith(replay, ReplayEndReasons.NotStarted);
+                        Release(replay, keepForSocket: true);
+                        await QuietlyAsync(moving).ConfigureAwait(false);
+                        return;
+                    }
+
+                    continue;
+                }
+
+                more = await moving.ConfigureAwait(false);
             }
 
             // The stream closed without an end: the web is told, never left waiting.
@@ -373,6 +427,20 @@ public sealed class ReplaySessions : IDisposable
         if (replay.TryEnd())
         {
             replay.Final = Message(replay, end: new ReplayEnd { State = ReplayEndStates.Failed, Reason = reason });
+        }
+    }
+
+    // A step of the AI host's call that was given up on: it ends once the call is cancelled, whatever it ends with.
+    private static async Task QuietlyAsync(Task<bool> moving)
+    {
+        try
+        {
+            await moving.ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is OperationCanceledException or AiHostUnavailableException or ReplayRefusedException or ObjectDisposedException
+            or InvalidOperationException)
+        {
+            // Cancelled with the replay.
         }
     }
 
@@ -450,6 +518,9 @@ public sealed class ReplaySessions : IDisposable
 
         internal Channel<byte[]> Queue { get; }
 
+        /// <summary>It replaced its user's replay before it: the AI host's "busy" may be that call still ending, and is asked again.</summary>
+        internal bool TookOver { get; set; }
+
         /// <summary>Whether it holds the AI host (D14); read and written under the sessions' gate.</summary>
         internal bool HoldsMarker { get; set; }
 
@@ -518,6 +589,12 @@ public static class ReplayEndReasons
 
     /// <summary>The AI host could not run it, or its call broke.</summary>
     public const string Unavailable = "unavailable";
+
+    /// <summary>
+    /// The AI host said what the replay waited for, then went silent for <see cref="ReplayLimits.ProgressSilence"/> before any footage:
+    /// the replay did not start.
+    /// </summary>
+    public const string NotStarted = "not_started";
 
     /// <summary>The replay broke in the forwarding itself (the AI host's word for its own pipeline failing, reused).</summary>
     public const string Pipeline = "pipeline";

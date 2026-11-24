@@ -467,6 +467,9 @@ message ReplayRequest {
   // The detector model this replay runs on, an installed detector the control host checked; empty: live's model in force. One other
   // than live's is loaded apart for the replay and released after it: live's model, its tracks and detection.model stay as they are.
   string replay_model = 11;
+  // analysis.replay_live_impact_percent: the replay's guaranteed share of the detector's time while live cameras keep it busy, 1 to 100;
+  // never taken from a camera with a track in an alert zone. 0: no share (the replay waits until no live frame does).
+  int32 live_impact_percent = 12;
 }
 message ReplayWake { int64 at_unix_ms = 1; int64 until_unix_ms = 2; }
 // The records of one second of footage.
@@ -475,7 +478,10 @@ message ReplayBatch {
   repeated TraceRecord records = 2;
   int64 reached_unix_ms = 3;          // footage time done so far
   ReplayEnd end = 4;                  // last batch only
+  ReplayProgress progress = 5;        // a batch of its own, before the first with footage: what the replay waits for
 }
+// What a replay waits for before its first footage: phase loading_model (its own model, named) | waiting_detector (live cameras hold it).
+message ReplayProgress { string phase = 1; string model = 2; }
 message ReplayStart { string stream = 1; int32 width = 2; int32 height = 3; string model = 4; string model_version = 5; }
 message ReplayEnd {
   string state = 1;                   // done | cancelled | failed

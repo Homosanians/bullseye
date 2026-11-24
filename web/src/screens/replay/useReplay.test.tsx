@@ -114,6 +114,73 @@ test('a replay binds its own socket and fills the trace in as batches come', asy
   expect(deletes(requests)).toEqual([]);
 });
 
+test('what the replay waits for shows until its first footage and adds nothing to the trace', async () => {
+  const { result, socket } = await started();
+  act(() => {
+    socket.text({
+      type: 'replayTrace',
+      replayId: 'r1',
+      progress: { phase: 'loading_model', model: 'yolo26s' },
+      reachedMs: 0,
+    });
+  });
+  expect(result.current.progress).toEqual({ phase: 'loading_model', model: 'yolo26s' });
+  act(() => {
+    socket.text({
+      type: 'replayTrace',
+      replayId: 'r1',
+      progress: { phase: 'waiting_detector', model: '' },
+      reachedMs: 0,
+    });
+  });
+  expect(result.current.progress?.phase).toBe('waiting_detector');
+  expect(result.current.trace.allFrames()).toHaveLength(0);
+  expect(result.current.version).toBe(0);
+
+  act(() => {
+    socket.text({
+      type: 'replayTrace',
+      replayId: 'r1',
+      start: { stream: 'sub', width: 640, height: 360, model: 'm', modelVersion: '1' },
+    });
+  });
+  expect(result.current.progress).toBeUndefined();
+  expect(result.current.info?.width).toBe(640);
+});
+
+test('closing the panel while the replay starts calls the start off, so the box frees it at once', async () => {
+  // The box has not answered yet, so there is no replay id to cancel: the request itself is aborted.
+  let signal: AbortSignal | null | undefined;
+  const api = createApiClient({
+    fetch: (_input: RequestInfo | URL, init?: RequestInit) => {
+      signal = init?.signal;
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          reject(new DOMException('Aborted', 'AbortError'));
+        });
+      });
+    },
+  });
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <ApiContext value={api}>{children}</ApiContext>
+  );
+  const { result } = renderHook(() => useReplay('gate'), { wrapper });
+  act(() => {
+    result.current.start(REQUEST);
+  });
+  expect(result.current.state).toBe('starting');
+  await waitFor(() => {
+    expect(signal).toBeDefined();
+  });
+  expect(signal?.aborted).toBe(false);
+
+  act(() => {
+    result.current.cancel();
+  });
+  expect(signal?.aborted).toBe(true);
+  expect(result.current.state).toBe('cancelled');
+});
+
 test('unmounting cancels the replay', async () => {
   const { unmount, socket, requests } = await started();
   unmount();

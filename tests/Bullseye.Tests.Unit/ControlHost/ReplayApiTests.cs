@@ -156,6 +156,149 @@ public sealed class ReplayApiTests
     }
 
     [Fact]
+    public async Task A_start_still_waiting_for_the_ai_host_is_taken_over_by_the_same_users_next_start()
+    {
+        // The owner closed the panel while the replay was starting (no replay id yet, so no DELETE), then started again: his own
+        // replay, still waiting for its first batch, must give way at once, never answer "<his name> is replaying now".
+        await using ControlHostFixture host = await StartAsync();
+        int calls = 0;
+        Ai(host).RunReplay = (request, cancellation) => Interlocked.Increment(ref calls) == 1 ? Silent(cancellation) : FakeAiHost.Endless(request, cancellation);
+        Task<HttpResponseMessage> waiting = StartReplayAsync(host, Span(host));
+        await UntilAsync(() => Ai(host).Replays.Count == 1);
+
+        string second = (await StartedAsync(host, Span(host))).GetProperty("replayId").GetString()!;
+        Assert.Equal(second, Sessions(host).Current?.Id);
+        await UntilAsync(() => Ai(host).ReplaysCancelled == 1);
+        using HttpResponseMessage first = await waiting.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.NotEqual(HttpStatusCode.InternalServerError, first.StatusCode);
+        Assert.NotEqual(HttpStatusCode.Created, first.StatusCode);
+        Assert.Equal(second, Sessions(host).Current?.Id);
+    }
+
+    [Fact]
+    public async Task The_same_user_from_another_tab_or_after_a_reload_takes_over_his_own_replay()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        string first = (await StartedAsync(host, Span(host))).GetProperty("replayId").GetString()!;
+
+        // A new session of the same user (a reload that signed in again, another browser).
+        HttpClient again = host.NewBrowser(IPAddress.Parse("192.0.2.73"));
+        using (HttpResponseMessage signIn = await again.PostAsJsonAsync("api/v1/session", new { username = ControlHostFixture.AdminUser, password = ControlHostFixture.AdminPassword }))
+        {
+            signIn.EnsureSuccessStatusCode();
+        }
+
+        using HttpResponseMessage started = await again.PostAsJsonAsync("api/v1/devices/gate/replay", Span(host));
+        Assert.Equal(HttpStatusCode.Created, started.StatusCode);
+        string second = (await JsonAsync(started)).GetProperty("replayId").GetString()!;
+        Assert.NotEqual(first, second);
+        Assert.Equal(second, Sessions(host).Current?.Id);
+        await UntilAsync(() => Ai(host).ReplaysCancelled == 1);
+    }
+
+    [Fact]
+    public async Task A_progress_batch_starts_the_replay_and_reaches_the_socket()
+    {
+        // The AI host says it waits (its own model loading, the detector busy with live cameras) before any footage: the replay has
+        // started, and the panel says what it waits for rather than failing after a minute.
+        await using ControlHostFixture host = await StartAsync();
+        Ai(host).RunReplay = (request, cancellation) => Progressing(request, cancellation);
+        string replayId = (await StartedAsync(host, Span(host))).GetProperty("replayId").GetString()!;
+        using WebSocket socket = await ReplaySocketAsync(host, replayId);
+
+        JsonElement loading = await NextAsync(socket);
+        Assert.Equal("loading_model", loading.GetProperty("progress").GetProperty("phase").GetString());
+        Assert.Equal("blob-b", loading.GetProperty("progress").GetProperty("model").GetString());
+        Assert.False(loading.TryGetProperty("start", out _));
+        JsonElement waiting = await NextAsync(socket);
+        Assert.Equal("waiting_detector", waiting.GetProperty("progress").GetProperty("phase").GetString());
+        JsonElement first = await NextAsync(socket);
+        Assert.False(first.TryGetProperty("progress", out _));
+        Assert.Equal(Model, first.GetProperty("start").GetProperty("model").GetString());
+    }
+
+    [Fact]
+    public async Task A_replay_whose_ai_host_goes_silent_before_its_first_footage_ends_as_not_started()
+    {
+        // Review of PR 449: a progress word starts the replay, so a hung AI host would show "Loading model" until the grant lapsed.
+        // Silent for ProgressMissed beats before any footage, the replay ends failed, not_started, and frees Bullseye.
+        await using ControlHostFixture host = await StartAsync();
+        Ai(host).RunReplay = (_, cancellation) => OneWordThenSilence(cancellation);
+        string replayId = (await StartedAsync(host, Span(host))).GetProperty("replayId").GetString()!;
+        using WebSocket socket = await ReplaySocketAsync(host, replayId);
+        Assert.Equal("loading_model", (await NextAsync(socket)).GetProperty("progress").GetProperty("phase").GetString());
+
+        // Under the silence, it holds on.
+        host.Time.Advance(ReplayLimits.ProgressSilence - TimeSpan.FromSeconds(1));
+        await Task.Delay(100);
+        Assert.Equal(replayId, Sessions(host).Current?.Id);
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        while (Sessions(host).Current is not null)
+        {
+            host.Time.Advance(TimeSpan.FromSeconds(1));
+            await Task.Delay(20, timeout.Token);
+        }
+
+        JsonElement end = (await NextAsync(socket)).GetProperty("end");
+        Assert.Equal(("failed", ReplayEndReasons.NotStarted), (end.GetProperty("state").GetString(), end.GetProperty("reason").GetString()));
+        await UntilAsync(() => Ai(host).ReplaysCancelled == 1);
+    }
+
+    [Fact]
+    public async Task An_ai_host_that_says_nothing_at_all_is_given_up_after_the_silence_not_a_minute()
+    {
+        // Re-review of PR 449: the AI host says a word as soon as it takes a replay, so the silence limit holds from the start;
+        // StartWithin stays the ceiling.
+        await using ControlHostFixture host = await StartAsync();
+        Ai(host).RunReplay = (_, cancellation) => Silent(cancellation);
+        Task<HttpResponseMessage> starting = StartReplayAsync(host, Span(host));
+        await UntilAsync(() => Ai(host).Replays.Count == 1);
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        TimeSpan advanced = TimeSpan.Zero;
+        while (!starting.IsCompleted)
+        {
+            host.Time.Advance(TimeSpan.FromSeconds(1));
+            advanced += TimeSpan.FromSeconds(1);
+            await Task.Delay(20, timeout.Token);
+        }
+
+        using HttpResponseMessage response = await starting;
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.InRange(advanced, ReplayLimits.ProgressSilence, ReplayLimits.ProgressSilence + TimeSpan.FromSeconds(3));
+        Assert.Null(Sessions(host).Current);
+    }
+
+    [Fact]
+    public async Task Repeated_words_keep_a_waiting_replay_alive_past_the_silence()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        var beat = new SemaphoreSlim(0);
+        Ai(host).RunReplay = (_, cancellation) => WordsOnBeat(beat, cancellation);
+        string replayId = (await StartedAsync(host, Span(host))).GetProperty("replayId").GetString()!;
+        using WebSocket socket = await ReplaySocketAsync(host, replayId);
+        for (int i = 0; i < 2 * ReplayLimits.ProgressMissed; i++)
+        {
+            Assert.Equal("waiting_detector", (await NextAsync(socket)).GetProperty("progress").GetProperty("phase").GetString());
+            host.Time.Advance(ReplayLimits.ProgressEvery);
+            beat.Release();
+        }
+
+        Assert.Equal("waiting_detector", (await NextAsync(socket)).GetProperty("progress").GetProperty("phase").GetString());
+
+        Assert.Equal(replayId, Sessions(host).Current?.Id);
+    }
+
+    [Fact]
+    public async Task The_live_impact_setting_reaches_the_ai_host_as_the_replays_share()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        (await StartedAsync(host, Span(host))).GetProperty("replayId").GetString();
+        Assert.Equal(10, Assert.Single(Ai(host).Replays).LiveImpactPercent);
+    }
+
+    [Fact]
     public async Task Closing_the_panel_frees_the_box_for_the_next_replay()
     {
         await using ControlHostFixture host = await StartAsync();
@@ -875,6 +1018,39 @@ public sealed class ReplayApiTests
         batch.Records.Add(new TraceRecord { AtUnixMs = request.FromUnixMs + 900, Stage = "zone", Code = "entered", Track = 1, ZoneId = "z1" });
         yield return batch;
         yield return new ReplayBatch { ReachedUnixMs = request.ToUnixMs, End = new ReplayEnd { State = "done" } };
+    }
+
+    /// <summary>An AI host that has not sent its first batch yet: nothing until the call is cancelled.</summary>
+    private static async IAsyncEnumerable<ReplayBatch> Silent([EnumeratorCancellation] CancellationToken cancellation)
+    {
+        await Task.Delay(Timeout.Infinite, cancellation);
+        yield break;
+    }
+
+    private static async IAsyncEnumerable<ReplayBatch> OneWordThenSilence([EnumeratorCancellation] CancellationToken cancellation)
+    {
+        await Task.Yield();
+        yield return new ReplayBatch { Progress = new ReplayProgress { Phase = "loading_model", Model = "blob-b" } };
+        await Task.Delay(Timeout.Infinite, cancellation);
+    }
+
+    private static async IAsyncEnumerable<ReplayBatch> WordsOnBeat(SemaphoreSlim beat, [EnumeratorCancellation] CancellationToken cancellation)
+    {
+        await Task.Yield();
+        while (true)
+        {
+            yield return new ReplayBatch { Progress = new ReplayProgress { Phase = "waiting_detector" } };
+            await beat.WaitAsync(cancellation);
+        }
+    }
+
+    private static async IAsyncEnumerable<ReplayBatch> Progressing(ReplayRequest request, [EnumeratorCancellation] CancellationToken cancellation)
+    {
+        await Task.Yield();
+        yield return new ReplayBatch { Progress = new ReplayProgress { Phase = "loading_model", Model = "blob-b" } };
+        yield return new ReplayBatch { Progress = new ReplayProgress { Phase = "waiting_detector" } };
+        yield return new ReplayBatch { Start = new ReplayStart { Stream = request.Stream, Model = request.Model }, ReachedUnixMs = request.FromUnixMs + 1000 };
+        await Task.Delay(Timeout.Infinite, cancellation);
     }
 
     private static async IAsyncEnumerable<ReplayBatch> BreakAfterStart(ReplayRequest request)

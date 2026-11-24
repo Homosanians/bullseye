@@ -28,11 +28,20 @@ starts from the one-camera view in **Playback**, for the camera shown large:
 The panel opens beside the view, in the place of the camera's settings. If the camera's settings are
 open with changes not yet saved, they ask first, and the replay starts only once they have closed.
 
-Bullseye runs one replay at a time. A second one is refused with the name of who is replaying.
+Bullseye runs one replay at a time. Another user's replay is refused with the name of who is replaying.
+Your own replay never blocks you: starting again, after a reload or from another tab or browser, takes
+your running replay over, and closing the panel frees Bullseye at once, even while the replay is still
+starting.
 Closing the panel, pressing Escape, moving to another camera or going live cancels the replay.
 
-A replay runs at the lowest priority: live analysis always goes first, so on a busy server a replay
-takes longer than the span itself.
+A replay runs below live analysis: live cameras go first, so on a busy server a replay takes longer
+than the span itself. When live cameras keep the detector busy all the time, a replay still gets a
+small share of it, **Most it may slow live analysis** (`analysis.replay_live_impact_percent`, 10 % by
+default), so it always moves forward. That share is never taken from a camera with a track in an
+alert zone. Until the first footage is analysed, **Replay again** stays busy, and its tooltip says
+what the replay waits for: live cameras keeping the detector busy, or its own model still loading.
+If the analysis service goes silent for 15 seconds before any footage, the replay ends with **The
+analysis service did not start**.
 
 ## The panel
 

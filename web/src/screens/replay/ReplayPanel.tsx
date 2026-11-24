@@ -30,7 +30,7 @@ import type { ReplaySpan } from './replayEntry';
 import type { ReplayLayers } from './replayLayers';
 import { summarize } from './replaySummary';
 import type { PlayerStream } from './replayTrace';
-import { errorWords, noteWords, partlyReadWords, streamWords } from './replayWords';
+import { errorWords, noteWords, partlyReadWords, progressWords, streamWords } from './replayWords';
 import type { Replay } from './useReplay';
 import styles from './replayPanel.module.css';
 
@@ -196,6 +196,10 @@ export function ReplayPanel({
   };
 
   const error = replay.error;
+  const why =
+    replay.state === 'running' && replay.progress !== undefined
+      ? progressWords(t, replay.progress)
+      : null;
   const notes = started === undefined ? [] : [...started.notes];
   const aligned = trace.alignmentNote(playerStream);
   if (aligned !== null && !notes.includes(aligned)) notes.push(aligned);
@@ -217,6 +221,8 @@ export function ReplayPanel({
         <Button
           variant="primary"
           waiting={replay.busy}
+          // Why it waits, on the control that waits (README rule 24): never a status line.
+          {...(why !== null ? { title: why, 'aria-description': why } : {})}
           disabled={invalid}
           onClick={again}
           data-testid="replay-again"
@@ -232,7 +238,7 @@ export function ReplayPanel({
         )}
       </p>
       {error !== null && (
-        <Callout tone={replay.partlyRead ? 'warning' : 'danger'}>
+        <Callout tone={replay.partlyRead ? 'warning' : 'danger'} className={styles.underSpan}>
           <span data-testid="replay-error">
             {replay.partlyRead
               ? `${partlyReadWords(t)}: ${errorWords(t, error)}`
