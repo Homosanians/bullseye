@@ -6,7 +6,7 @@ using Microsoft.Data.Sqlite;
 namespace Bullseye.Control.Host.Faces;
 
 /// <summary>What one face retention sweep deleted: face rows and vectors of unknown faces, vectors of unnamed faces, and how many cameras did not finish.</summary>
-public readonly record struct FaceSweepResult(int UnknownRows, int Vectors, int CamerasFailed);
+public readonly record struct FaceSweepResult(int UnknownRows, int Vectors, int CamerasFailed, bool ClockJumped = false);
 
 /// <summary>
 /// Face retention (1h Task 8). Every <see cref="Every"/>, the first time <see cref="FirstRunAfter"/> after the start, per camera with that
@@ -38,12 +38,17 @@ public sealed class FaceRetentionSweep(FaceSightingStore sightings, FaceSampleSt
     public static readonly TimeSpan Grace = TimeSpan.FromMinutes(10);
 
     private readonly ILogger _logger = loggers.CreateLogger(ControlLog.AiCategory);
+    /// <summary>How far the wall clock may run ahead of the time measured between two sweeps before a sweep is skipped.</summary>
+    public static readonly TimeSpan ClockSlack = TimeSpan.FromMinutes(5);
+
     private readonly Lock _running = new();
+    private DateTimeOffset? _lastWall;
+    private long _lastStamp;
     private ITimer? _timer;
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        _timer = time.CreateTimer(_ => SweepNow(), null, FirstRunAfter, Every);
+        _timer = time.CreateTimer(_ => Tick(), null, FirstRunAfter, Every);
         return Task.CompletedTask;
     }
 
@@ -55,11 +60,42 @@ public sealed class FaceRetentionSweep(FaceSightingStore sightings, FaceSampleSt
 
     public void Dispose() => _timer?.Dispose();
 
+    /// <summary>
+    /// What the timer runs: one sweep, and any failure it did not expect logged once, by its type, never thrown (a throw on a timer
+    /// thread would end the process). The next tick tries again.
+    /// </summary>
+    internal void Tick()
+    {
+        try
+        {
+            SweepNow();
+        }
+#pragma warning disable CA1031 // A timer callback must not throw: whatever went wrong is logged and the next tick tries again.
+        catch (Exception error)
+#pragma warning restore CA1031
+        {
+            ControlLog.FaceRetentionFailed(_logger, 1, error.GetType().Name);
+        }
+    }
+
     /// <summary>One sweep, the one the timer runs; a test runs it without waiting. Two never run at once.</summary>
     public FaceSweepResult SweepNow()
     {
         lock (_running)
         {
+            // A wall clock that leapt ahead of the time that really passed since the last sweep (a bad NTP step, a clock set by hand)
+            // would age faces early: that tick deletes nothing, and the next one goes by the clock as it is then.
+            DateTimeOffset wall = time.GetUtcNow();
+            long stamp = time.GetTimestamp();
+            bool jumped = _lastWall is { } lastWall && wall - lastWall - time.GetElapsedTime(_lastStamp, stamp) > ClockSlack;
+            _lastWall = wall;
+            _lastStamp = stamp;
+            if (jumped)
+            {
+                ControlLog.FaceRetentionClockJumped(_logger);
+                return new FaceSweepResult(0, 0, 0, ClockJumped: true);
+            }
+
             int unknownRows = 0;
             int vectors = 0;
             int failed = 0;

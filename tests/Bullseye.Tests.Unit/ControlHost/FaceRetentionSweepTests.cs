@@ -206,8 +206,11 @@ public sealed class FaceRetentionSweepTests : IDisposable
         Identity person = _people.Create("faces", "person", null, "admin");
         AnObject("source");
         AFace("source", ACrop("source"));
-        string galleryCrop = ACrop("sample", owner: "gallery");
+
+        // The sample's own copy in the real gallery folder, and a face row of the swept sighting that names it (a row gone wrong).
+        string galleryCrop = ACrop("sample", module: "faces" + FaceCropStore.GallerySuffix, owner: "person");
         FaceSample sample = _samples.Add(person.Id, galleryCrop, "sighting", "source", 0.9, "face_embed", "v1", Vector(3), "admin")!;
+        AFace("source", galleryCrop, seed: 2);
         _logs.Time.Advance(TimeSpan.FromDays(4000));
 
         Sweep().SweepNow();
@@ -316,12 +319,22 @@ public sealed class FaceRetentionSweepTests : IDisposable
         AFace("through_faces", "faces/../plates/loose.jpg");
         AFace("gallery_ref", gallery);
 
+        // Folders whose names only start like the faces folder, their files held by nothing: the folder is matched whole.
+        string unheldGallery = ACrop("loose", module: "faces" + FaceCropStore.GallerySuffix, owner: "person");
+        string lookalike = ACrop("other", module: "facesX");
+        AnObject("unheld_gallery_ref");
+        AnObject("lookalike_ref");
+        AFace("unheld_gallery_ref", unheldGallery);
+        AFace("lookalike_ref", lookalike);
+
         FaceSweepResult result = Sweep().SweepNow();
 
-        Assert.Equal(10, result.UnknownRows);
+        Assert.Equal(14, result.UnknownRows);
         Assert.True(Exists(plate));
         Assert.True(Exists(sample));
         Assert.True(Exists(gallery));
+        Assert.True(Exists(unheldGallery));
+        Assert.True(Exists(lookalike));
         Assert.True(File.Exists(outside));
         Assert.True(File.Exists(underData));
     }
@@ -376,8 +389,66 @@ public sealed class FaceRetentionSweepTests : IDisposable
         Assert.DoesNotContain("Pat Example", _logs.Logs.Text, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void A_store_given_no_faces_folder_deletes_no_file()
+    {
+        AnObject("o");
+        string crop = ACrop("o");
+        AFace("o", crop);
+
+        Assert.Equal(2, new FaceSightingStore(_logs.Database, _crops).SweepUnknown("door", Now));
+
+        Assert.Equal("0", FaceRows("o"));
+        Assert.True(Exists(crop));
+    }
+
+    [Fact]
+    public void A_wall_clock_jump_forward_skips_that_sweep_and_the_next_one_runs()
+    {
+        AnObject("recent");
+        string crop = ACrop("recent");
+        AFace("recent", crop, at: Now.AddDays(-1));
+        FaceRetentionSweep sweep = Sweep();
+        Assert.Equal(default, sweep.SweepNow());
+
+        // The wall clock leaps a month while an hour passes: nothing goes on that tick.
+        _logs.Time.Advance(TimeSpan.FromHours(1));
+        _logs.Time.StepWallClock(TimeSpan.FromDays(30));
+        FaceSweepResult jumped = sweep.SweepNow();
+
+        Assert.True(jumped.ClockJumped);
+        Assert.Equal(0, jumped.UnknownRows);
+        Assert.Equal("1", FaceRows("recent"));
+        Assert.True(Exists(crop));
+
+        // The next tick, with the clocks agreeing again, sweeps by the clock it now has.
+        _logs.Time.Advance(TimeSpan.FromHours(1));
+        FaceSweepResult next = sweep.SweepNow();
+        Assert.False(next.ClockJumped);
+        Assert.Equal(2, next.UnknownRows);
+    }
+
+    [Fact]
+    public void An_unexpected_failure_in_a_tick_is_logged_and_the_next_tick_carries_on()
+    {
+        AnObject("at_door", camera: "door");
+        AnObject("in_yard", camera: "yard");
+        AFace("at_door", ACrop("at_door"));
+        AFace("in_yard", ACrop("in_yard", owner: "yard"));
+        FaceRetentionSweep sweep = Sweep(new FailOnce(_crops, new NotSupportedException("Not expected.")));
+
+        sweep.Tick();
+
+        Assert.Single(_logs.Logs.Lines, line => line.Message.Contains("NotSupportedException", StringComparison.Ordinal));
+        Assert.Equal("1", FaceRows("in_yard"));
+
+        sweep.Tick();
+
+        Assert.Equal("0", FaceRows("in_yard"));
+    }
+
     /// <summary>A crop store whose first delete throws after nothing was deleted: a disk error between a commit and its files.</summary>
-    private sealed class FailOnce(IEnrichmentCrops inner) : IEnrichmentCrops
+    private sealed class FailOnce(IEnrichmentCrops inner, Exception? error = null) : IEnrichmentCrops
     {
         private bool _failed;
 
@@ -386,7 +457,7 @@ public sealed class FaceRetentionSweepTests : IDisposable
             if (!_failed)
             {
                 _failed = true;
-                throw new IOException("The disk said no.");
+                throw error ?? new IOException("The disk said no.");
             }
 
             inner.Delete(cropRefs);

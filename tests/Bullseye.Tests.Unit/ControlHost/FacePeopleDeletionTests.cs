@@ -29,7 +29,7 @@ public sealed class FacePeopleDeletionTests : IDisposable
         _crops = new CropFiles(Path.Combine(_directory.Path, "crops"));
         _identities = new IdentityStore(_control, _logs.Time);
         _samples = new FaceSampleStore(_control, "faces", _logs.Time, _crops, _logs.Database);
-        _sightings = new FaceSightingStore(_logs.Database, _crops);
+        _sightings = new FaceSightingStore(_logs.Database, _crops, "s");
         _people = new FacePeople("faces", _identities, _samples, _sightings);
     }
 

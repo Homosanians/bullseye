@@ -23,7 +23,7 @@ public sealed record FaceHolds(IReadOnlyCollection<string> EventIds, IReadOnlyCo
 /// where that data is deleted short of the events purge and the module delete: a person's sightings (D11), unknown faces after
 /// <c>analysis.unknown_face_days</c>, and the vectors of unnamed faces after <see cref="Bullseye.Control.Domain.Settings.SettingPaths.FaceEmbeddingDays"/> (the callers turn
 /// the settings into cutoffs: <see cref="Faces.FaceRetentionSweep"/>, Task 8). A person's gallery is not here: it is <see cref="FaceSampleStore"/>'s. Every delete takes the
-/// rows in one transaction and the crop files they named after it commits; with <c>cropFolder</c> given, only files inside that folder,
+/// rows in one transaction and the crop files they named after it commits: only files inside <c>cropFolder</c>, and none at all without one,
 /// so a row naming anything else (another module's crop, a step out of the folder) never deletes it. The sweeps never take the faces of
 /// objects named in <see cref="FaceHolds"/>, nor a file a sample names. May be used from several threads at once.
 /// </summary>
@@ -65,18 +65,14 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
 
     /// <summary>
     /// Whether a sweep may delete the file of a ref a face row named: only a ref inside the faces folder (<c>cropFolder</c>, when
-    /// given), with no step out of it, that no sample names. Anything else stays, whatever the row says.
+    /// given), with no step out of it, that no sample names. Anything else stays, whatever the row says. With no folder given, no
+    /// file is ever deleted (fail closed): the rows go, and the crop sweep decides about the files.
     /// </summary>
     private bool MayDelete(string reference, FaceHolds holds)
     {
-        if (holds.Crops.Contains(reference))
+        if (cropFolder is null || holds.Crops.Contains(reference))
         {
             return false;
-        }
-
-        if (cropFolder is null)
-        {
-            return true;
         }
 
         string[] steps = reference.Split('/');
