@@ -57,7 +57,8 @@ public sealed class FaceStoresTests : IDisposable
     /// <summary>A synthetic unit-free vector, different per seed.</summary>
     private static float[] Vector(int seed) => [.. Enumerable.Range(0, 8).Select(n => (float)Math.Sin(seed + (n * 0.7)))];
 
-    private FaceSightingStore Sightings() => new(_logs.Database, _crops);
+    /// <summary>The sightings' crops are kept under <c>s/</c> here: the store deletes files in its folder only.</summary>
+    private FaceSightingStore Sightings() => new(_logs.Database, _crops, "s");
 
     private FaceSampleStore Samples() => new(_control, "faces", _logs.Time, _crops, _logs.Database);
 
