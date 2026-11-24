@@ -221,6 +221,9 @@ import {
   FACE_METHODS,
   FACE_SAMPLE_SOURCES,
   type FaceCalibration,
+  type PrivacyPreset,
+  type PrivacyPresetValue,
+  type PrivacyPresets,
   type FaceIdentitiesResponse,
   type FaceIdentity,
   type FaceIdentityRef,
@@ -2834,6 +2837,33 @@ export function isFaceCalibration(value: unknown): value is FaceCalibration {
   );
 }
 
+const isPrivacyPresetValue = (value: unknown): value is PrivacyPresetValue =>
+  isRecord(value) &&
+  isString(value.path) &&
+  value.value !== null &&
+  isSettingData(value.value) &&
+  isString(value.reason);
+
+const isPrivacyPreset = (value: unknown): value is PrivacyPreset =>
+  isRecord(value) &&
+  isString(value.id) &&
+  isString(value.name) &&
+  isBoolean(value.verified) &&
+  isBoolean(value.hostedSearch) &&
+  isString(value.summary) &&
+  Array.isArray(value.values) &&
+  value.values.every(isPrivacyPresetValue) &&
+  isStringArray(value.sources);
+
+/** The jurisdiction presets (1h Task 10) and their notice. */
+export function isPrivacyPresets(value: unknown): value is PrivacyPresets {
+  return (
+    isRecord(value) &&
+    isString(value.notice) &&
+    Array.isArray(value.presets) &&
+    value.presets.every(isPrivacyPreset)
+  );
+}
 // ---------- Filters (F5a) ----------
 
 /** The conditions' envelope: a version and a list. Each condition's own fields are the server's to check. */

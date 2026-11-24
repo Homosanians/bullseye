@@ -7925,6 +7925,12 @@
                       "null",
                       "boolean"
                     ]
+                  },
+                  "confirmBeyondPreset": {
+                    "type": [
+                      "null",
+                      "boolean"
+                    ]
                   }
                 },
                 "additionalProperties": false
@@ -8132,6 +8138,12 @@
                       "null",
                       "boolean"
                     ]
+                  },
+                  "confirmBeyondPreset": {
+                    "type": [
+                      "null",
+                      "boolean"
+                    ]
                   }
                 },
                 "additionalProperties": false
@@ -8227,6 +8239,46 @@
               "application/problem\u002Bjson": {
                 "schema": {
                   "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/privacy/presets": {
+      "get": {
+        "tags": [
+          "Settings"
+        ],
+        "operationId": "GetPrivacyPresets",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresetsModel"
                 }
               }
             }
@@ -31027,6 +31079,84 @@
             "type": "string"
           },
           "words": {
+            "type": "string"
+          }
+        }
+      },
+      "PresetModel": {
+        "required": [
+          "id",
+          "name",
+          "verified",
+          "hostedSearch",
+          "summary",
+          "values",
+          "sources"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "verified": {
+            "type": "boolean"
+          },
+          "hostedSearch": {
+            "type": "boolean"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PresetValueModel"
+            }
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "PresetsModel": {
+        "required": [
+          "notice",
+          "presets"
+        ],
+        "type": "object",
+        "properties": {
+          "notice": {
+            "type": "string"
+          },
+          "presets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PresetModel"
+            }
+          }
+        }
+      },
+      "PresetValueModel": {
+        "required": [
+          "path",
+          "value",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/components/schemas/JsonElement"
+          },
+          "reason": {
             "type": "string"
           }
         }

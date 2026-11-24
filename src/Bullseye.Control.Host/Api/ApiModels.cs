@@ -495,11 +495,13 @@ public sealed record SettingsModel(IReadOnlyList<SettingValueModel> Values, long
 /// <paramref name="Inherit"/> is taken out of the layer, so it is inherited again. A path in both is
 /// refused. <paramref name="Revision"/>, when given, must be the layer's revision; leave it out to
 /// overwrite. <paramref name="DiscardUnreadable"/> true lets the save drop the parts of the stored
-/// layer that cannot be read. All or nothing. A member other than these four is refused, so a
+/// layer that cannot be read. <paramref name="ConfirmBeyondPreset"/> true saves a value beyond the
+/// chosen jurisdiction preset, which is otherwise refused (409 <see cref="Problems.BeyondPreset"/>)
+/// and is audited when saved. All or nothing. A member other than these five is refused, so a
 /// body that forgot to put the settings in <c>values</c> is not taken for an empty change.
 /// </summary>
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
-public sealed record UpdateSettingsModel(Dictionary<string, System.Text.Json.JsonElement>? Values, IReadOnlyList<string>? Inherit, long? Revision, bool? DiscardUnreadable)
+public sealed record UpdateSettingsModel(Dictionary<string, System.Text.Json.JsonElement>? Values, IReadOnlyList<string>? Inherit, long? Revision, bool? DiscardUnreadable, bool? ConfirmBeyondPreset = null)
 {
     /// <summary>Without the values: a free-text setting holds whatever a user pasted.</summary>
     public override string ToString() => nameof(UpdateSettingsModel);

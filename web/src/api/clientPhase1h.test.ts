@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { isFaceCalibration, isFaceIdentity, isFaceSightingsPage } from './shapes';
+import { isFaceCalibration, isFaceIdentity, isFaceSightingsPage, isPrivacyPresets } from './shapes';
 
 /* The face recognition answers (1h Task 2) as the client checks them before a screen reads them. */
 
@@ -60,4 +60,25 @@ test('a person has samples of a known source, and calibration may propose nothin
   const calibration = { reviewed: 3, wrong: 0, proposed: null, current: 0.5, calibrated: false };
   expect(isFaceCalibration(calibration)).toBe(true);
   expect(isFaceCalibration({ ...calibration, calibrated: 'no' })).toBe(false);
+});
+
+test('the jurisdiction presets carry their values, sources and whether they are verified (1h Task 10)', () => {
+  const preset = {
+    id: 'eu-gdpr',
+    name: 'European Union (GDPR)',
+    verified: false,
+    hostedSearch: false,
+    summary: 'A summary.',
+    values: [
+      { path: 'analysis.unknown_face_days', value: 3, reason: 'A reason.' },
+      { path: 'recording.audio', value: false, reason: 'A reason.' },
+    ],
+    sources: ['A source'],
+  };
+  expect(isPrivacyPresets({ notice: 'You are responsible.', presets: [preset] })).toBe(true);
+  expect(isPrivacyPresets({ notice: 'n', presets: [{ ...preset, verified: 'no' }] })).toBe(false);
+  expect(isPrivacyPresets({ notice: 'n', presets: [{ ...preset, values: [{ path: 'p' }] }] })).toBe(
+    false,
+  );
+  expect(isPrivacyPresets({ presets: [] })).toBe(false);
 });

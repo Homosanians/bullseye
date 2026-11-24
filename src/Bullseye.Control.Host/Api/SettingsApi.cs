@@ -243,9 +243,20 @@ public static class SettingsApi
             return Problems.Invalid(unavailable);
         }
 
+        // The jurisdiction preset (1h D12), worked out on what is stored now: a preset chosen adds its starting values, and a value taken beyond
+        // the preset waits for a confirmation. Either is saved only onto the layer it was worked out on, so a save meanwhile makes it stale.
+        StoredSettings snapshot = settings.Snapshot();
+        PresetPlan plan = PrivacyPresetsApi.Plan(snapshot, cameraId, values, request.Inherit);
+        if (plan.Beyond.Count > 0 && request.ConfirmBeyondPreset != true)
+        {
+            return PrivacyPresetsApi.Refusal(plan);
+        }
+
+        values = plan.Values;
+        long? revision = request.Revision ?? (plan.Chooses || plan.Beyond.Count > 0 ? snapshot.RevisionOf(cameraId) : null);
         SettingsSaveResult result = cameraId is null
-            ? settings.UpdateGlobal(values, request.Inherit, discard, request.Revision, Holds(link))
-            : settings.UpdateCamera(cameraId, values, request.Inherit, discard, request.Revision);
+            ? settings.UpdateGlobal(values, request.Inherit, discard, revision, Holds(link))
+            : settings.UpdateCamera(cameraId, values, request.Inherit, discard, revision);
 
         if (result.IsStale)
         {
@@ -288,6 +299,10 @@ public static class SettingsApi
         }
 
         LogChange(context, loggers, cameraId, result);
+        if (plan.Chooses || plan.Beyond.Count > 0)
+        {
+            PrivacyPresetsApi.Audit(context, cameraId, plan, result.Stored ?? settings.Snapshot());
+        }
 
         // What this save did, from its own transaction: a later save by someone else is not shown as this one.
         return Results.Ok(Model(result.Stored ?? settings.Snapshot(), cameraId, TreeKinds(events, seen), ModulesOf(context)));
