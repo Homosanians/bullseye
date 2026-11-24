@@ -228,8 +228,12 @@ export function App({
             onSignOut={onSignOut}
           />
           {/* While Bullseye cannot be reached (on a phone; wider, the top bar says it), or came back
-              updated: one calm word for every screen, and one live region that says it once. */}
-          <ConnectionBar />
+              updated: one calm word for every screen, and one live region that says it once. The
+              strip has a row of its own, always there and empty while all is well, so the screen
+              starts under it and never sits beneath it. */}
+          <div className={styles.notice}>
+            <ConnectionBar />
+          </div>
           <ConnectionAnnouncer />
           {!phone && <IconRail items={mainItems} footerItems={footerItems} activeId={activeId} />}
           <main ref={main} tabIndex={-1} className={styles.main}>
