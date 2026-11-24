@@ -29,6 +29,7 @@ import { formatDateTime } from '../../time/boxTime';
 import { calibrateHref } from '../liveAddress';
 import { noteFollowRule } from '../ptz/followRules';
 import { autotrackModeChoices } from './autotrackModes';
+import { useModeCaption } from './ModeCaption';
 import {
   caption,
   ChoiceSetting,
@@ -124,12 +125,15 @@ function AutotrackSwitch({
   experimental?: boolean;
 }) {
   const { t } = useTranslation('core');
+  // A mode's value is shown, never edited, here (modes spec 2026-11-23): "Home: off, Away: on. Set in Modes".
+  const modes = useModeCaption('autotrack.enabled');
   return (
     <OnOffSetting
       scope={scope}
       layer={layer}
       path="autotrack.enabled"
       label={t('autotrackSettings.enabled')}
+      note={modes ?? undefined}
       info={
         experimental
           ? `${t('autotrackSettings.enabledInfo')} ${t('autotrackSettings.experimentalHint')}`

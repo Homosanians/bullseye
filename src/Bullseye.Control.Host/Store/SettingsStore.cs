@@ -35,6 +35,13 @@ public sealed record StoredSettings(
         ArgumentNullException.ThrowIfNull(cameraId);
         return SettingsResolver.Resolve(BuiltInDefaults.Settings, Global, Cameras.GetValueOrDefault(cameraId));
     }
+
+    /// <summary>The same with a mode's layer last (<see cref="SettingsStore.ResolveActive"/>); null is no mode layer, the same as <see cref="Resolve(string)"/>.</summary>
+    public ResolvedSettings Resolve(string cameraId, SettingsLayer? mode)
+    {
+        ArgumentNullException.ThrowIfNull(cameraId);
+        return SettingsResolver.Resolve(BuiltInDefaults.Settings, Global, Cameras.GetValueOrDefault(cameraId), mode);
+    }
 }
 
 /// <summary>A setting that differs after a save, for the camera it is about or for the global layer (null).</summary>
@@ -185,6 +192,28 @@ public sealed class SettingsStore
 
     /// <summary>The global layer's settings with where each value came from.</summary>
     public ResolvedSettings ResolveGlobal() => Snapshot().ResolveGlobal();
+
+    /// <summary>
+    /// The box-wide layer of the mode active now, as the mode clock gives it (<see cref="HomeAway.ModeClock"/> sets this as it is made); null before then
+    /// and where no clock runs, which is no mode layer.
+    /// </summary>
+    public Func<SettingsLayer?>? ActiveModeLayer { get; set; }
+
+    /// <summary>
+    /// One camera's settings with the active mode's layer last (modes spec 2026-11-23). Only what Bullseye does by itself reads it: an automatic follow
+    /// (<see cref="Domain.Ptz.AutotrackDefault.Automatic"/>). <see cref="Resolve"/> and <see cref="ResolveGlobal"/> stay mode-free, so the settings API,
+    /// its inherited values and resets, the validator and the replay never show a mode's value as the camera's own.
+    /// </summary>
+    public ResolvedSettings ResolveActive(string cameraId) => Snapshot().Resolve(cameraId, ActiveModeLayer?.Invoke());
+
+    /// <summary>
+    /// Raised when the mode's layer that applies may have changed: the active mode changed, or the active mode's layer was saved. A handler only takes note
+    /// (a running automatic follow is checked again), as with <see cref="Changed"/>.
+    /// </summary>
+    public event Action? ActiveModeChanged;
+
+    /// <summary>Raises <see cref="ActiveModeChanged"/>: the mode clock after a change, the mode settings API after a save.</summary>
+    public void NoteActiveModeChanged() => ActiveModeChanged?.Invoke();
 
     private Domain.Filters.CountedLists? _countedBefore;
 

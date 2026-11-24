@@ -30,7 +30,7 @@ namespace Bullseye.Tests.Unit.ControlHost;
 /// </summary>
 public class AutotrackServiceTests
 {
-    private const string Base = "api/v1/devices/gate/ptz/";
+    internal const string Base = "api/v1/devices/gate/ptz/";
     private const string Tab = "tab-1";
 
     private static readonly PtzOptions FastOptions = new()
@@ -57,7 +57,7 @@ public class AutotrackServiceTests
     /// The ONVIF calls that reached the camera, by name, in order. A call named in <see cref="Slow"/> is answered that much later (real time, given up when its
     /// caller gives up); one named in <see cref="Refused"/> is refused.
     /// </summary>
-    private sealed class Tape(ConcurrentQueue<string> calls, HttpMessageHandler inner) : DelegatingHandler(inner)
+    internal sealed class Tape(ConcurrentQueue<string> calls, HttpMessageHandler inner) : DelegatingHandler(inner)
     {
         public ConcurrentDictionary<string, TimeSpan> Slow { get; } = new(StringComparer.Ordinal);
 
@@ -87,7 +87,7 @@ public class AutotrackServiceTests
         }
     }
 
-    private sealed class KeptAudit : IAuditLog
+    internal sealed class KeptAudit : IAuditLog
     {
         private readonly ConcurrentQueue<AuditEntry> _entries = new();
 
@@ -96,7 +96,7 @@ public class AutotrackServiceTests
         public void Write(AuditEntry entry) => _entries.Enqueue(entry);
     }
 
-    private sealed record Rig(ControlHostFixture Host, ConcurrentQueue<string> Calls, KeptAudit Audit, Tape Camera) : IAsyncDisposable
+    internal sealed record Rig(ControlHostFixture Host, ConcurrentQueue<string> Calls, KeptAudit Audit, Tape Camera) : IAsyncDisposable
     {
         public HttpClient Client => Host.Client;
 
@@ -157,7 +157,7 @@ public class AutotrackServiceTests
         }
     }
 
-    private static async Task<Rig> RigAsync(SimulatedPtz? ptz = null, bool diagonal = true)
+    internal static async Task<Rig> RigAsync(SimulatedPtz? ptz = null, bool diagonal = true, PtzCapabilities? capabilities = null)
     {
         var responder = new OnvifResponder(SimulatedCamera.PtzFull with { Ptz = ptz ?? new SimulatedPtz() }, TimeProvider.System);
         var calls = new ConcurrentQueue<string>();
@@ -177,8 +177,8 @@ public class AutotrackServiceTests
             new CameraRecord("gate", "Gate", "CameraSim", "PTZ", "192.0.2.10", new Uri("http://192.0.2.10:8581/onvif/device_service"), "main", "sub", host.Time.GetUtcNow()),
             new CameraSecret("viewer", "sim-password", new Uri("rtsp://192.0.2.10/main"), new Uri("rtsp://192.0.2.10/sub")));
 
-        // Tested: it moves, says where it points, and its own home works.
-        host.Services.GetRequiredService<PtzStore>().SaveCapabilities("gate", new PtzCapabilities
+        // Tested: it moves, says where it points, and its own home works (unless the test gives its own).
+        host.Services.GetRequiredService<PtzStore>().SaveCapabilities("gate", capabilities ?? new PtzCapabilities
         {
             CanMove = true,
             CanReportPosition = true,
@@ -207,7 +207,7 @@ public class AutotrackServiceTests
         return rig;
     }
 
-    private static async Task<Rig> FollowingAsync(SimulatedPtz? ptz = null, bool diagonal = true, Action<Rig>? before = null)
+    internal static async Task<Rig> FollowingAsync(SimulatedPtz? ptz = null, bool diagonal = true, Action<Rig>? before = null)
     {
         Rig rig = await RigAsync(ptz, diagonal);
         before?.Invoke(rig);
@@ -216,7 +216,7 @@ public class AutotrackServiceTests
         return rig;
     }
 
-    private static AutotrackChangeModel? Ended(Rig rig)
+    internal static AutotrackChangeModel? Ended(Rig rig)
     {
         lock (rig.Changes)
         {

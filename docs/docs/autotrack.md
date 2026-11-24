@@ -61,6 +61,16 @@ Some rules hold for the automatic starts (Everything or a filter), not for a cli
 Live shows what starts follows by itself ("Auto-follow: off", "Auto-follow: everything" or the
 filter's name) and a **Following** badge while the camera follows.
 
+**Home and Away.** A mode can turn the automatic starts (Everything or a filter) on or off, under
+**Settings › Modes**, in **Automatic autotrack**: for example off in Home and on in Away. The
+mode's value wins over the global and the camera's **Autotrack** while that mode is active. It
+never stops a click: **Pick a target** follows in every mode, as long as the camera's own
+**Autotrack** is on. A camera whose autotrack is experimental follows by itself only when it is
+switched on on the camera itself, whatever a mode says. A new server sets no mode value, so
+nothing changes until an admin sets one. The **Autotrack** row keeps showing its stored value; a
+line under it, "Home: off, Away: on. Set in Modes", says what each mode does. See
+[Automatic autotrack per mode](modes.md#automatic-autotrack-per-mode).
+
 ## How the camera moves
 
 ### Aim
@@ -172,8 +182,19 @@ the follow ends.
 | Detection stopped answering | Stops, then goes back to its return point |
 | **Stop** pressed in Live | Stops and stays where it is |
 | A person takes the camera (any PTZ control) | Stays where the person moves it |
-| Autotrack or PTZ controls switched off | Stays where it is |
+| Autotrack switched off, or a switch to a mode where it is off, under a follow that started by itself (Everything or a filter) | Stops, then goes back to its return point, unless its position is unknown |
+| Autotrack switched off under a follow started by a click | Stops and stays where it is |
+| PTZ controls switched off | Stops, then goes home (see [Switching PTZ off](ptz.md#ptz-controls-switching-ptz-off)) |
 | The camera can't turn, or stops answering | Stays where it is |
+
+**A follow that started by itself goes back when autotrack goes off.** No one is steering it, so
+leaving the camera turned away would keep its zones paused, the zones of Home's own filters
+among them. It goes back the same way as after a lost target: to the return preset, or home, and
+on a camera that can't say where it points, by undoing Bullseye's own moves. A camera whose
+position is already unknown ("Position unknown, zones paused" in Live) is sent no move at all:
+the way back could not be checked, so it waits for a person to turn it home and choose **Camera
+is home**. A follow started by a click stays where it is, as after **Stop**: the person is
+watching.
 
 **The return point** is **Return to** (`autotrack.return_preset`, per camera only). Unset, it is the
 camera's home. A preset that is no longer on the camera, or a move to it that fails, sends the
@@ -196,7 +217,7 @@ and stops by a person are written to the audit log.
 
 | Setting | Key | Default | Range | Where |
 | --- | --- | --- | --- | --- |
-| Autotrack | `autotrack.enabled` | Off | on or off, globally and per camera | **Settings › Cameras**, a camera's **Autotrack** card |
+| Autotrack | `autotrack.enabled` | Off | on or off, globally and per camera; per mode for automatic starts only | **Settings › Cameras**, a camera's **Autotrack** card; per mode, **Settings › Modes** |
 | Follow automatically: Everything | `autotrack.follow_everything` | Off | per camera only | a camera's **Autotrack** card |
 | How it moves | `autotrack.move_mode` | Auto | Auto, Steps or Continuous, per camera only | a camera's **Autotrack** card |
 | Aim at | `autotrack.aim` | Head and body | Head and body, Box centre or Box edges | **Settings › Cameras**, a camera's **Autotrack** card |

@@ -343,12 +343,12 @@ public class SettingsResolverTests
     }
 
     [Fact]
-    public void A_mode_may_change_exactly_the_recording_mode()
+    public void A_mode_may_change_exactly_automatic_autotrack_and_the_recording_mode()
     {
         IEnumerable<string> modeLevel = SettingCatalog.All.Where(info => info.AllowedAt(SettingLayer.Mode)).Select(info => info.Path);
 
-        // Home and Away, Task 3: the mode's disabled alert rules are retired.
-        Assert.Equal(["recording.mode"], modeLevel.Order(StringComparer.Ordinal));
+        // Home and Away, Task 3: the mode's disabled alert rules are retired. Task 4: autotrack.enabled, which automatic follows alone read.
+        Assert.Equal(["autotrack.enabled", "recording.mode"], modeLevel.Order(StringComparer.Ordinal));
     }
 
     [Fact]

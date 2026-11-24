@@ -19,6 +19,7 @@ import { ModuleSettings } from '../../../modules/ModuleSettings';
 import { parseModuleCardId } from '../../../modules/search';
 import { ModuleSwitchesCard } from '../ModuleTab';
 import { AutotrackCard } from '../AutotrackSettings';
+import { ModeAutotrackCard } from '../ModeAutotrackCard';
 import { modulesOn, useModules } from '../../../modules/useModules';
 import { DeliveryCards } from '../DeliveryCards';
 import {
@@ -252,6 +253,8 @@ export function CardView({
       return <LogsCard scope={scope} />;
     case 'system.sessions':
       return <SessionLimitsCard scope={scope} />;
+    case 'modes.autotrack':
+      return <ModeAutotrackCard />;
   }
 }
 

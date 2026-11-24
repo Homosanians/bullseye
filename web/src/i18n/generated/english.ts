@@ -1615,6 +1615,20 @@ export const english = {
       filtersNone: 'No filter checks the mode yet',
       filtersNoneDetail: "Tick a mode in a filter's Mode card, under What on Events.",
       filtersUnread: 'The filters could not be read',
+      autotrackTitle: 'Automatic autotrack',
+      autotrackInfo:
+        "Whether a PTZ camera follows by itself, from a filter or Everything, in each mode. As usual leaves it to each camera's Autotrack setting. A click on a picture still follows in every mode.",
+      autotrackIn: 'Automatic autotrack in {mode}',
+      asUsual: 'As usual',
+      on: 'On',
+      off: 'Off',
+      autotrackNotSaved: 'Automatic autotrack',
+      autotrackUnread: "The modes' values could not be read",
+      captionBoth:
+        'Home: {home, select, on {on} other {off}}, Away: {away, select, on {on} other {off}}.',
+      captionHome: 'Home: {home, select, on {on} other {off}}.',
+      captionAway: 'Away: {away, select, on {on} other {off}}.',
+      captionLink: 'Set in Modes',
     },
   },
   smart_search: {

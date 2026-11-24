@@ -505,6 +505,16 @@ public sealed record UpdateSettingsModel(Dictionary<string, System.Text.Json.Jso
     public override string ToString() => nameof(UpdateSettingsModel);
 }
 
+/// <summary>
+/// A mode's own values (<c>GET</c>/<c>PUT settings/modes/{modeId}</c>, modes spec 2026-11-23): <paramref name="Values"/> holds only the settings the mode
+/// sets, by path; a setting it leaves out is as without a mode. Only <c>autotrack.enabled</c> varies by mode, read by automatic follows alone.
+/// </summary>
+public sealed record ModeSettingsModel(string Mode, IReadOnlyDictionary<string, object?> Values);
+
+/// <summary>The body of <c>PUT settings/modes/{modeId}</c>: the mode's values, replacing what it had; a path left out is no longer set in the mode.</summary>
+[System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
+public sealed record ModeSettingsRequest(Dictionary<string, System.Text.Json.JsonElement>? Values);
+
 // Coverage and the segment list (Task 28). Times are UTC with milliseconds: 2026-10-13T08:00:00.250Z.
 
 /// <summary>A stretch of time: <paramref name="Start"/> is its first millisecond, <paramref name="End"/> the millisecond after its last.</summary>

@@ -69,6 +69,93 @@ public static class SettingsApi
         .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
         .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
         .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        api.MapGet("settings/modes/{modeId}", (string modeId, ModeStore modes) =>
+            BuiltInModes.All.Contains(modeId, StringComparer.Ordinal) ? Results.Ok(ModeModel(modeId, modes.Layer(modeId))) : Problems.Missing("The mode"))
+        .WithName("GetModeSettings").WithTags("Settings")
+        .RequireAccess(AccessAction.ChangeSystemSettings)
+        .Produces<ModeSettingsModel>()
+        .ProducesProblem(StatusCodes.Status404NotFound);
+
+        api.MapPut("settings/modes/{modeId}", SaveModeAsync)
+        .WithName("SaveModeSettings").WithTags("Settings")
+        .RequireAccess(AccessAction.ChangeSystemSettings)
+        .TakesJson<ModeSettingsRequest>()
+        .Produces<ModeSettingsModel>()
+        .ProducesProblem(StatusCodes.Status400BadRequest)
+        .ProducesProblem(StatusCodes.Status404NotFound)
+        .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
+        .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
+        .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+    }
+
+    /// <summary>
+    /// The settings that vary by mode (modes spec 2026-11-23): <c>autotrack.enabled</c> alone, read by automatic follows. The catalog
+    /// lets <c>recording.mode</c> take the mode level too, but nothing resolves recording with a mode ("recording as usual"), so a mode may not store it.
+    /// </summary>
+    public static IReadOnlyList<string> ModePaths { get; } = [SettingPaths.AutotrackEnabled];
+
+    /// <summary>A mode's values, by path: only those the mode sets. None on the first run.</summary>
+    public static ModeSettingsModel ModeModel(string modeId, SettingsLayer? layer)
+    {
+        var values = new Dictionary<string, object?>(StringComparer.Ordinal);
+        if (layer?.AutotrackEnabled is bool enabled)
+        {
+            values[SettingPaths.AutotrackEnabled] = enabled;
+        }
+
+        return new ModeSettingsModel(modeId, values);
+    }
+
+    /// <summary>
+    /// Replaces a mode's values with the body's: a path left out is no longer set in the mode, so the setting is as without a mode. Checked at the mode
+    /// level; a path that does not vary by mode is refused. A save of the active mode's values checks running automatic follows again.
+    /// </summary>
+    private static async Task<IResult> SaveModeAsync(string modeId, HttpContext context, ModeStore modes, SettingsStore settings, HomeAway.ModeClock clock)
+    {
+        if (!BuiltInModes.All.Contains(modeId, StringComparer.Ordinal))
+        {
+            return Problems.Missing("The mode");
+        }
+
+        JsonBody.Read<ModeSettingsRequest> body = await JsonBody.ReadAsync<ModeSettingsRequest>(context, MaxBodyBytes, StrictOptions(context)).ConfigureAwait(false);
+        if (body.Problem is not null)
+        {
+            return body.Problem;
+        }
+
+        Dictionary<string, JsonElement> values = body.Value!.Values ?? [];
+        FieldError[] others = [.. values.Keys
+            .Where(path => !ModePaths.Contains(path, StringComparer.Ordinal))
+            .Order(StringComparer.Ordinal)
+            .Select(path => Shortened(new FieldError(path, $"Only {string.Join(", ", ModePaths)} varies by mode.")))];
+        if (others.Length > 0)
+        {
+            return Problems.Invalid(others);
+        }
+
+        var problems = new List<SettingProblem>();
+        SettingsLayer layer = SettingsCodec.Apply(SettingsLayer.Empty, values, problems);
+        if (problems.Count == 0)
+        {
+            problems.AddRange(SettingsValidator.Validate(layer, SettingLayer.Mode));
+        }
+
+        if (problems.Count > 0)
+        {
+            return Problems.Invalid([.. problems.Select(problem => Shortened(new FieldError(problem.Path, problem.Message)))]);
+        }
+
+        modes.SaveLayer(modeId, layer);
+        string user = context.SignedInUser()?.Name ?? "-";
+        string changed = values.Count == 0 ? "none set" : string.Join(", ", values.Keys.Order(StringComparer.Ordinal));
+        context.Record(AuditActions.SettingsChanged, $"{user} changed the settings of {HomeAway.ModeClock.NameOf(modeId)}: {changed}.", null);
+        if (string.Equals(clock.Current.Mode, modeId, StringComparison.Ordinal))
+        {
+            settings.NoteActiveModeChanged();
+        }
+
+        return Results.Ok(ModeModel(modeId, modes.Layer(modeId)));
     }
 
     // The app's options with a key twice refused, made once per app.
