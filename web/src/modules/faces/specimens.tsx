@@ -1,4 +1,7 @@
 import { useState, type ReactNode } from 'react';
+import { Badge } from '../../components/Badge';
+import { Button } from '../../components/Button';
+import { Card } from '../../components/Card';
 import { NumberField } from '../../components/NumberField';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { Select } from '../../components/Select';
@@ -86,11 +89,92 @@ function ChoiceSpecimen() {
   );
 }
 
+/** A person's card as the People tab draws it: samples side by side, each with its own Remove. */
+function PersonSpecimen({ broken }: { broken: boolean }) {
+  const [samples, setSamples] = useState(['s1', 's2', 's3']);
+  const [said, setSaid] = useState(false);
+  return (
+    <Card
+      title="Person A"
+      action={
+        <span style={{ display: 'inline-flex', gap: 'var(--space-3)' }}>
+          <Button variant="link">Rename</Button>
+          <Button variant="link">Delete</Button>
+        </span>
+      }
+    >
+      <p style={{ display: 'flex', gap: 'var(--space-3)', margin: 0 }}>
+        <span>{samples.length} samples</span>
+        <Badge tone="neutral">Staff</Badge>
+      </p>
+      <ul
+        aria-label="Samples of Person A"
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fill, minmax(72px, 1fr))',
+          gap: 'var(--space-2)',
+          margin: 'var(--space-2) 0 0',
+          padding: 0,
+          listStyle: 'none',
+        }}
+      >
+        {samples.map((sample) => (
+          <li
+            key={sample}
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: 'var(--space-1)',
+            }}
+          >
+            <span
+              style={{
+                width: '100%',
+                aspectRatio: '1 / 1',
+                borderRadius: 'var(--radius-control)',
+                background: 'var(--color-surface-inverse-soft)',
+              }}
+            />
+            <Button
+              variant="link"
+              onClick={() => {
+                setSamples((was) => was.filter((one) => one !== sample));
+                setSaid(true);
+              }}
+            >
+              Remove
+            </Button>
+          </li>
+        ))}
+      </ul>
+      {broken && said && <p>Sample removed. Saved.</p>}
+    </Card>
+  );
+}
+
 export const SPECIMENS: readonly Specimen[] = [
   {
     id: 'module-choice',
     title: 'Face recognition: a choice of a few',
     rule: "Module settings tabs, Task 5: a module's setting of two to four values is a `choice` field spec, drawn as ChoiceSetting's segmented capsule on its tab and in a camera's block. Middle tier (Automatic, On, Off) will be one once face analysis reads it; it is not drawn before.",
     draw: () => <ChoiceSpecimen />,
+  },
+  {
+    id: 'face-person',
+    title: 'Face recognition: a person and their samples',
+    rule: "1h Task 7: a person is a Card in the People tab's grid (one column on a phone). Its samples stand side by side, each its own square face with its own Remove, never one averaged picture; a Remove is busy on its own button while Bullseye answers and the face simply goes. Delete asks first in a ConfirmAction that names what goes: the samples, the person's place on every list, and the face pictures and face data of every sighting that named them, and that the events stay. Only a face of at least 80 px that passes quality ever becomes a sample.",
+    draw: () => (
+      <DoDont
+        good={{
+          example: <PersonSpecimen broken={false} />,
+          why: 'each sample its own face with its own Remove; the face goes, and the button said the rest while it was busy.',
+        }}
+        bad={{
+          example: <PersonSpecimen broken />,
+          why: 'a status line under the card after a Remove (save state lives on the button), and nothing that says a delete also takes the sightings’ faces.',
+        }}
+      />
+    ),
   },
 ];

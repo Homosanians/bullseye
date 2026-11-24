@@ -980,6 +980,17 @@ public static class ControlApp
             services.GetService<IEnrichmentCrops>(), services.GetRequiredService<LogDatabase>()));
         // 1h Task 6: the enrolled galleries in memory, read again on every gallery change.
         builder.Services.AddSingleton(services => new Faces.FaceIndex(services.GetRequiredService<FaceSampleStore>()));
+        // 1h Task 7: the people's deletes and enrolment from a sighting, behind the people API.
+        builder.Services.AddSingleton(services => new Faces.FacePeople(FaceSampleStore.ModuleOf(services.GetRequiredService<ModuleRegistry>()),
+            services.GetRequiredService<IdentityStore>(), services.GetRequiredService<FaceSampleStore>(), services.GetRequiredService<FaceSightingStore>()));
+        builder.Services.AddSingleton(services =>
+        {
+            string module = FaceSampleStore.ModuleOf(services.GetRequiredService<ModuleRegistry>());
+            return new Faces.FaceGallery(module, services.GetRequiredService<Faces.FacePeople>(), services.GetRequiredService<FaceSampleStore>(),
+                services.GetRequiredService<ObjectStore>(), services.GetRequiredService<EnrichmentStore>(), services.GetRequiredService<EmbeddingStore>(),
+                services.GetRequiredService<SettingsStore>(), new Faces.FaceCropStore(services.GetRequiredService<EnrichmentCropStore>(), module),
+                services.GetRequiredService<TimeProvider>());
+        });
 
         // 1f Task 9: the persistent tier-2 queue, its dispatcher and budget, and the read grants it sends with each job (key rotated at start).
         builder.Services.AddSingleton(services => new Tier2.Tier2JobStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
@@ -1698,6 +1709,7 @@ public static class ControlApp
         ModesApi.Map(api);
         ModulesApi.Map(api);
         ModuleListsApi.Map(api, app.Services.GetRequiredService<ModuleRegistry>());
+        Faces.FacesApi.Map(api, app.Services.GetRequiredService<ModuleRegistry>());
         Tier2.Tier2Api.Map(api);
         Tier2.ReindexApi.Map(api);
         SmartSearchApi.Map(api, app.Services);
