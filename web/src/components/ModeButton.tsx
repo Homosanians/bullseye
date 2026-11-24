@@ -120,11 +120,24 @@ export function ModePanel({ view, canSwitch, onSwitch, onBack }: ModePanelProps)
   const body = useRef<HTMLDivElement>(null);
 
   // The focus starts in Home | Away (on the chosen mode), or on the panel for a user who only reads.
+  // A popover is hidden until it is placed, and a hidden control takes no focus: it is asked again
+  // on the next frames until it holds it.
   useEffect(() => {
-    const root = body.current;
-    if (!root) return;
-    const target = root.querySelector<HTMLElement>('input[type="radio"]:checked') ?? root;
-    target.focus();
+    let frame = 0;
+    let tries = 0;
+    const place = () => {
+      const root = body.current;
+      if (!root) return;
+      const target = root.querySelector<HTMLElement>('input[type="radio"]:checked') ?? root;
+      target.focus();
+      if (document.activeElement !== target && ++tries < 30) {
+        frame = window.requestAnimationFrame(place);
+      }
+    };
+    place();
+    return () => {
+      window.cancelAnimationFrame(frame);
+    };
   }, []);
 
   const run = (which: 'switch' | 'back', title: string, act: () => Promise<void>) => {
