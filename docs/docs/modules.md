@@ -97,8 +97,10 @@ switching face recognition off does not stop the deletes.
 - The face pictures and vectors of a sighting whose faces named nobody are deleted once its newest
   face is older than `analysis.unknown_face_days` (14 days by default; 0 deletes them at the next
   check, indefinitely keeps them). This setting has no row of its own.
-- A check is skipped when the server's clock has jumped ahead of the time that really passed, so a
-  wrong clock never deletes faces early; the next check goes by the clock as it is then.
+- A check is skipped when the server's clock has jumped ahead of the time that really passed since
+  the check before. This only delays a jump that lasts: the next check, about an hour later, goes
+  by the clock as it is then. The first check after Bullseye starts has nothing to compare with, so
+  it goes by the clock as it is.
 - The vectors go earlier when **Keep face vectors of unknown people for** is shorter.
 - Never deleted by these checks: the samples of a person you enrolled, the faces of a sighting
   that named a person (deleting the person takes those), the events and objects themselves, other

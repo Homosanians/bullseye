@@ -32,7 +32,7 @@ public sealed record EnrolResult(EnrolOutcome Outcome, FaceSample? Sample, int L
 /// <summary>
 /// Adds a sighting's face to a person's gallery (1h Task 7, D8). A sighting is a person track: its id is the track's object id, so it is
 /// known whether or not the face event was recorded, and a sample's <c>source_object_id</c> names it. Of the track's faces
-/// with a vector, the best that may be a sample (<see cref="FaceEnrolment"/>: at least 80 px and the camera's <c>faces.min_size</c>, not
+/// with a vector, the best that may be a sample (<see cref="FaceEnrolment"/>: at least 80 px and the camera's <see cref="Domain.Settings.SettingPaths.FaceMinSize"/>, not
 /// small, quality at least the floor) becomes it: its crop copied into the gallery as a file of its own, its vector and model kept with it.
 /// Nothing is logged: a person's name never meets their face in a log line.
 /// </summary>
