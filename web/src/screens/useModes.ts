@@ -16,6 +16,7 @@ const LONGEST_TIMER_MS = 24 * 3_600_000;
 interface Store {
   view: ModesView | null;
   failed: boolean;
+  error: unknown;
   listeners: Set<() => void>;
   readers: number;
   asking: Promise<void> | null;
@@ -37,6 +38,7 @@ function storeOf(api: ApiClient): Store {
     store = {
       view: null,
       failed: false,
+      error: null,
       listeners: new Set(),
       readers: 0,
       asking: null,
@@ -74,6 +76,7 @@ function armDue(api: ApiClient, store: Store) {
 function take(api: ApiClient, store: Store, view: ModesView) {
   store.view = view;
   store.failed = false;
+  store.error = null;
   armDue(api, store);
   tell(store);
 }
@@ -87,11 +90,12 @@ function ask(api: ApiClient, store: Store): Promise<void> {
       // A change answered while this read was on its way is newer than it.
       if (store.changes === sentAfter) take(api, store, view);
     },
-    () => {
+    (error: unknown) => {
       store.asking = null;
       // A failed read keeps the last answer on screen; only a first read that fails says so.
       if (store.view === null) {
         store.failed = true;
+        store.error = error;
         tell(store);
       }
     },
@@ -104,6 +108,8 @@ export interface ModesState {
   data: ModesView | null;
   /** The first read failed (a later failure keeps the last answer). */
   failed: boolean;
+  /** Why the first read failed, while `failed`; null otherwise. */
+  error: unknown;
   /** Asks again now. */
   refresh: () => void;
   /** Takes an answer the server gave to a change (a switch, a schedule saved) as the mode now. */
@@ -120,6 +126,7 @@ export function useModes(): ModesState {
   const subscribe = useCallback((listener: () => void) => listen(api, listener), [api]);
   const data = useSyncExternalStore(subscribe, () => storeOf(api).view);
   const failed = useSyncExternalStore(subscribe, () => storeOf(api).failed);
+  const error = useSyncExternalStore(subscribe, () => storeOf(api).error);
 
   useEffect(() => join(api), [api]);
 
@@ -131,6 +138,7 @@ export function useModes(): ModesState {
     () => ({
       data,
       failed,
+      error,
       refresh: () => {
         retry(api);
       },
@@ -138,7 +146,7 @@ export function useModes(): ModesState {
         applyChange(api, view);
       },
     }),
-    [api, data, failed],
+    [api, data, failed, error],
   );
 }
 
@@ -174,6 +182,7 @@ function retry(api: ApiClient) {
   const store = storeOf(api);
   if (store.failed) {
     store.failed = false;
+    store.error = null;
     tell(store);
   }
   void ask(api, store);

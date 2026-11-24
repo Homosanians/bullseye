@@ -1,11 +1,12 @@
-import { DoorOpen } from 'lucide-react';
+import { DoorOpen, House } from 'lucide-react';
 import { useState } from 'react';
 import type { ModesView, WeekSchedule } from '../api/types';
 import { Button } from '../components/Button';
+import { ErrorBlock } from '../components/ErrorBlock';
 import { Icon } from '../components/Icon';
 import { SettingGroup } from '../components/SettingRow';
 import { WeekScheduleField } from '../components/WeekScheduleField';
-import { ModeButtonView, ModePanel } from '../components/ModeButton';
+import { ModeButtonPending, ModeButtonView, ModePanel } from '../components/ModeButton';
 import { StatusDot } from '../components/StatusDot';
 import settingsStyles from '../screens/settings/settings.module.css';
 import { DoDont } from './DoDont';
@@ -55,26 +56,38 @@ export function ModeButtonSpecimen() {
                 onBack={nothing}
               />
               <ModeButtonView view={AWAY} phone canSwitch onSwitch={nothing} onBack={nothing} />
+              <ModeButtonPending phone={false} reason={null} />
+              <ModeButtonPending
+                phone={false}
+                reason="The mode could not be read: Bullseye is starting or the network is down."
+              />
             </div>
             <div className={styles.panel}>
               <ModePanel view={AWAY} canSwitch onSwitch={nothing} onBack={nothing} />
             </div>
           </div>
         ),
-        why: 'a borderless button before the health indicator, the icon and the name (the icon alone on a phone, named "Mode: Away"); its popup says why, offers Home | Away, how long, and the switch busy until Bullseye answers.',
+        why: 'a borderless button before the health indicator, the icon and "Away mode" (the icon alone on a phone, named "Mode: Away"); its box held by skeletons until the answer, disabled with the reason if it fails; its popup says why, offers Home | Away, how long, and the switch busy until Bullseye answers, a refusal marked on that button.',
       }}
       bad={{
         example: (
-          <div className={styles.row}>
-            <span>
-              <StatusDot tone="warning" /> Mode · Away
-            </span>
-            <button type="button">
-              <Icon icon={DoorOpen} size="sm" /> Flip
-            </button>
+          <div className={styles.stack}>
+            <div className={styles.row}>
+              <span>Home</span>
+              <span>
+                <Icon icon={House} size="sm" /> Home
+              </span>
+              <span>
+                <StatusDot tone="warning" /> Mode · Away
+              </span>
+              <button type="button">
+                <Icon icon={DoorOpen} size="sm" /> Flip
+              </button>
+            </div>
+            <ErrorBlock title="The mode was not switched" detail="Bullseye did not answer." />
           </div>
         ),
-        why: 'the mode as a coloured badge or dot beside the health indicator, a one-tap flip with no hold choice, and "Mode · Away".',
+        why: 'the bare name beside a site called Home ("Home … Home"); the mode as a coloured badge or dot; a one-tap flip with no hold choice; "Mode · Away"; a refusal as a block of text and a Try again instead of on its button.',
       }}
     />
   );

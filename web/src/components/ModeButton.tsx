@@ -11,12 +11,13 @@ import { useModes } from '../screens/useModes';
 import { boxFormat, formatClock } from '../time/boxTime';
 import { BottomSheet } from './BottomSheet';
 import { Button } from './Button';
-import { ErrorBlock } from './ErrorBlock';
 import { Icon } from './Icon';
 import styles from './ModeButton.module.css';
 import { Popover } from './Popover';
 import { RadioGroup } from './Radio';
+import { useSaveFailures } from './saveFailure';
 import { SegmentedControl } from './SegmentedControl';
+import { Skeleton } from './Skeleton';
 import { useMediaQuery } from './useMediaQuery';
 
 /** The modes there are to switch to, in the order offered. */
@@ -111,11 +112,7 @@ export function ModePanel({ view, canSwitch, onSwitch, onBack }: ModePanelProps)
   const [chosen, setChosen] = useState<Mode>(active === 'home' ? 'away' : 'home');
   const [hold, setHold] = useState<ModeHold>('schedule');
   const [busy, setBusy] = useState<'switch' | 'back' | null>(null);
-  const [failure, setFailure] = useState<{
-    which: 'switch' | 'back';
-    title: string;
-    detail: string;
-  } | null>(null);
+  const failures = useSaveFailures();
   const howLongId = useId();
   const body = useRef<HTMLDivElement>(null);
 
@@ -140,10 +137,11 @@ export function ModePanel({ view, canSwitch, onSwitch, onBack }: ModePanelProps)
     };
   }, []);
 
-  const run = (which: 'switch' | 'back', title: string, act: () => Promise<void>) => {
+  // A refusal is marked on the button that asked (its ring, the reason on its tooltip and in its
+  // description, said once), the popup staying open: never a block of text.
+  const run = (which: 'switch' | 'back', act: () => Promise<void>) => {
     if (busy !== null) return;
     setBusy(which);
-    setFailure(null);
     act().then(
       () => {
         setBusy(null);
@@ -151,7 +149,7 @@ export function ModePanel({ view, canSwitch, onSwitch, onBack }: ModePanelProps)
       (error: unknown) => {
         const said = describeError(error);
         setBusy(null);
-        setFailure({ which, title, detail: said.detail ?? said.title });
+        failures.fail(which, t('modes.theMode'), said.detail ?? said.title);
       },
     );
   };
@@ -168,7 +166,7 @@ export function ModePanel({ view, canSwitch, onSwitch, onBack }: ModePanelProps)
             value={chosen}
             onChange={(value) => {
               setChosen(value);
-              setFailure(null);
+              failures.succeed('switch');
             }}
             options={MODES.map((mode) => ({
               value: mode,
@@ -201,33 +199,31 @@ export function ModePanel({ view, canSwitch, onSwitch, onBack }: ModePanelProps)
               />
             </div>
           )}
-          {failure !== null && <ErrorBlock title={failure.title} detail={failure.detail} />}
           <div className={styles.actions}>
             <Button
               variant="primary"
               busy={busy === 'switch'}
+              saveFailure={failures.of('switch')}
               onClick={() => {
-                run('switch', t('modes.notSwitched'), () =>
-                  onSwitch(chosen, next === null ? 'schedule' : hold),
-                );
+                run('switch', () => onSwitch(chosen, next === null ? 'schedule' : hold));
               }}
             >
-              {failure?.which === 'switch'
-                ? t('modes.tryAgain')
-                : t('modes.switchTo', { mode: modeName(chosen) })}
+              {t('modes.switchTo', { mode: modeName(chosen) })}
             </Button>
             {view.manual !== null && (
               <Button
                 variant="link"
                 busy={busy === 'back'}
+                saveFailure={failures.of('back')}
                 onClick={() => {
-                  run('back', t('modes.notBack'), onBack);
+                  run('back', onBack);
                 }}
               >
                 {t('modes.backToSchedule')}
               </Button>
             )}
           </div>
+          {failures.announcer}
         </>
       )}
     </div>
@@ -295,7 +291,12 @@ export function ModeButtonView({ view, phone, ...panel }: ModeButtonViewProps) {
         }}
       >
         <Icon icon={ICONS[mode]} size="sm" />
-        {!phone && <span className={styles.name}>{name}</span>}
+        {/* "Away mode", never the bare name: a site may be called Home too (owner's is). */}
+        {!phone && (
+          <span className={styles.name}>
+            {mode === 'away' ? t('modes.awayMode') : t('modes.homeMode')}
+          </span>
+        )}
       </button>
       {open && phone && (
         <BottomSheet
@@ -328,16 +329,66 @@ export function ModeButtonView({ view, phone, ...panel }: ModeButtonViewProps) {
 }
 
 /**
+ * The mode button before Bullseye has said which mode is on: the same box in its place, so nothing
+ * beside it moves when the answer comes. While it is asked, the icon and the name are skeletons;
+ * if it could not be read, the button is disabled with the reason on its tooltip and in its
+ * description, never an empty gap.
+ */
+export function ModeButtonPending({ phone, reason }: { phone: boolean; reason: string | null }) {
+  const { t } = useTranslation('core');
+  const whyId = useId();
+  return (
+    <span className={styles.root}>
+      <button
+        type="button"
+        className={styles.button}
+        aria-label={t('modes.title')}
+        aria-disabled="true"
+        aria-busy={reason === null ? true : undefined}
+        title={reason ?? undefined}
+        aria-describedby={reason === null ? undefined : whyId}
+        data-pending={reason === null ? '' : undefined}
+      >
+        {reason === null ? (
+          <>
+            <Skeleton shape="round" width={16} height={16} />
+            {!phone && <Skeleton shape="line" width="5.5em" />}
+          </>
+        ) : (
+          <>
+            <Icon icon={House} size="sm" />
+            {!phone && <span className={styles.name}>{t('modes.title')}</span>}
+          </>
+        )}
+      </button>
+      {reason !== null && (
+        <span id={whyId} className="sr-only">
+          {reason}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/**
  * The top bar's mode button (Home and Away), before the health indicator. Everyone sees the mode;
- * a user with `switchMode` switches it from the popup. Nothing is drawn until Bullseye has said
- * which mode is on.
+ * a user with `switchMode` switches it from the popup. Its box is there from the first frame.
  */
 export function ModeButton() {
   const api = useApi();
-  const { data, apply } = useModes();
+  const { data, error, apply } = useModes();
   const { has } = usePermissions();
   const phone = useMediaQuery(PHONE_QUERY);
-  if (data === null) return null;
+  const { t } = useTranslation('core');
+  if (data === null) {
+    const said = error === null ? null : describeError(error);
+    return (
+      <ModeButtonPending
+        phone={phone}
+        reason={said === null ? null : t('modes.unreadable', { reason: said.detail ?? said.title })}
+      />
+    );
+  }
   return (
     <ModeButtonView
       view={data}

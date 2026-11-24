@@ -31,6 +31,16 @@
   white-space: nowrap;
 }
 
+/* Before the mode is known, or when it could not be read: the same box, nothing to open. */
+.button[aria-disabled='true'] {
+  color: var(--color-text-tertiary);
+  cursor: default;
+}
+
+.button[aria-disabled='true']:hover {
+  background: transparent;
+}
+
 @media (max-width: 599px) {
   .button {
     min-width: 44px;

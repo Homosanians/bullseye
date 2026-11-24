@@ -83,10 +83,47 @@ test('shows name on desktop, icon only on phone', async () => {
   phone(false);
   setup(AWAY_BY_ANNA);
   const button = await screen.findByRole('button', { name: 'Mode: Away' });
-  expect(button).toHaveTextContent('Away');
+  // "Away mode", never the bare name: a site may be called Home too.
+  expect(button).toHaveTextContent(/^Away mode$/);
   // Its tooltip is the reason, never a status.
   expect(button).toHaveAttribute('title', expect.stringMatching(/^Away, switched by Anna, until /));
   expect(button.querySelector('[data-tone]')).toBeNull();
+});
+
+test('its box is there before the answer, and a failed read is a disabled button with the reason', async () => {
+  phone(false);
+  let refuse: (error: unknown) => void = () => undefined;
+  render(
+    <ApiContext
+      value={
+        {
+          getModes: () =>
+            new Promise<ModesView>((_, reject) => {
+              refuse = reject;
+            }),
+        } as unknown as ApiClient
+      }
+    >
+      <ModeButton />
+    </ApiContext>,
+  );
+  const pending = screen.getByRole('button', { name: 'Mode' });
+  expect(pending).toHaveAttribute('aria-disabled', 'true');
+  expect(pending).toHaveAttribute('aria-busy', 'true');
+  expect(pending.querySelectorAll('[data-testid="skeleton-bone"]')).toHaveLength(2);
+
+  refuse(
+    new ApiError({ type: 'about:blank', title: 'Server error', status: 500, detail: 'It broke.' }),
+  );
+
+  await waitFor(() => {
+    expect(pending).not.toHaveAttribute('aria-busy');
+  });
+  expect(pending).toHaveAttribute('aria-disabled', 'true');
+  expect(pending).toHaveAttribute('title', 'The mode could not be read: It broke.');
+  expect(pending).toHaveAccessibleDescription('The mode could not be read: It broke.');
+  await userEvent.click(pending);
+  expect(screen.queryByRole('dialog', { hidden: true })).toBeNull();
 });
 
 test('on a phone the button is the icon alone, named the same, and opens a bottom sheet', async () => {
@@ -201,7 +238,7 @@ test('read only without switch_mode', async () => {
   expect(api.switchMode).not.toHaveBeenCalled();
 });
 
-test('error stays in the popup: Try again', async () => {
+test('a refusal is marked on the button that asked, and the popup stays', async () => {
   phone(false);
   const refused = new ApiError({
     type: 'urn:bullseye:problem:forbidden',
@@ -216,16 +253,20 @@ test('error stays in the popup: Try again', async () => {
       .mockImplementationOnce(() => Promise.resolve(AWAY_BY_ANNA)),
   });
   await userEvent.click(await screen.findByRole('button', { name: 'Mode: Home' }));
-  await userEvent.click(
-    within(dialog()).getByRole('button', { name: 'Switch to Away', hidden: true }),
-  );
+  const go = within(dialog()).getByRole('button', { name: 'Switch to Away', hidden: true });
+  await userEvent.click(go);
 
-  const alert = await within(dialog()).findByRole('alert', { hidden: true });
-  expect(alert).toHaveTextContent('The mode was not switched');
-  expect(alert).toHaveTextContent('Your account may not switch the mode.');
-  const again = within(dialog()).getByRole('button', { name: 'Try again', hidden: true });
+  // The same button, its label kept: the ring, the reason on its tooltip and in its description.
+  await waitFor(() => {
+    expect(go).toHaveAttribute('data-save-failed');
+  });
+  expect(go).toHaveTextContent('Switch to Away');
+  expect(go).toHaveAttribute('title', 'Your account may not switch the mode.');
+  expect(go).toHaveAttribute('aria-description', 'Your account may not switch the mode.');
+  expect(within(dialog()).queryByRole('alert', { hidden: true })).toBeNull();
+  expect(dialog()).not.toHaveTextContent('Try again');
 
-  await userEvent.click(again);
+  await userEvent.click(go);
 
   expect(api.switchMode).toHaveBeenCalledTimes(2);
   await waitFor(() => {

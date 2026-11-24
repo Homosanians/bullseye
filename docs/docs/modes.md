@@ -14,10 +14,15 @@ Retention never depends on the mode.
 
 ## The mode in the top bar
 
-The top bar shows the active mode to everyone, just before the system health: a house for
-**Home**, an open door for **Away**, with the name beside it. On a phone the icon stands alone;
-a screen reader reads it as "Mode: Away". Its tooltip says why the mode is on, for example
-"Away, switched by Anna, until 18:00". It is not a warning: Away is never drawn in a status colour.
+The top bar shows the active mode to everyone, just before the system health: a house and
+**Home mode**, or an open door and **Away mode**. The word "mode" keeps it apart from a site
+that is itself named Home. On a phone the icon stands alone; a screen reader reads it as
+"Mode: Away". Its tooltip says why the mode is on, for example "Away, switched by Anna, until
+18:00". It is not a warning: Away is never drawn in a status colour.
+
+While the page asks Bullseye for the mode, the button's place is held by grey placeholders, so
+nothing beside it moves. If the mode cannot be read, the button stays in its place, greyed out,
+and its tooltip says why; the page keeps asking, and the button returns once Bullseye answers.
 
 A click opens the mode's popup (a sheet from the bottom of the screen on a phone):
 
@@ -29,9 +34,9 @@ A click opens the mode's popup (a sheet from the bottom of the screen on a phone
   until someone changes it.
 - **Switch to Away** sends the switch. The button spins until Bullseye answers, and the popup
   closes once the switch is made. If Bullseye refuses it or cannot be reached, the popup stays
-  open, says why, and the button reads **Try again**.
+  open and the button is outlined in red; its tooltip says why. Press it again to retry.
 - **Back to the schedule** appears while a switch holds. It ends the switch, and the schedule
-  decides again at once.
+  decides again at once. A refusal is shown on it the same way.
 
 A user without the **Switch the mode** permission (View only, Live only) sees the state line
 only.
