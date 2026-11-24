@@ -3305,7 +3305,7 @@ function FeedPattern() {
         <Block
           id="connection"
           title="Connection"
-          rule="While Bullseye cannot be reached (a restart, a deploy, the network), the app says it once, calmly, and tries again by itself (1, 2, 5, 10 s, then every 10 s). One place says the connection is lost: from 600 px up the top bar's health (Reconnecting), on a phone a muted pill under the top bar with a spinner (ConnectionBar), never both; one hidden live region says losing it and getting it back. The data a screen holds kept on screen, and where a screen has none a centred EmptyState (LoadFailure): Can't reach Bullseye, a muted line, a quiet Try now. When Bullseye answers every screen reads again. Back on another version: Bullseye was updated, with Reload; never a reload by itself. A real error (a 4xx, a refused action) keeps its own message."
+          rule="While Bullseye cannot be reached (a restart, a deploy, the network), the app says it once, calmly, and tries again by itself (1, 2, 5, 10 s, then every 10 s). One place says the connection is lost: from 600 px up the top bar's health (Reconnecting), on a phone a muted strip under the top bar with a spinner (ConnectionBar), never both; one hidden live region says losing it and getting it back. The strip is a row of the shell's own: the screen starts under it, so it never covers the page or live video. The data a screen holds kept on screen, and where a screen has none a centred EmptyState (LoadFailure): Can't reach Bullseye, a muted line, a quiet Try now. When Bullseye answers every screen reads again. Back on another version: Bullseye was updated, with Reload, in the same strip (on a phone the one line Bullseye updated); never a reload by itself. A real error (a 4xx, a refused action) keeps its own message."
         >
           <DoDont
             good={{
@@ -3348,7 +3348,7 @@ function FeedPattern() {
                   </ConnectionContext>
                 </div>
               ),
-              why: "From 600 px up the top bar's health says Reconnecting, alone. On a phone its words give way to an icon, so the pill under the top bar says it instead.",
+              why: "From 600 px up the top bar's health says Reconnecting, alone. On a phone its words give way to an icon, so the strip under the top bar says it instead.",
             }}
             bad={{
               example: (
@@ -3360,7 +3360,37 @@ function FeedPattern() {
                   </ConnectionContext>
                 </div>
               ),
-              why: 'The pill and the top bar’s Reconnecting shown together: the same thing said twice.',
+              why: 'The strip and the top bar’s Reconnecting shown together: the same thing said twice.',
+            }}
+          />
+          <h3 className={styles.sub}>A strip under the top bar, never a notice over live video</h3>
+          <DoDont
+            good={{
+              example: (
+                <div className={styles.connectionPhone}>
+                  <DsConnectionTopBar words={false} />
+                  <ConnectionContext value={DS_UPDATED}>
+                    <ConnectionBar phone />
+                  </ConnectionContext>
+                  <div className={styles.connectionTile}>Gate</div>
+                </div>
+              ),
+              why: 'On a phone, one short line in its own row under the top bar: Bullseye updated, Reload. The screen starts under it, so it covers nothing.',
+            }}
+            bad={{
+              example: (
+                <div className={styles.connectionPhone}>
+                  <DsConnectionTopBar words={false} />
+                  <div className={styles.connectionTile}>
+                    Gate
+                    <span className={styles.connectionOver}>
+                      Bullseye was updated. Reload to get the new version.{' '}
+                      <Button variant="link">Reload</Button>
+                    </span>
+                  </div>
+                </div>
+              ),
+              why: 'A notice over live video: the long sentence wraps and hides the camera it floats on.',
             }}
           />
         </Block>

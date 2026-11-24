@@ -1,7 +1,8 @@
 .shell {
   display: grid;
   grid-template-columns: var(--size-rail) 1fr;
-  grid-template-rows: var(--size-topbar) minmax(0, 1fr);
+  /* The top bar, the connection strip (no height while it is empty), the screen. */
+  grid-template-rows: var(--size-topbar) auto minmax(0, 1fr);
   height: 100%;
   background: var(--color-surface-page);
   overflow: hidden;
@@ -45,6 +46,12 @@
   grid-column: 1 / -1;
 }
 
+/* The connection strip's row: across the rail too, right under the top bar (ConnectionBar). */
+.notice {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
 .main {
   min-width: 0;
   overflow: auto;
@@ -69,7 +76,7 @@
  */
 .phone {
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: var(--size-topbar) minmax(0, 1fr) auto;
+  grid-template-rows: var(--size-topbar) auto minmax(0, 1fr) auto;
 }
 
 .phone .main {

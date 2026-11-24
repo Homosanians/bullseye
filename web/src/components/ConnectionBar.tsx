@@ -12,23 +12,29 @@ const BACK_SAID_MS = 10_000;
 /**
  * One place says the connection is lost (patterns/feedback.md, Connection). While Bullseye cannot
  * be reached, the top bar's health says "Reconnecting" from 600 px up; on a phone its words give
- * way to an icon, so there this calm pill under the top bar says it instead: a spinner and
+ * way to an icon, so there this calm strip under the top bar says it instead: a spinner and
  * "Reconnecting to Bullseye…", in muted colours. Both follow PHONE_QUERY, so at every width exactly
  * one of them shows. After Bullseye came back running another version, "Bullseye was updated."
- * with a Reload button, at every width (the top bar does not say that). It never reloads by itself:
- * the user may be typing. Nothing while all is well. The pill is no live region: the shell's
+ * with a Reload button, at every width (the top bar does not say that); on a phone the short
+ * "Bullseye updated", so it stays one line. It never reloads by itself: the user may be typing.
+ * The strip is a row of the shell's own, so the screen starts under it: it never covers the page,
+ * live video least of all. Nothing while all is well. It is no live region: the shell's
  * ConnectionAnnouncer says each change once.
  */
 export function ConnectionBar({
   placement = 'page',
+  phone: phoneShown,
 }: {
-  /** Over the page, under the top bar (the app); `inline` in the flow (the design system page). */
+  /** The shell's row under the top bar (the app); `inline` on its own (the design system page). */
   placement?: 'page' | 'inline';
+  /** Draw it as on a phone whatever the window (the design system page's phone specimen). */
+  phone?: boolean;
 }) {
   const { t } = useTranslation('core');
   const connection = useContext(ConnectionContext);
   const { reachable, updated } = useConnectionState();
-  const phone = useMediaQuery(PHONE_QUERY);
+  const phoneWindow = useMediaQuery(PHONE_QUERY);
+  const phone = phoneShown ?? phoneWindow;
   if (reachable && !updated) return null;
   // From 600 px up the top bar's health already says "Reconnecting": a pill would say it twice.
   if (!reachable && !phone && placement === 'page') return null;
@@ -40,12 +46,14 @@ export function ConnectionBar({
       {!reachable ? (
         <>
           <span className={styles.spinner} aria-hidden="true" />
-          <span>{t('connection.reconnecting')}</span>
+          <span className={styles.text}>{t('connection.reconnecting')}</span>
         </>
       ) : (
         <>
-          <span>{t('connection.updated')}</span>
-          <Button variant="link" onClick={() => connection?.reload()}>
+          <span className={styles.text}>
+            {phone ? t('connection.updatedShort') : t('connection.updated')}
+          </span>
+          <Button variant="link" className={styles.action} onClick={() => connection?.reload()}>
             {t('connection.reload')}
           </Button>
         </>

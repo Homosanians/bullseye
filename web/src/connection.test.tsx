@@ -236,6 +236,45 @@ test('a box that comes back updated offers a reload, and does not reload by itse
   expect(reload).toHaveBeenCalledTimes(1);
 });
 
+test('on a phone the update is one short line in a row of its own above the screen, said once in full', async () => {
+  stubViewportWidth(390);
+  const reload = vi.fn();
+  let down = false;
+  const { connection: made } = renderApp({
+    down: () => down,
+    version: './assets/index-old.js',
+    readVersion: () => Promise.resolve('./assets/index-new.js'),
+    reload,
+  });
+  await screen.findByRole('button', { name: /^System health/ });
+
+  down = true;
+  act(() => {
+    made.report('unreachable');
+  });
+  down = false;
+  await act(async () => {
+    made.retryNow();
+    await Promise.resolve();
+  });
+
+  await waitFor(() => {
+    expect(screen.getByTestId('connection-bar')).toHaveTextContent(/^Bullseye updatedReload$/);
+  });
+  const bar = screen.getByTestId('connection-bar');
+  // In the shell's flow before the screen, never inside it or over it.
+  const main = screen.getByRole('main');
+  expect(main.contains(bar)).toBe(false);
+  expect(bar.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  // The bar is no live region; the announcer says the whole sentence, once.
+  expect(bar.closest('[role="status"]')).toBeNull();
+  expect(screen.getByTestId('connection-announcer')).toHaveTextContent(
+    'Bullseye was updated. Reload to get the new version.',
+  );
+  await userEvent.setup().click(within(bar).getByRole('button', { name: 'Reload' }));
+  expect(reload).toHaveBeenCalledTimes(1);
+});
+
 test('the Events list goes through the same state: centred, no "Search failed" in red', async () => {
   window.location.hash = '#/events';
   let down = true;

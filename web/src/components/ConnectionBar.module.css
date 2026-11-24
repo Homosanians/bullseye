@@ -1,34 +1,39 @@
 /*
- * A calm pill under the top bar, over the screen and under the dialogs: muted words on the raised
- * surface, never a status colour (patterns/feedback.md, Connection). The shell it is placed in
- * starts under the safe-area inset (#root's padding), so the top bar's height and one gap are its
- * whole offset: adding the inset again would push it down twice.
+ * A calm strip in the shell's flow, right under the top bar: muted words on the raised surface,
+ * never a status colour (patterns/feedback.md, Connection). It takes its own row, so the screen
+ * below starts under it: it pushes the page down and never covers it, live video least of all.
+ * One line at every width; the words truncate before the Reload button does.
  */
 .bar {
-  position: absolute;
-  z-index: var(--z-toast);
-  top: calc(var(--size-topbar) + var(--space-3));
-  left: 50%;
-  transform: translateX(-50%);
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: var(--space-2);
-  max-width: calc(100% - 2 * var(--space-4));
-  padding: var(--space-1) var(--space-3);
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-round);
+  min-width: 0;
+  min-height: var(--size-control);
+  padding: 0 var(--space-4);
+  border-bottom: var(--border-width) solid var(--color-border);
   background: var(--color-surface-raised);
-  box-shadow: var(--shadow-toast);
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
   line-height: var(--line-height-sm);
+  white-space: nowrap;
 }
 
-/* In the flow, where it is shown on its own (the design system page). */
+/* Shown on its own (the design system page): the same strip, with its whole edge. */
 .inline {
-  position: static;
-  align-self: center;
-  transform: none;
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-control);
+}
+
+.text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.action {
+  flex: none;
 }
 
 .spinner {
