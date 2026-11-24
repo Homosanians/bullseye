@@ -8,7 +8,7 @@ namespace Bullseye.Ai.Host;
 /// </summary>
 internal static partial class AiLog
 {
-    [LoggerMessage(EventId = 1, Level = LogLevel.Information, Message = "AI host {ProductVersion} {StartId} starting on {Listen}; saved configuration version {Version} with {Cameras} camera(s)")]
+    [LoggerMessage(EventId = 1, Level = LogLevel.Information, Message = "AI host {StartId} starting on {Listen}, version {ProductVersion}; saved configuration version {Version} with {Cameras} camera(s)")]
     public static partial void Starting(ILogger logger, string productVersion, string startId, string listen, long version, int cameras);
 
     [LoggerMessage(EventId = 2, Level = LogLevel.Warning, Message = "The saved analysis configuration {Path} cannot be read and is not used; the control host sends it again")]
