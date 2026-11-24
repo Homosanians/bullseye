@@ -90,8 +90,10 @@ filter then decides what the feed and search show, too.
 
 **Quiet hours and Pause all still apply.** The filter decides which events match; your own
 delivery settings below then decide how each notice reaches you. Away does not lift your quiet
-hours or a pause: a normal notice in your quiet hours is still held back. Only a filter whose
-urgency is **Critical** breaks through them, as it does in any mode.
+hours or a pause, and works as in any mode: in quiet hours a normal notice is held back, an
+important one arrives without a sound, and a critical one arrives as usual; during a pause only
+critical notices reach you. A notice is critical when the filter's urgency is **Critical**, or when
+your own **For me** on the filter raises it one level to critical.
 
 Admins see the filters that check the mode under **Settings › Modes**, in **Filters that check the
 mode**, each a link to its editor.

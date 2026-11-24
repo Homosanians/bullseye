@@ -85,8 +85,9 @@ The condition is stored as `{ "kind": "mode", "include": ["away"] }`. It names o
 leaves none out; a condition with no mode, an unknown mode or a leave-out list is refused (422).
 
 Admins see the filters with a Mode condition under **Settings › Modes**, in **Filters that check
-the mode**: a list of links to each filter's editor on Events. The mode is edited in the filter,
-never here.
+the mode**: a list of links to each filter's editor on Events. The list shows the public filters
+and the admin's own; other users' private filters are left out, as they notify only their owner.
+The mode is edited in the filter, never here.
 
 **Retired: a mode's disabled alert rules.** Older releases stored `alerts.disabled_rules`, a list
 of alert rules a mode switched off. Alert rules became filters, so the list named nothing. A stored
