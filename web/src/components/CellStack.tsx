@@ -10,15 +10,19 @@ import styles from './CellStack.module.css';
  *
  * `whole`: the value is a name that must never be cut (a model's name, where two differ only at
  * their ends): it wraps onto more lines, between any characters if it must, instead of an ellipsis.
+ * `wholeDetail`: the same for the muted line, when what it says must be read whole (a mode token's
+ * "Made 11/24/2026 by Anna" in a phone's narrow column): it wraps between words instead.
  */
 export function CellStack({
   value,
   detail,
   whole = false,
+  wholeDetail = false,
 }: {
   value: ReactNode;
   detail?: ReactNode;
   whole?: boolean;
+  wholeDetail?: boolean;
 }) {
   const hasDetail = detail !== undefined && detail !== null && detail !== false && detail !== '';
   return (
@@ -29,7 +33,10 @@ export function CellStack({
       {hasDetail && (
         <>
           <span className="sr-only">, </span>
-          <span className={styles.cellStackDetail} data-cell-line="">
+          <span
+            className={cx(styles.cellStackDetail, wholeDetail && styles.cellStackWhole)}
+            data-cell-line=""
+          >
             {detail}
           </span>
         </>

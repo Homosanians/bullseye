@@ -920,11 +920,18 @@ public sealed class AccountStore
     /// <exception cref="AccountConflictException">The name, or the e-mail address, is another user's.</exception>
     /// <exception cref="LastAdminException">The change would leave no active admin.</exception>
     /// <exception cref="ArgumentException">The name or e-mail address is outside <see cref="AccountRules"/>.</exception>
-    public UserRecord UpdateUser(string userId, UserChange change)
+    public UserRecord UpdateUser(string userId, UserChange change) => UpdateUser(userId, change, out _);
+
+    /// <summary>
+    /// <see cref="UpdateUser(string, UserChange)"/>; a user who stops being an admin loses the Home Assistant mode tokens they made, revoked in
+    /// the same transaction, whose names <paramref name="revokedModeTokens"/> gives.
+    /// </summary>
+    public UserRecord UpdateUser(string userId, UserChange change, out IReadOnlyList<string> revokedModeTokens)
     {
         ArgumentException.ThrowIfNullOrEmpty(userId);
         ArgumentNullException.ThrowIfNull(change);
         RequireRules(change.Name ?? "x", change.ClearEmail ? null : change.Email, password: null);
+        IReadOnlyList<string> revoked = [];
         (UserRecord updated, int ended) = _database.Write((connection, transaction) =>
         {
             (UserRecord current, string hash) = ReadWithHash(connection, transaction, userId) ?? throw new KeyNotFoundException("There is no such user.");
@@ -991,6 +998,11 @@ public sealed class AccountStore
                 || !edit.Equals(current.EditScope)
                 || status != current.Status;
             int sessions = narrowed ? Execute(connection, transaction, "DELETE FROM sessions WHERE user_id = $user;", ("$user", userId)) : 0;
+            if (current.Role == Role.Admin && role != Role.Admin)
+            {
+                revoked = HomeAway.ModeTokens.RevokeMadeBy(connection, transaction, userId, DateTimeOffset.FromUnixTimeMilliseconds(Now()));
+            }
+
             if (role != current.Role && Notifications.SubscriptionSync.Switched(connection, transaction))
             {
                 // Only the rows whose default the new role changes (review finding 2).
@@ -1011,15 +1023,23 @@ public sealed class AccountStore
             }, sessions);
         });
         EndedOnPurpose(ended, EndedByUserChange);
+        revokedModeTokens = revoked;
         return updated;
     }
 
     /// <summary>Deletes a user with their sessions, invites, notification settings and devices for push (all cascade).</summary>
     /// <returns>False when there is no such user.</returns>
     /// <exception cref="LastAdminException">The user is the last active admin.</exception>
-    public bool DeleteUser(string userId)
+    public bool DeleteUser(string userId) => DeleteUser(userId, out _);
+
+    /// <summary>
+    /// <see cref="DeleteUser(string)"/>, revoking the Home Assistant mode tokens the user made in the same transaction (their rows stay, for
+    /// the audit); <paramref name="revokedModeTokens"/> gives their names.
+    /// </summary>
+    public bool DeleteUser(string userId, out IReadOnlyList<string> revokedModeTokens)
     {
         ArgumentException.ThrowIfNullOrEmpty(userId);
+        IReadOnlyList<string> revoked = [];
         (bool deleted, int ended) = _database.Write((connection, transaction) =>
         {
             if (ReadOne(connection, transaction, userId) is not { } current)
@@ -1034,8 +1054,10 @@ public sealed class AccountStore
 
             int sessions = Execute(connection, transaction, "DELETE FROM sessions WHERE user_id = $user;", ("$user", userId));
             Execute(connection, transaction, "DELETE FROM users WHERE id = $user;", ("$user", userId));
+            revoked = HomeAway.ModeTokens.RevokeMadeBy(connection, transaction, userId, DateTimeOffset.FromUnixTimeMilliseconds(Now()));
             return (true, sessions);
         });
+        revokedModeTokens = revoked;
         EndedOnPurpose(ended, EndedByDeletion);
         if (deleted)
         {

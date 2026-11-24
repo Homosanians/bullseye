@@ -228,6 +228,7 @@ export function ModeTokensCard({ origin = window.location.origin }: { origin?: s
       render: (token) => (
         <CellStack
           whole
+          wholeDetail
           value={token.name}
           detail={t('modes.tokenMadeOn', {
             date: formatDate(token.created),

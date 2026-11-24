@@ -398,6 +398,49 @@ public sealed class ModeTokensTests
     }
 
     [Fact]
+    public async Task TokensOfAnAdminWhoLosesAdminRightsAreRevoked()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await AuditHooksTests.StartAuditAsync(host);
+        await UsersApiTests.SignInAdminAsync(host);
+        JsonElement ada = await UsersApiTests.CreateAsync(host.Client, new { name = "Ada", level = "full", password = "a-long-enough-password" });
+        string adaId = ada.GetProperty("user").GetProperty("id").GetString()!;
+        HttpClient adaClient = host.NewBrowser(IPAddress.Parse("192.0.2.43"));
+        await UsersApiTests.SignInAndChooseOwnPasswordAsync(adaClient, "Ada");
+        (_, JsonElement body) = await UsersApiTests.ReadAsync(await adaClient.PostAsJsonAsync(Tokens, new { name = "Gantry tablet" }));
+        string adas = body.GetProperty("secret").GetString()!;
+
+        // A change that keeps her an admin keeps her token.
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.PatchAsJsonAsync($"api/v1/users/{adaId}", new { name = "Ada L" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Bearer(host, adas, "192.0.2.44").GetAsync(Modes)).StatusCode);
+
+        // View only: no admin any more, and her token stops at once; the row stays, revoked.
+        (HttpStatusCode changed, _) = await UsersApiTests.ReadAsync(await host.Client.PatchAsJsonAsync(
+            $"api/v1/users/{adaId}",
+            new { level = "viewOnly", viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() } }));
+        Assert.Equal(HttpStatusCode.OK, changed);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Bearer(host, adas, "192.0.2.44").GetAsync(Modes)).StatusCode);
+        Assert.Equal(1, Count(host, "SELECT count(*) FROM mode_tokens WHERE name = 'Gantry tablet' AND revoked IS NOT NULL;"));
+
+        IReadOnlyList<StoredAudit> rows = await AuditHooksTests.FlushAuditAsync(host);
+        Assert.Contains(rows, row => row.Action == AuditActions.SettingsChanged && row.Description == "Ada L is no longer an admin, so the mode token Gantry tablet was revoked.");
+    }
+
+    [Fact]
+    public async Task ARefusedDeleteRevokesNothing()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await UsersApiTests.SignInAdminAsync(host);
+        (_, string mine) = await CreateAsync(host);
+        string me = (await UsersApiTests.ReadAsync(await host.Client.GetAsync("api/v1/users"))).Body.GetProperty("items")[0].GetProperty("id").GetString()!;
+
+        // The last admin cannot be deleted, and their tokens are not revoked by the try.
+        Assert.NotEqual(HttpStatusCode.NoContent, (await host.Client.DeleteAsync($"api/v1/users/{me}")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Bearer(host, mine, "192.0.2.45").GetAsync(Modes)).StatusCode);
+        Assert.Equal(0, Count(host, "SELECT count(*) FROM mode_tokens WHERE revoked IS NOT NULL;"));
+    }
+
+    [Fact]
     public async Task ARevokedTokenIsKeptAsRevoked()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();

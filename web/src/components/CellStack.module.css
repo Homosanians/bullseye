@@ -16,7 +16,8 @@
 }
 
 /* `whole`: a name never cut; it wraps, between any characters if it must. */
-.cellStackValue.cellStackWhole {
+.cellStackValue.cellStackWhole,
+.cellStackDetail.cellStackWhole {
   overflow: visible;
   white-space: normal;
   overflow-wrap: anywhere;

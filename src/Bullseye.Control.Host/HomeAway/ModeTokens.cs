@@ -103,32 +103,31 @@ public sealed class ModeTokens(ControlDatabase database, TimeProvider time)
         return RevokeWhere("id = $key", id).FirstOrDefault();
     }
 
-    /// <summary>Revokes every live token the user <paramref name="userId"/> made (they were deleted), and answers them.</summary>
-    public IReadOnlyList<ModeToken> RevokeMadeBy(string userId)
-    {
-        ArgumentNullException.ThrowIfNull(userId);
-        return RevokeWhere("created_by = $key", userId);
-    }
+    /// <summary>
+    /// Revokes every live token the user <paramref name="userId"/> made, in the caller's transaction (the account store's, as it deletes
+    /// the user or takes their admin rights away, so the two are one change), and answers their names.
+    /// </summary>
+    internal static IReadOnlyList<string> RevokeMadeBy(SqliteConnection connection, SqliteTransaction transaction, string userId, DateTimeOffset now) =>
+        [.. RevokeWhere(connection, transaction, "created_by = $key", userId, now).Select(token => token.Name)];
 
-    private List<ModeToken> RevokeWhere(string condition, string key)
+    private List<ModeToken> RevokeWhere(string condition, string key) =>
+        database.Write((connection, transaction) => RevokeWhere(connection, transaction, condition, key, time.GetUtcNow()));
+
+    private static List<ModeToken> RevokeWhere(SqliteConnection connection, SqliteTransaction transaction, string condition, string key, DateTimeOffset now)
     {
-        string now = time.GetUtcNow().ToString("O", CultureInfo.InvariantCulture);
-        return database.Write((connection, transaction) =>
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"UPDATE mode_tokens SET revoked = $now WHERE {condition} AND revoked IS NULL RETURNING {Columns};";
+        command.Parameters.AddWithValue("$key", key);
+        command.Parameters.AddWithValue("$now", now.ToString("O", CultureInfo.InvariantCulture));
+        using SqliteDataReader reader = command.ExecuteReader();
+        var revoked = new List<ModeToken>();
+        while (reader.Read())
         {
-            using SqliteCommand command = connection.CreateCommand();
-            command.Transaction = transaction;
-            command.CommandText = $"UPDATE mode_tokens SET revoked = $now WHERE {condition} AND revoked IS NULL RETURNING {Columns};";
-            command.Parameters.AddWithValue("$key", key);
-            command.Parameters.AddWithValue("$now", now);
-            using SqliteDataReader reader = command.ExecuteReader();
-            var revoked = new List<ModeToken>();
-            while (reader.Read())
-            {
-                revoked.Add(Read(reader));
-            }
+            revoked.Add(Read(reader));
+        }
 
-            return revoked;
-        });
+        return revoked;
     }
 
     /// <summary>

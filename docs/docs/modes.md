@@ -244,11 +244,11 @@ maker, dates, never the secret) for the audit, and its name can be used again.
 
 **Wrong tokens.** A wrong or revoked token is refused with 401 and written to the audit log.
 Wrong tokens are counted per address (an IPv6 address by its /64), with the rules of sign-in but
-in a count of their own, so they never slow down a sign-in: after five, a wrong token from that
-address waits 30 seconds before it is checked again, then twice as long after each further one, up
-to 15 minutes (429, with `Retry-After`). The token is checked first, so a right token is never
-kept waiting, whatever else comes from its address. The server log says each kind of refusal once
-a minute per address.
+in a count of their own, so they never slow down a sign-in. After five, the address waits 30
+seconds, then twice as long after each further wrong token, up to 15 minutes. Every token is still
+checked first, wait or not: a right one is let in at once, whatever else comes from its address,
+and a wrong one sent during the wait answers 429 with `Retry-After` instead of 401 and is not
+counted again. The server log says each kind of refusal once a minute per address.
 
 ## What is logged
 
