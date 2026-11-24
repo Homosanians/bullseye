@@ -78,14 +78,16 @@ public sealed record HardwareModel(
     long? GpuMemoryBytes,
     IReadOnlyList<CodecModel> Codecs);
 
-/// <summary>Everything the System page shows: the two verdicts, the hardware, each camera now, and the history of the range.</summary>
+/// <summary>Everything the System page shows: the two verdicts, the hardware, each camera now, the history of the range, and the running
+/// version (<see cref="ProductVersion"/>, <c>X.Y.Z[-pre][+commit]</c>).</summary>
 public sealed record SystemMetricsModel(
     long NowUnixMs,
     VerdictModel Recording,
     VerdictModel Detection,
     HardwareModel Hardware,
     IReadOnlyList<CameraFiguresModel> Cameras,
-    IReadOnlyList<SeriesModel> Series);
+    IReadOnlyList<SeriesModel> Series,
+    string Version);
 
 /// <summary>
 /// <c>GET system/metrics?range=1h|6h|24h|7d[&amp;since=…]</c>: the System page in one answer, for admins only. The range picks the
@@ -213,7 +215,8 @@ public static class SystemMetricsApi
             Model(Verdicts.Detection(box, windows)),
             Hardware(reading, nowUnixMs, diskBytes, cpu),
             figures,
-            Series(history, range, Math.Max(since ?? long.MinValue, nowUnixMs - range.Ms), ids));
+            Series(history, range, Math.Max(since ?? long.MinValue, nowUnixMs - range.Ms), ids),
+            ProductVersion.Current.ToString());
     }
 
     /// <summary>

@@ -35206,7 +35206,8 @@
           "detection",
           "hardware",
           "cameras",
-          "series"
+          "series",
+          "version"
         ],
         "type": "object",
         "properties": {
@@ -35238,6 +35239,9 @@
             "items": {
               "$ref": "#/components/schemas/SeriesModel"
             }
+          },
+          "version": {
+            "type": "string"
           }
         }
       },

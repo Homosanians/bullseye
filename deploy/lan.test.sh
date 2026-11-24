@@ -50,7 +50,7 @@ EOF
 cat >"$work/bin/docker" <<'EOF'
 #!/usr/bin/env bash
 case "$1" in
-  build) echo "build" >>"$STUB/log"; [ ! -f "$STUB/build_fails" ] ;;
+  build) echo "build $*" >>"$STUB/log"; [ ! -f "$STUB/build_fails" ] ;;
   save) echo "image bytes" ;;
   load) cat >/dev/null; echo "load" >>"$STUB/log"; [ ! -f "$STUB/load_fails" ] ;;
   images | image) exit 0 ;;
@@ -79,6 +79,8 @@ case "$1" in
         if [ "${*#*-q}" != "$*" ]; then [ -f "$STUB/states" ] && echo 0123456789ab; exit 0; fi
         echo "NAME STATUS"; [ -f "$STUB/states" ] && echo "bullseye-lan-bullseye-1 $(head -n 1 "$STUB/states")"; exit 0 ;;
       build) [ ! -f "$STUB/build_fails" ] ;;
+      # The control host's --version in a running container; a stopped or created one cannot exec.
+      exec) case "$(head -n 1 "$STUB/states" 2>/dev/null)" in running*) echo "0.0.0-lan+1111111" ;; *) exit 1 ;; esac ;;
     esac ;;
 esac
 EOF
@@ -267,6 +269,17 @@ if [ "$rc" -eq 0 ] && [ "$(commit_there)" = "$sha" ] && grep -q "^compose build"
   pass "update built there, healthy: zero"
 else fail "update built there, healthy" "rc=$rc commit=$(commit_there) $(cat "$STUB/out")"; fi
 
+# Either way the image is built as the LAN version with the commit, so its --version reads 0.0.0-lan+<commit>.
+if grep -q -- "^compose build --build-arg BULLSEYE_VERSION=0.0.0-lan --build-arg BULLSEYE_COMMIT=$sha$" "$STUB/log"; then
+  box update-version-local
+  run update
+  if [ "$rc" -eq 0 ] && grep -q -- "^build .*--build-arg BULLSEYE_VERSION=0.0.0-lan --build-arg BULLSEYE_COMMIT=$sha " "$STUB/log"; then
+    pass "update: built as 0.0.0-lan with the commit, here and there"
+  else fail "version build args, built here" "rc=$rc log=$(tr '
+' ';' <"$STUB/log")"; fi
+else fail "version build args, built there" "log=$(tr '
+' ';' <"$STUB/log")"; fi
+
 # The lock: a healthy update takes it to copy, to load, to swap and start (where the detached up inherits it) and to clean up.
 box lock-healthy
 run update
@@ -309,6 +322,16 @@ run status
 if [ "$rc" -eq 0 ] && grep -q "^compose ps -a" "$STUB/log" && grep -q "bullseye-lan-bullseye-1 created" "$STUB/out" && grep -q "commit: $old" "$STUB/out"; then
   pass "status: shows a created container and the commit"
 else fail "status" "rc=$rc $(cat "$STUB/out")"; fi
+
+# status: the version the running box reports; a container that does not run has none to ask.
+if grep -q "^version: unknown (not running)$" "$STUB/out"; then
+  box status-version
+  echo "running healthy" >"$STUB/states"
+  run status
+  if [ "$rc" -eq 0 ] && grep -q "^version: 0.0.0-lan+1111111$" "$STUB/out"; then
+    pass "status: shows the running box's version, unknown when it does not run"
+  else fail "status version, running" "rc=$rc $(cat "$STUB/out")"; fi
+else fail "status version, not running" "$(cat "$STUB/out")"; fi
 
 # ssh writes the machine, the user and their home to standard error: what reaches the screen has placeholders.
 box scrub

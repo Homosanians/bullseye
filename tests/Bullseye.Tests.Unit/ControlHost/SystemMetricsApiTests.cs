@@ -4,6 +4,7 @@ using System.Text.Json;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Domain.SystemHealth;
 using Bullseye.Control.Host.Api;
+using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Host.SystemHealth;
 using Bullseye.Diagnostics;
@@ -62,6 +63,7 @@ public sealed class SystemMetricsApiTests
         JsonElement metrics = await host.Client.GetFromJsonAsync<JsonElement>("api/v1/system/metrics?range=1h");
 
         Assert.Equal(now, metrics.GetProperty("nowUnixMs").GetInt64());
+        Assert.Equal(ProductVersion.Current.ToString(), metrics.GetProperty("version").GetString());
         JsonElement cpu = Series(metrics, SeriesKey.CpuOther);
         Assert.Equal(now - 20_000, cpu.GetProperty("startUnixMs").GetInt64());
         Assert.Equal(5_000, cpu.GetProperty("stepMs").GetInt32());

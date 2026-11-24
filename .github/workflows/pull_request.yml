@@ -133,6 +133,8 @@ jobs:
           load: true
           push: false
           tags: bullseye:pr
+          # The pull request's own commit, as publish.yml passes it: smoke.sh checks that --version ends with it.
+          build-args: BULLSEYE_COMMIT=${{ github.sha }}
           cache-from: type=gha
       - name: Check the compose file
         run: docker compose --file deploy/docker-compose.yml config --quiet

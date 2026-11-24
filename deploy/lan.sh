@@ -16,7 +16,8 @@
 #                                       the bullseye:lan image, the compose files or .env changed since the
 #                                       container was made (after a failed update, typically the new image)
 #   bash deploy/lan.sh logs [N]         the last N lines of the box's log (default 200)
-#   bash deploy/lan.sh status           the container, also when stopped or only created, and the commit
+#   bash deploy/lan.sh status           the container, also when stopped or only created, the commit, and the version
+#                                       the running box reports (--version: 0.0.0-lan+<commit>)
 #   bash deploy/lan.sh down             stop the box (its data and recordings stay)
 #   bash deploy/lan.sh info             the machine's Docker set-up, for diagnosing a failed build
 #
@@ -92,6 +93,8 @@ remote() {
 
 # The compose command on the machine, run from the box's directory.
 compose="$docker_cmd compose --env-file .env -f src/deploy/docker-compose.yml -f src/deploy/docker-compose.lan.yml"
+# The version a LAN build reports (ProductVersion): not a release, so a SemVer prerelease of 0.0.0; the commit ends it.
+lan_version="0.0.0-lan"
 
 # One update or start at a time on the machine: a flock (util-linux) on .lan.lock in the box's directory, on fd 9. Every step
 # that changes the box takes it, and fails at once when it is taken (exit 75). The detached compose up inherits the fd, so the
@@ -196,7 +199,7 @@ update() {
   local mode="${BULLSEYE_LAN_BUILD:-local}"
   if [[ "$mode" != "remote" ]]; then
     echo "lan: building ${sha:0:7} here"
-    docker build --tag bullseye:lan --label "bullseye.commit=$sha" --build-arg "BULLSEYE_COMMIT=$sha" "$src" \
+    docker build --tag bullseye:lan --label "bullseye.commit=$sha" --build-arg "BULLSEYE_VERSION=$lan_version" --build-arg "BULLSEYE_COMMIT=$sha" "$src" \
       || fail "the build failed; nothing on the machine was changed"
   fi
 
@@ -220,7 +223,7 @@ update() {
     docker images -q -f dangling=true -f label=bullseye.commit | xargs -r docker image rm >/dev/null 2>&1 || true
   else
     echo "lan: building ${sha:0:7} there"
-    remote "cd '$dir' && $lock_now && $docker_cmd compose -f src.new/deploy/docker-compose.yml -f src.new/deploy/docker-compose.lan.yml build" \
+    remote "cd '$dir' && $lock_now && $docker_cmd compose -f src.new/deploy/docker-compose.yml -f src.new/deploy/docker-compose.lan.yml build --build-arg BULLSEYE_VERSION=$lan_version --build-arg BULLSEYE_COMMIT=$sha" \
       || remote_failed $? "the build on the machine failed; the box was not touched"
   fi
 
@@ -285,7 +288,7 @@ case "${1:-update}" in
   update) shift || true; update "${1:-HEAD}" ;;
   start) start ;;
   logs) remote "cd '$dir' && $compose logs --no-color --tail '${2:-200}' bullseye" ;;
-  status) remote "cd '$dir' && $compose ps -a && echo \"commit: \$(cat src/COMMIT 2>/dev/null || echo none)\"" ;;
+  status) remote "cd '$dir' && $compose ps -a && echo \"commit: \$(cat src/COMMIT 2>/dev/null || echo none)\" && echo \"version: \$($compose exec -T bullseye dotnet /app/control/Bullseye.Control.Host.dll --version 2>/dev/null </dev/null || echo 'unknown (not running)')\"" ;;
   down) remote "cd '$dir' && $compose down" ;;
   info) remote "uname -srm; (systemd-detect-virt 2>/dev/null || echo virt: unknown); id -nG; $docker_cmd version --format 'client {{.Client.Version}} server {{.Server.Version}}'; $docker_cmd info --format 'driver={{.Driver}} security={{.SecurityOptions}} root={{.DockerRootDir}}' 2>&1; $docker_cmd buildx version 2>&1; command -v snap >/dev/null && snap list docker 2>/dev/null; ls -ld /var/lib/docker/tmp 2>&1" ;;
   *) fail "unknown command $1 (update, start, logs, status, down, info)" ;;

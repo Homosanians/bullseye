@@ -27,6 +27,7 @@ test('the mock serves 8 cameras, the verdicts and a shape the guard accepts', as
   const metrics = await box().getSystemMetrics('1h');
 
   expect(isSystemMetrics(metrics)).toBe(true);
+  expect(isSystemMetrics({ ...metrics, version: undefined })).toBe(false);
   expect(metrics.nowUnixMs).toBe(NOW);
   expect(metrics.cameras).toHaveLength(8);
   expect(metrics.cameras.filter((camera) => camera.lostCause === 'disk too slow')).toHaveLength(1);

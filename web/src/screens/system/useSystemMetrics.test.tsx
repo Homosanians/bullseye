@@ -21,6 +21,7 @@ function answer(list: MetricsSeries[]): SystemMetrics {
     hardware: {} as SystemMetrics['hardware'],
     cameras: [],
     series: list,
+    version: '0.0.0-dev',
   };
 }
 

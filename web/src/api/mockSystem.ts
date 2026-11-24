@@ -335,6 +335,7 @@ function metricsOf(now: number, range: MetricsRange, since: number | null): Syst
     },
     cameras: CAMERAS.map(figuresOf),
     series: seriesOf(now, range, since),
+    version: '0.0.0-dev',
   };
 }
 
