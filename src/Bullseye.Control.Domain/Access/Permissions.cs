@@ -23,7 +23,13 @@ public enum Permissions
     /// deleting presets, setting home and the self-test stay with <see cref="EditDeviceSettings"/>: they change the camera's setup.
     /// </summary>
     Ptz = 128,
-    All = Live | Playback | PlaybackDownload | DeleteFootage | EditDeviceSettings | RemoveDevice | Talk | Ptz,
+
+    /// <summary>
+    /// Switch the installation between Home and Away, or back to the schedule (spec 2026-11-23, O4). Not tied to cameras, and needs
+    /// nothing else. Admins hold it; View only and Live only do not.
+    /// </summary>
+    SwitchMode = 256,
+    All = Live | Playback | PlaybackDownload | DeleteFootage | EditDeviceSettings | RemoveDevice | Talk | Ptz | SwitchMode,
 }
 
 /// <summary>The presets the user picks, and Custom for any other set.</summary>
@@ -48,6 +54,7 @@ public static class PermissionRules
         Permissions.RemoveDevice,
         Permissions.Talk,
         Permissions.Ptz,
+        Permissions.SwitchMode,
     ];
 
     private static readonly string[] Names =
@@ -60,6 +67,7 @@ public static class PermissionRules
         "removeDevice",
         "talk",
         "ptz",
+        "switchMode",
     ];
 
     /// <summary>The one permission a single permission needs, or None for Live.</summary>
@@ -107,7 +115,7 @@ public static class PermissionRules
         return true;
     }
 
-    /// <summary>Full: All, Talk and Ptz included. ViewOnly and LiveOnly never hold Talk or Ptz (an admin may tick Ptz for a user). ViewOnly: Live | Playback | PlaybackDownload. LiveOnly: Live. Custom: ArgumentException.</summary>
+    /// <summary>Full: All, Talk, Ptz and SwitchMode included. ViewOnly and LiveOnly never hold Talk or Ptz (an admin may tick Ptz for a user). ViewOnly: Live | Playback | PlaybackDownload. LiveOnly: Live. Custom: ArgumentException.</summary>
     public static Permissions Preset(AccessLevel level) => level switch
     {
         AccessLevel.Full => Permissions.All,
@@ -162,7 +170,7 @@ public static class PermissionRules
         return set == Preset(AccessLevel.LiveOnly) ? AccessLevel.LiveOnly : AccessLevel.Custom;
     }
 
-    /// <summary>The wire names: "live", "playback", "playbackDownload", "deleteFootage", "editDeviceSettings", "removeDevice", "talk", "ptz".</summary>
+    /// <summary>The wire names: "live", "playback", "playbackDownload", "deleteFootage", "editDeviceSettings", "removeDevice", "talk", "ptz", "switchMode".</summary>
     public static string WireName(Permissions permission)
     {
         int i = Array.IndexOf(Singles, permission);

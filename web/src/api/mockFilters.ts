@@ -387,6 +387,7 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
         ['recording_gaps_ended', 'Recording without gaps again'],
         ['cameras_down_together', 'Cameras down together'],
         ['cameras_down_together_ended', 'Cameras back together'],
+        ['mode_changed', 'Mode changed'],
       ] as const
     ).map(([trigger, name], at) =>
       builtIn(

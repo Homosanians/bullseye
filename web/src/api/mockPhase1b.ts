@@ -216,6 +216,7 @@ const PERMISSION_NAMES: Readonly<Record<Permission, string>> = {
   removeDevice: 'Remove device',
   talk: 'Talk through the camera',
   ptz: 'Move the camera (PTZ)',
+  switchMode: 'Switch the mode',
 };
 /** Each permission and the one it needs (D1). */
 const NEEDS: Readonly<Partial<Record<Permission, Permission>>> = {
@@ -965,6 +966,14 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     'Admin',
     'nvt-3',
     'Admin deleted the footage of nvt-3, a deleted camera.',
+  );
+  addAudit(
+    119,
+    'switched_mode',
+    'user',
+    'Admin',
+    null,
+    'Admin switched the mode to Away until 18:00.',
   );
   addAudit(120, 'share_revoked', 'user', 'Admin', null, 'Admin revoked a share link of Parcel.');
   addAudit(180, 'settings_changed', 'user', 'Admin', null, 'Admin changed the retention settings.');

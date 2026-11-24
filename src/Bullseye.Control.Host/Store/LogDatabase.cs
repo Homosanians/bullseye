@@ -556,6 +556,12 @@ public sealed class LogDatabase : IDisposable
         """
         ALTER TABLE skipped_spans ADD COLUMN away INTEGER NOT NULL DEFAULT 0 CHECK (away IN (0, 1));
         """,
+
+        // The mode (home, away) that was active when the event started (spec 2026-11-23). Null for an event from before modes existed, which a
+        // Mode condition never matches. Written once, at insert: an event that runs past a switch keeps the mode it started in.
+        """
+        ALTER TABLE events ADD COLUMN mode TEXT NULL;
+        """,
     ];
 
     public static int SchemaVersion => Migrations.Count;

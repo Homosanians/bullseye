@@ -29,6 +29,11 @@ const API_ONLY: readonly string[] = [
   'POST media/replace',
   // Where a camera with no PullPoint posts its Basic Notifications (Task 36): the camera calls it, not this app.
   'POST camera-events/{subscriptionId}',
+  // Home and Away, modes plan Task 1: the server's routes. Task 2 adds the app's client and moves them to ROUTES.
+  'GET modes',
+  'PUT modes/active',
+  'DELETE modes/active',
+  'PUT modes/schedule',
 ];
 
 /**

@@ -80,6 +80,7 @@ public static class NoticeTexts
                 GroupTitle(BackOf(e), nameOf, "are back", "is back"), MembersLost(e, nameOf), "#/system", end),
             NotificationTriggers.RecorderUnreachable => ("The recorder is not answering", $"Since {Clock(e.StartUtc, zone, clock)}. Recording may still be running.", "#/live", e.StartUtc),
             NotificationTriggers.StorageProblem => ("Storage needs attention", e.Message, "#/settings/storage", e.StartUtc),
+            NotificationTriggers.ModeChanged => ("Mode changed", e.Message, "#/live", e.StartUtc),
             NotificationTriggers.BullseyeOffline => ("Bullseye was down", $"{Clock(e.StartUtc, zone, clock)}–{Clock(end, zone, clock)}: {OutageWhy(e)}.", "#/live", end),
             _ when NotificationTriggers.IsDetectorAlert(trigger) => DetectorAlert(trigger, e, cameraName, zone, clock),
             _ when NotificationTriggers.IsCameraEvent(trigger) => CameraEvent(trigger, e, cameraName, zone, clock),

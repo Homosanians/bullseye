@@ -1,7 +1,7 @@
 namespace Bullseye.Control.Domain.Settings;
 
 /// <summary>
-/// The weekly schedule of modes (Home, Away, Night, …): one mode name per hour, 168
+/// The weekly schedule of modes (<see cref="BuiltInModes"/>): one mode id per hour, 168
 /// cells, Monday 00:00 first, in the installation's local wall-clock time. Every cell
 /// names a mode: the validator rejects an empty cell when a schedule is saved, and one
 /// that slips through all the same reads as <see cref="Modes.Default"/>.
@@ -108,10 +108,23 @@ public enum ActiveModeReason
 /// </param>
 public readonly record struct ActiveMode(string Mode, ActiveModeReason Reason, DateTimeOffset? Until = null);
 
+/// <summary>
+/// The two modes Bullseye has (spec 2026-11-23): Home and Away, by id. Their names are translated at display; a custom mode later is
+/// one more id.
+/// </summary>
+public static class BuiltInModes
+{
+    public const string Home = "home";
+    public const string Away = "away";
+
+    /// <summary>Every mode, in the order they are listed.</summary>
+    public static IReadOnlyList<string> All { get; } = [Home, Away];
+}
+
 public static class Modes
 {
-    /// <summary>The one mode an installation has until more are made.</summary>
-    public const string Default = "Default";
+    /// <summary>The mode of every hour no schedule names: Home, so an installation without a schedule is Home all week.</summary>
+    public const string Default = BuiltInModes.Home;
 
     /// <summary>
     /// Which mode is active at <paramref name="now"/>. The domain has no clock and no

@@ -43,6 +43,9 @@ public static class AuditActions
     /// <summary>The box armed or disarmed by hand, or its arming schedule changed. Armed was removed: nothing writes it any more; kept so old rows read and filter as before.</summary>
     public const string ArmedChanged = "armed_changed";
 
+    /// <summary>The mode switched by hand (Home or Away), or a switch ended to go back to the schedule (spec 2026-11-23).</summary>
+    public const string SwitchedMode = "switched_mode";
+
     /// <summary>A filter created, changed or deleted through the filters routes.</summary>
     public const string FilterChanged = "filter_changed";
 

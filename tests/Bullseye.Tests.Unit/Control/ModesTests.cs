@@ -19,9 +19,9 @@ public class ModesTests
     });
 
     [Fact]
-    public void Without_a_schedule_or_a_switch_the_one_mode_is_Default()
+    public void Without_a_schedule_or_a_switch_the_one_mode_is_Home()
     {
-        Assert.Equal(new ActiveMode("Default", ActiveModeReason.Schedule), Modes.Active(null, null, At(0, 14)));
+        Assert.Equal(new ActiveMode(Modes.Default, ActiveModeReason.Schedule), Modes.Active(null, null, At(0, 14)));
     }
 
     [Theory]
@@ -182,7 +182,7 @@ public class ModesTests
         ModeSchedule schedule = Schedule((_, hour) => hour < 12 ? string.Empty : "Away");
         var manual = new ManualModeSelection("Party", At(0, 3));
 
-        Assert.Equal(new ActiveMode("Default", ActiveModeReason.Schedule), Modes.Active(schedule, null, At(0, 3)));
+        Assert.Equal(new ActiveMode(Modes.Default, ActiveModeReason.Schedule), Modes.Active(schedule, null, At(0, 3)));
         Assert.Equal(new ActiveMode("Party", ActiveModeReason.ManualUntil, At(0, 12)), Modes.Active(schedule, manual, At(0, 3)));
     }
 
@@ -195,8 +195,8 @@ public class ModesTests
         var noName = new ManualModeSelection(null!, At(0, 14));
         var oddHold = new ManualModeSelection("Away", At(0, 14), (ManualHold)9);
 
-        Assert.Equal(new ActiveMode("Default", ActiveModeReason.Schedule), Modes.Active(shortSchedule, null, At(0, 14)));
-        Assert.Equal(new ActiveMode("Default", ActiveModeReason.Schedule), Modes.Active(noCells, null, At(0, 14)));
+        Assert.Equal(new ActiveMode(Modes.Default, ActiveModeReason.Schedule), Modes.Active(shortSchedule, null, At(0, 14)));
+        Assert.Equal(new ActiveMode(Modes.Default, ActiveModeReason.Schedule), Modes.Active(noCells, null, At(0, 14)));
         Assert.Equal(new ActiveMode("Home", ActiveModeReason.Schedule), Modes.Active(Daily, blank, At(0, 15)));
         Assert.Equal(new ActiveMode("Home", ActiveModeReason.Schedule), Modes.Active(Daily, noName, At(0, 15)));
         Assert.Equal(new ActiveMode("Home", ActiveModeReason.Schedule), Modes.Active(Daily, oddHold, At(0, 15)));

@@ -369,7 +369,7 @@ public static class FeedApi
             BoxWide = viewer.User.Role == Role.Admin,
 
             // Q3: the recorder not answering and Bullseye having been down are the box-wide events everyone sees (EventsApi.MaySee).
-            BoxWideKinds = [(EventSources.System, SystemEventKinds.RecorderUnreachable), (EventSources.System, SystemEventKinds.BullseyeOffline)],
+            BoxWideKinds = [(EventSources.System, SystemEventKinds.RecorderUnreachable), (EventSources.System, SystemEventKinds.BullseyeOffline), (EventSources.System, SystemEventKinds.ModeChanged)],
         };
 
     private static FeedRowModel Model(FeedRow row) => new(

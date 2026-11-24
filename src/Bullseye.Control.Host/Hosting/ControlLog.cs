@@ -1197,4 +1197,13 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Tier-2 job {JobId} of module {Module} on {Camera} goes without its track's path ({Reason}): the AI host searches the whole frame")]
     public static partial void Tier2JobWithoutPath(ILogger logger, string jobId, string module, string camera, string reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The mode is now {Mode} ({Reason})")]
+    public static partial void ModeChanged(ILogger logger, string mode, Bullseye.Control.Domain.Settings.ActiveModeReason reason);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The mode clock failed to work the mode out ({ErrorType}); it tries again at the next hour")]
+    public static partial void ModeClockFailed(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The Mode changed system filter could not be made ({ErrorType}); the next start tries again")]
+    public static partial void ModeFilterFailed(ILogger logger, string errorType);
 }

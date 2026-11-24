@@ -55,7 +55,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 32;
+    public const int SchemaVersion = 33;
 
     private const string SiteIdKey = "site_id";
     private const string SchemaVersionKey = "schema_version";
@@ -919,6 +919,32 @@ public sealed class ControlDatabase : IDisposable
         // clip of a time range, and for every clip added before.
         """
         ALTER TABLE case_clips ADD COLUMN event_id TEXT;
+        """,
+
+        // 33: Home and Away (spec 2026-11-23). The one row of the mode state: the weekly schedule (JSON, 168 mode ids, or null for none) and
+        // the manual switch with who made it, and the active mode as last worked out (to log a change that fell while the server was
+        // stopped). No row is the first run: no schedule and no switch, so Home all week. And each mode's layer of
+        // settings; version 1 writes only the box-wide one (camera_id NULL).
+        """
+        CREATE TABLE mode_state (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            schedule TEXT,
+            manual_mode TEXT,
+            manual_set_at TEXT,
+            manual_hold TEXT CHECK (manual_hold IN ('schedule', 'indefinite')),
+            manual_by_kind TEXT CHECK (manual_by_kind IN ('user', 'token')),
+            manual_by_id TEXT,
+            manual_by_name TEXT,
+            last_mode TEXT,
+            last_reason TEXT,
+            last_until TEXT
+        );
+        CREATE TABLE mode_layers (
+            mode_id TEXT NOT NULL,
+            camera_id TEXT NULL,
+            layer TEXT NOT NULL
+        );
+        CREATE UNIQUE INDEX mode_layers_key ON mode_layers (mode_id, ifnull(camera_id, ''));
         """,
     ];
 

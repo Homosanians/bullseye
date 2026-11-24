@@ -1698,6 +1698,8 @@ export const PERMISSIONS = [
   'removeDevice',
   'talk',
   'ptz',
+  // Home and Away: switch the mode, or go back to the schedule. Not tied to cameras.
+  'switchMode',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 export const ACCESS_LEVELS = ['full', 'viewOnly', 'liveOnly', 'custom'] as const;
@@ -1752,6 +1754,8 @@ export const SYSTEM_TRIGGERS = [
   'recording_gaps_ended',
   'cameras_down_together',
   'cameras_down_together_ended',
+  // Home and Away: the active mode changed. About no camera; off for everyone by default.
+  'mode_changed',
 ] as const;
 /**
  * Bullseye's own detector alerts, by label (`server_analytics.<label>`): a zone, a label and a
@@ -2046,6 +2050,7 @@ export const AUDIT_ACTIONS = [
   'model_changed',
   'ptz_follow',
   'footage_deleted',
+  'switched_mode',
 ] as const;
 /** `description` is one plain sentence naming who and what; `count` is above 1 for refusals folded within a minute. */
 export interface AuditEntryModel {

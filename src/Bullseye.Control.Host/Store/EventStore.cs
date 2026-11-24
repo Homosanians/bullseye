@@ -49,6 +49,12 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
     /// </summary>
     public event Action<IReadOnlyList<string>>? ObjectsGone;
 
+    /// <summary>
+    /// The mode active now (<c>home</c>, <c>away</c>), written on each new event as <c>events.mode</c> (spec 2026-11-23). The mode clock sets
+    /// it as it starts; null, or an answer of null, leaves the mode empty. Read at insert only: an event keeps the mode it started in.
+    /// </summary>
+    public Func<string?>? ActiveMode { get; set; }
+
     public void Insert(BoxEvent e)
     {
         ArgumentNullException.ThrowIfNull(e);
@@ -62,8 +68,8 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
-                INSERT INTO events (id, source, kind, camera_id, severity, start_ms, end_ms, message, data, updated_ms, weak, found_later)
-                VALUES ($id, $source, $kind, $camera, $severity, $start, $end, $message, $data, $updated, $weak, $foundLater)
+                INSERT INTO events (id, source, kind, camera_id, severity, start_ms, end_ms, message, data, updated_ms, weak, found_later, mode)
+                VALUES ($id, $source, $kind, $camera, $severity, $start, $end, $message, $data, $updated, $weak, $foundLater, $mode)
                 ON CONFLICT (id) DO UPDATE SET severity = excluded.severity, end_ms = excluded.end_ms,
                     message = excluded.message, data = excluded.data, updated_ms = excluded.updated_ms;
                 """;
@@ -74,8 +80,20 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
 
             // Found by a second look at skipped frames: kept and shown, and it never protects footage.
             command.Parameters.AddWithValue("$foundLater", Domain.Analysis.FoundLater.Of(e.Data) ? 1 : 0);
+            command.Parameters.AddWithValue("$mode", (object?)ActiveMode?.Invoke() ?? DBNull.Value);
             return command.ExecuteNonQuery();
         }
+    }
+
+    /// <summary>The mode an event started in (<c>events.mode</c>); null for an event from before modes, or one that is not there.</summary>
+    public string? ModeOf(string id)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT mode FROM events WHERE id = $id;";
+        command.Parameters.AddWithValue("$id", id);
+        return command.ExecuteScalar() as string;
     }
 
     /// <summary>Changes an event's severity, end, message and data. An id that is not there changes nothing.</summary>

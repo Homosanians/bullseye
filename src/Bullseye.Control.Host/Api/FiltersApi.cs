@@ -516,7 +516,7 @@ public static class FiltersApi
     internal static FilterReader ReaderOf(Principal viewer, CameraStore cameras) =>
         viewer.User.Role == Role.Admin
             ? FilterReader.Admin
-            : new FilterReader(FeedApi.CamerasOf(viewer, cameras), false, [(EventSources.System, SystemEventKinds.RecorderUnreachable), (EventSources.System, SystemEventKinds.BullseyeOffline)]);
+            : new FilterReader(FeedApi.CamerasOf(viewer, cameras), false, [(EventSources.System, SystemEventKinds.RecorderUnreachable), (EventSources.System, SystemEventKinds.BullseyeOffline), (EventSources.System, SystemEventKinds.ModeChanged)]);
 
     /// <summary>
     /// The saved filter a feed or Search request names (<c>filter=</c>), as its query form over the alias <c>sf</c>: null with no problem when none

@@ -20,6 +20,7 @@ export const PRESETS: Readonly<Record<Exclude<AccessLevel, 'custom'>, readonly P
     'removeDevice',
     'talk',
     'ptz',
+    'switchMode',
   ],
   viewOnly: ['live', 'playback', 'playbackDownload'],
   liveOnly: ['live'],
@@ -63,6 +64,8 @@ const ITEMS: readonly CheckboxTreeItem[] = [
       { id: 'ptz', label: 'Move the camera (PTZ)' },
     ],
   },
+  // Home and Away: not tied to cameras, so a root of its own that needs nothing.
+  { id: 'switchMode', label: 'Switch the mode' },
 ];
 
 export interface PermissionTreeProps {

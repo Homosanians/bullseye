@@ -794,7 +794,8 @@ public sealed class AccountStore
                     bool moved = role == Role.Admin || before.HasFlag(Permissions.EditDeviceSettings);
                     if (moved && !before.HasFlag(Permissions.Ptz))
                     {
-                        changes.Add((reader.GetString(0), (role == Role.Admin ? Permissions.All : before) | Permissions.Ptz));
+                        // An admin's stored set is what Full was before Ptz, plus Ptz: the grant adds Ptz and nothing that came later.
+                        changes.Add((reader.GetString(0), (role == Role.Admin ? PermissionRules.AllBeforePtz : before) | Permissions.Ptz));
                     }
                 }
             }
