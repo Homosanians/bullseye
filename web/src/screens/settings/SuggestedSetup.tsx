@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
-import type { SavedFilter } from '../../api/types';
+import type { SavedFilter, Settings } from '../../api/types';
 import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -16,6 +16,7 @@ import {
   noPlaces,
   PERIMETER_NAME,
 } from '../../filters/suggestedFilters';
+import { areaHref } from '../areas';
 import { describeError } from '../errors';
 import { useModeValues } from '../useModeValues';
 import styles from './settings.module.css';
@@ -91,6 +92,69 @@ function PerimeterPick({ value, onChange }: { value: Places; onChange: (places: 
         />
       )}
     </div>
+  );
+}
+
+const RETENTION_HREF = `${areaHref('settings')}/storage/retention`;
+
+/** The global event footage settings: how `keep_footage` keeps Any person's footage. */
+type Footage =
+  | { mode: 'off' }
+  | { mode: 'days'; hq: number; lq: number }
+  | { mode: 'share' }
+  | { mode: 'unknown' };
+
+function footageOf(settings: Settings): Footage {
+  const value = (path: string) => settings.values.find((one) => one.path === path)?.value;
+  const mode = value('retention.event_mode');
+  const hq = value('retention.event_hq_days');
+  const lq = value('retention.event_lq_days');
+  if (mode === 'off') return { mode: 'off' };
+  if (mode === 'share') return { mode: 'share' };
+  if (mode === 'days' && typeof hq === 'number' && typeof lq === 'number')
+    return { mode: 'days', hq, lq };
+  return { mode: 'unknown' };
+}
+
+/**
+ * What `keep_footage` does for Any person, in facts (spec: event footage is Off by default, and
+ * then it keeps nothing longer): Off says so, Fixed days says the days, and every line links to
+ * Storage & Retention, where each camera's event days are set.
+ */
+function FootageLine({ onLeave }: { onLeave: () => void }) {
+  const { t } = useTranslation('core');
+  const api = useApi();
+  const [footage, setFootage] = useState<Footage | null>(null);
+  useEffect(() => {
+    let live = true;
+    api.getSettings().then(
+      (settings) => {
+        if (live) setFootage(footageOf(settings));
+      },
+      () => {
+        if (live) setFootage({ mode: 'unknown' });
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [api]);
+  if (footage === null) return null;
+  const said =
+    footage.mode === 'off'
+      ? t('modes.suggestedFootageOff')
+      : footage.mode === 'days'
+        ? t('modes.suggestedFootageDays', { hq: footage.hq, lq: footage.lq })
+        : footage.mode === 'share'
+          ? t('modes.suggestedFootageShare')
+          : t('modes.suggestedFootageUnknown');
+  return (
+    <span>
+      {said}{' '}
+      <a href={RETENTION_HREF} onClick={onLeave}>
+        {t('modes.suggestedFootageLink')}
+      </a>
+    </span>
   );
 }
 
@@ -190,6 +254,7 @@ export function SuggestedSetup({
                 <li>
                   <strong>{ANY_PERSON_NAME}</strong>
                   <span>{t('modes.suggestedAnyPerson')}</span>
+                  <FootageLine onLeave={close} />
                 </li>
               )}
               <li>

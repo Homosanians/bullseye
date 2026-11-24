@@ -43,12 +43,24 @@ const MADE = [
   filter('f-person', 'Any person', anyPersonConditions()),
 ];
 
+/** The global layer's event footage settings: Off by default, as on a new server. */
+const footage = (mode: string, hq = 30, lq = 30) => ({
+  revision: 1,
+  values: [
+    { path: 'retention.event_mode', value: mode },
+    { path: 'retention.event_hq_days', value: hq },
+    { path: 'retention.event_lq_days', value: lq },
+  ],
+});
+
 function show({
   filters = [] as SavedFilter[],
   setUp = vi.fn(() => Promise.resolve({ filterIds: ['f-night', 'f-person'], already: false })),
+  settings = footage('off'),
 } = {}) {
   let listed = filters;
   const api = {
+    getSettings: vi.fn(() => Promise.resolve(settings)),
     listFilters: vi.fn(() => Promise.resolve({ filters: listed, others: [] })),
     getFilterPlaces: vi.fn(() => Promise.resolve([])),
     listDevices: vi.fn(() =>
@@ -168,6 +180,34 @@ test('cameras that could not be read say so with Try again, and only cameras are
   expect(within(dialog).queryByRole('checkbox', { name: 'Recorder' })).toBeNull();
 });
 
+test('with event footage Off, the default, it says nothing is kept longer and links to Retention', async () => {
+  const user = userEvent.setup();
+  show();
+
+  await user.click(await screen.findByRole('button', { name: 'Set up as suggested' }));
+  const dialog = screen.getByRole('dialog', { name: 'Set up as suggested' });
+  expect(
+    await within(dialog).findByText(/Event footage is Off, the default, so nothing is kept longer/),
+  ).toBeInTheDocument();
+  expect(within(dialog).getByText(/each camera's event days/)).toBeInTheDocument();
+  expect(within(dialog).getByRole('link', { name: 'Storage & Retention' })).toHaveAttribute(
+    'href',
+    expect.stringContaining('storage/retention') as string,
+  );
+});
+
+test('with event footage kept for fixed days, it says the days', async () => {
+  const user = userEvent.setup();
+  show({ settings: footage('days', 30, 7) });
+
+  await user.click(await screen.findByRole('button', { name: 'Set up as suggested' }));
+  const dialog = screen.getByRole('dialog', { name: 'Set up as suggested' });
+  expect(
+    await within(dialog).findByText(/30 days in high quality and 7 in low quality/),
+  ).toBeInTheDocument();
+  expect(within(dialog).queryByText(/nothing is kept longer/)).toBeNull();
+});
+
 test('the matrix line: the notification rows are not changed by modes', async () => {
   show();
   expect(await screen.findByText(/notification matrix/i)).toBeInTheDocument();
@@ -185,13 +225,19 @@ test('the perimeter is stored as the filter editor’s places, never a separate 
   });
 });
 
-test('found again by name and conditions, a numbered name too, never another filter of that name', () => {
-  const renamed = filter('f2', 'Any person (2)', anyPersonConditions());
+test('found again by conditions alone: a renamed one is found, another filter of that name is not', () => {
+  const renamed = filter('f2', 'Someone while we are out', anyPersonConditions());
   const other = filter('f3', 'Any person', {
     version: 1,
     all: [{ kind: 'label', include: ['person'], leaveOut: [] }],
   });
+  const fence = filter(
+    'f4',
+    'Fence at night',
+    perimeterConditions({ whole: [], zoned: { gate: ['zone-fence'] } }),
+  );
   expect(findSuggested([other, renamed]).anyPerson?.id).toBe('f2');
   expect(findSuggested([other]).anyPerson).toBeNull();
+  expect(findSuggested([fence]).perimeter?.id).toBe('f4');
   expect(findSuggested(MADE).perimeter?.id).toBe('f-night');
 });

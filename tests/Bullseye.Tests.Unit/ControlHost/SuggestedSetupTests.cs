@@ -181,7 +181,7 @@ public sealed class SuggestedSetupTests
         int filters = host.Services.GetRequiredService<FilterStore>().All().Count;
         int subscriptions = host.Services.GetRequiredService<SubscriptionStore>().All().Count;
 
-        // Found again by name and conditions, the places edited since: the zones are the admin's to change.
+        // A second press with another pick: the filters there are found, and the pick is not used.
         (HttpStatusCode status, JsonElement second) = await RunAsync(host.Client, new { whole = GateOnly, zoned = new Dictionary<string, string[]>() });
 
         Assert.Equal(HttpStatusCode.OK, status);
@@ -189,6 +189,91 @@ public sealed class SuggestedSetupTests
         Assert.Equal(Ids(first), Ids(second));
         Assert.Equal(filters, host.Services.GetRequiredService<FilterStore>().All().Count);
         Assert.Equal(subscriptions, host.Services.GetRequiredService<SubscriptionStore>().All().Count);
+    }
+
+    /// <summary>Writes a filter through the filters route, as the editor saves it: a name and conditions.</summary>
+    private static async Task PutAsync(ControlHostFixture host, string id, string name, FilterConditions conditions)
+    {
+        using HttpResponseMessage saved = await host.Client.PutAsJsonAsync($"api/v1/filters/{id}", new
+        {
+            name,
+            visibility = "public",
+            conditions = JsonDocument.Parse(conditions.ToJson()).RootElement,
+        });
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+    }
+
+    [Fact]
+    public async Task Edited_places_and_hours_are_found_again()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        (_, JsonElement first) = await RunAsync(host.Client);
+        string[] ids = Ids(first);
+        int filters = host.Services.GetRequiredService<FilterStore>().All().Count;
+
+        // The perimeter moved to the Gate's whole picture, and the night now starts at 23:00.
+        Assert.True(WeekSchedule.TryParse([.. Enumerable.Repeat("111111100000000000000001", 7)], out WeekSchedule? later));
+        await PutAsync(host, ids[0], "Perimeter at night", new FilterConditions(
+            [new ModeCondition(Bullseye.Control.Domain.Alerts.Pick.Only("home")), new TimeCondition(later), new CameraCondition(Bullseye.Control.Domain.Alerts.Pick.Only("gate"))]));
+
+        (_, JsonElement second) = await RunAsync(host.Client);
+
+        Assert.True(second.GetProperty("already").GetBoolean());
+        Assert.Equal(ids, Ids(second));
+        Assert.Equal(filters, host.Services.GetRequiredService<FilterStore>().All().Count);
+    }
+
+    [Fact]
+    public async Task Renamed_filters_are_found_again()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        (_, JsonElement first) = await RunAsync(host.Client);
+        string[] ids = Ids(first);
+        int filters = host.Services.GetRequiredService<FilterStore>().All().Count;
+        await PutAsync(host, ids[0], "Fence at night", Named(host, "Perimeter at night").Conditions!);
+        await PutAsync(host, ids[1], "Someone while we are out", Named(host, "Any person").Conditions!);
+
+        (_, JsonElement second) = await RunAsync(host.Client);
+
+        Assert.True(second.GetProperty("already").GetBoolean());
+        Assert.Equal(ids, Ids(second));
+        Assert.Equal(filters, host.Services.GetRequiredService<FilterStore>().All().Count);
+    }
+
+    [Fact]
+    public async Task A_filter_that_notifies_no_one_is_not_taken_for_the_suggested_one()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        // Home and a time, as a feed filter of the admin's own, with no one notified.
+        using HttpResponseMessage feed = await host.Client.PostAsJsonAsync("api/v1/filters", new
+        {
+            name = "Night feed",
+            visibility = "public",
+            conditions = JsonDocument.Parse(new FilterConditions([new ModeCondition(Bullseye.Control.Domain.Alerts.Pick.Only("home")), new TimeCondition(SuggestedSetup.NightHours)]).ToJson()).RootElement,
+        });
+        Assert.Equal(HttpStatusCode.Created, feed.StatusCode);
+
+        (_, JsonElement made) = await RunAsync(host.Client);
+
+        Assert.False(made.GetProperty("already").GetBoolean());
+        Assert.Equal(Named(host, "Perimeter at night").Id, Ids(made)[0]);
+    }
+
+    [Fact]
+    public void The_night_passes_at_three_and_not_at_noon_on_the_servers_clock()
+    {
+        // The server's zone, not UTC: Berlin is an hour or two ahead of UTC.
+        TimeZoneInfo berlin = TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin");
+        var context = new FilterContext([], berlin);
+        TimeCondition night = SuggestedSetup.Perimeter(new SuggestedPlaces(["yard"], new Dictionary<string, IReadOnlyList<string>>()))
+            .All.OfType<TimeCondition>().Single();
+        FilterEvent At(int hour) => new("e", "yard", "server_analytics", "person",
+            new DateTimeOffset(2026, 11, 25, hour, 0, 0, berlin.GetUtcOffset(new DateTime(2026, 11, 25))), []);
+
+        Assert.True(night.Passes(At(3), context));
+        Assert.True(night.Passes(At(22), context));
+        Assert.False(night.Passes(At(12), context));
+        Assert.False(night.Passes(At(7), context));
     }
 
     [Fact]

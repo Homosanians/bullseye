@@ -143,9 +143,13 @@ The button opens a dialog that lists what it makes:
   places are stored as the filter editor stores them, so the filter opens on Events with your
   cameras and zones ticked.
 - **Any person**, a public filter: mode Away, a person on any camera, with a `keep_footage` rule.
-  Events that start in Away with a person keep their footage as event footage, for as long as the
-  event footage settings say (**Settings › Storage & Retention**, Retention tab). This is how Away
-  keeps more: retention itself never depends on the mode.
+  The rule marks the footage of events that start in Away with a person as event footage. **While
+  event footage is Off, which is the default, nothing is kept longer.** Turn it on under
+  **Settings › Storage & Retention**, Retention tab (see
+  [How old footage is removed](./recording/index.md#how-old-footage-is-removed)): how long event
+  footage stays is then set by each camera's event days (or its share of the space). The dialog
+  says which holds now, with the days when they are fixed. This is how Away keeps more: retention
+  itself never depends on the mode.
 - **Automatic autotrack**: off in Home and on in Away, only where you have not chosen yet. A choice
   you made in the **Automatic autotrack** card stays.
 
@@ -158,14 +162,14 @@ refusal keeps the dialog open and marks **Set up**, with the reason on its toolt
 like any other filter. **To undo the setup, delete the two filters** (and set the Automatic
 autotrack card back to **As usual** if you want). Bullseye stores no flag of its own.
 
-**Pressing it again makes nothing twice.** Bullseye finds the earlier filters by their name and the
-conditions that make them what they are: a public filter named Perimeter at night that checks Home
-and a time, and one named Any person that checks Away and a person. Your edits to their places,
-hours and rules do not hide them, but a new name does. Once both are there the button gives way to
-a line that says so. If you deleted one, the button makes only that one, and asks for the
-perimeter only when Perimeter at night is the one missing. If a public filter of that name is
-already there and is something else, the new one is named with a number, such as "Any person (2)",
-and is found again by that name.
+**Pressing it again makes nothing twice.** Bullseye finds the earlier filters by their conditions
+alone, never by name: a public filter whose mode is exactly Home, with a time condition, that
+notifies someone; and a public filter whose mode is exactly Away, with the person label, that
+notifies someone. Renaming them, or editing their places, hours and rules, does not hide them.
+Once both are there the button gives way to a line that says so. If you deleted one, the button
+makes only that one, and asks for the perimeter only when Perimeter at night is the one missing. If
+a public filter of that name is already there and is something else, the new one is named with a
+number, such as "Any person (2)".
 
 **The notification matrix is not changed.** Its rows under **Settings › Notifications** notify in
 every mode until each user turns them off. A line under the button says so.

@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Security.Cryptography;
-using System.Text.RegularExpressions;
 using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Filters;
@@ -36,10 +35,10 @@ public sealed record SuggestedResult(IReadOnlyList<string> FilterIds, IReadOnlyL
 /// <item>"Any person": Away, a person on any camera, and a <c>keep_footage</c> rule: event footage is kept as the camera's event retention
 /// says. Away keeps more as event footage through this rule; retention itself never depends on the mode.</item>
 /// </list>
-/// The admin who ran it is subscribed to both, following their level. It runs only when asked. An earlier run is found by name and conditions,
+/// The admin who ran it is subscribed to both, following their level. It runs only when asked. An earlier run is found by its conditions,
 /// never by a stored flag, so deleting the filters undoes it and lets it run again; a second run makes only what is missing.
 /// </summary>
-public static partial class SuggestedSetup
+public static class SuggestedSetup
 {
     public const string PerimeterName = "Perimeter at night";
     public const string AnyPersonName = "Any person";
@@ -91,32 +90,26 @@ public static partial class SuggestedSetup
         new([new ModeCondition(Pick.Only(BuiltInModes.Away)), new LabelCondition(Pick.Only(Person), null)]);
 
     /// <summary>
-    /// The earlier run's filters among <paramref name="existing"/>: a public filter of the suggested name (or that name with a number, where it
-    /// was taken) that still checks its mode alone and its night or its person. Its places, hours and rules are the admin's to change.
+    /// The earlier run's filters among <paramref name="existing"/>, by their conditions alone, never their name (owner: pressing twice never
+    /// makes duplicates, a rename included): a public filter whose mode is exactly Home, with a time condition, that notifies someone (one of
+    /// <paramref name="notified"/>, the filters with a subscription); and one whose mode is exactly Away, with the person label, that notifies
+    /// someone. Its places, hours, name and rules are the admin's to change.
     /// </summary>
-    public static (Filter? Perimeter, Filter? AnyPerson) Find(IReadOnlyList<Filter> existing)
+    public static (Filter? Perimeter, Filter? AnyPerson) Find(IReadOnlyList<Filter> existing, IReadOnlySet<string> notified)
     {
         ArgumentNullException.ThrowIfNull(existing);
-        Filter[] suggested = [.. existing.Where(filter => filter is { Visibility: FilterVisibility.Public, BuiltIn: null, OwnerUserId: null, Conditions: not null })];
+        ArgumentNullException.ThrowIfNull(notified);
+        Filter[] suggested = [.. existing.Where(filter =>
+            filter is { Visibility: FilterVisibility.Public, BuiltIn: null, OwnerUserId: null, Conditions: not null } && notified.Contains(filter.Id))];
         return (
-            suggested.FirstOrDefault(filter => Named(filter.Name, PerimeterName)
-                && ChecksOnly(filter.Conditions!, BuiltInModes.Home)
+            suggested.FirstOrDefault(filter => ChecksOnly(filter.Conditions!, BuiltInModes.Home)
                 && filter.Conditions!.All.OfType<TimeCondition>().Any()),
-            suggested.FirstOrDefault(filter => Named(filter.Name, AnyPersonName)
-                && ChecksOnly(filter.Conditions!, BuiltInModes.Away)
+            suggested.FirstOrDefault(filter => ChecksOnly(filter.Conditions!, BuiltInModes.Away)
                 && filter.Conditions!.All.OfType<LabelCondition>().Any(label => label.Labels.Include.Contains(Person, StringComparer.Ordinal))));
     }
 
     private static bool ChecksOnly(FilterConditions conditions, string mode) =>
         conditions.All.OfType<ModeCondition>().Any(condition => condition.Modes.Include is [var only] && only == mode);
-
-    /// <summary>The name, or the name with a number after it ("Any person (2)") as <see cref="FreeName"/> gives it.</summary>
-    private static bool Named(string name, string suggested) =>
-        string.Equals(name, suggested, StringComparison.OrdinalIgnoreCase)
-        || (name.StartsWith(suggested, StringComparison.OrdinalIgnoreCase) && Numbered().IsMatch(name[suggested.Length..]));
-
-    [GeneratedRegex(@"^ \([0-9]+\)$")]
-    private static partial Regex Numbered();
 
     /// <summary>
     /// Makes what is missing, in one transaction with the search for it, so two presses at once make nothing twice: each filter placed in every
@@ -130,7 +123,8 @@ public static partial class SuggestedSetup
         now = DateTimeOffset.FromUnixTimeMilliseconds(now.ToUnixTimeMilliseconds());
         return database.Write((connection, transaction) =>
         {
-            (Filter? perimeter, Filter? anyPerson) = Find(FilterStore.All(connection, transaction));
+            HashSet<string> notified = [.. SubscriptionStore.All(connection, transaction).Select(subscription => subscription.FilterId)];
+            (Filter? perimeter, Filter? anyPerson) = Find(FilterStore.All(connection, transaction), notified);
             if (perimeter is not null && anyPerson is not null)
             {
                 return new SuggestedResult([perimeter.Id, anyPerson.Id], [], Already: true);

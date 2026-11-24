@@ -80,6 +80,9 @@ const DS_SUGGESTED_API = {
         : [],
     ),
   setUpModesAsSuggested: () => new Promise(() => undefined),
+  // A new server's event footage: Off, the default.
+  getSettings: () =>
+    Promise.resolve({ revision: 1, values: [{ path: 'retention.event_mode', value: 'off' }] }),
 } as unknown as ApiClient;
 
 /** Settings › Modes: Set up as suggested, asked first, beside a switch that would hide it. */

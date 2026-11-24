@@ -1622,7 +1622,16 @@ export const english = {
       suggestedPerimeter:
         "Notifies in Home, from 22:00 to 07:00 on the server's clock, of events on the cameras and zones you pick below.",
       suggestedAnyPerson:
-        'Notifies in Away of a person on any camera, and keeps that footage as event footage, for as long as the event footage settings under Retention say.',
+        'Notifies in Away of a person on any camera, and marks that footage as event footage.',
+      suggestedFootageOff:
+        "Event footage is Off, the default, so nothing is kept longer. Once it is on, each camera's event days set how long it stays:",
+      suggestedFootageDays:
+        'Event footage is kept {hq, plural, one {# day} other {# days}} in high quality and {lq} in low quality, unless a camera sets its own event days:',
+      suggestedFootageShare:
+        'Event footage is kept within its share of the space, unless a camera sets its own:',
+      suggestedFootageUnknown:
+        "How long event footage stays is set by each camera's event days, and while it is Off, the default, nothing is kept longer:",
+      suggestedFootageLink: 'Storage & Retention',
       suggestedAutotrack: 'Off in Home and on in Away, only where you have not chosen yet.',
       suggestedPick: 'The perimeter',
       suggestedPickHint: "Required. Pick each camera's whole picture, or only some of its zones.",

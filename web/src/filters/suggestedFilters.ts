@@ -3,10 +3,12 @@ import type { Places } from './places';
 
 /*
  * Settings › Modes, Set up as suggested (modes plan, Task 5; the owner's O3): two ordinary public
- * filters, found again as the server finds them (`SuggestedSetup.Find`): by name (or the name with
- * a number, where it was taken) and by the conditions that make them what they are, never by a
- * stored flag, so deleting them undoes the setup. Their places, hours and rules are the admin's to
- * change. The names are the filters' own, stored as data, so they are not translated.
+ * filters, found again as the server finds them (`SuggestedSetup.Find`): by the conditions that
+ * make them what they are alone, never by name (a renamed one is still found, so pressing twice
+ * never makes duplicates) and never by a stored flag, so deleting them undoes the setup. Their
+ * places, hours, names and rules are the admin's to change. The server also asks that someone is
+ * notified of the filter; the list I read does not say so, and the server stays the guard. The
+ * names are the filters' own, stored as data, so they are not translated.
  */
 
 export const PERIMETER_NAME = 'Perimeter at night';
@@ -16,12 +18,6 @@ export const ANY_PERSON_NAME = 'Any person';
 export const NIGHT_DAY = Array.from({ length: 24 }, (_, hour) =>
   hour >= 22 || hour < 7 ? '1' : '0',
 ).join('');
-
-const named = (name: string, suggested: string) => {
-  const lower = name.toLowerCase();
-  const base = suggested.toLowerCase();
-  return lower === base || (lower.startsWith(base) && /^ \(\d+\)$/.test(lower.slice(base.length)));
-};
 
 const checksOnly = (all: readonly FilterCondition[], mode: string) =>
   all.some(
@@ -47,17 +43,12 @@ export function findSuggested(filters: readonly SavedFilter[]): {
   const perimeter =
     ones.find((filter) => {
       const all = filter.conditions?.all ?? [];
-      return (
-        named(filter.name, PERIMETER_NAME) &&
-        checksOnly(all, 'home') &&
-        all.some((condition) => condition.kind === 'time')
-      );
+      return checksOnly(all, 'home') && all.some((condition) => condition.kind === 'time');
     }) ?? null;
   const anyPerson =
     ones.find((filter) => {
       const all = filter.conditions?.all ?? [];
       return (
-        named(filter.name, ANY_PERSON_NAME) &&
         checksOnly(all, 'away') &&
         all.some((condition) => condition.kind === 'label' && condition.include.includes('person'))
       );
