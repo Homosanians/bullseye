@@ -10,7 +10,7 @@ public sealed record EnrolCandidate(string Id, int SizePx, bool Small, double Qu
 /// </summary>
 public static class FaceEnrolment
 {
-    /// <summary>The owner's floor: no face shorter than this many pixels is enrolled, whatever <c>faces.min_size</c> says.</summary>
+    /// <summary>The owner's floor: no face shorter than this many pixels is enrolled, whatever <see cref="Settings.SettingPaths.FaceMinSize"/> says.</summary>
     public const int LeastSizePx = 80;
 
     /// <summary>
@@ -20,7 +20,7 @@ public static class FaceEnrolment
     /// </summary>
     public const double LeastQuality = 0.3;
 
-    /// <summary>The least height of a sample on a camera with <paramref name="minSize"/> as its <c>faces.min_size</c>.</summary>
+    /// <summary>The least height of a sample on a camera with <paramref name="minSize"/> as its <see cref="Settings.SettingPaths.FaceMinSize"/>.</summary>
     public static int LeastSize(int minSize) => Math.Max(LeastSizePx, minSize);
 
     /// <summary>Whether this face may be a sample.</summary>
