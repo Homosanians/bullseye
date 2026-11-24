@@ -80,14 +80,6 @@ public sealed record SettingsLayer
     /// <summary>Log severity rules. Global only; a layer that sets the list replaces it as a whole.</summary>
     public IReadOnlyList<LogRuleSetting>? LogRules { get; init; }
 
-    /// <summary>
-    /// The ids of the alert rules a mode switches off. Mode only: this and the recording
-    /// mode are all a mode may change. The list replaces as a whole. Rules are listed
-    /// by what is off, so a mistyped, renamed or later-created rule stays active: every
-    /// mistake fails toward alerting.
-    /// </summary>
-    public IReadOnlyList<string>? DisabledAlertRules { get; init; }
-
     /// <summary>The jurisdiction preset. Global only.</summary>
     public string? Jurisdiction { get; init; }
 
@@ -476,9 +468,6 @@ public sealed record EffectiveSettings
 
     public IReadOnlyList<LogRuleSetting> LogRules { get; init; } = [];
 
-    /// <summary>The alert rules the active mode switches off. Empty: every rule is active.</summary>
-    public IReadOnlyList<string> DisabledAlertRules { get; init; } = [];
-
     public required string Jurisdiction { get; init; }
 
     public required bool FaceRecognition { get; init; }
@@ -774,10 +763,6 @@ public sealed record EffectiveSettings
     /// <summary>How long the main stream is kept: the high-quality days when tiered, else the total age.</summary>
     public int MainRetentionDays => RetentionTiered ? RetentionHighQualityDays : RetentionTotalDays;
 
-    /// <summary>True unless the active mode lists the rule as off. An id nobody listed is active.</summary>
-    public bool AlertRuleEnabled(string ruleId) =>
-        !(DisabledAlertRules ?? []).Contains(ruleId, StringComparer.Ordinal);
-
     /// <summary>These settings written out as a layer with every setting that has a value set.</summary>
     public SettingsLayer AsLayer() => new()
     {
@@ -805,8 +790,6 @@ public sealed record EffectiveSettings
         SubSilenceTimeout = SubSilenceTimeout,
         LogRules = LogRules,
 
-        // Only a mode switches rules off, so a list with nothing in it is left out.
-        DisabledAlertRules = DisabledAlertRules is { Count: > 0 } ? DisabledAlertRules : null,
         Jurisdiction = Jurisdiction,
         FaceRecognition = FaceRecognition,
         UnknownFaceRetention = UnknownFaceRetention,
@@ -866,7 +849,7 @@ public sealed record EffectiveSettings
         MotionEventSensitivity = MotionEventSensitivity,
         DetectionRateFps = DetectionRateFps,
 
-        // An empty list is a value here (no label reported), unlike the alert rules a mode switches off.
+        // An empty list is a value here (no label reported).
         DetectionLabels = DetectionLabels,
         DetectionMinScore = DetectionMinScore,
         DetectionMinBoxHeight = DetectionMinBoxHeight,

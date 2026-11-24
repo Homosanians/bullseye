@@ -288,8 +288,7 @@ public static class SettingsValidator
     /// <param name="level">Which layer they would be saved to: global, camera or mode.</param>
     public static IReadOnlyList<SettingProblem> Validate(
         SettingsLayer? layer,
-        SettingLayer level,
-        IReadOnlyCollection<string>? knownRuleIds = null)
+        SettingLayer level)
     {
         if (layer is null)
         {
@@ -357,9 +356,6 @@ public static class SettingsValidator
 
         check.Level(SettingCatalog.LockedShareWarningPercent, layer.LockedShareWarningPercent is not null);
         check.Percent(SettingPaths.LockedShareWarningPercent, layer.LockedShareWarningPercent);
-
-        check.Level(SettingCatalog.DisabledAlertRules, layer.DisabledAlertRules is not null);
-        check.AlertRules(layer.DisabledAlertRules, knownRuleIds);
 
         check.Level(SettingCatalog.Jurisdiction, layer.Jurisdiction is not null);
         check.Jurisdiction(layer.Jurisdiction);
@@ -709,7 +705,7 @@ public static class SettingsValidator
     /// the global layer and again for every camera that inherits it, since it is wrong
     /// for each of them. Mode layers are not part of this check: a mode can only set the
     /// recording mode and the disabled alert rules, which no rule between settings reads;
-    /// check each with <see cref="Validate(SettingsLayer?, SettingLayer, IReadOnlyCollection{string}?)"/>.
+    /// check each with <see cref="Validate(SettingsLayer?, SettingLayer)"/>.
     /// </remarks>
     public static IReadOnlyList<InstallationProblem> ValidateInstallation(
         EffectiveSettings? defaults,
@@ -1324,23 +1320,6 @@ public static class SettingsValidator
                 Add(path, string.Create(
                     CultureInfo.InvariantCulture,
                     $"Must be a number between {SettingLimits.MinPercent} and {SettingLimits.MaxPercent} percent."));
-            }
-        }
-
-        public void AlertRules(IReadOnlyList<string>? ruleIds, IReadOnlyCollection<string>? knownRuleIds)
-        {
-            for (int i = 0; i < (ruleIds?.Count ?? 0); i++)
-            {
-                string? ruleId = ruleIds![i];
-                if (!IsTrimmedName(ruleId))
-                {
-                    Add(Indexed(SettingPaths.DisabledAlertRules, i), "A rule id must not be empty or start or end with whitespace.");
-                }
-                else if (knownRuleIds is not null && !knownRuleIds.Contains(ruleId, StringComparer.Ordinal))
-                {
-                    // An unknown id switches nothing off, so the rule the user meant would keep alerting.
-                    Add(Indexed(SettingPaths.DisabledAlertRules, i), $"There is no alert rule '{ruleId}'.");
-                }
             }
         }
 

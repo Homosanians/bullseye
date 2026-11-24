@@ -242,12 +242,11 @@ public class SettingsValidatorTests
     }
 
     [Fact]
-    public void A_mode_may_set_the_recording_mode_and_the_active_alert_rules()
+    public void A_mode_may_set_the_recording_mode()
     {
-        var layer = new SettingsLayer { Mode = RecordingMode.EventsOnly, DisabledAlertRules = ["gate-person", "yard-vehicle"] };
+        var layer = new SettingsLayer { Mode = RecordingMode.EventsOnly };
 
         Assert.Empty(SettingsValidator.Validate(layer, SettingLayer.Mode));
-        Assert.Empty(SettingsValidator.Validate(new SettingsLayer { DisabledAlertRules = [] }, SettingLayer.Mode));
     }
 
     [Fact]
@@ -256,7 +255,6 @@ public class SettingsValidatorTests
         var layer = new SettingsLayer
         {
             Mode = RecordingMode.Always,
-            DisabledAlertRules = ["gate-person"],
             Streams = RecordedStreams.Both,
             Audio = true,
             PreRoll = Seconds(5),
@@ -288,32 +286,6 @@ public class SettingsValidatorTests
             SettingPaths.MainSilenceTimeout,
             SettingPaths.SubSilenceTimeout,
             SettingPaths.UnknownFaceDays);
-    }
-
-    [Theory]
-    [InlineData(SettingLayer.Global)]
-    [InlineData(SettingLayer.Camera)]
-    public void The_active_alert_rules_belong_to_modes_only(SettingLayer level)
-    {
-        AssertProblems(new SettingsLayer { DisabledAlertRules = ["gate-person"] }, level, SettingPaths.DisabledAlertRules);
-    }
-
-    [Fact]
-    public void A_disabled_rule_that_does_not_exist_is_a_problem_with_its_path()
-    {
-        var layer = new SettingsLayer { DisabledAlertRules = ["gate-person", "gate-persn", "Yard-Vehicle", "yard-vehicle"] };
-        string[] known = ["gate-person", "yard-vehicle"];
-
-        IReadOnlyList<SettingProblem> problems = SettingsValidator.Validate(layer, SettingLayer.Mode, known);
-
-        Assert.Equal(
-            [$"{SettingPaths.DisabledAlertRules}[1]", $"{SettingPaths.DisabledAlertRules}[2]"],
-            problems.Select(problem => problem.Path));
-        Assert.Contains("gate-persn", problems[0].Message, StringComparison.Ordinal);
-
-        // Without the list of rules the ids are checked for shape only.
-        Assert.Empty(SettingsValidator.Validate(layer, SettingLayer.Mode));
-        Assert.Empty(SettingsValidator.Validate(layer with { DisabledAlertRules = ["gate-person"] }, SettingLayer.Mode, known));
     }
 
     [Fact]
@@ -414,20 +386,6 @@ public class SettingsValidatorTests
         Assert.Equal([null, "gate"], SettingsValidator.ValidateInstallation(Defaults, null, cameras).Select(found => found.CameraId));
     }
 
-    [Fact]
-    public void Broken_alert_rule_ids_are_problems()
-    {
-        var layer = new SettingsLayer { DisabledAlertRules = ["gate-person", "", " padded", null!, "trailing "] };
-
-        AssertProblems(
-            layer,
-            SettingLayer.Mode,
-            $"{SettingPaths.DisabledAlertRules}[1]",
-            $"{SettingPaths.DisabledAlertRules}[2]",
-            $"{SettingPaths.DisabledAlertRules}[3]",
-            $"{SettingPaths.DisabledAlertRules}[4]");
-    }
-
     [Theory]
     [InlineData("")]
     [InlineData(" ")]
@@ -484,7 +442,6 @@ public class SettingsValidatorTests
             PreRoll = Seconds(-1),
             RetentionTotalDays = 0,
             SegmentLength = Seconds(30),
-            DisabledAlertRules = ["gate-person"],
         };
 
         AssertProblems(
@@ -493,8 +450,7 @@ public class SettingsValidatorTests
             SettingPaths.Mode,
             SettingPaths.PreRoll,
             SettingPaths.RetentionTotalDays,
-            SettingPaths.SegmentLength,
-            SettingPaths.DisabledAlertRules);
+            SettingPaths.SegmentLength);
     }
 
     [Fact]

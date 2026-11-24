@@ -71,6 +71,33 @@ kept and read as the new setting. A camera's **Notifications** tab holds its own
 them; the two about cameras going down together are for the whole server. See
 [Camera and recording health](./health.md) for each threshold and for when the notices go out.
 
+## Notify only in a mode
+
+A filter can check the mode Bullseye was in when the event started: **Home** or **Away** (see
+[Home and Away](./modes.md)). Open the filter on **Events**, and tick the modes in its **Mode**
+card, under **What**, after the Schedule. Turn on **Notify me** on the filter as usual. The same
+filter then decides what the feed and search show, too.
+
+- **Nothing ticked** is any mode: the filter does not check the mode.
+- **Away ticked** notifies for events that started while Bullseye was in Away. An event keeps the
+  mode it started in: a person who arrives in Away and is still there after a switch to Home is
+  still an Away event, and a notice about it still goes out.
+- **Home and Away both ticked** is not the same as nothing ticked. Events from before modes existed
+  have no mode, and no Mode condition matches them, so such a filter leaves them out of search.
+- **The notification matrix** above is not a filter and does not check the mode. Its rows notify
+  in every mode until you turn them off. To be told only in Away, turn the matching rows off and
+  use a filter with a Mode condition instead.
+
+**Quiet hours and Pause all still apply.** The filter decides which events match; your own
+delivery settings below then decide how each notice reaches you. Away does not lift your quiet
+hours or a pause, and works as in any mode: in quiet hours a normal notice is held back, an
+important one arrives without a sound, and a critical one arrives as usual; during a pause only
+critical notices reach you. A notice is critical when the filter's urgency is **Critical**, or when
+your own **For me** on the filter raises it one level to critical.
+
+Admins see the filters that check the mode under **Settings › Modes**, in **Filters that check the
+mode**, each a link to its editor.
+
 ## How notices reach you
 
 **Settings › Notifications** is how notices reach you; the Events page says what notifies you.

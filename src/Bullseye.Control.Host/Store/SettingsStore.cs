@@ -82,7 +82,7 @@ public sealed record SettingsSaveResult(
 /// The stored setting layers: the global one and one per camera that has overrides. A layer is kept
 /// as the JSON <see cref="SettingsCodec"/> writes, so that the same layer is the same text.
 /// <para>
-/// Saving. A layer is checked before it is stored: on its own (<see cref="SettingsValidator.Validate(SettingsLayer?, SettingLayer, IReadOnlyCollection{string}?)"/>)
+/// Saving. A layer is checked before it is stored: on its own (<see cref="SettingsValidator.Validate(SettingsLayer?, SettingLayer)"/>)
 /// and then in the installation it joins, because a change to the global layer can make a camera's
 /// resolved settings invalid (<see cref="SettingsValidator.ValidateInstallation"/>), with this release's
 /// own rules. A save that fails

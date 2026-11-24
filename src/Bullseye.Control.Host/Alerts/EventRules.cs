@@ -66,6 +66,9 @@ public sealed class EventRules : IHostedService, IDisposable
     /// <summary>What a <c>describes</c> condition reads (1g D14); null: none passes.</summary>
     public SmartSearch.FilterVectors? Vectors { get; init; }
 
+    /// <summary>Where a Mode condition reads the mode the event started in (<c>events.mode</c>); null: no event has a mode.</summary>
+    public EventStore? Events { get; init; }
+
     public EventRules(FilterPaths paths, FilterCache cache, VerdictStore verdicts, ObjectStore? objects, ZoneStore? zones, SettingsStore settings,
         IEventBus? bus, TimeProvider time)
     {
@@ -198,7 +201,7 @@ public sealed class EventRules : IHostedService, IDisposable
             return StoredVerdict.None;
         }
 
-        (FilterEvent read, FilterContext context) = FilterEvents.Read(e, _objects, _zones, _settings, Vectors, alerting: true);
+        (FilterEvent read, FilterContext context) = FilterEvents.Read(e, _objects, _zones, _settings, Vectors, alerting: true, events: Events);
         var passed = new List<string>();
         RuleVerdict verdict = FilterRuleReader.Of(snapshot.Rules, snapshot.Filters, read, context, now, passing: passed.Add);
         string[] critical = [.. passed.Where(filter => snapshot.Rules.Any(rule => rule.FilterId == filter && rule.Acts(now) && rule.Params is UrgencyParams { Critical: true }))];

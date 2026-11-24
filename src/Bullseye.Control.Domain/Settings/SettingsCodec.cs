@@ -62,7 +62,6 @@ public static class SettingsCodec
         new Plain<TimeSpan>(SettingPaths.MainSilenceTimeout, layer => layer.MainSilenceTimeout, (layer, value) => layer with { MainSilenceTimeout = value }, Kinds.Seconds, settings => settings.MainSilenceTimeout),
         new Plain<TimeSpan>(SettingPaths.SubSilenceTimeout, layer => layer.SubSilenceTimeout, (layer, value) => layer with { SubSilenceTimeout = value }, Kinds.Seconds, settings => settings.SubSilenceTimeout),
         new Reference<IReadOnlyList<LogRuleSetting>>(SettingPaths.LogRules, layer => layer.LogRules, (layer, value) => layer with { LogRules = value }, Kinds.LogRules, settings => settings.LogRules),
-        new Reference<IReadOnlyList<string>>(SettingPaths.DisabledAlertRules, layer => layer.DisabledAlertRules, (layer, value) => layer with { DisabledAlertRules = value }, Kinds.RuleIds, settings => settings.DisabledAlertRules),
         new Reference<string>(SettingPaths.Jurisdiction, layer => layer.Jurisdiction, (layer, value) => layer with { Jurisdiction = value }, Kinds.Text, settings => settings.Jurisdiction),
         new Plain<bool>(SettingPaths.FaceRecognition, layer => layer.FaceRecognition, (layer, value) => layer with { FaceRecognition = value }, Kinds.Boolean, settings => settings.FaceRecognition),
         new Plain<UnknownFaceRetention>(SettingPaths.UnknownFaceDays, layer => layer.UnknownFaceRetention, (layer, value) => layer with { UnknownFaceRetention = value }, Kinds.UnknownFaces, settings => settings.UnknownFaceRetention),
@@ -336,6 +335,8 @@ public static class SettingsCodec
     /// move diagonally); the setting is camera-only and inherits auto.</item>
     /// <item><c>alerts.armed</c> and <c>alerts.arm_schedule</c>: the owner removed Armed on 2026-11-06 (F8 item 1); filters and their rules do its job.
     /// A box that stored them reads and saves its settings as before, and the next save leaves them out.</item>
+    /// <item><c>alerts.disabled_rules</c>: a mode's list of alert rules to switch off, retired with Home and Away (spec 2026-11-23). A project decision
+    /// moved those rules onto filters, so the ids named nothing; a filter's Mode condition does the job.</item>
     /// </list>
     /// </summary>
     private static readonly (string Path, string? Value)[] Retired =
@@ -343,6 +344,7 @@ public static class SettingsCodec
         (SettingPaths.PtzMoveMode, "generic"),
         ("alerts.armed", null),
         ("alerts.arm_schedule", null),
+        ("alerts.disabled_rules", null),
         (SettingPaths.CountedEvents, null),
     ];
 
@@ -634,8 +636,6 @@ public static class SettingsCodec
                 }
             },
             value => value.IsIndefinite ? "indefinite" : (long)value.Days);
-
-        public static readonly Codec<IReadOnlyList<string>> RuleIds = List(Text);
 
         /// <summary>Detector labels; which ones a list may hold is the validator's.</summary>
         public static readonly Codec<IReadOnlyList<string>> Labels = List(Text);

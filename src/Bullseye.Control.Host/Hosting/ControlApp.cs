@@ -641,6 +641,7 @@ public static class ControlApp
             services.GetRequiredService<TimeProvider>())
         {
             Vectors = FilterVectors.From(services),
+            Events = services.GetService<EventStore>(),
         });
         builder.Services.AddHostedService(services => services.GetRequiredService<EventRules>());
 
@@ -897,6 +898,7 @@ public static class ControlApp
             services.GetService<CameraStore>())
         {
             Vectors = FilterVectors.From(services),
+            Events = services.GetService<EventStore>(),
         });
         builder.Services.AddHostedService(services => services.GetRequiredService<Autotrack.AutotrackRuleStarter>());
 

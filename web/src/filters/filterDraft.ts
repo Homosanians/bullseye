@@ -47,6 +47,7 @@ export const KIND_WORDS: Record<FilterCondition['kind'], string> = {
   source: 'Sources',
   kind: 'Event types',
   time: 'Schedule',
+  mode: 'Mode',
   dwell: 'Stays in a zone',
   moving: 'Moving in a zone',
   first_step: 'First confirmed step',
@@ -197,6 +198,27 @@ export function withTime(
   return all.map((one, index) => (index === at ? { ...one, days } : one));
 }
 
+/** The modes the first Mode condition names; none when it has none (any mode). */
+export function modesOf(all: readonly FilterCondition[]): string[] {
+  const mode = all.find((condition) => condition.kind === 'mode');
+  return mode?.kind === 'mode' ? [...mode.include] : [];
+}
+
+/**
+ * The Mode condition set to `modes`, in place: none ticked is no condition (any mode, events from
+ * before modes too); one or more is `{kind: 'mode', include}`.
+ */
+export function withModes(
+  all: readonly FilterCondition[],
+  modes: readonly string[],
+): FilterCondition[] {
+  const at = indexOf(all, 'mode');
+  if (modes.length === 0) return all.filter((_, index) => index !== at);
+  const next: FilterCondition = { kind: 'mode', include: [...modes] };
+  if (at < 0) return [...all, next];
+  return all.map((one, index) => (index === at ? next : one));
+}
+
 /** A stateful condition as "Add condition" starts it. */
 export function newFact(kind: FactKind): FactCondition {
   switch (kind) {
@@ -221,6 +243,7 @@ const CORE_KINDS: ReadonlySet<string> = new Set<FilterCondition['kind']>([
   'source',
   'kind',
   'time',
+  'mode',
   'counted',
   'any_of',
   ...FACT_KINDS,

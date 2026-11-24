@@ -489,7 +489,7 @@ public class SettingsApiTests
         string?[] global = [.. (await GetAsync(host.Client, "settings")).GetProperty("values").EnumerateArray().Select(value => value.GetProperty("path").GetString())];
         string?[] camera = [.. (await GetAsync(host.Client, "devices/gate/settings")).GetProperty("values").EnumerateArray().Select(value => value.GetProperty("path").GetString())];
 
-        Assert.DoesNotContain(SettingPaths.DisabledAlertRules, global);
+        Assert.DoesNotContain("alerts.disabled_rules", global);
         Assert.Contains(SettingPaths.SpaceLimitPercent, global);
         Assert.Equal(SettingCatalog.All.Where(info => info.Levels.HasFlag(SettingLevels.Camera)).Select(info => info.Path), camera.Where(path => !EventRecordPaths.IsFamily(path)));
         Assert.DoesNotContain(SettingPaths.SpaceLimitPercent, camera);

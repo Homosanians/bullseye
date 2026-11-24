@@ -5,7 +5,7 @@ import {
   type FilterCondition,
   type NoticeLevel,
 } from '../api/types';
-import { filterSummary, orWords, type SummaryNames } from './conditionWords';
+import { filterSummary, modeName, orWords, type SummaryNames } from './conditionWords';
 
 const HOURS = 24;
 
@@ -208,6 +208,8 @@ function conditionWords(
     }
     case 'time':
       return { label: 'Hours', value: hoursRange(condition.days) ?? 'Some hours of the week' };
+    case 'mode':
+      return { label: 'Mode', value: orWords(condition.include.map(modeName)) };
     default: {
       const said = filterSummary([condition], names);
       const label = capital(said === 'Every event' ? '' : said);

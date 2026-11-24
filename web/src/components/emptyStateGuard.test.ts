@@ -53,6 +53,8 @@ const ALLOWED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   // The catalog holds the words, used by t() inside the Plates EmptyState (1f Task 17).
   'i18n/generated/english.ts': {
     'No plates read yet': "the Plates screen's EmptyState words (plates.noReads)",
+    'No filter checks the mode yet':
+      "Settings › Modes' EmptyState words (modes.filtersNone, ModeFiltersCard)",
   },
   'screens/Logs.tsx': {
     'No events yet': "the Logs EmptyState's words (emptyText)",

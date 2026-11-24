@@ -8,9 +8,10 @@ Bullseye has two modes, **Home** and **Away**. One of them is active at any time
 the mode that was active when each event started, so the event keeps that mode for good. This
 page explains how the active mode is chosen, who may switch it, and what is logged.
 
-Today the mode changes nothing on its own: recording, notifications, footage and autotrack work as
-before. Later releases let a filter check the mode, and let automatic autotrack follow it.
-Retention never depends on the mode.
+The mode changes nothing on its own: recording, notifications, footage and autotrack work as
+before. A filter can check the mode (see [A filter's Mode condition](#a-filters-mode-condition)),
+and that filter then decides which events notify and which keep their footage. A later release
+lets automatic autotrack follow the mode. Retention never depends on the mode.
 
 ## The mode in the top bar
 
@@ -59,6 +60,38 @@ are on the server's clock, and the card names its time zone.
 - **A refused save** keeps your painted hours and marks the Save button, with the reason on its
   tooltip.
 - A saved schedule shows in the top bar at once.
+
+## A filter's Mode condition
+
+A filter's **Mode** card, under **What** after the Schedule, ticks **Home**, **Away**, or both.
+The filter then matches only events that started in a ticked mode. It is one filter for the feed,
+search and notifications alike.
+
+- **Nothing ticked** is no condition: the filter matches events in any mode.
+- **An event keeps its mode.** Bullseye stores the mode on each event as it starts
+  (`events.mode`), so the feed, search, a notice and a rule all read the same mode, before and
+  after a switch. An event that starts in Away and is updated after a switch to Home still matches
+  an Away filter.
+- **Events from before modes existed** have no mode. No Mode condition matches them, not even one
+  with both modes ticked.
+- **Keep footage.** A `keep_footage` rule on an Away filter keeps the footage of the events that
+  started in Away, and keeps it after a switch to Home. How long event footage stays is the
+  camera's event retention, never the mode.
+- **Notifications.** A user subscribed to the filter is told about its events; each user's quiet
+  hours and Pause all still apply after it. See
+  [Notify only in a mode](./notifications.md#notify-only-in-a-mode).
+
+The condition is stored as `{ "kind": "mode", "include": ["away"] }`. It names one mode or more and
+leaves none out; a condition with no mode, an unknown mode or a leave-out list is refused (422).
+
+Admins see the filters with a Mode condition under **Settings › Modes**, in **Filters that check
+the mode**: a list of links to each filter's editor on Events. The list shows the public filters
+and the admin's own; other users' private filters are left out, as they notify only their owner.
+The mode is edited in the filter, never here.
+
+**Retired: a mode's disabled alert rules.** Older releases stored `alerts.disabled_rules`, a list
+of alert rules a mode switched off. Alert rules became filters, so the list named nothing. A stored
+value is now ignored, and a save that names it is refused.
 
 ## Which mode is active
 

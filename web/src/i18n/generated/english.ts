@@ -158,6 +158,10 @@ export const english = {
         cameraSource: 'Camera {part}',
         remove: 'Remove',
         removeNamed: 'Remove {name}',
+        mode: 'Mode',
+        allModes: 'All modes',
+        modeInfo:
+          'The mode Bullseye was in when the event started. An event keeps that mode after a switch. Nothing ticked is any mode. Events from before modes match no tick.',
       },
       notify: {
         me: 'Notify me',
@@ -1605,6 +1609,12 @@ export const english = {
       save: 'Save',
       discard: 'Discard',
       scheduleNotSaved: 'The schedule',
+      filtersTitle: 'Filters that check the mode',
+      filtersInfo:
+        "The filters with a Mode condition, for the feed, search and notifications alike. Each user's quiet hours and Pause all still apply after the filter. Open one to change it.",
+      filtersNone: 'No filter checks the mode yet',
+      filtersNoneDetail: "Tick a mode in a filter's Mode card, under What on Events.",
+      filtersUnread: 'The filters could not be read',
     },
   },
   smart_search: {

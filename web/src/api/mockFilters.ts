@@ -233,6 +233,9 @@ export function mockPasses(conditions: FilterConditions | null, event: MockEvent
       }
       case 'any_of':
         return condition.groups.some(passesGroup);
+      // The mock's events are from before modes existed: no mode, so no Mode condition passes.
+      case 'mode':
+        return false;
       // 1g (D14): the mock's events carry no appearance read, and it keeps no sentence's vector:
       // these pass nothing, as the box's do without one.
       case 'attribute':

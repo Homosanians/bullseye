@@ -11,6 +11,7 @@ using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Alerts;
 using Bullseye.Control.Host.Analysis;
 using Bullseye.Control.Host.Events;
+using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Store;
 using Bullseye.Tests.Unit.ControlHost;
 using Google.Protobuf;
@@ -348,6 +349,62 @@ public sealed class FilterParityTests(ITestOutputHelper output)
         Assert.Equal(1, parity.Crossings(person.Event().Id, AlertWalk.GateZone, 30_000));
         Assert.True(visits[0].Moving && visits[1].Moving);
         Assert.Equal([1, 1], visits.Select(visit => visit.Count));
+    }
+
+    /// <summary>
+    /// Home and Away, Task 3: a Mode condition over events stored with no mode (from before modes existed), in Home and in Away. The in-memory
+    /// form reads the mode the log stored (<see cref="FilterEvents.Read"/>), and it agrees with the query form: a null mode matches no Mode
+    /// condition, not even one naming every mode.
+    /// </summary>
+    [Fact]
+    public void ModeConditionNullModeMatchesNothing()
+    {
+        using var harness = new LogsHarness();
+        using var meter = new System.Diagnostics.Metrics.Meter("Bullseye.Control.FilterParityTests." + Guid.NewGuid().ToString("N"));
+        using ControlDatabase control = ControlDatabase.Open(Path.Combine(harness.Directory.Path, ControlDatabase.FileName));
+        var settings = new SettingsStore(control, harness.Time, meter);
+        DateTimeOffset start = harness.Time.GetUtcNow();
+        string? mode = null;
+        harness.Events.ActiveMode = () => mode;
+        var ids = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach ((string name, string? now, int n) in new[] { ("none", (string?)null, 1), ("home", BuiltInModes.Home, 2), ("away", BuiltInModes.Away, 3) })
+        {
+            mode = now;
+            string id = EventIds.Prefix(start.AddSeconds(n)) + $"{n:x16}";
+            harness.Events.Insert(LogsHarness.Event(id, start.AddSeconds(n), camera: "gate"));
+            ids[name] = id;
+        }
+
+        // Switched after the events started: each keeps the mode it started in.
+        mode = BuiltInModes.Home;
+        var context = new FilterContext([], TimeZoneInfo.Utc);
+        foreach ((string[] modes, string[] expected) in new[]
+        {
+            (new[] { BuiltInModes.Away }, new[] { "away" }),
+            (new[] { BuiltInModes.Home }, new[] { "home" }),
+            (new[] { BuiltInModes.Home, BuiltInModes.Away }, new[] { "home", "away" }),
+        })
+        {
+            var conditions = new FilterConditions([new ModeCondition(Pick.Only(modes))]);
+            string[] byPredicate = [.. ids.Values.Where(id => conditions.Passes(FilterEvents.Read(harness.Events.Find(id)!, null, null, settings, events: harness.Events).Event, context)).Order(StringComparer.Ordinal)];
+            using SqliteConnection connection = harness.Database.Connect();
+            using SqliteCommand command = connection.CreateCommand();
+            var sql = new FilterSqlWriter();
+            command.CommandText = $"SELECT e.id FROM events e WHERE {conditions.Sql(sql, context)} ORDER BY e.id;";
+            FilterSqlFunctions.Bind(command, sql);
+            var byQuery = new List<string>();
+            using (SqliteDataReader reader = command.ExecuteReader())
+            {
+                while (reader.Read())
+                {
+                    byQuery.Add(reader.GetString(0));
+                }
+            }
+
+            Assert.Equal(byPredicate, byQuery);
+            Assert.Equal([.. expected.Select(name => ids[name]).Order(StringComparer.Ordinal)], byQuery);
+            Assert.DoesNotContain(ids["none"], byQuery);
+        }
     }
 
     private static void AddPrivate(Parity parity, int count)

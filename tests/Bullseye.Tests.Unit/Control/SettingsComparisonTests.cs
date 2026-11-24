@@ -27,7 +27,6 @@ public class SettingsComparisonTests
         [SettingPaths.MainSilenceTimeout] = s => s with { MainSilenceTimeout = TimeSpan.FromSeconds(42) },
         [SettingPaths.SubSilenceTimeout] = s => s with { SubSilenceTimeout = TimeSpan.FromSeconds(42) },
         [SettingPaths.LogRules] = s => s with { LogRules = [new LogRuleSetting(LogSeverity.Debug, CategoryPrefix: "Bullseye")] },
-        [SettingPaths.DisabledAlertRules] = s => s with { DisabledAlertRules = ["gate-person"] },
         [SettingPaths.FaceRecognition] = s => s with { FaceRecognition = true },
         [SettingPaths.Jurisdiction] = s => s with { Jurisdiction = "eu-gdpr" },
         [SettingPaths.UnknownFaceDays] = s => s with { UnknownFaceRetention = UnknownFaceRetention.Indefinite },
@@ -173,20 +172,10 @@ public class SettingsComparisonTests
         EffectiveSettings Build() => Base with
         {
             LogRules = [new LogRuleSetting(LogSeverity.Debug, CategoryPrefix: "Bullseye")],
-            DisabledAlertRules = ["gate-person", "yard-vehicle"],
             RetentionMaxDays = 90,
         };
 
         Assert.Empty(SettingsComparison.Compare(Build(), Build()));
-    }
-
-    [Fact]
-    public void Alert_rules_are_a_set_so_order_and_repeats_change_nothing()
-    {
-        EffectiveSettings before = Base with { DisabledAlertRules = ["a", "b"] };
-        EffectiveSettings after = Base with { DisabledAlertRules = ["b", "a", "a"] };
-
-        Assert.Empty(SettingsComparison.Compare(before, after));
     }
 
     [Fact]

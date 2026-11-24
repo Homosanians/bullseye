@@ -48,10 +48,12 @@ import {
   newFact,
   picksOf,
   sameConditions,
+  modesOf,
   timeOf,
   withLeastScore,
   withPicks,
   withSearch,
+  withModes,
   withTime,
   type ErrorPlace,
   type FactCondition,
@@ -63,6 +65,7 @@ import { useDetectionShown } from '../modules/detection/detection';
 import { CAMERAS_TIP, CameraPlaces, drawZonesOn, type SheetCamera } from './CameraPlaces';
 import { sameObjectHint } from './conditionWords';
 import {
+  ModeGroup,
   NO_PICK,
   ObjectsGroup,
   PickGroup,
@@ -298,6 +301,7 @@ export function FilterEditor({
   const objectsOnly = all.some((condition) => condition.kind === 'label');
   const leastScore = leastScoreOf(all);
   const time = timeOf(all);
+  const modes = modesOf(all);
   // The modules' kinds (1g Task 14): each its module's card while it is on, kept as it is otherwise.
   const moduleConditions = useModuleConditions();
   const moduleWords = useModuleConditionWords();
@@ -805,6 +809,13 @@ export function FilterEditor({
           {scheduleAt >= 0 && conditionErrors((condition) => condition.kind === 'time')}
         </SettingGroup>
       )}
+      <ModeGroup
+        modes={modes}
+        onChange={(next) => {
+          set(withModes(all, next));
+        }}
+        error={conditionErrors((condition) => condition.kind === 'mode')}
+      />
       {hiddenNotes
         .filter((note) => {
           const one = all[note.index];

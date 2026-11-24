@@ -1443,7 +1443,7 @@ export type SettingSource = (typeof SETTING_SOURCES)[number];
 export type SettingScalar = number | boolean | string;
 
 /**
- * One entry of a list setting: a plain string (`alerts.disabled_rules`) or a record of members
+ * One entry of a list setting: a plain string (`detection.labels`) or a record of members
  * such as `{ source: 'onvif_profile_m', kind: 'person' }` (`events.counted`). A list replaces as
  * a whole: to change one entry, send the entire list. A member may itself be a list of such
  * records (`plates.own_formats`: a format's `sets`).
@@ -4249,6 +4249,9 @@ type FilterConditionBody =
       wholeFrameWhenPtzAway?: boolean;
     }
   | { kind: 'time'; days: WeekSchedule }
+  // The mode the event started in (Home and Away): one mode id or more, never a leave-out list.
+  // An event from before modes existed has no mode and matches no Mode condition.
+  | { kind: 'mode'; include: string[] }
   | ({ kind: 'dwell'; zones: FilterZonePick[]; seconds: number } & FilterHours & FilterFactScore)
   | ({
       kind: 'moving';
