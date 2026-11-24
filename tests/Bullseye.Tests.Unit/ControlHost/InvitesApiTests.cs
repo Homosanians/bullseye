@@ -52,7 +52,8 @@ public sealed class InvitesApiTests
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         (_, string token) = await InviteAsync(host);
         HttpClient person = host.NewBrowser(IPAddress.Parse("192.0.2.30"));
-        host.Time.Advance(TimeSpan.FromHours(72));
+        // Wall clock only: Advance would fire every timer of the running host (200 ms autotrack ticks) over the span and take minutes.
+        host.Time.StepWallClock(TimeSpan.FromHours(72));
 
         (HttpStatusCode status, JsonElement problem) = await UsersApiTests.ReadAsync(await person.PostAsJsonAsync("api/v1/invites/inspect", new { token }));
 
@@ -67,11 +68,13 @@ public sealed class InvitesApiTests
         HttpClient person = host.NewBrowser(IPAddress.Parse("192.0.2.30"));
         (await person.PostAsJsonAsync("api/v1/invites/accept", new { token = used, password = Password })).EnsureSuccessStatusCode();
         await UsersApiTests.SignInAdminAsync(host);
-        host.Time.Advance(TimeSpan.FromHours(100));
+        // Wall clock only: Advance would fire every timer of the running host (200 ms autotrack ticks) over the span and take minutes.
+        host.Time.StepWallClock(TimeSpan.FromHours(100));
         await UsersApiTests.SignInAdminAsync(host);
         string link = (await UsersApiTests.ReadAsync(await host.Client.PostAsync($"api/v1/users/{id}/invite", null))).Body.GetProperty("link").GetString()!;
         string expiring = link[(link.LastIndexOf('/') + 1)..];
-        host.Time.Advance(TimeSpan.FromHours(100));
+        // Wall clock only: Advance would fire every timer of the running host (200 ms autotrack ticks) over the span and take minutes.
+        host.Time.StepWallClock(TimeSpan.FromHours(100));
 
         var answers = new List<string>();
         foreach (string token in new[] { new string('x', 43), used, expiring })

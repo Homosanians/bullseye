@@ -242,7 +242,9 @@ public class SessionApiTests
         await host.SignInAsync();
         string browser = host.CookieValue(host.Cookies, Browser)!;
 
-        host.Time.Advance(AccountStore.SessionIdleLimit + TimeSpan.FromMinutes(1));
+        // The limit is read on the wall clock. Advance would fire every timer of the running host for 30 days (millions of 200 ms autotrack
+        // ticks) and never finish, so the wall clock jumps instead.
+        host.Time.StepWallClock(AccountStore.SessionIdleLimit + TimeSpan.FromMinutes(1));
 
         using HttpResponseMessage answer = await host.Client.GetAsync("api/v1/session");
         (_, JsonElement body) = await ReadAsync(answer);

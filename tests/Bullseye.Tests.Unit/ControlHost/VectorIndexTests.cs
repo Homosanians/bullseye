@@ -491,7 +491,7 @@ public sealed class VectorIndexTests : IDisposable
 
     // Wall-clock time: CI's unit stage leaves Category=Measurement out. Task 18 runs it (tools/gate/measure-1g.sh bench) with the spike's
     // V7 figure in BULLSEYE_INDEX_100K_MS (the plan records no figure yet, so none is guessed here).
-    [Fact]
+    [SpikeFigureFact]
     [Trait("Category", "Measurement")]
     public void Query_on_100k_rows_answers_within_the_spike_figure()
     {
@@ -542,5 +542,21 @@ public sealed class VectorIndexTests : IDisposable
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = sql;
         command.ExecuteNonQuery();
+    }
+}
+
+/// <summary>
+/// The 100k timing is opt-in: it runs when BULLSEYE_INDEX_100K_MS holds the spike's figure, or under the bench (BULLSEYE_BENCH_OUT), and is
+/// skipped otherwise, since a wall-clock figure from one machine says nothing on another.
+/// </summary>
+internal sealed class SpikeFigureFactAttribute : FactAttribute
+{
+    public SpikeFigureFactAttribute()
+    {
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("BULLSEYE_INDEX_100K_MS"))
+            && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("BULLSEYE_BENCH_OUT")))
+        {
+            Skip = "Wall-clock timing: set BULLSEYE_INDEX_100K_MS to the spike's figure to check it.";
+        }
     }
 }

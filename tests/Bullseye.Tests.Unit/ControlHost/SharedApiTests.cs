@@ -199,7 +199,8 @@ public sealed class SharedApiTests
         using HttpResponseMessage opened = await first.SendAsync(request);
         (HttpStatusCode secondOpened, _, _) = await SendAsync(second, HttpMethod.Get, "shared", token);
         (HttpStatusCode thirdRefused, JsonElement full, _) = await SendAsync(third, HttpMethod.Get, "shared", token);
-        host.Time.Advance(TimeSpan.FromDays(1));
+        // Wall clock only: Advance would fire every timer of the running host (200 ms autotrack ticks) over the span and take minutes.
+        host.Time.StepWallClock(TimeSpan.FromDays(1));
         (HttpStatusCode firstAgain, _, _) = await SendAsync(first, HttpMethod.Get, "shared", token);
         (HttpStatusCode thirdOnSegments, JsonElement fullAgain, _) = await SendAsync(third, HttpMethod.Get, "shared/clips/x/segments", token);
 

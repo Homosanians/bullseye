@@ -145,7 +145,9 @@ public sealed class EventLogPurgeTests
             rules.Note(e);
         }
 
-        host.Time.Advance(TimeSpan.FromDays(60));
+        // The purge reads the wall clock. Advance would fire every timer of the running host for 60 days (millions of 200 ms autotrack
+        // ticks) and never finish, so the wall clock jumps instead.
+        host.Time.StepWallClock(TimeSpan.FromDays(60));
         host.Services.GetRequiredService<EventLogPurge>().PurgeNow();
 
         Assert.Equal(["tamper"], host.Events.List(new EventQuery(null, null, null, null, "gate", null, 100)).Select(e => e.Kind));
