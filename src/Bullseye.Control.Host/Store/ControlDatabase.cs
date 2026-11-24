@@ -55,7 +55,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 33;
+    public const int SchemaVersion = 34;
 
     private const string SiteIdKey = "site_id";
     private const string SchemaVersionKey = "schema_version";
@@ -945,6 +945,19 @@ public sealed class ControlDatabase : IDisposable
             layer TEXT NOT NULL
         );
         CREATE UNIQUE INDEX mode_layers_key ON mode_layers (mode_id, ifnull(camera_id, ''));
+        """,
+
+        // 34: Home Assistant mode tokens (modes plan, Task 6): a named secret that may only read and switch the mode. Only the secret's
+        // SHA-256 is kept (lower-case hex); the secret itself is shown once, when the token is made. created_by is the admin's user id.
+        """
+        CREATE TABLE mode_tokens (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            hash TEXT NOT NULL UNIQUE,
+            created_by TEXT NOT NULL,
+            created TEXT NOT NULL,
+            last_used TEXT
+        );
         """,
     ];
 

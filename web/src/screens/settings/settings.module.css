@@ -746,3 +746,53 @@
 .modeZone {
   color: var(--color-text-secondary);
 }
+
+/* Switch from Home Assistant (modes plan, Task 6): the secret shown once, as the invite link is. */
+.modeTokenHint {
+  margin: 0;
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-sm);
+}
+
+.modeTokenSecret {
+  width: 100%;
+  font-family: monospace;
+  font-size: var(--font-size-sm);
+}
+
+.modeTokenActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.modeTokenActions > * {
+  min-height: var(--size-control);
+}
+
+.modeTokenCalls {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  font-size: var(--font-size-sm);
+}
+
+.modeTokenCalls dt {
+  color: var(--color-text-secondary);
+}
+
+.modeTokenCalls dt:not(:first-child) {
+  margin-top: var(--space-2);
+}
+
+.modeTokenCalls dd {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+}
+
+.modeTokenCall {
+  overflow-wrap: anywhere;
+  font-size: var(--font-size-sm);
+}

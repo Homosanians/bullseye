@@ -175,6 +175,76 @@ it keeps holding and nothing false is logged.
   Admins have it. View only and Live only users do not, and are refused with 403.
 - **Editing the schedule** and a mode's values (Automatic autotrack) is for admins only.
 - **Reading the mode** is open to every signed-in user.
+- **A Home Assistant token** may read the mode, switch it and go back to the schedule, and nothing
+  else. Admins alone make and revoke tokens. See [Home Assistant](#home-assistant).
+
+## Home Assistant
+
+Home Assistant, or any other home automation, can switch the mode with a **mode token**: for
+example to Away when everyone has left, and back to the schedule when someone comes home.
+
+**Make a token.** Under **Settings › Modes**, in **Switch from Home Assistant**, an admin presses
+**New token**, names it (Home Assistant to start with) and presses **Create**. The next dialog
+shows the token once, with **Copy** and the three addresses it may call. Copy it then: Bullseye
+keeps only a hash of it (SHA-256) and cannot show it again. If it is lost, revoke it and make a
+new one. The card lists each token with when it was made and when it was last used.
+
+**What a token can do.** It reads the mode and switches it, and nothing else:
+
+| Method and path | What |
+| --- | --- |
+| `GET /api/v1/modes` | The active mode, as for a signed-in user |
+| `PUT /api/v1/modes/active` | Switch: `{ "mode": "away", "hold": "indefinite" }`, or `"hold": "schedule"` |
+| `DELETE /api/v1/modes/active` | Back to the schedule |
+
+Send it in the `Authorization` header as `Bearer` and the token, and send a body with
+`Content-Type: application/json` (without it the switch is refused, 415). Every other address
+refuses a request that carries a token, with 401, even with a signed-in session beside it: a
+token cannot see cameras, footage, events, users or settings, and cannot change anything but the
+mode. Such a refusal writes **Access refused** to the audit log, one row per address and route
+within a minute, with a count.
+
+**Which hold.** A presence automation usually wants `"indefinite"`: the switch then holds until
+the automation switches again or goes back to the schedule. With `"schedule"` the next hour where
+the schedule changes mode ends it.
+
+**An example.** In Home Assistant's `configuration.yaml`, with the token in `secrets.yaml` as
+`bullseye_mode_token: "Bearer <the token>"`:
+
+```yaml
+rest_command:
+  bullseye_away:
+    url: https://bullseye.local/api/v1/modes/active
+    method: put
+    headers:
+      authorization: !secret bullseye_mode_token
+    content_type: application/json
+    payload: '{"mode": "away", "hold": "indefinite"}'
+  bullseye_back_to_schedule:
+    url: https://bullseye.local/api/v1/modes/active
+    method: delete
+    headers:
+      authorization: !secret bullseye_mode_token
+```
+
+Replace `bullseye.local` with your server's address. An automation then calls
+`rest_command.bullseye_away` when everyone has left (for example, when `zone.home` counts 0
+people) and `rest_command.bullseye_back_to_schedule` when someone is home again. Home Assistant
+must trust Bullseye's certificate: see
+[HTTPS and the certificate](./installation.md#https-and-the-certificate).
+
+**What is logged.** A switch by a token is logged like any other, naming the token: "Away,
+switched by Home Assistant, until changed." The audit row **Switched the mode** names the token
+and the address it came from. The token itself is never logged, stored or shown again.
+
+**Revoke.** **Revoke** on a token's row asks first, then deletes it. The next request with it is
+refused (401); one already being answered finishes.
+
+**Wrong tokens.** A wrong or revoked token is refused with 401 and written to the audit log.
+Wrong tokens are counted per address, as wrong passwords are at sign-in: after five, that address
+waits 30 seconds before its next try, then twice as long after each further one, up to 15
+minutes (429, with `Retry-After`). A right token from that address waits too until then; one from
+another address does not.
 
 ## What is logged
 
@@ -188,12 +258,13 @@ says which mode, and why:
 | A switch until the schedule changes | Away, switched by Anna, until 18:00. |
 | A switch until someone changes it | Away, switched by Anna, until changed. |
 | A switch with no scheduled change ahead | Away, switched by Anna. |
+| A switch by a Home Assistant token | Away, switched by Home Assistant, until changed. |
 | A switch ended at its hour | Home, the hold ended at 18:00. |
 | Someone went back to the schedule | Home, by the schedule, after Anna went back to it. |
 | The mode changed while the server was stopped | Away, by the schedule, while Bullseye was stopped. |
 
 Each switch, and each return to the schedule, also writes an audit row, **Switched the mode**.
-Saving the schedule writes **Changed settings**.
+Saving the schedule, and making or revoking a mode token, writes **Changed settings**.
 
 **Mode changed** is also a row under **Settings › Notifications**, off for everyone until they
 turn it on. See [Notifications](./notifications.md).
@@ -202,12 +273,16 @@ turn it on. See [Notifications](./notifications.md).
 
 | Method and path | Who | What |
 | --- | --- | --- |
-| `GET /api/v1/modes` | any signed-in user | The active mode and why, the modes, the schedule, the switch while it decides the mode, and the next scheduled change |
-| `PUT /api/v1/modes/active` | Switch the mode | `{ "mode": "away", "hold": "schedule" }` or `"indefinite"`. A body that names a time is refused (400). |
-| `DELETE /api/v1/modes/active` | Switch the mode | Back to the schedule |
+| `GET /api/v1/modes` | any signed-in user, or a mode token | The active mode and why, the modes, the schedule, the switch while it decides the mode, and the next scheduled change |
+| `PUT /api/v1/modes/active` | Switch the mode, or a mode token | `{ "mode": "away", "hold": "schedule" }` or `"indefinite"`. A body that names a time is refused (400). |
+| `DELETE /api/v1/modes/active` | Switch the mode, or a mode token | Back to the schedule |
 | `PUT /api/v1/modes/schedule` | admins | `{ "hours": [168 mode ids] }`, or `null` for no schedule. An unknown mode is refused (422). |
 | `GET /api/v1/settings/modes/{modeId}` | admins | A mode's own values: `{ "mode": "home", "values": { "autotrack.enabled": false } }`. A value the mode does not set is left out. An unknown mode is 404. |
 | `PUT /api/v1/settings/modes/{modeId}` | admins | `{ "values": { "autotrack.enabled": true } }` replaces the mode's values; a value left out is no longer set in the mode. Only `autotrack.enabled` varies by mode: any other setting, or a value that is not `true` or `false`, is refused (422). |
+
+| `GET /api/v1/modes/tokens` | admins | `{ "items": [{ "id", "name", "created", "lastUsed" }] }`, never a secret |
+| `POST /api/v1/modes/tokens` | admins | `{ "name": "Home Assistant" }` makes a token (201) and answers `{ "token", "secret" }`, the one answer that holds the secret. An empty, long (over 60 characters) or taken name is refused (422). |
+| `DELETE /api/v1/modes/tokens/{tokenId}` | admins | Revokes the token (204); 404 for none |
 
 The reason is one of `schedule`, `manual_until` (with `until`), `manual_held` and
 `manual_no_scheduled_change`.

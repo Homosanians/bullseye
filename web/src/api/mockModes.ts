@@ -11,6 +11,7 @@ import {
   MODE_IDS,
   MODE_SCHEDULE_HOURS,
   MODE_SETTING_PATHS,
+  MODE_TOKEN_NAME_MAX,
   MODES_ROUTES,
   PROBLEM_FORBIDDEN,
   PROBLEM_NOT_FOUND,
@@ -20,6 +21,7 @@ import {
   type Me,
   type ModeHold,
   type ModeSettingValues,
+  type ModeToken,
   type ModesView,
   type ProblemDetails,
 } from './types';
@@ -37,6 +39,21 @@ export type ModesHandlers = {
 };
 
 const HOUR_MS = 3_600_000;
+
+function randomBytes(count: number): Uint8Array {
+  return crypto.getRandomValues(new Uint8Array(count));
+}
+
+function randomHex(count: number): string {
+  return Array.from(randomBytes(count), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function randomBase64Url(count: number): string {
+  return btoa(String.fromCharCode(...randomBytes(count)))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+}
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 const ok = <Body>(body: Body): Answer<Body> => ({ kind: 'ok', status: 200, body });
@@ -86,6 +103,8 @@ export function createMockModes({
 }): { handlers: ModesHandlers } {
   let schedule: string[] | null = null;
   let manual: ModesView['manual'] = null;
+  /** The Home Assistant mode tokens (`modes/tokens`), oldest first: none on the first run. */
+  const tokens: ModeToken[] = [];
   /** Each mode's own values (`settings/modes/{modeId}`): none on the first run. */
   const modeValues = new Map<string, ModeSettingValues>();
   const knownMode = (id: string) => (MODE_IDS as readonly string[]).includes(id);
@@ -214,6 +233,51 @@ export function createMockModes({
       if (errors.length > 0) return invalid(errors);
       modeValues.set(id, { ...request.values });
       return ok({ mode: id, values: { ...request.values } });
+    },
+    'GET modes/tokens': () => {
+      if (!me().isAdmin) return forbidden();
+      return ok({ items: tokens.map((token) => ({ ...token })) });
+    },
+    'POST modes/tokens': (request) => {
+      if (!me().isAdmin) return forbidden();
+      // Typed, but a request may send anything: checked as the server checks it.
+      const asked: unknown = request.name;
+      const name = typeof asked === 'string' ? asked.trim() : '';
+      if (name.length === 0 || name.length > MODE_TOKEN_NAME_MAX) {
+        return invalid([
+          {
+            path: 'name',
+            message: `Give the token a name of 1 to ${String(MODE_TOKEN_NAME_MAX)} characters, such as Home Assistant.`,
+          },
+        ]);
+      }
+      if (tokens.some((token) => token.name.toLowerCase() === name.toLowerCase())) {
+        return invalid([
+          { path: 'name', message: 'A token with this name exists. Choose another name.' },
+        ]);
+      }
+      const token: ModeToken = {
+        id: randomHex(16),
+        name,
+        created: new Date().toISOString(),
+        lastUsed: null,
+      };
+      tokens.push(token);
+      // 32 random bytes, base64url, as the server makes them; the mock keeps no secret.
+      return {
+        kind: 'ok',
+        status: 201,
+        body: { token: { ...token }, secret: randomBase64Url(32) },
+      };
+    },
+    'DELETE modes/tokens/{tokenId}': (_request, id) => {
+      if (!me().isAdmin) return forbidden();
+      const at = tokens.findIndex((token) => token.id === id);
+      if (at < 0) {
+        return problem(404, 'The token was not found', { type: PROBLEM_NOT_FOUND });
+      }
+      tokens.splice(at, 1);
+      return { kind: 'ok', status: 204, body: undefined };
     },
   };
   return { handlers };

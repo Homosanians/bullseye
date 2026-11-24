@@ -132,6 +132,8 @@ export const PROBLEM_SESSION_REQUIRED = 'urn:bullseye:problem:session-required';
 export const PROBLEM_SIGN_IN_REFUSED = 'urn:bullseye:problem:sign-in-refused';
 /** 429: too many failed sign-ins; `Retry-After` says when to try again. */
 export const PROBLEM_TOO_MANY_ATTEMPTS = 'urn:bullseye:problem:too-many-attempts';
+/** A Home Assistant mode token not valid, revoked, or sent to a route other than the mode's three (401). The app never sends one. */
+export const PROBLEM_MODE_TOKEN_REFUSED = 'urn:bullseye:problem:mode-token-refused';
 /** 429: this session reads as many recording files at once as it may (eight); `Retry-After` says when to ask again. */
 export const PROBLEM_TOO_MANY_RECORDINGS = 'urn:bullseye:problem:too-many-recordings';
 /** 409: the first account exists already. */
@@ -3998,8 +4000,23 @@ export interface ModeSettingsView {
   values: ModeSettingValues;
 }
 
+/** A Home Assistant mode token as it is listed: never its secret. `lastUsed` is null before it ever read or switched the mode. */
+export interface ModeToken {
+  id: string;
+  name: string;
+  created: string;
+  lastUsed: string | null;
+}
+/** `POST modes/tokens`: the token just made and its secret, the one answer that holds it. */
+export interface ModeTokenCreated {
+  token: ModeToken;
+  secret: string;
+}
+/** The longest name of a mode token, in characters. */
+export const MODE_TOKEN_NAME_MAX = 60;
+
 export interface ApiRoutes {
-  /** Any signed-in user. */
+  /** Any signed-in user, or a mode token. */
   'GET modes': Route<undefined, ModesView>;
   /** Admins (403). 404 for a mode that is not there. */
   'GET settings/modes/{modeId}': Route<undefined, ModeSettingsView>;
@@ -4011,6 +4028,12 @@ export interface ApiRoutes {
   'DELETE modes/active': Route<undefined, ModesView>;
   /** Admins (403). 168 known mode ids, or null for no schedule; 422 at `hours`. */
   'PUT modes/schedule': Route<{ hours: string[] | null }, ModesView>;
+  /** Admins (403). The mode tokens, oldest first, without their secrets. */
+  'GET modes/tokens': Route<undefined, { items: ModeToken[] }>;
+  /** Admins (403). Makes a token (201) and answers its secret, once. 422 at `name`: empty, too long, or taken. */
+  'POST modes/tokens': Route<{ name: string }, ModeTokenCreated>;
+  /** Admins (403). Revokes a token (204): it is refused from the next request on. 404 for none. */
+  'DELETE modes/tokens/{tokenId}': Route<undefined, undefined>;
 }
 
 /** The routes of Home and Away. */
@@ -4021,6 +4044,9 @@ export const MODES_ROUTES = [
   'PUT modes/schedule',
   'GET settings/modes/{modeId}',
   'PUT settings/modes/{modeId}',
+  'GET modes/tokens',
+  'POST modes/tokens',
+  'DELETE modes/tokens/{tokenId}',
 ] as const satisfies readonly RouteKey[];
 
 /** The routes Phase 1b adds. */

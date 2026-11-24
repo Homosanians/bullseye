@@ -34,9 +34,24 @@ public sealed record SwitchModeRequest(string? Mode, string? Hold);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record ModeScheduleRequest(IReadOnlyList<string>? Hours);
 
+/// <summary>A Home Assistant mode token as it is listed: its name, when it was made and when it was last used. Never its secret.</summary>
+public sealed record ModeTokenModel(string Id, string Name, DateTimeOffset Created, DateTimeOffset? LastUsed);
+
+/// <summary>The mode tokens, oldest first.</summary>
+public sealed record ModeTokensModel(IReadOnlyList<ModeTokenModel> Items);
+
+/// <summary>A token just made and its secret: the one answer that holds the secret.</summary>
+public sealed record ModeTokenCreatedModel(ModeTokenModel Token, string Secret);
+
+/// <summary>A new mode token's name: what the "Mode changed" log names it by, such as Home Assistant.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record CreateModeTokenRequest(string? Name);
+
 /// <summary>
 /// Home and Away (spec 2026-11-23). <c>GET modes</c> for any signed-in user; <c>PUT</c> and <c>DELETE modes/active</c> (switch, and back to the
-/// schedule) for whoever holds <see cref="Permissions.SwitchMode"/>; <c>PUT modes/schedule</c> for admins.
+/// schedule) for whoever holds <see cref="Permissions.SwitchMode"/>; <c>PUT modes/schedule</c> for admins. Those three also take a Home
+/// Assistant mode token (<see cref="ModeTokenGate"/>); admins alone list, make and revoke tokens (<c>modes/tokens</c>), and only the answer
+/// that makes one holds its secret.
 /// </summary>
 public static class ModesApi
 {
@@ -53,11 +68,13 @@ public static class ModesApi
 
         modes.MapGet(string.Empty, (ModeClock clock) => Results.Ok(Model(clock)))
             .WithName("GetModes")
+            .AcceptsModeToken()
             .RequireAccess(AccessAction.UseApp)
             .Produces<ModesModel>();
 
         modes.MapPut("active", SwitchAsync)
             .WithName("SwitchMode")
+            .AcceptsModeToken()
             .RequireAccess(AccessAction.SwitchMode)
             .TakesJson<SwitchModeRequest>()
             .Produces<ModesModel>()
@@ -72,6 +89,7 @@ public static class ModesApi
                 return Results.Ok(Model(clock));
             })
             .WithName("BackToModeSchedule")
+            .AcceptsModeToken()
             .RequireAccess(AccessAction.SwitchMode)
             .Produces<ModesModel>();
 
@@ -84,7 +102,71 @@ public static class ModesApi
             .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
             .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        MapTokens(modes);
     }
+
+    private static void MapTokens(RouteGroupBuilder modes)
+    {
+        modes.MapGet("tokens", (ModeTokens tokens) => Results.Ok(new ModeTokensModel([.. tokens.List().Select(TokenModel)])))
+            .WithName("ListModeTokens")
+            .RequireAccess(AccessAction.ChangeSystemSettings)
+            .Produces<ModeTokensModel>();
+
+        modes.MapPost("tokens", CreateTokenAsync)
+            .WithName("CreateModeToken")
+            .RequireAccess(AccessAction.ChangeSystemSettings)
+            .TakesJson<CreateModeTokenRequest>()
+            .Produces<ModeTokenCreatedModel>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
+            .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        modes.MapDelete("tokens/{tokenId}", (string tokenId, HttpContext context, ModeTokens tokens) =>
+            {
+                if (tokens.Revoke(tokenId) is not { } revoked)
+                {
+                    return Problems.Missing("The token");
+                }
+
+                context.Record(AuditActions.SettingsChanged, $"{context.SignedInUser()?.Name ?? "Someone"} revoked the mode token {revoked.Name}.");
+                return Results.NoContent();
+            })
+            .WithName("RevokeModeToken")
+            .RequireAccess(AccessAction.ChangeSystemSettings)
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+    }
+
+    private static async Task<IResult> CreateTokenAsync(HttpContext context, ModeTokens tokens)
+    {
+        JsonBody.Read<CreateModeTokenRequest> body = await JsonBody.ReadAsync<CreateModeTokenRequest>(context, MaxBodyBytes).ConfigureAwait(false);
+        if (body.Problem is not null)
+        {
+            return body.Problem;
+        }
+
+        string name = body.Value!.Name?.Trim() ?? string.Empty;
+        if (name.Length == 0 || name.Length > ModeTokens.MaxNameLength || name.Any(char.IsControl))
+        {
+            return Problems.Invalid(new FieldError("name", $"Give the token a name of 1 to {ModeTokens.MaxNameLength} characters, such as Home Assistant."));
+        }
+
+        UserRecord user = context.SignedInUser()!;
+        if (tokens.Create(name, user.Id) is not { } made)
+        {
+            return Problems.Invalid(new FieldError("name", "A token with this name exists. Choose another name."));
+        }
+
+        context.Record(AuditActions.SettingsChanged, $"{user.Name} made the mode token {made.Token.Name}.");
+
+        // The one answer that holds the secret: kept by no cache on the way.
+        context.Response.Headers.CacheControl = "no-store";
+        return Results.Json(new ModeTokenCreatedModel(TokenModel(made.Token), made.Secret), statusCode: StatusCodes.Status201Created);
+    }
+
+    private static ModeTokenModel TokenModel(ModeToken token) => new(token.Id, token.Name, token.Created, token.LastUsed);
 
     private static async Task<IResult> SwitchAsync(HttpContext context, ModeClock clock)
     {
@@ -152,6 +234,11 @@ public static class ModesApi
 
     private static ModeActor ActorOf(HttpContext context)
     {
+        if (context.ModeToken() is { } token)
+        {
+            return new ModeActor(ModeActor.Token, token.Id, token.Name, ClientAddress.Of(context)?.ToString());
+        }
+
         UserRecord user = context.SignedInUser()!;
         return new ModeActor(ModeActor.User, user.Id, user.Name, ClientAddress.Of(context)?.ToString());
     }

@@ -56,10 +56,10 @@ What is recorded:
 | Share links | Created, Revoked, Opened (once an hour per device), Refused |
 | Users | Created, Changed (which fields, never the values), Deleted, Sent an invitation, Accepted an invitation |
 | Settings and cameras | Changed settings, Added a camera, Changed a camera, Removed a camera, Replaced recorder settings, Changed the mail server |
-| Access | Access refused |
-| Modes | Switched the mode (to Home or Away, or back to the schedule) |
+| Access | Access refused (also a Home Assistant mode token sent anywhere but the mode, or one that is wrong or revoked) |
+| Modes | Switched the mode (to Home or Away, or back to the schedule; by a user or a mode token, by its name), Changed settings (a mode token made or revoked) |
 
-No row holds a password, a camera login, an invite or a share link's token.
+No row holds a password, a camera login, an invite, a share link's token or a mode token.
 
 ## How long they are kept
 

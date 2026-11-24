@@ -45,7 +45,8 @@ namespace Bullseye.Diagnostics;
 /// <c>&amp;</c> or <c>;</c> followed by <c>name=</c>, or at <c>_name=</c> where a camera joins its parameters with
 /// underscores. An authorization or auth parameter followed by Basic, Bearer, Digest, Negotiate or NTLM has the
 /// scheme masked with the credentials (to the end of the line for Digest); without a scheme, Authorization is a
-/// plain name and auth a vague one. The value of user, username and usr is masked, up to the next separator,
+/// plain name and auth a vague one. A bare <c>Bearer</c> followed by spaces and a token (a header quoted on its own, a request
+/// line) has the token masked and keeps the word. The value of user, username and usr is masked, up to the next separator,
 /// whenever a secret was masked in the same text.
 /// </para>
 /// </summary>
@@ -320,6 +321,14 @@ public static partial class SecretRedactor
                 kind = NameKind.Plain;
             }
 
+            if (kind == NameKind.None && !userName && d.AsSpan(i, j - i).Equals("bearer", StringComparison.OrdinalIgnoreCase))
+            {
+                // A bearer credential on its own ("Bearer abc"): the scheme stays, the credential is masked.
+                next = FindBearer(d, origin, secrets, j);
+                i = Math.Max(next, j);
+                continue;
+            }
+
             if (kind != NameKind.None || userName)
             {
                 int p = j;
@@ -363,6 +372,33 @@ public static partial class SecretRedactor
         }
 
         return new Scan(secrets, users);
+    }
+
+    /// <summary>
+    /// Records the credential after a bare <c>Bearer</c>: spaces or tabs, then a run of token characters (RFC 6750's
+    /// <c>b64token</c>). Returns where to go on.
+    /// </summary>
+    private static int FindBearer(char[] d, int[] origin, List<(int Start, int End)> secrets, int schemeEnd)
+    {
+        int start = schemeEnd;
+        while (start < d.Length && d[start] is ' ' or '\t')
+        {
+            start++;
+        }
+
+        int end = start;
+        while (end < d.Length && (char.IsAsciiLetterOrDigit(d[end]) || d[end] is '-' or '.' or '_' or '~' or '+' or '/' or '='))
+        {
+            end++;
+        }
+
+        if (start == schemeEnd || end == start)
+        {
+            return schemeEnd;
+        }
+
+        secrets.Add((origin[start], origin[end]));
+        return end;
     }
 
     /// <summary>Records the user name that follows the separator, if it is written directly after the name. Returns where to go on.</summary>
