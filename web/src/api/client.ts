@@ -30,6 +30,7 @@ import {
   isRulePreview,
   isRuleSummary,
   isBoxTime,
+  isModesView,
   isCameraClock,
   isCameraEventPath,
   isCase,
@@ -153,6 +154,8 @@ import type {
   CameraCounted,
   EventKind,
   BoxTime,
+  ModeHold,
+  ModesView,
   CameraClock,
   CameraEventPath,
   CameraScopeModel,
@@ -736,6 +739,14 @@ export interface ApiClient {
   localCaUrl(): string;
   checkNetwork(): Promise<{ target: string; ok: boolean; detail: string }[]>;
   getBoxTime(): Promise<BoxTime>;
+  /** Home and Away: the active mode and why, the schedule and the next scheduled change. */
+  getModes(): Promise<ModesView>;
+  /** Switches the mode (`switchMode`); the server stamps the time. */
+  switchMode(mode: string, hold: ModeHold): Promise<ModesView>;
+  /** Ends a switch: the schedule decides again (`switchMode`). */
+  backToSchedule(): Promise<ModesView>;
+  /** Admins: 168 mode ids, Monday 00:00 first, or null for no schedule (Home all week). */
+  saveModeSchedule(hours: string[] | null): Promise<ModesView>;
   getCameraClock(cameraId: string): Promise<CameraClock>;
   syncCameraClock(cameraId: string): Promise<CameraClock>;
   getCameraEventPath(cameraId: string): Promise<CameraEventPath>;
@@ -1157,6 +1168,10 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'GET network': isNetworkFacts,
   'POST network/check': isNetworkChecks,
   'GET time': isBoxTime,
+  'GET modes': isModesView,
+  'PUT modes/active': isModesView,
+  'DELETE modes/active': isModesView,
+  'PUT modes/schedule': isModesView,
   'GET devices/{id}/clock': isCameraClock,
   'POST devices/{id}/clock/sync': isCameraClock,
   'GET devices/{id}/events': isCameraEventPath,
@@ -1995,6 +2010,18 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     getBoxTime() {
       return call('GET time', null, undefined);
+    },
+    getModes() {
+      return call('GET modes', null, undefined);
+    },
+    switchMode(mode, hold) {
+      return call('PUT modes/active', null, { mode, hold });
+    },
+    backToSchedule() {
+      return call('DELETE modes/active', null, undefined);
+    },
+    saveModeSchedule(hours) {
+      return call('PUT modes/schedule', null, { hours });
     },
     getCameraClock(cameraId) {
       return call('GET devices/{id}/clock', cameraId, undefined);

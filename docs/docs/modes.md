@@ -12,6 +12,54 @@ Today the mode changes nothing on its own: recording, notifications, footage and
 before. Later releases let a filter check the mode, and let automatic autotrack follow it.
 Retention never depends on the mode.
 
+## The mode in the top bar
+
+The top bar shows the active mode to everyone, just before the system health: a house and
+**Home mode**, or an open door and **Away mode**. The word "mode" keeps it apart from a site
+that is itself named Home. On a phone the icon stands alone; a screen reader reads it as
+"Mode: Away". Its tooltip says why the mode is on, for example "Away, switched by Anna, until
+18:00". It is not a warning: Away is never drawn in a status colour.
+
+While the page asks Bullseye for the mode, the button's place is held by grey placeholders, so
+nothing beside it moves. If the mode cannot be read, the button stays in its place, greyed out,
+and its tooltip says why; the page keeps asking, and the button returns once Bullseye answers.
+
+A click opens the mode's popup (a sheet from the bottom of the screen on a phone):
+
+- **The state line** repeats why the mode is on.
+- **Home | Away** picks the mode to switch to. The other mode is picked when the popup opens.
+- **How long** offers **Until the schedule changes (18:00)**, the default, or **Until I change
+  it**. See [Which mode is active](#which-mode-is-active) for what each means. The choice is not
+  shown when no change is ahead (no schedule, or one that never changes): the switch then holds
+  until someone changes it.
+- **Switch to Away** sends the switch. The button spins until Bullseye answers, and the popup
+  closes once the switch is made. If Bullseye refuses it or cannot be reached, the popup stays
+  open and the button is outlined in red; its tooltip says why. Press it again to retry.
+- **Back to the schedule** appears while a switch holds. It ends the switch, and the schedule
+  decides again at once. A refusal is shown on it the same way.
+
+A user without the **Switch the mode** permission (View only, Live only) sees the state line
+only.
+
+The top bar asks Bullseye for the mode every half minute, as soon as Bullseye answers again after
+a drop, and just after the hour the next change is due. A switch made on another device shows
+within half a minute.
+
+## The schedule
+
+Admins set the weekly schedule under **Settings › Modes**, in the **Schedule** card. It is one
+grid: the days of the week as rows, Monday first, and the 24 hours as columns. Painted hours are
+Away; the rest are Home. Tap or drag to paint hours, or use the arrow keys and Space. The hours
+are on the server's clock, and the card names its time zone.
+
+- **Save** is off until you change the grid, and spins while Bullseye saves. **Discard** puts the
+  grid back as it was saved. Nothing is saved while you paint: each save can change the mode and
+  is logged, so the schedule is saved whole.
+- **An empty grid** saves no schedule: Home all week.
+- **A refused save** keeps your painted hours and marks the Save button, with the reason on its
+  tooltip.
+- A saved schedule shows in the top bar at once.
+
 ## Which mode is active
 
 - **No schedule:** Home all week. A new server has no schedule, so nothing changes until an admin

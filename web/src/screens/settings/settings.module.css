@@ -723,3 +723,26 @@
   display: grid;
   gap: var(--space-2);
 }
+
+/*
+ * Settings › Modes, the Schedule card: its caption ("Painted hours are Away", then the server's
+ * zone as a muted second line, never joined by a dot), then the week's grid.
+ */
+.modeSchedule {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.modeCaption {
+  display: grid;
+  gap: var(--space-row);
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  color: var(--color-text-primary);
+}
+
+.modeZone {
+  color: var(--color-text-secondary);
+}

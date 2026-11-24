@@ -17,6 +17,7 @@ import { BottomNav } from './components/BottomNav';
 import { IconRail, type RailItem } from './components/IconRail';
 import { PHONE_QUERY, useMediaQuery } from './components/useMediaQuery';
 import { ThemeToggle } from './components/ThemeToggle';
+import { ModeButton } from './components/ModeButton';
 import { TopBar } from './components/TopBar';
 import { TopBarSlotsProvider, useTopBarSlotTargets } from './components/TopBarSlots';
 import { featureLevel } from './api/featureAccess';
@@ -113,6 +114,8 @@ function ShellTopBar({
   const slots = useTopBarSlotTargets();
   return (
     <TopBar siteName={siteName} className={styles.topbar} {...slots}>
+      {/* Home or Away, before the health: a mode, never drawn as a status. */}
+      <ModeButton />
       <HealthIndicator />
       {!phone && <ThemeToggle />}
       {!phone && <UserMenu userName={userName} onSignOut={onSignOut} />}

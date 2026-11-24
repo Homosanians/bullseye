@@ -4,6 +4,8 @@
  */
 import {
   ACCESS_LEVELS,
+  MODE_REASONS,
+  type ModesView,
   MODEL_STATES,
   type ModelCard,
   type ModelLibrary,
@@ -3308,3 +3310,36 @@ export const isSmartSearchVocabulary = (value: unknown): value is SmartSearchVoc
   Array.isArray(value.items) &&
   value.items.every(isSmartSearchVocabularyEntry) &&
   isNumber(value.attributeStrong);
+
+// ---------- Home and Away ----------
+
+const isModeActor = (value: unknown): boolean =>
+  isRecord(value) &&
+  (value.kind === 'user' || value.kind === 'token') &&
+  isString(value.id) &&
+  isString(value.name);
+
+/** `GET modes`, and the answer of every route that changes the mode or its schedule. */
+export function isModesView(value: unknown): value is ModesView {
+  if (!isRecord(value)) return false;
+  const { active, manual } = value;
+  return (
+    isRecord(active) &&
+    isString(active.mode) &&
+    isOneOf(MODE_REASONS, active.reason) &&
+    isNullable(isIso)(active.until) &&
+    Array.isArray(value.modes) &&
+    value.modes.every(
+      (mode: unknown) => isRecord(mode) && isString(mode.id) && typeof mode.builtIn === 'boolean',
+    ) &&
+    (value.schedule === null ||
+      (Array.isArray(value.schedule) && value.schedule.every(isString))) &&
+    (manual === null ||
+      (isRecord(manual) &&
+        isString(manual.mode) &&
+        isIso(manual.setAt) &&
+        (manual.hold === 'schedule' || manual.hold === 'indefinite') &&
+        (manual.by === null || isModeActor(manual.by)))) &&
+    isNullable(isIso)(value.nextChange)
+  );
+}
