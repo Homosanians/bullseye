@@ -22,6 +22,7 @@ import {
   type ModuleInfo,
 } from '../../api/types';
 import { ActionLinks } from '../../components/ActionLinks';
+import { COMING_LATER } from '../../modules/comingLater';
 import { Badge } from '../../components/Badge';
 import { Callout } from '../../components/Callout';
 import { CheckboxTree } from '../../components/CheckboxTree';
@@ -142,7 +143,10 @@ export const switchBlocked = (module: ModuleInfo) =>
   module.state === 'failed' ||
   ((module.state === 'no_worker' || module.state === 'unavailable') && !module.on);
 
-/** The note under its switch: why it cannot run, or null. */
+/**
+ * The note under its switch: why it cannot run, or null. A module coming later (its manifest's
+ * `comingLater`) has none: its "Coming later" badge says it all, and no model is missing.
+ */
 export const switchWhy = (t: TFunction, language: string, module: ModuleInfo): string | null =>
   !module.licensed
     ? 'Not licensed'
@@ -150,7 +154,7 @@ export const switchWhy = (t: TFunction, language: string, module: ModuleInfo): s
       ? 'Its manifest did not pass'
       : module.state === 'no_worker'
         ? noWorkerWhy(t, language, module)
-        : module.state === 'unavailable'
+        : module.state === 'unavailable' && !COMING_LATER.has(module.id)
           ? t('moduleAvailability.noModels')
           : null;
 

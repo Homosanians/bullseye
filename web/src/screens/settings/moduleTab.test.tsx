@@ -6,6 +6,7 @@ import { ApiContext } from '../../api/context';
 import type { Device, ModuleInfo } from '../../api/types';
 import { createMockControlPlane } from '../../api/mock';
 import { App } from '../../App';
+import { COMING_LATER } from '../../modules/comingLater';
 import { LiveSocketContext } from '../../video/context';
 import { createMockLiveSocket } from '../../video/mockLive';
 
@@ -274,14 +275,28 @@ test("a camera's panel has a module's block only where the module runs", async (
 test('a module the catalogue has no models for is coming later: its switch cannot be turned on', async () => {
   // Faces said "Needs models" with a download link to a library
   // that has no face models. It says it is not available yet, even with its switch stored on.
-  await renderApp('#/settings/intelligence/faces');
-  const panel = await tab('Face recognition');
-  expect(await within(panel).findByRole('switch', { name: 'Face recognition' })).toBeDisabled();
+  const noModels: ModuleChange = (module) =>
+    module.id === 'plates' ? { ...module, on: false, onCameras: [], state: 'unavailable' } : module;
+  await renderApp('#/settings/intelligence/plates', undefined, noModels);
+  const panel = await tab('Licence plates');
+  expect(await within(panel).findByRole('switch', { name: 'Licence plates' })).toBeDisabled();
   expect(
     within(panel).getByText('Not available yet: there are no models for it to run.'),
   ).toBeInTheDocument();
   expect(within(panel).queryByText('Needs models')).toBeNull();
   expect(within(panel).queryByRole('link', { name: /Download its models/ })).toBeNull();
+});
+
+test('a module its manifest marks coming later says Coming later, never no models, with its switch disabled', async () => {
+  // Faces' pipeline is not wired yet (manifest comingLater), so the server reads it
+  // unavailable even with every model present. No model is missing, so none is named.
+  expect(COMING_LATER.has('faces')).toBe(true);
+  await renderApp('#/settings/intelligence/faces');
+  const panel = await tab('Face recognition');
+  expect(await within(panel).findByRole('switch', { name: 'Face recognition' })).toBeDisabled();
+  expect(within(panel).getByText('Coming later')).toBeInTheDocument();
+  expect(within(panel).queryByText(/there are no models/)).toBeNull();
+  expect(within(panel).queryByText('Needs models')).toBeNull();
 });
 
 test('a module switched on before it became unavailable can still be switched off', async () => {
