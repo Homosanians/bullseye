@@ -12,6 +12,8 @@ namespace Bullseye.Media.Retention;
 /// pass the limit:
 /// </para>
 /// <list type="number">
+/// <item>The footage of removed cameras goes, oldest first across them, before anything of a camera that is still there: a removed camera
+/// has no budget, so all it holds is over it.</item>
 /// <item>The oldest footage of every stream over its own budget goes, each stream giving up at most what it holds over
 /// its budget, the streams merged oldest first (ties: the lower camera id, main before sub), until the limit is met.</item>
 /// <item>If the limit is still not met, because the rates moved, footage goes oldest first across cameras, every main
@@ -22,8 +24,8 @@ namespace Bullseye.Media.Retention;
 /// footage: in days mode the event footage younger than its stream's days, in share mode the event footage within the stream's cap
 /// (the oldest beyond it counts as regular footage). It is paid for from its own stream, and deleting it raises
 /// <see cref="RetentionAlertKind.EventTargetNotMet"/>. With the mode off, or for a stream the quality leaves out, event footage is
-/// regular footage. A removed camera's footage is never protected: it goes first for space. The newest hour of a sub stream is never
-/// deleted for space. Locked and held footage, and the segment being written (never in a snapshot), are never taken.
+/// regular footage. A removed camera's footage is never protected: it goes first for space, its newest hour included. The newest hour of
+/// the sub stream of a camera that is still there is never deleted for space. Locked and held footage, and the segment being written (never in a snapshot), are never taken.
 /// </para>
 /// </summary>
 public static partial class RetentionPlanner
@@ -133,16 +135,21 @@ public static partial class RetentionPlanner
             Victims?[] victims = Candidates(input, budgets, figures);
             var queue = new PriorityQueue<Victims, Rank>();
 
-            // First, each stream over its own budget gives up what it holds over it, oldest footage first.
-            foreach (Victims? stream in victims)
+            // First the footage of removed cameras, which has no budget, oldest first across them; then each stream of a camera that is
+            // still there over its own budget gives up what it holds over it, oldest footage first.
+            foreach (bool removed in (bool[])[true, false])
             {
-                if (stream is not null && stream.Remaining > 0)
+                foreach (Victims? stream in victims)
                 {
-                    stream.Offer(queue, 0);
+                    if (stream is not null && stream.Removed == removed && stream.Remaining > 0)
+                    {
+                        stream.Offer(queue, 0);
+                    }
                 }
-            }
 
-            Drain(queue, input, ref kept, DeletionReason.OverBudget, taken, takenBytes);
+                Drain(queue, input, ref kept, DeletionReason.OverBudget, taken, takenBytes);
+                Victims.Clear(queue);
+            }
 
             // Then, the rates having moved, the oldest footage across cameras, every main stream before any sub stream.
             foreach (StreamRole role in (StreamRole[])[StreamRole.Main, StreamRole.Sub])
@@ -264,9 +271,13 @@ public static partial class RetentionPlanner
         Segment[] sorted = input.Sorted;
         IReadOnlyList<RecordedSegment> segments = input.Segments;
 
-        // The newest hour of a sub stream stays: a segment that ends inside it is not offered.
+        // A removed camera has no settings left, so none of its event footage is protected, and it writes no more, so it has no newest
+        // hour to keep: its footage goes first for space, all of it.
+        bool removed = IsRemoved(input.Policy, camera);
+
+        // The newest hour of the sub stream of a camera that is still there stays: a segment that ends inside it is not offered.
         long newestEnd = figure.NewestEndUtc?.UtcTicks ?? input.Stats[key].NewestEnd;
-        long protectedFrom = role == StreamRole.Sub ? newestEnd - SubMinimum.Ticks : long.MaxValue;
+        long protectedFrom = role == StreamRole.Sub && !removed ? newestEnd - SubMinimum.Ticks : long.MaxValue;
 
         var regular = new List<int>();
         var events = new List<int>();
@@ -297,9 +308,7 @@ public static partial class RetentionPlanner
 
         CameraRetention settings = SettingsOf(input.Policy, camera);
 
-        // A removed camera has no settings left, so none of its event footage is protected: its footage goes first for space. In share
-        // mode the protected event footage holds at most the stream's cap; the oldest beyond it ages out like the rest.
-        bool removed = input.Policy.ConfiguredCameras is { } configured && !configured.Contains(camera);
+        // In share mode the protected event footage holds at most the stream's cap; the oldest beyond it ages out like the rest.
         int demoted = 0;
         if (removed)
         {
@@ -333,9 +342,17 @@ public static partial class RetentionPlanner
 
         return new Victims(key, camera, role, [.. regular], [.. events], segments, sorted)
         {
+            Removed = removed,
             Remaining = Math.Max(0, budget.UsedBytes - budget.BudgetBytes),
         };
     }
+
+    /// <summary>
+    /// Whether a camera was removed: the configuration that runs does not have it. Its footage has no budget and no newest hour kept, and
+    /// goes first for space. With no list of configured cameras, none is.
+    /// </summary>
+    public static bool IsRemoved(RetentionPolicy policy, string camera) =>
+        policy.ConfiguredCameras is { } configured && !configured.Contains(camera);
 
     /// <summary>
     /// The footage of one stream that may go, in the order it goes: its regular footage oldest first, then its protected event footage
@@ -358,6 +375,9 @@ public static partial class RetentionPlanner
         public string CameraId { get; } = camera;
 
         public StreamRole Stream { get; } = stream;
+
+        /// <summary>The stream's camera was removed: its footage goes before that of any camera that is still there.</summary>
+        public bool Removed { get; init; }
 
         /// <summary>How many more bytes the stream may give up.</summary>
         public long Remaining { get; set; }
