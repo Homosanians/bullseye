@@ -101,7 +101,8 @@ lan_version="0.0.0-lan"
 # each compose call and given after .env, so it wins over a version there while every other value of .env stays; docker
 # reads it itself, so through sudo the command is still plain docker. The machine's .env is left as it is.
 version_env=".lan-version.env"
-write_version="printf 'BULLSEYE_VERSION=%s\\n' '$lan_version' > $version_env"
+# Written to a name of its own and moved into place, so a reader (status runs without the lock) never sees it half-written.
+write_version="printf 'BULLSEYE_VERSION=%s\\n' '$lan_version' >$version_env.\$\$ && mv -f $version_env.\$\$ $version_env"
 # The compose command on the machine, run from the box's directory after $write_version.
 compose="$docker_cmd compose --env-file .env --env-file $version_env -f src/deploy/docker-compose.yml -f src/deploy/docker-compose.lan.yml"
 
@@ -182,12 +183,24 @@ EOF
   return 1
 }
 
+# Compose on the machine takes two env files (.env, then the version file) from 2.17 on. Checked first, before anything is
+# built, copied or changed, so an older Compose fails the update with the box as it was.
+check_compose_version() {
+  local v major minor
+  v="$(remote "$docker_cmd compose version --short" 2>/dev/null)" || fail "could not read the Compose version on the machine; nothing was changed"
+  v="${v#v}"; major="${v%%.*}"; minor="${v#*.}"; minor="${minor%%.*}"
+  [[ "$major" =~ ^[0-9]+$ && "$minor" =~ ^[0-9]+$ ]] || fail "the machine's Compose version '$v' is not one this script reads; nothing was changed"
+  (( major > 2 || (major == 2 && minor >= 17) )) \
+    || fail "the machine has Compose $v; this script needs Compose 2.17 or newer (two --env-file options). Nothing was changed"
+}
+
 update() {
   local ref="${1:-HEAD}" sha
   sha="$(git -C "$root" rev-parse --verify "$ref^{commit}")" || fail "no commit $ref"
   if [[ "$ref" == "HEAD" ]] && [[ -n "$(git -C "$root" status --porcelain --untracked-files=no)" ]]; then
     echo "lan: note: uncommitted changes are not copied; only commit ${sha:0:7} is"
   fi
+  check_compose_version
 
   # A clean copy of the commit, kept under .superpowers (git-ignored, outside %TEMP%) and removed on exit, with the detector
   # model files its models.json names (they are not in git, D25). They are fetched before anything on the machine changes,
@@ -309,6 +322,6 @@ case "${1:-update}" in
          if [ -z \"\$v\" ]; then echo 'version: older build (no version label)'; \
          else echo \"version: \$v+\$(cat src/COMMIT 2>/dev/null || echo unknown)\"; fi; fi" ;;
   down) remote "cd '$dir' && $write_version && $compose down" ;;
-  info) remote "uname -srm; (systemd-detect-virt 2>/dev/null || echo virt: unknown); id -nG; $docker_cmd version --format 'client {{.Client.Version}} server {{.Server.Version}}'; $docker_cmd info --format 'driver={{.Driver}} security={{.SecurityOptions}} root={{.DockerRootDir}}' 2>&1; $docker_cmd buildx version 2>&1; command -v snap >/dev/null && snap list docker 2>/dev/null; ls -ld /var/lib/docker/tmp 2>&1" ;;
+  info) remote "uname -srm; (systemd-detect-virt 2>/dev/null || echo virt: unknown); id -nG; $docker_cmd version --format 'client {{.Client.Version}} server {{.Server.Version}}'; $docker_cmd info --format 'driver={{.Driver}} security={{.SecurityOptions}} root={{.DockerRootDir}}' 2>&1; printf 'compose '; $docker_cmd compose version --short 2>&1; $docker_cmd buildx version 2>&1; command -v snap >/dev/null && snap list docker 2>/dev/null; ls -ld /var/lib/docker/tmp 2>&1" ;;
   *) fail "unknown command $1 (update, start, logs, status, down, info)" ;;
 esac

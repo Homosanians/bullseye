@@ -248,7 +248,7 @@ for build in here remote; do
       versions_all_lan || { compose_versions_ok=0; compose_versions_seen="$compose_versions_seen $build/sudo=$sudo/$command: $(tr '\n' ' ' <"$STUB/versions" 2>/dev/null)"; }
     done
     if [ "$sudo" = 1 ]; then
-      compose_sudo="$(grep ' compose ' "$STUB/sudo.log" 2>/dev/null)"
+      compose_sudo="$(grep ' compose ' "$STUB/sudo.log" 2>/dev/null | grep -vx 'sudo docker compose version --short')"
       if [ -z "$compose_sudo" ] || grep -qv '^sudo docker compose --env-file ' <<<"$compose_sudo" || grep -q '^sudo env' "$STUB/sudo.log"; then
         compose_versions_ok=0; compose_versions_seen="$compose_versions_seen sudo ran: $(tr '\n' ';' <"$STUB/sudo.log" 2>/dev/null)"
       fi
@@ -321,11 +321,12 @@ if [ "$rc" -eq 0 ] && [ "$(cat "$STUB/drops")" = 0 ] && [ "$(commit_there)" = "$
   pass "update, dropped polls: up detached, zero"
 else fail "update, dropped polls" "rc=$rc drops=$(cat "$STUB/drops") $(cat "$STUB/out")"; fi
 
-# update, the build here fails: the machine is never contacted, its src stays.
+# update, the build here fails: the machine is contacted only to read its Compose version, its src stays.
 box update-build-fails
 touch "$STUB/build_fails"
 run update
-if [ "$rc" -ne 0 ] && [ ! -f "$STUB/ssh.log" ] && [ "$(commit_there)" = "$old" ] && grep -q "the build failed; nothing on the machine was changed" "$STUB/out"; then
+if [ "$rc" -ne 0 ] && [ "$(wc -l <"$STUB/ssh.log")" -eq 1 ] && grep -qx "docker compose version --short" "$STUB/ssh_commands" \
+  && [ "$(commit_there)" = "$old" ] && grep -q "the build failed; nothing on the machine was changed" "$STUB/out"; then
   pass "update, local build fails: machine untouched"
 else fail "update, local build fails" "rc=$rc commit=$(commit_there) $(cat "$STUB/out")"; fi
 
@@ -383,7 +384,7 @@ else fail "lock, healthy update" "rc=$rc log=$(tr '\n' ';' <"$STUB/log")"; fi
 box lock-update
 touch "$STUB/locked"
 run update
-if [ "$rc" -ne 0 ] && grep -q "an update is already running on the box" "$STUB/out" && ! grep -q -e "^load" -e "^compose" -e "^setsid" "$STUB/log" \
+if [ "$rc" -ne 0 ] && grep -q "an update is already running on the box" "$STUB/out" && ! grep -v '^compose version$' "$STUB/log" | grep -q -e "^load" -e "^compose" -e "^setsid" \
   && [ "$(commit_there)" = "$old" ] && [ ! -e "$STUB/home/bullseye-lan/src.new" ]; then
   pass "lock taken: update fails at once, box untouched"
 else fail "lock taken, update" "rc=$rc log=$(tr '\n' ';' <"$STUB/log") $(cat "$STUB/out")"; fi
