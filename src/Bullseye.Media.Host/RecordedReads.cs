@@ -49,8 +49,8 @@ public sealed class Tier2CameraPolicy(Func<CoreConfiguration> configuration) : I
 }
 
 /// <summary>
-/// The scope of serve mode (spec "Recorded reads by the AI host"): a grant the control host signed, not expired,
-/// whose window for the request's stream holds the request's window, and the allow-list (<see cref="Tier2CameraPolicy"/>) as well.
+/// The scope of serve mode (spec "Recorded reads by the AI host"): a grant the control host signed, not expired, of the camera read,
+/// whose window for the request's stream holds the request's window, and the allow-list (<see cref="Tier2CameraPolicy"/>) as well, but for a replay grant.
 /// </summary>
 public sealed class GrantedReadPolicy(ReadGrantVerifier verifier, IRecordedReadPolicy allowList) : IRecordedReadPolicy
 {
@@ -68,10 +68,12 @@ public sealed class GrantedReadPolicy(ReadGrantVerifier verifier, IRecordedReadP
             Wire.StreamRole.Sub => ReadGrant.Sub,
             _ => null,
         };
+        // A replay grant, for one camera and span, signed for a replay a signed-in user started, reads any camera: the replay may run on any. Every
+        // other kind also needs the allow-list.
         return stream is not null
             && request.FromUnixMs >= 0
             && read.Covers(request.CameraId, stream, DateTimeOffset.FromUnixTimeMilliseconds(request.FromUnixMs), DateTimeOffset.FromUnixTimeMilliseconds(request.ToUnixMs))
-            && allowList.Allows(request, grant);
+            && (read.Kind == ReadGrant.Replay || allowList.Allows(request, grant));
     }
 }
 

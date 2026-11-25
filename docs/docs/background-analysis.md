@@ -74,15 +74,29 @@ already keeps its 1000 moments, these failed ones are let go first.
 
 ## Which recordings it may read
 
-The analysis worker reads a camera's recordings for background work (licence plates, smart
-search with its catch-up, looking again at skipped moments) and for an
-[analysis replay](troubleshooting/analysis-replay.md), which an administrator may start on any camera. So the recorder
-allows reads of every camera it runs, and each read must carry a grant that Bullseye signs for
-that one camera, that stream and that span of time, valid for minutes. A grant for an analysis
-replay is also recorded in the audit log.
+Every read of a recording carries a grant that Bullseye signs. The recorder checks the grant's
+cameras, streams, span of time and expiry before it serves anything. There are four kinds:
 
-If the recorder refuses a read anyway, for example in the moments before that configuration
-arrives, the job is not failed and uses none of its three tries. It waits and is tried again
+- **Job grants** are for one background job: one camera, the moments that job reads, valid for
+  minutes. They are counted, not audited.
+- **Range grants** are for re-analysing one chosen camera: that camera over the chosen hours,
+  valid for 6 hours and issued again while the run lasts. They are audited.
+- **Re-analysis grants for every camera** name the cameras the module is switched on for, and no
+  others: that module never reads a camera only another module has on. They are valid for 6 hours
+  and audited.
+- **Replay grants** are for an [analysis replay](troubleshooting/analysis-replay.md) that a
+  signed-in administrator started: one camera over the replayed span, valid for minutes, and
+  audited.
+
+For job, range and re-analysis grants the recorder also needs the camera to have some background
+work on: a module that reads recordings (licence plates, or smart search with its catch-up), or
+looking again at skipped moments with detection. A camera with none of them on stays closed to
+them, and switching one on sends the recorder its new configuration at once. A replay grant
+needs no such switch, since a replay may be run on any camera, but it reads only its own camera
+and span.
+
+If the recorder refuses a job's read anyway, for example in the moments before that
+configuration arrives, the job is not failed and uses none of its three tries. It waits and is tried again
 every minute until the recorder allows the read, and Bullseye logs this once per camera. A job
 that can never run is cancelled instead and counted under its reason: its camera was deleted, or
 its module was switched off for that camera.

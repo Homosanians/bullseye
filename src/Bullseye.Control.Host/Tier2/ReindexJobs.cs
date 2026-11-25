@@ -64,7 +64,7 @@ public sealed record ReindexStaleModel(string Module, string? Model, string? Mod
 /// times and its best frame within the range, at most the module's <see cref="ModuleTier2.Moments"/>), never its whole stay.
 /// <list type="bullet">
 /// <item>Reads go through the read grants (spec "Recorded reads by the AI host"): a run over one camera is issued one <c>range</c> grant,
-/// over every camera one <c>all</c> grant, when the admin asks for it, both audited by <see cref="ReadGrants"/>; each of its jobs goes with
+/// over every camera one <c>all</c> grant naming the cameras the module is on for, when the admin asks for it, both audited by <see cref="ReadGrants"/>; each of its jobs goes with
 /// it (<see cref="GrantFor"/>), re-issued by the system before it runs out.</item>
 /// <item>A done job replaces the object's rows of the module's kind (<see cref="EnrichmentStore.Replace"/>, by the module's results);
 /// a job whose footage is gone leaves them and is counted (<see cref="Settled"/>).</item>
@@ -106,7 +106,7 @@ public sealed class ReindexJobs
 
     /// <summary>One stale reindex asked at a time: two at once would both find no run and start one each.</summary>
     private readonly Lock _staleGate = new();
-    private readonly Dictionary<string, (string Token, DateTimeOffset Issued)> _issued = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (string? Token, DateTimeOffset Issued)> _issued = new(StringComparer.Ordinal);
 
     /// <param name="modules">The modules: those whose manifests declare tier-2 work can be re-indexed.</param>
     public ReindexJobs(ControlDatabase control, LogDatabase logs, Tier2JobStore queue, ReadGrants grants, IEnumerable<ModuleManifest> modules, TimeProvider time)
@@ -216,7 +216,7 @@ public sealed class ReindexJobs
         // The grant first: the admin's action is audited whether or not there is anything to read. Then the jobs, then the run: a run
         // row is never there without its jobs, so nobody reading it in between finds it done with nothing left. A job settled before
         // the row is written counts on nothing; the run's total still says it was there.
-        Issue(run, requester, reissue: false);
+        Issue(run, requester, reissue: false, [.. jobs.Select(job => job.CameraId)]);
         _queue.EnqueueAll(jobs);
         _control.Write((connection, transaction) =>
         {
@@ -290,7 +290,7 @@ public sealed class ReindexJobs
         DateTimeOffset now = _time.GetUtcNow();
         lock (_gate)
         {
-            if (_issued.TryGetValue(id, out (string Token, DateTimeOffset Issued) held) && now < held.Issued + ReadGrants.WideLifetime - ReadGrants.JobLifetime)
+            if (_issued.TryGetValue(id, out (string? Token, DateTimeOffset Issued) held) && now < held.Issued + ReadGrants.WideLifetime - ReadGrants.JobLifetime)
             {
                 return held.Token;
             }
@@ -460,15 +460,17 @@ public sealed class ReindexJobs
 
     /// <summary>
     /// Issues the run's grant. The admin's own is audited as theirs; one the system issues again (near its end, or after a restart) is
-    /// audited as the system's, naming the run and the admin who started it.
+    /// audited as the system's, naming the run and the admin who started it. A run over every camera reads only the cameras of its jobs, each one the
+    /// module was on for when the run started (<paramref name="cameras"/>; issued again, those its jobs left in the queue are of): never a camera another
+    /// module opened.
     /// </summary>
-    private string Issue(ReindexRun run, GrantRequester requester, bool reissue)
+    private string? Issue(ReindexRun run, GrantRequester requester, bool reissue, IReadOnlyCollection<string>? cameras = null)
     {
         DateTimeOffset from = run.From - GrantPadding;
         DateTimeOffset to = run.To + GrantPadding;
         string purpose = reissue ? $"re-index run {run.Id}, started by {RequesterName(run)}" : ReadGrants.ReindexPurpose;
-        string token = run.CameraId == ReadGrant.AnyCamera
-            ? _grants.ForAll(from, to, requester, purpose)
+        string? token = run.CameraId == ReadGrant.AnyCamera
+            ? _grants.ForAll(cameras ?? _queue.CamerasOfRun(run.Id), from, to, requester, purpose)
             : _grants.ForRange(run.CameraId, from, to, requester, purpose);
         lock (_gate)
         {
