@@ -54,6 +54,20 @@ const ANY = '';
  * list still finds it.
  */
 const LOG_ONLY_KINDS: readonly string[] = ['camera_clock_rate_corrected'];
+/** The wait after a system event before the history's first page is read again (a burst is one read). */
+const HISTORY_REFRESH_MS = 500;
+
+/** Whether the history's choice shows this event: its camera, its kind (or any but the log's own), its severity. */
+function shownBy(
+  event: BoxEventModel,
+  camera: string,
+  kind: string,
+  severity: SeverityChoice,
+): boolean {
+  if (camera !== ANY && event.cameraId !== camera) return false;
+  if (kind === ANY ? LOG_ONLY_KINDS.includes(event.kind) : event.kind !== kind) return false;
+  return severity === 'all' || event.severity === severity;
+}
 
 /** The clock, read again once a minute so that "For 40 min" moves on by itself. */
 function useMinuteClock(): number {
@@ -404,15 +418,28 @@ function ProblemHistory({
    * page again in place, without a blank.
    */
   const [heard, setHeard] = useState(0);
+  const hearing = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reader = useLiveEventQuery({
     enabled: true,
     onEvent: (event) => {
-      if (event.source === 'system') setHeard((count) => count + 1);
+      // Only what the history shows now; a burst is one read.
+      if (event.source !== 'system' || !shownBy(event, camera, kind, severity)) return;
+      if (hearing.current !== null) return;
+      hearing.current = setTimeout(() => {
+        hearing.current = null;
+        setHeard((count) => count + 1);
+      }, HISTORY_REFRESH_MS);
     },
     onResync: () => {
       setHeard((count) => count + 1);
     },
   });
+  useEffect(
+    () => () => {
+      if (hearing.current !== null) clearTimeout(hearing.current);
+    },
+    [],
+  );
 
   // A new choice reads the first page again, from the range's start up to now.
   useEffect(() => {

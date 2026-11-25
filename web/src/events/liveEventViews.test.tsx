@@ -6,6 +6,8 @@ import { ApiContext } from '../api/context';
 import type { BoxEventModel, FeedFilter } from '../api/types';
 import { FEED_REFRESH_MS, useFeed } from '../feed/useFeed';
 import { useFeedMarks } from '../feed/useFeedMarks';
+import { useLiveSearch } from '../screens/events/useEventsResults';
+import type { EventSearchState } from '../screens/search/searchAddress';
 import { useEventMarks } from '../screens/timeline/useEventMarks';
 import { SAID_REFRESH_MIN_MS } from '../screens/timeline/timeBlocks';
 import { useGridEventMarks } from '../screens/timeline/useGridEventMarks';
@@ -43,7 +45,13 @@ function server() {
   const fetch: Fetch = (input) => {
     const path = new URL(input, 'https://server.example').pathname.replace(/^.*\/api\/v1\//, '');
     asked.push(path);
-    if (path === 'feed' || path === 'events' || path === 'search/events') {
+    if (path === 'search/events') {
+      const details = { rule: null, objectClass: 'car', confidence: 0.9, timeSource: null };
+      return Promise.resolve(
+        Response.json({ items: [{ event: dune, details, footage: 'available' }] }),
+      );
+    }
+    if (path === 'feed' || path === 'events') {
       return Promise.resolve(Response.json({ items: [] }));
     }
     if (path === 'events/kinds') {
@@ -158,4 +166,28 @@ test('after the events socket comes back, every mounted view reads again what ca
   // own marks read the block of now again.
   expect(box.count('feed')).toBeGreaterThanOrEqual(feedBefore + 2);
   expect(box.count('events')).toBeGreaterThan(eventsBefore);
+});
+
+test('an event already in the search results, sent again as it changes, reads the newest page again', async () => {
+  const box = server();
+  const state: EventSearchState = { range: '24h', cameras: [], sources: [], types: [] };
+  const classes = new Map();
+  const note = () => undefined;
+  const { result } = renderHook(() => useLiveSearch(state, 'UTC', classes, note), {
+    wrapper: box.wrapper,
+  });
+  await settle(1000);
+  expect(result.current.items.map((hit) => hit.event.id)).toEqual(['dune-car']);
+  const before = box.count('search/events');
+
+  act(() => {
+    for (const socket of box.sockets.opened) socket.open();
+    // Its zone was set after it was first sent: the same id again.
+    for (const socket of box.sockets.opened) {
+      if (!socket.closed) socket.text({ type: 'event', event: { ...dune, end: null } });
+    }
+  });
+  await settle(1000);
+
+  expect(box.count('search/events')).toBe(before + 1);
 });

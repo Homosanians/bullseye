@@ -224,13 +224,12 @@ test('a tile opens large on main, with its name as the heading, and Escape takes
   expect(screen.getByRole('status')).toHaveTextContent('Gate, shown large on the main stream.');
   expect(screen.queryByRole('button', { name: 'Back to all cameras' })).not.toBeInTheDocument();
   // The main socket is the one the press opened: one more socket in all, and the sub picture stays.
-  // The one-camera scroller listens to the events socket for its marks (Task 39), as the grid's
-  // did for its Alerts, and its offline bands (where Bullseye or the camera was down) listen on one
-  // of their own: two are open, apart from the tiles' sockets.
+  // The one-camera scroller's marks (Task 39) and its offline bands (where Bullseye or the camera
+  // was down) hear the page's one events socket (events/eventChannel.ts), apart from the tiles'.
   const main = await socketOf('gate', 'main');
   expect(sockets.opened).toHaveLength(11);
   await waitFor(() => {
-    expect(sockets.events.filter((socket) => !socket.closed)).toHaveLength(2);
+    expect(sockets.events.filter((socket) => !socket.closed)).toHaveLength(1);
   });
   expect(sub.closed).toBe(false);
   // The other tiles are the thumbnails beside it (Task 44): in the keyboard's reach, without
