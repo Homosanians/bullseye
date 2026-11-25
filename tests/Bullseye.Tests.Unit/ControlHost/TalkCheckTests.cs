@@ -129,6 +129,50 @@ public sealed class TalkCheckTests : IDisposable
         Assert.Contains("talk check of camera gate was cut short", host.Logs.Text, StringComparison.Ordinal);
     }
 
+    /// <summary>The camera's ONVIF answers, held from when <see cref="On"/> is set until the caller gives up.</summary>
+    private sealed class Hold
+    {
+        public volatile bool On;
+
+        public TaskCompletionSource Reached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public HttpMessageHandler Wrap(HttpMessageHandler inner) => new Held(this, inner);
+
+        private sealed class Held(Hold hold, HttpMessageHandler inner) : DelegatingHandler(inner)
+        {
+            protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            {
+                if (hold.On)
+                {
+                    hold.Reached.TrySetResult();
+                    await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+                }
+
+                return await base.SendAsync(request, cancellationToken);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task The_read_after_an_adoption_is_given_up_at_the_adoption_limit_on_a_camera_that_stops_answering()
+    {
+        var hold = new Hold();
+        await using AudioEncoderApiTests.Rig rig = await AudioEncoderApiTests.HostAsync(SimulatedCamera.Cam1, wrap: hold.Wrap);
+        ControlHostFixture host = rig.Host;
+        CameraRefresh audio = host.Services.GetRequiredService<CameraRefresh>();
+        hold.On = true;
+
+        Task adopted = audio.AdoptedAsync("gate", CancellationToken.None);
+        await hold.Reached.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        host.Time.Advance(CameraRefresh.AdoptionLimit - TimeSpan.FromTicks(1));
+        Assert.False(adopted.IsCompleted, "the read was given up before the adoption's limit");
+        host.Time.Advance(TimeSpan.FromTicks(1));
+        await adopted.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Contains("The audio of camera gate could not be read", host.Logs.Text, StringComparison.Ordinal);
+        Assert.Null(host.Services.GetRequiredService<CameraStore>().AudioFacts("gate"));
+    }
+
     [Fact]
     public void The_api_writes_talk_as_the_web_reads_it()
     {

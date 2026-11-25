@@ -358,13 +358,17 @@ test('a first measurement by hand is followed by a fine one from the picture', a
 
 test('a fine measurement that disagrees with the first is kept, and the person is told', async () => {
   // The fine turn on pan shows the picture moved only 0.6 of what it truly did: the share it gives is far larger.
+  // Each turn's picture is made once, as cameraFrames makes its own: a frame per read kept a full run past LATE.
+  const short = new Map<number, GrayFrame>();
   const { spies, guide } = await renderCalibration(
     cameraFrames((axis, _, view, scale, shift) => {
       if (axis !== 'pan' || scale !== FINE_SCALE) return view;
-      return viewOf(SCENE, 300 - shift * 0.6 * FRAME_WIDTH, 200, {
-        noise: 0.01,
-        seed: 2,
-      });
+      let frame = short.get(shift);
+      if (!frame) {
+        frame = viewOf(SCENE, 300 - shift * 0.6 * FRAME_WIDTH, 200, { noise: 0.01, seed: 2 });
+        short.set(shift, frame);
+      }
+      return frame;
     }),
   );
   fireEvent.click(within(guide).getByRole('button', { name: 'Turn the camera' }));
