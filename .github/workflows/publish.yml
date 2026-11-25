@@ -1,14 +1,23 @@
 name: Publish image
 
-# A push to main publishes the tags "main" and "sha-<short sha>". A release tag (v1.2.3)
-# publishes "1.2.3" and "latest" as well; a prerelease tag (v1.2.3-rc.1) publishes "1.2.3-rc.1"
-# only, because the metadata action's flavor "latest=auto" gives "latest" to non-prerelease
-# semver tags alone. Other "v*" tags do not trigger a build. The repository is private, so the
-# package is private until the owner changes its visibility on GitHub.
+# The tags each ref publishes (docs/docs/installation.md has the same table for users):
+# - a push to main: "edge", "sha-<short sha>", and "main", an alias of edge kept until 0.2;
+# - a release tag v1.2.3: "1.2.3", "1.2" and "latest"; "1" as well from 1.0 on;
+# - a prerelease tag v1.2.3-rc.1 or v1.2.3-beta.1: that version and "beta". The metadata action's
+#   flavor "latest=auto" gives "latest" to non-prerelease semver tags alone, and its {{major}} and
+#   {{major}}.{{minor}} patterns give a prerelease its full version, never "1.2".
+# Other "v*" tags do not trigger a build. The repository is private, so the package is private
+# until the owner changes its visibility on GitHub.
 #
-# Only linux/amd64 is built until the repository is public (the arm64 build is CI time spent on
-# a private repository). The Dockerfile already maps TARGETARCH, so adding linux/arm64 to
-# "platforms" below is the whole change.
+# Both linux/amd64 and linux/arm64 are built. The build stages cross-publish from the runner's
+# architecture, so arm64 needs no emulation to build; the runner is amd64, so the arm64 image is
+# only started under QEMU (--version and --health, no end-to-end test) and is not tested on hardware.
+#
+# Once the repository is public, every pushed digest is signed with cosign, keyless: the job's
+# OIDC token gets a short-lived Sigstore certificate naming this workflow and its ref, so no key is
+# kept anywhere. The updater verifies a release against .github/workflows/publish.yml@refs/tags/v*.
+# The signature is written to Sigstore's public transparency log (Rekor), with the repository, the
+# ref and the commit, so a private repository signs nothing.
 #
 # Old "sha-" tags are not pruned: that waits until the repository is public. Deleting the untagged
 # versions that pruning leaves behind would also delete the provenance and SBOM attestation
@@ -29,14 +38,24 @@ concurrency:
 permissions:
   contents: read
 
+# The one image path in this file: lowercase, as GHCR references must be.
+env:
+  IMAGE: ghcr.io/homosanians/bullseye
+
 jobs:
   image:
     name: Image - Build and push
     runs-on: self-hosted
-    timeout-minutes: 30
+    # Two architectures.
+    timeout-minutes: 45
+    # A job's permissions replace the workflow's.
     permissions:
       contents: read
       packages: write
+    # The sign and arm64 smoke jobs read what they act on from here.
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -68,21 +87,26 @@ jobs:
       - id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
-          images: ghcr.io/homosanians/bullseye
+          images: ${{ env.IMAGE }}
           # latest=auto: a non-prerelease semver tag gets "latest". The action keeps the verdict
           # of the first entry below that produces a tag, so the semver entry must stay first.
           flavor: latest=auto
           tags: |
             type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}},enable=${{ !startsWith(github.ref, 'refs/tags/v0.') }}
+            type=raw,value=beta,enable=${{ contains(github.ref_name, '-') && startsWith(github.ref, 'refs/tags/v') }}
+            type=raw,value=edge,enable={{is_default_branch}}
             type=raw,value=main,enable={{is_default_branch}}
-            type=sha,prefix=sha-,format=short
+            type=sha,prefix=sha-,format=short,enable={{is_default_branch}}
           # The OCI version label says what the image reports, not the tag it was pushed under ("main" on main).
           labels: |
             org.opencontainers.image.version=${{ steps.version.outputs.version }}
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          platforms: linux/amd64
+          platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
@@ -94,3 +118,98 @@ jobs:
           # Both are written by BuildKit into the registry next to the image and need no secret.
           provenance: mode=max
           sbom: true
+
+  # The signature of the pushed digest, so that every digest a tag points at is signed. A job of its own, the only one that may
+  # ask for an OIDC token (id-token: write), the token cosign trades for its certificate. Only while the repository is public:
+  # keyless signing writes the repository, the ref and the commit to Sigstore's public transparency log (Rekor), so a private
+  # repository signs nothing. The cosign release is pinned: the updater verifies with the same major version.
+  sign:
+    name: Image - Sign
+    needs: image
+    if: github.event.repository.private == false
+    runs-on: self-hosted
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      # attestations: write   # with the attestation step below
+    env:
+      DIGEST: ${{ needs.image.outputs.digest }}
+    steps:
+      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.5
+      - name: Sign the pushed digest
+        run: cosign sign --yes "$IMAGE@$DIGEST"
+      # GitHub's own provenance attestation, public too: uncomment with "attestations: write" above. Whether a private
+      # repository on this plan supports it is not verified; this job runs only when public anyway.
+      # - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      #   with:
+      #     subject-name: ${{ env.IMAGE }}
+      #     subject-digest: ${{ env.DIGEST }}
+      #     push-to-registry: true
+
+  # The arm64 image under emulation: it starts, says the version it was built as, and its control plane answers. Built, not
+  # tested on hardware; no end-to-end test. A job of its own, after the push, so that it can be switched off alone:
+  # setup-qemu-action registers QEMU on the runner through a privileged container (allowed by the owner). To switch it off, set the
+  # repository variable BULLSEYE_ARM64_SMOKE to "off" (Settings, Secrets and variables, Actions, Variables); no commit needed.
+  # The container and the image are removed by name, never pruned.
+  arm64-smoke:
+    name: Image - arm64 smoke under QEMU
+    needs: image
+    if: vars.BULLSEYE_ARM64_SMOKE != 'off'
+    runs-on: self-hosted
+    # The pull and --version take a few minutes under emulation; --health then gets up to 10 (HEALTH_BUDGET); 20 holds both.
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    env:
+      DIGEST: ${{ needs.image.outputs.digest }}
+      VERSION: ${{ needs.image.outputs.version }}
+      NAME: bullseye-arm64-smoke-${{ github.run_id }}-${{ github.run_attempt }}
+      HEALTH_BUDGET: 600
+    steps:
+      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+          # The binfmt image runs privileged on the runner: pinned by digest, not the action's default "latest".
+          image: docker.io/tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+      - name: Smoke-test the arm64 image under QEMU
+        run: |
+          ref="$IMAGE@$DIGEST"
+          docker pull --quiet --platform linux/arm64 "$ref" >/dev/null
+          arch="$(docker image inspect --format '{{.Architecture}}' "$ref")"
+          [ "$arch" = arm64 ] || { echo "::error::pulled a $arch image, not arm64"; exit 1; }
+          printed="$(docker run --rm --platform linux/arm64 --entrypoint dotnet "$ref" /app/control/Bullseye.Control.Host.dll --version)"
+          [ "$printed" = "$VERSION+$GITHUB_SHA" ] || { echo "::error::--version printed '$printed', not '$VERSION+$GITHUB_SHA'"; exit 1; }
+          echo "arm64: version $printed"
+          docker run --detach --platform linux/arm64 --name "$NAME" "$ref" >/dev/null
+          # Emulated .NET starts slowly: HEALTH_BUDGET seconds in all for the control plane to answer, each try bounded too.
+          deadline=$((SECONDS + HEALTH_BUDGET))
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            if timeout 60 docker exec "$NAME" dotnet /app/control/Bullseye.Control.Host.dll --health >/dev/null 2>&1; then
+              echo "arm64: --health answers"; exit 0
+            fi
+            [ "$(docker inspect --format '{{.State.Running}}' "$NAME")" = true ] || { docker logs --tail 50 "$NAME"; echo "::error::the arm64 container stopped"; exit 1; }
+            sleep 5
+          done
+          docker logs --tail 50 "$NAME"
+          echo "::error::the arm64 image's --health did not answer in $HEALTH_BUDGET seconds"
+          exit 1
+      - name: Remove the arm64 smoke's container and image
+        if: always()
+        run: |
+          docker rm --force --volumes "$NAME" >/dev/null 2>&1 || true
+          if [ -n "$DIGEST" ]; then docker image rm "$IMAGE@$DIGEST" >/dev/null 2>&1 || true; fi
