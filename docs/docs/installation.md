@@ -40,6 +40,8 @@ What it does, in order:
    it says how to update instead and exits without an error, so running it twice is safe.
 3. It picks the release: the newest stable one unless you name one. `.env` always gets the exact
    version, such as `0.1.0`, never `latest`, so the release changes only when you change it.
+   A beta is never `latest`: install one by its name, `--version X.Y.Z-beta.N` (or `-rc.N`).
+   While only betas are published, the default install stops and says so.
 4. It downloads that release's `docker-compose.yml`, `env.example` and `release.json` and checks
    each against the release's `SHA256SUMS`. It also checks that they name the release you asked
    for and compose contract 1 (see [The compose contract](./updating.md#the-compose-contract)).
@@ -72,8 +74,7 @@ release that was itself tampered with: the signature check is for that.
 | Option | What it does |
 | --- | --- |
 | `--dir <folder>` | The install folder, `/opt/bullseye` unless set. It must be empty or not exist yet |
-| `--version <X.Y.Z>` | The release to install. `latest`, the default, is the newest stable release |
-| `--channel beta` | Allows a prerelease, which you then name with `--version`, such as `0.2.0-rc.1` |
+| `--version <X.Y.Z>` | The release to install. `latest`, the default, is the newest stable release. A beta is installed only by its name, such as `--version 0.2.0-beta.1` |
 | `--updater yes` or `no` | Answers the updater question |
 | `--address <IPv4>` | The server's address for its certificate, in place of the one it finds |
 | `--skip-signature-check` | Installs without checking the image's signature, and says so |

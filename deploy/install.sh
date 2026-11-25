@@ -6,7 +6,8 @@
 #              [--skip-signature-check] [--yes]
 #
 # - --version: the release to install; latest (the default) is the newest stable release. .env always gets the exact version,
-#   never latest, so an update is a change you make. A beta (prerelease) is named exactly, with --channel beta.
+#   never latest, so an update is a change you make. A beta is never latest: install one by its name, --version X.Y.Z-beta.N
+#   (or -rc.N); --channel beta is then implied.
 # - --updater: turn on the updater (it holds the Docker socket); asked, default no. Only for a release that has it.
 # - --address: this server's LAN address for its own HTTPS certificate; by default the private IPv4 of the default route.
 # - --yes: ask nothing and take the defaults. Questions are read from the terminal, never from standard input, which is this
@@ -66,10 +67,10 @@ parse_args() {
   [[ "$channel" =~ ^(stable|beta)$ ]] || usage "--channel is stable or beta"
   [[ "$updater" =~ ^(|yes|no)$ ]] || usage "--updater is yes or no"
   if [ "$version" = latest ]; then
-    [ "$channel" = stable ] || usage "the beta channel has no latest here: name the prerelease with --version X.Y.Z-rc.N"
+    [ "$channel" = stable ] || usage "a beta is never latest: name it with --version X.Y.Z-beta.N"
   else
-    [[ "$version" =~ ^${semver}$ ]] || usage "--version '$version' is not X.Y.Z, X.Y.Z-rc.N or latest"
-    if [[ "$version" == *-* && "$channel" != beta ]]; then usage "$version is a prerelease: add --channel beta"; fi
+    [[ "$version" =~ ^${semver}$ ]] || usage "--version '$version' is not X.Y.Z, X.Y.Z-beta.N or latest"
+    if [[ "$version" == *-* ]]; then channel=beta; fi
   fi
   if [ -n "$address" ]; then valid_ipv4 "$address" || usage "--address '$address' is not an IPv4 address"; fi
 }
@@ -173,10 +174,10 @@ resolve_version() {
   [ "$version" = latest ] || return 0
   local url
   url="$(curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 2 \
-    --output /dev/null --write-out '%{url_effective}' "https://github.com/$repo/releases/latest")" \
-    || die "could not ask GitHub for the newest release; name one with --version X.Y.Z"
-  [[ "$url" =~ ^https://github\.com/${repo}/releases/tag/v((0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$ ]] \
-    || die "GitHub's newest release is not a version this script reads ($url); name one with --version X.Y.Z"
+    --output /dev/null --write-out '%{url_effective}' "https://github.com/$repo/releases/latest")" || url=""
+  # GitHub's latest is the newest stable release; with only betas published it has none (or GitHub did not answer).
+  local none="found no stable release on GitHub (none is published yet, or GitHub could not be reached). A beta is never latest: install one by its name, --version X.Y.Z-beta.N; nothing was written"
+  [[ "$url" =~ ^https://github\.com/${repo}/releases/tag/v((0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$ ]] || die "$none"
   version="${BASH_REMATCH[1]}"
   say "The newest stable release is $version."
 }
