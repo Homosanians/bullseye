@@ -422,7 +422,11 @@ public class DesiredConfigurationBuilderTests
     /// <summary>Every switch a job that reads recordings hangs on, off: what each case below turns on is all that is on.</summary>
     private static readonly SettingsLayer NothingReads = new()
     {
-        Plates = false, SmartSearch = false, FaceRecognition = false, DetectionEnabled = false, DetectionRecheckSkipped = false,
+        Plates = false,
+        SmartSearch = false,
+        FaceRecognition = false,
+        DetectionEnabled = false,
+        DetectionRecheckSkipped = false,
     };
 
     [Theory]

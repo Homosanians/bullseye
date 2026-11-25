@@ -3,9 +3,9 @@ using System.Security.Cryptography;
 using Bullseye.Ai.Domain.Detection;
 using Bullseye.Ai.Domain.Paths;
 using Bullseye.Contracts.Ai;
+using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Events;
-using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Modules;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Domain.Tier2;
@@ -437,7 +437,12 @@ public sealed class RecheckTests : IDisposable
     {
         _sweep.Take(new ShedInterval
         {
-            CameraId = Camera, FromUnixMs = T0.AddSeconds(10).ToUnixTimeMilliseconds(), ToUnixMs = T0.AddSeconds(12).ToUnixTimeMilliseconds(), Frames = 2, CutBefore = true, CutAfter = true,
+            CameraId = Camera,
+            FromUnixMs = T0.AddSeconds(10).ToUnixTimeMilliseconds(),
+            ToUnixMs = T0.AddSeconds(12).ToUnixTimeMilliseconds(),
+            Frames = 2,
+            CutBefore = true,
+            CutAfter = true,
         });
         _sweep.Pass();
 
@@ -450,7 +455,13 @@ public sealed class RecheckTests : IDisposable
     {
         _sweep.Take(new ShedInterval
         {
-            CameraId = Camera, FromUnixMs = T0.AddSeconds(10).ToUnixTimeMilliseconds(), ToUnixMs = T0.AddSeconds(12).ToUnixTimeMilliseconds(), Frames = 2, CutBefore = true, CutAfter = true, Away = true,
+            CameraId = Camera,
+            FromUnixMs = T0.AddSeconds(10).ToUnixTimeMilliseconds(),
+            ToUnixMs = T0.AddSeconds(12).ToUnixTimeMilliseconds(),
+            Frames = 2,
+            CutBefore = true,
+            CutAfter = true,
+            Away = true,
         });
         Assert.True(Assert.Single(_store.Due([Camera], Now, 10)).Away);
         _sweep.Pass();
@@ -838,7 +849,7 @@ public sealed class RecheckTests : IDisposable
     public async Task A_track_still_open_since_hours_ago_is_still_known()
     {
         ObjectRow open = Live(-7200, -7190, open: true);
-        byte[] everywhere = PathCodec.WriteBoxes([.. Enumerable.Range(0, 9) .Select(i => (7200_000 + (i * 1000) + 3000, Here))]);
+        byte[] everywhere = PathCodec.WriteBoxes([.. Enumerable.Range(0, 9).Select(i => (7200_000 + (i * 1000) + 3000, Here))]);
         _objects.UpsertDetector(open with { BoxPath = everywhere });
         QueuedSpan(5, 15);
         Reply(Found(4, 10));

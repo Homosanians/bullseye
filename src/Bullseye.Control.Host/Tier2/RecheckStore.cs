@@ -126,11 +126,18 @@ public sealed class RecheckStore(LogDatabase database, TimeProvider? time = null
     /// <summary>The span now has its job in the queue.</summary>
     public void Queued(long span, string jobId) => Execute("UPDATE skipped_spans SET job_id = $job WHERE id = $id;", ("$job", jobId), ("$id", span));
 
-    /// <summary>The job's span is done with: gone, counted under <paramref name="outcome"/>. Nothing for a job that has none any more.</summary>
+    /// <summary>
+    /// The job left the queue, counted under <paramref name="outcome"/>. Looked at, or its footage gone: its span is done with and goes, that job's
+    /// alone, by its id. <see cref="Failed"/>: the span is kept and waits again, so the sweep queues it anew and the work is never lost. Nothing, and no
+    /// count, for a job that has no span any more: settling twice changes nothing.
+    /// </summary>
     public void Settled(string jobId, string camera, string outcome) =>
         database.Write((connection, transaction) =>
         {
-            if (Run(connection, transaction, "DELETE FROM skipped_spans WHERE job_id = $job;", ("$job", jobId)) > 0)
+            string settle = outcome == Failed
+                ? "UPDATE skipped_spans SET job_id = NULL WHERE job_id = $job;"
+                : "DELETE FROM skipped_spans WHERE job_id = $job;";
+            if (Run(connection, transaction, settle, ("$job", jobId)) > 0)
             {
                 AddCount(connection, transaction, camera, outcome, 1);
             }

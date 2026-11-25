@@ -22,7 +22,11 @@ public class RecordedReadScopeTests
     /// <summary>Every switch a kind hangs on, off.</summary>
     private static readonly SettingsLayer NothingReads = new()
     {
-        Plates = false, SmartSearch = false, FaceRecognition = false, DetectionEnabled = false, DetectionRecheckSkipped = false,
+        Plates = false,
+        SmartSearch = false,
+        FaceRecognition = false,
+        DetectionEnabled = false,
+        DetectionRecheckSkipped = false,
     };
 
     private static EffectiveSettings With(params string[] on)

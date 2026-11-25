@@ -1233,6 +1233,7 @@ public static class ControlApp
             services.GetRequiredService<AnalysisSupervisorMarker>())
         {
             ModuleOn = (camera, module) => ModuleOnFor(services, camera, module),
+            CameraKnown = camera => services.GetRequiredService<CameraStore>().Find(camera) is not null,
             ModuleSettings = (camera, module) => services.GetRequiredService<ModuleRegistry>().Find(module) is { } manifest
                 ? Domain.Modules.ModuleSettingValues.For(manifest, services.GetRequiredService<SettingsStore>().Resolve(camera).Settings)
                 : new Dictionary<string, string>(StringComparer.Ordinal),

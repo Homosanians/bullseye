@@ -67,7 +67,21 @@ included, over the last hour, rolling.
   and never the night budget.
 
 Work that does not fit waits, marked held, with no expiry. A job is dropped and counted when its
-footage was deleted before it could run, or after it failed three times.
+footage was deleted before it could run, or after it failed three times. A skipped moment whose
+second look failed is not lost: it stays and is queued again.
+
+## Which recordings it may read
+
+The recorder lets the analysis worker read a camera's recordings only while some background work
+is on for that camera: a module that reads them (licence plates, or smart search with its
+catch-up) or looking again at skipped moments with detection. A camera with none of them on
+keeps its recordings closed. Switching one on sends the recorder its new configuration at once.
+
+If the recorder refuses a read anyway, for example in the moments before that configuration
+arrives, the job is not failed and uses none of its three tries. It waits and is tried again
+every minute until the recorder allows the read, and Bullseye logs this once per camera. A job
+that can never run is cancelled instead and counted under its reason: its camera was deleted, or
+its module was switched off for that camera.
 
 ## How it shares the server with live detection
 

@@ -323,7 +323,7 @@ public sealed class ReindexJobs
                     failed = failed + $failed, model_version = coalesce($version, model_version)
                 WHERE id = $id AND state IN ('queued', 'running');
                 """;
-            bool done = outcome == Done, gone = outcome == Tier2JobStore.FootageGone, unchanged = outcome == Unchanged;
+            bool done = outcome == Done, gone = outcome is Tier2JobStore.FootageGone or Tier2JobStore.CameraGone, unchanged = outcome == Unchanged;
             command.Parameters.AddWithValue("$id", id);
             command.Parameters.AddWithValue("$done", done ? 1 : 0);
             command.Parameters.AddWithValue("$gone", gone ? 1 : 0);

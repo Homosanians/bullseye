@@ -9,18 +9,43 @@ namespace Bullseye.Control.Domain.Tier2;
 /// <param name="On">Whether the class can queue work for a camera with these settings, given the tier-2 modules.</param>
 public sealed record CoreReadKind(string Klass, IReadOnlyList<string> Settings, Func<EffectiveSettings, IReadOnlyList<ModuleManifest>, bool> On);
 
-/// <summary>Red stub: the scope as it is today, plates only.</summary>
+/// <summary>
+/// The one list of what reads a camera's recordings, and so of the cameras the media core lets the AI host read (<c>CameraSettings.tier2_reads</c>,
+/// the interim scope until signed grants alone decide). Every tier-2 job reads recordings: a module's own jobs (<see cref="ModuleClasses"/>) where
+/// its switch is on, and the core's (<see cref="CoreKinds"/>) where their settings put them on. A camera where none is on stays closed (least privilege).
+/// A new job class, a new tier-2 module or a new switch fails <c>RecordedReadScopeTests</c> until it is listed here and bound to the push.
+/// </summary>
 public static class RecordedReadScope
 {
-    public static IReadOnlyList<string> ModuleClasses { get; } = [];
+    /// <summary>The classes a module's own jobs are queued under: each is on for a camera where the module's switch is.</summary>
+    public static IReadOnlyList<string> ModuleClasses { get; } = [Tier2Classes.Alert, Tier2Classes.Detection, Tier2Classes.Reindex, Tier2Classes.Catchup];
 
-    public static IReadOnlyList<CoreReadKind> CoreKinds { get; } = [];
+    /// <summary>The core's own classes, each with what puts it on.</summary>
+    public static IReadOnlyList<CoreReadKind> CoreKinds { get; } =
+    [
+        // The second look at skipped frames (detection.recheck_skipped): queued while the detector and the option are both on.
+        new(Tier2Classes.Recheck, [SettingPaths.DetectionEnabled, SettingPaths.DetectionRecheckSkipped],
+            (settings, _) => settings is { DetectionEnabled: true, DetectionRecheckSkipped: true }),
 
+        // The offset measurement (1f Task 8) serves the modules' jobs on the main stream: on wherever one of them is.
+        new(Tier2Classes.Offset, [], (settings, modules) => AnyModuleOn(settings, modules)),
+    ];
+
+    /// <summary>Whether any job that reads recordings is on for a camera with these settings: its recordings may be read.</summary>
     public static bool Grants(EffectiveSettings settings, IReadOnlyList<ModuleManifest> modules)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        return settings.Plates;
+        ArgumentNullException.ThrowIfNull(modules);
+        return AnyModuleOn(settings, modules) || CoreKinds.Any(kind => kind.On(settings, modules));
     }
 
-    public static IReadOnlyList<string> Settings(IReadOnlyList<ModuleManifest> modules) => [SettingPaths.Plates];
+    /// <summary>Every setting <see cref="Grants"/> reads: a change to any of them must push a configuration.</summary>
+    public static IReadOnlyList<string> Settings(IReadOnlyList<ModuleManifest> modules)
+    {
+        ArgumentNullException.ThrowIfNull(modules);
+        return [.. modules.Where(module => module.Tier2 is not null).Select(module => module.Switch.Setting).Concat(CoreKinds.SelectMany(kind => kind.Settings)).Distinct(StringComparer.Ordinal)];
+    }
+
+    private static bool AnyModuleOn(EffectiveSettings settings, IReadOnlyList<ModuleManifest> modules) =>
+        modules.Any(module => module.Tier2 is not null && ModuleState.IsOnIn(module, settings));
 }
