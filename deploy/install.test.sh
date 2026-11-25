@@ -94,11 +94,15 @@ case "$1" in
     esac ;;
 esac
 EOF
-# cosign, only on the PATH when a case adds $work/cosign-bin: verifies unless $STUB/unsigned exists.
+# cosign, only on the PATH when a case adds $work/cosign-bin: verify-blob fails with $STUB/blob_bad, verify (the image) with
+# $STUB/image_bad.
 cat >"$work/cosign-bin/cosign" <<'EOF'
 #!/usr/bin/env bash
 echo "cosign $*" >>"$STUB/log"
-[ ! -f "$STUB/unsigned" ] || { echo "Error: no signatures found" >&2; exit 1; }
+case "${1:-}" in
+  verify-blob) [ ! -f "$STUB/blob_bad" ] || { echo "Error: none of the expected identities matched" >&2; exit 1; } ;;
+  verify) [ ! -f "$STUB/image_bad" ] || { echo "Error: no matching signatures" >&2; exit 1; } ;;
+esac
 EOF
 # nvidia-smi, only on the PATH when a case adds $work/nvidia-bin.
 printf '#!/usr/bin/env bash\necho "GPU 0: NVIDIA Example (UUID: GPU-00000000)"\n' >"$work/nvidia-bin/nvidia-smi"
@@ -140,6 +144,8 @@ release_json() {
 EOF
 }
 sums() { (cd "$STUB/release" && sha256sum -- docker-compose.yml env.example release.json >SHA256SUMS); }
+# A release signed once public: SHA256SUMS's cosign bundle published beside it (made after SHA256SUMS, so not listed in it).
+signed_release() { echo '{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json"}' >"$STUB/release/SHA256SUMS.sigstore.json"; }
 
 # run <args>: install.sh with the stubs, in the fake root; output in $STUB/out, exit code in $rc.
 run() {
@@ -191,6 +197,18 @@ if [ "$rc" -eq 0 ] && cmp -s "$dir/.env" "$STUB/env.before" && ! started && ! gr
   && grep -q "already installed" "$STUB/out" && grep -q "docker compose pull" "$STUB/out" && grep -q "0.1.0" "$STUB/out"; then
   pass "existing install: left alone, exits 0 with how to update"
 else fail "existing install" "rc=$rc $(cat "$STUB/out") $(cat "$STUB/log")"; fi
+if grep -qF "cd \"$dir\" && docker compose logs bullseye" "$work/all-output"; then pass "the setup-code command quotes the folder"
+else fail "cd quoted" "$(grep "logs bullseye" "$work/all-output" | head -n 1)"; fi
+# A .env this user cannot read (installed through sudo, rerun without): still "already installed", exit 0, no raw error.
+chmod 000 "$dir/.env"
+if [ -r "$dir/.env" ]; then echo "SKIP unreadable .env: this file system or user reads it anyway (CI checks it as a user)"
+else
+  run --yes
+  if [ "$rc" -eq 0 ] && grep -q "already installed" "$STUB/out" && ! grep -qi "permission denied\|sed:" "$STUB/out"; then
+    pass "an unreadable .env: already installed, exit 0, no raw error"
+  else fail "unreadable env" "rc=$rc $(cat "$STUB/out")"; fi
+fi
+chmod 600 "$dir/.env"
 
 # A folder that holds something else, without .env: refused, untouched.
 box other-files
@@ -278,6 +296,28 @@ run --help
 if [ "$rc" -eq 0 ] && grep -q "never latest" "$STUB/out" && grep -q -- "--version X.Y.Z-beta.N" "$STUB/out"; then
   pass "--help: a beta is never latest, it is named with --version"
 else fail "help" "rc=$rc $(cat "$STUB/out")"; fi
+# --help under curl | bash: the script has no file to read its header from, so the help is its own text.
+rc=0; env PATH="$base_path" bash -s -- --help <"$script" >"$STUB/out" 2>&1 || rc=$?
+if [ "$rc" -eq 0 ] && grep -q "never latest" "$STUB/out" && grep -q -- "--dir" "$STUB/out"; then pass "--help works piped (bash -s -- --help)"
+else fail "help piped" "rc=$rc $(cat "$STUB/out")"; fi
+# A stable version on the beta channel is refused: the channel follows the version.
+box beta-stable
+run --yes --channel beta --version 0.1.0
+if [ "$rc" -eq 2 ] && nothing_written && grep -q "not a beta" "$STUB/out"; then pass "--channel beta with a stable version: refused"
+else fail "beta with stable version" "rc=$rc $(cat "$STUB/out")"; fi
+
+# --dir: absolute, not /, no . or .. segments, after the trailing slash is stripped.
+for bad in "//" "/" "/a/../b" "." "" "opt/bullseye" "/opt/./bullseye" "/opt/bullseye/.."; do
+  box "dir-bad"
+  rc=0
+  env PATH="$base_path" BULLSEYE_INSTALL_ROOT="$root" bash "$script" --dir "$bad" --yes --version 0.1.0 >"$STUB/out" 2>&1 || rc=$?
+  if [ "$rc" -eq 2 ] && ! grep -q "^curl" "$STUB/log" && grep -q -- "--dir" "$STUB/out"; then pass "--dir '$bad': refused"
+  else fail "--dir '$bad'" "rc=$rc $(cat "$STUB/out")"; fi
+done
+box dir-trailing
+run --yes --version 0.1.0 --dir "$dir/"
+if [ "$rc" -eq 0 ] && [ -f "$dir/.env" ]; then pass "--dir with a trailing slash: the same folder"
+else fail "--dir trailing" "rc=$rc $(cat "$STUB/out")"; fi
 
 box latest-odd
 echo "https://example.com/elsewhere" >"$STUB/latest_url"
@@ -385,26 +425,50 @@ echo "ghcr.io/homosanians/bullseye@sha256:$(printf '%064d' 0 | tr 0 b)" >"$STUB/
 run --yes --version 0.1.0
 if [ "$rc" -eq 1 ] && ! started && nothing_written && grep -qi "digest" "$STUB/out"; then pass "pulled image of another digest: nothing written, not started"
 else fail "digest" "rc=$rc $(cat "$STUB/out")"; fi
-box no-cosign
-run --yes --version 0.1.0
-if [ "$rc" -eq 0 ] && grep -qi "signature.*not checked" "$STUB/out" && grep -q "cosign verify" "$STUB/out"; then
-  pass "no cosign: says the signature was not checked and how to check it"
-else fail "no cosign" "$(cat "$STUB/out")"; fi
-box cosign
+# Signatures. A release made while the repository was private has none (no SHA256SUMS.sigstore.json): the install says so
+# and goes on with the checksums alone. A signed release (the bundle published) needs cosign, and every failure is fatal.
+box unsigned-release
 PATH_EXTRA="$work/cosign-bin:"
 run --yes --version 0.1.0
-if [ "$rc" -eq 0 ] && grep -q "^cosign verify .*ghcr.io/homosanians/bullseye@$digest" "$STUB/log" \
-  && grep -q "certificate-identity-regexp" "$STUB/log" && grep -qi "signature verified" "$STUB/out"; then
-  pass "cosign: the release's digest verified"
-else fail "cosign" "rc=$rc $(cat "$STUB/out") $(cat "$STUB/log")"; fi
-box unsigned
-PATH_EXTRA="$work/cosign-bin:"; touch "$STUB/unsigned"
+if [ "$rc" -eq 0 ] && grep -q "not signed" "$STUB/out" && grep -q "private" "$STUB/out" && ! grep -q "^cosign" "$STUB/log" \
+  && ! grep -qi "signature verified" "$STUB/out"; then
+  pass "an unsigned release (private repository): said, installed on the checksums alone, cosign not run"
+else fail "unsigned release" "rc=$rc $(cat "$STUB/out") $(cat "$STUB/log")"; fi
+box signed
+signed_release
+PATH_EXTRA="$work/cosign-bin:"
 run --yes --version 0.1.0
-if [ "$rc" -eq 1 ] && ! started && nothing_written && grep -q -- "--skip-signature-check" "$STUB/out"; then
-  pass "no signature: stops, says how to go on knowingly"
-else fail "unsigned" "rc=$rc $(cat "$STUB/out")"; fi
+blob_line="$(grep -n "^cosign verify-blob " "$STUB/log" | cut -d: -f1)"
+compose_line="$(grep -n "releases/download/v0.1.0/docker-compose.yml$" "$STUB/log" | cut -d: -f1)"
+if [ "$rc" -eq 0 ] && [ -n "$blob_line" ] && [ "$blob_line" -lt "$compose_line" ] \
+  && grep -q "^cosign verify-blob .*--bundle .*SHA256SUMS.sigstore.json .*certificate-identity-regexp .*SHA256SUMS$" "$STUB/log" \
+  && grep -q "^cosign verify .*certificate-identity-regexp .*ghcr.io/homosanians/bullseye@$digest$" "$STUB/log" \
+  && grep -qi "SHA256SUMS is signed" "$STUB/out" && grep -qi "image's signature verified" "$STUB/out"; then
+  pass "a signed release: SHA256SUMS verified before any file is read, then the image's digest"
+else fail "signed" "rc=$rc $(cat "$STUB/out") $(cat "$STUB/log")"; fi
+box signed-bad-sums
+signed_release; touch "$STUB/blob_bad"
+PATH_EXTRA="$work/cosign-bin:"
+run --yes --version 0.1.0
+if [ "$rc" -eq 1 ] && nothing_written && ! started && ! grep -q -- "--skip-signature-check" "$STUB/out" \
+  && ! grep -q "releases/download/v0.1.0/docker-compose.yml$" "$STUB/log"; then
+  pass "SHA256SUMS's signature fails: stops before any other file, no way round suggested"
+else fail "bad sums signature" "rc=$rc $(cat "$STUB/out")"; fi
+box signed-bad-image
+signed_release; touch "$STUB/image_bad"
+PATH_EXTRA="$work/cosign-bin:"
+run --yes --version 0.1.0
+if [ "$rc" -eq 1 ] && nothing_written && ! started && ! grep -q -- "--skip-signature-check" "$STUB/out"; then
+  pass "the image's signature fails: nothing written, no way round suggested"
+else fail "bad image signature" "rc=$rc $(cat "$STUB/out")"; fi
+box signed-no-cosign
+signed_release
+run --yes --version 0.1.0
+if [ "$rc" -eq 1 ] && nothing_written && grep -q "install cosign" "$STUB/out"; then
+  pass "a signed release without cosign: stops, says to install cosign"
+else fail "signed without cosign" "rc=$rc $(cat "$STUB/out")"; fi
 run --yes --version 0.1.0 --skip-signature-check
-if [ "$rc" -eq 0 ] && grep -qi "signature.*not checked" "$STUB/out"; then pass "--skip-signature-check: installs, says so"
+if [ "$rc" -eq 0 ] && grep -qi "signatures are not checked" "$STUB/out"; then pass "--skip-signature-check: installs, says so"
 else fail "skip signature" "rc=$rc $(cat "$STUB/out")"; fi
 
 # test_never_prints_real_addresses: the address found is offered only when private; 192.0.2.10 (documentation) is not.

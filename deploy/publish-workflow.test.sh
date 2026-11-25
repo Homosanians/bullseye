@@ -53,8 +53,10 @@ image_job="$(job image)"; sign_job="$(job sign)"; smoke_job="$(job arm64-smoke)"
 # after the image job, on the digest it hands on, never a tag.
 check "the build step has an id" grep -q 'id: build' <<<"$image_job"
 check "the image job hands its digest on" grep -qxF '      digest: ${{ steps.build.outputs.digest }}' <<<"$image_job"
-if [ "$(grep -c 'id-token: write' <<<"$code")" -eq 1 ] && grep -qx '      id-token: write' <<<"$sign_job"; then
-  pass "only the sign job may ask for an OIDC token"; else fail "only the sign job may ask for an OIDC token"; fi
+# Two jobs sign: this one the image, the release job its SHA256SUMS. No other job may ask for an OIDC token.
+if [ "$(grep -c 'id-token: write' <<<"$code")" -eq 2 ] && grep -qx '      id-token: write' <<<"$sign_job" \
+  && grep -qx '      id-token: write' <<<"$(job release)"; then
+  pass "only the sign and release jobs may ask for an OIDC token"; else fail "only the sign and release jobs may ask for an OIDC token"; fi
 check "the sign job follows the image job" grep -qx '    needs: image' <<<"$sign_job"
 check "the digest reaches cosign through env" grep -qxF '      DIGEST: ${{ needs.image.outputs.digest }}' <<<"$sign_job"
 check "cosign is installed by a pinned action" grep -qE 'uses: sigstore/cosign-installer@[0-9a-f]{40}' <<<"$sign_job"
@@ -101,8 +103,24 @@ check "the release job waits for the arm64 smoke, or its switch" grep -qF "needs
 check "the release job is not run when cancelled" grep -qF '!cancelled()' <<<"$release_if"
 # Its permissions: write the release, read the package, nothing else; and no other job may write the repository.
 release_perms="$(awk '/^    permissions:$/ { on = 1; next } on && /^      [a-z-]+: / { sub(/^ +/, ""); print; next } on { exit }' <<<"$release_job")"
-if [ "$(sort <<<"$release_perms" | tr '\n' ' ')" = "contents: write packages: read " ]; then pass "the release job may write releases and read packages, nothing else"
-else fail "the release job may write releases and read packages, nothing else" "$(tr '\n' ' ' <<<"$release_perms")"; fi
+if [ "$(sort <<<"$release_perms" | tr '\n' ' ')" = "contents: write id-token: write packages: read " ]; then
+  pass "the release job may write releases, read packages and sign its checksums, nothing else"
+else fail "the release job may write releases, read packages and sign its checksums, nothing else" "$(tr '\n' ' ' <<<"$release_perms")"; fi
+# SHA256SUMS signed keyless (cosign sign-blob), its bundle an asset beside it, before the draft is made; only once public, as
+# the image's signature (Sigstore's log is public). The install script verifies the bundle before it trusts SHA256SUMS.
+sumsign_step="$(awk '/^      - name: Sign the checksums$/ { on = 1; print; next } on && /^      - / { exit } on' <<<"$release_job")"
+check "SHA256SUMS is signed into a bundle among the assets" \
+  grep -qF 'cosign sign-blob --yes --bundle "$assets/SHA256SUMS.sigstore.json" "$assets/SHA256SUMS"' <<<"$sumsign_step"
+check "the checksums are signed only when public" grep -qx '        if: github.event.repository.private == false' <<<"$sumsign_step"
+cosign_install="$(awk '/sigstore\/cosign-installer@/ { on = 1 } on { print } on && /cosign-release:/ { exit }' <<<"$release_job")"
+check "the release job installs cosign by a pinned action, only when public" \
+  bash -c 'grep -qE "uses: sigstore/cosign-installer@[0-9a-f]{40}" <<<"$1" && grep -qE "cosign-release: v[0-9]+\.[0-9]+\.[0-9]+$" <<<"$1" && grep -B1 "cosign-installer@" <<<"$2" | grep -qx "        if: github.event.repository.private == false"' _ "$cosign_install" "$release_job"
+sign_line="$(grep -n '^      - name: Sign the checksums$' <<<"$release_job" | cut -d: -f1)"
+draft_line="$(grep -n '^      - name: Draft the release$' <<<"$release_job" | cut -d: -f1)"
+make_line="$(grep -n '^      - name: Make the release assets$' <<<"$release_job" | cut -d: -f1)"
+if [ -n "$sign_line" ] && [ -n "$draft_line" ] && [ "$make_line" -lt "$sign_line" ] && [ "$sign_line" -lt "$draft_line" ]; then
+  pass "the checksums are signed after they are made and before the draft"
+else fail "the checksums are signed after they are made and before the draft"; fi
 if [ "$(grep -c 'contents: write' <<<"$code")" -eq 1 ]; then pass "only the release job may write the repository"; else fail "only the release job may write the repository"; fi
 check "the release job checks out without keeping the token" grep -qx '          persist-credentials: false' <<<"$release_job"
 # Untrusted text (the tag's name) reaches the shell through env alone: in this job, ${{ }} appears only in env values, the
