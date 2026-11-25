@@ -37,46 +37,50 @@ tag_rule "a release from 1.0 tags X" "type=semver,pattern={{major}},enable=\${{ 
 tag_rule "a prerelease tags beta" "type=raw,value=beta,enable=\${{ contains(github.ref_name, '-') && startsWith(github.ref, 'refs/tags/v') }}"
 tag_rule "main tags edge" 'type=raw,value=edge,enable={{is_default_branch}}'
 tag_rule "main keeps the main alias until 0.2" 'type=raw,value=main,enable={{is_default_branch}}'
-tag_rule "every build tags sha-<short>" 'type=sha,prefix=sha-,format=short'
+tag_rule "main tags sha-<short>, a release does not" 'type=sha,prefix=sha-,format=short,enable={{is_default_branch}}'
 if grep -q 'latest' <<<"$tags"; then fail "latest comes from latest=auto alone"; else pass "latest comes from latest=auto alone"; fi
 check "latest only for a release" has 'flavor: latest=auto'
 
 # Both architectures; arm64 is built, not tested on hardware.
 check "amd64 and arm64 are built" grep -qE '^[[:space:]]+platforms: linux/amd64,linux/arm64$' <<<"$code"
 
-# Keyless signing: the job's own permissions name id-token (a job's block replaces the workflow's), the build step has the id
-# the signature reads, and cosign signs the digest, never a tag.
-image_permissions="$(awk '/^  image:/ { on = 1 } on && /^    steps:/ { exit } on' <<<"$code")"
-check "the image job may ask for an OIDC token" grep -qx '      id-token: write' <<<"$image_permissions"
-check "the build step has an id" has 'id: build'
-check "cosign is installed by a pinned action" grep -qE 'uses: sigstore/cosign-installer@[0-9a-f]{40}' <<<"$code"
-check "the cosign release is pinned" grep -qE 'cosign-release: v[0-9]+\.[0-9]+\.[0-9]+$' <<<"$code"
-check "the digest reaches cosign through env" has 'DIGEST: ${{ steps.build.outputs.digest }}'
-check "cosign signs the pushed digest" has 'cosign sign --yes "$IMAGE@$DIGEST"'
-# Nothing goes to Sigstore's public log while the repository is private: the installer and the signature both wait for public.
-public='if: github.event.repository.private == false'
-installer_if="$(grep -B 1 'uses: sigstore/cosign-installer@' <<<"$code" | head -n 1)"
-if [ "$installer_if" = "      - $public" ]; then pass "cosign is installed only when public"; else fail "cosign is installed only when public" "'$installer_if'"; fi
-sign_step="$(awk '/- name: Sign the pushed digest/ { on = 1; print; next } on && /^      - / { exit } on' <<<"$code")"
-check "the signature is made only when public" grep -qx "        $public" <<<"$sign_step"
-if [ "$(grep -c 'cosign sign' <<<"$code")" -eq 1 ]; then pass "cosign signs in that one step"; else fail "cosign signs in that one step"; fi
-check "the attestation waits for public too" grep -qE "^[[:space:]]*# - $public\$" "$workflow"
-if grep -nE 'cosign sign' <<<"$code" | grep -qvF '"$IMAGE@$DIGEST"'; then fail "cosign signs nothing but the digest"; else pass "cosign signs nothing but the digest"; fi
+# A job's block, from its key to the next job's, out of the file without comments (job) or with them (raw_job).
+job() { awk -v k="^  $1:" '$0 ~ k { on = 1; print; next } on && /^  [a-z]/ { exit } on' <<<"$code"; }
+raw_job() { awk -v k="^  $1:" '$0 ~ k { on = 1; print; next } on && /^  [a-z]/ { exit } on' "$workflow"; }
+image_job="$(job image)"; sign_job="$(job sign)"; smoke_job="$(job arm64-smoke)"
 
-# The arm64 smoke under QEMU, after the signature: a slow emulated run cannot leave a pushed digest unsigned. A job of its own,
+# Keyless signing in a job of its own, the only one that may ask for an OIDC token (a job's permissions replace the workflow's),
+# after the image job, on the digest it hands on, never a tag.
+check "the build step has an id" grep -q 'id: build' <<<"$image_job"
+check "the image job hands its digest on" grep -qxF '      digest: ${{ steps.build.outputs.digest }}' <<<"$image_job"
+if [ "$(grep -c 'id-token: write' <<<"$code")" -eq 1 ] && grep -qx '      id-token: write' <<<"$sign_job"; then
+  pass "only the sign job may ask for an OIDC token"; else fail "only the sign job may ask for an OIDC token"; fi
+check "the sign job follows the image job" grep -qx '    needs: image' <<<"$sign_job"
+check "the digest reaches cosign through env" grep -qxF '      DIGEST: ${{ needs.image.outputs.digest }}' <<<"$sign_job"
+check "cosign is installed by a pinned action" grep -qE 'uses: sigstore/cosign-installer@[0-9a-f]{40}' <<<"$sign_job"
+check "the cosign release is pinned" grep -qE 'cosign-release: v[0-9]+\.[0-9]+\.[0-9]+$' <<<"$sign_job"
+check "cosign signs the pushed digest" grep -qF 'cosign sign --yes "$IMAGE@$DIGEST"' <<<"$sign_job"
+if [ "$(grep -c 'cosign sign' <<<"$code")" -eq 1 ]; then pass "cosign signs in that one step"; else fail "cosign signs in that one step"; fi
+# Nothing goes to Sigstore's public log while the repository is private: the whole sign job waits for public.
+check "the signature is made only when public" grep -qx '    if: github.event.repository.private == false' <<<"$sign_job"
+check "the attestation is commented in the sign job" grep -qE '^[[:space:]]*#.*actions/attest-build-provenance@[0-9a-f]{40}' <<<"$(raw_job sign)"
+
+# The arm64 smoke under QEMU: a job of its own after the push, on by default (the owner allowed the privileged binfmt),
 # switched off by the repository variable BULLSEYE_ARM64_SMOKE=off with no commit.
-smoke_job="$(awk '/^  arm64-smoke:/ { on = 1; print; next } on && /^  [a-z]/ { exit } on' <<<"$code")"
-check "the arm64 smoke is a job of its own" grep -q 'needs: image' <<<"$smoke_job"
+check "the arm64 smoke follows the image job" grep -qx '    needs: image' <<<"$smoke_job"
 check "the arm64 smoke can be switched off" grep -qxF "    if: vars.BULLSEYE_ARM64_SMOKE != 'off'" <<<"$smoke_job"
-check "QEMU is set up only in that job" grep -q 'docker/setup-qemu-action@' <<<"$smoke_job"
-check "the image job hands its digest on" has 'digest: ${{ steps.build.outputs.digest }}'
-check "QEMU is set up by a pinned action" grep -qE 'uses: docker/setup-qemu-action@[0-9a-f]{40}' <<<"$code"
-check "the smoke runs the arm64 image" has '--platform linux/arm64'
-check "the smoke asks --version" has 'Bullseye.Control.Host.dll --version'
-check "the smoke asks --health" has 'Bullseye.Control.Host.dll --health'
-sign_line="$(line_of 'cosign sign --yes')"; build_line="$(line_of 'id: build')"; qemu_line="$(line_of 'docker/setup-qemu-action@')"
-if [ -n "$sign_line" ] && [ -n "$build_line" ] && [ -n "$qemu_line" ] && [ "$build_line" -lt "$sign_line" ] && [ "$sign_line" -lt "$qemu_line" ]; then
-  pass "build, then sign, then the arm64 smoke"; else fail "build, then sign, then the arm64 smoke"; fi
+check "QEMU is set up by a pinned action" grep -qE 'uses: docker/setup-qemu-action@[0-9a-f]{40}' <<<"$smoke_job"
+check "the privileged binfmt image is pinned by digest" grep -qE '^ +image: docker\.io/tonistiigi/binfmt:[^@ ]+@sha256:[0-9a-f]{64}$' <<<"$smoke_job"
+if grep -q 'setup-qemu-action@' <<<"$image_job$sign_job"; then fail "QEMU is set up only in the smoke job"; else pass "QEMU is set up only in the smoke job"; fi
+check "the smoke runs the arm64 image" grep -qF -- '--platform linux/arm64' <<<"$smoke_job"
+check "the smoke asks --version" grep -qF 'Bullseye.Control.Host.dll --version' <<<"$smoke_job"
+check "the smoke asks --health" grep -qF 'Bullseye.Control.Host.dll --health' <<<"$smoke_job"
+# The health wait is a deadline in seconds that fits in the job's timeout, with room for the pull and --version.
+budget="$(sed -n 's/^      HEALTH_BUDGET: \([0-9]\+\)$/\1/p' <<<"$smoke_job")"
+minutes="$(sed -n 's/^    timeout-minutes: \([0-9]\+\)$/\1/p' <<<"$smoke_job")"
+if [ -n "$budget" ] && [ -n "$minutes" ] && [ $((budget + 300)) -le $((minutes * 60)) ]; then pass "the health wait fits the job's timeout"
+else fail "the health wait fits the job's timeout" "budget '${budget}' s, timeout '${minutes}' min"; fi
+check "the health wait is a deadline" grep -qF 'deadline=$((SECONDS + HEALTH_BUDGET))' <<<"$smoke_job"
 check "the smoke cleans up after itself" has 'if: always()'
 if grep -qE 'prune' <<<"$code"; then fail "nothing is pruned"; else pass "nothing is pruned"; fi
 
