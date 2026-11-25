@@ -206,6 +206,31 @@ public sealed class CasesApiTests
     }
 
     [Fact]
+    public async Task A_deleted_cameras_clips_stay_locked_while_their_case_is_open_and_closing_it_lifts_them_as_for_any_camera()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        string caseId = await MakeCaseAsync(host.Client);
+        await SendAsync(host.Client, HttpMethod.Post, $"cases/{caseId}/clips", Clip("yard", 0, 5));
+        await host.SyncAsync();
+        Assert.Single(host.Media.Applied[^1].LockedRanges);
+
+        (HttpStatusCode removed, _) = await SendAsync(host.Client, HttpMethod.Delete, "devices/yard");
+        Assert.Equal(HttpStatusCode.NoContent, removed);
+        await host.SyncAsync();
+
+        Wire.DesiredConfiguration after = host.Media.Applied[^1];
+        Assert.DoesNotContain(after.Cameras, camera => camera.Id == "yard");
+        Wire.LockedRange range = Assert.Single(after.LockedRanges);
+        Assert.Equal(("yard", Noon.ToUnixTimeMilliseconds(), Noon.AddMinutes(5).ToUnixTimeMilliseconds()), (range.CameraId, range.StartUnixMs, range.EndUnixMs));
+
+        // A closed case keeps nothing, whichever camera its clips are of.
+        long locked = after.Version;
+        await SendAsync(host.Client, HttpMethod.Patch, $"cases/{caseId}", new { status = "closed" });
+        Wire.DesiredConfiguration released = await host.Media.AppliedAsync(desired => desired.Version > locked);
+        Assert.Empty(released.LockedRanges);
+    }
+
+    [Fact]
     public async Task Deleting_a_case_lifts_its_locks()
     {
         await using ControlHostFixture host = await HostAsync();

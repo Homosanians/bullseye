@@ -298,7 +298,7 @@ public class DesiredConfigurationBuilderTests
     }
 
     [Fact]
-    public void Locked_ranges_are_built_from_the_clips_of_stored_cameras_only()
+    public void Locked_ranges_are_built_from_the_clips_of_every_camera_a_deleted_one_included()
     {
         DateTimeOffset noon = new(2026, 10, 13, 12, 0, 0, TimeSpan.Zero);
         IReadOnlyList<StoredCamera> cameras =
@@ -320,10 +320,14 @@ public class DesiredConfigurationBuilderTests
                 ("gone", noon, noon.AddMinutes(5)),
             ]);
 
-        // Merged where they touch; the kept camera counts as stored; the camera that is not stored is left out; the end is exclusive.
+        // Merged where they touch; the end is exclusive. A case is evidence: a deleted camera's clips lock its footage as a stored camera's do.
         Assert.Equal(
-            [("gate", noon.ToUnixTimeMilliseconds(), noon.AddMinutes(20).ToUnixTimeMilliseconds()), ("yard", noon.ToUnixTimeMilliseconds(), noon.AddMinutes(1).ToUnixTimeMilliseconds())],
-            desired.LockedRanges.Select(range => (range.CameraId, range.StartUnixMs, range.EndUnixMs)));
+            [
+                ("gate", noon.ToUnixTimeMilliseconds(), noon.AddMinutes(20).ToUnixTimeMilliseconds()),
+                ("gone", noon.ToUnixTimeMilliseconds(), noon.AddMinutes(5).ToUnixTimeMilliseconds()),
+                ("yard", noon.ToUnixTimeMilliseconds(), noon.AddMinutes(1).ToUnixTimeMilliseconds()),
+            ],
+            desired.LockedRanges.Select(range => (range.CameraId, range.StartUnixMs, range.EndUnixMs)).OrderBy(range => range.CameraId, StringComparer.Ordinal));
         Assert.Empty(DesiredConfigurationBuilder.Build(9, cameras, settings).LockedRanges);
     }
 

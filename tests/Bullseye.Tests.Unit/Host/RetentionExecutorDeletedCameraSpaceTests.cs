@@ -1,4 +1,7 @@
 using System.Diagnostics.Metrics;
+using SettingsLayer = Bullseye.Control.Domain.Settings.SettingsLayer;
+using Bullseye.Control.Host.Media;
+using Bullseye.Control.Host.Store;
 using Bullseye.Media.Domain;
 using Bullseye.Media.Host;
 using Bullseye.Media.Retention;
@@ -7,6 +10,7 @@ using Bullseye.Tests.Unit.Media;
 using Bullseye.Tests.Unit.Mp4;
 using Bullseye.Tests.Unit.Recording;
 using Bullseye.Tests.Unit.Storage;
+using Wire = Bullseye.Contracts.Media;
 
 namespace Bullseye.Tests.Unit.Host;
 
@@ -100,7 +104,43 @@ public sealed class RetentionExecutorDeletedCameraSpaceTests : IDisposable
 
     private void AssertDiskMatchesIndex() => Assert.Equal(Indexed(), OnDisk());
 
-    private static LockedRange LockOn(SegmentId id) => new(id.CameraId, id.StartUtc.AddSeconds(1), id.StartUtc.AddSeconds(2));
+    /// <summary>
+    /// The locks the core runs with for these clips of open cases, as a server gets them: through the control plane's configuration, in
+    /// which only "gate" is a stored camera, and the core's reading of it.
+    /// </summary>
+    private static IReadOnlyList<LockedRange> LocksSentFor(params (string Camera, DateTimeOffset Start, DateTimeOffset End)[] clips)
+    {
+        Wire.DesiredConfiguration desired = DesiredConfigurationBuilder.Build(
+            2,
+            [new StoredCamera(new CameraRecord("gate", "gate", "CameraSim", "H264 Dual", "192.0.2.1", null, "main", "sub", Now), new CameraSecret("viewer", "sim-password", new Uri("rtsp://192.0.2.1/main"), new Uri("rtsp://192.0.2.1/sub")))],
+            new StoredSettings(SettingsLayer.Empty, new Dictionary<string, SettingsLayer>(), [], new Dictionary<string, long>()),
+            locked: clips);
+        CoreConfiguration core = WireMapping.ToCore(desired, HostConfiguration.DefaultGopCacheBytes, out IReadOnlyList<string> problems, out _);
+        Assert.Empty(problems);
+        return core.Locked;
+    }
+
+    [Fact]
+    public async Task A_clip_of_an_open_case_on_a_deleted_camera_across_a_segment_boundary_keeps_both_segments_and_the_rest_goes_oldest_first()
+    {
+        SegmentId[] removed = Record("nvt-3", StreamRole.Main, 1, 20, startDaysAgo: 29);
+        HashSet<SegmentId> gate = [.. Record("gate", StreamRole.Main, 3, 50), .. Record("gate", StreamRole.Sub, 3, 5)];
+
+        // The clip runs from the last minute of removed[5] into the first minute of removed[6]; the camera is deleted, the case open.
+        _marks = new RetentionMarks([], LocksSentFor(("nvt-3", removed[5].StartUtc.AddMinutes(9), removed[6].StartUtc.AddMinutes(1))));
+        _configuration = _configuration with { SpaceLimitBytes = _index.Totals().ClosedBytes - (100 * 20 * U) };
+
+        RetentionReport report = await Executor().RunOnceAsync(CancellationToken.None);
+
+        // A hundred segments of nvt-3 go, the oldest of them, passing over the two the clip holds; the gate keeps everything.
+        SegmentId[] expected = [.. removed.Take(5), .. removed.Skip(7).Take(95)];
+        Assert.Equal(100, report.Deleted);
+        Assert.Equal(removed.Except(expected).ToHashSet(), Of("nvt-3"));
+        Assert.Contains(removed[5], Indexed());
+        Assert.Contains(removed[6], Indexed());
+        Assert.Equal(gate, Of("gate"));
+        AssertDiskMatchesIndex();
+    }
 
     [Fact]
     public async Task A_deleted_camera_whose_last_hour_of_low_quality_is_all_it_holds_gives_it_up_first_and_the_live_camera_keeps_everything()
@@ -184,11 +224,9 @@ public sealed class RetentionExecutorDeletedCameraSpaceTests : IDisposable
         SegmentId[] removedSub = Record("nvt-3", StreamRole.Sub, 1 / 24.0, 50, startDaysAgo: 29);
         SegmentId[] gateMain = Record("gate", StreamRole.Main, 1, 50);
         SegmentId[] gateSub = Record("gate", StreamRole.Sub, 1, 5);
-        // The core keeps whatever lock it is given. The control plane sends none for a deleted camera's clips today (removing a camera
-        // releases them, see cases.md), so the locks on nvt-3 pin the core, not what reaches it.
         // A clip holds an instant of its camera, both streams: the last minutes of nvt-3 and an instant of the gate hold two segments each.
         SegmentId[] held = [removedMain[10], removedSub[^1], gateMain[3]];
-        _marks = new RetentionMarks([], [.. held.Select(LockOn)]);
+        _marks = new RetentionMarks([], LocksSentFor([.. held.Select(id => (id.CameraId, id.StartUtc.AddSeconds(1), id.StartUtc.AddSeconds(2)))]));
         _configuration = _configuration with { SpaceLimitBytes = 10 * U };
 
         await Executor().RunOnceAsync(CancellationToken.None);

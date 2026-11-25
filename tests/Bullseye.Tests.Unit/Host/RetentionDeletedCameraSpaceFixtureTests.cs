@@ -1,4 +1,7 @@
 using System.Security.Cryptography;
+using SettingsLayer = Bullseye.Control.Domain.Settings.SettingsLayer;
+using Bullseye.Control.Host.Media;
+using Bullseye.Control.Host.Store;
 using Bullseye.Media.Domain;
 using Bullseye.Media.Host;
 using Bullseye.Media.Retention;
@@ -6,12 +9,14 @@ using Bullseye.Media.Storage;
 using Bullseye.Tests.Unit.Media;
 using Bullseye.Tests.Unit.Recording;
 using Bullseye.Tests.Unit.Storage;
+using Wire = Bullseye.Contracts.Media;
 
 namespace Bullseye.Tests.Unit.Host;
 
 /// <summary>
 /// Space retention with a deleted camera on a real volume: files on disk under a recordings root and a real index beside it, live
-/// cameras (one whose id starts like the deleted one's), clips of cases on the deleted camera and on a live one, a file in the root
+/// cameras (one whose id starts like the deleted one's), clips of open cases on the deleted camera (one across a segment boundary) and
+/// on a live one, sent the way the control plane sends them, a file in the root
 /// that is no segment, one in the deleted camera's folder and one outside the root. Space needs exactly what the deleted camera holds
 /// outside the cases: that goes, and every other byte is compared.
 /// </summary>
@@ -71,8 +76,6 @@ public sealed class RetentionDeletedCameraSpaceFixtureTests : IDisposable
 
     private long SizeOf(SegmentId id) => new FileInfo(FileOf(id)).Length;
 
-    private static LockedRange LockOn(SegmentId id) => new(id.CameraId, id.StartUtc.AddSeconds(10), id.StartUtc.AddSeconds(20));
-
     [Fact]
     public async Task Space_takes_exactly_the_deleted_cameras_footage_outside_the_cases_and_every_other_byte_stays()
     {
@@ -85,10 +88,13 @@ public sealed class RetentionDeletedCameraSpaceFixtureTests : IDisposable
         }
 
         goes.Add(Recorded("nvt-3", StreamRole.Sub, 697));
-        // A clip of a case holds an instant of nvt-3, both its streams. The control plane sends no such lock for a deleted camera today
-        // (removing a camera releases its clips); the core keeps any lock it is given, and that is what this pins.
+        // A clip of an open case holds an instant of nvt-3, both its streams; another spans the boundary between two main segments,
+        // and holds both.
         SegmentId caseOnDeleted = goes[2];
-        SegmentId[] heldOnDeleted = [goes[2], goes[3]];
+        SegmentId first = Recorded("nvt-3", StreamRole.Main, 696);
+        SegmentId second = Recorded("nvt-3", StreamRole.Main, 696 - (1 / 60.0));
+        Assert.Equal(first.StartUtc.AddMinutes(1), second.StartUtc);
+        SegmentId[] heldOnDeleted = [goes[2], goes[3], first, second];
         goes.RemoveAll(heldOnDeleted.Contains);
 
         // Live cameras, younger than nvt-3 but nowhere near their newest hour, and a clip of a case on one of them.
@@ -109,14 +115,27 @@ public sealed class RetentionDeletedCameraSpaceFixtureTests : IDisposable
 
         long total = _index.Totals().ClosedBytes;
         long goesBytes = goes.Sum(SizeOf);
-        CoreConfiguration configuration = CoreConfiguration.Empty with
+
+        // The locks come the way they do on a server: the open cases' clips, through the control plane's configuration and the core's
+        // reading of it. nvt-3 is no stored camera any more.
+        (string, DateTimeOffset, DateTimeOffset)[] clips =
+        [
+            ("nvt-3", caseOnDeleted.StartUtc.AddSeconds(10), caseOnDeleted.StartUtc.AddSeconds(20)),
+            ("nvt-3", first.StartUtc.AddSeconds(50), second.StartUtc.AddSeconds(10)),
+            ("gate", caseOnLive.StartUtc.AddSeconds(10), caseOnLive.StartUtc.AddSeconds(20)),
+        ];
+        Wire.DesiredConfiguration desired = DesiredConfigurationBuilder.Build(
+            3,
+            [.. Live.Select(id => new StoredCamera(new CameraRecord(id, id, "CameraSim", "H264 Dual", "192.0.2.20", null, "main", "sub", Now), new CameraSecret("viewer", "sim-password", new Uri($"rtsp://192.0.2.20/{id}/main"), new Uri($"rtsp://192.0.2.20/{id}/sub"))))],
+            new StoredSettings(SettingsLayer.Empty, new Dictionary<string, SettingsLayer>(), [], new Dictionary<string, long>()),
+            locked: clips);
+        CoreConfiguration configuration = WireMapping.ToCore(desired, HostConfiguration.DefaultGopCacheBytes, out IReadOnlyList<string> problems, out _) with
         {
-            Version = 3,
             RetentionStrategy = RetentionStrategy.Space,
             SpaceLimitBytes = total - goesBytes,
-            Cameras = [.. Live.Select(id => new CoreCamera(id, null, null, [new CoreStream(StreamRole.Main, new Uri("rtsp://192.0.2.20/main"), TimeSpan.FromSeconds(20), Recorded: true), new CoreStream(StreamRole.Sub, new Uri("rtsp://192.0.2.20/sub"), TimeSpan.FromSeconds(20), Recorded: true)], CoreConfiguration.DefaultRetention))],
-            Locked = [LockOn(caseOnDeleted), LockOn(caseOnLive)],
         };
+        Assert.Empty(problems);
+        Assert.Equal(Live.Order(StringComparer.Ordinal), configuration.Cameras.Select(camera => camera.Id).Order(StringComparer.Ordinal));
         var marks = new RetentionMarks([], configuration.Locked);
         using var executor = new RetentionExecutor(
             _index,
