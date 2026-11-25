@@ -636,7 +636,7 @@ public sealed class Tier2QueueTests : IDisposable
         Assert.Empty(_audit.Entries);
 
         string range = _grants.ForRange("gate", Start.AddHours(-3), Start, new GrantRequester("u1", "Ann", "192.0.2.5"));
-        string all = _grants.ForAll(Start.AddDays(-1), Start, new GrantRequester("u1", "Ann", "192.0.2.5"));
+        string all = _grants.ForAll(["gate", "yard"], Start.AddDays(-1), Start, new GrantRequester("u1", "Ann", "192.0.2.5"))!;
 
         Assert.Equal(2, _audit.Entries.Count);
         Assert.All(_audit.Entries, entry => Assert.Equal(AuditActions.ReadGrantIssued, entry.Action));
@@ -645,6 +645,7 @@ public sealed class Tier2QueueTests : IDisposable
         var verifier = new ReadGrantVerifier(() => ReadGrantKeys.LoadAll(_keys), _logs.Time);
         Assert.True(verifier.TryRead(all, out ReadGrant? wide));
         Assert.True(wide.Covers("yard", ReadGrant.Sub, Start.AddHours(-2), Start.AddHours(-1)));
+        Assert.False(wide.Covers("porch", ReadGrant.Sub, Start.AddHours(-2), Start.AddHours(-1)));
         Assert.True(verifier.TryRead(range, out ReadGrant? one));
         Assert.False(one.Covers("yard", ReadGrant.Main, Start.AddHours(-2), Start.AddHours(-1)));
     }

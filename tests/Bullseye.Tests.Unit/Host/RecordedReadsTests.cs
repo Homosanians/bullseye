@@ -287,7 +287,30 @@ public sealed class RecordedReadsTests : IDisposable
 
         Assert.False(signer.TryRead(token + "=", out _));
         Assert.False(signer.TryRead(null, out _));
-        Assert.Throws<ArgumentException>(() => signer.Issue(new ReadGrant("g", ReadGrant.All, "gate", [new ReadGrantWindow(ReadGrant.Main, T0, T0.AddHours(1))], T0)));
+        Assert.Throws<ArgumentException>(() => signer.Issue(new ReadGrant("g", ReadGrant.Range, "gate,yard", [new ReadGrantWindow(ReadGrant.Main, T0, T0.AddHours(1))], T0)));
+    }
+
+    [Fact]
+    public void A_re_index_grant_names_its_cameras_and_covers_those_alone_and_a_replay_grant_one_camera()
+    {
+        var signer = new ReadGrantSigner(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+        ReadGrantWindow[] hour = [new ReadGrantWindow(ReadGrant.Main, T0, T0.AddHours(1))];
+
+        Assert.True(signer.TryRead(signer.Issue(new ReadGrant("g1", ReadGrant.All, "gate,yard", hour, T0.AddHours(2))), out ReadGrant? all));
+        Assert.True(all.Covers("gate", ReadGrant.Main, T0, T0.AddMinutes(1)));
+        Assert.True(all.Covers("yard", ReadGrant.Main, T0, T0.AddMinutes(1)));
+        Assert.False(all.Covers("porch", ReadGrant.Main, T0, T0.AddMinutes(1)));
+        Assert.False(all.Covers("gat", ReadGrant.Main, T0, T0.AddMinutes(1)));
+
+        // No grant reads every camera any more, and a list is a re-index's alone.
+        Assert.Throws<ArgumentException>(() => signer.Issue(new ReadGrant("g2", ReadGrant.All, ReadGrant.AnyCamera, hour, T0.AddHours(2))));
+        Assert.Throws<ArgumentException>(() => signer.Issue(new ReadGrant("g3", ReadGrant.All, "gate,,yard", hour, T0.AddHours(2))));
+        Assert.Throws<ArgumentException>(() => signer.Issue(new ReadGrant("g4", ReadGrant.Replay, "gate,yard", hour, T0.AddHours(2))));
+
+        Assert.True(signer.TryRead(signer.Issue(new ReadGrant("g5", ReadGrant.Replay, "gate", hour, T0.AddHours(2))), out ReadGrant? replay));
+        Assert.Equal(ReadGrant.Replay, replay.Kind);
+        Assert.True(replay.Covers("gate", ReadGrant.Main, T0, T0.AddMinutes(1)));
+        Assert.False(replay.Covers("yard", ReadGrant.Main, T0, T0.AddMinutes(1)));
     }
 
     [Fact]

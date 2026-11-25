@@ -112,12 +112,13 @@ public class RecordedReadScopeTests
     }
 
     [Fact]
-    public void An_analysis_replay_may_read_any_camera_the_media_core_runs_whatever_is_switched_on()
+    public void An_analysis_replay_is_a_reader_of_its_own_that_opens_no_camera_to_the_jobs()
     {
-        // An administrator replays any camera with footage; the replay turns the detector on itself (ReplayApi), so nothing switched on is its precondition.
+        // An administrator replays any camera with footage under a replay grant the media core takes for that camera and span alone: the allow-list,
+        // which every other grant also needs, stays the queued jobs' own (least privilege).
         Assert.Contains(RecordedReadScope.Replay, RecordedReadScope.Readers);
-        Assert.True(RecordedReadScope.Grants(With(), Modules));
-        Assert.True(RecordedReadScope.Grants(With(SettingPaths.DetectionEnabled), Modules));
+        Assert.False(RecordedReadScope.Grants(With(), Modules));
+        Assert.False(RecordedReadScope.Grants(With(SettingPaths.DetectionEnabled), Modules));
     }
 
     /// <summary>What each way the control host signs a read grant is for: every reader of recordings goes through one of them.</summary>

@@ -446,14 +446,26 @@ public class DesiredConfigurationBuilderTests
     }
 
     [Fact]
-    public void A_camera_with_no_background_work_on_still_opens_its_recordings_to_an_analysis_replay()
+    public void A_camera_with_no_job_that_reads_recordings_on_keeps_its_recordings_closed()
     {
-        // An administrator may replay any camera, its detector turned on for the replay alone: no queued job's switch is its precondition. The signed,
-        // camera- and window-scoped grant each read carries is what still bounds it (RecordedReadScopeTests pins the queued jobs' least privilege).
+        // An analysis replay reads under its own grant, which the media core takes without this list (ReplayReadScopeTests).
+        Assert.False(Assert.Single(Build(NothingReads, cameras: "gate").Cameras).Tier2Reads);
+
+        // Face recognition is still coming later: it queues nothing, so its switch stored on opens nothing.
+        Assert.False(Assert.Single(Build(NothingReads with { FaceRecognition = true }, cameras: "gate").Cameras).Tier2Reads);
+
+        // Live detection alone reads no recording, and the second look needs the detector on to queue anything.
+        Assert.False(Assert.Single(Build(NothingReads with { DetectionEnabled = true }, cameras: "gate").Cameras).Tier2Reads);
+        Assert.False(Assert.Single(Build(NothingReads with { DetectionRecheckSkipped = true }, cameras: "gate").Cameras).Tier2Reads);
+    }
+
+    [Fact]
+    public void Smart_search_on_for_one_camera_opens_that_cameras_recordings_alone()
+    {
         var layers = new Dictionary<string, SettingsLayer> { ["yard"] = new() { SmartSearch = true } };
 
         Wire.DesiredConfiguration desired = Build(NothingReads, layers, cameras: ["gate", "yard"]);
 
-        Assert.Equal([("gate", true), ("yard", true)], desired.Cameras.Select(camera => (camera.Id, camera.Tier2Reads)));
+        Assert.Equal([("gate", false), ("yard", true)], desired.Cameras.Select(camera => (camera.Id, camera.Tier2Reads)));
     }
 }

@@ -143,6 +143,10 @@ public sealed class ReadGrants
 
     /// <summary>An <c>all</c> grant: every camera marked for tier 2, both streams, over [<paramref name="from"/>, <paramref name="to"/>); an explicit admin action, audited.</summary>
     /// <param name="purpose">What it is for, in the audit line: a re-index, or the run the system issues it again for.</param>
+    public string? ForAll(IReadOnlyCollection<string> cameras, DateTimeOffset from, DateTimeOffset to, GrantRequester requester, string purpose = ReindexPurpose) =>
+        ForAll(from, to, requester, purpose);
+
+    /// <summary>Red stub.</summary>
     public string ForAll(DateTimeOffset from, DateTimeOffset to, GrantRequester requester, string purpose = ReindexPurpose) =>
         Wide(ReadGrant.All, ReadGrant.AnyCamera, from, to, requester, $"recordings of every camera with recorded-footage analysis on, from {Stamp(from)} to {Stamp(to)}", purpose, WideLifetime);
 
@@ -160,7 +164,7 @@ public sealed class ReadGrants
     /// <paramref name="lifetime"/>. Not audited here: the replay audits it once it knows whether the AI host started it
     /// (<see cref="AuditReplay"/>), so its one audit line says what came of it.
     /// </summary>
-    public string ForReplay(string cameraId, DateTimeOffset from, DateTimeOffset to, TimeSpan lifetime)
+    public string ForReplay(string cameraId, DateTimeOffset from, DateTimeOffset to, TimeSpan lifetime, GrantRequester requester)
     {
         ArgumentException.ThrowIfNullOrEmpty(cameraId);
         return Sign(ReadGrant.Range, cameraId, BothStreams(from, to), lifetime);

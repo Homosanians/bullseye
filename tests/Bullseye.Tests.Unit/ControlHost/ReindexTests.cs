@@ -234,6 +234,24 @@ public sealed class ReindexTests : IDisposable
     }
 
     [Fact]
+    public void A_run_over_every_camera_has_a_grant_for_the_cameras_its_module_is_on_for_alone()
+    {
+        Car(Hour.AddMinutes(10), read: "v1");
+        Car(Hour.AddMinutes(10), camera: "yard");
+        var reindex = new ReindexJobs(_control, _logs.Database, _jobs, _grants, ModuleRegistry.Builtin().All, _logs.Time) { ModuleOn = (camera, _) => camera == Camera };
+
+        ReindexRun run = reindex.Start(null, Module, Hour, Hour.AddHours(1), Admin);
+        Tier2QueuedJob job = _jobs.Claim(Assert.Single(_jobs.Ready()).Id)!;
+
+        Assert.Equal(1, run.Total);
+        var verifier = new ReadGrantVerifier(() => ReadGrantKeys.LoadAll(_keys), _logs.Time);
+        Assert.True(verifier.TryRead(reindex.GrantFor(job), out ReadGrant? grant));
+        Assert.Equal(ReadGrant.All, grant.Kind);
+        Assert.True(grant.Covers(Camera, ReadGrant.Main, Hour, Hour.AddMinutes(1)));
+        Assert.False(grant.Covers("yard", ReadGrant.Main, Hour, Hour.AddMinutes(1)));
+    }
+
+    [Fact]
     public void A_run_row_is_written_only_after_its_jobs()
     {
         // The queue cannot be written: the run fails before its row exists, so no reader ever sees it done with nothing left.
@@ -275,7 +293,7 @@ public sealed class ReindexTests : IDisposable
         var restarted = new ReindexJobs(_control, _logs.Database, _jobs, _grants, ModuleRegistry.Builtin().All, _logs.Time) { UserName = id => names.GetValueOrDefault(id) };
         _logs.Time.Advance(ReadGrants.WideLifetime - ReadGrants.JobLifetime);
 
-        foreach ((Tier2QueuedJob job, ReindexRun run, string kind, string camera) in new[] { (gateJob, one, ReadGrant.Range, Camera), (allJob, all, ReadGrant.All, ReadGrant.AnyCamera) })
+        foreach ((Tier2QueuedJob job, ReindexRun run, string kind, string camera) in new[] { (gateJob, one, ReadGrant.Range, Camera), (allJob, all, ReadGrant.All, "gate,yard") })
         {
             Assert.True(verifier.TryRead(restarted.GrantFor(job), out ReadGrant? grant));
             Assert.Equal((kind, camera), (grant.Kind, grant.CameraId));

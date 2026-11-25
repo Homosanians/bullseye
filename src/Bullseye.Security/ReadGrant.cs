@@ -28,6 +28,9 @@ public sealed record ReadGrant(string Id, string Kind, string CameraId, IReadOnl
     /// <summary>Every camera with a tier-2 module on, for a full re-index; issued only by an explicit admin action. Audited.</summary>
     public const string All = "all";
 
+    /// <summary>Red stub.</summary>
+    public const string Replay = "replay";
+
     /// <summary>What an <see cref="All"/> grant names as its camera.</summary>
     public const string AnyCamera = "*";
 

@@ -103,7 +103,7 @@ public sealed class ReplayApiTests
         Assert.NotEmpty(sent.Grant);
         var verifier = new ReadGrantVerifier(() => ReadGrantKeys.LoadAll(host.Services.GetRequiredService<ControlOptions>().Keys), host.Time);
         Assert.True(verifier.TryRead(sent.Grant, out ReadGrant? grant));
-        Assert.Equal(ReadGrant.Range, grant.Kind);
+        Assert.Equal(ReadGrant.Replay, grant.Kind);
         Assert.Equal("gate", grant.CameraId);
         (DateTimeOffset grantFrom, DateTimeOffset grantTo) = ReplayPlan.GrantWindow(from, to, TimeSpan.FromSeconds(5));
         Assert.True(grant.Covers("gate", ReadGrant.Sub, grantFrom, grantTo));
