@@ -142,6 +142,8 @@ test('calibration proposes nothing until enough matches are reviewed', async () 
     proposed: null,
     current: 0.28,
     calibrated: false,
+    rule: null,
+    lowerNeeds: null,
   });
   expect(await problemOf(api.acceptFaceCalibration())).toMatchObject({
     status: 409,

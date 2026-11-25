@@ -104,6 +104,8 @@ public sealed class FaceCalibrationApiTests
         Assert.Equal(30, before.GetProperty("reviewed").GetInt32());
         Assert.Equal(5, before.GetProperty("wrong").GetInt32());
         Assert.Equal(0.35, before.GetProperty("proposed").GetDouble(), 6);
+        // Wrong matches above today's 28%: a raise, which needs only the point estimate under 1 in 100.
+        Assert.Equal("raise", before.GetProperty("rule").GetString());
         Assert.Equal(0.28, before.GetProperty("current").GetDouble(), 6);
         Assert.False(before.GetProperty("calibrated").GetBoolean());
 
@@ -146,21 +148,41 @@ public sealed class FaceCalibrationApiTests
         await using ControlHostFixture host = await StartAsync();
         await AuditHooksTests.StartAuditAsync(host);
         string person = await PersonAsync(host);
-        // Near misses under today's 28%: 25 right from 0.24 up (the lowest five suggestions), 5 wrong at 0.20 to 0.22, all suggestions.
-        for (int n = 0; n < 25; n++)
-        {
-            double score = 0.24 + (n * 0.01);
-            Assert.Equal(HttpStatusCode.NoContent, await VerdictAsync(host.Client, Sighting(host, person, score, suggested: score < 0.28), "right"));
-        }
-
+        // Near misses under today's 28%, reviewed through the route: 5 wrong suggestions at 0.20 to 0.22 and 5 right ones at 0.24 up.
         foreach (double score in new[] { 0.20, 0.205, 0.21, 0.215, 0.22 })
         {
             Assert.Equal(HttpStatusCode.NoContent, await VerdictAsync(host.Client, Sighting(host, person, score, suggested: true), "wrong"));
         }
 
+        for (int n = 0; n < 5; n++)
+        {
+            Assert.Equal(HttpStatusCode.NoContent, await VerdictAsync(host.Client, Sighting(host, person, 0.24 + (n * 0.01), suggested: true), "right"));
+        }
+
+        // 25 more right: 30 kept above 23%, none wrong, is no reason to lower (95% upper bound 9.5%), and nothing to raise. Lowering to
+        // 27% would need 299 kept with none wrong; 27 are kept there now.
+        FaceCalibrationStore store = host.Services.GetRequiredService<FaceCalibrationStore>();
+        for (int n = 0; n < 25; n++)
+        {
+            store.SetVerdict($"right-{n}", person, "admin", FaceCalibrationStore.Right, 0.3 + (n * 0.02));
+        }
+
+        JsonElement few = await host.Client.GetFromJsonAsync<JsonElement>(Calibration);
+        Assert.Equal(35, few.GetProperty("reviewed").GetInt32());
+        Assert.Equal(JsonValueKind.Null, few.GetProperty("proposed").ValueKind);
+        Assert.Equal(JsonValueKind.Null, few.GetProperty("rule").ValueKind);
+        Assert.Equal(299 - 27, few.GetProperty("lowerNeeds").GetInt32());
+
+        // 270 more right, 300 kept above 23% with none wrong: the bound is under 1 in 100, so it may lower.
+        for (int n = 25; n < 295; n++)
+        {
+            store.SetVerdict($"right-{n}", person, "admin", FaceCalibrationStore.Right, 0.3 + ((n % 30) * 0.02));
+        }
+
         JsonElement calibration = await host.Client.GetFromJsonAsync<JsonElement>(Calibration);
-        Assert.Equal(30, calibration.GetProperty("reviewed").GetInt32());
         Assert.Equal(0.23, calibration.GetProperty("proposed").GetDouble(), 6);
+        Assert.Equal("lower", calibration.GetProperty("rule").GetString());
+        Assert.Equal(JsonValueKind.Null, calibration.GetProperty("lowerNeeds").ValueKind);
 
         using HttpResponseMessage accepted = await host.Client.PostAsync($"{Calibration}/accept", null);
         Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
@@ -180,6 +202,8 @@ public sealed class FaceCalibrationApiTests
         JsonElement calibration = await host.Client.GetFromJsonAsync<JsonElement>(Calibration);
         Assert.Equal(2, calibration.GetProperty("reviewed").GetInt32());
         Assert.Equal(JsonValueKind.Null, calibration.GetProperty("proposed").ValueKind);
+        Assert.Equal(JsonValueKind.Null, calibration.GetProperty("rule").ValueKind);
+        Assert.Equal(JsonValueKind.Null, calibration.GetProperty("lowerNeeds").ValueKind);
 
         using HttpResponseMessage accepted = await host.Client.PostAsync($"{Calibration}/accept", null);
         Assert.Equal(HttpStatusCode.Conflict, accepted.StatusCode);
@@ -206,6 +230,27 @@ public sealed class FaceCalibrationApiTests
         JsonElement calibration = await host.Client.GetFromJsonAsync<JsonElement>(Calibration);
         Assert.Equal(1, calibration.GetProperty("reviewed").GetInt32());
         Assert.Equal(1, calibration.GetProperty("wrong").GetInt32());
+    }
+
+    [Fact]
+    public async Task While_face_recognition_is_off_reviews_and_accepts_answer_409_but_the_calibration_reads()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        string person = await PersonAsync(host);
+        string named = Sighting(host, person, 0.6);
+        Assert.True(host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { FaceRecognition = false }).IsSaved);
+
+        using HttpResponseMessage verdict = await host.Client.PostAsJsonAsync($"api/v1/faces/sightings/{named}/verdict", new { verdict = "right" });
+        using HttpResponseMessage accept = await host.Client.PostAsync($"{Calibration}/accept", null);
+
+        foreach (HttpResponseMessage response in new[] { verdict, accept })
+        {
+            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+            Assert.Equal("urn:bullseye:problem:module-off", (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("type").GetString());
+        }
+
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.GetAsync(Calibration)).StatusCode);
+        Assert.Empty(host.Services.GetRequiredService<FaceCalibrationStore>().Reviewed());
     }
 
     [Fact]
