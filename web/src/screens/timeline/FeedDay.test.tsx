@@ -1,0 +1,175 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { createApiClient, type Fetch } from '../../api/client';
+import { ApiContext } from '../../api/context';
+import { createMockControlPlane } from '../../api/mock';
+import type { FeedRow } from '../../api/types';
+import { FAKE_NOW, fakeFeedBox } from '../../feed/feedFakeBox';
+import { LiveSocketContext } from '../../video/context';
+import { fakeSockets } from '../../video/fakes';
+import { TimeScroller } from '../TimeScroller';
+
+/*
+ * The Feed tab follows the day played: paused or playing on another day, the
+ * list opens on that day at once, in one ask, and a move to another day asks for that day at once.
+ * It never reads every newer page first, and it never heads the list with Today.
+ */
+
+const HOUR = 3_600_000;
+// FAKE_NOW is Thu 5 Nov 2026, 12:00 UTC.
+const SUN_1_NOV = Date.parse('2026-11-01T10:00:00Z');
+const TUE_3_NOV = Date.parse('2026-11-03T15:00:00Z');
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(FAKE_NOW);
+  window.localStorage.clear();
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private readonly callback: () => void) {}
+      observe() {
+        this.callback();
+      }
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+    configurable: true,
+    get: () => 624,
+  });
+  Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+    configurable: true,
+    get: () => 624,
+  });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  Reflect.deleteProperty(HTMLElement.prototype, 'clientHeight');
+  Reflect.deleteProperty(HTMLElement.prototype, 'clientWidth');
+});
+
+function detection(id: string, startMs: number): FeedRow {
+  return {
+    id,
+    show: 'detection',
+    cameraId: 'gate',
+    start: new Date(startMs).toISOString(),
+    end: new Date(startMs + 12_000).toISOString(),
+    eventId: `event-${id}`,
+    objectId: `object-${id}`,
+    reviewItemId: null,
+    source: 'server_analytics',
+    kind: null,
+    label: 'person',
+    score: 0.9,
+    zones: [],
+  };
+}
+
+/** A busy box: 120 detections today, a few on each earlier day; newest first, as the server orders them. */
+const ROWS: FeedRow[] = [
+  ...Array.from({ length: 120 }, (_, index) =>
+    detection(`today-${String(index)}`, FAKE_NOW - (index + 1) * 60_000),
+  ),
+  detection('tue-1', TUE_3_NOV),
+  detection('tue-2', TUE_3_NOV - HOUR),
+  detection('sun-1', SUN_1_NOV),
+  detection('sun-2', SUN_1_NOV - HOUR),
+];
+
+/** The list's reads (a page of 50, no `from`: the marks ask with one), with the server's `to`, `before` and `next`. */
+function busyFeed() {
+  const fake = fakeFeedBox();
+  const listAsks: URLSearchParams[] = [];
+  const fetch: Fetch = (input, init) => {
+    const url = new URL(input, 'https://box.example');
+    if (!url.pathname.endsWith('/api/v1/feed') || url.searchParams.get('from') !== null)
+      return fake.fetch(input, init);
+    const query = url.searchParams;
+    listAsks.push(query);
+    const to = query.get('to');
+    const before = query.get('before');
+    const limit = Number(query.get('limit') ?? 50);
+    const upTo = ROWS.filter((row) => to === null || Date.parse(row.start) <= Date.parse(to));
+    const at = before === null ? -1 : upTo.findIndex((row) => row.id === before);
+    const rest = upTo.slice(at + 1);
+    const items = rest.slice(0, limit);
+    const next = rest.length > limit ? items.at(-1)?.id : undefined;
+    return Promise.resolve(Response.json({ items, ...(next ? { next } : {}) }));
+  };
+  return {
+    fetch:
+      (box: Fetch): Fetch =>
+      (input, init) =>
+        /api\/v1\/(feed|feed-views|alert-rules)(\/|\?|$)/.test(input)
+          ? fetch(input, init)
+          : box(input, init),
+    listAsks,
+  };
+}
+
+function scrollerAt(heldAt: number) {
+  const feed = busyFeed();
+  const box = createMockControlPlane(FAKE_NOW);
+  const api = createApiClient({ fetch: feed.fetch(box.fetch) });
+  const sockets = fakeSockets().create;
+  const at = (held: number) => (
+    <ApiContext value={api}>
+      <LiveSocketContext value={sockets}>
+        <TimeScroller
+          deviceId="gate"
+          cameraName="Gate"
+          eventMarks
+          heldAt={held}
+          onPlayAt={vi.fn()}
+          onLive={vi.fn()}
+        />
+      </LiveSocketContext>
+    </ApiContext>
+  );
+  const view = render(at(heldAt));
+  return { ...feed, moveTo: (held: number) => view.rerender(at(held)) };
+}
+
+const headings = () =>
+  screen.getAllByTestId('feed-day').map((day) => within(day).getByRole('heading').textContent);
+
+test('paused on an earlier day, the feed opens on that day in one ask, never headed by Today', async () => {
+  const { listAsks } = scrollerAt(SUN_1_NOV);
+  await userEvent.click(await screen.findByRole('tab', { name: 'Feed' }));
+  await waitFor(() => {
+    expect(headings()[0]).toBe('Sun 1 Nov');
+  });
+  expect(headings()).not.toContain('Today');
+  // One read up to the end of that day: no page of the newer days is read to reach it.
+  expect(listAsks.at(-1)?.get('to')).toBe('2026-11-02T00:00:00.000Z');
+  expect(listAsks.some((query) => query.get('before') !== null)).toBe(false);
+});
+
+test('a move to another day asks for that day at once and shows it when it comes', async () => {
+  const { listAsks, moveTo } = scrollerAt(SUN_1_NOV);
+  await userEvent.click(await screen.findByRole('tab', { name: 'Feed' }));
+  await waitFor(() => {
+    expect(headings()[0]).toBe('Sun 1 Nov');
+  });
+  moveTo(TUE_3_NOV);
+  // At once: no wait on the socket, a timer or a debounce.
+  await waitFor(
+    () => {
+      expect(listAsks.at(-1)?.get('to')).toBe('2026-11-04T00:00:00.000Z');
+    },
+    { timeout: 300 },
+  );
+  await waitFor(
+    () => {
+      expect(headings()[0]).toBe('Tue 3 Nov');
+    },
+    { timeout: 300 },
+  );
+  expect(listAsks.some((query) => query.get('before') !== null)).toBe(false);
+});
