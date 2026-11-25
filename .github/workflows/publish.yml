@@ -280,7 +280,9 @@ jobs:
             --notes "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG" --published "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             >"$assets/release.json"
           cp deploy/docker-compose.yml "$assets/docker-compose.yml"
-          cp deploy/.env.example "$assets/env.example"
+          # The template names this release, so the compose file and it, copied as they are, start this version.
+          sed "s/^BULLSEYE_VERSION=.*/BULLSEYE_VERSION=$VERSION/" deploy/.env.example >"$assets/env.example"
+          grep -qx "BULLSEYE_VERSION=$VERSION" "$assets/env.example" || { echo "::error::deploy/.env.example has no BULLSEYE_VERSION= line"; exit 1; }
           if [ -f deploy/install.sh ]; then cp deploy/install.sh "$assets/install.sh"; fi
           (cd "$assets" && sha256sum -- * >SHA256SUMS)
           cat "$assets/release.json" "$assets/SHA256SUMS"

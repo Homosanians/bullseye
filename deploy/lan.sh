@@ -36,8 +36,10 @@
 #                              Proxmox LXC, where BuildKit cannot mount its snapshots, hence the default
 #
 # On the first update, the machine's .env is made from .env.example with the machine's address for the
-# box's certificate and no admin password: the first person to open https://<machine>:8443 makes the
-# admin account. Edit that .env on the machine for anything else; updates never overwrite it.
+# box's certificate, BULLSEYE_VERSION=0.0.0-lan and no admin password: the first person to open https://<machine>:8443 makes
+# the admin account. Edit that .env on the machine for anything else; updates never overwrite it. Every compose call here
+# passes BULLSEYE_VERSION=0.0.0-lan itself, so an older .env without it works as before; compose run by hand on the machine
+# needs it in .env or in front of the command.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -91,10 +93,15 @@ remote() {
   return "$rc"
 }
 
-# The compose command on the machine, run from the box's directory.
-compose="$docker_cmd compose --env-file .env -f src/deploy/docker-compose.yml -f src/deploy/docker-compose.lan.yml"
 # The version a LAN build reports (ProductVersion): not a release, so a SemVer prerelease of 0.0.0; the commit ends it.
 lan_version="0.0.0-lan"
+# Compose on the machine, given that version as BULLSEYE_VERSION: the base compose file's image line needs one, and Compose
+# reads it before the LAN file replaces the image. It is set by env after sudo, since sudo clears the environment; the
+# machine's .env is left as it is.
+compose_cmd="env BULLSEYE_VERSION=$lan_version docker compose"
+[[ "${BULLSEYE_LAN_SUDO:-}" == "1" ]] && compose_cmd="sudo $compose_cmd"
+# The compose command on the machine, run from the box's directory.
+compose="$compose_cmd --env-file .env -f src/deploy/docker-compose.yml -f src/deploy/docker-compose.lan.yml"
 
 # One update or start at a time on the machine: a flock (util-linux) on .lan.lock in the box's directory, on fd 9. Every step
 # that changes the box takes it, and fails at once when it is taken (exit 75). The detached compose up inherits the fd, so the
@@ -223,7 +230,7 @@ update() {
     docker images -q -f dangling=true -f label=bullseye.commit | xargs -r docker image rm >/dev/null 2>&1 || true
   else
     echo "lan: building ${sha:0:7} there"
-    remote "cd '$dir' && $lock_now && $docker_cmd compose -f src.new/deploy/docker-compose.yml -f src.new/deploy/docker-compose.lan.yml build --build-arg BULLSEYE_VERSION=$lan_version --build-arg BULLSEYE_COMMIT=$sha" \
+    remote "cd '$dir' && $lock_now && $compose_cmd -f src.new/deploy/docker-compose.yml -f src.new/deploy/docker-compose.lan.yml build --build-arg BULLSEYE_VERSION=$lan_version --build-arg BULLSEYE_COMMIT=$sha" \
       || remote_failed $? "the build on the machine failed; the box was not touched"
   fi
 
@@ -250,6 +257,7 @@ fi
 if [[ ! -f .env ]]; then
   sed -e "s|^TZ=UTC|TZ=\$(cat /etc/timezone 2>/dev/null || echo UTC)|" \
       -e "s|^# BULLSEYE_CERT_ADDRESSES=.*|BULLSEYE_CERT_ADDRESSES=$host|" \
+      -e "s|^BULLSEYE_VERSION=.*|BULLSEYE_VERSION=$lan_version|" \
       src/deploy/.env.example > .env
   chmod 600 .env
   echo "made .env (edit it on the machine for other settings)"

@@ -1,11 +1,18 @@
 # Bullseye on one machine. Copy this file and .env.example (as .env) into a directory, set the
-# admin password in .env, and run: docker compose up --detach
-# The install page (docs/docs/installation.md) says what each setting does.
+# release you run (BULLSEYE_VERSION) and the admin password in .env, and run: docker compose up --detach
+# The install page (docs/docs/installation.md) says what each setting does; the Updating page
+# (docs/docs/updating.md) how to move to another release.
 # This is also the file the project's image smoke test and end-to-end test start, so it is known to work.
 name: bullseye
+# The compose contract: the shape of this file and of .env that a release expects. A release with
+# another number changed them, and its notes say what to change by hand; a release with the same
+# number needs only a new BULLSEYE_VERSION.
+x-bullseye-compose: 1
 services:
   bullseye:
-    image: ${BULLSEYE_IMAGE:-ghcr.io/homosanians/bullseye:main}
+    # The release named in .env. BULLSEYE_IMAGE, when set, names another image whole (a mirror, a
+    # build of your own) and the version is then not read.
+    image: ${BULLSEYE_IMAGE:-ghcr.io/homosanians/bullseye:${BULLSEYE_VERSION:?Set BULLSEYE_VERSION in .env}}
     restart: unless-stopped
     # Reaps processes and passes signals on to the supervisor.
     init: true
@@ -54,6 +61,10 @@ services:
       # and where the control plane dials it: always move both together.
       BULLSEYE_MEDIA_LISTEN: ${BULLSEYE_MEDIA_LISTEN:-}
       BULLSEYE_MEDIA_URL: ${BULLSEYE_MEDIA_URL:-}
+      # Fixed by this file, not settings: its compose contract (the number above), and the folder it
+      # shares with the updater.
+      BULLSEYE_COMPOSE_CONTRACT: "1"
+      BULLSEYE_UPDATES_DIR: /updates
     ports:
       - "${BULLSEYE_HTTPS_PUBLISH:-443}:8443"
       - "${BULLSEYE_HTTP_PUBLISH:-80}:8080"
@@ -63,6 +74,8 @@ services:
       # The recordings. Put this on the big disk: replace "recordings" with a host path such as
       # /mnt/video, owned by user id 1654 (sudo chown 1654:1654 /mnt/video). Keep other data off it.
       - recordings:/recordings
+      # Update requests and their outcomes, shared with the updater when you turn it on. Tiny.
+      - updates:/updates
       # A certificate of your own, read-only (see BULLSEYE_TLS_CERT above):
       # - ./certs:/certs:ro
     # Finding cameras by discovery needs the cameras' LAN (multicast): add `network_mode: host`,
@@ -78,6 +91,16 @@ services:
     # group_add:
     #   - "<render gid>"
 
+  # The updater, a later addition: off unless you turn it on, and not published yet. It is the only
+  # service that would hold the Docker socket, and it would start only with the updater profile
+  # (docker compose --profile updater up --detach). Until it exists, updating is the manual steps on
+  # the Updating page.
+  # bullseye-updater:
+  #   profiles: [updater]
+  #   volumes:
+  #     - updates:/updates
+
 volumes:
   data:
   recordings:
+  updates:

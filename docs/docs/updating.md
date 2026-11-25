@@ -1,0 +1,190 @@
+---
+title: Updating
+sidebar_position: 2
+---
+
+# Updating
+
+Bullseye runs the release named in `.env`, as `BULLSEYE_VERSION`, and changes it only when you do.
+**Nothing updates on its own:** automatic updates are off, and there is no setting that turns them
+on yet. A one-click updater is planned as a separate, opt-in container that you add yourself. It
+is not published yet; until it is, an update is the few commands below.
+
+## Which version runs
+
+Run `docker compose exec bullseye dotnet /app/control/Bullseye.Control.Host.dll --version`. It
+prints `X.Y.Z+<commit>`: the release's tag without its `v`, then the commit it was built from.
+- The start-up lines of the log carry the same version for the control plane, the recorder and the
+  AI service.
+- The image's `org.opencontainers.image.version` label carries it without the commit.
+- Images built from `main` say `0.0.0-edge`, and images built without a version say `0.0.0-dev`.
+  One built without its commit ends in `+unknown`.
+
+## Update by hand
+
+1. Read the release's notes on GitHub. If they start with **Upgrade notes**, the release is
+   breaking: follow those steps instead of these (see [The compose contract](#the-compose-contract)).
+2. Optionally, copy the `data` volume first (see [Backups](#backups)). The update makes its own copy
+   of the database when it needs one.
+3. In `.env`, beside `docker-compose.yml`, set `BULLSEYE_VERSION` to the new release, for example
+   `BULLSEYE_VERSION=0.2.0`.
+4. Run `docker compose pull`, then `docker compose up --detach`.
+
+Recording stops for the seconds the container restarts. `docker compose ps` shows it `healthy` once
+the web page answers; then check the version as above.
+
+`docker compose pull` alone changes nothing while `BULLSEYE_VERSION` names one release: that
+release's image does not change.
+
+### Without internet access
+
+On a server that cannot reach the registry, carry the image across:
+
+1. Turn the server's own update check off, once that setting exists; then no request leaves the
+   server.
+2. On a machine with internet access, run `docker pull ghcr.io/homosanians/bullseye:<version>`,
+   then `docker save ghcr.io/homosanians/bullseye:<version> --output bullseye-<version>.tar`.
+3. Carry the file to the server and run `docker load --input bullseye-<version>.tar`.
+4. Set `BULLSEYE_VERSION=<version>` in `.env`.
+5. Run `docker compose up --detach`. Skip `pull`: the image is already there.
+
+The database's own copy before a migration (see [Backups](#backups)) is the backup for this path
+too.
+
+## The compose contract
+
+`docker compose pull` fetches a new image, never a new `docker-compose.yml` or new lines for `.env`.
+So the compose file says which shape it has, in its line `x-bullseye-compose: 1`: the **compose
+contract**.
+
+- **A release with the same contract** works with the compose file and `.env` you have. It needs
+  only the new `BULLSEYE_VERSION`. A setting that a later release adds has a default, so a missing
+  line in `.env` is not a problem.
+- **A release with another contract number** changed the compose file or `.env`: a variable was
+  removed or renamed, say. It is always a breaking release. Its notes start with **Upgrade notes**,
+  the exact steps, and its own `docker-compose.yml` is among its files.
+- Each release's `release.json` names its contract as `compose`, so tools can tell the two cases
+  apart without reading the notes.
+- A planned updater will take only a release with the same contract. One with another contract will
+  always be left to you.
+
+The compose file also passes its contract to the container (`BULLSEYE_COMPOSE_CONTRACT`), and gives
+it a small `updates` volume at `/updates`, which a later version check and the planned updater
+share. Both are fixed in the compose file, not settings.
+
+`BULLSEYE_IMAGE` in `.env`, when set, names the image whole: a mirror, or a build of your own.
+`BULLSEYE_VERSION` is then not read. With neither set, `docker compose` stops at once with
+"Set BULLSEYE_VERSION in .env" rather than pull a release you did not choose.
+
+## Channels and tags
+
+Releases come on two channels:
+- **stable:** the releases, `vX.Y.Z`;
+- **beta:** prereleases, `vX.Y.Z-rc.N` or `vX.Y.Z-beta.N`, for trying the next release before it
+  is out.
+
+Images built from every change to `main` are for development, not for a server you rely on.
+
+Every image is published for `linux/amd64` and `linux/arm64` under one name; Docker picks the
+server's architecture. The arm64 image is built, and started under emulation to check that it
+reports its version and answers its health check, but it is not tested on ARM hardware.
+
+| Published from | Tags | Use it for |
+| --- | --- | --- |
+| A release, tag `vX.Y.Z` | `X.Y.Z`, `X.Y`, `latest` (and `X` from 1.0 on) | `X.Y.Z` pins one release; `X.Y` follows its fixes |
+| A prerelease, tag `vX.Y.Z-rc.N` or `vX.Y.Z-beta.N` | `X.Y.Z-rc.N` or `X.Y.Z-beta.N`, and `beta` | Trying the next release before it is out |
+| Every change to `main` | `edge`, `sha-<commit>`, and `main` until 0.2 | Development builds, not for a server you rely on |
+
+- `BULLSEYE_VERSION` takes any of these tags, since the compose file puts it after
+  `ghcr.io/homosanians/bullseye:`. Prefer a full `X.Y.Z`: then an update is a change you make, not
+  one a `pull` makes for you.
+- A release's `X.Y.Z` tag appears first. `latest`, `X.Y`, `X` and `beta` move to it a few minutes
+  later, once the release's checks have passed and, from the public release on, its image is signed.
+  - They move when the release's draft is made on GitHub, not when the release page is published,
+    so a `latest` pull can arrive before the release's notes are up.
+  - They never move back to an older version.
+- `latest` moves to each release, never to a prerelease.
+- `main` is the old name of `edge`, kept until version 0.2 and then dropped. Use `edge` instead.
+- Each `main` image also carries a `sha-<commit>` tag of the commit it was built from; a release is
+  known by its version tag instead.
+
+### Checking the signature
+
+Once the repository is public, every published image is signed with
+[cosign](https://docs.sigstore.dev/cosign/signing/overview/), without a key of ours: the signature
+names the build that made it. Images published while the repository is private are not signed. To
+check that a release's image was built by this repository's release workflow from a version tag:
+
+```bash
+cosign verify ghcr.io/homosanians/bullseye:0.1.0 \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity-regexp '^https://github\.com/Homosanians/bullseye/\.github/workflows/publish\.yml@refs/tags/v'
+```
+
+The command fails when the image was not signed or was signed by anything else. Images from `main`
+are signed too, with `refs/heads/main` in place of the tag.
+
+### Release files
+
+Each release on GitHub carries these files beside its notes:
+
+| File | What it is |
+| --- | --- |
+| `docker-compose.yml` | The compose file of that release |
+| `env.example` | The settings template, with `BULLSEYE_VERSION` already set to that release; save it as `.env` beside the compose file (GitHub does not keep a leading dot in a file name) |
+| `release.json` | What the release is, for tools: its version and channel (`stable`, or `beta` for a prerelease), the image and its digest, the database and recordings index versions, the versions of its internal interfaces, its compose contract, the oldest version that can update to it in one step, and whether it is breaking. `updaterDigest` (the updater image's digest) is `null` until the updater image is published; tools that read the file accept that |
+| `SHA256SUMS` | The SHA-256 of each file above |
+
+To check the files you downloaded, run this in their folder:
+
+```bash
+sha256sum --check --ignore-missing SHA256SUMS
+```
+
+## Backups
+
+**Made for you.** When a release changes the database's layout, the control plane first copies the
+database whole, then changes it:
+- the copy goes to the `data` volume as `control.sqlite.v<N>.bak`, where `<N>` is the layout's
+  version before the update;
+- the change is all or nothing: a failed update leaves the database as it was.
+
+No copy is made when the layout did not change. The recordings are never copied: an update does not
+touch the footage.
+
+**By hand.** The `data` volume holds the database, the settings and the keys. It is small: copy it
+whole before an update you are unsure of. With the container stopped, so that the copy is
+consistent:
+
+```bash
+docker compose stop bullseye
+docker cp "$(docker compose ps --all --quiet bullseye)":/data ./bullseye-data-backup
+docker compose start bullseye
+```
+
+Recording stops while the container is stopped.
+
+## Going back to an earlier release
+
+**Change `BULLSEYE_VERSION` back only if the update did not change the database.** A release
+refuses a database that a newer release changed, rather than guess at it, and says so in its log.
+In that case the way back is the copy made before the change:
+
+1. Run `docker compose stop bullseye`.
+2. In the `data` volume:
+   - put `control.sqlite.v<N>.bak` in place of `control.sqlite`;
+   - delete `control.sqlite-wal` and `control.sqlite-shm` beside it, if they are there. They belong
+     to the newer database.
+3. Set `BULLSEYE_VERSION` back to the earlier release, then run `docker compose up --detach`.
+
+Everything changed since the update is lost: cameras, settings, users and events. The footage
+stays.
+
+Two messages may follow. Both are expected after going back:
+- **The recordings index.** If the newer release changed the index on the recordings volume
+  (`index.sqlite`), the earlier release refuses it and says so in its log. Stop the container and
+  move that file aside. The index is then made again from the recordings at the next start.
+- **The recorder's settings.** The recorder may still run the newer release's cameras and settings.
+  If applying the restored database's would stop cameras that record now, Bullseye waits for an
+  admin to confirm. See [Troubleshooting](./installation.md#troubleshooting), under "The recorder
+  runs a configuration this database does not know".
