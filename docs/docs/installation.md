@@ -11,6 +11,121 @@ the repository is private the package is private too: sign in to the registry wi
 may read packages (`docker login ghcr.io`). You need Docker with Compose, and a disk for the
 recordings.
 
+## Install with the script
+
+On a Linux server with Docker and Compose, one script does the steps under [Start it](#start-it)
+for you. It works once the repository is public: while it is private, its releases and image need
+a sign-in the script does not make.
+
+```bash
+curl -fsSL https://github.com/Homosanians/bullseye/releases/latest/download/install.sh | sudo bash
+```
+
+`releases/latest` is the newest **stable** release. While only betas are published there is none,
+and the line above fails with a 404. A beta is never `latest`: take the script from that beta's own
+release, and name the beta:
+
+```bash
+curl -fsSL https://github.com/Homosanians/bullseye/releases/download/v0.2.0-beta.1/install.sh | sudo bash -s -- --version 0.2.0-beta.1
+```
+
+If you would rather read a script before you run it, download it, check it, then run it. The
+`cosign` line checks that `SHA256SUMS` was signed by this repository's release workflow. Every
+release from 0.1.0 (the first public one) on is signed, so for those a missing or failing signature
+means: do not install it.
+
+```bash
+curl -fsSLO https://github.com/Homosanians/bullseye/releases/latest/download/install.sh
+curl -fsSLO https://github.com/Homosanians/bullseye/releases/latest/download/SHA256SUMS
+curl -fsSLO https://github.com/Homosanians/bullseye/releases/latest/download/SHA256SUMS.sigstore.json
+cosign verify-blob --bundle SHA256SUMS.sigstore.json \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity-regexp '^https://github\.com/Homosanians/bullseye/\.github/workflows/publish\.yml@refs/tags/v' \
+  SHA256SUMS
+sha256sum --check --ignore-missing SHA256SUMS
+less install.sh
+sudo bash install.sh
+```
+
+What it does, in order:
+
+1. It checks the server: Linux on x86-64 or 64-bit ARM, Docker reachable, Compose 2.17 or newer.
+   It runs as root (through `sudo`) or as a user in the `docker` group, and refuses anyone else.
+2. It stops, changing nothing, if Bullseye is already on the server: a `.env` in the folder, or
+   Bullseye's volumes or containers from an install in another folder. With a `.env` in the folder
+   it says how to update instead and exits without an error, so running it twice is safe.
+3. It picks the release: the newest stable one unless you name one. `.env` always gets the exact
+   version, such as `0.1.0`, never `latest`, so the release changes only when you change it.
+   A beta is never `latest`: install one by its name, `--version X.Y.Z-beta.N` (or `-rc.N`).
+   While only betas are published, the default install stops and says so. `--channel beta` with a
+   stable version is refused.
+4. It downloads the release's `SHA256SUMS` and its signature `SHA256SUMS.sigstore.json`.
+   - **0.1.0 and every later release**, prereleases such as `0.1.0-rc.1` included, must be signed: `cosign verify-blob` checks that this
+     repository's release workflow (`publish.yml` on a version tag) signed `SHA256SUMS`, before
+     any other file is read. It needs `cosign` on the server; without it the script stops and
+     says to install it. A missing signature, one that could not be downloaded, or one that does
+     not verify stops the install: removing the signature never makes a signed release pass as
+     an unsigned one.
+   - **A release before 0.1.0** (published while the repository was private) has no signature.
+     Only when GitHub answers that it is not there (404) does the script say the release is not
+     signed and go on with the checksums alone; any other failure stops it.
+5. It downloads `docker-compose.yml`, `env.example` and `release.json` and checks each against
+   `SHA256SUMS`. It also checks that they name the release you asked for and compose contract 1
+   (see [The compose contract](./updating.md#the-compose-contract)). Any mismatch stops it before
+   it writes anything.
+6. For a signed release, `cosign verify` then checks the image's signature, by the digest
+   `release.json` names; a failure stops the install. It then pulls the image and checks that it
+   is that digest.
+7. It writes the folder (`/opt/bullseye` unless you pass `--dir`): the compose file as released,
+   and `.env` from the release's template, readable by its owner alone (mode 600). It fills in:
+   - `BULLSEYE_VERSION`;
+   - `TZ`, the server's time zone;
+   - `BULLSEYE_CERT_ADDRESSES`, the server's private address on its default route, which it asks
+     you to confirm. It leaves the address out when it finds no private one.
+
+   It sets no admin password, so the first page asks for the [setup code](#the-setup-code).
+8. It asks whether to turn on the updater, which installs new releases for you. The updater
+   holds the Docker socket, which gives it full control of Docker on the server, so the default
+   is no. It asks only for a release that has the updater; until one does, updates are the
+   manual steps on [Updating](./updating.md).
+9. It reports an Intel, AMD or NVIDIA GPU when it finds one, and configures none: this version
+   runs detection on the CPU.
+10. It starts Bullseye with `docker compose up --detach` and prints the address to open and the
+    command that shows the setup code.
+
+What each check proves:
+- **`SHA256SUMS`** shows that each downloaded file is the file the release's `SHA256SUMS` lists.
+  On its own it proves nothing about who made them: anyone able to change the release's files
+  could change `SHA256SUMS` too. A release before 0.1.0 has this check alone.
+- **The signature of `SHA256SUMS`** (cosign, keyless, recorded in Sigstore's public log) shows that
+  this repository's release workflow made that `SHA256SUMS`, so the files it lists are the
+  release's. Every release from 0.1.0 on carries it.
+- **The image's signature and digest** show that the image that runs is the one the release
+  workflow built and that `release.json` names.
+
+**`--skip-signature-check` turns tamper protection off.** With it, neither the release's files nor
+its image are verified as this repository's own: anyone able to change the release could have
+changed `SHA256SUMS`, the files and the image together, and the script would install them. Use it
+only on a server where you cannot install cosign. The script prints a warning saying so.
+
+| Option | What it does |
+| --- | --- |
+| `--dir <folder>` | The install folder, `/opt/bullseye` unless set: an absolute path without `.` or `..` parts. It must be empty or not exist yet |
+| `--version <X.Y.Z>` | The release to install. `latest`, the default, is the newest stable release. A beta is installed only by its name, such as `--version 0.2.0-beta.1` |
+| `--updater yes` or `no` | Answers the updater question |
+| `--address <IPv4>` | The server's address for its certificate, in place of the one it finds |
+| `--skip-signature-check` | Turns tamper protection off: neither the files nor the image are verified. Only for a server where cosign cannot be installed |
+| `--yes` | Asks nothing and takes the defaults. Needed where the script has no terminal to ask on |
+
+Installed through `sudo`, `.env` belongs to root, and every `docker compose` command reads it, so
+run them in the install folder with `sudo` too. The commands the script prints say so.
+
+The script reads its answers from the terminal, never from what is piped into it. To pass
+options through the one-liner, put them after `bash -s --`, for example
+`... | sudo bash -s -- --yes --dir /srv/bullseye`; `... | bash -s -- --help` prints its help. Its exit code is 0 once installed or when
+Bullseye was already there, 1 when a check failed, and 2 for an option or a machine it does not
+support.
+
 ## Start it
 
 1. Make a directory and put two files into it: `docker-compose.yml`, and the settings template

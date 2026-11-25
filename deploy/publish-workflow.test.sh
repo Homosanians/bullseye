@@ -53,14 +53,14 @@ image_job="$(job image)"; sign_job="$(job sign)"; smoke_job="$(job arm64-smoke)"
 # after the image job, on the digest it hands on, never a tag.
 check "the build step has an id" grep -q 'id: build' <<<"$image_job"
 check "the image job hands its digest on" grep -qxF '      digest: ${{ steps.build.outputs.digest }}' <<<"$image_job"
-if [ "$(grep -c 'id-token: write' <<<"$code")" -eq 1 ] && grep -qx '      id-token: write' <<<"$sign_job"; then
-  pass "only the sign job may ask for an OIDC token"; else fail "only the sign job may ask for an OIDC token"; fi
+check "the sign job asks for an OIDC token" grep -qx '      id-token: write' <<<"$sign_job"
 check "the sign job follows the image job" grep -qx '    needs: image' <<<"$sign_job"
 check "the digest reaches cosign through env" grep -qxF '      DIGEST: ${{ needs.image.outputs.digest }}' <<<"$sign_job"
 check "cosign is installed by a pinned action" grep -qE 'uses: sigstore/cosign-installer@[0-9a-f]{40}' <<<"$sign_job"
 check "the cosign release is pinned" grep -qE 'cosign-release: v[0-9]+\.[0-9]+\.[0-9]+$' <<<"$sign_job"
 check "cosign signs the pushed digest" grep -qF 'cosign sign --yes "$IMAGE@$DIGEST"' <<<"$sign_job"
-if [ "$(grep -c 'cosign sign' <<<"$code")" -eq 1 ]; then pass "cosign signs in that one step"; else fail "cosign signs in that one step"; fi
+if [ "$(grep -c 'cosign sign ' <<<"$code")" -eq 1 ]; then pass "cosign signs images in that one step"; else fail "cosign signs images in that one step"; fi
+if [ "$(grep -c 'cosign sign-blob' <<<"$code")" -eq 1 ]; then pass "cosign signs one file, SHA256SUMS"; else fail "cosign signs one file, SHA256SUMS"; fi
 # Nothing goes to Sigstore's public log while the repository is private: the whole sign job waits for public.
 check "the signature is made only when public" grep -qx '    if: github.event.repository.private == false' <<<"$sign_job"
 check "the attestation is commented in the sign job" grep -qE '^[[:space:]]*#.*actions/attest-build-provenance@[0-9a-f]{40}' <<<"$(raw_job sign)"
@@ -88,49 +88,97 @@ if grep -qE 'prune' <<<"$code"; then fail "nothing is pruned"; else pass "nothin
 check "the provenance attestation is there, commented" grep -qE '^[[:space:]]*#.*actions/attest-build-provenance@[0-9a-f]{40}' "$workflow"
 check "the pruning note stays" grep -q 'provenance and SBOM attestation' "$workflow"
 
-# The release job (Task 3): on a version tag only, after the image and its arm64 smoke, a draft release with release.json, the
-# compose file, the environment template and SHA256SUMS over them. The owner publishes the draft.
+# The release (Task 3), in three jobs, each with only the rights its step needs. On a version tag only, after the image and its
+# arm64 smoke: release-assets makes release.json, the compose file, the environment template, the install script and
+# SHA256SUMS over them; release-sign (only once public) signs SHA256SUMS keyless, the one job besides the image's sign job that
+# may ask for an OIDC token; release drafts the release with the assets and the signature. The owner publishes the draft.
+perms() { awk '/^    permissions:$/ { on = 1; next } on && /^      [a-z-]+: / { sub(/^ +/, ""); print; next } on { exit }' <<<"$1" | sort | tr '\n' ' '; }
+pinned_upload='uses: actions/upload-artifact@[0-9a-f]{40}'
+pinned_download='uses: actions/download-artifact@[0-9a-f]{40}'
+# Untrusted text (the tag's name) reaches the shell through env alone: ${{ }} appears only in env values, the job's if and the
+# registry login.
+inline_of() {
+  grep -F '${{' <<<"$1" | grep -vE '^ +[A-Z_]+: \$\{\{ [^}]+ \}\}$' | grep -vE '^    if: ' \
+    | grep -vE '^ +(username|password): \$\{\{ (github\.actor|secrets\.GITHUB_TOKEN) \}\}$' || true
+}
+
+assets_job="$(job release-assets)"
+if [ -n "$assets_job" ]; then pass "there is a release-assets job"; else fail "there is a release-assets job"; fi
+check "the assets follow the image job and the arm64 smoke" grep -qx '    needs: \[image, arm64-smoke\]' <<<"$assets_job"
+assets_if="$(grep -m1 '^    if:' <<<"$assets_job")"
+check "the assets are made on a version tag only" grep -qF "startsWith(github.ref, 'refs/tags/v')" <<<"$assets_if"
+check "the assets are never made in a fork" grep -qF 'github.event.repository.fork == false' <<<"$assets_if"
+check "the assets need the image built" grep -qF "needs.image.result == 'success'" <<<"$assets_if"
+check "the assets wait for the arm64 smoke, or its switch" grep -qF "needs.arm64-smoke.result" <<<"$assets_if"
+check "the assets are not made when cancelled" grep -qF '!cancelled()' <<<"$assets_if"
+if [ "$(perms "$assets_job")" = "contents: read packages: read " ]; then pass "the assets job reads the repository and the package, nothing else"
+else fail "the assets job reads the repository and the package, nothing else" "$(perms "$assets_job")"; fi
+check "the assets job checks out without keeping the token" grep -qx '          persist-credentials: false' <<<"$assets_job"
+inline="$(inline_of "$assets_job")"
+if [ -z "$inline" ]; then pass "the assets job's expressions reach the shell through env"; else fail "the assets job's expressions reach the shell through env" "$inline"; fi
+check "the tag reaches the shell through env" grep -qxF '      TAG: ${{ github.ref_name }}' <<<"$assets_job"
+check "the digest reaches the shell through env" grep -qxF '      DIGEST: ${{ needs.image.outputs.digest }}' <<<"$assets_job"
+check "the version reaches the shell through env" grep -qxF '      VERSION: ${{ needs.image.outputs.version }}' <<<"$assets_job"
+check "the control host says its release facts" grep -qF '"$IMAGE@$DIGEST" /app/control/Bullseye.Control.Host.dll --release-facts' <<<"$assets_job"
+check "the media core says its release facts" grep -qF '"$IMAGE@$DIGEST" /app/media/Bullseye.Media.Host.dll --release-facts' <<<"$assets_job"
+check "the facts come from the amd64 image" grep -qF 'docker run --rm --platform linux/amd64 --entrypoint dotnet' <<<"$assets_job"
+check "the manifest is made by the tested script" grep -qF 'bash deploy/release/make-release-json.sh' <<<"$assets_job"
+check "the manifest's compose contract is read from the compose file" grep -qF -- '--compose-file deploy/docker-compose.yml' <<<"$assets_job"
+check "breaking and the minimum come from the tracked release file" grep -qF 'deploy/release/release.conf' <<<"$assets_job"
+check "the checksums cover every asset" grep -qF 'sha256sum -- * >SHA256SUMS' <<<"$assets_job"
+check "the environment template is published without its leading dot, naming its release" \
+  grep -qF 'sed "s/^BULLSEYE_VERSION=.*/BULLSEYE_VERSION=$VERSION/" deploy/.env.example >"$assets/env.example"' <<<"$assets_job"
+check "the assets job checks that the template names its release" grep -qF 'grep -qx "BULLSEYE_VERSION=$VERSION" "$assets/env.example"' <<<"$assets_job"
+check "the compose file is published" grep -qF 'deploy/docker-compose.yml "$assets/docker-compose.yml"' <<<"$assets_job"
+check "the install script is published, always" grep -qxF '          cp deploy/install.sh "$assets/install.sh"' <<<"$assets_job"
+check "the assets go on as an artifact, by a pinned action" grep -qE "$pinned_upload" <<<"$assets_job"
+check "the assets job removes the image it pulled" grep -qF 'docker image rm "$IMAGE@$DIGEST"' <<<"$assets_job"
+check "the assets job cleans up when it fails" grep -q 'if: always()' <<<"$assets_job"
+if grep -qE 'gh release|GH_TOKEN|id-token|cosign' <<<"$assets_job"; then fail "the assets job neither drafts nor signs"
+else pass "the assets job neither drafts nor signs"; fi
+
+# release-sign: SHA256SUMS alone comes in as an artifact, is signed keyless into a bundle, and the bundle goes out as an artifact.
+# Only once public: the signature puts the repository, the ref and the commit in Sigstore's public log.
+sumsign_job="$(job release-sign)"
+if [ -n "$sumsign_job" ]; then pass "there is a release-sign job"; else fail "there is a release-sign job"; fi
+check "the checksums are signed after the assets" grep -qx '    needs: release-assets' <<<"$sumsign_job"
+check "the checksums are signed only when public" grep -qx '    if: github.event.repository.private == false' <<<"$sumsign_job"
+if [ "$(perms "$sumsign_job")" = "contents: read id-token: write " ]; then pass "the release-sign job asks for an OIDC token, nothing else"
+else fail "the release-sign job asks for an OIDC token, nothing else" "$(perms "$sumsign_job")"; fi
+check "the release-sign job takes the assets' artifact by a pinned action" grep -qE "$pinned_download" <<<"$sumsign_job"
+check "the release-sign job installs cosign by a pinned action" grep -qE 'uses: sigstore/cosign-installer@[0-9a-f]{40}' <<<"$sumsign_job"
+check "the release-sign job pins the cosign release" grep -qE 'cosign-release: v[0-9]+\.[0-9]+\.[0-9]+$' <<<"$sumsign_job"
+check "SHA256SUMS is signed into a bundle" grep -qF 'cosign sign-blob --yes --bundle "$sums/SHA256SUMS.sigstore.json" "$sums/SHA256SUMS"' <<<"$sumsign_job"
+check "the bundle goes on as an artifact, by a pinned action" grep -qE "$pinned_upload" <<<"$sumsign_job"
+if grep -qE 'actions/checkout|gh release|GH_TOKEN|docker ' <<<"$sumsign_job"; then fail "the release-sign job checks out, drafts and runs nothing else"
+else pass "the release-sign job checks out, drafts and runs nothing else"; fi
+inline="$(inline_of "$sumsign_job")"
+if [ -z "$inline" ]; then pass "the release-sign job's expressions reach the shell through env"; else fail "the release-sign job's expressions reach the shell through env" "$inline"; fi
+if [ "$(grep -c 'id-token: write' <<<"$code")" -eq 2 ] && grep -qx '      id-token: write' <<<"$sign_job" \
+  && grep -qx '      id-token: write' <<<"$sumsign_job"; then
+  pass "only the two signing jobs may ask for an OIDC token"; else fail "only the two signing jobs may ask for an OIDC token"; fi
+
+# release: the draft, with the assets and, once public, the signature; a public release is never drafted unsigned.
 release_job="$(job release)"
 if [ -n "$release_job" ]; then pass "there is a release job"; else fail "there is a release job"; fi
-check "the release job follows the image job and the arm64 smoke" grep -qx '    needs: \[image, arm64-smoke\]' <<<"$release_job"
+check "the draft follows the assets and their signature" grep -qx '    needs: \[release-assets, release-sign\]' <<<"$release_job"
 release_if="$(grep -m1 '^    if:' <<<"$release_job")"
-check "the release job runs on a version tag only" grep -qF "startsWith(github.ref, 'refs/tags/v')" <<<"$release_if"
-check "the release job never runs in a fork" grep -qF 'github.event.repository.fork == false' <<<"$release_if"
-check "the release job needs the image built" grep -qF "needs.image.result == 'success'" <<<"$release_if"
-check "the release job waits for the arm64 smoke, or its switch" grep -qF "needs.arm64-smoke.result" <<<"$release_if"
-check "the release job is not run when cancelled" grep -qF '!cancelled()' <<<"$release_if"
-# Its permissions: write the release, read the package, nothing else; and no other job may write the repository.
-release_perms="$(awk '/^    permissions:$/ { on = 1; next } on && /^      [a-z-]+: / { sub(/^ +/, ""); print; next } on { exit }' <<<"$release_job")"
-if [ "$(sort <<<"$release_perms" | tr '\n' ' ')" = "contents: write packages: read " ]; then pass "the release job may write releases and read packages, nothing else"
-else fail "the release job may write releases and read packages, nothing else" "$(tr '\n' ' ' <<<"$release_perms")"; fi
+check "the draft needs the assets made" grep -qF "needs.release-assets.result == 'success'" <<<"$release_if"
+check "the draft needs the signature, or a private repository" \
+  grep -qF "(needs.release-sign.result == 'success' || (needs.release-sign.result == 'skipped' && github.event.repository.private == true))" <<<"$release_if"
+check "the draft is not made when cancelled" grep -qF '!cancelled()' <<<"$release_if"
+if [ "$(perms "$release_job")" = "contents: write " ]; then pass "the release job may write releases, nothing else"
+else fail "the release job may write releases, nothing else" "$(perms "$release_job")"; fi
 if [ "$(grep -c 'contents: write' <<<"$code")" -eq 1 ]; then pass "only the release job may write the repository"; else fail "only the release job may write the repository"; fi
 check "the release job checks out without keeping the token" grep -qx '          persist-credentials: false' <<<"$release_job"
-# Untrusted text (the tag's name) reaches the shell through env alone: in this job, ${{ }} appears only in env values, the
-# job's if and the registry login.
-inline="$(grep -F '${{' <<<"$release_job" | grep -vE '^ +[A-Z_]+: \$\{\{ [^}]+ \}\}$' | grep -vE '^    if: ' \
-  | grep -vE '^ +(username|password): \$\{\{ (github\.actor|secrets\.GITHUB_TOKEN) \}\}$' || true)"
+check "the release job takes the artifacts by a pinned action" grep -qE "$pinned_download" <<<"$release_job"
+inline="$(inline_of "$release_job")"
 if [ -z "$inline" ]; then pass "the release job's expressions reach the shell through env"; else fail "the release job's expressions reach the shell through env" "$inline"; fi
-check "the tag reaches the shell through env" grep -qxF '      TAG: ${{ github.ref_name }}' <<<"$release_job"
-check "the digest reaches the shell through env" grep -qxF '      DIGEST: ${{ needs.image.outputs.digest }}' <<<"$release_job"
-check "the version reaches the shell through env" grep -qxF '      VERSION: ${{ needs.image.outputs.version }}' <<<"$release_job"
-check "the control host says its release facts" grep -qF '"$IMAGE@$DIGEST" /app/control/Bullseye.Control.Host.dll --release-facts' <<<"$release_job"
-check "the media core says its release facts" grep -qF '"$IMAGE@$DIGEST" /app/media/Bullseye.Media.Host.dll --release-facts' <<<"$release_job"
-check "the facts come from the amd64 image" grep -qF 'docker run --rm --platform linux/amd64 --entrypoint dotnet' <<<"$release_job"
-check "the manifest is made by the tested script" grep -qF 'bash deploy/release/make-release-json.sh' <<<"$release_job"
-check "the manifest's compose contract is read from the compose file" grep -qF -- '--compose-file deploy/docker-compose.yml' <<<"$release_job"
-check "breaking and the minimum come from the tracked release file" grep -qF 'deploy/release/release.conf' <<<"$release_job"
-check "the checksums cover every asset" grep -qF 'sha256sum -- * >SHA256SUMS' <<<"$release_job"
-check "the environment template is published without its leading dot, naming its release" \
-  grep -qF 'sed "s/^BULLSEYE_VERSION=.*/BULLSEYE_VERSION=$VERSION/" deploy/.env.example >"$assets/env.example"' <<<"$release_job"
-check "the release job checks that the template names its release" grep -qF 'grep -qx "BULLSEYE_VERSION=$VERSION" "$assets/env.example"' <<<"$release_job"
-check "the compose file is published" grep -qF 'deploy/docker-compose.yml "$assets/docker-compose.yml"' <<<"$release_job"
 draft_step="$(awk '/^      - name: Draft the release$/ { on = 1; print; next } on && /^      - / { exit } on' <<<"$release_job")"
 if [ "$(grep -c 'GH_TOKEN' <<<"$release_job")" -eq 1 ] && grep -qxF '          GH_TOKEN: ${{ github.token }}' <<<"$draft_step"; then
   pass "only the drafting step holds the job token"; else fail "only the drafting step holds the job token"; fi
 check "the release is a draft, with generated notes, of an existing tag" grep -qF 'gh release create "$TAG" --draft --generate-notes --verify-tag' <<<"$release_job"
 check "a prerelease tag makes a prerelease" grep -qF -- '--prerelease' <<<"$release_job"
-check "the release job removes the image it pulled" grep -qF 'docker image rm "$IMAGE@$DIGEST"' <<<"$release_job"
-check "the release job cleans up when it fails" grep -q 'if: always()' <<<"$release_job"
 if grep -qE 'gh release (edit|upload|delete)|--draft=false|--latest' <<<"$release_job"; then fail "the release job never publishes or changes a release"
 else pass "the release job never publishes or changes a release"; fi
 
