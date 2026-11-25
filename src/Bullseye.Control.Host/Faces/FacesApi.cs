@@ -129,7 +129,8 @@ public static class FacesApi
         group.MapGet("lists/{id}/members", (string id, HttpContext context, ListStore lists, IdentityStore identities, FaceSampleStore samples) =>
                 Readers(context, module).MayRead(context.Principal()) && lists.Get(id) is { } list && list.Module == module.Id
                     ? Results.Ok(new FaceListMembersResponse([.. lists.Members(id).Select(member => identities.Get(member.IdentityId)).OfType<Identity>()
-                        .Select(identity => MemberModel(module, samples, identity))]))
+                        .Where(identity => Visible(context, module, samples, identity.Id))
+                        .Select(identity => MemberModel(module, samples, identity, Shows(context, module)))]))
                     : Problems.Missing("The list"))
             .WithName($"Get{name}ListMembers").ReadsFaces(module)
             .Produces<FaceListMembersResponse>().ProducesProblem(StatusCodes.Status404NotFound);
@@ -153,7 +154,10 @@ public static class FacesApi
             .Produces(StatusCodes.Status204NoContent).ProducesProblem(StatusCodes.Status404NotFound);
 
         group.MapGet("identities", (HttpContext context, IdentityStore identities, ListStore lists, FaceSampleStore samples) => Results.Ok(new FaceIdentitiesResponse(
-                Readers(context, module).MayRead(context.Principal()) ? [.. identities.List(module.Id, Person).Select(identity => SummaryModel(module, lists, samples, identity))] : [])))
+                Readers(context, module).MayRead(context.Principal())
+                    ? [.. identities.List(module.Id, Person).Where(identity => Visible(context, module, samples, identity.Id))
+                        .Select(identity => SummaryModel(module, lists, samples, identity, Shows(context, module)))]
+                    : [])))
             .WithName($"Get{name}Identities").ReadsFaces(module)
             .Produces<FaceIdentitiesResponse>();
 
@@ -163,8 +167,8 @@ public static class FacesApi
             .Produces<FaceIdentityModel>(StatusCodes.Status201Created).Writes();
 
         group.MapGet("identities/{id}", (string id, HttpContext context, IdentityStore identities, ListStore lists, FaceSampleStore samples, FacePeople people) =>
-                Readers(context, module).MayRead(context.Principal()) && people.IsPerson(id)
-                    ? Results.Ok(IdentityModel(module, lists, samples, identities.Get(id)!))
+                people.IsPerson(id) && Visible(context, module, samples, id)
+                    ? Results.Ok(IdentityModel(module, lists, samples, identities.Get(id)!, Shows(context, module)))
                     : Problems.Missing("The person"))
             .WithName($"Get{name}Identity").ReadsFaces(module)
             .Produces<FaceIdentityModel>().ProducesProblem(StatusCodes.Status404NotFound);
@@ -225,9 +229,20 @@ public static class FacesApi
         .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
         .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
-    /// <summary>The one rule of who reads and changes the module's people, lists and faces.</summary>
-    private static FaceReaders Readers(HttpContext context, ModuleManifest module) =>
-        new(module, context.RequestServices.GetRequiredService<ObjectStore>());
+    /// <summary>The one rule of who reads and changes the module's people, lists and faces, built once at start.</summary>
+    private static FaceReaders Readers(HttpContext context, ModuleManifest module) => FaceReaders.Of(context.RequestServices, module);
+
+    /// <summary>Whether the signed-in user is shown this person: through a picture of theirs they may see (<see cref="FaceReaders.MayReadPerson"/>).</summary>
+    private static bool Visible(HttpContext context, ModuleManifest module, FaceSampleStore samples, string identityId) =>
+        Readers(context, module).MayReadPerson(context.Principal(), samples.Samples(identityId));
+
+    /// <summary>Which of a person's pictures the signed-in user may see (<see cref="FaceReaders.MayReadSample"/>).</summary>
+    private static Func<FaceSample, bool> Shows(HttpContext context, ModuleManifest module)
+    {
+        FaceReaders readers = Readers(context, module);
+        Principal? who = context.Principal();
+        return sample => readers.MayReadSample(who, sample);
+    }
 
     private static string User(HttpContext context) => context.SignedInUser()?.Name ?? "-";
 
@@ -248,22 +263,25 @@ public static class FacesApi
     private static FaceListModel ListModel(ListStore lists, IdentityList list) =>
         new(list.Id, list.Name, lists.Members(list.Id).Count, list.RuleId, list.Cooldown is { } cooldown ? (int)cooldown.TotalSeconds : null);
 
-    private static FaceListMemberModel MemberModel(ModuleManifest module, FaceSampleStore samples, Identity identity)
+    /// <summary>A list's person with the pictures the user may see (<paramref name="shows"/>): their count and the best one's address.</summary>
+    private static FaceListMemberModel MemberModel(ModuleManifest module, FaceSampleStore samples, Identity identity, Func<FaceSample, bool> shows)
     {
-        IReadOnlyList<FaceSample> gallery = samples.Samples(identity.Id);
-        return new FaceListMemberModel(identity.Id, identity.Name ?? string.Empty, gallery.Count, gallery.Count > 0 ? SampleUrl(module, identity.Id, gallery[0].Id) : null);
+        FaceSample[] gallery = [.. samples.Samples(identity.Id).Where(shows)];
+        return new FaceListMemberModel(identity.Id, identity.Name ?? string.Empty, gallery.Length, gallery.Length > 0 ? SampleUrl(module, identity.Id, gallery[0].Id) : null);
     }
 
-    private static FaceIdentitySummaryModel SummaryModel(ModuleManifest module, ListStore lists, FaceSampleStore samples, Identity identity)
+    private static FaceIdentitySummaryModel SummaryModel(ModuleManifest module, ListStore lists, FaceSampleStore samples, Identity identity,
+        Func<FaceSample, bool> shows)
     {
-        IReadOnlyList<FaceSample> gallery = samples.Samples(identity.Id);
-        return new FaceIdentitySummaryModel(identity.Id, identity.Name ?? string.Empty, gallery.Count, ListsOf(module, lists, identity.Id),
-            gallery.Count > 0 ? SampleUrl(module, identity.Id, gallery[0].Id) : null);
+        FaceSample[] gallery = [.. samples.Samples(identity.Id).Where(shows)];
+        return new FaceIdentitySummaryModel(identity.Id, identity.Name ?? string.Empty, gallery.Length, ListsOf(module, lists, identity.Id),
+            gallery.Length > 0 ? SampleUrl(module, identity.Id, gallery[0].Id) : null);
     }
 
-    private static FaceIdentityModel IdentityModel(ModuleManifest module, ListStore lists, FaceSampleStore samples, Identity identity) =>
-        new(identity.Id, identity.Name ?? string.Empty, ListsOf(module, lists, identity.Id), [.. samples.Samples(identity.Id).Select(sample => SampleModel(module, sample))],
-            identity.Created);
+    /// <summary>A person with the pictures the user may see, best first.</summary>
+    private static FaceIdentityModel IdentityModel(ModuleManifest module, ListStore lists, FaceSampleStore samples, Identity identity, Func<FaceSample, bool> shows) =>
+        new(identity.Id, identity.Name ?? string.Empty, ListsOf(module, lists, identity.Id),
+            [.. samples.Samples(identity.Id).Where(shows).Select(sample => SampleModel(module, sample))], identity.Created);
 
     private static FieldError? NameProblem(string? name) =>
         name is null || name.Trim().Length == 0 || name.Trim().Length > MaxNameLength || name.Any(char.IsControl)
@@ -477,7 +495,7 @@ public static class FacesApi
         }
 
         context.Record(AuditActions.ListChanged, $"{user} put {Shown(identities, identityId)} on the list {list.Name} of {module.Name}.");
-        return Results.Created((string?)null, MemberModel(module, samples, identities.Get(identityId)!));
+        return Results.Created((string?)null, MemberModel(module, samples, identities.Get(identityId)!, Shows(context, module)));
     }
 
     private static async Task<IResult> Enrol(HttpContext context, ModuleManifest module, IdentityStore identities, ListStore lists, FaceSampleStore samples,
@@ -529,7 +547,7 @@ public static class FacesApi
         context.Record(AuditActions.IdentityChanged, request.SightingId is null
             ? $"{user} enrolled \"{name}\" of {module.Name}, with no sample yet."
             : $"{user} enrolled \"{name}\" of {module.Name} from a sighting.");
-        return Results.Created((string?)null, IdentityModel(module, lists, samples, identities.Get(identity.Id)!));
+        return Results.Created((string?)null, IdentityModel(module, lists, samples, identities.Get(identity.Id)!, Shows(context, module)));
     }
 
     private static async Task<IResult> Rename(HttpContext context, ModuleManifest module, IdentityStore identities, ListStore lists, FaceSampleStore samples,
@@ -559,7 +577,7 @@ public static class FacesApi
             context.Record(AuditActions.IdentityChanged, $"{User(context)} renamed {(old is { Length: > 0 } ? $"\"{old}\"" : "a person")} of {module.Name} \"{name}\".");
         }
 
-        return Results.Ok(IdentityModel(module, lists, samples, identities.Get(id)!));
+        return Results.Ok(IdentityModel(module, lists, samples, identities.Get(id)!, Shows(context, module)));
     }
 
     private static IResult DeletePerson(HttpContext context, ModuleManifest module, IdentityStore identities, FaceSampleStore samples, FacePeople people,

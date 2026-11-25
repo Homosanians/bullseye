@@ -175,9 +175,14 @@ levels. Admins have both. Every other user has neither until an admin gives it, 
 they see: seeing every camera alone shows no one.
 
 - **View:** the Faces screen's people and face lists. A face, its picture, the person it names and
-  a push or e-mail naming them come only from a camera whose recordings the user may watch. A
-  person's sample picture taken from a sighting follows that sighting's camera; an uploaded photo,
-  or a sample whose sighting is gone, follows the feature alone.
+  a push or e-mail naming them come only from a camera whose recordings the user may watch.
+- **A person's pictures keep their camera.** Each sample remembers the camera its face was seen
+  on, so its picture is shown only to users who may watch that camera, even after the sighting
+  itself is deleted. An uploaded photo, or a sample kept before Bullseye remembered its camera, is
+  shown only to users who may watch every camera.
+- **People are shown through their pictures.** The people list, a list's people and a person's
+  page show a user only the people with at least one picture they may see, and only those
+  pictures. Users who may watch every camera see everyone.
 - **Manage:** also enrol, rename and delete people, add and remove samples, make, rename and delete
   face lists and change their break, mark matches right or wrong, and read and accept the
   calibrated threshold. A face from a camera the user may not watch cannot be enrolled or reviewed

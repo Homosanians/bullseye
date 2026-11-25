@@ -78,7 +78,8 @@ shows.
   so its row shows once it is available and switched on.
 - **Only users with Face recognition see named people.** At View a user sees the people and the
   face lists, and a face, its picture and the person it names only on a camera whose recordings they
-  may watch. Seeing every camera without the feature shows no one. See
+  may watch. A person is shown only through a picture of theirs from such a camera. Seeing every
+  camera without the feature shows no one. See
   [Who sees named people](./modules.md#who-sees-named-people).
 - **The lists and the known vehicles hold every plate on them.** At View, a user reads them only if
   they may watch the recordings of every camera; at Manage, always.

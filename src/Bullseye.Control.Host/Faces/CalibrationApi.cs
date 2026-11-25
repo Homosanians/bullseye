@@ -94,7 +94,7 @@ public static class CalibrationApi
         }
 
         if (id.Length == 0 || events.Find(EnrichmentIngest.EventIdOf(module.Id, id)) is not { } face
-            || !new FaceReaders(module).MayRead(context.Principal(), face.CameraId))
+            || !FaceReaders.Of(context.RequestServices, module).MayRead(context.Principal(), face.CameraId))
         {
             return Problems.Missing("The sighting");
         }

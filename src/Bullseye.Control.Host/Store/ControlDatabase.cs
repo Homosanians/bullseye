@@ -55,7 +55,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 35;
+    public const int SchemaVersion = 36;
 
     private const string SiteIdKey = "site_id";
     private const string SchemaVersionKey = "schema_version";
@@ -975,6 +975,13 @@ public sealed class ControlDatabase : IDisposable
             wrong INTEGER NOT NULL,
             user_id TEXT NOT NULL,
             at_ms INTEGER NOT NULL);
+        """,
+
+        // 36: Faces access (PR 463 review): the camera a gallery sample's face was seen on, so its picture is shown only
+        // to a viewer of that camera after retention took its track. Null for an uploaded photo and for every sample from before: such a
+        // picture is shown only to a user who sees every camera (FaceReaders).
+        """
+        ALTER TABLE faces_samples ADD COLUMN camera_id TEXT;
         """,
     ];
 

@@ -4,6 +4,7 @@ using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Modules;
 using Bullseye.Control.Host.Store;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Bullseye.Control.Host.Faces;
 
@@ -13,19 +14,36 @@ namespace Bullseye.Control.Host.Faces;
 /// <c>userAccess</c>; permissions layer 1) at view reads the people and the lists, and with the recordings of a face's camera that face
 /// and its picture; at manage it changes the lists and the people, gives verdicts and accepts a calibrated threshold. Admins have both;
 /// any other user neither until given. Seeing every camera alone shows no one.
+/// <para>
+/// A person is shown to a viewer only through a gallery picture they may see (PR 463 review): a sample's picture follows the camera it was
+/// seen on (kept with the sample, so retention taking its track changes nothing), and one of no known camera (an upload, a sample from
+/// before) is shown only to a user who sees every camera. A person with no picture they may see is not shown to them at all.
+/// </para>
 /// </summary>
 public sealed class FaceReaders : IListReaders
 {
     private readonly ObjectStore? _objects;
+    private readonly CameraStore? _cameras;
 
     /// <param name="module">The faces module, whose manifest declares its feature.</param>
     /// <param name="objects">The tracks, to find a sighting's camera; without them a sighting is never read.</param>
-    public FaceReaders(ModuleManifest module, ObjectStore? objects = null)
+    /// <param name="cameras">The cameras, to tell who sees every one; without them only an admin does.</param>
+    public FaceReaders(ModuleManifest module, ObjectStore? objects = null, CameraStore? cameras = null)
     {
         ArgumentNullException.ThrowIfNull(module);
         ModuleId = module.Id;
         Feature = FeatureOf(module);
         _objects = objects;
+        _cameras = cameras;
+    }
+
+    /// <summary>The faces module's one rule, built once at start (<see cref="ListReaders"/>).</summary>
+    public static FaceReaders Of(IServiceProvider services, ModuleManifest module)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(module);
+        return services.GetRequiredService<ListReaders>().Of(module.Id) as FaceReaders
+            ?? throw new InvalidOperationException($"The faces module {module.Id} has no FaceReaders.");
     }
 
     public string ModuleId { get; }
@@ -68,13 +86,35 @@ public sealed class FaceReaders : IListReaders
     }
 
     /// <summary>
-    /// Whether <paramref name="who"/> may see a sample's picture: a sample cut from a sighting whose track is still there, on its camera
-    /// (<see cref="MayRead(Principal?, string?)"/>); an uploaded photo, or a sample whose track is gone, with the feature alone.
+    /// Whether <paramref name="who"/> may see a sample's picture: on the camera it was seen on (<see cref="MayRead(Principal?, string?)"/>),
+    /// kept with the sample; one of no known camera (an upload, a sample from before) only with the feature and every camera.
     /// </summary>
     public bool MayReadSample(Principal? who, FaceSample sample)
     {
         ArgumentNullException.ThrowIfNull(sample);
-        return sample.SourceObjectId is { } from && _objects?.Find(from) is { } track ? MayRead(who, track.CameraId) : MayRead(who);
+        return sample.CameraId is { } camera ? MayRead(who, camera) : MayRead(who) && SeesEveryCamera(who);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="who"/> is shown a person with these samples: one who sees every camera always (a person with no picture
+    /// too); anyone else through a picture they may see (<see cref="MayReadSample"/>).
+    /// </summary>
+    public bool MayReadPerson(Principal? who, IEnumerable<FaceSample> samples)
+    {
+        ArgumentNullException.ThrowIfNull(samples);
+        return MayRead(who) && (SeesEveryCamera(who) || samples.Any(sample => MayReadSample(who, sample)));
+    }
+
+    /// <summary>Whether <paramref name="who"/> may watch the recordings of every camera there is: an admin always, anyone else of at least one.</summary>
+    private bool SeesEveryCamera(Principal? who)
+    {
+        if (AccessControl.Decide(who, AccessAction.ChangeSystemSettings).Allowed)
+        {
+            return true;
+        }
+
+        IReadOnlyList<CameraRecord> cameras = _cameras?.List() ?? [];
+        return cameras.Count > 0 && cameras.All(camera => AccessControl.Decide(who, AccessAction.ViewRecordings, camera.Id).Allowed);
     }
 }
 

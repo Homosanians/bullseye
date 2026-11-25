@@ -9,6 +9,7 @@ namespace Bullseye.Control.Host.Store;
 /// from (a sighting's object, or an uploaded photo) and its quality.
 /// </summary>
 /// <param name="Source"><c>sighting</c> or <c>upload</c>.</param>
+/// <param name="CameraId">The camera the face was seen on; null for an upload and for a sample from before it was kept.</param>
 public sealed record FaceSample(
     string Id,
     string IdentityId,
@@ -20,7 +21,8 @@ public sealed record FaceSample(
     string ModelVersion,
     IReadOnlyList<float> Vector,
     string AddedBy,
-    DateTimeOffset Added);
+    DateTimeOffset Added,
+    string? CameraId = null);
 
 /// <summary>
 /// The galleries of the faces module's people: <c>faces_samples</c> in <c>control.sqlite</c> (1h Task 3), the module's own table. A
@@ -53,15 +55,16 @@ public sealed class FaceSampleStore(ControlDatabase database, string module, Tim
 
     private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
 
-    private const string Columns = "id, identity_id, crop_ref, source, source_object_id, quality, model, model_version, dim, vector, added_by, added_ms";
+    private const string Columns = "id, identity_id, crop_ref, source, source_object_id, quality, model, model_version, dim, vector, added_by, added_ms, camera_id";
 
     /// <summary>
     /// Adds a sample to a person of the faces module. When the person already has <see cref="MostPerIdentity"/>, the lowest-quality
     /// sample is replaced and its crop deleted; a sample no better than that one is not added and its own crop is deleted. Null when it
-    /// was not added, or when there is no such person (an identity of kind <c>person</c>).
+    /// was not added, or when there is no such person (an identity of kind <c>person</c>). <paramref name="cameraId"/> is the camera a
+    /// sighting's face was seen on (null for an upload).
     /// </summary>
     public FaceSample? Add(string identityId, string cropRef, string source, string? sourceObjectId, double quality, string model,
-        string modelVersion, IReadOnlyList<float> vector, string addedBy)
+        string modelVersion, IReadOnlyList<float> vector, string addedBy, string? cameraId = null)
     {
         ArgumentNullException.ThrowIfNull(identityId);
         ArgumentException.ThrowIfNullOrEmpty(cropRef);
@@ -77,7 +80,7 @@ public sealed class FaceSampleStore(ControlDatabase database, string module, Tim
         byte[] encoded = EmbeddingVectors.Encode(vector);
         DateTimeOffset now = time.GetUtcNow();
         var sample = new FaceSample(GlobalIds.New(now, Random), identityId, cropRef, source, sourceObjectId, quality, model, modelVersion,
-            [.. vector], addedBy, now);
+            [.. vector], addedBy, now, cameraId);
         var files = new List<string>();
         bool added = database.Write((connection, transaction) =>
         {
@@ -127,13 +130,14 @@ public sealed class FaceSampleStore(ControlDatabase database, string module, Tim
             insert.Transaction = transaction;
             insert.CommandText = $"""
                 INSERT INTO faces_samples ({Columns})
-                VALUES ($id, $identity, $crop, $source, $object, $quality, $model, $version, $dim, $vector, $by, $at);
+                VALUES ($id, $identity, $crop, $source, $object, $quality, $model, $version, $dim, $vector, $by, $at, $camera);
                 """;
             insert.Parameters.AddWithValue("$id", sample.Id);
             insert.Parameters.AddWithValue("$identity", identityId);
             insert.Parameters.AddWithValue("$crop", cropRef);
             insert.Parameters.AddWithValue("$source", source);
             insert.Parameters.AddWithValue("$object", (object?)sourceObjectId ?? DBNull.Value);
+            insert.Parameters.AddWithValue("$camera", (object?)cameraId ?? DBNull.Value);
             insert.Parameters.AddWithValue("$quality", quality);
             insert.Parameters.AddWithValue("$model", model);
             insert.Parameters.AddWithValue("$version", modelVersion);
@@ -230,7 +234,8 @@ public sealed class FaceSampleStore(ControlDatabase database, string module, Tim
                 reader.GetString(7),
                 EmbeddingVectors.Decode((byte[])reader.GetValue(9)),
                 reader.GetString(10),
-                DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(11))));
+                DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(11)),
+                reader.IsDBNull(12) ? null : reader.GetString(12)));
         }
 
         return samples;

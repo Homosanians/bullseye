@@ -27,6 +27,13 @@ public sealed class ListReaders(IEnumerable<IListReaders> readers)
     /// <summary>No module has a rule of its own.</summary>
     public static ListReaders None { get; } = new([]);
 
+    /// <summary>The rule of <paramref name="module"/>, built once at start; null for a module with none.</summary>
+    public IListReaders? Of(string module)
+    {
+        ArgumentNullException.ThrowIfNull(module);
+        return _readers.FirstOrDefault(reader => string.Equals(reader.ModuleId, module, StringComparison.Ordinal));
+    }
+
     /// <summary>True when <paramref name="module"/> has a rule and <paramref name="who"/> fails it for a match on <paramref name="cameraId"/>.</summary>
     public bool Refuses(Principal? who, string module, string? cameraId)
     {
