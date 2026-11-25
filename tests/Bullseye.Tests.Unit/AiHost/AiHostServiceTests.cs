@@ -162,6 +162,14 @@ public sealed class AiHostServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Its_status_names_the_contract_revision_it_speaks_so_the_update_gate_can_check_a_separate_ai_host()
+    {
+        AiStatusReply status = await Service().GetStatus(new AiStatusRequest(), new FakeCallContext());
+
+        Assert.Equal(AiContractRevision.Current, status.ContractRevision);
+    }
+
+    [Fact]
     public async Task A_configuration_that_cannot_be_saved_still_runs_and_is_answered()
     {
         // A file where the directory should be: the save fails, and the configuration runs from memory.

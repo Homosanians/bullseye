@@ -174,6 +174,37 @@ public sealed class UpdateGateTests
         GateFacts read = JsonSerializer.Deserialize<UpdateFacts>(root.GetRawText(), Web)!.ToGate();
         Assert.True(read.MediaCoreAnswers && read.ConfigApplied && read.ControlAnswers);
         Assert.Equal(["rec"], read.Recording);
+
+        // The AI host in the image: nothing to check, it is updated with it.
+        Assert.Equal(JsonValueKind.Null, root.GetProperty("ai").ValueKind);
+    }
+
+    [Fact]
+    public async Task HealthUpdateRouteNamesAnExternalAiHostAndTheContractItReports()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(options: o => o with { AiAddress = new Uri("https://ai.example:7443/") });
+        var ai = (FakeAiHost)host.Services.GetRequiredService<Bullseye.Control.Host.Analysis.IAiHost>();
+        using HttpClient loopback = host.NewBrowser(IPAddress.Loopback);
+
+        ai.Status = new AiStatusReply { ContractRevision = 3 };
+        UpdateFacts? answering = await ReadAsync(loopback, host);
+        ai.Status = new AiStatusReply();
+        UpdateFacts? older = await ReadAsync(loopback, host);
+        ai.Status = null;
+        UpdateFacts? away = await ReadAsync(loopback, host);
+
+        Assert.Equal(new UpdateAiFacts("https://ai.example:7443", 3), answering!.Ai);
+
+        // An AI host from before the field says nothing: revision 1.
+        Assert.Equal(1, older!.Ai!.Contract);
+        Assert.Equal(new UpdateAiFacts("https://ai.example:7443", null), away!.Ai);
+    }
+
+    private static async Task<UpdateFacts?> ReadAsync(HttpClient loopback, ControlHostFixture host)
+    {
+        using HttpResponseMessage response = await loopback.SendAsync(WithToken(TokenOf(host)));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return JsonSerializer.Deserialize<UpdateFacts>(await response.Content.ReadAsStringAsync(), Web);
     }
 
     [Fact]
@@ -221,7 +252,7 @@ public sealed class UpdateGateTests
 
     private static ReleaseManifest TargetManifest => ReleaseManifest.Parse(Target);
 
-    private static PreflightFacts Running => new("0.2.1+abc", ControlSchema: 38, ComposeContract: 1, AiHost: 1, BackupBytes: 100, FreeBytes: 1_000);
+    private static PreflightFacts Running => new("0.2.1+abc", ControlSchema: 38, ComposeContract: 1, ExternalAi: null, BackupBytes: 100, FreeBytes: 1_000);
 
     [Fact]
     public void ReleaseJsonParsesWithANullUpdaterDigest()
@@ -296,12 +327,41 @@ public sealed class UpdateGateTests
     }
 
     [Fact]
-    public void AiContractMismatchRefuses()
+    public void ABundledAiHostNeverBlocksAnUpdate()
     {
-        PreflightResult result = UpdatePreflight.Evaluate(TargetManifest, Running with { AiHost = 2 });
+        // The AI host in the image is updated with it: a contract bump in the target is no refusal.
+        ReleaseManifest bump = TargetManifest with { AiHost = AiContractRevision.Current + 1 };
 
-        Assert.Equal([PreflightRefusal.AiContract], result.Refused.Select(r => r.Reason));
+        Assert.True(UpdatePreflight.Evaluate(bump, Running with { ExternalAi = null }).Pass);
+    }
+
+    [Fact]
+    public void AnExternalAiHostWithAnOldContractRefusesAndNamesTheHostToUpdateFirst()
+    {
+        ReleaseManifest bump = TargetManifest with { AiHost = 2 };
+
+        PreflightResult result = UpdatePreflight.Evaluate(bump, Running with { ExternalAi = new ExternalAiFacts("https://ai.example:7443", Contract: 1) });
+
+        Refusal refusal = Assert.Single(result.Refused);
+        Assert.Equal(PreflightRefusal.AiContract, refusal.Reason);
         Assert.Equal(6, result.ExitCode);
+        Assert.Contains("https://ai.example:7443", refusal.Message, StringComparison.Ordinal);
+        Assert.Contains("first", refusal.Message, StringComparison.Ordinal);
+
+        // The same host, once it speaks the target's contract, passes.
+        Assert.True(UpdatePreflight.Evaluate(bump, Running with { ExternalAi = new ExternalAiFacts("https://ai.example:7443", Contract: 2) }).Pass);
+    }
+
+    [Fact]
+    public void AnExternalAiHostThatDoesNotAnswerRefusesRatherThanPassSilently()
+    {
+        PreflightResult result = UpdatePreflight.Evaluate(TargetManifest, Running with { ExternalAi = new ExternalAiFacts("https://ai.example:7443", Contract: null) });
+
+        Refusal refusal = Assert.Single(result.Refused);
+        Assert.Equal(PreflightRefusal.AiContract, refusal.Reason);
+        Assert.Equal(6, result.ExitCode);
+        Assert.Contains("https://ai.example:7443", refusal.Message, StringComparison.Ordinal);
+        Assert.Contains("does not answer", refusal.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -444,15 +504,19 @@ public sealed class UpdateGateTests
     }
 
     [Fact]
-    public async Task PreflightComparesTheAiContractOfThisBuild()
+    public async Task PreflightChecksTheAiContractOfAnExternalAiHostOnly()
     {
         using var directory = new TempDirectory();
         string release = Path.Combine(directory.Path, "release.json");
         await File.WriteAllTextAsync(release, Target.Replace("\"aiHost\": 1", $"\"aiHost\": {AiContractRevision.Current + 1}", StringComparison.Ordinal));
 
-        (int code, _) = await RunAsync(new FakeFacts(new UpdateFacts("0.2.1", 38, "answers", true, [])), ["preflight", release], compose: "1");
+        (int bundled, _) = await RunAsync(new FakeFacts(new UpdateFacts("0.2.1", 38, "answers", true, [])), ["preflight", release], compose: "1");
+        (int old, _) = await RunAsync(new FakeFacts(new UpdateFacts("0.2.1", 38, "answers", true, [], new UpdateAiFacts("https://ai.example:7443", AiContractRevision.Current))), ["preflight", release], compose: "1");
+        (int away, _) = await RunAsync(new FakeFacts(new UpdateFacts("0.2.1", 38, "answers", true, [], new UpdateAiFacts("https://ai.example:7443", null))), ["preflight", release], compose: "1");
 
-        Assert.Equal(6, code);
+        Assert.Equal(0, bundled);
+        Assert.Equal(6, old);
+        Assert.Equal(6, away);
     }
 
     [Fact]
