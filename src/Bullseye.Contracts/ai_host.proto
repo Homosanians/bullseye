@@ -205,6 +205,9 @@ message AiStatusReply {
   WorkerInfo worker = 50;           // 1f D17: what this worker has, probed once at start; unset from an older AI host (one CPU worker)
   repeated ModuleStatus modules = 51;  // 1f: per module this worker runs; empty until the tier-2 executor (1f Task 7)
   repeated SentModel sent_models = 52; // 1d Task 18b: the models of the library this AI host keeps; empty from an older one
+  // The revision of this contract the AI host speaks (AiContractRevision). Absent or 0: revision 1. The update gate checks a separate
+  // AI host's against the target release's contracts.aiHost; the one in the image is updated with it and is not checked.
+  int32 contract_revision = 53;
 }
 // Durations as running totals since the counting started: the non-empty buckets of the layout both hosts share (Bullseye.Diagnostics.
 // TimeHistogram), each bucket's number at the same place as its count, and all the time counted. Unset: nothing counted, or not measured here.

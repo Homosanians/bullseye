@@ -145,6 +145,61 @@ To check the files you downloaded, run this in their folder:
 sha256sum --check --ignore-missing SHA256SUMS
 ```
 
+## The update check
+
+Bullseye has an update check of its own, which a tool that updates it runs inside the container
+before and after it changes the release. The planned updater runs it; you can run it by hand too.
+It only reads: it changes no file, setting or database, and it stops nothing.
+
+```bash
+docker compose exec bullseye dotnet /app/control/Bullseye.Control.Host.dll --update-check <mode>
+```
+
+Each mode prints one line of JSON and ends with an exit code that says the outcome.
+
+**Before an update:** `preflight <release.json>` reads the new release's `release.json` (see
+[Release files](#release-files)), at a path inside the container such as `/updates`. It refuses an
+update that would break the install, before anything stops, so recording never pauses for it. Each
+reason has its own exit code:
+
+| Exit | Reason | Refused when |
+| --- | --- | --- |
+| 0 | | Nothing is refused: the update may run |
+| 3 | `schema` | The database is newer than the new release knows (`schemas.control`): it would refuse to start on it |
+| 4 | `min-upgrade-from` | The running version is older than the new release's `minUpgradeFrom`: update to that one first |
+| 5 | `compose` | The new release has another compose contract (`compose`) than the one this container was started with (see [The compose contract](#the-compose-contract)): follow its Upgrade notes by hand |
+| 6 | `ai-contract` | A separate AI service (`BULLSEYE_AI_ADDRESS`) speaks another version of the internal interface than the new release (`contracts.aiHost`): update that AI service first. Also when it does not answer within 3 seconds, since its version cannot be told: check that it is reachable. It is asked even while no camera uses detection |
+| 7 | `downgrade` | The new release is older than the running one: going back is done by hand (see [Going back to an earlier release](#going-back-to-an-earlier-release)) |
+| 8 | `space` | The data volume has less free space than twice what the backup before the update copies: the `data` volume without `models/`, `backups/` and `run/` |
+
+The AI service inside the image never refuses an update: it is replaced with the rest of the image.
+Only an AI service on another machine is checked, as the server must keep working with it after the
+update. Its address appears in the message.
+
+When several hold, the line lists all of them, each with its exit code and a sentence that says
+what to do, and the command exits with the lowest code. The same sentences go to standard error.
+
+**Around the switch:** `snapshot` prints the running version and the cameras recording now. After
+the new release starts, `verify <version> [<snapshot file>]` exits 0 only when all of these hold:
+1. the running version is `<version>` (the commit after `+` does not count);
+2. the control plane answers;
+3. the recorder answers;
+4. the recorder runs the database's configuration;
+5. every camera in the snapshot records again.
+
+Otherwise it exits 1, and its line names what did not hold: `version`, `control`, `media-core`,
+`config`, or `camera:<id>`. A camera that did not record before the update does not count, nor does
+one added since. Docker's own health is not enough for this: it stays healthy while the recorder is
+away, on purpose (see [How the image runs](./installation.md#how-the-image-runs)).
+
+In every mode, exit 1 also means the control plane did not answer, and 2 is a usage error, such as
+a file that cannot be read.
+
+**How it asks.** The check reads `GET /api/v1/health/update` on the loopback. That route answers
+only a request from the loopback that carries a token the control plane writes at each start to
+`/data/run/update-token`, which only Bullseye's own user may read. Anything else gets a 404,
+because a reverse proxy on the same machine makes outside requests look like the loopback.
+
 ## Backups
 
 **Made for you.** When a release changes the database's layout, the control plane first copies the

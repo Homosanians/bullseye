@@ -15,6 +15,10 @@ public class AccessTests
     /// <summary>The routes that answer without a session. Nothing is added here without a reason in the report.</summary>
     /// <remarks><c>GET health/ready</c> (Task 30): the container's health check has no session, and the answer names no camera.</remarks>
     /// <remarks>
+    /// <c>GET health/update</c> (release plumbing, Task 6): the update gate runs inside the container with no session. It answers only
+    /// the loopback with the token written at start to a file only the control plane's user may read, and 404 to anything else.
+    /// </remarks>
+    /// <remarks>
     /// <c>POST invites/inspect</c> and <c>POST invites/accept</c> (Task 9): the person opening an invite has no account yet; the
     /// token is the credential, guessing is throttled like a sign-in, and a token that is wrong, used or expired gets one answer.
     /// </remarks>
@@ -45,6 +49,7 @@ public class AccessTests
         "POST api/v1/session",
         "POST api/v1/setup",
         "GET api/v1/health/ready",
+        "GET api/v1/health/update",
         "POST api/v1/invites/inspect",
         "POST api/v1/invites/accept",
         "GET api/v1/shared",

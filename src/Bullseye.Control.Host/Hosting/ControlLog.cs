@@ -27,6 +27,9 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "{Path} may be read by other users of this machine; make it readable by the control plane's user only")]
     public static partial void OpenToOthers(ILogger logger, string path);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The update token cannot be written to {Path}: {Problem}. The update gate gets no answer, so an update would not begin")]
+    public static partial void UpdateTokenNotWritten(ILogger logger, string path, string problem);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "The first admin account {User} was made {How}")]
     public static partial void FirstAdmin(ILogger logger, string user, string how);
 

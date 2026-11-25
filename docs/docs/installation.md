@@ -421,6 +421,11 @@ network, for example `192.0.2.1` or the subnet of the proxy's Docker network.
   (`"mediaCore":"answers"` or `"away"`), but a recorder that is away does not make the container
   unhealthy: a tool that restarts unhealthy containers would stop the recording too. The web app's
   health indicator says what is wrong instead.
+- **The update check is stricter.** An update is not counted as done because Docker says healthy:
+  `--update-check verify` also needs the recorder to answer, run the database's configuration, and
+  record again on every camera that recorded before. `--update-check preflight` refuses, before
+  anything stops, an update that would break the install. See
+  [The update check](./updating.md#the-update-check).
 - **Keep ICU.** The image is the full ASP.NET runtime image with the ICU libraries. The account
   store needs them to compare user names, and refuses to start without them; do not rebuild the
   image as globalization-invariant or on a chiseled base.

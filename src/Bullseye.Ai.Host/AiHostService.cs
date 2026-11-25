@@ -140,6 +140,7 @@ public sealed class AiHostService : AiHostControl.AiHostControlBase
 
     private AiStatusReply WithWorker(AiStatusReply reply)
     {
+        reply.ContractRevision = AiContractRevision.Current;
         if (_worker is not null)
         {
             reply.Worker = _worker;

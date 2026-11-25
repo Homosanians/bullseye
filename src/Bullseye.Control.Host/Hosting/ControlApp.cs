@@ -134,6 +134,7 @@ public static class ControlApp
             SessionLimitsSource.Follow(services.GetRequiredService<SettingsStore>())));
         builder.Services.AddSingleton(services => new SignInThrottle(services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(_ => new SetupCode());
+        builder.Services.AddSingleton(_ => new UpdateToken());
         builder.Services.AddSingleton(services => new SignInService(
             services.GetRequiredService<AccountStore>(),
             services.GetRequiredService<SignInThrottle>(),
@@ -1793,12 +1794,29 @@ public static class ControlApp
             marks.ForgetUsersExcept(accounts.ListUsers().Select(user => user.Id).ToHashSet(StringComparer.Ordinal));
             MakeFirstAdmin(logger, accounts, options);
             ArmSetupCode(logger, accounts, app.Services.GetRequiredService<SetupCode>(), options);
+            WriteUpdateToken(logger, app.Services.GetRequiredService<UpdateToken>(), options);
             DescribeListeners(logger, app, options);
         }
         catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or InvalidOperationException or CryptographicException)
         {
             ControlLog.CannotStart(logger, error.Message);
             throw new ControlStartException(error.Message, error);
+        }
+    }
+
+    /// <summary>
+    /// Writes this start's update token for the update gate. One that cannot be written does not stop the start: the gate then gets no
+    /// answer and an update fails safe, rolled back or never begun.
+    /// </summary>
+    private static void WriteUpdateToken(ILogger logger, UpdateToken token, ControlOptions options)
+    {
+        try
+        {
+            token.WriteTo(options.DataDirectory);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            ControlLog.UpdateTokenNotWritten(logger, UpdateToken.PathIn(options.DataDirectory), error.Message);
         }
     }
 
