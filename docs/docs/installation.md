@@ -325,13 +325,14 @@ reports its version and answers its health check, but it is not tested on ARM ha
 | Published from | Tags | Use it for |
 | --- | --- | --- |
 | A release, tag `vX.Y.Z` | `X.Y.Z`, `X.Y`, `latest` (and `X` from 1.0 on) | `X.Y.Z` pins one release; `X.Y` follows its fixes |
-| A prerelease, tag `vX.Y.Z-rc.N` | `X.Y.Z-rc.N`, `beta` | Trying the next release before it is out |
+| A prerelease, tag `vX.Y.Z-rc.N` or `vX.Y.Z-beta.N` | `X.Y.Z-rc.N` or `X.Y.Z-beta.N`, and `beta` | Trying the next release before it is out |
 | Every change to `main` | `edge`, `sha-<commit>`, and `main` until 0.2 | Development builds, not for a server you rely on |
 
 - `latest` moves to each release, never to a prerelease. A pinned `X.Y.Z` is safer: an update is
   then a change you make, not one a `pull` makes for you.
 - `main` is the old name of `edge`, kept until version 0.2 and then dropped. Use `edge` instead.
-- Every image also carries a `sha-<commit>` tag of the commit it was built from.
+- Each `main` image also carries a `sha-<commit>` tag of the commit it was built from; a release is
+  known by its version tag instead.
 
 ### Checking the signature
 
