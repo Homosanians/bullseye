@@ -364,6 +364,26 @@ public sealed class EventsApiTests
     }
 
     [Fact]
+    public void A_stream_says_it_is_alive_every_20_seconds_so_the_browser_can_tell_a_half_open_socket()
+    {
+        // A socket that stays open but carries nothing must not look alive. The page treats 45 s of silence as dead.
+        using var harness = new LogsHarness();
+        var admin = new Principal(User.Admin("admin-1"));
+        var time = new Bullseye.Tests.Unit.Media.ManualTimeProvider(DateTimeOffset.Parse("2026-11-25T12:00:00Z", CultureInfo.InvariantCulture));
+        using var feed = new EventStreamFeed(harness.Bus, admin, new JsonSerializerOptions(JsonSerializerDefaults.Web), EventsApi.StreamQueueLength, () => { }, time: time);
+
+        time.Advance(TimeSpan.FromSeconds(19));
+        Assert.Equal(0, feed.Messages.Count);
+
+        time.Advance(TimeSpan.FromSeconds(1));
+        Assert.True(feed.Messages.TryRead(out byte[]? first));
+        Assert.Equal("""{"type":"heartbeat"}""", Encoding.UTF8.GetString(first));
+
+        time.Advance(EventsApi.StreamHeartbeat);
+        Assert.Equal(1, feed.Messages.Count);
+        Assert.Equal(TimeSpan.FromSeconds(20), EventsApi.StreamHeartbeat);
+    }
+    [Fact]
     public async Task A_stream_whose_queue_of_256_messages_fills_is_marked_too_slow_and_told_once()
     {
         using var harness = new LogsHarness();

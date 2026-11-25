@@ -10,9 +10,19 @@ import { expect, test } from 'vitest';
  */
 
 const SRC = join(__dirname, '..');
-const READS = /\.(getFeed|listEvents|listEventsPage|searchEvents)\s*\(/;
+const NAMES = 'getFeed|listEvents|listEventsPage|searchEvents|eventsSocketUrl';
+/** A read or the socket by name, by a quoted key (`api['getFeed']`, `const k = 'getFeed'`), or by its path. */
+const QUOTE = '[\'"\x60]';
+const READS = new RegExp(`\\.(${NAMES})\\b|${QUOTE}(${NAMES})${QUOTE}|events/stream`);
 /** The API client defines them; the shared hook's module is the one place that calls them. */
-const ALLOWED = [`api${sep}`, `events${sep}liveEvents.ts`, `test${sep}`];
+const ALLOWED = [
+  `api${sep}`,
+  `events${sep}liveEvents.ts`,
+  `test${sep}`,
+  // The test and mock sockets route the events address to their own fake.
+  `video${sep}fakes.ts`,
+  `video${sep}mockLive.ts`,
+];
 
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
