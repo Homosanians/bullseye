@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { ApiClient } from '../../api/client';
 import type { BoxEventModel, EventClass, FeedFilter, FeedShow } from '../../api/types';
 import { useFeed } from '../../feed/useFeed';
 import type { FeedTime } from '../../feed/feedRows';
-import { useEventStream } from '../logsData';
+import { useLiveEventQuery } from '../../events/liveEvents';
 import type { ZoneClock } from '../zoneClock';
 import type { EventSearchState } from '../search/searchAddress';
 import {
@@ -86,13 +85,12 @@ interface Arrival {
 
 /**
  * A search over the conditions (Search's, over today's events-search route), kept up to date:
- * an event that matches, starts inside the range and is not in the list yet makes the newest page
- * be asked again, and what the server answers goes in at its place. Whether the person may see it
+ * an event that matches and starts inside the range, new or a change of one listed, makes the newest
+ * page be asked again, and what the server answers goes in at its place. Whether the person may see it
  * is the server's decision; this match only decides when to ask. An arrival that is not a
  * detection by the classes known now waits, and is asked about again when the classes change.
  */
 export function useLiveSearch(
-  api: ApiClient,
   state: EventSearchState,
   zone: string,
   classes: ReadonlyMap<string, EventClass>,
@@ -102,35 +100,49 @@ export function useLiveSearch(
   /** The user may play recordings (`searchPage`). */
   mayPlay = true,
 ): EventSearch {
-  const search = useEventSearch(api, state, zone, mayPlay);
-  useEffect(() => {
-    for (const hit of search.items) note(hit.event.source, hit.event.kind);
-  }, [search.items, note]);
-
   const searchKey = JSON.stringify(state);
   const waiting = useRef<{ key: string; events: Map<string, Arrival> }>({
     key: '',
     events: new Map(),
   });
-  const { refreshTop } = search;
-  useEventStream(
+  // Read through the shared live hook: it hears the events socket for the search (`heard` below).
+  const live = useRef<{ heard: (event: BoxEventModel) => void; resync: () => void }>({
+    heard: () => undefined,
+    resync: () => undefined,
+  });
+  const reader = useLiveEventQuery({
     enabled,
-    api.eventsSocketUrl(),
-    (event: BoxEventModel) => {
-      note(event.source, event.kind);
-      if (!eventMatches(event, state, Date.now(), zone)) return;
-      if (search.items.some((hit) => hit.event.id === event.id)) return;
-      if (countsAsNew(classes, event)) {
-        refreshTop();
-        return;
-      }
-      if (waiting.current.key !== searchKey)
-        waiting.current = { key: searchKey, events: new Map() };
-      waiting.current.events.set(event.id, { source: event.source, kind: event.kind });
+    onEvent: (event) => {
+      live.current.heard(event);
     },
-    // Back after a drop: what came meanwhile was not said on the socket.
-    refreshTop,
-  );
+    onResync: () => {
+      live.current.resync();
+    },
+  });
+  const search = useEventSearch(reader, state, zone, mayPlay);
+  useEffect(() => {
+    for (const hit of search.items) note(hit.event.source, hit.event.kind);
+  }, [search.items, note]);
+  const { refreshTop } = search;
+  useEffect(() => {
+    live.current = {
+      heard: (event) => {
+        note(event.source, event.kind);
+        if (!eventMatches(event, state, Date.now(), zone)) return;
+        // An event already listed may have changed (its end, its detections, its zone): the top
+        // is read again for it too, so the row shows what the server holds now.
+        if (countsAsNew(classes, event)) {
+          refreshTop();
+          return;
+        }
+        if (waiting.current.key !== searchKey)
+          waiting.current = { key: searchKey, events: new Map() };
+        waiting.current.events.set(event.id, { source: event.source, kind: event.kind });
+      },
+      // Back after a drop, or the server answers again: what came meanwhile was not said on the socket.
+      resync: refreshTop,
+    };
+  });
   useEffect(() => {
     const { key, events } = waiting.current;
     if (key !== searchKey) return;

@@ -244,3 +244,31 @@ test("choosing a list in one camera's feed remembers it as before", async () => 
   await choose('Gate at night');
   expect(readFeedChoice('u1')).toBe('filter:gate-quiet');
 });
+
+// The owner's Dune detection (2026-11-25): the grid's feed and one camera's feed, mounted
+// together as Live mounts them, show one choice. A choice made in one is in the other at once.
+test("a choice made in the grid's feed is in one camera's feed mounted beside it, without a remount", async () => {
+  const box = fakeFeedBox();
+  render(
+    <ApiContext value={box.api}>
+      <MeContext value={me('u1')}>
+        <LiveSocketContext value={fakeSockets().create}>
+          <Harness cameras={CAMERAS} />
+          <Harness cameras={CAMERAS.slice(0, 1)} />
+        </LiveSocketContext>
+      </MeContext>
+    </ApiContext>,
+  );
+  expect(await screen.findAllByRole('list', { name: 'Detections' })).toHaveLength(2);
+  const [grid] = screen.getAllByRole('combobox', { name: 'Show' });
+  if (grid === undefined) throw new Error('no picker');
+
+  await userEvent.click(grid);
+  await userEvent.click(await screen.findByRole('option', { name: 'All events' }));
+
+  expect(await screen.findAllByRole('list', { name: 'All events' })).toHaveLength(2);
+  expect(screen.getAllByRole('combobox', { name: 'Show' }).map((one) => one.textContent)).toEqual([
+    'All events',
+    'All events',
+  ]);
+});

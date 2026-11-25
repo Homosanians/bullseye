@@ -334,7 +334,6 @@ export function EventsBrowser({
     [searchJson],
   );
   const searchResults = useLiveSearch(
-    api,
     searchState,
     zone,
     classes,

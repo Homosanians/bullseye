@@ -139,3 +139,44 @@ test('a custom time made again with the same instants does not ask again', async
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(asks).toBe(1);
 });
+
+// A failed first page is asked for again by the list's LoadFailure when the server answers again;
+// the socket coming back with it must not read it a second time (review of PR 454).
+test('a failed first page is not read again by the socket coming back: LoadFailure asks once', async () => {
+  let reads = 0;
+  const fetch: Fetch = () => {
+    reads += 1;
+    return Promise.resolve(new Response('down', { status: 503 }));
+  };
+  const sockets = fakeSockets();
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <ApiContext value={createApiClient({ fetch })}>
+      <LiveSocketContext value={sockets.create}>{children}</LiveSocketContext>
+    </ApiContext>
+  );
+  const filter = {};
+  const { result } = renderHook(() => useFeed('detections', filter, null, true), { wrapper });
+  await waitFor(() => {
+    expect(result.current.failed).toBe(true);
+  });
+  expect(reads).toBe(1);
+
+  vi.useFakeTimers();
+  act(() => {
+    sockets.at(0).open();
+    sockets.at(0).serverCloses(1006);
+  });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1000);
+  });
+  act(() => {
+    sockets.at(-1).open();
+  });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(FEED_REFRESH_MS + 10);
+  });
+  vi.useRealTimers();
+
+  expect(reads).toBe(1);
+  expect(result.current.failed).toBe(true);
+});

@@ -121,6 +121,8 @@ export function SessionGate({ children }: SessionGateProps) {
             ? current
             : { kind: 'known', session, notice: null },
         );
+        // The session is good: what closed when it seemed lost (the events socket) opens again.
+        sessionLost.restored();
       } else setState({ kind: 'known', session, notice: null });
     };
     function askNow() {

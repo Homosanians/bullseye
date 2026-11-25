@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useApi } from '../api/context';
 import { FEED_MAX_LIMIT, type FeedFilter, type FeedRow, type FeedShow } from '../api/types';
 import { MARK_CAP, type EventMarks } from '../screens/timeline/useEventMarks';
 import { useTimeBlocks } from '../screens/timeline/useTimeBlocks';
-import { useEventStream } from '../screens/logsData';
+import { useLiveEventQuery } from '../events/liveEvents';
 import { drawsMark, useEventKinds } from '../events/useKindClasses';
 import { filterFor, rowEvents, scopedFilter } from './feedRows';
 import { FEED_REFRESH_MS } from './useFeed';
@@ -33,7 +32,6 @@ export function useFeedMarks(
   fromMs: number,
   toMs: number,
 ): EventMarks {
-  const api = useApi();
   const asked = useMemo(
     () => filterFor(show, scopedFilter(filter, cameras)),
     [show, filter, cameras],
@@ -46,6 +44,16 @@ export function useFeedMarks(
    * the oldest of those events begins, whose block is read again with the block of now.
    */
   const [said, setSaid] = useState({ atMs: 0, fromMs: Number.POSITIVE_INFINITY });
+  // Read through the shared live hook: it hears the events socket (`onEvent` and `onResync` below).
+  const reader = useLiveEventQuery({
+    enabled: on,
+    onEvent: (event) => {
+      onEvent(event);
+    },
+    onResync: () => {
+      onResync();
+    },
+  });
 
   const fetchBlock = useCallback(
     async (from: number, to: number): Promise<FeedBlock> => {
@@ -53,7 +61,7 @@ export function useFeedMarks(
       let before: string | undefined;
       let tooMany = false;
       for (let page = 0; page < MAX_PAGES; page++) {
-        const answer = await api.getFeed(show, asked, {
+        const answer = await reader.feed(show, asked, {
           from: new Date(from).toISOString(),
           to: new Date(to).toISOString(),
           limit: FEED_MAX_LIMIT,
@@ -69,7 +77,7 @@ export function useFeedMarks(
       }
       return { rows: found.slice(0, MARK_CAP), tooMany };
     },
-    [api, show, asked],
+    [reader, show, asked],
   );
   const blocks = useTimeBlocks(`feed|${key}`, on, fromMs, toMs, fetchBlock, said.atMs, said.fromMs);
 
@@ -97,7 +105,6 @@ export function useFeedMarks(
   const onResync = useCallback(() => {
     setSaid({ atMs: Date.now(), fromMs: Number.POSITIVE_INFINITY });
   }, []);
-  useEventStream(on, api.eventsSocketUrl(), onEvent, onResync);
   useEffect(
     () => () => {
       if (refresh.current !== null) clearTimeout(refresh.current);

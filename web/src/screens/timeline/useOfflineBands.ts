@@ -1,7 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
-import { useApi } from '../../api/context';
 import type { BoxEventModel } from '../../api/types';
-import { useEventStream } from '../logsData';
+import { useLiveEventQuery } from '../../events/liveEvents';
 import { mergeGaps, type GapDetail } from './gapBands';
 import { keepNewer } from './useEventMarks';
 import { useTimeBlocks } from './useTimeBlocks';
@@ -165,7 +164,16 @@ export function useOfflineBands(
   fromMs: number,
   toMs: number,
 ): OfflineBand[] {
-  const api = useApi();
+  // Read through the shared live hook: it hears the events socket (`onEvent` and `onResync` below).
+  const reader = useLiveEventQuery({
+    enabled: true,
+    onEvent: (event) => {
+      onEvent(event);
+    },
+    onResync: () => {
+      onResync();
+    },
+  });
   const [heard, setHeard] = useState<{
     deviceId: string | null;
     events: ReadonlyMap<string, BoxEventModel>;
@@ -180,10 +188,10 @@ export function useOfflineBands(
       // seen on Sunday). Outages are rare, so a page of them reaches far back.
       const stretch = { to: new Date(to).toISOString(), limit: LIMIT };
       const [outages, disconnects] = await Promise.all([
-        api.listEvents({ source: 'system', kind: 'bullseye_offline', ...stretch }),
+        reader.events({ source: 'system', kind: 'bullseye_offline', ...stretch }),
         deviceId === null
           ? Promise.resolve([])
-          : api.listEvents({
+          : reader.events({
               source: 'system',
               kind: 'camera_offline',
               camera: deviceId,
@@ -194,7 +202,7 @@ export function useOfflineBands(
         (event) => (isOutage(event) || isDisconnect(event, deviceId)) && reaches(event, from),
       );
     },
-    [api, deviceId],
+    [reader, deviceId],
   );
   const blocks = useTimeBlocks(
     `offline|${deviceId ?? '*'}`,
@@ -220,7 +228,6 @@ export function useOfflineBands(
   const onResync = useCallback(() => {
     setResync(Date.now());
   }, []);
-  useEventStream(true, api.eventsSocketUrl(), onEvent, onResync);
 
   return useMemo(() => {
     const events = new Map<string, BoxEventModel>();

@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useReconnected } from '../api/connection';
-import { useApi } from '../api/context';
 import type { FeedFilter, FeedGroup, FeedRow, FeedShow } from '../api/types';
-import { useEventStream } from '../screens/logsData';
+import { useLiveEventQuery } from '../events/liveEvents';
 import type { ZoneClock } from '../screens/zoneClock';
 import { type FeedTime, filterFor, scopedFilter, timeRange } from './feedRows';
 
@@ -62,7 +60,20 @@ export function useFeed(
   time: FeedTime | { from: number; to: number } = 'any',
   clock: Pick<ZoneClock, 'day'> | null = null,
 ): Feed {
-  const api = useApi();
+  // Read through the shared live hook: it hears the events socket (`heard` and `resync` below).
+  const live = useRef<{ heard: (event: { cameraId: string | null }) => void; resync: () => void }>({
+    heard: () => undefined,
+    resync: () => undefined,
+  });
+  const reader = useLiveEventQuery({
+    enabled,
+    onEvent: (event) => {
+      live.current.heard(event);
+    },
+    onResync: () => {
+      live.current.resync();
+    },
+  });
   const asked = useMemo(
     () => filterFor(show, scopedFilter(filter, cameras)),
     [show, filter, cameras],
@@ -91,7 +102,7 @@ export function useFeed(
    */
   const refresh = useCallback(() => {
     const mine = ++refreshTicket.current;
-    api.getFeed(show, asked, { ...when(), limit: FEED_PAGE }).then(
+    reader.feed(show, asked, { ...when(), limit: FEED_PAGE }).then(
       (page) => {
         if (mine !== refreshTicket.current) return;
         setHeld((last) => {
@@ -119,13 +130,13 @@ export function useFeed(
         // A refresh that failed leaves the list as it is; the next new event asks again.
       },
     );
-  }, [api, show, asked, key, when]);
+  }, [reader, show, asked, key, when]);
 
   const read = useCallback(
     (before: string | undefined) => {
       const mine = ++ticket.current;
       const refreshes = refreshTicket.current;
-      api.getFeed(show, asked, { ...when(), limit: FEED_PAGE, ...(before ? { before } : {}) }).then(
+      reader.feed(show, asked, { ...when(), limit: FEED_PAGE, ...(before ? { before } : {}) }).then(
         (page) => {
           if (mine !== ticket.current) return;
           // A new event came while the first page was on its way: that page may be older than the
@@ -158,7 +169,7 @@ export function useFeed(
         },
       );
     },
-    [api, show, asked, key, when, refresh],
+    [reader, show, asked, key, when, refresh],
   );
 
   // The first page as soon as the list is open, and again for another choice or filter.
@@ -168,25 +179,22 @@ export function useFeed(
 
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inScope = useMemo(() => (cameras === null ? null : new Set(cameras)), [cameras]);
-  const onEvent = useCallback(
-    (event: { cameraId: string | null }) => {
-      if (inScope !== null && (event.cameraId === null || !inScope.has(event.cameraId))) return;
-      if (timer.current !== null) return;
-      timer.current = setTimeout(() => {
-        timer.current = null;
-        refresh();
-      }, FEED_REFRESH_MS);
-    },
-    [inScope, refresh],
-  );
-  const onResync = useCallback(() => {
-    read(undefined);
-  }, [read]);
-  useEventStream(enabled, api.eventsSocketUrl(), onEvent, onResync);
-  // The box answers again after a restart: the rows shown are read again (a failed page is asked
-  // for again by the list's LoadFailure).
-  useReconnected(() => {
-    if (enabled && !current.failed) refresh();
+  // An event of these cameras, new or changed (the same id), reads the first page again.
+  const heard = (event: { cameraId: string | null }) => {
+    if (inScope !== null && (event.cameraId === null || !inScope.has(event.cameraId))) return;
+    if (timer.current !== null) return;
+    timer.current = setTimeout(() => {
+      timer.current = null;
+      refresh();
+    }, FEED_REFRESH_MS);
+  };
+  // The socket or the server came back: the rows shown are read again, the pages below kept. A
+  // failed page is not: the list's LoadFailure asks for it again when the server answers, once.
+  const resync = () => {
+    if (!current.failed) refresh();
+  };
+  useEffect(() => {
+    live.current = { heard, resync };
   });
   useEffect(
     () => () => {

@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 import { usePermissions } from '../api/permissions';
 import type { FeedShow } from '../api/types';
 
@@ -56,33 +56,71 @@ function parse(value: string | null): FeedChoice {
   return DEFAULT_CHOICE;
 }
 
+/**
+ * The choice as one value for the whole page (the Dune detection the
+ * timeline hid). Every view that shows it (the feed beside Live, the one camera's timeline and its
+ * marks, the Events page) reads this store, so a choice made in one is in every other at once,
+ * without a remount; a choice made in another tab of this browser comes by the `storage` event.
+ * The store holds no copy while storage answers: what is stored is the choice.
+ */
+const listeners = new Set<() => void>();
+/** Choices storage refused to keep, by user: this page still shows them. */
+const unstored = new Map<string, FeedChoice>();
+
+function told(): void {
+  for (const listener of listeners) listener();
+}
+
+function onStorage(event: StorageEvent): void {
+  // A null key is storage cleared; else only this store's keys concern it.
+  if (event.key === null || event.key.startsWith(`${KEY}.`)) told();
+}
+
+function subscribe(listener: () => void): () => void {
+  if (listeners.size === 0) window.addEventListener('storage', onStorage);
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size === 0) window.removeEventListener('storage', onStorage);
+  };
+}
+
 /** The choice this user made last on this browser; Detections before any, or when storage refuses. */
 export function readFeedChoice(userId: string | null): FeedChoice {
+  const user = userId ?? '';
+  const held = unstored.get(user);
+  if (held !== undefined) return held;
   try {
-    return parse(window.localStorage.getItem(`${KEY}.${userId ?? ''}`));
+    return parse(window.localStorage.getItem(`${KEY}.${user}`));
   } catch {
     return DEFAULT_CHOICE;
   }
 }
 
 export function rememberFeedChoice(userId: string | null, choice: FeedChoice): void {
+  const user = userId ?? '';
   try {
-    window.localStorage.setItem(`${KEY}.${userId ?? ''}`, choice);
+    window.localStorage.setItem(`${KEY}.${user}`, choice);
+    unstored.delete(user);
   } catch {
-    // Not remembered.
+    // Not remembered past this page, but every view of it shows the choice.
+    unstored.set(user, choice);
   }
+  told();
 }
 
-/** The feed's choice, remembered per user (another user signed in on the browser has their own). */
+/**
+ * The feed's choice, remembered per user (another user signed in on the browser has their own),
+ * one value for every view that shows it. A one-camera view may show Detections in place of a
+ * filter that leaves its camera out (`useFeedState`); the choice stays as made.
+ */
 export function useFeedChoice(): [FeedChoice, (choice: FeedChoice) => void] {
   const userId = usePermissions().me?.id ?? null;
-  const [held, setHeld] = useState(() => ({ userId, choice: readFeedChoice(userId) }));
-  const current = held.userId === userId ? held.choice : readFeedChoice(userId);
-  if (held.userId !== userId) setHeld({ userId, choice: current });
+  const read = useCallback(() => readFeedChoice(userId), [userId]);
+  const current = useSyncExternalStore(subscribe, read, read);
   const choose = useCallback(
     (choice: FeedChoice) => {
       rememberFeedChoice(userId, choice);
-      setHeld({ userId, choice });
     },
     [userId],
   );

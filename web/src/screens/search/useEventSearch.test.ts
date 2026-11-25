@@ -1,3 +1,4 @@
+import { eventReaderOf } from '../../events/liveEvents';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { expect, test } from 'vitest';
 import type { ApiClient, FeedPageQuery } from '../../api/client';
@@ -93,7 +94,7 @@ test('load more goes on past five hundred: each page once, by the cursor, nothin
     },
   } as unknown as ApiClient;
   const state: EventSearchState = { range: '30d', cameras: [], sources: [], types: [] };
-  const { result } = renderHook(() => useEventSearch(api, state, 'UTC'));
+  const { result } = renderHook(() => useEventSearch(eventReaderOf(api), state, 'UTC'));
   await waitFor(() => {
     expect(result.current.items).toHaveLength(PAGE_SIZE);
   });
@@ -179,7 +180,7 @@ test('Alerts and Detections ask the feed for the hours too', async () => {
     },
   } as unknown as ApiClient;
   await searchPage(
-    api,
+    eventReaderOf(api),
     { show: 'detections' },
     {
       to: '2026-10-24T12:00:00.000Z',
@@ -212,7 +213,7 @@ test('an event that arrives while the search changes comes into the new search o
   const first: EventSearchState = { range: '30d', cameras: [], sources: [], types: [] };
   const second: EventSearchState = { ...first, sources: ['onvif_profile_t'] };
   const { result, rerender } = renderHook(
-    ({ state }: { state: EventSearchState }) => useEventSearch(api, state, 'UTC'),
+    ({ state }: { state: EventSearchState }) => useEventSearch(eventReaderOf(api), state, 'UTC'),
     { initialProps: { state: first } },
   );
   await waitFor(() => {

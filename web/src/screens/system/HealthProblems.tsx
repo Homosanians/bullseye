@@ -15,6 +15,7 @@ import { Skeleton, SkeletonGroup } from '../../components/Skeleton';
 import { StatusDot } from '../../components/StatusDot';
 import { Table, type TableColumn } from '../../components/Table';
 import { compareKinds, kindLabel } from '../../events/eventWords';
+import { useLiveEventQuery } from '../../events/liveEvents';
 import { formatClock, formatDate, formatDateTime, useBoxFormat } from '../../time/boxTime';
 import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
 import { describeError } from '../errors';
@@ -53,6 +54,20 @@ const ANY = '';
  * list still finds it.
  */
 const LOG_ONLY_KINDS: readonly string[] = ['camera_clock_rate_corrected'];
+/** The wait after a system event before the history's first page is read again (a burst is one read). */
+const HISTORY_REFRESH_MS = 500;
+
+/** Whether the history's choice shows this event: its camera, its kind (or any but the log's own), its severity. */
+function shownBy(
+  event: BoxEventModel,
+  camera: string,
+  kind: string,
+  severity: SeverityChoice,
+): boolean {
+  if (camera !== ANY && event.cameraId !== camera) return false;
+  if (kind === ANY ? LOG_ONLY_KINDS.includes(event.kind) : event.kind !== kind) return false;
+  return severity === 'all' || event.severity === severity;
+}
 
 /** The clock, read again once a minute so that "For 40 min" moves on by itself. */
 function useMinuteClock(): number {
@@ -339,7 +354,7 @@ function HistoryList({
   );
 }
 
-/** "Nov 23, 10:48 AM to 11:00 AM, 12 min, 3 drops, 12 min lost"; "Since …" while it goes on. */
+/** "Nov 23, 10:48 AM to 11:00 AM, 12 min, 3 drops, 12 min lost"; "Since â€¦" while it goes on. */
 function historyLine(t: TFunction, row: BoxEventModel): string {
   const start = formatDateTime(row.start);
   const end =
@@ -370,7 +385,6 @@ function ProblemHistory({
   names: ReadonlyMap<string, string>;
   kinds: readonly string[];
 }): JSX.Element {
-  const api = useApi();
   const { t } = useTranslation('core');
   useBoxFormat();
   const phone = useMediaQuery(PHONE_QUERY);
@@ -398,11 +412,40 @@ function ProblemHistory({
   const [loaded, setLoaded] = useState<HistoryPage | null>(null);
   const [failed, setFailed] = useState<{ key: string; error: unknown } | null>(null);
 
+  /**
+   * Read through the shared live hook: a system event the server sends while the history is open
+   * (a new problem, or the end of one), and the socket or the server coming back, read the first
+   * page again in place, without a blank.
+   */
+  const [heard, setHeard] = useState(0);
+  const hearing = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reader = useLiveEventQuery({
+    enabled: true,
+    onEvent: (event) => {
+      // Only what the history shows now; a burst is one read.
+      if (event.source !== 'system' || !shownBy(event, camera, kind, severity)) return;
+      if (hearing.current !== null) return;
+      hearing.current = setTimeout(() => {
+        hearing.current = null;
+        setHeard((count) => count + 1);
+      }, HISTORY_REFRESH_MS);
+    },
+    onResync: () => {
+      setHeard((count) => count + 1);
+    },
+  });
+  useEffect(
+    () => () => {
+      if (hearing.current !== null) clearTimeout(hearing.current);
+    },
+    [],
+  );
+
   // A new choice reads the first page again, from the range's start up to now.
   useEffect(() => {
     let current = true;
     const from = new Date(Date.now() - RANGE_MS[range]).toISOString();
-    api.listEventsPage({ ...query, from }).then(
+    reader.eventsPage({ ...query, from }).then(
       (page) => {
         if (current) setLoaded({ key, from, ...pageOf(page.items, page.next) });
       },
@@ -413,7 +456,8 @@ function ProblemHistory({
     return () => {
       current = false;
     };
-  }, [api, key, query, range]);
+    // `heard`: the server said something new, or came back.
+  }, [reader, key, query, range, heard]);
 
   const page = loaded?.key === key ? loaded : null;
   const failure = failed?.key === key ? failed : null;
@@ -423,8 +467,8 @@ function ProblemHistory({
   const showMore = useCallback(() => {
     if (page === null || page.next === null) return;
     setMore(page.key);
-    api
-      .listEventsPage({ ...query, from: page.from, before: page.next })
+    reader
+      .eventsPage({ ...query, from: page.from, before: page.next })
       .then(
         // Only onto the page it was asked for: a late answer never replaces a newer choice's page.
         (answer) => {
@@ -444,7 +488,7 @@ function ProblemHistory({
       .finally(() => {
         setMore((held) => (held === page.key ? null : held));
       });
-  }, [api, page, query]);
+  }, [reader, page, query]);
 
   const columns = useMemo<TableColumn<BoxEventModel>[]>(
     () => [

@@ -3,7 +3,8 @@ import type { ReactNode } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { LiveSocketContext } from '../video/context';
 import type { WebSocketLike } from '../video/liveStream';
-import { scan, useEventStream } from './logsData';
+import { useEventStream } from '../events/eventChannel';
+import { scan } from './logsData';
 
 afterEach(() => {
   vi.useRealTimers();
