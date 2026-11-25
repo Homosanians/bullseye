@@ -230,26 +230,28 @@ jobs:
           docker rm --force --volumes "$NAME" >/dev/null 2>&1 || true
           if [ -n "$DIGEST" ]; then docker image rm "$IMAGE@$DIGEST" >/dev/null 2>&1 || true; fi
 
-  # A version tag's draft release: release.json (spec D2-d), the compose file, the environment template, the install script
-  # (deploy/install.sh), SHA256SUMS over them and, once public, SHA256SUMS's signature (SHA256SUMS.sigstore.json),
-  # with GitHub's notes grouped by label (.github/release.yml). The owner reads the draft and publishes it; this job never does.
-  # A prerelease tag makes a prerelease, the beta channel. It waits for the arm64 smoke unless that is switched off, so a draft is
-  # made only of an image that started on both architectures. Signing is not waited for: it runs only once the repository is
-  # public. The facts come from the pushed amd64 image itself, so the manifest says what that digest is, not what the checkout is.
-  # breaking and min-upgrade-from come from deploy/release/release.conf, the upgrade notes from deploy/release/upgrade-notes.md.
-  # The environment template is published as env.example: GitHub renames an asset whose name starts with a dot.
-  # While the repository is private, the draft and its assets are private too.
-  release:
-    name: Release - Draft
+  # A version tag's draft release, in three jobs, each with only the rights its steps need:
+  # - release-assets makes release.json (spec D2-d), the compose file, the environment template, the install script
+  #   (deploy/install.sh) and SHA256SUMS over them, and hands them on as artifacts;
+  # - release-sign, once the repository is public, signs SHA256SUMS keyless (SHA256SUMS.sigstore.json); it alone besides the
+  #   image's sign job holds an OIDC token;
+  # - release drafts the release with the assets and the signature, with GitHub's notes grouped by label (.github/release.yml).
+  # The owner reads the draft and publishes it; no job does. A prerelease tag makes a prerelease, the beta channel. The assets wait
+  # for the arm64 smoke unless that is switched off, so a draft is made only of an image that started on both architectures.
+  # Once public, a draft is never made without its checksums' signature: the install script refuses a release from 0.1.0 on
+  # without it. The facts come from the pushed amd64 image itself, so the manifest says what that digest is, not what the
+  # checkout is. breaking and min-upgrade-from come from deploy/release/release.conf, the upgrade notes from
+  # deploy/release/upgrade-notes.md. The environment template is published as env.example: GitHub renames an asset whose name
+  # starts with a dot. While the repository is private, the draft and its assets are private too.
+  release-assets:
+    name: Release - Assets
     needs: [image, arm64-smoke]
     if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && github.event.repository.fork == false && needs.image.result == 'success' && (needs.arm64-smoke.result == 'success' || needs.arm64-smoke.result == 'skipped') }}
     runs-on: self-hosted
     timeout-minutes: 15
     permissions:
-      contents: write
+      contents: read
       packages: read
-      # For the signature of SHA256SUMS alone (cosign sign-blob), only once the repository is public.
-      id-token: write
     env:
       TAG: ${{ github.ref_name }}
       DIGEST: ${{ needs.image.outputs.digest }}
@@ -266,8 +268,8 @@ jobs:
       - name: Make the release assets
         run: |
           facts="$RUNNER_TEMP/release-facts"
-          assets="$RUNNER_TEMP/release-assets"
-          rm -rf "$facts" "$assets" && mkdir -p "$facts" "$assets"
+          assets="$GITHUB_WORKSPACE/release-assets"
+          rm -rf "$facts" "$assets" "$GITHUB_WORKSPACE/release-checksums" && mkdir -p "$facts" "$assets" "$GITHUB_WORKSPACE/release-checksums"
           docker pull --quiet --platform linux/amd64 "$IMAGE@$DIGEST" >/dev/null
           docker run --rm --platform linux/amd64 --entrypoint dotnet "$IMAGE@$DIGEST" /app/control/Bullseye.Control.Host.dll --release-facts >"$facts/control.json"
           docker run --rm --platform linux/amd64 --entrypoint dotnet "$IMAGE@$DIGEST" /app/media/Bullseye.Media.Host.dll --release-facts >"$facts/media.json"
@@ -288,36 +290,104 @@ jobs:
           grep -qx "BULLSEYE_VERSION=$VERSION" "$assets/env.example" || { echo "::error::deploy/.env.example has no BULLSEYE_VERSION= line"; exit 1; }
           cp deploy/install.sh "$assets/install.sh"
           (cd "$assets" && sha256sum -- * >SHA256SUMS)
+          cp "$assets/SHA256SUMS" "$GITHUB_WORKSPACE/release-checksums/SHA256SUMS"
           cat "$assets/release.json" "$assets/SHA256SUMS"
-      # SHA256SUMS signed keyless, as the image is, so that the install script can tell the release's files from tampered ones:
-      # the bundle (certificate, signature, transparency-log entry) is an asset beside it. Only once public: the signature puts
-      # the repository, the ref and the commit in Sigstore's public log. The cosign release is the sign job's.
-      - name: Install cosign
-        if: github.event.repository.private == false
-        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Hand the assets to the draft
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-assets
+          path: release-assets
+          if-no-files-found: error
+          retention-days: 1
+      # SHA256SUMS alone, for the signing job: it sees nothing else of the release.
+      - name: Hand SHA256SUMS to the signing job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-checksums
+          path: release-checksums/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 1
+      - name: Remove the image the facts were read from
+        if: always()
+        run: |
+          if [ -n "$DIGEST" ]; then docker image rm "$IMAGE@$DIGEST" >/dev/null 2>&1 || true; fi
+          rm -rf "$RUNNER_TEMP/release-facts" "$GITHUB_WORKSPACE/release-assets" "$GITHUB_WORKSPACE/release-checksums"
+
+  # SHA256SUMS signed keyless, as the image is, so that the install script can tell the release's files from tampered ones: the
+  # bundle (certificate, signature, transparency-log entry) becomes the asset SHA256SUMS.sigstore.json. A job of its own, the
+  # only one besides the sign job that may ask for an OIDC token; it checks out nothing and runs nothing of the release. Only once
+  # public: the signature puts the repository, the ref and the commit in Sigstore's public log. The cosign release is the sign
+  # job's.
+  release-sign:
+    name: Release - Sign the checksums
+    needs: release-assets
+    if: github.event.repository.private == false
+    runs-on: self-hosted
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-checksums
+          path: release-checksums
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           cosign-release: v3.1.5
-      - name: Sign the checksums
-        if: github.event.repository.private == false
+      - name: Sign SHA256SUMS
         run: |
-          assets="$RUNNER_TEMP/release-assets"
-          cosign sign-blob --yes --bundle "$assets/SHA256SUMS.sigstore.json" "$assets/SHA256SUMS"
+          sums="$GITHUB_WORKSPACE/release-checksums"
+          cosign sign-blob --yes --bundle "$sums/SHA256SUMS.sigstore.json" "$sums/SHA256SUMS"
+      - name: Hand the signature to the draft
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-signature
+          path: release-checksums/SHA256SUMS.sigstore.json
+          if-no-files-found: error
+          retention-days: 1
+      - name: Clean up
+        if: always()
+        run: rm -rf "$GITHUB_WORKSPACE/release-checksums"
+
+  release:
+    name: Release - Draft
+    needs: [release-assets, release-sign]
+    if: ${{ !cancelled() && needs.release-assets.result == 'success' && (needs.release-sign.result == 'success' || (needs.release-sign.result == 'skipped' && github.event.repository.private == true)) }}
+    runs-on: self-hosted
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      # The upgrade notes come from the checkout.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets
+          path: release-assets
+      - if: github.event.repository.private == false
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-signature
+          path: release-assets
       # The job token, in this step alone: the only one that writes to GitHub.
       - name: Draft the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           command -v gh >/dev/null || { echo "::error::Install the GitHub CLI (gh) on the self-hosted runner"; exit 1; }
-          assets="$RUNNER_TEMP/release-assets"
+          assets="$GITHUB_WORKSPACE/release-assets"
           flags=()
-          if [[ "$VERSION" == *-* ]]; then flags+=(--prerelease); fi
+          if [[ "$TAG" == *-* ]]; then flags+=(--prerelease); fi
           if [ -f deploy/release/upgrade-notes.md ]; then flags+=(--notes-file deploy/release/upgrade-notes.md); fi
           gh release create "$TAG" --draft --generate-notes --verify-tag "${flags[@]}" "$assets"/*
-      - name: Remove the image the facts were read from
+      - name: Clean up
         if: always()
-        run: |
-          if [ -n "$DIGEST" ]; then docker image rm "$IMAGE@$DIGEST" >/dev/null 2>&1 || true; fi
-          rm -rf "$RUNNER_TEMP/release-facts" "$RUNNER_TEMP/release-assets"
+        run: rm -rf "$GITHUB_WORKSPACE/release-assets"
 
   # The moving tags of a version tag (latest for a release; X.Y, and X from 1.0; beta for a prerelease), only once the release job
   # has passed: a release never becomes latest before its checks. Each is pointed at the digest the image job pushed and checked,

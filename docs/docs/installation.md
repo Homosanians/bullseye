@@ -30,8 +30,9 @@ curl -fsSL https://github.com/Homosanians/bullseye/releases/download/v0.2.0-beta
 ```
 
 If you would rather read a script before you run it, download it, check it, then run it. The
-`cosign` line checks that `SHA256SUMS` was signed by this repository's release workflow; it applies
-to releases published once the repository is public, as only they are signed:
+`cosign` line checks that `SHA256SUMS` was signed by this repository's release workflow. Every
+release from 0.1.0 (the first public one) on is signed, so for those a missing or failing signature
+means: do not install it.
 
 ```bash
 curl -fsSLO https://github.com/Homosanians/bullseye/releases/latest/download/install.sh
@@ -58,19 +59,21 @@ What it does, in order:
    A beta is never `latest`: install one by its name, `--version X.Y.Z-beta.N` (or `-rc.N`).
    While only betas are published, the default install stops and says so. `--channel beta` with a
    stable version is refused.
-4. It downloads the release's `SHA256SUMS` and, when the release has one, its signature
-   `SHA256SUMS.sigstore.json`.
-   - **A signed release** (published once the repository is public): `cosign verify-blob` checks
-     that this repository's release workflow (`publish.yml` on a version tag) signed `SHA256SUMS`,
-     before any other file is read. It needs `cosign` on the server; without it the script stops
-     and says to install it. A signature that does not verify stops the install.
-   - **An unsigned release** (published while the repository was private): the script says it is
-     not signed and goes on with the checksums alone.
+4. It downloads the release's `SHA256SUMS` and its signature `SHA256SUMS.sigstore.json`.
+   - **0.1.0 and every later release** must be signed: `cosign verify-blob` checks that this
+     repository's release workflow (`publish.yml` on a version tag) signed `SHA256SUMS`, before
+     any other file is read. It needs `cosign` on the server; without it the script stops and
+     says to install it. A missing signature, one that could not be downloaded, or one that does
+     not verify stops the install: removing the signature never makes a signed release pass as
+     an unsigned one.
+   - **A release before 0.1.0** (published while the repository was private) has no signature.
+     Only when GitHub answers that it is not there (404) does the script say the release is not
+     signed and go on with the checksums alone; any other failure stops it.
 5. It downloads `docker-compose.yml`, `env.example` and `release.json` and checks each against
    `SHA256SUMS`. It also checks that they name the release you asked for and compose contract 1
    (see [The compose contract](./updating.md#the-compose-contract)). Any mismatch stops it before
    it writes anything.
-6. For a signed release, `cosign verify` checks the image's signature, by the digest
+6. For a signed release, `cosign verify` then checks the image's signature, by the digest
    `release.json` names; a failure stops the install. It then pulls the image and checks that it
    is that digest.
 7. It writes the folder (`/opt/bullseye` unless you pass `--dir`): the compose file as released,
@@ -93,10 +96,10 @@ What it does, in order:
 What each check proves:
 - **`SHA256SUMS`** shows that each downloaded file is the file the release's `SHA256SUMS` lists.
   On its own it proves nothing about who made them: anyone able to change the release's files
-  could change `SHA256SUMS` too. An unsigned release has this check alone.
+  could change `SHA256SUMS` too. A release before 0.1.0 has this check alone.
 - **The signature of `SHA256SUMS`** (cosign, keyless, recorded in Sigstore's public log) shows that
   this repository's release workflow made that `SHA256SUMS`, so the files it lists are the
-  release's. Releases published once the repository is public carry it.
+  release's. Every release from 0.1.0 on carries it.
 - **The image's signature and digest** show that the image that runs is the one the release
   workflow built and that `release.json` names.
 

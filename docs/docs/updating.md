@@ -137,7 +137,7 @@ Each release on GitHub carries these files beside its notes:
 | `release.json` | What the release is, for tools: its version and channel (`stable`, or `beta` for a prerelease), the image and its digest, the database and recordings index versions, the versions of its internal interfaces, its compose contract, the oldest version that can update to it in one step, and whether it is breaking. `updaterDigest` (the updater image's digest) is `null` until the updater image is published; tools that read the file accept that |
 | `install.sh` | The install script (see [Install with the script](./installation.md#install-with-the-script)). It installs that release's files; on a server that has Bullseye already, it changes nothing and says how to update |
 | `SHA256SUMS` | The SHA-256 of each file above |
-| `SHA256SUMS.sigstore.json` | The cosign signature of `SHA256SUMS`, made by the release workflow; only on releases published once the repository is public. [Install with the script](./installation.md#install-with-the-script) has the command that checks it |
+| `SHA256SUMS.sigstore.json` | The cosign signature of `SHA256SUMS`, made by the release workflow; on every release from 0.1.0 on (none before, while the repository was private). The install script refuses such a release without it. [Install with the script](./installation.md#install-with-the-script) has the command that checks it |
 
 To check the files you downloaded, run this in their folder:
 

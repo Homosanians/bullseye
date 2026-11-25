@@ -29,10 +29,11 @@ Installs Bullseye: one release's compose file and .env, checked, in a folder of 
   --yes        Ask nothing; take the defaults. Questions are read from the terminal, never from standard input.
 
 Before writing anything it checks: Linux on amd64 or arm64; root, or a user who reaches Docker; Compose 2.17 or newer; no
-Bullseye on this server yet. A release published once the repository is public has a signed SHA256SUMS (cosign): that
-signature is verified first, then each file against SHA256SUMS, then the image's signature and digest. A release published
-while the repository was private has no signatures: the script says so and checks the files against SHA256SUMS alone, which
-shows they are the files the release lists, not who made them. An existing install is never changed: a rerun says how to
+Bullseye on this server yet. Every release from 0.1.0 (the first public one) on has a signed SHA256SUMS (cosign): that
+signature must be there and verify first, then each file is checked against SHA256SUMS, then the image's signature and
+digest; any failure stops the install. A release before 0.1.0, published while the repository was private, has no
+signatures: the script says so and checks the files against SHA256SUMS alone, which shows they are the files the release
+lists, not who made them. An existing install is never changed: a rerun says how to
 update and exits 0.
 
 Exit codes: 0 installed or already installed; 1 a check failed; 2 an option, machine or terminal it does not support.
@@ -42,6 +43,9 @@ HELP
 repo="Homosanians/bullseye"
 image_repo="ghcr.io/homosanians/bullseye"
 compose_contract=1
+# The first public release, v0.1.0: it and every release after it are signed, so they are never installed without a verifying
+# signature. Only an earlier one, published while the repository was private, may be unsigned.
+FIRST_SIGNED_VERSION=0.1.0
 # An uncommented service line "profiles: [updater]", quoted or not: the release has the updater. deploy/install.test.sh holds
 # the repository's compose file to this pattern.
 updater_profile='^[[:space:]]+profiles:[[:space:]]*\[[[:space:]]*["'\'']?updater["'\'']?[[:space:]]*\]'
@@ -263,21 +267,43 @@ confirm_version() {
 }
 
 # Signatures (cosign, keyless): the release workflow, publish.yml run on a version tag of this repository, signs the image and,
-# from the same release on, SHA256SUMS (its bundle is the asset SHA256SUMS.sigstore.json). Both exist only for releases made
-# once the repository is public. A release with the bundle is a signed release: its signatures must verify, and every failure
-# stops the install. Without the bundle the release is unsigned, which the script says, and the checksums then show only that
-# the files are the ones SHA256SUMS lists, not who made them.
+# SHA256SUMS (its bundle is the asset SHA256SUMS.sigstore.json), for every release from FIRST_SIGNED_VERSION on. Such a release
+# must have its bundle and its signatures must verify: a missing bundle, a failed fetch of it or a failed check stops the
+# install, so deleting the bundle never turns a signed release into an unsigned one. Only an earlier release, made while the
+# repository was private, may be unsigned, and only when GitHub answers that the bundle is not there (404); the script says
+# so, and the checksums then show only that the files are the ones SHA256SUMS lists, not who made them.
 signer=(--certificate-oidc-issuer https://token.actions.githubusercontent.com
   --certificate-identity-regexp "^https://github\\.com/${repo//./\\.}/\\.github/workflows/publish\\.yml@refs/tags/v")
+
+# Whether a version is at or above FIRST_SIGNED_VERSION, by SemVer: X.Y.Z numerically, and a prerelease below its release.
+signed_from() { # signed_from <version>
+  local a b i
+  IFS=. read -r -a a <<<"${1%%-*}"
+  IFS=. read -r -a b <<<"$FIRST_SIGNED_VERSION"
+  for i in 0 1 2; do
+    if [ "$((10#${a[$i]}))" -ne "$((10#${b[$i]}))" ]; then [ "$((10#${a[$i]}))" -gt "$((10#${b[$i]}))" ]; return; fi
+  done
+  [[ "$1" != *-* ]]
+}
 
 verify_checksums_signature() { # verify_checksums_signature <release download url>
   if [ "$skip_signature" -eq 1 ]; then
     say "Signatures are not checked (--skip-signature-check): neither SHA256SUMS's nor the image's."
     return 0
   fi
-  if ! fetch "$1/SHA256SUMS.sigstore.json" "$tmp/SHA256SUMS.sigstore.json" 2>/dev/null; then
-    say "Release $version is not signed: releases published while the repository was private have no signatures. Its files are checked against its SHA256SUMS alone, which shows they are the files the release lists, not who made them."
-    return 0
+  local code
+  # The HTTP status, not curl's --fail, so that "not there" (404) is told apart from a download that failed.
+  code="$(curl --silent --show-error --location --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 2 \
+    --output "$tmp/SHA256SUMS.sigstore.json" --write-out '%{http_code}' "$1/SHA256SUMS.sigstore.json" 2>/dev/null)" || code="failed"
+  if signed_from "$version"; then
+    # From the first public release on, every release is signed: without its bundle it is not trusted, whatever the reason.
+    [ "$code" = 200 ] || die "release $version must be signed (every release from $FIRST_SIGNED_VERSION on is), and its signature SHA256SUMS.sigstore.json could not be fetched (answer: $code). Its files are not trusted. Nothing was written"
+  else
+    if [ "$code" = 404 ]; then
+      say "Release $version is not signed: releases published while the repository was private have no signatures. Its files are checked against its SHA256SUMS alone, which shows they are the files the release lists, not who made them."
+      return 0
+    fi
+    [ "$code" = 200 ] || die "the signature of release $version, SHA256SUMS.sigstore.json, could not be fetched (answer: $code); try again. Nothing was written"
   fi
   signed=1
   command -v cosign >/dev/null 2>&1 \
