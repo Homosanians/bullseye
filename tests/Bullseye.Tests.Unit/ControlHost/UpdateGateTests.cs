@@ -186,18 +186,41 @@ public sealed class UpdateGateTests
         var ai = (FakeAiHost)host.Services.GetRequiredService<Bullseye.Control.Host.Analysis.IAiHost>();
         using HttpClient loopback = host.NewBrowser(IPAddress.Loopback);
 
-        ai.Status = new AiStatusReply { ContractRevision = 3 };
+        ai.Contract = 3;
         UpdateFacts? answering = await ReadAsync(loopback, host);
-        ai.Status = new AiStatusReply();
-        UpdateFacts? older = await ReadAsync(loopback, host);
-        ai.Status = null;
+        ai.Contract = null;
         UpdateFacts? away = await ReadAsync(loopback, host);
 
         Assert.Equal(new UpdateAiFacts("https://ai.example:7443", 3), answering!.Ai);
-
-        // An AI host from before the field says nothing: revision 1.
-        Assert.Equal(1, older!.Ai!.Contract);
         Assert.Equal(new UpdateAiFacts("https://ai.example:7443", null), away!.Ai);
+
+        // Asked within the gate's own limit, shorter than the probe's, so a host that hangs is a refusal (6) and not a silent probe (1).
+        Assert.Equal(UpdateGate.AiProbeTimeout, ai.ContractLimit);
+    }
+
+    [Fact]
+    public async Task AnIdleExternalAiHostIsAskedAnywayAndItsMatchingContractPasses()
+    {
+        // No camera uses the detector, so the link does not dial and its status is null; the gate's own question is still answered.
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(options: o => o with { AiAddress = new Uri("https://ai.example:7443/") });
+        var ai = (FakeAiHost)host.Services.GetRequiredService<Bullseye.Control.Host.Analysis.IAiHost>();
+        ai.Status = null;
+        ai.Contract = AiContractRevision.Current;
+        using HttpClient loopback = host.NewBrowser(IPAddress.Loopback);
+
+        UpdateFacts facts = (await ReadAsync(loopback, host))!;
+        PreflightResult result = UpdatePreflight.Evaluate(
+            TargetManifest with { AiHost = AiContractRevision.Current },
+            Running with { ExternalAi = new ExternalAiFacts(facts.Ai!.Address, facts.Ai.Contract) });
+
+        Assert.True(result.Pass);
+    }
+
+    [Fact]
+    public void TheAiHostIsGivenUpOnWellBeforeTheProbeGivesUpOnTheControlPlane()
+    {
+        Assert.True(UpdateGate.AiProbeTimeout <= TimeSpan.FromSeconds(3));
+        Assert.True(UpdateGate.AiProbeTimeout < HealthProbe.Timeout - TimeSpan.FromSeconds(1));
     }
 
     private static async Task<UpdateFacts?> ReadAsync(HttpClient loopback, ControlHostFixture host)
@@ -362,6 +385,8 @@ public sealed class UpdateGateTests
         Assert.Equal(6, result.ExitCode);
         Assert.Contains("https://ai.example:7443", refusal.Message, StringComparison.Ordinal);
         Assert.Contains("does not answer", refusal.Message, StringComparison.Ordinal);
+        Assert.Contains("reachable", refusal.Message, StringComparison.Ordinal);
+        Assert.Contains("first", refusal.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -420,6 +445,10 @@ public sealed class UpdateGateTests
         Write(data.Path, "run/update-token", 64);
         Write(data.Path, ".hidden", 1);
         File.SetAttributes(Path.Combine(data.Path, ".hidden"), FileAttributes.Hidden);
+
+        // The recordings index is never copied (spec D2-b): a rollback makes it again from the files.
+        Write(data.Path, "index.sqlite", 3_000);
+        Write(data.Path, "index.sqlite-wal", 300);
 
         Assert.Equal(111, new DataSpace().BackupBytes(data.Path));
         Assert.True(new DataSpace().FreeBytes(data.Path) > 0);
@@ -520,10 +549,12 @@ public sealed class UpdateGateTests
     }
 
     [Fact]
-    public async Task TheGateWritesNothing()
+    public async Task TheGateChangesNoFileInTheDataDirectory()
     {
+        // Each mode reads the running control plane over HTTP (faked here), a release.json and a snapshot, and measures the volume:
+        // what is checked is that no file in the data directory is made, changed or removed.
         using var data = new TempDirectory();
-        Write(data.Path, "control.sqlite", 100);
+        Write(data.Path, "settings.bin", 100);
         string release = Path.Combine(data.Path, "release.json");
         await File.WriteAllTextAsync(release, Target);
         string snapshot = Path.Combine(data.Path, "snapshot.json");

@@ -39,6 +39,51 @@ public sealed class AiHostClientCallTests
     }
 
     [Fact]
+    public async Task The_update_gate_reads_the_contract_of_an_idle_ai_host_that_the_link_does_not_dial()
+    {
+        await using AiLinkRig rig = await AiLinkRig.StartTcpAsync();
+        string address = rig.App.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
+        using var meter = new Meter("test.ai.contract");
+        using var marker = new AnalysisSupervisorMarker(null, NullLogger.Instance);
+        var options = new ControlOptions { DataDirectory = rig.Root, KeyDirectory = rig.Keys, AiAddress = new Uri(address) };
+        await using var client = new AiHostClient(options, marker, TimeProvider.System, NullLoggerFactory.Instance, meter);
+
+        // No camera uses the detector: the link does not dial, and its status says nothing.
+        Assert.Null(await client.StatusAsync(CancellationToken.None));
+        Assert.Equal(AiContractRevision.Current, await client.ContractRevisionAsync(TimeSpan.FromSeconds(10), CancellationToken.None));
+
+        // The link itself still does not dial.
+        await Assert.ThrowsAsync<AiHostUnavailableException>(() => client.ApplyAsync(new AnalysisConfiguration { Version = 1 }, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task An_ai_host_that_takes_the_connection_and_never_answers_is_not_answering_once_the_gates_limit_runs_out()
+    {
+        await using AiLinkRig rig = await AiLinkRig.StartTcpAsync();
+        using var silent = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        silent.Start();
+        int port = ((System.Net.IPEndPoint)silent.LocalEndpoint).Port;
+        var time = new ManualTimeProvider(DateTimeOffset.UnixEpoch);
+        using var meter = new Meter("test.ai.silent");
+        using var marker = new AnalysisSupervisorMarker(null, NullLogger.Instance);
+        var options = new ControlOptions { DataDirectory = rig.Root, KeyDirectory = rig.Keys, AiAddress = new Uri($"https://127.0.0.1:{port}") };
+        await using var client = new AiHostClient(options, marker, time, NullLoggerFactory.Instance, meter);
+
+        Task<int?> asking = client.ContractRevisionAsync(UpdateGate.AiProbeTimeout, CancellationToken.None);
+        using System.Net.Sockets.TcpClient accepted = await silent.AcceptTcpClientAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+        time.Advance(UpdateGate.AiProbeTimeout);
+
+        Assert.Null(await asking.WaitAsync(TimeSpan.FromSeconds(10)));
+    }
+
+    [Fact]
+    public void An_ai_host_from_before_the_contract_field_is_revision_one()
+    {
+        Assert.Equal(1, AiHostClient.RevisionOf(new AiStatusReply()));
+        Assert.Equal(4, AiHostClient.RevisionOf(new AiStatusReply { ContractRevision = 4 }));
+    }
+
+    [Fact]
     public async Task An_apply_that_waits_on_a_slow_model_switch_brings_back_the_refused_model()
     {
         var held = new HeldApply();

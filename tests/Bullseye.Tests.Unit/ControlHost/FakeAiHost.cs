@@ -18,6 +18,18 @@ internal sealed class FakeAiHost : IAiHost
 
     public event Action? Connected;
 
+    /// <summary>What <see cref="ContractRevisionAsync"/> answers: the revision of this build, or null for a host that does not answer.</summary>
+    public int? Contract { get; set; } = Bullseye.Contracts.Ai.AiContractRevision.Current;
+
+    /// <summary>The limit the last <see cref="ContractRevisionAsync"/> was given.</summary>
+    public TimeSpan? ContractLimit { get; private set; }
+
+    public Task<int?> ContractRevisionAsync(TimeSpan limit, CancellationToken cancellation)
+    {
+        ContractLimit = limit;
+        return Task.FromResult(Contract);
+    }
+
     /// <summary>What <see cref="StatusAsync"/> answers; null, the default, is an AI host that is not running.</summary>
     public AiStatusReply? Status { get; set; }
 
