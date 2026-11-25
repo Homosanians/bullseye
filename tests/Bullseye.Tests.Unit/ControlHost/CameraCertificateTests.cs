@@ -290,6 +290,10 @@ public sealed class CameraCertificateTests : IDisposable
         (ControlHostFixture host, Camera camera) = await HostAsync();
         await using ControlHostFixture owned = host;
         string id = await AdoptAsync(host);
+        // The read after the adoption runs in the background and saves the camera's audio facts with a new configuration version: the
+        // version the check must not move is the one after it, not one it may still overtake.
+        Assert.True(SpinWait.SpinUntil(() => host.Services.GetRequiredService<CameraStore>().AudioFacts(id) is not null, TimeSpan.FromSeconds(10)),
+            "the read after the adoption never saved the camera's audio facts");
         long version = host.Services.GetRequiredService<ControlDatabase>().ConfigVersion;
 
         camera.Presented = _second;
