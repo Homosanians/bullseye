@@ -1,29 +1,43 @@
 #!/usr/bin/env bash
 # Installs Bullseye on one Linux server with Docker: the compose file and .env of one release, checked, in a folder of their
 # own, then starts it. The Installation page (docs/docs/installation.md) has the one-liner and the "download, read, run" way.
-#
-#   install.sh [--dir /opt/bullseye] [--version X.Y.Z|latest] [--channel stable|beta] [--updater yes|no] [--address A]
-#              [--skip-signature-check] [--yes]
-#
-# - --version: the release to install; latest (the default) is the newest stable release. .env always gets the exact version,
-#   never latest, so an update is a change you make. A beta is never latest: install one by its name, --version X.Y.Z-beta.N
-#   (or -rc.N); --channel beta is then implied.
-# - --updater: turn on the updater (it holds the Docker socket); asked, default no. Only for a release that has it.
-# - --address: this server's LAN address for its own HTTPS certificate; by default the private IPv4 of the default route.
-# - --yes: ask nothing and take the defaults. Questions are read from the terminal, never from standard input, which is this
-#   script itself under curl | bash; with no terminal, --yes is needed.
-#
-# What it checks before it writes anything: Linux on amd64 or arm64; root, or a user who reaches the Docker daemon; Docker
-# Compose 2.17 or newer; no Bullseye on this server yet (the folder, its volumes, its containers); the release's files against
-# its SHA256SUMS, and that they name the version asked for and compose contract 1; the image's signature when cosign is
-# installed; and that the image pulled is the release's digest. An existing install is never changed: a rerun says how to
-# update and exits 0. Nothing in the release's files is run; values are read from them with strict patterns.
-#
-# Exit codes: 0 = installed, or already installed; 1 = a check failed (nothing written unless the message says so);
-# 2 = an argument, the machine or the terminal is not one this script supports.
+# show_help below says what it does and takes (install.sh --help; piped, bash -s -- --help). Nothing in the release's files
+# is run; values are read from them with strict patterns.
 #
 # BULLSEYE_INSTALL_ROOT is for its tests (deploy/install.test.sh): a fake root for /etc/timezone, /dev/dri and /dev/tty.
 set -euo pipefail
+
+# The help is text of its own, not this file's header: under curl | bash there is no file to read.
+show_help() {
+  cat <<'HELP'
+Installs Bullseye: one release's compose file and .env, checked, in a folder of their own; then starts it.
+
+  install.sh [--dir /opt/bullseye] [--version X.Y.Z|latest] [--updater yes|no] [--address A]
+             [--skip-signature-check] [--yes]
+  Piped:  curl -fsSL https://github.com/Homosanians/bullseye/releases/latest/download/install.sh | sudo bash -s -- [options]
+
+  --dir        The install folder, /opt/bullseye unless set: absolute, empty or new, without . or .. parts.
+  --version    The release. latest (the default) is the newest stable release. A beta is never latest:
+               install one by its name, --version X.Y.Z-beta.N (or X.Y.Z-rc.N). .env always gets the exact
+               version, so an update is a change you make.
+  --channel    stable or beta. It follows the version, so it is never needed; beta with a stable version is refused.
+  --updater    Turn on the updater, which holds the Docker socket (full control of Docker). Asked; default no.
+               Only for a release that has it.
+  --address    This server's LAN address for its HTTPS certificate. By default the private IPv4 of the default route.
+  --skip-signature-check
+               Install without checking signatures, and say so. A signed release otherwise needs cosign.
+  --yes        Ask nothing; take the defaults. Questions are read from the terminal, never from standard input.
+
+Before writing anything it checks: Linux on amd64 or arm64; root, or a user who reaches Docker; Compose 2.17 or newer; no
+Bullseye on this server yet. A release published once the repository is public has a signed SHA256SUMS (cosign): that
+signature is verified first, then each file against SHA256SUMS, then the image's signature and digest. A release published
+while the repository was private has no signatures: the script says so and checks the files against SHA256SUMS alone, which
+shows they are the files the release lists, not who made them. An existing install is never changed: a rerun says how to
+update and exits 0.
+
+Exit codes: 0 installed or already installed; 1 a check failed; 2 an option, machine or terminal it does not support.
+HELP
+}
 
 repo="Homosanians/bullseye"
 image_repo="ghcr.io/homosanians/bullseye"
@@ -35,7 +49,7 @@ semver='(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A
 
 root="${BULLSEYE_INSTALL_ROOT:-}"
 dir="/opt/bullseye" version="latest" channel="stable" updater="" address="" assume_yes=0 skip_signature=0
-tmp="" image_digest="" tz="UTC" updater_supported=0
+tmp="" image_digest="" tz="UTC" updater_supported=0 signed=0
 
 # "sudo " when run through sudo: .env is then root's alone (mode 600), and every compose command reads it.
 as_user() { if [ "$(id -u)" -eq 0 ] && [ -n "${SUDO_USER:-}" ]; then printf 'sudo '; fi; }
@@ -49,7 +63,7 @@ parse_args() {
     case "$1" in
       --yes) assume_yes=1; shift; continue ;;
       --skip-signature-check) skip_signature=1; shift; continue ;;
-      -h | --help) sed -n '2,/^set -euo/p' "$0" 2>/dev/null | sed '$d'; exit 0 ;;
+      -h | --help) show_help; exit 0 ;;
     esac
     [ $# -ge 2 ] || usage "$1 needs a value"
     case "$1" in
@@ -62,15 +76,21 @@ parse_args() {
     esac
     shift 2
   done
-  [[ "$dir" == /* && "$dir" != / && "$dir" != *$'\n'* ]] || usage "--dir must be an absolute folder other than /"
+  # Absolute, not /, no empty, . or .. parts, once one trailing slash is stripped: the folder named is the folder written.
   dir="${dir%/}"
+  [[ "$dir" == /?* && "$dir" != *$'\n'* && "$dir" != *//* && "/$dir/" != */./* && "/$dir/" != */../* ]] \
+    || usage "--dir '$dir' must be an absolute folder other than /, without empty, . or .. parts"
   [[ "$channel" =~ ^(stable|beta)$ ]] || usage "--channel is stable or beta"
+  local channel_given="$channel"
   [[ "$updater" =~ ^(|yes|no)$ ]] || usage "--updater is yes or no"
   if [ "$version" = latest ]; then
     [ "$channel" = stable ] || usage "a beta is never latest: name it with --version X.Y.Z-beta.N"
   else
     [[ "$version" =~ ^${semver}$ ]] || usage "--version '$version' is not X.Y.Z, X.Y.Z-beta.N or latest"
-    if [[ "$version" == *-* ]]; then channel=beta; fi
+    if [[ "$version" == *-* ]]; then channel=beta
+    else
+      [ "$channel_given" = stable ] || usage "$version is not a beta: a beta is named X.Y.Z-beta.N; leave --channel out for a release"
+    fi
   fi
   if [ -n "$address" ]; then valid_ipv4 "$address" || usage "--address '$address' is not an IPv4 address"; fi
 }
@@ -106,12 +126,16 @@ check_platform() {
 
 # An install in the folder is left as it is: a rerun says how to update and exits 0. A folder with other files is refused.
 check_existing_dir() {
-  local installed
+  local installed="" as
   if [ -f "$dir/.env" ]; then
-    installed="$(sed -n 's/^BULLSEYE_VERSION=\([0-9A-Za-z.+-]*\)[[:space:]]*$/\1/p' "$dir/.env" | head -n 1)"
-    say "Bullseye ${installed:-(version not set)} is already installed in $dir; nothing was changed."
+    # Installed through sudo, .env is root's alone: this user may not read it, and the commands then need sudo.
+    as="$(as_user)"
+    if [ -r "$dir/.env" ]; then
+      installed="$( { sed -n 's/^BULLSEYE_VERSION=\([0-9A-Za-z.+-]*\)[[:space:]]*$/\1/p' "$dir/.env" 2>/dev/null || true; } | head -n 1)"
+    else as="sudo "; fi
+    say "Bullseye ${installed:-(its version is in .env)} is already installed in $dir; nothing was changed."
     say "To update, set BULLSEYE_VERSION in $dir/.env to the new release, then run there:"
-    say "  $(as_user)docker compose pull && $(as_user)docker compose up --detach"
+    say "  ${as}docker compose pull && ${as}docker compose up --detach"
     say "The Updating page says more: https://github.com/$repo/blob/main/docs/docs/updating.md"
     exit 0
   fi
@@ -195,6 +219,7 @@ download_release() {
   tmp="$(mktemp -d)"
   say "Downloading release $version from github.com/$repo ..."
   fetch "$base/SHA256SUMS" "$tmp/SHA256SUMS" || die "could not download SHA256SUMS of release $version (is $version released?)"
+  verify_checksums_signature "$base"
   tr -d '\r' <"$tmp/SHA256SUMS" >"$tmp/sums"
   : >"$tmp/check"
   for name in release.json docker-compose.yml env.example; do
@@ -237,25 +262,36 @@ confirm_version() {
   [[ "$answer" =~ ^([Yy]([Ee][Ss])?)?$ ]] || die "not installed; nothing was written"
 }
 
-# cosign checks that the image was built by this repository's release workflow from a version tag. Images published while the
-# repository was private are not signed, so without cosign, or when asked to skip, the script says so and goes on.
-check_signature() {
-  local cmd=(cosign verify --certificate-oidc-issuer https://token.actions.githubusercontent.com
-    --certificate-identity-regexp "^https://github\\.com/${repo//./\\.}/\\.github/workflows/publish\\.yml@refs/tags/v" "$image_repo@$image_digest")
+# Signatures (cosign, keyless): the release workflow, publish.yml run on a version tag of this repository, signs the image and,
+# from the same release on, SHA256SUMS (its bundle is the asset SHA256SUMS.sigstore.json). Both exist only for releases made
+# once the repository is public. A release with the bundle is a signed release: its signatures must verify, and every failure
+# stops the install. Without the bundle the release is unsigned, which the script says, and the checksums then show only that
+# the files are the ones SHA256SUMS lists, not who made them.
+signer=(--certificate-oidc-issuer https://token.actions.githubusercontent.com
+  --certificate-identity-regexp "^https://github\\.com/${repo//./\\.}/\\.github/workflows/publish\\.yml@refs/tags/v")
+
+verify_checksums_signature() { # verify_checksums_signature <release download url>
   if [ "$skip_signature" -eq 1 ]; then
-    say "The image's signature is not checked (--skip-signature-check)."
+    say "Signatures are not checked (--skip-signature-check): neither SHA256SUMS's nor the image's."
     return 0
   fi
-  if ! command -v cosign >/dev/null 2>&1; then
-    say "The image's signature is not checked: cosign is not installed. To check it yourself:"
-    say "  ${cmd[*]}"
+  if ! fetch "$1/SHA256SUMS.sigstore.json" "$tmp/SHA256SUMS.sigstore.json" 2>/dev/null; then
+    say "Release $version is not signed: releases published while the repository was private have no signatures. Its files are checked against its SHA256SUMS alone, which shows they are the files the release lists, not who made them."
     return 0
   fi
-  if "${cmd[@]}" >/dev/null 2>&1; then
-    say "The image's signature verified (cosign)."
-  else
-    die "the image's signature did not verify (${cmd[*]}). Releases published while the repository was private are not signed; to install without the check, run again with --skip-signature-check. Nothing was written"
-  fi
+  signed=1
+  command -v cosign >/dev/null 2>&1 \
+    || die "release $version is signed, and checking its signature needs cosign: install cosign (https://docs.sigstore.dev/cosign/system_config/installation/) and run this again. Nothing was written"
+  cosign verify-blob --bundle "$tmp/SHA256SUMS.sigstore.json" "${signer[@]}" "$tmp/SHA256SUMS" >/dev/null 2>&1 \
+    || die "the signature of release $version's SHA256SUMS did not verify: its files are not the ones this repository's release workflow published. Nothing was written"
+  say "SHA256SUMS is signed by this repository's release workflow (cosign)."
+}
+
+check_signature() {
+  [ "$signed" -eq 1 ] || return 0
+  cosign verify "${signer[@]}" "$image_repo@$image_digest" >/dev/null 2>&1 \
+    || die "the image's signature did not verify ($image_repo@$image_digest): it is not the image this repository's release workflow published. Nothing was written"
+  say "The image's signature verified (cosign)."
 }
 
 # The image, pulled by the release's tag, must be the release's digest; compose then starts this one and pulls nothing.
@@ -372,7 +408,7 @@ start() {
   say "Bullseye $version is starting. Open https://$where/ in a minute."
   say "The browser warns about the certificate: Bullseye made it itself (the Installation page says how to trust it)."
   say "The first page asks for a setup code. Read it with:"
-  say "  cd $dir && $(as_user)docker compose logs bullseye | grep -i \"setup code\""
+  say "  cd \"$dir\" && $(as_user)docker compose logs bullseye | grep -i \"setup code\""
 }
 
 main() {

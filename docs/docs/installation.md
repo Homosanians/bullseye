@@ -21,11 +21,26 @@ a sign-in the script does not make.
 curl -fsSL https://github.com/Homosanians/bullseye/releases/latest/download/install.sh | sudo bash
 ```
 
-If you would rather read a script before you run it, download it, check it, then run it:
+`releases/latest` is the newest **stable** release. While only betas are published there is none,
+and the line above fails with a 404. A beta is never `latest`: take the script from that beta's own
+release, and name the beta:
+
+```bash
+curl -fsSL https://github.com/Homosanians/bullseye/releases/download/v0.2.0-beta.1/install.sh | sudo bash -s -- --version 0.2.0-beta.1
+```
+
+If you would rather read a script before you run it, download it, check it, then run it. The
+`cosign` line checks that `SHA256SUMS` was signed by this repository's release workflow; it applies
+to releases published once the repository is public, as only they are signed:
 
 ```bash
 curl -fsSLO https://github.com/Homosanians/bullseye/releases/latest/download/install.sh
 curl -fsSLO https://github.com/Homosanians/bullseye/releases/latest/download/SHA256SUMS
+curl -fsSLO https://github.com/Homosanians/bullseye/releases/latest/download/SHA256SUMS.sigstore.json
+cosign verify-blob --bundle SHA256SUMS.sigstore.json \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity-regexp '^https://github\.com/Homosanians/bullseye/\.github/workflows/publish\.yml@refs/tags/v' \
+  SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS
 less install.sh
 sudo bash install.sh
@@ -41,16 +56,23 @@ What it does, in order:
 3. It picks the release: the newest stable one unless you name one. `.env` always gets the exact
    version, such as `0.1.0`, never `latest`, so the release changes only when you change it.
    A beta is never `latest`: install one by its name, `--version X.Y.Z-beta.N` (or `-rc.N`).
-   While only betas are published, the default install stops and says so.
-4. It downloads that release's `docker-compose.yml`, `env.example` and `release.json` and checks
-   each against the release's `SHA256SUMS`. It also checks that they name the release you asked
-   for and compose contract 1 (see [The compose contract](./updating.md#the-compose-contract)).
-   Any mismatch stops it before it writes anything.
-5. It checks the image's signature with `cosign` when cosign is installed. Without cosign, it says
-   the signature was not checked and prints the command to check it yourself. Images published
-   while the repository was private are not signed, so the check fails on them. Pass
-   `--skip-signature-check` to install one anyway, knowing it was not checked.
-6. It pulls the image and checks that it is the release's digest, as `release.json` names it.
+   While only betas are published, the default install stops and says so. `--channel beta` with a
+   stable version is refused.
+4. It downloads the release's `SHA256SUMS` and, when the release has one, its signature
+   `SHA256SUMS.sigstore.json`.
+   - **A signed release** (published once the repository is public): `cosign verify-blob` checks
+     that this repository's release workflow (`publish.yml` on a version tag) signed `SHA256SUMS`,
+     before any other file is read. It needs `cosign` on the server; without it the script stops
+     and says to install it. A signature that does not verify stops the install.
+   - **An unsigned release** (published while the repository was private): the script says it is
+     not signed and goes on with the checksums alone.
+5. It downloads `docker-compose.yml`, `env.example` and `release.json` and checks each against
+   `SHA256SUMS`. It also checks that they name the release you asked for and compose contract 1
+   (see [The compose contract](./updating.md#the-compose-contract)). Any mismatch stops it before
+   it writes anything.
+6. For a signed release, `cosign verify` checks the image's signature, by the digest
+   `release.json` names; a failure stops the install. It then pulls the image and checks that it
+   is that digest.
 7. It writes the folder (`/opt/bullseye` unless you pass `--dir`): the compose file as released,
    and `.env` from the release's template, readable by its owner alone (mode 600). It fills in:
    - `BULLSEYE_VERSION`;
@@ -68,16 +90,26 @@ What it does, in order:
 10. It starts Bullseye with `docker compose up --detach` and prints the address to open and the
     command that shows the setup code.
 
-The checksums show that the files are the ones the release lists. They do not protect against a
-release that was itself tampered with: the signature check is for that.
+What each check proves:
+- **`SHA256SUMS`** shows that each downloaded file is the file the release's `SHA256SUMS` lists.
+  On its own it proves nothing about who made them: anyone able to change the release's files
+  could change `SHA256SUMS` too. An unsigned release has this check alone.
+- **The signature of `SHA256SUMS`** (cosign, keyless, recorded in Sigstore's public log) shows that
+  this repository's release workflow made that `SHA256SUMS`, so the files it lists are the
+  release's. Releases published once the repository is public carry it.
+- **The image's signature and digest** show that the image that runs is the one the release
+  workflow built and that `release.json` names.
+
+`--skip-signature-check` turns both signature checks off, for a release you trust by other means;
+the script says that it did.
 
 | Option | What it does |
 | --- | --- |
-| `--dir <folder>` | The install folder, `/opt/bullseye` unless set. It must be empty or not exist yet |
+| `--dir <folder>` | The install folder, `/opt/bullseye` unless set: an absolute path without `.` or `..` parts. It must be empty or not exist yet |
 | `--version <X.Y.Z>` | The release to install. `latest`, the default, is the newest stable release. A beta is installed only by its name, such as `--version 0.2.0-beta.1` |
 | `--updater yes` or `no` | Answers the updater question |
 | `--address <IPv4>` | The server's address for its certificate, in place of the one it finds |
-| `--skip-signature-check` | Installs without checking the image's signature, and says so |
+| `--skip-signature-check` | Installs without checking the signatures of `SHA256SUMS` and of the image, and says so |
 | `--yes` | Asks nothing and takes the defaults. Needed where the script has no terminal to ask on |
 
 Installed through `sudo`, `.env` belongs to root, and every `docker compose` command reads it, so
@@ -85,7 +117,7 @@ run them in the install folder with `sudo` too. The commands the script prints s
 
 The script reads its answers from the terminal, never from what is piped into it. To pass
 options through the one-liner, put them after `bash -s --`, for example
-`... | sudo bash -s -- --yes --dir /srv/bullseye`. Its exit code is 0 once installed or when
+`... | sudo bash -s -- --yes --dir /srv/bullseye`; `... | bash -s -- --help` prints its help. Its exit code is 0 once installed or when
 Bullseye was already there, 1 when a check failed, and 2 for an option or a machine it does not
 support.
 

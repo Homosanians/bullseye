@@ -62,7 +62,8 @@ check "the digest reaches cosign through env" grep -qxF '      DIGEST: ${{ needs
 check "cosign is installed by a pinned action" grep -qE 'uses: sigstore/cosign-installer@[0-9a-f]{40}' <<<"$sign_job"
 check "the cosign release is pinned" grep -qE 'cosign-release: v[0-9]+\.[0-9]+\.[0-9]+$' <<<"$sign_job"
 check "cosign signs the pushed digest" grep -qF 'cosign sign --yes "$IMAGE@$DIGEST"' <<<"$sign_job"
-if [ "$(grep -c 'cosign sign' <<<"$code")" -eq 1 ]; then pass "cosign signs in that one step"; else fail "cosign signs in that one step"; fi
+if [ "$(grep -c 'cosign sign ' <<<"$code")" -eq 1 ]; then pass "cosign signs images in that one step"; else fail "cosign signs images in that one step"; fi
+if [ "$(grep -c 'cosign sign-blob' <<<"$code")" -eq 1 ]; then pass "cosign signs one file, SHA256SUMS"; else fail "cosign signs one file, SHA256SUMS"; fi
 # Nothing goes to Sigstore's public log while the repository is private: the whole sign job waits for public.
 check "the signature is made only when public" grep -qx '    if: github.event.repository.private == false' <<<"$sign_job"
 check "the attestation is commented in the sign job" grep -qE '^[[:space:]]*#.*actions/attest-build-provenance@[0-9a-f]{40}' <<<"$(raw_job sign)"
