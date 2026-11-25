@@ -22,6 +22,9 @@ const ALLOWED = [
   // The test and mock sockets route the events address to their own fake.
   `video${sep}fakes.ts`,
   `video${sep}mockLive.ts`,
+  // eventReads.lint.test.ts's probes: screens that break the rule on purpose, there only while that
+  // test runs (alongside this one in a full run), and each one a lint error it checks.
+  `screens${sep}__eventGuardProbes__${sep}`,
 ];
 
 function sources(dir: string): string[] {
