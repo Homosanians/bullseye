@@ -5,9 +5,12 @@ using System.Text.Json;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Api;
+using Bullseye.Control.Host.Faces;
+using Bullseye.Control.Host.Modules;
 using Bullseye.Control.Host.Store;
 using Bullseye.Security;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Bullseye.Tests.Unit.ControlHost;
@@ -196,5 +199,98 @@ public sealed class FaceAccessTests
                 Assert.True(feature!.Level == FeatureLevel.Manage, $"{key} changes faces without manage");
             }
         }
+    }
+
+    /// <summary>Deletes a track's object row, as retention does; its faces' samples stay with their person.</summary>
+    private static void DropTrack(ControlHostFixture host, string objectId) =>
+        host.Services.GetRequiredService<LogDatabase>().Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "DELETE FROM objects WHERE id = $id;";
+            command.Parameters.AddWithValue("$id", objectId);
+            return command.ExecuteNonQuery();
+        });
+
+    /// <summary>A person with one uploaded sample: a picture of no known camera.</summary>
+    private static string Uploaded(ControlHostFixture host, string name)
+    {
+        Identity person = host.Services.GetRequiredService<IdentityStore>().Create("faces", "person", name, "admin");
+        string crop = host.Services.GetRequiredService<EnrichmentCropStore>().Write("faces_gallery", person.Id, DateTimeOffset.UtcNow, "u1", [0xFF, 0xD8, 9, 0xFF, 0xD9]);
+        Assert.NotNull(host.Services.GetRequiredService<FaceSampleStore>().Add(person.Id, crop, "upload", null, 0.8, "arcface", "1", [.. Enumerable.Range(0, 8).Select(n => (float)n)], "admin"));
+        return person.Id;
+    }
+
+    [Fact]
+    public async Task A_sample_picture_follows_its_camera_after_its_track_is_gone()
+    {
+        // PR 463 review: a gallery picture from camera B is never shown to a viewer of camera A, even once retention took its track.
+        await using ControlHostFixture host = await StartAsync();
+        string yard = FacesApiTests.Sighting(host, "yard", new FacesApiTests.Face(120, 0.8, Seed: 5));
+        string person = await MadeAsync(await host.Client.PostAsJsonAsync(People, new { name = "Person A", sightingId = yard }));
+        string url = $"{People}/{person}/samples/{host.Services.GetRequiredService<FaceSampleStore>().Samples(person)[0].Id}/crop";
+        DropTrack(host, yard);
+        HttpClient gate = await UserAsync(host, ScopedUser.ViewOnly("gina", "gate") with { Features = Views }, 85);
+        HttpClient yards = await UserAsync(host, ScopedUser.ViewOnly("yuri", "yard") with { Features = Views }, 86);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await gate.GetAsync(url)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await yards.GetAsync(url)).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_sample_of_no_known_camera_is_shown_only_to_who_sees_every_camera()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        string person = Uploaded(host, "Person A");
+        string url = $"{People}/{person}/samples/{host.Services.GetRequiredService<FaceSampleStore>().Samples(person)[0].Id}/crop";
+        HttpClient gate = await UserAsync(host, ScopedUser.ViewOnly("gina", "gate") with { Features = Views }, 87);
+        HttpClient every = await UserAsync(host, ScopedUser.ViewOnly("eve", "gate", "yard") with { Features = Views }, 88);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await gate.GetAsync(url)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await every.GetAsync(url)).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_viewer_is_shown_only_the_people_with_a_picture_from_a_camera_they_see()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        string gateSighting = FacesApiTests.Sighting(host, "gate", new FacesApiTests.Face(120, 0.8, Seed: 4));
+        string yardSighting = FacesApiTests.Sighting(host, "yard", new FacesApiTests.Face(120, 0.8, Seed: 5));
+        string a = await MadeAsync(await host.Client.PostAsJsonAsync(People, new { name = "Person A", sightingId = gateSighting }));
+        string b = await MadeAsync(await host.Client.PostAsJsonAsync(People, new { name = "Person B", sightingId = yardSighting }));
+        string c = Uploaded(host, "Person C");
+        string staff = await MadeAsync(await host.Client.PostAsJsonAsync(Lists, new { name = "Staff" }));
+        foreach (string person in new[] { a, b, c })
+        {
+            using HttpResponseMessage added = await host.Client.PostAsJsonAsync($"{Lists}/{staff}/members", new { identityId = person });
+            Assert.Equal(HttpStatusCode.Created, added.StatusCode);
+        }
+
+        HttpClient gate = await UserAsync(host, ScopedUser.ViewOnly("gina", "gate") with { Features = Views }, 89);
+        HttpClient every = await UserAsync(host, ScopedUser.ViewOnly("eve", "gate", "yard") with { Features = Views }, 90);
+        static async Task<string[]> Ids(HttpClient client, string url) =>
+            [.. (await client.GetFromJsonAsync<JsonElement>(url)).GetProperty("items").EnumerateArray()
+                .Select(item => (item.TryGetProperty("identityId", out JsonElement id) ? id : item.GetProperty("id")).GetString()!).Order(StringComparer.Ordinal)];
+
+        Assert.Equal([a], await Ids(gate, People));
+        Assert.Equal([a], await Ids(gate, $"{Lists}/{staff}/members"));
+        Assert.Equal(HttpStatusCode.NotFound, (await gate.GetAsync($"{People}/{b}")).StatusCode);
+        Assert.Equal(new[] { a, b, c }.Order(StringComparer.Ordinal), await Ids(every, People));
+        Assert.Equal(new[] { a, b, c }.Order(StringComparer.Ordinal), await Ids(host.Client, $"{Lists}/{staff}/members"));
+    }
+
+    [Fact]
+    public async Task A_demoted_admin_loses_faces_manage_and_view()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        AccountStore accounts = host.Services.GetRequiredService<AccountStore>();
+        UserRecord ada = accounts.CreateUser(new NewUser("ada", null, Role.Admin, Permissions.All, CameraScope.All, CameraScope.All, "a-long-enough-password"));
+        FaceReaders readers = new(Assert.Single(host.Services.GetRequiredService<ModuleRegistry>().All, module => module.Id == "faces"));
+        Assert.True(readers.MayManage(new Principal(ada.ToAccessUser())));
+
+        UserRecord demoted = accounts.UpdateUser(ada.Id, new UserChange(Role: Role.Viewer, Permissions: PermissionRules.DefaultFor(Role.Viewer)));
+
+        Assert.False(readers.MayManage(new Principal(demoted.ToAccessUser())));
+        Assert.False(readers.MayRead(new Principal(demoted.ToAccessUser())));
     }
 }
