@@ -16,7 +16,7 @@ public sealed record SkippedSpan(long Id, string CameraId, DateTimeOffset From, 
 /// run (null: counted before the box dated them).
 /// </summary>
 public sealed record RecheckStatus(
-    int Waiting, double WaitingSeconds, int Looked, int Found, int FootageGone, int TooMany, int Failed, int Added = 0, DateTimeOffset? Oldest = null, DateTimeOffset? Since = null);
+    int Waiting, double WaitingSeconds, int Looked, int Found, int FootageGone, int TooMany, int Failed, int Added = 0, DateTimeOffset? Oldest = null, DateTimeOffset? Since = null, int Parked = 0);
 
 /// <summary>
 /// What the second look at skipped frames remembers in <c>logs.sqlite</c> (<c>detection.recheck_skipped</c>): each camera's spans, joined as they come and kept across a

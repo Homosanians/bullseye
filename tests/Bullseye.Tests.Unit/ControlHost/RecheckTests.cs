@@ -1040,7 +1040,7 @@ public sealed class RecheckTests : IDisposable
     }
 
     [Fact]
-    public async Task A_job_that_keeps_failing_is_given_up_and_counted_and_its_span_is_kept_to_be_looked_at_again()
+    public async Task A_job_that_keeps_failing_is_given_up_and_counted_and_its_span_is_kept_but_not_queued_again()
     {
         QueuedSpan();
         _runner.Answer = job => new Tier2Reply { JobId = job.JobId, State = "failed", Reason = "decoder" };
@@ -1052,11 +1052,13 @@ public sealed class RecheckTests : IDisposable
         }
 
         Assert.Equal(0, _jobs.CountOf(Core, Tier2Classes.Recheck));
-        Assert.Equal((1, 1), (_store.Status().Failed, _store.Status().Waiting));
+        RecheckStatus status = _store.Status();
+        Assert.Equal((1, 0, 1), (status.Failed, status.Waiting, status.Parked));
 
-        // The sweep queues the span again: the work is not lost.
+        // Kept and shown, never lost; but a span that fails for a real reason (a decode error) is not tried for ever: the sweep queues nothing.
         _sweep.Pass();
-        Assert.Equal(1, _jobs.CountOf(Core, Tier2Classes.Recheck));
+        Assert.Equal(0, _jobs.CountOf(Core, Tier2Classes.Recheck));
+        Assert.Equal(Tier2JobStore.MaxAttempts, _runner.Ran.Count);
     }
 
     [Fact]
@@ -1085,17 +1087,77 @@ public sealed class RecheckTests : IDisposable
     }
 
     [Fact]
-    public void A_failed_span_stays_stored_and_is_due_again()
+    public void A_failed_span_stays_stored_parked_and_is_not_due_again()
     {
         _store.Add(Camera, T0.AddSeconds(10), T0.AddSeconds(12), 3);
         SkippedSpan span = Assert.Single(_store.Due([Camera], Now, 10));
         _store.Queued(span.Id, "job-1");
-        Assert.Empty(_store.Due([Camera], Now, 10));
 
         _store.Settled("job-1", Camera, RecheckStore.Failed);
 
-        Assert.Equal(span.Id, Assert.Single(_store.Due([Camera], Now, 10)).Id);
-        Assert.Equal((1, 1), (_store.Status().Waiting, _store.Status().Failed));
+        Assert.Empty(_store.Due([Camera], Now, 10));
+        RecheckStatus status = _store.Status();
+        Assert.Equal((0, 1, 1), (status.Waiting, status.Parked, status.Failed));
+
+        // Settled again: nothing changes, nothing is counted twice.
+        _store.Settled("job-1", Camera, RecheckStore.Failed);
+        _store.Tidy([Camera]);
+        status = _store.Status();
+        Assert.Equal((0, 1, 1), (status.Waiting, status.Parked, status.Failed));
+        Assert.Empty(_store.Due([Camera], Now, 10));
+    }
+
+    [Fact]
+    public void A_new_span_never_joins_a_parked_one()
+    {
+        _store.Add(Camera, T0.AddSeconds(10), T0.AddSeconds(12), 3);
+        _store.Queued(Assert.Single(_store.Due([Camera], Now, 10)).Id, "job-1");
+        _store.Settled("job-1", Camera, RecheckStore.Failed);
+
+        _store.Add(Camera, T0.AddSeconds(13), T0.AddSeconds(14), 2);
+
+        SkippedSpan fresh = Assert.Single(_store.Due([Camera], Now, 10));
+        Assert.Equal((T0.AddSeconds(13), 2), (fresh.From, fresh.Frames));
+        Assert.Equal((1, 1), (_store.Status().Waiting, _store.Status().Parked));
+    }
+
+    [Fact]
+    public void Parked_spans_go_first_when_a_camera_is_full_and_are_not_counted_again()
+    {
+        _store.Add(Camera, T0, T0, 1);
+        _store.Queued(Assert.Single(_store.Due([Camera], Now, 10)).Id, "job-1");
+        _store.Settled("job-1", Camera, RecheckStore.Failed);
+
+        for (int i = 1; i <= RecheckStore.MaxPerCamera; i++)
+        {
+            _store.Add(Camera, T0.AddSeconds(i * 10), T0.AddSeconds(i * 10), 1);
+        }
+
+        // The parked span went, not a waiting one, and only waiting spans pushed out are counted too many.
+        RecheckStatus status = _store.Status();
+        Assert.Equal((RecheckStore.MaxPerCamera, 0, 0, 1), (status.Waiting, status.Parked, status.TooMany, status.Failed));
+    }
+
+    [Fact]
+    public void The_migration_keeps_every_span_waiting()
+    {
+        string path = Path.Combine(_logs.Directory.Path, "before-parked.sqlite");
+        using (LogDatabase older = LogDatabase.Open(path, _logs.Time, NullLogger.Instance, [.. LogDatabase.Migrations.SkipLast(1)]))
+        {
+            older.Write((connection, transaction) =>
+            {
+                using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+                command.Transaction = transaction;
+                command.CommandText = $"INSERT INTO skipped_spans (camera_id, from_ms, to_ms, frames) VALUES ('{Camera}', {T0.ToUnixTimeMilliseconds()}, {T0.AddSeconds(2).ToUnixTimeMilliseconds()}, 3);";
+                return command.ExecuteNonQuery();
+            });
+        }
+
+        using LogDatabase database = LogDatabase.Open(path, _logs.Time, NullLogger.Instance);
+        var store = new RecheckStore(database, _logs.Time);
+
+        Assert.Single(store.Due([Camera], Now, 10));
+        Assert.Equal((1, 0), (store.Status().Waiting, store.Status().Parked));
     }
 
     [Fact]

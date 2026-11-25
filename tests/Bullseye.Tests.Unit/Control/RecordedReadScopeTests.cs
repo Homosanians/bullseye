@@ -4,6 +4,7 @@ using Bullseye.Control.Domain.Modules;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Domain.Tier2;
 using Bullseye.Control.Host.Modules;
+using Bullseye.Control.Host.Tier2;
 
 namespace Bullseye.Tests.Unit.Control;
 
@@ -65,10 +66,10 @@ public class RecordedReadScopeTests
         Assert.Contains(tier2, module => module.Id == "faces");
         Assert.All(tier2, module =>
         {
-            Assert.False(RecordedReadScope.Grants(With(), Modules), "Nothing on opens nothing.");
+            Assert.False(RecordedReadScope.JobsRead(With(), Modules), "Nothing on opens nothing.");
 
             // A module still coming later queues nothing, so its switch stored on opens nothing (least privilege) until it ships.
-            Assert.Equal(!module.ComingLater, RecordedReadScope.Grants(With(module.Switch.Setting), Modules));
+            Assert.Equal(!module.ComingLater, RecordedReadScope.JobsRead(With(module.Switch.Setting), Modules));
         });
     }
 
@@ -78,7 +79,7 @@ public class RecordedReadScopeTests
         ModuleManifest faces = Assert.Single(Modules, module => module.Id == "faces");
         ModuleManifest shipped = faces with { ComingLater = false };
 
-        Assert.True(RecordedReadScope.Grants(With(faces.Switch.Setting), [.. Modules.Where(module => module.Id != "faces"), shipped]));
+        Assert.True(RecordedReadScope.JobsRead(With(faces.Switch.Setting), [.. Modules.Where(module => module.Id != "faces"), shipped]));
     }
 
     [Fact]
@@ -90,7 +91,7 @@ public class RecordedReadScopeTests
             Assert.False(kind.On(With(), Modules));
             EffectiveSettings on = With([.. kind.Settings]);
             Assert.True(kind.On(on, Modules), $"{kind.Klass} with its settings on is on.");
-            Assert.True(RecordedReadScope.Grants(on, Modules), $"{kind.Klass} on must open the camera's recordings.");
+            Assert.True(RecordedReadScope.JobsRead(on, Modules), $"{kind.Klass} on must open the camera's recordings.");
         });
     }
 
@@ -104,10 +105,40 @@ public class RecordedReadScopeTests
     }
 
     [Fact]
-    public void Nothing_on_opens_no_recordings()
+    public void With_nothing_on_no_queued_job_reads_the_cameras_recordings()
     {
-        Assert.False(RecordedReadScope.Grants(With(), Modules));
-        Assert.False(RecordedReadScope.Grants(With(SettingPaths.DetectionEnabled), Modules));
+        Assert.False(RecordedReadScope.JobsRead(With(), Modules));
+        Assert.False(RecordedReadScope.JobsRead(With(SettingPaths.DetectionEnabled), Modules));
+    }
+
+    [Fact]
+    public void An_analysis_replay_may_read_any_camera_the_media_core_runs_whatever_is_switched_on()
+    {
+        // An administrator replays any camera with footage; the replay turns the detector on itself (ReplayApi), so nothing switched on is its precondition.
+        Assert.Contains(RecordedReadScope.Replay, RecordedReadScope.Readers);
+        Assert.True(RecordedReadScope.Grants(With(), Modules));
+        Assert.True(RecordedReadScope.Grants(With(SettingPaths.DetectionEnabled), Modules));
+    }
+
+    /// <summary>What each way the control host signs a read grant is for: every reader of recordings goes through one of them.</summary>
+    private static readonly Dictionary<string, string[]> GrantIssuers = new(StringComparer.Ordinal)
+    {
+        [nameof(ReadGrants.ForJob)] = [.. Tier2Classes.InOrder],
+        [nameof(ReadGrants.ForRange)] = [Tier2Classes.Reindex],
+        [nameof(ReadGrants.ForAll)] = [Tier2Classes.Reindex],
+        [nameof(ReadGrants.ForReplay)] = [RecordedReadScope.Replay],
+    };
+
+    [Fact]
+    public void Every_kind_of_read_grant_is_for_a_reader_the_scope_lists()
+    {
+        // No read reaches the media core without a grant: a new way to sign one is a new reader, and fails here until the scope lists it.
+        string[] issuers = [.. typeof(ReadGrants).GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+            .Where(method => method.Name.StartsWith("For", StringComparison.Ordinal) && method.ReturnType == typeof(string))
+            .Select(method => method.Name).Distinct()];
+        Assert.Equal(GrantIssuers.Keys.Order(StringComparer.Ordinal), issuers.Order(StringComparer.Ordinal));
+        Assert.All(GrantIssuers.Values.SelectMany(readers => readers), reader => Assert.Contains(reader, RecordedReadScope.Readers));
+        Assert.All(RecordedReadScope.Readers, reader => Assert.Contains(GrantIssuers.Values, readers => readers.Contains(reader)));
     }
 
     [Fact]

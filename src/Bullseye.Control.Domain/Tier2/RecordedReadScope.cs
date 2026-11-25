@@ -31,8 +31,17 @@ public static class RecordedReadScope
         new(Tier2Classes.Offset, [], (settings, modules) => AnyModuleOn(settings, modules)),
     ];
 
+    /// <summary>Red stub: the reader name of an analysis replay.</summary>
+    public const string Replay = "replay";
+
+    /// <summary>Red stub: the job classes alone.</summary>
+    public static IReadOnlyList<string> Readers { get; } = [.. ModuleClasses, .. CoreKinds.Select(kind => kind.Klass)];
+
     /// <summary>Whether any job that reads recordings is on for a camera with these settings: its recordings may be read.</summary>
-    public static bool Grants(EffectiveSettings settings, IReadOnlyList<ModuleManifest> modules)
+    public static bool Grants(EffectiveSettings settings, IReadOnlyList<ModuleManifest> modules) => JobsRead(settings, modules);
+
+    /// <summary>Whether any queued job that reads recordings is on for a camera with these settings.</summary>
+    public static bool JobsRead(EffectiveSettings settings, IReadOnlyList<ModuleManifest> modules)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(modules);
