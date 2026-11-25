@@ -65,6 +65,18 @@ if [ "$(grep -c 'cosign sign-blob' <<<"$code")" -eq 1 ]; then pass "cosign signs
 check "the signature is made only when public" grep -qx '    if: github.event.repository.private == false' <<<"$sign_job"
 check "the attestation is commented in the sign job" grep -qE '^[[:space:]]*#.*actions/attest-build-provenance@[0-9a-f]{40}' <<<"$(raw_job sign)"
 
+# The updater image (Task 7), built and pushed in the image job beside Bullseye's, from deploy/, for both architectures, under
+# Bullseye's tags with its own name; signed in the same step; its digest goes into release.json.
+check "the image job builds the updater image" grep -qxF '          file: deploy/updater/Dockerfile' <<<"$image_job"
+check "the updater image is built from deploy/" grep -qxF '          context: deploy' <<<"$image_job"
+if [ "$(grep -cE '^[[:space:]]+platforms: linux/amd64,linux/arm64$' <<<"$image_job")" -eq 2 ]; then pass "both images are built for both architectures"
+else fail "both images are built for both architectures"; fi
+check "the updater's tags are Bullseye's, renamed" grep -qF 'sed "s|^$IMAGE:|$IMAGE-updater:|"' <<<"$image_job"
+check "the updater build pushes those tags" grep -qxF '          tags: ${{ steps.push-tags.outputs.updater_tags }}' <<<"$image_job"
+check "the image job hands the updater's digest on" grep -qxF '      updater_digest: ${{ steps.updater-build.outputs.digest }}' <<<"$image_job"
+check "the updater digest reaches cosign through env" grep -qxF '      UPDATER_DIGEST: ${{ needs.image.outputs.updater_digest }}' <<<"$sign_job"
+check "cosign signs both digests in its one step" grep -qF 'cosign sign --yes "$IMAGE@$DIGEST" "$IMAGE-updater@$UPDATER_DIGEST"' <<<"$sign_job"
+
 # The arm64 smoke under QEMU: a job of its own after the push, on by default (the owner allowed the privileged binfmt),
 # switched off by the repository variable BULLSEYE_ARM64_SMOKE=off with no commit.
 check "the arm64 smoke follows the image job" grep -qx '    needs: image' <<<"$smoke_job"
@@ -123,6 +135,8 @@ check "the control host says its release facts" grep -qF '"$IMAGE@$DIGEST" /app/
 check "the media core says its release facts" grep -qF '"$IMAGE@$DIGEST" /app/media/Bullseye.Media.Host.dll --release-facts' <<<"$assets_job"
 check "the facts come from the amd64 image" grep -qF 'docker run --rm --platform linux/amd64 --entrypoint dotnet' <<<"$assets_job"
 check "the manifest is made by the tested script" grep -qF 'bash deploy/release/make-release-json.sh' <<<"$assets_job"
+check "the manifest names the updater image's digest" grep -qF -- '--updater-digest "$UPDATER_DIGEST"' <<<"$assets_job"
+check "the updater digest reaches the shell through env" grep -qxF '      UPDATER_DIGEST: ${{ needs.image.outputs.updater_digest }}' <<<"$assets_job"
 check "the manifest's compose contract is read from the compose file" grep -qF -- '--compose-file deploy/docker-compose.yml' <<<"$assets_job"
 check "breaking and the minimum come from the tracked release file" grep -qF 'deploy/release/release.conf' <<<"$assets_job"
 check "the checksums cover every asset" grep -qF 'sha256sum -- * >SHA256SUMS' <<<"$assets_job"
@@ -207,14 +221,31 @@ if [ "$(grep -c '^BULLSEYE_VERSION=' "$env_example")" -eq 1 ] && grep -qx 'BULLS
   pass "the template has one BULLSEYE_VERSION line, which the release fills"; else fail "the template has one BULLSEYE_VERSION line, which the release fills"; fi
 stamped="$(sed "s/^BULLSEYE_VERSION=.*/BULLSEYE_VERSION=0.1.0/" "$env_example")"
 check "the release's template names the release" grep -qx 'BULLSEYE_VERSION=0.1.0' <<<"$stamped"
-# The updates volume (the version check's and the updater's request files) is mounted now; the updater itself waits for its
-# image (Task 7): its service is written out, commented, under the updater profile.
+# The updates volume (the version check's and the updater's request files), shared by the app and the updater.
 check "the updates volume is mounted at /updates" grep -qx '      - updates:/updates' <<<"$compose_code"
 check "the container is told where the updates folder is" grep -qx '      BULLSEYE_UPDATES_DIR: /updates' <<<"$compose_code"
 check "the updates volume is declared" awk '/^volumes:$/ { on = 1; next } on && /^[^ ]/ { on = 0 } on && /^  updates:$/ { f = 1 } END { exit !f }' <<<"$compose_code"
-check "the updater service is there, commented, under its profile" grep -qE '^ *# +profiles: \[updater\]$' "$compose_file"
-check "the commented updater is named bullseye-updater" grep -qE '^ *# +bullseye-updater:$' "$compose_file"
-if grep -q 'docker\.sock' <<<"$compose_code"; then fail "no service mounts the Docker socket"; else pass "no service mounts the Docker socket"; fi
+# The updater (Task 7): opt-in under its profile, the only service that holds the Docker socket; Bullseye never does.
+service() { awk -v k="^  $1:\$" '$0 ~ k { on = 1; print; next } on && /^(  )?[a-z]/ { exit } on' <<<"$compose_code"; }
+app_service="$(service bullseye)"; updater_service="$(service bullseye-updater)"
+check "the updater service is there" test -n "$updater_service"
+check "the updater starts only under its profile" grep -qx '    profiles: \[updater\]' <<<"$updater_service"
+check "the updater runs its own image, of the release in .env" \
+  grep -qxF '    image: ghcr.io/homosanians/bullseye-updater:${BULLSEYE_VERSION:-unset}' <<<"$updater_service"
+check "the updater holds the Docker socket" grep -qx '      - /var/run/docker.sock:/var/run/docker.sock' <<<"$updater_service"
+if grep -q 'docker\.sock' <<<"$app_service"; then fail "Bullseye never holds the Docker socket"; else pass "Bullseye never holds the Docker socket"; fi
+if [ "$(grep -c 'docker\.sock' <<<"$compose_code")" -eq 1 ]; then pass "the socket is mounted once, in the updater"; else fail "the socket is mounted once, in the updater"; fi
+if grep -qE '^    (ports|network_mode|privileged):' <<<"$updater_service"; then fail "the updater publishes nothing and is not privileged"
+else pass "the updater publishes nothing and is not privileged"; fi
+check "the updater mounts the install folder" grep -qx '      - \.:/install' <<<"$updater_service"
+check "the updater mounts the data volume for the backup" grep -qx '      - data:/bullseye-data' <<<"$updater_service"
+check "the updater shares the updates volume" grep -qx '      - updates:/updates' <<<"$updater_service"
+check "the updater acts on this project alone" grep -qx '      COMPOSE_PROJECT_NAME: bullseye' <<<"$updater_service"
+check "the project is the compose file's own name" grep -qx 'name: bullseye' <<<"$compose_code"
+check "the updater acts on this image repository alone" grep -qx '      BULLSEYE_IMAGE_REPO: ghcr.io/homosanians/bullseye' <<<"$updater_service"
+check "the updater drops every capability" grep -qx '    cap_drop: \[ALL\]' <<<"$updater_service"
+check "the updater gets back only what the backup needs" grep -qx '    cap_add: \[CHOWN, DAC_OVERRIDE, FOWNER\]' <<<"$updater_service"
+check "the updater gains no privileges" grep -qx '      - no-new-privileges:true' <<<"$updater_service"
 # The image ships /updates owned by the app's user, as /data, so a new named volume is writable.
 dockerfile="$root/Dockerfile"
 check "the image makes an empty /updates" grep -qF 'mkdir -p /out/data /out/recordings /out/updates' "$dockerfile"
