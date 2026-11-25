@@ -182,6 +182,7 @@ import {
   ModuleHomeSpecimen,
   ModuleSharedSpecimen,
   ModuleSwitchReachSpecimen,
+  ScorePercentSpecimen,
 } from './ModuleTabSpecimen';
 import { FollowPickSpecimen, FollowSpecimen, FollowStuckSpecimen } from './FollowSpecimen';
 
@@ -2876,6 +2877,7 @@ function ModulesPattern() {
       rule="A module's screens, menu entries, search filters and settings exist only while it is on. A module's tab on Settings › Intelligence is its one home (module settings tabs, 2026-11-23): its switch, the cameras it runs on, its own settings while it is on, what it shares (a sentence and a link to the core tab, never a copy), what it is and its data. Its switch reads On while it runs on any camera and names them when not all. Settings › Modules lists the modules and links to their tabs; a camera's own values stay in that camera's panel, a block only where the module runs, with an All cameras link to the tab; the tab's Cameras that differ, a Table of links, leads to each block. The slot (ModuleSettings) draws the rows from the manifest: off, nothing is drawn, not disabled."
     >
       <ModuleHomeSpecimen />
+      <ScorePercentSpecimen />
       <ModuleSwitchReachSpecimen />
       <CamerasThatDifferSpecimen />
       <CameraBlockSpecimen />

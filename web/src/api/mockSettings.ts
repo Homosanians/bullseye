@@ -1099,7 +1099,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['faces.match_threshold'] ?? null,
     unit: 'score',
     description:
-      'How close a face must be to an enrolled person to name them, 0.2 to 0.99. Below it the face stays unknown. Not calibrated yet: the starting value is provisional until reviewed matches calibrate it.',
+      'How close a face must be to an enrolled person to name them, 0.2 to 0.99. Below it the face stays unknown. The starting value is provisional until an administrator accepts one calibrated from reviewed matches.',
     check: between(0.2, 0.99, false),
   },
   {

@@ -3,6 +3,7 @@ import type { EventHit } from '../../api/types';
 import { KeyValueList } from '../../components/SidePanel';
 import { HitActions, HitRead, useModuleOwns } from '../../modules/ModuleSearchFilters';
 import { formatClock, formatDateWords } from '../../time/boxTime';
+import { formatPercent } from '../format';
 import type { ZoneClock } from '../zoneClock';
 import { durationWords, kindTag, kindWords } from '../search/searchWords';
 import styles from './events.module.css';
@@ -72,7 +73,7 @@ export function EventDetails({
           {
             key: 'confidence',
             label: 'Confidence',
-            value: `${String(Math.round(details.confidence * 100))}%`,
+            value: formatPercent(details.confidence),
           },
         ]),
     ...(details.foundLater === true

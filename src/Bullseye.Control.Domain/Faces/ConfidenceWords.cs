@@ -1,13 +1,10 @@
-using System.Globalization;
-
 namespace Bullseye.Control.Domain.Faces;
 
 /// <summary>
 /// The words of how sure a face name is (1h D10, Q1), said beside its method and score and never instead of them: <see cref="High"/> at or
 /// above the camera's match threshold plus <see cref="Settings.SettingPaths.FaceHighMargin"/> once the threshold is calibrated,
 /// <see cref="Likely"/> at or above the threshold; before calibration only <see cref="Likely"/>. A score below the threshold names no one,
-/// so it has no word. A score is shown as a whole percent, rounded down (owner: scores are stored 0 to 1 and shown as whole percents), so
-/// 0.996 never reads 100 %. Pure.
+/// so it has no word, and neither has a suggestion. The score beside it is said by <see cref="Localization.WholePercent"/>. Pure.
 /// </summary>
 public static class ConfidenceWords
 {
@@ -33,8 +30,4 @@ public static class ConfidenceWords
 
         return calibrated && score + Slack >= threshold + highMargin ? High : Likely;
     }
-
-    /// <summary>A score as a whole percent, rounded down: "82 %".</summary>
-    public static string Percent(double score) =>
-        string.Create(CultureInfo.InvariantCulture, $"{Math.Floor((Math.Clamp(double.IsFinite(score) ? score : 0, 0, 1) * 100) + Slack):0} %");
 }

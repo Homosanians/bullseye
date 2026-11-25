@@ -1,4 +1,5 @@
 import type { FieldSpec } from '../fieldSpecs';
+import { useCalibrationNote } from './calibrationNote';
 
 /*
  * How the face recognition module's settings draw (1h D1). Where they go is its manifest's
@@ -22,6 +23,9 @@ export const FIELDS: Readonly<Record<string, FieldSpec>> = {
     min: 20,
     max: 99,
     scale: 0.01,
+    // "Not calibrated yet" under it on the module's tab until a calibration is accepted (owner,
+    // 2026-11-25); never on a camera's own row, and never in a match's words.
+    useGlobalNote: useCalibrationNote,
     keywords: ['faces', 'face recognition', 'match', 'similarity', 'threshold', 'confidence'],
   },
   // Read by face analysis for every name's word (1h Task 9), so drawn; on the module's tab only, as

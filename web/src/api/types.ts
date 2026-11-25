@@ -3140,8 +3140,9 @@ export interface ApiRoutes {
   /** Admin, audited. 201 with the new person. */
   'POST faces/unknown-groups/{id}/name': Route<NameFaceGroupRequest, FaceIdentity>;
   /**
-   * Admin. 204; a later review of the same match replaces it. 404 for no such sighting; 422 when
-   * it names no one or the verdict is neither `right` nor `wrong`.
+   * Admin. 204; a match or a suggestion, at its own score; a later review of
+   * the same one replaces it. 404 for no such sighting; 422 when it names and suggests no one (or a
+   * deleted person) or the verdict is neither `right` nor `wrong`.
    */
   'POST faces/sightings/{id}/verdict': Route<FaceVerdictRequest, undefined>;
   /** Admin. */

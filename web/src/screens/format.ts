@@ -7,6 +7,20 @@ import type {
 } from '../api/types';
 import { formatDate, formatDateTime } from '../time/boxTime';
 
+/**
+ * A score, confidence or share stored 0 to 1 as people read it: a whole percent,
+ * rounded down so 0.996 never reads 100%, through `Intl.NumberFormat` (`en`: "82%", no space). The
+ * one formatter of every shown score; the server's `WholePercent` says the same in push text.
+ */
+export function formatPercent(share: number, language = 'en'): string {
+  const clamped = Number.isFinite(share) ? Math.min(1, Math.max(0, share)) : 0;
+  // 0.29 * 100 is 28.999999999999996.
+  const whole = Math.floor(clamped * 100 + 1e-9) / 100;
+  return new Intl.NumberFormat(language, { style: 'percent', maximumFractionDigits: 0 }).format(
+    whole,
+  );
+}
+
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Faces;
+using Bullseye.Control.Domain.Localization;
 using Bullseye.Control.Domain.Modules;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Api;
@@ -27,13 +28,15 @@ public sealed record FaceCalibrationModel(int Reviewed, int Wrong, double? Propo
 /// <summary>
 /// The faces module's calibration (1h Task 9, D10), under its API prefix, for admins only:
 /// <list type="bullet">
-/// <item><c>sightings/{id}/verdict</c>: the admin marks the person a sighting named right or wrong, at the score it was named with (the
-/// face event's <c>confidence</c>, the best crop's). A sighting that named no one has nothing to review (422). A later review replaces an
-/// earlier one.</item>
+/// <item><c>sightings/{id}/verdict</c>: the admin marks the person a sighting named or suggested right or wrong, at the score it was named
+/// or suggested with (the face event's <c>confidence</c>, or its suggestion's: the best crop's). Suggestions are reviewed too (owner,
+/// 2026-11-25), so a proposal can go below today's threshold; a review never names anyone and never pushes. A sighting with neither has
+/// nothing to review (422). A later review replaces an earlier one.</item>
 /// <item><c>calibration</c>: the reviewed matches and the proposal (<see cref="Calibration"/>).</item>
 /// <item><c>calibration/accept</c>: sets the global <c>faces.match_threshold</c> to the proposal, recomputed here, and makes the
 /// threshold calibrated, so a name may be called high (<see cref="ConfidenceWords"/>). Audited with the user, the setting and both values
-/// as whole percents. A camera's own threshold stays its own. 409 while nothing is proposed.</item>
+/// as whole percents, and saying that a camera's own threshold stays its own (global plus per-camera override; those
+/// cameras show in Cameras that differ). 409 while nothing is proposed.</item>
 /// </list>
 /// Writes answer 409 while face recognition is off on every camera (<see cref="Modules.ModuleGate"/>). No person's name reaches the audit
 /// row or a log line.
@@ -84,10 +87,9 @@ public static class CalibrationApi
             return Problems.Missing("The sighting");
         }
 
-        if (face.Data.GetValueOrDefault(FaceIngest.IdentityData) is not { Length: > 0 } identity
-            || !double.TryParse(face.Data.GetValueOrDefault(EnrichmentIngest.ConfidenceData), NumberStyles.Float, CultureInfo.InvariantCulture, out double score))
+        if (Claim(face.Data) is not (string identity, double score))
         {
-            return Problems.Invalid(new FieldError("verdict", "Only a face that names someone is reviewed."));
+            return Problems.Invalid(new FieldError("verdict", "Only a face that names or suggests someone is reviewed."));
         }
 
         // A person deleted (or being deleted, D11) keeps no review: their reviews went with them.
@@ -103,6 +105,36 @@ public static class CalibrationApi
 
         calibration.SetVerdict(id, identity, context.SignedInUser()?.Id ?? "-", body.Value.Verdict, score);
         return Results.NoContent();
+    }
+
+    /// <summary>The person a face event names, or else suggests, with its score; null for an unknown face.</summary>
+    private static (string Identity, double Score)? Claim(IReadOnlyDictionary<string, string> data)
+    {
+        if (data.GetValueOrDefault(FaceIngest.IdentityData) is { Length: > 0 } named
+            && double.TryParse(data.GetValueOrDefault(EnrichmentIngest.ConfidenceData), NumberStyles.Float, CultureInfo.InvariantCulture, out double score))
+        {
+            return (named, score);
+        }
+
+        if (data.GetValueOrDefault(FaceIngest.SuggestionData) is not { Length: > 0 } suggestion)
+        {
+            return null;
+        }
+
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(suggestion);
+            JsonElement root = document.RootElement;
+            return root.ValueKind == JsonValueKind.Object
+                && root.TryGetProperty("identityId", out JsonElement id) && id.GetString() is { Length: > 0 } suggested
+                && root.TryGetProperty("confidence", out JsonElement confidence) && confidence.TryGetDouble(out double near)
+                    ? (suggested, near)
+                    : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     private static IResult Accept(HttpContext context, FaceCalibrationStore calibration, SettingsStore settings)
@@ -129,7 +161,7 @@ public static class CalibrationApi
         string user = context.SignedInUser()?.Name ?? "-";
         calibration.Accept(proposed, previous, reviewed.Count, wrong, context.SignedInUser()?.Id ?? "-");
         context.Record(AuditActions.SettingsChanged, string.Create(CultureInfo.InvariantCulture,
-            $"{user} accepted the calibrated face match threshold, {SettingPaths.FaceMatchThreshold}, from {ConfidenceWords.Percent(previous)} to {ConfidenceWords.Percent(proposed)}, from {reviewed.Count} reviewed matches, {wrong} of them wrong."));
+            $"{user} accepted the calibrated face match threshold, {SettingPaths.FaceMatchThreshold}, from {WholePercent.Of(previous)} to {WholePercent.Of(proposed)}, from {reviewed.Count} reviewed matches, {wrong} of them wrong. Cameras with their own threshold keep it."));
         return Results.Ok(Model(calibration, settings));
     }
 }

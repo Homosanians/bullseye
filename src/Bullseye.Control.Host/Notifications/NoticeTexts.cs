@@ -291,7 +291,7 @@ public static class NoticeTexts
     /// <summary>
     /// The notice of a list match (1f Task 14): "QX7KZ93 on Banned" with the camera, the time and how sure the read was in the body. A match
     /// whose reads have no text names its identity ("Person A on Staff", 1h Task 11), and its body ends in the method, its number
-    /// as a whole percent, rounded down, and its word ("face 82 %, likely"; 1h Task 9); one with neither says "A match on Banned". Its picture is the read's crop, an address the device fetches with the user's
+    /// as a whole percent, rounded down, and its word ("face 82%, likely"; 1h Task 9; a plate's "82% sure", both by WholePercent); one with neither says "A match on Banned". Its picture is the read's crop, an address the device fetches with the user's
     /// session (the read's route checks recordings on the camera), never the picture itself (1d Q17).
     /// </summary>
     /// <param name="crop">The crop's address relative to the app; null for none.</param>
@@ -311,12 +311,12 @@ public static class NoticeTexts
             // An identity claim (1h Task 11, the fusion rule): its method, its number and its word; never a number without its word.
             string? word = e.Data.GetValueOrDefault(Domain.Filters.ListMatchCondition.WordKey) is { Length: > 0 } said ? said : null;
             sure = known && word is not null
-                ? $", {method} {Domain.Faces.ConfidenceWords.Percent(confidence)}, {word}"
+                ? $", {method} {Domain.Localization.WholePercent.Of(confidence)}, {word}"
                 : $", {method}";
         }
         else
         {
-            sure = known ? string.Create(CultureInfo.InvariantCulture, $", {Math.Floor(Math.Clamp(confidence, 0, 1) * 100):0}% sure") : string.Empty;
+            sure = known ? $", {Domain.Localization.WholePercent.Of(confidence)} sure" : string.Empty;
         }
 
         return new Notice(e.Id, PhaseName(phase), trigger, e.CameraId, $"{text} on {listName}", $"{cameraName}, {Clock(e.StartUtc, zone, clock)}{sure}.",

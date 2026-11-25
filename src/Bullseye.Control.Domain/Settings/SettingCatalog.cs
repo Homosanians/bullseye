@@ -511,7 +511,7 @@ public static class SettingCatalog
     // Face recognition (1h, D1 to D5): the matcher's thresholds and the middle tier, global with a per-camera override. The threshold's
     // starting value is provisional until the 1h spike measures it and calibration on reviewed matches replaces it (1h Q1).
     public static SettingInfo FaceMatchThreshold { get; } = new(
-        SettingPaths.FaceMatchThreshold, GlobalAndCamera, "score", "How close a face must be to an enrolled person to name them, 0.2 to 0.99. Below it the face stays unknown. Not calibrated yet: the starting value is provisional until reviewed matches calibrate it.");
+        SettingPaths.FaceMatchThreshold, GlobalAndCamera, "score", "How close a face must be to an enrolled person to name them, 0.2 to 0.99. Below it the face stays unknown. The starting value is provisional until an administrator accepts one calibrated from reviewed matches.");
 
     public static SettingInfo FaceMinSize { get; } = new(
         SettingPaths.FaceMinSize, GlobalAndCamera, "pixels", "Faces shorter than this many pixels on the main stream's picture never name or suggest anyone, 16 to 400. The middle tier may still use them to link a person's track.");

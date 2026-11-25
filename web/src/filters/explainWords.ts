@@ -6,6 +6,7 @@ import {
   type NoticeLevel,
 } from '../api/types';
 import { filterSummary, modeName, orWords, type SummaryNames } from './conditionWords';
+import { formatPercent } from '../screens/format';
 
 const HOURS = 24;
 
@@ -175,7 +176,7 @@ function noticeRow(notice: ExplainedNotice, filterId: string): ExplainRow {
   };
 }
 
-const percent = (score: number) => `${String(Math.round(score * 100))}%`;
+const percent = (score: number) => formatPercent(score);
 
 const unseen = (hidden: number, what: string) =>
   `${String(hidden)} ${what}${hidden === 1 ? '' : 's'} you can't see`;

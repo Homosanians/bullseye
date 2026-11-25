@@ -1413,6 +1413,7 @@ export const english = {
     faces: {
       tabs: 'Faces',
       peopleTab: 'People',
+      notCalibrated: 'Not calibrated yet',
       listsTab: 'Lists',
       newPerson: 'New person',
       noPeople: 'No people enrolled',

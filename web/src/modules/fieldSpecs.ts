@@ -26,6 +26,12 @@ export interface NumberFieldSpec extends FieldBase {
   max?: number;
   /** Stored = shown × scale: a share stored as 0.8 is shown as 80 %. */
   scale?: number;
+  /**
+   * A short state under the row, on the module's tab (the global layer) only, read by the module
+   * itself: the row's `note` (faces: "Not calibrated yet"). Null says nothing. Never help text,
+   * which is the (i). A hook: the row calls it on every draw.
+   */
+  useGlobalNote?: () => string | null;
 }
 
 /**

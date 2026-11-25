@@ -600,15 +600,18 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       if (refused) return refused;
       const sighting = sightings.find((one) => one.id === id);
       if (!sighting) return notFound('The sighting was not found');
-      if (sighting.identityId === null) {
+      // A suggestion is reviewed too, at its own score.
+      const score =
+        sighting.identityId !== null ? sighting.confidence : sighting.suggestion?.confidence;
+      if (score === undefined || score === null) {
         return invalid([
-          { path: 'verdict', message: 'Only a face that names someone is reviewed.' },
+          { path: 'verdict', message: 'Only a face that names or suggests someone is reviewed.' },
         ]);
       }
       if (!FACE_VERDICTS.includes(request.verdict)) {
         return invalid([{ path: 'verdict', message: 'Right or wrong.' }]);
       }
-      verdicts.set(id, { verdict: request.verdict, score: sighting.confidence ?? 0 });
+      verdicts.set(id, { verdict: request.verdict, score });
       return noContent;
     },
 
