@@ -32,8 +32,8 @@ public static class DesiredConfigurationBuilder
     /// <param name="generations">Each camera's restart counters (<see cref="CameraStore.RestartGenerations"/>); a camera without one has zero.</param>
     /// <param name="locked">
     /// The span of every clip of every open case (<see cref="CaseStore.AllClipSpans"/>), or null for none. They are merged per camera
-    /// (<see cref="CaseRules.LockedRanges"/>) into <c>locked_ranges</c>; a camera that is not stored is left out, since its footage is
-    /// kept or not by the media core's rules for footage of removed cameras. The caller passes none to a media core that would ignore them.
+    /// (<see cref="CaseRules.LockedRanges"/>) into <c>locked_ranges</c>, every camera's alike: a case is evidence, so the clips of a deleted
+    /// camera lock its footage too, as Delete footage keeps them. The caller passes none to a media core that would ignore them.
     /// </param>
     /// <param name="talk">
     /// What each camera's check found of talk (<see cref="CameraStore.AllTalkFacts"/>), or null for none; with <paramref name="profiles"/>,
@@ -114,10 +114,9 @@ public static class DesiredConfigurationBuilder
 
         if (locked is { Count: > 0 })
         {
-            // A camera kept as it runs is stored too: only an id the control plane does not have at all is left out. So the spans of a
-            // deleted camera are not locked (the Task 18 brief's rule): its footage ages out under the media core's rules for removed cameras.
-            HashSet<string> stored = [.. cameras.Select(camera => camera.Camera.Id)];
-            foreach ((string cameraId, DateTimeOffset start, DateTimeOffset end) in CaseRules.LockedRanges(locked.Where(span => stored.Contains(span.CameraId))))
+            // Every camera's clips, a deleted camera's included: a case is evidence, and its footage must never go for space or age while
+            // the case is open. The media core keeps a lock of a camera it does not run like any other.
+            foreach ((string cameraId, DateTimeOffset start, DateTimeOffset end) in CaseRules.LockedRanges(locked))
             {
                 desired.LockedRanges.Add(new Wire.LockedRange { CameraId = cameraId, StartUnixMs = start.ToUnixTimeMilliseconds(), EndUnixMs = end.ToUnixTimeMilliseconds() });
             }

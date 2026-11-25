@@ -39,17 +39,19 @@ as an admin) you see, change and delete every case. See [Users and access](./use
 
 ## Footage in a case is kept
 
-**Footage in a case is kept until you remove the clip from the case or delete the case.** Retention
-never removes it, whatever its age.
+**An open case keeps its clips' footage, whether the camera still exists or was removed.** Retention
+never removes it, whatever its age. Removing the clip, closing the case or deleting it releases that
+footage to retention, which then treats it like the rest of the camera's.
 
 - **Kept footage counts against the space limit.** It is never deleted for space, so other footage
   goes sooner. If kept footage alone is over the limit, the limit cannot be met, and the health
   indicator says so ("Locked footage alone is over the space limit").
-- **Removing a camera releases its footage.** The clips of a camera that was removed are no longer
-  kept: that footage ages out like the rest of the camera's. The clips stay in the case with their
-  notes, but a download carries no footage for them, and a share link names their camera only as
-  "A removed camera". Deleting a removed camera's footage from Settings › Storage leaves the
-  footage that clips of open cases hold; it then ages out as above.
+- **Removing a camera keeps its clips' footage.** A case is evidence: the footage that clips of an
+  open case hold stays when the camera is removed, never deleted for space or for
+  age, while the rest of the removed camera's footage goes first when space is needed. Deleting a
+  removed camera's footage from Settings › Storage leaves it too. The clips stay in the case with
+  their notes, but a download carries no footage for them, and a share link names their camera only
+  as "A removed camera".
 - Deleting a case deletes its notes and its share links, and its footage is no longer kept.
 
 ## Downloading

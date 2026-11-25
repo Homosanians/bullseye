@@ -46,6 +46,54 @@ public class SpaceStrategyTests
     }
 
     [Fact]
+    public void A_removed_camera_has_no_newest_hour_kept_its_last_low_quality_footage_goes_first_for_space()
+    {
+        // nvt-3 was removed 29 days ago: all it holds is the last hour of its sub stream, older than anything of the gate.
+        RecordedSegment[] removed = [.. Footage.Recording("nvt-3", StreamRole.Sub, 1 / 24.0, Ten, 500).Select(segment => segment with { Id = segment.Id with { StartUtc = segment.Id.StartUtc.AddDays(-29) } })];
+        RecordedSegment[] gate = [.. Camera("gate", 3, 1000, 100)];
+        RetentionSnapshot snapshot = Footage.Snapshot([.. removed, .. gate]);
+        long limit = Total(snapshot) - Total(Footage.Snapshot(removed));
+
+        RetentionPlan plan = Footage.Plan(snapshot, Space(limit, recording: new HashSet<string> { "gate" }, configured: new HashSet<string> { "gate" }));
+
+        Assert.Equal(removed.Select(segment => segment.Id).ToHashSet(), plan.Deletions.Select(deletion => deletion.Segment).ToHashSet());
+    }
+
+    [Fact]
+    public void A_removed_camera_gives_up_its_footage_before_any_older_footage_of_a_stream_over_its_budget()
+    {
+        // The gate holds ten days, the yard two at the same rate: under equal time the gate is far over its budget, and its oldest
+        // footage is older than anything of nvt-3, removed a day ago. Still nvt-3 goes first, oldest first, and nothing else.
+        RecordedSegment[] gate = [.. Camera("gate", 10, 1000, 100)];
+        RecordedSegment[] yard = [.. Camera("yard", 2, 1000, 100)];
+        RecordedSegment[] removed = [.. Camera("nvt-3", 1, 400, 40).Select(segment => segment with { Id = segment.Id with { StartUtc = segment.Id.StartUtc.AddDays(-1) } })];
+        RetentionSnapshot snapshot = Footage.Snapshot([.. gate, .. yard, .. removed]);
+        long limit = Total(snapshot) - (Total(Footage.Snapshot(removed)) / 2);
+        HashSet<string> live = ["gate", "yard"];
+
+        RetentionPlan plan = Footage.Plan(snapshot, Space(limit, recording: live, configured: live));
+
+        Assert.NotEmpty(plan.Deletions);
+        Assert.All(plan.Deletions, deletion => Assert.Equal("nvt-3", deletion.Segment.CameraId));
+        HashSet<SegmentId> gone = [.. plan.Deletions.Select(deletion => deletion.Segment)];
+        DateTimeOffset lastGone = removed.Where(segment => gone.Contains(segment.Id)).Max(segment => segment.Id.StartUtc + segment.Duration);
+        DateTimeOffset firstLeft = removed.Where(segment => !gone.Contains(segment.Id)).Min(segment => segment.Id.StartUtc + segment.Duration);
+        Assert.True(lastGone <= firstLeft);
+        Assert.InRange(Footage.Kept(snapshot, plan), limit - 400, limit);
+    }
+
+    [Fact]
+    public void A_removed_camera_keeps_its_footage_while_what_is_kept_fits_the_limit()
+    {
+        RecordedSegment[] removed = [.. Footage.Recording("nvt-3", StreamRole.Sub, 1 / 24.0, Ten, 500).Select(segment => segment with { Id = segment.Id with { StartUtc = segment.Id.StartUtc.AddDays(-29) } })];
+        RetentionSnapshot snapshot = Footage.Snapshot([.. removed, .. Camera("gate", 3, 1000, 100)]);
+
+        RetentionPlan plan = Footage.Plan(snapshot, Space(Total(snapshot), recording: new HashSet<string> { "gate" }, configured: new HashSet<string> { "gate" }));
+
+        Assert.Empty(plan.Deletions);
+    }
+
+    [Fact]
     public void A_camera_that_is_switched_off_but_still_there_keeps_its_footage_while_the_others_fit()
     {
         RecordedSegment[] yard = [.. Camera("yard", 5, 500, 50)];

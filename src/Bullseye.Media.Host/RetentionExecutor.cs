@@ -1281,12 +1281,14 @@ public sealed partial class RetentionExecutor : IDisposable
             if (space && !capped && closed > limit!.Value)
             {
                 SpaceBudgetResult budgets = SpaceBudgets.Compute(figures, policy with { SpaceLimitBytes = _configuredLimit ?? NoLimit }, limit.Value);
+                // The newest hour of the sub stream of a camera that is still there; a removed camera writes no more and keeps none.
                 Dictionary<string, DateTimeOffset> protectedFrom = figures
-                    .Where(figure => figure.Stream == StreamRole.Sub && figure.NewestEndUtc is not null)
+                    .Where(figure => figure.Stream == StreamRole.Sub && figure.NewestEndUtc is not null && !RetentionPlanner.IsRemoved(policy, figure.CameraId))
                     .ToDictionary(figure => figure.CameraId, figure => figure.NewestEndUtc!.Value - RetentionPlanner.SubMinimum, StringComparer.Ordinal);
 
-                // The oldest footage of each stream over its budget, as much as it holds over it.
-                foreach (StreamBudget budget in budgets.Streams)
+                // The oldest footage of each stream over its budget, as much as it holds over it: the removed cameras' first, all of it,
+                // since it goes before anything of a camera that is still there and a read cut short must not leave any of it unseen.
+                foreach (StreamBudget budget in budgets.Streams.OrderBy(budget => budget.Removed ? 0 : 1))
                 {
                     long excess = budget.UsedBytes - budget.BudgetBytes;
                     long covered = 0;
@@ -1641,7 +1643,10 @@ public sealed partial class RetentionExecutor : IDisposable
             return (covered, null);
         }
 
-        /// <summary>Whether a segment is in the newest hour of its sub stream, which space never takes: it ends after <paramref name="protectedFrom"/> of its camera.</summary>
+        /// <summary>
+        /// Whether a segment is in the newest hour of its sub stream, which space never takes: it ends after <paramref name="protectedFrom"/> of its
+        /// camera. A removed camera is not in <paramref name="protectedFrom"/>: its footage goes first for space, its newest hour included.
+        /// </summary>
         private static bool IsKeptAsNewestHour(IndexedSegment segment, Dictionary<string, DateTimeOffset> protectedFrom) =>
             segment.Id.Stream == StreamRole.Sub && protectedFrom.TryGetValue(segment.Id.CameraId, out DateTimeOffset from) && segment.EndUtc > from;
 
