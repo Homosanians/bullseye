@@ -122,6 +122,9 @@ check "breaking and the minimum come from the tracked release file" grep -qF 'de
 check "the checksums cover every asset" grep -qF 'sha256sum -- * >SHA256SUMS' <<<"$release_job"
 check "the environment template is published without its leading dot" grep -qF 'deploy/.env.example "$assets/env.example"' <<<"$release_job"
 check "the compose file is published" grep -qF 'deploy/docker-compose.yml "$assets/docker-compose.yml"' <<<"$release_job"
+draft_step="$(awk '/^      - name: Draft the release$/ { on = 1; print; next } on && /^      - / { exit } on' <<<"$release_job")"
+if [ "$(grep -c 'GH_TOKEN' <<<"$release_job")" -eq 1 ] && grep -qxF '          GH_TOKEN: ${{ github.token }}' <<<"$draft_step"; then
+  pass "only the drafting step holds the job token"; else fail "only the drafting step holds the job token"; fi
 check "the release is a draft, with generated notes, of an existing tag" grep -qF 'gh release create "$TAG" --draft --generate-notes --verify-tag' <<<"$release_job"
 check "a prerelease tag makes a prerelease" grep -qF -- '--prerelease' <<<"$release_job"
 check "the release job removes the image it pulled" grep -qF 'docker image rm "$IMAGE@$DIGEST"' <<<"$release_job"

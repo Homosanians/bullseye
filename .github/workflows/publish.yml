@@ -238,7 +238,6 @@ jobs:
       TAG: ${{ github.ref_name }}
       DIGEST: ${{ needs.image.outputs.digest }}
       VERSION: ${{ needs.image.outputs.version }}
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -272,7 +271,10 @@ jobs:
           if [ -f deploy/install.sh ]; then cp deploy/install.sh "$assets/install.sh"; fi
           (cd "$assets" && sha256sum -- * >SHA256SUMS)
           cat "$assets/release.json" "$assets/SHA256SUMS"
+      # The job token, in this step alone: the only one that writes to GitHub.
       - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           command -v gh >/dev/null || { echo "::error::Install the GitHub CLI (gh) on the self-hosted runner"; exit 1; }
           assets="$RUNNER_TEMP/release-assets"
