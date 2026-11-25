@@ -189,16 +189,25 @@ Bullseye is shown this way, a plate read's "82% sure" too.
 **Calibrating the threshold.** An administrator marks matches **Right person** or **Wrong person**,
 and middle-tier suggestions too, each at its own score. A review never names anyone and never sends
 a notice. A later mark of the same match replaces the earlier one. Once at least 30 matches are reviewed,
-at least 5 of them wrong, Bullseye proposes a threshold:
+at least 5 of them wrong, Bullseye may propose a threshold. Lowering the threshold names more
+people, strangers too, so it needs much more proof than raising it:
 
-- It is the lowest whole percent, from 20% to 99%, at which the reviewed matches at or above it
-  are wrong fewer than 1 time in 100. That keeps the most right matches with the wrong ones under
-  that bar. With fewer than 100 such matches, that means no wrong match at all.
+- **Lowering** is proposed only when, above the lower threshold, the wrong share is under 1 in 100
+  with 95% confidence (the one-sided Clopper-Pearson upper bound). With no wrong match there, that
+  takes at least 299 reviewed matches; with one wrong, about 473. A good-looking run of 34 right
+  matches and none wrong is not enough: its bound is 8.4%. The tab then says how many more
+  confirmed matches a lowering needs, such as "Lowering needs 272 more confirmed matches".
+- **Raising** is proposed when today's threshold still keeps wrong matches: the lowest whole
+  percent above it at which fewer than 1 in 100 of the reviewed matches are wrong. The tab says
+  "Raise to 35% suggested". It is no promise that matches above it are wrong fewer than 1 time in
+  100, only that the reviewed ones were.
+- Otherwise nothing is proposed: today's threshold already keeps the reviewed wrong matches under
+  that share, or no threshold up to 99% keeps a right match with them.
 - Each match counts at its own score, the best face of its sighting. Matches are never averaged.
-- Nothing is proposed while there are too few reviews, or when no threshold up to 99% keeps a right
-  match with the wrong ones under the bar.
-- Reviewed suggestions score below today's threshold, so a proposal may lower it as well as raise
-  it. It is never lower than the lowest reviewed score: nothing is known about faces below that.
+  A proposal is a whole percent from 20% to 99%, never lower than the lowest reviewed score:
+  nothing is known about faces below that.
+- Every accept works it out again from the threshold as it is then, so accepting again and again
+  never walks the threshold down without that proof.
 
 Accepting the proposal sets **Match threshold** for all cameras and makes it calibrated. A camera
 with its own threshold keeps it, as with every setting a camera can override, and stays listed in

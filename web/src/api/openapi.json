@@ -28547,7 +28547,9 @@
           "wrong",
           "proposed",
           "current",
-          "calibrated"
+          "calibrated",
+          "rule",
+          "lowerNeeds"
         ],
         "type": "object",
         "properties": {
@@ -28586,6 +28588,21 @@
           },
           "calibrated": {
             "type": "boolean"
+          },
+          "rule": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lowerNeeds": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },

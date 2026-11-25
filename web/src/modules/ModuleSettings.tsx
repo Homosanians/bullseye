@@ -1,4 +1,4 @@
-import { Fragment } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ModuleInfo, ModuleSettingsContribution } from '../api/types';
 import { ActionLinks } from '../components/ActionLinks';
@@ -38,7 +38,7 @@ export const onForCamera = (module: ModuleInfo, camera: string): boolean =>
 function NotedNumberSetting({
   useNote,
   ...props
-}: Parameters<typeof NumberSetting>[0] & { useNote: () => string | null }) {
+}: Parameters<typeof NumberSetting>[0] & { useNote: () => ReactNode }) {
   const note = useNote();
   return <NumberSetting {...props} note={note ?? undefined} />;
 }

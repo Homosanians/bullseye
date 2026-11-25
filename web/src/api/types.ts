@@ -5582,7 +5582,17 @@ export interface FaceCalibration {
   proposed: number | null;
   current: number;
   calibrated: boolean;
+  /**
+   * The rule of the proposal (PR 461 review): `lower` only when the one-sided 95% Clopper-Pearson
+   * upper bound on the wrong share above it is under 1 in 100; `raise` when today's threshold keeps
+   * wrong ones and a higher whole percent keeps them under 1 in 100 as reviewed; null for none.
+   */
+  rule: FaceCalibrationRule | null;
+  /** With nothing lowering it: how many more confirmed matches, none wrong, a lowering needs. */
+  lowerNeeds: number | null;
 }
+
+export type FaceCalibrationRule = 'lower' | 'raise';
 
 /*
  * Analysis replay: a span of one camera's recording run through its tier 0 and tier 1 pipeline on

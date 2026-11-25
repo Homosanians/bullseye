@@ -1414,6 +1414,9 @@ export const english = {
       tabs: 'Faces',
       peopleTab: 'People',
       notCalibrated: 'Not calibrated yet',
+      calibrationRaise: 'Raise to {percent} suggested',
+      calibrationLowerNeeds:
+        'Lowering needs {count, plural, one {# more confirmed match} other {# more confirmed matches}}',
       listsTab: 'Lists',
       newPerson: 'New person',
       noPeople: 'No people enrolled',

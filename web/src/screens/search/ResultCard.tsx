@@ -70,7 +70,7 @@ export function ResultCard({
       </span>
       {confidence !== null && (
         <span className={styles.cardConfidence} aria-hidden="true">
-          {Math.round(confidence * 100)}%
+          {formatPercent(confidence)}
         </span>
       )}
     </span>

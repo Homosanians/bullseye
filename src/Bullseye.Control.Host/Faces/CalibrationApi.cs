@@ -20,10 +20,11 @@ namespace Bullseye.Control.Host.Faces;
 public sealed record FaceVerdictRequest(string? Verdict);
 
 /// <summary>
-/// The reviewed matches, the threshold proposed from them (null until there are enough, or when none clears the bar), the global
-/// <c>faces.match_threshold</c> and whether an admin has accepted a calibrated one.
+/// The reviews, the threshold proposed from them (null until there are enough, or when no rule proposes one), the global
+/// <c>faces.match_threshold</c>, whether an admin has accepted a calibrated one, the rule of the proposal (<c>lower</c>, <c>raise</c>,
+/// null for none) and, when nothing lowers it, how many more confirmed matches with none wrong would (null when not said).
 /// </summary>
-public sealed record FaceCalibrationModel(int Reviewed, int Wrong, double? Proposed, double Current, bool Calibrated);
+public sealed record FaceCalibrationModel(int Reviewed, int Wrong, double? Proposed, double Current, bool Calibrated, string? Rule, int? LowerNeeds);
 
 /// <summary>
 /// The faces module's calibration (1h Task 9, D10), under its API prefix, for admins only:
@@ -38,7 +39,8 @@ public sealed record FaceCalibrationModel(int Reviewed, int Wrong, double? Propo
 /// as whole percents, and saying that a camera's own threshold stays its own (global plus per-camera override; those
 /// cameras show in Cameras that differ). 409 while nothing is proposed.</item>
 /// </list>
-/// Writes answer 409 while face recognition is off on every camera (<see cref="Modules.ModuleGate"/>). No person's name reaches the audit
+/// Writes (a review, an accept) answer 409 <c>module-off</c> while face recognition is off on every camera: the module gate refuses every
+/// write under the module's API prefix (<see cref="Modules.ModuleGate"/>); the calibration still reads. No person's name reaches the audit
 /// row or a log line.
 /// </summary>
 public static class CalibrationApi
@@ -69,8 +71,16 @@ public static class CalibrationApi
     private static FaceCalibrationModel Model(FaceCalibrationStore calibration, SettingsStore settings)
     {
         IReadOnlyList<ReviewedMatch> reviewed = calibration.Reviewed();
-        return new FaceCalibrationModel(reviewed.Count, reviewed.Count(match => !match.Right), Calibration.Propose(reviewed),
-            settings.ResolveGlobal().Settings.FaceMatchThreshold, calibration.IsCalibrated());
+        double current = settings.ResolveGlobal().Settings.FaceMatchThreshold;
+        CalibrationProposal proposal = Calibration.Propose(reviewed, current);
+        string? rule = proposal.Rule switch
+        {
+            CalibrationRule.Lower => "lower",
+            CalibrationRule.Raise => "raise",
+            _ => null,
+        };
+        return new FaceCalibrationModel(reviewed.Count, reviewed.Count(match => !match.Right), proposal.Threshold, current,
+            calibration.IsCalibrated(), rule, proposal.LowerNeeds);
     }
 
     private static async Task<IResult> VerdictAsync(HttpContext context, ModuleManifest module, EventStore events, IdentityStore identities,
@@ -140,14 +150,15 @@ public static class CalibrationApi
     private static IResult Accept(HttpContext context, FaceCalibrationStore calibration, SettingsStore settings)
     {
         IReadOnlyList<ReviewedMatch> reviewed = calibration.Reviewed();
-        if (Calibration.Propose(reviewed) is not { } proposed)
+        double previous = settings.ResolveGlobal().Settings.FaceMatchThreshold;
+        // Recomputed from today's threshold on every accept, so accepting again never walks it down without the bound.
+        if (Calibration.Propose(reviewed, previous).Threshold is not { } proposed)
         {
             return Problems.Of(StatusCodes.Status409Conflict, Problems.CalibrationNotProposed, "No threshold is proposed yet",
                 string.Create(CultureInfo.InvariantCulture,
-                    $"Review at least {Calibration.MinReviewed} matches, {Calibration.MinWrong} of them wrong, so that a threshold keeps wrong matches under 1 in 100."));
+                    $"Review at least {Calibration.MinReviewed} matches, {Calibration.MinWrong} of them wrong. A raise needs wrong matches above today's threshold; a lowering needs enough confirmed matches above the lower one."));
         }
 
-        double previous = settings.ResolveGlobal().Settings.FaceMatchThreshold;
         int wrong = reviewed.Count(match => !match.Right);
         SettingsSaveResult saved = settings.UpdateGlobal(new Dictionary<string, JsonElement>(StringComparer.Ordinal)
         {

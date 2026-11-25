@@ -39,7 +39,7 @@ public sealed class FaceCalibrationTests
     [InlineData(0, 34, 0.0843, 0.0005)]
     [InlineData(0, 299, 0.00997, 0.0001)]
     [InlineData(1, 100, 0.0466, 0.0005)]
-    [InlineData(5, 30, 0.3156, 0.002)]
+    [InlineData(5, 30, 0.3190, 0.0005)]
     public void The_upper_bound_is_the_one_sided_95_percent_Clopper_Pearson_bound(int wrong, int kept, double expected, double tolerance)
     {
         Assert.InRange(Calibration.WrongUpperBound(wrong, kept), expected - tolerance, expected + tolerance);

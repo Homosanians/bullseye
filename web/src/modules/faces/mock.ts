@@ -301,35 +301,89 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
     };
   };
 
+  /** The one-sided 95% Clopper-Pearson upper bound on the wrong share, as the server's. */
+  function wrongUpperBound(wrong: number, kept: number): number {
+    if (kept === 0 || wrong === kept) return 1;
+    if (wrong === 0) return 1 - 0.05 ** (1 / kept);
+    const atMost = (p: number) => {
+      let term = kept * Math.log1p(-p);
+      let sum = Math.exp(term);
+      for (let k = 0; k < wrong; k++) {
+        term += Math.log(kept - k) - Math.log(k + 1) + Math.log(p) - Math.log1p(-p);
+        sum += Math.exp(term);
+      }
+      return sum;
+    };
+    let low = 0;
+    let high = 1;
+    for (let step = 0; step < 100; step++) {
+      const middle = (low + high) / 2;
+      if (atMost(middle) > 0.05) low = middle;
+      else high = middle;
+    }
+    return high;
+  }
+
   /**
-   * The server's rule (`Calibration.Propose`): the lowest whole percent from 20 to 99 at which the
-   * reviewed matches at or above it are wrong under 1 in 100 of the time, with a right one kept,
-   * and never below the lowest reviewed score.
+   * The server's rule (`Calibration.Propose`, PR 461 review): a lowering only where the 95% upper
+   * bound on the wrong share is under 1 in 100; a raise only when today's threshold keeps too many
+   * wrong, to the lowest whole percent whose point estimate is under 1 in 100.
    */
-  function propose(): number | null {
+  function propose(current: number): Pick<FaceCalibration, 'proposed' | 'rule' | 'lowerNeeds'> {
+    const none = { proposed: null, rule: null, lowerNeeds: null };
     const reviewed = [...verdicts.values()];
-    const wrong = reviewed.filter((one) => one.verdict === 'wrong').length;
-    if (reviewed.length < FACE_CALIBRATION_REVIEWED_MIN || wrong < FACE_CALIBRATION_WRONG_MIN) {
-      return null;
+    const wrongCount = reviewed.filter((one) => one.verdict === 'wrong').length;
+    if (
+      reviewed.length < FACE_CALIBRATION_REVIEWED_MIN ||
+      wrongCount < FACE_CALIBRATION_WRONG_MIN
+    ) {
+      return none;
     }
-    const lowest = Math.floor(Math.min(...reviewed.map((one) => one.score)) * 100 + 1e-9);
-    for (let percent = Math.max(20, lowest); percent <= 99; percent++) {
-      const kept = reviewed.filter((one) => one.score + 1e-9 >= percent / 100);
-      const right = kept.filter((one) => one.verdict === 'right').length;
-      if (right === 0) return null;
-      if (kept.length - right < 0.01 * kept.length) return percent / 100;
+    const kept = (threshold: number) => {
+      const at = reviewed.filter((one) => one.score + 1e-9 >= threshold);
+      const right = at.filter((one) => one.verdict === 'right').length;
+      return { right, wrong: at.length - right };
+    };
+    const floor = Math.max(
+      20,
+      Math.floor(Math.min(...reviewed.map((one) => one.score)) * 100 + 1e-9),
+    );
+    const today = Math.min(99, Math.ceil(current * 100 - 1e-9));
+    for (let percent = floor; percent < today; percent++) {
+      const { right, wrong } = kept(percent / 100);
+      if (right > 0 && wrongUpperBound(wrong, right + wrong) < 0.01) {
+        return { proposed: percent / 100, rule: 'lower', lowerNeeds: null };
+      }
     }
-    return null;
+    let lowerNeeds: number | null = null;
+    if (today - 1 >= floor) {
+      const { right, wrong } = kept((today - 1) / 100);
+      let more = 0;
+      while (more < 1_000_000 && wrongUpperBound(wrong, right + wrong + more) >= 0.01) more++;
+      lowerNeeds = more < 1_000_000 ? more : null;
+    }
+    const held = { proposed: null, rule: null, lowerNeeds };
+    const now = kept(current);
+    if (now.right > 0 && now.wrong < 0.01 * (now.right + now.wrong)) return held;
+    for (let percent = Math.max(today, floor); percent <= 99; percent++) {
+      const { right, wrong } = kept(percent / 100);
+      if (right === 0) return held;
+      if (wrong < 0.01 * (right + wrong)) {
+        return { proposed: percent / 100, rule: 'raise', lowerNeeds: null };
+      }
+    }
+    return held;
   }
 
   function calibration(): FaceCalibration {
     const reviewed = [...verdicts.values()];
+    const current = accepted ?? env.threshold();
     return {
       reviewed: reviewed.length,
       wrong: reviewed.filter((one) => one.verdict === 'wrong').length,
-      proposed: propose(),
-      current: accepted ?? env.threshold(),
+      current,
       calibrated,
+      ...propose(current),
     };
   }
 
@@ -620,11 +674,11 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
     'POST faces/calibration/accept': () => {
       const refused = refuseWrite();
       if (refused) return refused;
-      const proposed = propose();
+      const proposed = calibration().proposed;
       if (proposed === null) {
         return problem(409, 'No threshold is proposed yet', {
           type: PROBLEM_CALIBRATION_NOT_PROPOSED,
-          detail: `Review at least ${String(FACE_CALIBRATION_REVIEWED_MIN)} matches, ${String(FACE_CALIBRATION_WRONG_MIN)} of them wrong, so that a threshold keeps wrong matches under 1 in 100.`,
+          detail: `Review at least ${String(FACE_CALIBRATION_REVIEWED_MIN)} matches, ${String(FACE_CALIBRATION_WRONG_MIN)} of them wrong. A raise needs wrong matches above today's threshold; a lowering needs enough confirmed matches above the lower one.`,
         });
       }
       accepted = proposed;
