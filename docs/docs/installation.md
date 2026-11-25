@@ -316,7 +316,7 @@ Set the new release in `BULLSEYE_VERSION` in `.env`, then run
 `docker compose pull && docker compose up --detach`. Recording stops for the seconds the container
 restarts. [Updating](./updating.md) has the rest: which version runs, the tags and channels, the
 release files and their signature, backups, going back to an earlier release, and updating without
-internet access. Bullseye never updates itself.
+internet access. Automatic updates are off by default: the release changes only when you change it.
 
 ## Troubleshooting
 

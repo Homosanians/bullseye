@@ -40,10 +40,12 @@ release's image does not change.
 
 On a server that cannot reach the registry, carry the image across:
 
-1. Turn the server's own update check off, once that setting exists; then no request leaves the
-   server.
+1. Bullseye sends no update requests yet. A later version adds a check for new releases; turn it
+   off on such a server, and then no request leaves it.
 2. On a machine with internet access, run `docker pull ghcr.io/homosanians/bullseye:<version>`,
    then `docker save ghcr.io/homosanians/bullseye:<version> --output bullseye-<version>.tar`.
+   If that machine's architecture differs from the server's, add the server's to the pull:
+   `--platform linux/amd64` or `--platform linux/arm64`.
 3. Carry the file to the server and run `docker load --input bullseye-<version>.tar`.
 4. Set `BULLSEYE_VERSION=<version>` in `.env`.
 5. Run `docker compose up --detach`. Skip `pull`: the image is already there.
@@ -170,12 +172,28 @@ Recording stops while the container is stopped.
 refuses a database that a newer release changed, rather than guess at it, and says so in its log.
 In that case the way back is the copy made before the change:
 
-1. Run `docker compose stop bullseye`.
-2. In the `data` volume:
-   - put `control.sqlite.v<N>.bak` in place of `control.sqlite`;
-   - delete `control.sqlite-wal` and `control.sqlite-shm` beside it, if they are there. They belong
-     to the newer database.
-3. Set `BULLSEYE_VERSION` back to the earlier release, then run `docker compose up --detach`.
+1. Find the copy to use. `<N>` is the earlier release's database version: `schemas.control` in
+   that release's `release.json`. Going back from 0.3 to 0.2 needs 0.2's number, not the newest
+   copy. To list the copies there are:
+
+   ```bash
+   docker compose run --rm --no-deps --entrypoint sh bullseye -c 'ls -l /data/control.sqlite*'
+   ```
+
+2. Run `docker compose stop bullseye`.
+3. Move the newer database aside, with its log files, and put the copy in its place. Replace `<N>`
+   with the number from step 1:
+
+   ```bash
+   docker compose run --rm --no-deps --entrypoint sh bullseye -c '
+     cd /data && mkdir -p newer &&
+     for f in control.sqlite control.sqlite-wal control.sqlite-shm; do [ ! -e "$f" ] || mv "$f" newer/; done &&
+     cp -p control.sqlite.v<N>.bak control.sqlite'
+   ```
+
+   This runs as Bullseye's own user, so the files keep their owner. The newer database stays in
+   `/data/newer` until you delete it.
+4. Set `BULLSEYE_VERSION` back to the earlier release, then run `docker compose up --detach`.
 
 Everything changed since the update is lost: cameras, settings, users and events. The footage
 stays.
