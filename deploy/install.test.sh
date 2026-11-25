@@ -252,6 +252,33 @@ box bad-version
 run --yes --version "1.2;id"
 if [ "$rc" -eq 2 ] && nothing_written && ! grep -q "^curl" "$STUB/log"; then pass "a malformed version: usage error, nothing fetched"
 else fail "bad version" "rc=$rc $(cat "$STUB/out")"; fi
+# Only a beta published: the default install never takes it, and says how to name one.
+box only-beta
+run --yes
+if [ "$rc" -eq 1 ] && nothing_written && grep -q "no stable release" "$STUB/out" && grep -q -- "--version X.Y.Z-beta.N" "$STUB/out" \
+  && ! grep -q "/releases/download/" "$STUB/log"; then
+  pass "only a beta published: the default install says a beta is named with --version"
+else fail "only beta" "rc=$rc $(cat "$STUB/out")"; fi
+box only-beta-page
+echo "https://github.com/Homosanians/bullseye/releases" >"$STUB/latest_url"
+run --yes
+if [ "$rc" -eq 1 ] && nothing_written && grep -q "no stable release" "$STUB/out"; then
+  pass "latest pointing at the releases page: no stable release"
+else fail "only beta page" "rc=$rc $(cat "$STUB/out")"; fi
+# A named beta is installed without --channel, and --help says a beta never gets latest.
+box beta-named
+echo 0.2.0-beta.1 >"$STUB/served_version"
+release_json 0.2.0-beta.1 1
+sed -i 's/"channel": "stable"/"channel": "beta"/' "$STUB/release/release.json"
+sed -i "s/^BULLSEYE_VERSION=.*/BULLSEYE_VERSION=0.2.0-beta.1/" "$STUB/release/env.example"; sums
+run --yes --version 0.2.0-beta.1
+if [ "$rc" -eq 0 ] && [ "$(env_value BULLSEYE_VERSION)" = 0.2.0-beta.1 ]; then pass "a beta named with --version: pinned"
+else fail "beta named" "rc=$rc $(cat "$STUB/out")"; fi
+run --help
+if [ "$rc" -eq 0 ] && grep -q "never latest" "$STUB/out" && grep -q -- "--version X.Y.Z-beta.N" "$STUB/out"; then
+  pass "--help: a beta is never latest, it is named with --version"
+else fail "help" "rc=$rc $(cat "$STUB/out")"; fi
+
 box latest-odd
 echo "https://example.com/elsewhere" >"$STUB/latest_url"
 run --yes
@@ -381,6 +408,35 @@ if [ "$rc" -eq 0 ] && grep -qi "signature.*not checked" "$STUB/out"; then pass "
 else fail "skip signature" "rc=$rc $(cat "$STUB/out")"; fi
 
 # test_never_prints_real_addresses: the address found is offered only when private; 192.0.2.10 (documentation) is not.
+# Address detection: the private address of the default route (the owner's test range, 172.16.250.0/24) is written with --yes,
+# and offered as the default when asked.
+box address-private
+echo 172.16.250.10 >"$STUB/address"
+run --yes --version 0.1.0
+if [ "$rc" -eq 0 ] && [ "$(env_value BULLSEYE_CERT_ADDRESSES)" = 172.16.250.10 ] && grep -q "https://172.16.250.10/" "$STUB/out"; then
+  pass "a private address on the default route: written, and the address to open"
+else fail "address private" "rc=$rc $(cat "$STUB/out")"; fi
+box address-offered
+echo 172.16.250.10 >"$STUB/address"
+printf '%s\n' "" "" >"$root/dev/tty"
+run --version 0.1.0
+if [ "$rc" -eq 0 ] && [ "$(env_value BULLSEYE_CERT_ADDRESSES)" = 172.16.250.10 ] && grep -q "\[172.16.250.10\]" "$STUB/out"; then
+  pass "a private address offered as the default, Enter takes it"
+else fail "address offered" "rc=$rc $(cat "$STUB/out")"; fi
+box address-replaced
+echo 172.16.250.10 >"$STUB/address"
+printf '%s\n' "" "172.16.250.20" >"$root/dev/tty"
+run --version 0.1.0
+if [ "$rc" -eq 0 ] && [ "$(env_value BULLSEYE_CERT_ADDRESSES)" = 172.16.250.20 ] && ! grep -q "not a private address" "$STUB/out"; then
+  pass "another private address typed: written"
+else fail "address replaced" "rc=$rc $(cat "$STUB/out")"; fi
+box address-given-private
+echo 172.16.250.10 >"$STUB/address"
+run --yes --version 0.1.0 --address 172.16.250.30
+if [ "$rc" -eq 0 ] && [ "$(env_value BULLSEYE_CERT_ADDRESSES)" = 172.16.250.30 ] && ! grep -q "not a private address" "$STUB/out"; then
+  pass "--address over the one found"
+else fail "address given private" "rc=$rc $(cat "$STUB/out")"; fi
+
 box address
 run --yes --version 0.1.0
 if [ "$rc" -eq 0 ] && [ -z "$(env_value BULLSEYE_CERT_ADDRESSES)" ] && grep -qi "no private" "$STUB/out"; then
@@ -436,7 +492,10 @@ else fail "commented updater" "matched"; fi
 if grep -q -e secretbox -e tester "$work/all-output"; then
   fail "secrets" "the output names the machine or the user: $(grep -e secretbox -e tester "$work/all-output" | head -n 3)"
 else pass "no output names the machine or its user"; fi
-if grep -qE "\b(10|172|192\.168)\.[0-9]+\.[0-9]+" "$script" "$0"; then fail "addresses" "a private address in the script or its test"
+# Private addresses only from the test range the owner chose, 172.16.250.0/24; none in the script.
+if grep -qE "\b(10|172|192\.168)\.[0-9]+\.[0-9]+" "$script" \
+  || grep -oE "\b(10|172|192\.168)\.[0-9]+\.[0-9]+(\.[0-9]+)?" "$0" | grep -qvE '^172\.16\.250\.[0-9]+$'; then
+  fail "addresses" "a private address outside 172.16.250.0/24 in the script or its test"
 else pass "no real addresses in the script or its test"; fi
 
 [ "$(git -C "$repo" status --porcelain 2>/dev/null || true)" = "$status_before" ] || fail "repository" "the tests changed the repository"
