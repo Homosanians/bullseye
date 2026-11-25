@@ -39,8 +39,9 @@ as an admin) you see, change and delete every case. See [Users and access](./use
 
 ## Footage in a case is kept
 
-**Footage in a case is kept until you remove the clip from the case or delete the case.** Retention
-never removes it, whatever its age.
+**An open case keeps its clips' footage, whether the camera still exists or was removed.** Retention
+never removes it, whatever its age. Removing the clip, closing the case or deleting it releases that
+footage to retention, which then treats it like the rest of the camera's.
 
 - **Kept footage counts against the space limit.** It is never deleted for space, so other footage
   goes sooner. If kept footage alone is over the limit, the limit cannot be met, and the health
