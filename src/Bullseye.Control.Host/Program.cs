@@ -7,9 +7,17 @@ using Bullseye.Control.Host.Hosting;
 // Started with --health it is the container's health check instead (HealthProbe): 0 when the running control
 // plane answers on the loopback, 1 otherwise, an environment that cannot be used included (Docker reserves 2).
 // Started with --version it prints the version it was built as (ProductVersion, X.Y.Z[-pre][+commit]) and exits 0.
+// Started with --release-facts it prints its database schema and contract revisions as one JSON line (ReleaseFacts), for the
+// release manifest, and exits 0. Neither reads the environment or opens anything.
 if (args is ["--version"])
 {
     await Console.Out.WriteLineAsync(ProductVersion.Current.ToString()).ConfigureAwait(false);
+    return 0;
+}
+
+if (args is ["--release-facts"])
+{
+    await Console.Out.WriteLineAsync(ReleaseFacts.Json()).ConfigureAwait(false);
     return 0;
 }
 

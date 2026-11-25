@@ -23,11 +23,14 @@ namespace Bullseye.Control.Host.Api;
 /// </summary>
 public static class Access
 {
+    /// <summary>The API's version, the second part of every route (<c>api/v1/...</c>), and <c>contracts.api</c> in <c>release.json</c>.</summary>
+    public const string ApiVersion = "v1";
+
     /// <summary>The <c>api/v1</c> group.</summary>
     public static RouteGroupBuilder MapApi(this IEndpointRouteBuilder app)
     {
         ArgumentNullException.ThrowIfNull(app);
-        return app.MapGroup("api/v1");
+        return app.MapGroup("api/" + ApiVersion);
     }
 
     /// <summary>

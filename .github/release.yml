@@ -1,0 +1,29 @@
+# How GitHub groups a release's generated notes (the release job in workflows/publish.yml drafts them): by each pull request's
+# labels, in this order; a pull request goes to the first category one of its labels matches. Chores are left out. GitHub's own
+# label names (bug, enhancement, documentation) count too, so pull requests labelled before these existed are still grouped.
+changelog:
+  exclude:
+    labels:
+      - chore
+  categories:
+    - title: Breaking changes
+      labels:
+        - breaking
+    - title: Security
+      labels:
+        - security
+    - title: Features
+      labels:
+        - feature
+        - enhancement
+    - title: Fixes
+      labels:
+        - fix
+        - bug
+    - title: Documentation
+      labels:
+        - docs
+        - documentation
+    - title: Other changes
+      labels:
+        - "*"
