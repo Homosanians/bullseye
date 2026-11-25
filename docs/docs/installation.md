@@ -11,6 +11,80 @@ the repository is private the package is private too: sign in to the registry wi
 may read packages (`docker login ghcr.io`). You need Docker with Compose, and a disk for the
 recordings.
 
+## Install with the script
+
+On a Linux server with Docker and Compose, one script does the steps under [Start it](#start-it)
+for you. It works once the repository is public: while it is private, its releases and image need
+a sign-in the script does not make.
+
+```bash
+curl -fsSL https://github.com/Homosanians/bullseye/releases/latest/download/install.sh | sudo bash
+```
+
+If you would rather read a script before you run it, download it, check it, then run it:
+
+```bash
+curl -fsSLO https://github.com/Homosanians/bullseye/releases/latest/download/install.sh
+curl -fsSLO https://github.com/Homosanians/bullseye/releases/latest/download/SHA256SUMS
+sha256sum --check --ignore-missing SHA256SUMS
+less install.sh
+sudo bash install.sh
+```
+
+What it does, in order:
+
+1. It checks the server: Linux on x86-64 or 64-bit ARM, Docker reachable, Compose 2.17 or newer.
+   It runs as root (through `sudo`) or as a user in the `docker` group, and refuses anyone else.
+2. It stops, changing nothing, if Bullseye is already on the server: a `.env` in the folder, or
+   Bullseye's volumes or containers from an install in another folder. With a `.env` in the folder
+   it says how to update instead and exits without an error, so running it twice is safe.
+3. It picks the release: the newest stable one unless you name one. `.env` always gets the exact
+   version, such as `0.1.0`, never `latest`, so the release changes only when you change it.
+4. It downloads that release's `docker-compose.yml`, `env.example` and `release.json` and checks
+   each against the release's `SHA256SUMS`. It also checks that they name the release you asked
+   for and compose contract 1 (see [The compose contract](./updating.md#the-compose-contract)).
+   Any mismatch stops it before it writes anything.
+5. It checks the image's signature with `cosign` when cosign is installed. Without cosign, it says
+   the signature was not checked and prints the command to check it yourself. Images published
+   while the repository was private are not signed, so the check fails on them. Pass
+   `--skip-signature-check` to install one anyway, knowing it was not checked.
+6. It pulls the image and checks that it is the release's digest, as `release.json` names it.
+7. It writes the folder (`/opt/bullseye` unless you pass `--dir`): the compose file as released,
+   and `.env` from the release's template, readable by its owner alone (mode 600). It fills in:
+   - `BULLSEYE_VERSION`;
+   - `TZ`, the server's time zone;
+   - `BULLSEYE_CERT_ADDRESSES`, the server's private address on its default route, which it asks
+     you to confirm. It leaves the address out when it finds no private one.
+
+   It sets no admin password, so the first page asks for the [setup code](#the-setup-code).
+8. It asks whether to turn on the updater, which installs new releases for you. The updater
+   holds the Docker socket, which gives it full control of Docker on the server, so the default
+   is no. It asks only for a release that has the updater; until one does, updates are the
+   manual steps on [Updating](./updating.md).
+9. It reports an Intel, AMD or NVIDIA GPU when it finds one, and configures none: this version
+   runs detection on the CPU.
+10. It starts Bullseye with `docker compose up --detach` and prints the address to open and the
+    command that shows the setup code.
+
+The checksums show that the files are the ones the release lists. They do not protect against a
+release that was itself tampered with: the signature check is for that.
+
+| Option | What it does |
+| --- | --- |
+| `--dir <folder>` | The install folder, `/opt/bullseye` unless set. It must be empty or not exist yet |
+| `--version <X.Y.Z>` | The release to install. `latest`, the default, is the newest stable release |
+| `--channel beta` | Allows a prerelease, which you then name with `--version`, such as `0.2.0-rc.1` |
+| `--updater yes` or `no` | Answers the updater question |
+| `--address <IPv4>` | The server's address for its certificate, in place of the one it finds |
+| `--skip-signature-check` | Installs without checking the image's signature, and says so |
+| `--yes` | Asks nothing and takes the defaults. Needed where the script has no terminal to ask on |
+
+The script reads its answers from the terminal, never from what is piped into it. To pass
+options through the one-liner, put them after `bash -s --`, for example
+`... | sudo bash -s -- --yes --dir /srv/bullseye`. Its exit code is 0 once installed or when
+Bullseye was already there, 1 when a check failed, and 2 for an option or a machine it does not
+support.
+
 ## Start it
 
 1. Make a directory and put two files into it: `docker-compose.yml`, and the settings template

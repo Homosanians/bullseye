@@ -162,9 +162,9 @@ if [ "$rc" -eq 0 ] && [ "$(env_value BULLSEYE_VERSION)" = 0.1.0 ] && [ -f "$dir/
   pass "env: the newest stable release pinned, its compose file, the time zone"
 else fail "env" "rc=$rc $(cat "$STUB/out")"; fi
 if grep -q "^up image= version= profiles=$" "$STUB/log" \
-  && [ "$(grep -n "compose.* pull" "$STUB/log" | cut -d: -f1)" -lt "$(grep -n "^up " "$STUB/log" | cut -d: -f1)" ] \
-  && grep -q -- "--project-directory $dir" "$STUB/log"; then
-  pass "start: pulled, then started in the install folder, the shell's BULLSEYE_IMAGE, version and profiles not passed on"
+  && [ "$(grep -n "^docker pull ghcr.io/homosanians/bullseye:0.1.0$" "$STUB/log" | cut -d: -f1)" -lt "$(grep -n "^up " "$STUB/log" | cut -d: -f1)" ] \
+  && grep -q -- "--project-directory $dir .* up --detach --pull never" "$STUB/log"; then
+  pass "start: the release's image pulled, then started from the install folder with no pull, the shell's BULLSEYE_IMAGE, version and profiles not passed on"
 else fail "start" "$(cat "$STUB/log")"; fi
 # test_env_has_version_and_mode_600 (the mode only where the file system keeps modes; Windows does not).
 probe="$work/mode-probe"; : >"$probe"; chmod 600 "$probe"
@@ -356,7 +356,7 @@ if [ "$rc" -eq 0 ]; then pass "a user in the docker group: installs"; else fail 
 box digest
 echo "ghcr.io/homosanians/bullseye@sha256:$(printf 'b%.0s' $(seq 64))" >"$STUB/repo_digest"
 run --yes --version 0.1.0
-if [ "$rc" -eq 1 ] && ! started && grep -qi "digest" "$STUB/out"; then pass "pulled image of another digest: not started"
+if [ "$rc" -eq 1 ] && ! started && nothing_written && grep -qi "digest" "$STUB/out"; then pass "pulled image of another digest: nothing written, not started"
 else fail "digest" "rc=$rc $(cat "$STUB/out")"; fi
 box no-cosign
 run --yes --version 0.1.0

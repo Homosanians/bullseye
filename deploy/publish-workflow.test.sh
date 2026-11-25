@@ -124,6 +124,7 @@ check "the environment template is published without its leading dot, naming its
   grep -qF 'sed "s/^BULLSEYE_VERSION=.*/BULLSEYE_VERSION=$VERSION/" deploy/.env.example >"$assets/env.example"' <<<"$release_job"
 check "the release job checks that the template names its release" grep -qF 'grep -qx "BULLSEYE_VERSION=$VERSION" "$assets/env.example"' <<<"$release_job"
 check "the compose file is published" grep -qF 'deploy/docker-compose.yml "$assets/docker-compose.yml"' <<<"$release_job"
+check "the install script is published, always" grep -qxF '          cp deploy/install.sh "$assets/install.sh"' <<<"$release_job"
 draft_step="$(awk '/^      - name: Draft the release$/ { on = 1; print; next } on && /^      - / { exit } on' <<<"$release_job")"
 if [ "$(grep -c 'GH_TOKEN' <<<"$release_job")" -eq 1 ] && grep -qxF '          GH_TOKEN: ${{ github.token }}' <<<"$draft_step"; then
   pass "only the drafting step holds the job token"; else fail "only the drafting step holds the job token"; fi
