@@ -163,7 +163,7 @@ public sealed class FaceListNoticeTests
     {
         await using Box box = await StartAsync();
 
-        await FaceAsync(box, confidence: 0.8249);
+        await FaceAsync(box, confidence: 0.8213);
 
         // The method with its word and its number; never a number alone, never a percentage of a face.
         Notice push = Assert.Single(Pushes(box));

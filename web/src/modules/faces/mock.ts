@@ -106,6 +106,14 @@ interface StoredGroup {
   sightings: { camera: string; at: string; quality: number }[];
 }
 
+/** A face list: its people and its own break between pushes (null follows the setting). */
+interface StoredList {
+  id: string;
+  name: string;
+  members: string[];
+  cooldownSeconds: number | null;
+}
+
 export function createFacesMock(env: FacesMockEnv): FacesMock {
   const iso = (offsetMs: number) => new Date(env.now + offsetMs).toISOString();
   let nextId = 1;
@@ -140,8 +148,11 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       },
     ],
   ]);
-  const lists = new Map<string, { id: string; name: string; members: string[] }>([
-    ['face-list-staff', { id: 'face-list-staff', name: 'Staff', members: ['person-a'] }],
+  const lists = new Map<string, StoredList>([
+    [
+      'face-list-staff',
+      { id: 'face-list-staff', name: 'Staff', members: ['person-a'], cooldownSeconds: null },
+    ],
   ]);
   const sightings: StoredSighting[] = [
     {
@@ -262,11 +273,12 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       cropUrl: summary.cropUrl,
     };
   };
-  const asList = (list: { id: string; name: string; members: string[] }): FaceList => ({
+  const asList = (list: StoredList): FaceList => ({
     id: list.id,
     name: list.name,
     memberCount: list.members.length,
     ruleId: null,
+    cooldownSeconds: list.cooldownSeconds,
   });
   const asGroup = (group: StoredGroup): UnknownFaceGroup => {
     const times = group.sightings.map((one) => one.at).toSorted();
@@ -357,7 +369,12 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       if (refused) return refused;
       const errors = nameErrors(request.name);
       if (errors.length > 0) return invalid(errors);
-      const list = { id: newId('face-list'), name: request.name.trim(), members: [] };
+      const list: StoredList = {
+        id: newId('face-list'),
+        name: request.name.trim(),
+        members: [],
+        cooldownSeconds: null,
+      };
       lists.set(list.id, list);
       return ok(201, asList(list));
     },
@@ -370,6 +387,24 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       const errors = nameErrors(request.name);
       if (errors.length > 0) return invalid(errors);
       list.name = request.name.trim();
+      return ok(200, asList(list));
+    },
+
+    'PUT faces/lists/{id}/cooldown': (request, id) => {
+      const refused = refuseWrite();
+      if (refused) return refused;
+      const list = lists.get(id);
+      if (!list) return notFound('The list was not found');
+      const asked = request.seconds;
+      if (asked !== null && (!Number.isInteger(asked) || asked < 0 || asked > 86_400)) {
+        return invalid([
+          {
+            path: 'seconds',
+            message: "Give a break of 0 to 86400 seconds, or none to follow Bullseye's setting.",
+          },
+        ]);
+      }
+      list.cooldownSeconds = asked;
       return ok(200, asList(list));
     },
 

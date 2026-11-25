@@ -242,6 +242,7 @@ import type {
   NameFaceGroupRequest,
   SaveFaceIdentityRequest,
   SaveFaceListRequest,
+  SaveFaceListCooldownRequest,
   UnknownFaceGroup,
   MailServer,
   MailServerRequest,
@@ -919,6 +920,8 @@ export interface ApiClient {
   listFaceLists(): Promise<FaceList[]>;
   createFaceList(request: SaveFaceListRequest): Promise<FaceList>;
   saveFaceList(listId: string, request: SaveFaceListRequest): Promise<FaceList>;
+  /** A face list's own break between pushes, or null to follow `faces.list_cooldown` (1h Task 11). */
+  saveFaceListCooldown(listId: string, request: SaveFaceListCooldownRequest): Promise<FaceList>;
   deleteFaceList(listId: string): Promise<void>;
   listFaceListMembers(listId: string): Promise<FaceListMember[]>;
   addFaceListMember(listId: string, request: AddFaceListMemberRequest): Promise<FaceListMember>;
@@ -1241,6 +1244,7 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'GET faces/lists': isFaceListsResponse,
   'POST faces/lists': isFaceList,
   'PUT faces/lists/{id}': isFaceList,
+  'PUT faces/lists/{id}/cooldown': isFaceList,
   'DELETE faces/lists/{id}': null,
   'GET faces/lists/{id}/members': isFaceListMembersResponse,
   'POST faces/lists/{id}/members': isFaceListMember,
@@ -2369,6 +2373,9 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     saveFaceList(listId, request) {
       return call('PUT faces/lists/{id}', listId, request);
+    },
+    saveFaceListCooldown(listId, request) {
+      return call('PUT faces/lists/{id}/cooldown', listId, request);
     },
     deleteFaceList(listId) {
       return call('DELETE faces/lists/{id}', listId, undefined);

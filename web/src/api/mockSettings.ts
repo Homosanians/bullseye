@@ -1129,6 +1129,15 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
       'How long face vectors of people who are not enrolled are kept, 0 to 3650 days: 0 keeps them as long as their objects.',
     check: between(0, 3650, true, ' days'),
   },
+  {
+    path: 'faces.list_cooldown',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['faces.list_cooldown'] ?? null,
+    unit: 'seconds',
+    description:
+      'After a push about a person on a face list, the next push about that person on the same camera waits this long; what comes in between is counted into it. For a list without a break of its own, 0 to a day; 0 is off.',
+    check: seconds(0, 86_400),
+  },
   // F7: weaker detections, an admin setting, off (owner: by default only what is most likely really there).
   {
     path: 'detection.keep_weak',

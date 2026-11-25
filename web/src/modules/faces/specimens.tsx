@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Badge } from '../../components/Badge';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
+import { DurationField, formatDuration } from '../../components/DurationField';
 import { NumberField } from '../../components/NumberField';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { Select } from '../../components/Select';
@@ -153,6 +154,63 @@ function PersonSpecimen({ broken }: { broken: boolean }) {
   );
 }
 
+/**
+ * A face list's break between pushes (1h Task 11): the list's card says it in words, and Change
+ * break opens a short dialog with a DurationField whose empty value follows Bullseye's setting.
+ */
+function BreakSpecimen({ broken }: { broken: boolean }) {
+  const [seconds, setSeconds] = useState<number | null>(null);
+  const [saved, setSaved] = useState<number | null>(null);
+  const [text, setText] = useState('300');
+  const said =
+    saved === null
+      ? "Break between pushes: Bullseye's setting"
+      : saved === 0
+        ? 'Break between pushes: none'
+        : `Break between pushes: ${formatDuration(saved)}`;
+  return (
+    <Card title="Staff">
+      <p
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          gap: 'var(--space-1) var(--space-3)',
+          margin: 0,
+        }}
+      >
+        <span>{said}</span>
+        <Button variant="link">Change break</Button>
+      </p>
+      <div style={{ marginTop: 'var(--space-3)' }}>
+        {broken ? (
+          <NumberField label="Break" value={text} onChange={setText} unit="s" />
+        ) : (
+          <DurationField
+            label="Break"
+            seconds={seconds}
+            onChange={setSeconds}
+            min={0}
+            max={86_400}
+            emptyMeans="Bullseye's setting"
+          />
+        )}
+      </div>
+      <p style={{ display: 'flex', gap: 'var(--space-3)', marginTop: 'var(--space-3)' }}>
+        <Button
+          variant="primary"
+          onClick={() => {
+            setSaved(broken ? Number(text) : seconds);
+          }}
+        >
+          Save
+        </Button>
+      </p>
+      {broken && saved !== null && <p>Break saved.</p>}
+    </Card>
+  );
+}
+
 export const SPECIMENS: readonly Specimen[] = [
   {
     id: 'module-choice',
@@ -173,6 +231,23 @@ export const SPECIMENS: readonly Specimen[] = [
         bad={{
           example: <PersonSpecimen broken />,
           why: 'a status line under the card after a Remove (save state lives on the button), and nothing that says a delete also takes the sightings’ faces.',
+        }}
+      />
+    ),
+  },
+  {
+    id: 'face-list-break',
+    title: "Face recognition: a list's break between pushes",
+    rule: "1h Task 11: a face list's card says its break between pushes about one person on one camera in words (Bullseye's setting, none, or its own such as 5 min) beside a Change break link. The link opens a short Modal with a DurationField (a number and its unit, the empty field's placeholder \"Bullseye's setting\"), Cancel and Save. Save is busy on itself, closes the dialog on success and marks a refusal on itself; nothing is written under the card. Empty follows faces.list_cooldown; 0 is no break; a day at most.",
+    draw: () => (
+      <DoDont
+        good={{
+          example: <BreakSpecimen broken={false} />,
+          why: 'a DurationField whose empty value says what it follows, and the card says the break in words.',
+        }}
+        bad={{
+          example: <BreakSpecimen broken />,
+          why: 'a bare seconds number with a fixed "s" and no way to follow the setting, and a status line under the card after Save (save state lives on the button).',
         }}
       />
     ),

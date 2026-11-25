@@ -446,6 +446,11 @@ public static class ModuleTier2Rules
             yield return $"{who}: its tier-2 keptDays {kept} is not one of its settings.";
         }
 
+        if (tier2.ListCooldown is { } cooldown && !manifest.Settings.Contains(cooldown, StringComparer.Ordinal))
+        {
+            yield return $"{who}: its tier-2 listCooldown {cooldown} is not one of its settings.";
+        }
+
         if (!manifest.Settings.Contains(tier2.MinConfidence, StringComparer.Ordinal))
         {
             yield return $"{who}: its tier-2 confidence setting {tier2.MinConfidence} is not one of its settings.";

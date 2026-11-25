@@ -118,7 +118,7 @@ public static class ModuleGate
             return null;
         }
 
-        return FeatureNotViewed(context.Principal(), KindsOf(conditions), registry) is { } feature
+        return FeatureNotViewed(context.Principal(), conditions, registry, context.RequestServices.GetService<ListStore>()) is { } feature
             ? Access.FeatureRefusal(context, feature, Domain.Access.FeatureLevel.View)
             : null;
     }
@@ -152,6 +152,53 @@ public static class ModuleGate
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// The first module feature that <paramref name="who"/> does not view among those a filter's conditions need (permissions layer 1): a
+    /// <c>list_match</c> by the modules whose lists it names (1h Task 11: faces and plates both offer the kind, and a plate list must never be
+    /// told to a user who may not view plates because faces offers it too); every other kind by the modules offering it. A list whose module
+    /// is not known (gone, never there, or no <paramref name="lists"/>) needs the feature of every module offering <c>list_match</c> that
+    /// declares one. Null when every condition is allowed.
+    /// </summary>
+    public static Domain.Access.UserFeature? FeatureNotViewed(Domain.Access.Principal? who, Domain.Filters.FilterConditions? conditions, ModuleRegistry registry,
+        ListStore? lists)
+    {
+        ArgumentNullException.ThrowIfNull(registry);
+        if (conditions is null)
+        {
+            return null;
+        }
+
+        IReadOnlyList<string> named = Domain.Filters.ListMatchCondition.Named(conditions.All);
+        string?[] owners = [.. named.Select(id => lists?.Get(id)?.Module)];
+        IEnumerable<string> modules = owners.Any(owner => owner is null)
+            // A list whose module is not known (no list store, or no such list): every module offering list_match that declares a feature.
+            ? registry.All.Where(module => module.Contributes.FilterConditions.Contains(Domain.Filters.ListMatchCondition.Name, StringComparer.Ordinal)).Select(module => module.Id)
+            : owners.OfType<string>();
+        foreach (string module in modules.Distinct(StringComparer.Ordinal))
+        {
+            if (ListFeatureNotViewed(who, module, registry) is { } feature)
+            {
+                return feature;
+            }
+        }
+
+        return FeatureNotViewed(who, KindsOf(conditions).Where(kind => kind != Domain.Filters.ListMatchCondition.Name), registry);
+    }
+
+    /// <summary>
+    /// The feature of the module whose list a match is of, when <paramref name="who"/> does not view it (permissions layer 1); null when they
+    /// do, or when the module declares no feature.
+    /// </summary>
+    public static Domain.Access.UserFeature? ListFeatureNotViewed(Domain.Access.Principal? who, string module, ModuleRegistry registry)
+    {
+        ArgumentNullException.ThrowIfNull(module);
+        ArgumentNullException.ThrowIfNull(registry);
+        return registry.Find(module)?.UserAccess?.ToFeature() is { } feature
+            && !Domain.Access.AccessControl.DecideFeature(who, feature, Domain.Access.FeatureLevel.View).Allowed
+                ? feature
+                : null;
     }
 
     private static IEnumerable<string> Kinds(IEnumerable<Domain.Filters.FilterCondition> conditions) =>

@@ -39,7 +39,8 @@ namespace Bullseye.Control.Host.Faces;
 public sealed class FaceIngest : ITier2Results
 {
     /// <summary>The names of the face event's data beyond the plate reads' shared ones.</summary>
-    public const string IdentityData = "identityId", NameData = "name", MethodData = "method", WordData = "word", SuggestionData = "suggestion";
+    public const string IdentityData = "identityId", NameData = Domain.Filters.ListMatchCondition.NameKey, MethodData = Domain.Filters.ListMatchCondition.MethodKey,
+        WordData = Domain.Filters.ListMatchCondition.WordKey, SuggestionData = "suggestion";
 
     /// <summary>The key of a face row's value that names the job it came from.</summary>
     public const string JobKey = "job";

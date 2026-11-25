@@ -360,7 +360,8 @@ public sealed class FacesApiTests
 
         HttpClient yard = host.NewBrowser(IPAddress.Parse("192.0.2.72"));
         await ScopedUser.ViewOnly("yuri", "yard").SignInAsync(host, yard);
-        Assert.Equal(HttpStatusCode.Forbidden, (await yard.GetAsync(url)).StatusCode);
+        // A face of a camera they may not see is not there for them.
+        Assert.Equal(HttpStatusCode.NotFound, (await yard.GetAsync(url)).StatusCode);
         HttpClient gate = host.NewBrowser(IPAddress.Parse("192.0.2.73"));
         await ScopedUser.ViewOnly("gina", "gate").SignInAsync(host, gate);
         Assert.Equal(HttpStatusCode.OK, (await gate.GetAsync(url)).StatusCode);

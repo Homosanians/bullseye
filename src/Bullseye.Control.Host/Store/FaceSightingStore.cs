@@ -168,6 +168,26 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
         });
     }
 
+    /// <summary>
+    /// One face of a module's: the camera of its object and its crop file (null when it kept none); null when there is no such face
+    /// (1h Task 11: the picture of a face list's push).
+    /// </summary>
+    public (string CameraId, string? CropRef)? Crop(string module, string id)
+    {
+        ArgumentNullException.ThrowIfNull(module);
+        ArgumentNullException.ThrowIfNull(id);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT o.camera_id, n.crop_ref FROM enrichments n JOIN objects o ON o.id = n.object_id
+            WHERE n.id = $id AND n.module = $module AND n.kind = 'face';
+            """;
+        command.Parameters.AddWithValue("$id", id);
+        command.Parameters.AddWithValue("$module", module);
+        using SqliteDataReader reader = command.ExecuteReader();
+        return reader.Read() ? (reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetString(1)) : null;
+    }
+
     /// <summary>The objects with a face that named <paramref name="identityId"/>, through <c>enrichments_by_key</c>.</summary>
     public IReadOnlyList<string> NamingObjects(string identityId)
     {

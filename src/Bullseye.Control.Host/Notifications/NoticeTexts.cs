@@ -289,8 +289,9 @@ public static class NoticeTexts
     }
 
     /// <summary>
-    /// The notice of a list match (1f Task 14): "QX7KZ93 on Banned" with the camera, the time and how sure the read was in the body; a module
-    /// whose reads have no text says "A match on Banned". Its picture is the read's crop, an address the device fetches with the user's
+    /// The notice of a list match (1f Task 14): "QX7KZ93 on Banned" with the camera, the time and how sure the read was in the body. A match
+    /// whose reads have no text names its identity ("Person A on Staff", 1h Task 11), and its body ends in the method, its number and its word
+    /// ("face 0.82, likely"); one with neither says "A match on Banned". Its picture is the read's crop, an address the device fetches with the user's
     /// session (the read's route checks recordings on the camera), never the picture itself (1d Q17).
     /// </summary>
     /// <param name="crop">The crop's address relative to the app; null for none.</param>
@@ -301,10 +302,23 @@ public static class NoticeTexts
         ArgumentNullException.ThrowIfNull(listName);
         ArgumentNullException.ThrowIfNull(cameraName);
         ArgumentNullException.ThrowIfNull(zone);
-        string text = e.Data.GetValueOrDefault(Tier2.EnrichmentIngest.TextData) is { Length: > 0 } read ? read : "A match";
-        string sure = double.TryParse(e.Data.GetValueOrDefault(Tier2.EnrichmentIngest.ConfidenceData), NumberStyles.Float, CultureInfo.InvariantCulture, out double confidence)
-            ? string.Create(CultureInfo.InvariantCulture, $", {Math.Floor(Math.Clamp(confidence, 0, 1) * 100):0}% sure")
-            : string.Empty;
+        string? name = e.Data.GetValueOrDefault(Domain.Filters.ListMatchCondition.NameKey) is { Length: > 0 } named ? named : null;
+        string text = e.Data.GetValueOrDefault(Tier2.EnrichmentIngest.TextData) is { Length: > 0 } read ? read : name ?? "A match";
+        bool known = double.TryParse(e.Data.GetValueOrDefault(Tier2.EnrichmentIngest.ConfidenceData), NumberStyles.Float, CultureInfo.InvariantCulture, out double confidence);
+        string sure;
+        if (e.Data.GetValueOrDefault(Domain.Filters.ListMatchCondition.MethodKey) is { Length: > 0 } method)
+        {
+            // An identity claim (1h Task 11, the fusion rule): its method, its number and its word; never a number without its word.
+            string? word = e.Data.GetValueOrDefault(Domain.Filters.ListMatchCondition.WordKey) is { Length: > 0 } said ? said : null;
+            sure = known && word is not null
+                ? string.Create(CultureInfo.InvariantCulture, $", {method} {Math.Clamp(confidence, 0, 1):0.00}, {word}")
+                : $", {method}";
+        }
+        else
+        {
+            sure = known ? string.Create(CultureInfo.InvariantCulture, $", {Math.Floor(Math.Clamp(confidence, 0, 1) * 100):0}% sure") : string.Empty;
+        }
+
         return new Notice(e.Id, PhaseName(phase), trigger, e.CameraId, $"{text} on {listName}", $"{cameraName}, {Clock(e.StartUtc, zone, clock)}{sure}.",
             EventPath(e.Id), e.StartUtc)
         {

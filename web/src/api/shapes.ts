@@ -2754,7 +2754,8 @@ export function isFaceList(value: unknown): value is FaceList {
     isString(value.id) &&
     isString(value.name) &&
     isNumber(value.memberCount) &&
-    isNullable(isString)(value.ruleId)
+    isNullable(isString)(value.ruleId) &&
+    isNullable(isNumber)(value.cooldownSeconds)
   );
 }
 
