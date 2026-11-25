@@ -83,7 +83,7 @@ Two warnings may show above it:
 - **Recordings are timed by the server.** A camera with a wrong clock still records in the right
   place on the timeline. (A camera whose clock runs at the wrong *rate*, too fast or too slow, so
   that its video would play at the wrong speed, is a separate case that the recorder corrects by
-  itself; see the `camera-clock-rate-corrected` alert under
+  itself and logs once per camera and stream; see the `camera-clock-rate-corrected` alert under
   [Installation › Troubleshooting](./installation.md#troubleshooting).)
 - **Camera events are timed by the camera's clock, corrected by the measured offset.** An event the
   camera stamps 12:00:10 while its clock is 10 s ahead is placed at 12:00:00. While the offset is

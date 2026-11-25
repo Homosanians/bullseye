@@ -1538,10 +1538,12 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
       // One camera, or several (a grid's) in one paged query.
       const cameras = new Set(query.getAll('camera'));
       const severities = new Set(query.getAll('severity'));
+      const notKinds = new Set(query.getAll('notKind'));
       const rows = events.filter(
         (event) =>
           (source === null || event.source === source) &&
           (kind === null || event.kind === kind) &&
+          !notKinds.has(event.kind) &&
           (cameras.size === 0 || (event.cameraId !== null && cameras.has(event.cameraId))) &&
           (severities.size === 0 || severities.has(event.severity)),
       );

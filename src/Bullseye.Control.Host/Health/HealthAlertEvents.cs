@@ -36,7 +36,8 @@ public sealed class HealthAlertEvents : BackgroundService
 
     /// <summary>
     /// Alerts that are events already: the recorder not answering, the storage alerts (<c>storage_problem</c>), the camera health kinds,
-    /// and a camera reconnecting, which the stream-down and flapping problems keep without one event per drop.
+    /// and a camera reconnecting, which the stream-down and flapping problems keep without one event per drop. A corrected camera clock
+    /// is no problem with a span: <see cref="ClockRateEntries"/> logs it once per stream.
     /// </summary>
     internal static readonly FrozenSet<string> Skipped = FrozenSet.Create(
         StringComparer.Ordinal,
@@ -50,6 +51,7 @@ public sealed class HealthAlertEvents : BackgroundService
             AlertKinds.RecordingGaps,
             AlertKinds.CamerasDownTogether,
             AlertKinds.CameraReconnecting,
+            AlertKinds.CameraClockRateCorrected,
         ]);
 
     private readonly Func<IReadOnlyList<HealthAlertModel>> _alerts;
@@ -58,18 +60,20 @@ public sealed class HealthAlertEvents : BackgroundService
     private readonly Func<string, string?, bool> _known;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
+    private readonly ClockRateEntries? _clockRates;
     private readonly Lock _gate = new();
     private readonly Dictionary<(string Kind, string? Camera), long> _messageAt = [];
     private long? _answeringSince;
 
-    public HealthAlertEvents(HealthReport report, MediaLink link, OpenEvents events, Func<ApplyOutcome?> analysis, AlertSourcesKnown known, TimeProvider time, ILoggerFactory loggers)
+    public HealthAlertEvents(HealthReport report, MediaLink link, OpenEvents events, Func<ApplyOutcome?> analysis, AlertSourcesKnown known, TimeProvider time, ILoggerFactory loggers, ClockRateEntries? clockRates = null)
         : this(
             () => (report ?? throw new ArgumentNullException(nameof(report))).Now((analysis ?? throw new ArgumentNullException(nameof(analysis)))()).Alerts,
             () => (link ?? throw new ArgumentNullException(nameof(link))).Snapshot.Reachable,
             events,
             (known ?? throw new ArgumentNullException(nameof(known))).Known,
             time,
-            loggers)
+            loggers,
+            clockRates)
     {
     }
 
@@ -79,7 +83,8 @@ public sealed class HealthAlertEvents : BackgroundService
     /// <param name="known">Whether the source of an alert of this kind and camera has measured again since this process started.</param>
     /// <param name="time">The clock.</param>
     /// <param name="loggers">The loggers.</param>
-    public HealthAlertEvents(Func<IReadOnlyList<HealthAlertModel>> alerts, Func<bool> reachable, OpenEvents events, Func<string, string?, bool> known, TimeProvider time, ILoggerFactory loggers)
+    /// <param name="clockRates">Where a corrected camera clock is logged once per stream; none in a test of the other alerts.</param>
+    public HealthAlertEvents(Func<IReadOnlyList<HealthAlertModel>> alerts, Func<bool> reachable, OpenEvents events, Func<string, string?, bool> known, TimeProvider time, ILoggerFactory loggers, ClockRateEntries? clockRates = null)
     {
         ArgumentNullException.ThrowIfNull(alerts);
         ArgumentNullException.ThrowIfNull(reachable);
@@ -93,6 +98,7 @@ public sealed class HealthAlertEvents : BackgroundService
         _known = known;
         _time = time;
         _logger = loggers.CreateLogger(ControlLog.HostCategory);
+        _clockRates = clockRates;
     }
 
     /// <summary>One look at the alerts. Passes run one at a time; the loop calls this, and a test may too.</summary>
@@ -112,6 +118,15 @@ public sealed class HealthAlertEvents : BackgroundService
             {
                 return;
             }
+
+            // A corrected camera clock is no open problem: one entry per stream, and a span opened before that ends
+            // where it began, so the row of nothing it made stops lasting.
+            foreach (BoxEvent span in _events.Open().Where(e => e.Source == EventSources.System && e.Data.GetValueOrDefault(FromAlert) == AlertKinds.CameraClockRateCorrected))
+            {
+                _events.Close(EventSources.System, span.Kind, span.CameraId, AlertKinds.CameraClockRateCorrected, span.StartUtc);
+            }
+
+            _clockRates?.Pass();
 
             HashSet<(string Kind, string? Camera)> present = [];
             foreach (HealthAlertModel alert in _alerts().Where(alert => !Skipped.Contains(alert.Kind)))

@@ -44,6 +44,17 @@ public static class SystemEventKinds
     /// </summary>
     public const string ModeChanged = "mode_changed";
 
+    /// <summary>
+    /// A camera's media clock runs at the wrong rate, and the media core corrects its timestamps. Information, and a
+    /// finished event: one entry per camera and stream when the correction is first seen, and one more only when the rate changes by
+    /// <c>ClockRateEntries.MaterialChange</c> or more, or the frames come to be stamped by their arrival. It is no problem with a
+    /// duration and is never in the feed (<see cref="NotInFeed"/>); the camera's health keeps the live alert, and Logs the entries.
+    /// </summary>
+    public const string CameraClockRateCorrected = "camera_clock_rate_corrected";
+
+    /// <summary>Kinds kept for the camera's log only: never a row of the feed, whoever may see them (kept as they are, left out where shown).</summary>
+    public static IReadOnlyList<string> NotInFeed { get; } = [CameraClockRateCorrected];
+
     /// <summary>The kinds of camera and recording health, kept as system events with <see cref="HealthData"/>.</summary>
     public static IReadOnlyList<string> Health { get; } =
         [CameraOffline, CameraStreamDown, CameraStreamFlapping, RecordingDegraded, RecordingGaps, CamerasDownTogether];

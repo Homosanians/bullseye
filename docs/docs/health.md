@@ -95,6 +95,16 @@ hours, 7 days or 30 days. On a phone each event is one row with the same facts. 
 5 events; **Load more** shows the next 5 and goes away once every event in the time is shown.
 Changing a filter or the time goes back to the latest 5.
 
+A camera whose clock runs at the wrong rate is not a problem, because Bullseye corrects its
+timestamps itself. It is logged once per camera and stream, as an information entry such as
+"Gate, main stream: its clock runs at 1.01× real time; Bullseye corrects the timestamps.", when the
+correction is first applied. A reconnect or a restart logs nothing new. Only a rate that moves by
+2 % or more from the last entry, or a switch to stamping the frames by their arrival, logs one more.
+These entries have no length, are never in **Events**, and History leaves them out unless you
+choose their kind (**Camera clock rate corrected**) in the problem filter. The camera's alerts on
+**Devices** show the correction while it lasts, and **Logs** keeps every entry. An entry that was
+still open from an earlier version ends where it began when the server is updated.
+
 Cameras that went down together are listed as the group and as each camera's own problem, each a
 row of its own.
 

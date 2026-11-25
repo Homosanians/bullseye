@@ -1326,10 +1326,11 @@ function queryOf(query: object): Record<string, string> {
 
 /** The event list's query: `camera` once for each of `cameras`, as the server takes a set. */
 function eventsQuery(query: EventQuery): URLSearchParams {
-  const { cameras, severity, ...single } = query;
+  const { cameras, severity, notKind, ...single } = query;
   const search = new URLSearchParams(queryOf(single));
   for (const camera of cameras ?? []) search.append('camera', camera);
   for (const each of severity ?? []) search.append('severity', each);
+  for (const each of notKind ?? []) search.append('notKind', each);
   return search;
 }
 

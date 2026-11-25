@@ -213,6 +213,28 @@ public sealed class FeedApiTests
     }
 
     [Fact]
+    public async Task A_corrected_camera_clock_is_never_in_the_feed()
+    {
+        // Bullseye corrects the clock itself; the entry is for the camera's log, not an event of the feed.
+        await using ControlHostFixture host = await HostAsync();
+        DateTimeOffset at = host.Time.GetUtcNow().AddSeconds(1);
+        var corrected = new BoxEvent(EventIds.New(at, Random), EventSources.System, SystemEventKinds.CameraClockRateCorrected, "gate", EventSeverity.Info, at, at,
+            "Gate main stream: its clock runs at 0.50 times real time; Bullseye corrects the timestamps.", new Dictionary<string, string> { ["role"] = "main" });
+        BoxEvent offline = LogsHarness.Event(EventIds.New(at.AddSeconds(1), Random), at.AddSeconds(1), at.AddSeconds(4), camera: "gate");
+        host.Events.Insert(corrected);
+        host.Events.Insert(offline);
+
+        Assert.Equal([offline.Id], Ids(await GetAsync(host.Client, "?show=all")));
+        Assert.NotNull(host.Events.Find(corrected.Id));
+
+        // The log keeps it as it is; System, History asks without it unless its kind is chosen.
+        static async Task<string[]> EventIdsAsync(HttpClient client, string query) =>
+            [.. JsonDocument.Parse(await client.GetStringAsync("api/v1/events" + query)).RootElement.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("id").GetString()!)];
+        Assert.Equal([offline.Id, corrected.Id], await EventIdsAsync(host.Client, "?source=system&camera=gate"));
+        Assert.Equal([offline.Id], await EventIdsAsync(host.Client, "?source=system&notKind=camera_clock_rate_corrected"));
+    }
+
+    [Fact]
     public async Task An_event_row_names_its_object_so_a_read_folds_into_its_tracks_card()
     {
         // 1g D4: a track's event is its object's event_id; a module's read names the object in its data. The web folds by it.

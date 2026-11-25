@@ -49,7 +49,10 @@ function fake(problems: HealthProblem[], history: BoxEventModel[] = []): Fake {
   // As the server pages: newest first, past `before`, at most `limit` rows.
   state.listEventsPage = vi.fn((query: EventQuery) => {
     const kept = state.history.filter(
-      (row) => query.severity === undefined || query.severity.includes(row.severity),
+      (row) =>
+        (query.severity === undefined || query.severity.includes(row.severity)) &&
+        (query.kind === undefined || row.kind === query.kind) &&
+        !(query.notKind ?? []).includes(row.kind),
     );
     const after =
       query.before === undefined ? 0 : kept.findIndex((row) => row.id === query.before) + 1;
@@ -182,6 +185,35 @@ test('historyFiltersBySeverity', async () => {
       expect.objectContaining({ source: 'system', severity: ['error'] }),
     );
   });
+});
+
+test('historyLeavesOutACorrectedCameraClockByDefault', async () => {
+  // Bullseye corrects the clock itself; the entry is for the camera's log.
+  const state = fake(
+    [],
+    [
+      event('c1', {
+        kind: 'camera_clock_rate_corrected',
+        cameraId: 'gate',
+        severity: 'info',
+        start: new Date(NOW - 53 * MINUTE).toISOString(),
+        end: new Date(NOW - 53 * MINUTE).toISOString(),
+        message:
+          'Gate, main stream: its clock runs at 1.01× real time; Bullseye corrects the timestamps.',
+      }),
+      event('h1', { end: new Date(NOW - 10 * MINUTE).toISOString() }),
+    ],
+  );
+  renderWith(state);
+
+  const table = await screen.findByRole('table', { name: 'History' });
+  expect(
+    await within(table).findByTitle('Yard is recording in low quality only.'),
+  ).toBeInTheDocument();
+  expect(within(table).queryByTitle(/its clock runs at/)).not.toBeInTheDocument();
+  expect(state.listEventsPage).toHaveBeenLastCalledWith(
+    expect.objectContaining({ source: 'system', notKind: ['camera_clock_rate_corrected'] }),
+  );
 });
 
 test('historyRowShowsCountAndLost', async () => {
