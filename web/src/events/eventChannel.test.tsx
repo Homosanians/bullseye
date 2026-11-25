@@ -27,7 +27,12 @@ function listen() {
   const wrapper = ({ children }: { children: ReactNode }) => (
     <LiveSocketContext value={sockets.create}>{children}</LiveSocketContext>
   );
-  const view = renderHook(() => useEventStream(true, URL, onEvent, onResync), { wrapper });
+  const view = renderHook(
+    () => {
+      useEventStream(true, URL, onEvent, onResync);
+    },
+    { wrapper },
+  );
   return { sockets, onEvent, onResync, view, live: () => sockets.opened.filter((s) => !s.closed) };
 }
 

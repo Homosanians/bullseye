@@ -135,8 +135,8 @@ test('an event sent while the views are open is in every one of them without a r
   expect(result.current.cameraMarks.events.map((event) => event.id)).toContain('dune-car');
   // The feed's list reads its first page again; the feed's marks and the grid's lane (the same
   // cameras and list: one block of the page's store) read the block of now again.
-  expect(box.count('feed')).toBeGreaterThanOrEqual(feedBefore + 2);
-  expect(box.count('events')).toBeGreaterThanOrEqual(eventsBefore);
+  expect(box.count('feed')).toBe(feedBefore + 2);
+  expect(box.count('events')).toBe(eventsBefore);
 });
 
 test('after the events socket comes back, every mounted view reads again what came meanwhile', async () => {
@@ -164,8 +164,8 @@ test('after the events socket comes back, every mounted view reads again what ca
   expect(box.sockets.opened.length - before).toBe(1);
   // The feed's list and the feed's marks of the timeline and the grid read again; the camera's
   // own marks read the block of now again.
-  expect(box.count('feed')).toBeGreaterThanOrEqual(feedBefore + 2);
-  expect(box.count('events')).toBeGreaterThan(eventsBefore);
+  expect(box.count('feed')).toBe(feedBefore + 2);
+  expect(box.count('events')).toBe(eventsBefore + 1);
 });
 
 test('an event already in the search results, sent again as it changes, reads the newest page again', async () => {

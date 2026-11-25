@@ -118,7 +118,7 @@ public static class EventsApi
 
         api.MapGet("events/stream", StreamAsync)
             .WithName("WatchEvents").WithTags("Events")
-            .WithDescription("A WebSocket of text messages: {\"type\":\"event\",\"event\":BoxEventModel} for each event the user may see as it opens, changes and ends, and {\"type\":\"recording\",\"recording\":{\"cameraId\",\"role\",\"state\":\"started\"|\"stopped\",\"at\"}} when a stream of a camera the user may see starts or stops writing its recordings (read from the recorder's status, a few seconds after the fact), and {\"type\":\"autotrack\",\"autotrack\":{\"cameraId\",\"state\":\"started\"|\"ended\",\"trackId\",\"label\",\"startedBy\":\"person\"|\"filter\",\"reason\",\"by\",\"at\"}} when a PTZ camera the user may see starts or ends a follow (reason, on an end: lost, timeout, stopped, taken_over, detection_off, ai_gone, camera_gone or cannot_turn; by: the person who started, stopped or took the camera, where one did); as the socket opens, each follow already under way on such a camera comes first as its started message. A reader ignores a message type it does not know. With ?replay=<replayId> the socket is bound to that analysis replay instead, by the session that started it: it carries only {\"type\":\"replayTrace\",\"replayId\",…} messages, and closing it cancels the replay.")
+            .WithDescription("A WebSocket of text messages: {\"type\":\"event\",\"event\":BoxEventModel} for each event the user may see as it opens, changes and ends, and {\"type\":\"recording\",\"recording\":{\"cameraId\",\"role\",\"state\":\"started\"|\"stopped\",\"at\"}} when a stream of a camera the user may see starts or stops writing its recordings (read from the recorder's status, a few seconds after the fact), and {\"type\":\"autotrack\",\"autotrack\":{\"cameraId\",\"state\":\"started\"|\"ended\",\"trackId\",\"label\",\"startedBy\":\"person\"|\"filter\",\"reason\",\"by\",\"at\"}} when a PTZ camera the user may see starts or ends a follow (reason, on an end: lost, timeout, stopped, taken_over, detection_off, ai_gone, camera_gone or cannot_turn; by: the person who started, stopped or took the camera, where one did); as the socket opens, each follow already under way on such a camera comes first as its started message. Every 20 s it sends {\"type\":\"heartbeat\"}, nothing else, so a reader can tell a half-open socket from a quiet one. A reader ignores a message type it does not know. With ?replay=<replayId> the socket is bound to that analysis replay instead, by the session that started it: it carries only {\"type\":\"replayTrace\",\"replayId\",…} messages, and closing it cancels the replay.")
             .RequireAccess(AccessAction.UseApp)
             .Produces(StatusCodes.Status101SwitchingProtocols)
             .ProducesProblem(StatusCodes.Status400BadRequest);
@@ -358,7 +358,7 @@ public static class EventsApi
         using var done = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, lifetime.ApplicationStopping, session.Ended);
 
         // Listening begins before the upgrade is answered, so that a change made once the browser has its socket is never missed.
-        using var feed = new EventStreamFeed(bus, viewer, json.Value.SerializerOptions, StreamQueueLength, () => done.Cancel(), recording, autotrack);
+        using var feed = new EventStreamFeed(bus, viewer, json.Value.SerializerOptions, StreamQueueLength, () => done.Cancel(), recording, autotrack, time);
         using WebSocket socket = await context.WebSockets.AcceptWebSocketAsync().ConfigureAwait(false);
         ControlLog.EventStreamOpened(logger, context.SignedInUser()?.Name ?? "-");
         ChannelReader<byte[]> outbox = feed.Messages;
@@ -436,6 +436,9 @@ public static class EventsApi
         ControlLog.EventStreamEnded(logger, reason.Length > 0 ? reason : "closed", code);
         return Results.Empty;
     }
+
+    /// <summary>How often the event stream says <c>{"type":"heartbeat"}</c>: the page takes 45 s without a message for a dead socket.</summary>
+    public static readonly TimeSpan StreamHeartbeat = TimeSpan.FromSeconds(20);
 
     /// <summary>The query that binds the socket to one analysis replay (analysis replay D11).</summary>
     public const string ReplayQuery = "replay";
@@ -584,9 +587,13 @@ internal sealed class EventStreamFeed : IDisposable
     private readonly IDisposable _subscription;
     private readonly IDisposable? _recordingSubscription;
     private readonly IDisposable? _autotrackSubscription;
+    private readonly ITimer? _heartbeat;
     private int _tooSlow;
 
-    public EventStreamFeed(IEventBus bus, Principal viewer, JsonSerializerOptions json, int capacity, Action overflowed, RecordingWatch? recording = null, Autotrack.AutotrackService? autotrack = null)
+    /// <summary>The heartbeat's text: <c>{"type":"heartbeat"}</c>, nothing else.</summary>
+    private static readonly byte[] Heartbeat = Encoding.UTF8.GetBytes("""{"type":"heartbeat"}""");
+
+    public EventStreamFeed(IEventBus bus, Principal viewer, JsonSerializerOptions json, int capacity, Action overflowed, RecordingWatch? recording = null, Autotrack.AutotrackService? autotrack = null, TimeProvider? time = null)
     {
         ArgumentNullException.ThrowIfNull(bus);
         ArgumentNullException.ThrowIfNull(viewer);
@@ -637,6 +644,20 @@ internal sealed class EventStreamFeed : IDisposable
 
         _autotrackSubscription = autotrack?.Subscribe(TellFollow);
 
+        // A heartbeat every StreamHeartbeat, so the page can tell a half-open socket from a quiet one (it takes 45 s of silence for dead).
+        // A queue that is full already says the stream is too slow; the heartbeat is not queued then, and never counts as overflow.
+        _heartbeat = time?.CreateTimer(
+            _ =>
+            {
+                if (Volatile.Read(ref _tooSlow) == 0)
+                {
+                    _outbox.Writer.TryWrite(Heartbeat);
+                }
+            },
+            null,
+            EventsApi.StreamHeartbeat,
+            EventsApi.StreamHeartbeat);
+
         // Then each follow under way, as its start: a page that opens during one shows its badge. A change heard since
         // subscribing is newer than the start it follows, and the page keeps the newer word.
         foreach (Autotrack.AutotrackChangeModel running in autotrack?.Running() ?? [])
@@ -656,6 +677,7 @@ internal sealed class EventStreamFeed : IDisposable
         _subscription.Dispose();
         _recordingSubscription?.Dispose();
         _autotrackSubscription?.Dispose();
+        _heartbeat?.Dispose();
         _outbox.Writer.TryComplete();
     }
 }

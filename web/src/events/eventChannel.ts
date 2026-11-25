@@ -29,16 +29,25 @@ interface Listener {
 const browserSocket: CreateSocket = (address) => new WebSocket(address) as WebSocketLike;
 
 /**
+ * How long the events socket may say nothing before it is taken for dead (half-open: the network
+ * went without a close). The server sends `{"type":"heartbeat"}` every 20 s (`EventsApi.StreamHeartbeat`).
+ */
+export const EVENTS_SILENCE_MS = 45_000;
+
+/**
  * One events socket for every view of the page that listens: each message is
  * read once and handed to every listener, and when the socket comes back after a drop every
  * listener is told to read again what came meanwhile. It opens with its first listener and closes
- * with its last; it reconnects with a growing wait, and a session that ended (4401) goes through
- * the session flow instead.
+ * with its last; it reconnects with a growing wait. A socket silent for `EVENTS_SILENCE_MS` is
+ * dropped and opened again. A session that ended (4401) goes through the session flow, and the
+ * socket opens again once the session gate says it is good (`sessionLost.restored`).
  */
 class EventChannel {
   private readonly listeners = new Set<Listener>();
   private socket: WebSocketLike | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private silence: ReturnType<typeof setTimeout> | null = null;
+  private waitingForSession: (() => void) | null = null;
   private failures = 0;
   private dropped = false;
   private stopped = true;
@@ -70,10 +79,18 @@ class EventChannel {
     }
   }
 
-  private stop(): void {
-    this.stopped = true;
+  private clearTimers(): void {
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
+    if (this.silence !== null) clearTimeout(this.silence);
+    this.silence = null;
+    this.waitingForSession?.();
+    this.waitingForSession = null;
+  }
+
+  private stop(): void {
+    this.stopped = true;
+    this.clearTimers();
     this.socket?.close();
     this.socket = null;
     this.failures = 0;
@@ -81,13 +98,55 @@ class EventChannel {
     this.forget();
   }
 
+  /** Heard from the server: the socket is alive for another `EVENTS_SILENCE_MS`. */
+  private heard(opened: WebSocketLike): void {
+    if (this.silence !== null) clearTimeout(this.silence);
+    this.silence = setTimeout(() => {
+      this.silence = null;
+      if (this.stopped || this.socket !== opened) return;
+      // Half-open: nothing came, not even the heartbeat. Dropped like a close of the network.
+      this.socket = null;
+      opened.close();
+      this.lost(true, 1006);
+    }, EVENTS_SILENCE_MS);
+  }
+
+  /** The socket closed or went silent: connect again after a growing wait, or after the session. */
+  private lost(wasOpen: boolean, code: number): void {
+    if (this.silence !== null) clearTimeout(this.silence);
+    this.silence = null;
+    this.dropped = true;
+    if (code === CLOSE_SESSION_ENDED) {
+      // Connecting again would be refused until the session is good: the session check says what
+      // the user sees, and says when it is good again.
+      this.waitingForSession = sessionLost.onRestored(() => {
+        this.waitingForSession?.();
+        this.waitingForSession = null;
+        if (!this.stopped && this.socket === null && this.timer === null) this.connect();
+      });
+      sessionLost.raise();
+      return;
+    }
+    // An open socket the server dropped (it stops, restarts, or the network went): the app
+    // reconnects (api/connection.ts). A close the server chose, as 4002, is an answer of it.
+    if (wasOpen && BOX_GONE_CODES.has(code)) this.report('unreachable');
+    // 4002 (too slow) and any other close alike: connect again after a growing wait.
+    const delay = Math.min(FIRST_DELAY_MS * 2 ** this.failures, MAX_DELAY_MS);
+    this.failures += 1;
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      if (!this.stopped) this.connect();
+    }, delay);
+  }
+
   private connect(): void {
     const opened = this.create(this.url);
     this.socket = opened;
     let wasOpen = false;
     opened.onopen = () => {
-      if (this.stopped) return;
+      if (this.stopped || this.socket !== opened) return;
       wasOpen = true;
+      this.heard(opened);
       this.report('reached');
       this.failures = 0;
       if (this.dropped) {
@@ -98,7 +157,10 @@ class EventChannel {
       }
     };
     opened.onmessage = (message) => {
-      if (this.stopped || typeof message.data !== 'string') return;
+      if (this.stopped || this.socket !== opened) return;
+      // Any message, the heartbeat too, says the socket is alive.
+      this.heard(opened);
+      if (typeof message.data !== 'string') return;
       let parsed: unknown;
       try {
         parsed = JSON.parse(message.data);
@@ -126,30 +188,15 @@ class EventChannel {
         // The page's word of each camera's follow, for the Following badge (ptz/followWords.ts).
         noteAutotrack(parsed.autotrack);
       }
+      // `heartbeat` (and any type this page does not know) is no news for the views.
     };
     opened.onclose = ({ code }) => {
       if (this.stopped || this.socket !== opened) return;
       this.socket = null;
-      if (code === CLOSE_SESSION_ENDED) {
-        // Connecting again would be refused; the session check says what the user sees.
-        sessionLost.raise();
-        return;
-      }
-      // An open socket the server dropped (it stops, restarts, or the network went): the app
-      // reconnects (api/connection.ts). A close the server chose, as 4002, is an answer of it.
-      if (wasOpen && BOX_GONE_CODES.has(code)) this.report('unreachable');
-      this.dropped = true;
-      // 4002 (too slow) and any other close alike: connect again after a growing wait.
-      const delay = Math.min(FIRST_DELAY_MS * 2 ** this.failures, MAX_DELAY_MS);
-      this.failures += 1;
-      this.timer = setTimeout(() => {
-        this.timer = null;
-        if (!this.stopped) this.connect();
-      }, delay);
+      this.lost(wasOpen, code);
     };
   }
 }
-
 /** The channels of the page, by how their socket is made (a test's fake, or the browser's) and its address. */
 const channels = new Map<CreateSocket, Map<string, EventChannel>>();
 

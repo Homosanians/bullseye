@@ -23,6 +23,80 @@ const LIVE_EVENTS_BAN = {
   message: EVENT_READS_MESSAGE,
 };
 
+/** No HTML sink in the app (security audit 2026-11-14, finding 6). */
+const HTML_SINK_BANS = [
+  {
+    selector: "JSXAttribute[name.name='dangerouslySetInnerHTML']",
+    message: 'No HTML sink: render text as React children (security audit 2026-11-14).',
+  },
+  {
+    selector: "Property[key.name='dangerouslySetInnerHTML']",
+    message: 'No HTML sink: render text as React children (security audit 2026-11-14).',
+  },
+  {
+    selector: "Property[key.value='dangerouslySetInnerHTML']",
+    message: 'No HTML sink: render text as React children (security audit 2026-11-14).',
+  },
+  {
+    selector:
+      'AssignmentExpression > MemberExpression.left[property.name=/^(innerHTML|outerHTML)$/]',
+    message: 'No HTML sink: set textContent, or render with React (security audit 2026-11-14).',
+  },
+  {
+    selector:
+      'AssignmentExpression > MemberExpression.left[property.value=/^(innerHTML|outerHTML)$/]',
+    message: 'No HTML sink: set textContent, or render with React (security audit 2026-11-14).',
+  },
+  {
+    selector: "CallExpression[callee.property.name='insertAdjacentHTML']",
+    message: 'No HTML sink: insert elements, not markup (security audit 2026-11-14).',
+  },
+  {
+    selector:
+      "CallExpression[callee.object.name='document'][callee.property.name=/^(write|writeln)$/]",
+    message: 'No document.write (security audit 2026-11-14).',
+  },
+  {
+    selector: "JSXOpeningElement[name.name='Trans']",
+    message:
+      'No <Trans>: a translated string would become markup. Use t() and React elements around it.',
+  },
+];
+
+const EVENT_NAMES = 'getFeed|listEvents|listEventsPage|searchEvents|eventsSocketUrl';
+
+/**
+ * The ways around `no-restricted-properties` (review of PR 454): a read or the socket's address
+ * named as a string (`api['getFeed']`, `const name = 'listEvents'`), any computed member of the
+ * API client (`api[name]`), and the events socket's path (`new WebSocket('/api/v1/events/stream')`).
+ */
+const EVENT_BYPASS_BANS = [
+  {
+    selector: `Literal[value=/^(${EVENT_NAMES})$/]`,
+    message: EVENT_READS_MESSAGE,
+  },
+  {
+    selector: `TemplateElement[value.raw=/^(${EVENT_NAMES})$/]`,
+    message: EVENT_READS_MESSAGE,
+  },
+  {
+    selector: 'MemberExpression[computed=true][object.name=/^(api|client|apiClient)$/]',
+    message: `The API client is read by name only, as api.getSettings(). ${EVENT_READS_MESSAGE}`,
+  },
+  {
+    selector:
+      "MemberExpression[computed=true][object.type='MemberExpression'][object.property.name=/^(api|client|apiClient)$/]",
+    message: `The API client is read by name only, as api.getSettings(). ${EVENT_READS_MESSAGE}`,
+  },
+  {
+    selector: 'Literal[value=/events\\/stream/]',
+    message: EVENT_READS_MESSAGE,
+  },
+  {
+    selector: 'TemplateElement[value.raw=/events\\/stream/]',
+    message: EVENT_READS_MESSAGE,
+  },
+];
 export default defineConfig(
   globalIgnores([
     'dist',
@@ -54,47 +128,7 @@ export default defineConfig(
     files: ['src/**/*.{ts,tsx}'],
     ignores: ['src/**/*.test.{ts,tsx}', 'src/test/**'],
     rules: {
-      'no-restricted-syntax': [
-        'error',
-        {
-          selector: "JSXAttribute[name.name='dangerouslySetInnerHTML']",
-          message: 'No HTML sink: render text as React children (security audit 2026-11-14).',
-        },
-        {
-          selector: "Property[key.name='dangerouslySetInnerHTML']",
-          message: 'No HTML sink: render text as React children (security audit 2026-11-14).',
-        },
-        {
-          selector: "Property[key.value='dangerouslySetInnerHTML']",
-          message: 'No HTML sink: render text as React children (security audit 2026-11-14).',
-        },
-        {
-          selector:
-            'AssignmentExpression > MemberExpression.left[property.name=/^(innerHTML|outerHTML)$/]',
-          message:
-            'No HTML sink: set textContent, or render with React (security audit 2026-11-14).',
-        },
-        {
-          selector:
-            'AssignmentExpression > MemberExpression.left[property.value=/^(innerHTML|outerHTML)$/]',
-          message:
-            'No HTML sink: set textContent, or render with React (security audit 2026-11-14).',
-        },
-        {
-          selector: "CallExpression[callee.property.name='insertAdjacentHTML']",
-          message: 'No HTML sink: insert elements, not markup (security audit 2026-11-14).',
-        },
-        {
-          selector:
-            "CallExpression[callee.object.name='document'][callee.property.name=/^(write|writeln)$/]",
-          message: 'No document.write (security audit 2026-11-14).',
-        },
-        {
-          selector: "JSXOpeningElement[name.name='Trans']",
-          message:
-            'No <Trans>: a translated string would become markup. Use t() and React elements around it.',
-        },
-      ],
+      'no-restricted-syntax': ['error', ...HTML_SINK_BANS, ...EVENT_BYPASS_BANS],
       'no-restricted-imports': ['error', { paths: [TRANS_BAN], patterns: [LIVE_EVENTS_BAN] }],
     },
   },
@@ -107,7 +141,7 @@ export default defineConfig(
     rules: {
       'no-restricted-properties': [
         'error',
-        ...['getFeed', 'listEvents', 'listEventsPage', 'searchEvents'].map((property) => ({
+        ...EVENT_NAMES.split('|').map((property) => ({
           property,
           message: EVENT_READS_MESSAGE,
         })),
@@ -117,6 +151,18 @@ export default defineConfig(
   {
     files: ['src/events/liveEvents.ts'],
     rules: { 'no-restricted-imports': ['error', { paths: [TRANS_BAN] }] },
+  },
+  // The client itself, the shared hook's modules and the fake and mocked sockets name the reads
+  // and the socket's path; the HTML sink bans still hold there.
+  {
+    files: [
+      'src/api/**',
+      'src/events/liveEvents.ts',
+      'src/events/eventChannel.ts',
+      'src/video/fakes.ts',
+      'src/video/mockLive.ts',
+    ],
+    rules: { 'no-restricted-syntax': ['error', ...HTML_SINK_BANS] },
   },
   // Plain JavaScript files (this config, the scripts) import packages that ship no types.
   { files: ['**/*.js', '**/*.mjs'], extends: [tseslint.configs.disableTypeChecked] },

@@ -188,11 +188,10 @@ export function useFeed(
       refresh();
     }, FEED_REFRESH_MS);
   };
-  // The socket or the server came back: the rows shown are read again, the pages below kept; a
-  // failed first page is asked for again from the top.
+  // The socket or the server came back: the rows shown are read again, the pages below kept. A
+  // failed page is not: the list's LoadFailure asks for it again when the server answers, once.
   const resync = () => {
-    if (current.failed && current.rows.length === 0) read(undefined);
-    else refresh();
+    if (!current.failed) refresh();
   };
   useEffect(() => {
     live.current = { heard, resync };

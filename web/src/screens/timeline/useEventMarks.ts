@@ -76,7 +76,7 @@ function heardOf(api: object): Map<string, ReadonlyMap<string, BoxEventModel>> {
 
 /**
  * The camera events of one camera for the time the scroller shows, in blocks of time kept for the
- * page's life (timeBlocks.ts): each block is asked for by `listEvents` (paged
+ * page's life (timeBlocks.ts): each block is asked for by the events reader (paged
  * until it is read, by the events' start) once the view has rested, the ones the view shows and
  * those around it, and again by the owner's age rule; new ones come from the events socket (and
  * the block of now is asked again after the socket was dropped). An event that started in the block before the
