@@ -65,6 +65,10 @@ public sealed class FaceCalibrationTests
 
         Assert.Equal(0.61, proposed, 6);
 
+        // 600 right and 5 wrong from 0.30 up keep the wrong share under 1 in 100 everywhere: the proposal stays at the lowest reviewed
+        // score's percent, never lower, since nothing under it was reviewed.
+        Assert.Equal(0.3, Calibration.Propose(Reviewed(Spread(600, 0.305, 0.9), [0.3, 0.31, 0.32, 0.33, 0.34]))!.Value, 6);
+
         // Every right match below every wrong one: no threshold keeps any right match under the bar.
         Assert.Null(Calibration.Propose(Reviewed(Spread(30, 0.3, 0.5), [0.6, 0.7, 0.8, 0.9, 0.95])));
         // A wrong match at the top of the setting's range: nothing within it keeps the wrong share under the bar.

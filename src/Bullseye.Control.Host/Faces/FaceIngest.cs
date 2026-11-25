@@ -86,6 +86,7 @@ public sealed class FaceIngest : ITier2Results
     private readonly FaceIndex _index;
     private readonly IdentityStore _identities;
     private readonly ListStore _lists;
+    private readonly FaceCalibrationStore _calibration;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly Lock _gate = new();
@@ -94,7 +95,7 @@ public sealed class FaceIngest : ITier2Results
     /// <param name="module">The faces module: its manifest declares tier-2 work of kind <c>face</c>.</param>
     public FaceIngest(ModuleManifest module, FaceSightingStore sightings, EnrichmentStore enrichments, EmbeddingStore embeddings, FaceCropStore crops,
         ObjectStore objects, EventStore events, OpenEvents open, SettingsStore settings, FaceIndex index, IdentityStore identities, ListStore lists,
-        TimeProvider time, ILoggerFactory loggers)
+        FaceCalibrationStore calibration, TimeProvider time, ILoggerFactory loggers)
     {
         _module = module ?? throw new ArgumentNullException(nameof(module));
         _tier2 = module.Tier2 ?? throw new ArgumentException("The module declares no tier-2 work.", nameof(module));
@@ -109,6 +110,7 @@ public sealed class FaceIngest : ITier2Results
         _index = index ?? throw new ArgumentNullException(nameof(index));
         _identities = identities ?? throw new ArgumentNullException(nameof(identities));
         _lists = lists ?? throw new ArgumentNullException(nameof(lists));
+        _calibration = calibration ?? throw new ArgumentNullException(nameof(calibration));
         _time = time ?? throw new ArgumentNullException(nameof(time));
         _logger = (loggers ?? throw new ArgumentNullException(nameof(loggers))).CreateLogger(ControlLog.AiCategory);
     }
@@ -216,11 +218,12 @@ public sealed class FaceIngest : ITier2Results
             Store.Enrichment lead = decision.Crops is [{ } first, ..]
                 ? faces.First(face => face.Id == first)
                 : faces.Zip(crops).OrderByDescending(each => each.Second.Quality).ThenBy(each => each.First.Id, StringComparer.Ordinal).First().First;
-            Event(row, decision, lead, quiet);
+            Event(row, decision, lead, quiet, threshold);
         }
     }
 
-    private void Event(ObjectRow row, FaceDecision decision, Store.Enrichment lead, bool quiet)
+    /// <param name="threshold">The camera's match threshold the decision was made at; the name's word is from it.</param>
+    private void Event(ObjectRow row, FaceDecision decision, Store.Enrichment lead, bool quiet, double threshold)
     {
         (string source, string kind) = _tier2.EventParts;
         if (!Records(row.CameraId, source, kind))
@@ -251,8 +254,10 @@ public sealed class FaceIngest : ITier2Results
             data[MethodData] = decision.Method!;
             data[EnrichmentIngest.ConfidenceData] = decision.Confidence.ToString("0.000", CultureInfo.InvariantCulture);
 
-            // Before calibration (Q1, Task 9) a name is "likely" at most.
-            data[WordData] = MiddleTier.UncalibratedWord;
+            // The word from the threshold (Task 9, D10): "high" only once it is calibrated (Q1). A name is at or above the threshold, so it
+            // always has one.
+            data[WordData] = ConfidenceWords.Of(decision.Confidence, threshold, _calibration.IsCalibrated(), _settings.ResolveGlobal().Settings.FaceHighMargin)
+                ?? ConfidenceWords.Likely;
             string[] lists = [.. _lists.ListsOf(identity).Where(list => list.Module == _module.Id).Select(list => list.Id)];
             data[EnrichmentIngest.ListsData] = JsonSerializer.Serialize(lists);
             if (lists.Length > 0)

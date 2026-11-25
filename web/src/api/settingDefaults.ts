@@ -127,6 +127,8 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'faces.middle_tier': 'auto',
   'analysis.face_embedding_days': 14,
   'faces.list_cooldown': 60,
+  // 1h D10: a name is high 5 points above a calibrated threshold.
+  'faces.high_margin': 0.05,
   // F7: weaker detections are an admin setting, off; the floor they are kept down to when on.
   'detection.keep_weak': false,
   'detection.weak_floor': 0.2,

@@ -12,7 +12,8 @@
     "faces.min_size",
     "faces.middle_tier",
     "analysis.face_embedding_days",
-    "faces.list_cooldown"
+    "faces.list_cooldown",
+    "faces.high_margin"
   ],
   "screens": [{ "id": "faces", "route": "/faces", "menu": "main" }],
   "searchFilters": ["person", "unknown_faces"],
@@ -28,6 +29,7 @@
     { "database": "control", "table": "identity_members", "shared": true },
     { "database": "control", "table": "faces_samples", "shared": false },
     { "database": "control", "table": "faces_verdicts", "shared": false },
+    { "database": "control", "table": "faces_calibrations", "shared": false },
     { "database": "control", "table": "lists", "shared": true },
     { "database": "control", "table": "identities", "shared": true },
     { "database": "control", "table": "reindex_runs", "shared": true },
@@ -59,6 +61,7 @@
         "order": 110,
         "rows": [
           "faces.match_threshold",
+          "faces.high_margin",
           "faces.min_size",
           "faces.middle_tier",
           "analysis.face_embedding_days",

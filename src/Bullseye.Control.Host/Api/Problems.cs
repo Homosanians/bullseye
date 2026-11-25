@@ -276,6 +276,12 @@ public static class Problems
     public const string ModuleOff = "urn:bullseye:problem:module-off";
 
     /// <summary>
+    /// 409: accepting a calibrated face match threshold while none is proposed: too few reviewed matches, too few wrong ones, or no
+    /// threshold within the setting's range keeps wrong matches under 1 in 100 (1h Task 9).
+    /// </summary>
+    public const string CalibrationNotProposed = "urn:bullseye:problem:calibration-not-proposed";
+
+    /// <summary>
     /// 409: deleting a module's data while the module is on for any camera. Its data is deleted only while
     /// nothing writes it. The <c>module</c> extension names the module.
     /// </summary>

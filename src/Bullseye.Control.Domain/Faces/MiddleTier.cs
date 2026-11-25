@@ -52,11 +52,6 @@ public static class MiddleTier
     /// </summary>
     public const double SuggestMargin = 0.05;
 
-    /// <summary>
-    /// The confidence word of every name before calibration (Q1): "likely" at most, never "high". Task 9 brings the calibrated words.
-    /// </summary>
-    public const string UncalibratedWord = "likely";
-
     /// <summary>How many body-linked large crops of one job must agree on one person for the middle tier's method.</summary>
     public const int AgreeingCrops = 2;
 

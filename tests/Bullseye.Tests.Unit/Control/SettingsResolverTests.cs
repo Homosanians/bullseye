@@ -159,6 +159,7 @@ public class SettingsResolverTests
         new(SettingCatalog.FaceMiddleTier, (l, n) => l with { FaceMiddleTier = n == 2 ? MiddleTierMode.On : MiddleTierMode.Off }, s => s.FaceMiddleTier, n => n == 2 ? MiddleTierMode.On : MiddleTierMode.Off),
         new(SettingCatalog.FaceEmbeddingDays, (l, n) => l with { FaceEmbeddingDays = 20 + n }, s => s.FaceEmbeddingDays, n => 20 + n),
         new(SettingCatalog.FaceListCooldown, (l, n) => l with { FaceListCooldown = Seconds(120 + n) }, s => s.FaceListCooldown, n => Seconds(120 + n)),
+        new(SettingCatalog.FaceHighMargin, (l, n) => l with { FaceHighMargin = 0.06 + (n * 0.01) }, s => s.FaceHighMargin, n => 0.06 + (n * 0.01)),
         new(SettingCatalog.DetectionKeepWeak, (l, n) => l with { DetectionKeepWeak = n != 2 }, s => s.DetectionKeepWeak, n => n != 2),
         new(SettingCatalog.DetectionWeakFloor, (l, n) => l with { DetectionWeakFloor = 0.1 + (n * 0.05) }, s => s.DetectionWeakFloor, n => 0.1 + (n * 0.05)),
         new(SettingCatalog.DetectionWeakDays, (l, n) => l with { DetectionWeakDays = 3 + n }, s => s.DetectionWeakDays, n => 3 + n),
@@ -340,6 +341,7 @@ public class SettingsResolverTests
         Assert.Equal((0.28, 80, MiddleTierMode.Auto, 14), (d.FaceMatchThreshold, d.FaceMinSize, d.FaceMiddleTier, d.FaceEmbeddingDays));
         // A face list without a break of its own starts at the break (1h Task 11).
         Assert.Equal(d.NotificationBreakTime, d.FaceListCooldown);
+        Assert.Equal(0.05, d.FaceHighMargin);
 
         // Nothing is switched off or added until someone does so.
         Assert.Empty(d.LogRules);

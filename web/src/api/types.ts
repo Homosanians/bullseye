@@ -306,6 +306,11 @@ export const PROBLEM_STILL_NOT_YET = 'urn:bullseye:problem:still-not-yet';
 export const PROBLEM_STILL_UNAVAILABLE = 'urn:bullseye:problem:still-unavailable';
 /** 409: a write to a module's API while the module is off (or not licensed); its reads and its delete-all still answer. */
 export const PROBLEM_MODULE_OFF = 'urn:bullseye:problem:module-off';
+/**
+ * 409: accepting a calibrated face match threshold while none is proposed: too few reviewed
+ * matches, too few wrong ones, or no threshold keeps wrong matches under 1 in 100 (1h Task 9).
+ */
+export const PROBLEM_CALIBRATION_NOT_PROPOSED = 'urn:bullseye:problem:calibration-not-proposed';
 /** 409: deleting a module's data while it is on for any camera; switch it off first. */
 export const PROBLEM_MODULE_ON = 'urn:bullseye:problem:module-on';
 /** 422: an analysis replay's span is longer than `analysis.replay_max_seconds` (`maxSeconds`). */
@@ -3134,11 +3139,18 @@ export interface ApiRoutes {
   'GET faces/unknown-groups': Route<undefined, UnknownFaceGroupsResponse>;
   /** Admin, audited. 201 with the new person. */
   'POST faces/unknown-groups/{id}/name': Route<NameFaceGroupRequest, FaceIdentity>;
-  /** Admin. 204. */
+  /**
+   * Admin. 204; a later review of the same match replaces it. 404 for no such sighting; 422 when
+   * it names no one or the verdict is neither `right` nor `wrong`.
+   */
   'POST faces/sightings/{id}/verdict': Route<FaceVerdictRequest, undefined>;
   /** Admin. */
   'GET faces/calibration': Route<undefined, FaceCalibration>;
-  /** Admin, audited: sets `faces.match_threshold` to the proposed value. 409 while none is proposed. */
+  /**
+   * Admin, audited with both values: sets the global `faces.match_threshold` to the proposed value
+   * and makes it calibrated (a camera's own threshold stays). 409
+   * `PROBLEM_CALIBRATION_NOT_PROPOSED` while none is proposed.
+   */
   'POST faces/calibration/accept': Route<undefined, FaceCalibration>;
   /** Admin (system settings). The jurisdiction presets; the choice is `privacy.jurisdiction` through the settings routes. */
   'GET privacy/presets': Route<undefined, PrivacyPresets>;
@@ -5359,8 +5371,9 @@ export type FaceMethod = 'face' | 'face_crops_body';
 export const FACE_METHODS: readonly FaceMethod[] = ['face', 'face_crops_body'];
 
 /**
- * The confidence word of a match (1h D10), from the calibrated threshold: `high` at or above it
- * plus 0.05, `likely` at or above it. Before calibration only `likely` (1h Q1).
+ * The confidence word of a match (1h D10), from the camera's threshold: `high` at or above it
+ * plus `faces.high_margin` once the threshold is calibrated, `likely` at or above it. Before
+ * calibration only `likely` (1h Q1).
  */
 export type FaceConfidenceWord = 'high' | 'likely';
 export const FACE_CONFIDENCE_WORDS: readonly FaceConfidenceWord[] = ['high', 'likely'];
@@ -5557,8 +5570,10 @@ export const FACE_CALIBRATION_REVIEWED_MIN = 30;
 export const FACE_CALIBRATION_WRONG_MIN = 5;
 
 /**
- * `GET faces/calibration` (1h D10): the reviewed matches, the threshold proposed from them (null
- * until there are enough), the current `faces.match_threshold`, and whether it is calibrated.
+ * `GET faces/calibration` (1h D10): the reviewed matches, the threshold proposed from them (a
+ * whole percent: the lowest that keeps reviewed wrong matches under 1 in 100; null until there are
+ * enough, or when none does), the current global `faces.match_threshold`, and whether an admin
+ * has accepted a calibrated one.
  */
 export interface FaceCalibration {
   reviewed: number;

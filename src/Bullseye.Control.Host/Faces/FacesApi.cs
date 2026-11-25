@@ -212,6 +212,9 @@ public static class FacesApi
             })
             .WithName($"Get{name}IdentitySampleCrop").RequireAccess(AccessAction.UseApp)
             .Produces<byte[]>(StatusCodes.Status200OK, "image/jpeg").ProducesProblem(StatusCodes.Status404NotFound);
+
+        // 1h Task 9: the reviews of face matches and the calibrated threshold.
+        CalibrationApi.Map(group, module, name);
     }
 
     private static RouteHandlerBuilder Writes(this RouteHandlerBuilder route) => route

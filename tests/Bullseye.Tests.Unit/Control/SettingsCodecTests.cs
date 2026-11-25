@@ -121,6 +121,7 @@ public class SettingsCodecTests
         [SettingPaths.FaceMiddleTier] = "\"off\"",
         [SettingPaths.FaceEmbeddingDays] = "30",
         [SettingPaths.FaceListCooldown] = "300",
+        [SettingPaths.FaceHighMargin] = "0.08",
         [SettingPaths.DetectionKeepWeak] = "true",
         [SettingPaths.DetectionWeakFloor] = "0.15",
         [SettingPaths.DetectionWeakDays] = "3",

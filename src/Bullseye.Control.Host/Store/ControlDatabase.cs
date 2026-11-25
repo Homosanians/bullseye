@@ -55,7 +55,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 34;
+    public const int SchemaVersion = 35;
 
     private const string SiteIdKey = "site_id";
     private const string SchemaVersionKey = "schema_version";
@@ -961,6 +961,20 @@ public sealed class ControlDatabase : IDisposable
             last_used TEXT,
             revoked TEXT
         );
+        """,
+
+        // 35: Phase 1h Task 9 (D10): each match threshold an admin accepted from reviewed matches, the threshold before it and what it was
+        // proposed from. Any row makes the threshold calibrated, so a name may be called high. The faces module's own table (its data delete
+        // takes it, and the threshold is uncalibrated again).
+        """
+        CREATE TABLE faces_calibrations (
+            id INTEGER PRIMARY KEY,
+            threshold REAL NOT NULL,
+            previous REAL NOT NULL,
+            reviewed INTEGER NOT NULL,
+            wrong INTEGER NOT NULL,
+            user_id TEXT NOT NULL,
+            at_ms INTEGER NOT NULL);
         """,
     ];
 

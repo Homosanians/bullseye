@@ -45,16 +45,13 @@ const NOT_YET_SERVED: readonly string[] = [
   'PUT live-views/{viewId}',
   'DELETE live-views/{viewId}',
   'PUT live-views/order',
-  // Phase 1h: face sightings (Task 6's ingest; their reads with Task 12), unknown groups (Task 8)
-  // and calibration (Task 9), with their face pictures. Lists, people and samples are served (Task 7).
+  // Phase 1h: face sightings (Task 6's ingest; their reads with Task 12) and unknown groups (Task
+  // 8), with their face pictures. Lists, people and samples (Task 7) and calibration (Task 9) are served.
   'GET faces/sightings',
   'GET faces/sightings/{id}/crop',
-  'POST faces/sightings/{id}/verdict',
   'GET faces/unknown-groups',
   'POST faces/unknown-groups/{id}/name',
   'GET faces/unknown-groups/{id}/crop',
-  'GET faces/calibration',
-  'POST faces/calibration/accept',
 ];
 
 const known: readonly string[] = [...ROUTES, ...MEDIA_ROUTES];

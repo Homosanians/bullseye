@@ -24,6 +24,25 @@ export const FIELDS: Readonly<Record<string, FieldSpec>> = {
     scale: 0.01,
     keywords: ['faces', 'face recognition', 'match', 'similarity', 'threshold', 'confidence'],
   },
+  // Read by face analysis for every name's word (1h Task 9), so drawn; on the module's tab only, as
+  // it is one value for every camera. Points of the same percent scale as the threshold above.
+  'faces.high_margin': {
+    control: 'number',
+    label: 'High confidence margin',
+    unit: '%',
+    min: 1,
+    max: 30,
+    scale: 0.01,
+    keywords: [
+      'faces',
+      'face recognition',
+      'high',
+      'likely',
+      'confidence',
+      'calibration',
+      'margin',
+    ],
+  },
   'faces.min_size': {
     control: 'number',
     label: 'Minimum face height',

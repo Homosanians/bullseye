@@ -268,7 +268,8 @@ public class ModuleManifestTests
         Assert.Equal(SettingPaths.FaceRecognition, faces.Switch.Setting);
         Assert.True(faces.Switch.PerCamera);
         Assert.Equal([SettingPaths.FaceRecognition, SettingPaths.FaceMatchThreshold, SettingPaths.FaceMinSize, SettingPaths.FaceMiddleTier, SettingPaths.FaceEmbeddingDays,
-            SettingPaths.FaceListCooldown], faces.Settings);
+            SettingPaths.FaceListCooldown, SettingPaths.FaceHighMargin], faces.Settings);
+        Assert.Contains(faces.Tables, table => table is { Database: "control", Table: "faces_calibrations", Shared: false });
         Assert.Equal("/api/v1/faces", faces.ApiPrefix);
         Assert.Equal(["face_detect", "face_embed", "reid"], faces.Models);
         Assert.Equal(["server_analytics.face"], faces.EventKinds);
