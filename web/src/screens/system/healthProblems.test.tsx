@@ -11,6 +11,8 @@ import type {
   EventQuery,
   HealthProblem,
 } from '../../api/types';
+import { LiveSocketContext } from '../../video/context';
+import { fakeSockets } from '../../video/fakes';
 import { HEALTH_PROBLEMS_POLL_MS, HealthProblems } from './HealthProblems';
 
 const NOW = Date.parse('2026-11-22T12:00:00Z');
@@ -64,6 +66,7 @@ function fake(problems: HealthProblem[], history: BoxEventModel[] = []): Fake {
     getHealthProblems: state.getHealthProblems,
     dismissProblem: state.dismissProblem,
     listEventsPage: state.listEventsPage,
+    eventsSocketUrl: () => 'ws://server.example/events/stream',
     listDevices: () =>
       Promise.resolve([
         { id: 'yard', name: 'Yard' },
@@ -79,10 +82,15 @@ function fake(problems: HealthProblem[], history: BoxEventModel[] = []): Fake {
   return state;
 }
 
+let sockets = fakeSockets();
+
 function renderWith(state: Fake) {
+  sockets = fakeSockets();
   return render(
     <ApiContext value={state.client}>
-      <HealthProblems />
+      <LiveSocketContext value={sockets.create}>
+        <HealthProblems />
+      </LiveSocketContext>
     </ApiContext>,
   );
 }
@@ -415,5 +423,56 @@ test('aRangeChangeGoesBackToFiveRows', async () => {
 
   await waitFor(async () => {
     expect(await historyRows()).toBe(5);
+  });
+});
+
+// Every event view hears the events socket: a problem that starts while the
+// page is open is in the history without a remount, and what came while the socket was down is
+// read again when it comes back.
+test('historyHearsANewProblemWithoutARemount', async () => {
+  const state = fake([], [event('h1', { end: new Date(NOW - 10 * MINUTE).toISOString() })]);
+  renderWith(state);
+  expect(await historyRows()).toBe(1);
+
+  const arrived = event('h2', { kind: 'camera_offline', start: new Date(NOW).toISOString() });
+  state.history = [arrived, ...state.history];
+  act(() => {
+    for (const socket of sockets.opened) {
+      socket.open();
+      socket.text({ type: 'event', event: arrived });
+    }
+  });
+
+  await waitFor(async () => {
+    expect(await historyRows()).toBe(2);
+  });
+});
+
+test('historyReadsAgainWhenTheEventsSocketComesBack', async () => {
+  const state = fake([], [event('h1', { end: new Date(NOW - 10 * MINUTE).toISOString() })]);
+  renderWith(state);
+  expect(await historyRows()).toBe(1);
+  expect(sockets.opened.length).toBeGreaterThan(0);
+  act(() => {
+    for (const socket of sockets.opened) socket.open();
+  });
+
+  state.history = [event('h2', { start: new Date(NOW).toISOString() }), ...state.history];
+  const before = sockets.opened.length;
+  act(() => {
+    for (const socket of sockets.opened) if (!socket.closed) socket.serverCloses(1006);
+  });
+  await waitFor(
+    () => {
+      expect(sockets.opened.length).toBeGreaterThan(before);
+    },
+    { timeout: 3000 },
+  );
+  act(() => {
+    for (const socket of sockets.opened.slice(before)) socket.open();
+  });
+
+  await waitFor(async () => {
+    expect(await historyRows()).toBe(2);
   });
 });
