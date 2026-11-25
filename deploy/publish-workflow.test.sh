@@ -132,6 +132,31 @@ check "the release job cleans up when it fails" grep -q 'if: always()' <<<"$rele
 if grep -qE 'gh release (edit|upload|delete)|--draft=false|--latest' <<<"$release_job"; then fail "the release job never publishes or changes a release"
 else pass "the release job never publishes or changes a release"; fi
 
+# A release never becomes latest before its checks: a version tag pushes only its own X.Y.Z (or X.Y.Z-rc.N) at build time, and
+# the moving tags (latest, X.Y, X, beta) follow only after the release job has checked it and written release.json.
+check "the build pushes the chosen tags, not every computed one" grep -qxF '          tags: ${{ steps.push-tags.outputs.tags }}' <<<"$image_job"
+push_step="$(awk '/^      - id: push-tags$/ { on = 1; print; next } on && /^      - / { exit } on' <<<"$image_job")"
+check "a version tag pushes only its own version at build time" grep -qF 'tags="$IMAGE:$VERSION"' <<<"$push_step"
+check "main pushes every tag it computes" grep -qF 'tags="$ALL_TAGS"' <<<"$push_step"
+check "the image job hands the computed tags on" grep -qxF '      tags: ${{ steps.meta.outputs.tags }}' <<<"$image_job"
+promote_job="$(job promote)"
+if [ -n "$promote_job" ]; then pass "there is a promote job"; else fail "there is a promote job"; fi
+check "the moving tags wait for the release job" grep -qx '    needs: \[image, release\]' <<<"$promote_job"
+promote_if="$(grep -m1 '^    if:' <<<"$promote_job")"
+check "the moving tags need the release checks passed" grep -qF "needs.release.result == 'success'" <<<"$promote_if"
+check "the moving tags move on a version tag only" grep -qF "startsWith(github.ref, 'refs/tags/v')" <<<"$promote_if"
+check "the moving tags never move in a fork" grep -qF 'github.event.repository.fork == false' <<<"$promote_if"
+promote_perms="$(awk '/^    permissions:$/ { on = 1; next } on && /^      [a-z-]+: / { sub(/^ +/, ""); print; next } on { exit }' <<<"$promote_job")"
+if [ "$(sort <<<"$promote_perms" | tr '\n' ' ')" = "contents: read packages: write " ]; then pass "the promote job may write packages, nothing else"
+else fail "the promote job may write packages, nothing else" "$(tr '\n' ' ' <<<"$promote_perms")"; fi
+check "the tags reach the shell through env" grep -qxF '      TAGS: ${{ needs.image.outputs.tags }}' <<<"$promote_job"
+check "each moving tag is pointed at the checked digest" grep -qF 'docker buildx imagetools create --tag "$ref" "$IMAGE@$DIGEST"' <<<"$promote_job"
+check "each moved tag is checked to be that digest" grep -qF '[ "$got" = "$DIGEST" ]' <<<"$promote_job"
+check "only this image's tags are moved" grep -qF '"$IMAGE":*)' <<<"$promote_job"
+inline="$(grep -F '${{' <<<"$promote_job" | grep -vE '^ +[A-Z_]+: \$\{\{ [^}]+ \}\}$' | grep -vE '^    if: ' \
+  | grep -vE '^ +(username|password): \$\{\{ (github\.actor|secrets\.GITHUB_TOKEN) \}\}$' || true)"
+if [ -z "$inline" ]; then pass "the promote job's expressions reach the shell through env"; else fail "the promote job's expressions reach the shell through env" "$inline"; fi
+
 # Release notes grouped by label (spec D5), chores left out.
 notes_config="$root/.github/release.yml"
 if [ -s "$notes_config" ]; then
