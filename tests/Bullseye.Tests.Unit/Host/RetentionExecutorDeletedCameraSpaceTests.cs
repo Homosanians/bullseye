@@ -184,15 +184,16 @@ public sealed class RetentionExecutorDeletedCameraSpaceTests : IDisposable
         SegmentId[] removedSub = Record("nvt-3", StreamRole.Sub, 1 / 24.0, 50, startDaysAgo: 29);
         SegmentId[] gateMain = Record("gate", StreamRole.Main, 1, 50);
         SegmentId[] gateSub = Record("gate", StreamRole.Sub, 1, 5);
+        // A clip holds an instant of its camera, both streams: the last minutes of nvt-3 and an instant of the gate hold two segments each.
         SegmentId[] held = [removedMain[10], removedSub[^1], gateMain[3]];
         _marks = new RetentionMarks([], [.. held.Select(LockOn)]);
         _configuration = _configuration with { SpaceLimitBytes = 10 * U };
 
         await Executor().RunOnceAsync(CancellationToken.None);
 
-        Assert.Equal(new HashSet<SegmentId> { removedMain[10], removedSub[^1] }, Of("nvt-3"));
+        Assert.Equal(new HashSet<SegmentId> { removedMain[10], removedMain[^1], removedSub[^1] }, Of("nvt-3"));
         Assert.Contains(gateMain[3], Indexed());
-        Assert.Equal(new HashSet<SegmentId>([.. gateSub.TakeLast(6), gateMain[3]]), Of("gate"));
+        Assert.Equal(new HashSet<SegmentId>([.. gateSub.TakeLast(6), gateMain[3], gateSub[3]]), Of("gate"));
         AssertDiskMatchesIndex();
     }
 

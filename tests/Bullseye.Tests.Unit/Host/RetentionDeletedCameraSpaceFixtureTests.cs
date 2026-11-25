@@ -85,8 +85,10 @@ public sealed class RetentionDeletedCameraSpaceFixtureTests : IDisposable
         }
 
         goes.Add(Recorded("nvt-3", StreamRole.Sub, 697));
+        // A clip of a case holds an instant of nvt-3, both its streams.
         SegmentId caseOnDeleted = goes[2];
-        goes.Remove(caseOnDeleted);
+        SegmentId[] heldOnDeleted = [goes[2], goes[3]];
+        goes.RemoveAll(heldOnDeleted.Contains);
 
         // Live cameras, younger than nvt-3 but nowhere near their newest hour, and a clip of a case on one of them.
         foreach (string camera in Live)
@@ -140,7 +142,7 @@ public sealed class RetentionDeletedCameraSpaceFixtureTests : IDisposable
         Dictionary<string, string> expected = before.Where(file => !deleted.Contains(file.Key)).ToDictionary(StringComparer.Ordinal);
         Assert.Equal(expected, Hashes());
         Assert.Equal(total - goesBytes, _index.Totals().ClosedBytes);
-        Assert.Equal([caseOnDeleted], _index.AllClosed().Where(segment => segment.Id.CameraId == "nvt-3").Select(segment => segment.Id));
+        Assert.Equal(heldOnDeleted.ToHashSet(), _index.AllClosed().Where(segment => segment.Id.CameraId == "nvt-3").Select(segment => segment.Id).ToHashSet());
         Assert.Equal(
             _store.List().Select(entry => entry.Id).ToHashSet(),
             _index.AllClosed().Select(segment => segment.Id).ToHashSet());
