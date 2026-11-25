@@ -33,6 +33,7 @@ public sealed class RecheckEndToEndTests : IDisposable
     private readonly RecheckSweep _sweep;
     private readonly Tier2Dispatcher _dispatcher;
     private readonly Worker _worker;
+    private bool _replayRunning;
 
     public RecheckEndToEndTests()
     {
@@ -53,6 +54,7 @@ public sealed class RecheckEndToEndTests : IDisposable
             pool, _rig.Recording, _ => _rig.NewDecoder(), null, () => null, new Tier2Limits(), TimeProvider.System, NullLogger.Instance)
         {
             Recheck = runner,
+            ReplayRunning = () => Volatile.Read(ref _replayRunning),
         });
         _dispatcher = new Tier2Dispatcher(jobs, _worker, new ReadGrants(keys, _logs.Time, new NoAudit(), _meter), settings, _logs.Time, NullLogger<Tier2Dispatcher>.Instance)
         {
@@ -172,6 +174,52 @@ public sealed class RecheckEndToEndTests : IDisposable
         Assert.Empty(Queued());
         Assert.Equal(1, _store.Status().Looked);
         Assert.Equal(1, _store.Status().Found);
+    }
+
+    [Fact]
+    public async Task A_second_look_that_gave_way_part_done_on_the_old_model_starts_again_from_its_start_on_the_new_one()
+    {
+        // An analysis replay comes at the 12th frame of the first run: the job gives way part done, its track so far kept.
+        int seen = 0;
+        _rig.Factory.OnDetect = () =>
+        {
+            if (Interlocked.Increment(ref seen) == 12)
+            {
+                Volatile.Write(ref _replayRunning, true);
+                Thread.Sleep(400);
+            }
+        };
+
+        // A live detection on the same camera, before the window: never the job's to take away.
+        DateTimeOffset liveAt = ReplayRig.At(-30);
+        var live = new Bullseye.Control.Domain.Events.BoxEvent(
+            GlobalIds.New(liveAt, System.Security.Cryptography.RandomNumberGenerator.Create()), AnalysisSources.ServerAnalytics, "car", Camera,
+            Bullseye.Control.Domain.Events.EventSeverity.Info, liveAt, liveAt.AddSeconds(3), "Detector: car", new Dictionary<string, string>());
+        _logs.Events.Insert(live);
+        _objects.Place(new ObjectRow("live-object", Camera, AnalysisSources.ServerAnalytics, "car", null, liveAt, liveAt.AddSeconds(3), ObjectStore.EndedByEvent,
+            0.9, "live-track", live.Id, null, liveAt, Model: "blob-a", ModelVersion: "1"));
+
+        await LookAtAsync(3, 6);
+        long start = _worker.Jobs[0].FromUnixMs;
+        Assert.Equal([("queued", 0)], Queued());
+        Assert.Contains(Tracks(), row => row.Model == "blob-a" && row.TrackId!.StartsWith("recheck:", StringComparison.Ordinal));
+        Assert.True(_worker.Jobs.Count == 1, "the first run should give way, part done");
+
+        // The model is switched before the rest of the window runs.
+        _rig.Factory.OnDetect = null;
+        Volatile.Write(ref _replayRunning, false);
+        Assert.Null(await _rig.Worker.UseModelAsync("blob-b").WaitAsync(TimeSpan.FromSeconds(30)));
+        for (int pass = 0; pass < 4 && Queued().Count > 0; pass++)
+        {
+            Assert.All(Queued(), job => Assert.Equal(0, job.Attempts));
+            await NextPassAsync();
+        }
+
+        Assert.Empty(Queued());
+        Assert.Equal(start, _worker.Jobs[^1].FromUnixMs);
+        Assert.Equal("live-track", Assert.Single(Tracks(), row => row.Model == "blob-a").TrackId);
+        Assert.NotNull(_logs.Events.Find(live.Id));
+        Assert.Single(Tracks(), row => row.Model == "blob-b");
     }
 
     [Fact]
