@@ -31,6 +31,7 @@ public sealed class RecheckEndToEndTests : IDisposable
     private readonly ObjectStore _objects;
     private readonly RecheckStore _store;
     private readonly RecheckSweep _sweep;
+    private readonly RecheckResults _results;
     private readonly Tier2Dispatcher _dispatcher;
     private readonly Worker _worker;
     private bool _replayRunning;
@@ -43,7 +44,7 @@ public sealed class RecheckEndToEndTests : IDisposable
         var jobs = new Tier2JobStore(_logs.Database, _logs.Time);
         _objects = new ObjectStore(_logs.Database, _logs.Time);
         _store = new RecheckStore(_logs.Database);
-        var results = new RecheckResults(_store, jobs, _logs.Database, _logs.Events, _objects, new BestFrameStore(_logs.Directory.Path, _logs.Loggers), settings, _logs.Time, _logs.Loggers);
+        var results = _results = new RecheckResults(_store, jobs, _logs.Database, _logs.Events, _objects, new BestFrameStore(_logs.Directory.Path, _logs.Loggers), settings, _logs.Time, _logs.Loggers);
         _sweep = new RecheckSweep(_store, jobs, _logs.Time, _logs.Loggers) { Cameras = () => [Camera] };
         string keys = Path.Combine(_logs.Directory.Path, "keys");
         Directory.CreateDirectory(keys);
@@ -221,6 +222,44 @@ public sealed class RecheckEndToEndTests : IDisposable
         Assert.NotNull(_logs.Events.Find(live.Id));
         Assert.Equal("blob-b", Assert.Single(Tracks()).Model);
         Assert.Equal(1, _store.Status().Found);
+    }
+
+    /// <summary>A stored detection with the track id given, as a second look or live stores one; returns its object id.</summary>
+    private string Stored(string camera, string trackId, double at)
+    {
+        DateTimeOffset start = ReplayRig.At(at);
+        var e = new Bullseye.Control.Domain.Events.BoxEvent(
+            GlobalIds.New(start, System.Security.Cryptography.RandomNumberGenerator.Create()), AnalysisSources.ServerAnalytics, "person", camera,
+            Bullseye.Control.Domain.Events.EventSeverity.Info, start, start.AddSeconds(2), "Detector: person", new Dictionary<string, string>());
+        _logs.Events.Insert(e);
+        string id = GlobalIds.New(start, System.Security.Cryptography.RandomNumberGenerator.Create());
+        _objects.Place(new ObjectRow(id, camera, AnalysisSources.ServerAnalytics, "person", null, start, start.AddSeconds(2), ObjectStore.EndedByEvent,
+            0.9, trackId, e.Id, null, start, Model: "blob-a", ModelVersion: "1"));
+        return id;
+    }
+
+    private static Tier2QueuedJob RecheckJob(string id, string camera = Camera) =>
+        new(id, null, camera, ModuleTableRules.Core, Tier2Classes.Recheck, ReplayRig.At(0), ReplayRig.At(10), [], "running", 0, null, ReplayRig.At(0), ReplayRig.At(0));
+
+    [Fact]
+    public void Letting_go_of_a_jobs_part_takes_only_that_jobs_tracks_on_its_camera_and_nothing_on_a_second_call()
+    {
+        string mine = Stored(Camera, "recheck:1:1793448001000:1", 1);
+        string mineLater = Stored(Camera, "recheck:1:1793448003000:2", 3);
+        string other = Stored(Camera, "recheck:7:1793448001000:1", 1.5);
+        string twelve = Stored(Camera, "recheck:12:1793448001000:1", 2);
+        string ten = Stored(Camera, "recheck:10:1793448001000:1", 2.5);
+        string elsewhere = Stored("yard", "recheck:1:1793448001000:1", 1);
+        string live = Stored(Camera, "1:recheck:1:", 4);
+
+        Assert.Equal(2, _results.Discard(RecheckJob("1")));
+
+        Assert.Null(_objects.Find(mine));
+        Assert.Null(_objects.Find(mineLater));
+        Assert.All([other, twelve, ten, elsewhere, live], id => Assert.NotNull(_objects.Find(id)));
+
+        Assert.Equal(0, _results.Discard(RecheckJob("1")));
+        Assert.All([other, twelve, ten, elsewhere, live], id => Assert.NotNull(_objects.Find(id)));
     }
 
     [Fact]
