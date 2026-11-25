@@ -217,6 +217,12 @@ public sealed class Tier2JobStore(LogDatabase database, TimeProvider time)
             """,
             ("$id", id), ("$from", from.ToUnixTimeMilliseconds()), ("$model", model), ("$version", modelVersion));
 
+    /// <summary>Keeps the detector model a job's first done part ran on, before that part is stored; one kept already stays, and none named keeps none.</summary>
+    public void NotePartModel(string id, string model, string modelVersion) =>
+        Execute(
+            "UPDATE tier2_jobs SET part_model = $model, part_model_version = $version WHERE id = $id AND part_model IS NULL AND $model <> '';",
+            ("$id", id), ("$model", model), ("$version", modelVersion));
+
     /// <summary>A job whose done part is let go: it goes again from where it first started, with no done part and no model of its own.</summary>
     public void Restart(string id) =>
         Execute(

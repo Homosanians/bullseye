@@ -828,7 +828,13 @@ public sealed class Tier2Dispatcher : BackgroundService
         {
             // It gave way part done on one detector model and went on on another: its answer would mix the two. What the done part stored goes, and
             // the whole window runs again on this model, at once and with no attempt counted.
-            Recheck?.Discard(job);
+            if (!DiscardRecheck(job))
+            {
+                // Its part stays until it can go: the job waits, and is found on another model again next time.
+                _queue.Retry(job, countAttempt: false, now + RetryAfter);
+                return;
+            }
+
             _queue.Restart(job.Id);
             _queue.Retry(job, countAttempt: false, now);
             return;
@@ -856,7 +862,14 @@ public sealed class Tier2Dispatcher : BackgroundService
                 // What it saw is kept and the next run goes on from where it got to, so giving way never costs the work done. A job that got
                 // somewhere goes on at once (its time ran out at its pace, or its answer was full): the AI host's pace already keeps it off the live
                 // frames. Only one that got nowhere, or whose pace stayed paused, waits.
-                bool movedOn = reply.ResumeFromUnixMs > job.From.ToUnixTimeMilliseconds() && AcceptRecheck(job, reply);
+                // Its model is kept before its part is: a job stopped between the two goes on knowing what its part ran on.
+                bool partDone = reply.ResumeFromUnixMs > job.From.ToUnixTimeMilliseconds();
+                if (partDone)
+                {
+                    _queue.NotePartModel(job.Id, reply.Model, reply.ModelVersion);
+                }
+
+                bool movedOn = partDone && AcceptRecheck(job, reply);
                 if (movedOn)
                 {
                     _queue.MoveStart(job.Id, DateTimeOffset.FromUnixTimeMilliseconds(reply.ResumeFromUnixMs), reply.Model, reply.ModelVersion);
@@ -912,6 +925,21 @@ public sealed class Tier2Dispatcher : BackgroundService
     private static bool PartOnAnotherModel(Tier2QueuedJob job, Wire.Tier2Reply reply) =>
         job.PartModel is { Length: > 0 } part && reply.Model.Length > 0
         && (part != reply.Model || (job.PartModelVersion ?? string.Empty) != reply.ModelVersion);
+
+    /// <summary>Lets go of what a second look's done part stored; false when the log could not do it.</summary>
+    private bool DiscardRecheck(Tier2QueuedJob job)
+    {
+        try
+        {
+            Recheck?.Discard(job);
+            return true;
+        }
+        catch (Exception error) when (error is Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException)
+        {
+            ControlLog.Tier2PassFailed(_logger, error.GetType().Name);
+            return false;
+        }
+    }
 
     /// <summary>Stores what a second look found; false when the log could not take it.</summary>
     private bool AcceptRecheck(Tier2QueuedJob job, Wire.Tier2Reply reply)
