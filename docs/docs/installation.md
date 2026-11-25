@@ -5,7 +5,8 @@ sidebar_position: 1
 
 # Installation
 
-Bullseye ships as one container image, `ghcr.io/homosanians/bullseye`, for x86-64 Linux. While
+Bullseye ships as one container image, `ghcr.io/homosanians/bullseye`, for x86-64 and 64-bit ARM
+Linux. The ARM image is built and started under emulation, but not tested on ARM hardware yet. While
 the repository is private the package is private too: sign in to the registry with a token that
 may read packages (`docker login ghcr.io`). You need Docker with Compose, and a disk for the
 recordings.
@@ -314,6 +315,38 @@ start-up lines of the log carry the same version for the control plane, the reco
 service, and the image's `org.opencontainers.image.version` label carries it without the commit.
 Images built from `main` say `0.0.0-edge`, and images built without a version say `0.0.0-dev`;
 one built without its commit ends in `+unknown`.
+
+### Tags
+
+Every image is published for `linux/amd64` and `linux/arm64` under one name; Docker picks the
+server's architecture. The arm64 image is built, and started under emulation to check that it
+reports its version and answers its health check, but it is not tested on ARM hardware.
+
+| Published from | Tags | Use it for |
+| --- | --- | --- |
+| A release, tag `vX.Y.Z` | `X.Y.Z`, `X.Y`, `latest` (and `X` from 1.0 on) | `X.Y.Z` pins one release; `X.Y` follows its fixes |
+| A prerelease, tag `vX.Y.Z-rc.N` | `X.Y.Z-rc.N`, `beta` | Trying the next release before it is out |
+| Every change to `main` | `edge`, `sha-<commit>`, and `main` until 0.2 | Development builds, not for a server you rely on |
+
+- `latest` moves to each release, never to a prerelease. A pinned `X.Y.Z` is safer: an update is
+  then a change you make, not one a `pull` makes for you.
+- `main` is the old name of `edge`, kept until version 0.2 and then dropped. Use `edge` instead.
+- Every image also carries a `sha-<commit>` tag of the commit it was built from.
+
+### Checking the signature
+
+Every published image is signed with [cosign](https://docs.sigstore.dev/cosign/signing/overview/),
+without a key of ours: the signature names the build that made it. To check that a release's image
+was built by this repository's release workflow from a version tag:
+
+```bash
+cosign verify ghcr.io/homosanians/bullseye:0.1.0 \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity-regexp '^https://github\.com/Homosanians/bullseye/\.github/workflows/publish\.yml@refs/tags/v'
+```
+
+The command fails when the image was not signed or was signed by anything else. Images from `main`
+are signed too, with `refs/heads/main` in place of the tag.
 
 ## Troubleshooting
 
