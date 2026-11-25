@@ -25,6 +25,8 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(FAKE_NOW);
   window.localStorage.clear();
+  // jsdom scrolls nothing: the list's jump to its day is a no-op here.
+  Element.prototype.scrollIntoView = vi.fn();
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -51,6 +53,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   Reflect.deleteProperty(HTMLElement.prototype, 'clientHeight');
   Reflect.deleteProperty(HTMLElement.prototype, 'clientWidth');
+  Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
 });
 
 function detection(id: string, startMs: number): FeedRow {
@@ -113,12 +116,12 @@ function busyFeed() {
   };
 }
 
-function scrollerAt(heldAt: number) {
+function scrollerAt(heldAt: number | null) {
   const feed = busyFeed();
   const box = createMockControlPlane(FAKE_NOW);
   const api = createApiClient({ fetch: feed.fetch(box.fetch) });
   const sockets = fakeSockets().create;
-  const at = (held: number) => (
+  const at = (held: number | null) => (
     <ApiContext value={api}>
       <LiveSocketContext value={sockets}>
         <TimeScroller
@@ -133,7 +136,12 @@ function scrollerAt(heldAt: number) {
     </ApiContext>
   );
   const view = render(at(heldAt));
-  return { ...feed, moveTo: (held: number) => view.rerender(at(held)) };
+  return {
+    ...feed,
+    moveTo: (held: number | null) => {
+      view.rerender(at(held));
+    },
+  };
 }
 
 const headings = () =>
@@ -172,4 +180,17 @@ test('a move to another day asks for that day at once and shows it when it comes
     { timeout: 300 },
   );
   expect(listAsks.some((query) => query.get('before') !== null)).toBe(false);
+});
+
+test('back to live, the list starts at now again', async () => {
+  const { listAsks, moveTo } = scrollerAt(SUN_1_NOV);
+  await userEvent.click(await screen.findByRole('tab', { name: 'Feed' }));
+  await waitFor(() => {
+    expect(headings()[0]).toBe('Sun 1 Nov');
+  });
+  moveTo(null);
+  await waitFor(() => {
+    expect(headings()[0]).toBe('Today');
+  });
+  expect(listAsks.at(-1)?.get('to')).toBeNull();
 });

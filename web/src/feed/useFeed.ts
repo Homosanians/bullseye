@@ -59,6 +59,11 @@ export function useFeed(
   /** The sheet's time, read at each ask on the box's days (`clock`); any time by default; or a custom range. */
   time: FeedTime | { from: number; to: number } = 'any',
   clock: Pick<ZoneClock, 'day'> | null = null,
+  /**
+   * The end of the day played (Playback): the list reads up to it, newest first, so that day heads
+   * it in one ask and no newer page is read to reach it. Null: up to now.
+   */
+  upTo: number | null = null,
 ): Feed {
   // Read through the shared live hook: it hears the events socket (`heard` and `resync` below).
   const live = useRef<{ heard: (event: { cameraId: string | null }) => void; resync: () => void }>({
@@ -80,7 +85,7 @@ export function useFeed(
   );
   // The time by its value: a custom range made again with the same instants is the same time.
   const timeKey = JSON.stringify(time);
-  const key = `${show}|${timeKey}|${JSON.stringify(asked)}`;
+  const key = `${show}|${timeKey}|${String(upTo)}|${JSON.stringify(asked)}`;
   const clockRef = useRef(clock);
   useEffect(() => {
     clockRef.current = clock;
@@ -88,8 +93,12 @@ export function useFeed(
   const when = useCallback(() => {
     const at = clockRef.current;
     const asked = JSON.parse(timeKey) as FeedTime | { from: number; to: number };
-    return (at === null ? null : timeRange(asked, Date.now(), at)) ?? {};
-  }, [timeKey]);
+    const range: { from?: string; to?: string } =
+      (at === null ? null : timeRange(asked, Date.now(), at)) ?? {};
+    return upTo === null || range.to !== undefined
+      ? range
+      : { ...range, to: new Date(upTo).toISOString() };
+  }, [timeKey, upTo]);
   const [held, setHeld] = useState<Held>(() => fresh(key));
   const current = held.key === key ? held : fresh(key);
   if (held.key !== key) setHeld(current);

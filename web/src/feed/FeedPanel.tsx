@@ -63,7 +63,16 @@ export function FeedPanel({
   chips = false,
   shows,
 }: FeedPanelProps) {
-  const feed = useFeed(state.show, state.filter, cameraIds, enabled, 'any', clock);
+  // On the day played, the list reads up to its end: that day heads it at once.
+  const feed = useFeed(
+    state.show,
+    state.filter,
+    cameraIds,
+    enabled,
+    'any',
+    clock,
+    day === null ? null : day.toMs,
+  );
   // The list keeps to the kinds the timeline's event filter shows.
   const shownRows = useMemo(
     () => (shows === undefined ? feed.rows : feed.rows.filter((row) => shows(rowEvent(row)))),

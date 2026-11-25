@@ -22,7 +22,7 @@ import styles from './feed.module.css';
 /** About a screen of rows stands in for the first page while it is on its way. */
 const SKELETON_ROWS = 8;
 
-/** A day picked in the calendar: the list scrolls to it; `seq` tells one pick from the next. */
+/** The day played, or picked in the calendar: the list scrolls to it; `seq` tells one pick from the next. */
 export interface ListDay {
   fromMs: number;
   toMs: number;
@@ -54,7 +54,7 @@ export interface FeedListProps {
   error?: unknown;
   onMore: () => void;
   now: number;
-  /** The day picked in the calendar, which the list scrolls to; null for none. */
+  /** The day played or picked in the calendar, which the list scrolls to; null live. */
   day: ListDay | null;
   /** The empty list's line, naming the filter or the camera ("Nothing from Dune yet"). */
   emptyWords?: string;
@@ -103,7 +103,8 @@ export function FeedList({
     [rows],
   );
   const pickedKey = day === null ? null : clock.dateValue(day.fromMs);
-  const reached = day !== null && (done || failed || oldestMs < day.fromMs);
+  // A row of the day, or one before it, is read: its label (or its empty line) has its place.
+  const reached = day !== null && (done || failed || oldestMs < day.toMs);
 
   const groups = useMemo(() => {
     const out: Group[] = [];
@@ -155,18 +156,22 @@ export function FeedList({
     };
   }, [loading, done, failed, onMore, count]);
 
-  // A picked day: earlier pages load until the list has read past its start, then it scrolls there.
-  const jumped = useRef<number | null>(null);
+  // A day picked or played: the list reads up to its end (`useFeed`'s `upTo`), so its first page
+  // has it; a list read from now loads earlier pages until it has. Then it scrolls there, once per
+  // day and per pick.
+  const jumped = useRef<string | null>(null);
   useEffect(() => {
-    if (day === null || jumped.current === day.seq) return;
+    const jump = day === null ? null : `${String(day.fromMs)}:${String(day.seq)}`;
+    if (day === null || jumped.current === jump) return;
     if (!reached) {
-      if (!loading) onMore();
+      // The first page is on its way: it is not asked for twice.
+      if (!loading && rows.length > 0) onMore();
       return;
     }
-    jumped.current = day.seq;
+    jumped.current = jump;
     const target = list.current?.querySelector(`[data-day="${pickedKey ?? ''}"]`);
     target?.scrollIntoView({ block: 'start' });
-  }, [day, reached, loading, onMore, pickedKey, groups]);
+  }, [day, reached, loading, onMore, pickedKey, groups, rows.length]);
 
   const waiting = count === 0 && !done && !failed;
   return (

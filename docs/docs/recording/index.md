@@ -143,6 +143,10 @@ If something other than Bullseye fills the volume completely, the index may not 
 
 Stop the recorder with Ctrl+C or SIGTERM. It stops receiving, writes what it holds, completes every open segment and exits, within about 8 seconds in all. The exit code says whether everything finished in time: see [Exit codes](../configuration/index.md#exit-codes).
 
+## The Feed beside the player
+
+In Playback, the Feed tab beside the timeline follows the day played. Paused or playing on another day, the list starts at that day: its events first, then the days before it, read in one request however many events came since. Moving to another day, by the calendar or by the timeline, reads that day at once; moving within a day reads nothing again. Days after the one played are not listed there; back to live, the list starts at now again.
+
 ## Mouse and keyboard
 
 In Live and in Playback, with a mouse, the wheel over a player control changes that control while the pointer is over it. The page does not scroll, and the timeline's own wheel is unchanged. A touch screen works as before.
