@@ -246,6 +246,8 @@
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-card);
   background: var(--color-surface-raised);
+  /* A sticky table column inside fills with this surface (Table's stickyFirstColumn). */
+  --table-surface: var(--color-surface-raised);
 }
 
 .plain {

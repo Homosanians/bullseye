@@ -92,6 +92,12 @@ export interface TableProps<Row> {
      */
     fitVisible?: boolean;
   };
+  /**
+   * The first column stays in view while a table wider than its box scrolls sideways (the row's
+   * name and its own action: Storage per camera). Its cells take the row's background, hover and
+   * selection included, so the scrolled cells pass under them. Default: it scrolls with the rest.
+   */
+  stickyFirstColumn?: boolean;
   sort?: SortState | null;
   /** Called with the column key when a sortable header is activated. */
   onSort?: (key: string) => void;
@@ -160,6 +166,8 @@ interface BodyRowProps<Row> {
   details?: ReactNode;
   /** Stable for the table's life, like `onSelect`. */
   onToggle?: (key: string) => void;
+  /** The first cell stays in view while the table scrolls sideways (`stickyFirstColumn`). */
+  stickyFirst?: boolean;
 }
 
 function BodyRowView<Row>({
@@ -175,6 +183,7 @@ function BodyRowView<Row>({
   chevronName,
   details,
   onToggle,
+  stickyFirst = false,
 }: BodyRowProps<Row>) {
   const selectable = selectColumn !== null;
   const selectButton = (content: ReactNode) => (
@@ -227,6 +236,7 @@ function BodyRowView<Row>({
               column.kind === 'type' && styles.typeCell,
               column.wrap && styles.wrapCell,
               expandable && index === 0 && styles.expandTd,
+              stickyFirst && index === 0 && styles.stickyCell,
             )}
           >
             {expandable && index === 0 ? (
@@ -310,6 +320,7 @@ export function Table<Row>({
   rowKey,
   selection,
   expansion,
+  stickyFirstColumn = false,
   sort = null,
   onSort,
   empty,
@@ -407,11 +418,20 @@ export function Table<Row>({
         <thead>
           {groups.length > 0 && (
             <tr className={styles.groupRow}>
-              {groups.map((run) =>
+              {groups.map((run, index) =>
                 run.group === undefined ? (
-                  <td key={run.key} colSpan={run.span} />
+                  <td
+                    key={run.key}
+                    colSpan={run.span}
+                    className={stickyFirstColumn && index === 0 ? styles.stickyCell : undefined}
+                  />
                 ) : (
-                  <th key={run.key} scope="colgroup" colSpan={run.span}>
+                  <th
+                    key={run.key}
+                    scope="colgroup"
+                    colSpan={run.span}
+                    className={stickyFirstColumn && index === 0 ? styles.stickyCell : undefined}
+                  >
                     {run.group}
                   </th>
                 ),
@@ -419,7 +439,7 @@ export function Table<Row>({
             </tr>
           )}
           <tr>
-            {columns.map((column) => {
+            {columns.map((column, index) => {
               const direction = sort?.key === column.key ? sort.direction : null;
               return (
                 <th
@@ -429,6 +449,7 @@ export function Table<Row>({
                   aria-label={column.fullHeader}
                   className={cx(
                     column.kind === 'dot' && styles.dotCell,
+                    stickyFirstColumn && index === 0 && styles.stickyCell,
                     !column.sortable &&
                       !column.hideHeader &&
                       column.info !== undefined &&
@@ -487,6 +508,7 @@ export function Table<Row>({
                 details={expansion?.openKey === key ? expansion.render(row) : undefined}
                 chevronName={chevronName}
                 onToggle={toggle}
+                stickyFirst={stickyFirstColumn}
               />
             );
           })}

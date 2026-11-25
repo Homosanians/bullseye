@@ -86,6 +86,11 @@ export interface ConfirmActionProps extends Omit<
 > {
   /** The link's words; also the dialog's title unless `title` is given. */
   label: string;
+  /**
+   * The link's accessible name where its words alone do not say which row it acts on ("Delete
+   * footage of Bakery"); it starts with the words, so speech input still finds it.
+   */
+  name?: string;
   title?: string;
   disabled?: boolean;
   /**
@@ -110,6 +115,7 @@ export interface ConfirmActionProps extends Omit<
  */
 export function ConfirmAction({
   label,
+  name,
   title,
   destructive = false,
   disabled,
@@ -127,6 +133,7 @@ export function ConfirmAction({
     <Button
       variant={destructive ? 'linkDanger' : 'link'}
       aria-haspopup="dialog"
+      aria-label={name}
       disabled={disabled}
       aria-description={why}
       saveFailure={saveFailure}

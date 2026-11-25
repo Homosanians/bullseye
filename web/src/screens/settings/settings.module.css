@@ -463,22 +463,42 @@
   max-width: var(--size-filter-sidebar);
 }
 
-/* The swatch (its colour on the bar), the name, and its tags on one line. */
-.perCameraName {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  max-width: 100%;
-  vertical-align: middle;
+/*
+ * The camera's cell: the swatch (its colour on the bar) and the name, whole, on its line; its tags
+ * and a deleted camera's "Delete footage" on a line under it, so the action stays in the first
+ * column whatever the card's width. The row grows to hold the second line.
+ */
+.perCameraCell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding-block: var(--space-1);
 }
 
+.perCameraName {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* The name is never cut: it wraps, between any characters if it must. */
 .perCameraLabel {
-  overflow: hidden;
-  text-overflow: ellipsis;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.perCameraTags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
   white-space: nowrap;
 }
 
-.perCameraName .ownTag {
+.perCameraTags .ownTag {
   margin-left: 0;
 }
 

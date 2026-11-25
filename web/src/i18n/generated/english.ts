@@ -1571,6 +1571,7 @@ export const english = {
     },
     deletedFootage: {
       title: 'Delete footage of {name}?',
+      action: 'Delete footage of {name}',
       deletes:
         'Bullseye deletes {size} of recordings and event footage of {name}. This cannot be undone.',
       casesStay: 'Footage that open cases hold stays.',

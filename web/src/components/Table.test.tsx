@@ -537,3 +537,30 @@ test('details that fit the visible box are asked for, never given by default', (
   );
   expect(container.querySelector('.fitVisible .detailsBox')).toHaveTextContent('Details');
 });
+
+test('stickyFirstColumn keeps the first column in view: its header and each row’s first cell, nothing else', () => {
+  const { unmount } = render(
+    <Table label="Plain" columns={COLUMNS} rows={CAMERAS} rowKey={(camera) => camera.id} />,
+  );
+  expect(document.querySelectorAll('.stickyCell')).toHaveLength(0);
+  unmount();
+
+  render(
+    <Table
+      label="Sticky"
+      columns={COLUMNS}
+      rows={CAMERAS}
+      rowKey={(camera) => camera.id}
+      stickyFirstColumn
+    />,
+  );
+  const table = screen.getByRole('table', { name: 'Sticky' });
+  const [header, ...rows] = within(table).getAllByRole('row');
+  expect(header?.firstElementChild).toHaveClass('stickyCell');
+  expect(rows).toHaveLength(3);
+  for (const body of rows) {
+    const [first, ...rest] = Array.from(body.children);
+    expect(first).toHaveClass('stickyCell');
+    for (const cell of rest) expect(cell).not.toHaveClass('stickyCell');
+  }
+});
