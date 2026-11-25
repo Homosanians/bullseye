@@ -8,6 +8,7 @@ import { SettingGroup, SettingNote, SettingRow, SettingSubheading } from '../com
 import { Switch } from '../components/Switch';
 import { Table, type TableColumn } from '../components/Table';
 import settingsStyles from '../screens/settings/settings.module.css';
+import { formatPercent } from '../screens/format';
 import { DoDont } from './DoDont';
 
 /*
@@ -228,6 +229,46 @@ export function CameraBlockSpecimen() {
           </SettingGroup>
         ),
         why: "a global value edited from a camera's panel: one camera's block changing what every camera uses.",
+      }}
+    />
+  );
+}
+
+/**
+ * A score as people read it: a whole percent with no space through
+ * `formatPercent`, and a state of the setting as its row's note, never in a match's words.
+ */
+export function ScorePercentSpecimen() {
+  return (
+    <DoDont
+      good={{
+        example: (
+          <>
+            <SettingGroup title="Settings">
+              <SettingRow label="Match threshold" note="Not calibrated yet">
+                <NumberField
+                  label="Match threshold"
+                  hideLabel
+                  value="28"
+                  onChange={() => {}}
+                  unit="%"
+                />
+              </SettingRow>
+            </SettingGroup>
+            <p>{`Gate, 14:02, face ${formatPercent(0.8213)}, likely.`}</p>
+            <p>{`QX7KZ93 on Banned. Drive, 14:05, ${formatPercent(0.996)} sure.`}</p>
+          </>
+        ),
+        why: "every score, confidence and sensitivity a whole percent with no space, rounded down (formatPercent; the server says the same). That the threshold is not calibrated is its row's note on the module tab only.",
+      }}
+      bad={{
+        example: (
+          <>
+            <p>Gate, 14:02, face 0.82, likely, not calibrated yet.</p>
+            <p>QX7KZ93 on Banned. Drive, 14:05, 100 % sure.</p>
+          </>
+        ),
+        why: "a raw 0 to 1 number, a space before %, 99.6 rounded up to 100, and a setting's state glued into every match.",
       }}
     />
   );

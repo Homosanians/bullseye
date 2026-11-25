@@ -278,6 +278,11 @@ public static class SettingLimits
 
     /// <summary><c>faces.list_cooldown</c>: up to a day, the longest an alert rule's own cooldown may be.</summary>
     public static TimeSpan MaxFaceListCooldown => Alerts.AlertRuleRules.MaxCooldown;
+
+    /// <summary><c>faces.high_margin</c>: 0.01 to 0.3 above the match threshold.</summary>
+    public const double MinFaceHighMargin = 0.01;
+
+    public const double MaxFaceHighMargin = 0.3;
 }
 
 /// <summary>
@@ -607,6 +612,8 @@ public static class SettingsValidator
         check.Whole(SettingPaths.FaceEmbeddingDays, layer.FaceEmbeddingDays, 0, SettingLimits.MaxFaceEmbeddingDays, " days");
         check.Level(SettingCatalog.FaceListCooldown, layer.FaceListCooldown is not null);
         check.Range(SettingPaths.FaceListCooldown, layer.FaceListCooldown, TimeSpan.Zero, SettingLimits.MaxFaceListCooldown);
+        check.Level(SettingCatalog.FaceHighMargin, layer.FaceHighMargin is not null);
+        check.Number(SettingPaths.FaceHighMargin, layer.FaceHighMargin, SettingLimits.MinFaceHighMargin, SettingLimits.MaxFaceHighMargin, string.Empty);
         check.Level(SettingCatalog.DetectionKeepWeak, layer.DetectionKeepWeak is not null);
         check.Level(SettingCatalog.DetectionWeakFloor, layer.DetectionWeakFloor is not null);
         check.Number(SettingPaths.DetectionWeakFloor, layer.DetectionWeakFloor, SettingLimits.MinWeakFloor, SettingLimits.MaxWeakFloor, string.Empty);

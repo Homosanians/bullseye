@@ -986,6 +986,7 @@ public static class ControlApp
             services.GetService<IEnrichmentCrops>(), services.GetRequiredService<LogDatabase>()));
         // 1h Task 6: the enrolled galleries in memory, read again on every gallery change.
         builder.Services.AddSingleton(services => new Faces.FaceIndex(services.GetRequiredService<FaceSampleStore>()));
+        builder.Services.AddSingleton(services => new FaceCalibrationStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         // 1h Task 7: the people's deletes and enrolment from a sighting, behind the people API.
         builder.Services.AddSingleton(services => new Faces.FacePeople(FaceSampleStore.ModuleOf(services.GetRequiredService<ModuleRegistry>()),
             services.GetRequiredService<IdentityStore>(), services.GetRequiredService<FaceSampleStore>(), services.GetRequiredService<FaceSightingStore>()));
@@ -1089,6 +1090,7 @@ public static class ControlApp
                 services.GetRequiredService<Faces.FaceIndex>(),
                 services.GetRequiredService<IdentityStore>(),
                 services.GetRequiredService<ListStore>(),
+                services.GetRequiredService<FaceCalibrationStore>(),
                 services.GetRequiredService<TimeProvider>(),
                 services.GetRequiredService<ILoggerFactory>())),
             .. services.GetRequiredService<ModuleRegistry>().All.Where(module => module.Tier2 is not null && module.Tier2.Kind != AppearanceIngest.Tier2Kind

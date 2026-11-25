@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { useSyncExternalStore } from 'react';
 import { beforeEach, expect, test } from 'vitest';
 import { createApiClient, type Fetch } from '../../api/client';
+import type { FaceCalibration } from '../../api/types';
 import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
 import { AsAdmin } from '../../test/asAdmin';
@@ -32,7 +33,10 @@ function Routed() {
  * The Settings page on the mock box. `available` gives its catalogue the face models' tasks (the
  * real one has none yet), and switches faces on for Yard.
  */
-async function renderPage({ available = true }: { available?: boolean } = {}) {
+async function renderPage({
+  available = true,
+  calibration,
+}: { available?: boolean; calibration?: FaceCalibration } = {}) {
   const box = createMockControlPlane(Date.now(), available ? { catalogued: manifest.models } : {});
   if (available) {
     await createApiClient({ fetch: box.fetch }).updateCameraSettings('yard', {
@@ -42,6 +46,14 @@ async function renderPage({ available = true }: { available?: boolean } = {}) {
   const writes: string[] = [];
   const fetch: Fetch = (input, init) => {
     const method = init?.method ?? 'GET';
+    if (calibration && method === 'GET' && input === 'api/v1/faces/calibration') {
+      return Promise.resolve(
+        new Response(JSON.stringify(calibration), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+      );
+    }
     if (method !== 'GET') {
       writes.push(
         `${method} ${input.replace(/^api\/v1\//, '')} ${typeof init?.body === 'string' ? init.body : ''}`,
@@ -115,6 +127,65 @@ test('faces on: its own settings are on its tab, and the Detection card has no f
   expect(within(card).getByRole('spinbutton', { name: 'Minimum face height' })).toHaveValue(80);
   expect(screen.queryByText('Labs')).toBeNull();
 });
+
+test('the threshold says which calibration rule applies: a raise, or how many more a lowering needs', async () => {
+  window.location.hash = '#/settings/intelligence/faces';
+  await renderPage({
+    calibration: {
+      reviewed: 40,
+      wrong: 5,
+      proposed: 0.35,
+      current: 0.28,
+      calibrated: false,
+      rule: 'raise',
+      lowerNeeds: null,
+    },
+  });
+  const panel = await screen.findByRole('tabpanel', { name: 'Face recognition' });
+  const card = await within(panel).findByRole('region', { name: 'Settings' });
+  expect(await within(card).findByText('Raise to 35% suggested')).toBeInTheDocument();
+  expect(within(card).getByText('Not calibrated yet')).toBeInTheDocument();
+  // Never a promise of "under 1 in 100" the bound does not hold.
+  expect(within(card).queryByText(/1 in 100/)).toBeNull();
+});
+
+test('with no raise, the note says how many more confirmed matches a lowering needs', async () => {
+  window.location.hash = '#/settings/intelligence/faces';
+  await renderPage({
+    calibration: {
+      reviewed: 35,
+      wrong: 5,
+      proposed: null,
+      current: 0.28,
+      calibrated: true,
+      rule: null,
+      lowerNeeds: 272,
+    },
+  });
+  const panel = await screen.findByRole('tabpanel', { name: 'Face recognition' });
+  const card = await within(panel).findByRole('region', { name: 'Settings' });
+  expect(
+    await within(card).findByText('Lowering needs 272 more confirmed matches'),
+  ).toBeInTheDocument();
+  expect(within(card).queryByText('Not calibrated yet')).toBeNull();
+});
+
+test('the threshold says "Not calibrated yet" on the faces tab only, as its note', async () => {
+  const user = userEvent.setup();
+  window.location.hash = '#/settings/intelligence/faces';
+  await renderPage();
+  const panel = await screen.findByRole('tabpanel', { name: 'Face recognition' });
+  const card = await within(panel).findByRole('region', { name: 'Settings' });
+  const threshold = within(card).getByRole('spinbutton', { name: 'Match threshold' });
+  await waitFor(() => {
+    expect(threshold).toHaveAccessibleDescription(/Not calibrated yet/);
+  });
+  expect(within(card).getAllByText('Not calibrated yet')).toHaveLength(1);
+  // A camera's own threshold row has no such note: calibration is the global value's.
+  const { group } = await cameraDetection(user, 'Yard');
+  await within(group).findByRole('spinbutton', { name: 'Match threshold' });
+  expect(within(group).queryByText('Not calibrated yet')).toBeNull();
+}, 60_000);
 
 test('faces tab draws middle tier as a choice: Automatic, On, Off', async () => {
   const user = userEvent.setup();

@@ -75,10 +75,16 @@ kept for when the module is switched on again.
 
 ### Face recognition
 
-The **Face recognition** tab's **Settings** card holds five rows. The first four have a value for
-every camera, and a camera may have its own, in its block in the camera's panel.
+The **Face recognition** tab's **Settings** card holds six rows. All but **High confidence margin**
+and **Break between pushes about one person** have a value for every camera, and a camera may have
+its own, in its block in the camera's panel.
 
-- **Match threshold:** how alike a face must be to a known person's to be named as them.
+- **Match threshold:** how alike a face must be to a known person's to be named as them, shown as
+  a whole percent. It starts at 28% and is not calibrated until an administrator accepts one
+  calibrated from reviewed matches; until then the tab says **Not calibrated yet** under it (a
+  camera's own row does not). See [How sure a face match is](#how-sure-a-face-match-is).
+- **High confidence margin** (`faces.high_margin`, for all cameras only): 1 to 30%, 5% by
+  default. Once the match threshold is calibrated, a match this far above it is called **high**.
 - **Minimum face height:** faces shorter than this on the main stream's picture are not compared.
 - **Middle tier:** **Automatic**, **On** or **Off**. A face too small to name alone may still be
   named, or suggested, from the other face crops of the same track, checked by the person's body
@@ -138,7 +144,8 @@ named after it, whose one condition is **On a list**, that list; whoever made th
 its matches, and anyone may follow its filter.
 
 - **The notice names who, where and how sure:** "Person A on Staff", with the camera, the time, and
-  the method with its number and word, such as "face 0.82, likely". The person's best face of the
+  the method with its score as a whole percent and its word, such as "face 82%, likely" (see
+  [How sure a face match is](#how-sure-a-face-match-is)). The person's best face of the
   sighting is its picture, fetched by your device with your own session, so it opens only for
   someone who may see that camera's recordings.
 - **Only a face that names the person notifies.** A face shorter than **Minimum face height** never
@@ -161,6 +168,54 @@ its matches, and anyone may follow its filter.
   of every camera. A follower who sees only some cameras gets no face list notice at all, and the
   notice's picture does not open for them. Whether face recognition gets an access level of its own
   is pending the owner's decision.
+
+### How sure a face match is
+
+Face recognition is coming later; when it is available, every name it gives shows how it was made
+and how sure it is: the method (**face**, or **face crops + body** for the middle tier), the score
+as a whole percent with no space, rounded down so 99.6% shows as 99%, and a word. Every score in
+Bullseye is shown this way, a plate read's "82% sure" too.
+
+- **likely:** the score is at or above the camera's **Match threshold**.
+- **high:** the score is at or above the threshold plus **High confidence margin**, and only once
+  the threshold is calibrated. Until then no match is called high, however close it is: the
+  starting threshold comes from public test faces, not from your cameras. The word stays
+  **likely**; "Not calibrated yet" is said only on the Face recognition tab, never in a match's
+  words or a notice.
+- A score below the threshold names nobody and has no word. A suggestion has no word either.
+- The word is set when the face is matched. Calibrating later does not change the words of matches
+  already made.
+
+**Calibrating the threshold.** An administrator marks matches **Right person** or **Wrong person**,
+and middle-tier suggestions too, each at its own score. A review never names anyone and never sends
+a notice. A later mark of the same match replaces the earlier one. Once at least 30 matches are reviewed,
+at least 5 of them wrong, Bullseye may propose a threshold. Lowering the threshold names more
+people, strangers too, so it needs much more proof than raising it:
+
+- **Lowering** is proposed only when, above the lower threshold, the wrong share is under 1 in 100
+  with 95% confidence (the one-sided Clopper-Pearson upper bound). With no wrong match there, that
+  takes at least 299 reviewed matches; with one wrong, about 473. A good-looking run of 34 right
+  matches and none wrong is not enough: its bound is 8.4%. The tab then says how many more
+  confirmed matches a lowering needs, such as "Lowering needs 272 more confirmed matches".
+- **Raising** is proposed when today's threshold still keeps wrong matches: the lowest whole
+  percent above it at which fewer than 1 in 100 of the reviewed matches are wrong. The tab says
+  "Raise to 35% suggested". It is no promise that matches above it are wrong fewer than 1 time in
+  100, only that the reviewed ones were.
+- Otherwise nothing is proposed: today's threshold already keeps the reviewed wrong matches under
+  that share, or no threshold up to 99% keeps a right match with them.
+- Each match counts at its own score, the best face of its sighting. Matches are never averaged.
+  A proposal is a whole percent from 20% to 99%, never lower than the lowest reviewed score:
+  nothing is known about faces below that.
+- Every accept works it out again from the threshold as it is then, so accepting again and again
+  never walks the threshold down without that proof.
+
+Accepting the proposal sets **Match threshold** for all cameras and makes it calibrated. A camera
+with its own threshold keeps it, as with every setting a camera can override, and stays listed in
+**Cameras that differ**; the audit row says so. The audit log records who accepted it, the setting, the old and
+the new value, and how many matches it came from. Changing the threshold by hand afterwards keeps
+it calibrated. Deleting face recognition's data deletes the reviews and the calibration, and the
+threshold is uncalibrated again (its value stays). Deleting a person deletes the reviews of their
+matches.
 
 ### Jurisdiction presets
 

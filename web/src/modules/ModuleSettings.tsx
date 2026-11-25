@@ -1,4 +1,4 @@
-import { Fragment } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ModuleInfo, ModuleSettingsContribution } from '../api/types';
 import { ActionLinks } from '../components/ActionLinks';
@@ -34,6 +34,15 @@ export const moduleHref = (id?: string) =>
 export const onForCamera = (module: ModuleInfo, camera: string): boolean =>
   module.onCameras.includes(camera) || (module.on && !module.switchScopes.includes('camera'));
 
+/** A number row with its module's own state under it (`useGlobalNote`), on the global layer. */
+function NotedNumberSetting({
+  useNote,
+  ...props
+}: Parameters<typeof NumberSetting>[0] & { useNote: () => ReactNode }) {
+  const note = useNote();
+  return <NumberSetting {...props} note={note ?? undefined} />;
+}
+
 /** The rows of one contribution, each drawn by its module's field spec at the target's layer. */
 function ContributedRows({
   module,
@@ -61,6 +70,22 @@ function ContributedRows({
     if (!field) return null;
     switch (field.control) {
       case 'number':
+        if (layer === 'global' && field.useGlobalNote) {
+          return (
+            <NotedNumberSetting
+              key={path}
+              useNote={field.useGlobalNote}
+              scope={scope}
+              layer={layer}
+              path={path}
+              label={field.label}
+              unit={field.unit}
+              min={field.min}
+              max={field.max}
+              scale={field.scale}
+            />
+          );
+        }
         return (
           <NumberSetting
             key={path}

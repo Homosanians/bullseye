@@ -9,6 +9,7 @@ import { useHoverPreview } from '../../search/useHoverPreview';
 import { useEventStill } from '../../search/useStill';
 import { HitRead, useModuleOwns } from '../../modules/ModuleSearchFilters';
 import { formatClock } from '../../time/boxTime';
+import { formatPercent } from '../format';
 import type { ResultProps } from './ResultRow';
 import { accessOf, durationWords, endedWords, kindWords, shortNoPlay } from './searchWords';
 import styles from './search.module.css';
@@ -46,7 +47,7 @@ export function ResultCard({
     tag === null ? kindWords(event.kind) : `${kindWords(event.kind)}, ${tag}`,
     durationWords(start, event.end === null ? null : Date.parse(event.end)),
     ...(ended === null ? [] : [ended]),
-    ...(confidence === null ? [] : [`${String(Math.round(confidence * 100))}% sure`]),
+    ...(confidence === null ? [] : [`${formatPercent(confidence)} sure`]),
     ...(note === null ? [] : [note]),
   ].join('. ');
   const picture = (
@@ -69,7 +70,7 @@ export function ResultCard({
       </span>
       {confidence !== null && (
         <span className={styles.cardConfidence} aria-hidden="true">
-          {Math.round(confidence * 100)}%
+          {formatPercent(confidence)}
         </span>
       )}
     </span>

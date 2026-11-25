@@ -1099,7 +1099,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['faces.match_threshold'] ?? null,
     unit: 'score',
     description:
-      'How close a face must be to an enrolled person to name them, 0.2 to 0.99. Below it the face stays unknown. Not calibrated yet: the starting value is provisional until reviewed matches calibrate it.',
+      'How close a face must be to an enrolled person to name them, 0.2 to 0.99. Below it the face stays unknown. The starting value is provisional until an administrator accepts one calibrated from reviewed matches.',
     check: between(0.2, 0.99, false),
   },
   {
@@ -1137,6 +1137,16 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     description:
       'After a push about a person on a face list, the next push about that person on the same camera waits this long; what comes in between is counted into it. For a list without a break of its own, 0 to a day; 0 is off.',
     check: seconds(0, 86_400),
+  },
+  // 1h Task 9: a calibrated name is high this far above the threshold.
+  {
+    path: 'faces.high_margin',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['faces.high_margin'] ?? null,
+    unit: 'score',
+    description:
+      'How far above the match threshold a face must score to be called a high-confidence match, 0.01 to 0.3. Below it a name is a likely match. Until the threshold is calibrated from reviewed matches, no match is called high.',
+    check: between(0.01, 0.3, false),
   },
   // F7: weaker detections, an admin setting, off (owner: by default only what is most likely really there).
   {

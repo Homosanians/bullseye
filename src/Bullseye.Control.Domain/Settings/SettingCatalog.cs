@@ -127,6 +127,7 @@ public static class SettingPaths
     public const string FaceMiddleTier = "faces.middle_tier";
     public const string FaceEmbeddingDays = "analysis.face_embedding_days";
     public const string FaceListCooldown = "faces.list_cooldown";
+    public const string FaceHighMargin = "faces.high_margin";
     public const string DetectionKeepWeak = "detection.keep_weak";
     public const string DetectionWeakFloor = "detection.weak_floor";
     public const string DetectionWeakDays = "detection.weak_days";
@@ -510,7 +511,7 @@ public static class SettingCatalog
     // Face recognition (1h, D1 to D5): the matcher's thresholds and the middle tier, global with a per-camera override. The threshold's
     // starting value is provisional until the 1h spike measures it and calibration on reviewed matches replaces it (1h Q1).
     public static SettingInfo FaceMatchThreshold { get; } = new(
-        SettingPaths.FaceMatchThreshold, GlobalAndCamera, "score", "How close a face must be to an enrolled person to name them, 0.2 to 0.99. Below it the face stays unknown. Not calibrated yet: the starting value is provisional until reviewed matches calibrate it.");
+        SettingPaths.FaceMatchThreshold, GlobalAndCamera, "score", "How close a face must be to an enrolled person to name them, 0.2 to 0.99. Below it the face stays unknown. The starting value is provisional until an administrator accepts one calibrated from reviewed matches.");
 
     public static SettingInfo FaceMinSize { get; } = new(
         SettingPaths.FaceMinSize, GlobalAndCamera, "pixels", "Faces shorter than this many pixels on the main stream's picture never name or suggest anyone, 16 to 400. The middle tier may still use them to link a person's track.");
@@ -526,6 +527,11 @@ public static class SettingCatalog
     // It starts at the break of a project decision (notifications.break_time's starting value), the one value a project decision had for every list.
     public static SettingInfo FaceListCooldown { get; } = new(
         SettingPaths.FaceListCooldown, GlobalOnly, "seconds", "After a push about a person on a face list, the next push about that person on the same camera waits this long; what comes in between is counted into it. For a list without a break of its own, 0 to a day; 0 is off.");
+
+    // The confidence words of a face name (1h Task 9, D10): high at the camera's match threshold plus this, once an admin has accepted a
+    // calibrated threshold; likely from the threshold up. One value for every camera, so a margin always means the same.
+    public static SettingInfo FaceHighMargin { get; } = new(
+        SettingPaths.FaceHighMargin, GlobalOnly, "score", "How far above the match threshold a face must score to be called a high-confidence match, 0.01 to 0.3. Below it a name is a likely match. Until the threshold is calibrated from reviewed matches, no match is called high.");
 
     public static SettingInfo HardwareDecode { get; } = new(
         SettingPaths.HardwareDecode, GlobalOnly, "decoder", "How Bullseye decodes video for detection: auto (VA-API when it works, else software), software or vaapi.");
@@ -721,6 +727,7 @@ public static class SettingCatalog
         FaceMiddleTier,
         FaceEmbeddingDays,
         FaceListCooldown,
+        FaceHighMargin,
         DetectionKeepWeak,
         DetectionWeakFloor,
         DetectionWeakDays,

@@ -2840,7 +2840,9 @@ export function isFaceCalibration(value: unknown): value is FaceCalibration {
     isNumber(value.wrong) &&
     isNullable(isNumber)(value.proposed) &&
     isNumber(value.current) &&
-    isBoolean(value.calibrated)
+    isBoolean(value.calibrated) &&
+    (value.rule === null || value.rule === 'lower' || value.rule === 'raise') &&
+    isNullable(isNumber)(value.lowerNeeds)
   );
 }
 

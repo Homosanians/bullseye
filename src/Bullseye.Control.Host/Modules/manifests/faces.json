@@ -6,7 +6,7 @@
   "signing": "bullseye",
   "licence": { "flag": "faces", "kind": "free" },
   "switch": { "setting": "analysis.face_recognition", "scopes": ["global", "camera"] },
-  "settings": ["analysis.face_recognition", "faces.match_threshold", "faces.min_size", "faces.middle_tier", "analysis.face_embedding_days", "faces.list_cooldown"],
+  "settings": ["analysis.face_recognition", "faces.match_threshold", "faces.min_size", "faces.middle_tier", "analysis.face_embedding_days", "faces.list_cooldown", "faces.high_margin"],
   "screens": [{ "id": "faces", "route": "/faces", "menu": "main" }],
   "searchFilters": ["person", "unknown_faces"],
   "eventKinds": ["server_analytics.face"],
@@ -21,6 +21,7 @@
     { "database": "control", "table": "identity_members", "shared": true },
     { "database": "control", "table": "faces_samples", "shared": false },
     { "database": "control", "table": "faces_verdicts", "shared": false },
+    { "database": "control", "table": "faces_calibrations", "shared": false },
     { "database": "control", "table": "lists", "shared": true },
     { "database": "control", "table": "identities", "shared": true },
     { "database": "control", "table": "reindex_runs", "shared": true },
@@ -46,7 +47,7 @@
   "permissions": [{ "name": "footage.read", "level": "sensitive" }],
   "contributes": {
     "settings": [
-      { "target": "module", "title": "Face recognition", "order": 110, "rows": ["faces.match_threshold", "faces.min_size", "faces.middle_tier", "analysis.face_embedding_days", "faces.list_cooldown"] },
+      { "target": "module", "title": "Face recognition", "order": 110, "rows": ["faces.match_threshold", "faces.high_margin", "faces.min_size", "faces.middle_tier", "analysis.face_embedding_days", "faces.list_cooldown"] },
       { "target": "camera.detection", "title": "Face recognition", "order": 110, "rows": ["analysis.face_recognition", "faces.match_threshold", "faces.min_size", "faces.middle_tier", "analysis.face_embedding_days"] }
     ],
     "filterConditions": ["list_match"]

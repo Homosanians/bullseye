@@ -57,9 +57,19 @@ test('a person has samples of a known source, and calibration may propose nothin
   };
   expect(isFaceIdentity(person)).toBe(true);
   expect(isFaceIdentity({ ...person, samples: [{ ...sample, source: 'scraped' }] })).toBe(false);
-  const calibration = { reviewed: 3, wrong: 0, proposed: null, current: 0.5, calibrated: false };
+  const calibration = {
+    reviewed: 3,
+    wrong: 0,
+    proposed: null,
+    current: 0.5,
+    calibrated: false,
+    rule: null,
+    lowerNeeds: null,
+  };
   expect(isFaceCalibration(calibration)).toBe(true);
   expect(isFaceCalibration({ ...calibration, calibrated: 'no' })).toBe(false);
+  expect(isFaceCalibration({ ...calibration, rule: 'walk' })).toBe(false);
+  expect(isFaceCalibration({ ...calibration, rule: 'raise', proposed: 0.35 })).toBe(true);
 });
 
 test('the jurisdiction presets carry their values, sources and whether they are verified (1h Task 10)', () => {

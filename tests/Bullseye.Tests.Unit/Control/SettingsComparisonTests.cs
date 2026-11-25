@@ -117,6 +117,7 @@ public class SettingsComparisonTests
         [SettingPaths.FaceMiddleTier] = s => s with { FaceMiddleTier = MiddleTierMode.Off },
         [SettingPaths.FaceEmbeddingDays] = s => s with { FaceEmbeddingDays = 30 },
         [SettingPaths.FaceListCooldown] = s => s with { FaceListCooldown = TimeSpan.FromMinutes(5) },
+        [SettingPaths.FaceHighMargin] = s => s with { FaceHighMargin = 0.08 },
         [SettingPaths.DetectionKeepWeak] = s => s with { DetectionKeepWeak = true },
         [SettingPaths.DetectionWeakFloor] = s => s with { DetectionWeakFloor = 0.15 },
         [SettingPaths.DetectionWeakDays] = s => s with { DetectionWeakDays = 3 },

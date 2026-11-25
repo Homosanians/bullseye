@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { StreamProfile } from '../api/types';
-import { formatProfile, formatResolution } from './format';
+import { formatPercent, formatProfile, formatResolution } from './format';
 
 const KNOWN: StreamProfile = {
   token: 'p1',
@@ -27,4 +27,14 @@ test('a profile of which nothing is known says so', () => {
 
   expect(formatProfile(nothing)).toBe('Not reported by the camera');
   expect(formatResolution(nothing)).toBe('unknown size');
+});
+
+test('a score is a whole percent with no space, rounded down, as the server says it', () => {
+  // The one formatter of scores, confidences and sensitivities; the server's
+  // WholePercent says the same in push text.
+  expect(formatPercent(0.8213)).toBe('82%');
+  expect(formatPercent(0.996)).toBe('99%');
+  expect(formatPercent(1)).toBe('100%');
+  expect(formatPercent(0.29)).toBe('29%');
+  expect(formatPercent(0)).toBe('0%');
 });

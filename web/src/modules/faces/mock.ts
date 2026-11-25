@@ -18,6 +18,7 @@ import {
   FACE_CALIBRATION_WRONG_MIN,
   FACE_SAMPLES_MAX,
   FACE_VERDICTS,
+  PROBLEM_CALIBRATION_NOT_PROPOSED,
   PROBLEM_FORBIDDEN,
   PROBLEM_MODULE_OFF,
   PROBLEM_NOT_FOUND,
@@ -58,6 +59,8 @@ export interface FacesMockEnv {
   isOn(): boolean;
   /** `faces.match_threshold`: the global value, or a camera's with its override. */
   threshold(cameraId?: string): number;
+  /** `faces.high_margin`: how far above the threshold a calibrated name is high. */
+  highMargin(): number;
   /** The signed-in user's name, for a sample's `addedBy`. */
   userName(): string;
 }
@@ -202,7 +205,8 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       },
     ],
   ]);
-  const verdicts = new Map<string, FaceVerdict>();
+  /** Each reviewed sighting's verdict, at the score it was named with. */
+  const verdicts = new Map<string, { verdict: FaceVerdict; score: number }>();
 
   const refOf = (identityId: string | null): FaceIdentityRef | null => {
     const identity = identityId === null ? undefined : identities.get(identityId);
@@ -215,11 +219,16 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
           .filter((list) => list.members.includes(identityId))
           .map((list) => ({ id: list.id, name: list.name }));
   let calibrated = false;
-  /** "high" at the threshold + 0.05, "likely" at it; before calibration "likely" at most (1h D10, Q1). */
+  /** The threshold accepted from calibration; the mock cannot write settings, so it reads it here. */
+  let accepted: number | null = null;
+  /**
+   * "high" at the threshold plus `faces.high_margin` once calibrated, "likely" at it; before
+   * calibration "likely" at most (1h D10, Q1).
+   */
   const wordOf = (confidence: number | null, camera: string): FaceConfidenceWord | null => {
     const threshold = env.threshold(camera);
     if (confidence === null || confidence < threshold) return null;
-    return calibrated && confidence >= threshold + 0.05 ? 'high' : 'likely';
+    return calibrated && confidence + 1e-9 >= threshold + env.highMargin() ? 'high' : 'likely';
   };
 
   const asSighting = (sighting: StoredSighting): FaceSighting => {
@@ -292,16 +301,89 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
     };
   };
 
+  /** The one-sided 95% Clopper-Pearson upper bound on the wrong share, as the server's. */
+  function wrongUpperBound(wrong: number, kept: number): number {
+    if (kept === 0 || wrong === kept) return 1;
+    if (wrong === 0) return 1 - 0.05 ** (1 / kept);
+    const atMost = (p: number) => {
+      let term = kept * Math.log1p(-p);
+      let sum = Math.exp(term);
+      for (let k = 0; k < wrong; k++) {
+        term += Math.log(kept - k) - Math.log(k + 1) + Math.log(p) - Math.log1p(-p);
+        sum += Math.exp(term);
+      }
+      return sum;
+    };
+    let low = 0;
+    let high = 1;
+    for (let step = 0; step < 100; step++) {
+      const middle = (low + high) / 2;
+      if (atMost(middle) > 0.05) low = middle;
+      else high = middle;
+    }
+    return high;
+  }
+
+  /**
+   * The server's rule (`Calibration.Propose`, PR 461 review): a lowering only where the 95% upper
+   * bound on the wrong share is under 1 in 100; a raise only when today's threshold keeps too many
+   * wrong, to the lowest whole percent whose point estimate is under 1 in 100.
+   */
+  function propose(current: number): Pick<FaceCalibration, 'proposed' | 'rule' | 'lowerNeeds'> {
+    const none = { proposed: null, rule: null, lowerNeeds: null };
+    const reviewed = [...verdicts.values()];
+    const wrongCount = reviewed.filter((one) => one.verdict === 'wrong').length;
+    if (
+      reviewed.length < FACE_CALIBRATION_REVIEWED_MIN ||
+      wrongCount < FACE_CALIBRATION_WRONG_MIN
+    ) {
+      return none;
+    }
+    const kept = (threshold: number) => {
+      const at = reviewed.filter((one) => one.score + 1e-9 >= threshold);
+      const right = at.filter((one) => one.verdict === 'right').length;
+      return { right, wrong: at.length - right };
+    };
+    const floor = Math.max(
+      20,
+      Math.floor(Math.min(...reviewed.map((one) => one.score)) * 100 + 1e-9),
+    );
+    const today = Math.min(99, Math.ceil(current * 100 - 1e-9));
+    for (let percent = floor; percent < today; percent++) {
+      const { right, wrong } = kept(percent / 100);
+      if (right > 0 && wrongUpperBound(wrong, right + wrong) < 0.01) {
+        return { proposed: percent / 100, rule: 'lower', lowerNeeds: null };
+      }
+    }
+    let lowerNeeds: number | null = null;
+    if (today - 1 >= floor) {
+      const { right, wrong } = kept((today - 1) / 100);
+      let more = 0;
+      while (more < 1_000_000 && wrongUpperBound(wrong, right + wrong + more) >= 0.01) more++;
+      lowerNeeds = more < 1_000_000 ? more : null;
+    }
+    const held = { proposed: null, rule: null, lowerNeeds };
+    const now = kept(current);
+    if (now.right > 0 && now.wrong < 0.01 * (now.right + now.wrong)) return held;
+    for (let percent = Math.max(today, floor); percent <= 99; percent++) {
+      const { right, wrong } = kept(percent / 100);
+      if (right === 0) return held;
+      if (wrong < 0.01 * (right + wrong)) {
+        return { proposed: percent / 100, rule: 'raise', lowerNeeds: null };
+      }
+    }
+    return held;
+  }
+
   function calibration(): FaceCalibration {
-    const reviewed = verdicts.size;
-    const wrong = [...verdicts.values()].filter((verdict) => verdict === 'wrong').length;
-    const enough = reviewed >= FACE_CALIBRATION_REVIEWED_MIN && wrong >= FACE_CALIBRATION_WRONG_MIN;
+    const reviewed = [...verdicts.values()];
+    const current = accepted ?? env.threshold();
     return {
-      reviewed,
-      wrong,
-      proposed: enough ? Math.min(0.99, env.threshold() + 0.05) : null,
-      current: env.threshold(),
+      reviewed: reviewed.length,
+      wrong: reviewed.filter((one) => one.verdict === 'wrong').length,
+      current,
       calibrated,
+      ...propose(current),
     };
   }
 
@@ -568,30 +650,38 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
     },
 
     'POST faces/sightings/{id}/verdict': (request, id) => {
-      if (!env.isAdmin()) return forbidden();
+      const refused = refuseWrite();
+      if (refused) return refused;
       const sighting = sightings.find((one) => one.id === id);
       if (!sighting) return notFound('The sighting was not found');
-      if (sighting.identityId === null) {
+      // A suggestion is reviewed too, at its own score.
+      const score =
+        sighting.identityId !== null ? sighting.confidence : sighting.suggestion?.confidence;
+      if (score === undefined || score === null) {
         return invalid([
-          { path: 'verdict', message: 'Only a face that names someone is reviewed.' },
+          { path: 'verdict', message: 'Only a face that names or suggests someone is reviewed.' },
         ]);
       }
       if (!FACE_VERDICTS.includes(request.verdict)) {
         return invalid([{ path: 'verdict', message: 'Right or wrong.' }]);
       }
-      verdicts.set(id, request.verdict);
+      verdicts.set(id, { verdict: request.verdict, score });
       return noContent;
     },
 
     'GET faces/calibration': () => (env.isAdmin() ? ok(200, calibration()) : forbidden()),
 
     'POST faces/calibration/accept': () => {
-      if (!env.isAdmin()) return forbidden();
-      if (calibration().proposed === null) {
+      const refused = refuseWrite();
+      if (refused) return refused;
+      const proposed = calibration().proposed;
+      if (proposed === null) {
         return problem(409, 'No threshold is proposed yet', {
-          detail: `Review at least ${String(FACE_CALIBRATION_REVIEWED_MIN)} matches, ${String(FACE_CALIBRATION_WRONG_MIN)} of them wrong.`,
+          type: PROBLEM_CALIBRATION_NOT_PROPOSED,
+          detail: `Review at least ${String(FACE_CALIBRATION_REVIEWED_MIN)} matches, ${String(FACE_CALIBRATION_WRONG_MIN)} of them wrong. A raise needs wrong matches above today's threshold; a lowering needs enough confirmed matches above the lower one.`,
         });
       }
+      accepted = proposed;
       calibrated = true;
       return ok(200, calibration());
     },
@@ -604,6 +694,8 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       identities.clear();
       groups.clear();
       verdicts.clear();
+      calibrated = false;
+      accepted = null;
       for (const list of lists.values()) list.members = [];
     },
   };

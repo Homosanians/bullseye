@@ -158,6 +158,7 @@ public static class SettingsResolver
             FaceMiddleTier = pass.Value(SettingCatalog.FaceMiddleTier, layer => layer.FaceMiddleTier, defaults.FaceMiddleTier),
             FaceEmbeddingDays = pass.Value(SettingCatalog.FaceEmbeddingDays, layer => layer.FaceEmbeddingDays, defaults.FaceEmbeddingDays),
             FaceListCooldown = pass.Value(SettingCatalog.FaceListCooldown, layer => layer.FaceListCooldown, defaults.FaceListCooldown),
+            FaceHighMargin = pass.Value(SettingCatalog.FaceHighMargin, layer => layer.FaceHighMargin, defaults.FaceHighMargin),
             DetectionKeepWeak = pass.Value(SettingCatalog.DetectionKeepWeak, layer => layer.DetectionKeepWeak, defaults.DetectionKeepWeak),
             DetectionWeakFloor = pass.Value(SettingCatalog.DetectionWeakFloor, layer => layer.DetectionWeakFloor, defaults.DetectionWeakFloor),
             DetectionWeakDays = pass.Value(SettingCatalog.DetectionWeakDays, layer => layer.DetectionWeakDays, defaults.DetectionWeakDays),

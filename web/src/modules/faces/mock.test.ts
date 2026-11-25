@@ -1,7 +1,11 @@
 import { expect, test } from 'vitest';
 import { ApiError, createApiClient } from '../../api/client';
 import { createMockControlPlane } from '../../api/mock';
-import { PROBLEM_MODULE_OFF, PROBLEM_VALIDATION } from '../../api/types';
+import {
+  PROBLEM_CALIBRATION_NOT_PROPOSED,
+  PROBLEM_MODULE_OFF,
+  PROBLEM_VALIDATION,
+} from '../../api/types';
 import manifest from './manifest.json';
 
 const NOW = Date.parse('2026-11-04T12:00:00Z');
@@ -138,9 +142,20 @@ test('calibration proposes nothing until enough matches are reviewed', async () 
     proposed: null,
     current: 0.28,
     calibrated: false,
+    rule: null,
+    lowerNeeds: null,
   });
-  expect((await problemOf(api.acceptFaceCalibration())).status).toBe(409);
+  expect(await problemOf(api.acceptFaceCalibration())).toMatchObject({
+    status: 409,
+    type: PROBLEM_CALIBRATION_NOT_PROPOSED,
+  });
   expect((await problemOf(api.setFaceVerdict('face-3', 'wrong'))).type).toBe(PROBLEM_VALIDATION);
+});
+
+test('a suggestion is reviewed too, and counts towards calibration', async () => {
+  const api = await on();
+  await api.setFaceVerdict('face-2', 'wrong');
+  expect(await api.getFaceCalibration()).toMatchObject({ reviewed: 1, wrong: 1 });
 });
 
 test("the module's data goes with its delete-all", async () => {
