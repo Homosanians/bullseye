@@ -1,0 +1,569 @@
+#!/usr/bin/env bash
+# bullseye-updater: the opt-in sidecar that installs a new release of Bullseye when an admin (or the schedule) asks, backs up
+# first and rolls back when the new release does not record again (spec D2-b). It is the only container that holds the Docker
+# socket; Bullseye itself never does. The Updating page (docs/docs/updating.md) says what it does for users.
+#
+# What it may touch, and nothing else:
+# - this compose project's own services, bullseye and bullseye-updater, through the install's own compose file and .env;
+# - images of its own repository (BULLSEYE_IMAGE_REPO and that name with -updater), pulled by the digest a verified
+#   release.json names; the only container it starts outside compose is its own new image, by digest, to replace itself;
+# - the data volume, for the backup and the restore; the updates volume, for the files it shares with Bullseye.
+#
+# How it is asked: Bullseye writes /updates/request.json, {"id": <ULID>, "target": <X.Y.Z[-pre]>, "requestedBy": <user id ULID
+# or "schedule">, "at": <ISO 8601 time>}, those four members in that order and nothing else. Anything else is refused unread
+# beyond its shape: the app can ask for a version, never pass a command, a path or an image. An id handled once is ignored.
+# What it says back, in /updates: status.json {id, state, step, from, to, error, at} after every step, updater.json
+# {version, at} every 10 s, and its journal (journal.json), so a restart mid-update finishes or rolls back.
+#
+# The steps (each written to the journal and the status before it runs):
+#   resolving   release.json of the target, its SHA256SUMS and their signature (the install script's rules: from 0.1.0 on,
+#               prereleases too, a verifying signature is required); then the update gate's preflight in the running
+#               container (--update-check preflight, exit 3 to 8 refuse: schema, min-upgrade-from, compose, ai-contract,
+#               downgrade, space);
+#   verifying   the image's signature, the pull by digest; the gate's snapshot and the running release's index schema;
+#   stopping    docker compose stop bullseye (its 30 s grace closes the recordings' segments);
+#   backing-up  the data volume without models/, backups/ and run/ into backups/update-<from>-to-<to>-<id>/, manifest last;
+#   switching   BULLSEYE_VERSION=<to> in .env, the earlier line kept as a comment; docker compose up bullseye;
+#   gating      --update-check verify <to> <snapshot> until it passes or BULLSEYE_UPDATE_WAIT runs out (Docker's health is
+#               not the gate: it stays healthy with the recorder away);
+#   done        the earlier image removed by tag and digest (never a prune), then its own new image started;
+#   rolling-back  stop; restore the backup over the data volume (owner and mode kept; a -wal or -shm beside a restored file
+#               that is not in the backup removed); the recordings index moved aside when its schema changed; .env back to
+#               <from>; start; the gate again: rolled-back, or failed when that fails too (then nothing more is touched).
+# A refusal (refused) happens before anything stops: recording never pauses for it. Backups are never deleted here.
+#
+# Environment: BULLSEYE_IMAGE_REPO (the image repository, fixed by the compose file), COMPOSE_PROJECT_NAME (the project, the
+# compose file's name), BULLSEYE_UPDATE_WAIT (seconds the gate waits, 300 to 1800, 300 unless set), BULLSEYE_UPDATER_VERSION
+# (its own version, set by its image). BULLSEYE_INSTALL_DIR, BULLSEYE_DATA_DIR and BULLSEYE_UPDATES_DIR are for its tests
+# (deploy/updater/updater.test.sh); in the container the install folder is found from its own mount of it.
+# Usage: bullseye-updater [--once]   (--once: one pass, for the tests)
+set -uo pipefail
+
+repo="Homosanians/bullseye"
+# The first public release, v0.1.0: it and every release after it are signed. Kept equal to deploy/install.sh's (its test).
+FIRST_SIGNED_VERSION=0.1.0
+signer=(--certificate-oidc-issuer https://token.actions.githubusercontent.com
+  --certificate-identity-regexp "^https://github\\.com/${repo//./\\.}/\\.github/workflows/publish\\.yml@refs/tags/v")
+semver='(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?'
+ulid='[0-9A-HJKMNP-TV-Z]{26}'
+sha='sha256:[0-9a-f]{64}'
+# The app's user in the Bullseye image, who owns its files and reads what the updater leaves for it in /updates.
+app_uid=1654
+poll=10
+control=/app/control/Bullseye.Control.Host.dll
+media=/app/media/Bullseye.Media.Host.dll
+# /updates as the Bullseye container sees it, for the paths handed to its update gate.
+shared=/updates
+
+image_repo="${BULLSEYE_IMAGE_REPO:-ghcr.io/homosanians/bullseye}"
+updater_repo="$image_repo-updater"
+project="${COMPOSE_PROJECT_NAME:-bullseye}"
+updates="${BULLSEYE_UPDATES_DIR:-/updates}"
+data="${BULLSEYE_DATA_DIR:-/bullseye-data}"
+install="${BULLSEYE_INSTALL_DIR:-}"
+self_version="${BULLSEYE_UPDATER_VERSION:-0.0.0-dev}"
+once=0
+
+# The update in hand: the journal's fields.
+id="" state="" from="" to="" digest="" updater_digest="null" index_from="null" index_to="null" from_image=""
+verdict="" bad_request_sum="" work=""
+
+now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+say() { printf '%s bullseye-updater: %s\n' "$(now)" "$*" >&2; }
+die() { say "$*"; exit 1; }
+json_text() { local s="${1//\\/\\\\}"; s="${s//\"/\\\"}"; printf '%s' "${s//[$'\001'-$'\037']/ }"; }
+json_or_null() { if [ -n "$1" ]; then printf '"%s"' "$(json_text "$1")"; else printf 'null'; fi; }
+
+# A file in a folder only the updater may change, written whole: a new temporary file (never an existing name), then renamed
+# over the target, so a reader never sees half of it and a link planted at the name is replaced, not followed.
+write_file() { # write_file <path> <mode> <content>
+  local dir tmp
+  dir="$(dirname -- "$1")"
+  tmp="$(mktemp "$dir/.updater.XXXXXX")" || return 1
+  if printf '%s\n' "$3" >"$tmp" && chmod "$2" "$tmp" && mv -f -- "$tmp" "$1"; then return 0; fi
+  say "could not write $1"
+  return 1
+}
+
+heartbeat() { write_file "$updates/updater.json" 644 "{\"version\":\"$(json_text "$self_version")\",\"at\":\"$(now)\"}" || true; }
+
+status() { # status <state> <step> [error]
+  write_file "$updates/status.json" 644 "{\"id\":$(json_or_null "$id"),\"state\":\"$1\",\"step\":\"$2\",\"from\":$(json_or_null "$from"),\"to\":$(json_or_null "$to"),\"error\":$(json_or_null "${3:-}"),\"at\":\"$(now)\"}" || true
+  say "$1 ($2)${3:+: $3}"
+}
+
+journal() { # journal <state>: what a restart needs, in one line of a fixed shape (read_journal reads exactly this)
+  state="$1"
+  write_file "$updates/journal.json" 600 "{\"id\":\"$id\",\"state\":\"$state\",\"from\":\"$from\",\"to\":\"$to\",\"digest\":\"$digest\",\"updaterDigest\":$(json_or_null "${updater_digest#null}"),\"indexFrom\":$index_from,\"indexTo\":$index_to,\"fromImage\":\"$from_image\"}"
+}
+
+step() { # step <state> <step>: journal first, then status
+  journal "$1" || { status failed "$2" "the journal could not be written; nothing more was done"; return 1; }
+  status "$1" "$2"
+}
+
+finish() { # finish <state> <step> [error]: a terminal state
+  journal "$1" || true
+  status "$1" "$2" "${3:-}"
+}
+
+refuse() { finish refused "$current_step" "$1"; return 1; }
+
+# The journal, only when it is the updater's own: a plain file it owns, in exactly the shape journal writes.
+read_journal() {
+  local f="$updates/journal.json" line
+  [ -f "$f" ] && [ ! -L "$f" ] || return 1
+  [ "$(stat -c %u "$f")" = "$(id -u)" ] || { say "journal.json is not the updater's own; it is not acted on"; return 1; }
+  line="$(head -c 2048 -- "$f" | tr -d '\r\n')"
+  local states='resolving|verifying|stopping|backing-up|switching|gating|rolling-back|done|rolled-back|failed|refused'
+  local re="^\\{\"id\":\"($ulid)\",\"state\":\"($states)\",\"from\":\"($semver)?\",\"to\":\"($semver)\",\"digest\":\"($sha)?\",\"updaterDigest\":(\"$sha\"|null),\"indexFrom\":([0-9]{1,9}|null),\"indexTo\":([0-9]{1,9}|null),\"fromImage\":\"($sha)?\"\\}$"
+  [[ "$line" =~ $re ]] || { say "journal.json is not in the updater's shape; it is not acted on"; return 1; }
+  id="${BASH_REMATCH[1]}" state="${BASH_REMATCH[2]}" from="${BASH_REMATCH[3]}" to="${BASH_REMATCH[9]}" digest="${BASH_REMATCH[15]}"
+  updater_digest="${BASH_REMATCH[16]//\"/}" index_from="${BASH_REMATCH[17]}" index_to="${BASH_REMATCH[18]}" from_image="${BASH_REMATCH[19]}"
+}
+
+handled() { [ -f "$updates/handled" ] && grep -qxF -- "$1" "$updates/handled"; }
+mark_handled() {
+  local list=""
+  if [ -f "$updates/handled" ] && [ ! -L "$updates/handled" ]; then list="$(tail -n 999 -- "$updates/handled")"; fi
+  write_file "$updates/handled" 644 "${list:+$list
+}$1"
+}
+
+# --- Docker, only this project and these images -----------------------------------------------------------------------------
+
+# Compose on the install's own file and .env, as this project: variables of this container never pick the image or profile.
+compose() {
+  (cd -- "$install" && env -u BULLSEYE_IMAGE -u BULLSEYE_VERSION -u COMPOSE_FILE -u COMPOSE_PROFILES -u COMPOSE_PROJECT_NAME \
+    -u COMPOSE_ENV_FILES -u COMPOSE_PATH_SEPARATOR \
+    docker compose --project-directory "$install" --file "$install/docker-compose.yml" --project-name "$project" "$@")
+}
+
+container() { # the running bullseye container's id
+  local cid
+  cid="$(compose ps --quiet bullseye 2>/dev/null | head -n 1)"
+  [[ "$cid" =~ ^[0-9a-f]{12,64}$ ]] || return 1
+  printf '%s' "$cid"
+}
+
+gate_exec() { # gate_exec <cid> <args...>: the control host's --update-check, as the app's own user inside its container
+  local cid="$1"; shift
+  docker exec "$cid" dotnet "$control" --update-check "$@"
+}
+
+# Pulled by digest, checked to be that digest, tagged as the version compose names.
+pull_digest() { # pull_digest <repository> <digest> <tag>
+  docker pull --quiet "$1@$2" >/dev/null 2>&1 || return 1
+  docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$1@$2" 2>/dev/null | tr -d '\r' | grep -qxF "$1@$2" || return 1
+  docker tag "$1@$2" "$1:$3"
+}
+
+# --- The release --------------------------------------------------------------------------------------------------------------
+
+# Whether a version must be signed: its X.Y.Z, the prerelease ignored, at or above FIRST_SIGNED_VERSION (the install script's).
+signed_from() {
+  local a b i
+  IFS=. read -r -a a <<<"${1%%-*}"
+  IFS=. read -r -a b <<<"$FIRST_SIGNED_VERSION"
+  for i in 0 1 2; do
+    if [ "$((10#${a[$i]}))" -ne "$((10#${b[$i]}))" ]; then [ "$((10#${a[$i]}))" -gt "$((10#${b[$i]}))" ]; return; fi
+  done
+}
+
+fetch() { curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 2 --max-time 120 --output "$2" "$1"; }
+
+json_field() { # one string or number member of release.json, one key per line as the release job writes it
+  local values
+  values="$(sed -n "s/^[[:space:]]*\"$1\":[[:space:]]*\"\{0,1\}\([^\",]*\)\"\{0,1\},\{0,1\}[[:space:]]*\$/\1/p" "$2" | tr -d '\r')"
+  [ "$(printf '%s' "$values" | grep -c '')" -eq 1 ] && printf '%s' "$values"
+}
+
+signed=0
+fetch_release() { # into $work: SHA256SUMS, its signature when the release has one, and release.json, checked
+  local base="https://github.com/$repo/releases/download/v$to" code lines
+  signed=0
+  fetch "$base/SHA256SUMS" "$work/SHA256SUMS" 2>/dev/null || { refuse "could not download SHA256SUMS of release $to (is it published?)"; return 1; }
+  code="$(curl --silent --show-error --location --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 2 --max-time 120 \
+    --output "$work/SHA256SUMS.sigstore.json" --write-out '%{http_code}' "$base/SHA256SUMS.sigstore.json" 2>/dev/null)" || code=failed
+  if signed_from "$to"; then
+    [ "$code" = 200 ] || { refuse "release $to must be signed (every release from $FIRST_SIGNED_VERSION on is), and its signature SHA256SUMS.sigstore.json could not be fetched (answer: $code)"; return 1; }
+  elif [ "$code" = 404 ]; then
+    say "release $to is not signed (published while the repository was private): its files are checked against SHA256SUMS alone"
+  else
+    [ "$code" = 200 ] || { refuse "the signature of release $to could not be fetched (answer: $code)"; return 1; }
+  fi
+  if [ "$code" = 200 ]; then
+    cosign verify-blob --bundle "$work/SHA256SUMS.sigstore.json" "${signer[@]}" "$work/SHA256SUMS" >/dev/null 2>&1 \
+      || { refuse "the signature of release $to's SHA256SUMS did not verify: its files are not the ones the release workflow published"; return 1; }
+    signed=1
+  fi
+  fetch "$base/release.json" "$work/release.json" 2>/dev/null || { refuse "could not download release.json of release $to"; return 1; }
+  lines="$(tr -d '\r' <"$work/SHA256SUMS" | awk '$1 ~ /^[0-9a-f]{64}$/ && ($2 == "release.json" || $2 == "*release.json")')"
+  [ "$(printf '%s' "$lines" | grep -c '')" -eq 1 ] || { refuse "SHA256SUMS of release $to has no single line for release.json"; return 1; }
+  (cd "$work" && printf '%s\n' "$lines" | sha256sum -c - >/dev/null 2>&1) \
+    || { refuse "release.json of release $to does not match its checksum in SHA256SUMS"; return 1; }
+}
+
+check_release() { # release.json is the target, of this repository, and one the updater may take
+  local f="$work/release.json" got
+  got="$(json_field version "$f")" || got=""
+  [ "$got" = "$to" ] || { refuse "release.json is for '$got', not $to"; return 1; }
+  got="$(json_field image "$f")" || got=""
+  [ "$got" = "$image_repo" ] || { refuse "release.json names the image '$got', not $image_repo: the updater installs only its own repository's"; return 1; }
+  digest="$(json_field digest "$f")" || digest=""
+  [[ "$digest" =~ ^$sha$ ]] || { digest=""; refuse "release.json has no image digest"; return 1; }
+  updater_digest="$(json_field updaterDigest "$f")" || updater_digest=""
+  [[ "$updater_digest" =~ ^($sha|null)$ ]] || { updater_digest=null; refuse "release.json's updaterDigest is neither a digest nor null"; return 1; }
+  got="$(json_field breaking "$f")" || got=""
+  [ "$got" = false ] || { refuse "release $to is breaking: follow its Upgrade notes by hand (the Updating page)"; return 1; }
+  got="$(sed -n 's/^[[:space:]]*"schemas":.*"index":[[:space:]]*\([0-9]\{1,9\}\)[^0-9].*$/\1/p' "$f" | head -n 1)"
+  index_to="${got:-null}"
+}
+
+# --- The install --------------------------------------------------------------------------------------------------------------
+
+read_env() { # from: the one BULLSEYE_VERSION line of .env; an image of the user's own (BULLSEYE_IMAGE) is not the updater's
+  local f="$install/.env" lines
+  lines="$(tr -d '\r' <"$f" | grep -E '^BULLSEYE_VERSION=' || true)"
+  [ "$(printf '%s' "$lines" | grep -c '')" -eq 1 ] || { refuse ".env must have one BULLSEYE_VERSION line"; return 1; }
+  from="${lines#BULLSEYE_VERSION=}"
+  [[ "$from" =~ ^$semver$ ]] || { local v="$from"; from=""; refuse ".env's BULLSEYE_VERSION '$v' is not a release version (X.Y.Z)"; return 1; }
+  if tr -d '\r' <"$f" | grep -qE '^BULLSEYE_IMAGE=.+'; then
+    refuse ".env sets BULLSEYE_IMAGE, an image of your own: the updater changes only BULLSEYE_VERSION; update by hand"; return 1
+  fi
+}
+
+set_env_version() { # set_env_version <version> <why>: the earlier line kept as a comment, written whole, owner and mode kept
+  local f="$install/.env" tmp om old
+  old="$(tr -d '\r' <"$f" | sed -n 's/^BULLSEYE_VERSION=//p' | head -n 1)"
+  [ "$old" != "$1" ] || return 0
+  om="$(stat -c '%u:%g:%a' "$f")" || return 1
+  tmp="$(mktemp "$install/.env.updater.XXXXXX")" || return 1
+  tr -d '\r' <"$f" | awk -v v="$1" -v note="# Updater, $2 ($(now)): BULLSEYE_VERSION=$old" '
+    /^# Updater, / { next }
+    /^BULLSEYE_VERSION=/ { print note; print "BULLSEYE_VERSION=" v; next }
+    { print }' >"$tmp" || return 1
+  chown "${om%:*}" "$tmp" && chmod "${om##*:}" "$tmp" && mv -f -- "$tmp" "$f"
+}
+
+# --- Backup and restore -------------------------------------------------------------------------------------------------------
+
+backup_path() { printf '%s' "$data/backups/update-$from-to-$to-$id"; }
+
+backup() {
+  local b entry name list p size sum om tmp lines="" first=1
+  [ ! -L "$data/backups" ] || { say "$data/backups is a link"; return 1; }
+  if [ ! -d "$data/backups" ]; then mkdir -- "$data/backups" && chown "$(id -u):$(id -g)" "$data/backups" && chmod 700 "$data/backups" || return 1; fi
+  b="$(backup_path)"
+  [ ! -e "$b" ] && [ ! -L "$b" ] || { say "$b exists already"; return 1; }
+  mkdir -- "$b" "$b/data" && chmod 700 "$b" || return 1
+  for entry in "$data"/* "$data"/.[!.]* "$data"/..?*; do
+    [ -e "$entry" ] || [ -L "$entry" ] || continue
+    name="${entry##*/}"
+    case "$name" in models | backups | run) continue ;; esac
+    cp -a -- "$entry" "$b/data/" || { say "could not copy $name"; return 1; }
+  done
+  list="$(cd "$b/data" && find . -type f | sed 's|^\./||' | LC_ALL=C sort)" || return 1
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    [[ "$p" != *[\"\\]* && "$p" != *[$'\001'-$'\037']* ]] || { say "a file name the manifest cannot hold: $p"; return 1; }
+    size="$(wc -c <"$b/data/$p" | tr -d ' ')" && sum="$(sha256sum <"$b/data/$p" | cut -d' ' -f1)" && om="$(stat -c '%u:%g:%a' "$data/$p")" || return 1
+    if [ "$first" -eq 0 ]; then lines+=","$'\n'; fi
+    first=0
+    lines+="    {\"path\":\"$p\",\"size\":$size,\"sha256\":\"$sum\",\"owner\":\"${om%:*}\",\"mode\":\"${om##*:}\"}"
+  done <<<"$list"
+  # The manifest last: a backup without one is incomplete, and is neither restored nor counted as the updater's.
+  tmp="$(mktemp "$b/.manifest.XXXXXX")" || return 1
+  printf '{\n  "from": "%s",\n  "to": "%s",\n  "id": "%s",\n  "made": "%s",\n  "files": [\n%s\n  ]\n}\n' "$from" "$to" "$id" "$(now)" "$lines" >"$tmp" \
+    && chmod 600 "$tmp" && mv -f -- "$tmp" "$b/manifest.json"
+}
+
+manifest_entries() { # path<TAB>sha256<TAB>owner<TAB>mode, one per file of the backup's manifest
+  local t=$'\t'
+  sed -n "s/^[[:space:]]*{\"path\":\"\\([^\"]*\\)\",\"size\":[0-9]*,\"sha256\":\"\\([0-9a-f]\\{64\\}\\)\",\"owner\":\"\\([0-9]*:[0-9]*\\)\",\"mode\":\"\\([0-7]\\{3,4\\}\\)\"},\\{0,1\\}\$/\\1$t\\2$t\\3$t\\4/p" "$1"
+}
+
+in_manifest() { cut -f1 <<<"$2" | grep -qxF -- "$1"; }
+
+# A link where a restored path or one of its folders should be was put there after the backup (Bullseye was stopped since):
+# removed, so the copy never writes through it to somewhere else.
+unlink_on_path() { # unlink_on_path <relative path>
+  local part="" seg segs
+  IFS=/ read -r -a segs <<<"$1"
+  for seg in "${segs[@]}"; do
+    part="${part:+$part/}$seg"
+    if [ -L "$data/$part" ]; then rm -f -- "$data/$part" || return 1; fi
+  done
+}
+
+restore() {
+  local b entries p sum owner mode s
+  b="$(backup_path)"
+  [ -d "$b/data" ] && [ ! -L "$b" ] && [ -f "$b/manifest.json" ] || { say "the backup $b is not there or not complete"; return 1; }
+  entries="$(manifest_entries "$b/manifest.json")"
+  [ -n "$entries" ] || { say "the backup's manifest lists no files"; return 1; }
+  # Every file as the manifest says, before anything is touched.
+  while IFS=$'\t' read -r p sum owner mode; do
+    [ "$(sha256sum <"$b/data/$p" 2>/dev/null | cut -d' ' -f1)" = "$sum" ] || { say "the backup's $p does not match its manifest"; return 1; }
+  done <<<"$entries"
+  while IFS=$'\t' read -r p sum owner mode; do
+    unlink_on_path "$p" || return 1
+    # SQLite would replay the newer release's log onto the restored file: a -wal or -shm the backup does not have goes.
+    for s in -wal -shm; do
+      if { [ -e "$data/$p$s" ] || [ -L "$data/$p$s" ]; } && ! in_manifest "$p$s" "$entries"; then rm -f -- "$data/$p$s" || return 1; fi
+    done
+  done <<<"$entries"
+  cp -a -- "$b/data/." "$data/" || return 1
+  while IFS=$'\t' read -r p sum owner mode; do
+    chown "$owner" "$data/$p" && chmod "$mode" "$data/$p" || return 1
+  done <<<"$entries"
+}
+
+# The recordings index, on the recordings volume the updater does not mount: moved aside by the earlier release's own image
+# and user, with the service's own mounts, so that it is made again from the files. Never deleted.
+move_index_aside() {
+  compose run --rm --no-deps --entrypoint sh bullseye -c \
+    'cd "${BULLSEYE_RECORDINGS:-/recordings}" && for f in index.sqlite index.sqlite-wal index.sqlite-shm; do if [ -e "$f" ]; then mv -- "$f" "$f.from-$1"; fi; done' \
+    sh "$to-$id" >/dev/null
+}
+
+# --- The gate -----------------------------------------------------------------------------------------------------------------
+
+gate() { # gate <version>: --update-check verify until it passes or the wait runs out
+  local tries=$((wait_s / poll)) i cid
+  verdict=""
+  for ((i = 0; i < tries; i++)); do
+    heartbeat
+    if cid="$(container)"; then
+      if verdict="$(gate_exec "$cid" verify "$1" "$shared/snapshot-$id.json" 2>/dev/null)"; then return 0; fi
+    fi
+    sleep "$poll"
+  done
+  return 1
+}
+
+# --- The flow -----------------------------------------------------------------------------------------------------------------
+
+current_step=request
+update() {
+  local cid rc snap facts reason
+  work="$(mktemp -d)" || { finish failed release "no temporary folder"; return 1; }
+  current_step=release; step resolving release || return 1
+  read_env || return 1
+  [ "$to" != "$from" ] || { refuse "Bullseye $to runs already"; return 1; }
+  fetch_release || return 1
+  check_release || return 1
+  cid="$(container)" || { refuse "Bullseye is not running: start it, then ask again"; return 1; }
+  write_file "$updates/release-$id.json" 644 "$(cat "$work/release.json")" || { refuse "could not hand release.json to the update check"; return 1; }
+  current_step=preflight; step resolving preflight || return 1
+  gate_exec "$cid" preflight "$shared/release-$id.json" >"$work/preflight" 2>/dev/null; rc=$?
+  case "$rc" in
+    0) ;;
+    3) refuse "refused by the update check (schema): the database is newer than release $to knows"; return 1 ;;
+    4) refuse "refused by the update check (min-upgrade-from): update to the release its notes name first"; return 1 ;;
+    5) refuse "refused by the update check (compose): release $to has another compose contract; follow its Upgrade notes by hand"; return 1 ;;
+    6) refuse "refused by the update check (ai-contract): update the separate AI service first, or check that it is reachable"; return 1 ;;
+    7) refuse "refused by the update check (downgrade): going back is done by hand"; return 1 ;;
+    8) refuse "refused by the update check (space): the data volume needs twice the backup's size free"; return 1 ;;
+    *) refuse "the update check did not answer (exit $rc)"; return 1 ;;
+  esac
+
+  current_step=signature; step verifying signature || return 1
+  if [ "$signed" -eq 1 ]; then
+    cosign verify "${signer[@]}" "$image_repo@$digest" >/dev/null 2>&1 \
+      || { refuse "the image's signature did not verify ($image_repo@$digest): it is not the release workflow's"; return 1; }
+    if [ "$updater_digest" != null ]; then
+      cosign verify "${signer[@]}" "$updater_repo@$updater_digest" >/dev/null 2>&1 \
+        || { refuse "the updater image's signature did not verify ($updater_repo@$updater_digest)"; return 1; }
+    fi
+  fi
+  current_step=pull; step verifying pull || return 1
+  pull_digest "$image_repo" "$digest" "$to" || { refuse "could not pull $image_repo@$digest, or it is not the release's digest"; return 1; }
+  if [ "$updater_digest" != null ]; then
+    pull_digest "$updater_repo" "$updater_digest" "$to" || { refuse "could not pull $updater_repo@$updater_digest, or it is not the release's digest"; return 1; }
+  fi
+  current_step=snapshot; step verifying snapshot || return 1
+  snap="$(gate_exec "$cid" snapshot 2>/dev/null)" && [[ "$snap" == "{"*"}" ]] || { refuse "the update check's snapshot did not answer"; return 1; }
+  write_file "$updates/snapshot-$id.json" 644 "$snap" || { refuse "could not keep the snapshot"; return 1; }
+  facts="$(docker exec "$cid" dotnet "$media" --release-facts 2>/dev/null | tr -d '\r')"
+  if [[ "$facts" =~ ^\{\"index\":([0-9]{1,9})\}$ ]]; then index_from="${BASH_REMATCH[1]}"; else index_from=null; fi
+  from_image="$(docker inspect --format '{{.Image}}' "$cid" 2>/dev/null | tr -d '\r')"
+  [[ "$from_image" =~ ^$sha$ ]] || from_image=""
+
+  current_step=stop; step stopping stop || return 1
+  compose stop bullseye >/dev/null || { start_unchanged "could not stop Bullseye"; return 1; }
+  current_step=backup; step backing-up backup || return 1
+  backup || { start_unchanged "the backup failed; nothing was changed"; return 1; }
+  current_step=switch; step switching switch || return 1
+  set_env_version "$to" "before the update to $to" || { start_unchanged "could not write .env; nothing was changed"; return 1; }
+  compose up --detach --no-deps --pull never bullseye >/dev/null || { rollback "Bullseye $to did not start"; return 1; }
+  switched
+}
+
+# After the switch: the new release's gate decides.
+switched() {
+  current_step=gate; step gating gate || return 1
+  if gate "$to"; then passed; else rollback "Bullseye $to did not pass the update check in ${wait_s} s: ${verdict:-no answer}"; fi
+}
+
+passed() {
+  finish done done
+  remove_old_image
+  self_update
+}
+
+# Stopped, nothing changed (no switch yet): the release that ran starts again and must pass its gate.
+start_unchanged() { # start_unchanged <why>
+  current_step=start
+  set_env_version "$from" "back to $from" || true
+  if compose up --detach --no-deps --pull never bullseye >/dev/null && gate "$from"; then
+    finish rolled-back start "$1; Bullseye $from runs again"
+  else
+    finish failed start "$1; and Bullseye $from did not pass the update check either: nothing more was done"
+  fi
+}
+
+rollback() { # rollback <why>
+  local why="$1"
+  current_step=stop; step rolling-back stop || return 1
+  compose stop bullseye >/dev/null || { finish failed stop "$why; and Bullseye could not be stopped to roll back: nothing more was done"; return 1; }
+  current_step=restore; step rolling-back restore || return 1
+  restore || { finish failed restore "$why; and the backup could not be restored: nothing more was done (the backup is in $(backup_path))"; return 1; }
+  current_step=switch; step rolling-back switch || return 1
+  set_env_version "$from" "rolled back from $to" || { finish failed switch "$why; and .env could not be set back to $from"; return 1; }
+  if [ "$index_from" = null ] || [ "$index_to" = null ] || [ "$index_from" != "$index_to" ]; then
+    current_step=index; step rolling-back index || return 1
+    move_index_aside || { finish failed index "$why; and the recordings index could not be moved aside"; return 1; }
+  fi
+  current_step=start; step rolling-back start || return 1
+  if compose up --detach --no-deps --pull never bullseye >/dev/null && gate "$from"; then
+    finish rolled-back start "$why"
+  else
+    finish failed start "$why; and Bullseye $from did not pass the update check after the rollback: nothing more was done (the backup is in $(backup_path))"
+  fi
+}
+
+# The earlier image, once the new release passed: only when its one tag is the earlier version of this repository, by that tag
+# and its digests, never forced (an image a container still uses stays), never a prune.
+remove_old_image() {
+  local tags refs=() d
+  [ -n "$from_image" ] || return 0
+  tags="$(docker image inspect --format '{{range .RepoTags}}{{println .}}{{end}}' "$from_image" 2>/dev/null | tr -d '\r' | sed '/^$/d')" || return 0
+  [ "$tags" = "$image_repo:$from" ] || { say "the earlier image is kept: it has other tags"; return 0; }
+  refs+=("$image_repo:$from")
+  while IFS= read -r d; do
+    if [[ "$d" =~ ^${image_repo//./\\.}@$sha$ ]]; then refs+=("$d"); fi
+  done < <(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$from_image" 2>/dev/null | tr -d '\r')
+  docker image rm "${refs[@]}" >/dev/null 2>&1 || say "the earlier image is kept: Docker did not remove it"
+}
+
+# Last: the updater replaces itself with the release's updater image, already pulled and checked by digest. Compose cannot
+# recreate the container it runs in, so a short-lived copy of the new image does it, with the socket and the install folder.
+self_update() {
+  [ "$updater_digest" != null ] || return 0
+  local opts=(--detach --rm --name "$project-updater-handoff" --network none --security-opt no-new-privileges:true
+    --volume /var/run/docker.sock:/var/run/docker.sock --volume "$install:$install" --entrypoint docker)
+  docker run "${opts[@]}" "$updater_repo@$updater_digest" \
+    compose --project-directory "$install" --file "$install/docker-compose.yml" --project-name "$project" \
+    up --detach --no-deps --pull never bullseye-updater >/dev/null 2>&1 || say "could not start the new updater; this one keeps running"
+}
+
+# A restart mid-update: the journal says where it stopped.
+resume() {
+  read_journal || return 0
+  case "$state" in done | rolled-back | failed | refused) return 0 ;; esac
+  say "resuming the update $id ($from to $to), stopped while $state"
+  case "$state" in
+    resolving | verifying) current_step=resume; finish refused resume "the updater was stopped before anything stopped; nothing was changed. Ask again" ;;
+    stopping | backing-up) start_unchanged "the updater was stopped before the switch; nothing was changed" ;;
+    switching | gating)
+      local cur
+      cur="$(tr -d '\r' <"$install/.env" | sed -n 's/^BULLSEYE_VERSION=//p' | head -n 1)"
+      if [ "$cur" = "$to" ] && compose up --detach --no-deps --pull never bullseye >/dev/null; then switched
+      else rollback "the updater was stopped during the switch"; fi ;;
+    rolling-back) rollback "the updater was stopped while rolling back" ;;
+  esac
+}
+
+# The request: a version and nothing else, or it is refused unread beyond its shape.
+take_request() {
+  local f="$updates/request.json" body size sum
+  [ -e "$f" ] || [ -L "$f" ] || return 0
+  if [ -L "$f" ] || [ ! -f "$f" ]; then bad_request "request.json is not a plain file" link; return 0; fi
+  size="$(wc -c <"$f" | tr -d ' ')"
+  [ "$size" -le 1024 ] || { bad_request "request.json is larger than a request" "size-$size"; return 0; }
+  body="$(tr '\r\n\t' '   ' <"$f")"
+  sum="$(printf '%s' "$body" | sha256sum | cut -d' ' -f1)"
+  local w='[[:space:]]*'
+  local at='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})'
+  local re="^$w\\{$w\"id\"$w:$w\"($ulid)\"$w,$w\"target\"$w:$w\"($semver)\"$w,$w\"requestedBy\"$w:$w\"(schedule|$ulid)\"$w,$w\"at\"$w:$w\"$at\"$w\\}$w\$"
+  [[ "$body" =~ $re ]] || { bad_request "request.json is not a request for a version ({\"id\", \"target\", \"requestedBy\", \"at\"} and nothing else)" "$sum"; return 0; }
+  local rid="${BASH_REMATCH[1]}" target="${BASH_REMATCH[2]}"
+  handled "$rid" && return 0
+  # Handled before it runs: a restart never starts the same request again; the journal finishes it instead.
+  mark_handled "$rid" || { say "could not record the request as handled; not acting on it"; return 0; }
+  id="$rid" to="$target" from="" digest="" updater_digest=null index_from=null index_to=null from_image=""
+  say "request $id: update to $to"
+  update || true
+  if [ -n "${work:-}" ]; then rm -f -- "$work"/* 2>/dev/null; rmdir -- "$work" 2>/dev/null; work=""; fi
+}
+
+bad_request() { # bad_request <why> <what it was>: said once per content
+  [ "$2" != "$bad_request_sum" ] || return 0
+  bad_request_sum="$2"
+  id="" from="" to=""
+  current_step=request
+  status refused request "$1"
+}
+
+# The updates folder the updater's own: Bullseye's group may add a request to it, the sticky bit keeps it from replacing or
+# removing what the updater wrote there.
+prepare_updates() {
+  [ -d "$updates" ] && [ ! -L "$updates" ] || die "$updates is not a folder (mount the updates volume)"
+  chown "$(id -u):$app_uid" "$updates" && chmod 1775 "$updates" || die "could not take $updates"
+}
+
+# The install folder at its host path: compose resolves the compose file's relative paths (./certs) against it, and the
+# daemon reads them on the host. The service mounts it at /install; the updater links its host path there.
+find_install() {
+  if [ -z "$install" ]; then
+    local self host
+    self="$(docker ps --quiet --no-trunc --filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=bullseye-updater" | head -n 1)"
+    [ -n "$self" ] || die "cannot find this updater's own container in the project $project"
+    host="$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/install"}}{{.Source}}{{end}}{{end}}' "$self" | tr -d '\r')"
+    [[ "$host" == /?* && "$host" != *$'\n'* && "/$host/" != */../* && "/$host/" != */./* ]] || die "the install folder is not mounted at /install"
+    if [ "$host" != /install ]; then
+      if [ -e "$host" ] && [ ! -L "$host" ]; then die "$host exists in the updater's image; cannot link the install folder there"; fi
+      mkdir -p -- "$(dirname -- "$host")" && ln -sfn /install "$host" || die "could not link $host to /install"
+    fi
+    install="$host"
+  fi
+  [ -f "$install/docker-compose.yml" ] && [ -f "$install/.env" ] || die "$install has no docker-compose.yml and .env: mount the install folder (.:/install)"
+}
+
+main() {
+  case "${1:-}" in
+    --once) once=1 ;;
+    "") ;;
+    *) die "usage: bullseye-updater [--once]" ;;
+  esac
+  [[ "$project" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || die "COMPOSE_PROJECT_NAME '$project' is not a project name"
+  [[ "$image_repo" =~ ^[a-z0-9]+([._-][a-z0-9]+)*(\.[a-z0-9]+)*(:[0-9]+)?(/[a-z0-9]+([._-][a-z0-9]+)*)+$ ]] || die "BULLSEYE_IMAGE_REPO '$image_repo' is not an image repository"
+  wait_s="${BULLSEYE_UPDATE_WAIT:-300}"
+  [[ "$wait_s" =~ ^[0-9]+$ ]] || die "BULLSEYE_UPDATE_WAIT must be a number of seconds"
+  wait_s=$((10#$wait_s))
+  ((wait_s >= 300)) || wait_s=300
+  ((wait_s <= 1800)) || wait_s=1800
+  prepare_updates
+  find_install
+  say "version $self_version, project $project, install $install; checking $updates every $poll s"
+  while :; do
+    heartbeat
+    resume
+    take_request
+    [ "$once" -eq 0 ] || break
+    sleep "$poll"
+  done
+}
+
+main "$@"

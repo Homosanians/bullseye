@@ -91,14 +91,40 @@ services:
     # group_add:
     #   - "<render gid>"
 
-  # The updater, a later addition: off unless you turn it on, and not published yet. It is the only
-  # service that would hold the Docker socket, and it would start only with the updater profile
-  # (docker compose --profile updater up --detach). Until it exists, updating is the manual steps on
-  # the Updating page.
-  # bullseye-updater:
-  #   profiles: [updater]
-  #   volumes:
-  #     - updates:/updates
+  # The updater: installs a new release when an admin asks (or on a schedule), backs up first and
+  # rolls back when the new release does not record again. Off unless you turn it on: it starts only
+  # with the updater profile (COMPOSE_PROFILES=updater in .env, or docker compose --profile updater
+  # up --detach). It is the only service that holds the Docker socket, which is full control of
+  # Docker on this machine: read the Updating page (docs/docs/updating.md) before you turn it on.
+  bullseye-updater:
+    profiles: [updater]
+    image: ghcr.io/homosanians/bullseye-updater:${BULLSEYE_VERSION:-unset}
+    restart: unless-stopped
+    init: true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    environment:
+      # Fixed: the project and the image repository it acts on, and nothing else.
+      COMPOSE_PROJECT_NAME: bullseye
+      BULLSEYE_IMAGE_REPO: ghcr.io/homosanians/bullseye
+      # Seconds a new release has to record again before it is rolled back: 300 to 1800.
+      BULLSEYE_UPDATE_WAIT: ${BULLSEYE_UPDATE_WAIT:-300}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      # This folder (the compose file and .env), which it changes only to set BULLSEYE_VERSION.
+      - .:/install
+      # The data volume, for the backup before an update and the restore on a rollback.
+      - data:/bullseye-data
+      - updates:/updates
+    # Root inside (it holds the socket anyway), with every capability dropped but the three the
+    # backup and the restore need. No ports: it listens on nothing.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    security_opt:
+      - no-new-privileges:true
 
 volumes:
   data:

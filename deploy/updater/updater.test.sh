@@ -159,7 +159,9 @@ EOF
 export REAL_CHMOD="$real_chmod" REAL_STAT="$real_stat" REAL_SLEEP="$real_sleep" IMAGE_REPO="$image_repo" OLD_DIGEST="$old_digest" OLD_IMAGE_ID="$old_image_id"
 
 # release.json as the release job writes it (deploy/release/make-release-json.sh): one key per line.
-release_json() { # release_json <version> <index schema> [image] [updaterDigest]
+release_json() { # release_json <version> <index schema> [image] [updaterDigest, quoted, or null]
+  local ud="${4:-}"
+  [ -n "$ud" ] || ud="\"$updater_digest\""
   cat >"$STUB/release/release.json" <<EOF
 {
   "version": "$1",
@@ -167,7 +169,7 @@ release_json() { # release_json <version> <index schema> [image] [updaterDigest]
   "published": "2026-12-01T00:00:00Z",
   "image": "${3:-$image_repo}",
   "digest": "$new_digest",
-  "updaterDigest": ${4:-\"$updater_digest\"},
+  "updaterDigest": $ud,
   "minUpgradeFrom": "0.0.0",
   "compose": 1,
   "schemas": { "control": 31, "index": $2 },
@@ -254,7 +256,7 @@ happy="$STUB"
 b="$(backup_dir "$id1")"
 if [ -f "$b/manifest.json" ] && [ "$(cat "$b/data/control.sqlite" 2>/dev/null)" = OLD ] && [ -f "$b/data/keys/server.key" ] \
   && [ -f "$b/data/control.sqlite.v30.bak" ] && [ ! -e "$b/data/models" ] && [ ! -e "$b/data/run" ] && [ ! -e "$b/data/backups" ] \
-  && grep -q '"path":"keys/server.key"' "$b/manifest.json" && grep -q "\"id\":\"$id1\"" "$b/manifest.json" \
+  && grep -q '"path":"keys/server.key"' "$b/manifest.json" && grep -qE "\"id\": ?\"$id1\"" "$b/manifest.json" \
   && grep -q "\"sha256\":\"$(printf OLD | sha256sum | cut -d' ' -f1)\"" "$b/manifest.json"; then
   pass "the backup copies the data volume without models/, backups/ and run/, with its manifest"
 else fail "backup contents" "$(cd "$b" 2>/dev/null && find . | tr '\n' ' ')"; fi
@@ -427,7 +429,7 @@ release_json 0.2.0 2; touch "$STUB/verify_fails_0.2.0"; run
 runline="$(grep '^run ' "$STUB/events" || true)"
 if [ "$(state)" = rolled-back ] && grep -q 'index.sqlite' <<<"$runline" && grep -q -- '--rm' <<<"$runline" && grep -q 'version=0.1.0' <<<"$runline" \
   && [ "$(line_no '^run ')" -lt "$(grep -n 'version=0.1.0 data=OLD' "$STUB/events" | tail -n 1 | cut -d: -f1)" ] \
-  && ! grep -q 'rm .*index' <<<"$runline"; then
+  && ! grep -qE '(^|[;&|[:space:]])rm ' <<<"$runline"; then
   pass "a changed index schema: the index is moved aside, as the earlier release's user, before it starts"
 else fail "index changed" "$(show)"; fi
 
@@ -449,9 +451,10 @@ env PATH="$work/bin:$PATH" BULLSEYE_INSTALL_DIR="$STUB/install" BULLSEYE_DATA_DI
   BULLSEYE_UPDATE_WAIT=300 BULLSEYE_UPDATER_VERSION=0.1.0 BULLSEYE_IMAGE_REPO="$image_repo" COMPOSE_PROJECT_NAME=bullseye \
   bash "$script" --once >"$STUB/out" 2>&1 &
 pid=$!
+disown "$pid"
 for _ in $(seq 1 300); do [ -f "$STUB/blocked" ] && break; "$real_sleep" 0.1; done
 kill -9 "$pid" 2>/dev/null; [ -f "$STUB/blocked" ] && kill -9 "$(cat "$STUB/blocked")" 2>/dev/null
-wait "$pid" 2>/dev/null
+for _ in $(seq 1 50); do kill -0 "$pid" 2>/dev/null || break; "$real_sleep" 0.1; done
 crashed_state="$(state)"
 rm -f "$STUB/crash_at_up"
 printf NEW >"$STUB/data/control.sqlite"; printf NEWLOG >"$STUB/data/control.sqlite-wal"
@@ -466,9 +469,10 @@ env PATH="$work/bin:$PATH" BULLSEYE_INSTALL_DIR="$STUB/install" BULLSEYE_DATA_DI
   BULLSEYE_UPDATE_WAIT=300 BULLSEYE_UPDATER_VERSION=0.1.0 BULLSEYE_IMAGE_REPO="$image_repo" COMPOSE_PROJECT_NAME=bullseye \
   bash "$script" --once >"$STUB/out" 2>&1 &
 pid=$!
+disown "$pid"
 for _ in $(seq 1 300); do [ -f "$STUB/blocked" ] && break; "$real_sleep" 0.1; done
 kill -9 "$pid" 2>/dev/null; [ -f "$STUB/blocked" ] && kill -9 "$(cat "$STUB/blocked")" 2>/dev/null
-wait "$pid" 2>/dev/null
+for _ in $(seq 1 50); do kill -0 "$pid" 2>/dev/null || break; "$real_sleep" 0.1; done
 rm -f "$STUB/crash_at_up"
 run
 if [ "$(state)" = done ] && [ "$(env_version)" = 0.2.0 ]; then pass "killed mid-switch: a new release that passes its gate on restart is done"

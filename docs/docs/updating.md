@@ -7,8 +7,9 @@ sidebar_position: 2
 
 Bullseye runs the release named in `.env`, as `BULLSEYE_VERSION`, and changes it only when you do.
 **Nothing updates on its own:** automatic updates are off, and there is no setting that turns them
-on yet. A one-click updater is planned as a separate, opt-in container that you add yourself. It
-is not published yet; until it is, an update is the few commands below.
+on yet. [The updater](#the-updater), a separate container that you turn on yourself, installs a
+release when it is asked, backs up first and rolls back when the new release does not record. Without
+it, an update is the few commands below.
 
 ## Which version runs
 
@@ -67,11 +68,11 @@ contract**.
   the exact steps, and its own `docker-compose.yml` is among its files.
 - Each release's `release.json` names its contract as `compose`, so tools can tell the two cases
   apart without reading the notes.
-- A planned updater will take only a release with the same contract. One with another contract will
-  always be left to you.
+- [The updater](#the-updater) takes only a release with the same contract. One with another contract
+  is always left to you.
 
 The compose file also passes its contract to the container (`BULLSEYE_COMPOSE_CONTRACT`), and gives
-it a small `updates` volume at `/updates`, which a later version check and the planned updater
+it a small `updates` volume at `/updates`, which a later version check and [the updater](#the-updater)
 share. Both are fixed in the compose file, not settings.
 
 `BULLSEYE_IMAGE` in `.env`, when set, names the image whole: a mirror, or a build of your own.
@@ -134,7 +135,7 @@ Each release on GitHub carries these files beside its notes:
 | --- | --- |
 | `docker-compose.yml` | The compose file of that release |
 | `env.example` | The settings template, with `BULLSEYE_VERSION` already set to that release; save it as `.env` beside the compose file (GitHub does not keep a leading dot in a file name) |
-| `release.json` | What the release is, for tools: its version and channel (`stable`, or `beta` for a prerelease), the image and its digest, the database and recordings index versions, the versions of its internal interfaces, its compose contract, the oldest version that can update to it in one step, and whether it is breaking. `updaterDigest` (the updater image's digest) is `null` until the updater image is published; tools that read the file accept that |
+| `release.json` | What the release is, for tools: its version and channel (`stable`, or `beta` for a prerelease), the image and its digest, the database and recordings index versions, the versions of its internal interfaces, its compose contract, the oldest version that can update to it in one step, and whether it is breaking. `updaterDigest` is the updater image's digest, `null` in releases made before the updater existed; tools that read the file accept that |
 | `install.sh` | The install script (see [Install with the script](./installation.md#install-with-the-script)). It installs that release's files; on a server that has Bullseye already, it changes nothing and says how to update |
 | `SHA256SUMS` | The SHA-256 of each file above |
 | `SHA256SUMS.sigstore.json` | The cosign signature of `SHA256SUMS`, made by the release workflow; on every release from 0.1.0 on (none before, while the repository was private). The install script refuses such a release without it. [Install with the script](./installation.md#install-with-the-script) has the command that checks it |
@@ -148,7 +149,7 @@ sha256sum --check --ignore-missing SHA256SUMS
 ## The update check
 
 Bullseye has an update check of its own, which a tool that updates it runs inside the container
-before and after it changes the release. The planned updater runs it; you can run it by hand too.
+before and after it changes the release. [The updater](#the-updater) runs it; you can run it by hand too.
 It only reads: it changes no file, setting or database, and it stops nothing.
 
 ```bash
@@ -199,6 +200,119 @@ a file that cannot be read.
 only a request from the loopback that carries a token the control plane writes at each start to
 `/data/run/update-token`, which only Bullseye's own user may read. Anything else gets a 404,
 because a reverse proxy on the same machine makes outside requests look like the loopback.
+
+
+## The updater
+
+The updater is a second, small container, `bullseye-updater`, that installs a new release for you:
+it checks the release, backs up the data volume, switches, checks that Bullseye records again, and
+rolls back on its own when it does not. It is **off unless you turn it on**, and nothing updates
+without a request: an admin's **Update now** in Settings, or the schedule, both in a later version.
+Until then the updater only waits.
+
+### Before you turn it on: the Docker socket
+
+To start and stop containers the updater holds the Docker socket, `/var/run/docker.sock`. Access to
+that socket is full control of Docker, which is full control of the server: OWASP's first Docker
+rule is not to give it to a container at all
+([Docker Security Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Docker_Security_Cheat_Sheet.html)).
+A read-only mount does not change that. So:
+
+- **Bullseye itself never gets the socket.** It is the container the network reaches, and that does
+  not change when you turn the updater on.
+- **The updater is opt-in.** Without it you lose nothing but the button: the version check and the
+  update by hand work the same.
+- The updater listens on nothing and publishes no port. It drops every Linux capability but the
+  three its backup needs (`CHOWN`, `DAC_OVERRIDE`, `FOWNER`), and gains no new privileges.
+- It acts only on its own compose project (`bullseye`) and its own images
+  (`ghcr.io/homosanians/bullseye` and `-updater`), each pulled by the digest that the release's
+  signed `release.json` names. The only thing Bullseye can tell it is a version to install: its
+  request is a file with an id, a version, who asked and when, and anything else is refused.
+
+### Turning it on and off
+
+- With the install script, answer yes to "Turn on the updater?", or pass `--updater yes`.
+- By hand, add `COMPOSE_PROFILES=updater` to `.env` beside `docker-compose.yml`, then run
+  `docker compose up --detach`. The updater's image is the release in `BULLSEYE_VERSION`, with the
+  name `bullseye-updater`.
+
+To turn it off, remove that line and run `docker compose stop bullseye-updater`, then
+`docker compose rm bullseye-updater`. Its backups stay where they are.
+
+`BULLSEYE_UPDATE_WAIT` in `.env` sets how many seconds a new release has to record again before
+it is rolled back: 300 (the default) to 1800.
+
+### What it does
+
+Each step is written to `updates/status.json` before it runs, and to a journal, so that an updater
+stopped halfway (a power cut, `docker compose down`) finishes or rolls back when it starts again.
+
+1. **Check the release.** It downloads the release's `release.json`, `SHA256SUMS` and the signature
+   of `SHA256SUMS`, with the same rules as the install script: every release from 0.1.0 on, its
+   prereleases too, must be signed by this repository's release workflow. `release.json` must name
+   Bullseye's own image. A breaking release is refused: its Upgrade notes are steps by hand.
+2. **Ask the update check** (`--update-check preflight`, see [The update check](#the-update-check)).
+   It refuses a release with another compose contract, a `minUpgradeFrom` above the running
+   version, a database newer than the release knows, an older release, a separate AI service that
+   must be updated first, and a data volume with less free space than twice the backup.
+3. **Check the images.** It verifies the signatures of Bullseye's new image and of the updater's,
+   pulls both by digest and checks that each is the release's digest.
+4. **Note what records** (`--update-check snapshot`): the cameras recording now.
+5. **Stop** Bullseye, with its 30 seconds to close the recordings' segments.
+6. **Back up** the `data` volume, without `models/`, `backups/` and `run/`, to
+   `/data/backups/update-<from>-to-<to>-<id>/`, with a `manifest.json` that lists every file with
+   its size, SHA-256, owner and mode. The recordings are not copied.
+7. **Switch.** In `.env` it sets `BULLSEYE_VERSION` to the new release and keeps the earlier line as
+   a comment, then starts Bullseye.
+8. **Check again** (`--update-check verify`), every 10 seconds for up to `BULLSEYE_UPDATE_WAIT`.
+   Docker's own health is not enough: it stays healthy while the recorder is away, on purpose.
+9. **Pass:** the state is `done`. It removes the earlier release's image when no other tag names it
+   (by its tag and digest, never a prune), then replaces itself with the new release's updater.
+
+Nothing has stopped before step 5, so a refusal or a failed check there never pauses recording.
+
+### Rolling back
+
+When the check in step 8 fails, the updater rolls back on its own:
+
+1. It stops Bullseye.
+2. It checks the backup against its manifest, then copies it back over the `data` volume, with each
+   file's owner and mode. A `-wal` or `-shm` file beside a restored database that the backup does
+   not have is removed: SQLite would otherwise replay the newer release's changes onto the restored
+   file.
+3. If the newer release has another recordings index version (`schemas.index` in `release.json`),
+   it moves `index.sqlite` aside to `index.sqlite.from-<to>-<id>`, so that the earlier release makes
+   the index again from the recordings.
+4. It sets `BULLSEYE_VERSION` back, starts Bullseye, and checks again.
+
+The state is then `rolled-back`, with the reason. If the earlier release fails its check too, the
+state is `failed` and the updater touches nothing more: the backup is still there for you.
+
+**What a rollback loses:** every change the newer release made to the database before the rollback,
+which is minutes of running: events, settings and users. **What it keeps:** the recordings, whose
+files stay; with an index rebuilt, playback of older footage is incomplete until the rebuild ends,
+as it reads the whole recordings volume.
+
+**Recording stops** for the stop and the start, tens of seconds. When the check fails, it stops for
+up to `BULLSEYE_UPDATE_WAIT` more, plus the rollback. This is why an update runs when an admin asks
+or in the schedule's window, never as soon as a release is out.
+
+### Its files
+
+The `updates` volume holds what Bullseye and the updater share:
+
+| File | Written by | What it is |
+| --- | --- | --- |
+| `request.json` | Bullseye | A request: `{"id", "target", "requestedBy", "at"}`. Each id is handled once |
+| `status.json` | the updater | The request in hand: `{id, state, step, from, to, error, at}`. `state` is `resolving`, `verifying`, `stopping`, `backing-up`, `switching`, `gating`, `rolling-back`, or how it ended: `done`, `rolled-back`, `failed` or `refused` |
+| `updater.json` | the updater | `{version, at}`, every 10 seconds while it runs |
+| `journal.json`, `handled`, `release-<id>.json`, `snapshot-<id>.json` | the updater | Its own: where an update stands, the ids handled, and what the update check read |
+
+The updater makes the volume's folder its own, writable by Bullseye's group and sticky, so that
+Bullseye can add a request but never change or remove a file the updater wrote.
+
+The backups in `/data/backups` are never deleted by this version: remove old ones by hand when you
+no longer need them.
 
 ## Backups
 
