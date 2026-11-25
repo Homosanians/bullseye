@@ -62,6 +62,45 @@ public static class HealthApi
             .WithName("GetReady").WithTags("Health")
             .AllowWithoutSession()
             .Produces<ReadyModel>();
+
+        // For the update gate (--update-check), run inside the container by the updater: the version, the database's schema, whether the
+        // media core answers and runs this database's configuration, and the cameras whose main stream is receiving. It answers only the
+        // loopback with this start's token (UpdateToken), and everything else, a wrong token from 127.0.0.1 included, gets the 404 of a
+        // route that is not there: a reverse proxy on the same machine makes outside callers look like the loopback. Not in the API's
+        // document: it is the container's own, not the app's.
+        api.MapGet("health/update", (HttpContext context, UpdateToken token, MediaLink link, ControlDatabase database) =>
+                IsUpdateGate(context, token) ? Results.Ok(UpdateFactsOf(link, database)) : Results.NotFound())
+            .AllowWithoutSession()
+            .ExcludeFromDescription();
+    }
+
+    /// <summary>A request from the loopback that carries this start's update token, once.</summary>
+    internal static bool IsUpdateGate(HttpContext context, UpdateToken token)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(token);
+        return ClientAddress.Of(context) is { } from && System.Net.IPAddress.IsLoopback(from)
+            && context.Request.Headers.TryGetValue(UpdateToken.Header, out Microsoft.Extensions.Primitives.StringValues presented)
+            && presented.Count == 1 && token.Matches(presented[0]);
+    }
+
+    /// <summary>What the update gate weighs, read from what the media link last saw: it never makes the link ask the media core.</summary>
+    internal static UpdateFacts UpdateFactsOf(MediaLink link, ControlDatabase database)
+    {
+        ArgumentNullException.ThrowIfNull(link);
+        ArgumentNullException.ThrowIfNull(database);
+        Wire.StatusReply? status = link.Reachable ? link.LastStatus : null;
+        string[] recording = status is null
+            ? []
+            : [.. status.Streams
+                .Where(stream => stream.Role == Wire.StreamRole.Main && stream.State == Wire.StreamStatusState.Receiving)
+                .Select(stream => stream.CameraId)
+                .Distinct(StringComparer.Ordinal)
+                .Order(StringComparer.Ordinal)];
+
+        // The running process migrated the database to its own schema at start, and refuses one newer than that.
+        return new UpdateFacts(ProductVersion.Current.ToString(), ControlDatabase.Migrations.Count, status is null ? "away" : "answers",
+            status is not null && status.AppliedVersion == database.ConfigVersion, recording);
     }
 
     /// <summary>

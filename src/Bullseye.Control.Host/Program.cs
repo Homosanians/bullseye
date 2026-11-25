@@ -9,6 +9,10 @@ using Bullseye.Control.Host.Hosting;
 // Started with --version it prints the version it was built as (ProductVersion, X.Y.Z[-pre][+commit]) and exits 0.
 // Started with --release-facts it prints its database schema and contract revisions as one JSON line (ReleaseFacts), for the
 // release manifest, and exits 0. Neither reads the environment or opens anything.
+// Started with --update-check it is the update gate the updater runs inside the container (UpdateCheckCommand): preflight
+// <release.json> refuses an update that would break the install (3 to 8, one code per reason), snapshot prints the cameras
+// recording, verify <version> [<snapshot>] says whether the new release runs and records again (0 or 1); 2 is a usage error.
+// It reads the running control plane over the loopback and writes nothing.
 if (args is ["--version"])
 {
     await Console.Out.WriteLineAsync(ProductVersion.Current.ToString()).ConfigureAwait(false);
@@ -40,6 +44,28 @@ if (args is ["--health"])
     }
 
     return await HealthProbe.RunAsync(probed).ConfigureAwait(false);
+}
+
+if (args is ["--update-check", .. string[] check])
+{
+    // Like --health: before any Build, opening no database and making no key.
+    ControlOptions probed;
+    try
+    {
+        probed = ControlOptions.FromEnvironment(Environment.GetEnvironmentVariable);
+    }
+    catch (ControlStartException error)
+    {
+        foreach (string problem in error.Problems)
+        {
+            await Console.Error.WriteLineAsync(problem).ConfigureAwait(false);
+        }
+
+        return 1;
+    }
+
+    return await UpdateCheckCommand.RunAsync(check, Environment.GetEnvironmentVariable, probed.DataDirectory, new UpdateGateProbe(probed), new DataSpace(), Console.Out, Console.Error)
+        .ConfigureAwait(false);
 }
 
 try

@@ -18,26 +18,22 @@ public static class HealthProbe
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
 
     /// <summary>The address the probe asks.</summary>
-    public static Uri AddressFor(ControlOptions options)
+    public static Uri AddressFor(ControlOptions options) => AddressFor(options, "health/ready");
+
+    /// <summary>The loopback address of an API route, <paramref name="route"/> under <c>api/v1/</c>; the update gate asks its own.</summary>
+    public static Uri AddressFor(ControlOptions options, string route)
     {
         ArgumentNullException.ThrowIfNull(options);
         string scheme = options.ProxyMode ? "http" : "https";
         int port = options.ProxyMode ? options.HttpPort : options.HttpsPort;
-        return new Uri($"{scheme}://127.0.0.1:{port}{options.BasePath}/api/v1/health/ready");
+        return new Uri($"{scheme}://127.0.0.1:{port}{options.BasePath}/api/v1/{route}");
     }
 
     /// <returns>0 when the control plane answers 200, 1 otherwise.</returns>
     public static async Task<int> RunAsync(ControlOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        using var handler = new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false };
-
-        // Any certificate: the box's own self-signed one or the user's, which names no loopback address. The request
-        // goes to 127.0.0.1 and never leaves the machine, and it carries nothing secret and reads only "ready".
-#pragma warning disable CA5359
-        handler.SslOptions.RemoteCertificateValidationCallback = static (_, _, _, _) => true;
-#pragma warning restore CA5359
-        using var http = new HttpClient(handler) { Timeout = Timeout };
+        using HttpClient http = NewClient();
         try
         {
             using HttpResponseMessage response = await http.GetAsync(AddressFor(options)).ConfigureAwait(false);
@@ -47,5 +43,19 @@ public static class HealthProbe
         {
             return 1;
         }
+    }
+
+    /// <summary>A client for the loopback, which follows no redirect, keeps no cookie, uses no proxy and waits <see cref="Timeout"/>.</summary>
+    internal static HttpClient NewClient()
+    {
+        var handler = new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false };
+
+        // Any certificate: the box's own self-signed one or the user's, which names no loopback address. The request goes to
+        // 127.0.0.1 and never leaves the machine. It reads "ready", or for the update gate the token-guarded health/update, whose
+        // token comes from a file in the same container.
+#pragma warning disable CA5359
+        handler.SslOptions.RemoteCertificateValidationCallback = static (_, _, _, _) => true;
+#pragma warning restore CA5359
+        return new HttpClient(handler, disposeHandler: true) { Timeout = Timeout };
     }
 }

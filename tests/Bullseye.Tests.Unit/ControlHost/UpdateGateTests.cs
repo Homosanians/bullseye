@@ -459,8 +459,8 @@ public sealed class UpdateGateTests
         string before = Listing(data.Path);
         var facts = new FakeFacts(new UpdateFacts("0.2.1", 38, "answers", true, ["a"]));
 
-        await RunAsync(facts, ["snapshot"], data: data.Path);
-        await RunAsync(facts, ["verify", "0.2.1", snapshot], data: data.Path);
+        await RunAsync(facts, ["snapshot"], compose: "1", data: data.Path);
+        await RunAsync(facts, ["verify", "0.2.1", snapshot], compose: "1", data: data.Path);
         await RunAsync(facts, ["preflight", release], compose: "1", data: data.Path);
 
         Assert.Equal(before, Listing(data.Path));
