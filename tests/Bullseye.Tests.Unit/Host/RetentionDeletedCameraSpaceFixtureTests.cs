@@ -85,7 +85,8 @@ public sealed class RetentionDeletedCameraSpaceFixtureTests : IDisposable
         }
 
         goes.Add(Recorded("nvt-3", StreamRole.Sub, 697));
-        // A clip of a case holds an instant of nvt-3, both its streams.
+        // A clip of a case holds an instant of nvt-3, both its streams. The control plane sends no such lock for a deleted camera today
+        // (removing a camera releases its clips); the core keeps any lock it is given, and that is what this pins.
         SegmentId caseOnDeleted = goes[2];
         SegmentId[] heldOnDeleted = [goes[2], goes[3]];
         goes.RemoveAll(heldOnDeleted.Contains);

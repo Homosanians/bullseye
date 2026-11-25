@@ -184,6 +184,8 @@ public sealed class RetentionExecutorDeletedCameraSpaceTests : IDisposable
         SegmentId[] removedSub = Record("nvt-3", StreamRole.Sub, 1 / 24.0, 50, startDaysAgo: 29);
         SegmentId[] gateMain = Record("gate", StreamRole.Main, 1, 50);
         SegmentId[] gateSub = Record("gate", StreamRole.Sub, 1, 5);
+        // The core keeps whatever lock it is given. The control plane sends none for a deleted camera's clips today (removing a camera
+        // releases them, see cases.md), so the locks on nvt-3 pin the core, not what reaches it.
         // A clip holds an instant of its camera, both streams: the last minutes of nvt-3 and an instant of the gate hold two segments each.
         SegmentId[] held = [removedMain[10], removedSub[^1], gateMain[3]];
         _marks = new RetentionMarks([], [.. held.Select(LockOn)]);
