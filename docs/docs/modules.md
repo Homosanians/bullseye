@@ -260,11 +260,11 @@ meeting the law where your cameras are.
   requirement, so they remain yours. Illinois' eavesdropping law (720 ILCS 5/14-2) covers
   surreptitiously recording private conversations, which is why the preset keeps sound off.
 
-| Preset | Unknown faces kept (`analysis.unknown_face_days`) | Face vectors of unknown people (`analysis.face_embedding_days`) | Sound (`recording.audio`) | Sources |
-| --- | --- | --- | --- | --- |
-| European Union (GDPR) `eu-gdpr` | 3 days | 3 days | Off | GDPR Articles 5 and 9; EDPB Guidelines 3/2019 on video devices |
-| United Kingdom (UK GDPR) `uk-gdpr` | 3 days | 3 days | Off | UK GDPR Articles 5 and 9, Data Protection Act 2018; ICO video surveillance guidance |
-| United States, Illinois (BIPA) `us-il-bipa` | 0 (deleted at the next hourly check, within about an hour) | 1 day | Off | 740 ILCS 14/15; 720 ILCS 5/14-2 |
+| Preset                                      | Unknown faces kept (`analysis.unknown_face_days`)          | Face vectors of unknown people (`analysis.face_embedding_days`) | Sound (`recording.audio`) | Sources                                                                             |
+| ------------------------------------------- | ---------------------------------------------------------- | --------------------------------------------------------------- | ------------------------- | ----------------------------------------------------------------------------------- |
+| European Union (GDPR) `eu-gdpr`             | 3 days                                                     | 3 days                                                          | Off                       | GDPR Articles 5 and 9; EDPB Guidelines 3/2019 on video devices                      |
+| United Kingdom (UK GDPR) `uk-gdpr`          | 3 days                                                     | 3 days                                                          | Off                       | UK GDPR Articles 5 and 9, Data Protection Act 2018; ICO video surveillance guidance |
+| United States, Illinois (BIPA) `us-il-bipa` | 0 (deleted at the next hourly check, within about an hour) | 1 day                                                           | Off                       | 740 ILCS 14/15; 720 ILCS 5/14-2                                                     |
 
 No preset allows hosted search; Bullseye has none. How a preset behaves:
 
@@ -288,12 +288,12 @@ On **Settings › Intelligence**, the **Analysis budget** tab shows how much tim
 analysing recorded footage in the last hour and tonight, decoding included, against what it may. It is shown to administrators while
 a module of recorded footage is on.
 
-| Setting | Key | Default | Range |
-| --- | --- | --- | --- |
-| Hourly budget | `analysis.tier2_hourly_seconds` | 600 s (10 minutes) | 0 to 3600 s |
-| Night starts | `analysis.overnight_from` | 01:00 | a time of day |
-| Night ends | `analysis.overnight_to` | 06:00 | a time of day |
-| Night budget | `analysis.overnight_seconds` | 3600 s (1 hour) | 0 to 86400 s |
+| Setting       | Key                             | Default            | Range         |
+| ------------- | ------------------------------- | ------------------ | ------------- |
+| Hourly budget | `analysis.tier2_hourly_seconds` | 600 s (10 minutes) | 0 to 3600 s   |
+| Night starts  | `analysis.overnight_from`       | 01:00              | a time of day |
+| Night ends    | `analysis.overnight_to`         | 06:00              | a time of day |
+| Night budget  | `analysis.overnight_seconds`    | 3600 s (1 hour)    | 0 to 86400 s  |
 
 - **The hourly budget is counted over the last hour, rolling.** It is the whole job's time,
   decoding of the footage included, of every module together.
