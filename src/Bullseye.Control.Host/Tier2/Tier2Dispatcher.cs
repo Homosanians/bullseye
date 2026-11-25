@@ -53,6 +53,9 @@ public sealed class Tier2Dispatcher : BackgroundService
     /// </summary>
     public Func<string, string, bool>? ModuleOn { get; init; }
 
+    /// <summary>Whether a camera is still in the camera store. None: every camera is.</summary>
+    public Func<string, bool>? CameraKnown { get; init; }
+
     /// <summary>
     /// A module's own settings resolved for a camera (camera, module), by path in invariant text: sent with each of its jobs, for its
     /// family on the AI host (1f Task 11: the plates' least height). None: the jobs carry none.

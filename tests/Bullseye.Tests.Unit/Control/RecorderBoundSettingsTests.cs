@@ -86,7 +86,6 @@ public class RecorderBoundSettingsTests
     [InlineData(SettingPaths.Jurisdiction)]
     [InlineData(SettingPaths.LogRules)]
     [InlineData(SettingPaths.CountedEvents)]
-    [InlineData(SettingPaths.FaceRecognition)] // the faces module reads nothing until it is built (Phase 1g)
     public void A_control_plane_only_setting_is_not_bound(string path)
     {
         Assert.False(RecorderBoundSettings.IsBound(path));

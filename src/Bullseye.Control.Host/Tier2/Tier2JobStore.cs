@@ -76,6 +76,9 @@ public sealed class Tier2JobStore(LogDatabase database, TimeProvider time)
 
     public const string Invalid = "invalid";
 
+    /// <summary>The job's camera was deleted: nothing of it can be read any more. Cancelled, not failed.</summary>
+    public const string CameraGone = "camera_gone";
+
     private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
 
     private const string InsertColumns = "id, object_id, camera_id, module, klass, from_ms, to_ms, moments, state, attempts, reindex_id, not_before_ms, enqueued_ms";
