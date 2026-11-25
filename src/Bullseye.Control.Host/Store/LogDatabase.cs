@@ -570,6 +570,12 @@ public sealed class LogDatabase : IDisposable
         ALTER TABLE tier2_jobs ADD COLUMN part_model TEXT NULL;
         ALTER TABLE tier2_jobs ADD COLUMN part_model_version TEXT NULL;
         """,
+
+        // A skipped span whose second look failed for a real reason (nothing silently lost): kept and counted, but parked, so it is
+        // neither queued again for ever nor joined, and it goes first when the camera is full. Every span from before waits as it did.
+        """
+        ALTER TABLE skipped_spans ADD COLUMN parked INTEGER NOT NULL DEFAULT 0 CHECK (parked IN (0, 1));
+        """,
     ];
 
     public static int SchemaVersion => Migrations.Count;

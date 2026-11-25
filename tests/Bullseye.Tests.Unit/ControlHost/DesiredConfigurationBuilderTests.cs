@@ -418,4 +418,54 @@ public class DesiredConfigurationBuilderTests
         Assert.Null(desired.Cameras[1].Talk);
         Assert.Equal(("stream-user", "stream-password"), (desired.Cameras[0].UserName, desired.Cameras[0].Password));
     }
+
+    /// <summary>Every switch a job that reads recordings hangs on, off: what each case below turns on is all that is on.</summary>
+    private static readonly SettingsLayer NothingReads = new()
+    {
+        Plates = false,
+        SmartSearch = false,
+        FaceRecognition = false,
+        DetectionEnabled = false,
+        DetectionRecheckSkipped = false,
+    };
+
+    [Theory]
+    [InlineData("plates")]
+    [InlineData("smart_search")]
+    [InlineData("recheck")]
+    public void A_camera_with_any_job_that_reads_recordings_on_may_have_its_recordings_read(string on)
+    {
+        SettingsLayer global = on switch
+        {
+            "plates" => NothingReads with { Plates = true },
+            "smart_search" => NothingReads with { SmartSearch = true },
+            _ => NothingReads with { DetectionEnabled = true, DetectionRecheckSkipped = true },
+        };
+
+        Assert.True(Assert.Single(Build(global, cameras: "gate").Cameras).Tier2Reads);
+    }
+
+    [Fact]
+    public void A_camera_with_no_job_that_reads_recordings_on_keeps_its_recordings_closed()
+    {
+        // An analysis replay reads under its own grant, which the media core takes without this list (ReplayReadScopeTests).
+        Assert.False(Assert.Single(Build(NothingReads, cameras: "gate").Cameras).Tier2Reads);
+
+        // Face recognition is still coming later: it queues nothing, so its switch stored on opens nothing.
+        Assert.False(Assert.Single(Build(NothingReads with { FaceRecognition = true }, cameras: "gate").Cameras).Tier2Reads);
+
+        // Live detection alone reads no recording, and the second look needs the detector on to queue anything.
+        Assert.False(Assert.Single(Build(NothingReads with { DetectionEnabled = true }, cameras: "gate").Cameras).Tier2Reads);
+        Assert.False(Assert.Single(Build(NothingReads with { DetectionRecheckSkipped = true }, cameras: "gate").Cameras).Tier2Reads);
+    }
+
+    [Fact]
+    public void Smart_search_on_for_one_camera_opens_that_cameras_recordings_alone()
+    {
+        var layers = new Dictionary<string, SettingsLayer> { ["yard"] = new() { SmartSearch = true } };
+
+        Wire.DesiredConfiguration desired = Build(NothingReads, layers, cameras: ["gate", "yard"]);
+
+        Assert.Equal([("gate", false), ("yard", true)], desired.Cameras.Select(camera => (camera.Id, camera.Tier2Reads)));
+    }
 }

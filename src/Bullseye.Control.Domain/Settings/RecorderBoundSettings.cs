@@ -6,7 +6,7 @@ public sealed record RecorderBinding(string Path, string ContractField);
 /// <summary>
 /// The settings the media core is told of: the ones that feed a field of <c>DesiredConfiguration</c>
 /// or of its camera, stream and retention messages (<c>media_core.proto</c>). A change to any other
-/// setting (jurisdiction, alert rules, log rules, counted events, face recognition, post-roll …) is the
+/// setting (jurisdiction, alert rules, log rules, counted events, post-roll …) is the
 /// control plane's own and takes no configuration version. This domain
 /// project cannot read the contract; a test in the unit project checks every entry against the proto
 /// and fails when a contract field has no entry here and is not listed there as fed by no setting.
@@ -54,8 +54,13 @@ public static class RecorderBoundSettings
         // How loud a talk reaches the camera's speaker; read at the start of each talk.
         new(SettingPaths.TalkVolume, "TalkTarget.volume_percent"),
 
-        // A tier-2 module on for the camera lets the media core serve its recorded reads (Phase 1f, interim scope).
+        // Any job that reads recordings on for the camera lets the media core serve its recorded reads (Phase 1f, interim scope): every
+        // setting RecordedReadScope reads, the tier-2 modules' switches and the second look's (RecordedReadScopeTests holds the two lists together).
         new(SettingPaths.Plates, "CameraSettings.tier2_reads"),
+        new(SettingPaths.SmartSearch, "CameraSettings.tier2_reads"),
+        new(SettingPaths.FaceRecognition, "CameraSettings.tier2_reads"),
+        new(SettingPaths.DetectionEnabled, "CameraSettings.tier2_reads"),
+        new(SettingPaths.DetectionRecheckSkipped, "CameraSettings.tier2_reads"),
     ];
 
     private static HashSet<string> BoundPaths { get; } = [.. All.Select(binding => binding.Path)];

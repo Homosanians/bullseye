@@ -1,5 +1,8 @@
 using Bullseye.Control.Domain.Cases;
+using Bullseye.Control.Domain.Modules;
 using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Domain.Tier2;
+using Bullseye.Control.Host.Modules;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Host.Talk;
 using Bullseye.Media.Domain;
@@ -25,6 +28,9 @@ namespace Bullseye.Control.Host.Media;
 /// </summary>
 public static class DesiredConfigurationBuilder
 {
+    /// <summary>The built-in modules, read once: the ones the box runs.</summary>
+    private static readonly Lazy<IReadOnlyList<ModuleManifest>> BuiltinModules = new(() => ModuleRegistry.Builtin().All);
+
     /// <summary>The configuration from one snapshot of each store: <see cref="CameraStore.ListWithSecrets"/> and <see cref="SettingsStore.Snapshot"/>.</summary>
     /// <param name="version">The configuration version, from 1: the media core refuses 0.</param>
     /// <param name="cameras">Every camera, in the order to send them.</param>
@@ -35,6 +41,7 @@ public static class DesiredConfigurationBuilder
     /// (<see cref="CaseRules.LockedRanges"/>) into <c>locked_ranges</c>, every camera's alike: a case is evidence, so the clips of a deleted
     /// camera lock its footage too, as Delete footage keeps them. The caller passes none to a media core that would ignore them.
     /// </param>
+    /// <param name="modules">The modules whose tier-2 jobs open a camera's recordings where their switch is on; null for the built-in ones.</param>
     /// <param name="talk">
     /// What each camera's check found of talk (<see cref="CameraStore.AllTalkFacts"/>), or null for none; with <paramref name="profiles"/>,
     /// the talk profiles a maker's API is read from. Each camera's <c>talk</c> is <see cref="TalkTarget"/> of its facts.
@@ -46,7 +53,8 @@ public static class DesiredConfigurationBuilder
         IReadOnlyDictionary<string, (ulong Main, ulong Sub)>? generations = null,
         IReadOnlyList<(string CameraId, DateTimeOffset Start, DateTimeOffset End)>? locked = null,
         IReadOnlyDictionary<string, TalkFacts>? talk = null,
-        TalkProfiles? profiles = null)
+        TalkProfiles? profiles = null,
+        IReadOnlyList<ModuleManifest>? modules = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(version, 1);
         ArgumentNullException.ThrowIfNull(cameras);
@@ -90,9 +98,10 @@ public static class DesiredConfigurationBuilder
             bool records = own.Mode != RecordingMode.Never;
             var camera = new Wire.CameraSettings { Id = stored.Camera.Id, UserName = login.StreamUserName, Password = login.StreamPassword, Retention = Retention(own, camera: true) };
 
-            // The interim scope of recorded reads (Phase 1f): a camera a tier-2 module reads. Signed grants replace it (Task 9). Face
-            // recognition reads nothing until it is built (Phase 1g): a switch stored on before then opens no reads.
-            camera.Tier2Reads = own.Plates;
+            // The interim scope of recorded reads (Phase 1f): a camera any job that reads recordings is on for, as RecordedReadScope lists them
+            // (a module's jobs with its catch-up and re-index, the second look). An analysis replay reads under its own grant, without this list.
+            // Signed grants replace it (Task 9).
+            camera.Tier2Reads = RecordedReadScope.Grants(own, modules ?? BuiltinModules.Value);
             (ulong mainGeneration, ulong subGeneration) = generations is not null && generations.TryGetValue(stored.Camera.Id, out (ulong Main, ulong Sub) found) ? found : (0UL, 0UL);
             camera.Streams.Add(Stream(Wire.StreamRole.Main, login.MainAddress, own.MainSilenceTimeout, records && own.Streams.Includes(StreamRole.Main), mainGeneration, own.Timestamps, own.Audio));
             if (login.SubAddress is { } sub)

@@ -425,19 +425,66 @@ public sealed class Tier2QueueTests : IDisposable
     }
 
     [Fact]
-    public async Task A_first_read_not_allowed_is_free_and_later_ones_count()
+    public async Task A_job_refused_its_read_waits_for_the_grant_counting_no_attempt_and_runs_once_it_comes()
     {
+        // The media core does not open the camera's recordings yet (its configuration lags, or a key rotated): a configuration refusal,
+        // not a failed job. It waits, is logged once, and runs when the grant arrives.
+        using Tier2Dispatcher dispatcher = new(_jobs, _runner, _grants, _settings, _logs.Time, new Microsoft.Extensions.Logging.Logger<Tier2Dispatcher>(_logs.Loggers), _media);
+        bool granted = false;
+        _runner.Reply = job => granted
+            ? new Tier2Reply { JobId = job.JobId, State = "done", WallSeconds = 1 }
+            : new Tier2Reply { JobId = job.JobId, State = "refused", Reason = "read_not_allowed" };
+        Enqueue(Tier2Classes.Catchup, module: "smart_search");
+
+        for (int i = 0; i < Tier2JobStore.MaxAttempts + 2; i++)
+        {
+            await dispatcher.PassAsync(CancellationToken.None);
+            await dispatcher.IdleAsync();
+            _logs.Time.Advance(Tier2Dispatcher.ModuleOffAfter);
+        }
+
+        Assert.Equal(Tier2JobStore.MaxAttempts + 2, _runner.Ran.Count);
+        Assert.Equal(1, Assert.Single(_jobs.Backlog()).Count);
+        Assert.Single(_logs.Logs.Lines, line => line.Message.Contains("read grant", StringComparison.Ordinal));
+
+        granted = true;
+        await dispatcher.PassAsync(CancellationToken.None);
+        await dispatcher.IdleAsync();
+
+        Assert.Empty(_jobs.Backlog());
+        Assert.DoesNotContain(_jobs.Usage(Start), row => row.Skipped.ContainsKey(Tier2JobStore.Failed));
+    }
+
+    [Fact]
+    public async Task A_job_refused_its_read_while_its_module_is_off_for_the_camera_is_cancelled_not_failed()
+    {
+        using Tier2Dispatcher dispatcher = new(_jobs, _runner, _grants, _settings, _logs.Time, NullLogger<Tier2Dispatcher>.Instance, _media) { ModuleOn = (_, _) => false };
         _runner.Reply = job => new Tier2Reply { JobId = job.JobId, State = "refused", Reason = "read_not_allowed" };
         Enqueue(Tier2Classes.Detection);
 
-        for (int i = 0; i < 6; i++)
-        {
-            await PassAsync();
-            _logs.Time.Advance(Tier2Dispatcher.RetryAfter);
-        }
+        await dispatcher.PassAsync(CancellationToken.None);
+        await dispatcher.IdleAsync();
 
-        Assert.Equal(Tier2JobStore.MaxAttempts + 1, _runner.Ran.Count);
         Assert.Empty(_jobs.Backlog());
+        IReadOnlyDictionary<string, int> skipped = Assert.Single(_jobs.Usage(Start)).Skipped;
+        Assert.Equal(1, skipped[Tier2JobStore.ModuleOff]);
+        Assert.False(skipped.ContainsKey(Tier2JobStore.Failed));
+    }
+
+    [Fact]
+    public async Task A_job_of_a_deleted_camera_refused_its_read_is_cancelled_not_failed()
+    {
+        using Tier2Dispatcher dispatcher = new(_jobs, _runner, _grants, _settings, _logs.Time, NullLogger<Tier2Dispatcher>.Instance, _media) { CameraKnown = camera => camera != "gate" };
+        _runner.Reply = job => new Tier2Reply { JobId = job.JobId, State = "refused", Reason = "read_not_allowed" };
+        Enqueue(Tier2Classes.Detection);
+
+        await dispatcher.PassAsync(CancellationToken.None);
+        await dispatcher.IdleAsync();
+
+        Assert.Empty(_jobs.Backlog());
+        IReadOnlyDictionary<string, int> skipped = Assert.Single(_jobs.Usage(Start)).Skipped;
+        Assert.Equal(1, skipped[Tier2JobStore.CameraGone]);
+        Assert.False(skipped.ContainsKey(Tier2JobStore.Failed));
     }
 
     [Fact]
@@ -589,7 +636,7 @@ public sealed class Tier2QueueTests : IDisposable
         Assert.Empty(_audit.Entries);
 
         string range = _grants.ForRange("gate", Start.AddHours(-3), Start, new GrantRequester("u1", "Ann", "192.0.2.5"));
-        string all = _grants.ForAll(Start.AddDays(-1), Start, new GrantRequester("u1", "Ann", "192.0.2.5"));
+        string all = _grants.ForAll(["gate", "yard"], Start.AddDays(-1), Start, new GrantRequester("u1", "Ann", "192.0.2.5"))!;
 
         Assert.Equal(2, _audit.Entries.Count);
         Assert.All(_audit.Entries, entry => Assert.Equal(AuditActions.ReadGrantIssued, entry.Action));
@@ -598,6 +645,7 @@ public sealed class Tier2QueueTests : IDisposable
         var verifier = new ReadGrantVerifier(() => ReadGrantKeys.LoadAll(_keys), _logs.Time);
         Assert.True(verifier.TryRead(all, out ReadGrant? wide));
         Assert.True(wide.Covers("yard", ReadGrant.Sub, Start.AddHours(-2), Start.AddHours(-1)));
+        Assert.False(wide.Covers("porch", ReadGrant.Sub, Start.AddHours(-2), Start.AddHours(-1)));
         Assert.True(verifier.TryRead(range, out ReadGrant? one));
         Assert.False(one.Covers("yard", ReadGrant.Main, Start.AddHours(-2), Start.AddHours(-1)));
     }

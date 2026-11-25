@@ -226,7 +226,7 @@ public static class ReplayApi
         UserRecord? user = context.SignedInUser();
         (DateTimeOffset grantFrom, DateTimeOffset grantTo) = ReplayPlan.GrantWindow(from, to, preroll);
         TimeSpan lifetime = ReplayPlan.GrantLifetime(from, to, preroll);
-        string grant = grants.ForReplay(id, grantFrom, grantTo, lifetime);
+        string grant = grants.ForReplay(id, grantFrom, grantTo, lifetime, new GrantRequester(user?.Id, user?.Name, ClientAddress.Of(context)?.ToString()));
 
         var request = new Ai.ReplayRequest
         {

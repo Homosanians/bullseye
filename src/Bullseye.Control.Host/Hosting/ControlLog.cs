@@ -1174,6 +1174,9 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "The tier-2 queue could not be read or written ({ErrorType}); the next pass tries again")]
     public static partial void Tier2PassFailed(ILogger logger, string errorType);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The media core does not open the recordings of {Camera} to the AI host yet: its tier-2 work ({Module} {Klass}) waits for the read grant, counting no attempt, and goes on once a configuration push brings it")]
+    public static partial void Tier2WaitsForReadGrant(ILogger logger, string camera, string module, string klass);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "The read-grant key was not rotated at the start ({ErrorType}); the key in use is kept")]
     public static partial void ReadGrantKeyNotRotated(ILogger logger, string errorType);
 

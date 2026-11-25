@@ -141,10 +141,27 @@ public sealed class ReadGrants
         return Wide(ReadGrant.Range, cameraId, from, to, requester, $"recordings of this camera from {Stamp(from)} to {Stamp(to)}", purpose, WideLifetime);
     }
 
-    /// <summary>An <c>all</c> grant: every camera marked for tier 2, both streams, over [<paramref name="from"/>, <paramref name="to"/>); an explicit admin action, audited.</summary>
+    /// <summary>
+    /// An <c>all</c> grant: both streams of the <paramref name="cameras"/> a re-index of one module reads (those it is on for, and no other), over
+    /// [<paramref name="from"/>, <paramref name="to"/>); an explicit admin action, audited. With no camera, nothing can be read: the action is audited and
+    /// no grant is signed (null).
+    /// </summary>
     /// <param name="purpose">What it is for, in the audit line: a re-index, or the run the system issues it again for.</param>
-    public string ForAll(DateTimeOffset from, DateTimeOffset to, GrantRequester requester, string purpose = ReindexPurpose) =>
-        Wide(ReadGrant.All, ReadGrant.AnyCamera, from, to, requester, $"recordings of every camera with recorded-footage analysis on, from {Stamp(from)} to {Stamp(to)}", purpose, WideLifetime);
+    public string? ForAll(IReadOnlyCollection<string> cameras, DateTimeOffset from, DateTimeOffset to, GrantRequester requester, string purpose = ReindexPurpose)
+    {
+        ArgumentNullException.ThrowIfNull(cameras);
+        string[] named = [.. cameras.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+        string what = $"recordings of {named.Length} {(named.Length == 1 ? "camera" : "cameras")} with this module on, from {Stamp(from)} to {Stamp(to)}";
+        if (named.Length == 0)
+        {
+            ArgumentException.ThrowIfNullOrEmpty(purpose);
+            ArgumentNullException.ThrowIfNull(requester);
+            Audit(ReadGrant.All, ReadGrant.AnyCamera, requester, $"was issued no grant to read {what} for {purpose}: no camera has it on.");
+            return null;
+        }
+
+        return Wide(ReadGrant.All, string.Join(',', named), from, to, requester, what, purpose, WideLifetime);
+    }
 
     private string Wide(string kind, string cameraId, DateTimeOffset from, DateTimeOffset to, GrantRequester requester, string what, string purpose, TimeSpan lifetime)
     {
@@ -156,14 +173,22 @@ public sealed class ReadGrants
     }
 
     /// <summary>
-    /// An analysis replay's <c>range</c> grant: both streams of one camera over [<paramref name="from"/>, <paramref name="to"/>) for
-    /// <paramref name="lifetime"/>. Not audited here: the replay audits it once it knows whether the AI host started it
+    /// An analysis replay's <c>replay</c> grant: both streams of one camera over [<paramref name="from"/>, <paramref name="to"/>) for
+    /// <paramref name="lifetime"/>, signed only for a replay a signed-in user started (<paramref name="requester"/> names them). The media core takes it
+    /// without the tier-2 allow-list, for that camera and span alone. Not audited here: the replay audits it once it knows whether the AI host started it
     /// (<see cref="AuditReplay"/>), so its one audit line says what came of it.
     /// </summary>
-    public string ForReplay(string cameraId, DateTimeOffset from, DateTimeOffset to, TimeSpan lifetime)
+    /// <exception cref="ArgumentException">No signed-in user asked for it.</exception>
+    public string ForReplay(string cameraId, DateTimeOffset from, DateTimeOffset to, TimeSpan lifetime, GrantRequester requester)
     {
         ArgumentException.ThrowIfNullOrEmpty(cameraId);
-        return Sign(ReadGrant.Range, cameraId, BothStreams(from, to), lifetime);
+        ArgumentNullException.ThrowIfNull(requester);
+        if (string.IsNullOrEmpty(requester.UserId))
+        {
+            throw new ArgumentException("A replay grant is signed only for a replay a signed-in user started.", nameof(requester));
+        }
+
+        return Sign(ReadGrant.Replay, cameraId, BothStreams(from, to), lifetime);
     }
 
     /// <summary>The one audit line of a replay's grant (<see cref="ForReplay"/>): issued and used, or issued for a replay that did not start.</summary>
@@ -172,7 +197,7 @@ public sealed class ReadGrants
         ArgumentException.ThrowIfNullOrEmpty(cameraId);
         ArgumentNullException.ThrowIfNull(requester);
         string what = $"recordings of this camera from {Stamp(from)} to {Stamp(to)} for {ReplayPurpose}";
-        Audit(ReadGrant.Range, cameraId, requester, started
+        Audit(ReadGrant.Replay, cameraId, requester, started
             ? $"let the AI host read {what}, for {Span(lifetime)}."
             : $"was issued a grant to read {what}, which did not start; the grant lapses within {Span(lifetime)}.");
     }

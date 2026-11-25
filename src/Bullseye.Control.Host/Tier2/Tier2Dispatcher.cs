@@ -53,6 +53,9 @@ public sealed class Tier2Dispatcher : BackgroundService
     /// </summary>
     public Func<string, string, bool>? ModuleOn { get; init; }
 
+    /// <summary>Whether a camera is still in the camera store. None: every camera is.</summary>
+    public Func<string, bool>? CameraKnown { get; init; }
+
     /// <summary>
     /// A module's own settings resolved for a camera (camera, module), by path in invariant text: sent with each of its jobs, for its
     /// family on the AI host (1f Task 11: the plates' least height). None: the jobs carry none.
@@ -150,7 +153,7 @@ public sealed class Tier2Dispatcher : BackgroundService
     private readonly Dictionary<string, int> _parallel = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (DateTimeOffset Live, DateTimeOffset Background)> _spacing = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _ended = new(0, 1);
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _notAllowed = new(StringComparer.Ordinal);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _waitingForGrant = new(StringComparer.Ordinal);
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _subAsked = new(StringComparer.Ordinal);
     private DateTimeOffset _lastWork = DateTimeOffset.MinValue;
     private DateTimeOffset _recheckAfter = DateTimeOffset.MinValue;
@@ -730,9 +733,10 @@ public sealed class Tier2Dispatcher : BackgroundService
     private void Settle(Tier2QueuedJob job, Wire.Tier2Reply reply)
     {
         DateTimeOffset now = _time.GetUtcNow();
-        if (reply.Reason != "read_not_allowed")
+        if (reply.State != "refused")
         {
-            _notAllowed.TryRemove(job.Id, out _);
+            // It was read: the camera's grant is there, so a later refusal is logged again.
+            _waitingForGrant.TryRemove(job.CameraId, out _);
         }
 
         if (job.Klass == Tier2Classes.Recheck)
@@ -801,9 +805,7 @@ public sealed class Tier2Dispatcher : BackgroundService
                 Drop(job, Tier2JobStore.Invalid);
                 break;
             case ("refused", "read_not_allowed"):
-                // The first refusal of a job is free: the media core may not have read a key rotated a moment ago (it reads the
-                // files again on the unknown key id); a second one counts.
-                Retry(job, countAttempt: !_notAllowed.TryAdd(job.Id, 0), now + RetryAfter);
+                WaitForGrant(job, now);
                 break;
             case ("refused", _):
                 // busy, read_busy, module_failed (its breaker is open), unavailable: worth asking again, and not the job's fault.
@@ -907,7 +909,7 @@ public sealed class Tier2Dispatcher : BackgroundService
                 Retry(job, countAttempt: true, now + RecheckBackOff);
                 break;
             case ("refused", "read_not_allowed"):
-                Retry(job, countAttempt: !_notAllowed.TryAdd(job.Id, 0), now + RetryAfter);
+                WaitForGrant(job, now);
                 break;
             case ("refused", _):
                 _queue.Retry(job, countAttempt: false, now + RetryAfter);
@@ -916,6 +918,34 @@ public sealed class Tier2Dispatcher : BackgroundService
                 Retry(job, countAttempt: true, now + RetryAfter);
                 break;
         }
+    }
+
+    /// <summary>
+    /// The media core refused the job's read (<c>read_not_allowed</c>): a refusal of the configuration, not a failure of the job, so it never counts
+    /// an attempt. The camera's recordings open when a configuration push brings the grant (<see cref="RecordedReadScope"/>), or the media core reads a
+    /// key rotated a moment ago; until then the job waits <see cref="ModuleOffAfter"/> each time, logged once per camera. A job that can never run is
+    /// cancelled under its own reason instead: its camera deleted, or its module off for the camera (the second look's option off waits for its sweep).
+    /// </summary>
+    private void WaitForGrant(Tier2QueuedJob job, DateTimeOffset now)
+    {
+        if (CameraKnown?.Invoke(job.CameraId) == false)
+        {
+            Drop(job, Tier2JobStore.CameraGone);
+            return;
+        }
+
+        if (job.Klass != Tier2Classes.Recheck && ModuleOn is { } on && !on(job.CameraId, job.Module))
+        {
+            Drop(job, Tier2JobStore.ModuleOff);
+            return;
+        }
+
+        if (_waitingForGrant.TryAdd(job.CameraId, 0))
+        {
+            ControlLog.Tier2WaitsForReadGrant(_logger, job.CameraId, job.Module, job.Klass);
+        }
+
+        _queue.Retry(job, countAttempt: false, now + ModuleOffAfter);
     }
 
     /// <summary>
@@ -994,8 +1024,14 @@ public sealed class Tier2Dispatcher : BackgroundService
     {
         _queue.Drop(job, reason);
         _droppedByModule.AddOrUpdate(job.Module, 1, (_, count) => count + 1);
-        Recheck?.Settled(job, reason == Tier2JobStore.FootageGone ? RecheckStore.FootageGone : RecheckStore.Failed);
         Reindex?.Settled(job, reason, null);
+        if (reason == Tier2JobStore.CameraGone)
+        {
+            // Cancelled, not failed: the second look's sweep forgets a deleted camera's spans, and the catch-up has nothing to mark.
+            return;
+        }
+
+        Recheck?.Settled(job, reason == Tier2JobStore.FootageGone ? RecheckStore.FootageGone : RecheckStore.Failed);
         if (reason != Tier2JobStore.ModuleOff)
         {
             CatchUp?.Settled(job, reason == Tier2JobStore.FootageGone ? CatchUpStore.NoFootage : CatchUpStore.Failed);

@@ -13,10 +13,10 @@ public sealed record SkippedSpan(long Id, string CameraId, DateTimeOffset From, 
 /// <summary>
 /// Where the second look stands: what waits, and what came of it so far. <paramref name="Added"/>: the moments that ever began to wait (a span joined
 /// to the one before is not a new one); <paramref name="Oldest"/>: when the oldest waiting moment began; <paramref name="Since"/>: since when the counts
-/// run (null: counted before the box dated them).
+/// run (null: counted before the box dated them); <paramref name="Parked"/>: the spans kept after their second look failed, waiting for nothing.
 /// </summary>
 public sealed record RecheckStatus(
-    int Waiting, double WaitingSeconds, int Looked, int Found, int FootageGone, int TooMany, int Failed, int Added = 0, DateTimeOffset? Oldest = null, DateTimeOffset? Since = null);
+    int Waiting, double WaitingSeconds, int Looked, int Found, int FootageGone, int TooMany, int Failed, int Added = 0, DateTimeOffset? Oldest = null, DateTimeOffset? Since = null, int Parked = 0);
 
 /// <summary>
 /// What the second look at skipped frames remembers in <c>logs.sqlite</c> (<c>detection.recheck_skipped</c>): each camera's spans, joined as they come and kept across a
@@ -60,7 +60,7 @@ public sealed class RecheckStore(LogDatabase database, TimeProvider? time = null
         {
             long? id = null, heldFrom = null, heldTo = null;
             bool heldCut = false, heldAway = false;
-            using (SqliteCommand read = Command(connection, transaction, "SELECT id, from_ms, to_ms, cut_after, away FROM skipped_spans WHERE camera_id = $camera AND job_id IS NULL ORDER BY to_ms DESC LIMIT 1;", ("$camera", camera)))
+            using (SqliteCommand read = Command(connection, transaction, "SELECT id, from_ms, to_ms, cut_after, away FROM skipped_spans WHERE camera_id = $camera AND job_id IS NULL AND parked = 0 ORDER BY to_ms DESC LIMIT 1;", ("$camera", camera)))
             using (SqliteDataReader reader = read.ExecuteReader())
             {
                 if (reader.Read())
@@ -82,10 +82,16 @@ public sealed class RecheckStore(LogDatabase database, TimeProvider? time = null
             Run(connection, transaction, "INSERT INTO skipped_spans (camera_id, from_ms, to_ms, frames, cut_before, cut_after, away) VALUES ($camera, $from, $to, $frames, $cutBefore, $cutAfter, $away);",
                 ("$camera", camera), ("$from", start), ("$to", end), ("$frames", frames), ("$cutBefore", cutBefore ? 1 : 0), ("$cutAfter", cutAfter ? 1 : 0), ("$away", away ? 1 : 0));
             AddCount(connection, transaction, camera, Added, 1);
-            int gone = Run(connection, transaction, """
+
+            // Past the most, parked spans go first: they were counted failed already, so are not counted again.
+            const string Over = "max(0, (SELECT count(*) FROM skipped_spans WHERE camera_id = $camera) - $most)";
+            Run(connection, transaction, $"""
                 DELETE FROM skipped_spans WHERE id IN (
-                    SELECT id FROM skipped_spans WHERE camera_id = $camera AND job_id IS NULL ORDER BY away DESC, to_ms
-                    LIMIT max(0, (SELECT count(*) FROM skipped_spans WHERE camera_id = $camera) - $most));
+                    SELECT id FROM skipped_spans WHERE camera_id = $camera AND parked = 1 ORDER BY to_ms LIMIT {Over});
+                """, ("$camera", camera), ("$most", MaxPerCamera));
+            int gone = Run(connection, transaction, $"""
+                DELETE FROM skipped_spans WHERE id IN (
+                    SELECT id FROM skipped_spans WHERE camera_id = $camera AND job_id IS NULL ORDER BY away DESC, to_ms LIMIT {Over});
                 """, ("$camera", camera), ("$most", MaxPerCamera));
             AddCount(connection, transaction, camera, TooMany, gone);
             return 0;
@@ -101,7 +107,7 @@ public sealed class RecheckStore(LogDatabase database, TimeProvider? time = null
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = Command(connection, null, """
             SELECT id, camera_id, from_ms, to_ms, frames, cut_before, cut_after, away FROM skipped_spans
-            WHERE job_id IS NULL AND to_ms < $before AND camera_id IN (SELECT value FROM json_each($cameras))
+            WHERE job_id IS NULL AND parked = 0 AND to_ms < $before AND camera_id IN (SELECT value FROM json_each($cameras))
             ORDER BY away, to_ms DESC, id DESC LIMIT $limit;
             """, ("$before", endedBefore.ToUnixTimeMilliseconds()), ("$cameras", JsonSerializer.Serialize(cameras)), ("$limit", limit));
         using SqliteDataReader reader = command.ExecuteReader();
@@ -126,11 +132,19 @@ public sealed class RecheckStore(LogDatabase database, TimeProvider? time = null
     /// <summary>The span now has its job in the queue.</summary>
     public void Queued(long span, string jobId) => Execute("UPDATE skipped_spans SET job_id = $job WHERE id = $id;", ("$job", jobId), ("$id", span));
 
-    /// <summary>The job's span is done with: gone, counted under <paramref name="outcome"/>. Nothing for a job that has none any more.</summary>
+    /// <summary>
+    /// The job left the queue, counted under <paramref name="outcome"/>. Looked at, or its footage gone: its span is done with and goes, that job's
+    /// alone, by its id. <see cref="Failed"/> (its attempts used up for a real reason, such as a decode error): the span is kept, counted and parked, never
+    /// lost and never queued again for ever; it goes first when the camera is full. Nothing, and no count, for a job that has no span any more: settling
+    /// twice changes nothing.
+    /// </summary>
     public void Settled(string jobId, string camera, string outcome) =>
         database.Write((connection, transaction) =>
         {
-            if (Run(connection, transaction, "DELETE FROM skipped_spans WHERE job_id = $job;", ("$job", jobId)) > 0)
+            string settle = outcome == Failed
+                ? "UPDATE skipped_spans SET job_id = NULL, parked = 1 WHERE job_id = $job;"
+                : "DELETE FROM skipped_spans WHERE job_id = $job;";
+            if (Run(connection, transaction, settle, ("$job", jobId)) > 0)
             {
                 AddCount(connection, transaction, camera, outcome, 1);
             }
@@ -177,14 +191,19 @@ public sealed class RecheckStore(LogDatabase database, TimeProvider? time = null
         SpansRead? spans = Volatile.Read(ref _spans);
         if (spans is null || spansMaxAge <= TimeSpan.Zero || readAt - spans.At >= spansMaxAge || readAt < spans.At)
         {
-            using SqliteCommand command = Command(connection, null, "SELECT count(*), coalesce(sum(to_ms - from_ms), 0), min(from_ms) FROM skipped_spans;");
+            // A parked span waits for nothing: it is kept and counted failed, apart from what waits.
+            using SqliteCommand command = Command(connection, null, """
+                SELECT coalesce(sum(parked = 0), 0), coalesce(sum(CASE WHEN parked = 0 THEN to_ms - from_ms END), 0), min(CASE WHEN parked = 0 THEN from_ms END),
+                    coalesce(sum(parked), 0)
+                FROM skipped_spans;
+                """);
             using SqliteDataReader reader = command.ExecuteReader();
             reader.Read();
-            spans = new SpansRead(readAt, reader.GetInt32(0), reader.GetInt64(1) / 1000.0, reader.IsDBNull(2) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(2)));
+            spans = new SpansRead(readAt, reader.GetInt32(0), reader.GetInt64(1) / 1000.0, reader.IsDBNull(2) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(2)), reader.GetInt32(3));
             Volatile.Write(ref _spans, spans);
         }
 
-        (_, int waiting, double seconds, DateTimeOffset? oldest) = spans;
+        (_, int waiting, double seconds, DateTimeOffset? oldest, int parked) = spans;
 
         DateTimeOffset? since = null;
         using (SqliteCommand command = Command(connection, null, "SELECT value FROM meta WHERE key = $key;", ("$key", SinceKey)))
@@ -206,7 +225,7 @@ public sealed class RecheckStore(LogDatabase database, TimeProvider? time = null
         }
 
         int Of(string outcome) => counts.GetValueOrDefault(outcome);
-        return new RecheckStatus(waiting, seconds, Of(Looked), Of(Found), Of(FootageGone), Of(TooMany), Of(Failed), Of(Added), oldest, since);
+        return new RecheckStatus(waiting, seconds, Of(Looked), Of(Found), Of(FootageGone), Of(TooMany), Of(Failed), Of(Added), oldest, since, parked);
     }
 
     /// <summary>Takes back from a camera's count what was let go after it was counted; never below none.</summary>
@@ -258,5 +277,5 @@ public sealed class RecheckStore(LogDatabase database, TimeProvider? time = null
     private void Execute(string sql, params (string Name, object Value)[] parameters) => database.Write((connection, transaction) => Run(connection, transaction, sql, parameters));
 
     /// <summary>The waiting spans as last read: when, how many, their seconds of footage and when the oldest began.</summary>
-    private sealed record SpansRead(DateTimeOffset At, int Waiting, double Seconds, DateTimeOffset? Oldest);
+    private sealed record SpansRead(DateTimeOffset At, int Waiting, double Seconds, DateTimeOffset? Oldest, int Parked);
 }

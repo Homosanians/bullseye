@@ -8,13 +8,13 @@ using System.Text;
 namespace Bullseye.Security;
 
 /// <summary>
-/// What a read grant allows (spec "Recorded reads by the AI host"): recorded reads of one camera, or of every
-/// camera marked for tier 2, inside a window of time, until it expires. The control host issues it when it schedules work; the
+/// What a read grant allows (spec "Recorded reads by the AI host"): recorded reads of one camera, or of the cameras a
+/// re-index names, inside a window of time, until it expires. The control host issues it when it schedules work or a user replays; the
 /// media core serves <c>ReadRecorded</c> only within one. The AI host passes it through and can neither make nor widen one.
 /// </summary>
 /// <param name="Id">The grant's own id, for the audit of the wide kinds.</param>
-/// <param name="Kind"><see cref="Job"/>, <see cref="Range"/> or <see cref="All"/>.</param>
-/// <param name="CameraId">The camera; <see cref="AnyCamera"/> for <see cref="All"/>.</param>
+/// <param name="Kind"><see cref="Job"/>, <see cref="Range"/>, <see cref="All"/> or <see cref="Replay"/>.</param>
+/// <param name="CameraId">The camera; for <see cref="All"/>, its cameras, comma separated.</param>
 /// <param name="Windows">What a read may ask for, per stream: one window or none for each of main and sub, on that stream's timeline.</param>
 /// <param name="Expires">When it stops being good.</param>
 public sealed record ReadGrant(string Id, string Kind, string CameraId, IReadOnlyList<ReadGrantWindow> Windows, DateTimeOffset Expires)
@@ -25,10 +25,19 @@ public sealed record ReadGrant(string Id, string Kind, string CameraId, IReadOnl
     /// <summary>One camera over a span, for the re-index of a chosen camera and hours, read in pieces. Audited.</summary>
     public const string Range = "range";
 
-    /// <summary>Every camera with a tier-2 module on, for a full re-index; issued only by an explicit admin action. Audited.</summary>
+    /// <summary>
+    /// The cameras a full re-index of one module reads: those the module is on for, named in the grant (<see cref="CameraId"/> holds them, comma
+    /// separated), so it never reads a camera another module opened. Issued only by an explicit admin action. Audited.
+    /// </summary>
     public const string All = "all";
 
-    /// <summary>What an <see cref="All"/> grant names as its camera.</summary>
+    /// <summary>
+    /// One camera over one span, minutes long, for an analysis replay a signed-in user started. The media core takes it without the tier-2 allow-list:
+    /// a replay may run on any camera. Audited.
+    /// </summary>
+    public const string Replay = "replay";
+
+    /// <summary>What a re-index run over every camera names as its camera (<c>reindex_runs.camera_id</c>); no grant names it.</summary>
     public const string AnyCamera = "*";
 
     /// <summary>The main stream, as a window names it.</summary>
@@ -43,16 +52,30 @@ public sealed record ReadGrant(string Id, string Kind, string CameraId, IReadOnl
     /// </summary>
     public const string Header = "bullseye-read-grant";
 
-    /// <summary>True when the kind is one of the three.</summary>
-    public static bool IsKind(string? kind) => kind is Job or Range or All;
+    /// <summary>True when the kind is one of the four.</summary>
+    public static bool IsKind(string? kind) => kind is Job or Range or All or Replay;
+
+    /// <summary>
+    /// True when the camera field fits the kind: an <see cref="All"/> grant names one or more cameras, comma separated, none empty and none
+    /// <see cref="AnyCamera"/>; every other kind names one camera.
+    /// </summary>
+    public static bool NamesCameras(string kind, string? cameras) =>
+        !string.IsNullOrEmpty(cameras)
+        && (kind == All
+            ? cameras.Split(',').All(camera => camera.Length > 0 && camera != AnyCamera)
+            : !cameras.Contains(',', StringComparison.Ordinal) && cameras != AnyCamera);
+
+    /// <summary>The cameras the grant names: one, or an <see cref="All"/> grant's list.</summary>
+    public IReadOnlyList<string> Cameras => Kind == All ? CameraId.Split(',') : [CameraId];
 
     /// <summary>
     /// True when a read of <paramref name="stream"/> of <paramref name="cameraId"/> over [<paramref name="from"/>, <paramref name="to"/>)
-    /// lies inside one of this grant's windows. The step back to the keyframe at or before <paramref name="from"/> is the media core's
-    /// own and is not asked about. Whether the camera is marked for tier 2 is the media core's second check, made beside this one.
+    /// is of a camera the grant names and lies inside one of its windows. The step back to the keyframe at or before <paramref name="from"/> is the media
+    /// core's own and is not asked about. Whether the camera is marked for tier 2 is the media core's second check, made beside this one for every kind
+    /// but <see cref="Replay"/>.
     /// </summary>
     public bool Covers(string cameraId, string stream, DateTimeOffset from, DateTimeOffset to) =>
-        (Kind == All || string.Equals(CameraId, cameraId, StringComparison.Ordinal))
+        Cameras.Contains(cameraId, StringComparer.Ordinal)
         && from < to
         && Windows.Any(window => string.Equals(window.Stream, stream, StringComparison.Ordinal) && from >= window.From && to <= window.To);
 }
@@ -69,8 +92,8 @@ public sealed record ReadGrantWindow(string Stream, DateTimeOffset From, DateTim
 /// </summary>
 public sealed class ReadGrantSigner
 {
-    /// <summary>The longest grant read or issued, in characters.</summary>
-    public const int MaxLength = 1024;
+    /// <summary>The longest grant read or issued, in characters: room for a re-index grant naming some 90 cameras of the longest ids.</summary>
+    public const int MaxLength = 8192;
 
     private const string FirstLine = "bullseye-read-grant-v1";
     private const int LineCount = 7;
@@ -110,9 +133,9 @@ public sealed class ReadGrantSigner
         ArgumentNullException.ThrowIfNull(grant);
         RequireField(grant.Id, nameof(grant));
         RequireField(grant.CameraId, nameof(grant));
-        if (!ReadGrant.IsKind(grant.Kind) || (grant.Kind == ReadGrant.All) != (grant.CameraId == ReadGrant.AnyCamera))
+        if (!ReadGrant.IsKind(grant.Kind) || !ReadGrant.NamesCameras(grant.Kind, grant.CameraId))
         {
-            throw new ArgumentException("The kind is job, range or all, and only all names every camera.", nameof(grant));
+            throw new ArgumentException("The kind is job, range, all or replay; all names its cameras, the others one camera.", nameof(grant));
         }
 
         if (grant.Windows.Count is 0 or > 2
@@ -196,8 +219,7 @@ public sealed class ReadGrantSigner
             || !string.Equals(lines[1], KeyId, StringComparison.Ordinal)
             || lines[2].Length == 0
             || !ReadGrant.IsKind(lines[3])
-            || lines[4].Length == 0
-            || (lines[3] == ReadGrant.All) != (lines[4] == ReadGrant.AnyCamera)
+            || !ReadGrant.NamesCameras(lines[3], lines[4])
             || !TryWindows(lines[5], out List<ReadGrantWindow> windows)
             || !TryMs(lines[6], out DateTimeOffset expires))
         {
@@ -281,7 +303,8 @@ public sealed class ReadGrantSigner
             return false;
         }
 
-        Span<char> canonical = stackalloc char[MaxLength];
+        // The canonical spelling is never longer than the text it must equal: a longer one is not canonical, and fails to fit.
+        Span<char> canonical = text.Length <= 1024 ? stackalloc char[text.Length] : new char[text.Length];
         if (!Base64Url.TryEncodeToChars(decoded.AsSpan(0, written), canonical, out int length) || !canonical[..length].SequenceEqual(text))
         {
             return false;

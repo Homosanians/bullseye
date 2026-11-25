@@ -76,6 +76,9 @@ public sealed class Tier2JobStore(LogDatabase database, TimeProvider time)
 
     public const string Invalid = "invalid";
 
+    /// <summary>The job's camera was deleted: nothing of it can be read any more. Cancelled, not failed.</summary>
+    public const string CameraGone = "camera_gone";
+
     private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
 
     private const string InsertColumns = "id, object_id, camera_id, module, klass, from_ms, to_ms, moments, state, attempts, reindex_id, not_before_ms, enqueued_ms";
@@ -151,6 +154,23 @@ public sealed class Tier2JobStore(LogDatabase database, TimeProvider time)
 
     /// <summary>How many jobs of a re-index run are left, running ones included.</summary>
     public int CountOfRun(string reindexId) => (int)Scalar("SELECT count(*) FROM tier2_jobs WHERE reindex_id = $id;", ("$id", reindexId));
+
+    /// <summary>The cameras a re-index run still has jobs of: what its grant, issued again, may read.</summary>
+    public IReadOnlyList<string> CamerasOfRun(string reindexId)
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT DISTINCT camera_id FROM tier2_jobs WHERE reindex_id = $id ORDER BY camera_id;";
+        command.Parameters.AddWithValue("$id", reindexId);
+        using SqliteDataReader reader = command.ExecuteReader();
+        var cameras = new List<string>();
+        while (reader.Read())
+        {
+            cameras.Add(reader.GetString(0));
+        }
+
+        return cameras;
+    }
 
     /// <summary>Removes every job of a re-index run, running ones too (a cancel); returns how many.</summary>
     public int DeleteRun(string reindexId) => Execute("DELETE FROM tier2_jobs WHERE reindex_id = $id;", ("$id", reindexId));

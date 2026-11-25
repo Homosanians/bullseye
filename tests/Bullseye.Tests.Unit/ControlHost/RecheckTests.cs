@@ -3,9 +3,9 @@ using System.Security.Cryptography;
 using Bullseye.Ai.Domain.Detection;
 using Bullseye.Ai.Domain.Paths;
 using Bullseye.Contracts.Ai;
+using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Events;
-using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Modules;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Domain.Tier2;
@@ -437,7 +437,12 @@ public sealed class RecheckTests : IDisposable
     {
         _sweep.Take(new ShedInterval
         {
-            CameraId = Camera, FromUnixMs = T0.AddSeconds(10).ToUnixTimeMilliseconds(), ToUnixMs = T0.AddSeconds(12).ToUnixTimeMilliseconds(), Frames = 2, CutBefore = true, CutAfter = true,
+            CameraId = Camera,
+            FromUnixMs = T0.AddSeconds(10).ToUnixTimeMilliseconds(),
+            ToUnixMs = T0.AddSeconds(12).ToUnixTimeMilliseconds(),
+            Frames = 2,
+            CutBefore = true,
+            CutAfter = true,
         });
         _sweep.Pass();
 
@@ -450,7 +455,13 @@ public sealed class RecheckTests : IDisposable
     {
         _sweep.Take(new ShedInterval
         {
-            CameraId = Camera, FromUnixMs = T0.AddSeconds(10).ToUnixTimeMilliseconds(), ToUnixMs = T0.AddSeconds(12).ToUnixTimeMilliseconds(), Frames = 2, CutBefore = true, CutAfter = true, Away = true,
+            CameraId = Camera,
+            FromUnixMs = T0.AddSeconds(10).ToUnixTimeMilliseconds(),
+            ToUnixMs = T0.AddSeconds(12).ToUnixTimeMilliseconds(),
+            Frames = 2,
+            CutBefore = true,
+            CutAfter = true,
+            Away = true,
         });
         Assert.True(Assert.Single(_store.Due([Camera], Now, 10)).Away);
         _sweep.Pass();
@@ -838,7 +849,7 @@ public sealed class RecheckTests : IDisposable
     public async Task A_track_still_open_since_hours_ago_is_still_known()
     {
         ObjectRow open = Live(-7200, -7190, open: true);
-        byte[] everywhere = PathCodec.WriteBoxes([.. Enumerable.Range(0, 9) .Select(i => (7200_000 + (i * 1000) + 3000, Here))]);
+        byte[] everywhere = PathCodec.WriteBoxes([.. Enumerable.Range(0, 9).Select(i => (7200_000 + (i * 1000) + 3000, Here))]);
         _objects.UpsertDetector(open with { BoxPath = everywhere });
         QueuedSpan(5, 15);
         Reply(Found(4, 10));
@@ -1029,7 +1040,7 @@ public sealed class RecheckTests : IDisposable
     }
 
     [Fact]
-    public async Task A_job_that_keeps_failing_is_given_up_and_counted()
+    public async Task A_job_that_keeps_failing_is_given_up_and_counted_and_its_span_is_kept_but_not_queued_again()
     {
         QueuedSpan();
         _runner.Answer = job => new Tier2Reply { JobId = job.JobId, State = "failed", Reason = "decoder" };
@@ -1040,8 +1051,138 @@ public sealed class RecheckTests : IDisposable
             _logs.Time.Advance(Tier2Dispatcher.RetryAfter);
         }
 
-        Assert.Equal(1, _store.Status().Failed);
-        Assert.Equal(0, _store.Status().Waiting);
+        Assert.Equal(0, _jobs.CountOf(Core, Tier2Classes.Recheck));
+        RecheckStatus status = _store.Status();
+        Assert.Equal((1, 0, 1), (status.Failed, status.Waiting, status.Parked));
+
+        // Kept and shown, never lost; but a span that fails for a real reason (a decode error) is not tried for ever: the sweep queues nothing.
+        _sweep.Pass();
+        Assert.Equal(0, _jobs.CountOf(Core, Tier2Classes.Recheck));
+        Assert.Equal(Tier2JobStore.MaxAttempts, _runner.Ran.Count);
+    }
+
+    [Fact]
+    public async Task A_second_look_refused_its_read_waits_for_the_grant_and_loses_no_span()
+    {
+        QueuedSpan();
+        bool granted = false;
+        _runner.Answer = job => granted
+            ? new Tier2Reply { JobId = job.JobId, State = "done", WallSeconds = 1, StreamRead = "sub" }
+            : new Tier2Reply { JobId = job.JobId, State = "refused", Reason = "read_not_allowed" };
+
+        for (int i = 0; i < Tier2JobStore.MaxAttempts + 2; i++)
+        {
+            await DispatchAsync();
+            _logs.Time.Advance(Tier2Dispatcher.ModuleOffAfter);
+        }
+
+        Assert.Equal(Tier2JobStore.MaxAttempts + 2, _runner.Ran.Count);
+        Assert.Equal((1, 1, 0), (_jobs.CountOf(Core, Tier2Classes.Recheck), _store.Status().Waiting, _store.Status().Failed));
+
+        granted = true;
+        await DispatchAsync();
+
+        Assert.Equal(0, _jobs.CountOf(Core, Tier2Classes.Recheck));
+        Assert.Equal((0, 1, 0), (_store.Status().Waiting, _store.Status().Looked, _store.Status().Failed));
+    }
+
+    [Fact]
+    public void A_failed_span_stays_stored_parked_and_is_not_due_again()
+    {
+        _store.Add(Camera, T0.AddSeconds(10), T0.AddSeconds(12), 3);
+        SkippedSpan span = Assert.Single(_store.Due([Camera], Now, 10));
+        _store.Queued(span.Id, "job-1");
+
+        _store.Settled("job-1", Camera, RecheckStore.Failed);
+
+        Assert.Empty(_store.Due([Camera], Now, 10));
+        RecheckStatus status = _store.Status();
+        Assert.Equal((0, 1, 1), (status.Waiting, status.Parked, status.Failed));
+
+        // Settled again: nothing changes, nothing is counted twice.
+        _store.Settled("job-1", Camera, RecheckStore.Failed);
+        _store.Tidy([Camera]);
+        status = _store.Status();
+        Assert.Equal((0, 1, 1), (status.Waiting, status.Parked, status.Failed));
+        Assert.Empty(_store.Due([Camera], Now, 10));
+    }
+
+    [Fact]
+    public void A_new_span_never_joins_a_parked_one()
+    {
+        _store.Add(Camera, T0.AddSeconds(10), T0.AddSeconds(12), 3);
+        _store.Queued(Assert.Single(_store.Due([Camera], Now, 10)).Id, "job-1");
+        _store.Settled("job-1", Camera, RecheckStore.Failed);
+
+        _store.Add(Camera, T0.AddSeconds(13), T0.AddSeconds(14), 2);
+
+        SkippedSpan fresh = Assert.Single(_store.Due([Camera], Now, 10));
+        Assert.Equal((T0.AddSeconds(13), 2), (fresh.From, fresh.Frames));
+        Assert.Equal((1, 1), (_store.Status().Waiting, _store.Status().Parked));
+    }
+
+    [Fact]
+    public void Parked_spans_go_first_when_a_camera_is_full_and_are_not_counted_again()
+    {
+        _store.Add(Camera, T0, T0, 1);
+        _store.Queued(Assert.Single(_store.Due([Camera], Now, 10)).Id, "job-1");
+        _store.Settled("job-1", Camera, RecheckStore.Failed);
+
+        for (int i = 1; i <= RecheckStore.MaxPerCamera; i++)
+        {
+            _store.Add(Camera, T0.AddSeconds(i * 10), T0.AddSeconds(i * 10), 1);
+        }
+
+        // The parked span went, not a waiting one, and only waiting spans pushed out are counted too many.
+        RecheckStatus status = _store.Status();
+        Assert.Equal((RecheckStore.MaxPerCamera, 0, 0, 1), (status.Waiting, status.Parked, status.TooMany, status.Failed));
+    }
+
+    [Fact]
+    public void The_migration_keeps_every_span_waiting()
+    {
+        string path = Path.Combine(_logs.Directory.Path, "before-parked.sqlite");
+        using (LogDatabase older = LogDatabase.Open(path, _logs.Time, NullLogger.Instance, [.. LogDatabase.Migrations.SkipLast(1)]))
+        {
+            older.Write((connection, transaction) =>
+            {
+                using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+                command.Transaction = transaction;
+                command.CommandText = $"INSERT INTO skipped_spans (camera_id, from_ms, to_ms, frames) VALUES ('{Camera}', {T0.ToUnixTimeMilliseconds()}, {T0.AddSeconds(2).ToUnixTimeMilliseconds()}, 3);";
+                return command.ExecuteNonQuery();
+            });
+        }
+
+        using LogDatabase database = LogDatabase.Open(path, _logs.Time, NullLogger.Instance);
+        var store = new RecheckStore(database, _logs.Time);
+
+        Assert.Single(store.Due([Camera], Now, 10));
+        Assert.Equal((1, 0), (store.Status().Waiting, store.Status().Parked));
+    }
+
+    [Fact]
+    public void Settling_a_looked_job_deletes_its_own_span_alone_by_id_and_again_deletes_nothing()
+    {
+        // Far enough apart not to join: one per job, and one of another camera.
+        _store.Add(Camera, T0.AddSeconds(10), T0.AddSeconds(12), 3);
+        _store.Add(Camera, T0.AddSeconds(100), T0.AddSeconds(102), 3);
+        _store.Add(Camera, T0.AddSeconds(200), T0.AddSeconds(202), 3);
+        _store.Add("yard", T0.AddSeconds(10), T0.AddSeconds(12), 3);
+        long[] gate = [.. _store.Due([Camera], Now, 10).Select(span => span.Id).Order()];
+        long yard = Assert.Single(_store.Due(["yard"], Now, 10)).Id;
+        _store.Queued(gate[0], "job-1");
+        _store.Queued(gate[1], "job-10");
+        _store.Queued(gate[2], "job-");
+        _store.Queued(yard, "job-1-yard");
+
+        _store.Settled("job-1", Camera, RecheckStore.Looked);
+
+        Assert.Equal((3, 1), (_store.Status().Waiting, _store.Status().Looked));
+        _store.Tidy([Camera, "yard"]);
+        Assert.Equal([gate[1], gate[2], yard], _store.Due([Camera, "yard"], Now, 10).Select(span => span.Id).Order());
+
+        _store.Settled("job-1", Camera, RecheckStore.Looked);
+        Assert.Equal((3, 1), (_store.Status().Waiting, _store.Status().Looked));
     }
 
     [Fact]
