@@ -116,6 +116,23 @@ test('faces on: its own settings are on its tab, and the Detection card has no f
   expect(screen.queryByText('Labs')).toBeNull();
 });
 
+test('the threshold says "Not calibrated yet" on the faces tab only, as its note', async () => {
+  const user = userEvent.setup();
+  window.location.hash = '#/settings/intelligence/faces';
+  await renderPage();
+  const panel = await screen.findByRole('tabpanel', { name: 'Face recognition' });
+  const card = await within(panel).findByRole('region', { name: 'Settings' });
+  const threshold = within(card).getByRole('spinbutton', { name: 'Match threshold' });
+  await waitFor(() => {
+    expect(threshold).toHaveAccessibleDescription(/Not calibrated yet/);
+  });
+  expect(within(card).getAllByText('Not calibrated yet')).toHaveLength(1);
+  // A camera's own threshold row has no such note: calibration is the global value's.
+  const { group } = await cameraDetection(user, 'Yard');
+  await within(group).findByRole('spinbutton', { name: 'Match threshold' });
+  expect(within(group).queryByText('Not calibrated yet')).toBeNull();
+}, 60_000);
+
 test('faces tab draws middle tier as a choice: Automatic, On, Off', async () => {
   const user = userEvent.setup();
   window.location.hash = '#/settings/intelligence/faces';

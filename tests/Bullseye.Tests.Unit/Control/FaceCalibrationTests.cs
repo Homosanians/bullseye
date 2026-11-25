@@ -94,13 +94,16 @@ public sealed class FaceCalibrationTests
     }
 
     [Theory]
-    [InlineData(0.8213, "82 %")]
-    [InlineData(0.996, "99 %")]
-    [InlineData(1.0, "100 %")]
-    [InlineData(0.28, "28 %")]
-    [InlineData(0.0, "0 %")]
-    public void A_score_is_shown_as_a_whole_percent_never_rounded_up(double score, string shown)
+    [InlineData(0.8213, "82%")]
+    [InlineData(0.996, "99%")]
+    [InlineData(1.0, "100%")]
+    [InlineData(0.28, "28%")]
+    [InlineData(0.29, "29%")]
+    [InlineData(0.0, "0%")]
+    public void A_score_is_shown_as_a_whole_percent_with_no_space_never_rounded_up(double score, string shown)
     {
-        Assert.Equal(shown, ConfidenceWords.Percent(score));
+        // The one formatter of every score in push text and audit rows, plates' and faces': the web's
+        // formatPercent (Intl.NumberFormat percent, en) says the same.
+        Assert.Equal(shown, Bullseye.Control.Domain.Localization.WholePercent.Of(score));
     }
 }

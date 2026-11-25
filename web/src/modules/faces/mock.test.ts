@@ -150,6 +150,12 @@ test('calibration proposes nothing until enough matches are reviewed', async () 
   expect((await problemOf(api.setFaceVerdict('face-3', 'wrong'))).type).toBe(PROBLEM_VALIDATION);
 });
 
+test('a suggestion is reviewed too, and counts towards calibration', async () => {
+  const api = await on();
+  await api.setFaceVerdict('face-2', 'wrong');
+  expect(await api.getFaceCalibration()).toMatchObject({ reviewed: 1, wrong: 1 });
+});
+
 test("the module's data goes with its delete-all", async () => {
   const api = box();
   await api.deleteModuleData('faces');

@@ -40,7 +40,7 @@ public sealed class FaceCalibrationApiTests
     }
 
     /// <summary>A track's face event naming <paramref name="identity"/> at <paramref name="score"/> (none: an unknown face); returns the sighting's id.</summary>
-    private static string Sighting(ControlHostFixture host, string? identity, double score)
+    private static string Sighting(ControlHostFixture host, string? identity, double score, bool suggested = false)
     {
         DateTimeOffset now = DateTimeOffset.UtcNow.AddMinutes(-5);
         string objectId = GlobalIds.New(now, Random);
@@ -52,7 +52,13 @@ public sealed class FaceCalibrationApiTests
             [EnrichmentIngest.ModelVersionData] = "1",
             [EnrichmentIngest.ListsData] = "[]",
         };
-        if (identity is not null)
+        if (identity is not null && suggested)
+        {
+            // A middle-tier near miss, as FaceIngest writes it: the suggestion only, never a name.
+            data[FaceIngest.SuggestionData] = string.Create(CultureInfo.InvariantCulture,
+                $$"""{"identityId":"{{identity}}","name":"Person A","confidence":{{score:0.000}},"method":"face"}""");
+        }
+        else if (identity is not null)
         {
             data[FaceIngest.IdentityData] = identity;
             data[FaceIngest.NameData] = "Person A";
@@ -113,9 +119,54 @@ public sealed class FaceCalibrationApiTests
         IReadOnlyList<StoredAudit> audit = await AuditHooksTests.FlushAuditAsync(host);
         StoredAudit row = Assert.Single(audit, entry => entry.Action == "settings_changed");
         Assert.Contains(SettingPaths.FaceMatchThreshold, row.Description, StringComparison.Ordinal);
-        Assert.Contains("from 28 % to 35 %", row.Description, StringComparison.Ordinal);
+        Assert.Contains("from 28% to 35%", row.Description, StringComparison.Ordinal);
         Assert.Contains("30 reviewed matches, 5 of them wrong", row.Description, StringComparison.Ordinal);
+        Assert.Contains("Cameras with their own threshold keep it", row.Description, StringComparison.Ordinal);
         Assert.DoesNotContain("Person A", row.Description, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Accepting_sets_only_the_global_threshold_and_a_cameras_own_stays()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        SettingsStore settings = host.Services.GetRequiredService<SettingsStore>();
+        Assert.True(settings.SaveCamera("gate", new SettingsLayer { FaceRecognition = true, FaceMatchThreshold = 0.5 }).IsSaved);
+        await ReviewThirtyAsync(host, await PersonAsync(host));
+
+        using HttpResponseMessage accepted = await host.Client.PostAsync($"{Calibration}/accept", null);
+
+        Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+        Assert.Equal(0.35, settings.ResolveGlobal().Settings.FaceMatchThreshold, 6);
+        Assert.Equal(0.5, settings.Resolve("gate").Settings.FaceMatchThreshold, 6);
+    }
+
+    [Fact]
+    public async Task Suggestions_are_reviewed_too_so_a_proposal_can_go_below_todays_threshold()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        await AuditHooksTests.StartAuditAsync(host);
+        string person = await PersonAsync(host);
+        // Near misses under today's 28%: 25 right from 0.24 up (the lowest five suggestions), 5 wrong at 0.20 to 0.22, all suggestions.
+        for (int n = 0; n < 25; n++)
+        {
+            double score = 0.24 + (n * 0.01);
+            Assert.Equal(HttpStatusCode.NoContent, await VerdictAsync(host.Client, Sighting(host, person, score, suggested: score < 0.28), "right"));
+        }
+
+        foreach (double score in new[] { 0.20, 0.205, 0.21, 0.215, 0.22 })
+        {
+            Assert.Equal(HttpStatusCode.NoContent, await VerdictAsync(host.Client, Sighting(host, person, score, suggested: true), "wrong"));
+        }
+
+        JsonElement calibration = await host.Client.GetFromJsonAsync<JsonElement>(Calibration);
+        Assert.Equal(30, calibration.GetProperty("reviewed").GetInt32());
+        Assert.Equal(0.23, calibration.GetProperty("proposed").GetDouble(), 6);
+
+        using HttpResponseMessage accepted = await host.Client.PostAsync($"{Calibration}/accept", null);
+        Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+        Assert.Equal(0.23, host.Services.GetRequiredService<SettingsStore>().ResolveGlobal().Settings.FaceMatchThreshold, 6);
+        IReadOnlyList<StoredAudit> audit = await AuditHooksTests.FlushAuditAsync(host);
+        Assert.Contains(audit, entry => entry.Action == "settings_changed" && entry.Description.Contains("from 28% to 23%", StringComparison.Ordinal));
     }
 
     [Fact]
