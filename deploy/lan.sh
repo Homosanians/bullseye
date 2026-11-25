@@ -38,8 +38,9 @@
 # On the first update, the machine's .env is made from .env.example with the machine's address for the
 # box's certificate, BULLSEYE_VERSION=0.0.0-lan and no admin password: the first person to open https://<machine>:8443 makes
 # the admin account. Edit that .env on the machine for anything else; updates never overwrite it. Every compose call here
-# passes BULLSEYE_VERSION=0.0.0-lan itself, so an older .env without it works as before; compose run by hand on the machine
-# needs it in .env or in front of the command.
+# gives compose BULLSEYE_VERSION=0.0.0-lan through .lan-version.env in the box's directory, after .env, so an older .env
+# without it works as before. Compose run by hand on the machine, from the box's directory, needs it too:
+#   BULLSEYE_VERSION=0.0.0-lan docker compose --env-file .env -f src/deploy/docker-compose.yml -f src/deploy/docker-compose.lan.yml ps
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -95,13 +96,14 @@ remote() {
 
 # The version a LAN build reports (ProductVersion): not a release, so a SemVer prerelease of 0.0.0; the commit ends it.
 lan_version="0.0.0-lan"
-# Compose on the machine, given that version as BULLSEYE_VERSION: the base compose file's image line needs one, and Compose
-# reads it before the LAN file replaces the image. It is set by env after sudo, since sudo clears the environment; the
-# machine's .env is left as it is.
-compose_cmd="env BULLSEYE_VERSION=$lan_version docker compose"
-[[ "${BULLSEYE_LAN_SUDO:-}" == "1" ]] && compose_cmd="sudo $compose_cmd"
-# The compose command on the machine, run from the box's directory.
-compose="$compose_cmd --env-file .env -f src/deploy/docker-compose.yml -f src/deploy/docker-compose.lan.yml"
+# Compose on the machine is given that version as BULLSEYE_VERSION: the base compose file's image line needs one, and Compose
+# reads it before the LAN file replaces the image. It comes from an env file of its own in the box's directory, written before
+# each compose call and given after .env, so it wins over a version there while every other value of .env stays; docker
+# reads it itself, so through sudo the command is still plain docker. The machine's .env is left as it is.
+version_env=".lan-version.env"
+write_version="printf 'BULLSEYE_VERSION=%s\\n' '$lan_version' > $version_env"
+# The compose command on the machine, run from the box's directory after $write_version.
+compose="$docker_cmd compose --env-file .env --env-file $version_env -f src/deploy/docker-compose.yml -f src/deploy/docker-compose.lan.yml"
 
 # One update or start at a time on the machine: a flock (util-linux) on .lan.lock in the box's directory, on fd 9. Every step
 # that changes the box takes it, and fails at once when it is taken (exit 75). The detached compose up inherits the fd, so the
@@ -119,7 +121,7 @@ remote_failed() {
 # that a dropped SSH connection cannot stop it half-way (incident 2026-11-16: the container was recreated and never started).
 # Its output goes to up.log and its exit code to up.rc. $1: more arguments for up.
 launch_up() {
-  printf '%s' "rm -f up.rc && (setsid nohup bash -c '$compose up --no-build --pull never --detach $1 --wait --wait-timeout $wait_s; echo \$? > up.rc' > up.log 2>&1 < /dev/null &)"
+  printf '%s' "$write_version && rm -f up.rc && (setsid nohup bash -c '$compose up --no-build --pull never --detach $1 --wait --wait-timeout $wait_s; echo \$? > up.rc' > up.log 2>&1 < /dev/null &)"
 }
 
 # Polls for up.rc, riding out failed polls; returns zero when compose up exited zero.
@@ -143,9 +145,10 @@ poll_up() {
 # non-zero (incident 2026-11-16: an update left the container only created, and nothing said so for 11 hours).
 check_running() {
   local state rc=0
-  state="$( { printf 'dir=%q wait=%q docker_cmd=%q compose=%q\n' "$dir" "$wait_s" "$docker_cmd" "$compose"
+  state="$( { printf 'dir=%q wait=%q docker_cmd=%q compose=%q write_version=%q\n' "$dir" "$wait_s" "$docker_cmd" "$compose" "$write_version"
     cat <<'EOF'
 cd "$dir" 2>/dev/null || { echo "no box on the machine"; exit 1; }
+eval "$write_version"
 id="$($compose ps -a -q bullseye 2>/dev/null | head -n 1)"
 [ -n "$id" ] || { echo "no container"; exit 1; }
 # The healthcheck's start period plus one interval, in seconds (160 for the image's 40 s and 120 s when it cannot be read).
@@ -230,7 +233,7 @@ update() {
     docker images -q -f dangling=true -f label=bullseye.commit | xargs -r docker image rm >/dev/null 2>&1 || true
   else
     echo "lan: building ${sha:0:7} there"
-    remote "cd '$dir' && $lock_now && $compose_cmd -f src.new/deploy/docker-compose.yml -f src.new/deploy/docker-compose.lan.yml build --build-arg BULLSEYE_VERSION=$lan_version --build-arg BULLSEYE_COMMIT=$sha" \
+    remote "cd '$dir' && $lock_now && $write_version && $docker_cmd compose --env-file $version_env -f src.new/deploy/docker-compose.yml -f src.new/deploy/docker-compose.lan.yml build --build-arg BULLSEYE_VERSION=$lan_version --build-arg BULLSEYE_COMMIT=$sha" \
       || remote_failed $? "the build on the machine failed; the box was not touched"
   fi
 
@@ -295,17 +298,17 @@ start() {
 case "${1:-update}" in
   update) shift || true; update "${1:-HEAD}" ;;
   start) start ;;
-  logs) remote "cd '$dir' && $compose logs --no-color --tail '${2:-200}' bullseye" ;;
+  logs) remote "cd '$dir' && $write_version && $compose logs --no-color --tail '${2:-200}' bullseye" ;;
   # The version is the container's image label (the Dockerfile's BULLSEYE_VERSION) with the commit in src/COMMIT. Nothing is
   # run in the container: an image older than --version would start a second control plane there, fighting for the database
   # and the ports. An image built before the label says so.
-  status) remote "cd '$dir' && $compose ps -a && echo \"commit: \$(cat src/COMMIT 2>/dev/null || echo none)\" \
+  status) remote "cd '$dir' && $write_version && $compose ps -a && echo \"commit: \$(cat src/COMMIT 2>/dev/null || echo none)\" \
     && id=\"\$($compose ps -a -q bullseye 2>/dev/null | head -n 1)\" \
     && if [ -z \"\$id\" ]; then echo 'version: none (no container)'; \
        else v=\"\$($docker_cmd inspect --format '{{index .Config.Labels \"org.opencontainers.image.version\"}}' \"\$id\" 2>/dev/null)\"; \
          if [ -z \"\$v\" ]; then echo 'version: older build (no version label)'; \
          else echo \"version: \$v+\$(cat src/COMMIT 2>/dev/null || echo unknown)\"; fi; fi" ;;
-  down) remote "cd '$dir' && $compose down" ;;
+  down) remote "cd '$dir' && $write_version && $compose down" ;;
   info) remote "uname -srm; (systemd-detect-virt 2>/dev/null || echo virt: unknown); id -nG; $docker_cmd version --format 'client {{.Client.Version}} server {{.Server.Version}}'; $docker_cmd info --format 'driver={{.Driver}} security={{.SecurityOptions}} root={{.DockerRootDir}}' 2>&1; $docker_cmd buildx version 2>&1; command -v snap >/dev/null && snap list docker 2>/dev/null; ls -ld /var/lib/docker/tmp 2>&1" ;;
   *) fail "unknown command $1 (update, start, logs, status, down, info)" ;;
 esac

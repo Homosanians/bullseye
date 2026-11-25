@@ -76,8 +76,10 @@ The script starts the simulator (Compose project `bullseye-sim`; one that is alr
 All of Bullseye built from this checkout, for trying a change by hand:
 
 ```bash
-docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.dev.yml up --build --detach
+BULLSEYE_VERSION=0.0.0-dev docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.dev.yml up --build --detach
 ```
+
+The installed compose file's image line needs a `BULLSEYE_VERSION` before the dev file replaces the image; any value will do here, or set it in `deploy/.env`.
 
 Then open `https://localhost:8443` and accept Bullseye's own certificate once. Plain HTTP on port 8080 redirects to it.
 
@@ -88,6 +90,10 @@ Then open `https://localhost:8443` and accept Bullseye's own certificate once. P
 It runs as its own Compose project, `bullseye-dev`, with its own volumes, so it never touches an installed Bullseye. Every other setting is the installed one, read from a `.env` beside the compose files as usual.
 
 To stop it, run `down` with the same two `-f` options. Add `--volumes` to forget its database and recordings as well.
+
+### On a machine on the LAN
+
+`deploy/lan.sh` builds this checkout and runs it on another machine over SSH (its header lists the commands). It gives every compose call the version `0.0.0-lan` itself. To run compose by hand on that machine, from its `bullseye-lan` directory, give the version too: `BULLSEYE_VERSION=0.0.0-lan docker compose --env-file .env -f src/deploy/docker-compose.yml -f src/deploy/docker-compose.lan.yml ps`.
 
 ## Record from the simulator
 
