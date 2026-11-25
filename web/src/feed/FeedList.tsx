@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import type { FeedRow, FeedShow } from '../api/types';
 import { Button } from '../components/Button';
 import { LoadFailure } from '../components/LoadFailure';
@@ -22,7 +22,7 @@ import styles from './feed.module.css';
 /** About a screen of rows stands in for the first page while it is on its way. */
 const SKELETON_ROWS = 8;
 
-/** A day picked in the calendar: the list scrolls to it; `seq` tells one pick from the next. */
+/** The day played, or picked in the calendar: the list scrolls to it; `seq` tells one pick from the next. */
 export interface ListDay {
   fromMs: number;
   toMs: number;
@@ -53,8 +53,13 @@ export interface FeedListProps {
   /** Why the last page failed: a box that is away is the connection state, not this list's words. */
   error?: unknown;
   onMore: () => void;
+  /** Newer rows above to read (a list on a past day): read when the top of the list comes into view. */
+  onNewer?: () => void;
+  newerLoading?: boolean;
+  /** Rows read above keep the rows in view where they are (a list on a past day). */
+  keepPlace?: boolean;
   now: number;
-  /** The day picked in the calendar, which the list scrolls to; null for none. */
+  /** The day played or picked in the calendar, which the list scrolls to; null live. */
   day: ListDay | null;
   /** The empty list's line, naming the filter or the camera ("Nothing from Dune yet"). */
   emptyWords?: string;
@@ -85,6 +90,9 @@ export function FeedList({
   failed,
   error = null,
   onMore,
+  onNewer,
+  newerLoading = false,
+  keepPlace = false,
   now,
   day,
   emptyWords,
@@ -92,6 +100,7 @@ export function FeedList({
 }: FeedListProps) {
   const list = useRef<HTMLDivElement>(null);
   const sentinel = useRef<HTMLDivElement>(null);
+  const topSentinel = useRef<HTMLDivElement>(null);
   const owns = useReadOwner();
   // A module's read event folds into its track's card (1g D4): a track never shows twice.
   const shown = useMemo(() => foldReads(rows, owns), [rows, owns]);
@@ -103,7 +112,8 @@ export function FeedList({
     [rows],
   );
   const pickedKey = day === null ? null : clock.dateValue(day.fromMs);
-  const reached = day !== null && (done || failed || oldestMs < day.fromMs);
+  // A row of the day, or one before it, is read: its label (or its empty line) has its place.
+  const reached = day !== null && (done || failed || oldestMs < day.toMs);
 
   const groups = useMemo(() => {
     const out: Group[] = [];
@@ -155,22 +165,75 @@ export function FeedList({
     };
   }, [loading, done, failed, onMore, count]);
 
-  // A picked day: earlier pages load until the list has read past its start, then it scrolls there.
-  const jumped = useRef<number | null>(null);
+  // The newer rows load when the top of the list is within a panel's height of view.
   useEffect(() => {
-    if (day === null || jumped.current === day.seq) return;
+    const root = list.current;
+    const head = topSentinel.current;
+    if (root === null || head === null || onNewer === undefined || newerLoading) return;
+    if (typeof IntersectionObserver === 'undefined') return;
+    const watcher = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) onNewer();
+      },
+      { root, rootMargin: '100% 0px 0px 0px' },
+    );
+    watcher.observe(head);
+    return () => {
+      watcher.disconnect();
+    };
+  }, [onNewer, newerLoading, count]);
+
+  // Rows read above the first one shown push the scroll down by their height: the rows in view stay.
+  const placed = useRef<{ first: string | null; height: number }>({ first: null, height: 0 });
+  useLayoutEffect(() => {
+    const root = list.current;
+    if (root === null) return;
+    const first = rows[0]?.id ?? null;
+    const was = placed.current;
+    if (
+      keepPlace &&
+      was.first !== null &&
+      first !== was.first &&
+      rows.some((row) => row.id === was.first)
+    ) {
+      root.scrollTop += root.scrollHeight - was.height;
+    }
+    placed.current = { first, height: root.scrollHeight };
+  }, [rows, keepPlace]);
+
+  // A day picked or played: the list reads up to its end (`useFeed`'s `upTo`), so its first page
+  // has it; a list read from now loads earlier pages until it has. Then it scrolls there, once per
+  // day and per pick.
+  const jumped = useRef<string | null>(null);
+  useEffect(() => {
+    const jump = day === null ? null : `${String(day.fromMs)}:${String(day.seq)}`;
+    if (day === null || jumped.current === jump) return;
     if (!reached) {
-      if (!loading) onMore();
+      // The first page is on its way: it is not asked for twice.
+      if (!loading && rows.length > 0) onMore();
       return;
     }
-    jumped.current = day.seq;
+    jumped.current = jump;
     const target = list.current?.querySelector(`[data-day="${pickedKey ?? ''}"]`);
     target?.scrollIntoView({ block: 'start' });
-  }, [day, reached, loading, onMore, pickedKey, groups]);
+  }, [day, reached, loading, onMore, pickedKey, groups, rows.length]);
 
   const waiting = count === 0 && !done && !failed;
   return (
-    <div ref={list} className={styles.feedList} data-testid="feed-list" data-show={show}>
+    <div
+      ref={list}
+      className={styles.feedList}
+      data-testid="feed-list"
+      data-show={show}
+      data-keep-place={keepPlace ? '' : undefined}
+    >
+      {onNewer !== undefined && count > 0 && (
+        <div ref={topSentinel} className={styles.feedFoot} data-testid="feed-list-top">
+          <Button onClick={onNewer} waiting={newerLoading}>
+            Load newer
+          </Button>
+        </div>
+      )}
       {waiting && (
         <SkeletonGroup label={noun.many}>
           <div className={styles.feedRows}>

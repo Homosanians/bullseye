@@ -758,6 +758,27 @@ public sealed class RecheckTests : IDisposable
     [Theory]
     [InlineData(FeedShow.Detections)]
     [InlineData(FeedShow.All)]
+    public async Task A_recheck_answered_three_days_after_its_moment_is_in_that_days_feed(FeedShow show)
+    {
+        // PR 460 review: a past day's feed bounds the id key by its time (FeedStore.IdTimeSlack). A recheck's event and object are made
+        // long after their start; their ids still begin with the start, so the day's feed has them.
+        QueuedSpan();
+        _logs.Time.Advance(TimeSpan.FromDays(3));
+        Reply(Found());
+        await DispatchAsync();
+        DateTimeOffset dayStart = new(T0.Year, T0.Month, T0.Day, 0, 0, 0, TimeSpan.Zero);
+        var query = new FeedQuery("ann", null, FeedFilter.Any.Resolve([]), FeedFilter.Any.Rules, null, false, dayStart, dayStart.AddDays(1), null, 50);
+
+        IReadOnlyList<FeedRow> rows = new FeedStore(_logs.Database).Page(show, query).Rows;
+
+        FeedRow row = Assert.Single(rows);
+        Assert.Equal(T0.AddSeconds(10), row.Start);
+        Assert.True(row.FoundLater);
+    }
+
+    [Theory]
+    [InlineData(FeedShow.Detections)]
+    [InlineData(FeedShow.All)]
     public async Task The_feed_says_which_detections_were_found_later(FeedShow show)
     {
         Live(100, 104, box: There);

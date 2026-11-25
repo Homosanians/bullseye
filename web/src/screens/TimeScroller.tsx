@@ -1072,6 +1072,18 @@ export function TimeScroller({
   const [listDay, setListDay] = useState<{ fromMs: number; toMs: number; seq: number } | null>(
     null,
   );
+  /**
+   * The list's day: the day played or paused on, else the one picked; none live (owner,
+   * 2026-11-25: on another day the list opens on it at once, never headed by Today). Taken by its
+   * day, not its moment: the playhead moving within a day asks for nothing again.
+   */
+  const playedAt = live ? null : (playbackAt ?? heldAt ?? listDay?.fromMs ?? null);
+  const feedFrom = playedAt === null ? null : clock.day(playedAt).fromMs;
+  const pickSeq = listDay?.seq ?? 0;
+  const feedDay = useMemo(
+    () => (feedFrom === null ? null : { ...clock.day(feedFrom), seq: pickSeq }),
+    [feedFrom, clock, pickSeq],
+  );
   const listedCameras = useMemo(
     () => (cameras === undefined ? [deviceId] : cameras.map((camera) => camera.id)),
     [cameras, deviceId],
@@ -2410,7 +2422,7 @@ export function TimeScroller({
             leadInMs={leadInMs}
             onPlay={playListed}
             now={now}
-            day={listDay}
+            day={feedDay}
             enabled={listing}
             shows={markFilter.shows}
           />

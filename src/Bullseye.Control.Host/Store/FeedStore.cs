@@ -255,6 +255,25 @@ public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdi
         return string.Join('\n', lines);
     }
 
+    /// <summary>
+    /// The query plan of a page of Detections or All events, under no saved filter (a test's look: a day's page reads a range of the key,
+    /// never every row since that day).
+    /// </summary>
+    internal string PagePlan(FeedShow show, FeedQuery query)
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = show == FeedShow.Detections ? DetectionsCommand(connection, query) : EventsCommand(connection, query, null, query.Limit);
+        command.CommandText = "EXPLAIN QUERY PLAN " + command.CommandText;
+        var lines = new List<string>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            lines.Add(reader.GetString(3));
+        }
+
+        return string.Join('\n', lines);
+    }
+
     private SqliteCommand LaneCommand(SqliteConnection connection, FeedQuery query, NoticeLevel lane, int take)
     {
         SqliteCommand command = connection.CreateCommand();
@@ -398,16 +417,22 @@ public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdi
             command.Parameters.AddWithValue("$before", before);
         }
 
+        // The start is the exact test; the same time, IdTimeSlack wider, is a range of the id key (no table has an index on its start), so a
+        // past day reads its own rows rather than every row since it.
         if (query.From is { } from)
         {
             where.Add($"{start} >= $from");
+            where.Add($"{id} >= $fromId");
             command.Parameters.AddWithValue("$from", from.ToUnixTimeMilliseconds());
+            command.Parameters.AddWithValue("$fromId", EventIds.Prefix(from - IdTimeSlack));
         }
 
         if (query.To is { } to)
         {
             where.Add($"{start} < $to");
+            where.Add($"{id} < $toId");
             command.Parameters.AddWithValue("$to", to.ToUnixTimeMilliseconds());
+            command.Parameters.AddWithValue("$toId", EventIds.Prefix(to + IdTimeSlack));
         }
 
         if (query.TimeOfDay is { } window)
@@ -416,10 +441,9 @@ public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdi
         }
     }
 
-    private (IReadOnlyList<FeedRow>, string?) Detections(FeedQuery query)
+    private static SqliteCommand DetectionsCommand(SqliteConnection connection, FeedQuery query)
     {
-        using SqliteConnection connection = database.Connect();
-        using SqliteCommand command = connection.CreateCommand();
+        SqliteCommand command = connection.CreateCommand();
         var sql = new FilterSql(command, "$f");
         var where = new List<string>();
         Common(command, sql, where, query, "d.id", "d.start_ms", "d.end_ms", "d.camera_id");
@@ -437,6 +461,13 @@ public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdi
             FROM objects d WHERE {(where.Count == 0 ? "1" : string.Join(" AND ", where))} ORDER BY d.id DESC LIMIT $take;
             """;
         command.Parameters.AddWithValue("$take", query.Limit);
+        return command;
+    }
+
+    private (IReadOnlyList<FeedRow>, string?) Detections(FeedQuery query)
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = DetectionsCommand(connection, query);
         var rows = new List<FeedRow>();
         using SqliteDataReader reader = command.ExecuteReader();
         while (reader.Read())
@@ -512,6 +543,13 @@ public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdi
         FeedRow last = found[^1];
         return (found, (last.Urgency == FeedFilter.UrgencyName(NoticeLevel.Critical) ? CriticalCursor : NormalCursor) + last.Id);
     }
+
+    /// <summary>
+    /// How far an id's time may be from its row's start: a <c>from</c> or <c>to</c> is also a range of the id key, this much wider either
+    /// side, and the start is the exact test. Ids are made from the start (events, objects and alert rows alike), so the
+    /// margin is spare; an hour of rows costs little to read past.
+    /// </summary>
+    internal static readonly TimeSpan IdTimeSlack = TimeSpan.FromHours(1);
 
     private const string CriticalCursor = "u:";
     private const string NormalCursor = "n:";
