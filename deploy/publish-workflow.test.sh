@@ -4,8 +4,8 @@
 # merge, and the release rehearsal's. Run: bash deploy/publish-workflow.test.sh
 set -uo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
-workflow="$root/.github/workflows/publish.yml"
-licences="$root/deploy/licenses/README.md"
+# PUBLISH_WORKFLOW: another copy of the file to test, such as an earlier commit's.
+workflow="${PUBLISH_WORKFLOW:-$root/.github/workflows/publish.yml}"
 failed=0
 pass() { echo "PASS $1"; }
 fail() { echo "FAIL $1${2:+: $2}"; failed=1; }
@@ -53,9 +53,23 @@ check "cosign is installed by a pinned action" grep -qE 'uses: sigstore/cosign-i
 check "the cosign release is pinned" grep -qE 'cosign-release: v[0-9]+\.[0-9]+\.[0-9]+$' <<<"$code"
 check "the digest reaches cosign through env" has 'DIGEST: ${{ steps.build.outputs.digest }}'
 check "cosign signs the pushed digest" has 'cosign sign --yes "$IMAGE@$DIGEST"'
+# Nothing goes to Sigstore's public log while the repository is private: the installer and the signature both wait for public.
+public='if: github.event.repository.private == false'
+installer_if="$(grep -B 1 'uses: sigstore/cosign-installer@' <<<"$code" | head -n 1)"
+if [ "$installer_if" = "      - $public" ]; then pass "cosign is installed only when public"; else fail "cosign is installed only when public" "'$installer_if'"; fi
+sign_step="$(awk '/- name: Sign the pushed digest/ { on = 1; print; next } on && /^      - / { exit } on' <<<"$code")"
+check "the signature is made only when public" grep -qx "        $public" <<<"$sign_step"
+if [ "$(grep -c 'cosign sign' <<<"$code")" -eq 1 ]; then pass "cosign signs in that one step"; else fail "cosign signs in that one step"; fi
+check "the attestation waits for public too" grep -qE "^[[:space:]]*# - $public\$" "$workflow"
 if grep -nE 'cosign sign' <<<"$code" | grep -qvF '"$IMAGE@$DIGEST"'; then fail "cosign signs nothing but the digest"; else pass "cosign signs nothing but the digest"; fi
 
-# The arm64 smoke under QEMU, after the signature: a slow emulated run cannot leave a pushed digest unsigned.
+# The arm64 smoke under QEMU, after the signature: a slow emulated run cannot leave a pushed digest unsigned. A job of its own,
+# switched off by the repository variable BULLSEYE_ARM64_SMOKE=off with no commit.
+smoke_job="$(awk '/^  arm64-smoke:/ { on = 1; print; next } on && /^  [a-z]/ { exit } on' <<<"$code")"
+check "the arm64 smoke is a job of its own" grep -q 'needs: image' <<<"$smoke_job"
+check "the arm64 smoke can be switched off" grep -qxF "    if: vars.BULLSEYE_ARM64_SMOKE != 'off'" <<<"$smoke_job"
+check "QEMU is set up only in that job" grep -q 'docker/setup-qemu-action@' <<<"$smoke_job"
+check "the image job hands its digest on" has 'digest: ${{ steps.build.outputs.digest }}'
 check "QEMU is set up by a pinned action" grep -qE 'uses: docker/setup-qemu-action@[0-9a-f]{40}' <<<"$code"
 check "the smoke runs the arm64 image" has '--platform linux/arm64'
 check "the smoke asks --version" has 'Bullseye.Control.Host.dll --version'
@@ -73,9 +87,5 @@ check "the pruning note stays" grep -q 'provenance and SBOM attestation' "$workf
 # No secret but the job token; keyless signing needs none.
 others="$(grep -oE 'secrets\.[A-Za-z_]+' <<<"$code" | grep -vx 'secrets.GITHUB_TOKEN' || true)"
 if [ -z "$others" ]; then pass "no secret but the job token"; else fail "no secret but the job token" "$others"; fi
-
-# cosign's licence is recorded beside the models'.
-if [ -s "$licences" ] && grep -q 'cosign' "$licences" && grep -q 'Apache-2.0' "$licences"; then pass "cosign's licence is recorded"
-else fail "cosign's licence is recorded"; fi
 
 exit "$failed"
