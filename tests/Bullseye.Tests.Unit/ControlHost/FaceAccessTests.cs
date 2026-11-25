@@ -293,4 +293,57 @@ public sealed class FaceAccessTests
         Assert.False(readers.MayManage(new Principal(demoted.ToAccessUser())));
         Assert.False(readers.MayRead(new Principal(demoted.ToAccessUser())));
     }
+
+    [Fact]
+    public async Task A_lists_member_count_counts_only_the_people_the_user_is_shown()
+    {
+        // PR 463 review: a list's count does not tell a viewer how many people they may not see are on it.
+        await using ControlHostFixture host = await StartAsync();
+        string a = await MadeAsync(await host.Client.PostAsJsonAsync(People,
+            new { name = "Person A", sightingId = FacesApiTests.Sighting(host, "gate", new FacesApiTests.Face(120, 0.8, Seed: 4)) }));
+        string b = await MadeAsync(await host.Client.PostAsJsonAsync(People,
+            new { name = "Person B", sightingId = FacesApiTests.Sighting(host, "yard", new FacesApiTests.Face(120, 0.8, Seed: 5)) }));
+        string c = Uploaded(host, "Person C");
+        string staff = await MadeAsync(await host.Client.PostAsJsonAsync(Lists, new { name = "Staff" }));
+        foreach (string person in new[] { a, b, c })
+        {
+            using HttpResponseMessage added = await host.Client.PostAsJsonAsync($"{Lists}/{staff}/members", new { identityId = person });
+            Assert.Equal(HttpStatusCode.Created, added.StatusCode);
+        }
+
+        HttpClient gate = await UserAsync(host, ScopedUser.ViewOnly("gina", "gate") with { Features = Views }, 91);
+        HttpClient max = await UserAsync(host, ScopedUser.ViewOnly("max", "gate") with { Features = Manages }, 92);
+        static async Task<int> Count(HttpClient client) =>
+            Assert.Single((await client.GetFromJsonAsync<JsonElement>(Lists)).GetProperty("items").EnumerateArray()).GetProperty("memberCount").GetInt32();
+        using HttpResponseMessage renamed = await max.PutAsJsonAsync($"{Lists}/{staff}", new { name = "Team" });
+
+        Assert.Equal(1, await Count(gate));
+        Assert.Equal(1, (await renamed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("memberCount").GetInt32());
+        Assert.Equal(3, await Count(host.Client));
+    }
+
+    [Fact]
+    public async Task A_manager_cannot_rename_or_list_a_person_they_are_not_shown_and_is_answered_as_for_no_such_person()
+    {
+        // PR 463 review: a manage route answered with the name of a person the manager may not see.
+        await using ControlHostFixture host = await StartAsync();
+        string b = await MadeAsync(await host.Client.PostAsJsonAsync(People,
+            new { name = "Person B", sightingId = FacesApiTests.Sighting(host, "yard", new FacesApiTests.Face(120, 0.8, Seed: 5)) }));
+        string staff = await MadeAsync(await host.Client.PostAsJsonAsync(Lists, new { name = "Staff" }));
+        HttpClient max = await UserAsync(host, ScopedUser.ViewOnly("max", "gate") with { Features = Manages }, 93);
+
+        using HttpResponseMessage rename = await max.PutAsJsonAsync($"{People}/{b}", new { name = "Renamed" });
+        using HttpResponseMessage renameNobody = await max.PutAsJsonAsync($"{People}/nobody", new { name = "Renamed" });
+        using HttpResponseMessage add = await max.PostAsJsonAsync($"{Lists}/{staff}/members", new { identityId = b });
+        using HttpResponseMessage addNobody = await max.PostAsJsonAsync($"{Lists}/{staff}/members", new { identityId = "nobody" });
+
+        Assert.Equal(HttpStatusCode.NotFound, rename.StatusCode);
+        Assert.Equal(await renameNobody.Content.ReadAsStringAsync(), await rename.Content.ReadAsStringAsync());
+        Assert.Equal(addNobody.StatusCode, add.StatusCode);
+        Assert.Equal(await addNobody.Content.ReadAsStringAsync(), await add.Content.ReadAsStringAsync());
+        Assert.DoesNotContain("Person B", await rename.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.DoesNotContain("Person B", await add.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.Equal("Person B", host.Services.GetRequiredService<IdentityStore>().Get(b)!.Name);
+        Assert.Empty(host.Services.GetRequiredService<ListStore>().Members(staff));
+    }
 }
