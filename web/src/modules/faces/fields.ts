@@ -59,4 +59,13 @@ export const FIELDS: Readonly<Record<string, FieldSpec>> = {
       'privacy',
     ],
   },
+  // A face list without a break of its own follows it (1h Task 11); the bounds are the catalogue's
+  // (`SettingLimits.MaxFaceListCooldown`, a day).
+  'faces.list_cooldown': {
+    control: 'duration',
+    label: 'Break between pushes about one person',
+    min: 0,
+    max: 86_400,
+    keywords: ['faces', 'face lists', 'cooldown', 'break', 'push', 'notifications', 'repeat'],
+  },
 };

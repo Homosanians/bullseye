@@ -26,6 +26,13 @@ public sealed record ListMatchCondition(IReadOnlyList<string> Lists) : EventCond
     /// </summary>
     public const string QuietKey = "listsQuiet";
 
+    /// <summary>
+    /// The keys of <c>events.data</c> that say who a match of a module whose reads have no text is (1h Task 11): the identity's
+    /// name, the method that named them ("face", "face crops + body") and the confidence word ("likely", "high"), beside the event's
+    /// <c>confidence</c>. A list's notice names the identity by them, so the core names no module.
+    /// </summary>
+    public const string NameKey = "name", MethodKey = "method", WordKey = "word";
+
     public override string Kind => Name;
 
     public override bool Passes(FilterEvent e, FilterContext context)

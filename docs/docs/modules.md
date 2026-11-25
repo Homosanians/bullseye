@@ -75,8 +75,8 @@ kept for when the module is switched on again.
 
 ### Face recognition
 
-The **Face recognition** tab's **Settings** card holds four rows. Each has a value for every camera,
-and a camera may have its own, in its block in the camera's panel.
+The **Face recognition** tab's **Settings** card holds five rows. The first four have a value for
+every camera, and a camera may have its own, in its block in the camera's panel.
 
 - **Match threshold:** how alike a face must be to a known person's to be named as them.
 - **Minimum face height:** faces shorter than this on the main stream's picture are not compared.
@@ -89,6 +89,9 @@ and a camera may have its own, in its block in the camera's panel.
   they are this many days old; the face pictures are not deleted by this row. **0** keeps the
   vectors as long as the objects they belong to. A shorter time keeps less about people you do not
   know.
+- **Break between pushes about one person** (`faces.list_cooldown`, for all cameras only): 0 to a
+  day, 60 seconds by default. A face list without a break of its own follows it. See
+  [When a face list notifies](#when-a-face-list-notifies).
 
 **How face data of unknown people is deleted.** Bullseye checks once an hour, camera by camera,
 with each camera's own values; a camera that was removed follows the values for all cameras, and
@@ -126,6 +129,38 @@ Face recognition is coming later. When it is available, these rules hold for the
   data of every sighting that named them.** The events stay, so the history still shows that a
   face was seen. Nobody else's samples are touched. A person can be deleted while face
   recognition is switched off.
+
+### When a face list notifies
+
+Face recognition is coming later; when it is available, a face list notifies the same way a
+[plate list](./plates.md#when-a-list-notifies) does. Every face list has a filter, made with it and
+named after it, whose one condition is **On a list**, that list; whoever made the list is told of
+its matches, and anyone may follow its filter.
+
+- **The notice names who, where and how sure:** "Person A on Staff", with the camera, the time, and
+  the method with its number and word, such as "face 0.82, likely". The person's best face of the
+  sighting is its picture, fetched by your device with your own session, so it opens only for
+  someone who may see that camera's recordings.
+- **Only a face that names the person notifies.** A face shorter than **Minimum face height** never
+  names anyone, so it never notifies; nor does a middle-tier suggestion, a link made by the body
+  check alone, or a face that named nobody. Those are kept and shown, never pushed.
+- **One notice per person, list and camera within the list's break.** A list's card on the Faces
+  screen says its break and has **Change break**: a duration of the list's own (0 is no break, a
+  day at most), or empty to follow **Break between pushes about one person** above. What comes in
+  between is held back, and the next notice says how many it stands for. The camera's own break
+  between notices (`notifications.break_time`) never holds back a face list's notice, so a person
+  alert a moment before cannot hide it. Changing a list's break is written to the audit log with
+  both values.
+- **Home and Away:** a face list's filter is a filter like any other. Add a **Mode** card to it to
+  be told only in Away, as in [Notify only in a mode](./notifications.md#notify-only-in-a-mode).
+- **Re-analysed footage never notifies.** Its matches are recorded and found by a search only.
+- **Who is told:** a list's notice needs the access level of the module whose list it is, so a
+  plate list's still needs Licence plates whatever face recognition allows. Face recognition has no
+  access level of its own yet, so a notice that names a person goes only to the filter's followers
+  who may see its people on the Faces screen: administrators, and users who may see the recordings
+  of every camera. A follower who sees only some cameras gets no face list notice at all, and the
+  notice's picture does not open for them. Whether face recognition gets an access level of its own
+  is pending the owner's decision.
 
 ### Jurisdiction presets
 

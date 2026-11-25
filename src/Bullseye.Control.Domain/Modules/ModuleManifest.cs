@@ -344,6 +344,13 @@ public sealed record ModuleTier2(string Kind, IReadOnlyList<string> Labels, stri
     public string? KeptDays { get; init; }
 
     /// <summary>
+    /// The setting of the break between pushes about one identity of one of the module's lists on one camera, for a list without a break of
+    /// its own (optional; 1h Task 11). One of the module's settings. Null: such a list follows the camera's
+    /// <c>notifications.break_time</c>.
+    /// </summary>
+    public string? ListCooldown { get; init; }
+
+    /// <summary>
     /// The module can work from the sub stream where the main stream is gone. False: its jobs read the main stream or
     /// nothing, as a plate read from a small picture could name the wrong car.
     /// </summary>
@@ -437,6 +444,11 @@ public static class ModuleTier2Rules
         if (tier2.KeptDays is { } kept && !manifest.Settings.Contains(kept, StringComparer.Ordinal))
         {
             yield return $"{who}: its tier-2 keptDays {kept} is not one of its settings.";
+        }
+
+        if (tier2.ListCooldown is { } cooldown && !manifest.Settings.Contains(cooldown, StringComparer.Ordinal))
+        {
+            yield return $"{who}: its tier-2 listCooldown {cooldown} is not one of its settings.";
         }
 
         if (!manifest.Settings.Contains(tier2.MinConfidence, StringComparer.Ordinal))

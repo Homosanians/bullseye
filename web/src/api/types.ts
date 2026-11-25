@@ -3111,6 +3111,8 @@ export interface ApiRoutes {
   /** Admin, audited. 201; 422 `PROBLEM_VALIDATION`. */
   'POST faces/lists': Route<SaveFaceListRequest, FaceList>;
   'PUT faces/lists/{id}': Route<SaveFaceListRequest, FaceList>;
+  /** Admin, audited with both values. 422 `PROBLEM_VALIDATION` outside 0 to a day. */
+  'PUT faces/lists/{id}/cooldown': Route<SaveFaceListCooldownRequest, FaceList>;
   'DELETE faces/lists/{id}': Route<undefined, undefined>;
   'GET faces/lists/{id}/members': Route<undefined, FaceListMembersResponse>;
   /** Admin, audited. 201. */
@@ -4279,6 +4281,7 @@ export const PHASE_1H_ROUTES = [
   'GET faces/lists',
   'POST faces/lists',
   'PUT faces/lists/{id}',
+  'PUT faces/lists/{id}/cooldown',
   'DELETE faces/lists/{id}',
   'GET faces/lists/{id}/members',
   'POST faces/lists/{id}/members',
@@ -4909,6 +4912,9 @@ export const MEDIA_ROUTES = [
   'GET faces/sightings/{id}/crop',
   'GET faces/identities/{id}/samples/{sampleId}/crop',
   'GET faces/unknown-groups/{id}/crop',
+  // 1h Task 11: one face's picture by its read, the one a face list's push carries, fetched by the
+  // device with the user's session (ViewRecordings on its camera; 404 when gone or not theirs).
+  'GET faces/reads/{id}/crop',
   // A UI text catalog, one namespace in one language as nested ICU JSON (no session; ETag; English
   // for a language the box lacks). Read by src/i18n/backend.ts, not the API client.
   'GET i18n/{locale}/{ns}.json',
@@ -5414,16 +5420,26 @@ export interface FaceSightingsQuery {
   cursor?: string;
 }
 
-/** A face list ("Blacklist", "VIP", "Staff"), and the alert rule that pushes for it, if any (1h Q2). */
+/**
+ * A face list ("Blacklist", "VIP", "Staff"), the alert rule that pushes for it, if any (1h Q2), and
+ * its own break between pushes about one person on one camera in seconds: 0 for none, null when it
+ * follows `faces.list_cooldown` (1h Task 11).
+ */
 export interface FaceList {
   id: string;
   name: string;
   memberCount: number;
   ruleId: string | null;
+  cooldownSeconds: number | null;
 }
 
 export interface SaveFaceListRequest {
   name: string;
+}
+
+/** A face list's own break, 0 to a day in seconds; null follows `faces.list_cooldown`. */
+export interface SaveFaceListCooldownRequest {
+  seconds: number | null;
 }
 
 export interface FaceListsResponse {

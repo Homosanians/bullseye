@@ -1,10 +1,12 @@
 using System.Globalization;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Modules;
+using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Modules;
+using Bullseye.Control.Host.Stills;
 using Bullseye.Control.Host.Store;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -13,8 +15,14 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Bullseye.Control.Host.Faces;
 
-/// <summary>A face list ("Staff", "Watch"): its members and the filter born with it that alerts for it (Task 11 wires its condition).</summary>
-public sealed record FaceListModel(string Id, string Name, int MemberCount, string? RuleId);
+/// <summary>
+/// A face list ("Staff", "Watch"): its members, the filter born with it that alerts for it, and its break between pushes about one person
+/// on one camera in seconds (<paramref name="CooldownSeconds"/>; 0 for none, null when it follows the module's setting for its lists; 1h Task 11).
+/// </summary>
+public sealed record FaceListModel(string Id, string Name, int MemberCount, string? RuleId, int? CooldownSeconds);
+
+/// <summary>A face list's own break between pushes, in seconds, 0 to a day (0 for none); null follows the module's setting for its lists.</summary>
+public sealed record SaveFaceListCooldownRequest(int? Seconds);
 
 /// <summary>The faces module's lists, by name.</summary>
 public sealed record FaceListsResponse(IReadOnlyList<FaceListModel> Items);
@@ -61,7 +69,9 @@ public sealed record AddFaceSampleRequest(string? SightingId);
 /// read by admins and by users who may see every camera's recordings (a gallery is every camera's): anyone else gets none. A name never
 /// reaches a log line.
 /// <list type="bullet">
-/// <item><c>lists</c>: the module's lists through the core's list store, each born with its filter (1f Q1).</item>
+/// <item><c>lists</c>: the module's lists through the core's list store, each born with its filter (1f Q1), and each list's own break
+/// between pushes (1h Task 11).</item>
+/// <item><c>reads/{id}/crop</c>: one face's picture, the one a face list's push carries, for whoever may see the recordings of its camera.</item>
 /// <item><c>identities</c>: enrolment with an optional first sample from a sighting, renaming, deleting (<see cref="FacePeople"/>, with
 /// <c>confirm</c> set to the person's id), and the samples: added from a sighting (<see cref="FaceGallery"/>), removed, and their pictures.</item>
 /// </list>
@@ -101,6 +111,15 @@ public static class FacesApi
         group.MapPut("lists/{id}", (string id, HttpContext context, ListStore lists) => RenameList(context, module, lists, id))
             .WithName($"Save{name}List").RequireAccess(AccessAction.ChangeSystemSettings).TakesJson<SaveFaceListRequest>()
             .Produces<FaceListModel>().ProducesProblem(StatusCodes.Status404NotFound).Writes();
+
+        group.MapPut("lists/{id}/cooldown", (string id, HttpContext context, ListStore lists) => SaveCooldown(context, module, lists, id))
+            .WithName($"Save{name}ListCooldown").RequireAccess(AccessAction.ChangeSystemSettings).TakesJson<SaveFaceListCooldownRequest>()
+            .Produces<FaceListModel>().ProducesProblem(StatusCodes.Status404NotFound).Writes();
+
+        group.MapGet("reads/{id}/crop", (string id, HttpContext context, FaceSightingStore sightings, EnrichmentCropStore crops) =>
+                ReadCropAsync(context, module, sightings, crops, id))
+            .WithName($"Get{name}ReadCrop").RequireAccess(AccessAction.UseApp)
+            .Produces<byte[]>(StatusCodes.Status200OK, "image/jpeg").ProducesProblem(StatusCodes.Status404NotFound).ProducesProblem(StatusCodes.Status429TooManyRequests);
 
         group.MapDelete("lists/{id}", (string id, HttpContext context, ListStore lists) => DeleteList(context, module, lists, id))
             .WithName($"Delete{name}List").RequireAccess(AccessAction.ChangeSystemSettings)
@@ -202,15 +221,9 @@ public static class FacesApi
         .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
         .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
-    /// <summary>
-    /// Whether the user may see the module's people and lists: an admin, or a user who may see every camera's recordings, of at least one.
-    /// With no camera nobody but an admin does: every camera of none would let any signed-in user see the faces.
-    /// </summary>
+    /// <summary>Whether the user may see the module's people, lists and faces (<see cref="FaceReaders"/>).</summary>
     private static bool Readable(HttpContext context) =>
-        context.Principal() is { } principal
-        && (AccessControl.Decide(principal, AccessAction.ChangeSystemSettings).Allowed
-            || (context.RequestServices.GetRequiredService<CameraStore>().List() is { Count: > 0 } cameras
-                && cameras.All(camera => AccessControl.Decide(principal, AccessAction.ViewRecordings, camera.Id).Allowed)));
+        FaceReaders.MayRead(context.Principal(), context.RequestServices.GetRequiredService<CameraStore>().List());
 
     private static string User(HttpContext context) => context.SignedInUser()?.Name ?? "-";
 
@@ -228,7 +241,8 @@ public static class FacesApi
     private static IReadOnlyList<ModuleNamedRef> ListsOf(ModuleManifest module, ListStore lists, string identityId) =>
         [.. lists.ListsOf(identityId).Where(list => list.Module == module.Id).Select(list => new ModuleNamedRef(list.Id, list.Name))];
 
-    private static FaceListModel ListModel(ListStore lists, IdentityList list) => new(list.Id, list.Name, lists.Members(list.Id).Count, list.RuleId);
+    private static FaceListModel ListModel(ListStore lists, IdentityList list) =>
+        new(list.Id, list.Name, lists.Members(list.Id).Count, list.RuleId, list.Cooldown is { } cooldown ? (int)cooldown.TotalSeconds : null);
 
     private static FaceListMemberModel MemberModel(ModuleManifest module, FaceSampleStore samples, Identity identity)
     {
@@ -313,6 +327,101 @@ public static class FacesApi
         }
 
         return Results.Ok(ListModel(lists, lists.Get(id)!));
+    }
+
+    /// <summary>A list's own break between pushes, or back to the module's setting; audited with both values.</summary>
+    private static async Task<IResult> SaveCooldown(HttpContext context, ModuleManifest module, ListStore lists, string id)
+    {
+        JsonBody.Read<SaveFaceListCooldownRequest> body = await JsonBody.ReadAsync<SaveFaceListCooldownRequest>(context, MaxBodyBytes).ConfigureAwait(false);
+        if (body.Problem is not null)
+        {
+            return body.Problem;
+        }
+
+        if (lists.Get(id) is not { } list || list.Module != module.Id)
+        {
+            return Problems.Missing("The list");
+        }
+
+        int? seconds = body.Value!.Seconds;
+        if (seconds is { } asked && (asked < 0 || asked > SettingLimits.MaxFaceListCooldown.TotalSeconds))
+        {
+            return Problems.Invalid(new FieldError("seconds", string.Create(CultureInfo.InvariantCulture,
+                $"Give a break of 0 to {(int)SettingLimits.MaxFaceListCooldown.TotalSeconds} seconds, or none to follow Bullseye's setting.")));
+        }
+
+        TimeSpan? cooldown = seconds is { } whole ? TimeSpan.FromSeconds(whole) : null;
+        if (!lists.Update(id, list.Name, cooldown, list.RuleId))
+        {
+            return Problems.Missing("The list");
+        }
+
+        if (cooldown != list.Cooldown)
+        {
+            context.Record(AuditActions.ListChanged,
+                $"{User(context)} changed the break of the list {list.Name} of {module.Name} from {BreakWords(list.Cooldown)} to {BreakWords(cooldown)}.");
+        }
+
+        return Results.Ok(ListModel(lists, lists.Get(id)!));
+    }
+
+    /// <summary>A list's break as an audit row says it.</summary>
+    private static string BreakWords(TimeSpan? cooldown) => cooldown switch
+    {
+        null => "Bullseye's setting",
+        { TotalSeconds: 0 } => "none",
+        { TotalSeconds: < 60 } short_ => string.Create(CultureInfo.InvariantCulture, $"{(int)short_.TotalSeconds} s"),
+        { } span when span.TotalSeconds % 60 != 0 => string.Create(CultureInfo.InvariantCulture, $"{(int)span.TotalSeconds} s"),
+        { } span => Notifications.NoticeTexts.Duration(span),
+    };
+
+    /// <summary>
+    /// One face's picture (1h Task 11: a face list's push carries its address, fetched by the device with the user's session): for whoever
+    /// may read the module's people (<see cref="FaceReaders"/>) and see the recordings of its camera, with the camera's privacy masks laid
+    /// over it as over a plate's.
+    /// </summary>
+    private static async Task<IResult> ReadCropAsync(HttpContext context, ModuleManifest module, FaceSightingStore sightings, EnrichmentCropStore crops, string id)
+    {
+        if (context.Principal() is not { } principal)
+        {
+            return Problems.NoSession();
+        }
+
+        // A face is read as the module's people are (FaceReaders), and then only on a camera whose recordings the user may see.
+        if (!Readable(context) || sightings.Crop(module.Id, id) is not { } face)
+        {
+            return Problems.Missing("The face");
+        }
+
+        if (Access.CameraRefusal(context, principal, AccessAction.ViewRecordings, null, face.CameraId, "The face") is { } refused)
+        {
+            return refused;
+        }
+
+        if (!EnrichmentCropStore.IsCrop(face.CropRef) || crops.PathOf(face.CropRef!) is not { } path)
+        {
+            return Problems.Missing("The picture");
+        }
+
+        context.Response.Headers.CacheControl = "private, no-cache";
+        if (context.RequestServices.GetService<PrivacyMasks>() is not { } masks || masks.Revision(face.CameraId).Length == 0)
+        {
+            return Results.File(path, "image/jpeg");
+        }
+
+        // A camera with privacy masks: laid over the part of the frame the face was cut from; a face whose place is not known is not shown.
+        if (context.RequestServices.GetRequiredService<EnrichmentStore>().WindowsOf(id).Crop is not { } window)
+        {
+            return Problems.Missing("The picture");
+        }
+
+        return await context.RequestServices.GetRequiredService<MaskedPictures>().GetAsync(face.CameraId, path, window, context.RequestAborted).ConfigureAwait(false) switch
+        {
+            MaskedPicture.AsKept kept => Results.File(kept.Path, "image/jpeg"),
+            MaskedPicture.Masked made => Results.File(made.Jpeg, "image/jpeg"),
+            MaskedPicture.Busy => FootageSearchApi.Busy(context),
+            _ => Problems.Missing("The picture"),
+        };
     }
 
     private static IResult DeleteList(HttpContext context, ModuleManifest module, ListStore lists, string id)

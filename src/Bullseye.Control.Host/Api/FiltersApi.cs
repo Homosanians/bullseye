@@ -1433,7 +1433,7 @@ public static class FiltersApi
 
         // Only for a user who may use the conditions while their module is on: no one else makes the worker read, or pushes kept sentences out.
         if (context.RequestServices.GetService<Modules.ModuleRegistry>() is not { } registry
-            || Modules.ModuleGate.FeatureNotViewed(context.Principal(), Modules.ModuleGate.KindsOf(conditions), registry) is not null
+            || Modules.ModuleGate.FeatureNotViewed(context.Principal(), conditions, registry, context.RequestServices.GetService<Store.ListStore>()) is not null
             || Modules.ModuleGate.ConditionsRefusal(context.RequestServices, conditions) is not null)
         {
             return;

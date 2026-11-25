@@ -6,7 +6,7 @@
   "signing": "bullseye",
   "licence": { "flag": "faces", "kind": "free" },
   "switch": { "setting": "analysis.face_recognition", "scopes": ["global", "camera"] },
-  "settings": ["analysis.face_recognition", "faces.match_threshold", "faces.min_size", "faces.middle_tier", "analysis.face_embedding_days"],
+  "settings": ["analysis.face_recognition", "faces.match_threshold", "faces.min_size", "faces.middle_tier", "analysis.face_embedding_days", "faces.list_cooldown"],
   "screens": [{ "id": "faces", "route": "/faces", "menu": "main" }],
   "searchFilters": ["person", "unknown_faces"],
   "eventKinds": ["server_analytics.face"],
@@ -38,15 +38,17 @@
     "moments": 5,
     "cropCapMiB": 1024,
     "unfittedKey": "small",
-    "poolMoments": true
+    "poolMoments": true,
+    "listCooldown": "faces.list_cooldown"
   },
   "budget": { "memoryMiB": 0, "cpuShare": 0, "gpuSecondsPerHour": 0, "measured": false },
   "placement": { "requires": ["cpu"], "prefers": ["intel_gpu", "nvidia"] },
   "permissions": [{ "name": "footage.read", "level": "sensitive" }],
   "contributes": {
     "settings": [
-      { "target": "module", "title": "Face recognition", "order": 110, "rows": ["faces.match_threshold", "faces.min_size", "faces.middle_tier", "analysis.face_embedding_days"] },
+      { "target": "module", "title": "Face recognition", "order": 110, "rows": ["faces.match_threshold", "faces.min_size", "faces.middle_tier", "analysis.face_embedding_days", "faces.list_cooldown"] },
       { "target": "camera.detection", "title": "Face recognition", "order": 110, "rows": ["analysis.face_recognition", "faces.match_threshold", "faces.min_size", "faces.middle_tier", "analysis.face_embedding_days"] }
-    ]
+    ],
+    "filterConditions": ["list_match"]
   }
 }

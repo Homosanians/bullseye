@@ -247,6 +247,8 @@ public sealed class FaceIngestTests : IDisposable
         Assert.False(face.Data.ContainsKey("identityId"));
         Assert.False(face.Data.ContainsKey("suggestion"));
         Assert.Equal("[]", face.Data[EnrichmentIngest.ListsData]);
+        // 1h Task 11: so no list's filter fires "Ann" from small crops, on any list she is on.
+        Assert.False(face.Data.ContainsKey(EnrichmentIngest.ListIdentitiesData));
         Assert.All(_enrichments.ForObject(first.ObjectId!, "faces"), row => Assert.Null(row.SearchKey));
     }
 

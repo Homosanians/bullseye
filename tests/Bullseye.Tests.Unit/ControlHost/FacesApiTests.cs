@@ -346,6 +346,99 @@ public sealed class FacesApiTests
     }
 
     [Fact]
+    public async Task A_face_push_picture_is_served_to_whoever_may_see_the_cameras_recordings()
+    {
+        // 1h Task 11: a face list's push carries the address of its best crop, which the device fetches with the user's session.
+        await using ControlHostFixture host = await StartAsync();
+        string sighting = Sighting(host, "gate", new Face(120, 0.8, Seed: 4));
+        string crop = Assert.Single(host.Services.GetRequiredService<EnrichmentStore>().ForObject(sighting, "faces")).Id;
+        string url = $"api/v1/faces/reads/{crop}/crop";
+
+        using HttpResponseMessage mine = await host.Client.GetAsync(url);
+        Assert.Equal(HttpStatusCode.OK, mine.StatusCode);
+        Assert.Equal([0xFF, 0xD8, 4, 0xFF, 0xD9], await mine.Content.ReadAsByteArrayAsync());
+
+        HttpClient yard = host.NewBrowser(IPAddress.Parse("192.0.2.72"));
+        await ScopedUser.ViewOnly("yuri", "yard").SignInAsync(host, yard);
+        // A face of a camera they may not see is not there for them.
+        Assert.Equal(HttpStatusCode.NotFound, (await yard.GetAsync(url)).StatusCode);
+        HttpClient gate = host.NewBrowser(IPAddress.Parse("192.0.2.73"));
+        await ScopedUser.ViewOnly("gina", "gate").SignInAsync(host, gate);
+        // PR 458 review: seeing the face's camera is not enough; faces are read only by whom the Faces screen shows people to.
+        Assert.Equal(HttpStatusCode.NotFound, (await gate.GetAsync(url)).StatusCode);
+        HttpClient every = host.NewBrowser(IPAddress.Parse("192.0.2.75"));
+        await ScopedUser.ViewOnly("eve", "gate", "yard").SignInAsync(host, every);
+        Assert.Equal(HttpStatusCode.OK, (await every.GetAsync(url)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.GetAsync($"api/v1/faces/reads/{GlobalIds.New(DateTimeOffset.UtcNow, Random)}/crop")).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_face_lists_break_is_its_own_or_follows_the_setting_and_is_audited()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        await AuditHooksTests.StartAuditAsync(host);
+        string staff = await NewList(host, "Staff");
+        JsonElement made = Assert.Single((await host.Client.GetFromJsonAsync<JsonElement>(Lists)).GetProperty("items").EnumerateArray());
+        Assert.Equal(JsonValueKind.Null, made.GetProperty("cooldownSeconds").ValueKind);
+
+        JsonElement own = await Json(await host.Client.PutAsJsonAsync($"{Lists}/{staff}/cooldown", new { seconds = 300 }), HttpStatusCode.OK);
+        Assert.Equal(300, own.GetProperty("cooldownSeconds").GetInt32());
+        Assert.Equal(TimeSpan.FromMinutes(5), host.Services.GetRequiredService<ListStore>().Get(staff)!.Cooldown);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await host.Client.PutAsJsonAsync($"{Lists}/{staff}/cooldown", new { seconds = 86_401 })).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await host.Client.PutAsJsonAsync($"{Lists}/{staff}/cooldown", new { seconds = -1 })).StatusCode);
+
+        JsonElement back = await Json(await host.Client.PutAsJsonAsync($"{Lists}/{staff}/cooldown", new { seconds = (int?)null }), HttpStatusCode.OK);
+        Assert.Equal(JsonValueKind.Null, back.GetProperty("cooldownSeconds").ValueKind);
+        Assert.Null(host.Services.GetRequiredService<ListStore>().Get(staff)!.Cooldown);
+
+        HttpClient viewer = host.NewBrowser(IPAddress.Parse("192.0.2.74"));
+        await ScopedUser.ViewOnly("vera", "gate").SignInAsync(host, viewer);
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PutAsJsonAsync($"{Lists}/{staff}/cooldown", new { seconds = 60 })).StatusCode);
+
+        IReadOnlyList<StoredAudit> audit = await AuditHooksTests.FlushAuditAsync(host);
+        Assert.Contains(audit, entry => entry.Action == "list_changed" && entry.Description.Contains("break of the list Staff", StringComparison.Ordinal)
+            && entry.Description.Contains("5 min", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_filter_on_a_plate_list_is_refused_while_only_faces_is_on()
+    {
+        // PR 458 review: list_match is offered by faces and plates; a list's own module must be on, not just any that offers the kind.
+        await using ControlHostFixture host = await StartAsync();
+        IdentityList banned = host.Services.GetRequiredService<ListStore>().Create("plates", "Banned")!;
+        string staff = await NewList(host, "Staff");
+
+        using HttpResponseMessage plate = await host.Client.PostAsJsonAsync("api/v1/filters", new
+        {
+            name = "Banned cars",
+            visibility = "private",
+            conditions = Conditions(banned.Id)
+        });
+        using HttpResponseMessage face = await host.Client.PostAsJsonAsync("api/v1/filters", new
+        {
+            name = "Staff seen",
+            visibility = "private",
+            conditions = Conditions(staff)
+        });
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, plate.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, face.StatusCode);
+    }
+
+    private static JsonElement Conditions(string list) =>
+        JsonDocument.Parse(new Bullseye.Control.Domain.Filters.FilterConditions([new Bullseye.Control.Domain.Filters.ListMatchCondition([list])]).ToJson()).RootElement;
+
+    [Fact]
+    public void The_faces_manifest_offers_list_match_and_its_break_setting()
+    {
+        Bullseye.Control.Domain.Modules.ModuleManifest faces = FacesAvailable().All.Single(module => module.Id == "faces");
+
+        Assert.Contains(Bullseye.Control.Domain.Filters.ListMatchCondition.Name, faces.Contributes.FilterConditions);
+        Assert.Contains(SettingPaths.FaceListCooldown, faces.Settings);
+        Assert.Equal(SettingPaths.FaceListCooldown, faces.Tier2!.ListCooldown);
+    }
+
+    [Fact]
     public async Task A_sample_picture_is_served_only_through_its_own_person()
     {
         await using ControlHostFixture host = await StartAsync();

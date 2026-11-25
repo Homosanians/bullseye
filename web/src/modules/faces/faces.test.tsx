@@ -137,3 +137,24 @@ test('a list takes a person and lets them go, and the person stays enrolled', as
   });
   expect((await api.listFaceIdentities()).map((one) => one.name)).toContain('Person B');
 });
+
+test("a list's break between pushes is its own or Bullseye's setting, saved from its dialog", async () => {
+  const api = await box();
+  const user = renderFaces(api, 'lists');
+  const card = await cardOf('Staff');
+  // A new list follows the setting, and says so.
+  expect(within(card).getByText("Break between pushes: Bullseye's setting")).toBeInTheDocument();
+
+  await user.click(within(card).getByRole('button', { name: 'Change break' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Break between pushes for Staff' });
+  await user.type(within(dialog).getByRole('spinbutton', { name: 'Break' }), '5');
+  await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+  // Saved on the button: the dialog closes on success, and the card says the list's own break.
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+  expect(await within(card).findByText('Break between pushes: 5 min')).toBeInTheDocument();
+  const staff = (await api.listFaceLists()).find((one) => one.name === 'Staff');
+  expect(staff?.cooldownSeconds).toBe(300);
+});

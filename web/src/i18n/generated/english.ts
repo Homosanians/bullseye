@@ -1450,6 +1450,15 @@ export const english = {
       takeOffNamed: 'Remove {name} from the list',
       deleteList: 'Its filter goes with it. Its people stay enrolled.',
       suggestions: 'Suggestions',
+      breakFollows: "Break between pushes: Bullseye's setting",
+      breakOwn: 'Break between pushes: {duration}',
+      breakNone: 'Break between pushes: none',
+      changeBreak: 'Change break',
+      breakTitle: 'Break between pushes for {list}',
+      breakField: 'Break',
+      breakEmpty: "Bullseye's setting",
+      breakHint:
+        "After a push about someone on this list, the next push about the same person on the same camera waits this long, and says how many it held. Leave it empty to follow Bullseye's setting; 0 is no break.",
     },
     player: {
       failed: 'Playback failed.',

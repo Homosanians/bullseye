@@ -146,6 +146,7 @@ public static class SettingsCodec
         new Plain<int>(SettingPaths.FaceMinSize, layer => layer.FaceMinSize, (layer, value) => layer with { FaceMinSize = value }, Kinds.Int, settings => settings.FaceMinSize),
         new Plain<MiddleTierMode>(SettingPaths.FaceMiddleTier, layer => layer.FaceMiddleTier, (layer, value) => layer with { FaceMiddleTier = value }, Kinds.MiddleTier, settings => settings.FaceMiddleTier),
         new Plain<int>(SettingPaths.FaceEmbeddingDays, layer => layer.FaceEmbeddingDays, (layer, value) => layer with { FaceEmbeddingDays = value }, Kinds.Int, settings => settings.FaceEmbeddingDays),
+        new Plain<TimeSpan>(SettingPaths.FaceListCooldown, layer => layer.FaceListCooldown, (layer, value) => layer with { FaceListCooldown = value }, Kinds.Seconds, settings => settings.FaceListCooldown),
         new Plain<bool>(SettingPaths.DetectionKeepWeak, layer => layer.DetectionKeepWeak, (layer, value) => layer with { DetectionKeepWeak = value }, Kinds.Boolean, settings => settings.DetectionKeepWeak),
         new Plain<double>(SettingPaths.DetectionWeakFloor, layer => layer.DetectionWeakFloor, (layer, value) => layer with { DetectionWeakFloor = value }, Kinds.Number, settings => settings.DetectionWeakFloor),
         new Plain<int>(SettingPaths.DetectionWeakDays, layer => layer.DetectionWeakDays, (layer, value) => layer with { DetectionWeakDays = value }, Kinds.Int, settings => settings.DetectionWeakDays),

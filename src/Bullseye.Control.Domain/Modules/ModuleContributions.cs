@@ -142,9 +142,11 @@ public static class ModuleContributionRules
             {
                 yield return $"{who} contributes the filter condition {kind}, which is not one a module may contribute.";
             }
-            else if (kind == Filters.ListMatchCondition.Name && manifest.Identities is null)
+            else if (kind == Filters.ListMatchCondition.Name && manifest.Identities is null
+                && !manifest.Tables.Any(table => table is { Database: "control", Table: "lists", Shared: true }))
             {
-                yield return $"{who} contributes the filter condition {kind} but declares no identities, so it has no lists.";
+                // A module has lists through the core's identities (plates) or its own API on the shared lists table (faces, 1h Task 11).
+                yield return $"{who} contributes the filter condition {kind} but declares no identities and no lists table, so it has no lists.";
             }
             else if (kind == Filters.TextMatchCondition.Name && manifest.Tier2 is not { Text: true })
             {

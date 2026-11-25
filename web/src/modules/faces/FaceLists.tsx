@@ -6,6 +6,7 @@ import type { FaceIdentitySummary, FaceList, FaceListMember } from '../../api/ty
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
 import { ConfirmAction } from '../../components/ConfirmDialog';
+import { DurationField, formatDuration } from '../../components/DurationField';
 import { EmptyState } from '../../components/EmptyState';
 import { Icon } from '../../components/Icon';
 import { Modal, ModalActions } from '../../components/Modal';
@@ -122,13 +123,93 @@ function AddPersonDialog({
   );
 }
 
-/** One list: its people, its filter, and an administrator's changes. */
+/** The longest break a list may have, the catalogue's (`SettingLimits.MaxFaceListCooldown`, a day). */
+const MAX_BREAK_SECONDS = 86_400;
+
+/**
+ * A list's own break between pushes about one person on one camera (1h Task 11): a duration, or
+ * empty to follow Bullseye's setting (`faces.list_cooldown`). Saved on its button, which closes the
+ * dialog on success; a refusal is marked on the button too.
+ */
+function BreakDialog({
+  list,
+  onSaved,
+  onClose,
+}: {
+  list: FaceList;
+  onSaved: () => void;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation('core');
+  const api = useApi();
+  const [seconds, setSeconds] = useState<number | null>(list.cooldownSeconds);
+  const [busy, setBusy] = useState(false);
+  const failures = useSaveFailures();
+  const title = t('faces.breakTitle', { list: list.name });
+  const invalid = seconds !== null && (seconds < 0 || seconds > MAX_BREAK_SECONDS);
+
+  async function save() {
+    if (busy || invalid) return;
+    failures.succeed('save');
+    setBusy(true);
+    try {
+      await api.saveFaceListCooldown(list.id, { seconds });
+      onSaved();
+    } catch (refused) {
+      setBusy(false);
+      failures.fail('save', t('faces.save'), fieldRefusal(refused, 'seconds') ?? reasonOf(refused));
+    }
+  }
+
+  return (
+    <Modal title={title} onClose={onClose} compact>
+      <form
+        className={styles.form}
+        aria-label={title}
+        onSubmit={(event) => {
+          event.preventDefault();
+          void save();
+        }}
+      >
+        <p className={styles.hint}>{t('faces.breakHint')}</p>
+        <DurationField
+          label={t('faces.breakField')}
+          seconds={seconds}
+          onChange={setSeconds}
+          min={0}
+          max={MAX_BREAK_SECONDS}
+          emptyMeans={t('faces.breakEmpty')}
+          invalid={invalid}
+        />
+        {failures.announcer}
+        <ModalActions>
+          <Button block onClick={onClose}>
+            {t('faces.cancel')}
+          </Button>
+          <Button
+            block
+            variant="primary"
+            type="submit"
+            disabled={invalid || seconds === list.cooldownSeconds}
+            busy={busy}
+            saveFailure={failures.of('save')}
+          >
+            {t('faces.save')}
+          </Button>
+        </ModalActions>
+      </form>
+    </Modal>
+  );
+}
+
+/** One list: its people, its filter, its break between pushes, and an administrator's changes. */
 function ListCard({ list, onChanged }: { list: FaceList; onChanged: () => void }) {
   const { t } = useTranslation('core');
   const api = useApi();
   const [members, setMembers] = useState<FaceListMember[] | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [breaking, setBreaking] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
   const [round, setRound] = useState(0);
   const failures = useSaveFailures();
@@ -200,6 +281,23 @@ function ListCard({ list, onChanged }: { list: FaceList; onChanged: () => void }
         <span>{t('faces.people', { count: list.memberCount })}</span>
         {list.ruleId !== null && <a href={filterHref(list.ruleId)}>{t('faces.openFilter')}</a>}
       </p>
+      <p className={styles.facts}>
+        <span>
+          {list.cooldownSeconds === null
+            ? t('faces.breakFollows')
+            : list.cooldownSeconds === 0
+              ? t('faces.breakNone')
+              : t('faces.breakOwn', { duration: formatDuration(list.cooldownSeconds) })}
+        </span>
+        <Button
+          variant="link"
+          onClick={() => {
+            setBreaking(true);
+          }}
+        >
+          {t('faces.changeBreak')}
+        </Button>
+      </p>
       {members === null ? (
         <SkeletonGroup label={list.name}>
           <Skeleton width="60%" />
@@ -251,6 +349,18 @@ function ListCard({ list, onChanged }: { list: FaceList; onChanged: () => void }
           }}
           onClose={() => {
             setRenaming(false);
+          }}
+        />
+      )}
+      {breaking && (
+        <BreakDialog
+          list={list}
+          onSaved={() => {
+            setBreaking(false);
+            onChanged();
+          }}
+          onClose={() => {
+            setBreaking(false);
           }}
         />
       )}
