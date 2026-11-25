@@ -304,19 +304,31 @@ jobs:
   # The moving tags of a version tag (latest for a release; X.Y, and X from 1.0; beta for a prerelease), only once the release job
   # has passed: a release never becomes latest before its checks. Each is pointed at the digest the image job pushed and checked,
   # then read back: a tag that does not name that digest fails the job. The registry copies the index; nothing is rebuilt.
+  # Once the repository is public it also waits for the signature, so latest never names an unsigned digest; while private the
+  # sign job is skipped, and only then is a skipped signature taken as fine.
+  # Two version tags never race: one promote runs at a time across refs (a waiting one is never cancelled), and a moving tag that
+  # already names a newer version than this one stays where it is (deploy/release/semver-newer.sh), so a late run of an older tag
+  # never takes latest back.
   promote:
     name: Release - Move the version's tags
-    needs: [image, release]
-    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && github.event.repository.fork == false && needs.release.result == 'success' }}
+    needs: [image, release, sign]
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && github.event.repository.fork == false && needs.release.result == 'success' && (needs.sign.result == 'success' || (needs.sign.result == 'skipped' && github.event.repository.private == true)) }}
     runs-on: self-hosted
     timeout-minutes: 10
+    concurrency:
+      group: publish-promote
+      cancel-in-progress: false
     permissions:
       contents: read
       packages: write
     env:
       DIGEST: ${{ needs.image.outputs.digest }}
+      VERSION: ${{ needs.image.outputs.version }}
       TAGS: ${{ needs.image.outputs.tags }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
         with:
@@ -331,6 +343,18 @@ jobs:
               "$IMAGE":*) ;;
               *) echo "::error::$ref is not a tag of $IMAGE"; exit 1 ;;
             esac
+            # The version's own tag is this digest already; a moving tag moves only forward. A tag that does not exist yet has no
+            # version and moves.
+            if [ "$ref" = "$IMAGE:$VERSION" ]; then :
+            else
+              current="$(docker buildx imagetools inspect "$ref" --format '{{json .Image}}' 2>/dev/null \
+                | grep -oE '"org\.opencontainers\.image\.version":"[^"]+"' | head -n 1 | cut -d'"' -f4 || true)"
+              if [ -n "$current" ]; then
+                rc=0; bash deploy/release/semver-newer.sh "$VERSION" "$current" || rc=$?
+                if [ "$rc" -eq 1 ]; then echo "::notice::$ref stays at $current, newer than $VERSION"; continue; fi
+                if [ "$rc" -ne 0 ]; then echo "::error::$ref names version '$current', which cannot be compared"; exit 1; fi
+              fi
+            fi
             docker buildx imagetools create --tag "$ref" "$IMAGE@$DIGEST"
             got="$(docker buildx imagetools inspect "$ref" --format '{{.Manifest.Digest}}')"
             [ "$got" = "$DIGEST" ] || { echo "::error::$ref names $got, not $DIGEST"; exit 1; }

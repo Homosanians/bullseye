@@ -328,8 +328,11 @@ reports its version and answers its health check, but it is not tested on ARM ha
 | A prerelease, tag `vX.Y.Z-rc.N` or `vX.Y.Z-beta.N` | `X.Y.Z-rc.N` or `X.Y.Z-beta.N`, and `beta` | Trying the next release before it is out |
 | Every change to `main` | `edge`, `sha-<commit>`, and `main` until 0.2 | Development builds, not for a server you rely on |
 
-- A release's `X.Y.Z` tag appears first; `latest`, `X.Y`, `X` and `beta` move to it only after the
-  release's checks have passed, a few minutes later.
+- A release's `X.Y.Z` tag appears first. `latest`, `X.Y`, `X` and `beta` move to it a few minutes
+  later, once the release's checks have passed and, from the public release on, its image is signed.
+  They move when the release's draft is made on GitHub, not when the release page is published, so
+  a `latest` pull can arrive before the release's notes are up. They never move back to an older
+  version.
 - `latest` moves to each release, never to a prerelease. A pinned `X.Y.Z` is safer: an update is
   then a change you make, not one a `pull` makes for you.
 - `main` is the old name of `edge`, kept until version 0.2 and then dropped. Use `edge` instead.
@@ -360,7 +363,7 @@ Each release on GitHub carries these files beside its notes:
 | --- | --- |
 | `docker-compose.yml` | The compose file of that release |
 | `env.example` | The settings template; save it as `.env` beside the compose file (GitHub does not keep a leading dot in a file name) |
-| `release.json` | What the release is, for tools: its version and channel (`stable`, or `beta` for a prerelease), the image and its digest, the database and recordings index versions, the versions of its internal interfaces, the oldest version that can update to it in one step, and whether it is breaking |
+| `release.json` | What the release is, for tools: its version and channel (`stable`, or `beta` for a prerelease), the image and its digest, the database and recordings index versions, the versions of its internal interfaces, the oldest version that can update to it in one step, and whether it is breaking. `updaterDigest` (the updater image's digest) is `null` until the updater image is published; tools that read the file accept that |
 | `SHA256SUMS` | The SHA-256 of each file above |
 
 To check the files you downloaded, run this in their folder:

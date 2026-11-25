@@ -141,7 +141,7 @@ jobs:
       # shellcheck: installed here when the self-hosted runner lacks it. Warnings and errors fail; notes such as "no expansion in
       # single quotes" (the commands smoke.sh runs inside the container) do not.
       - name: Check the shell scripts
-        run: command -v shellcheck >/dev/null || (sudo -n true 2>/dev/null && sudo apt-get update && sudo apt-get install --yes --no-install-recommends shellcheck) || { echo "::error::Install shellcheck on the self-hosted runner (sudo needs a password here)"; exit 1; }; shellcheck --severity=warning deploy/supervisor.sh deploy/smoke.sh deploy/e2e.sh deploy/fetch-models.sh deploy/fetch-models.test.sh deploy/lan.sh deploy/lan.test.sh deploy/version-check.test.sh deploy/publish-workflow.test.sh deploy/release/make-release-json.sh deploy/release/make-release-json.test.sh tools/gate/measure-1f.sh tools/gate/measure-1f.test.sh tools/gate/gate-common.sh tools/gate/measure-1g.sh tools/gate/measure-1g.test.sh
+        run: command -v shellcheck >/dev/null || (sudo -n true 2>/dev/null && sudo apt-get update && sudo apt-get install --yes --no-install-recommends shellcheck) || { echo "::error::Install shellcheck on the self-hosted runner (sudo needs a password here)"; exit 1; }; shellcheck --severity=warning deploy/supervisor.sh deploy/smoke.sh deploy/e2e.sh deploy/fetch-models.sh deploy/fetch-models.test.sh deploy/lan.sh deploy/lan.test.sh deploy/version-check.test.sh deploy/publish-workflow.test.sh deploy/release/make-release-json.sh deploy/release/make-release-json.test.sh deploy/release/semver-newer.sh deploy/release/semver-newer.test.sh tools/gate/measure-1f.sh tools/gate/measure-1f.test.sh tools/gate/gate-common.sh tools/gate/measure-1g.sh tools/gate/measure-1g.test.sh
       # How fetch-models.sh reads models.json and which model the build takes: no network, no Docker.
       - name: Test the model fetch script
         run: bash deploy/fetch-models.test.sh
@@ -158,6 +158,9 @@ jobs:
       # How the release job writes release.json: every spec key, the compose contract from the file, the release checks. No Docker.
       - name: Test the release manifest script
         run: bash deploy/release/make-release-json.test.sh
+      # The SemVer comparison that keeps latest, X.Y, X and beta from going back to an older version.
+      - name: Test the release version comparison
+        run: bash deploy/release/semver-newer.test.sh
       # How the 1f measurement script reads the box and puts its settings back: curl and docker stubbed, no box.
       - name: Test the 1f measurement script
         run: bash tools/gate/measure-1f.test.sh
