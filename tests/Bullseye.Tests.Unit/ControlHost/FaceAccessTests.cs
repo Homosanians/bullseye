@@ -338,12 +338,20 @@ public sealed class FaceAccessTests
         using HttpResponseMessage addNobody = await max.PostAsJsonAsync($"{Lists}/{staff}/members", new { identityId = "nobody" });
 
         Assert.Equal(HttpStatusCode.NotFound, rename.StatusCode);
-        Assert.Equal(await renameNobody.Content.ReadAsStringAsync(), await rename.Content.ReadAsStringAsync());
+        Assert.Equal(await ProblemAsync(renameNobody), await ProblemAsync(rename));
         Assert.Equal(addNobody.StatusCode, add.StatusCode);
-        Assert.Equal(await addNobody.Content.ReadAsStringAsync(), await add.Content.ReadAsStringAsync());
+        Assert.Equal(await ProblemAsync(addNobody), await ProblemAsync(add));
         Assert.DoesNotContain("Person B", await rename.Content.ReadAsStringAsync(), StringComparison.Ordinal);
         Assert.DoesNotContain("Person B", await add.Content.ReadAsStringAsync(), StringComparison.Ordinal);
         Assert.Equal("Person B", host.Services.GetRequiredService<IdentityStore>().Get(b)!.Name);
         Assert.Empty(host.Services.GetRequiredService<ListStore>().Members(staff));
+    }
+
+    /// <summary>A problem's body less its trace id, which differs per request.</summary>
+    private static async Task<string> ProblemAsync(HttpResponseMessage response)
+    {
+        System.Text.Json.Nodes.JsonObject problem = (await response.Content.ReadFromJsonAsync<System.Text.Json.Nodes.JsonObject>())!;
+        problem.Remove("traceId");
+        return problem.ToJsonString();
     }
 }
