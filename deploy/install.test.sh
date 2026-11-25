@@ -438,23 +438,36 @@ else fail "digest" "rc=$rc $(cat "$STUB/out")"; fi
 # Signatures. Every release from 0.1.0 on (the first public tag) is signed: its bundle must be there and verify, and a missing
 # bundle, a failed download of it or a failed verification stops the install, with no way round suggested. Only a release
 # before 0.1.0 (made while the repository was private) may lack it, and only when GitHub says it is not there (404).
+# A prerelease without its bundle: prerelease <version>. Its base version decides, so 0.1.0-rc.1 must be signed, 0.0.9-rc.1 not.
 unsigned_prerelease() {
+  local v="${1:-0.0.9-rc.1}"
   rm -f "$STUB/release/SHA256SUMS.sigstore.json"
-  echo 0.1.0-rc.1 >"$STUB/served_version"
-  release_json 0.1.0-rc.1 1
+  echo "$v" >"$STUB/served_version"
+  release_json "$v" 1
   sed -i 's/"channel": "stable"/"channel": "beta"/' "$STUB/release/release.json"
-  sed -i "s/^BULLSEYE_VERSION=.*/BULLSEYE_VERSION=0.1.0-rc.1/" "$STUB/release/env.example"; sums
+  sed -i "s/^BULLSEYE_VERSION=.*/BULLSEYE_VERSION=$v/" "$STUB/release/env.example"; sums
 }
+box signed-prerelease-stripped
+unsigned_prerelease 0.1.0-rc.1
+run --yes --version 0.1.0-rc.1
+if [ "$rc" -eq 1 ] && nothing_written && grep -q "must be signed" "$STUB/out" && ! grep -q -- "--skip-signature-check" "$STUB/out"; then
+  pass "0.1.0-rc.1 without its bundle: a prerelease of a signed version must be signed too"
+else fail "stripped prerelease" "rc=$rc $(cat "$STUB/out")"; fi
+box signed-beta-stripped
+unsigned_prerelease 0.1.0-beta.2
+run --yes --version 0.1.0-beta.2
+if [ "$rc" -eq 1 ] && nothing_written && grep -q "must be signed" "$STUB/out"; then pass "0.1.0-beta.2 without its bundle: refused"
+else fail "stripped beta" "rc=$rc $(cat "$STUB/out")"; fi
 box unsigned-release
 unsigned_prerelease
-run --yes --version 0.1.0-rc.1
+run --yes --version 0.0.9-rc.1
 if [ "$rc" -eq 0 ] && grep -q "not signed" "$STUB/out" && grep -q "private" "$STUB/out" && ! grep -q "^cosign" "$STUB/log" \
   && ! grep -qi "signature verified" "$STUB/out"; then
   pass "a release before 0.1.0 without a bundle (404): said, installed on the checksums alone, cosign not run"
 else fail "unsigned release" "rc=$rc $(cat "$STUB/out") $(cat "$STUB/log")"; fi
 box unsigned-neterr
 unsigned_prerelease; touch "$STUB/neterr_SHA256SUMS.sigstore.json"
-run --yes --version 0.1.0-rc.1
+run --yes --version 0.0.9-rc.1
 if [ "$rc" -eq 1 ] && nothing_written && ! grep -q -- "--skip-signature-check" "$STUB/out"; then
   pass "a release before 0.1.0 whose bundle could not be fetched (not a 404): refused"
 else fail "unsigned network error" "rc=$rc $(cat "$STUB/out")"; fi
@@ -520,9 +533,15 @@ run --yes --version 0.1.0
 if [ "$rc" -eq 1 ] && nothing_written && grep -q "install cosign" "$STUB/out"; then
   pass "a signed release without cosign: stops, says to install cosign"
 else fail "signed without cosign" "rc=$rc $(cat "$STUB/out")"; fi
-run --yes --version 0.1.0 --skip-signature-check
-if [ "$rc" -eq 0 ] && grep -qi "signatures are not checked" "$STUB/out"; then pass "--skip-signature-check: installs, says so"
-else fail "skip signature" "rc=$rc $(cat "$STUB/out")"; fi
+# --skip-signature-check: installs, with a loud warning of several lines on standard error that tamper protection is off.
+rc=0
+env PATH="$nocosign_path" BULLSEYE_INSTALL_ROOT="$root" bash "$script" --dir "$dir" --yes --version 0.1.0 --skip-signature-check \
+  >"$STUB/stdout" 2>"$STUB/stderr" || rc=$?
+cat "$STUB/stdout" "$STUB/stderr" >>"$work/all-output"
+if [ "$rc" -eq 0 ] && grep -q "TAMPER PROTECTION IS OFF" "$STUB/stderr" && grep -qi "not verified" "$STUB/stderr" \
+  && grep -qi "image" "$STUB/stderr" && [ "$(grep -c '' "$STUB/stderr")" -ge 3 ] && ! grep -q "TAMPER PROTECTION" "$STUB/stdout"; then
+  pass "--skip-signature-check: installs, with a loud warning on standard error that nothing is verified"
+else fail "skip signature" "rc=$rc out=$(cat "$STUB/stdout") err=$(cat "$STUB/stderr")"; fi
 
 # test_never_prints_real_addresses: the address found is offered only when private; 192.0.2.10 (documentation) is not.
 # Address detection: the private address of the default route (the owner's test range, 172.16.250.0/24) is written with --yes,
