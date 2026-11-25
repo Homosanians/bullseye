@@ -43,6 +43,7 @@ public sealed class FaceIngestTests : IDisposable
     private readonly ListStore _lists;
     private readonly IdentityStore _people;
     private readonly FaceSampleStore _samples;
+    private readonly FaceCalibrationStore _calibration;
     private readonly FaceIngest _faces;
     private bool _rulesOn;
 
@@ -69,9 +70,10 @@ public sealed class FaceIngestTests : IDisposable
         _lists = new ListStore(_control, _harness.Time);
         _people = new IdentityStore(_control, _harness.Time);
         _samples = new FaceSampleStore(_control, "faces", _harness.Time, _crops, _harness.Database);
+        _calibration = new FaceCalibrationStore(_control, _harness.Time);
         _faces = new FaceIngest(registry.Find("faces")!, new FaceSightingStore(_harness.Database, _crops), _enrichments, _embeddings,
             new FaceCropStore(_crops, "faces"), _objects, _harness.Events, _harness.Open, _settings, new FaceIndex(_samples), _people, _lists,
-            _harness.Time, _harness.Loggers);
+            _calibration, _harness.Time, _harness.Loggers);
     }
 
     public void Dispose()
@@ -195,6 +197,25 @@ public sealed class FaceIngestTests : IDisposable
         Embedding vector = Assert.Single(_embeddings.ForOwner("object", job.ObjectId!, "face"));
         Assert.Equal(row.Id, vector.Id);
         Assert.Equal(Model, vector.Model);
+    }
+
+    [Fact]
+    public void Once_calibrated_a_strong_match_is_called_high_and_a_near_one_likely()
+    {
+        Enrol(Ann, "Ann", onList: false);
+        _calibration.Accept(0.28, 0.28, reviewed: 30, wrong: 5, "admin");
+        Tier2QueuedJob job = ConfirmedPerson();
+
+        _faces.Accept(job, Reply(job, Crop(Ann)));
+
+        // 1.0 is well above the threshold and faces.high_margin.
+        Assert.Equal("high", Assert.Single(FaceEvents()).Data["word"]);
+
+        // A camera threshold of 0.99 puts the same 1.0 under the margin: likely.
+        Assert.True(_settings.SaveCamera("gate", new SettingsLayer { FaceMatchThreshold = 0.99 }).IsSaved);
+        Tier2QueuedJob second = ConfirmedPerson(track: 2);
+        _faces.Accept(second, Reply(second, Crop(Ann)));
+        Assert.Contains(FaceEvents(), face => face.Data.GetValueOrDefault("word") == "likely");
     }
 
     [Fact]

@@ -165,9 +165,11 @@ public sealed class FaceListNoticeTests
 
         await FaceAsync(box, confidence: 0.8213);
 
-        // The method with its word and its number; never a number alone, never a percentage of a face.
+        // The method with its word and its number as a whole percent, rounded down (owner: scores are shown as whole percents); never a
+        // number alone, never the plates' "sure".
         Notice push = Assert.Single(Pushes(box));
-        Assert.EndsWith(", face 0.82, likely.", push.Body, StringComparison.Ordinal);
+        Assert.EndsWith(", face 82 %, likely.", push.Body, StringComparison.Ordinal);
+        Assert.DoesNotContain("0.82", push.Body, StringComparison.Ordinal);
         Assert.DoesNotContain("% sure", push.Body, StringComparison.Ordinal);
         Assert.DoesNotContain("·", push.Title + push.Body, StringComparison.Ordinal);
     }
