@@ -104,6 +104,9 @@ export function FeedPanel({
         failed={feed.failed}
         error={feed.error}
         onMore={feed.more}
+        {...(feed.newer === null ? {} : { onNewer: feed.newer })}
+        newerLoading={feed.newerLoading}
+        keepPlace={day !== null}
         now={now}
         day={day}
         emptyWords={feedEmptyWords(state.choice, state.saved?.name ?? null, emptyCamera)}

@@ -63,6 +63,14 @@
   scrollbar-gutter: stable;
 }
 
+/*
+ * A list on a past day keeps the rows in view itself when newer rows come in above (FeedList's
+ * keepPlace): the browser's own scroll anchoring would move them a second time.
+ */
+.feedList[data-keep-place] {
+  overflow-anchor: none;
+}
+
 .feedRows {
   display: flex;
   flex-direction: column;

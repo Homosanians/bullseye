@@ -145,7 +145,9 @@ Stop the recorder with Ctrl+C or SIGTERM. It stops receiving, writes what it hol
 
 ## The Feed beside the player
 
-In Playback, the Feed tab beside the timeline follows the day played. Paused or playing on another day, the list starts at that day: its events first, then the days before it, read in one request however many events came since. Moving to another day, by the calendar or by the timeline, reads that day at once; moving within a day reads nothing again. Days after the one played are not listed there; back to live, the list starts at now again.
+In Playback, the Feed tab beside the timeline follows the day played. Paused or playing on another day, the list starts at that day: its events first, then the days before it, read in one request however many events came since. Moving to another day, by the calendar or by the timeline, reads that day at once; moving within a day reads nothing again.
+
+The days after the one played are above it: scrolling up reads them, a span of time at a time, and the rows on screen stay where they are while rows come in above. A new event that arrives meanwhile does not move the list either: it waits above and comes in when you scroll up. Back to live, the list starts at now again, and new events come in at the top as they happen.
 
 ## Mouse and keyboard
 

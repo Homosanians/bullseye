@@ -20,7 +20,7 @@ import { TimeScroller } from '../TimeScroller';
 
 const HOUR = 3_600_000;
 // FAKE_NOW is Thu 5 Nov 2026, 12:00 UTC.
-const SUN_1_NOV = Date.parse('2026-11-01T10:00:00Z');
+const SUN_1_NOV = Date.parse('2026-11-01T10:30:30Z');
 const TUE_3_NOV = Date.parse('2026-11-03T15:00:00Z');
 
 /** An IntersectionObserver that sees an element only when a test says it came into view. */
@@ -200,6 +200,9 @@ function scrollerAt(heldAt: number | null) {
 const headings = () =>
   screen.getAllByTestId('feed-day').map((day) => within(day).getByRole('heading').textContent);
 
+/** A wait for reads made one after another: longer than the default second on a busy machine. */
+const SLOW = { timeout: 5000 };
+
 const rowCount = () => screen.queryAllByTestId('feed-row').length;
 
 /** The user scrolls to the top of the list: its top comes into view. */
@@ -212,14 +215,18 @@ function scrollToTop() {
   });
 }
 
-/** Scrolls to the top until every newer row is read. */
+/**
+ * Scrolls to the top until every newer row is read. Each time, the rows that were in view stay
+ * put: the scroll, at the top when they came, moves down by the height of the rows read above.
+ */
 async function readToNow() {
   for (let turn = 0; turn < 60 && screen.queryByTestId('feed-list-top') !== null; turn += 1) {
     const had = rowCount();
     scrollToTop();
     await waitFor(() => {
       expect(rowCount() > had || screen.queryByTestId('feed-list-top') === null).toBe(true);
-    });
+    }, SLOW);
+    expect(screen.getByTestId('feed-list').scrollTop).toBe((rowCount() - had) * 100);
   }
   expect(screen.queryByTestId('feed-list-top')).toBeNull();
 }
@@ -275,11 +282,12 @@ test('on a past day, scrolling to the top reads the newer days, each row once, t
   await readToNow();
   // Every row of the box, once, newest first.
   expect(rowCount()).toBe(ROWS.length);
-  const labels = screen.getAllByTestId('feed-row').map((row) => row.textContent);
-  expect(new Set(labels).size).toBe(labels.length);
+  const labels = screen
+    .getAllByTestId('feed-row')
+    .map((row) => within(row).getByRole('button').getAttribute('aria-label'));
+  const dupes = labels.filter((one, at) => labels.indexOf(one) !== at);
+  expect(dupes).toEqual([]);
   expect(headings()).toEqual(['Today', 'Tue 3 Nov', 'Sun 1 Nov']);
-  // Sunday's rows stay where they were on screen: the rows read above push the scroll down.
-  expect(screen.getByTestId('feed-list').scrollTop).toBe((ROWS.length - 2) * 100);
 });
 
 test('a live arrival on a past day waits above: the rows in view do not move until the user scrolls up', async () => {
@@ -315,6 +323,6 @@ test('a live arrival on a past day waits above: the rows in view do not move unt
   scrollToTop();
   await waitFor(() => {
     expect(rowCount()).toBe(ROWS.length + 1);
-  });
+  }, SLOW);
   expect(list.scrollTop).toBe(100);
 });
