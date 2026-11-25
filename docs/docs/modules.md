@@ -154,8 +154,10 @@ its matches, and anyone may follow its filter.
 - **Home and Away:** a face list's filter is a filter like any other. Add a **Mode** card to it to
   be told only in Away, as in [Notify only in a mode](./notifications.md#notify-only-in-a-mode).
 - **Re-analysed footage never notifies.** Its matches are recorded and found by a search only.
-- **Who is told:** a face list's notice goes to the filter's followers who may see the camera; a
-  plate list's still needs Licence plates, whatever face recognition allows.
+- **Who is told:** a list's notice needs the access level of the module whose list it is, so a
+  plate list's still needs Licence plates whatever face recognition allows. Face recognition has no
+  access level of its own yet, so a face list's notice goes to the filter's followers who may see
+  the camera; whether face lists get their own level is still to be decided.
 
 ### Jurisdiction presets
 
