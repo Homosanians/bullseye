@@ -28,17 +28,35 @@ public class MediaLinkTests
 
     /// <summary>
     /// A host whose only timer on the test clock is the link's, for the tests that read the link's waits from the clock. The PTZ home
-    /// tracker polls on that clock and autotrack ticks on it every 200 ms, and their tests need them, so they are left out here rather
-    /// than in the fixture.
+    /// tracker polls on that clock, autotrack ticks on it every 200 ms, the scene scheduler every second, face retention sweeps on it hourly
+    /// and the modes clock wakes on it at least hourly, and their tests need them, so they are left out here rather than in the fixture.
+    /// They are told by what the host builds, not by how it is registered: a service registered behind a condition (face retention
+    /// runs only when a module owns the galleries) is built as an <see cref="Microsoft.Extensions.Hosting.IHostedService"/>.
     /// </summary>
     private static Task<ControlHostFixture> StartWithOnlyTheLinksTimerAsync() => ControlHostFixture.StartAsync(services =>
     {
-        foreach (ServiceDescriptor timed in services.Where(descriptor => descriptor.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService)
-            && descriptor.ImplementationFactory is Func<IServiceProvider, Bullseye.Control.Host.Analysis.PtzHomeTracker> or Func<IServiceProvider, Bullseye.Control.Host.Autotrack.AutotrackService>).ToList())
+        for (int i = 0; i < services.Count; i++)
         {
-            services.Remove(timed);
+            if (services[i] is { ServiceType: var type, ImplementationFactory: { } build } && type == typeof(Microsoft.Extensions.Hosting.IHostedService))
+            {
+                services[i] = ServiceDescriptor.Singleton<Microsoft.Extensions.Hosting.IHostedService>(provider => build(provider) switch
+                {
+                    Bullseye.Control.Host.Analysis.PtzHomeTracker or Bullseye.Control.Host.Autotrack.AutotrackService
+                        or Bullseye.Control.Host.Faces.FaceRetentionSweep or Bullseye.Control.Host.HomeAway.ModeClock
+                        or Bullseye.Control.Host.Tier2.SceneScheduler => new LeftOut(),
+                    var hosted => (Microsoft.Extensions.Hosting.IHostedService)hosted,
+                });
+            }
         }
     });
+
+    /// <summary>The place of a hosted service with a timer on the test clock, left out of <see cref="StartWithOnlyTheLinksTimerAsync"/>.</summary>
+    private sealed class LeftOut : Microsoft.Extensions.Hosting.IHostedService
+    {
+        public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    }
 
     [Fact]
     public async Task The_media_core_is_brought_to_the_control_planes_version_and_then_left_alone()
