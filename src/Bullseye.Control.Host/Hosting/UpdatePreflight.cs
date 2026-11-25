@@ -145,7 +145,7 @@ public static class UpdatePreflight
         if (running.ExternalAi is { Contract: null } away)
         {
             refused.Add(new Refusal(PreflightRefusal.AiContract, Text(
-                $"The AI host at {away.Address} does not answer, so whether it works with {target.Version} cannot be told. Bring it back, then try again.")));
+                $"The AI host at {away.Address} does not answer, so whether it works with {target.Version} cannot be told. Check that it is reachable, or update the AI host at {away.Address} to {target.Version} first.")));
         }
         else if (running.ExternalAi is { Contract: int contract } external && contract != target.AiHost)
         {
@@ -192,6 +192,10 @@ public sealed class DataSpace : IDataSpace
     /// <summary>The top-level folders the backup leaves out (spec D2-b, step 4).</summary>
     public static readonly IReadOnlySet<string> LeftOut = new HashSet<string>(["models", "backups", "run"], StringComparer.Ordinal);
 
+    // The recordings index (SegmentIndex.FileName, with its -wal and -shm) is not copied either: a rollback makes it again from the files.
+    // It lives on the recordings volume; one at the top of the data directory is left out all the same.
+    private const string IndexFile = "index.sqlite";
+
     public long BackupBytes(string dataDirectory)
     {
         var root = new DirectoryInfo(dataDirectory);
@@ -203,7 +207,7 @@ public sealed class DataSpace : IDataSpace
         // Hidden files count (on Linux, every dot-file is hidden): the backup copies them too. Links are not followed.
         var top = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
         var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
-        long total = root.EnumerateFiles("*", top).Sum(file => file.Length);
+        long total = root.EnumerateFiles("*", top).Where(file => !file.Name.StartsWith(IndexFile, StringComparison.Ordinal)).Sum(file => file.Length);
         foreach (DirectoryInfo directory in root.EnumerateDirectories("*", top))
         {
             if (!LeftOut.Contains(directory.Name))

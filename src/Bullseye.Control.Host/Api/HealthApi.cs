@@ -87,8 +87,8 @@ public static class HealthApi
     }
 
     /// <summary>
-    /// A separate AI host (<see cref="ControlOptions.AiAddress"/>) and the contract revision it reports now, asked within the client's
-    /// call limit; its contract is null when it does not answer. Null for the AI host in the image: it is updated with it.
+    /// A separate AI host (<see cref="ControlOptions.AiAddress"/>) and the contract revision it reports now, asked within
+    /// <see cref="UpdateGate.AiProbeTimeout"/> whether or not a camera uses the detector; its contract is null when it does not answer. Null for the AI host in the image: it is updated with it.
     /// </summary>
     internal static async Task<UpdateAiFacts?> ExternalAiOfAsync(ControlOptions options, IAiHost ai, CancellationToken cancellation)
     {
@@ -99,8 +99,8 @@ public static class HealthApi
             return null;
         }
 
-        Bullseye.Contracts.Ai.AiStatusReply? status = await ai.StatusAsync(cancellation).ConfigureAwait(false);
-        return new UpdateAiFacts(address.GetLeftPart(UriPartial.Authority), status is null ? null : Math.Max(1, status.ContractRevision));
+        int? contract = await ai.ContractRevisionAsync(UpdateGate.AiProbeTimeout, cancellation).ConfigureAwait(false);
+        return new UpdateAiFacts(address.GetLeftPart(UriPartial.Authority), contract);
     }
 
     /// <summary>What the update gate weighs, read from what the media link last saw: it never makes the link ask the media core.</summary>

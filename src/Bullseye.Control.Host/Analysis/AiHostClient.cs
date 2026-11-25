@@ -140,6 +140,40 @@ public sealed class AiHostClient : IAiHost, ITier2Runner, IAsyncDisposable
     }
 
     /// <summary>
+    /// The update gate's question (release plumbing, Task 6): which contract revision the AI host speaks. Asked on a link of its own, dialled
+    /// even while no camera uses the detector (a separate AI host must fit the next release whether or not it has work now) and closed
+    /// after the one call, so the watch's link stays undialled. Null when it does not answer within <paramref name="limit"/>.
+    /// </summary>
+    public async Task<int?> ContractRevisionAsync(TimeSpan limit, CancellationToken cancellation)
+    {
+        using Link gate = NewLink(forTheGate: true);
+        try
+        {
+            AiStatusReply reply = await GuardAsync(
+                async (client, options) =>
+                {
+                    using AsyncUnaryCall<AiStatusReply> running = client.GetStatusAsync(new AiStatusRequest(), options);
+                    return await running.ResponseAsync.ConfigureAwait(false);
+                },
+                limit,
+                cancellation,
+                gate.Client).ConfigureAwait(false);
+            return RevisionOf(reply);
+        }
+        catch (AiHostUnavailableException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The contract revision a status names; an AI host from before the field names none, and speaks revision 1.</summary>
+    public static int RevisionOf(AiStatusReply reply)
+    {
+        ArgumentNullException.ThrowIfNull(reply);
+        return Math.Max(1, reply.ContractRevision);
+    }
+
+    /// <summary>
     /// One tier-2 job within <see cref="Tier2Timeout"/>: above the AI host's longest job (<c>Tier2Limits.SlowJobBound</c>, 90 s, in
     /// <c>Bullseye.Ai.Host</c>; a unit test holds the two apart), so a slow job still answers "timeout" itself.
     /// </summary>
@@ -470,14 +504,18 @@ public sealed class AiHostClient : IAiHost, ITier2Runner, IAsyncDisposable
 
     private Link Current => Volatile.Read(ref _link);
 
-    /// <summary>A new handler and channel: what the client speaks through until the next time no camera uses the detector.</summary>
-    private Link NewLink()
+    /// <summary>
+    /// A new handler and channel: what the client speaks through until the next time no camera uses the detector. With
+    /// <paramref name="forTheGate"/>, a link of the update gate's own that dials whether or not a camera uses the detector, used for one
+    /// call and closed.
+    /// </summary>
+    private Link NewLink(bool forTheGate = false)
     {
         var handler = new SocketsHttpHandler
         {
             PooledConnectionIdleTimeout = TimeSpan.FromMinutes(5),
             ConnectTimeout = TimeSpan.FromSeconds(5),
-            ConnectCallback = ConnectAsync,
+            ConnectCallback = forTheGate ? DialAsync : ConnectAsync,
         };
         if (_shared is not null)
         {
@@ -537,12 +575,13 @@ public sealed class AiHostClient : IAiHost, ITier2Runner, IAsyncDisposable
             cancellation);
 
     /// <summary>One call of any shape within <paramref name="limit"/>, its failures turned into <see cref="AiHostUnavailableException"/>.</summary>
-    private async Task<T> GuardAsync<T>(Func<AiHostControl.AiHostControlClient, CallOptions, Task<T>> call, TimeSpan limit, CancellationToken cancellation)
+    private async Task<T> GuardAsync<T>(
+        Func<AiHostControl.AiHostControlClient, CallOptions, Task<T>> call, TimeSpan limit, CancellationToken cancellation, AiHostControl.AiHostControlClient? via = null)
     {
         // The limit is a cancellation on the injected clock, not a gRPC deadline, which is a point on the wall clock.
         using var timeout = new CancellationTokenSource(limit, _time);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, timeout.Token);
-        AiHostControl.AiHostControlClient client = Current.Client;
+        AiHostControl.AiHostControlClient client = via ?? Current.Client;
         BeforeCall?.Invoke();
         try
         {
@@ -569,13 +608,19 @@ public sealed class AiHostClient : IAiHost, ITier2Runner, IAsyncDisposable
     }
 
     /// <summary>Every connection of the link, local or remote: refused here while no camera uses the detector.</summary>
-    private async ValueTask<Stream> ConnectAsync(SocketsHttpConnectionContext context, CancellationToken cancellation)
+    private ValueTask<Stream> ConnectAsync(SocketsHttpConnectionContext context, CancellationToken cancellation)
     {
         if (!_marker.IsWanted)
         {
             throw new AiHostUnavailableException("No camera uses the detector, so the AI host is not dialled.");
         }
 
+        return DialAsync(context, cancellation);
+    }
+
+    /// <summary>A connection to the AI host, the local one checked to be the AI host's process; <see cref="ConnectAsync"/> asks first whether one is wanted.</summary>
+    private async ValueTask<Stream> DialAsync(SocketsHttpConnectionContext context, CancellationToken cancellation)
+    {
         Dialling?.Invoke();
         if (_socket is null)
         {

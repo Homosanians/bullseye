@@ -70,7 +70,7 @@ public sealed class AiHostClientCallTests
         await using var client = new AiHostClient(options, marker, time, NullLoggerFactory.Instance, meter);
 
         Task<int?> asking = client.ContractRevisionAsync(UpdateGate.AiProbeTimeout, CancellationToken.None);
-        using System.Net.Sockets.TcpClient accepted = await silent.AcceptTcpClientAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+        using System.Net.Sockets.TcpClient accepted = await silent.AcceptTcpClientAsync().WaitAsync(TimeSpan.FromSeconds(10));
         time.Advance(UpdateGate.AiProbeTimeout);
 
         Assert.Null(await asking.WaitAsync(TimeSpan.FromSeconds(10)));

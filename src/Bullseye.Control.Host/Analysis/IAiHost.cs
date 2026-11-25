@@ -24,6 +24,12 @@ public interface IAiHost
     Task<AiStatusReply?> StatusAsync(CancellationToken cancellation);
 
     /// <summary>
+    /// The contract revision the AI host speaks, for the update gate, asked within <paramref name="limit"/> whether or not a camera uses
+    /// the detector; null when it does not answer in time.
+    /// </summary>
+    Task<int?> ContractRevisionAsync(TimeSpan limit, CancellationToken cancellation);
+
+    /// <summary>
     /// The AI host's results for as long as <paramref name="cancellation"/> lets it: it dials only while a camera uses the detector, and
     /// reconnects with backoff when the link is lost. Ends with <see cref="OperationCanceledException"/> only.
     /// </summary>

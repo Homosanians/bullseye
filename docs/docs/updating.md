@@ -168,7 +168,7 @@ reason has its own exit code:
 | 3 | `schema` | The database is newer than the new release knows (`schemas.control`): it would refuse to start on it |
 | 4 | `min-upgrade-from` | The running version is older than the new release's `minUpgradeFrom`: update to that one first |
 | 5 | `compose` | The new release has another compose contract (`compose`) than the one this container was started with (see [The compose contract](#the-compose-contract)): follow its Upgrade notes by hand |
-| 6 | `ai-contract` | A separate AI service (`BULLSEYE_AI_ADDRESS`) speaks another version of the internal interface than the new release (`contracts.aiHost`): update that AI service first. Also when it does not answer, since its version cannot be told |
+| 6 | `ai-contract` | A separate AI service (`BULLSEYE_AI_ADDRESS`) speaks another version of the internal interface than the new release (`contracts.aiHost`): update that AI service first. Also when it does not answer within 3 seconds, since its version cannot be told: check that it is reachable. It is asked even while no camera uses detection |
 | 7 | `downgrade` | The new release is older than the running one: going back is done by hand (see [Going back to an earlier release](#going-back-to-an-earlier-release)) |
 | 8 | `space` | The data volume has less free space than twice what the backup before the update copies: the `data` volume without `models/`, `backups/` and `run/` |
 

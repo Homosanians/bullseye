@@ -22,6 +22,13 @@ public sealed record GateResult(bool Pass, IReadOnlyList<string> Failed);
 public static class UpdateGate
 {
     /// <summary>
+    /// How long <c>health/update</c> waits for a separate AI host's contract. Well inside the probe's own <see cref="HealthProbe.Timeout"/>,
+    /// so a host that takes the connection and never answers comes back as one that does not answer (a refusal, 6), not as a control
+    /// plane that does not (1).
+    /// </summary>
+    public static readonly TimeSpan AiProbeTimeout = TimeSpan.FromSeconds(3);
+
+    /// <summary>
     /// Passes when the running version is <paramref name="expectedVersion"/> (the commit is ignored), the control plane and the media core
     /// answer, the media core applied the database's configuration, and every camera in <paramref name="before"/> records again. A
     /// camera not recording before the update is not the update's doing and does not count; one added since is ignored.
