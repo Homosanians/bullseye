@@ -54,7 +54,11 @@ export interface FacesMockEnv {
   now: number;
   /** Whether the signed-in user may see the camera's recordings (a sighting is read with them). */
   mayPlayBack(cameraId: string): boolean;
-  isAdmin(): boolean;
+  /**
+   * The signed-in user's level of the faces feature: view reads the people,
+   * the lists and the faces, manage changes them. Admins manage; anyone else has none until given.
+   */
+  level(): 'none' | 'view' | 'manage';
   /** Whether face recognition is on, globally or for any camera. */
   isOn(): boolean;
   /** `faces.match_threshold`: the global value, or a camera's with its override. */
@@ -387,9 +391,14 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
     };
   }
 
-  /** The refusal of a write: admins only, and only while face recognition is on. */
+  /** The refusal of a read: the faces feature at view or above. */
+  function refuseRead(): Answer<never> | null {
+    return env.level() === 'none' ? forbidden() : null;
+  }
+
+  /** The refusal of a write: the faces feature at manage, and only while face recognition is on. */
   function refuseWrite(): Answer<never> | null {
-    if (!env.isAdmin()) return forbidden();
+    if (env.level() !== 'manage') return forbidden();
     if (!env.isOn()) {
       return problem(409, 'Face recognition is off', {
         type: PROBLEM_MODULE_OFF,
@@ -425,6 +434,8 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
 
   const handlers: FacesHandlers = {
     'GET faces/sightings': (_request, _id, query) => {
+      const refused = refuseRead();
+      if (refused) return refused;
       const camera = query.get('camera');
       const from = query.get('from');
       const to = query.get('to');
@@ -444,7 +455,7 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       return ok(200, { items, next: null });
     },
 
-    'GET faces/lists': () => ok(200, { items: [...lists.values()].map(asList) }),
+    'GET faces/lists': () => refuseRead() ?? ok(200, { items: [...lists.values()].map(asList) }),
 
     'POST faces/lists': (request) => {
       const refused = refuseWrite();
@@ -497,6 +508,8 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
     },
 
     'GET faces/lists/{id}/members': (_request, id) => {
+      const refused = refuseRead();
+      if (refused) return refused;
       const list = lists.get(id);
       if (!list) return notFound('The list was not found');
       const items = list.members.flatMap((member) => {
@@ -528,7 +541,8 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       return noContent;
     },
 
-    'GET faces/identities': () => ok(200, { items: [...identities.values()].map(asSummary) }),
+    'GET faces/identities': () =>
+      refuseRead() ?? ok(200, { items: [...identities.values()].map(asSummary) }),
 
     'POST faces/identities': (request) => {
       const refused = refuseWrite();
@@ -554,6 +568,8 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
     },
 
     'GET faces/identities/{id}': (_request, id) => {
+      const refused = refuseRead();
+      if (refused) return refused;
       const identity = identities.get(id);
       return identity ? ok(200, asIdentity(identity)) : notFound('The person was not found');
     },
@@ -570,7 +586,7 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
     },
 
     'DELETE faces/identities/{id}': (_request, id, query) => {
-      if (!env.isAdmin()) return forbidden();
+      if (env.level() !== 'manage') return forbidden();
       if (!identities.has(id)) return notFound('The person was not found');
       if (query.get('confirm') !== id) {
         return invalid([{ path: 'confirm', message: "Confirm with the person's id." }]);
@@ -613,7 +629,8 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       return noContent;
     },
 
-    'GET faces/unknown-groups': () => ok(200, { items: [...groups.values()].map(asGroup) }),
+    'GET faces/unknown-groups': () =>
+      refuseRead() ?? ok(200, { items: [...groups.values()].map(asGroup) }),
 
     'POST faces/unknown-groups/{id}/name': (request, id) => {
       const refused = refuseWrite();
@@ -669,7 +686,8 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       return noContent;
     },
 
-    'GET faces/calibration': () => (env.isAdmin() ? ok(200, calibration()) : forbidden()),
+    'GET faces/calibration': () =>
+      env.level() === 'manage' ? ok(200, calibration()) : forbidden(),
 
     'POST faces/calibration/accept': () => {
       const refused = refuseWrite();

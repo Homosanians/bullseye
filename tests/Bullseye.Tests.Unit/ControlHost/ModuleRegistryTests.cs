@@ -66,7 +66,7 @@ public class ModuleRegistryTests
     {
         // Permissions layer 1: plates declares its feature, with its defaults by preset, and the registry lists it after the core's.
         ModuleRegistry builtin = ModuleRegistry.Builtin();
-        Assert.Equal(["cases", "plates", "smart_search"], builtin.Features.Select(feature => feature.Id));
+        Assert.Equal(["cases", "faces", "plates", "smart_search"], builtin.Features.Select(feature => feature.Id));
         Assert.Equal(new FeatureDefaults(FeatureLevel.View, FeatureLevel.None), builtin.Feature("plates")!.Defaults);
         Assert.Equal("Licence plates", builtin.Find("plates")!.UserAccess!.Name);
 

@@ -6,7 +6,7 @@ import { createApiClient, type ApiClient } from '../../api/client';
 import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
 import { AREAS, type Area } from '../../screens/areas';
-import { AsAdmin } from '../../test/asAdmin';
+import { ADMIN_ME, AsAdmin } from '../../test/asAdmin';
 import { stubViewportWidth } from '../../test/viewport';
 import { COMING_LATER } from '../comingLater';
 import { Faces } from './Faces';
@@ -47,11 +47,11 @@ async function box() {
   return api;
 }
 
-function renderFaces(api: ApiClient, path = '') {
+function renderFaces(api: ApiClient, path = '', me = ADMIN_ME) {
   const user = userEvent.setup();
   render(
     <ApiContext value={api}>
-      <AsAdmin>
+      <AsAdmin me={me}>
         <Faces area={AREA} path={path} />
       </AsAdmin>
     </ApiContext>,
@@ -157,4 +157,27 @@ test("a list's break between pushes is its own or Bullseye's setting, saved from
   expect(await within(card).findByText('Break between pushes: 5 min')).toBeInTheDocument();
   const staff = (await api.listFaceLists()).find((one) => one.name === 'Staff');
   expect(staff?.cooldownSeconds).toBe(300);
+});
+
+test('faces at view shows the people and the lists without a change', async () => {
+  // The faces feature at view reads; manage changes. The box refuses the rest.
+  const api = await box();
+  const viewer = {
+    ...ADMIN_ME,
+    isAdmin: false,
+    level: 'viewOnly',
+    features: { faces: 'view' },
+  } as const;
+  renderFaces(api, '', viewer);
+  const person = await cardOf('Person A');
+  expect(within(person).queryByRole('button', { name: 'Rename' })).toBeNull();
+  expect(within(person).queryByRole('button', { name: 'Delete' })).toBeNull();
+  expect(screen.queryByRole('button', { name: /New person/ })).toBeNull();
+  cleanup();
+
+  renderFaces(api, 'lists', viewer);
+  const list = await cardOf('Staff');
+  expect(within(list).queryByRole('button', { name: /Add a person/ })).toBeNull();
+  expect(within(list).queryByRole('button', { name: /^Remove/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: /New list/ })).toBeNull();
 });

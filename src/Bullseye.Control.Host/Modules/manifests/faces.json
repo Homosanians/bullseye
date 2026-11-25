@@ -44,6 +44,15 @@
   },
   "budget": { "memoryMiB": 0, "cpuShare": 0, "gpuSecondsPerHour": 0, "measured": false },
   "placement": { "requires": ["cpu"], "prefers": ["intel_gpu", "nvidia"] },
+  "userAccess": {
+    "feature": "faces",
+    "name": "Face recognition",
+    "levels": {
+      "view": "See the people named on their cameras, their pictures and the face lists, and get pushes and e-mails that name a person.",
+      "manage": "Also enrol, rename and delete people, change the face lists, review matches and accept a calibrated threshold."
+    },
+    "defaults": { "viewOnly": "none", "liveOnly": "none" }
+  },
   "permissions": [{ "name": "footage.read", "level": "sensitive" }],
   "contributes": {
     "settings": [

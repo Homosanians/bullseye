@@ -13,17 +13,19 @@ import { useSaveFailures } from '../../components/saveFailure';
 import { Skeleton, SkeletonGroup } from '../../components/Skeleton';
 import { KIND_ICONS } from '../../events/EventGlyph';
 import { ErrorAlert } from '../../screens/ErrorAlert';
+import { useFacesAccess } from './access';
 import { FacePicture, NameDialog, reasonOf } from './parts';
 import styles from './faces.module.css';
 
 /**
  * One person: their samples (each its own face, never averaged), the lists they are on, and an
- * administrator's Rename, Delete and Remove of a sample. Delete asks first and says everything that
+ * faces manager's Rename, Delete and Remove of a sample. Delete asks first and says everything that
  * goes with them; each button is busy while Bullseye answers and carries its refusal.
  */
 function PersonCard({ person, onChanged }: { person: FaceIdentitySummary; onChanged: () => void }) {
   const { t, i18n } = useTranslation('core');
   const api = useApi();
+  const { canManage } = useFacesAccess();
   const [detail, setDetail] = useState<FaceIdentity | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
@@ -64,34 +66,36 @@ function PersonCard({ person, onChanged }: { person: FaceIdentitySummary; onChan
     <Card
       title={person.name}
       action={
-        <span className={styles.actions}>
-          <Button
-            variant="link"
-            onClick={() => {
-              setRenaming(true);
-            }}
-          >
-            {t('faces.rename')}
-          </Button>
-          <ConfirmAction
-            label={t('faces.delete')}
-            title={t('faces.deleteNamed', { name: person.name })}
-            confirmLabel={t('faces.delete')}
-            destructive
-            saveFailure={failures.of('delete')}
-            onConfirm={async () => {
-              failures.succeed('delete');
-              try {
-                await api.deleteFaceIdentity(person.id);
-                onChanged();
-              } catch (refused) {
-                failures.fail('delete', t('faces.delete'), reasonOf(refused));
-              }
-            }}
-          >
-            {t('faces.deletePerson', { name: person.name, count: person.sampleCount })}
-          </ConfirmAction>
-        </span>
+        canManage && (
+          <span className={styles.actions}>
+            <Button
+              variant="link"
+              onClick={() => {
+                setRenaming(true);
+              }}
+            >
+              {t('faces.rename')}
+            </Button>
+            <ConfirmAction
+              label={t('faces.delete')}
+              title={t('faces.deleteNamed', { name: person.name })}
+              confirmLabel={t('faces.delete')}
+              destructive
+              saveFailure={failures.of('delete')}
+              onConfirm={async () => {
+                failures.succeed('delete');
+                try {
+                  await api.deleteFaceIdentity(person.id);
+                  onChanged();
+                } catch (refused) {
+                  failures.fail('delete', t('faces.delete'), reasonOf(refused));
+                }
+              }}
+            >
+              {t('faces.deletePerson', { name: person.name, count: person.sampleCount })}
+            </ConfirmAction>
+          </span>
+        )
       }
     >
       <p className={styles.facts}>
@@ -118,15 +122,17 @@ function PersonCard({ person, onChanged }: { person: FaceIdentitySummary; onChan
                   who={t('faces.sampleOf', { name: person.name })}
                   when={t('faces.addedAt', { time: day.format(new Date(sample.addedAt)) })}
                 />
-                <Button
-                  variant="link"
-                  busy={removing === sample.id}
-                  saveFailure={failures.of(sample.id)}
-                  aria-label={t('faces.removeSampleNamed', { name: person.name })}
-                  onClick={() => void removeSample(sample.id)}
-                >
-                  {t('faces.removeSample')}
-                </Button>
+                {canManage && (
+                  <Button
+                    variant="link"
+                    busy={removing === sample.id}
+                    saveFailure={failures.of(sample.id)}
+                    aria-label={t('faces.removeSampleNamed', { name: person.name })}
+                    onClick={() => void removeSample(sample.id)}
+                  >
+                    {t('faces.removeSample')}
+                  </Button>
+                )}
               </li>
             ))}
           </ul>
@@ -152,13 +158,14 @@ function PersonCard({ person, onChanged }: { person: FaceIdentitySummary; onChan
 }
 
 /**
- * The People tab (administrators): everyone enrolled, each with their samples and lists. A person
+ * The People tab (the faces feature: view reads, manage changes): everyone enrolled, each with their samples and lists. A person
  * is made here by name; their samples come from faces Bullseye saw ("Add to list" on a face, 1h
  * Task 13).
  */
 export function FacePeople() {
   const { t } = useTranslation('core');
   const api = useApi();
+  const { canManage } = useFacesAccess();
   const [people, setPeople] = useState<FaceIdentitySummary[] | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [making, setMaking] = useState(false);
@@ -186,16 +193,18 @@ export function FacePeople() {
 
   return (
     <>
-      <div className={styles.head}>
-        <Button
-          variant="primary"
-          onClick={() => {
-            setMaking(true);
-          }}
-        >
-          <Icon icon={Plus} size="sm" /> {t('faces.newPerson')}
-        </Button>
-      </div>
+      {canManage && (
+        <div className={styles.head}>
+          <Button
+            variant="primary"
+            onClick={() => {
+              setMaking(true);
+            }}
+          >
+            <Icon icon={Plus} size="sm" /> {t('faces.newPerson')}
+          </Button>
+        </div>
+      )}
       {failure !== null && <ErrorAlert>{failure}</ErrorAlert>}
       {people === null && failure === null && (
         <SkeletonGroup label={t('faces.peopleTab')}>

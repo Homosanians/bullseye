@@ -205,10 +205,13 @@ public sealed class FeatureAccessApiTests
         (HttpStatusCode listed, JsonElement features) = await SendAsync(host.Client, HttpMethod.Get, "users/features");
         Assert.Equal(HttpStatusCode.OK, listed);
         JsonElement[] items = [.. features.GetProperty("items").EnumerateArray()];
-        Assert.Equal(["cases", "plates", "smart_search"], items.Select(item => item.GetProperty("id").GetString()));
+        Assert.Equal(["cases", "faces", "plates", "smart_search"], items.Select(item => item.GetProperty("id").GetString()));
         Assert.Equal(JsonValueKind.Null, items[0].GetProperty("module").ValueKind);
-        Assert.Equal("plates", items[1].GetProperty("module").GetString());
-        Assert.Equal(("view", "none"), (items[1].GetProperty("defaults").GetProperty("viewOnly").GetString(), items[1].GetProperty("defaults").GetProperty("liveOnly").GetString()));
+        Assert.Equal("plates", items[2].GetProperty("module").GetString());
+        Assert.Equal(("view", "none"), (items[2].GetProperty("defaults").GetProperty("viewOnly").GetString(), items[2].GetProperty("defaults").GetProperty("liveOnly").GetString()));
+        // Faces: nobody but an admin has them until given.
+        Assert.Equal("faces", items[1].GetProperty("module").GetString());
+        Assert.Equal(("none", "none"), (items[1].GetProperty("defaults").GetProperty("viewOnly").GetString(), items[1].GetProperty("defaults").GetProperty("liveOnly").GetString()));
 
         (HttpStatusCode created, JsonElement made) = await SendAsync(host.Client, HttpMethod.Post, "users", new
         {
@@ -222,6 +225,7 @@ public sealed class FeatureAccessApiTests
         JsonElement user = made.GetProperty("user");
         string id = user.GetProperty("id").GetString()!;
         Assert.Equal(("manage", "view"), (user.GetProperty("features").GetProperty("cases").GetString(), user.GetProperty("features").GetProperty("plates").GetString()));
+        Assert.Equal("none", user.GetProperty("features").GetProperty("faces").GetString());
 
         // Null clears a level back to the preset's default; a level given sets it.
         (HttpStatusCode changed, JsonElement after) = await SendAsync(host.Client, HttpMethod.Patch, $"users/{id}", new { features = new Dictionary<string, string?> { ["cases"] = null, ["plates"] = "none" } });

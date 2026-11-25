@@ -93,7 +93,9 @@ public sealed class FaceGallery(string module, FacePeople people, FaceSampleStor
             return new EnrolResult(EnrolOutcome.NoUsableFace, null, least);
         }
 
-        FaceSample? sample = samples.Add(identityId, copy, "sighting", sightingId, Quality(face), vector.Model, vector.ModelVersion, vector.Vector, addedBy);
+        // The camera it was seen on stays with the sample, so its picture keeps that camera's viewers once retention takes the track.
+        FaceSample? sample = samples.Add(identityId, copy, "sighting", sightingId, Quality(face), vector.Model, vector.ModelVersion, vector.Vector, addedBy,
+            objects.Find(sightingId)?.CameraId);
         return sample is null
             ? new EnrolResult(people.IsPerson(identityId) ? EnrolOutcome.NotBetter : EnrolOutcome.NoPerson, null, least)
             : new EnrolResult(EnrolOutcome.Added, sample, least);

@@ -1415,10 +1415,10 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddSingleton(services => new DeliverySettingsStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton<SubscriptionTestGate>();
-        // PR 458 review: who reads a module's lists beyond its feature; the faces module's people are every camera's.
+        // PR 458 review: who reads a module's lists beyond its feature; the faces module decides it in FaceReaders (its feature and the camera).
         builder.Services.AddSingleton(services => new Modules.ListReaders([.. services.GetRequiredService<ModuleRegistry>().All
             .Where(module => module.Tier2?.Kind == FaceSightingStore.Kind)
-            .Select(module => new Faces.FaceReaders(module.Id, services.GetRequiredService<CameraStore>()))]));
+            .Select(module => new Faces.FaceReaders(module, services.GetRequiredService<ObjectStore>(), services.GetRequiredService<CameraStore>()))]));
         builder.Services.AddSingleton(services => new NotificationDispatcher(
             services.GetRequiredService<IEventBus>(),
             services.GetRequiredService<NotificationStore>(),

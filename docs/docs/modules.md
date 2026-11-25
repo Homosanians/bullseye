@@ -80,9 +80,9 @@ and **Break between pushes about one person** have a value for every camera, and
 its own, in its block in the camera's panel.
 
 - **Match threshold:** how alike a face must be to a known person's to be named as them, shown as
-  a whole percent. It starts at 28% and is not calibrated until an administrator accepts one
-  calibrated from reviewed matches; until then the tab says **Not calibrated yet** under it (a
-  camera's own row does not). See [How sure a face match is](#how-sure-a-face-match-is).
+  a whole percent. It starts at 28% and is not calibrated until a user with Face recognition at
+  Manage accepts one calibrated from reviewed matches; until then the tab says **Not calibrated
+  yet** under it (a camera's own row does not). See [How sure a face match is](#how-sure-a-face-match-is).
 - **High confidence margin** (`faces.high_margin`, for all cameras only): 1 to 30%, 5% by
   default. Once the match threshold is calibrated, a match this far above it is called **high**.
 - **Minimum face height:** faces shorter than this on the main stream's picture are not compared.
@@ -120,8 +120,9 @@ switching face recognition off does not stop the deletes.
 
 Face recognition is coming later. When it is available, these rules hold for the people it knows:
 
-- **Only an administrator enrols a person,** and every enrolment, rename, sample added or removed,
-  list change and delete is written to the audit log with who did it.
+- **Only a user with Face recognition at Manage enrols a person** (admins have it), and every
+  enrolment, rename, sample added or removed, list change and delete is written to the audit log
+  with who did it.
 - **A person's sample is a face Bullseye saw clearly.** Of the faces of one sighting, Bullseye
   takes the best that is at least 80 pixels high (or the camera's minimum face size, if that is
   larger) and sharp and frontal enough. A smaller face never becomes a sample, never names anyone
@@ -162,12 +163,33 @@ its matches, and anyone may follow its filter.
   be told only in Away, as in [Notify only in a mode](./notifications.md#notify-only-in-a-mode).
 - **Re-analysed footage never notifies.** Its matches are recorded and found by a search only.
 - **Who is told:** a list's notice needs the access level of the module whose list it is, so a
-  plate list's still needs Licence plates whatever face recognition allows. Face recognition has no
-  access level of its own yet, so a notice that names a person goes only to the filter's followers
-  who may see its people on the Faces screen: administrators, and users who may see the recordings
-  of every camera. A follower who sees only some cameras gets no face list notice at all, and the
-  notice's picture does not open for them. Whether face recognition gets an access level of its own
-  is pending the owner's decision.
+  plate list's still needs Licence plates whatever face recognition allows. A notice that names a
+  person, by push or e-mail, goes only to the filter's followers with **Face recognition** at View
+  (see [Who sees named people](#who-sees-named-people)) and only for a camera whose recordings they
+  may watch; its picture opens for them alone.
+
+### Who sees named people
+
+Face recognition is a [feature of its own](./users.md#features) in each user's panel, with two
+levels. Admins have both. Every other user has neither until an admin gives it, whatever cameras
+they see: seeing every camera alone shows no one.
+
+- **View:** the Faces screen's people and face lists. A face, its picture, the person it names and
+  a push or e-mail naming them come only from a camera whose recordings the user may watch.
+- **A person's pictures keep their camera.** Each sample remembers the camera its face was seen
+  on, so its picture is shown only to users who may watch that camera, even after the sighting
+  itself is deleted. An uploaded photo, or a sample kept before Bullseye remembered its camera, is
+  shown only to users who may watch every camera.
+- **People are shown through their pictures.** The people list, a list's people and a person's
+  page show a user only the people with at least one picture they may see, and only those
+  pictures. Users who may watch every camera see everyone.
+- **Manage:** also enrol, rename and delete people, add and remove samples, make, rename and delete
+  face lists and change their break, mark matches right or wrong, and read and accept the
+  calibrated threshold. A face from a camera the user may not watch cannot be enrolled or reviewed
+  by them.
+
+Bullseye decides all of this in one place, so the screen, the pictures, the notices and the
+calibration always agree.
 
 ### How sure a face match is
 
@@ -186,8 +208,8 @@ Bullseye is shown this way, a plate read's "82% sure" too.
 - The word is set when the face is matched. Calibrating later does not change the words of matches
   already made.
 
-**Calibrating the threshold.** An administrator marks matches **Right person** or **Wrong person**,
-and middle-tier suggestions too, each at its own score. A review never names anyone and never sends
+**Calibrating the threshold.** A user with Face recognition at Manage marks matches **Right
+person** or **Wrong person**, and middle-tier suggestions too, each at its own score. A review never names anyone and never sends
 a notice. A later mark of the same match replaces the earlier one. Once at least 30 matches are reviewed,
 at least 5 of them wrong, Bullseye may propose a threshold. Lowering the threshold names more
 people, strangers too, so it needs much more proof than raising it:

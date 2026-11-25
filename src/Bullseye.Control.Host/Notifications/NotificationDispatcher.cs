@@ -509,7 +509,7 @@ public sealed partial class NotificationDispatcher : BackgroundService
         }
 
         // A list's notice names the plate or the person: only for a user who views the feature of the module whose list it is (permissions layer 1).
-        if (NotificationTriggers.IsListMatch(trigger) && !ViewsListOf(user, trigger))
+        if (NotificationTriggers.IsListMatch(trigger) && !ViewsListOf(user, trigger, cameraId))
         {
             return false;
         }

@@ -353,7 +353,7 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
   const faces = createFacesMock({
     now: env.now,
     mayPlayBack: (camera) => env.mayPlayBack(camera),
-    isAdmin: () => env.isAdmin(),
+    level: () => env.featureLevel?.('faces') ?? (env.isAdmin() ? 'manage' : 'none'),
     isOn: () => runs(moduleOf(FACES_MODULE)),
     threshold: (camera) => {
       const value =

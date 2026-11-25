@@ -5,6 +5,7 @@ import { createApiClient, type Fetch } from '../../api/client';
 import { ApiContext } from '../../api/context';
 import { featureDefault, featureLevel, reaches } from '../../api/featureAccess';
 import { createMockControlPlane } from '../../api/mock';
+import facesManifest from '../../modules/faces/manifest.json';
 import type { Me } from '../../api/types';
 import { UsersSection } from './UsersSection';
 
@@ -21,8 +22,8 @@ afterEach(() => {
   cleanup();
 });
 
-function renderUsers() {
-  const box = createMockControlPlane(Date.now(), {});
+function renderUsers(catalogued?: readonly string[]) {
+  const box = createMockControlPlane(Date.now(), catalogued === undefined ? {} : { catalogued });
   const fetch: Fetch = (input, init) => box.fetch(input, init);
   const api = createApiClient({ fetch });
   render(
@@ -107,4 +108,28 @@ test('the defaults and levels follow the box: full manages, a custom set with pl
   expect(featureLevel(null, 'cases')).toBe('none');
   expect(reaches('manage', 'view')).toBe(true);
   expect(reaches('view', 'manage')).toBe(false);
+});
+
+test('faces are a feature of their own: a view-only user has none until given, and view is saved', async () => {
+  // Only users given faces see named people; admins have them.
+  const { api } = renderUsers(facesManifest.models);
+  await api.updateCameraSettings('gate', { values: { 'analysis.face_recognition': true } });
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Ann');
+  const features = await within(form).findByRole('group', { name: 'Features' });
+  await within(features).findByRole('radiogroup', { name: 'Face recognition' });
+  expect(choice(form, 'Face recognition', 'No access').checked).toBe(true);
+
+  await user.click(choice(form, 'Face recognition', 'View'));
+  expect(
+    within(features).getByText(
+      'See the people named on their cameras, their pictures and the face lists, and get pushes and e-mails that name a person.',
+    ),
+  ).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+
+  await waitFor(async () => {
+    const ann = (await api.listUsers()).find((each) => each.name === 'Ann');
+    expect(ann?.features?.faces).toBe('view');
+  });
 });
