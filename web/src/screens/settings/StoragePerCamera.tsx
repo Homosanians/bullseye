@@ -176,7 +176,7 @@ export function StoragePerCamera({ storage, now: at }: { storage: StorageHealth;
     () => cameraFootage(storage, names).filter((row) => !cleared.has(row.id)),
     [storage, names, cleared],
   );
-  // Only an admin deletes footage; the column is there only while a deleted camera is.
+  // Only an admin deletes footage, from the deleted camera's own row.
   const deletes = isAdmin && all.some((row) => row.deleted);
   const deleteFootage = (row: CameraFootageRow) =>
     api.deleteDeletedCameraFootage(row.id).then(
@@ -220,16 +220,32 @@ export function StoragePerCamera({ storage, now: at }: { storage: StorageHealth;
         header: 'Camera',
         sortable: true,
         minWidth: 120,
-        render: (row) => (
-          <span className={styles.perCameraName}>
-            <UsageDot color={row.color} />
-            <span className={styles.perCameraLabel}>{row.name}</span>
-            {row.deleted && <span className={styles.ownTag}>deleted</span>}
-            {(shares.has(row.id) || splits.has(row.id)) && (
-              <span className={styles.ownTag}>own setting</span>
-            )}
-          </span>
-        ),
+        // The name whole on its line; the tags and a deleted camera's action on one under it, so
+        // the action is in the first column, never in a last one past the card's edge.
+        render: (row) => {
+          const own = shares.has(row.id) || splits.has(row.id);
+          return (
+            <span className={styles.perCameraCell}>
+              <span className={styles.perCameraName}>
+                <UsageDot color={row.color} />
+                <span className={styles.perCameraLabel}>{row.name}</span>
+              </span>
+              {(row.deleted || own) && (
+                <span className={styles.perCameraTags}>
+                  {row.deleted && <span className={styles.ownTag}>deleted</span>}
+                  {own && <span className={styles.ownTag}>own setting</span>}
+                  {row.deleted && deletes && (
+                    <DeleteFootageAction
+                      row={row}
+                      failure={failures.of(row.id)}
+                      onConfirm={() => deleteFootage(row)}
+                    />
+                  )}
+                </span>
+              )}
+            </span>
+          );
+        },
       },
       {
         key: 'high',
@@ -276,24 +292,6 @@ export function StoragePerCamera({ storage, now: at }: { storage: StorageHealth;
           return oldest === undefined ? '–' : formatLastEvent(oldest, now);
         },
       },
-      ...(deletes
-        ? [
-            {
-              key: 'actions',
-              header: 'Actions',
-              hideHeader: true,
-              width: 130,
-              render: (row: CameraFootageRow) =>
-                row.deleted ? (
-                  <DeleteFootageAction
-                    row={row}
-                    failure={failures.of(row.id)}
-                    onConfirm={() => deleteFootage(row)}
-                  />
-                ) : null,
-            },
-          ]
-        : []),
     ];
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the failures and the deletion are read as the cells draw
   }, [keepsEvents, now, shares, splits, storage.strategy, deletes, failures.of]);
