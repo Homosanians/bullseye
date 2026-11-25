@@ -279,7 +279,7 @@ public sealed class FaceListNoticeTests
         UserRecord nora = services.GetRequiredService<AccountStore>().CreateUser(new NewUser("nora", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer),
             CameraScope.All, CameraScope.None, "a-long-enough-password")
         {
-            Features = new Dictionary<string, FeatureLevel> { ["plates"] = FeatureLevel.None },
+            Features = new Dictionary<string, FeatureLevel> { ["plates"] = FeatureLevel.None, ["faces"] = FeatureLevel.View },
         });
         ListStore lists = services.GetRequiredService<ListStore>();
         IdentityList banned = lists.Create("plates", "Banned")!;
@@ -317,7 +317,8 @@ public sealed class FaceListNoticeTests
         AlertWalk.AddCamera(box.Walk.Host, "yard", "Yard");
         AccountStore accounts = services.GetRequiredService<AccountStore>();
         UserRecord vic = accounts.CreateUser(new NewUser("vic", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer),
-            CameraScope.NoneExcept("door"), CameraScope.None, "a-long-enough-password") { Features = FaceAccessTests.Views });
+            CameraScope.NoneExcept("door"), CameraScope.None, "a-long-enough-password")
+        { Features = FaceAccessTests.Views });
         UserRecord carl = accounts.CreateUser(new NewUser("carl", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer),
             CameraScope.All, CameraScope.None, "a-long-enough-password"));
         UserRecord admin = accounts.ListUsers().Single(user => user.Role == Role.Admin);

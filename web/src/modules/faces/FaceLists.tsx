@@ -16,6 +16,7 @@ import { Skeleton, SkeletonGroup } from '../../components/Skeleton';
 import { KIND_ICONS } from '../../events/EventGlyph';
 import { filterHref } from '../../screens/events/eventsAddress';
 import { ErrorAlert } from '../../screens/ErrorAlert';
+import { useFacesAccess } from './access';
 import { FacePicture, NameDialog, fieldRefusal, reasonOf } from './parts';
 import styles from './faces.module.css';
 
@@ -202,10 +203,11 @@ function BreakDialog({
   );
 }
 
-/** One list: its people, its filter, its break between pushes, and an administrator's changes. */
+/** One list: its people, its filter, its break between pushes, and a faces manager's changes. */
 function ListCard({ list, onChanged }: { list: FaceList; onChanged: () => void }) {
   const { t } = useTranslation('core');
   const api = useApi();
+  const { canManage } = useFacesAccess();
   const [members, setMembers] = useState<FaceListMember[] | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -247,34 +249,36 @@ function ListCard({ list, onChanged }: { list: FaceList; onChanged: () => void }
     <Card
       title={list.name}
       action={
-        <span className={styles.actions}>
-          <Button
-            variant="link"
-            onClick={() => {
-              setRenaming(true);
-            }}
-          >
-            {t('faces.rename')}
-          </Button>
-          <ConfirmAction
-            label={t('faces.delete')}
-            title={t('faces.deleteNamed', { name: list.name })}
-            confirmLabel={t('faces.delete')}
-            destructive
-            saveFailure={failures.of('delete')}
-            onConfirm={async () => {
-              failures.succeed('delete');
-              try {
-                await api.deleteFaceList(list.id);
-                onChanged();
-              } catch (refused) {
-                failures.fail('delete', t('faces.delete'), reasonOf(refused));
-              }
-            }}
-          >
-            {t('faces.deleteList')}
-          </ConfirmAction>
-        </span>
+        canManage && (
+          <span className={styles.actions}>
+            <Button
+              variant="link"
+              onClick={() => {
+                setRenaming(true);
+              }}
+            >
+              {t('faces.rename')}
+            </Button>
+            <ConfirmAction
+              label={t('faces.delete')}
+              title={t('faces.deleteNamed', { name: list.name })}
+              confirmLabel={t('faces.delete')}
+              destructive
+              saveFailure={failures.of('delete')}
+              onConfirm={async () => {
+                failures.succeed('delete');
+                try {
+                  await api.deleteFaceList(list.id);
+                  onChanged();
+                } catch (refused) {
+                  failures.fail('delete', t('faces.delete'), reasonOf(refused));
+                }
+              }}
+            >
+              {t('faces.deleteList')}
+            </ConfirmAction>
+          </span>
+        )
       }
     >
       <p className={styles.facts}>
@@ -289,14 +293,16 @@ function ListCard({ list, onChanged }: { list: FaceList; onChanged: () => void }
               ? t('faces.breakNone')
               : t('faces.breakOwn', { duration: formatDuration(list.cooldownSeconds) })}
         </span>
-        <Button
-          variant="link"
-          onClick={() => {
-            setBreaking(true);
-          }}
-        >
-          {t('faces.changeBreak')}
-        </Button>
+        {canManage && (
+          <Button
+            variant="link"
+            onClick={() => {
+              setBreaking(true);
+            }}
+          >
+            {t('faces.changeBreak')}
+          </Button>
+        )}
       </p>
       {members === null ? (
         <SkeletonGroup label={list.name}>
@@ -314,28 +320,32 @@ function ListCard({ list, onChanged }: { list: FaceList; onChanged: () => void }
                   when=""
                 />
                 <span className={styles.memberName}>{member.name}</span>
-                <Button
-                  variant="link"
-                  busy={removing === member.identityId}
-                  saveFailure={failures.of(member.identityId)}
-                  aria-label={t('faces.takeOffNamed', { name: member.name })}
-                  onClick={() => void remove(member)}
-                >
-                  {t('faces.takeOff')}
-                </Button>
+                {canManage && (
+                  <Button
+                    variant="link"
+                    busy={removing === member.identityId}
+                    saveFailure={failures.of(member.identityId)}
+                    aria-label={t('faces.takeOffNamed', { name: member.name })}
+                    onClick={() => void remove(member)}
+                  >
+                    {t('faces.takeOff')}
+                  </Button>
+                )}
               </li>
             ))}
           </ul>
         )
       )}
-      <Button
-        className={styles.cardAction}
-        onClick={() => {
-          setAdding(true);
-        }}
-      >
-        <Icon icon={Plus} size="sm" /> {t('faces.addPerson')}
-      </Button>
+      {canManage && (
+        <Button
+          className={styles.cardAction}
+          onClick={() => {
+            setAdding(true);
+          }}
+        >
+          <Icon icon={Plus} size="sm" /> {t('faces.addPerson')}
+        </Button>
+      )}
       {failures.announcer}
       {renaming && (
         <NameDialog
@@ -382,13 +392,14 @@ function ListCard({ list, onChanged }: { list: FaceList; onChanged: () => void }
 }
 
 /**
- * The Lists tab (administrators): each face list with its people and the filter it was born with,
+ * The Lists tab (the faces feature: view reads, manage changes): each face list with its people and the filter it was born with,
  * which alerts for it once list matches are wired (1h Task 11). Removing someone from a list keeps
  * them enrolled.
  */
 export function FaceLists() {
   const { t } = useTranslation('core');
   const api = useApi();
+  const { canManage } = useFacesAccess();
   const [lists, setLists] = useState<FaceList[] | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [making, setMaking] = useState(false);
@@ -418,16 +429,18 @@ export function FaceLists() {
 
   return (
     <>
-      <div className={styles.head}>
-        <Button
-          variant="primary"
-          onClick={() => {
-            setMaking(true);
-          }}
-        >
-          <Icon icon={Plus} size="sm" /> {t('faces.newList')}
-        </Button>
-      </div>
+      {canManage && (
+        <div className={styles.head}>
+          <Button
+            variant="primary"
+            onClick={() => {
+              setMaking(true);
+            }}
+          >
+            <Icon icon={Plus} size="sm" /> {t('faces.newList')}
+          </Button>
+        </div>
+      )}
       {failure !== null && <ErrorAlert>{failure}</ErrorAlert>}
       {lists === null && failure === null && (
         <SkeletonGroup label={t('faces.listsTab')}>

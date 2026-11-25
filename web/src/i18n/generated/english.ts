@@ -1411,6 +1411,12 @@ export const english = {
       tryAgain: 'Try again',
     },
     faces: {
+      access: {
+        name: 'Face recognition',
+        view: 'See the people named on their cameras, their pictures and the face lists, and get pushes and e-mails that name a person.',
+        manage:
+          'Also enrol, rename and delete people, change the face lists, review matches and accept a calibrated threshold.',
+      },
       tabs: 'Faces',
       peopleTab: 'People',
       notCalibrated: 'Not calibrated yet',

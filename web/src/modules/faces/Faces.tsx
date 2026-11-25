@@ -15,7 +15,7 @@ const tabOf = (path: string): Tab =>
   path.split('?')[0]?.split('/')[0] === 'lists' ? 'lists' : 'people';
 
 /**
- * `#/faces` (1h Task 7): the faces module's screen, for administrators, drawn only once the module
+ * `#/faces` (1h Task 7): the faces module's screen, for faces viewers, drawn only once the module
  * is available and on (`screens.ts`). People and their samples, and the face lists. Recent
  * sightings and unknown faces join it with Task 12.
  */

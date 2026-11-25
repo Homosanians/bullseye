@@ -66,26 +66,34 @@ shows.
 | --- | --- | --- |
 | **Cases** | Their own cases: make them, change them, add and remove clips and notes, share them and delete them. | Every case: see, change and delete anyone's. |
 | **Licence plates** | See the plates read on their cameras, the lists and the known vehicles. | Also add, change and remove lists and known vehicles, and add a read to a list. |
+| **Face recognition** | See the people named on their cameras, their pictures and the face lists, and get pushes and e-mails that name a person. | Also enrol, rename and delete people, change the face lists, review matches and accept a calibrated threshold. |
 
 - **A case is its owner's.** Other users' cases do not exist for a user at View: they are not
   listed, and opening one answers as a case that does not exist. A user at Manage (and every admin)
   sees, changes and deletes every case. A case whose maker was deleted is reached at Manage only.
 - **Clips stay camera-scoped.** A clip of a camera the user may not play back is not listed, changed
   or removed; downloading still needs Playback download on the case's cameras.
-- **Licence plates is offered only while the module is on.** A module brings its feature in its
-  manifest (`userAccess`); the core names none.
+- **Licence plates and Face recognition are offered only while their module is on.** A module brings
+  its feature in its manifest (`userAccess`); the core names none. Face recognition is coming later,
+  so its row shows once it is available and switched on.
+- **Only users with Face recognition see named people.** At View a user sees the people and the
+  face lists, and a face, its picture and the person it names only on a camera whose recordings they
+  may watch. Seeing every camera without the feature shows no one. See
+  [Who sees named people](./modules.md#who-sees-named-people).
 - **The lists and the known vehicles hold every plate on them.** At View, a user reads them only if
   they may watch the recordings of every camera; at Manage, always.
 - **Admins manage every feature.** Their panel says so and offers no choice.
 
 **Defaults.** A feature nobody chose a level of follows the user's level:
 
-| Level | Cases | Licence plates |
-| --- | --- | --- |
-| Full | Manage | Manage |
-| View only | View | View |
-| Live only | No access | No access |
-| Custom | View with Playback, else No access | View with Playback, else No access |
+| Level | Cases | Licence plates | Face recognition |
+| --- | --- | --- | --- |
+| Full | Manage | Manage | Manage |
+| View only | View | View | No access |
+| Live only | No access | No access | No access |
+| Custom | View with Playback, else No access | View with Playback, else No access | No access |
+
+Face recognition is No access for everyone but admins until an admin gives it.
 
 Picking a level in a user's panel shows every feature at that level's default; that is what is
 saved. A feature you pick after the level keeps your pick.
@@ -180,8 +188,8 @@ cannot delete your own account.
 
 ## What a user sees elsewhere
 
-- **Notifications:** a user is told only about cameras they may watch. See
-  [Notifications](./notifications.md).
+- **Notifications:** a user is told only about cameras they may watch. A notice that names a person
+  also needs Face recognition at View. See [Notifications](./notifications.md).
 - **Logs:** the audit log is for admins only. See [Logs](./logs.md).
 - **Cases:** a case is its owner's; a user with Cases at Manage, and every admin, reaches every case.
   See [Features](#features) and [Cases](./cases.md).

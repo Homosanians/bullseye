@@ -64,14 +64,15 @@ public sealed record AddFaceSampleRequest(string? SightingId);
 
 /// <summary>
 /// The faces module's people, lists and samples (1h Task 7), under its API prefix. A sighting is a person track, named by the track's
-/// object id. Every write is an admin's and audited (with the user and the person's name; never a face, a vector or a file); writes are
-/// refused (409) while face recognition is off on every camera, except deleting a person, which is always allowed. People and lists are
-/// read by admins and by users who may see every camera's recordings (a gallery is every camera's): anyone else gets none. A name never
-/// reaches a log line.
+/// object id. Who reads and changes them is decided in one place, <see cref="FaceReaders"/>: every read needs the
+/// faces feature at view, a face and its picture its camera's recordings too, and every write the feature at manage; admins have both.
+/// Every write is audited (with the user and the person's name; never a face, a vector or a file); writes are refused (409) while face
+/// recognition is off on every camera, except deleting a person, which is always allowed. A name never reaches a log line.
 /// <list type="bullet">
 /// <item><c>lists</c>: the module's lists through the core's list store, each born with its filter (1f Q1), and each list's own break
 /// between pushes (1h Task 11).</item>
-/// <item><c>reads/{id}/crop</c>: one face's picture, the one a face list's push carries, for whoever may see the recordings of its camera.</item>
+/// <item><c>reads/{id}/crop</c>: one face's picture, the one a face list's push carries, for a faces viewer who may see the recordings of
+/// its camera.</item>
 /// <item><c>identities</c>: enrolment with an optional first sample from a sighting, renaming, deleting (<see cref="FacePeople"/>, with
 /// <c>confirm</c> set to the person's id), and the samples: added from a sighting (<see cref="FaceGallery"/>), removed, and their pictures.</item>
 /// </list>
@@ -100,42 +101,42 @@ public static class FacesApi
         string name = char.ToUpperInvariant(module.Id[0]) + module.Id[1..];
 
         group.MapGet("lists", (HttpContext context, ListStore lists) => Results.Ok(new FaceListsResponse(
-                Readable(context) ? [.. lists.List(module.Id).Select(list => ListModel(lists, list))] : [])))
-            .WithName($"Get{name}Lists").RequireAccess(AccessAction.UseApp)
+                Readers(context, module).MayRead(context.Principal()) ? [.. lists.List(module.Id).Select(list => ListModel(lists, list))] : [])))
+            .WithName($"Get{name}Lists").ReadsFaces(module)
             .Produces<FaceListsResponse>();
 
         group.MapPost("lists", (HttpContext context, ListStore lists) => CreateList(context, module, lists))
-            .WithName($"Create{name}List").RequireAccess(AccessAction.ChangeSystemSettings).TakesJson<SaveFaceListRequest>()
+            .WithName($"Create{name}List").ManagesFaces(module).TakesJson<SaveFaceListRequest>()
             .Produces<FaceListModel>(StatusCodes.Status201Created).Writes();
 
         group.MapPut("lists/{id}", (string id, HttpContext context, ListStore lists) => RenameList(context, module, lists, id))
-            .WithName($"Save{name}List").RequireAccess(AccessAction.ChangeSystemSettings).TakesJson<SaveFaceListRequest>()
+            .WithName($"Save{name}List").ManagesFaces(module).TakesJson<SaveFaceListRequest>()
             .Produces<FaceListModel>().ProducesProblem(StatusCodes.Status404NotFound).Writes();
 
         group.MapPut("lists/{id}/cooldown", (string id, HttpContext context, ListStore lists) => SaveCooldown(context, module, lists, id))
-            .WithName($"Save{name}ListCooldown").RequireAccess(AccessAction.ChangeSystemSettings).TakesJson<SaveFaceListCooldownRequest>()
+            .WithName($"Save{name}ListCooldown").ManagesFaces(module).TakesJson<SaveFaceListCooldownRequest>()
             .Produces<FaceListModel>().ProducesProblem(StatusCodes.Status404NotFound).Writes();
 
         group.MapGet("reads/{id}/crop", (string id, HttpContext context, FaceSightingStore sightings, EnrichmentCropStore crops) =>
                 ReadCropAsync(context, module, sightings, crops, id))
-            .WithName($"Get{name}ReadCrop").RequireAccess(AccessAction.UseApp)
+            .WithName($"Get{name}ReadCrop").ReadsFaces(module)
             .Produces<byte[]>(StatusCodes.Status200OK, "image/jpeg").ProducesProblem(StatusCodes.Status404NotFound).ProducesProblem(StatusCodes.Status429TooManyRequests);
 
         group.MapDelete("lists/{id}", (string id, HttpContext context, ListStore lists) => DeleteList(context, module, lists, id))
-            .WithName($"Delete{name}List").RequireAccess(AccessAction.ChangeSystemSettings)
+            .WithName($"Delete{name}List").ManagesFaces(module)
             .Produces(StatusCodes.Status204NoContent).ProducesProblem(StatusCodes.Status404NotFound);
 
         group.MapGet("lists/{id}/members", (string id, HttpContext context, ListStore lists, IdentityStore identities, FaceSampleStore samples) =>
-                Readable(context) && lists.Get(id) is { } list && list.Module == module.Id
+                Readers(context, module).MayRead(context.Principal()) && lists.Get(id) is { } list && list.Module == module.Id
                     ? Results.Ok(new FaceListMembersResponse([.. lists.Members(id).Select(member => identities.Get(member.IdentityId)).OfType<Identity>()
                         .Select(identity => MemberModel(module, samples, identity))]))
                     : Problems.Missing("The list"))
-            .WithName($"Get{name}ListMembers").RequireAccess(AccessAction.UseApp)
+            .WithName($"Get{name}ListMembers").ReadsFaces(module)
             .Produces<FaceListMembersResponse>().ProducesProblem(StatusCodes.Status404NotFound);
 
         group.MapPost("lists/{id}/members", (string id, HttpContext context, ListStore lists, IdentityStore identities, FaceSampleStore samples, FacePeople people) =>
                 AddMember(context, module, lists, identities, samples, people, id))
-            .WithName($"Add{name}ListMember").RequireAccess(AccessAction.ChangeSystemSettings).TakesJson<AddFaceListMemberRequest>()
+            .WithName($"Add{name}ListMember").ManagesFaces(module).TakesJson<AddFaceListMemberRequest>()
             .Produces<FaceListMemberModel>(StatusCodes.Status201Created).ProducesProblem(StatusCodes.Status404NotFound).Writes();
 
         group.MapDelete("lists/{id}/members/{identityId}", (string id, string identityId, HttpContext context, ListStore lists, IdentityStore identities) =>
@@ -148,41 +149,41 @@ public static class FacesApi
                 context.Record(AuditActions.ListChanged, $"{User(context)} took {Shown(identities, identityId)} off the list {list.Name} of {module.Name}.");
                 return Results.NoContent();
             })
-            .WithName($"Remove{name}ListMember").RequireAccess(AccessAction.ChangeSystemSettings)
+            .WithName($"Remove{name}ListMember").ManagesFaces(module)
             .Produces(StatusCodes.Status204NoContent).ProducesProblem(StatusCodes.Status404NotFound);
 
         group.MapGet("identities", (HttpContext context, IdentityStore identities, ListStore lists, FaceSampleStore samples) => Results.Ok(new FaceIdentitiesResponse(
-                Readable(context) ? [.. identities.List(module.Id, Person).Select(identity => SummaryModel(module, lists, samples, identity))] : [])))
-            .WithName($"Get{name}Identities").RequireAccess(AccessAction.UseApp)
+                Readers(context, module).MayRead(context.Principal()) ? [.. identities.List(module.Id, Person).Select(identity => SummaryModel(module, lists, samples, identity))] : [])))
+            .WithName($"Get{name}Identities").ReadsFaces(module)
             .Produces<FaceIdentitiesResponse>();
 
         group.MapPost("identities", (HttpContext context, IdentityStore identities, ListStore lists, FaceSampleStore samples, FaceGallery gallery) =>
                 Enrol(context, module, identities, lists, samples, gallery))
-            .WithName($"Create{name}Identity").RequireAccess(AccessAction.ChangeSystemSettings).TakesJson<CreateFaceIdentityRequest>()
+            .WithName($"Create{name}Identity").ManagesFaces(module).TakesJson<CreateFaceIdentityRequest>()
             .Produces<FaceIdentityModel>(StatusCodes.Status201Created).Writes();
 
         group.MapGet("identities/{id}", (string id, HttpContext context, IdentityStore identities, ListStore lists, FaceSampleStore samples, FacePeople people) =>
-                Readable(context) && people.IsPerson(id)
+                Readers(context, module).MayRead(context.Principal()) && people.IsPerson(id)
                     ? Results.Ok(IdentityModel(module, lists, samples, identities.Get(id)!))
                     : Problems.Missing("The person"))
-            .WithName($"Get{name}Identity").RequireAccess(AccessAction.UseApp)
+            .WithName($"Get{name}Identity").ReadsFaces(module)
             .Produces<FaceIdentityModel>().ProducesProblem(StatusCodes.Status404NotFound);
 
         group.MapPut("identities/{id}", (string id, HttpContext context, IdentityStore identities, ListStore lists, FaceSampleStore samples, FacePeople people) =>
                 Rename(context, module, identities, lists, samples, people, id))
-            .WithName($"Save{name}Identity").RequireAccess(AccessAction.ChangeSystemSettings).TakesJson<SaveFaceIdentityRequest>()
+            .WithName($"Save{name}Identity").ManagesFaces(module).TakesJson<SaveFaceIdentityRequest>()
             .Produces<FaceIdentityModel>().ProducesProblem(StatusCodes.Status404NotFound).Writes();
 
         group.MapDelete("identities/{id}", (string id, string? confirm, HttpContext context, IdentityStore identities, FaceSampleStore samples, FacePeople people) =>
                 DeletePerson(context, module, identities, samples, people, id, confirm))
-            .WithName($"Delete{name}Identity").RequireAccess(AccessAction.ChangeSystemSettings)
+            .WithName($"Delete{name}Identity").ManagesFaces(module)
             // A person's data is always deleted on request, with face recognition off too.
             .AnswersWhileModuleOff()
             .Produces(StatusCodes.Status204NoContent).ProducesProblem(StatusCodes.Status404NotFound).ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         group.MapPost("identities/{id}/samples", (string id, HttpContext context, IdentityStore identities, FaceGallery gallery, FacePeople people) =>
                 AddSample(context, module, identities, gallery, people, id))
-            .WithName($"Add{name}IdentitySample").RequireAccess(AccessAction.ChangeSystemSettings).TakesJson<AddFaceSampleRequest>()
+            .WithName($"Add{name}IdentitySample").ManagesFaces(module).TakesJson<AddFaceSampleRequest>()
             .Produces<FaceSampleModel>(StatusCodes.Status201Created).ProducesProblem(StatusCodes.Status404NotFound).Writes();
 
         group.MapDelete("identities/{id}/samples/{sampleId}", (string id, string sampleId, HttpContext context, IdentityStore identities, FacePeople people) =>
@@ -195,14 +196,14 @@ public static class FacesApi
                 context.Record(AuditActions.IdentityChanged, $"{User(context)} removed a sample of {Shown(identities, id)} of {module.Name}.");
                 return Results.NoContent();
             })
-            .WithName($"Remove{name}IdentitySample").RequireAccess(AccessAction.ChangeSystemSettings)
+            .WithName($"Remove{name}IdentitySample").ManagesFaces(module)
             .Produces(StatusCodes.Status204NoContent).ProducesProblem(StatusCodes.Status404NotFound);
 
         group.MapGet("identities/{id}/samples/{sampleId}/crop", (string id, string sampleId, HttpContext context, FaceSampleStore samples, FacePeople people,
                 EnrichmentCropStore crops) =>
             {
-                if (!Readable(context) || !people.IsPerson(id) || samples.Samples(id).FirstOrDefault(sample => sample.Id == sampleId) is not { } found
-                    || crops.PathOf(found.CropRef) is not { } path)
+                if (!people.IsPerson(id) || samples.Samples(id).FirstOrDefault(sample => sample.Id == sampleId) is not { } found
+                    || !Readers(context, module).MayReadSample(context.Principal(), found) || crops.PathOf(found.CropRef) is not { } path)
                 {
                     return Problems.Missing("The picture");
                 }
@@ -210,7 +211,7 @@ public static class FacesApi
                 context.Response.Headers.CacheControl = "private, no-cache";
                 return Results.File(path, "image/jpeg");
             })
-            .WithName($"Get{name}IdentitySampleCrop").RequireAccess(AccessAction.UseApp)
+            .WithName($"Get{name}IdentitySampleCrop").ReadsFaces(module)
             .Produces<byte[]>(StatusCodes.Status200OK, "image/jpeg").ProducesProblem(StatusCodes.Status404NotFound);
 
         // 1h Task 9: the reviews of face matches and the calibrated threshold.
@@ -224,9 +225,9 @@ public static class FacesApi
         .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
         .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
-    /// <summary>Whether the user may see the module's people, lists and faces (<see cref="FaceReaders"/>).</summary>
-    private static bool Readable(HttpContext context) =>
-        FaceReaders.MayRead(context.Principal(), context.RequestServices.GetRequiredService<CameraStore>().List());
+    /// <summary>The one rule of who reads and changes the module's people, lists and faces.</summary>
+    private static FaceReaders Readers(HttpContext context, ModuleManifest module) =>
+        new(module, context.RequestServices.GetRequiredService<ObjectStore>());
 
     private static string User(HttpContext context) => context.SignedInUser()?.Name ?? "-";
 
@@ -390,15 +391,20 @@ public static class FacesApi
             return Problems.NoSession();
         }
 
-        // A face is read as the module's people are (FaceReaders), and then only on a camera whose recordings the user may see.
-        if (!Readable(context) || sightings.Crop(module.Id, id) is not { } face)
+        if (sightings.Crop(module.Id, id) is not { } face)
         {
             return Problems.Missing("The face");
         }
 
+        // A face of a camera whose recordings the user may not see is answered as the core answers that camera; then FaceReaders decides.
         if (Access.CameraRefusal(context, principal, AccessAction.ViewRecordings, null, face.CameraId, "The face") is { } refused)
         {
             return refused;
+        }
+
+        if (!Readers(context, module).MayRead(principal, face.CameraId))
+        {
+            return Problems.Missing("The face");
         }
 
         if (!EnrichmentCropStore.IsCrop(face.CropRef) || crops.PathOf(face.CropRef!) is not { } path)
@@ -494,7 +500,8 @@ public static class FacesApi
         if (request.SightingId is { } sightingId)
         {
             (Store.Enrichment? face, _, int least, bool found) = gallery.Pick(sightingId);
-            if (!found)
+            // A face from a camera the user may not read faces of is not theirs to enrol: as if it were not there.
+            if (!found || !Readers(context, module).MayReadSighting(context.Principal(), sightingId))
             {
                 errors.Add(new FieldError("sightingId", "The sighting was not found."));
             }
@@ -597,6 +604,11 @@ public static class FacesApi
         if (body.Value!.SightingId is not { } sightingId)
         {
             return Problems.Invalid(new FieldError("sightingId", "Give the sighting whose face to add."));
+        }
+
+        if (!Readers(context, module).MayReadSighting(context.Principal(), sightingId))
+        {
+            return Problems.Invalid(new FieldError("sightingId", "The sighting was not found."));
         }
 
         string user = User(context);

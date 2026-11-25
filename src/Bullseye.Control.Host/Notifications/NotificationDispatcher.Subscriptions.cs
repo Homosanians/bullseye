@@ -768,7 +768,7 @@ public sealed partial class NotificationDispatcher
 
         // A filter that matches by a module's condition (a plate's text or list) tells only a user who views that module's feature now
         // (permissions layer 1): the notice would carry the plate.
-        if (!ViewsModulesOf(user, filter.Conditions, trigger))
+        if (!ViewsModulesOf(user, filter.Conditions, trigger, cameraId))
         {
             return false;
         }
@@ -780,9 +780,9 @@ public sealed partial class NotificationDispatcher
     /// Whether the user views the feature of every module whose conditions a notice is driven by, a list's by the module whose list it is
     /// (permissions layer 1); a notice they may not have is skipped and logged. True without a registry.
     /// </summary>
-    private bool ViewsModulesOf(UserRecord user, FilterConditions? conditions, string trigger)
+    private bool ViewsModulesOf(UserRecord user, FilterConditions? conditions, string trigger, string? cameraId)
     {
-        if (conditions is not null && !ReadsLists(user, ListMatchCondition.Named(conditions.All), trigger))
+        if (conditions is not null && !ReadsLists(user, ListMatchCondition.Named(conditions.All), trigger, cameraId))
         {
             return false;
         }
@@ -800,9 +800,9 @@ public sealed partial class NotificationDispatcher
     /// Whether the user views the feature of the module whose list a list trigger is of (permissions layer 1); a notice they may not have is
     /// skipped and logged. True without a registry, or for a list that is gone.
     /// </summary>
-    private bool ViewsListOf(UserRecord user, string trigger)
+    private bool ViewsListOf(UserRecord user, string trigger, string? cameraId)
     {
-        if (NotificationTriggers.ListOf(trigger) is { } named && !ReadsLists(user, [named], trigger))
+        if (NotificationTriggers.ListOf(trigger) is { } named && !ReadsLists(user, [named], trigger, cameraId))
         {
             return false;
         }
@@ -818,10 +818,10 @@ public sealed partial class NotificationDispatcher
     }
 
     /// <summary>
-    /// Whether the user may read every one of these lists by its own module's rule (<see cref="ListReaders"/>); a notice they may not have
-    /// is skipped and logged. A list that is gone refuses no one.
+    /// Whether the user may read every one of these lists by its own module's rule (<see cref="ListReaders"/>) for a match on the notice's
+    /// camera; a notice they may not have is skipped and logged. A list that is gone refuses no one.
     /// </summary>
-    private bool ReadsLists(UserRecord user, IEnumerable<string> listIds, string trigger)
+    private bool ReadsLists(UserRecord user, IEnumerable<string> listIds, string trigger, string? cameraId)
     {
         if (ListReaders is null || Lists is null)
         {
@@ -831,7 +831,7 @@ public sealed partial class NotificationDispatcher
         var who = new Domain.Access.Principal(user.ToAccessUser());
         foreach (string listId in listIds)
         {
-            if (Lists.Get(listId) is { } list && ListReaders.Refuses(who, list.Module))
+            if (Lists.Get(listId) is { } list && ListReaders.Refuses(who, list.Module, cameraId))
             {
                 ControlLog.NoticeSkippedForFeature(_logger, user.Id, trigger, list.Module);
                 return false;

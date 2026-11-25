@@ -16,20 +16,21 @@ using Microsoft.AspNetCore.Routing;
 
 namespace Bullseye.Control.Host.Faces;
 
-/// <summary>An admin's review of a face match: <c>right</c> or <c>wrong</c>.</summary>
+/// <summary>A faces manager's review of a face match: <c>right</c> or <c>wrong</c>.</summary>
 public sealed record FaceVerdictRequest(string? Verdict);
 
 /// <summary>
 /// The reviews, the threshold proposed from them (null until there are enough, or when no rule proposes one), the global
-/// <c>faces.match_threshold</c>, whether an admin has accepted a calibrated one, the rule of the proposal (<c>lower</c>, <c>raise</c>,
+/// <c>faces.match_threshold</c>, whether a calibrated one was accepted, the rule of the proposal (<c>lower</c>, <c>raise</c>,
 /// null for none) and, when nothing lowers it, how many more confirmed matches with none wrong would (null when not said).
 /// </summary>
 public sealed record FaceCalibrationModel(int Reviewed, int Wrong, double? Proposed, double Current, bool Calibrated, string? Rule, int? LowerNeeds);
 
 /// <summary>
-/// The faces module's calibration (1h Task 9, D10), under its API prefix, for admins only:
+/// The faces module's calibration (1h Task 9, D10), under its API prefix, for users with the faces feature at manage (admins have it;
+/// <see cref="FaceReaders"/>), and a verdict only on a face of a camera whose recordings they may see:
 /// <list type="bullet">
-/// <item><c>sightings/{id}/verdict</c>: the admin marks the person a sighting named or suggested right or wrong, at the score it was named
+/// <item><c>sightings/{id}/verdict</c>: a manager marks the person a sighting named or suggested right or wrong, at the score it was named
 /// or suggested with (the face event's <c>confidence</c>, or its suggestion's: the best crop's). Suggestions are reviewed too (owner,
 /// 2026-11-25), so a proposal can go below today's threshold; a review never names anyone and never pushes. A sighting with neither has
 /// nothing to review (422). A later review replaces an earlier one.</item>
@@ -51,19 +52,19 @@ public static class CalibrationApi
     {
         group.MapPost("sightings/{id}/verdict", (string id, HttpContext context, EventStore events, IdentityStore identities, FaceCalibrationStore calibration) =>
                 VerdictAsync(context, module, events, identities, calibration, id))
-            .WithName($"Review{name}Match").RequireAccess(AccessAction.ChangeSystemSettings).TakesJson<FaceVerdictRequest>()
+            .WithName($"Review{name}Match").ManagesFaces(module).TakesJson<FaceVerdictRequest>()
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         group.MapGet("calibration", (FaceCalibrationStore calibration, SettingsStore settings) => Results.Ok(Model(calibration, settings)))
-            .WithName($"Get{name}Calibration").RequireAccess(AccessAction.ChangeSystemSettings)
+            .WithName($"Get{name}Calibration").ManagesFaces(module)
             .Produces<FaceCalibrationModel>();
 
         group.MapPost("calibration/accept", (HttpContext context, FaceCalibrationStore calibration, SettingsStore settings) =>
                 Accept(context, calibration, settings))
-            .WithName($"Accept{name}Calibration").RequireAccess(AccessAction.ChangeSystemSettings)
+            .WithName($"Accept{name}Calibration").ManagesFaces(module)
             .Produces<FaceCalibrationModel>()
             .ProducesProblem(StatusCodes.Status409Conflict);
     }
@@ -92,7 +93,8 @@ public static class CalibrationApi
             return body.Problem;
         }
 
-        if (id.Length == 0 || events.Find(EnrichmentIngest.EventIdOf(module.Id, id)) is not { } face)
+        if (id.Length == 0 || events.Find(EnrichmentIngest.EventIdOf(module.Id, id)) is not { } face
+            || !new FaceReaders(module).MayRead(context.Principal(), face.CameraId))
         {
             return Problems.Missing("The sighting");
         }
