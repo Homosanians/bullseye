@@ -1,0 +1,307 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Alerts;
+using Bullseye.Control.Domain.Analysis;
+using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Filters;
+using Bullseye.Control.Domain.Notifications;
+using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Alerts;
+using Bullseye.Control.Host.Faces;
+using Bullseye.Control.Host.Notifications;
+using Bullseye.Control.Host.Store;
+using Bullseye.Control.Host.Tier2;
+using Bullseye.Security;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Bullseye.Tests.Unit.ControlHost;
+
+/// <summary>
+/// 1h Task 11: a named face match of a person on a face list is told through the filter born with the list, held by the
+/// list's own break per list, person and camera, never by the camera's break; its push names the person, the list, the
+/// camera, the method with its word and number, and carries the best crop's address. A suggestion, a re-index and an unknown face never
+/// push. The face events are as <see cref="FaceIngest"/> writes them. People are synthetic names; no real face.
+/// </summary>
+public sealed class FaceListNoticeTests
+{
+    private const string Person = "onvif_profile_m.person";
+    private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
+
+    private sealed record Box(AlertWalk Walk, string Anna, string List, string Filter, string Identity) : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync() => Walk.DisposeAsync();
+    }
+
+    /// <summary>
+    /// Anna, who sees every camera, follows the filter of the face list "Staff" (its one condition: <c>list_match</c> on it) and the camera's
+    /// own person events on "Door". "Person A" is on the list.
+    /// </summary>
+    private static async Task<Box> StartAsync()
+    {
+        AlertWalk walk = await AlertWalk.StartAsync(path: NotificationPath.Subscriptions, services: collection => collection.AddSingleton(FacesApiTests.FacesAvailable()));
+        IServiceProvider services = walk.Host.Services;
+        AlertWalk.AddCamera(walk.Host, "door", "Door");
+        UserRecord anna = services.GetRequiredService<AccountStore>().CreateUser(
+            new NewUser("anna", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, "a-long-enough-password"));
+        NotificationStore notifications = services.GetRequiredService<NotificationStore>();
+        notifications.Save(anna.Id, [.. notifications.Rules(anna.Id, isAdmin: false).Select(row => row.Trigger == Person ? row with { Push = true } : row)], CameraScope.All);
+        CountedBox.Set(services, [new CountedEvent(EventSource.OnvifProfileM, CameraEventKinds.Person)]);
+        DateTimeOffset now = walk.Host.Time.GetUtcNow();
+        services.GetRequiredService<ControlDatabase>().Write((connection, transaction) =>
+        {
+            FilterMigration.Copy(connection, transaction, now, new Dictionary<string, string>());
+            FilterFactsBackfill.Fill(connection, transaction, now);
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = $"DELETE FROM subscriptions; DELETE FROM meta WHERE key IN ('{SubscriptionMigration.DoneKey}', '{SubscriptionMigration.ArmedOnlyKey}');";
+            return command.ExecuteNonQuery();
+        });
+        Assert.NotNull(services.GetRequiredService<SubscriptionMigration>().Run());
+
+        ListStore lists = services.GetRequiredService<ListStore>();
+        IdentityList list = lists.Create("faces", "Staff")!;
+        Identity person = services.GetRequiredService<IdentityStore>().Create("faces", "person", "Person A", "admin");
+        Assert.True(lists.AddMember("faces", list.Id, person.Id, "admin"));
+        (Filter? filter, _) = services.GetRequiredService<FilterStore>().AddPublic(anna.Id, "Staff", new FilterConditions([new ListMatchCondition([list.Id])]));
+        Subscribe(services, anna.Id, filter!.Id, now);
+        return new Box(walk, anna.Id, list.Id, filter.Id, person.Id);
+    }
+
+    private static void Subscribe(IServiceProvider services, string user, string filter, DateTimeOffset now) =>
+        Assert.True(services.GetRequiredService<SubscriptionStore>().Add(new Subscription(
+            GlobalIds.New(now, Random), user, filter, [], NoticeLevel.Normal, null, null, SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, null)
+        {
+            FollowsLevel = true,
+            Nudge = 0,
+        }));
+
+    /// <summary>What the ingest decided of a track's faces.</summary>
+    public enum Decision
+    {
+        Named,
+        Suggested,
+        Unknown,
+    }
+
+    /// <summary>
+    /// A face event as <see cref="FaceIngest"/> writes it: named (on the list), suggested (never on a list) or unknown. Stored first when
+    /// <paramref name="mode"/> is given, so the filters read the mode it started in.
+    /// </summary>
+    private static async Task<BoxEvent> FaceAsync(Box box, Decision decision = Decision.Named, string camera = "door", double confidence = 0.82,
+        bool quiet = false, string? mode = null)
+    {
+        DateTimeOffset now = box.Walk.Host.Time.GetUtcNow();
+        var data = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [EnrichmentIngest.ObjectData] = GlobalIds.New(now, Random),
+            [EnrichmentIngest.EnrichmentData] = GlobalIds.New(now, Random),
+            [EnrichmentIngest.ModelData] = "arcface",
+            [EnrichmentIngest.ModelVersionData] = "1",
+            [EnrichmentIngest.ListsData] = "[]",
+        };
+        string sure = confidence.ToString("0.000", CultureInfo.InvariantCulture);
+        if (decision == Decision.Named)
+        {
+            data[FaceIngest.IdentityData] = box.Identity;
+            data[FaceIngest.NameData] = "Person A";
+            data[FaceIngest.MethodData] = "face";
+            data[EnrichmentIngest.ConfidenceData] = sure;
+            data[FaceIngest.WordData] = "likely";
+            data[EnrichmentIngest.ListsData] = JsonSerializer.Serialize(new[] { box.List });
+            data[EnrichmentIngest.ListIdentitiesData] = JsonSerializer.Serialize(new Dictionary<string, string> { [box.List] = box.Identity });
+            if (quiet)
+            {
+                data[EnrichmentIngest.ListsQuietData] = "true";
+            }
+        }
+        else if (decision == Decision.Suggested)
+        {
+            data[FaceIngest.SuggestionData] = $$"""{"identityId":"{{box.Identity}}","name":"Person A","confidence":{{sure}},"method":"face crops + body"}""";
+        }
+
+        var e = new BoxEvent(EventIds.New(now, Random), AnalysisSources.ServerAnalytics, "face", camera, EventSeverity.Info, now, null, "Face recognition: face", data);
+        if (mode is not null)
+        {
+            box.Walk.Host.Services.GetRequiredService<EventStore>().Insert(e);
+            box.Walk.Host.Services.GetRequiredService<LogDatabase>().Write((connection, transaction) =>
+            {
+                using SqliteCommand command = connection.CreateCommand();
+                command.Transaction = transaction;
+                command.CommandText = "UPDATE events SET mode = $mode WHERE id = $id;";
+                command.Parameters.AddWithValue("$mode", mode);
+                command.Parameters.AddWithValue("$id", e.Id);
+                return command.ExecuteNonQuery();
+            });
+        }
+
+        await box.Walk.HandleAsync(new EventChange(e, EventPhase.Started));
+        return e;
+    }
+
+    private static List<Notice> Pushes(Box box) => [.. box.Walk.Push.Calls.Where(call => call.UserId == box.Anna).Select(call => call.Notice)];
+
+    [Fact]
+    public async Task A_named_match_of_a_listed_identity_fires_its_lists_rule()
+    {
+        await using Box box = await StartAsync();
+
+        BoxEvent e = await FaceAsync(box);
+
+        Notice push = Assert.Single(Pushes(box));
+        Assert.Equal(NotificationTriggers.ForListMatch(box.List), push.Trigger);
+        Assert.Equal("Person A on Staff", push.Title);
+        Assert.StartsWith("Door, ", push.Body, StringComparison.Ordinal);
+        // The best crop is an address the device fetches with the user's session, never the picture in the payload (1d Q17).
+        Assert.Equal($"api/v1/faces/reads/{e.Data[EnrichmentIngest.EnrichmentData]}/crop", push.Image);
+    }
+
+    [Fact]
+    public async Task The_push_carries_method_and_word()
+    {
+        await using Box box = await StartAsync();
+
+        await FaceAsync(box, confidence: 0.8249);
+
+        // The method with its word and its number; never a number alone, never a percentage of a face.
+        Notice push = Assert.Single(Pushes(box));
+        Assert.EndsWith(", face 0.82, likely.", push.Body, StringComparison.Ordinal);
+        Assert.DoesNotContain("% sure", push.Body, StringComparison.Ordinal);
+        Assert.DoesNotContain("·", push.Title + push.Body, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(Decision.Suggested)]
+    [InlineData(Decision.Unknown)]
+    public async Task A_suggestion_never_fires(Decision decision)
+    {
+        await using Box box = await StartAsync();
+
+        await FaceAsync(box, decision);
+
+        Assert.Empty(Pushes(box));
+    }
+
+    [Fact]
+    public async Task A_re_index_match_of_old_footage_never_fires()
+    {
+        await using Box box = await StartAsync();
+
+        await FaceAsync(box, quiet: true);
+
+        Assert.Empty(Pushes(box));
+    }
+
+    [Fact]
+    public async Task A_camera_wide_break_never_holds_a_list_match()
+    {
+        await using Box box = await StartAsync();
+        box.Walk.Host.Services.GetRequiredService<SettingsStore>().SaveCamera("door", new SettingsLayer { NotificationBreakTime = TimeSpan.FromMinutes(10) });
+        box.Walk.Host.Services.GetRequiredService<SettingsStore>().SaveGlobal(new SettingsLayer { FaceListCooldown = TimeSpan.Zero });
+
+        // A person event of the camera's own a moment before starts the camera's break: the face list match still goes.
+        DateTimeOffset now = box.Walk.Host.Time.GetUtcNow();
+        await box.Walk.HandleAsync(new EventChange(new BoxEvent(EventIds.New(now, Random), "onvif_profile_m", CameraEventKinds.Person, "door", EventSeverity.Info, now, null,
+            "Person", new Dictionary<string, string>()), EventPhase.Started));
+        box.Walk.Host.Time.Advance(TimeSpan.FromSeconds(2));
+        await FaceAsync(box);
+
+        Assert.Contains(Pushes(box), push => push.Trigger == NotificationTriggers.ForListMatch(box.List));
+    }
+
+    [Fact]
+    public async Task The_same_identity_within_the_cooldown_is_held_and_counted()
+    {
+        await using Box box = await StartAsync();
+        Assert.True(box.Walk.Host.Services.GetRequiredService<ListStore>().Update(box.List, "Staff", TimeSpan.FromMinutes(2), null));
+
+        await FaceAsync(box);
+        box.Walk.Host.Time.Advance(TimeSpan.FromSeconds(30));
+        await FaceAsync(box);
+        // Another camera has a break of its own.
+        await FaceAsync(box, camera: "gate");
+        Assert.Equal(2, Pushes(box).Count);
+
+        box.Walk.Host.Time.Advance(TimeSpan.FromMinutes(2));
+        await FaceAsync(box);
+
+        List<Notice> pushes = Pushes(box);
+        Assert.Equal(3, pushes.Count);
+        Assert.Equal("Person A on Staff (and 1 more on Door)", pushes[^1].Title);
+    }
+
+    [Fact]
+    public async Task Without_a_break_of_its_own_a_face_list_follows_the_face_list_setting_not_the_cameras_break()
+    {
+        await using Box box = await StartAsync();
+        SettingsStore settings = box.Walk.Host.Services.GetRequiredService<SettingsStore>();
+        settings.SaveCamera("door", new SettingsLayer { NotificationBreakTime = TimeSpan.FromMinutes(30) });
+        settings.SaveGlobal(new SettingsLayer { FaceListCooldown = TimeSpan.FromMinutes(5) });
+
+        await FaceAsync(box);
+        box.Walk.Host.Time.Advance(TimeSpan.FromMinutes(3));
+        await FaceAsync(box);
+        Assert.Single(Pushes(box));
+
+        box.Walk.Host.Time.Advance(TimeSpan.FromMinutes(3));
+        await FaceAsync(box);
+        Assert.Equal(2, Pushes(box).Count);
+    }
+
+    [Fact]
+    public async Task A_face_lists_filter_with_a_mode_tells_only_matches_that_started_in_that_mode()
+    {
+        // Home and Away (spec 2026-11-23): the list's filter takes a Mode condition beside its list_match, as any filter.
+        await using Box box = await StartAsync();
+        FilterStore filters = box.Walk.Host.Services.GetRequiredService<FilterStore>();
+        (Filter? changed, _) = filters.Change(box.Filter, "Staff", new FilterConditions([new ListMatchCondition([box.List]), new ModeCondition(Pick.Only("away"))]),
+            FilterVisibility.Public);
+        Assert.NotNull(changed);
+
+        await FaceAsync(box, mode: "home");
+        Assert.Empty(Pushes(box));
+
+        box.Walk.Host.Time.Advance(TimeSpan.FromMinutes(5));
+        await FaceAsync(box, mode: "away");
+        Assert.Equal("Person A on Staff", Assert.Single(Pushes(box)).Title);
+    }
+
+    [Fact]
+    public async Task A_subscriber_who_views_plates_but_whose_lists_are_faces_is_told_by_the_faces_rule_and_a_plate_list_still_needs_plates()
+    {
+        // Permissions layer 1: a list's notice is gated by the module whose list it is, never by every module that offers list_match.
+        await using Box box = await StartAsync();
+        IServiceProvider services = box.Walk.Host.Services;
+        UserRecord nora = services.GetRequiredService<AccountStore>().CreateUser(new NewUser("nora", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer),
+            CameraScope.All, CameraScope.None, "a-long-enough-password")
+        {
+            Features = new Dictionary<string, FeatureLevel> { ["plates"] = FeatureLevel.None },
+        });
+        ListStore lists = services.GetRequiredService<ListStore>();
+        IdentityList banned = lists.Create("plates", "Banned")!;
+        Identity van = services.GetRequiredService<IdentityStore>().Create("plates", "plate", "Grey van", "admin");
+        Assert.True(lists.AddMember("plates", banned.Id, van.Id, "admin"));
+        (Filter? plateFilter, _) = services.GetRequiredService<FilterStore>().AddPublic(box.Anna, "Banned", new FilterConditions([new ListMatchCondition([banned.Id])]));
+        DateTimeOffset now = box.Walk.Host.Time.GetUtcNow();
+        Subscribe(services, nora.Id, plateFilter!.Id, now);
+        Subscribe(services, nora.Id, box.Filter, now);
+
+        var read = new BoxEvent(EventIds.New(now, Random), AnalysisSources.ServerAnalytics, "plate", "door", EventSeverity.Info, now, null, "Licence plates: read",
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                [EnrichmentIngest.TextData] = "QX7KZ93",
+                [EnrichmentIngest.ConfidenceData] = "0.950",
+                [EnrichmentIngest.EnrichmentData] = GlobalIds.New(now, Random),
+                [ListMatchCondition.DataKey] = JsonSerializer.Serialize(new[] { banned.Id }),
+                [ListMatchCondition.IdentitiesKey] = JsonSerializer.Serialize(new Dictionary<string, string> { [banned.Id] = van.Id }),
+            });
+        await box.Walk.HandleAsync(new EventChange(read, EventPhase.Started));
+        await FaceAsync(box);
+
+        Notice[] noras = [.. box.Walk.Push.Calls.Where(call => call.UserId == nora.Id).Select(call => call.Notice)];
+        Assert.DoesNotContain(noras, push => push.Trigger == NotificationTriggers.ForListMatch(banned.Id));
+        Assert.Contains(noras, push => push.Trigger == NotificationTriggers.ForListMatch(box.List));
+    }
+}

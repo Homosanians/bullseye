@@ -126,6 +126,7 @@ public static class SettingPaths
     public const string FaceMinSize = "faces.min_size";
     public const string FaceMiddleTier = "faces.middle_tier";
     public const string FaceEmbeddingDays = "analysis.face_embedding_days";
+    public const string FaceListCooldown = "faces.list_cooldown";
     public const string DetectionKeepWeak = "detection.keep_weak";
     public const string DetectionWeakFloor = "detection.weak_floor";
     public const string DetectionWeakDays = "detection.weak_days";
@@ -521,6 +522,11 @@ public static class SettingCatalog
     public static SettingInfo FaceEmbeddingDays { get; } = new(
         SettingPaths.FaceEmbeddingDays, GlobalAndCamera, "days", "How long face vectors of people who are not enrolled are kept, 0 to 3650 days: 0 keeps them as long as their objects.");
 
+    // A face list's break between pushes about one person on one camera (1h Task 11), for a list without a break of its own.
+    // It starts at the break of a project decision (notifications.break_time's starting value), the one value a project decision had for every list.
+    public static SettingInfo FaceListCooldown { get; } = new(
+        SettingPaths.FaceListCooldown, GlobalOnly, "seconds", "After a push about a person on a face list, the next push about that person on the same camera waits this long; what comes in between is counted into it. For a list without a break of its own, 0 to a day; 0 is off.");
+
     public static SettingInfo HardwareDecode { get; } = new(
         SettingPaths.HardwareDecode, GlobalOnly, "decoder", "How Bullseye decodes video for detection: auto (VA-API when it works, else software), software or vaapi.");
 
@@ -714,6 +720,7 @@ public static class SettingCatalog
         FaceMinSize,
         FaceMiddleTier,
         FaceEmbeddingDays,
+        FaceListCooldown,
         DetectionKeepWeak,
         DetectionWeakFloor,
         DetectionWeakDays,

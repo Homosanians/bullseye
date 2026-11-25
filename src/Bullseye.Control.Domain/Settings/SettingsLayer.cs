@@ -336,6 +336,9 @@ public sealed record SettingsLayer
 
     /// <summary><c>analysis.face_embedding_days</c>: days face vectors of people who are not enrolled are kept, 0 to 3650; 0 is with their objects.</summary>
     public int? FaceEmbeddingDays { get; init; }
+
+    /// <summary><c>faces.list_cooldown</c>: a face list's break between pushes about one person on one camera, for a list without its own; 0 to a day.</summary>
+    public TimeSpan? FaceListCooldown { get; init; }
     /// <summary><c>detection.keep_weak</c>: keep detections below the camera's threshold, down to the floor, marked weak. Global only.</summary>
     public bool? DetectionKeepWeak { get; init; }
 
@@ -662,6 +665,9 @@ public sealed record EffectiveSettings
 
     /// <summary>Days face vectors of people who are not enrolled are kept; 0 is as long as their objects.</summary>
     public required int FaceEmbeddingDays { get; init; }
+
+    /// <summary>The break between pushes about one person of a face list on one camera, for a list without its own (<c>faces.list_cooldown</c>).</summary>
+    public required TimeSpan FaceListCooldown { get; init; }
     /// <summary>Whether detections below the camera's threshold are kept, down to <see cref="DetectionWeakFloor"/>, marked weak (<c>detection.keep_weak</c>).</summary>
     public required bool DetectionKeepWeak { get; init; }
 
@@ -876,6 +882,7 @@ public sealed record EffectiveSettings
         FaceMinSize = FaceMinSize,
         FaceMiddleTier = FaceMiddleTier,
         FaceEmbeddingDays = FaceEmbeddingDays,
+        FaceListCooldown = FaceListCooldown,
         DetectionKeepWeak = DetectionKeepWeak,
         DetectionWeakFloor = DetectionWeakFloor,
         DetectionWeakDays = DetectionWeakDays,
@@ -1064,6 +1071,7 @@ public static class BuiltInDefaults
         FaceMinSize = 80,
         FaceMiddleTier = MiddleTierMode.Auto,
         FaceEmbeddingDays = 14,
+        FaceListCooldown = TimeSpan.FromSeconds(60),
         // F7: off, as before (owner: by default only what is most likely really there). The floor is the tracker's low threshold's double.
         DetectionKeepWeak = false,
         DetectionWeakFloor = 0.2,

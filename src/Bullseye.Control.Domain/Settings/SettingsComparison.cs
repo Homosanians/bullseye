@@ -167,6 +167,7 @@ public static class SettingsComparison
         Live(SettingPaths.FaceMinSize, before.FaceMinSize == after.FaceMinSize);
         Live(SettingPaths.FaceMiddleTier, before.FaceMiddleTier == after.FaceMiddleTier);
         Live(SettingPaths.FaceEmbeddingDays, before.FaceEmbeddingDays == after.FaceEmbeddingDays);
+        Live(SettingPaths.FaceListCooldown, before.FaceListCooldown == after.FaceListCooldown);
         // Weaker detections go to the AI host with the analysis configuration, like the camera's threshold.
         Live(SettingPaths.DetectionKeepWeak, before.DetectionKeepWeak == after.DetectionKeepWeak);
         Live(SettingPaths.DetectionWeakFloor, before.DetectionWeakFloor == after.DetectionWeakFloor);

@@ -275,6 +275,9 @@ public static class SettingLimits
 
     /// <summary><c>analysis.face_embedding_days</c>: up to ten years; 0 keeps them as long as their objects.</summary>
     public const int MaxFaceEmbeddingDays = 3650;
+
+    /// <summary><c>faces.list_cooldown</c>: up to a day, the longest an alert rule's own cooldown may be.</summary>
+    public static TimeSpan MaxFaceListCooldown => Alerts.AlertRuleRules.MaxCooldown;
 }
 
 /// <summary>
@@ -602,6 +605,8 @@ public static class SettingsValidator
         check.Defined(SettingPaths.FaceMiddleTier, layer.FaceMiddleTier);
         check.Level(SettingCatalog.FaceEmbeddingDays, layer.FaceEmbeddingDays is not null);
         check.Whole(SettingPaths.FaceEmbeddingDays, layer.FaceEmbeddingDays, 0, SettingLimits.MaxFaceEmbeddingDays, " days");
+        check.Level(SettingCatalog.FaceListCooldown, layer.FaceListCooldown is not null);
+        check.Range(SettingPaths.FaceListCooldown, layer.FaceListCooldown, TimeSpan.Zero, SettingLimits.MaxFaceListCooldown);
         check.Level(SettingCatalog.DetectionKeepWeak, layer.DetectionKeepWeak is not null);
         check.Level(SettingCatalog.DetectionWeakFloor, layer.DetectionWeakFloor is not null);
         check.Number(SettingPaths.DetectionWeakFloor, layer.DetectionWeakFloor, SettingLimits.MinWeakFloor, SettingLimits.MaxWeakFloor, string.Empty);
