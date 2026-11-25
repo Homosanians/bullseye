@@ -32,6 +32,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 echo "ssh" >>"$STUB/ssh.log"
+printf '%s\n' "$*" >>"$STUB/ssh_commands"
 [ -f "$STUB/ssh_noise" ] && echo "Warning: added 'secretbox.example' for tester; cd /home/tester/bullseye-lan failed" >&2
 case "$*" in
   "cat "*up.rc*)
@@ -64,6 +65,9 @@ case "$1" in
     if [ "$(wc -l <"$STUB/states")" -gt 1 ]; then tail -n +2 "$STUB/states" >"$STUB/states.next"; mv "$STUB/states.next" "$STUB/states"; fi ;;
   compose)
     shift
+    # compose version --short: $STUB/compose_version, else a current one.
+    if [ "${1:-}" = version ]; then echo "compose version" >>"$STUB/log"; cat "$STUB/compose_version" 2>/dev/null || echo 2.29.1; exit 0; fi
+    first="${1:-} ${2:-}"
     # The version the base compose file's image line is read with, as Compose finds it: the shell's, else the last env file
     # that sets it (a later --env-file wins over an earlier one); a missing env file fails as Compose does.
     from_files=""
@@ -78,6 +82,8 @@ case "$1" in
       esac
     done
     echo "compose $*" >>"$STUB/log"
+    # The first option of every call but the build (made before the first .env exists): .env, so its values are read first.
+    [ "$1" = build ] || echo "$first" >>"$STUB/first_env"
     # One line a call; a version from the shell is marked, since sudo would drop it.
     if [ -n "${BULLSEYE_VERSION:-}" ]; then echo "shell:$BULLSEYE_VERSION"; else echo "${from_files:-unset}"; fi >>"$STUB/versions"
     case "$1" in
@@ -113,7 +119,7 @@ while [ $# -gt 0 ]; do
 done
 [ ! -f "$STUB/locked" ] || exit "$code"
 EOF
-printf '#!/usr/bin/env bash\nif [ -f "$STUB/mv_fails" ] && [ "$1" = src.new ]; then exit 1; fi\nexec "%s" "$@"\n' "$real_mv" >"$work/bin/mv"
+printf '#!/usr/bin/env bash\nif [ -f "$STUB/mv_fails" ] && [ "$1" = src.new ]; then exit 1; fi\ncase "${*: -1}" in .lan-version.env) echo "mv-version" >>"$STUB/log" ;; esac\nexec "%s" "$@"\n' "$real_mv" >"$work/bin/mv"
 printf '#!/usr/bin/env bash\nexec "%s" 0.01\n' "$real_sleep" >"$work/bin/sleep"
 # sudo: runs the command with a cleared environment but PATH and STUB, as sudo's env_reset does.
 printf '#!/usr/bin/env bash\necho "sudo $*" >>"$STUB/sudo.log"\nexec env -i PATH="$PATH" STUB="$STUB" "$@"\n' >"$work/bin/sudo"
@@ -253,6 +259,41 @@ done
 unset BULLSEYE_LAN_BUILD BULLSEYE_LAN_SUDO
 if [ "$compose_versions_ok" = 1 ]; then pass "test_compose_calls_carry_bullseye_version"
 else fail "test_compose_calls_carry_bullseye_version" "$compose_versions_seen"; fi
+
+# test_env_file_first: every compose call on the running box names .env first, then the version file.
+first_env_ok=1
+for f in "$work"/versions-*/first_env; do
+  [ -s "$f" ] && ! grep -qvx -- '--env-file .env' "$f" || { first_env_ok=0; break; }
+done
+if [ "$first_env_ok" = 1 ]; then pass "test_env_file_first"; else fail "test_env_file_first" "$(cat "$f" 2>/dev/null | sort -u | tr '\n' ';')"; fi
+
+# test_version_file_written_whole: the version file is written to a temporary name and moved into place, by every writer (status
+# runs without the lock), and nothing is left beside it.
+box version-file
+for command in update status logs start down; do run "$command"; done
+if [ "$rc" -eq 0 ] && grep -q '^mv-version$' "$STUB/log" && ! grep -qE '> *\.lan-version\.env( |$|;|&)' "$STUB/ssh_commands" \
+  && [ "$(cat "$STUB/home/bullseye-lan/.lan-version.env")" = "BULLSEYE_VERSION=0.0.0-lan" ] \
+  && [ -z "$(find "$STUB/home/bullseye-lan" -maxdepth 1 -name '.lan-version.env.*')" ]; then
+  pass "test_version_file_written_whole"
+else fail "test_version_file_written_whole" "rc=$rc $(grep -o '[^&]*lan-version[^&]*' "$STUB/ssh_commands" | sort -u | tr '\n' ';')"; fi
+
+# test_old_compose_refused_before_anything: Compose older than 2.17 cannot take two env files. update stops at once, before it
+# builds, copies or changes anything on the machine, and says why.
+box compose-old
+echo "2.16.0" >"$STUB/compose_version"
+run update
+if [ "$rc" -ne 0 ] && grep -q "^lan: .*Compose 2.17" "$STUB/out" && ! grep -q -e '^build' -e '^load' -e '^compose up' -e '^compose build' "$STUB/log" \
+  && [ "$(commit_there)" = "$old" ] && [ ! -e "$STUB/home/bullseye-lan/src.new" ]; then
+  pass "test_old_compose_refused_before_anything"
+else fail "test_old_compose_refused_before_anything" "rc=$rc log=$(tr '\n' ';' <"$STUB/log") $(cat "$STUB/out")"; fi
+box compose-new
+echo "v2.17.0-desktop.1" >"$STUB/compose_version"
+run update
+if [ "$rc" -eq 0 ]; then pass "update: Compose 2.17 with a v and a suffix is taken"; else fail "update: Compose 2.17 with a v and a suffix" "$(cat "$STUB/out")"; fi
+# info names the Compose version.
+box info-compose
+run info
+if grep -q "^compose 2.29.1$" "$STUB/out"; then pass "info: names the Compose version"; else fail "info: names the Compose version" "$(cat "$STUB/out")"; fi
 
 # update, compose up fails and leaves the container created: non-zero, the start hint, the earlier src back, the rollback command.
 box update-created
