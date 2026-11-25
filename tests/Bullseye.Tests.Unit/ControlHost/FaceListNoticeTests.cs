@@ -36,7 +36,7 @@ public sealed class FaceListNoticeTests
     }
 
     /// <summary>
-    /// Anna, who sees every camera, follows the filter of the face list "Staff" (its one condition: <c>list_match</c> on it) and the camera's
+    /// Anna, who sees every camera and views faces, follows the filter of the face list "Staff" (its one condition: <c>list_match</c> on it) and the camera's
     /// own person events on "Door". "Person A" is on the list.
     /// </summary>
     private static async Task<Box> StartAsync()
@@ -45,7 +45,7 @@ public sealed class FaceListNoticeTests
         IServiceProvider services = walk.Host.Services;
         AlertWalk.AddCamera(walk.Host, "door", "Door");
         UserRecord anna = services.GetRequiredService<AccountStore>().CreateUser(
-            new NewUser("anna", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, "a-long-enough-password"));
+            new NewUser("anna", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, "a-long-enough-password") { Features = FaceAccessTests.Views });
         NotificationStore notifications = services.GetRequiredService<NotificationStore>();
         notifications.Save(anna.Id, [.. notifications.Rules(anna.Id, isAdmin: false).Select(row => row.Trigger == Person ? row with { Push = true } : row)], CameraScope.All);
         CountedBox.Set(services, [new CountedEvent(EventSource.OnvifProfileM, CameraEventKinds.Person)]);
@@ -308,25 +308,34 @@ public sealed class FaceListNoticeTests
     }
 
     [Fact]
-    public async Task A_named_face_push_reaches_only_who_the_faces_screen_shows_people_to()
+    public async Task A_named_face_push_reaches_a_faces_viewer_for_their_cameras_only()
     {
-        // PR 458 review: until the owner decides a faces access level, a push naming a person goes only to an administrator or a user who
-        // may see the recordings of every camera, as the Faces screen's people (a gallery is every camera's).
+        // A push naming a person goes to a user with the faces feature at view, for a camera they may see; seeing every
+        // camera without the feature is not enough (a change on purpose). Admins have it.
         await using Box box = await StartAsync();
         IServiceProvider services = box.Walk.Host.Services;
+        AlertWalk.AddCamera(box.Walk.Host, "yard", "Yard");
         AccountStore accounts = services.GetRequiredService<AccountStore>();
+        UserRecord vic = accounts.CreateUser(new NewUser("vic", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer),
+            CameraScope.NoneExcept("door"), CameraScope.None, "a-long-enough-password") { Features = FaceAccessTests.Views });
         UserRecord carl = accounts.CreateUser(new NewUser("carl", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer),
-            CameraScope.NoneExcept("door"), CameraScope.None, "a-long-enough-password"));
+            CameraScope.All, CameraScope.None, "a-long-enough-password"));
         UserRecord admin = accounts.ListUsers().Single(user => user.Role == Role.Admin);
         DateTimeOffset now = box.Walk.Host.Time.GetUtcNow();
+        Subscribe(services, vic.Id, box.Filter, now);
         Subscribe(services, carl.Id, box.Filter, now);
         Subscribe(services, admin.Id, box.Filter, now);
-
-        await FaceAsync(box);
-
         string trigger = NotificationTriggers.ForListMatch(box.List);
+        int Told(string user) => box.Walk.Push.Calls.Count(call => call.UserId == user && call.Notice.Trigger == trigger);
+
+        await FaceAsync(box, camera: "door");
+        Assert.Equal(1, Told(vic.Id));
+        Assert.Equal(1, Told(admin.Id));
         Assert.DoesNotContain(box.Walk.Push.Calls, call => call.UserId == carl.Id);
-        Assert.Contains(box.Walk.Push.Calls, call => call.UserId == admin.Id && call.Notice.Trigger == trigger);
-        Assert.Contains(Pushes(box), push => push.Trigger == trigger);
+
+        await FaceAsync(box, camera: "yard");
+        Assert.Equal(1, Told(vic.Id));
+        Assert.Equal(2, Told(admin.Id));
+        Assert.DoesNotContain(box.Walk.Push.Calls, call => call.UserId == carl.Id);
     }
 }

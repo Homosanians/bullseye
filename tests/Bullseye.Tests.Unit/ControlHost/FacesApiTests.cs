@@ -56,10 +56,10 @@ public sealed class FacesApiTests
     }
 
     /// <summary>One face of a person track: its enrichment (value as the AI host writes it), its crop on the disk and its vector.</summary>
-    private sealed record Face(int SizePx, double Quality, bool Small = false, int Seed = 1);
+    internal sealed record Face(int SizePx, double Quality, bool Small = false, int Seed = 1);
 
     /// <summary>A person track on a camera with its faces; returns the track's id, which is the sighting's id.</summary>
-    private static string Sighting(ControlHostFixture host, string camera, params Face[] faces)
+    internal static string Sighting(ControlHostFixture host, string camera, params Face[] faces)
     {
         DateTimeOffset start = DateTimeOffset.UtcNow.AddMinutes(-10);
         string objectId = GlobalIds.New(start, Random);
@@ -196,10 +196,10 @@ public sealed class FacesApiTests
         Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PostAsJsonAsync($"{People}/{person}/samples", new { sightingId = sighting })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await viewer.DeleteAsync($"{People}/{person}?confirm={person}")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PostAsJsonAsync(Lists, new { name = "Mine" })).StatusCode);
-        // A camera-scoped viewer sees no one: a gallery is every camera's.
-        Assert.Empty((await viewer.GetFromJsonAsync<JsonElement>(People)).GetProperty("items").EnumerateArray());
-        Assert.Equal(HttpStatusCode.NotFound, (await viewer.GetAsync($"{People}/{person}")).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await viewer.GetAsync($"{People}/{person}/samples/{sample}/crop")).StatusCode);
+        // A viewer has no faces access until it is given, so sees no one.
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.GetAsync(People)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.GetAsync($"{People}/{person}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.GetAsync($"{People}/{person}/samples/{sample}/crop")).StatusCode);
         Assert.Single(host.Services.GetRequiredService<FaceSampleStore>().All());
     }
 
@@ -338,10 +338,10 @@ public sealed class FacesApiTests
         HttpClient viewer = host.NewBrowser(IPAddress.Parse("192.0.2.71"));
         await ScopedUser.ViewOnly("vera").SignInAsync(host, viewer);
 
-        // "Every camera" of none is no camera at all: a gallery is never shown for it.
-        Assert.Empty((await viewer.GetFromJsonAsync<JsonElement>(People)).GetProperty("items").EnumerateArray());
-        Assert.Equal(HttpStatusCode.NotFound, (await viewer.GetAsync($"{People}/{person}")).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await viewer.GetAsync($"{People}/{person}/samples/{sample}/crop")).StatusCode);
+        // Without the faces feature a gallery is never shown, cameras or none.
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.GetAsync(People)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.GetAsync($"{People}/{person}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.GetAsync($"{People}/{person}/samples/{sample}/crop")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await host.Client.GetAsync($"{People}/{person}/samples/{sample}/crop")).StatusCode);
     }
 
@@ -359,16 +359,16 @@ public sealed class FacesApiTests
         Assert.Equal([0xFF, 0xD8, 4, 0xFF, 0xD9], await mine.Content.ReadAsByteArrayAsync());
 
         HttpClient yard = host.NewBrowser(IPAddress.Parse("192.0.2.72"));
-        await ScopedUser.ViewOnly("yuri", "yard").SignInAsync(host, yard);
-        // A face of a camera they may not see is not there for them.
+        await (ScopedUser.ViewOnly("yuri", "yard") with { Features = FaceAccessTests.Views }).SignInAsync(host, yard);
+        // A face of a camera they may not see is not there for them, faces access or not.
         Assert.Equal(HttpStatusCode.NotFound, (await yard.GetAsync(url)).StatusCode);
         HttpClient gate = host.NewBrowser(IPAddress.Parse("192.0.2.73"));
         await ScopedUser.ViewOnly("gina", "gate").SignInAsync(host, gate);
-        // PR 458 review: seeing the face's camera is not enough; faces are read only by whom the Faces screen shows people to.
-        Assert.Equal(HttpStatusCode.NotFound, (await gate.GetAsync(url)).StatusCode);
-        HttpClient every = host.NewBrowser(IPAddress.Parse("192.0.2.75"));
-        await ScopedUser.ViewOnly("eve", "gate", "yard").SignInAsync(host, every);
-        Assert.Equal(HttpStatusCode.OK, (await every.GetAsync(url)).StatusCode);
+        // Seeing the face's camera is not enough; faces are read with the faces feature at view.
+        Assert.Equal(HttpStatusCode.Forbidden, (await gate.GetAsync(url)).StatusCode);
+        HttpClient viewing = host.NewBrowser(IPAddress.Parse("192.0.2.75"));
+        await (ScopedUser.ViewOnly("vic", "gate") with { Features = FaceAccessTests.Views }).SignInAsync(host, viewing);
+        Assert.Equal(HttpStatusCode.OK, (await viewing.GetAsync(url)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await host.Client.GetAsync($"api/v1/faces/reads/{GlobalIds.New(DateTimeOffset.UtcNow, Random)}/crop")).StatusCode);
     }
 
