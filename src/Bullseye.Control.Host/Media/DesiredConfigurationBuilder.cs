@@ -99,7 +99,8 @@ public static class DesiredConfigurationBuilder
             var camera = new Wire.CameraSettings { Id = stored.Camera.Id, UserName = login.StreamUserName, Password = login.StreamPassword, Retention = Retention(own, camera: true) };
 
             // The interim scope of recorded reads (Phase 1f): a camera any job that reads recordings is on for, as RecordedReadScope lists them
-            // (a module's jobs with its catch-up and re-index, the second look). Signed grants replace it (Task 9).
+            // (a module's jobs with its catch-up and re-index, the second look, and the analysis replay, which may read any camera, so every camera is
+            // open and the signed grant each read carries bounds it). Signed grants replace it (Task 9).
             camera.Tier2Reads = RecordedReadScope.Grants(own, modules ?? BuiltinModules.Value);
             (ulong mainGeneration, ulong subGeneration) = generations is not null && generations.TryGetValue(stored.Camera.Id, out (ulong Main, ulong Sub) found) ? found : (0UL, 0UL);
             camera.Streams.Add(Stream(Wire.StreamRole.Main, login.MainAddress, own.MainSilenceTimeout, records && own.Streams.Includes(StreamRole.Main), mainGeneration, own.Timestamps, own.Audio));

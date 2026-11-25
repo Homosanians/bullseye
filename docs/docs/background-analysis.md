@@ -68,14 +68,18 @@ included, over the last hour, rolling.
 
 Work that does not fit waits, marked held, with no expiry. A job is dropped and counted when its
 footage was deleted before it could run, or after it failed three times. A skipped moment whose
-second look failed is not lost: it stays and is queued again.
+second look failed three times is not lost: it is kept and counted as failed, but not queued
+again, so a moment that cannot be decoded does not use the detector for ever. When a camera
+already keeps its 1000 moments, these failed ones are let go first.
 
 ## Which recordings it may read
 
-The recorder lets the analysis worker read a camera's recordings only while some background work
-is on for that camera: a module that reads them (licence plates, or smart search with its
-catch-up) or looking again at skipped moments with detection. A camera with none of them on
-keeps its recordings closed. Switching one on sends the recorder its new configuration at once.
+The analysis worker reads a camera's recordings for background work (licence plates, smart
+search with its catch-up, looking again at skipped moments) and for an
+[analysis replay](troubleshooting/analysis-replay.md), which an administrator may start on any camera. So the recorder
+allows reads of every camera it runs, and each read must carry a grant that Bullseye signs for
+that one camera, that stream and that span of time, valid for minutes. A grant for an analysis
+replay is also recorded in the audit log.
 
 If the recorder refuses a read anyway, for example in the moments before that configuration
 arrives, the job is not failed and uses none of its three tries. It waits and is tried again
