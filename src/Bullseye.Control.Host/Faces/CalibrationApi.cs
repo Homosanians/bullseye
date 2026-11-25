@@ -44,8 +44,8 @@ public static class CalibrationApi
 
     internal static void Map(RouteGroupBuilder group, ModuleManifest module, string name)
     {
-        group.MapPost("sightings/{id}/verdict", (string id, HttpContext context, EventStore events, FaceCalibrationStore calibration) =>
-                VerdictAsync(context, module, events, calibration, id))
+        group.MapPost("sightings/{id}/verdict", (string id, HttpContext context, EventStore events, IdentityStore identities, FaceCalibrationStore calibration) =>
+                VerdictAsync(context, module, events, identities, calibration, id))
             .WithName($"Review{name}Match").RequireAccess(AccessAction.ChangeSystemSettings).TakesJson<FaceVerdictRequest>()
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status404NotFound)
@@ -70,7 +70,8 @@ public static class CalibrationApi
             settings.ResolveGlobal().Settings.FaceMatchThreshold, calibration.IsCalibrated());
     }
 
-    private static async Task<IResult> VerdictAsync(HttpContext context, ModuleManifest module, EventStore events, FaceCalibrationStore calibration, string id)
+    private static async Task<IResult> VerdictAsync(HttpContext context, ModuleManifest module, EventStore events, IdentityStore identities,
+        FaceCalibrationStore calibration, string id)
     {
         JsonBody.Read<FaceVerdictRequest> body = await JsonBody.ReadAsync<FaceVerdictRequest>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is not null)
@@ -87,6 +88,12 @@ public static class CalibrationApi
             || !double.TryParse(face.Data.GetValueOrDefault(EnrichmentIngest.ConfidenceData), NumberStyles.Float, CultureInfo.InvariantCulture, out double score))
         {
             return Problems.Invalid(new FieldError("verdict", "Only a face that names someone is reviewed."));
+        }
+
+        // A person deleted (or being deleted, D11) keeps no review: their reviews went with them.
+        if (identities.Get(identity) is null)
+        {
+            return Problems.Invalid(new FieldError("verdict", "The person this face named was deleted."));
         }
 
         if (body.Value!.Verdict is not (FaceCalibrationStore.Right or FaceCalibrationStore.Wrong))

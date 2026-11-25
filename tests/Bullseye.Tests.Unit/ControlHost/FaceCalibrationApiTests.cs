@@ -146,6 +146,8 @@ public sealed class FaceCalibrationApiTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, await VerdictAsync(host.Client, Sighting(host, null, 0), "right"));
         Assert.Equal(HttpStatusCode.NotFound, await VerdictAsync(host.Client, GlobalIds.New(DateTimeOffset.UtcNow, Random), "right"));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, await VerdictAsync(host.Client, named, "maybe"));
+        // A face naming a person who is no longer there keeps no review.
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, await VerdictAsync(host.Client, Sighting(host, "no-such-person", 0.7), "right"));
 
         Assert.Equal(HttpStatusCode.NoContent, await VerdictAsync(host.Client, named, "right"));
         Assert.Equal(HttpStatusCode.NoContent, await VerdictAsync(host.Client, named, "wrong"));
