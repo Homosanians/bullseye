@@ -60,7 +60,7 @@ What it does, in order:
    While only betas are published, the default install stops and says so. `--channel beta` with a
    stable version is refused.
 4. It downloads the release's `SHA256SUMS` and its signature `SHA256SUMS.sigstore.json`.
-   - **0.1.0 and every later release** must be signed: `cosign verify-blob` checks that this
+   - **0.1.0 and every later release**, prereleases such as `0.1.0-rc.1` included, must be signed: `cosign verify-blob` checks that this
      repository's release workflow (`publish.yml` on a version tag) signed `SHA256SUMS`, before
      any other file is read. It needs `cosign` on the server; without it the script stops and
      says to install it. A missing signature, one that could not be downloaded, or one that does
@@ -103,8 +103,10 @@ What each check proves:
 - **The image's signature and digest** show that the image that runs is the one the release
   workflow built and that `release.json` names.
 
-`--skip-signature-check` turns both signature checks off, for a release you trust by other means;
-the script says that it did.
+**`--skip-signature-check` turns tamper protection off.** With it, neither the release's files nor
+its image are verified as this repository's own: anyone able to change the release could have
+changed `SHA256SUMS`, the files and the image together, and the script would install them. Use it
+only on a server where you cannot install cosign. The script prints a warning saying so.
 
 | Option | What it does |
 | --- | --- |
@@ -112,7 +114,7 @@ the script says that it did.
 | `--version <X.Y.Z>` | The release to install. `latest`, the default, is the newest stable release. A beta is installed only by its name, such as `--version 0.2.0-beta.1` |
 | `--updater yes` or `no` | Answers the updater question |
 | `--address <IPv4>` | The server's address for its certificate, in place of the one it finds |
-| `--skip-signature-check` | Installs without checking the signatures of `SHA256SUMS` and of the image, and says so |
+| `--skip-signature-check` | Turns tamper protection off: neither the files nor the image are verified. Only for a server where cosign cannot be installed |
 | `--yes` | Asks nothing and takes the defaults. Needed where the script has no terminal to ask on |
 
 Installed through `sudo`, `.env` belongs to root, and every `docker compose` command reads it, so

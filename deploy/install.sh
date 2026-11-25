@@ -25,13 +25,15 @@ Installs Bullseye: one release's compose file and .env, checked, in a folder of 
                Only for a release that has it.
   --address    This server's LAN address for its HTTPS certificate. By default the private IPv4 of the default route.
   --skip-signature-check
-               Install without checking signatures, and say so. A signed release otherwise needs cosign.
+               Turns tamper protection OFF: neither the files nor the image are verified. Only for a server
+               where cosign cannot be installed; every signed release otherwise needs cosign.
   --yes        Ask nothing; take the defaults. Questions are read from the terminal, never from standard input.
 
 Before writing anything it checks: Linux on amd64 or arm64; root, or a user who reaches Docker; Compose 2.17 or newer; no
-Bullseye on this server yet. Every release from 0.1.0 (the first public one) on has a signed SHA256SUMS (cosign): that
-signature must be there and verify first, then each file is checked against SHA256SUMS, then the image's signature and
-digest; any failure stops the install. A release before 0.1.0, published while the repository was private, has no
+Bullseye on this server yet. Every release from 0.1.0 (the first public one) on, its prereleases such as 0.1.0-rc.1 too,
+has a signed SHA256SUMS (cosign): that signature must be there and verify first, then each file is checked against
+SHA256SUMS, then the image's signature and digest; any failure stops the install. A release before 0.1.0, published while
+the repository was private, has no
 signatures: the script says so and checks the files against SHA256SUMS alone, which shows they are the files the release
 lists, not who made them. An existing install is never changed: a rerun says how to
 update and exits 0.
@@ -275,7 +277,8 @@ confirm_version() {
 signer=(--certificate-oidc-issuer https://token.actions.githubusercontent.com
   --certificate-identity-regexp "^https://github\\.com/${repo//./\\.}/\\.github/workflows/publish\\.yml@refs/tags/v")
 
-# Whether a version is at or above FIRST_SIGNED_VERSION, by SemVer: X.Y.Z numerically, and a prerelease below its release.
+# Whether a version must be signed: its base X.Y.Z, the prerelease ignored, at or above FIRST_SIGNED_VERSION. So 0.1.0-rc.1
+# and 0.1.0-beta.2 must be signed as 0.1.0 is: every tag of the public repository is.
 signed_from() { # signed_from <version>
   local a b i
   IFS=. read -r -a a <<<"${1%%-*}"
@@ -283,12 +286,19 @@ signed_from() { # signed_from <version>
   for i in 0 1 2; do
     if [ "$((10#${a[$i]}))" -ne "$((10#${b[$i]}))" ]; then [ "$((10#${a[$i]}))" -gt "$((10#${b[$i]}))" ]; return; fi
   done
-  [[ "$1" != *-* ]]
 }
 
 verify_checksums_signature() { # verify_checksums_signature <release download url>
   if [ "$skip_signature" -eq 1 ]; then
     say "Signatures are not checked (--skip-signature-check): neither SHA256SUMS's nor the image's."
+    {
+      echo "################################################################################"
+      echo "# WARNING: TAMPER PROTECTION IS OFF (--skip-signature-check)."
+      echo "# The release's files and its image are NOT VERIFIED as this repository's own:"
+      echo "# anyone able to change the release could have changed SHA256SUMS, the files and"
+      echo "# the image it names. Use this only if you cannot install cosign."
+      echo "################################################################################"
+    } >&2
     return 0
   fi
   local code
