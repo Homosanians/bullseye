@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Static tests of .github/workflows/publish.yml, with no Docker and no network: the tags each ref publishes, both
-# architectures, the keyless signature of every pushed digest, and the actions pinned by commit. The real run is CI's after a
-# merge, and the release rehearsal's. Run: bash deploy/publish-workflow.test.sh
+# architectures, the keyless signature of every pushed digest, the draft release a version tag makes, and the actions pinned
+# by commit. The real run is CI's after a merge, and the release rehearsal's. Run: bash deploy/publish-workflow.test.sh
 set -uo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 # PUBLISH_WORKFLOW: another copy of the file to test, such as an earlier commit's.
@@ -87,6 +87,59 @@ if grep -qE 'prune' <<<"$code"; then fail "nothing is pruned"; else pass "nothin
 # GitHub's attestations wait for the public repository: present, commented.
 check "the provenance attestation is there, commented" grep -qE '^[[:space:]]*#.*actions/attest-build-provenance@[0-9a-f]{40}' "$workflow"
 check "the pruning note stays" grep -q 'provenance and SBOM attestation' "$workflow"
+
+# The release job (Task 3): on a version tag only, after the image and its arm64 smoke, a draft release with release.json, the
+# compose file, the environment template and SHA256SUMS over them. The owner publishes the draft.
+release_job="$(job release)"
+if [ -n "$release_job" ]; then pass "there is a release job"; else fail "there is a release job"; fi
+check "the release job follows the image job and the arm64 smoke" grep -qx '    needs: \[image, arm64-smoke\]' <<<"$release_job"
+release_if="$(grep -m1 '^    if:' <<<"$release_job")"
+check "the release job runs on a version tag only" grep -qF "startsWith(github.ref, 'refs/tags/v')" <<<"$release_if"
+check "the release job never runs in a fork" grep -qF 'github.event.repository.fork == false' <<<"$release_if"
+check "the release job needs the image built" grep -qF "needs.image.result == 'success'" <<<"$release_if"
+check "the release job waits for the arm64 smoke, or its switch" grep -qF "needs.arm64-smoke.result" <<<"$release_if"
+check "the release job is not run when cancelled" grep -qF '!cancelled()' <<<"$release_if"
+# Its permissions: write the release, read the package, nothing else; and no other job may write the repository.
+release_perms="$(awk '/^    permissions:$/ { on = 1; next } on && /^      [a-z-]+: / { sub(/^ +/, ""); print; next } on { exit }' <<<"$release_job")"
+if [ "$(sort <<<"$release_perms" | tr '\n' ' ')" = "contents: write packages: read " ]; then pass "the release job may write releases and read packages, nothing else"
+else fail "the release job may write releases and read packages, nothing else" "$(tr '\n' ' ' <<<"$release_perms")"; fi
+if [ "$(grep -c 'contents: write' <<<"$code")" -eq 1 ]; then pass "only the release job may write the repository"; else fail "only the release job may write the repository"; fi
+check "the release job checks out without keeping the token" grep -qx '          persist-credentials: false' <<<"$release_job"
+# Untrusted text (the tag's name) reaches the shell through env alone: in this job, ${{ }} appears only in env values, the
+# job's if and the registry login.
+inline="$(grep -F '${{' <<<"$release_job" | grep -vE '^ +[A-Z_]+: \$\{\{ [^}]+ \}\}$' | grep -vE '^    if: ' \
+  | grep -vE '^ +(username|password): \$\{\{ (github\.actor|secrets\.GITHUB_TOKEN) \}\}$' || true)"
+if [ -z "$inline" ]; then pass "the release job's expressions reach the shell through env"; else fail "the release job's expressions reach the shell through env" "$inline"; fi
+check "the tag reaches the shell through env" grep -qxF '      TAG: ${{ github.ref_name }}' <<<"$release_job"
+check "the digest reaches the shell through env" grep -qxF '      DIGEST: ${{ needs.image.outputs.digest }}' <<<"$release_job"
+check "the version reaches the shell through env" grep -qxF '      VERSION: ${{ needs.image.outputs.version }}' <<<"$release_job"
+check "the control host says its release facts" grep -qF '"$IMAGE@$DIGEST" /app/control/Bullseye.Control.Host.dll --release-facts' <<<"$release_job"
+check "the media core says its release facts" grep -qF '"$IMAGE@$DIGEST" /app/media/Bullseye.Media.Host.dll --release-facts' <<<"$release_job"
+check "the facts come from the amd64 image" grep -qF 'docker run --rm --platform linux/amd64 --entrypoint dotnet' <<<"$release_job"
+check "the manifest is made by the tested script" grep -qF 'bash deploy/release/make-release-json.sh' <<<"$release_job"
+check "the manifest's compose contract is read from the compose file" grep -qF -- '--compose-file deploy/docker-compose.yml' <<<"$release_job"
+check "breaking and the minimum come from the tracked release file" grep -qF 'deploy/release/release.conf' <<<"$release_job"
+check "the checksums cover every asset" grep -qF 'sha256sum -- * >SHA256SUMS' <<<"$release_job"
+check "the environment template is published without its leading dot" grep -qF 'deploy/.env.example "$assets/env.example"' <<<"$release_job"
+check "the compose file is published" grep -qF 'deploy/docker-compose.yml "$assets/docker-compose.yml"' <<<"$release_job"
+check "the release is a draft, with generated notes, of an existing tag" grep -qF 'gh release create "$TAG" --draft --generate-notes --verify-tag' <<<"$release_job"
+check "a prerelease tag makes a prerelease" grep -qF -- '--prerelease' <<<"$release_job"
+check "the release job removes the image it pulled" grep -qF 'docker image rm "$IMAGE@$DIGEST"' <<<"$release_job"
+check "the release job cleans up when it fails" grep -q 'if: always()' <<<"$release_job"
+if grep -qE 'gh release (edit|upload|delete)|--draft=false|--latest' <<<"$release_job"; then fail "the release job never publishes or changes a release"
+else pass "the release job never publishes or changes a release"; fi
+
+# Release notes grouped by label (spec D5), chores left out.
+notes_config="$root/.github/release.yml"
+if [ -s "$notes_config" ]; then
+  pass "the release notes have a configuration"
+  for label in breaking security feature fix docs; do
+    check "the release notes have a $label category" grep -qE "^ +- $label\$" "$notes_config"
+  done
+  check "chores are left out of the release notes" grep -qzE 'exclude:[[:space:]]+labels:[[:space:]]+- chore' "$notes_config"
+else
+  fail "the release notes have a configuration" "no $notes_config"
+fi
 
 # No secret but the job token; keyless signing needs none.
 others="$(grep -oE 'secrets\.[A-Za-z_]+' <<<"$code" | grep -vx 'secrets.GITHUB_TOKEN' || true)"
