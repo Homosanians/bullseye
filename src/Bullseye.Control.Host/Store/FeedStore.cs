@@ -417,16 +417,22 @@ public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdi
             command.Parameters.AddWithValue("$before", before);
         }
 
+        // The start is the exact test; the same time, IdTimeSlack wider, is a range of the id key (no table has an index on its start), so a
+        // past day reads its own rows rather than every row since it.
         if (query.From is { } from)
         {
             where.Add($"{start} >= $from");
+            where.Add($"{id} >= $fromId");
             command.Parameters.AddWithValue("$from", from.ToUnixTimeMilliseconds());
+            command.Parameters.AddWithValue("$fromId", EventIds.Prefix(from - IdTimeSlack));
         }
 
         if (query.To is { } to)
         {
             where.Add($"{start} < $to");
+            where.Add($"{id} < $toId");
             command.Parameters.AddWithValue("$to", to.ToUnixTimeMilliseconds());
+            command.Parameters.AddWithValue("$toId", EventIds.Prefix(to + IdTimeSlack));
         }
 
         if (query.TimeOfDay is { } window)
