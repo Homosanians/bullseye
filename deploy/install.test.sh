@@ -69,10 +69,16 @@ case "$url" in
     [ "$write" = '%{url_effective}' ] && cat "$STUB/latest_url"
     exit 0 ;;
   */releases/download/v*/*)
+    # $STUB/neterr_<name>: the download fails before any answer, as a dropped connection does. A file not served is a 404:
+    # printed when asked with -w '%{http_code}' (and no --fail), else exit 22 as --fail does.
     name="${url##*/}" version="${url%/*}"; version="${version##*/v}"
-    [ "$version" = "$(cat "$STUB/served_version")" ] || exit 22
-    [ -f "$STUB/release/$name" ] || exit 22
-    cp "$STUB/release/$name" "$out" ;;
+    [ ! -f "$STUB/neterr_$name" ] || { echo "curl: (56) Recv failure: Connection reset by peer" >&2; exit 56; }
+    if [ "$version" != "$(cat "$STUB/served_version")" ] || [ ! -f "$STUB/release/$name" ]; then
+      [ "$write" = '%{http_code}' ] && { echo 404; exit 0; }
+      exit 22
+    fi
+    cp "$STUB/release/$name" "$out"
+    [ "$write" != '%{http_code}' ] || echo 200 ;;
   *) exit 22 ;;
 esac
 EOF
@@ -107,7 +113,9 @@ EOF
 # nvidia-smi, only on the PATH when a case adds $work/nvidia-bin.
 printf '#!/usr/bin/env bash\necho "GPU 0: NVIDIA Example (UUID: GPU-00000000)"\n' >"$work/nvidia-bin/nvidia-smi"
 chmod +x "$work"/bin/* "$work"/cosign-bin/* "$work"/nvidia-bin/*
-base_path="$work/bin:/usr/bin:/bin"
+# cosign is on the PATH by default, as the releases from 0.1.0 on are signed; $nocosign_path is a PATH without it.
+base_path="$work/cosign-bin:$work/bin:/usr/bin:/bin"
+nocosign_path="$work/bin:/usr/bin:/bin"
 
 # A fresh case: an empty fake root with a time zone and a terminal, and release 0.1.0 served with its checksums.
 box() {
@@ -123,7 +131,9 @@ box() {
   sed "s/^BULLSEYE_VERSION=.*/BULLSEYE_VERSION=0.1.0/" "$repo/deploy/.env.example" >"$STUB/release/env.example"
   release_json 0.1.0 1
   sums
-  PATH_EXTRA=""
+  rm -f "$STUB/release/SHA256SUMS.sigstore.json"
+  signed_release
+  PATH_EXTRA="" PATH_ONLY=""
 }
 release_json() {
   cat >"$STUB/release/release.json" <<EOF
@@ -150,7 +160,7 @@ signed_release() { echo '{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+
 # run <args>: install.sh with the stubs, in the fake root; output in $STUB/out, exit code in $rc.
 run() {
   rc=0
-  env PATH="$PATH_EXTRA$base_path" BULLSEYE_INSTALL_ROOT="$root" HOSTNAME=secretbox USER=tester \
+  env PATH="${PATH_ONLY:-$PATH_EXTRA$base_path}" BULLSEYE_INSTALL_ROOT="$root" HOSTNAME=secretbox USER=tester \
     BULLSEYE_IMAGE=example.com/other BULLSEYE_VERSION=9.9.9 COMPOSE_PROFILES=other \
     bash "$script" --dir "$dir" "$@" >"$STUB/out" 2>&1 || rc=$?
   cat "$STUB/out" >>"$work/all-output"
@@ -425,15 +435,57 @@ echo "ghcr.io/homosanians/bullseye@sha256:$(printf '%064d' 0 | tr 0 b)" >"$STUB/
 run --yes --version 0.1.0
 if [ "$rc" -eq 1 ] && ! started && nothing_written && grep -qi "digest" "$STUB/out"; then pass "pulled image of another digest: nothing written, not started"
 else fail "digest" "rc=$rc $(cat "$STUB/out")"; fi
-# Signatures. A release made while the repository was private has none (no SHA256SUMS.sigstore.json): the install says so
-# and goes on with the checksums alone. A signed release (the bundle published) needs cosign, and every failure is fatal.
+# Signatures. Every release from 0.1.0 on (the first public tag) is signed: its bundle must be there and verify, and a missing
+# bundle, a failed download of it or a failed verification stops the install, with no way round suggested. Only a release
+# before 0.1.0 (made while the repository was private) may lack it, and only when GitHub says it is not there (404).
+unsigned_prerelease() {
+  rm -f "$STUB/release/SHA256SUMS.sigstore.json"
+  echo 0.1.0-rc.1 >"$STUB/served_version"
+  release_json 0.1.0-rc.1 1
+  sed -i 's/"channel": "stable"/"channel": "beta"/' "$STUB/release/release.json"
+  sed -i "s/^BULLSEYE_VERSION=.*/BULLSEYE_VERSION=0.1.0-rc.1/" "$STUB/release/env.example"; sums
+}
 box unsigned-release
-PATH_EXTRA="$work/cosign-bin:"
-run --yes --version 0.1.0
+unsigned_prerelease
+run --yes --version 0.1.0-rc.1
 if [ "$rc" -eq 0 ] && grep -q "not signed" "$STUB/out" && grep -q "private" "$STUB/out" && ! grep -q "^cosign" "$STUB/log" \
   && ! grep -qi "signature verified" "$STUB/out"; then
-  pass "an unsigned release (private repository): said, installed on the checksums alone, cosign not run"
+  pass "a release before 0.1.0 without a bundle (404): said, installed on the checksums alone, cosign not run"
 else fail "unsigned release" "rc=$rc $(cat "$STUB/out") $(cat "$STUB/log")"; fi
+box unsigned-neterr
+unsigned_prerelease; touch "$STUB/neterr_SHA256SUMS.sigstore.json"
+run --yes --version 0.1.0-rc.1
+if [ "$rc" -eq 1 ] && nothing_written && ! grep -q -- "--skip-signature-check" "$STUB/out"; then
+  pass "a release before 0.1.0 whose bundle could not be fetched (not a 404): refused"
+else fail "unsigned network error" "rc=$rc $(cat "$STUB/out")"; fi
+box signed-missing
+rm "$STUB/release/SHA256SUMS.sigstore.json"
+run --yes --version 0.1.0
+if [ "$rc" -eq 1 ] && nothing_written && ! started && grep -q "must be signed" "$STUB/out" \
+  && ! grep -q -- "--skip-signature-check" "$STUB/out" && ! grep -q "releases/download/v0.1.0/docker-compose.yml$" "$STUB/log"; then
+  pass "0.1.0 without its bundle: refused, no way round suggested"
+else fail "signed missing" "rc=$rc $(cat "$STUB/out")"; fi
+box signed-neterr
+touch "$STUB/neterr_SHA256SUMS.sigstore.json"
+run --yes --version 0.1.0
+if [ "$rc" -eq 1 ] && nothing_written && ! started && ! grep -q -- "--skip-signature-check" "$STUB/out"; then
+  pass "0.1.0 whose bundle could not be fetched: refused"
+else fail "signed network error" "rc=$rc $(cat "$STUB/out")"; fi
+box signed-tampered
+echo '{"tampered":true}' >"$STUB/release/SHA256SUMS.sigstore.json"; touch "$STUB/blob_bad"
+run --yes --version 0.1.0
+if [ "$rc" -eq 1 ] && nothing_written && ! started && grep -q "did not verify" "$STUB/out" \
+  && ! grep -q -- "--skip-signature-check" "$STUB/out"; then
+  pass "a tampered bundle: refused"
+else fail "signed tampered" "rc=$rc $(cat "$STUB/out")"; fi
+box signed-later
+echo 1.2.0 >"$STUB/served_version"
+release_json 1.2.0 1
+sed -i "s/^BULLSEYE_VERSION=.*/BULLSEYE_VERSION=1.2.0/" "$STUB/release/env.example"; sums
+rm "$STUB/release/SHA256SUMS.sigstore.json"
+run --yes --version 1.2.0
+if [ "$rc" -eq 1 ] && nothing_written && grep -q "must be signed" "$STUB/out"; then pass "a release after 0.1.0 without its bundle: refused"
+else fail "signed later" "rc=$rc $(cat "$STUB/out")"; fi
 box signed
 signed_release
 PATH_EXTRA="$work/cosign-bin:"
@@ -463,6 +515,7 @@ if [ "$rc" -eq 1 ] && nothing_written && ! started && ! grep -q -- "--skip-signa
 else fail "bad image signature" "rc=$rc $(cat "$STUB/out")"; fi
 box signed-no-cosign
 signed_release
+PATH_ONLY="$nocosign_path"
 run --yes --version 0.1.0
 if [ "$rc" -eq 1 ] && nothing_written && grep -q "install cosign" "$STUB/out"; then
   pass "a signed release without cosign: stops, says to install cosign"
