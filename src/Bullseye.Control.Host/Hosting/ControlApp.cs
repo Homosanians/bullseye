@@ -977,8 +977,10 @@ public static class ControlApp
         // Its deletes take only files in the faces module's own crop folder (1h Task 8).
         builder.Services.AddSingleton(services => new FaceSightingStore(services.GetRequiredService<LogDatabase>(), services.GetService<IEnrichmentCrops>(),
             FaceSampleStore.ModuleOf(services.GetRequiredService<ModuleRegistry>())));
-        // 1h Task 8: unknown faces and face vectors per camera, hourly.
-        builder.Services.AddHostedService(services => new Faces.FaceRetentionSweep(services.GetRequiredService<FaceSightingStore>(),
+        // 1h Task 8: unknown faces and face vectors per camera, hourly; nothing when no module owns the galleries (its manifest failed).
+        builder.Services.AddSingleton<IHostedService>(services => FaceSampleStore.OwnerOf(services.GetRequiredService<ModuleRegistry>()) is null
+            ? new NothingToRun()
+            : new Faces.FaceRetentionSweep(services.GetRequiredService<FaceSightingStore>(),
             services.GetRequiredService<FaceSampleStore>(), services.GetRequiredService<SettingsStore>(), services.GetRequiredService<CameraStore>(),
             services.GetRequiredService<CaseStore>(), services.GetRequiredService<TimeProvider>(), services.GetRequiredService<ILoggerFactory>()));
         builder.Services.AddSingleton(services => new FaceSampleStore(services.GetRequiredService<ControlDatabase>(),

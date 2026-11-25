@@ -44,10 +44,17 @@ public sealed class FaceSampleStore(ControlDatabase database, string module, Tim
     public const string Table = "faces_samples";
 
     /// <summary>The id of the module that owns <see cref="Table"/>, by its manifest, so the core names no module.</summary>
-    public static string ModuleOf(Modules.ModuleRegistry registry)
+    public static string ModuleOf(Modules.ModuleRegistry registry) =>
+        OwnerOf(registry) ?? throw new InvalidOperationException($"No module's manifest owns {Table}.");
+
+    /// <summary>
+    /// The id of the module that owns <see cref="Table"/>, or null when the box has none (its manifest failed or is not there): what needs
+    /// the module's people is then not run, and the host still starts.
+    /// </summary>
+    public static string? OwnerOf(Modules.ModuleRegistry registry)
     {
         ArgumentNullException.ThrowIfNull(registry);
-        return registry.All.Single(manifest => manifest.Tables.Any(table => !table.Shared && table.Database == "control" && table.Table == Table)).Id;
+        return registry.All.SingleOrDefault(manifest => manifest.Tables.Any(table => !table.Shared && table.Database == "control" && table.Table == Table))?.Id;
     }
 
     /// <summary>The most samples one person has (D8); a better one replaces the lowest quality.</summary>
