@@ -71,6 +71,8 @@ case "$1" in
       esac
     done
     echo "compose $*" >>"$STUB/log"
+    # The release the base compose file was given to read (its image line needs one), one line a call.
+    echo "${BULLSEYE_VERSION:-unset}" >>"$STUB/versions"
     case "$1" in
       up)
         # $STUB/other: stands in for a later update that put its own commit in src meanwhile.
@@ -106,6 +108,8 @@ done
 EOF
 printf '#!/usr/bin/env bash\nif [ -f "$STUB/mv_fails" ] && [ "$1" = src.new ]; then exit 1; fi\nexec "%s" "$@"\n' "$real_mv" >"$work/bin/mv"
 printf '#!/usr/bin/env bash\nexec "%s" 0.01\n' "$real_sleep" >"$work/bin/sleep"
+# sudo: runs the command with a cleared environment but PATH and STUB, as sudo's env_reset does.
+printf '#!/usr/bin/env bash\necho "sudo" >>"$STUB/log"\nexec env -i PATH="$PATH" STUB="$STUB" "$@"\n' >"$work/bin/sudo"
 chmod +x "$work/bin/"*
 export PATH="$work/bin:$PATH"
 
@@ -121,7 +125,9 @@ mkdir -p "$(cd "$(dirname "$0")/.." && pwd)/models"
 echo model >"$(cd "$(dirname "$0")/.." && pwd)/models/m.onnx"
 EOF
 echo '{}' >"$src/src/Bullseye.Ai.Inference/models.json"
-printf 'TZ=UTC\n# BULLSEYE_CERT_ADDRESSES=\n' >"$src/deploy/.env.example"
+printf 'BULLSEYE_VERSION=\nTZ=UTC\n# BULLSEYE_CERT_ADDRESSES=\n' >"$src/deploy/.env.example"
+# A version from the calling shell must not stand in for the one lan.sh gives.
+unset BULLSEYE_VERSION
 git -C "$src" init -q
 git -C "$src" -c core.autocrlf=false add -A
 git -C "$src" -c user.name=t -c user.email=t@example.invalid commit -q -m test
@@ -206,6 +212,32 @@ if [ "$rc" -eq 0 ] && [ "$(commit_there)" = "$sha" ] && [ ! -e "$STUB/home/bulls
   && grep -q "the box is running (running, healthy)" "$STUB/out" && grep -q "^BULLSEYE_CERT_ADDRESSES=secretbox.example" "$STUB/home/bullseye-lan/.env"; then
   pass "update, healthy: new src, earlier one removed, image loaded before up, zero"
 else fail "update, healthy" "rc=$rc commit=$(commit_there) log=$(tr '\n' ';' <"$STUB/log") $(cat "$STUB/out")"; fi
+# The .env a first update makes names the LAN version too, so compose run by hand on the machine reads the compose file.
+if grep -qx "BULLSEYE_VERSION=0.0.0-lan" "$STUB/home/bullseye-lan/.env"; then pass "update: a new .env names the LAN version"
+else fail "update: a new .env names the LAN version" "$(cat "$STUB/home/bullseye-lan/.env")"; fi
+
+# test_compose_calls_carry_bullseye_version: the base compose file's image line needs BULLSEYE_VERSION, and Compose reads it
+# before the LAN file replaces the image, so every compose call on the machine is given 0.0.0-lan: update (built here and
+# there), start, status, logs and down, also through sudo, which clears the environment. An existing .env is left as it is.
+versions_all_lan() { [ -s "$STUB/versions" ] && ! grep -qvx '0.0.0-lan' "$STUB/versions"; }
+compose_versions_ok=1
+compose_versions_seen=""
+for build in here remote; do
+  for sudo in 0 1; do
+    box "versions-$build-$sudo"
+    if [ "$build" = remote ]; then export BULLSEYE_LAN_BUILD=remote; else unset BULLSEYE_LAN_BUILD; fi
+    if [ "$sudo" = 1 ]; then export BULLSEYE_LAN_SUDO=1; else unset BULLSEYE_LAN_SUDO; fi
+    for command in update status logs start down; do
+      run "$command"
+      versions_all_lan || { compose_versions_ok=0; compose_versions_seen="$compose_versions_seen $build/sudo=$sudo/$command: $(tr '\n' ' ' <"$STUB/versions" 2>/dev/null)"; }
+    done
+    [ "$sudo" = 0 ] || grep -q '^sudo$' "$STUB/log" || { compose_versions_ok=0; compose_versions_seen="$compose_versions_seen sudo not used"; }
+    [ "$(cat "$STUB/home/bullseye-lan/.env")" = "TZ=UTC" ] || { compose_versions_ok=0; compose_versions_seen="$compose_versions_seen .env changed"; }
+  done
+done
+unset BULLSEYE_LAN_BUILD BULLSEYE_LAN_SUDO
+if [ "$compose_versions_ok" = 1 ]; then pass "test_compose_calls_carry_bullseye_version"
+else fail "test_compose_calls_carry_bullseye_version" "$compose_versions_seen"; fi
 
 # update, compose up fails and leaves the container created: non-zero, the start hint, the earlier src back, the rollback command.
 box update-created
