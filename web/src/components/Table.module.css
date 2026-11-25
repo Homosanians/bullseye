@@ -121,6 +121,19 @@
   color: var(--color-text-primary);
 }
 
+/*
+ * `stickyFirstColumn`: the first column stays at the box's left edge while the rest scrolls under
+ * it. It needs an opaque fill: the surface the table sits on (--table-surface, which a raised
+ * surface sets; the page's by default), and the row's hover and selected fills from the rules
+ * above, which win over this one.
+ */
+.table .stickyCell {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--table-surface, var(--color-surface-page));
+}
+
 /* Status column: 24 px wide, the 6 px dot's centre 14 px from the table edge. */
 .table .dotCell {
   padding: 0 0 0 calc(var(--space-2) + (var(--space-3) - var(--size-dot)) / 2);

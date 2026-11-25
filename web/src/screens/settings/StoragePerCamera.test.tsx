@@ -284,7 +284,7 @@ function renderAsAdmin(
   return { preview, remove, footage };
 }
 
-const deleteFootage = () => screen.getByRole('button', { name: 'Delete footage' });
+const deleteFootage = () => screen.getByRole('button', { name: 'Delete footage of Bakery' });
 
 test("an admin gets Delete footage on a deleted camera's row only", async () => {
   const user = userEvent.setup();
@@ -297,9 +297,11 @@ test("an admin gets Delete footage on a deleted camera's row only", async () => 
     .closest('tr');
   expect(bakery).not.toBeNull();
   expect(
-    within(bakery as HTMLElement).getByRole('button', { name: 'Delete footage' }),
+    within(bakery as HTMLElement).getByRole('button', { name: 'Delete footage of Bakery' }),
   ).toBeInTheDocument();
-  expect(within(table()).getAllByRole('button', { name: 'Delete footage' })).toHaveLength(1);
+  expect(
+    within(table()).getAllByRole('button', { name: 'Delete footage of Bakery' }),
+  ).toHaveLength(1);
 });
 
 test("a deleted camera's whole name and its Delete footage share the first cell, with no column past the edge", async () => {
@@ -323,9 +325,13 @@ test("a deleted camera's whole name and its Delete footage share the first cell,
   expect(name.textContent).toBe('Bakery');
   expect(name).not.toContainElement(within(bakery).getByText('deleted'));
   // The action is in the same cell, under the name, with its words.
-  const action = within(bakery).getByRole('button', { name: 'Delete footage' });
+  const action = within(bakery).getByRole('button', { name: 'Delete footage of Bakery' });
   expect(action.textContent).toBe('Delete footage');
   expect(within(row).getAllByRole('cell').at(-1)).not.toContainElement(action);
+  // The first column stays in view while the figures scroll sideways under it.
+  expect(bakery).toHaveClass('stickyCell');
+  expect(within(table()).getByRole('columnheader', { name: /^Camera/ })).toHaveClass('stickyCell');
+  expect(within(row).getAllByRole('cell')[1]).not.toHaveClass('stickyCell');
 });
 
 test('someone who is not an admin gets no Delete footage', async () => {
@@ -334,7 +340,7 @@ test('someone who is not an admin gets no Delete footage', async () => {
   await user.click(toggle());
   await within(table()).findByRole('cell', { name: /^Gate/ });
 
-  expect(screen.queryByRole('button', { name: 'Delete footage' })).toBeNull();
+  expect(screen.queryByRole('button', { name: /^Delete footage/ })).toBeNull();
 });
 
 test('the confirmation names the camera and the size, says it cannot be undone and what cases keep', async () => {

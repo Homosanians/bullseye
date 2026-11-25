@@ -321,6 +321,8 @@ export function StoragePerCamera({ storage, now: at }: { storage: StorageHealth;
           columns={columns}
           rows={rows}
           rowKey={(row) => row.id}
+          // The name and a deleted camera's Delete footage stay in view while the figures scroll.
+          stickyFirstColumn
           sort={sort}
           onSort={(key) => {
             setSort((was) =>
@@ -360,6 +362,7 @@ function DeleteFootageAction({
   return (
     <ConfirmAction
       label={DELETE_FOOTAGE}
+      name={t('deletedFootage.action', { name: row.name })}
       title={t('deletedFootage.title', { name: row.name })}
       confirmLabel={DELETE_FOOTAGE}
       destructive

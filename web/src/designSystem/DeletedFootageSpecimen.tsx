@@ -124,6 +124,7 @@ export function DeletedFootageSpecimen() {
             <Table
               label="Storage per camera"
               columns={good}
+              stickyFirstColumn
               rows={ROWS}
               rowKey={(row) => row.name}
             />
@@ -149,12 +150,13 @@ export function DeletedFootageSpecimen() {
               <Table
                 label="Storage per camera, in a narrow card"
                 columns={good}
+                stickyFirstColumn
                 rows={ROWS}
                 rowKey={(row) => row.name}
               />
             </div>
           ),
-          why: 'the action in the first column, under the whole name and its tag: the figures may scroll inside the table’s box, the action never leaves the view.',
+          why: 'the action in the sticky first column (stickyFirstColumn), under the whole name and its tag: the figures scroll under it inside the table’s box, the name and the action never leave the view.',
         }}
         bad={{
           example: (

@@ -554,6 +554,7 @@
   border-top: var(--space-1) solid var(--color-text-success);
   border-radius: var(--radius-card);
   background: var(--color-surface-raised);
+  --table-surface: var(--color-surface-raised);
 }
 
 .doDontCase[data-verdict='dont'] {
