@@ -335,9 +335,10 @@ reports its version and answers its health check, but it is not tested on ARM ha
 
 ### Checking the signature
 
-Every published image is signed with [cosign](https://docs.sigstore.dev/cosign/signing/overview/),
-without a key of ours: the signature names the build that made it. To check that a release's image
-was built by this repository's release workflow from a version tag:
+Once the repository is public, every published image is signed with
+[cosign](https://docs.sigstore.dev/cosign/signing/overview/), without a key of ours: the signature
+names the build that made it. Images published while the repository is private are not signed. To
+check that a release's image was built by this repository's release workflow from a version tag:
 
 ```bash
 cosign verify ghcr.io/homosanians/bullseye:0.1.0 \

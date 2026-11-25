@@ -13,10 +13,11 @@ name: Publish image
 # architecture, so arm64 needs no emulation to build; the runner is amd64, so the arm64 image is
 # only started under QEMU (--version and --health, no end-to-end test) and is not tested on hardware.
 #
-# Every pushed digest is signed with cosign, keyless: the job's OIDC token gets a short-lived
-# Sigstore certificate naming this workflow and its ref, so no key is kept anywhere. The updater
-# verifies a release against .github/workflows/publish.yml@refs/tags/v*. The signature is also
-# written to Sigstore's public transparency log (Rekor), with the repository, the ref and the commit.
+# Once the repository is public, every pushed digest is signed with cosign, keyless: the job's
+# OIDC token gets a short-lived Sigstore certificate naming this workflow and its ref, so no key is
+# kept anywhere. The updater verifies a release against .github/workflows/publish.yml@refs/tags/v*.
+# The signature is written to Sigstore's public transparency log (Rekor), with the repository, the
+# ref and the commit, so a private repository signs nothing.
 #
 # Old "sha-" tags are not pruned: that waits until the repository is public. Deleting the untagged
 # versions that pruning leaves behind would also delete the provenance and SBOM attestation
@@ -45,14 +46,18 @@ jobs:
   image:
     name: Image - Build and push
     runs-on: self-hosted
-    # Two architectures and the arm64 smoke under QEMU.
-    timeout-minutes: 60
+    # Two architectures.
+    timeout-minutes: 45
     # A job's permissions replace the workflow's. id-token: the OIDC token cosign trades for its certificate.
     permissions:
       contents: read
       packages: write
       id-token: write
       # attestations: write   # with the attestation step below, when the repository is public
+    # The arm64 smoke job reads what it tests from here.
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -115,32 +120,56 @@ jobs:
           # Both are written by BuildKit into the registry next to the image and need no secret.
           provenance: mode=max
           sbom: true
-      # The signature, right after the push, so that every digest a tag points at is signed, even one whose arm64 smoke then
-      # fails. The cosign release is pinned: the updater verifies with the same major version.
-      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      # The signature, right after the push, so that every digest a tag points at is signed. Only while the repository is
+      # public: keyless signing writes the repository, the ref and the commit to Sigstore's public transparency log (Rekor),
+      # so a private repository signs nothing. The cosign release is pinned: the updater verifies with the same major version.
+      - if: github.event.repository.private == false
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           cosign-release: v3.1.5
       - name: Sign the pushed digest
+        if: github.event.repository.private == false
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
         run: cosign sign --yes "$IMAGE@$DIGEST"
-      # GitHub's own provenance attestation. Turn on when public: whether a private repository on this plan supports it is
-      # not verified. It needs "attestations: write" in the job's permissions above.
-      # - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      # GitHub's own provenance attestation, also public: uncomment when the repository is public, with the same
+      # "if: github.event.repository.private == false" as the signature. It needs "attestations: write" in the job's
+      # permissions above.
+      # - if: github.event.repository.private == false
+      #   uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
       #   with:
       #     subject-name: ${{ env.IMAGE }}
       #     subject-digest: ${{ steps.build.outputs.digest }}
       #     push-to-registry: true
-      # The arm64 image under emulation: it starts, says the version it was built as, and its control plane answers. Built,
-      # not tested on hardware; no end-to-end test. The container and the image are removed by name, never pruned.
+
+  # The arm64 image under emulation: it starts, says the version it was built as, and its control plane answers. Built, not
+  # tested on hardware; no end-to-end test. A job of its own, after the push and the signature, so that it can be switched off
+  # alone: setup-qemu-action registers QEMU on the runner through a privileged container. To switch it off, set the
+  # repository variable BULLSEYE_ARM64_SMOKE to "off" (Settings, Secrets and variables, Actions, Variables); no commit needed.
+  # The container and the image are removed by name, never pruned.
+  arm64-smoke:
+    name: Image - arm64 smoke under QEMU
+    needs: image
+    if: vars.BULLSEYE_ARM64_SMOKE != 'off'
+    runs-on: self-hosted
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    env:
+      DIGEST: ${{ needs.image.outputs.digest }}
+      VERSION: ${{ needs.image.outputs.version }}
+      NAME: bullseye-arm64-smoke-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
         with:
           platforms: arm64
       - name: Smoke-test the arm64 image under QEMU
-        env:
-          DIGEST: ${{ steps.build.outputs.digest }}
-          VERSION: ${{ steps.version.outputs.version }}
-          NAME: bullseye-arm64-smoke-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           ref="$IMAGE@$DIGEST"
           docker pull --quiet --platform linux/arm64 "$ref" >/dev/null
@@ -163,9 +192,6 @@ jobs:
           exit 1
       - name: Remove the arm64 smoke's container and image
         if: always()
-        env:
-          DIGEST: ${{ steps.build.outputs.digest }}
-          NAME: bullseye-arm64-smoke-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           docker rm --force --volumes "$NAME" >/dev/null 2>&1 || true
           if [ -n "$DIGEST" ]; then docker image rm "$IMAGE@$DIGEST" >/dev/null 2>&1 || true; fi
