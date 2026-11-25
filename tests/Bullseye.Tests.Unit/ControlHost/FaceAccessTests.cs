@@ -347,6 +347,38 @@ public sealed class FaceAccessTests
         Assert.Empty(host.Services.GetRequiredService<ListStore>().Members(staff));
     }
 
+    [Fact]
+    public async Task A_manager_cannot_add_a_sample_to_delete_or_take_off_a_list_a_person_they_are_not_shown_and_is_answered_as_for_no_such_person()
+    {
+        // PR 464 review: every manage route on a person checks that the manager is shown them, as renaming does.
+        await using ControlHostFixture host = await StartAsync();
+        string b = await MadeAsync(await host.Client.PostAsJsonAsync(People,
+            new { name = "Person B", sightingId = FacesApiTests.Sighting(host, "yard", new FacesApiTests.Face(120, 0.8, Seed: 5)) }));
+        string staff = await MadeAsync(await host.Client.PostAsJsonAsync(Lists, new { name = "Staff" }));
+        using (HttpResponseMessage added = await host.Client.PostAsJsonAsync($"{Lists}/{staff}/members", new { identityId = b }))
+        {
+            Assert.Equal(HttpStatusCode.Created, added.StatusCode);
+        }
+
+        string gate = FacesApiTests.Sighting(host, "gate", new FacesApiTests.Face(120, 0.8, Seed: 4));
+        HttpClient max = await UserAsync(host, ScopedUser.ViewOnly("max", "gate") with { Features = Manages }, 94);
+
+        using HttpResponseMessage sample = await max.PostAsJsonAsync($"{People}/{b}/samples", new { sightingId = gate });
+        using HttpResponseMessage sampleNobody = await max.PostAsJsonAsync($"{People}/nobody/samples", new { sightingId = gate });
+        using HttpResponseMessage takenOff = await max.DeleteAsync($"{Lists}/{staff}/members/{b}");
+        using HttpResponseMessage takenOffNobody = await max.DeleteAsync($"{Lists}/{staff}/members/nobody");
+        using HttpResponseMessage deleted = await max.DeleteAsync($"{People}/{b}?confirm={b}");
+        using HttpResponseMessage deletedNobody = await max.DeleteAsync($"{People}/nobody?confirm=nobody");
+
+        Assert.Equal((HttpStatusCode.NotFound, HttpStatusCode.NotFound, HttpStatusCode.NotFound), (sample.StatusCode, deleted.StatusCode, takenOff.StatusCode));
+        Assert.Equal(await ProblemAsync(sampleNobody), await ProblemAsync(sample));
+        Assert.Equal(await ProblemAsync(deletedNobody), await ProblemAsync(deleted));
+        Assert.Equal(await ProblemAsync(takenOffNobody), await ProblemAsync(takenOff));
+        Assert.Single(host.Services.GetRequiredService<FaceSampleStore>().Samples(b));
+        Assert.Equal("Person B", host.Services.GetRequiredService<IdentityStore>().Get(b)!.Name);
+        Assert.Single(host.Services.GetRequiredService<ListStore>().Members(staff));
+    }
+
     /// <summary>A problem's body less its trace id, which differs per request.</summary>
     private static async Task<string> ProblemAsync(HttpResponseMessage response)
     {
