@@ -189,9 +189,11 @@ public sealed class DataSpace : IDataSpace
             return 0;
         }
 
+        // Hidden files count (on Linux, every dot-file is hidden): the backup copies them too. Links are not followed.
+        var top = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
         var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
-        long total = root.EnumerateFiles("*", new EnumerationOptions { IgnoreInaccessible = true }).Sum(file => file.Length);
-        foreach (DirectoryInfo directory in root.EnumerateDirectories("*", new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint }))
+        long total = root.EnumerateFiles("*", top).Sum(file => file.Length);
+        foreach (DirectoryInfo directory in root.EnumerateDirectories("*", top))
         {
             if (!LeftOut.Contains(directory.Name))
             {

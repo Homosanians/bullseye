@@ -15,6 +15,7 @@ namespace Bullseye.Tests.Unit.ControlHost;
 public sealed class UpdateGateTests
 {
     private static readonly IReadOnlySet<string> None = new HashSet<string>(StringComparer.Ordinal);
+    private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
 
     private static GateFacts Healthy(string version = "0.2.0+abc", params string[] recording) =>
         new(version, true, true, true, new HashSet<string>(recording, StringComparer.Ordinal));
@@ -168,6 +169,11 @@ public sealed class UpdateGateTests
         Assert.Equal("answers", root.GetProperty("mediaCore").GetString());
         Assert.True(root.GetProperty("configApplied").GetBoolean());
         Assert.Equal(["rec"], root.GetProperty("recording").EnumerateArray().Select(id => id.GetString()));
+
+        // What the probe reads back: a route the probe cannot read would roll every update back.
+        GateFacts read = JsonSerializer.Deserialize<UpdateFacts>(root.GetRawText(), Web)!.ToGate();
+        Assert.True(read.MediaCoreAnswers && read.ConfigApplied && read.ControlAnswers);
+        Assert.Equal(["rec"], read.Recording);
     }
 
     [Fact]
@@ -352,8 +358,10 @@ public sealed class UpdateGateTests
         Write(data.Path, "models/detector.onnx", 5_000);
         Write(data.Path, "backups/update-x/control.sqlite", 7_000);
         Write(data.Path, "run/update-token", 64);
+        Write(data.Path, ".hidden", 1);
+        File.SetAttributes(Path.Combine(data.Path, ".hidden"), FileAttributes.Hidden);
 
-        Assert.Equal(110, new DataSpace().BackupBytes(data.Path));
+        Assert.Equal(111, new DataSpace().BackupBytes(data.Path));
         Assert.True(new DataSpace().FreeBytes(data.Path) > 0);
     }
 
