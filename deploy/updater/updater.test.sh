@@ -38,7 +38,8 @@ mkdir -p "$work/bin"
 # the database's content. compose up of the target version plays the new release: it migrates the database (NEW) and leaves a
 # log beside it (control.sqlite-wal); $STUB/crash_at_up blocks there instead, so the test can kill the updater mid-switch.
 # exec answers the gate: preflight exits $STUB/preflight_rc (0), snapshot prints one camera, verify <v> fails when
-# $STUB/verify_fails_<v> exists; the media core's release facts say index $STUB/index_from (1). pull, tag, run log only;
+# $STUB/verify_fails_<v> exists; the media core's release facts say index $STUB/index_from (1); the update token in /data is
+# $STUB/token (TOKEN, as the fake data volume's). pull, tag, run log only;
 # image inspect answers the pulled digest ($STUB/wrong_digest: another) and the earlier image's tags ($STUB/old_tags) and
 # digests.
 cat >"$work/bin/docker" <<'EOF'
@@ -82,6 +83,7 @@ case "$1" in
         if [ -f "$STUB/verify_fails_$v" ]; then echo '{"pass":false,"failed":["media-core"]}'; exit 1; fi
         echo '{"pass":true,"failed":[]}' ;;
       *"Bullseye.Media.Host.dll --release-facts"*) echo "{\"index\":$(cat "$STUB/index_from" 2>/dev/null || echo 1)}" ;;
+      *"cat /data/run/update-token"*) cat "$STUB/token" 2>/dev/null || printf TOKEN ;;
       *) exit 1 ;;
     esac ;;
   inspect) echo "$OLD_IMAGE_ID" ;;
@@ -337,6 +339,11 @@ refused "a request for the running version is refused" 'already'
 box own-image
 printf 'BULLSEYE_IMAGE=registry.example/other:1\n' >>"$STUB/install/.env"; run
 refused "an install that names an image of its own (BULLSEYE_IMAGE) is refused" 'BULLSEYE_IMAGE'
+# The data volume the updater backs up must be the one Bullseye runs on: the token Bullseye writes at each start, read on both.
+box other-volume
+printf OTHER >"$STUB/token"; run
+refused "a data volume that is not Bullseye's /data is refused, before anything stops" 'data volume'
+if [ ! -e "$(backup_dir "$id1")" ]; then pass "no backup of a volume that is not Bullseye's"; else fail "backup of another volume" "$(ls "$STUB/data/backups")"; fi
 
 # test_only_own_project_and_repo
 box other-repo
