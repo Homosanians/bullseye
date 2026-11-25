@@ -432,7 +432,6 @@ public class DesiredConfigurationBuilderTests
     [Theory]
     [InlineData("plates")]
     [InlineData("smart_search")]
-    [InlineData("faces")]
     [InlineData("recheck")]
     public void A_camera_with_any_job_that_reads_recordings_on_may_have_its_recordings_read(string on)
     {
@@ -440,7 +439,6 @@ public class DesiredConfigurationBuilderTests
         {
             "plates" => NothingReads with { Plates = true },
             "smart_search" => NothingReads with { SmartSearch = true },
-            "faces" => NothingReads with { FaceRecognition = true },
             _ => NothingReads with { DetectionEnabled = true, DetectionRecheckSkipped = true },
         };
 
@@ -451,6 +449,9 @@ public class DesiredConfigurationBuilderTests
     public void A_camera_with_no_job_that_reads_recordings_on_keeps_its_recordings_closed()
     {
         Assert.False(Assert.Single(Build(NothingReads, cameras: "gate").Cameras).Tier2Reads);
+
+        // Face recognition is still coming later: it queues nothing, so its switch stored on opens nothing.
+        Assert.False(Assert.Single(Build(NothingReads with { FaceRecognition = true }, cameras: "gate").Cameras).Tier2Reads);
 
         // Live detection alone reads no recording, and the second look needs the detector on to queue anything.
         Assert.False(Assert.Single(Build(NothingReads with { DetectionEnabled = true }, cameras: "gate").Cameras).Tier2Reads);

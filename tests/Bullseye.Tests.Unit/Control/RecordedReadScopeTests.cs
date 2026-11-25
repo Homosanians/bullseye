@@ -66,8 +66,19 @@ public class RecordedReadScopeTests
         Assert.All(tier2, module =>
         {
             Assert.False(RecordedReadScope.Grants(With(), Modules), "Nothing on opens nothing.");
-            Assert.True(RecordedReadScope.Grants(With(module.Switch.Setting), Modules), $"{module.Id} on must open the camera's recordings.");
+
+            // A module still coming later queues nothing, so its switch stored on opens nothing (least privilege) until it ships.
+            Assert.Equal(!module.ComingLater, RecordedReadScope.Grants(With(module.Switch.Setting), Modules));
         });
+    }
+
+    [Fact]
+    public void A_module_that_ships_opens_reads_from_the_day_it_ships_with_no_code_here()
+    {
+        ModuleManifest faces = Assert.Single(Modules, module => module.Id == "faces");
+        ModuleManifest shipped = faces with { ComingLater = false };
+
+        Assert.True(RecordedReadScope.Grants(With(faces.Switch.Setting), [.. Modules.Where(module => module.Id != "faces"), shipped]));
     }
 
     [Fact]

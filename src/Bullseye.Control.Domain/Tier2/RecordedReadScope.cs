@@ -39,13 +39,14 @@ public static class RecordedReadScope
         return AnyModuleOn(settings, modules) || CoreKinds.Any(kind => kind.On(settings, modules));
     }
 
-    /// <summary>Every setting <see cref="Grants"/> reads: a change to any of them must push a configuration.</summary>
+    /// <summary>Every setting <see cref="Grants"/> reads, a coming-later module's switch included so its push is wired when it ships: a change to any of them must push a configuration.</summary>
     public static IReadOnlyList<string> Settings(IReadOnlyList<ModuleManifest> modules)
     {
         ArgumentNullException.ThrowIfNull(modules);
         return [.. modules.Where(module => module.Tier2 is not null).Select(module => module.Switch.Setting).Concat(CoreKinds.SelectMany(kind => kind.Settings)).Distinct(StringComparer.Ordinal)];
     }
 
+    /// <summary>A tier-2 module switched on: one still coming later (faces) queues nothing, so a switch stored on for it opens nothing.</summary>
     private static bool AnyModuleOn(EffectiveSettings settings, IReadOnlyList<ModuleManifest> modules) =>
-        modules.Any(module => module.Tier2 is not null && ModuleState.IsOnIn(module, settings));
+        modules.Any(module => module.Tier2 is not null && !module.ComingLater && ModuleState.IsOnIn(module, settings));
 }
