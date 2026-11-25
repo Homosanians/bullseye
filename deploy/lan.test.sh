@@ -64,15 +64,22 @@ case "$1" in
     if [ "$(wc -l <"$STUB/states")" -gt 1 ]; then tail -n +2 "$STUB/states" >"$STUB/states.next"; mv "$STUB/states.next" "$STUB/states"; fi ;;
   compose)
     shift
+    # The version the base compose file's image line is read with, as Compose finds it: the shell's, else the last env file
+    # that sets it (a later --env-file wins over an earlier one); a missing env file fails as Compose does.
+    from_files=""
     while [ $# -gt 0 ]; do
       case "$1" in
-        --env-file | -f) shift 2 ;;
+        --env-file)
+          [ -f "$2" ] || { echo "couldn't find env file: $2" >&2; exit 1; }
+          v="$(sed -n 's/^BULLSEYE_VERSION=//p' "$2" | tail -n 1)"; [ -z "$v" ] || from_files="$v"
+          shift 2 ;;
+        -f) shift 2 ;;
         *) break ;;
       esac
     done
     echo "compose $*" >>"$STUB/log"
-    # The release the base compose file was given to read (its image line needs one), one line a call.
-    echo "${BULLSEYE_VERSION:-unset}" >>"$STUB/versions"
+    # One line a call; a version from the shell is marked, since sudo would drop it.
+    if [ -n "${BULLSEYE_VERSION:-}" ]; then echo "shell:$BULLSEYE_VERSION"; else echo "${from_files:-unset}"; fi >>"$STUB/versions"
     case "$1" in
       up)
         # $STUB/other: stands in for a later update that put its own commit in src meanwhile.
@@ -109,7 +116,7 @@ EOF
 printf '#!/usr/bin/env bash\nif [ -f "$STUB/mv_fails" ] && [ "$1" = src.new ]; then exit 1; fi\nexec "%s" "$@"\n' "$real_mv" >"$work/bin/mv"
 printf '#!/usr/bin/env bash\nexec "%s" 0.01\n' "$real_sleep" >"$work/bin/sleep"
 # sudo: runs the command with a cleared environment but PATH and STUB, as sudo's env_reset does.
-printf '#!/usr/bin/env bash\necho "sudo" >>"$STUB/log"\nexec env -i PATH="$PATH" STUB="$STUB" "$@"\n' >"$work/bin/sudo"
+printf '#!/usr/bin/env bash\necho "sudo $*" >>"$STUB/sudo.log"\nexec env -i PATH="$PATH" STUB="$STUB" "$@"\n' >"$work/bin/sudo"
 chmod +x "$work/bin/"*
 export PATH="$work/bin:$PATH"
 
@@ -217,22 +224,30 @@ if grep -qx "BULLSEYE_VERSION=0.0.0-lan" "$STUB/home/bullseye-lan/.env"; then pa
 else fail "update: a new .env names the LAN version" "$(cat "$STUB/home/bullseye-lan/.env")"; fi
 
 # test_compose_calls_carry_bullseye_version: the base compose file's image line needs BULLSEYE_VERSION, and Compose reads it
-# before the LAN file replaces the image, so every compose call on the machine is given 0.0.0-lan: update (built here and
-# there), start, status, logs and down, also through sudo, which clears the environment. An existing .env is left as it is.
+# before the LAN file replaces the image, so every compose call on the machine reads 0.0.0-lan from an env file lan.sh writes,
+# given after .env so that it wins over a version there: update (built here and there), start, status, logs and down. Through
+# sudo it is exactly "sudo docker compose ... --env-file ...", with no env command, so a sudoers rule for docker alone works.
+# The machine's .env is left as it is.
 versions_all_lan() { [ -s "$STUB/versions" ] && ! grep -qvx '0.0.0-lan' "$STUB/versions"; }
 compose_versions_ok=1
 compose_versions_seen=""
 for build in here remote; do
   for sudo in 0 1; do
     box "versions-$build-$sudo"
+    printf 'TZ=UTC\nBULLSEYE_VERSION=9.9.9\n' >"$STUB/home/bullseye-lan/.env"
     if [ "$build" = remote ]; then export BULLSEYE_LAN_BUILD=remote; else unset BULLSEYE_LAN_BUILD; fi
     if [ "$sudo" = 1 ]; then export BULLSEYE_LAN_SUDO=1; else unset BULLSEYE_LAN_SUDO; fi
     for command in update status logs start down; do
       run "$command"
       versions_all_lan || { compose_versions_ok=0; compose_versions_seen="$compose_versions_seen $build/sudo=$sudo/$command: $(tr '\n' ' ' <"$STUB/versions" 2>/dev/null)"; }
     done
-    [ "$sudo" = 0 ] || grep -q '^sudo$' "$STUB/log" || { compose_versions_ok=0; compose_versions_seen="$compose_versions_seen sudo not used"; }
-    [ "$(cat "$STUB/home/bullseye-lan/.env")" = "TZ=UTC" ] || { compose_versions_ok=0; compose_versions_seen="$compose_versions_seen .env changed"; }
+    if [ "$sudo" = 1 ]; then
+      compose_sudo="$(grep ' compose ' "$STUB/sudo.log" 2>/dev/null)"
+      if [ -z "$compose_sudo" ] || grep -qv '^sudo docker compose --env-file ' <<<"$compose_sudo" || grep -q '^sudo env' "$STUB/sudo.log"; then
+        compose_versions_ok=0; compose_versions_seen="$compose_versions_seen sudo ran: $(tr '\n' ';' <"$STUB/sudo.log" 2>/dev/null)"
+      fi
+    fi
+    [ "$(cat "$STUB/home/bullseye-lan/.env")" = "$(printf 'TZ=UTC\nBULLSEYE_VERSION=9.9.9')" ] || { compose_versions_ok=0; compose_versions_seen="$compose_versions_seen .env changed"; }
   done
 done
 unset BULLSEYE_LAN_BUILD BULLSEYE_LAN_SUDO
