@@ -5,13 +5,17 @@ namespace Bullseye.Control.Host.Hosting;
 
 /// <summary>
 /// The answer of <c>GET health/update</c>: the running version, the schema the control database is at, whether the media core answers
-/// (<c>answers</c> or <c>away</c>) and runs the database's configuration version, and the cameras whose main stream is receiving.
+/// (<c>answers</c> or <c>away</c>) and runs the database's configuration version, the cameras whose main stream is receiving, and a
+/// separate AI host when one is set (<c>BULLSEYE_AI_ADDRESS</c>); null for the AI host in the image, which is updated with it.
 /// </summary>
-public sealed record UpdateFacts(string Version, int ControlSchema, string MediaCore, bool ConfigApplied, IReadOnlyList<string> Recording)
+public sealed record UpdateFacts(string Version, int ControlSchema, string MediaCore, bool ConfigApplied, IReadOnlyList<string> Recording, UpdateAiFacts? Ai = null)
 {
     /// <summary>The same facts as the gate weighs them.</summary>
     public GateFacts ToGate() => new(Version, true, MediaCore == "answers", ConfigApplied, new HashSet<string>(Recording, StringComparer.Ordinal));
 }
+
+/// <summary>A separate AI host: its address, and the contract revision it reported (null when it did not answer).</summary>
+public sealed record UpdateAiFacts(string Address, int? Contract);
 
 /// <summary>Where the update gate gets the running control plane's facts: the probe, or a fake in tests.</summary>
 public interface IUpdateFactsSource

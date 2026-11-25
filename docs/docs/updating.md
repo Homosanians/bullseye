@@ -168,9 +168,13 @@ reason has its own exit code:
 | 3 | `schema` | The database is newer than the new release knows (`schemas.control`): it would refuse to start on it |
 | 4 | `min-upgrade-from` | The running version is older than the new release's `minUpgradeFrom`: update to that one first |
 | 5 | `compose` | The new release has another compose contract (`compose`) than the one this container was started with (see [The compose contract](#the-compose-contract)): follow its Upgrade notes by hand |
-| 6 | `ai-contract` | The new release speaks another version of the internal interface to the AI service (`contracts.aiHost`) |
+| 6 | `ai-contract` | A separate AI service (`BULLSEYE_AI_ADDRESS`) speaks another version of the internal interface than the new release (`contracts.aiHost`): update that AI service first. Also when it does not answer, since its version cannot be told |
 | 7 | `downgrade` | The new release is older than the running one: going back is done by hand (see [Going back to an earlier release](#going-back-to-an-earlier-release)) |
 | 8 | `space` | The data volume has less free space than twice what the backup before the update copies: the `data` volume without `models/`, `backups/` and `run/` |
+
+The AI service inside the image never refuses an update: it is replaced with the rest of the image.
+Only an AI service on another machine is checked, as the server must keep working with it after the
+update. Its address appears in the message.
 
 When several hold, the line lists all of them, each with its exit code and a sentence that says
 what to do, and the command exits with the lowest code. The same sentences go to standard error.

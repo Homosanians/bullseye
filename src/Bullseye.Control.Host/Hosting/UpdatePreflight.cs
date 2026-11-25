@@ -46,10 +46,13 @@ public sealed record ReleaseManifest(string Version, string MinUpgradeFrom, int 
 
 /// <summary>
 /// What the running install is, for the checks before an update: the running version, the schema its control database is at, the
-/// compose contract its container was given (null when it was given none), the AI host contract it speaks, the bytes the updater's
-/// backup would copy and the bytes free beside them.
+/// compose contract its container was given (null when it was given none), a separate AI host if one is set (null for the one in the
+/// image, which the update replaces with its own), the bytes the updater's backup would copy and the bytes free beside them.
 /// </summary>
-public sealed record PreflightFacts(string RunningVersion, int ControlSchema, int? ComposeContract, int AiHost, long BackupBytes, long FreeBytes);
+public sealed record PreflightFacts(string RunningVersion, int ControlSchema, int? ComposeContract, ExternalAiFacts? ExternalAi, long BackupBytes, long FreeBytes);
+
+/// <summary>A separate AI host: where it is, and the contract revision it reported; null when it did not answer.</summary>
+public sealed record ExternalAiFacts(string Address, int? Contract);
 
 /// <summary>
 /// Why an update is refused before anything stops. Each value is the command's exit code: 0 is a pass, 1 a control plane that does
@@ -66,7 +69,10 @@ public enum PreflightRefusal
     /// <summary>The target's compose contract is not the installed one: the compose file or <c>.env</c> must change by hand.</summary>
     Compose = 5,
 
-    /// <summary>The target speaks another AI host contract than this one.</summary>
+    /// <summary>
+    /// A separate AI host speaks another contract than the target, or does not answer, so it cannot be told. The AI host in the image
+    /// never refuses: it is updated with it.
+    /// </summary>
     AiContract = 6,
 
     /// <summary>The target is older than the running version.</summary>
@@ -136,10 +142,15 @@ public static class UpdatePreflight
                 $"{target.Version} needs compose contract {target.Compose}, and this install has {installed}. Follow the Upgrade notes of its release to change docker-compose.yml and .env by hand.")));
         }
 
-        if (running.AiHost != target.AiHost)
+        if (running.ExternalAi is { Contract: null } away)
         {
             refused.Add(new Refusal(PreflightRefusal.AiContract, Text(
-                $"{target.Version} speaks AI contract {target.AiHost}, and this server speaks {running.AiHost}. Follow the Upgrade notes of its release.")));
+                $"The AI host at {away.Address} does not answer, so whether it works with {target.Version} cannot be told. Bring it back, then try again.")));
+        }
+        else if (running.ExternalAi is { Contract: int contract } external && contract != target.AiHost)
+        {
+            refused.Add(new Refusal(PreflightRefusal.AiContract, Text(
+                $"The AI host at {external.Address} speaks AI contract {contract}, and {target.Version} needs {target.AiHost}. Update the AI host at {external.Address} to {target.Version} first.")));
         }
 
         if (known && to < from)

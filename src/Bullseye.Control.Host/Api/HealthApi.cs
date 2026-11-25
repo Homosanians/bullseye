@@ -68,8 +68,10 @@ public static class HealthApi
         // loopback with this start's token (UpdateToken), and everything else, a wrong token from 127.0.0.1 included, gets the 404 of a
         // route that is not there: a reverse proxy on the same machine makes outside callers look like the loopback. Not in the API's
         // document: it is the container's own, not the app's.
-        api.MapGet("health/update", (HttpContext context, UpdateToken token, MediaLink link, ControlDatabase database) =>
-                IsUpdateGate(context, token) ? Results.Ok(UpdateFactsOf(link, database)) : Results.NotFound())
+        api.MapGet("health/update", async (HttpContext context, UpdateToken token, MediaLink link, ControlDatabase database, ControlOptions options, IAiHost ai) =>
+                IsUpdateGate(context, token)
+                    ? Results.Ok(UpdateFactsOf(link, database) with { Ai = await ExternalAiOfAsync(options, ai, context.RequestAborted).ConfigureAwait(false) })
+                    : Results.NotFound())
             .AllowWithoutSession()
             .ExcludeFromDescription();
     }
@@ -82,6 +84,23 @@ public static class HealthApi
         return ClientAddress.Of(context) is { } from && System.Net.IPAddress.IsLoopback(from)
             && context.Request.Headers.TryGetValue(UpdateToken.Header, out Microsoft.Extensions.Primitives.StringValues presented)
             && presented.Count == 1 && token.Matches(presented[0]);
+    }
+
+    /// <summary>
+    /// A separate AI host (<see cref="ControlOptions.AiAddress"/>) and the contract revision it reports now, asked within the client's
+    /// call limit; its contract is null when it does not answer. Null for the AI host in the image: it is updated with it.
+    /// </summary>
+    internal static async Task<UpdateAiFacts?> ExternalAiOfAsync(ControlOptions options, IAiHost ai, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(ai);
+        if (options.AiAddress is not { } address)
+        {
+            return null;
+        }
+
+        Bullseye.Contracts.Ai.AiStatusReply? status = await ai.StatusAsync(cancellation).ConfigureAwait(false);
+        return new UpdateAiFacts(address.GetLeftPart(UriPartial.Authority), status is null ? null : Math.Max(1, status.ContractRevision));
     }
 
     /// <summary>What the update gate weighs, read from what the media link last saw: it never makes the link ask the media core.</summary>

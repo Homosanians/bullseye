@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Bullseye.Contracts.Ai;
 
 namespace Bullseye.Control.Host.Hosting;
 
@@ -105,7 +104,8 @@ public static class UpdateCheckCommand
         }
 
         int? compose = int.TryParse(environment(ComposeContractVariable), NumberStyles.None, CultureInfo.InvariantCulture, out int contract) ? contract : null;
-        var running = new PreflightFacts(now.Version, now.ControlSchema, compose, AiContractRevision.Current, space.BackupBytes(dataDirectory), space.FreeBytes(dataDirectory));
+        var running = new PreflightFacts(
+            now.Version, now.ControlSchema, compose, now.Ai is { } ai ? new ExternalAiFacts(ai.Address, ai.Contract) : null, space.BackupBytes(dataDirectory), space.FreeBytes(dataDirectory));
         PreflightResult result = UpdatePreflight.Evaluate(target, running);
         await output.WriteLineAsync(JsonSerializer.Serialize(
             new Preflight(result.Pass, [.. result.Refused.Select(refusal => new PreflightLine(refusal.Name, (int)refusal.Reason, refusal.Message))]), Json)).ConfigureAwait(false);
