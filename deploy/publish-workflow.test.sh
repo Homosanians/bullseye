@@ -141,8 +141,18 @@ check "main pushes every tag it computes" grep -qF 'tags="$ALL_TAGS"' <<<"$push_
 check "the image job hands the computed tags on" grep -qxF '      tags: ${{ steps.meta.outputs.tags }}' <<<"$image_job"
 promote_job="$(job promote)"
 if [ -n "$promote_job" ]; then pass "there is a promote job"; else fail "there is a promote job"; fi
-check "the moving tags wait for the release job" grep -qx '    needs: \[image, release\]' <<<"$promote_job"
+check "the moving tags wait for the release job and the signature" grep -qx '    needs: \[image, release, sign\]' <<<"$promote_job"
 promote_if="$(grep -m1 '^    if:' <<<"$promote_job")"
+# Once public, latest never names an unsigned digest: a skipped signature is fine only while the repository is private.
+check "the moving tags need the signature, or a private repository" \
+  grep -qF "(needs.sign.result == 'success' || (needs.sign.result == 'skipped' && github.event.repository.private == true))" <<<"$promote_if"
+# Two version tags never race: one promote at a time, none cancelled, and no moving tag goes back to an older version.
+check "one promote at a time" grep -qx '      group: publish-promote' <<<"$promote_job"
+check "a waiting promote is never cancelled" grep -qx '      cancel-in-progress: false' <<<"$promote_job"
+check "each moving tag's current version is read" grep -qF 'org\.opencontainers\.image\.version' <<<"$promote_job"
+check "a moving tag never goes back to an older version" grep -qF 'bash deploy/release/semver-newer.sh "$VERSION" "$current"' <<<"$promote_job"
+check "the version's own tag is not compared" grep -qF '[ "$ref" = "$IMAGE:$VERSION" ]' <<<"$promote_job"
+check "the promote job checks out the comparison script" grep -qE 'uses: actions/checkout@[0-9a-f]{40}' <<<"$promote_job"
 check "the moving tags need the release checks passed" grep -qF "needs.release.result == 'success'" <<<"$promote_if"
 check "the moving tags move on a version tag only" grep -qF "startsWith(github.ref, 'refs/tags/v')" <<<"$promote_if"
 check "the moving tags never move in a fork" grep -qF 'github.event.repository.fork == false' <<<"$promote_if"
@@ -150,6 +160,7 @@ promote_perms="$(awk '/^    permissions:$/ { on = 1; next } on && /^      [a-z-]
 if [ "$(sort <<<"$promote_perms" | tr '\n' ' ')" = "contents: read packages: write " ]; then pass "the promote job may write packages, nothing else"
 else fail "the promote job may write packages, nothing else" "$(tr '\n' ' ' <<<"$promote_perms")"; fi
 check "the tags reach the shell through env" grep -qxF '      TAGS: ${{ needs.image.outputs.tags }}' <<<"$promote_job"
+check "the version reaches the promote shell through env" grep -qxF '      VERSION: ${{ needs.image.outputs.version }}' <<<"$promote_job"
 check "each moving tag is pointed at the checked digest" grep -qF 'docker buildx imagetools create --tag "$ref" "$IMAGE@$DIGEST"' <<<"$promote_job"
 check "each moved tag is checked to be that digest" grep -qF '[ "$got" = "$DIGEST" ]' <<<"$promote_job"
 check "only this image's tags are moved" grep -qF '"$IMAGE":*)' <<<"$promote_job"
