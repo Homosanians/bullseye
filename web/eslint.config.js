@@ -6,6 +6,23 @@ import { defineConfig, globalIgnores } from 'eslint/config';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
+const TRANS_BAN = {
+  name: 'react-i18next',
+  importNames: ['Trans'],
+  message:
+    'No <Trans>: a translated string would become markup. Use t() and React elements around it.',
+};
+
+const EVENT_READS_MESSAGE =
+  'Event views read events only through useLiveEventQuery (events/liveEvents.ts), which also hears the events socket and reads again after it comes back.';
+
+/** The socket and the bare reads behind the shared live hook: no view takes them past it. */
+const LIVE_EVENTS_BAN = {
+  regex: 'events/(eventChannel|liveEvents)$',
+  importNames: ['useEventStream', 'eventReaderOf'],
+  message: EVENT_READS_MESSAGE,
+};
+
 export default defineConfig(
   globalIgnores([
     'dist',
@@ -78,20 +95,28 @@ export default defineConfig(
             'No <Trans>: a translated string would become markup. Use t() and React elements around it.',
         },
       ],
-      'no-restricted-imports': [
+      'no-restricted-imports': ['error', { paths: [TRANS_BAN], patterns: [LIVE_EVENTS_BAN] }],
+    },
+  },
+  // Event views get their data only through the shared live hook (a view that
+  // read events itself missed the Dune detection that arrived while it was open). Only
+  // events/liveEvents.ts asks the API client for events, and only it opens the events socket.
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/**/*.test.{ts,tsx}', 'src/test/**', 'src/api/**', 'src/events/liveEvents.ts'],
+    rules: {
+      'no-restricted-properties': [
         'error',
-        {
-          paths: [
-            {
-              name: 'react-i18next',
-              importNames: ['Trans'],
-              message:
-                'No <Trans>: a translated string would become markup. Use t() and React elements around it.',
-            },
-          ],
-        },
+        ...['getFeed', 'listEvents', 'listEventsPage', 'searchEvents'].map((property) => ({
+          property,
+          message: EVENT_READS_MESSAGE,
+        })),
       ],
     },
+  },
+  {
+    files: ['src/events/liveEvents.ts'],
+    rules: { 'no-restricted-imports': ['error', { paths: [TRANS_BAN] }] },
   },
   // Plain JavaScript files (this config, the scripts) import packages that ship no types.
   { files: ['**/*.js', '**/*.mjs'], extends: [tseslint.configs.disableTypeChecked] },

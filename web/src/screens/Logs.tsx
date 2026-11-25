@@ -54,6 +54,7 @@ import {
   isCameraStatus,
   kindLabelsInGroup,
 } from '../events/eventWords';
+import { useLiveEventQuery } from '../events/liveEvents';
 import { useEventKinds } from '../events/useKindClasses';
 import { isDrawnSource, kindLook } from '../events/eventKinds';
 import { navigate, replaceAddress } from '../navigation';
@@ -71,7 +72,7 @@ import {
   formatWhen,
   kindKey,
 } from './logLabels';
-import { PAGE_SIZE, useEventStream, useScannedList } from './logsData';
+import { PAGE_SIZE, useScannedList } from './logsData';
 import { endedWords } from './search/searchWords';
 import styles from './screens.module.css';
 
@@ -492,6 +493,16 @@ function LogsView({ path }: ScreenProps) {
 
   // A load asks the server with what it can filter by and keeps what it cannot; both are in the key.
   const filterKey = JSON.stringify(filters);
+  // Read through the shared live hook: it hears the events socket while the tab is open.
+  const reader = useLiveEventQuery({
+    enabled: tab === 'events',
+    onEvent: (event) => {
+      heardEvent(event);
+    },
+    onResync: () => {
+      events.refresh();
+    },
+  });
   const events = useScannedList<BoxEventModel>(
     tab === 'events',
     `events:${filterKey}`,
@@ -499,7 +510,7 @@ function LogsView({ path }: ScreenProps) {
     (before) =>
       filters.noCameras || filters.noTypes
         ? Promise.resolve({ items: [] })
-        : api.listEventsPage({ ...eventQuery(filters, Date.now()), ...(before ? { before } : {}) }),
+        : reader.eventsPage({ ...eventQuery(filters, Date.now()), ...(before ? { before } : {}) }),
     (event) => eventKept(event, filters, cameraName, groupOfEvent),
   );
   const audit = useScannedList<AuditEntryModel>(
@@ -525,28 +536,24 @@ function LogsView({ path }: ScreenProps) {
     },
     [],
   );
-  useEventStream(
-    tab === 'events',
-    api.eventsSocketUrl(),
-    (event) => {
-      if (!eventKept(event, filters, cameraName, groupOfEvent) || !eventInRange(event, filters))
-        return;
-      events.put(event);
-      setFresh(event.id);
-      if (freshTimer.current !== null) clearTimeout(freshTimer.current);
-      freshTimer.current = setTimeout(() => {
-        setFresh(null);
-      }, 3000);
-      arrived.current += 1;
-      if (announceTimer.current !== null) clearTimeout(announceTimer.current);
-      announceTimer.current = setTimeout(() => {
-        const count = arrived.current;
-        arrived.current = 0;
-        setAnnouncement(count === 1 ? '1 new event' : `${count} new events`);
-      }, 1000);
-    },
-    events.refresh,
-  );
+  // An event the server sent while the tab is open, new or a change of one listed.
+  const heardEvent = (event: BoxEventModel) => {
+    if (!eventKept(event, filters, cameraName, groupOfEvent) || !eventInRange(event, filters))
+      return;
+    events.put(event);
+    setFresh(event.id);
+    if (freshTimer.current !== null) clearTimeout(freshTimer.current);
+    freshTimer.current = setTimeout(() => {
+      setFresh(null);
+    }, 3000);
+    arrived.current += 1;
+    if (announceTimer.current !== null) clearTimeout(announceTimer.current);
+    announceTimer.current = setTimeout(() => {
+      const count = arrived.current;
+      arrived.current = 0;
+      setAnnouncement(count === 1 ? '1 new event' : `${count} new events`);
+    }, 1000);
+  };
 
   const list = tab === 'events' ? events : audit;
   const rows =

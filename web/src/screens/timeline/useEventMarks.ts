@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApi } from '../../api/context';
 import type { BoxEventModel } from '../../api/types';
 import { isDrawnSource } from '../../events/eventKinds';
+import { useLiveEventQuery } from '../../events/liveEvents';
 import { drawsMark, useEventKinds } from '../../events/useKindClasses';
-import { useEventStream } from '../logsData';
 import { useTimeBlocks } from './useTimeBlocks';
 
 /**
@@ -90,6 +90,16 @@ export function useEventMarks(
   toMs: number,
 ): EventMarks {
   const api = useApi();
+  // Read through the shared live hook: it hears the events socket (`onEvent` and `onResync` below).
+  const reader = useLiveEventQuery({
+    enabled,
+    onEvent: (event) => {
+      onEvent(event);
+    },
+    onResync: () => {
+      onResync();
+    },
+  });
   // A camera's status reports (a restart, its processor load) are kept, but never drawn as marks.
   const { classes, note } = useEventKinds(enabled);
   /**
@@ -125,7 +135,7 @@ export function useEventMarks(
       let before: string | undefined;
       let tooMany = false;
       for (;;) {
-        const page = await api.listEventsPage({
+        const page = await reader.eventsPage({
           camera: deviceId,
           from: new Date(from).toISOString(),
           to: new Date(to).toISOString(),
@@ -142,7 +152,7 @@ export function useEventMarks(
       }
       return { events: found.slice(0, MARK_CAP), tooMany };
     },
-    [api, deviceId],
+    [reader, deviceId],
   );
   const blocks = useTimeBlocks(
     `events|${deviceId}`,
@@ -178,7 +188,6 @@ export function useEventMarks(
     // Events may have been missed: the block of now is asked again.
     setResync(Date.now());
   }, []);
-  useEventStream(enabled, api.eventsSocketUrl(), onEvent, onResync);
 
   const merged = useMemo(() => {
     const all = new Map<string, BoxEventModel>();

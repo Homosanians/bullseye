@@ -1,3 +1,4 @@
+import { eventReaderOf } from '../../events/liveEvents';
 import { expect, test } from 'vitest';
 import { clientWithAnswers } from '../../api/testClient';
 import type { EventHit } from '../../api/types';
@@ -23,7 +24,7 @@ test('search offers alerts detections and all events', async () => {
     'GET search/events': { items: [] },
   });
   const page = await searchPage(
-    api,
+    eventReaderOf(api),
     { show: 'alerts' },
     {
       from: '2026-11-05T00:00:00.000Z',
@@ -45,7 +46,7 @@ test('search offers alerts detections and all events', async () => {
   );
 
   // All events is the search of every event, as before.
-  await searchPage(api, {}, { limit: 50 });
+  await searchPage(eventReaderOf(api), {}, { limit: 50 });
   expect(requests[1]?.url).toContain('search/events');
 });
 
@@ -100,10 +101,14 @@ test('search alerts above the feed scope send no camera list', async () => {
   // More cameras than one list may name (64): every camera, as the feed's own scope does.
   const { api, requests } = clientWithAnswers({ 'GET feed': { items: [] } });
   const many = Array.from({ length: 65 }, (_, at) => `camera-${String(at)}`);
-  await searchPage(api, { show: 'alerts' }, { cameras: many, limit: 50 });
+  await searchPage(eventReaderOf(api), { show: 'alerts' }, { cameras: many, limit: 50 });
   const asked = new URL(requests[0]?.url ?? '', 'https://box.example').searchParams;
   expect(asked.getAll('camera')).toEqual([]);
-  await searchPage(api, { show: 'alerts' }, { cameras: many.slice(0, 64), limit: 50 });
+  await searchPage(
+    eventReaderOf(api),
+    { show: 'alerts' },
+    { cameras: many.slice(0, 64), limit: 50 },
+  );
   const fewer = new URL(requests[1]?.url ?? '', 'https://box.example').searchParams;
   expect(fewer.getAll('camera')).toHaveLength(64);
 });

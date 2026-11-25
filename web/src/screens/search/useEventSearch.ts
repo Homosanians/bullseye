@@ -1,6 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ApiClient } from '../../api/client';
-import { useReconnected } from '../../api/connection';
 import {
   FEED_MAX_LIMIT,
   type BoxEventModel,
@@ -12,6 +10,7 @@ import {
   type FeedRow,
   type RulePick,
 } from '../../api/types';
+import type { EventReader } from '../../events/liveEvents';
 import { rowEvent, scopedFilter } from '../../feed/feedRows';
 import type { RankedQuery } from '../../modules/searchFilters';
 import { isCameraStatus } from '../../events/eventWords';
@@ -70,7 +69,7 @@ export function hitOfRow(row: FeedRow, mayPlay = true): EventHit {
  * from the feed, as results. The feed pages by its own cursor, and counts no total.
  */
 export async function searchPage(
-  api: ApiClient,
+  reader: EventReader,
   state: Pick<EventSearchState, 'show'>,
   query: EventSearchQuery,
   /** The user may play recordings: a feed row's footage is theirs (`hitOfRow`). */
@@ -79,7 +78,7 @@ export async function searchPage(
   const show = state.show ?? 'all';
   // A module's read text or lists ask for its read events, which only the search route holds.
   if (show === 'all' || query.text !== undefined || (query.lists ?? []).length > 0) {
-    return api.searchEvents(query);
+    return reader.search(query);
   }
   const chosen = conditionsFilter(query.filter === undefined ? {} : { saved: query.filter }, {
     cameras: [],
@@ -89,7 +88,7 @@ export async function searchPage(
   // The cameras chosen, or above the feed's scope (64) no list: every camera, as the feed does.
   const filter: FeedFilter =
     query.cameras && query.cameras.length > 0 ? scopedFilter(chosen, query.cameras) : chosen;
-  const page = await api.getFeed(show, filter, {
+  const page = await reader.feed(show, filter, {
     ...(query.from ? { from: query.from } : {}),
     ...(query.to ? { to: query.to } : {}),
     ...(query.before ? { before: query.before } : {}),
@@ -286,7 +285,8 @@ export function eventMatches(
 
 /** The search of events, paged by cursor. Changing the state or asking again starts from the top. */
 export function useEventSearch(
-  api: ApiClient,
+  /** The reads of the shared live hook (useLiveEventQuery), whose socket keeps it up to date. */
+  reader: EventReader,
   state: EventSearchState,
   zone: string,
   /** The user may play recordings (`searchPage`). */
@@ -317,7 +317,7 @@ export function useEventSearch(
     // Every event type or every camera cleared: nothing to ask for (the answer is made below).
     if (searchesNothing(state)) return;
     const upTo = asks.current;
-    searchPage(api, state, queryOf(state, fromIso, toIso), mayPlay).then(
+    searchPage(reader, state, queryOf(state, fromIso, toIso), mayPlay).then(
       (page) => {
         if (!current) return;
         setHeld({
@@ -354,7 +354,7 @@ export function useEventSearch(
     };
     // The state is in the key.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, key, zone, mayPlay]);
+  }, [reader, key, zone, mayPlay]);
 
   const more = useCallback(() => {
     const { held: now, loadingMore: busy, key: wanted } = latest.current;
@@ -365,7 +365,7 @@ export function useEventSearch(
     setLoadingFor(base.key);
     setMoreFailed(null);
     searchPage(
-      api,
+      reader,
       base.state,
       {
         ...queryOf(base.state, base.from, base.to),
@@ -392,7 +392,7 @@ export function useEventSearch(
         setLoadingFor(null);
       },
     );
-  }, [api, mayPlay]);
+  }, [reader, mayPlay]);
 
   const reload = useCallback(() => {
     setAttempt((count) => count + 1);
@@ -416,7 +416,7 @@ export function useEventSearch(
     // The start stays where the first page put it; a relative range's end is now again.
     const toIso = askedRange(base.state, Date.now(), zone).to;
     searchPage(
-      api,
+      reader,
       base.state,
       queryOf(base.state, base.from, toIso > base.to ? toIso : base.to),
       mayPlay,
@@ -438,10 +438,7 @@ export function useEventSearch(
         setSettled((count) => count + 1);
       },
     );
-  }, [api, zone, mayPlay, held, key, asked, settled]);
-  // The box answers again after a restart: the results shown are read again from the top (a
-  // failed search loads again through its LoadFailure).
-  useReconnected(refreshTop);
+  }, [reader, zone, mayPlay, held, key, asked, settled]);
 
   if (searchesNothing(state)) {
     // Nothing asked (every type or camera cleared, or the Events page reading the feed): the last
