@@ -328,6 +328,8 @@ reports its version and answers its health check, but it is not tested on ARM ha
 | A prerelease, tag `vX.Y.Z-rc.N` or `vX.Y.Z-beta.N` | `X.Y.Z-rc.N` or `X.Y.Z-beta.N`, and `beta` | Trying the next release before it is out |
 | Every change to `main` | `edge`, `sha-<commit>`, and `main` until 0.2 | Development builds, not for a server you rely on |
 
+- A release's `X.Y.Z` tag appears first; `latest`, `X.Y`, `X` and `beta` move to it only after the
+  release's checks have passed, a few minutes later.
 - `latest` moves to each release, never to a prerelease. A pinned `X.Y.Z` is safer: an update is
   then a change you make, not one a `pull` makes for you.
 - `main` is the old name of `edge`, kept until version 0.2 and then dropped. Use `edge` instead.

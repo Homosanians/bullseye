@@ -20,7 +20,8 @@ name: Publish image
 # ref and the commit, so a private repository signs nothing.
 #
 # A version tag also makes a draft GitHub release (the release job): release.json, the compose file, the environment template
-# and SHA256SUMS. The owner publishes it.
+# and SHA256SUMS. The owner publishes it. The build pushes only the version's own tag; latest, X.Y, X and beta move to the same
+# digest afterwards (the promote job), and only when the release job passed.
 #
 # Old "sha-" tags are not pruned: that waits until the repository is public. Deleting the untagged
 # versions that pruning leaves behind would also delete the provenance and SBOM attestation
@@ -59,6 +60,7 @@ jobs:
     outputs:
       digest: ${{ steps.build.outputs.digest }}
       version: ${{ steps.version.outputs.version }}
+      tags: ${{ steps.meta.outputs.tags }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -105,13 +107,24 @@ jobs:
           # The OCI version label says what the image reports, not the tag it was pushed under ("main" on main).
           labels: |
             org.opencontainers.image.version=${{ steps.version.outputs.version }}
+      # A version tag pushes only its own version now: latest, X.Y, X and beta move later, in the promote job, once the release
+      # job has checked the image and written release.json. Main pushes every tag it computes at once.
+      - id: push-tags
+        name: Choose the tags pushed with the build
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          VERSION: ${{ steps.version.outputs.version }}
+          ALL_TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          if [ "$REF_TYPE" = tag ]; then tags="$IMAGE:$VERSION"; else tags="$ALL_TAGS"; fi
+          { echo 'tags<<END_OF_TAGS'; echo "$tags"; echo END_OF_TAGS; } >>"$GITHUB_OUTPUT"
       - id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ${{ steps.meta.outputs.tags }}
+          tags: ${{ steps.push-tags.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             BULLSEYE_VERSION=${{ steps.version.outputs.version }}
@@ -287,3 +300,39 @@ jobs:
         run: |
           if [ -n "$DIGEST" ]; then docker image rm "$IMAGE@$DIGEST" >/dev/null 2>&1 || true; fi
           rm -rf "$RUNNER_TEMP/release-facts" "$RUNNER_TEMP/release-assets"
+
+  # The moving tags of a version tag (latest for a release; X.Y, and X from 1.0; beta for a prerelease), only once the release job
+  # has passed: a release never becomes latest before its checks. Each is pointed at the digest the image job pushed and checked,
+  # then read back: a tag that does not name that digest fails the job. The registry copies the index; nothing is rebuilt.
+  promote:
+    name: Release - Move the version's tags
+    needs: [image, release]
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && github.event.repository.fork == false && needs.release.result == 'success' }}
+    runs-on: self-hosted
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    env:
+      DIGEST: ${{ needs.image.outputs.digest }}
+      TAGS: ${{ needs.image.outputs.tags }}
+    steps:
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Point the moving tags at the checked digest
+        run: |
+          while IFS= read -r ref; do
+            [ -n "$ref" ] || continue
+            case "$ref" in
+              "$IMAGE":*) ;;
+              *) echo "::error::$ref is not a tag of $IMAGE"; exit 1 ;;
+            esac
+            docker buildx imagetools create --tag "$ref" "$IMAGE@$DIGEST"
+            got="$(docker buildx imagetools inspect "$ref" --format '{{.Manifest.Digest}}')"
+            [ "$got" = "$DIGEST" ] || { echo "::error::$ref names $got, not $DIGEST"; exit 1; }
+            echo "$ref -> $DIGEST"
+          done <<<"$TAGS"
