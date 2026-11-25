@@ -91,6 +91,20 @@ public static class ModuleGate
             return null;
         }
 
+        // A list_match on known lists needs each list's own module on (PR 458 review): plates and faces both offer the kind.
+        IReadOnlyList<string> named = Domain.Filters.ListMatchCondition.Named(conditions.All);
+        string?[] owners = [.. named.Select(id => services.GetService<ListStore>()?.Get(id)?.Module)];
+        if (named.Count > 0 && owners.All(owner => owner is not null))
+        {
+            foreach (string owner in owners.OfType<string>().Distinct(StringComparer.Ordinal))
+            {
+                if (registry.Find(owner) is { } module && !IsOn(services, registry, module))
+                {
+                    return new FieldError("conditions", $"The condition {Domain.Filters.ListMatchCondition.Name} names a list of {module.Name}, which needs switching on for a camera first.");
+                }
+            }
+        }
+
         foreach (string kind in Kinds(conditions.All).Where(ModuleContributions.FilterConditionKinds.Contains).Distinct(StringComparer.Ordinal))
         {
             ModuleManifest[] givers = [.. registry.All.Where(module => module.Contributes.FilterConditions.Contains(kind, StringComparer.Ordinal))];

@@ -408,10 +408,18 @@ public sealed class FacesApiTests
         IdentityList banned = host.Services.GetRequiredService<ListStore>().Create("plates", "Banned")!;
         string staff = await NewList(host, "Staff");
 
-        using HttpResponseMessage plate = await host.Client.PostAsJsonAsync("api/v1/filters", new { name = "Banned cars", visibility = "private",
-            conditions = Conditions(banned.Id) });
-        using HttpResponseMessage face = await host.Client.PostAsJsonAsync("api/v1/filters", new { name = "Staff seen", visibility = "private",
-            conditions = Conditions(staff) });
+        using HttpResponseMessage plate = await host.Client.PostAsJsonAsync("api/v1/filters", new
+        {
+            name = "Banned cars",
+            visibility = "private",
+            conditions = Conditions(banned.Id)
+        });
+        using HttpResponseMessage face = await host.Client.PostAsJsonAsync("api/v1/filters", new
+        {
+            name = "Staff seen",
+            visibility = "private",
+            conditions = Conditions(staff)
+        });
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, plate.StatusCode);
         Assert.Equal(HttpStatusCode.Created, face.StatusCode);

@@ -221,15 +221,9 @@ public static class FacesApi
         .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
         .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
-    /// <summary>
-    /// Whether the user may see the module's people and lists: an admin, or a user who may see every camera's recordings, of at least one.
-    /// With no camera nobody but an admin does: every camera of none would let any signed-in user see the faces.
-    /// </summary>
+    /// <summary>Whether the user may see the module's people, lists and faces (<see cref="FaceReaders"/>).</summary>
     private static bool Readable(HttpContext context) =>
-        context.Principal() is { } principal
-        && (AccessControl.Decide(principal, AccessAction.ChangeSystemSettings).Allowed
-            || (context.RequestServices.GetRequiredService<CameraStore>().List() is { Count: > 0 } cameras
-                && cameras.All(camera => AccessControl.Decide(principal, AccessAction.ViewRecordings, camera.Id).Allowed)));
+        FaceReaders.MayRead(context.Principal(), context.RequestServices.GetRequiredService<CameraStore>().List());
 
     private static string User(HttpContext context) => context.SignedInUser()?.Name ?? "-";
 
@@ -383,7 +377,8 @@ public static class FacesApi
 
     /// <summary>
     /// One face's picture (1h Task 11: a face list's push carries its address, fetched by the device with the user's session): for whoever
-    /// may see the recordings of its camera, with the camera's privacy masks laid over it as over a plate's.
+    /// may read the module's people (<see cref="FaceReaders"/>) and see the recordings of its camera, with the camera's privacy masks laid
+    /// over it as over a plate's.
     /// </summary>
     private static async Task<IResult> ReadCropAsync(HttpContext context, ModuleManifest module, FaceSightingStore sightings, EnrichmentCropStore crops, string id)
     {
@@ -392,7 +387,8 @@ public static class FacesApi
             return Problems.NoSession();
         }
 
-        if (sightings.Crop(module.Id, id) is not { } face)
+        // A face is read as the module's people are (FaceReaders), and then only on a camera whose recordings the user may see.
+        if (!Readable(context) || sightings.Crop(module.Id, id) is not { } face)
         {
             return Problems.Missing("The face");
         }

@@ -156,8 +156,11 @@ its matches, and anyone may follow its filter.
 - **Re-analysed footage never notifies.** Its matches are recorded and found by a search only.
 - **Who is told:** a list's notice needs the access level of the module whose list it is, so a
   plate list's still needs Licence plates whatever face recognition allows. Face recognition has no
-  access level of its own yet, so a face list's notice goes to the filter's followers who may see
-  the camera; whether face lists get their own level is still to be decided.
+  access level of its own yet, so a notice that names a person goes only to the filter's followers
+  who may see its people on the Faces screen: administrators, and users who may see the recordings
+  of every camera. A follower who sees only some cameras gets no face list notice at all, and the
+  notice's picture does not open for them. Whether face recognition gets an access level of its own
+  is pending the owner's decision.
 
 ### Jurisdiction presets
 

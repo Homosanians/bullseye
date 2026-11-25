@@ -78,6 +78,12 @@ public sealed partial class NotificationDispatcher
     /// <summary>The modules' lists (1f Task 14): a list match's list name and cooldown; null: no list match is told.</summary>
     public ListStore? Lists { get; init; }
 
+    /// <summary>
+    /// Who reads each module's lists beyond its feature (PR 458 review): a list's notice names who matched, so a user its module's rule
+    /// refuses is told nothing of it. Null: no module has a rule of its own.
+    /// </summary>
+    public Modules.ListReaders? ListReaders { get; init; }
+
     /// <summary>The lists' cooldowns (1f D14); null: no list match is held.</summary>
     public ListCooldowns? Cooldowns { get; init; }
 
@@ -776,6 +782,11 @@ public sealed partial class NotificationDispatcher
     /// </summary>
     private bool ViewsModulesOf(UserRecord user, FilterConditions? conditions, string trigger)
     {
+        if (conditions is not null && !ReadsLists(user, ListMatchCondition.Named(conditions.All), trigger))
+        {
+            return false;
+        }
+
         if (Registry is null || Modules.ModuleGate.FeatureNotViewed(new Domain.Access.Principal(user.ToAccessUser()), conditions, Registry, Lists) is not { } feature)
         {
             return true;
@@ -791,6 +802,11 @@ public sealed partial class NotificationDispatcher
     /// </summary>
     private bool ViewsListOf(UserRecord user, string trigger)
     {
+        if (NotificationTriggers.ListOf(trigger) is { } named && !ReadsLists(user, [named], trigger))
+        {
+            return false;
+        }
+
         if (Registry is null || NotificationTriggers.ListOf(trigger) is not { } listId || Lists?.Get(listId) is not { } list
             || Modules.ModuleGate.ListFeatureNotViewed(new Domain.Access.Principal(user.ToAccessUser()), list.Module, Registry) is not { } feature)
         {
@@ -799,6 +815,30 @@ public sealed partial class NotificationDispatcher
 
         ControlLog.NoticeSkippedForFeature(_logger, user.Id, trigger, feature.Id);
         return false;
+    }
+
+    /// <summary>
+    /// Whether the user may read every one of these lists by its own module's rule (<see cref="ListReaders"/>); a notice they may not have
+    /// is skipped and logged. A list that is gone refuses no one.
+    /// </summary>
+    private bool ReadsLists(UserRecord user, IEnumerable<string> listIds, string trigger)
+    {
+        if (ListReaders is null || Lists is null)
+        {
+            return true;
+        }
+
+        var who = new Domain.Access.Principal(user.ToAccessUser());
+        foreach (string listId in listIds)
+        {
+            if (Lists.Get(listId) is { } list && ListReaders.Refuses(who, list.Module))
+            {
+                ControlLog.NoticeSkippedForFeature(_logger, user.Id, trigger, list.Module);
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>The event as a filter's in-memory form reads it: its data as now, its object as the log holds it, the zones and cameras of the moment.</summary>
