@@ -136,8 +136,16 @@ jobs:
           # Optional: without it the image says +unknown. Given, --version ends with the pull request's commit, as publish.yml's do.
           build-args: BULLSEYE_COMMIT=${{ github.sha }}
           cache-from: type=gha
+      # The three ways the file is read: a release in BULLSEYE_VERSION (.env), an image named whole (smoke, e2e, a mirror), and
+      # neither, which must stop with the reason rather than pull a moving tag.
       - name: Check the compose file
-        run: docker compose --file deploy/docker-compose.yml config --quiet
+        run: |
+          BULLSEYE_VERSION=0.0.0-ci docker compose --env-file /dev/null --file deploy/docker-compose.yml config --quiet
+          BULLSEYE_IMAGE=bullseye:pr docker compose --env-file /dev/null --file deploy/docker-compose.yml config --quiet
+          if out="$(env -u BULLSEYE_VERSION -u BULLSEYE_IMAGE docker compose --env-file /dev/null --file deploy/docker-compose.yml config --quiet 2>&1)"; then
+            echo "::error::deploy/docker-compose.yml started with no BULLSEYE_VERSION and no BULLSEYE_IMAGE"; exit 1
+          fi
+          grep -qF 'Set BULLSEYE_VERSION in .env' <<<"$out" || { echo "::error::no reason given: $out"; exit 1; }
       # shellcheck: installed here when the self-hosted runner lacks it. Warnings and errors fail; notes such as "no expansion in
       # single quotes" (the commands smoke.sh runs inside the container) do not.
       - name: Check the shell scripts
@@ -210,7 +218,7 @@ jobs:
           build-args: BULLSEYE_E2E=true
           cache-from: type=gha
       - name: Check the compose files
-        run: BULLSEYE_E2E_RECORDINGS=/tmp/recordings BULLSEYE_E2E_TLS=/tmp/tls docker compose --file deploy/docker-compose.yml --file deploy/docker-compose.e2e.yml config --quiet
+        run: BULLSEYE_IMAGE=bullseye:pr-e2e BULLSEYE_E2E_RECORDINGS=/tmp/recordings BULLSEYE_E2E_TLS=/tmp/tls docker compose --file deploy/docker-compose.yml --file deploy/docker-compose.e2e.yml config --quiet
       - name: Start CameraSim and the image, and test through the API
         run: bash deploy/e2e.sh bullseye:pr-e2e
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0

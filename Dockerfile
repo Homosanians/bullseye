@@ -78,7 +78,7 @@ RUN dotnet publish src/Bullseye.Media.Host/Bullseye.Media.Host.csproj -p:Version
 # entry as a custom model of the library (<data>/models/models.json; the control host sends it to the AI host), so detection.model
 # can name it, and two fileless plate entries the fake plate family stands for, so the plates do not wait for models; the release
 # image seeds nothing.
-RUN mkdir -p /out/data /out/recordings \
+RUN mkdir -p /out/data /out/recordings /out/updates \
  && if [ "$BULLSEYE_E2E" = true ]; then \
       test -s /out/ai/colorblob.models.json && mkdir -p /out/data/models && mv /out/ai/colorblob.models.json /out/data/models/models.json; \
     elif [ -n "$(find /out -name 'Bullseye.Ai.Testing.dll' -o -name 'colorblob.models.json')" ]; then \
@@ -201,6 +201,8 @@ ENV PATH="/app/ffmpeg/bin:${PATH}" \
     BULLSEYE_AI_MODELS=/app/models
 COPY --from=build --chown=${APP_UID}:${APP_UID} /out/data /data
 COPY --from=build --chown=${APP_UID}:${APP_UID} /out/recordings /recordings
+# Update requests and their outcomes, shared with the opt-in updater (deploy/docker-compose.yml): the app's, as /data is.
+COPY --from=build --chown=${APP_UID}:${APP_UID} /out/updates /updates
 COPY --from=build /out/media /app/media
 COPY --from=build /out/control /app/control
 COPY --from=build /out/ai /app/ai
@@ -214,7 +216,7 @@ COPY --from=models --chown=0:0 /out/licenses /app/licenses
 COPY --from=build /out/supervisor.sh /app/supervisor.sh
 USER ${APP_UID}
 WORKDIR /data
-VOLUME ["/data", "/recordings"]
+VOLUME ["/data", "/recordings", "/updates"]
 # 8443: HTTPS. 8080: a redirect to it, or the one port served behind a reverse proxy. The media
 # core's 7443 is on the loopback only and is not exposed.
 EXPOSE 8443 8080

@@ -7,7 +7,7 @@ const sidebars: SidebarsConfig = {
       type: 'category',
       label: 'Bullseye',
       collapsible: false,
-      items: ['index', 'hardware', 'installation'],
+      items: ['index', 'hardware', 'installation', 'updating'],
     },
     {
       type: 'category',

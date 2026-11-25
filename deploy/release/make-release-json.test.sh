@@ -114,6 +114,10 @@ expect breaking-ok breaking true
 # The compose contract comes from the file, and a file without it is not released.
 run no-contract --compose-file "$work/compose-none.yml"; rc=$?
 exits "a compose file without x-bullseye-compose is refused" 1 "$rc"
+# The compose file a release publishes carries contract 1, so a version tag's release job can read it (spec D6).
+run repo-compose --compose-file "$here/../docker-compose.yml"; rc=$?
+exits "the repository's compose file is released" 0 "$rc"
+expect repo-compose compose 1
 
 # Facts of another shape than the hosts print are refused, not guessed at.
 printf '%s\n' '{"control":34}' >"$work/control-bad.json"

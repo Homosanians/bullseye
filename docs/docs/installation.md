@@ -13,8 +13,15 @@ recordings.
 
 ## Start it
 
-1. Make a directory and put two files from the repository's `deploy/` folder into it:
-   `docker-compose.yml`, and `.env.example` renamed to `.env`.
+1. Make a directory and put two files into it: `docker-compose.yml`, and the settings template
+   saved as `.env`.
+   - From a release's page on GitHub, they are `docker-compose.yml` and `env.example`, and the
+     template already names that release (see [Release files](./updating.md#release-files)).
+   - From the repository's `deploy/` folder, they are `docker-compose.yml` and `.env.example`. In
+     `.env`, set `BULLSEYE_VERSION` to the release you want to run, such as `0.1.0`.
+
+   `BULLSEYE_VERSION` is the release that runs, and it changes only when you change it. Without it,
+   `docker compose` stops and says so.
 2. In `.env`, set `BULLSEYE_ADMIN_PASSWORD` to a password of at least ten characters
    (`BULLSEYE_ADMIN_USER` is `admin` unless you change it).
    - If you leave the password empty, the web page asks for the first account and for a
@@ -305,77 +312,11 @@ network, for example `192.0.2.1` or the subnet of the proxy's Docker network.
 
 ## Updating
 
+Set the new release in `BULLSEYE_VERSION` in `.env`, then run
 `docker compose pull && docker compose up --detach`. Recording stops for the seconds the container
-restarts.
-
-**Which version runs.** Run
-`docker compose exec bullseye dotnet /app/control/Bullseye.Control.Host.dll --version`. It prints
-`X.Y.Z+<commit>`: the release's tag without its `v`, then the commit it was built from. The
-start-up lines of the log carry the same version for the control plane, the recorder and the AI
-service, and the image's `org.opencontainers.image.version` label carries it without the commit.
-Images built from `main` say `0.0.0-edge`, and images built without a version say `0.0.0-dev`;
-one built without its commit ends in `+unknown`.
-
-### Tags
-
-Every image is published for `linux/amd64` and `linux/arm64` under one name; Docker picks the
-server's architecture. The arm64 image is built, and started under emulation to check that it
-reports its version and answers its health check, but it is not tested on ARM hardware.
-
-| Published from | Tags | Use it for |
-| --- | --- | --- |
-| A release, tag `vX.Y.Z` | `X.Y.Z`, `X.Y`, `latest` (and `X` from 1.0 on) | `X.Y.Z` pins one release; `X.Y` follows its fixes |
-| A prerelease, tag `vX.Y.Z-rc.N` or `vX.Y.Z-beta.N` | `X.Y.Z-rc.N` or `X.Y.Z-beta.N`, and `beta` | Trying the next release before it is out |
-| Every change to `main` | `edge`, `sha-<commit>`, and `main` until 0.2 | Development builds, not for a server you rely on |
-
-- A release's `X.Y.Z` tag appears first. `latest`, `X.Y`, `X` and `beta` move to it a few minutes
-  later, once the release's checks have passed and, from the public release on, its image is signed.
-  They move when the release's draft is made on GitHub, not when the release page is published, so
-  a `latest` pull can arrive before the release's notes are up. They never move back to an older
-  version.
-- `latest` moves to each release, never to a prerelease. A pinned `X.Y.Z` is safer: an update is
-  then a change you make, not one a `pull` makes for you.
-- `main` is the old name of `edge`, kept until version 0.2 and then dropped. Use `edge` instead.
-- Each `main` image also carries a `sha-<commit>` tag of the commit it was built from; a release is
-  known by its version tag instead.
-
-### Checking the signature
-
-Once the repository is public, every published image is signed with
-[cosign](https://docs.sigstore.dev/cosign/signing/overview/), without a key of ours: the signature
-names the build that made it. Images published while the repository is private are not signed. To
-check that a release's image was built by this repository's release workflow from a version tag:
-
-```bash
-cosign verify ghcr.io/homosanians/bullseye:0.1.0 \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity-regexp '^https://github\.com/Homosanians/bullseye/\.github/workflows/publish\.yml@refs/tags/v'
-```
-
-The command fails when the image was not signed or was signed by anything else. Images from `main`
-are signed too, with `refs/heads/main` in place of the tag.
-
-### Release files
-
-Each release on GitHub carries these files beside its notes:
-
-| File | What it is |
-| --- | --- |
-| `docker-compose.yml` | The compose file of that release |
-| `env.example` | The settings template; save it as `.env` beside the compose file (GitHub does not keep a leading dot in a file name) |
-| `release.json` | What the release is, for tools: its version and channel (`stable`, or `beta` for a prerelease), the image and its digest, the database and recordings index versions, the versions of its internal interfaces, the oldest version that can update to it in one step, and whether it is breaking. `updaterDigest` (the updater image's digest) is `null` until the updater image is published; tools that read the file accept that |
-| `SHA256SUMS` | The SHA-256 of each file above |
-
-To check the files you downloaded, run this in their folder:
-
-```bash
-sha256sum --check --ignore-missing SHA256SUMS
-```
-
-A **breaking** release cannot be taken by changing the tag alone: its compose file or settings
-changed, or going back to the earlier release is no longer a tag change. Its notes then start with
-**Upgrade notes**, the steps to take. Read them before you update. Every other release needs only the
-pull described above.
+restarts. [Updating](./updating.md) has the rest: which version runs, the tags and channels, the
+release files and their signature, backups, going back to an earlier release, and updating without
+internet access. Automatic updates are off by default: the release changes only when you change it.
 
 ## Troubleshooting
 
