@@ -140,9 +140,12 @@ public static class FacesApi
             .WithName($"Add{name}ListMember").ManagesFaces(module).TakesJson<AddFaceListMemberRequest>()
             .Produces<FaceListMemberModel>(StatusCodes.Status201Created).ProducesProblem(StatusCodes.Status404NotFound).Writes();
 
-        group.MapDelete("lists/{id}/members/{identityId}", (string id, string identityId, HttpContext context, ListStore lists, IdentityStore identities) =>
+        group.MapDelete("lists/{id}/members/{identityId}", (string id, string identityId, HttpContext context, ListStore lists, IdentityStore identities,
+                FaceSampleStore samples) =>
             {
-                if (lists.Get(id) is not { } list || list.Module != module.Id || !lists.RemoveMember(id, identityId))
+                // A person the manager is not shown is answered as no such member, before anything is changed or audited.
+                if (lists.Get(id) is not { } list || list.Module != module.Id || !Visible(context, module, samples, identityId)
+                    || !lists.RemoveMember(id, identityId))
                 {
                     return Problems.Missing("The member");
                 }
@@ -185,8 +188,8 @@ public static class FacesApi
             .AnswersWhileModuleOff()
             .Produces(StatusCodes.Status204NoContent).ProducesProblem(StatusCodes.Status404NotFound).ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
-        group.MapPost("identities/{id}/samples", (string id, HttpContext context, IdentityStore identities, FaceGallery gallery, FacePeople people) =>
-                AddSample(context, module, identities, gallery, people, id))
+        group.MapPost("identities/{id}/samples", (string id, HttpContext context, IdentityStore identities, FaceSampleStore samples, FaceGallery gallery,
+                FacePeople people) => AddSample(context, module, identities, samples, gallery, people, id))
             .WithName($"Add{name}IdentitySample").ManagesFaces(module).TakesJson<AddFaceSampleRequest>()
             .Produces<FaceSampleModel>(StatusCodes.Status201Created).ProducesProblem(StatusCodes.Status404NotFound).Writes();
 
@@ -587,8 +590,9 @@ public static class FacesApi
     private static IResult DeletePerson(HttpContext context, ModuleManifest module, IdentityStore identities, FaceSampleStore samples, FacePeople people,
         string id, string? confirm)
     {
-        // A person, or what a stopped delete left of one: their sightings still naming the id.
-        if (!people.HasData(id))
+        // A person, or what a stopped delete left of one: their sightings still naming the id. One the manager is not shown is answered as no
+        // such person, before anything is deleted or audited.
+        if (!people.HasData(id) || !Visible(context, module, samples, id))
         {
             return Problems.Missing("The person");
         }
@@ -610,7 +614,8 @@ public static class FacesApi
         return Results.NoContent();
     }
 
-    private static async Task<IResult> AddSample(HttpContext context, ModuleManifest module, IdentityStore identities, FaceGallery gallery, FacePeople people, string id)
+    private static async Task<IResult> AddSample(HttpContext context, ModuleManifest module, IdentityStore identities, FaceSampleStore samples, FaceGallery gallery,
+        FacePeople people, string id)
     {
         JsonBody.Read<AddFaceSampleRequest> body = await JsonBody.ReadAsync<AddFaceSampleRequest>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is not null)
@@ -618,7 +623,8 @@ public static class FacesApi
             return body.Problem;
         }
 
-        if (!people.IsPerson(id))
+        // A person the manager is not shown is answered as no such person, before anything is added or audited.
+        if (!people.IsPerson(id) || !Visible(context, module, samples, id))
         {
             return Problems.Missing("The person");
         }

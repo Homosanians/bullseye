@@ -187,8 +187,8 @@ they see: seeing every camera alone shows no one.
 - **Manage:** also enrol, rename and delete people, add and remove samples, make, rename and delete
   face lists and change their break, mark matches right or wrong, and read and accept the
   calibrated threshold. A face from a camera the user may not watch cannot be enrolled or reviewed
-  by them, and a person they are not shown cannot be renamed or put on a list by them: Bullseye
-  answers as if there were no such person.
+  by them, and a person they are not shown cannot be renamed, put on or taken off a list, given a
+  sample or deleted by them: Bullseye answers as if there were no such person.
 
 Bullseye decides all of this in one place, so the screen, the pictures, the notices and the
 calibration always agree.
