@@ -420,6 +420,8 @@ public sealed class Tier2Executor
             reply.WallSeconds = _time.GetElapsedTime(started).TotalSeconds;
             reply.PacedSeconds = outcome.Paced.TotalSeconds;
             reply.PacePaused = outcome.PacePaused;
+            reply.Model = outcome.RanOn?.Model ?? string.Empty;
+            reply.ModelVersion = outcome.RanOn?.Version ?? string.Empty;
             _metrics?.Job(job.Module, reply.State, reply.AcceleratorSeconds, reply.WallSeconds);
             return reply;
         }

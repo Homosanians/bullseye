@@ -15,6 +15,9 @@ public sealed record RecheckOutcome(string State, string Reason, IReadOnlyList<T
     public TimeSpan Paced { get; init; }
 
     public bool PacePaused { get; init; }
+
+    /// <summary>The detector model its frames ran on, from its first frame; null when none ran.</summary>
+    public DetectorIdentity? RanOn { get; init; }
 }
 
 /// <summary>
@@ -31,6 +34,8 @@ public sealed record RecheckOutcome(string State, string Reason, IReadOnlyList<T
 /// <item>Its reads go in the media core's background lane, so they take no read from anyone.</item>
 /// <item>Asked often whether it must give way (<c>mustYield</c>): it then stops and answers <c>yielded</c> with what it saw and where to go on from. So does a job
 /// that ran out of time having got somewhere, or whose answer has grown as large as one may be.</item>
+/// <item>A detector model switched while it runs stops it: it answers <c>yielded</c> with nothing and no place to go on from, so its whole window runs
+/// again on the new model, and no answer mixes two models.</item>
 /// </list>
 /// </summary>
 public sealed class RecheckRunner
@@ -165,6 +170,7 @@ public sealed class RecheckRunner
             turn: pace is null ? null : pace.TurnAsync)
         {
             Away = away,
+            StopOnModelSwitch = true,
         };
         ReplayEnd? end = null;
         _worker.RecheckStarted();
@@ -209,7 +215,14 @@ public sealed class RecheckRunner
 
         cancellation.ThrowIfCancellationRequested();
         TimeSpan paced = pace?.Paced ?? TimeSpan.Zero;
-        return Outcome(job, replay, sink, end, stopped, timedOut, offset) with { Paced = paced, PacePaused = starved };
+        if (replay.ModelSwitched)
+        {
+            // The detector model was switched under it: an answer from two models is never kept. It gives way with nothing, and its whole window
+            // goes again, on the new model, with no attempt counted.
+            return new RecheckOutcome(Tier2States.Refused, Tier2Reasons.Yielded, [], replay.Inferring, replay.Inferences) { Paced = paced, RanOn = replay.RanOn };
+        }
+
+        return Outcome(job, replay, sink, end, stopped, timedOut, offset) with { Paced = paced, PacePaused = starved, RanOn = replay.RanOn };
     }
 
     private static RecheckOutcome Outcome(Tier2Job job, ReplayJob replay, FoundTracks sink, ReplayEnd? end, bool stopped, bool timedOut, long offset)

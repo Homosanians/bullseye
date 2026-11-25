@@ -440,6 +440,64 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
     }
 
     /// <summary>
+    /// Removes the ended events named, and what hangs from them as a purge removes it: their objects, links, enrichments, best frames and crops. Only
+    /// those ids: an open event or one already gone is left as it is, so it may be asked again. Returns how many went.
+    /// </summary>
+    public int Delete(IReadOnlyCollection<string> ids)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        if (ids.Count == 0)
+        {
+            return 0;
+        }
+
+        var frames = new List<string>();
+        var cropRefs = new List<string>();
+        var objects = new List<string>();
+        string[] named = [.. ids.Distinct(StringComparer.Ordinal)];
+        int deleted = database.Write((connection, transaction) =>
+        {
+            var removed = new List<string>();
+            for (int at = 0; at < named.Length; at += ObjectBatch)
+            {
+                int count = Math.Min(ObjectBatch, named.Length - at);
+                using SqliteCommand command = connection.CreateCommand();
+                command.Transaction = transaction;
+                command.CommandText = $"DELETE FROM events WHERE id IN ({Names("$e", count)}) AND end_ms IS NOT NULL RETURNING id;";
+                for (int n = 0; n < count; n++)
+                {
+                    command.Parameters.AddWithValue($"$e{n}", named[at + n]);
+                }
+
+                ReadIds(command, removed);
+            }
+
+            frames.Clear();
+            cropRefs.Clear();
+            objects.Clear();
+            PurgeObjects(connection, transaction, removed, objects, frames, cropRefs);
+            return removed.Count;
+        });
+
+        if (objects.Count > 0)
+        {
+            ObjectsGone?.Invoke(objects);
+        }
+
+        if (frames.Count > 0)
+        {
+            bestFrames?.Delete(frames);
+        }
+
+        if (cropRefs.Count > 0)
+        {
+            crops?.Delete(cropRefs);
+        }
+
+        return deleted;
+    }
+
+    /// <summary>
     /// What hangs from one source's objects: enrichments (plate reads, faces), tier-2 jobs and vectors (<c>embeddings</c>), by the
     /// module whose they are. Read in
     /// <paramref name="transaction"/> when given, so a deletion counts exactly what it deletes.

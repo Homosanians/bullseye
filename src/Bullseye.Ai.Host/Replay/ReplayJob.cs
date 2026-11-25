@@ -78,6 +78,7 @@ public sealed class ReplayJob : IDisposable
     private bool _started;
     private (int Width, int Height)? _frameSize;
     private DetectorIdentity? _model;
+    private bool _modelSwitched;
     private bool _threadReady;
     // Under _said: whether footage has gone out, and whether the replay has said it waits for the detector. A word is never queued
     // after the first footage, whichever thread says it.
@@ -138,6 +139,18 @@ public sealed class ReplayJob : IDisposable
 
     /// <summary>The footage is of a PTZ camera away from home (a second look at frames skipped then): run with its zones paused. Needs the camera's PTZ on.</summary>
     public bool Away { get; init; }
+
+    /// <summary>
+    /// A second look's: it stops once a frame comes back from another model than its first did (the detector model was switched under it), as its
+    /// answer would mix the two. An analysis replay goes on, as it always has.
+    /// </summary>
+    public bool StopOnModelSwitch { get; init; }
+
+    /// <summary>The model the replay's first frame ran on; null before one did. Read once the replay has ended.</summary>
+    public DetectorIdentity? RanOn => _model;
+
+    /// <summary>A frame came back from another model than the replay's first did. Set on the decoding thread.</summary>
+    public bool ModelSwitched => Volatile.Read(ref _modelSwitched);
 
     /// <summary>
     /// Runs the replay to its end, handing each batch to <paramref name="write"/> in order, the last with its end. Cancelling stops
@@ -360,7 +373,12 @@ public sealed class ReplayJob : IDisposable
             {
                 DecodedFrame older = lookback[i];
                 (IReadOnlyList<Detection> olderFound, DetectorIdentity olderModel) = Detect(older, stop);
-                _model ??= olderModel;
+                if (Switched(olderModel))
+                {
+                    _driver.ReturnLookback(older);
+                    return;
+                }
+
                 _driver.OnDetections(older, olderFound, olderModel);
                 _driver.ReturnLookback(older);
             }
@@ -368,7 +386,11 @@ public sealed class ReplayJob : IDisposable
             if (verdict.Due)
             {
                 (IReadOnlyList<Detection> found, DetectorIdentity model) = Detect(frame, stop);
-                _model ??= model;
+                if (Switched(model))
+                {
+                    return;
+                }
+
                 _driver.OnDetections(frame, found, model);
             }
 
@@ -390,6 +412,25 @@ public sealed class ReplayJob : IDisposable
         {
             _computing?.Exit();
         }
+    }
+
+    // The decoding thread: the replay's model is its first frame's. A frame from another one is noted, and stops a second look (StopOnModelSwitch).
+    private bool Switched(DetectorIdentity model)
+    {
+        _model ??= model;
+        if (_model == model)
+        {
+            return false;
+        }
+
+        Volatile.Write(ref _modelSwitched, true);
+        if (!StopOnModelSwitch)
+        {
+            return false;
+        }
+
+        _stop!.Cancel();
+        return true;
     }
 
     // The decoding thread: a frame's detections, waited for, after its turn when the job is paced. On main_full the frame goes whole and in tiles (Q1),

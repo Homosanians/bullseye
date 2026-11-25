@@ -22,7 +22,10 @@ public sealed record Tier2QueuedJob(
     int Attempts,
     string? ReindexId,
     DateTimeOffset NotBefore,
-    DateTimeOffset Enqueued);
+    DateTimeOffset Enqueued,
+    DateTimeOffset? StartedFrom = null,
+    string? PartModel = null,
+    string? PartModelVersion = null);
 
 /// <summary>A job to add: <see cref="Tier2JobStore.EnqueueAll"/>.</summary>
 public sealed record Tier2NewJob(
@@ -75,7 +78,9 @@ public sealed class Tier2JobStore(LogDatabase database, TimeProvider time)
 
     private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
 
-    private const string Columns = "id, object_id, camera_id, module, klass, from_ms, to_ms, moments, state, attempts, reindex_id, not_before_ms, enqueued_ms";
+    private const string InsertColumns = "id, object_id, camera_id, module, klass, from_ms, to_ms, moments, state, attempts, reindex_id, not_before_ms, enqueued_ms";
+
+    private const string Columns = InsertColumns + ", started_from_ms, part_model, part_model_version";
 
     /// <summary>
     /// Adds a job. A window that ends ahead of now waits until <c>to - </c><see cref="ReadWait"/> (not before), so the AI host's read
@@ -118,7 +123,7 @@ public sealed class Tier2JobStore(LogDatabase database, TimeProvider time)
         {
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
-            command.CommandText = $"INSERT INTO tier2_jobs ({Columns}) VALUES ($id, $object, $camera, $module, $klass, $from, $to, $moments, 'queued', 0, $reindex, $notBefore, $enqueued);";
+            command.CommandText = $"INSERT INTO tier2_jobs ({InsertColumns}) VALUES ($id, $object, $camera, $module, $klass, $from, $to, $moments, 'queued', 0, $reindex, $notBefore, $enqueued);";
             foreach (Tier2QueuedJob job in made)
             {
                 command.Parameters.Clear();
@@ -198,9 +203,31 @@ public sealed class Tier2JobStore(LogDatabase database, TimeProvider time)
         "DELETE FROM tier2_jobs WHERE klass = $klass AND camera_id NOT IN (SELECT value FROM json_each($cameras));",
         ("$klass", klass), ("$cameras", JsonSerializer.Serialize(cameras)));
 
-    /// <summary>A job that got part of its window done goes on from <paramref name="from"/>.</summary>
-    public void MoveStart(string id, DateTimeOffset from) =>
-        Execute("UPDATE tier2_jobs SET from_ms = $from WHERE id = $id AND to_ms > $from;", ("$id", id), ("$from", from.ToUnixTimeMilliseconds()));
+    /// <summary>
+    /// A job that got part of its window done goes on from <paramref name="from"/>. It keeps where it first started and the detector model its first done part
+    /// ran on (<paramref name="model"/>, none when the answer named none).
+    /// </summary>
+    public void MoveStart(string id, DateTimeOffset from, string model = "", string modelVersion = "") =>
+        Execute(
+            """
+            UPDATE tier2_jobs SET started_from_ms = coalesce(started_from_ms, from_ms), from_ms = $from,
+                part_model = CASE WHEN part_model IS NULL AND $model <> '' THEN $model ELSE part_model END,
+                part_model_version = CASE WHEN part_model IS NULL AND $model <> '' THEN $version ELSE part_model_version END
+            WHERE id = $id AND to_ms > $from;
+            """,
+            ("$id", id), ("$from", from.ToUnixTimeMilliseconds()), ("$model", model), ("$version", modelVersion));
+
+    /// <summary>Keeps the detector model a job's first done part ran on, before that part is stored; one kept already stays, and none named keeps none.</summary>
+    public void NotePartModel(string id, string model, string modelVersion) =>
+        Execute(
+            "UPDATE tier2_jobs SET part_model = $model, part_model_version = $version WHERE id = $id AND part_model IS NULL AND $model <> '';",
+            ("$id", id), ("$model", model), ("$version", modelVersion));
+
+    /// <summary>A job whose done part is let go: it goes again from where it first started, with no done part and no model of its own.</summary>
+    public void Restart(string id) =>
+        Execute(
+            "UPDATE tier2_jobs SET from_ms = coalesce(started_from_ms, from_ms), started_from_ms = NULL, part_model = NULL, part_model_version = NULL WHERE id = $id;",
+            ("$id", id));
 
     /// <summary>True while any job waits or runs.</summary>
     public bool Any() => Scalar("SELECT EXISTS (SELECT 1 FROM tier2_jobs);") == 1;
@@ -412,6 +439,9 @@ public sealed class Tier2JobStore(LogDatabase database, TimeProvider time)
             reader.GetInt32(9),
             reader.IsDBNull(10) ? null : reader.GetString(10),
             DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(11)),
-            DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(12)));
+            DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(12)),
+            reader.IsDBNull(13) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(13)),
+            reader.IsDBNull(14) ? null : reader.GetString(14),
+            reader.IsDBNull(15) ? null : reader.GetString(15));
     }
 }

@@ -562,6 +562,14 @@ public sealed class LogDatabase : IDisposable
         """
         ALTER TABLE events ADD COLUMN mode TEXT NULL;
         """,
+
+        // A second look that gave way part done keeps where it first started and the detector model its done part ran on: it starts
+        // again from there when it goes on on another model. Null on a row from before, which goes on as it did.
+        """
+        ALTER TABLE tier2_jobs ADD COLUMN started_from_ms INTEGER NULL;
+        ALTER TABLE tier2_jobs ADD COLUMN part_model TEXT NULL;
+        ALTER TABLE tier2_jobs ADD COLUMN part_model_version TEXT NULL;
+        """,
     ];
 
     public static int SchemaVersion => Migrations.Count;

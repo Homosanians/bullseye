@@ -218,6 +218,41 @@ public sealed class RecheckResults
         }
     }
 
+    /// <summary>
+    /// Lets go of what a job's earlier runs stored: the detections it made, by its own track ids (<c>recheck:</c> and the job's id), on its camera, and only
+    /// those; the job then goes again from its start. Asked again, it finds nothing more. Returns how many went.
+    /// </summary>
+    public int Discard(Tier2QueuedJob job)
+    {
+        ArgumentNullException.ThrowIfNull(job);
+        string prefix = $"recheck:{job.Id}:";
+        var events = new List<string>();
+        using (SqliteConnection connection = _database.Connect())
+        using (SqliteCommand command = connection.CreateCommand())
+        {
+            command.CommandText = """
+                SELECT event_id FROM objects
+                WHERE camera_id = $camera AND source = $source AND event_id IS NOT NULL AND substr(track_id, 1, length($prefix)) = $prefix;
+                """;
+            command.Parameters.AddWithValue("$camera", job.CameraId);
+            command.Parameters.AddWithValue("$source", AnalysisSources.ServerAnalytics);
+            command.Parameters.AddWithValue("$prefix", prefix);
+            using SqliteDataReader reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                events.Add(reader.GetString(0));
+            }
+        }
+
+        int gone = _events.Delete(events);
+        if (gone > 0)
+        {
+            _store.Uncount(job.CameraId, RecheckStore.Found, gone);
+        }
+
+        return gone;
+    }
+
     private bool Known(Wire.TrackChange track)
     {
         DateTimeOffset start = DateTimeOffset.FromUnixTimeMilliseconds(track.StartUnixMs), end = DateTimeOffset.FromUnixTimeMilliseconds(track.EndUnixMs);
