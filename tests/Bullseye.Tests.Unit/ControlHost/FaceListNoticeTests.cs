@@ -304,4 +304,27 @@ public sealed class FaceListNoticeTests
         Assert.DoesNotContain(noras, push => push.Trigger == NotificationTriggers.ForListMatch(banned.Id));
         Assert.Contains(noras, push => push.Trigger == NotificationTriggers.ForListMatch(box.List));
     }
+
+    [Fact]
+    public async Task A_named_face_push_reaches_only_who_the_faces_screen_shows_people_to()
+    {
+        // PR 458 review: until the owner decides a faces access level, a push naming a person goes only to an administrator or a user who
+        // may see the recordings of every camera, as the Faces screen's people (a gallery is every camera's).
+        await using Box box = await StartAsync();
+        IServiceProvider services = box.Walk.Host.Services;
+        AccountStore accounts = services.GetRequiredService<AccountStore>();
+        UserRecord carl = accounts.CreateUser(new NewUser("carl", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer),
+            CameraScope.NoneExcept("door"), CameraScope.None, "a-long-enough-password"));
+        UserRecord admin = accounts.ListUsers().Single(user => user.Role == Role.Admin);
+        DateTimeOffset now = box.Walk.Host.Time.GetUtcNow();
+        Subscribe(services, carl.Id, box.Filter, now);
+        Subscribe(services, admin.Id, box.Filter, now);
+
+        await FaceAsync(box);
+
+        string trigger = NotificationTriggers.ForListMatch(box.List);
+        Assert.DoesNotContain(box.Walk.Push.Calls, call => call.UserId == carl.Id);
+        Assert.Contains(box.Walk.Push.Calls, call => call.UserId == admin.Id && call.Notice.Trigger == trigger);
+        Assert.Contains(Pushes(box), push => push.Trigger == trigger);
+    }
 }
