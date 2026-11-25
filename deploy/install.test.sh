@@ -18,7 +18,7 @@ failed=0
 pass() { echo "PASS $1"; }
 fail() { echo "FAIL $1: $2"; failed=1; }
 status_before="$(git -C "$repo" status --porcelain 2>/dev/null || true)"
-digest="sha256:$(printf 'a%.0s' $(seq 64))"
+digest="sha256:$(printf '%064d' 0 | tr 0 a)"
 
 mkdir -p "$work/bin" "$work/cosign-bin" "$work/nvidia-bin"
 # uname: Linux, and the architecture in $STUB/arch (x86_64 unless set); $STUB/kernel replaces Linux.
@@ -354,7 +354,7 @@ if [ "$rc" -eq 0 ]; then pass "a user in the docker group: installs"; else fail 
 
 # The image: its digest must be the release's, and its signature is checked when cosign is there.
 box digest
-echo "ghcr.io/homosanians/bullseye@sha256:$(printf 'b%.0s' $(seq 64))" >"$STUB/repo_digest"
+echo "ghcr.io/homosanians/bullseye@sha256:$(printf '%064d' 0 | tr 0 b)" >"$STUB/repo_digest"
 run --yes --version 0.1.0
 if [ "$rc" -eq 1 ] && ! started && nothing_written && grep -qi "digest" "$STUB/out"; then pass "pulled image of another digest: nothing written, not started"
 else fail "digest" "rc=$rc $(cat "$STUB/out")"; fi
@@ -400,6 +400,37 @@ half=$(( $(wc -c <"$script") / 2 ))
 rc=0; head -c "$half" "$script" | env PATH="$base_path" BULLSEYE_INSTALL_ROOT="$root" bash >"$STUB/out" 2>&1 || rc=$?
 if [ ! -s "$STUB/log" ] && nothing_written; then pass "a partial download runs nothing"
 else fail "partial" "$(cat "$STUB/log")"; fi
+# Cut inside the last line itself: "{ main" without its end is a syntax error, never a call of main without its arguments.
+last="$(grep -n '^{ main "\$@"; }$' "$script" | cut -d: -f1)"
+for cut in '{ main' '{ main "$@"' '{ main "$@";'; do
+  : >"$STUB/log"
+  { head -n "$((last - 1))" "$script"; printf '%s' "$cut"; } | env PATH="$base_path" BULLSEYE_INSTALL_ROOT="$root" bash >"$STUB/out" 2>&1
+  if [ -n "$last" ] && [ ! -s "$STUB/log" ] && nothing_written; then pass "a download cut at '$cut' runs nothing"
+  else fail "cut last line" "'$cut': $(cat "$STUB/log")"; fi
+done
+
+# Run through sudo, .env is root's alone: the commands printed carry sudo, and never the user's name.
+box sudo
+rc=0
+env PATH="$base_path" BULLSEYE_INSTALL_ROOT="$root" SUDO_USER=tester bash "$script" --dir "$dir" --yes --version 0.1.0 >"$STUB/out" 2>&1 || rc=$?
+cat "$STUB/out" >>"$work/all-output"
+if [ "$rc" -eq 0 ] && grep -q 'sudo docker compose logs bullseye' "$STUB/out"; then pass "through sudo: the setup-code command carries sudo"
+else fail "sudo" "rc=$rc $(cat "$STUB/out")"; fi
+env PATH="$base_path" BULLSEYE_INSTALL_ROOT="$root" SUDO_USER=tester bash "$script" --dir "$dir" --yes >"$STUB/out" 2>&1
+cat "$STUB/out" >>"$work/all-output"
+if grep -q 'sudo docker compose pull && sudo docker compose up --detach' "$STUB/out"; then pass "through sudo: the update steps carry sudo"
+else fail "sudo update steps" "$(cat "$STUB/out")"; fi
+
+# The repository's compose file: any uncommented profiles line is one the script reads, so the updater is never missed silently.
+updater_profile="$(bash -c "$(grep '^updater_profile=' "$script"); printf '%s' \"\$updater_profile\"")"
+odd="$(grep -E '^[[:space:]]+profiles:' "$repo/deploy/docker-compose.yml" | grep -vE "$updater_profile" || true)"
+if [ -n "$updater_profile" ] && [ -z "$odd" ]; then pass "the compose file's profiles lines are ones the script reads"
+else fail "profiles pattern" "pattern='$updater_profile' unread: $odd"; fi
+for line in '    profiles: [updater]' '    profiles: ["updater"]' "    profiles: [ 'updater' ]"; do
+  if grep -qE "$updater_profile" <<<"$line"; then pass "updater profile read: $line"; else fail "updater profile" "$line"; fi
+done
+if ! grep -qE "$updater_profile" <<<'  #   profiles: [updater]'; then pass "a commented updater is not one"
+else fail "commented updater" "matched"; fi
 
 # Nothing printed, in any run, names the machine or its user.
 if grep -q -e secretbox -e tester "$work/all-output"; then

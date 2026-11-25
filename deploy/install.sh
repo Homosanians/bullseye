@@ -27,12 +27,17 @@ set -euo pipefail
 repo="Homosanians/bullseye"
 image_repo="ghcr.io/homosanians/bullseye"
 compose_contract=1
+# An uncommented service line "profiles: [updater]", quoted or not: the release has the updater. deploy/install.test.sh holds
+# the repository's compose file to this pattern.
+updater_profile='^[[:space:]]+profiles:[[:space:]]*\[[[:space:]]*["'\'']?updater["'\'']?[[:space:]]*\]'
 semver='(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?'
 
 root="${BULLSEYE_INSTALL_ROOT:-}"
 dir="/opt/bullseye" version="latest" channel="stable" updater="" address="" assume_yes=0 skip_signature=0
 tmp="" image_digest="" tz="UTC" updater_supported=0
 
+# "sudo " when run through sudo: .env is then root's alone (mode 600), and every compose command reads it.
+as_user() { if [ "$(id -u)" -eq 0 ] && [ -n "${SUDO_USER:-}" ]; then printf 'sudo '; fi; }
 say() { printf '%s\n' "$*"; }
 die() { printf 'install.sh: %s\n' "$*" >&2; exit 1; }
 usage() { printf 'install.sh: %s (see the header of this script)\n' "$*" >&2; exit 2; }
@@ -105,7 +110,7 @@ check_existing_dir() {
     installed="$(sed -n 's/^BULLSEYE_VERSION=\([0-9A-Za-z.+-]*\)[[:space:]]*$/\1/p' "$dir/.env" | head -n 1)"
     say "Bullseye ${installed:-(version not set)} is already installed in $dir; nothing was changed."
     say "To update, set BULLSEYE_VERSION in $dir/.env to the new release, then run there:"
-    say "  docker compose pull && docker compose up --detach"
+    say "  $(as_user)docker compose pull && $(as_user)docker compose up --detach"
     say "The Updating page says more: https://github.com/$repo/blob/main/docs/docs/updating.md"
     exit 0
   fi
@@ -222,7 +227,7 @@ check_release() {
   [[ "$image_digest" =~ ^sha256:[0-9a-f]{64}$ ]] || die "release.json has no image digest; nothing was written"
   [ "$(grep -c '^BULLSEYE_VERSION=' "$tmp/env.example")" -eq 1 ] && grep -qx "BULLSEYE_VERSION=$version" <(tr -d '\r' <"$tmp/env.example") \
     || die "env.example of release $version does not set BULLSEYE_VERSION=$version; nothing was written"
-  if grep -qE '^[[:space:]]+profiles:[[:space:]]*\[[[:space:]]*updater[[:space:]]*\]' "$tmp/docker-compose.yml"; then updater_supported=1; fi
+  if grep -qE "$updater_profile" "$tmp/docker-compose.yml"; then updater_supported=1; fi
 }
 
 confirm_version() {
@@ -280,7 +285,10 @@ choose_address() {
     fi
     if [ -n "$found" ] && { ! valid_ipv4 "$found" || ! is_private "$found"; }; then found=""; fi
   fi
-  if [ -n "$address" ]; then return 0; fi
+  if [ -n "$address" ]; then
+    is_private "$address" || say "$address is not a private address: the server's own certificate leaves it out."
+    return 0
+  fi
   while :; do
     if [ -n "$found" ]; then answer="$(ask "This server's LAN address, for its HTTPS certificate [$found]:")"
     else
@@ -292,6 +300,9 @@ choose_address() {
     tries=$((tries + 1)); [ "$tries" -lt 3 ] || usage "'$answer' is not an IPv4 address"
     say "'$answer' is not an IPv4 address."
   done
+  if [ -n "$address" ] && ! is_private "$address"; then
+    say "$address is not a private address: the server's own certificate leaves it out."
+  fi
   if [ -z "$address" ]; then
     say "No private IPv4 address found on the default route: BULLSEYE_CERT_ADDRESSES is left out of .env; set it there if phones open Bullseye by its address."
   fi
@@ -353,14 +364,14 @@ report_accelerators() {
 start() {
   env -u BULLSEYE_IMAGE -u BULLSEYE_VERSION -u COMPOSE_PROFILES -u COMPOSE_FILE -u COMPOSE_PROJECT_NAME -u COMPOSE_ENV_FILES \
     docker compose --project-directory "$dir" --file "$dir/docker-compose.yml" up --detach --pull never \
-    || die "docker compose up failed. The files are in $dir: fix the error above, then run docker compose up --detach there"
+    || die "docker compose up failed. The files are in $dir: fix the error above, then run $(as_user)docker compose up --detach there"
   say ""
   local where="$address"
   [ -n "$where" ] || where="<this server's address>"
   say "Bullseye $version is starting. Open https://$where/ in a minute."
   say "The browser warns about the certificate: Bullseye made it itself (the Installation page says how to trust it)."
   say "The first page asks for a setup code. Read it with:"
-  say "  cd $dir && docker compose logs bullseye | grep -i \"setup code\""
+  say "  cd $dir && $(as_user)docker compose logs bullseye | grep -i \"setup code\""
 }
 
 main() {
@@ -384,4 +395,5 @@ main() {
   start
 }
 
-main "$@"
+# In braces, so a download cut anywhere in this line is a syntax error and runs nothing.
+{ main "$@"; }

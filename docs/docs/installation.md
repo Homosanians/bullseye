@@ -79,6 +79,9 @@ release that was itself tampered with: the signature check is for that.
 | `--skip-signature-check` | Installs without checking the image's signature, and says so |
 | `--yes` | Asks nothing and takes the defaults. Needed where the script has no terminal to ask on |
 
+Installed through `sudo`, `.env` belongs to root, and every `docker compose` command reads it, so
+run them in the install folder with `sudo` too. The commands the script prints say so.
+
 The script reads its answers from the terminal, never from what is piped into it. To pass
 options through the one-liner, put them after `bash -s --`, for example
 `... | sudo bash -s -- --yes --dir /srv/bullseye`. Its exit code is 0 once installed or when
