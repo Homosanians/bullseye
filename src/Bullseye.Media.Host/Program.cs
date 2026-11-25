@@ -8,12 +8,15 @@ using Bullseye.Media.Storage;
 // fragmented-MP4 segment files and keeps a GOP cache per stream. Two ways to start:
 //   Bullseye.Media.Host --serve              the product: the configuration comes from the control plane and is saved
 //   Bullseye.Media.Host <configuration.json> a recorder on its own, and what the component tests use
+// and one way to ask: Bullseye.Media.Host --release-facts prints the segment index schema it writes as one JSON line
+// (MediaReleaseFacts), for the release manifest, and exits 0.
 // Exit codes: 0 = stopped in order, 1 = stopped, but a receiver or the writing thread did not finish in time,
 // 2 = bad arguments or configuration, or the process could not start, 3 = the segment index of the volume cannot be
 // used (nothing was recorded).
 const string Usage = """
     usage: Bullseye.Media.Host --serve
            Bullseye.Media.Host <configuration.json>
+           Bullseye.Media.Host --release-facts
     --serve listens for the control plane on BULLSEYE_MEDIA_LISTEN (127.0.0.1:7443), records to
     BULLSEYE_RECORDINGS (/recordings) and keeps what it is told, sealed, in BULLSEYE_DATA (/data),
     with its keys in BULLSEYE_KEY_DIR (<data>/keys); at the next start it records from that before
@@ -26,6 +29,12 @@ const string Usage = """
 if (args is ["--serve"])
 {
     return await ServeAsync().ConfigureAwait(false);
+}
+
+if (args is ["--release-facts"])
+{
+    Console.Out.WriteLine(MediaReleaseFacts.Json());
+    return 0;
 }
 
 if (args.Length != 1 || args[0].StartsWith('-'))

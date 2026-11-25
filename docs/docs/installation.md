@@ -350,6 +350,28 @@ cosign verify ghcr.io/homosanians/bullseye:0.1.0 \
 The command fails when the image was not signed or was signed by anything else. Images from `main`
 are signed too, with `refs/heads/main` in place of the tag.
 
+### Release files
+
+Each release on GitHub carries these files beside its notes:
+
+| File | What it is |
+| --- | --- |
+| `docker-compose.yml` | The compose file of that release |
+| `env.example` | The settings template; save it as `.env` beside the compose file (GitHub does not keep a leading dot in a file name) |
+| `release.json` | What the release is, for tools: its version and channel (`stable`, or `beta` for a prerelease), the image and its digest, the database and recordings index versions, the versions of its internal interfaces, the oldest version that can update to it in one step, and whether it is breaking |
+| `SHA256SUMS` | The SHA-256 of each file above |
+
+To check the files you downloaded, run this in their folder:
+
+```bash
+sha256sum --check --ignore-missing SHA256SUMS
+```
+
+A **breaking** release cannot be taken by changing the tag alone: its compose file or settings
+changed, or going back to the earlier release is no longer a tag change. Its notes then start with
+**Upgrade notes**, the steps to take. Read them before you update. Every other release needs only the
+pull described above.
+
 ## Troubleshooting
 
 **Exit codes.** The supervisor's log line says which process ended and with what code. The control

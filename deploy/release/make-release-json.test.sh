@@ -38,8 +38,8 @@ keys() {
 print("\n".join(json.load(open(sys.argv[1]))))' "$1"; fi
 }
 
-digest="sha256:$(printf 'a%.0s' $(seq 64))"
-updater="sha256:$(printf 'b%.0s' $(seq 64))"
+digest="sha256:$(printf '%064d' 0 | tr 0 a)"
+updater="sha256:$(printf '%064d' 0 | tr 0 b)"
 printf '%s\n' '{"control":34,"contracts":{"api":"v1","mediaControl":4,"aiHost":1}}' >"$work/control.json"
 printf '%s\n' '{"index":2}' >"$work/media.json"
 cat >"$work/compose.yml" <<'EOF'

@@ -19,6 +19,9 @@ name: Publish image
 # The signature is written to Sigstore's public transparency log (Rekor), with the repository, the
 # ref and the commit, so a private repository signs nothing.
 #
+# A version tag also makes a draft GitHub release (the release job): release.json, the compose file, the environment template
+# and SHA256SUMS. The owner publishes it.
+#
 # Old "sha-" tags are not pruned: that waits until the repository is public. Deleting the untagged
 # versions that pruning leaves behind would also delete the provenance and SBOM attestation
 # manifests BuildKit stores next to each image, which have no tag of their own, so the image
@@ -213,3 +216,72 @@ jobs:
         run: |
           docker rm --force --volumes "$NAME" >/dev/null 2>&1 || true
           if [ -n "$DIGEST" ]; then docker image rm "$IMAGE@$DIGEST" >/dev/null 2>&1 || true; fi
+
+  # A version tag's draft release: release.json (spec D2-d), the compose file, the environment template and SHA256SUMS over them,
+  # with GitHub's notes grouped by label (.github/release.yml). The owner reads the draft and publishes it; this job never does.
+  # A prerelease tag makes a prerelease, the beta channel. It waits for the arm64 smoke unless that is switched off, so a draft is
+  # made only of an image that started on both architectures. Signing is not waited for: it runs only once the repository is
+  # public. The facts come from the pushed amd64 image itself, so the manifest says what that digest is, not what the checkout is.
+  # breaking and min-upgrade-from come from deploy/release/release.conf, the upgrade notes from deploy/release/upgrade-notes.md.
+  # The environment template is published as env.example: GitHub renames an asset whose name starts with a dot.
+  # While the repository is private, the draft and its assets are private too.
+  release:
+    name: Release - Draft
+    needs: [image, arm64-smoke]
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && github.event.repository.fork == false && needs.image.result == 'success' && (needs.arm64-smoke.result == 'success' || needs.arm64-smoke.result == 'skipped') }}
+    runs-on: self-hosted
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      packages: read
+    env:
+      TAG: ${{ github.ref_name }}
+      DIGEST: ${{ needs.image.outputs.digest }}
+      VERSION: ${{ needs.image.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Make the release assets
+        run: |
+          facts="$RUNNER_TEMP/release-facts"
+          assets="$RUNNER_TEMP/release-assets"
+          rm -rf "$facts" "$assets" && mkdir -p "$facts" "$assets"
+          docker pull --quiet --platform linux/amd64 "$IMAGE@$DIGEST" >/dev/null
+          docker run --rm --platform linux/amd64 --entrypoint dotnet "$IMAGE@$DIGEST" /app/control/Bullseye.Control.Host.dll --release-facts >"$facts/control.json"
+          docker run --rm --platform linux/amd64 --entrypoint dotnet "$IMAGE@$DIGEST" /app/media/Bullseye.Media.Host.dll --release-facts >"$facts/media.json"
+          if [[ "$VERSION" == *-* ]]; then channel=beta; else channel=stable; fi
+          breaking="$(sed -n 's/^breaking=//p' deploy/release/release.conf)"
+          min_from="$(sed -n 's/^min-upgrade-from=//p' deploy/release/release.conf)"
+          notes_file=()
+          if [ -f deploy/release/upgrade-notes.md ]; then notes_file=(--notes-file deploy/release/upgrade-notes.md); fi
+          # No updater image is published yet: the manifest says null until the updater sidecar's image exists.
+          bash deploy/release/make-release-json.sh --version "$VERSION" --channel "$channel" --image "$IMAGE" --image-digest "$DIGEST" \
+            --updater-digest none --control-facts "$facts/control.json" --media-facts "$facts/media.json" \
+            --compose-file deploy/docker-compose.yml --min-upgrade-from "$min_from" --breaking "$breaking" "${notes_file[@]}" \
+            --notes "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG" --published "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            >"$assets/release.json"
+          cp deploy/docker-compose.yml "$assets/docker-compose.yml"
+          cp deploy/.env.example "$assets/env.example"
+          if [ -f deploy/install.sh ]; then cp deploy/install.sh "$assets/install.sh"; fi
+          (cd "$assets" && sha256sum -- * >SHA256SUMS)
+          cat "$assets/release.json" "$assets/SHA256SUMS"
+      - name: Draft the release
+        run: |
+          command -v gh >/dev/null || { echo "::error::Install the GitHub CLI (gh) on the self-hosted runner"; exit 1; }
+          assets="$RUNNER_TEMP/release-assets"
+          flags=()
+          if [[ "$VERSION" == *-* ]]; then flags+=(--prerelease); fi
+          if [ -f deploy/release/upgrade-notes.md ]; then flags+=(--notes-file deploy/release/upgrade-notes.md); fi
+          gh release create "$TAG" --draft --generate-notes --verify-tag "${flags[@]}" "$assets"/*
+      - name: Remove the image the facts were read from
+        if: always()
+        run: |
+          if [ -n "$DIGEST" ]; then docker image rm "$IMAGE@$DIGEST" >/dev/null 2>&1 || true; fi
+          rm -rf "$RUNNER_TEMP/release-facts" "$RUNNER_TEMP/release-assets"
