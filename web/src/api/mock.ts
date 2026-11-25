@@ -79,7 +79,6 @@ import {
   type StreamTestResult,
   type ModuleInfo,
 } from './types';
-import { MOCK_PRIVACY_PRESETS } from './mockPrivacy';
 
 /** How long a camera just adopted shows as connecting in the mock. */
 const CONNECTING_MS = 3000;
@@ -2002,8 +2001,6 @@ export function createMockControlPlane(
     },
 
     'GET settings': () => ok(200, settingsStore.getGlobal()),
-
-    'GET privacy/presets': () => ok(200, MOCK_PRIVACY_PRESETS),
 
     'PATCH settings': (request) => settingsAnswer(settingsStore.updateGlobal(request)),
 

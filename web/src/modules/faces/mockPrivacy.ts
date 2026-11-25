@@ -1,4 +1,4 @@
-import type { PrivacyPresets } from './types';
+import type { PrivacyPresets } from '../../api/types';
 
 /**
  * The jurisdiction presets as the server lists them (1h Task 10): its presets.json, values and ids
