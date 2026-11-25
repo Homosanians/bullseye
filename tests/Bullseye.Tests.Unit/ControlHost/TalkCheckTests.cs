@@ -110,11 +110,15 @@ public sealed class TalkCheckTests : IDisposable
         host.Media.HungProbes.Add("rtsp://192.0.2.10/sub");
         CameraRefresh audio = host.Services.GetRequiredService<CameraRefresh>();
 
-        Task adopted = audio.AdoptedAsync("gate", CancellationToken.None);
+        // The check is cut while the sub stream's probe hangs. Not by advancing past the adoption's limit: the probe's own limit falls due
+        // first on the test clock, and whether the check had seen it before the adoption's limit fell was a race (other services' timers
+        // on the same clock settle it). The read's token is cut instead, as the server stopping cuts it, through the same linked token.
+        using var stopping = new CancellationTokenSource();
+        Task adopted = audio.AdoptedAsync("gate", stopping.Token);
         Assert.True(SpinWait.SpinUntil(() => host.Media.ProbeCount == 1, TimeSpan.FromSeconds(10)), "the main stream was never probed");
         host.Time.Advance(TalkCheck.ProbeLimit);
         Assert.True(SpinWait.SpinUntil(() => host.Media.ProbeCount == 2, TimeSpan.FromSeconds(10)), "a hung main stream kept the sub stream from being probed");
-        host.Time.Advance(CameraRefresh.AdoptionLimit);
+        await stopping.CancelAsync();
         await adopted.WaitAsync(TimeSpan.FromSeconds(10));
 
         CameraAudioFacts facts = host.Services.GetRequiredService<CameraStore>().AudioFacts("gate")!;
