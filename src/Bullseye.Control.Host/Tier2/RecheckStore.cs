@@ -209,6 +209,19 @@ public sealed class RecheckStore(LogDatabase database, TimeProvider? time = null
         return new RecheckStatus(waiting, seconds, Of(Looked), Of(Found), Of(FootageGone), Of(TooMany), Of(Failed), Of(Added), oldest, since);
     }
 
+    /// <summary>Takes back from a camera's count what was let go after it was counted; never below none.</summary>
+    public void Uncount(string camera, string outcome, int count) =>
+        database.Write((connection, transaction) =>
+        {
+            if (count > 0)
+            {
+                Run(connection, transaction, "UPDATE recheck_counts SET count = max(0, count - $count) WHERE camera_id = $camera AND outcome = $outcome;",
+                    ("$camera", camera), ("$outcome", outcome), ("$count", count));
+            }
+
+            return 0;
+        });
+
     private void AddCount(SqliteConnection connection, SqliteTransaction transaction, string camera, string outcome, int count)
     {
         if (count > 0)

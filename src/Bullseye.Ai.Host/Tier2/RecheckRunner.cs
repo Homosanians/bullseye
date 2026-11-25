@@ -15,6 +15,9 @@ public sealed record RecheckOutcome(string State, string Reason, IReadOnlyList<T
     public TimeSpan Paced { get; init; }
 
     public bool PacePaused { get; init; }
+
+    /// <summary>The detector model its frames ran on, from its first frame; null when none ran.</summary>
+    public DetectorIdentity? RanOn { get; init; }
 }
 
 /// <summary>
@@ -216,10 +219,10 @@ public sealed class RecheckRunner
         {
             // The detector model was switched under it: an answer from two models is never kept. It gives way with nothing, and its whole window
             // goes again, on the new model, with no attempt counted.
-            return new RecheckOutcome(Tier2States.Refused, Tier2Reasons.Yielded, [], replay.Inferring, replay.Inferences) { Paced = paced };
+            return new RecheckOutcome(Tier2States.Refused, Tier2Reasons.Yielded, [], replay.Inferring, replay.Inferences) { Paced = paced, RanOn = replay.RanOn };
         }
 
-        return Outcome(job, replay, sink, end, stopped, timedOut, offset) with { Paced = paced, PacePaused = starved };
+        return Outcome(job, replay, sink, end, stopped, timedOut, offset) with { Paced = paced, PacePaused = starved, RanOn = replay.RanOn };
     }
 
     private static RecheckOutcome Outcome(Tier2Job job, ReplayJob replay, FoundTracks sink, ReplayEnd? end, bool stopped, bool timedOut, long offset)

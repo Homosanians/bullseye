@@ -824,6 +824,16 @@ public sealed class Tier2Dispatcher : BackgroundService
             return;
         }
 
+        if (PartOnAnotherModel(job, reply))
+        {
+            // It gave way part done on one detector model and went on on another: its answer would mix the two. What the done part stored goes, and
+            // the whole window runs again on this model, at once and with no attempt counted.
+            Recheck?.Discard(job);
+            _queue.Restart(job.Id);
+            _queue.Retry(job, countAttempt: false, now);
+            return;
+        }
+
         switch (reply.State, reply.Reason)
         {
             case ("done", _):
@@ -849,7 +859,7 @@ public sealed class Tier2Dispatcher : BackgroundService
                 bool movedOn = reply.ResumeFromUnixMs > job.From.ToUnixTimeMilliseconds() && AcceptRecheck(job, reply);
                 if (movedOn)
                 {
-                    _queue.MoveStart(job.Id, DateTimeOffset.FromUnixTimeMilliseconds(reply.ResumeFromUnixMs));
+                    _queue.MoveStart(job.Id, DateTimeOffset.FromUnixTimeMilliseconds(reply.ResumeFromUnixMs), reply.Model, reply.ModelVersion);
                 }
 
                 if (movedOn && !reply.PacePaused)
@@ -894,6 +904,14 @@ public sealed class Tier2Dispatcher : BackgroundService
                 break;
         }
     }
+
+    /// <summary>
+    /// The job has a done part from one detector model and this run went on another. A row from before the model was kept (none named), or an answer that
+    /// names none, goes on as it did.
+    /// </summary>
+    private static bool PartOnAnotherModel(Tier2QueuedJob job, Wire.Tier2Reply reply) =>
+        job.PartModel is { Length: > 0 } part && reply.Model.Length > 0
+        && (part != reply.Model || (job.PartModelVersion ?? string.Empty) != reply.ModelVersion);
 
     /// <summary>Stores what a second look found; false when the log could not take it.</summary>
     private bool AcceptRecheck(Tier2QueuedJob job, Wire.Tier2Reply reply)

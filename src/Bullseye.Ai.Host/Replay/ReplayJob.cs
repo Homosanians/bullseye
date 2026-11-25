@@ -146,6 +146,9 @@ public sealed class ReplayJob : IDisposable
     /// </summary>
     public bool StopOnModelSwitch { get; init; }
 
+    /// <summary>The model the replay's first frame ran on; null before one did. Read once the replay has ended.</summary>
+    public DetectorIdentity? RanOn => _model;
+
     /// <summary>A frame came back from another model than the replay's first did. Set on the decoding thread.</summary>
     public bool ModelSwitched => Volatile.Read(ref _modelSwitched);
 

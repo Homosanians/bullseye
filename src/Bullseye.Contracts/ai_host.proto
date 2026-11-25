@@ -351,6 +351,10 @@ message Tier2Reply {
   // A recheck job that answered yielded because its pace stayed paused (the live cameras left it no room): the control host waits before asking
   // again. Any other yielded with a resume point (its time ran out, its answer was full, a module's job came) goes on at once.
   bool pace_paused = 16;
+  // A recheck job: the detector model (and its version) its frames ran on, from its first frame; empty when none ran. The control host restarts a
+  // job from its start when it goes on from a part done on another model, so no job's tracks mix two models.
+  string model = 17;
+  string model_version = 18;
 }
 message ModuleFigure { string id = 1; double value = 2; }
 // The sub-to-main offset measured over one window: main = sub + offset_ms, searched within 3 s either way (the main stream is read

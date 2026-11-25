@@ -217,9 +217,10 @@ public sealed class RecheckEndToEndTests : IDisposable
 
         Assert.Empty(Queued());
         Assert.Equal(start, _worker.Jobs[^1].FromUnixMs);
-        Assert.Equal("live-track", Assert.Single(Tracks(), row => row.Model == "blob-a").TrackId);
+        Assert.NotNull(_objects.Find("live-object"));
         Assert.NotNull(_logs.Events.Find(live.Id));
-        Assert.Single(Tracks(), row => row.Model == "blob-b");
+        Assert.Equal("blob-b", Assert.Single(Tracks()).Model);
+        Assert.Equal(1, _store.Status().Found);
     }
 
     [Fact]

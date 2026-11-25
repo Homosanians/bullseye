@@ -189,9 +189,9 @@ pictures would be skipped for it.
   recording again". It never notifies, fires a rule or keeps footage.
 - It costs about 14 seconds of detector time per skipped minute on a fast PC, more on a small server.
 - Footage deleted before it was looked at is not looked at.
-- If the detector model is switched while a moment is being looked at, that look is thrown away and
-  the moment waits in the queue to be looked at again in full on the new model. Nothing is lost, and
-  the switch never counts against it.
+- If the detector model is switched while a moment is being looked at, even between two parts of
+  one look, what that look found is thrown away and the moment waits in the queue to be looked at
+  again in full on the new model. Nothing is lost, and the switch never counts against it.
 - Its progress is on **System**, in **Look again at skipped moments**: what waits, what was looked
   at, what was found later, and what was dropped.
 
