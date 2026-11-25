@@ -345,6 +345,28 @@ public class RecheckRunnerTests
     }
 
     [Fact]
+    public async Task A_model_switch_under_it_gives_way_with_nothing_kept_and_its_whole_window_left()
+    {
+        using var rig = new ReplayRig { Scene = s => RuntimeRig.Walking(s, 1, 30) };
+        rig.Recording.Add(0, 30);
+        int seen = 0;
+        Task<string?>? switched = null;
+        rig.Factory.OnDetect = () =>
+        {
+            if (Interlocked.Increment(ref seen) == 6)
+            {
+                Volatile.Write(ref switched, rig.Worker.UseModelAsync("blob-b"));
+            }
+        };
+
+        RecheckOutcome outcome = await Run(rig, Job(0, 30)).WaitAsync(TimeSpan.FromSeconds(20));
+
+        Assert.NotNull(Volatile.Read(ref switched));
+        Assert.Equal((Tier2States.Refused, Tier2Reasons.Yielded, 0L), (outcome.State, outcome.Reason, outcome.ResumeFromUnixMs));
+        Assert.Empty(outcome.Found);
+    }
+
+    [Fact]
     public async Task Stopped_before_it_got_anywhere_it_fails_on_time_and_keeps_nothing()
     {
         using var rig = new ReplayRig { Scene = s => RuntimeRig.Walking(s, 0, 30) };

@@ -112,6 +112,100 @@ public sealed class RecheckEndToEndTests : IDisposable
         Assert.Equal(1, _store.Status().Found);
     }
 
+    /// <summary>The queue's second looks as they stand: state and attempts.</summary>
+    private List<(string State, int Attempts)> Queued()
+    {
+        using Microsoft.Data.Sqlite.SqliteConnection connection = _logs.Database.Connect();
+        using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT state, attempts FROM tier2_jobs ORDER BY id;";
+        using Microsoft.Data.Sqlite.SqliteDataReader reader = command.ExecuteReader();
+        var rows = new List<(string, int)>();
+        while (reader.Read())
+        {
+            rows.Add((reader.GetString(0), reader.GetInt32(1)));
+        }
+
+        return rows;
+    }
+
+    /// <summary>Asks the worker for blob-b once, at the <paramref name="after"/>-th inference: between two of the job's frames, as a switch from the panel lands.</summary>
+    private Func<Task> SwitchAt(int after)
+    {
+        int seen = 0;
+        Task<string?>? switched = null;
+        _rig.Factory.OnDetect = () =>
+        {
+            // On the inference thread itself: the request is only queued here, never waited for.
+            if (Interlocked.Increment(ref seen) == after)
+            {
+                Volatile.Write(ref switched, _rig.Worker.UseModelAsync("blob-b"));
+            }
+        };
+        return async () => Assert.Null(await (Volatile.Read(ref switched) ?? throw new InvalidOperationException("the model never switched")).WaitAsync(TimeSpan.FromSeconds(30)));
+    }
+
+    private async Task NextPassAsync()
+    {
+        _logs.Time.Advance(Tier2Dispatcher.RecheckBackOff + TimeSpan.FromMilliseconds(1));
+        await _dispatcher.PassAsync(default);
+        await _dispatcher.IdleAsync();
+    }
+
+    [Fact]
+    public async Task A_second_look_the_model_switched_under_is_run_again_whole_on_the_new_model_and_keeps_nothing_of_the_old()
+    {
+        Func<Task> switched = SwitchAt(after: 4);
+
+        await LookAtAsync(3, 6);
+        await switched();
+
+        // The mixed run left nothing behind and cost the job no attempt: it waits in the queue for its next turn.
+        Assert.Empty(Tracks());
+        Assert.Equal([("queued", 0)], Queued());
+        Assert.Equal(0, _store.Status().Looked);
+
+        await NextPassAsync();
+
+        Assert.Equal(2, _worker.Jobs.Count);
+        ObjectRow row = Assert.Single(Tracks());
+        Assert.Equal("blob-b", row.Model);
+        Assert.Empty(Queued());
+        Assert.Equal(1, _store.Status().Looked);
+        Assert.Equal(1, _store.Status().Found);
+    }
+
+    [Fact]
+    public async Task A_second_look_done_on_the_old_model_is_not_run_again_after_a_switch()
+    {
+        await LookAtAsync(3, 6);
+        Assert.Equal("blob-a", Assert.Single(Tracks()).Model);
+
+        Assert.Null(await _rig.Worker.UseModelAsync("blob-b").WaitAsync(TimeSpan.FromSeconds(30)));
+        await NextPassAsync();
+
+        Assert.Single(_worker.Jobs);
+        Assert.Equal("blob-a", Assert.Single(Tracks()).Model);
+        Assert.Empty(Queued());
+    }
+
+    [Fact]
+    public async Task A_queued_second_look_is_untouched_by_a_switch_and_runs_on_the_new_model()
+    {
+        _sweep.Take(new ShedInterval { CameraId = Camera, FromUnixMs = ReplayRig.Ms(3), ToUnixMs = ReplayRig.Ms(6), Frames = 3 });
+        _sweep.Pass();
+        Assert.Equal([("queued", 0)], Queued());
+
+        Assert.Null(await _rig.Worker.UseModelAsync("blob-b").WaitAsync(TimeSpan.FromSeconds(30)));
+        Assert.Equal([("queued", 0)], Queued());
+
+        await _dispatcher.PassAsync(default);
+        await _dispatcher.IdleAsync();
+
+        Assert.Single(_worker.Jobs);
+        Assert.Equal("blob-b", Assert.Single(Tracks()).Model);
+        Assert.Empty(Queued());
+    }
+
     private sealed class Worker(Tier2Executor executor) : ITier2Runner
     {
         public List<Tier2Job> Jobs { get; } = [];
