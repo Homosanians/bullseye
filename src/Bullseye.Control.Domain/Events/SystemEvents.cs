@@ -52,6 +52,12 @@ public static class SystemEventKinds
     /// </summary>
     public const string CameraClockRateCorrected = "camera_clock_rate_corrected";
 
+    /// <summary>
+    /// An update automatic updates asked for ended: installed, rolled back or failed. About no camera, so for admins
+    /// only; a finished event, one per update (<see cref="UpdateData"/>), told to admins as <c>update_ended</c>.
+    /// </summary>
+    public const string UpdateEnded = "update_ended";
+
     /// <summary>Kinds kept for the camera's log only: never a row of the feed, whoever may see them (kept as they are, left out where shown).</summary>
     public static IReadOnlyList<string> NotInFeed { get; } = [CameraClockRateCorrected];
 
@@ -150,6 +156,20 @@ public static class HealthData
         ArgumentNullException.ThrowIfNull(e);
         return e.Data.GetValueOrDefault(ClearedAt, string.Empty).Length > 0;
     }
+}
+
+/// <summary>The names in <see cref="BoxEvent.Data"/> of a <see cref="SystemEventKinds.UpdateEnded"/> event: versions and ids, never a name.</summary>
+public static class UpdateData
+{
+    /// <summary>The updater's request id (a ULID): one event per update.</summary>
+    public const string Request = "request";
+
+    /// <summary><c>updated</c>, <c>rolled-back</c> or <c>failed</c>.</summary>
+    public const string Outcome = "outcome";
+
+    public const string From = "from";
+
+    public const string To = "to";
 }
 
 /// <summary>The names in <see cref="BoxEvent.Data"/> of a <see cref="SystemEventKinds.BullseyeOffline"/> event.</summary>

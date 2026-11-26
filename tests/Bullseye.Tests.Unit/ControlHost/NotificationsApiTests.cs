@@ -25,7 +25,7 @@ public sealed class NotificationsApiTests
         "recording_degraded", "recording_degraded_ended", "recording_gaps", "recording_gaps_ended",
     ];
     private static readonly string[] HealthGroups = [.. HealthRows.Select(_ => "cameras")];
-    private static readonly string[] AllRows = ["camera_offline", "camera_online", "recorder_unreachable", "bullseye_offline", "storage_problem", .. HealthRows, "cameras_down_together", "cameras_down_together_ended", "mode_changed", .. EventRows];
+    private static readonly string[] AllRows = ["camera_offline", "camera_online", "recorder_unreachable", "bullseye_offline", "storage_problem", .. HealthRows, "cameras_down_together", "cameras_down_together_ended", "mode_changed", "update_ended", .. EventRows];
     private static readonly string[] Gate = ["gate"];
     private static readonly string[] Nowhere = ["nowhere"];
     private static readonly string[] Yard = ["yard"];

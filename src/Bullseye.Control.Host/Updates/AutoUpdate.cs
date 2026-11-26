@@ -78,6 +78,7 @@ public sealed partial class AutoUpdate : BackgroundService
     private readonly DateTimeOffset _started;
     private readonly HashSet<string> _said = new(StringComparer.Ordinal);
     private readonly Lock _gate = new();
+    private readonly Action<UpdateOutcome>? _tell;
     private DateTimeOffset? _askedAt;
 
     public AutoUpdate(
@@ -87,8 +88,10 @@ public sealed partial class AutoUpdate : BackgroundService
         bool developmentBuild,
         IAuditLog audit,
         TimeProvider time,
-        ILogger logger)
+        ILogger logger,
+        Action<UpdateOutcome>? tell = null)
     {
+        _tell = tell;
         _link = link ?? throw new ArgumentNullException(nameof(link));
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _offer = offer ?? throw new ArgumentNullException(nameof(offer));
@@ -98,6 +101,9 @@ public sealed partial class AutoUpdate : BackgroundService
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _started = time.GetUtcNow();
     }
+
+    /// <summary>How the host tells admins of an automatic outcome.</summary>
+    public static Action<UpdateOutcome> TellerOf(IServiceProvider services) => _ => { };
 
     /// <summary>The schedule as the host makes it: the global settings, the version check's offer, the host's audit, clock and log.</summary>
     public static AutoUpdate Create(IServiceProvider services)
