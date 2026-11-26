@@ -257,9 +257,10 @@ they may watch.
   recognition is on. **Person** lists the people you are shown; ticking some finds the faces that
   named any of them, with the word that named them. A suggestion never counts as the person.
   **Unknown faces** finds the faces that named nobody, suggestions included. With both, a face
-  found by either is shown. They are the same conditions a saved filter holds (`identity_match`
-  and `unknown_face`), so a filter saved as a copy of the search keeps them; a person is kept by id, so renaming them
-  changes nothing. A person whose only pictures come from cameras you may not watch is not
+  found by either is shown. They are filter conditions (`identity_match` and `unknown_face`), but
+  for now only Search asks them: a saved filter, and a copy saved from the search, cannot hold
+  them yet, because the feed and notifications do not yet limit faces to the cameras whose
+  recordings you may watch. A person is asked by id, so renaming them changes nothing. A person whose only pictures come from cameras you may not watch is not
   offered, and asking for them by id is answered as for nobody: the search never tells who
   exists. A user who sees a camera's events but not its recordings finds no face from it.
 - **On a result, a feed row and the event's details** a face says who it named in bold and how
