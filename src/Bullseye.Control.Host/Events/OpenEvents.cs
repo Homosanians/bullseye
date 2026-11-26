@@ -251,8 +251,9 @@ public sealed class OpenEvents
     /// Rewrites a recorded event that is not held as open (a plate read a later pass read better, 1f D11) and publishes it as updated,
     /// with the facts that changed since <paramref name="before"/>.
     /// </summary>
+    /// <param name="quiet">A correction of the past (<see cref="EventChange.Quiet"/>): no notice, e-mail or rule acts on it.</param>
     /// <returns>The event as it is now.</returns>
-    public BoxEvent Revise(BoxEvent before, BoxEvent revised)
+    public BoxEvent Revise(BoxEvent before, BoxEvent revised, bool quiet = false)
     {
         ArgumentNullException.ThrowIfNull(before);
         ArgumentNullException.ThrowIfNull(revised);
@@ -267,6 +268,7 @@ public sealed class OpenEvents
             _bus.Publish(new EventChange(revised, EventPhase.Updated)
             {
                 NewFacts = [.. revised.Data.Where(fact => !before.Data.TryGetValue(fact.Key, out string? held) || held != fact.Value).Select(fact => fact.Key)],
+                Quiet = quiet,
             });
             return revised;
         }

@@ -288,7 +288,44 @@ function UnknownGroupSpecimen({ broken }: { broken: boolean }) {
   );
 }
 
+/** Naming a group that looks like someone enrolled: the dialog asks, or (broken) names them silently. */
+function LinkedGroupSpecimen({ broken }: { broken: boolean }) {
+  return (
+    <Card title="Name this person">
+      <p className={styles.meta}>Name: Person C</p>
+      {broken ? (
+        <p className={styles.meta}>Named Person A.</p>
+      ) : (
+        <>
+          <p className={styles.hint}>This looks like Person A</p>
+          <p style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', margin: 0 }}>
+            <Button>Make a new person</Button>
+            <Button variant="primary">Add to Person A</Button>
+          </p>
+        </>
+      )}
+    </Card>
+  );
+}
+
 export const SPECIMENS: readonly Specimen[] = [
+  {
+    id: 'face-group-linked',
+    title: 'Face recognition: a group that looks like someone',
+    rule: 'PR 469: when Bullseye answers that a group of unknown faces looks like a person already enrolled whom the manager is shown (409), the naming dialog stays open, says "This looks like Person A" in a muted line, and its buttons become Make a new person and, primary, Add to Person A, each busy and refused on itself; it closes on success. A link to a person the manager is not shown is never told.',
+    draw: () => (
+      <DoDont
+        good={{
+          example: <LinkedGroupSpecimen broken={false} />,
+          why: 'the manager decides: the faces go to the person they look like, or to a new one.',
+        }}
+        bad={{
+          example: <LinkedGroupSpecimen broken />,
+          why: 'the name typed is dropped and the faces silently go to someone else, with a status line saying so after the fact.',
+        }}
+      />
+    ),
+  },
   {
     id: 'face-sightings',
     title: 'Face recognition: recent sightings',

@@ -123,7 +123,9 @@ test('deleting a person takes their samples, list rows and every sighting that n
 
 test('naming an unknown group makes one person on the lists chosen, and the group is gone', async () => {
   const api = await on();
-  const [group] = await api.listUnknownFaceGroups();
+  const { items, truncated } = await api.listUnknownFaceGroups();
+  expect(truncated).toBe(false);
+  const [group] = items;
   expect(group).toMatchObject({ count: 3, cameras: ['gate'] });
   const person = await api.nameFaceGroup(group?.id ?? '', {
     name: 'Person D',
@@ -131,7 +133,14 @@ test('naming an unknown group makes one person on the lists chosen, and the grou
   });
   expect(person.samples).toHaveLength(3);
   expect(person.lists.map((list) => list.name)).toEqual(['Staff']);
-  expect(await api.listUnknownFaceGroups()).toEqual([]);
+  expect((await api.listUnknownFaceGroups()).items).toEqual([]);
+  // The same request again a moment later (a double submit): the same person, not a second one.
+  const again = await api.nameFaceGroup(group?.id ?? '', {
+    name: 'Person D',
+    listIds: ['face-list-staff'],
+  });
+  expect(again.id).toBe(person.id);
+  expect((await api.listFaceIdentities()).filter((one) => one.name === 'Person D')).toHaveLength(1);
 });
 
 test('calibration proposes nothing until enough matches are reviewed', async () => {

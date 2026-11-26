@@ -121,6 +121,12 @@ public sealed class EventRules : IHostedService, IDisposable
     public static bool Reads(EventChange change)
     {
         ArgumentNullException.ThrowIfNull(change);
+        if (change.Quiet)
+        {
+            // A correction of the past: no verdict, so no notice and no footage kept for it.
+            return false;
+        }
+
         if (Domain.Analysis.FoundLater.Of(change.Event.Data))
         {
             // Never live: no verdict, so no notice and no footage kept for it.

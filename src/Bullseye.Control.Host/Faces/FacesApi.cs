@@ -221,8 +221,183 @@ public static class FacesApi
             .WithName($"Get{name}IdentitySampleCrop").ReadsFaces(module)
             .Produces<byte[]>(StatusCodes.Status200OK, "image/jpeg").ProducesProblem(StatusCodes.Status404NotFound);
 
+        // 1h Task 12: the Faces screen's Recent sightings and Unknown faces.
+        group.MapGet("sightings", (string? camera, DateTimeOffset? from, DateTimeOffset? to, string? identity, string? list, bool? unknown, string? cursor,
+                HttpContext context, FaceSightingStore sightings, IdentityStore identities, ListStore lists, CameraStore cameras) =>
+                Results.Ok(new FaceSightings(module, sightings, identities, lists, cameras).Page(context.Principal(), Readers(context, module),
+                    new FaceSightingsQuery(camera, from, to, identity, list, unknown == true, cursor))))
+            .WithName($"Get{name}Sightings").ReadsFaces(module)
+            .Produces<FaceSightingsPage>();
+
+        group.MapGet("sightings/{id}/crop", (string id, HttpContext context, FaceSightingStore sightings, IdentityStore identities, ListStore lists,
+                CameraStore cameras, EventStore events, EnrichmentCropStore crops) =>
+                new FaceSightings(module, sightings, identities, lists, cameras).LeadFace(id, events) is { } lead
+                    ? ReadCropAsync(context, module, sightings, crops, lead.EnrichmentId)
+                    : Task.FromResult(Problems.Missing("The face")))
+            .WithName($"Get{name}SightingCrop").ReadsFaces(module)
+            .Produces<byte[]>(StatusCodes.Status200OK, "image/jpeg").ProducesProblem(StatusCodes.Status404NotFound).ProducesProblem(StatusCodes.Status429TooManyRequests);
+
+        group.MapGet("unknown-groups", (HttpContext context, FaceSightingStore sightings, SettingsStore settings, TimeProvider time, FaceSampleStore samples) =>
+            {
+                var groups = new UnknownFaceGroups(module, sightings, settings, time, context.RequestServices.GetService<UnknownFaceGroupLimits>(), samples);
+                UnknownGroups found = groups.Groups(context.Principal(), Readers(context, module));
+                return Results.Ok(new UnknownFaceGroupsResponse([.. found.Groups.Select(groups.Model)], found.Truncated));
+            })
+            .WithName($"Get{name}UnknownGroups").ReadsFaces(module)
+            .Produces<UnknownFaceGroupsResponse>();
+
+        group.MapGet("unknown-groups/{id}/crop", (string id, HttpContext context, FaceSightingStore sightings, EnrichmentCropStore crops) =>
+                sightings.IsUnknownFace(module.Id, id) ? ReadCropAsync(context, module, sightings, crops, id) : Task.FromResult(Problems.Missing("The face")))
+            .WithName($"Get{name}UnknownGroupCrop").ReadsFaces(module)
+            .Produces<byte[]>(StatusCodes.Status200OK, "image/jpeg").ProducesProblem(StatusCodes.Status404NotFound).ProducesProblem(StatusCodes.Status429TooManyRequests);
+
+        group.MapPost("unknown-groups/{id}/name", (string id, HttpContext context, IdentityStore identities, ListStore lists, FaceSampleStore samples,
+                FaceGallery gallery, FaceSightingStore sightings, SettingsStore settings, TimeProvider time, FaceGroupNaming naming) =>
+                NameGroupAsync(context, module, identities, lists, samples, gallery,
+                    new UnknownFaceGroups(module, sightings, settings, time, context.RequestServices.GetService<UnknownFaceGroupLimits>(), samples), naming, time, id))
+            .WithName($"Name{name}UnknownGroup").ManagesFaces(module).TakesJson<NameFaceGroupRequest>()
+            .Produces<FaceIdentityModel>(StatusCodes.Status201Created).ProducesProblem(StatusCodes.Status404NotFound).Writes();
+
         // 1h Task 9: the reviews of face matches and the calibrated threshold.
         CalibrationApi.Map(group, module, name);
+    }
+
+    /// <summary>
+    /// Names a group of unknown faces once (1h D9): the group's best faces (at most <see cref="UnknownFaceGroups.SamplesFromGroup"/>, each
+    /// the best usable face of its track) enrolled through the gallery so each keeps its camera, the person put on the lists, and the
+    /// group's tracks decided again so their faces name them from then on. One naming at a time. A group the manager is not shown is
+    /// answered as no such group.
+    /// <list type="bullet">
+    /// <item>A group linked to a person already enrolled whom the manager is shown (<see cref="UnknownGroup.NamedAs"/>, read from the
+    /// data) is never answered silently with them: without <c>resolve</c> it is a 409 <see cref="Problems.FaceGroupLinked"/> naming them;
+    /// <c>addToExisting</c> adds the group's faces to them, <c>newPerson</c> makes a new person anyway. A link to a person the manager is
+    /// not shown is never told: the naming goes on as for a group linked to no one, and <c>addToExisting</c> is refused as such.</item>
+    /// <item>The same request for the group just named answers with the same result (a double submit), only while its person is shown.</item>
+    /// </list>
+    /// </summary>
+    private static async Task<IResult> NameGroupAsync(HttpContext context, ModuleManifest module, IdentityStore identities, ListStore lists,
+        FaceSampleStore samples, FaceGallery gallery, UnknownFaceGroups groups, FaceGroupNaming naming, TimeProvider time, string id)
+    {
+        JsonBody.Read<NameFaceGroupRequest> body = await JsonBody.ReadAsync<NameFaceGroupRequest>(context, MaxBodyBytes).ConfigureAwait(false);
+        if (body.Problem is not null)
+        {
+            return body.Problem;
+        }
+
+        NameFaceGroupRequest request = body.Value!;
+        var errors = new List<FieldError>();
+        if (NameProblem(request.Name) is { } nameProblem)
+        {
+            errors.Add(nameProblem);
+        }
+
+        string[] listIds = [.. (request.ListIds ?? []).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+        if (listIds.Any(listId => lists.Get(listId) is not { } found || found.Module != module.Id))
+        {
+            errors.Add(new FieldError("listIds", "A list was not found."));
+        }
+
+        if (request.Resolve is not (null or NameFaceGroupRequest.AddToExisting or NameFaceGroupRequest.NewPerson))
+        {
+            errors.Add(new FieldError("resolve", $"Give {NameFaceGroupRequest.AddToExisting}, {NameFaceGroupRequest.NewPerson} or nothing."));
+        }
+
+        if (errors.Count > 0)
+        {
+            return Problems.Invalid([.. errors]);
+        }
+
+        FaceReaders readers = Readers(context, module);
+        Principal? who = context.Principal();
+        string name = request.Name!.Trim();
+        string user = User(context);
+        // The same request again (a double submit) is known by everything it asks.
+        string requestKey = string.Join('\u001f', "group", id, name, string.Join(',', listIds), request.Resolve ?? string.Empty);
+
+        return await naming.AloneAsync(() =>
+        {
+            DateTimeOffset now = time.GetUtcNow();
+            if (naming.NamedAs(requestKey, now) is { } held && identities.Get(held.IdentityId) is { } before)
+            {
+                // Answered again only while that person is shown to this manager, else as if there were no such group.
+                return !Visible(context, module, samples, before.Id) ? Problems.Missing("The group")
+                    : held.Created ? Results.Created((string?)null, IdentityModel(module, lists, samples, before, Shows(context, module)))
+                    : Results.Ok(IdentityModel(module, lists, samples, before, Shows(context, module)));
+            }
+
+            if (groups.Groups(who, readers).Groups.FirstOrDefault(group => group.Id == id) is not { } chosen)
+            {
+                return Problems.Missing("The group");
+            }
+
+            string[] tracks = [.. chosen.Faces.Select(face => face.ObjectId).Distinct(StringComparer.Ordinal)];
+            Identity? linked = chosen.NamedAs is { } link && identities.Get(link) is { } found && Visible(context, module, samples, found.Id) ? found : null;
+            if (linked is not null && request.Resolve is null)
+            {
+                return Problems.Of(StatusCodes.Status409Conflict, Problems.FaceGroupLinked, "This group looks like someone already enrolled",
+                    $"Add its faces to {linked.Name} or make a new person.",
+                    extensions: new Dictionary<string, object?> { ["linkedPerson"] = new ModuleNamedRef(linked.Id, linked.Name ?? string.Empty) });
+            }
+
+            if (request.Resolve == NameFaceGroupRequest.AddToExisting && linked is null)
+            {
+                return Problems.Invalid(new FieldError("resolve", "This group is linked to no one you may add it to."));
+            }
+
+            bool adding = request.Resolve == NameFaceGroupRequest.AddToExisting;
+            Identity identity = adding ? linked! : identities.Create(module.Id, Person, name, user);
+            int added = 0;
+            foreach (string track in UnknownFaceGroups.TracksByBestFace(chosen))
+            {
+                if (added == UnknownFaceGroups.SamplesFromGroup)
+                {
+                    break;
+                }
+
+                if (readers.MayReadSighting(who, track) && gallery.AddFromSighting(identity.Id, track, user).Outcome == EnrolOutcome.Added)
+                {
+                    added++;
+                }
+            }
+
+            if (added == 0)
+            {
+                // No face of the group is fit to enrol: nobody new is kept, and the person added to is as they were.
+                if (!adding)
+                {
+                    identities.Delete(identity.Id);
+                }
+
+                return Problems.Invalid(new FieldError("id", string.Create(CultureInfo.InvariantCulture,
+                    $"No face of this group is at least {Domain.Faces.FaceEnrolment.LeastSizePx} pixels high and sharp and frontal enough to enrol.")));
+            }
+
+            string shown = identity.Name ?? name;
+            foreach (string listId in listIds)
+            {
+                if (lists.AddMember(module.Id, listId, identity.Id, user))
+                {
+                    context.Record(AuditActions.ListChanged, $"{user} put \"{shown}\" on the list {lists.Get(listId)?.Name} of {module.Name}.");
+                }
+            }
+
+            context.Record(AuditActions.IdentityChanged, adding
+                ? FaceGroupNaming.AddedWords(user, shown, module.Name, added)
+                : FaceGroupNaming.AuditWords(user, name, module.Name, added));
+            // From now on the group's faces name the person: decided again quietly, so the group is gone and no list pushes for old sightings.
+            if (context.RequestServices.GetService<IReadOnlyList<Tier2.ITier2Results>>()?.OfType<FaceIngest>().FirstOrDefault(ingest => ingest.ModuleId == module.Id)
+                is { } decider)
+            {
+                foreach (string track in tracks)
+                {
+                    decider.Redecide(track);
+                }
+            }
+
+            naming.Remember(requestKey, identity.Id, created: !adding, now);
+            FaceIdentityModel model = IdentityModel(module, lists, samples, identities.Get(identity.Id)!, Shows(context, module));
+            return adding ? Results.Ok(model) : Results.Created((string?)null, model);
+        }, context.RequestAborted).ConfigureAwait(false);
     }
 
     private static RouteHandlerBuilder Writes(this RouteHandlerBuilder route) => route

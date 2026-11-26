@@ -39,9 +39,10 @@ public sealed class FaceListNoticeTests
     /// Anna, who sees every camera and views faces, follows the filter of the face list "Staff" (its one condition: <c>list_match</c> on it) and the camera's
     /// own person events on "Door". "Person A" is on the list.
     /// </summary>
-    private static async Task<Box> StartAsync()
+    private static async Task<Box> StartAsync(bool email = false)
     {
-        AlertWalk walk = await AlertWalk.StartAsync(path: NotificationPath.Subscriptions, services: collection => collection.AddSingleton(FacesApiTests.FacesAvailable()));
+        AlertWalk walk = await AlertWalk.StartAsync(path: NotificationPath.Subscriptions, email: email,
+            services: collection => collection.AddSingleton(FacesApiTests.FacesAvailable()));
         IServiceProvider services = walk.Host.Services;
         AlertWalk.AddCamera(walk.Host, "door", "Door");
         UserRecord anna = services.GetRequiredService<AccountStore>().CreateUser(
@@ -194,6 +195,32 @@ public sealed class FaceListNoticeTests
         await FaceAsync(box, quiet: true);
 
         Assert.Empty(Pushes(box));
+    }
+
+    [Fact]
+    public async Task A_quiet_correction_of_a_past_face_tells_no_one_by_any_filter_kind()
+    {
+        // PR 469 review: a group of unknown faces named later rewrites its old face events. Such a revision is quiet: no push and no e-mail
+        // by a list's filter, a filter that reads a module's read, or any other, whatever facts it brings.
+        await using Box box = await StartAsync(email: true);
+        BoxEvent unknown = await FaceAsync(box, Decision.Unknown);
+        var data = new Dictionary<string, string>(unknown.Data, StringComparer.Ordinal)
+        {
+            [FaceIngest.IdentityData] = box.Identity,
+            [FaceIngest.NameData] = "Person A",
+            [FaceIngest.MethodData] = "face",
+            [EnrichmentIngest.ConfidenceData] = "0.820",
+            [FaceIngest.WordData] = "likely",
+            [EnrichmentIngest.ListsData] = JsonSerializer.Serialize(new[] { box.List }),
+            [EnrichmentIngest.ListIdentitiesData] = JsonSerializer.Serialize(new Dictionary<string, string> { [box.List] = box.Identity }),
+        };
+        BoxEvent named = unknown with { Data = data };
+
+        await box.Walk.HandleAsync(new EventChange(named, EventPhase.Updated) { NewFacts = [.. data.Keys], Quiet = true });
+
+        Assert.Empty(box.Walk.Push.Calls);
+        Assert.Empty(box.Walk.Email!.Calls);
+        Assert.False(EventRules.Reads(new EventChange(named, EventPhase.Updated) { NewFacts = [.. data.Keys], Quiet = true }));
     }
 
     [Fact]

@@ -201,7 +201,13 @@ View see all four. Only users at Manage see the buttons that change something.
 
 - **Recent sightings** lists the faces Bullseye saw, newest first, and only from cameras whose
   recordings you may watch. A press on a face plays its moment, from the same lead-in as an
-  event.
+  event. A sighting is the track's face event, so a track is listed only while the face event
+  kind is recorded for its camera, and only while its face is kept: once retention deletes an
+  unknown face, its sighting leaves the list (the event stays). A page holds at most 50 faces,
+  and **Show more** brings the next.
+- **A name comes from the match, never from the list.** A sighting names a person only when
+  the match stored the method, the score and the word with it, and the person is still enrolled.
+  A deleted person's sightings, and any face whose match is incomplete, say **Unknown**.
 - **A name always says how it was made and how sure:** the method, the score and the word, such
   as "face 82%, likely" (see [How sure a face match is](#how-sure-a-face-match-is)). A face
   that names nobody says **Unknown**.
@@ -214,13 +220,32 @@ View see all four. Only users at Manage see the buttons that change something.
   made by the body check alone, may tie a track together. The screen still shows that face as
   **Unknown**, never as the person.
 - **Unknown faces** groups the faces that named nobody by how alike they are, with how many times
-  each group was seen, when, and on which cameras. A group is not a person and is never stored as
-  one. Bullseye works the groups out again each night, and a group shows only faces from cameras
-  whose recordings you may watch. Groups age out with the faces of unknown people
-  (`analysis.unknown_face_days`).
-- **Name this person** (Manage) asks for a name and the face lists to put the person on. The
-  group's best five faces become the new person's samples, and the group goes: a group is named
-  once. From then on, the person's faces are matched like anyone you enrolled.
+  each group was seen, when, and on which cameras. Two faces are in one group when they are at
+  least as alike as the **Match threshold** for all cameras, and so is every face alike to either;
+  the faces of one track are always together. A group is not a person and is never stored as
+  one: Bullseye works the groups out each time the tab is opened, from the newest faces (at most
+  600 of them, of the newest 4000 face vectors). When those bounds leave older faces out, the tab
+  says **Showing the newest unknown faces**. Small faces are in no group. A face from a camera whose recordings you may not
+  watch is left out before the groups are made, so it never shows and never joins two of your
+  faces into one group: someone who watches fewer cameras may see a smaller group, or none.
+  Faces older than their camera's `analysis.unknown_face_days` are in no group.
+- **Name this person** (Manage) asks for a name and the face lists to put the person on. Of the
+  group's tracks, the five with the best faces each give their best face that is fit to be a
+  sample (at least 80 pixels high, sharp and frontal enough), and each sample keeps the camera it
+  was seen on. If no face of the group is fit, nobody is made. The group's tracks are then
+  matched again against the new person, so their faces name the person and the group goes: a
+  group is named once. This is a correction of the past: there is no push or email for past
+  events, by any filter, and a past event is only rewritten while it is still kept (one deleted
+  is never made again, nor a face retention took). Pressing **Name** twice makes one person.
+- **A group that looks like someone already enrolled asks first.** When a face of the group is
+  alike to a track that already names someone, or that a sample was enrolled from (such as the
+  far end of a named group's chain that the new samples do not match), **Name** says "This looks
+  like Person A" and offers **Add to Person A** (the group's best faces become their samples) or
+  **Make a new person**. Bullseye knows this from the stored faces, so it holds after a restart.
+  It asks only about a person you are shown; a link to someone you may not see is never told,
+  and the group is named as a new person. Faces of named tracks only say whom a group looks like:
+  they never join two groups and are never shown or counted in one. The naming and
+  each list the person is put on are written to the audit log.
 
 ### How sure a face match is
 

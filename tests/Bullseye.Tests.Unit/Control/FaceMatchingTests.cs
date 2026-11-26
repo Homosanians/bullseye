@@ -84,6 +84,34 @@ public sealed class FaceMatchingTests
     }
 
     [Fact]
+    public void A_suggestion_needs_a_large_face_at_the_threshold_less_five_points()
+    {
+        // The documented rule: "Might be" only from a face of at least faces.min_size at or above the threshold minus 5 points.
+        Assert.Equal(0.05, MiddleTier.SuggestMargin);
+        FaceDecision at = MiddleTier.Decide([Crop("c1", person: 0, cosine: Threshold - 0.05 + 1e-6)], Gallery(("ann", 0)), Threshold);
+        FaceDecision under = MiddleTier.Decide([Crop("c1", person: 0, cosine: Threshold - 0.05 - 1e-3)], Gallery(("ann", 0)), Threshold);
+
+        Assert.Equal(FaceOutcome.Suggested, at.Outcome);
+        Assert.Equal(FaceOutcome.Unknown, under.Outcome);
+    }
+
+    [Fact]
+    public void Body_links_never_name_and_never_lift_a_face_to_a_suggestion()
+    {
+        // Body re-ID only says crops belong to one track: many linked crops under the suggestion level stay unknown, and linked crops
+        // under the threshold stay a suggestion, never a name.
+        FaceCrop[] under = [.. Enumerable.Range(0, 5).Select(n =>
+            Crop($"u{n}", person: 0, cosine: Threshold - 0.06) with { Body = 0.95, BodyLinked = true, Job = "j1" })];
+        FaceCrop[] near = [.. Enumerable.Range(0, 5).Select(n =>
+            Crop($"n{n}", person: 0, cosine: Threshold - 0.02) with { Body = 0.95, BodyLinked = true, Job = "j1" })];
+
+        Assert.Equal(FaceOutcome.Unknown, MiddleTier.Decide(under, Gallery(("ann", 0)), Threshold).Outcome);
+        FaceDecision suggested = MiddleTier.Decide(near, Gallery(("ann", 0)), Threshold);
+        Assert.Equal(FaceOutcome.Suggested, suggested.Outcome);
+        Assert.Equal(Threshold - 0.02, suggested.Confidence, 6);
+    }
+
+    [Fact]
     public void A_middle_tier_near_miss_is_a_suggestion()
     {
         FaceDecision decision = MiddleTier.Decide([Crop("c1", person: 0, cosine: Threshold - 0.02)], Gallery(("ann", 0)), Threshold);

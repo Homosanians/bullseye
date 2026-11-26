@@ -1537,6 +1537,7 @@ export const english = {
         'Faces from the cameras whose recordings you may watch, newest first. A name always says how it was made and how sure Bullseye is; a suggestion never names anyone. A press plays the moment.',
       showMore: 'Show more',
       noUnknown: 'No unknown faces',
+      unknownNewest: 'Showing the newest unknown faces',
       unknownKept:
         'Faces Bullseye saw but could not name, grouped by likeness. A group is not a person: naming it enrols its best faces as a new person, once, and the group goes. Groups age out with the faces of unknown people.',
       seen: '{count, plural, one {Seen once} other {Seen # times}}',
@@ -1544,6 +1545,9 @@ export const english = {
       nameGroup: 'Name this person',
       nameAction: 'Name',
       nameLists: 'Put on lists',
+      looksLike: 'This looks like {name}',
+      addTo: 'Add to {name}',
+      makeNew: 'Make a new person',
     },
     player: {
       failed: 'Playback failed.',
