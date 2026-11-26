@@ -20,6 +20,7 @@ import {
   PROBLEM_CASE_FULL,
   PROBLEM_CLIP_TOO_LONG,
   PROBLEM_CLOCK_SYNC_OFF,
+  PROBLEM_UPDATE,
   PROBLEM_FORBIDDEN,
   PROBLEM_INVITE_NOT_VALID,
   PROBLEM_LAST_ADMIN,
@@ -37,6 +38,7 @@ import {
   type AuditEntryModel,
   type BoxEventModel,
   type BoxTime,
+  type Updates,
   type HealthSpan,
   type CameraClock,
   type CameraEventPath,
@@ -503,6 +505,25 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
   };
   const adminOnly = <Result>(then: () => Answer<Result>): Answer<Result> =>
     isAdmin() ? then() : forbidden();
+
+  // ---------- Updates (release plumbing, Task 8) ----------
+
+  // Before any check: the running version, nothing offered, the updater there and waiting.
+  const updates: Updates = {
+    running: '0.1.0+3f9c2ab',
+    note: null,
+    channel: 'stable',
+    check: true,
+    lastCheck: null,
+    lastCheckResult: null,
+    available: null,
+    updater: 'idle',
+    updaterStep: null,
+    lastResult: null,
+    manualSteps: null,
+  };
+  const updateRefused = (reason: string, title: string) =>
+    problem(409, title, { type: PROBLEM_UPDATE, reason });
 
   // ---------- Events ----------
 
@@ -972,6 +993,14 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     'Admin',
     'nvt-3',
     'Admin deleted the footage of nvt-3, a deleted camera.',
+  );
+  addAudit(
+    118,
+    'update_requested',
+    'user',
+    'Admin',
+    null,
+    'Admin asked to update Bullseye from 0.1.0+3f9c2ab to 0.2.0 (request 01JDA2B3C4D5E6F7G8H9JKMNPQ).',
   );
   addAudit(
     119,
@@ -2134,6 +2163,48 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
         }),
         now: at(0),
         ntp: { server: 'ntp.example.com', state: 'ok', offsetMs: 40, answeredAt: at(-60_000) },
+      }),
+
+    'GET updates': () => adminOnly(() => ok(200, { ...updates })),
+
+    // Check now finds 0.2.0, which the updater may install with one click.
+    'POST updates/check': () =>
+      adminOnly(() => {
+        if (!updates.check) return updateRefused('check-off', 'The version check is off');
+        updates.lastCheck = at(0);
+        updates.lastCheckResult = 'ok';
+        updates.available = {
+          version: '0.2.0',
+          notes: 'https://github.com/Homosanians/bullseye/releases/tag/v0.2.0',
+          breaking: false,
+          oneClick: true,
+          manualReason: null,
+        };
+        updates.manualSteps =
+          '# In .env, beside docker-compose.yml:\nBULLSEYE_VERSION=0.2.0\n# Then, in that folder:\ndocker compose pull\ndocker compose up --detach';
+        return ok(200, { ...updates });
+      }),
+
+    'POST updates/install': (request) =>
+      adminOnly(() => {
+        const offered = updates.available;
+        if (offered === null || offered.version !== request.target)
+          return updateRefused('not-offered', 'That release is not on offer');
+        if (!offered.oneClick)
+          return updateRefused('manual-only', 'This release is installed by hand');
+        if (updates.updater === 'busy')
+          return updateRefused('pending', 'An update is already asked for');
+        updates.updater = 'busy';
+        updates.updaterStep = 'requested';
+        addAudit(
+          0,
+          'update_requested',
+          'user',
+          'Admin',
+          null,
+          `Admin asked to update Bullseye from ${updates.running} to ${offered.version}.`,
+        );
+        return ok(200, { ...updates });
       }),
 
     'GET devices/{id}/clock': (_request, id) => {

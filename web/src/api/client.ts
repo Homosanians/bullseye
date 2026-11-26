@@ -46,6 +46,7 @@ import {
   isInviteInspected,
   isMailServer,
   isNetworkChecks,
+  isUpdates,
   isNetworkFacts,
   isNotificationRules,
   isNotificationTestResult,
@@ -159,6 +160,7 @@ import type {
   CameraCounted,
   EventKind,
   BoxTime,
+  Updates,
   ModeHold,
   ModesView,
   ModeSettingValues,
@@ -751,6 +753,12 @@ export interface ApiClient {
   localCaUrl(): string;
   checkNetwork(): Promise<{ target: string; ok: boolean; detail: string }[]>;
   getBoxTime(): Promise<BoxTime>;
+  /** Admins: the running version, the release offered, the updater and the last update (`GET updates`). */
+  getUpdates(): Promise<Updates>;
+  /** Admins: Check now (`POST updates/check`); 409 `PROBLEM_UPDATE` `check-off` while the check is off. */
+  checkForUpdates(): Promise<Updates>;
+  /** Admins: Update now to the release offered (`POST updates/install`). */
+  installUpdate(target: string): Promise<Updates>;
   /** Home and Away: the active mode and why, the schedule and the next scheduled change. */
   getModes(): Promise<ModesView>;
   /** Switches the mode (`switchMode`); the server stamps the time. */
@@ -1198,6 +1206,9 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'GET network': isNetworkFacts,
   'POST network/check': isNetworkChecks,
   'GET time': isBoxTime,
+  'GET updates': isUpdates,
+  'POST updates/check': isUpdates,
+  'POST updates/install': isUpdates,
   'GET modes': isModesView,
   'PUT modes/active': isModesView,
   'DELETE modes/active': isModesView,
@@ -2049,6 +2060,15 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     getBoxTime() {
       return call('GET time', null, undefined);
+    },
+    getUpdates() {
+      return call('GET updates', null, undefined);
+    },
+    checkForUpdates() {
+      return call('POST updates/check', null, undefined);
+    },
+    installUpdate(target) {
+      return call('POST updates/install', null, { target });
     },
     getModes() {
       return call('GET modes', null, undefined);

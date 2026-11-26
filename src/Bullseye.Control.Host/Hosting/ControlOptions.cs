@@ -124,6 +124,18 @@ public sealed record ControlOptions
     /// <summary><c>BULLSEYE_AI_MARKER</c>: the file whose presence has the supervisor run the AI host, as the supervisor reads the same variable. Default <c>&lt;data&gt;/ai/run</c>.</summary>
     public string? AiMarkerPath { get; init; }
 
+    /// <summary>
+    /// <c>BULLSEYE_UPDATES_DIR</c>: the <c>updates</c> volume Bullseye shares with the opt-in updater (its heartbeat and status, and the
+    /// request Bullseye writes). Default <c>/updates</c>; with no updater there it reads as absent.
+    /// </summary>
+    public string UpdatesDirectory { get; init; } = Updates.UpdaterLink.DefaultDirectory;
+
+    /// <summary>
+    /// <c>BULLSEYE_COMPOSE_CONTRACT</c>: the compose contract the compose file gives the container (spec D6), from its
+    /// <c>x-bullseye-compose</c>. Null in an older compose file, where every update is by hand.
+    /// </summary>
+    public int? ComposeContract { get; init; }
+
     /// <summary>The AI host's socket in use.</summary>
     public string AiSocket => AiSocketPath ?? Path.Combine(DataDirectory, "run", "ai.sock");
 
@@ -364,6 +376,8 @@ public sealed record ControlOptions
             ExposeOpenApi = openApi,
             EnforceContentSecurityPolicy = enforceCsp,
             Hostnames = hostnames,
+            UpdatesDirectory = Value("BULLSEYE_UPDATES_DIR") ?? defaults.UpdatesDirectory,
+            ComposeContract = int.TryParse(Value(UpdateCheckCommand.ComposeContractVariable), NumberStyles.None, CultureInfo.InvariantCulture, out int contract) ? contract : null,
         };
     }
 

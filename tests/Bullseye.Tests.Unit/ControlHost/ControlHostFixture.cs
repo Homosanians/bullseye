@@ -158,6 +158,17 @@ internal sealed class ControlHostFixture : IAsyncDisposable
         builder.WebHost.UseTestServer();
         builder.Services.RemoveAll<NtpQuery>();
         builder.Services.AddSingleton<NtpQuery>(_ => (_, _) => Task.FromResult<NtpAnswer?>(null));
+        NoGitHub(builder.Services);
+    }
+
+    /// <summary>The version check's client answers 404 (no information) without a network, so no unit test asks GitHub.</summary>
+    public static void NoGitHub(IServiceCollection services) =>
+        services.AddHttpClient(Bullseye.Control.Host.Updates.UpdateCheck.ClientName).ConfigurePrimaryHttpMessageHandler(() => new NotFoundHandler());
+
+    private sealed class NotFoundHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
     }
 
     /// <summary>The options the fixture starts with, for a test that builds the host itself.</summary>
@@ -229,6 +240,15 @@ internal sealed class ControlHostFixture : IAsyncDisposable
         {
             builder.Services.Remove(clockServices);
         }
+
+        // Likewise the version check's schedule (release plumbing, Task 8), and its client never reaches GitHub: a test asks with
+        // POST updates/check, or puts the schedule back with services.AddHostedService<UpdateCheckSchedule>().
+        foreach (ServiceDescriptor schedule in builder.Services.Where(descriptor => descriptor.ServiceType == typeof(IHostedService) && descriptor.ImplementationType == typeof(Bullseye.Control.Host.Updates.UpdateCheckSchedule)).ToList())
+        {
+            builder.Services.Remove(schedule);
+        }
+
+        NoGitHub(builder.Services);
 
         // Likewise the sweep of the stills cache (every ten minutes): left out unless a test puts it back with
         // services.AddHostedService<StillSweeper>().

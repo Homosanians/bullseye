@@ -169,6 +169,9 @@ public static class SettingsCodec
         new Plain<double>(SettingPaths.SmartSearchMinConfidence, layer => layer.SmartSearchMinConfidence, (layer, value) => layer with { SmartSearchMinConfidence = value }, Kinds.Number, settings => settings.SmartSearchMinConfidence),
         new Plain<int>(SettingPaths.SmartSearchVectorDays, layer => layer.SmartSearchVectorDays, (layer, value) => layer with { SmartSearchVectorDays = value }, Kinds.Int, settings => settings.SmartSearchVectorDays),
         new Reference<string>(SettingPaths.SmartSearchModel, layer => layer.SmartSearchModel, (layer, value) => layer with { SmartSearchModel = value }, Kinds.Text, settings => settings.SmartSearchModel),
+        new Plain<bool>(SettingPaths.UpdatesCheck, layer => layer.UpdatesCheck, (layer, value) => layer with { UpdatesCheck = value }, Kinds.Boolean, settings => settings.UpdatesCheck),
+        new Plain<UpdateChannel>(SettingPaths.UpdatesChannel, layer => layer.UpdatesChannel, (layer, value) => layer with { UpdatesChannel = value }, Kinds.Channel, settings => settings.UpdatesChannel),
+        new Plain<TimeSpan>(SettingPaths.UpdatesCheckInterval, layer => layer.UpdatesCheckInterval, (layer, value) => layer with { UpdatesCheckInterval = value }, Kinds.Seconds, settings => settings.UpdatesCheckInterval),
     ];
 
     private static readonly Dictionary<string, Binding> ByPath = Bindings.ToDictionary(binding => binding.Path, StringComparer.Ordinal);
@@ -528,6 +531,10 @@ public static class SettingsCodec
             ("auto", Settings.LiveQuality.Auto),
             ("high", Settings.LiveQuality.High),
             ("low", Settings.LiveQuality.Low));
+
+        public static readonly Codec<UpdateChannel> Channel = Names(
+            ("stable", UpdateChannel.Stable),
+            ("beta", UpdateChannel.Beta));
 
         public static readonly Codec<LiveLabels> LiveLabels = Names(
             ("always", Settings.LiveLabels.Always),

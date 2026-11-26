@@ -330,6 +330,22 @@ export const PROBLEM_MODULE_DATA_DEPENDENTS = 'urn:bullseye:problem:module-data-
  */
 export const PROBLEM_MODEL_LIBRARY = 'urn:bullseye:problem:model-library';
 /**
+ * 409 (release plumbing, Task 8): an update was not checked for or not asked. The `reason` extension is one of
+ * `UPDATE_REFUSAL_REASONS`.
+ */
+export const PROBLEM_UPDATE = 'urn:bullseye:problem:update';
+/** The `reason` of `PROBLEM_UPDATE`. */
+export const UPDATE_REFUSAL_REASONS = [
+  'check-off',
+  'not-offered',
+  'manual-only',
+  'updater-absent',
+  'busy',
+  'pending',
+  'development-build',
+] as const;
+export type UpdateRefusalReason = (typeof UPDATE_REFUSAL_REASONS)[number];
+/**
  * 503 (1d Task 18b): the AI host does not answer, so a model cannot be tested now, or an analysis replay cannot run (it did not
  * start within 60 s).
  */
@@ -2098,6 +2114,7 @@ export const AUDIT_ACTIONS = [
   'ptz_follow',
   'footage_deleted',
   'switched_mode',
+  'update_requested',
 ] as const;
 /** `description` is one plain sentence naming who and what; `count` is above 1 for refusals folded within a minute. */
 export interface AuditEntryModel {
@@ -2388,6 +2405,50 @@ export interface NetworkCheck {
 }
 export interface NetworkChecks {
   checks: NetworkCheck[];
+}
+
+/**
+ * The release offered by the version check: its version, its notes on GitHub, and whether Update now may install it. When it may
+ * not, `manualReason` says why: `breaking`, `compose` (another compose contract, or none known), `min-upgrade-from` or
+ * `updater-absent`.
+ */
+export interface UpdateOffer {
+  version: string;
+  notes: string;
+  breaking: boolean;
+  oneClick: boolean;
+  manualReason: 'breaking' | 'compose' | 'min-upgrade-from' | 'updater-absent' | null;
+}
+/**
+ * How the last update ended: `updated`, `rolled-back` (the switch was undone), `interrupted` (stopped before the switch, nothing
+ * changed; it may be asked again), `failed` (left for the admin) or `refused` (turned down before anything stopped). `error` has no path.
+ */
+export interface UpdateResult {
+  state: 'updated' | 'rolled-back' | 'interrupted' | 'failed' | 'refused';
+  from: string | null;
+  to: string | null;
+  error: string | null;
+  at: string | null;
+}
+/**
+ * `GET updates` (admins): the running version, the version check's settings and last answer, the release offered, the updater and
+ * how the last update ended. `lastCheckResult` is `ok`, `no-info` (a private repository or no `release.json`) or `failed`; null
+ * before the first check. `updaterStep` names the step while `busy` (`requested` while the request waits). `manualSteps` is ready
+ * to copy, or null with nothing offered.
+ */
+export interface Updates {
+  running: string;
+  /** `development build: updates come from its own deploy` on a `0.0.0-*` build, which is never offered a release. */
+  note: string | null;
+  channel: 'stable' | 'beta';
+  check: boolean;
+  lastCheck: string | null;
+  lastCheckResult: 'ok' | 'no-info' | 'failed' | null;
+  available: UpdateOffer | null;
+  updater: 'absent' | 'idle' | 'busy' | 'failed';
+  updaterStep: string | null;
+  lastResult: UpdateResult | null;
+  manualSteps: string | null;
 }
 
 export type ClockSyncMode = 'box' | 'ntp' | 'off';
@@ -2937,6 +2998,12 @@ export interface ApiRoutes {
   'GET network': Route<undefined, NetworkFacts>;
   'POST network/check': Route<undefined, NetworkChecks>;
   'GET time': Route<undefined, BoxTime>;
+  /** Admin (ChangeSystemSettings). */
+  'GET updates': Route<undefined, Updates>;
+  /** Check now, at most once a minute; 409 `PROBLEM_UPDATE` `check-off` while `updates.check` is off (nothing is sent). */
+  'POST updates/check': Route<undefined, Updates>;
+  /** Update now: one request for the updater, audited; 409 `PROBLEM_UPDATE` with the reason when it is not asked. */
+  'POST updates/install': Route<{ target: string }, Updates>;
   /** Needs Live on the camera. */
   'GET devices/{id}/clock': Route<undefined, CameraClock>;
   /** The clock after the attempt; 409 `PROBLEM_CLOCK_SYNC_OFF` when the camera's clock setting is `off`. */
@@ -4182,6 +4249,9 @@ export const PHASE_1B_ROUTES = [
   'GET network',
   'POST network/check',
   'GET time',
+  'GET updates',
+  'POST updates/check',
+  'POST updates/install',
   'GET devices/{id}/clock',
   'POST devices/{id}/clock/sync',
   'GET devices/{id}/events',

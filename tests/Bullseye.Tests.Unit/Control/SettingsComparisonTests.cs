@@ -139,6 +139,9 @@ public class SettingsComparisonTests
         [SettingPaths.SmartSearchMinConfidence] = s => s with { SmartSearchMinConfidence = 0.6 },
         [SettingPaths.SmartSearchVectorDays] = s => s with { SmartSearchVectorDays = 30 },
         [SettingPaths.SmartSearchModel] = s => s with { SmartSearchModel = "mobileclip2-s0" },
+        [SettingPaths.UpdatesCheck] = s => s with { UpdatesCheck = false },
+        [SettingPaths.UpdatesChannel] = s => s with { UpdatesChannel = UpdateChannel.Beta },
+        [SettingPaths.UpdatesCheckInterval] = s => s with { UpdatesCheckInterval = TimeSpan.FromHours(2) },
     };
 
     public static TheoryData<string> LivePaths => [.. LiveEdits.Keys];

@@ -405,6 +405,15 @@ public sealed record SettingsLayer
     /// <summary><c>smart_search.model</c>: an embedding model's name, or empty for the first installed. Global only.</summary>
     public string? SmartSearchModel { get; init; }
 
+    /// <summary><c>updates.check</c>: whether the version check asks GitHub. Global only.</summary>
+    public bool? UpdatesCheck { get; init; }
+
+    /// <summary><c>updates.channel</c>: stable or beta. Global only.</summary>
+    public UpdateChannel? UpdatesChannel { get; init; }
+
+    /// <summary><c>updates.check_interval</c>: 1 hour to 7 days between checks. Global only.</summary>
+    public TimeSpan? UpdatesCheckInterval { get; init; }
+
     /// <summary>
     /// <c>events.record.&lt;source&gt;.&lt;kind&gt;</c> (<see cref="EventRecordPaths"/>): the kinds this layer switches on or off, by path.
     /// Unlike a list setting, the entries layer one by one: a camera that sets motion still inherits every other kind. Null or
@@ -737,6 +746,15 @@ public sealed record EffectiveSettings
     /// <summary>The embedding model smart search uses, by name; empty for the first installed in the library's order (<c>smart_search.model</c>).</summary>
     public required string SmartSearchModel { get; init; }
 
+    /// <summary>Whether the version check asks GitHub for the newest release (<c>updates.check</c>).</summary>
+    public required bool UpdatesCheck { get; init; }
+
+    /// <summary>The releases offered: stable only, or prereleases too (<c>updates.channel</c>).</summary>
+    public required UpdateChannel UpdatesChannel { get; init; }
+
+    /// <summary>The time between two version checks (<c>updates.check_interval</c>).</summary>
+    public required TimeSpan UpdatesCheckInterval { get; init; }
+
     /// <summary>
     /// The kinds some layer switches on or off, by <see cref="EventRecordPaths"/> path, with every layer applied entry by entry. A kind
     /// that is not here has its default: on, except those of <see cref="Events.DetectOffByDefault"/> (<see cref="RecordsEvent"/>).
@@ -911,6 +929,9 @@ public sealed record EffectiveSettings
         SmartSearchMinConfidence = SmartSearchMinConfidence,
         SmartSearchVectorDays = SmartSearchVectorDays,
         SmartSearchModel = SmartSearchModel,
+        UpdatesCheck = UpdatesCheck,
+        UpdatesChannel = UpdatesChannel,
+        UpdatesCheckInterval = UpdatesCheckInterval,
         EventRecording = EventRecording.Count > 0 ? EventRecording : null,
     };
 }
@@ -1110,6 +1131,11 @@ public static class BuiltInDefaults
         SmartSearchMinConfidence = 0.5,
         SmartSearchVectorDays = 0,
         SmartSearchModel = string.Empty,
+
+        // Release plumbing: the version check is on (it sends nothing but the version), stable channel, once a day.
+        UpdatesCheck = true,
+        UpdatesChannel = UpdateChannel.Stable,
+        UpdatesCheckInterval = TimeSpan.FromHours(24),
     };
 }
 
