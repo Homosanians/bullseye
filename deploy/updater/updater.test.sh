@@ -708,7 +708,8 @@ mkdir -p "$STUB/data/backups/.pruning-$idf" "$STUB/data/backups/update-junk"; pr
 printf NOTE >"$STUB/data/backups/notes.txt"; printf X >"$STUB/data/backups/update-junk/x"
 run
 if [ "$(state)" = done ] && [ -d "$(bdir "$ide" 0.0.0 0.0.1)/data" ] && [ -f "$(bdir "$idf" 0.0.0 0.0.1)/manifest.json" ] \
-  && [ -f "$STUB/data/backups/.pruning-$idf/x" ] && [ -f "$STUB/data/backups/notes.txt" ] && [ -f "$STUB/data/backups/update-junk/x" ] && kept_others; then
+  && [ -f "$STUB/data/backups/.pruning-$idf/x" ] && [ -f "$STUB/data/backups/notes.txt" ] && [ -f "$STUB/data/backups/update-junk/x" ] && kept_others \
+  && [ ! -e "$(bdir "$ida" 0.0.1 0.0.2)" ] && [ ! -e "$(bdir "$idb" 0.0.2 0.0.3)" ]; then
   pass "a ledger backup without its manifest, a backup the ledger does not name, and other names in backups all stay"
 else fail "prune strangers" "$(ls -A "$STUB/data/backups" | tr '\n' ' ')"; fi
 box prune-wrong-manifest
@@ -761,6 +762,7 @@ sed -i "1i 01JD3M5X0A7Q8R9S0T1V2W3XC2 0.0.1/../../.. 0.0.1 kept" "$STUB/updates/
 run
 if [ "$(state)" = done ] && [ "$(cat "$STUB/outside/data/control.sqlite" 2>/dev/null)" = PRECIOUS ] && [ -f "$STUB/outside/manifest.json" ] \
   && { [ "$linked" -eq 0 ] || [ -L "$(bdir "$ida" 0.0.1 0.0.2)" ]; } && kept_others && [ -f "$STUB/install/.env" ] \
+  && [ ! -e "$(bdir "$idb" 0.0.2 0.0.3)" ] && [ -f "$(bdir "$idc" 0.0.3 0.0.4)/manifest.json" ] \
   && ! grep '^rm ' "$STUB/log" | grep -qv "^rm -r -- \\.pruning-$idb in "; then
   pass "a ledger line naming a path is ignored$([ "$linked" -eq 1 ] && echo ", and a ledger backup that is a link is not followed")"
 else fail "prune outside" "$(find "$STUB/outside" | tr '\n' ' ') | $(ls -A "$STUB/data/backups" | tr '\n' ' ') | $(grep '^rm ' "$STUB/log")"; fi
@@ -778,6 +780,56 @@ if ln -s "$STUB/elsewhere" "$STUB/data/backups" 2>/dev/null && [ -L "$STUB/data/
     pass "a backups folder that is a link is never removed from"
   else fail "linked backups folder" "$(ls -A "$STUB/elsewhere" | tr '\n' ' ') | $(show)"; fi
 else pass "a backups folder that is a link is never removed from (no links here)"; fi
+
+refused_lines() { # refused_lines <n>: n later refusals of the schedule in the history, as a nightly refusal would leave them
+  local i
+  for i in $(seq 1 "$1"); do
+    printf '{"id":"01JD3M5X0A7Q8R9S0T%08d","state":"refused","from":"0.1.0","to":"0.9.0","requestedBy":"schedule","at":"2026-12-01T03:00:00Z"}\n' "$i"
+  done >>"$STUB/updates/history"
+}
+
+# test_failed_backup_held_after_100_history_lines: a failed update's backup is held in the ledger itself, so no number of later
+# history lines lets a pass remove it. The update to 0.2.0 fails (going back fails too), 120 refusals follow, then 0.2.0 and 0.3.0
+# pass with BULLSEYE_UPDATE_KEEP=1: the failed backup stays, the ordinary one of 0.2.0 goes.
+box held-failed
+touch "$STUB/verify_fails_0.2.0" "$STUB/verify_fails_0.1.0"; run
+failed_state="$(state)"
+rm -f "$STUB/verify_fails_0.2.0" "$STUB/verify_fails_0.1.0"
+refused_lines 120
+request "$id2" 0.2.0; run BULLSEYE_UPDATE_KEEP=1
+id3="01JD3M5X0A7Q8R9S0T1V2W3XB3"
+echo 0.3.0 >"$STUB/to"; release_json 0.3.0 1; request "$id3" 0.3.0; run BULLSEYE_UPDATE_KEEP=1
+if [ "$failed_state" = failed ] && [ "$(state)" = done ] && [ "$(env_version)" = 0.3.0 ] && [ -f "$(backup_dir "$id1")/manifest.json" ] \
+  && [ ! -e "$(backup_dir "$id2")" ] && [ -f "$STUB/data/backups/update-0.2.0-to-0.3.0-$id3/manifest.json" ] \
+  && grep -q "^$id1 0.1.0 0.2.0 held\$" "$STUB/updates/backups.ledger"; then
+  pass "a failed update's backup is held in the ledger and outlives any number of history lines"
+else fail "held after 100 lines" "failed as '$failed_state'; $(ls -A "$STUB/data/backups" | tr '\n' ' ') | $(tr '\n' ';' <"$STUB/updates/backups.ledger") | $(show)"; fi
+
+# test_rolled_back_lock_outlives_100_history_lines: a version rolled back stays refused to the schedule after 120 later lines, and the
+# app's reading of the history still finds it (the line is never evicted).
+box held-rolled-back
+sed -i 's/"requestedBy":"[^"]*"/"requestedBy":"schedule"/' "$STUB/updates/request.json"
+touch "$STUB/verify_fails_0.2.0"; run
+rm -f "$STUB/verify_fails_0.2.0"
+refused_lines 120
+: >"$STUB/events"; : >"$STUB/log"
+printf '{"id":"%s","target":"0.2.0","requestedBy":"schedule","at":"2026-12-02T03:00:00Z"}\n' "$id2" >"$STUB/updates/request.json"
+run
+if [ "$(state)" = refused ] && no_stop && grep -qi 'rolled back' "$STUB/updates/status.json" \
+  && grep -q "\"id\":\"$id1\",\"state\":\"rolled-back\"" "$STUB/updates/history"; then
+  pass "a version rolled back stays refused to the schedule after 120 later history lines"
+else fail "rolled-back lock after 100 lines" "$(show) | $(grep -c '' "$STUB/updates/history") lines"; fi
+
+# test_pruning_mark_rechecks_guards_at_start: a removal marked but not begun (the folder still under its own name) is finished at the
+# next start only if the backup is still not guarded: one made from the running version goes back to kept instead.
+box pruning-guarded
+old_backup "$ida" 0.1.0 0.1.5; old_backup "$idb" 0.0.2 0.0.3
+sed -i "s/^$ida 0.1.0 0.1.5 kept\$/$ida 0.1.0 0.1.5 pruning/; s/^$idb 0.0.2 0.0.3 kept\$/$idb 0.0.2 0.0.3 pruning/" "$STUB/updates/backups.ledger"
+rm -f "$STUB/updates/request.json"; run
+if [ -f "$(bdir "$ida" 0.1.0 0.1.5)/manifest.json" ] && grep -q "^$ida 0.1.0 0.1.5 kept\$" "$STUB/updates/backups.ledger" \
+  && [ ! -e "$(bdir "$idb" 0.0.2 0.0.3)" ] && ! grep -q "^$idb " "$STUB/updates/backups.ledger"; then
+  pass "a pruning mark is checked against the guards again before the removal is finished"
+else fail "pruning mark rechecks guards" "$(ls -A "$STUB/data/backups" | tr '\n' ' ') | $(tr '\n' ';' <"$STUB/updates/backups.ledger")"; fi
 
 # test_prune_never_during_an_update_in_hand: killed mid-update (in the stop), the restart finishes the update as interrupted and
 # removes no backup, though the ledger has more than it keeps: only a pass removes any.
