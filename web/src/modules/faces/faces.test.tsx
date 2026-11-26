@@ -2,9 +2,10 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { ScanFace } from 'lucide-react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { createApiClient, type ApiClient } from '../../api/client';
+import { ApiError, createApiClient, type ApiClient } from '../../api/client';
 import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
+import { PROBLEM_FACE_GROUP_LINKED } from '../../api/types';
 import { leadInOf, playFromMs } from '../../events/playFrom';
 import { AREAS, type Area } from '../../screens/areas';
 import { liveHref } from '../../screens/liveAddress';
@@ -271,6 +272,43 @@ test('naming an unknown group asks for a name and lists once', async () => {
   expect(people.find((one) => one.name === 'Person C')?.lists.map((list) => list.name)).toEqual([
     'Staff',
   ]);
+});
+
+test('naming a group that looks like someone asks to add to them or make a new person', async () => {
+  // PR 469 re-review: a group linked to a person the manager is shown answers 409 with that person;
+  // the dialog says so and the manager chooses, never silently.
+  const api = await box();
+  const asked: (string | undefined)[] = [];
+  const linking: ApiClient = {
+    ...api,
+    nameFaceGroup: async (groupId, request) => {
+      asked.push(request.resolve);
+      if (request.resolve === undefined) {
+        throw new ApiError({
+          type: PROBLEM_FACE_GROUP_LINKED,
+          title: 'This group looks like someone already enrolled',
+          status: 409,
+          linkedPerson: { id: 'person-a', name: 'Person A' },
+        });
+      }
+      if (request.resolve === 'addToExisting') return api.getFaceIdentity('person-a');
+      return api.nameFaceGroup(groupId, request);
+    },
+  };
+  const user = renderFaces(linking, 'unknown');
+  await user.click(await screen.findByRole('button', { name: 'Name this person' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Name this person' });
+  await user.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'Person C');
+  await user.click(within(dialog).getByRole('button', { name: 'Name' }));
+
+  expect(await within(dialog).findByText('This looks like Person A')).toBeInTheDocument();
+  expect(within(dialog).getByRole('button', { name: 'Make a new person' })).toBeInTheDocument();
+  await user.click(within(dialog).getByRole('button', { name: 'Add to Person A' }));
+
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+  expect(asked).toEqual([undefined, 'addToExisting']);
 });
 
 test('unknown faces cut short say they are the newest, and a whole list says nothing', async () => {
