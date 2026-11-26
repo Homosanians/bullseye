@@ -4,7 +4,7 @@ import { Button } from '../components/Button';
 import { InfoTip } from '../components/InfoTip';
 import { RadioGroup } from '../components/Radio';
 import { Select } from '../components/Select';
-import { SettingGroup, SettingNote, SettingRow } from '../components/SettingRow';
+import { CompactRows, SettingGroup, SettingNote, SettingRow } from '../components/SettingRow';
 import settingsStyles from '../screens/settings/settings.module.css';
 import { DoDont } from './DoDont';
 
@@ -93,11 +93,20 @@ export function JurisdictionSpecimen() {
   return (
     <DoDont
       good={{
-        example: <GoodPicker />,
+        // A half-width example, as a side panel: the rows compact, the radios under the label.
+        example: (
+          <CompactRows value>
+            <GoodPicker />
+          </CompactRows>
+        ),
         why: 'one preset per line, each marked Unverified inside its label and its (i) what it suggests; under it, what Save will change; the notice with them.',
       }}
       bad={{
-        example: <BadPicker />,
+        example: (
+          <CompactRows value>
+            <BadPicker />
+          </CompactRows>
+        ),
         why: 'a Select for four choices that each need a sentence: Unverified cannot stand beside an option, nothing says what Save changes, and the notice is gone.',
       }}
     />

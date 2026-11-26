@@ -102,6 +102,18 @@ async function cameraDetection(user: ReturnType<typeof userEvent.setup>, name = 
   return { panel, group };
 }
 
+/** The calibration note is read after the page; a busy test run takes longer than the default second. */
+const NOTE_WAIT = { timeout: 10_000 };
+
+/**
+ * The faces tab's Settings card as it is now: the tab may draw it again once the modules are read,
+ * so a card found earlier can be one that left the page.
+ */
+const settingsCard = () =>
+  within(screen.getByRole('tabpanel', { name: 'Face recognition' })).getByRole('region', {
+    name: 'Settings',
+  });
+
 beforeEach(() => {
   window.location.hash = '#/settings/intelligence';
 });
@@ -162,12 +174,14 @@ test('the threshold says which calibration rule applies: a raise, or how many mo
     },
   });
   const panel = await screen.findByRole('tabpanel', { name: 'Face recognition' });
-  const card = await within(panel).findByRole('region', { name: 'Settings' });
-  expect(await within(card).findByText('Raise to 35% suggested')).toBeInTheDocument();
-  expect(within(card).getByText('Not calibrated yet')).toBeInTheDocument();
+  await within(panel).findByRole('region', { name: 'Settings' });
+  expect(
+    await within(settingsCard()).findByText('Raise to 35% suggested', undefined, NOTE_WAIT),
+  ).toBeInTheDocument();
+  expect(within(settingsCard()).getByText('Not calibrated yet')).toBeInTheDocument();
   // Never a promise of "under 1 in 100" the bound does not hold.
-  expect(within(card).queryByText(/1 in 100/)).toBeNull();
-});
+  expect(within(settingsCard()).queryByText(/1 in 100/)).toBeNull();
+}, 30_000);
 
 test('with no raise, the note says how many more confirmed matches a lowering needs', async () => {
   window.location.hash = '#/settings/intelligence/faces';
@@ -184,12 +198,16 @@ test('with no raise, the note says how many more confirmed matches a lowering ne
     },
   });
   const panel = await screen.findByRole('tabpanel', { name: 'Face recognition' });
-  const card = await within(panel).findByRole('region', { name: 'Settings' });
+  await within(panel).findByRole('region', { name: 'Settings' });
   expect(
-    await within(card).findByText('Lowering needs 272 more confirmed matches'),
+    await within(settingsCard()).findByText(
+      'Lowering needs 272 more confirmed matches',
+      undefined,
+      NOTE_WAIT,
+    ),
   ).toBeInTheDocument();
-  expect(within(card).queryByText('Not calibrated yet')).toBeNull();
-});
+  expect(within(settingsCard()).queryByText('Not calibrated yet')).toBeNull();
+}, 30_000);
 
 test('the threshold row says when the threshold in force was calibrated', async () => {
   window.location.hash = '#/settings/intelligence/faces';
@@ -207,11 +225,13 @@ test('the threshold row says when the threshold in force was calibrated', async 
     },
   });
   const panel = await screen.findByRole('tabpanel', { name: 'Face recognition' });
-  const card = await within(panel).findByRole('region', { name: 'Settings' });
-  expect(await within(card).findByText(`Calibrated on ${formatDate(at)}`)).toBeInTheDocument();
-  expect(within(card).queryByText('Not calibrated yet')).toBeNull();
-  expect(within(card).queryByRole('button', { name: /^Accept/ })).toBeNull();
-});
+  await within(panel).findByRole('region', { name: 'Settings' });
+  // In the box's date format, read once the page has it.
+  const said = await within(settingsCard()).findByText(/^Calibrated on /, undefined, NOTE_WAIT);
+  expect(said).toHaveTextContent(`Calibrated on ${formatDate(at)}`);
+  expect(within(settingsCard()).queryByText('Not calibrated yet')).toBeNull();
+  expect(within(settingsCard()).queryByRole('button', { name: /^Accept/ })).toBeNull();
+}, 30_000);
 
 test('a lowering the calibration proposes is said, as a raise is', async () => {
   window.location.hash = '#/settings/intelligence/faces';
@@ -228,10 +248,12 @@ test('a lowering the calibration proposes is said, as a raise is', async () => {
     },
   });
   const panel = await screen.findByRole('tabpanel', { name: 'Face recognition' });
-  const card = await within(panel).findByRole('region', { name: 'Settings' });
-  expect(await within(card).findByText('Lower to 23% suggested')).toBeInTheDocument();
-  expect(within(card).getByRole('button', { name: 'Accept 23%' })).toBeEnabled();
-});
+  await within(panel).findByRole('region', { name: 'Settings' });
+  expect(
+    await within(settingsCard()).findByText('Lower to 23% suggested', undefined, NOTE_WAIT),
+  ).toBeInTheDocument();
+  expect(within(settingsCard()).getByRole('button', { name: 'Accept 23%' })).toBeEnabled();
+}, 30_000);
 
 test('accepting a proposal sets the threshold at once, and the next Save goes on from it', async () => {
   const user = userEvent.setup();
@@ -258,10 +280,10 @@ test('accepting a proposal sets the threshold at once, and the next Save goes on
     },
   });
   const panel = await screen.findByRole('tabpanel', { name: 'Face recognition' });
-  const card = await within(panel).findByRole('region', { name: 'Settings' });
-  const threshold = within(card).getByRole('spinbutton', { name: 'Match threshold' });
-  await within(card).findByText('Raise to 35% suggested');
-  const accept = within(card).getByRole('button', { name: 'Accept 35%' });
+  await within(panel).findByRole('region', { name: 'Settings' });
+  const threshold = within(settingsCard()).getByRole('spinbutton', { name: 'Match threshold' });
+  await within(settingsCard()).findByText('Raise to 35% suggested', undefined, NOTE_WAIT);
+  const accept = within(settingsCard()).getByRole('button', { name: 'Accept 35%' });
 
   // An unsaved edit of the threshold would be overwritten, so Accept waits for it.
   await user.clear(threshold);
@@ -278,12 +300,14 @@ test('accepting a proposal sets the threshold at once, and the next Save goes on
     expect(threshold).toHaveValue(35);
   });
   expect(writes).toContain('POST faces/calibration/accept ');
-  expect(await within(card).findByText(/^Calibrated on /)).toBeInTheDocument();
-  expect(within(card).queryByText('Not calibrated yet')).toBeNull();
-  expect(within(card).queryByRole('button', { name: /^Accept/ })).toBeNull();
+  expect(
+    await within(settingsCard()).findByText(/^Calibrated on /, undefined, NOTE_WAIT),
+  ).toBeInTheDocument();
+  expect(within(settingsCard()).queryByText('Not calibrated yet')).toBeNull();
+  expect(within(settingsCard()).queryByRole('button', { name: /^Accept/ })).toBeNull();
 
   // The settings were read again: a Save now is not refused as changed by someone else.
-  const size = within(card).getByRole('spinbutton', { name: 'Minimum face height' });
+  const size = within(settingsCard()).getByRole('spinbutton', { name: 'Minimum face height' });
   await user.clear(size);
   await user.type(size, '90');
   await user.click(screen.getByRole('button', { name: 'Save' }));

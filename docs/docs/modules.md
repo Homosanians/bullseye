@@ -82,7 +82,7 @@ its own, in its block in the camera's panel.
 - **Match threshold:** how alike a face must be to a known person's to be named as them, shown as
   a whole percent. It starts at 28% and is not calibrated until a user with Face recognition at
   Manage accepts one calibrated from reviewed matches; until then the tab says **Not calibrated
-  yet** under it, and afterwards the day it was accepted ("Calibrated on 20 Nov 2026"). When the
+  yet** under it, and afterwards the day it was accepted, in the date format of **Settings › Time** ("Calibrated on 20/11/2026"). When the
   reviews propose a threshold, the row says so ("Raise to 35% suggested", "Lower to 23%
   suggested") with an **Accept 35%** button beside it (a camera's own row says none of this). See
   [How sure a face match is](#how-sure-a-face-match-is).

@@ -97,7 +97,7 @@ function ThresholdSpecimen({ broken }: { broken: boolean }) {
   const [value, setValue] = useState('28');
   const [accepted, setAccepted] = useState(false);
   const note = accepted ? (
-    <span>Calibrated on 27 Nov 2026</span>
+    <span>Calibrated on 27/11/2026</span>
   ) : (
     <>
       <span>Not calibrated yet</span>
