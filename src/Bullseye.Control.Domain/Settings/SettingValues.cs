@@ -298,6 +298,16 @@ public sealed record LogRuleSetting(
     string? AttributeName = null,
     string? AttributeValue = null);
 
+/// <summary>Which releases the version check offers (<c>updates.channel</c>).</summary>
+public enum UpdateChannel
+{
+    /// <summary>Releases only, <c>vX.Y.Z</c>.</summary>
+    Stable,
+
+    /// <summary>Releases and prereleases, <c>vX.Y.Z-rc.N</c> or <c>-beta.N</c>.</summary>
+    Beta,
+}
+
 /// <summary>When a live tile shows the camera name and its status (Task 63).</summary>
 public enum LiveLabels
 {

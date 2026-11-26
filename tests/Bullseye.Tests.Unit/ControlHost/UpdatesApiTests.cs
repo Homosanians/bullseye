@@ -109,7 +109,7 @@ public sealed class UpdatesApiTests : IDisposable
         string newest = NewerThanRunning();
         _github.List = UpdateCheckTests.ListJson(("v" + newest, false));
         _github.Manifests.Clear();
-        _github.Manifests["v" + newest] = UpdateCheckTests.ManifestJson(newest);
+        _github.Manifests["v" + newest] = UpdateCheckTests.ManifestJson(newest, minUpgradeFrom: (ProductVersion.Current with { Commit = null }).ToString());
         Heartbeat(host);
 
         JsonElement checkedNow = await JsonAsync(await host.Client.PostAsync(Api + "/check", null));

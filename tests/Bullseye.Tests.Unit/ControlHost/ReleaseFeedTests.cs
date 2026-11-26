@@ -97,7 +97,7 @@ public sealed class ReleaseFeedTests
              "contracts": {"api": "v1", "mediaControl": 1, "aiHost": 1}, "breaking": false, "notes": "https://elsewhere.example/notes"}
             """;
 
-        ReleaseFacts facts = ReleaseFacts.Parse(Json);
+        ReleaseSummary facts = ReleaseSummary.Parse(Json);
 
         Assert.Equal((V("0.2.0"), 1, false, V("0.1.0")), (facts.Version, facts.Compose, facts.Breaking, facts.MinUpgradeFrom));
     }
@@ -105,9 +105,9 @@ public sealed class ReleaseFeedTests
     [Fact]
     public void ReleaseJsonWithoutItsFactsIsRefused()
     {
-        Assert.Throws<FormatException>(() => ReleaseFacts.Parse("""{"version": "0.2.0", "compose": 1, "breaking": false}"""));
-        Assert.Throws<FormatException>(() => ReleaseFacts.Parse("""{"version": "two", "compose": 1, "breaking": false, "minUpgradeFrom": "0.1.0"}"""));
-        Assert.Throws<FormatException>(() => ReleaseFacts.Parse("not json"));
+        Assert.Throws<FormatException>(() => ReleaseSummary.Parse("""{"version": "0.2.0", "compose": 1, "breaking": false}"""));
+        Assert.Throws<FormatException>(() => ReleaseSummary.Parse("""{"version": "two", "compose": 1, "breaking": false, "minUpgradeFrom": "0.1.0"}"""));
+        Assert.Throws<FormatException>(() => ReleaseSummary.Parse("not json"));
     }
 
     [Fact]

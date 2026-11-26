@@ -172,7 +172,7 @@ public sealed class UpdateCheckTests
         using SocketsHttpHandler handler = UpdateCheck.CreateHandler();
         Assert.False(handler.UseCookies);
         Assert.Null(handler.Credentials);
-        Assert.Equal(ReleaseFacts.Parse(UpdateCheckTests.ManifestJson("0.2.0")).Version, rig.Check.Snapshot.Available?.Facts.Version);
+        Assert.Equal(ReleaseSummary.Parse(UpdateCheckTests.ManifestJson("0.2.0")).Version, rig.Check.Snapshot.Available?.Facts.Version);
         Assert.Equal("v0.2.0", rig.Check.Snapshot.Available?.Tag);
         Assert.Equal((Start, CheckResult.Ok), (rig.Check.Snapshot.LastCheck, rig.Check.Snapshot.Result));
     }
@@ -239,7 +239,7 @@ public sealed class UpdateCheckTests
     [Fact]
     public async Task ComposeContractChangeIsManualOnly()
     {
-        AvailableRelease release = new("v0.2.0", ReleaseFacts.Parse(ManifestJson("0.2.0", compose: 2)));
+        AvailableRelease release = new("v0.2.0", ReleaseSummary.Parse(ManifestJson("0.2.0", compose: 2)));
 
         UpdateOfferModel other = UpdateOffer.Of(release, V("0.1.0"), installedCompose: 1, updaterPresent: true);
         UpdateOfferModel unknown = UpdateOffer.Of(release, V("0.1.0"), installedCompose: null, updaterPresent: true);
@@ -254,9 +254,9 @@ public sealed class UpdateCheckTests
     [Fact]
     public void ABreakingReleaseAMinimumAboveRunningAndNoUpdaterAreManualOnly()
     {
-        UpdateOfferModel breaking = UpdateOffer.Of(new AvailableRelease("v0.2.0", ReleaseFacts.Parse(ManifestJson("0.2.0", breaking: true))), V("0.1.0"), 1, true);
-        UpdateOfferModel minimum = UpdateOffer.Of(new AvailableRelease("v0.3.0", ReleaseFacts.Parse(ManifestJson("0.3.0", minUpgradeFrom: "0.2.0"))), V("0.1.0"), 1, true);
-        UpdateOfferModel absent = UpdateOffer.Of(new AvailableRelease("v0.2.0", ReleaseFacts.Parse(ManifestJson("0.2.0"))), V("0.1.0"), 1, false);
+        UpdateOfferModel breaking = UpdateOffer.Of(new AvailableRelease("v0.2.0", ReleaseSummary.Parse(ManifestJson("0.2.0", breaking: true))), V("0.1.0"), 1, true);
+        UpdateOfferModel minimum = UpdateOffer.Of(new AvailableRelease("v0.3.0", ReleaseSummary.Parse(ManifestJson("0.3.0", minUpgradeFrom: "0.2.0"))), V("0.1.0"), 1, true);
+        UpdateOfferModel absent = UpdateOffer.Of(new AvailableRelease("v0.2.0", ReleaseSummary.Parse(ManifestJson("0.2.0"))), V("0.1.0"), 1, false);
 
         Assert.Equal((false, true, "breaking"), (breaking.OneClick, breaking.Breaking, breaking.ManualReason));
         Assert.Equal((false, "min-upgrade-from"), (minimum.OneClick, minimum.ManualReason));

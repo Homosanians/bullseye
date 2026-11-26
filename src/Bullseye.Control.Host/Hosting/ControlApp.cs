@@ -1463,6 +1463,37 @@ public static class ControlApp
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(15), AllowAutoRedirect = false, UseCookies = false })
             .RemoveAllLoggers();
 
+        // Release plumbing, Task 8: the version check and the updater's shared folder. One named client, "github": no cookie, no
+        // credentials, 15 s to connect, 30 s a request. It sends a plain User-Agent with the version and nothing else.
+        builder.Services.AddHttpClient(Updates.UpdateCheck.ClientName, client =>
+            {
+                client.Timeout = TimeSpan.FromSeconds(30);
+                client.DefaultRequestHeaders.Clear();
+            })
+            .ConfigurePrimaryHttpMessageHandler(Updates.UpdateCheck.CreateHandler)
+            .RemoveAllLoggers();
+        builder.Services.AddSingleton(services =>
+        {
+            SettingsStore settings = services.GetRequiredService<SettingsStore>();
+            return new Updates.UpdateCheck(
+                services.GetRequiredService<IHttpClientFactory>(),
+                () =>
+                {
+                    var resolved = settings.ResolveGlobal().Settings;
+                    return new Updates.UpdateCheckSettings(resolved.UpdatesCheck, resolved.UpdatesChannel, resolved.UpdatesCheckInterval);
+                },
+                services.GetRequiredService<TimeProvider>(),
+                services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory),
+                ProductVersion.Current);
+        });
+        builder.Services.AddHostedService<Updates.UpdateCheckSchedule>();
+        builder.Services.AddSingleton(services =>
+        {
+            var link = new Updates.UpdaterLink(options.UpdatesDirectory, services.GetRequiredService<TimeProvider>());
+            link.RemoveLeftovers();
+            return link;
+        });
+
         // Task 16: the mail server, its sender and the e-mail channel. The mail check connects only after the host and the addresses
         // it resolves to are judged by MailTargets (the host is an admin's choice). A test swaps MailTargets, IMailSender or the channel.
         builder.Services.AddSingleton(services => new MailServerStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>(), MailKey(options)));
@@ -1733,6 +1764,7 @@ public static class ControlApp
         SharedApi.Map(api);
         ClipApi.Map(api);
         TimeApi.Map(api);
+        UpdatesApi.Map(api);
         ModesApi.Map(api);
         ModulesApi.Map(api);
         ModuleListsApi.Map(api, app.Services.GetRequiredService<ModuleRegistry>());

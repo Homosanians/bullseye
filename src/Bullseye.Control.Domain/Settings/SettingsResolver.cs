@@ -180,6 +180,9 @@ public static class SettingsResolver
             SmartSearchMinConfidence = pass.Value(SettingCatalog.SmartSearchMinConfidence, layer => layer.SmartSearchMinConfidence, defaults.SmartSearchMinConfidence),
             SmartSearchVectorDays = pass.Value(SettingCatalog.SmartSearchVectorDays, layer => layer.SmartSearchVectorDays, defaults.SmartSearchVectorDays),
             SmartSearchModel = pass.Reference(SettingCatalog.SmartSearchModel, layer => layer.SmartSearchModel, defaults.SmartSearchModel) ?? string.Empty,
+            UpdatesCheck = pass.Value(SettingCatalog.UpdatesCheck, layer => layer.UpdatesCheck, defaults.UpdatesCheck),
+            UpdatesChannel = pass.Value(SettingCatalog.UpdatesChannel, layer => layer.UpdatesChannel, defaults.UpdatesChannel),
+            UpdatesCheckInterval = pass.Value(SettingCatalog.UpdatesCheckInterval, layer => layer.UpdatesCheckInterval, defaults.UpdatesCheckInterval),
             EventRecording = pass.Entries(SettingCatalog.EventRecord, layer => layer.EventRecording, defaults.EventRecording),
         };
 
