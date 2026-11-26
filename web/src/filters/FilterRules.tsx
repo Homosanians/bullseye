@@ -88,6 +88,19 @@ function urgencyOfRule(rule: FilterRule | undefined): NoticeLevel {
  * are off for everyone for a while. Each saves at once (audited, for everyone): a refusal marks its
  * control (README rule 23). `onUrgency` is told each urgency the box took.
  */
+/** Bullseye's reason, as it gives it, for no rule on a filter that asks for a face. */
+export const FACE_RULES_WORDS =
+  'A rule for everyone cannot act on a filter that asks for a person or an unknown face yet. Notify me and Notify others still tell each person who may see the face.';
+
+/** Whether conditions hold a person or an unknown face, in an any-of too. */
+export function holdsFace(all: readonly FilterCondition[]): boolean {
+  return all.some((condition) =>
+    condition.kind === 'identity_match' || condition.kind === 'unknown_face'
+      ? true
+      : condition.kind === 'any_of' && condition.groups.some((group) => holdsFace(group)),
+  );
+}
+
 export function FilterRules({
   filter,
   cameras = [],
@@ -172,6 +185,14 @@ export function FilterRules({
   );
 
   if (rules === null) return null;
+  // A filter that asks for a person or an unknown face takes no rule for everyone:
+  // Bullseye refuses one, so none is offered; one kept from before is still shown, to be taken away.
+  if (rules.length === 0 && holdsFace(filter.conditions?.all ?? []))
+    return (
+      <SettingGroup title="For everyone" info={RULES_INFO}>
+        <SettingNote>{FACE_RULES_WORDS}</SettingNote>
+      </SettingGroup>
+    );
   const urgencyRule = rules.find((rule) => rule.kind === 'urgency');
   const keep = rules.find((rule) => rule.kind === 'keep_footage');
   const followRule = rules.find((rule) => rule.kind === 'ptz_autotrack');

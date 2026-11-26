@@ -334,7 +334,9 @@ public static class FacesApi
         string name = request.Name!.Trim();
         string user = User(context);
         // The same request again (a double submit) is known by everything it asks.
-        string requestKey = string.Join('\u001f', "group", id, name, string.Join(',', listIds), request.Resolve ?? string.Empty);
+        // The same request again by the same manager (a double submit); another manager's is their own, with its own answer and audit.
+        string requestKey = string.Join('\u001f', "group", context.SignedInUser()?.Id ?? string.Empty, id, name, string.Join(',', listIds),
+            request.Resolve ?? string.Empty);
 
         return await naming.AloneAsync(() =>
         {
@@ -590,12 +592,30 @@ public static class FacesApi
     /// <summary>
     /// Whether the signed-in user is shown this person: through a picture of theirs they may see, or a face naming them on a camera they
     /// may read (<see cref="FaceReaders.Shows"/>). What a stopped delete left of a person (no identity) is shown by their pictures alone.
+    /// The people named on readable cameras are read once per request (<see cref="FaceReaders.NamedOnReadable"/>), so a list of people asks
+    /// one query, not one per person.
     /// </summary>
     private static bool Visible(HttpContext context, ModuleManifest module, FaceSampleStore samples, string identityId)
     {
         FaceReaders readers = Readers(context, module);
-        return readers.MayReadPerson(context.Principal(), samples.Samples(identityId)) || readers.Shows(context.Principal(), identityId);
+        Principal? who = context.Principal();
+        if (readers.MayReadPerson(who, samples.Samples(identityId)))
+        {
+            return true;
+        }
+
+        string key = NamedOnReadableKey + module.Id;
+        if (context.Items[key] is not IReadOnlySet<string> named)
+        {
+            named = readers.NamedOnReadable(who);
+            context.Items[key] = named;
+        }
+
+        return named.Contains(identityId);
     }
+
+    /// <summary>The request's item that keeps who is named on its user's readable cameras, per module.</summary>
+    private const string NamedOnReadableKey = "faces.namedOnReadable.";
 
     /// <summary>Which of a person's pictures the signed-in user may see (<see cref="FaceReaders.MayReadSample"/>).</summary>
     private static Func<FaceSample, bool> Shows(HttpContext context, ModuleManifest module)

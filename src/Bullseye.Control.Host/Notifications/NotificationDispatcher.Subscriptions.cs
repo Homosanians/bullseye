@@ -405,7 +405,8 @@ public sealed partial class NotificationDispatcher
                     ControlLog.NotificationsHeldOverCap(_logger, decision.HeldOverCap);
                 }
 
-                Notice notice = NoticeTexts.WithHeld(baseNotice, decision.Folded, decision.HeldInBreak + found.Held, CameraName(e.CameraId)) with { Silent = decided == NoticeDelivery.Silent };
+                Notice worded = found.ForCameraViewers ? baseNotice : FaceWords(baseNotice, trigger, e, filter, user);
+                Notice notice = NoticeTexts.WithHeld(worded, decision.Folded, decision.HeldInBreak + found.Held, CameraName(e.CameraId)) with { Silent = decided == NoticeDelivery.Silent };
                 foreach (INotificationChannel channel in taken)
                 {
                     string state = await DeliverAsync(user, channel, notice, previousAttempts: 0, cancellation).ConfigureAwait(false);
@@ -474,7 +475,9 @@ public sealed partial class NotificationDispatcher
                 continue;
             }
 
-            Notice notice = await BuildNoticeAsync(row.Trigger, e, phase, cancellation).ConfigureAwait(false) with { Silent = decided == NoticeDelivery.Silent };
+            // A retry is worded for its recipient as the first try was: a face's person only to one who may see it now.
+            Notice notice = FaceWords(await BuildNoticeAsync(row.Trigger, e, phase, cancellation).ConfigureAwait(false), row.Trigger, e, filter, user)
+                with { Silent = decided == NoticeDelivery.Silent };
             _store.FinishDelivery(due.EventId, due.Phase, due.UserId, due.Channel, DeliveryStates.Sending, null);
             string state = await DeliverAsync(user, channel, notice, due.Attempts, cancellation).ConfigureAwait(false);
             _notices.Finish(due.EventId, due.Phase, due.UserId, due.Channel, state, _time.GetUtcNow(), decided);
@@ -797,6 +800,23 @@ public sealed partial class NotificationDispatcher
 
         ControlLog.NoticeSkippedForFeature(_logger, user.Id, trigger, feature.Id);
         return false;
+    }
+
+    /// <summary>
+    /// The words of a notice of a filter holding a face condition, for one recipient: "Person A, Door" with how sure and
+    /// the face's crop to one who may see the face (the faces access and the camera's recordings, <see cref="Modules.FaceConditionReaders"/>),
+    /// the filter's name to anyone else (<see cref="NoticeTexts.FaceFilter"/>). Any other filter's notice, and a list's, as they are.
+    /// </summary>
+    private Notice FaceWords(Notice notice, string trigger, BoxEvent e, Filter filter, UserRecord user)
+    {
+        if (filter.Conditions is not { } conditions || !FaceScope.Holds(conditions.All) || NotificationTriggers.ListOf(trigger) is not null)
+        {
+            return notice;
+        }
+
+        bool may = Modules.FaceConditionReaders.Of(Registry, ListReaders).MayRead(new Domain.Access.Principal(user.ToAccessUser()), e.CameraId);
+        EffectiveSettings settings = _settings.ResolveGlobal().Settings;
+        return NoticeTexts.FaceFilter(notice, e, filter.Name, CameraName(e.CameraId), settings.TimeZone, settings.TimeClockFormat, may, may ? CropOf(e) : null);
     }
 
     /// <summary>
