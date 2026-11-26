@@ -152,6 +152,8 @@ public static class SettingPaths
     public const string UpdatesCheck = "updates.check";
     public const string UpdatesChannel = "updates.channel";
     public const string UpdatesCheckInterval = "updates.check_interval";
+    public const string UpdatesAuto = "updates.auto";
+    public const string UpdatesWindow = "updates.window";
 
     /// <summary>The weekly schedule of modes. Not a layered setting; see <see cref="ModeSchedule"/>.</summary>
     public const string ModeSchedule = "modes.schedule";
@@ -623,6 +625,13 @@ public static class SettingCatalog
     public static SettingInfo UpdatesCheckInterval { get; } = new(
         SettingPaths.UpdatesCheckInterval, GlobalOnly, "seconds", "How often the version check asks, 1 hour to 7 days.");
 
+    // Release plumbing, Task 10: off unless an admin turns it on, and global only, like every updates.* setting.
+    public static SettingInfo UpdatesAuto { get; } = new(
+        SettingPaths.UpdatesAuto, GlobalOnly, "on/off", "Install a new release by itself, in the window, through the updater: only one Update now could install (same compose file, not breaking), on the chosen channel, and never a version that was rolled back on this server. Off: an update runs only when an admin asks.");
+
+    public static SettingInfo UpdatesWindow { get; } = new(
+        SettingPaths.UpdatesWindow, GlobalOnly, "HH:MM", "When automatic updates may start, in the server's time zone; the window lasts one hour, and one update is asked for at most in each.");
+
     /// <summary>
     /// The levels, unit and description every path of <see cref="EventRecordPaths"/> shares. Not in <see cref="All"/>: the family has a
     /// path per source and kind, which the codec, the resolver and the settings list name one by one.
@@ -765,6 +774,8 @@ public static class SettingCatalog
         UpdatesCheck,
         UpdatesChannel,
         UpdatesCheckInterval,
+        UpdatesAuto,
+        UpdatesWindow,
     ];
 }
 

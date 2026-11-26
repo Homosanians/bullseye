@@ -190,4 +190,53 @@ public sealed partial class UpdaterLinkTests : IDisposable
         Assert.Equal("absent", view.Presence);
         Assert.Null(view.LastResult);
     }
+
+    // Release plumbing, Task 10: the updater keeps how each update ended, and who asked, in updates/history (one line each, the newest
+    // last), so the schedule can tell a version rolled back here and the card the last automatic attempt.
+    [Fact]
+    public void HistoryReadsEachOutcomeAndWhoAsked()
+    {
+        Assert.Empty(Link().History()!);
+
+        File.WriteAllText(
+            PathOf("history"),
+            """
+            {"id":"01JDA2B3C4D5E6F7G8H9JKMNPQ","state":"done","from":"0.1.0","to":"0.2.0","requestedBy":"0123456789abcdef0123456789abcdef","at":"2026-11-30T03:20:00Z"}
+            not a line of the updater's
+            {"id":"01JDA2B3C4D5E6F7G8H9JKMNPR","state":"rolled-back","from":"0.2.0","to":"0.3.0","requestedBy":"schedule","at":"2026-12-01T03:25:00Z"}
+
+            """);
+
+        IReadOnlyList<UpdateOutcome> history = Link().History()!;
+
+        Assert.Equal(2, history.Count);
+        Assert.Equal(
+            new UpdateOutcome("01JDA2B3C4D5E6F7G8H9JKMNPQ", "updated", "0.1.0", "0.2.0", false, new DateTimeOffset(2026, 11, 30, 3, 20, 0, TimeSpan.Zero)),
+            history[0]);
+        Assert.Equal(
+            new UpdateOutcome("01JDA2B3C4D5E6F7G8H9JKMNPR", "rolled-back", "0.2.0", "0.3.0", true, new DateTimeOffset(2026, 12, 1, 3, 25, 0, TimeSpan.Zero)),
+            history[1]);
+    }
+
+    [Fact]
+    public void AHistoryThatCannotBeReadIsNullNotEmpty()
+    {
+        Directory.CreateDirectory(PathOf("history"));
+        Assert.Null(Link().History());
+
+        Directory.Delete(PathOf("history"));
+        File.WriteAllText(PathOf("history"), new string('x', 256 * 1024));
+        Assert.Null(Link().History());
+    }
+
+    [Fact]
+    public void AnOutcomeAskedForByTheScheduleIsAutomatic()
+    {
+        Heartbeat(TimeSpan.FromSeconds(5));
+        File.WriteAllText(PathOf("status.json"), """{"id":"01JDA2B3C4D5E6F7G8H9JKMNPQ","state":"refused","step":"preflight","from":"0.1.0","to":"0.2.0","error":"space","requestedBy":"schedule","at":"2026-12-01T07:59:00Z"}""");
+        Assert.True(Link().Read().LastResult!.Automatic);
+
+        Status("done", "done");
+        Assert.False(Link().Read().LastResult!.Automatic);
+    }
 }

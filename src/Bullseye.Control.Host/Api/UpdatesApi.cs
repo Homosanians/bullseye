@@ -36,7 +36,8 @@ public sealed record UpdatesModel(
     string Updater,
     string? UpdaterStep,
     UpdateResultModel? LastResult,
-    string? ManualSteps);
+    string? ManualSteps,
+    UpdateResultModel? LastAutomatic);
 
 /// <summary>The release to install: the version <c>GET updates</c> offers, <c>X.Y.Z[-pre]</c>.</summary>
 public sealed record UpdateInstallRequest(string? Target);
@@ -158,7 +159,8 @@ public static class UpdatesApi
             updater.Presence,
             updater.Step,
             updater.LastResult,
-            offer is null ? null : UpdateOffer.ManualSteps(snapshot.Available!, options.ComposeContract));
+            offer is null ? null : UpdateOffer.ManualSteps(snapshot.Available!, options.ComposeContract),
+            null);
     }
 
     /// <summary>What <c>note</c> says on a <c>0.0.0-*</c> build (owner, PR 468).</summary>

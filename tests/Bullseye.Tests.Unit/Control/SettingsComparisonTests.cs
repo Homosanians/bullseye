@@ -142,6 +142,8 @@ public class SettingsComparisonTests
         [SettingPaths.UpdatesCheck] = s => s with { UpdatesCheck = false },
         [SettingPaths.UpdatesChannel] = s => s with { UpdatesChannel = UpdateChannel.Beta },
         [SettingPaths.UpdatesCheckInterval] = s => s with { UpdatesCheckInterval = TimeSpan.FromHours(2) },
+        [SettingPaths.UpdatesAuto] = s => s with { UpdatesAuto = true },
+        [SettingPaths.UpdatesWindow] = s => s with { UpdatesWindow = "04:30" },
     };
 
     public static TheoryData<string> LivePaths => [.. LiveEdits.Keys];

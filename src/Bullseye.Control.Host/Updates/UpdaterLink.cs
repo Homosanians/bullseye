@@ -12,7 +12,7 @@ namespace Bullseye.Control.Host.Updates;
 /// switch was undone), <c>interrupted</c> (stopped before the switch, nothing changed; it may be asked again), <c>failed</c> (left for the
 /// admin) or <c>refused</c> (turned down before anything stopped). <paramref name="Error"/> is the updater's sentence with every path taken out.
 /// </summary>
-public sealed record UpdateResultModel(string State, string? From, string? To, string? Error, DateTimeOffset? At);
+public sealed record UpdateResultModel(string State, string? From, string? To, string? Error, DateTimeOffset? At, bool Automatic = false);
 
 /// <summary>
 /// The updater as Bullseye sees it: <c>absent</c>, <c>idle</c>, <c>busy</c> (a request waits or an update is in hand; <paramref name="Step"/>
@@ -89,6 +89,9 @@ public sealed partial class UpdaterLink
         _time = time ?? throw new ArgumentNullException(nameof(time));
         _random = random ?? RandomNumberGenerator.Create();
     }
+
+    /// <summary>How each update ended, oldest first; null when the history cannot be read.</summary>
+    public IReadOnlyList<UpdateOutcome>? History() => throw new NotImplementedException();
 
     /// <summary>The updater now, from its heartbeat, its status and a request waiting.</summary>
     public UpdaterView Read()

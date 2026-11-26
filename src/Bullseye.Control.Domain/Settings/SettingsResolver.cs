@@ -183,6 +183,8 @@ public static class SettingsResolver
             UpdatesCheck = pass.Value(SettingCatalog.UpdatesCheck, layer => layer.UpdatesCheck, defaults.UpdatesCheck),
             UpdatesChannel = pass.Value(SettingCatalog.UpdatesChannel, layer => layer.UpdatesChannel, defaults.UpdatesChannel),
             UpdatesCheckInterval = pass.Value(SettingCatalog.UpdatesCheckInterval, layer => layer.UpdatesCheckInterval, defaults.UpdatesCheckInterval),
+            UpdatesAuto = pass.Value(SettingCatalog.UpdatesAuto, layer => layer.UpdatesAuto, defaults.UpdatesAuto),
+            UpdatesWindow = pass.Reference(SettingCatalog.UpdatesWindow, layer => layer.UpdatesWindow, defaults.UpdatesWindow) ?? defaults.UpdatesWindow,
             EventRecording = pass.Entries(SettingCatalog.EventRecord, layer => layer.EventRecording, defaults.EventRecording),
         };
 

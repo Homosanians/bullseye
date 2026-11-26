@@ -414,6 +414,12 @@ public sealed record SettingsLayer
     /// <summary><c>updates.check_interval</c>: 1 hour to 7 days between checks. Global only.</summary>
     public TimeSpan? UpdatesCheckInterval { get; init; }
 
+    /// <summary><c>updates.auto</c>: whether the schedule installs a new release by itself. Global only.</summary>
+    public bool? UpdatesAuto { get; init; }
+
+    /// <summary><c>updates.window</c>: HH:MM, server-local, when the hour of automatic updates starts. Global only.</summary>
+    public string? UpdatesWindow { get; init; }
+
     /// <summary>
     /// <c>events.record.&lt;source&gt;.&lt;kind&gt;</c> (<see cref="EventRecordPaths"/>): the kinds this layer switches on or off, by path.
     /// Unlike a list setting, the entries layer one by one: a camera that sets motion still inherits every other kind. Null or
@@ -755,6 +761,12 @@ public sealed record EffectiveSettings
     /// <summary>The time between two version checks (<c>updates.check_interval</c>).</summary>
     public required TimeSpan UpdatesCheckInterval { get; init; }
 
+    /// <summary>Whether the schedule installs a new release by itself, in the window (<c>updates.auto</c>).</summary>
+    public required bool UpdatesAuto { get; init; }
+
+    /// <summary>When the hour of automatic updates starts, HH:MM on the server's clock (<c>updates.window</c>).</summary>
+    public required string UpdatesWindow { get; init; }
+
     /// <summary>
     /// The kinds some layer switches on or off, by <see cref="EventRecordPaths"/> path, with every layer applied entry by entry. A kind
     /// that is not here has its default: on, except those of <see cref="Events.DetectOffByDefault"/> (<see cref="RecordsEvent"/>).
@@ -932,6 +944,8 @@ public sealed record EffectiveSettings
         UpdatesCheck = UpdatesCheck,
         UpdatesChannel = UpdatesChannel,
         UpdatesCheckInterval = UpdatesCheckInterval,
+        UpdatesAuto = UpdatesAuto,
+        UpdatesWindow = UpdatesWindow,
         EventRecording = EventRecording.Count > 0 ? EventRecording : null,
     };
 }
@@ -1136,6 +1150,9 @@ public static class BuiltInDefaults
         UpdatesCheck = true,
         UpdatesChannel = UpdateChannel.Stable,
         UpdatesCheckInterval = TimeSpan.FromHours(24),
+        // Release plumbing, Task 10: automatic updates are off until an admin turns them on; the window opens at 03:00.
+        UpdatesAuto = false,
+        UpdatesWindow = "03:00",
     };
 }
 

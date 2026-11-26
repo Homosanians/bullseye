@@ -146,6 +146,8 @@ public class SettingsCodecTests
         [SettingPaths.UpdatesCheck] = "false",
         [SettingPaths.UpdatesChannel] = "\"beta\"",
         [SettingPaths.UpdatesCheckInterval] = "7200",
+        [SettingPaths.UpdatesAuto] = "true",
+        [SettingPaths.UpdatesWindow] = "\"04:30\"",
     };
 
     private static readonly string[] OptionalPaths = [SettingPaths.AudioRetentionDays, SettingPaths.RetentionMaxDays, SettingPaths.SpaceLimitBytes, SettingPaths.WriteQueueBudgetBytes];

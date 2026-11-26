@@ -96,7 +96,7 @@ public sealed class UpdatesApiTests : IDisposable
         JsonElement updates = await JsonAsync(await host.Client.GetAsync(Api));
 
         Assert.Equal(
-            ["running", "note", "channel", "check", "lastCheck", "lastCheckResult", "available", "updater", "updaterStep", "lastResult", "manualSteps"],
+            ["running", "note", "channel", "check", "lastCheck", "lastCheckResult", "available", "updater", "updaterStep", "lastResult", "manualSteps", "lastAutomatic"],
             updates.EnumerateObject().Select(property => property.Name));
         Assert.Equal("0.1.0+abc1234", updates.GetProperty("running").GetString());
         Assert.Equal(JsonValueKind.Null, updates.GetProperty("note").ValueKind);
@@ -201,6 +201,28 @@ public sealed class UpdatesApiTests : IDisposable
         Assert.Equal("development-build", await ReasonAsync(await host.Client.PostAsJsonAsync(Api + "/install", new { target = "0.2.0" }), HttpStatusCode.Conflict));
         Assert.False(File.Exists(Path.Combine(_updates.Path, "request.json")));
         Assert.DoesNotContain(_audit.Entries, entry => entry.Action == AuditActions.UpdateRequested);
+    }
+
+    // Task 10: the last automatic attempt, from the updater's history, beside the last outcome (which says when it was automatic).
+    [Fact]
+    public async Task The_last_automatic_attempt_is_in_the_answer()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        await host.SignInAsync();
+        Heartbeat(host);
+        File.WriteAllText(
+            Path.Combine(_updates.Path, "history"),
+            """
+            {"id":"01JDA2B3C4D5E6F7G8H9JKMNPQ","state":"rolled-back","from":"0.1.0","to":"0.2.0","requestedBy":"schedule","at":"2026-11-30T03:20:00Z"}
+            {"id":"01JDA2B3C4D5E6F7G8H9JKMNPR","state":"refused","from":"0.1.0","to":"0.2.0","requestedBy":"0123456789abcdef0123456789abcdef","at":"2026-12-01T10:00:00Z"}
+
+            """);
+
+        JsonElement updates = await JsonAsync(await host.Client.GetAsync(Api));
+
+        JsonElement automatic = updates.GetProperty("lastAutomatic");
+        Assert.Equal(("rolled-back", "0.1.0", "0.2.0", true), (automatic.GetProperty("state").GetString(), automatic.GetProperty("from").GetString(), automatic.GetProperty("to").GetString(), automatic.GetProperty("automatic").GetBoolean()));
+        Assert.Equal(JsonValueKind.Null, automatic.GetProperty("error").ValueKind);
     }
 
     private static string NewerThanRunning() => "0.2.0";

@@ -172,6 +172,8 @@ public static class SettingsCodec
         new Plain<bool>(SettingPaths.UpdatesCheck, layer => layer.UpdatesCheck, (layer, value) => layer with { UpdatesCheck = value }, Kinds.Boolean, settings => settings.UpdatesCheck),
         new Plain<UpdateChannel>(SettingPaths.UpdatesChannel, layer => layer.UpdatesChannel, (layer, value) => layer with { UpdatesChannel = value }, Kinds.Channel, settings => settings.UpdatesChannel),
         new Plain<TimeSpan>(SettingPaths.UpdatesCheckInterval, layer => layer.UpdatesCheckInterval, (layer, value) => layer with { UpdatesCheckInterval = value }, Kinds.Seconds, settings => settings.UpdatesCheckInterval),
+        new Plain<bool>(SettingPaths.UpdatesAuto, layer => layer.UpdatesAuto, (layer, value) => layer with { UpdatesAuto = value }, Kinds.Boolean, settings => settings.UpdatesAuto),
+        new Reference<string>(SettingPaths.UpdatesWindow, layer => layer.UpdatesWindow, (layer, value) => layer with { UpdatesWindow = value }, Kinds.Text, settings => settings.UpdatesWindow),
     ];
 
     private static readonly Dictionary<string, Binding> ByPath = Bindings.ToDictionary(binding => binding.Path, StringComparer.Ordinal);

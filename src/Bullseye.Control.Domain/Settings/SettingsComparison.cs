@@ -200,6 +200,8 @@ public static class SettingsComparison
         Live(SettingPaths.UpdatesCheck, before.UpdatesCheck == after.UpdatesCheck);
         Live(SettingPaths.UpdatesChannel, before.UpdatesChannel == after.UpdatesChannel);
         Live(SettingPaths.UpdatesCheckInterval, before.UpdatesCheckInterval == after.UpdatesCheckInterval);
+        Live(SettingPaths.UpdatesAuto, before.UpdatesAuto == after.UpdatesAuto);
+        Live(SettingPaths.UpdatesWindow, before.UpdatesWindow == after.UpdatesWindow);
 
         // One change per kind switched on or off; a kind no layer names has its default (EventRecordPaths.DefaultOf), so naming it with that value changes nothing.
         foreach (string path in before.EventRecording.Keys.Union(after.EventRecording.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal))
