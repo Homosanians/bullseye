@@ -217,6 +217,9 @@ Everything about updates is for admins; anyone else sees none of it, and their b
   an hour, so a release found by the daily check can take up to an hour to appear in an open page.
   It is not shown while Bullseye cannot be reached (that strip comes first), while an update runs,
   on a development build, or when the last check failed.
+- **A failed update** (going back failed too) is said in the same strip first: "The update to
+  Bullseye 0.2.0 failed.", with **Details**. Hiding it hides that attempt only; another attempt that
+  fails is said again.
 - **Settings, System, Updates** shows the running version with its commit, the last check, and the
   newest release with a link to its notes. **Check now** asks at once. **Update now** asks first:
   recording pauses for the restart, tens of seconds, and longer if the new release must be rolled

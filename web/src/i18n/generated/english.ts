@@ -1442,6 +1442,9 @@ export const english = {
       availableShort: 'Bullseye {version} is out',
       details: 'Details',
       dismiss: 'Hide until the next release',
+      failed: 'The update to Bullseye {version} failed.',
+      failedShort: 'Update to {version} failed',
+      dismissFailed: 'Hide this message',
     },
     connection: {
       reconnecting: 'Reconnecting to Bullseye…',

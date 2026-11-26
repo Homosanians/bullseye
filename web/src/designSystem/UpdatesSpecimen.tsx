@@ -18,6 +18,7 @@ import styles from './designSystem.module.css';
 
 const at = (offsetMs: number) => new Date(Date.now() + offsetMs).toISOString();
 const AVAILABLE = seedUpdates('available', at);
+const FAILED = seedUpdates('failed', at);
 
 export function UpdatesSpecimen() {
   const api = useMemo(() => createApiClient({ fetch: createMockControlPlane().fetch }), []);
@@ -29,6 +30,7 @@ export function UpdatesSpecimen() {
         </span>
         <UpdateNotice placement="inline" phone={false} updates={AVAILABLE} />
         <UpdateNotice placement="inline" phone updates={AVAILABLE} />
+        <UpdateNotice placement="inline" phone={false} updates={FAILED} />
         <DoDont
           good={{
             example: (
