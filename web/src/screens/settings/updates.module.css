@@ -29,17 +29,17 @@
   font-size: var(--font-size-sm);
 }
 
-/* The commands as the server wrote them: a long line scrolls in this box, never the page. */
+/* The commands as the server wrote them; a long line (a release's notes address) wraps in the box, never widens the page. */
 .steps {
   max-width: 100%;
   margin: 0;
   padding: var(--space-2) var(--space-3);
-  overflow-x: auto;
+  overflow-wrap: anywhere;
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-control);
   background: var(--color-surface-page);
   font-family: var(--font-family-mono);
   font-size: var(--font-size-sm);
   line-height: var(--line-height-sm);
-  white-space: pre;
+  white-space: pre-wrap;
 }

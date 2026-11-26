@@ -520,7 +520,8 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
   // The version check's switch and channel are the settings' own.
   const updatesNow = (): Updates => ({
     ...updates,
-    check: env.updatesCheck?.() ?? updates.check,
+    // `?updates=off` starts it off whatever the settings say.
+    check: updates.check && (env.updatesCheck?.() ?? true),
     channel: env.updatesChannel?.() ?? updates.channel,
   });
   const updateRefused = (reason: string, title: string) =>

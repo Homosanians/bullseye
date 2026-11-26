@@ -124,7 +124,7 @@ function ResultCallout({ result }: { result: UpdateResult }) {
   );
 }
 
-/** The steps to update by hand, as the server wrote them, ready to copy; the box scrolls on its own, never the page. */
+/** The steps to update by hand, as the server wrote them, ready to copy; a long line wraps in its box, never widening the page. */
 function ManualSteps({ steps }: { steps: string }) {
   const { t } = useTranslation('core');
   return (
