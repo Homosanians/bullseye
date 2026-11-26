@@ -205,6 +205,8 @@ public sealed class FaceSearchTests
 
     private static readonly object UnknownFace = new { kind = "unknown_face" };
 
+    private static readonly string[] GateOnly = ["gate"];
+
     private static async Task<string> FilterAsync(HttpClient client, object filter) =>
         (await Json(await client.PostAsJsonAsync(Filters, filter), HttpStatusCode.Created)).GetProperty("id").GetString()!;
 
@@ -313,6 +315,54 @@ public sealed class FaceSearchTests
         Assert.Equal(0, await PreviewCount(gina, id));
         Assert.Empty(await Found(gina, $"filter={id}"));
         Assert.Equal(HttpStatusCode.OK, (await gina.GetAsync($"{Filters}/{id}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_rule_on_a_filter_holding_a_face_condition_is_refused_with_its_reason()
+    {
+        // Rules act for everyone and read the detection track, not the face: until they read faces per viewer, a filter that holds a person or
+        // an unknown face takes no urgency, keep-footage or follow rule, and a filter with a rule takes no face condition.
+        await using ControlHostFixture host = await StartAsync();
+        (string person, _, _, _, _) = await FacesOnBothAsync(host);
+        string faces = await FilterAsync(host.Client, FilterOf("Faces", "public", new { kind = "any_of", groups = new[] { new[] { PersonIs(person) }, new[] { UnknownFace } } }));
+
+        foreach (object rule in new object[] { new { kind = "keep_footage" }, new { kind = "urgency", @params = new { level = "critical" } } })
+        {
+            using HttpResponseMessage refused = await host.Client.PostAsJsonAsync($"{Filters}/{faces}/rules", rule);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+            Assert.Contains("face", await refused.Content.ReadAsStringAsync(), StringComparison.OrdinalIgnoreCase);
+        }
+
+        Assert.Empty((await Json(await host.Client.GetAsync($"{Filters}/{faces}/rules"), HttpStatusCode.OK)).EnumerateArray());
+
+        string plain = await FilterAsync(host.Client, FilterOf("Gate", "public", new { kind = "camera", include = GateOnly, leaveOut = Array.Empty<string>() }));
+        Assert.Equal(HttpStatusCode.Created, (await host.Client.PostAsJsonAsync($"{Filters}/{plain}/rules", new { kind = "keep_footage" })).StatusCode);
+        using HttpResponseMessage withFace = await host.Client.PutAsJsonAsync($"{Filters}/{plain}", FilterOf("Gate", "public", PersonIs(person)));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, withFace.StatusCode);
+        Assert.Contains("face", await withFace.Content.ReadAsStringAsync(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task The_people_list_shows_a_person_named_on_a_readable_camera_once_and_not_one_named_elsewhere()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("yard", new SettingsLayer { FaceRecognition = true });
+        string a = await PersonAsync(host, "Person A", FaceSightingsApiTests.Track(host, "yard", FaceSightingsApiTests.FaceOf(1), ago: TimeSpan.FromHours(2)));
+        string b = await PersonAsync(host, "Person B", FaceSightingsApiTests.Track(host, "yard", FaceSightingsApiTests.FaceOf(2), ago: TimeSpan.FromHours(2)));
+        foreach (int n in Enumerable.Range(0, 3))
+        {
+            string onGate = FaceSightingsApiTests.Track(host, "gate", FaceSightingsApiTests.FaceOf(1, 0.1 + (n * 0.01)), ago: TimeSpan.FromMinutes(30 - n));
+            FaceSightingsApiTests.FaceEvent(host, onGate, FaceSightingsApiTests.Named(a));
+        }
+
+        string onYard = FaceSightingsApiTests.Track(host, "yard", FaceSightingsApiTests.FaceOf(2, 0.1), ago: TimeSpan.FromMinutes(5));
+        FaceSightingsApiTests.FaceEvent(host, onYard, FaceSightingsApiTests.Named(b));
+        HttpClient gina = await UserAsync(host, ScopedUser.ViewOnly("gina", "gate") with { Features = FaceAccessTests.Views }, 119);
+
+        JsonElement people = await Json(await gina.GetAsync(People), HttpStatusCode.OK);
+        Assert.Equal(["Person A"], people.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("name").GetString()));
+        Assert.Equal(HttpStatusCode.OK, (await gina.GetAsync($"{People}/{a}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await gina.GetAsync($"{People}/{b}")).StatusCode);
     }
 
     // ---------- Add to list ----------

@@ -30,13 +30,24 @@ const NO_FACES: Me = {
   features: { faces: 'none' },
 };
 
-async function renderEditor({ on = true, me = ADMIN_ME }: { on?: boolean; me?: Me } = {}) {
+async function renderEditor({
+  on = true,
+  me = ADMIN_ME,
+  saved,
+}: {
+  on?: boolean;
+  me?: Me;
+  saved?: Parameters<ReturnType<typeof createApiClient>['createFilter']>[0];
+} = {}) {
   const box = createMockControlPlane(Date.now(), { catalogued: manifest.models });
   if (on) {
     await createApiClient({ fetch: box.fetch }).updateCameraSettings('gate', {
       values: { 'analysis.face_recognition': true },
     });
   }
+  const filter = saved
+    ? await createApiClient({ fetch: box.fetch }).createFilter(saved)
+    : newFilterDraft(me);
   const posted: FilterCondition[][] = [];
   const fetch: Fetch = (input, init) => {
     if (
@@ -54,7 +65,7 @@ async function renderEditor({ on = true, me = ADMIN_ME }: { on?: boolean; me?: M
     <ApiContext value={createApiClient({ fetch })}>
       <AsAdmin me={me}>
         <FilterEditor
-          filter={newFilterDraft(me)}
+          filter={filter}
           cameras={[{ id: 'gate', name: 'Gate' }]}
           search={{ cameras: [], sources: [], types: [] }}
           onSavedAs={onSavedAs}
@@ -98,4 +109,19 @@ test('neither is offered while faces are off or to a user who does not view face
     expect(screen.queryByRole('menuitem', { name: 'Unknown face' })).toBeNull();
     cleanup();
   }
+});
+
+test('a public filter holding a face condition takes no rule for everyone, and says why', async () => {
+  await renderEditor({
+    saved: {
+      name: 'Faces',
+      visibility: 'public',
+      conditions: { version: 1, all: [{ kind: 'unknown_face' }] },
+    },
+  });
+  const everyone = await screen.findByRole('region', { name: 'For everyone' });
+  expect(
+    within(everyone).getByText(/cannot act on a filter that asks for a person or an unknown face/),
+  ).toBeInTheDocument();
+  expect(within(everyone).queryByRole('switch', { name: 'Keep footage' })).toBeNull();
 });
