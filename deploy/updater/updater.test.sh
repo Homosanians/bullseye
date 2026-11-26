@@ -55,7 +55,9 @@ case "$1" in
     sub="$1"; shift
     case "$sub" in
       ps) cat "$STUB/cid" 2>/dev/null || echo 0123456789abcdef ;;
-      stop) echo "stop $* version=$(version)" >>"$STUB/events" ;;
+      stop)
+        echo "stop $* version=$(version)" >>"$STUB/events"
+        if [ -f "$STUB/crash_at_stop" ]; then echo $$ >"$STUB/blocked"; while :; do "$REAL_SLEEP" 1; done; fi ;;
       up)
         echo "up $* version=$(version) data=$(cat "$STUB/data/control.sqlite")" >>"$STUB/events"
         if [ "$(version)" = "$(cat "$STUB/to")" ]; then
@@ -332,7 +334,7 @@ if [ ! -e "$(backup_dir "$id1")" ]; then pass "a refusal makes no backup"; else 
 box breaking
 sed -i 's/"breaking": false/"breaking": true/' "$STUB/release/release.json"
 (cd "$STUB/release" && sha256sum release.json >SHA256SUMS); run
-refused "a breaking release is refused: its notes are steps by hand" 'breaking|upgrade notes'
+refused "a breaking release is refused, pointing to the steps by hand" 'update-by-hand'
 box same
 request "$id1" 0.1.0; echo 0.1.0 >"$STUB/to"; release_json 0.1.0 1; run
 refused "a request for the running version is refused" 'already'
@@ -484,6 +486,30 @@ rm -f "$STUB/crash_at_up"
 run
 if [ "$(state)" = done ] && [ "$(env_version)" = 0.2.0 ]; then pass "killed mid-switch: a new release that passes its gate on restart is done"
 else fail "resume to done" "$(show)"; fi
+# test_interrupted_before_switch_can_be_retried: killed before the switch (here in the stop), nothing changed: on restart the
+# state is interrupted, never rolled-back (that is only a switch undone), and the same version may be asked for again.
+box interrupted
+touch "$STUB/crash_at_stop"
+env PATH="$work/bin:$PATH" BULLSEYE_INSTALL_DIR="$STUB/install" BULLSEYE_DATA_DIR="$STUB/data" BULLSEYE_UPDATES_DIR="$STUB/updates" \
+  BULLSEYE_UPDATE_WAIT=300 BULLSEYE_UPDATER_VERSION=0.1.0 BULLSEYE_IMAGE_REPO="$image_repo" COMPOSE_PROJECT_NAME=bullseye \
+  bash "$script" --once >"$STUB/out" 2>&1 &
+pid=$!
+disown "$pid"
+for _ in $(seq 1 300); do [ -f "$STUB/blocked" ] && break; "$real_sleep" 0.1; done
+kill -9 "$pid" 2>/dev/null; [ -f "$STUB/blocked" ] && kill -9 "$(cat "$STUB/blocked")" 2>/dev/null
+for _ in $(seq 1 50); do kill -0 "$pid" 2>/dev/null || break; "$real_sleep" 0.1; done
+rm -f "$STUB/crash_at_stop" "$STUB/blocked"
+run
+if [ "$(state)" = interrupted ] && [ "$(env_version)" = 0.1.0 ] && grep -q 'version=0.1.0' <<<"$(grep '^up ' "$STUB/events" | tail -n 1)" \
+  && ! grep -q '^verify 0.2.0' "$STUB/events"; then
+  pass "killed before the switch: interrupted, not rolled-back; 0.1.0 runs again"
+else fail "interrupted state" "$(show)"; fi
+request "$id2" 0.2.0
+run
+if [ "$(state)" = done ] && [ "$(env_version)" = 0.2.0 ] && grep -q "\"id\":\"$id2\"" "$STUB/updates/status.json"; then
+  pass "an interrupted version is asked for again and installed, never skipped as bad"
+else fail "retry after interrupted" "$(show)"; fi
+
 box forged-journal
 printf '{"id":"%s","state":"rolling-back","from":"9.9.9","to":"0.2.0"}' "$id2" >"$STUB/updates/journal.json"
 "$real_chmod" 666 "$STUB/updates/journal.json"
@@ -500,6 +526,14 @@ if grep -qE 'docker (run|create)' <<<"$code" && [ "$(grep -cE 'docker (run|creat
   && grep -E 'docker (run|create)' <<<"$code" | grep -qF '"$updater_repo@$updater_digest"'; then
   pass "the only container it starts outside compose is its own new image, by digest"
 else fail "docker run" "$(grep -nE 'docker (run|create)' <<<"$code")"; fi
+# The steps a refusal points to are there: Updating, "Update by hand" (#update-by-hand).
+if grep -qx '## Update by hand' "$repo/docs/docs/updating.md" && grep -qF 'updating.md#update-by-hand' "$script"; then
+  pass "a refusal's steps by hand exist on the Updating page"
+else fail "steps by hand" "no '## Update by hand' in updating.md, or the script does not point to it"; fi
+# Both endings are documented: interrupted (nothing changed) and rolled-back (a switch undone).
+if grep -q '`interrupted`' "$repo/docs/docs/updating.md" && grep -q '`rolled-back`' "$repo/docs/docs/updating.md"; then
+  pass "interrupted and rolled-back are documented"
+else fail "states documented" "updating.md lacks interrupted or rolled-back"; fi
 # The signature rules are the install script's: the same first signed release and the same signer.
 for name in FIRST_SIGNED_VERSION repo; do
   a="$(grep -m1 "^$name=" "$repo/deploy/install.sh")"; b="$(grep -m1 "^$name=" "$script")"
