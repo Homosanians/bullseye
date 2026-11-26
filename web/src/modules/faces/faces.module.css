@@ -122,4 +122,130 @@
 .meta {
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+/* Recent sightings (1h Task 12): one row each in a bordered list, hairlines between, as the plate
+   reads; never wider than the page. */
+.sightings {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  list-style: none;
+}
+
+.sighting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+}
+
+.sighting + .sighting {
+  border-top: 1px solid var(--color-border);
+}
+
+/* The row's press: the face, who it is and how sure, the camera and the time. */
+.open {
+  display: flex;
+  flex: 1 1 240px;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+  border-radius: var(--radius-control);
+}
+
+.open:hover .who {
+  text-decoration: underline;
+}
+
+.open:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.sightingFace {
+  flex: 0 0 auto;
+  width: 56px;
+}
+
+.what {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.who {
+  font-weight: var(--font-weight-bold);
+  overflow-wrap: anywhere;
+}
+
+.claim {
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.on {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+}
+
+.bone {
+  margin-bottom: var(--space-2);
+}
+
+.more {
+  align-self: center;
+}
+
+/* Unknown faces: a tile per group, one column on a phone, side by side where there is room. */
+.groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+}
+
+.groupFace {
+  flex: 0 0 auto;
+  width: 72px;
+}
+
+.group .what {
+  flex-basis: 120px;
+}
+
+.group .cardAction {
+  margin-top: 0;
+}
+
+.nameLists {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
 }

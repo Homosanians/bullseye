@@ -164,19 +164,18 @@ test("a list's break between pushes is its own or Bullseye's setting, saved from
 const sightingsList = () => screen.findByRole('list', { name: 'Recent sightings' });
 const sightingOf = async (id: string) => {
   const list = await sightingsList();
-  return (await within(list).findByTestId(`sighting-${id}`)) as HTMLElement;
+  return within(list).findByTestId(`sighting-${id}`);
 };
 
 test('the screen has four tabs: people, lists, recent sightings and unknown faces', async () => {
   const api = await box();
   renderFaces(api);
   const tabs = await screen.findByRole('tablist', { name: 'Faces' });
-  expect(within(tabs).getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
-    'People',
-    'Lists',
-    'Recent sightings',
-    'Unknown faces',
-  ]);
+  expect(
+    within(tabs)
+      .getAllByRole('tab')
+      .map((tab) => tab.textContent),
+  ).toEqual(['People', 'Lists', 'Recent sightings', 'Unknown faces']);
 });
 
 test('a sighting opens playback at its moment', async () => {

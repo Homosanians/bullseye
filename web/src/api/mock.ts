@@ -77,6 +77,7 @@ import {
   type StreamEstimate,
   type StreamRole,
   type StreamTestResult,
+  type FeatureLevel,
   type ModuleInfo,
 } from './types';
 
@@ -614,6 +615,11 @@ export interface MockOptions {
   cameras?: number;
   /** `live` makes the box sign in as `ben`, a live-only user who sees one camera, to try that experience; `view` as `ann`, View only on every camera (no PTZ). */
   as?: 'live' | 'view';
+  /**
+   * Feature levels the signed-in user is given at start (`?features=faces:view`), to try a
+   * module's screen as a user other than an admin; the ids come from the address.
+   */
+  features?: Readonly<Record<string, FeatureLevel>>;
   /** How many events the demo holds over its 30 days (1200 unless asked), to try a busy box. */
   events?: number;
   /**
@@ -733,6 +739,7 @@ export function createMockControlPlane(
       return typeof seconds === 'number' ? seconds : 3;
     },
     ...(options.as === undefined ? {} : { as: options.as }),
+    ...(options.features === undefined ? {} : { features: options.features }),
   });
 
   /** The Phase 1c routes: event search and footage days. Their visibility is the 1b mock's own. */

@@ -193,6 +193,33 @@ they see: seeing every camera alone shows no one.
 Bullseye decides all of this in one place, so the screen, the pictures, the notices and the
 calibration always agree.
 
+### The Faces screen
+
+Face recognition is coming later; when it is available, the **Faces** screen has four tabs:
+**People**, **Lists**, **Recent sightings** and **Unknown faces**. Users with Face recognition at
+View see all four. Only users at Manage see the buttons that change something.
+
+- **Recent sightings** lists the faces Bullseye saw, newest first, and only from cameras whose
+  recordings you may watch. A press on a face plays its moment, from the same lead-in as an
+  event.
+- **A name always says how it was made and how sure:** the method, the score and the word, such
+  as "face 82%, likely" (see [How sure a face match is](#how-sure-a-face-match-is)). A face
+  that names nobody says **Unknown**.
+- **A suggestion is never a name.** When the middle tier only suggests someone, the face still
+  says **Unknown**, with a muted line under it: "Might be Person A, face crops + body 47%". A
+  suggestion has no word and never notifies.
+- **A small face never names anyone.** A face shorter than **Minimum face height**, or a link
+  made by the body check alone, may tie a track together. The screen still shows that face as
+  **Unknown**, never as the person.
+- **Unknown faces** groups the faces that named nobody by how alike they are, with how many times
+  each group was seen, when, and on which cameras. A group is not a person and is never stored as
+  one. Bullseye works the groups out again each night, and a group shows only faces from cameras
+  whose recordings you may watch. Groups age out with the faces of unknown people
+  (`analysis.unknown_face_days`).
+- **Name this person** (Manage) asks for a name and the face lists to put the person on. The
+  group's best five faces become the new person's samples, and the group goes: a group is named
+  once. From then on, the person's faces are matched like anyone you enrolled.
+
 ### How sure a face match is
 
 Face recognition is coming later; when it is available, every name it gives shows how it was made

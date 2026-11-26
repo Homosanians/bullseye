@@ -67,6 +67,18 @@ async function start() {
     // ?as=view signs it in as a View only user on every camera, who may not move a PTZ camera.
     const asWho = new URLSearchParams(window.location.search).get('as');
     const signedInAs = asWho === 'live' || asWho === 'view' ? asWho : null;
+    // ?features=<id>:<level>,… gives the signed-in user those feature levels (?as=view&features=faces:view).
+    const features = Object.fromEntries(
+      (new URLSearchParams(window.location.search).get('features') ?? '')
+        .split(',')
+        .map((pair) => pair.split(':'))
+        .filter(
+          (pair): pair is [string, 'none' | 'view' | 'manage'] =>
+            pair.length === 2 &&
+            pair[0] !== '' &&
+            (pair[1] === 'none' || pair[1] === 'view' || pair[1] === 'manage'),
+        ),
+    );
     // ?events=<n> fills the demo's 30 days with n events (up to 100 000), to try a busy box.
     const eventCount = Math.min(
       100_000,
@@ -80,6 +92,7 @@ async function start() {
       ...(startOn.length > 0 ? { modelsFor: startOn } : {}),
       ...(fixedDays ? { retentionStrategy: 'days' as const } : {}),
       ...(signedInAs !== null ? { as: signedInAs } : {}),
+      ...(Object.keys(features).length > 0 ? { features } : {}),
       // ?cameras=<n> gives the demo box n cameras: more than its 10 for a grid taller than the
       // screen, fewer for a small grid.
       ...(cameraCount > 0 ? { cameras: cameraCount } : {}),
