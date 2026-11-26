@@ -1423,7 +1423,8 @@ public static class ControlApp
         // PR 458 review: who reads a module's lists beyond its feature; the faces module decides it in FaceReaders (its feature and the camera).
         builder.Services.AddSingleton(services => new Modules.ListReaders([.. services.GetRequiredService<ModuleRegistry>().All
             .Where(module => module.Tier2?.Kind == FaceSightingStore.Kind)
-            .Select(module => new Faces.FaceReaders(module, services.GetRequiredService<ObjectStore>(), services.GetRequiredService<CameraStore>()))]));
+            .Select(module => new Faces.FaceReaders(module, services.GetRequiredService<ObjectStore>(), services.GetRequiredService<CameraStore>(),
+                services.GetRequiredService<IdentityStore>(), services.GetRequiredService<FaceSampleStore>()))]));
         builder.Services.AddSingleton(services => new NotificationDispatcher(
             services.GetRequiredService<IEventBus>(),
             services.GetRequiredService<NotificationStore>(),

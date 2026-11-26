@@ -136,7 +136,9 @@ test('an identity claim shows method and word', async () => {
   renderRead(api, 'object-face-2', 'feed');
   const suggested = await screen.findByTestId('module-read');
   expect(within(suggested).getByText('Unknown')).toBeInTheDocument();
-  expect(within(suggested).getByText('Might be Person A, face crops + body 47%')).toBeInTheDocument();
+  expect(
+    within(suggested).getByText('Might be Person A, face crops + body 47%'),
+  ).toBeInTheDocument();
   expect(within(suggested).queryByText('Person A')).toBeNull();
 });
 

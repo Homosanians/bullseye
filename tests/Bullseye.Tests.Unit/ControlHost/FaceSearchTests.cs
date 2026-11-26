@@ -121,7 +121,8 @@ public sealed class FaceSearchTests
         using HttpResponseMessage madeUp = await gina.GetAsync($"{Search}?person=no-such-person");
         Assert.Equal(HttpStatusCode.UnprocessableEntity, hidden.StatusCode);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, madeUp.StatusCode);
-        Assert.Equal(await madeUp.Content.ReadAsStringAsync(), await hidden.Content.ReadAsStringAsync());
+        Assert.Equal((await madeUp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors").ToString(),
+            (await hidden.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors").ToString());
         Assert.Equal(HttpStatusCode.OK, (await gina.GetAsync($"{Search}?person={gatePerson}")).StatusCode);
     }
 

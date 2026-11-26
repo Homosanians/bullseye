@@ -23,8 +23,12 @@ public sealed record FaceSightingModel(string Id, string ObjectId, string Camera
 /// <summary>A page of sightings, newest first, and the cursor of the next page (null at the end).</summary>
 public sealed record FaceSightingsPage(IReadOnlyList<FaceSightingModel> Items, string? Next);
 
-/// <summary>What a sightings page is asked for; every field optional.</summary>
-public sealed record FaceSightingsQuery(string? Camera, DateTimeOffset? From, DateTimeOffset? To, string? Identity, string? List, bool Unknown, string? Cursor);
+/// <summary>
+/// What a sightings page is asked for; every field optional. <paramref name="Objects"/> (1h Task 13): the faces of these tracks only, a page
+/// of results' claims, in one page with no cursor.
+/// </summary>
+public sealed record FaceSightingsQuery(string? Camera, DateTimeOffset? From, DateTimeOffset? To, string? Identity, string? List, bool Unknown, string? Cursor,
+    IReadOnlyList<string>? Objects = null);
 
 /// <summary>
 /// The Faces screen's Recent sightings (1h Task 12): the module's face events, one per track, newest first, read only from the cameras
@@ -57,6 +61,15 @@ public sealed class FaceSightings(ModuleManifest module, FaceSightingStore store
         ArgumentNullException.ThrowIfNull(readers);
         ArgumentNullException.ThrowIfNull(query);
         (string source, string kind) = module.Tier2!.EventParts;
+        if (query.Objects is { } objects)
+        {
+            // A page of results' tracks (Search, the feed): their face events by id, each on a camera the user may read faces of.
+            string[] ids = [.. objects.Distinct(StringComparer.Ordinal).Select(objectId => EnrichmentIngest.EventIdOf(module.Id, objectId))];
+            return new FaceSightingsPage([.. store.EventsByIds(ids, source, kind, module.Id)
+                .Where(row => row.HasFace && readers.MayRead(who, row.CameraId) && (query.Camera is null || row.CameraId == query.Camera))
+                .Select(Model).OfType<FaceSightingModel>().Where(model => Wanted(model, query))], null);
+        }
+
         string[] watched = [.. cameras.List().Select(camera => camera.Id)
             .Where(camera => query.Camera is null || camera == query.Camera)
             .Where(camera => readers.MayRead(who, camera))];

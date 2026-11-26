@@ -226,6 +226,47 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
     }
 
     /// <summary>
+    /// The face events of these ids (a page of results' tracks, 1h Task 13), newest first, each with whether its track still has a face of
+    /// <paramref name="module"/>; an id that is no face event of <paramref name="source"/> and <paramref name="kind"/> is left out.
+    /// </summary>
+    public IReadOnlyList<FaceEventRow> EventsByIds(IReadOnlyCollection<string> eventIds, string source, string kind, string module)
+    {
+        ArgumentNullException.ThrowIfNull(eventIds);
+        if (eventIds.Count == 0)
+        {
+            return [];
+        }
+
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        string[] names = [.. eventIds.Select((_, n) => "$id" + n.ToString(System.Globalization.CultureInfo.InvariantCulture))];
+        command.CommandText = $"""
+            SELECT e.id, e.camera_id, e.start_ms, e.data,
+                EXISTS (SELECT 1 FROM enrichments n WHERE n.object_id = json_extract(e.data, '$.objectId') AND n.module = $module AND n.kind = 'face')
+            FROM events e
+            WHERE e.id IN ({string.Join(", ", names)}) AND e.source = $source AND e.kind = $kind AND e.camera_id IS NOT NULL
+            ORDER BY e.id DESC;
+            """;
+        foreach ((string name, string id) in names.Zip(eventIds))
+        {
+            command.Parameters.AddWithValue(name, id);
+        }
+
+        command.Parameters.AddWithValue("$source", source);
+        command.Parameters.AddWithValue("$kind", kind);
+        command.Parameters.AddWithValue("$module", module);
+        var rows = new List<FaceEventRow>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            rows.Add(new FaceEventRow(reader.GetString(0), reader.GetString(1), DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(2)), reader.GetString(3),
+                reader.GetInt64(4) != 0));
+        }
+
+        return rows;
+    }
+
+    /// <summary>
     /// The newest face vectors of <paramref name="module"/>, at most <paramref name="scan"/> of them by <c>embeddings_by_module_time</c>, whose
     /// face row still names its crop, each with the person its track names (a face of it with a <c>search_key</c>) or null: what unknown faces
     /// are grouped from, the named ones only linking (1h D9), newest first, and whether the scan was read to its budget (older faces were left

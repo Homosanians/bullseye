@@ -67,7 +67,7 @@ public static class SearchApi
         HttpContext context, EventSearch search, SettingsStore settings, CameraStore cameraStore, ZoneStore zones, FilterStore filters,
         string? from, string? to, string[]? camera, string[]? source, string[]? type, string? before, string? limit,
         string[]? notCamera, string[]? zone, string[]? notZone, string[]? label, string[]? notLabel, string[]? notSource, string? filter,
-        string? timeOfDayFrom, string? timeOfDayTo, string? text, string[]? list, bool? near)
+        string? timeOfDayFrom, string? timeOfDayTo, string? text, string[]? list, bool? near, string[]? person, bool? unknownFaces)
     {
         (FeedFilter feedFilter, List<FieldError> errors) = FeedApi.QueryFilter(context.Request, FeedApi.ListParameters);
         DateTimeOffset? start = EventsApi.Time(from, "from", errors);
@@ -125,7 +125,7 @@ public static class SearchApi
         }
 
         TimeOfDayWindow? timeOfDay = TimeOfDayOf(timeOfDayFrom, timeOfDayTo, errors);
-        Domain.Filters.FilterConditions? asked = ModuleConditions(text, list, errors);
+        Domain.Filters.FilterConditions? asked = ModuleConditions(text, list, errors, person, unknownFaces == true);
 
         // An event id is 28 characters; anything much longer is not one.
         if (before is { Length: > MaxBeforeLength })
@@ -151,7 +151,14 @@ public static class SearchApi
 
         if (asked is not null && Modules.ModuleGate.ConditionsRefusal(context.RequestServices, asked) is { } off)
         {
-            return Problems.Invalid(new FieldError(text is null ? "list" : "text", off.Message));
+            return Problems.Invalid(new FieldError(text is not null ? "text" : list is { Length: > 0 } ? "list" : person is { Length: > 0 } ? "person" : "unknownFaces",
+                off.Message));
+        }
+
+        (asked, FieldError? unshown) = WithFaceScope(asked, context.RequestServices, viewer, cameraStore);
+        if (unshown is not null)
+        {
+            return Problems.Invalid(unshown);
         }
 
         (Domain.Filters.FilterClause? saved, IResult? unknown) = FiltersApi.Saved(filter, context, viewer, filters, cameraStore, zones, settings);
@@ -190,9 +197,12 @@ public static class SearchApi
     /// <c>text_match</c> and <c>list_match</c>, so a saved filter holds the same): <c>text</c>, a read's text (<c>?</c> one character, <c>*</c>
     /// any run, similar characters alike, one character off without a wildcard, from three characters a part of the plate, and from four one
     /// edit off a part), and <c>list</c>, the ids of lists a read is on (any of
-    /// them). Null when neither is asked; refused (the error added) when one cannot be used.
+    /// them); 1h Task 13's <c>person</c>, people by id (a face that named one, <c>identity_match</c>), and <c>unknownFaces</c>, a face that named
+    /// no one (<c>unknown_face</c>): both asked are either, as no face is both. Null when none is asked; refused (the error added) when one
+    /// cannot be used.
     /// </summary>
-    public static Domain.Filters.FilterConditions? ModuleConditions(string? text, string[]? list, List<FieldError> errors)
+    public static Domain.Filters.FilterConditions? ModuleConditions(string? text, string[]? list, List<FieldError> errors, string[]? person = null,
+        bool unknownFaces = false)
     {
         ArgumentNullException.ThrowIfNull(errors);
         var conditions = new List<Domain.Filters.FilterCondition>();
@@ -208,6 +218,18 @@ public static class SearchApi
             conditions.Add(new Domain.Filters.ListMatchCondition(lists));
         }
 
+        string[] people = [.. (person ?? []).Distinct(StringComparer.Ordinal)];
+        Domain.Filters.FilterCondition? named = people.Length > 0 ? new Domain.Filters.IdentityMatchCondition(people) : null;
+        Domain.Filters.FilterCondition? unknown = unknownFaces ? new Domain.Filters.UnknownFaceCondition() : null;
+        if (named is not null && unknown is not null)
+        {
+            conditions.Add(new Domain.Filters.AnyOfCondition([[named], [unknown]]));
+        }
+        else if ((named ?? unknown) is { } face)
+        {
+            conditions.Add(face);
+        }
+
         if (conditions.Count == 0)
         {
             return null;
@@ -217,10 +239,52 @@ public static class SearchApi
         int before = errors.Count;
         foreach (Domain.Alerts.RuleProblem problem in Domain.Filters.FilterConditions.Check(asked))
         {
-            errors.Add(new FieldError(problem.Path.EndsWith(".text", StringComparison.Ordinal) ? "text" : "list", problem.Message));
+            errors.Add(new FieldError(problem.Path.EndsWith(".text", StringComparison.Ordinal) ? "text"
+                : problem.Path.EndsWith(".identities", StringComparison.Ordinal) ? "person" : "list", problem.Message));
         }
 
         return errors.Count == before ? asked : null;
+    }
+
+    /// <summary>
+    /// Search's Person and Unknown faces (1h Task 13) in the scope of the modules that offer them, each by its own rule of who reads its faces
+    /// (<see cref="Modules.IListReaders"/>, the faces module's <c>FaceReaders</c>): every person asked must be one the asker is shown, else
+    /// the ask is refused at <c>person</c> exactly as for an id that is no one's, so it never tells who exists; and a face passes only on the
+    /// cameras whose faces the asker may read (the recordings of the camera, not only its events). Unchanged without such a condition.
+    /// </summary>
+    private static (Domain.Filters.FilterConditions? Asked, FieldError? Unshown) WithFaceScope(Domain.Filters.FilterConditions? asked,
+        IServiceProvider services, Principal viewer, CameraStore cameraStore)
+    {
+        if (asked is null || !Modules.ModuleGate.KindsOf(asked).Any(kind => kind is Domain.Filters.IdentityMatchCondition.Name or Domain.Filters.UnknownFaceCondition.Name))
+        {
+            return (asked, null);
+        }
+
+        Modules.ListReaders all = services.GetService<Modules.ListReaders>() ?? Modules.ListReaders.None;
+        Modules.IListReaders[] readers = [.. (services.GetService<Modules.ModuleRegistry>()?.All ?? [])
+            .Where(module => module.Contributes.FilterConditions.Contains(Domain.Filters.IdentityMatchCondition.Name, StringComparer.Ordinal))
+            .Select(module => all.Of(module.Id)).OfType<Modules.IListReaders>()];
+        HashSet<string> cameras = [.. cameraStore.List().Select(camera => camera.Id).Where(camera => readers.Any(reader => reader.MayRead(viewer, camera)))];
+        bool unshown = false;
+
+        Domain.Filters.FilterCondition Scoped(Domain.Filters.FilterCondition condition)
+        {
+            switch (condition)
+            {
+                case Domain.Filters.IdentityMatchCondition named:
+                    unshown |= named.Identities.Any(id => !readers.Any(reader => reader.Shows(viewer, id)));
+                    return named with { Cameras = cameras };
+                case Domain.Filters.UnknownFaceCondition unknown:
+                    return unknown with { Cameras = cameras };
+                case Domain.Filters.AnyOfCondition anyOf:
+                    return new Domain.Filters.AnyOfCondition([.. anyOf.Groups.Select(group => (IReadOnlyList<Domain.Filters.FilterCondition>)[.. group.Select(Scoped)])]);
+                default:
+                    return condition;
+            }
+        }
+
+        var scoped = new Domain.Filters.FilterConditions([.. asked.All.Select(Scoped)]);
+        return unshown ? (null, new FieldError("person", "A person was not found.")) : (scoped, null);
     }
 
     /// <summary>

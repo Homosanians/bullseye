@@ -20,7 +20,24 @@ public sealed record UnknownFaceCondition : EventCondition
     /// </summary>
     public IReadOnlySet<string>? Cameras { get; init; }
 
-    public override bool Passes(FilterEvent e, FilterContext context) => false;
+    public override bool Passes(FilterEvent e, FilterContext context)
+    {
+        ArgumentNullException.ThrowIfNull(e);
+        ArgumentNullException.ThrowIfNull(context);
+        return !ReadAlerting.Refuses(e, context) && IdentityMatchCondition.OnCameras(Cameras, e.CameraId)
+            && e.Data.TryGetValue(DataKey, out string? unknown) && unknown == "true";
+    }
 
-    public override string Sql(FilterSqlWriter sql, FilterContext context, string e) => "0";
+    public override string Sql(FilterSqlWriter sql, FilterContext context, string e)
+    {
+        ArgumentNullException.ThrowIfNull(sql);
+        ArgumentNullException.ThrowIfNull(context);
+        if (Cameras is { Count: 0 })
+        {
+            return "0";
+        }
+
+        string unknown = $"json_extract({e}.data, {sql.Value(EventFacts.PathOf(DataKey))})";
+        return $"({IdentityMatchCondition.CamerasSql(sql, Cameras, e)}COALESCE({unknown}, '') = 'true'{IdentityMatchCondition.UncalibratedSql(sql, context, e)})";
+    }
 }

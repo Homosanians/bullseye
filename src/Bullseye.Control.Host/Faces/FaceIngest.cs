@@ -39,8 +39,8 @@ namespace Bullseye.Control.Host.Faces;
 public sealed class FaceIngest : ITier2Results
 {
     /// <summary>The names of the face event's data beyond the plate reads' shared ones.</summary>
-    public const string IdentityData = "identityId", NameData = Domain.Filters.ListMatchCondition.NameKey, MethodData = Domain.Filters.ListMatchCondition.MethodKey,
-        WordData = Domain.Filters.ListMatchCondition.WordKey, SuggestionData = "suggestion";
+    public const string IdentityData = Domain.Filters.IdentityMatchCondition.DataKey, NameData = Domain.Filters.ListMatchCondition.NameKey, MethodData = Domain.Filters.ListMatchCondition.MethodKey,
+        WordData = Domain.Filters.ListMatchCondition.WordKey, SuggestionData = "suggestion", UnknownData = Domain.Filters.UnknownFaceCondition.DataKey;
 
     /// <summary>The key of a face row's value that names the job it came from.</summary>
     public const string JobKey = "job";
@@ -70,7 +70,7 @@ public sealed class FaceIngest : ITier2Results
     [
         EnrichmentIngest.ObjectData, EnrichmentIngest.EnrichmentData, EnrichmentIngest.ModelData, EnrichmentIngest.ModelVersionData,
         EnrichmentIngest.ListsData, EnrichmentIngest.ListIdentitiesData, EnrichmentIngest.ListsQuietData, EnrichmentIngest.ConfidenceData,
-        IdentityData, NameData, MethodData, WordData, SuggestionData, FoundLater.Data, LateKept.Data,
+        IdentityData, NameData, MethodData, WordData, SuggestionData, UnknownData, FoundLater.Data, LateKept.Data,
     ];
 
     private readonly ModuleManifest _module;
@@ -284,7 +284,13 @@ public sealed class FaceIngest : ITier2Results
                 }
             }
         }
-        else if (decision.Outcome == FaceOutcome.Suggested && decision.IdentityId is { } suggested)
+        else
+        {
+            // A face that names no one, a suggestion too (a suggestion is never a name): Search's Unknown faces (1h Task 13).
+            data[UnknownData] = "true";
+        }
+
+        if (decision.Outcome == FaceOutcome.Suggested && decision.IdentityId is { } suggested)
         {
             data[SuggestionData] = new JsonObject
             {

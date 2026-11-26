@@ -24,7 +24,37 @@ public sealed record IdentityMatchCondition(IReadOnlyList<string> Identities) : 
     /// </summary>
     public IReadOnlySet<string>? Cameras { get; init; }
 
-    public override bool Passes(FilterEvent e, FilterContext context) => false;
+    public override bool Passes(FilterEvent e, FilterContext context)
+    {
+        ArgumentNullException.ThrowIfNull(e);
+        ArgumentNullException.ThrowIfNull(context);
+        return Identities.Count > 0 && !ReadAlerting.Refuses(e, context) && OnCameras(Cameras, e.CameraId)
+            && e.Data.TryGetValue(DataKey, out string? named) && Identities.Contains(named, StringComparer.Ordinal)
+            && e.Data.TryGetValue(ListMatchCondition.WordKey, out string? word) && !string.IsNullOrEmpty(word);
+    }
 
-    public override string Sql(FilterSqlWriter sql, FilterContext context, string e) => "0";
+    public override string Sql(FilterSqlWriter sql, FilterContext context, string e)
+    {
+        ArgumentNullException.ThrowIfNull(sql);
+        if (Identities.Count == 0 || Cameras is { Count: 0 })
+        {
+            return "0";
+        }
+
+        string named = $"json_extract({e}.data, {sql.Value(EventFacts.PathOf(DataKey))})";
+        string word = $"json_extract({e}.data, {sql.Value(EventFacts.PathOf(ListMatchCondition.WordKey))})";
+        return $"({CamerasSql(sql, Cameras, e)}{named} IN ({sql.List(Identities)}) AND COALESCE({word}, '') <> ''{UncalibratedSql(sql, context, e)})";
+    }
+
+    /// <summary>Whether an event of <paramref name="cameraId"/> is on the cameras Search asked over (any while none were given).</summary>
+    internal static bool OnCameras(IReadOnlySet<string>? cameras, string? cameraId) =>
+        cameras is null || (cameraId is not null && cameras.Contains(cameraId));
+
+    /// <summary>The query form of <see cref="OnCameras"/>, with its <c>AND</c>; empty while no cameras were given.</summary>
+    internal static string CamerasSql(FilterSqlWriter sql, IReadOnlySet<string>? cameras, string e) =>
+        cameras is null ? string.Empty : $"{e}.camera_id IN ({sql.List(cameras.Order(StringComparer.Ordinal))}) AND ";
+
+    /// <summary>The query form of <see cref="ReadAlerting.Refuses"/>: an uncalibrated read alerts no one.</summary>
+    internal static string UncalibratedSql(FilterSqlWriter sql, FilterContext context, string e) =>
+        context.Alerting ? $" AND COALESCE(json_extract({e}.data, {sql.Value(EventFacts.PathOf(FilterEvent.UncalibratedKey))}), '') <> 'true'" : string.Empty;
 }

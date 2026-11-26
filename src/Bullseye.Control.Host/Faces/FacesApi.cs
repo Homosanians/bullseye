@@ -63,6 +63,12 @@ public sealed record SaveFaceIdentityRequest(string? Name);
 public sealed record AddFaceSampleRequest(string? SightingId);
 
 /// <summary>
+/// "Add to list" on one face (1h Task 13): the new person's <paramref name="Name"/> (not asked when adding to the person it is linked to),
+/// the face lists to put them on, and <paramref name="Resolve"/>, the answer to a face linked to someone (<see cref="NameFaceGroupRequest"/>'s).
+/// </summary>
+public sealed record AddFaceToListRequest(string? Name, IReadOnlyList<string>? ListIds, string? Resolve = null);
+
+/// <summary>
 /// The faces module's people, lists and samples (1h Task 7), under its API prefix. A sighting is a person track, named by the track's
 /// object id. Who reads and changes them is decided in one place, <see cref="FaceReaders"/>: every read needs the
 /// faces feature at view, a face and its picture its camera's recordings too, and every write the feature at manage; admins have both.
@@ -223,11 +229,20 @@ public static class FacesApi
 
         // 1h Task 12: the Faces screen's Recent sightings and Unknown faces.
         group.MapGet("sightings", (string? camera, DateTimeOffset? from, DateTimeOffset? to, string? identity, string? list, bool? unknown, string? cursor,
-                HttpContext context, FaceSightingStore sightings, IdentityStore identities, ListStore lists, CameraStore cameras) =>
-                Results.Ok(new FaceSightings(module, sightings, identities, lists, cameras).Page(context.Principal(), Readers(context, module),
-                    new FaceSightingsQuery(camera, from, to, identity, list, unknown == true, cursor))))
+                string[]? @object, HttpContext context, FaceSightingStore sightings, IdentityStore identities, ListStore lists, CameraStore cameras) =>
+            {
+                // 1h Task 13: the faces of a page of results' tracks, at most a page of them.
+                string[]? objects = @object is { Length: > 0 } asked ? [.. asked.Distinct(StringComparer.Ordinal)] : null;
+                if (objects is { Length: > FaceSightings.PageSize })
+                {
+                    return Problems.Invalid(new FieldError("object", string.Create(CultureInfo.InvariantCulture, $"At most {FaceSightings.PageSize} tracks.")));
+                }
+
+                return Results.Ok(new FaceSightings(module, sightings, identities, lists, cameras).Page(context.Principal(), Readers(context, module),
+                    new FaceSightingsQuery(camera, from, to, identity, list, unknown == true, cursor, objects)));
+            })
             .WithName($"Get{name}Sightings").ReadsFaces(module)
-            .Produces<FaceSightingsPage>();
+            .Produces<FaceSightingsPage>().ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         group.MapGet("sightings/{id}/crop", (string id, HttpContext context, FaceSightingStore sightings, IdentityStore identities, ListStore lists,
                 CameraStore cameras, EventStore events, EnrichmentCropStore crops) =>
@@ -236,6 +251,13 @@ public static class FacesApi
                     : Task.FromResult(Problems.Missing("The face")))
             .WithName($"Get{name}SightingCrop").ReadsFaces(module)
             .Produces<byte[]>(StatusCodes.Status200OK, "image/jpeg").ProducesProblem(StatusCodes.Status404NotFound).ProducesProblem(StatusCodes.Status429TooManyRequests);
+
+        // 1h Task 13: "Add to list" on any face, wherever a face is shown.
+        group.MapPost("sightings/{id}/lists", (string id, HttpContext context, IdentityStore identities, ListStore lists, FaceSampleStore samples,
+                FaceGallery gallery, EventStore events, TimeProvider time, FaceGroupNaming naming) =>
+                AddFaceToListAsync(context, module, identities, lists, samples, gallery, events, naming, time, id))
+            .WithName($"Add{name}SightingToList").ManagesFaces(module).TakesJson<AddFaceToListRequest>()
+            .Produces<FaceIdentityModel>().Produces<FaceIdentityModel>(StatusCodes.Status201Created).ProducesProblem(StatusCodes.Status404NotFound).Writes();
 
         group.MapGet("unknown-groups", (HttpContext context, FaceSightingStore sightings, SettingsStore settings, TimeProvider time, FaceSampleStore samples) =>
             {
@@ -398,6 +420,159 @@ public static class FacesApi
             FaceIdentityModel model = IdentityModel(module, lists, samples, identities.Get(identity.Id)!, Shows(context, module));
             return adding ? Results.Ok(model) : Results.Created((string?)null, model);
         }, context.RequestAborted).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// "Add to list" on one face (1h Task 13, D8): the sighting's best usable face enrolled through the gallery, so its camera stays with it,
+    /// as a new person named <c>name</c> or, asked, the person it is linked to; then that person put on the lists. Audited (never in a log
+    /// line), one at a time, and idempotent: the same request again answers with the same person, a face already theirs is not added twice,
+    /// and a list they are on is not audited again. A face of a camera the manager may not read faces of is answered as no such face.
+    /// <list type="bullet">
+    /// <item>A face linked to a person already enrolled whom the manager is shown (its event names them with their word, or it is already one
+    /// of their samples) is never added to them silently: without <c>resolve</c> it is a 409 <see cref="Problems.FaceGroupLinked"/> naming
+    /// them, as for a group (PR 469); <c>addToExisting</c> adds to them, <c>newPerson</c> makes a new person anyway. A suggestion is no link:
+    /// it never names anyone.</item>
+    /// <item>A new person needs a usable face (at least 80 px, sharp and frontal enough): a small face only links a track and is refused,
+    /// leaving no one behind. Added to an existing person, a face that cannot be a sample still puts them on the lists.</item>
+    /// <item>The track is decided again quietly, so its face names the person from then on and no list pushes for it.</item>
+    /// </list>
+    /// </summary>
+    private static async Task<IResult> AddFaceToListAsync(HttpContext context, ModuleManifest module, IdentityStore identities, ListStore lists,
+        FaceSampleStore samples, FaceGallery gallery, EventStore events, FaceGroupNaming naming, TimeProvider time, string id)
+    {
+        JsonBody.Read<AddFaceToListRequest> body = await JsonBody.ReadAsync<AddFaceToListRequest>(context, MaxBodyBytes).ConfigureAwait(false);
+        if (body.Problem is not null)
+        {
+            return body.Problem;
+        }
+
+        FaceReaders readers = Readers(context, module);
+        Principal? who = context.Principal();
+        if (!readers.MayReadSighting(who, id))
+        {
+            return Problems.Missing("The face");
+        }
+
+        AddFaceToListRequest request = body.Value!;
+        bool adding = request.Resolve == NameFaceGroupRequest.AddToExisting;
+        var errors = new List<FieldError>();
+        if (!adding && NameProblem(request.Name) is { } nameProblem)
+        {
+            errors.Add(nameProblem);
+        }
+
+        string[] listIds = [.. (request.ListIds ?? []).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+        if (listIds.Any(listId => lists.Get(listId) is not { } found || found.Module != module.Id))
+        {
+            errors.Add(new FieldError("listIds", "A list was not found."));
+        }
+
+        if (request.Resolve is not (null or NameFaceGroupRequest.AddToExisting or NameFaceGroupRequest.NewPerson))
+        {
+            errors.Add(new FieldError("resolve", $"Give {NameFaceGroupRequest.AddToExisting}, {NameFaceGroupRequest.NewPerson} or nothing."));
+        }
+
+        if (errors.Count > 0)
+        {
+            return Problems.Invalid([.. errors]);
+        }
+
+        string name = adding ? string.Empty : request.Name!.Trim();
+        string user = User(context);
+        string requestKey = string.Join('\u001f', "sighting", id, name, string.Join(',', listIds), request.Resolve ?? string.Empty);
+
+        return await naming.AloneAsync(() =>
+        {
+            DateTimeOffset now = time.GetUtcNow();
+            if (naming.NamedAs(requestKey, now) is { } held && identities.Get(held.IdentityId) is { } before)
+            {
+                return !Visible(context, module, samples, before.Id) ? Problems.Missing("The face")
+                    : held.Created ? Results.Created((string?)null, IdentityModel(module, lists, samples, before, Shows(context, module)))
+                    : Results.Ok(IdentityModel(module, lists, samples, before, Shows(context, module)));
+            }
+
+            Identity? linked = LinkedPerson(context, module, identities, samples, events, id);
+            if (linked is not null && request.Resolve is null)
+            {
+                return Problems.Of(StatusCodes.Status409Conflict, Problems.FaceGroupLinked, "This face looks like someone already enrolled",
+                    $"Add it to {linked.Name} or make a new person.",
+                    extensions: new Dictionary<string, object?> { ["linkedPerson"] = new ModuleNamedRef(linked.Id, linked.Name ?? string.Empty) });
+            }
+
+            if (adding && linked is null)
+            {
+                return Problems.Invalid(new FieldError("resolve", "This face is linked to no one you may add it to."));
+            }
+
+            // A new person needs a face fit to be a sample, checked before anyone is made: a refused enrolment leaves no person behind.
+            if (!adding && gallery.Pick(id) is { Face: null } unusable)
+            {
+                return Problems.Invalid(UnusableSighting("id", unusable.LeastSize));
+            }
+
+            Identity identity = adding ? linked! : identities.Create(module.Id, Person, name, user);
+            bool sampled = false;
+            if (!samples.Samples(identity.Id).Any(sample => sample.SourceObjectId == id))
+            {
+                EnrolResult result = gallery.AddFromSighting(identity.Id, id, user);
+                if (!adding && result.Outcome != EnrolOutcome.Added)
+                {
+                    // Its face went between the check and the copy (retention, a purge): nothing is kept of the person.
+                    identities.Delete(identity.Id);
+                    return Problems.Invalid(UnusableSighting("id", result.LeastSize));
+                }
+
+                sampled = result.Outcome == EnrolOutcome.Added;
+            }
+
+            string shown = identity.Name ?? name;
+            if (!adding)
+            {
+                context.Record(AuditActions.IdentityChanged, $"{user} enrolled \"{shown}\" of {module.Name} from a face.");
+            }
+            else if (sampled)
+            {
+                context.Record(AuditActions.IdentityChanged, $"{user} added a sample to \"{shown}\" of {module.Name} from a face.");
+            }
+
+            foreach (string listId in listIds)
+            {
+                bool already = lists.Members(listId).Any(member => member.IdentityId == identity.Id);
+                if (!already && lists.AddMember(module.Id, listId, identity.Id, user))
+                {
+                    context.Record(AuditActions.ListChanged, $"{user} put \"{shown}\" on the list {lists.Get(listId)?.Name} of {module.Name}.");
+                }
+            }
+
+            // From now on the face names the person: decided again quietly, so no list pushes for an old sighting.
+            if (sampled && context.RequestServices.GetService<IReadOnlyList<Tier2.ITier2Results>>()?.OfType<FaceIngest>()
+                    .FirstOrDefault(ingest => ingest.ModuleId == module.Id) is { } decider)
+            {
+                decider.Redecide(id);
+            }
+
+            naming.Remember(requestKey, identity.Id, created: !adding, now);
+            FaceIdentityModel model = IdentityModel(module, lists, samples, identities.Get(identity.Id)!, Shows(context, module));
+            return adding ? Results.Ok(model) : Results.Created((string?)null, model);
+        }, context.RequestAborted).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The person a face is linked to, when the manager is shown them: the one its event names with their word, else one it is already a
+    /// sample of. A suggestion is never a link.
+    /// </summary>
+    private static Identity? LinkedPerson(HttpContext context, ModuleManifest module, IdentityStore identities, FaceSampleStore samples, EventStore events,
+        string sightingId)
+    {
+        if (events.Find(Tier2.EnrichmentIngest.EventIdOf(module.Id, sightingId)) is { } face
+            && face.Data.GetValueOrDefault(FaceIngest.IdentityData) is { Length: > 0 } named && face.Data.GetValueOrDefault(FaceIngest.WordData) is { Length: > 0 }
+            && identities.Get(named) is { Kind: Person } person && person.Module == module.Id && Visible(context, module, samples, person.Id))
+        {
+            return person;
+        }
+
+        return identities.List(module.Id, Person)
+            .FirstOrDefault(person => samples.Samples(person.Id).Any(sample => sample.SourceObjectId == sightingId) && Visible(context, module, samples, person.Id));
     }
 
     private static RouteHandlerBuilder Writes(this RouteHandlerBuilder route) => route

@@ -90,6 +90,6 @@
         ]
       }
     ],
-    "filterConditions": ["list_match"]
+    "filterConditions": ["list_match", "identity_match", "unknown_face"]
   }
 }

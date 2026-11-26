@@ -438,6 +438,8 @@ export function EventsBrowser({
     (conditions.noCameras === true ? 1 : 0) +
     ((conditions.text ?? '') === '' ? 0 : 1) +
     ((conditions.lists ?? []).length === 0 ? 0 : 1) +
+    ((conditions.people ?? []).length === 0 ? 0 : 1) +
+    (conditions.unknownFaces === true ? 1 : 0) +
     ((conditions.describe ?? '') === '' ? 0 : 1) +
     ((conditions.similar ?? '') === '' ? 0 : 1);
   const clearFilters = () => {

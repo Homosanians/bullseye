@@ -235,6 +235,20 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
                     }
 
                     break;
+                case IdentityMatchCondition identityMatch:
+                    if (identityMatch.Identities.Count is 0 or > IdentityMatchCondition.MaxIdentities)
+                    {
+                        problems.Add(new RuleProblem(at + ".identities", Invariant($"Give 1 to {IdentityMatchCondition.MaxIdentities} people.")));
+                    }
+
+                    if (identityMatch.Identities.Any(id => id.Length == 0 || id.Trim().Length != id.Length))
+                    {
+                        problems.Add(new RuleProblem(at + ".identities", "Must not be empty or start or end with a space."));
+                    }
+
+                    break;
+                case UnknownFaceCondition:
+                    break;
                 case TextMatchCondition textMatch:
                     if (textMatch.Text.Length > TextMatchCondition.MaxLength || !TextMatchCondition.IsSearch(textMatch.Text))
                     {
@@ -478,6 +492,17 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
                 case TextMatchCondition textMatch:
                     json.WriteString("text", textMatch.Text);
                     break;
+                case IdentityMatchCondition identityMatch:
+                    json.WriteStartArray("identities");
+                    foreach (string id in identityMatch.Identities)
+                    {
+                        json.WriteStringValue(id);
+                    }
+
+                    json.WriteEndArray();
+                    break;
+                case UnknownFaceCondition:
+                    break;
                 case AttributeCondition attribute:
                     json.WriteString("attribute", attribute.Attribute);
                     json.WriteStartArray("values");
@@ -650,6 +675,13 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
                     && lists.EnumerateArray().All(id => id.ValueKind == JsonValueKind.String)
                     ? new ListMatchCondition([.. lists.EnumerateArray().Select(id => id.GetString()!)])
                     : null;
+            case IdentityMatchCondition.Name:
+                return item.TryGetProperty("identities", out JsonElement identities) && identities.ValueKind == JsonValueKind.Array
+                    && identities.EnumerateArray().All(id => id.ValueKind == JsonValueKind.String)
+                    ? new IdentityMatchCondition([.. identities.EnumerateArray().Select(id => id.GetString()!)])
+                    : null;
+            case UnknownFaceCondition.Name:
+                return new UnknownFaceCondition();
             case TextMatchCondition.Name:
                 return item.TryGetProperty("text", out JsonElement text) && text.ValueKind == JsonValueKind.String
                     ? new TextMatchCondition(text.GetString()!)
