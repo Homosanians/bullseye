@@ -233,3 +233,62 @@ test('a control that saves at once closes its sheet on success, and only in a sh
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(closers).toEqual(['function']);
 });
+
+/** Gives the elements of a test their box widths (jsdom lays nothing out): `data-test-width`, `data-test-room`. */
+function stubWidths() {
+  const width = (element: HTMLElement) => Number(element.dataset.testWidth ?? 0);
+  const room = (element: HTMLElement) =>
+    Number(element.dataset.testRoom ?? element.dataset.testWidth ?? 0);
+  vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return width(this);
+  });
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this.hasAttribute('data-setting-row') ? 700 : room(this);
+  });
+}
+
+test('between 600 and 1023 px a choice that fits stays in the right column, one that does not opens a sheet', () => {
+  stubViewportWidth(768);
+  stubWidths();
+  render(
+    <CompactRows value>
+      <SettingRow label="Fits" labelFor="group" kind="choice" summary="Short">
+        {() => <div data-test-width="200" />}
+      </SettingRow>
+      <SettingRow label="Too wide" labelFor="group" kind="choice" summary="Long">
+        {() => <div data-test-width="520" data-test-room="240" />}
+      </SettingRow>
+    </CompactRows>,
+  );
+  expect(row('Fits')).toHaveAttribute('data-placement', 'right');
+  expect(row('Too wide')).toHaveAttribute('data-placement', 'sheet');
+  expect(screen.getByRole('button', { name: 'Too wide Long' })).toHaveAttribute(
+    'aria-haspopup',
+    'dialog',
+  );
+  vi.restoreAllMocks();
+});
+
+test('a refused save of a sheet row marks its value, with the reason in its description', () => {
+  stubViewportWidth(PHONE);
+  render(
+    <CompactRows value>
+      <SettingRow
+        label="Pause until"
+        labelFor="group"
+        kind="choice"
+        summary="Not paused"
+        saveFailure={{ reason: 'Bullseye could not be reached.', onEnd: () => undefined }}
+      >
+        {() => <span />}
+      </SettingRow>
+    </CompactRows>,
+  );
+  const summary = screen.getByRole('button', { name: 'Pause until Not paused' });
+  expect(summary).toHaveAttribute('data-invalid');
+  expect(summary).toHaveAccessibleDescription(/Bullseye could not be reached\./);
+});
