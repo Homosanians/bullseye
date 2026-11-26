@@ -102,6 +102,13 @@ public sealed class FaceSightingsApiTests
 
         host.Services.GetRequiredService<EventStore>().Insert(new BoxEvent(EnrichmentIngest.EventIdOf("faces", objectId), AnalysisSources.ServerAnalytics, "face",
             track.CameraId, EventSeverity.Info, track.Start, track.End, "Faces: face", data));
+
+        // As the ingest does: the faces a name rests on carry the person as their search key, a suggestion or an unknown face none.
+        if (claim.TryGetValue(FaceIngest.IdentityData, out string? named))
+        {
+            host.Services.GetRequiredService<FaceSightingStore>().SetNamed(objectId, named,
+                [.. host.Services.GetRequiredService<EnrichmentStore>().ForObject(objectId, "faces").Select(face => face.Id)]);
+        }
     }
 
     internal static Dictionary<string, string> Named(string identity, string confidence = "0.820", string word = "likely", string method = "face") => new()
