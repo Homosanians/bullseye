@@ -6,6 +6,7 @@ import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
 import type { FilterCondition, Me } from '../../api/types';
 import { FilterEditor, newFilterDraft } from '../../filters/FilterEditor';
+import { FilterRules } from '../../filters/FilterRules';
 import { ADMIN_ME, AsAdmin } from '../../test/asAdmin';
 import manifest from './manifest.json';
 
@@ -120,8 +121,33 @@ test('a public filter holding a face condition takes no rule for everyone, and s
     },
   });
   const everyone = await screen.findByRole('region', { name: 'For everyone' });
-  expect(
-    within(everyone).getByText(/cannot act on a filter that asks for a person or an unknown face/),
-  ).toBeInTheDocument();
+  expect(within(everyone).getByText(/Everyone the filter tells is still told/)).toBeInTheDocument();
   expect(within(everyone).queryByRole('switch', { name: 'Keep footage' })).toBeNull();
+});
+
+test('a rule kept on a face filter may only be turned off or removed, and the card says why', async () => {
+  const box = createMockControlPlane(Date.now(), { catalogued: manifest.models });
+  const api = createApiClient({ fetch: box.fetch });
+  await api.updateCameraSettings('gate', { values: { 'analysis.face_recognition': true } });
+  const filter = await api.createFilter({
+    name: 'Faces',
+    visibility: 'public',
+    conditions: { version: 1, all: [{ kind: 'unknown_face' }] },
+  });
+  await api.addFilterRule(filter.id, { kind: 'keep_footage' });
+  render(
+    <ApiContext value={api}>
+      <AsAdmin>
+        <FilterRules filter={filter} />
+      </AsAdmin>
+    </ApiContext>,
+  );
+  const everyone = await screen.findByRole('region', { name: 'For everyone' });
+  expect(within(everyone).getByText(/Everyone the filter tells is still told/)).toBeInTheDocument();
+  expect(
+    await within(everyone).findByRole('button', { name: 'Turn off Keep footage' }),
+  ).toBeInTheDocument();
+  expect(within(everyone).getByRole('button', { name: 'Remove Keep footage' })).toBeInTheDocument();
+  expect(within(everyone).queryByRole('switch', { name: 'Keep footage' })).toBeNull();
+  expect(within(everyone).queryByRole('radio', { name: 'Critical' })).toBeNull();
 });
