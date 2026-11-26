@@ -91,22 +91,27 @@ test.describe('at 1280 px', () => {
 test.describe('a phone 375 px wide', () => {
   test.use({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true });
 
-  test("the Events chips and Live's chips keep the groups apart", async ({ page }) => {
+  test("the Events picker and Live's picker keep the groups apart", async ({ page }) => {
     await page.goto('./#/events?show=detections');
-    const chips = page.getByRole('group', { name: 'Show' });
-    await expect(chips.getByRole('button').nth(0)).toHaveText('All events');
-    await expect(chips.getByRole('button').nth(1)).toHaveText('Detections');
-    // System, then Shared (the box's public filters): one hairline between them.
-    await expect(chips.locator(':scope > span[aria-hidden="true"]')).toHaveCount(1);
+    const segments = page.getByRole('radiogroup', { name: 'Show' });
+    await expect(segments.locator('label')).toHaveText(['All', 'Detections']);
+    // The saved filters' menu: None, then Shared (the public filters), a hairline before each.
+    await page.getByRole('button', { name: /^Saved filter/ }).click();
+    const menu = page.getByRole('menu', { name: 'Saved filters' });
+    await expect(menu.getByRole('separator')).toHaveCount(1);
     await expectNoSidewaysScroll(page, '#/events');
-    await shoot(page, 'events-chips-375-dark');
+    await shoot(page, 'events-picker-375-dark');
+    await page.getByRole('button', { name: /^Saved filter/ }).click();
 
     await goTo(page, '#/live');
-    const live = page.getByRole('group', { name: 'Show' });
-    await expect(live.getByRole('button').nth(0)).toHaveText('All events');
-    await expect(live.locator(':scope > span[aria-hidden="true"]')).toHaveCount(1);
-    await shoot(page, 'live-feed-chips-375-dark');
-    await live.getByRole('button', { name: 'Gate', exact: true }).click();
+    await expect(page.getByRole('radiogroup', { name: 'Show' })).toBeVisible();
+    await page.getByRole('button', { name: /^Saved filter/ }).click();
+    await expect(
+      page.getByRole('menu', { name: 'Saved filters' }).getByRole('separator'),
+    ).toHaveCount(1);
+    await shoot(page, 'live-feed-picker-375-dark');
+    await page.getByRole('menuitemradio', { name: 'Gate', exact: true }).click();
+    await expect(page.getByRole('button', { name: /^Saved filter/ })).toHaveText('Gate');
     await expectNoSidewaysScroll(page, '#/live');
     await shoot(page, 'live-feed-gate-375-dark');
   });

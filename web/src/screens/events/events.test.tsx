@@ -185,12 +185,13 @@ test('a mid width has the results and the player, the lists and conditions behin
   expect(screen.getByRole('complementary', { name: 'Player' })).toBeInTheDocument();
 });
 
-test('a phone has the results alone, the lists as chips, and a result opens the player', async () => {
+test('a phone has the results alone, the lists as All | Detections and a menu, and a result opens the player', async () => {
   const { user } = renderEvents('?show=detections', 375);
   await screen.findByText(/results?$/);
   expect(columns()).toHaveAttribute('data-layout', 'narrow');
   expect(screen.queryByRole('complementary', { name: 'Player' })).toBeNull();
-  expect(screen.getByRole('group', { name: 'Show' })).toBeInTheDocument();
+  expect(screen.getByRole('radiogroup', { name: 'Show' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /^Saved filter/ })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /^Filters/ })).toBeInTheDocument();
   // Nothing is selected on a phone until a result is opened.
   expect(current()).toBeNull();

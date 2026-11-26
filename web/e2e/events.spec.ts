@@ -108,7 +108,7 @@ async function saveAs(page: Page, editor: Locator, name: string, everyone = fals
   await expect(dialog).toHaveCount(0);
 }
 
-/** The lists shown: the left column's buttons, the picker's options or the phone's chips (their marks' words left out). */
+/** The lists shown: the left column's buttons, the picker's options or the phone's segments and menu (their marks' words left out). */
 async function listNames(page: Page, layout: Layout): Promise<string[]> {
   return (await shownNames(page, layout)).map((name) =>
     name.replace(/, (public|private|pinned)$/, ''),
@@ -121,8 +121,20 @@ async function shownNames(page: Page, layout: Layout): Promise<string[]> {
       .getByRole('navigation', { name: 'Filters' })
       .locator('button[class*="filtersListButton"] [class*="filtersListName"]')
       .allTextContents();
-  if (layout === 'narrow')
-    return page.getByRole('group', { name: 'Show' }).getByRole('button').allTextContents();
+  if (layout === 'narrow') {
+    // All | Detections, then the saved filters behind their menu button (None left out).
+    const segments = await page
+      .getByRole('radiogroup', { name: 'Show' })
+      .locator('label')
+      .allTextContents();
+    await page.getByRole('button', { name: /^Saved filter/ }).click();
+    const saved = await page
+      .getByRole('menu', { name: 'Saved filters' })
+      .getByRole('menuitemradio')
+      .allTextContents();
+    await page.getByRole('button', { name: /^Saved filter/ }).click();
+    return [...segments, ...saved.filter((name) => name !== 'None')];
+  }
   await page.getByRole('combobox', { name: 'Show' }).click();
   const names = await page.getByRole('option').allTextContents();
   await page.keyboard.press('Escape');
@@ -390,7 +402,7 @@ for (const { width, layout } of [...LAYOUTS, { width: 1750, layout: 'wide' as co
                 .boundingBox()
             : null;
         if (editing) await editorOf(page, layout, 'Gate');
-        // A wide screen lists the filters in the left column; narrower ones show them as chips
+        // A wide screen lists the filters in the left column; narrower ones show them in a picker
         // (no rows), and the whole page must not scroll sideways.
         const column =
           layout === 'wide' ? page.locator('[class*="eventsLeft"]') : page.locator('html');
