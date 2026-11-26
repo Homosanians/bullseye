@@ -410,7 +410,9 @@ test.describe('on a phone', () => {
 
   test('the filter sheet and the player fit 375 px with targets of a finger', async ({ page }) => {
     const region = await open(page);
-    await region.getByRole('button', { name: /^Filters/ }).click();
+    // One filter control on a phone: the conditions are the saved filters' menu's last row.
+    await region.getByRole('button', { name: /^Saved filter/ }).click();
+    await page.getByRole('menuitem', { name: /^Edit conditions/ }).click();
     const sheet = page.getByRole('dialog', { name: 'Filters' });
     await expect(sheet).toBeVisible();
     // All cameras is a row of the tree, as tall as each camera's row under it.

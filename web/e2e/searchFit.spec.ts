@@ -114,7 +114,9 @@ for (const size of [
       await expectFits(page, region, 'the header and the results');
 
       if (size.phone) {
-        await page.getByRole('button', { name: /^Filters/ }).click();
+        // One filter control on a phone: the conditions are the saved filters' menu's last row.
+        await page.getByRole('button', { name: /^Saved filter/ }).click();
+        await page.getByRole('menuitem', { name: /^Edit conditions/ }).click();
         const sheet = page.getByRole('dialog', { name: 'Filters' });
         await expect(sheet.getByRole('checkbox', { name: LONG_NAME })).toBeVisible();
         await expectFits(page, sheet, 'the filters sheet');

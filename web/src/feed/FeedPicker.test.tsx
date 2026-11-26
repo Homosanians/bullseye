@@ -187,3 +187,28 @@ test('the keyboard: arrows move the segments, Enter opens the menu, arrows and E
   expect(screen.queryByRole('menu')).toBeNull();
   expect(filtersButton()).toHaveFocus();
 });
+
+test("the Events page's conditions are the menu's last row, not a second Filters button", async () => {
+  const onChoose = vi.fn();
+  const onOpen = vi.fn();
+  const user = userEvent.setup();
+  render(
+    <FeedPicker
+      chips
+      choice="detections"
+      onChoose={onChoose}
+      lists={listsOf(SAVED)}
+      conditions={{ count: 2, onOpen }}
+    />,
+  );
+  await user.click(filtersButton());
+  const menu = screen.getByRole('menu', { name: 'Saved filters' });
+  const edit = within(menu).getByRole('menuitem', { name: 'Edit conditions, 2 set' });
+  expect(edit).not.toHaveAttribute('aria-checked');
+  // None, Mine, Shared, then the command apart.
+  expect(within(menu).getAllByRole('separator')).toHaveLength(3);
+  await user.click(edit);
+  expect(onOpen).toHaveBeenCalledOnce();
+  expect(onChoose).not.toHaveBeenCalled();
+  expect(screen.queryByRole('menu')).toBeNull();
+});

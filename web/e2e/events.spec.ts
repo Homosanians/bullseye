@@ -28,6 +28,19 @@ const LAYOUTS = [
 
 type Layout = (typeof LAYOUTS)[number]['layout'];
 
+/**
+ * Opens the Filters sheet: a phone's from the saved filters' menu ("Edit conditions", one filter
+ * control on the line), a mid width's from its Filters button.
+ */
+async function openSheet(page: Page, layout: Layout) {
+  if (layout === 'narrow') {
+    await page.getByRole('button', { name: /^Saved filter/ }).click();
+    await page.getByRole('menuitem', { name: /^Edit conditions/ }).click();
+  } else {
+    await page.getByRole('button', { name: /^Filters/ }).click();
+  }
+}
+
 /** The selected filter's editor: in the left column on a wide screen, at the top of the Filters sheet otherwise. */
 async function editorOf(page: Page, layout: Layout, name: string): Promise<Locator> {
   const editor = page.getByRole('region', { name: `${name}: conditions` });
@@ -35,7 +48,7 @@ async function editorOf(page: Page, layout: Layout, name: string): Promise<Locat
     // A phone edits in a full-screen sheet of its own, from the Filters sheet's "Edit".
     if (!(await editor.isVisible())) {
       const sheet = page.getByRole('dialog', { name: 'Filters' });
-      if (!(await sheet.isVisible())) await page.getByRole('button', { name: /^Filters/ }).click();
+      if (!(await sheet.isVisible())) await openSheet(page, layout);
       await sheet.getByRole('button', { name: `Edit ${name}` }).click();
     }
     await expect(editor).toBeVisible();
@@ -161,7 +174,7 @@ for (const { width, layout } of LAYOUTS) {
       if (layout === 'narrow') {
         // A phone: the results, the filter sheet, and a result opens the player's sheet.
         await expect(page.getByRole('complementary', { name: 'Player' })).toHaveCount(0);
-        await page.getByRole('button', { name: /^Filters/ }).click();
+        await openSheet(page, layout);
         await expect(page.getByRole('dialog', { name: 'Filters' })).toBeVisible();
         await page.getByRole('button', { name: /^Show / }).click();
         await rows.first().getByRole('button').first().click();
