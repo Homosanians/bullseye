@@ -1,0 +1,45 @@
+/* Settings › System › Updates (patterns/system.md, Updates). */
+
+/* The release offered: its version, then its notes on GitHub, on one line that wraps between them. */
+.release {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-1) var(--space-3);
+  min-width: 0;
+}
+
+/* The steps by hand: their heading and Copy on one line, the commands under them. */
+.manual {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.manualHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.manualTitle {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+/* The commands as the server wrote them: a long line scrolls in this box, never the page. */
+.steps {
+  max-width: 100%;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  overflow-x: auto;
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-page);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  white-space: pre;
+}

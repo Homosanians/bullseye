@@ -271,10 +271,10 @@ test('at 1440 px a single camera starts under the update strip: --shell-top coun
   expect(css('styles/tokens.css')).toMatch(
     /--shell-top: calc\([^;]*var\(--size-topbar\) \+ var\(--shell-notice\)\);/,
   );
-  expect(css('components/ConnectionBar.module.css')).toMatch(
+  expect(css('components/ShellStrip.module.css')).toMatch(
     /:root:has\(\[data-shell-notice\]\) \{\s*--shell-notice: var\(--size-control\);/,
   );
-  expect(css('components/ConnectionBar.module.css')).toMatch(
+  expect(css('components/ShellStrip.module.css')).toMatch(
     /\.bar \{[^}]*height: var\(--size-control\);/,
   );
   expect(css('screens/screens.module.css')).toMatch(/\.tileStaged \{[^}]*top: var\(--shell-top\);/);

@@ -2,7 +2,7 @@ import { useContext, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ConnectionContext, useConnectionState } from '../api/connection';
 import { Button } from './Button';
-import { cx } from './cx';
+import { ShellStrip, shellStripAction, shellStripText } from './ShellStrip';
 import { PHONE_QUERY, useMediaQuery } from './useMediaQuery';
 import styles from './ConnectionBar.module.css';
 
@@ -17,8 +17,8 @@ const BACK_SAID_MS = 10_000;
  * one of them shows. After Bullseye came back running another version, "Bullseye was updated."
  * with a Reload button, at every width (the top bar does not say that); on a phone the short
  * "Bullseye updated", so it stays one line. It never reloads by itself: the user may be typing.
- * The strip is a row of the shell's own, so the screen starts under it: it never covers the page,
- * live video least of all. Nothing while all is well. It is no live region: the shell's
+ * The strip is the shell's one `ShellStrip`, so the screen starts under it: it never covers the page,
+ * live video least of all. It comes before `UpdateNotice`, which says nothing while this shows. Nothing while all is well. It is no live region: the shell's
  * ConnectionAnnouncer says each change once.
  */
 export function ConnectionBar({
@@ -39,28 +39,23 @@ export function ConnectionBar({
   // From 600 px up the top bar's health already says "Reconnecting": a pill would say it twice.
   if (!reachable && !phone && placement === 'page') return null;
   return (
-    <div
-      className={cx(styles.bar, placement === 'inline' && styles.inline)}
-      data-testid="connection-bar"
-      // The shell's strip moves --shell-top down by its height (ConnectionBar.module.css).
-      data-shell-notice={placement === 'page' ? '' : undefined}
-    >
+    <ShellStrip placement={placement} testId="connection-bar">
       {!reachable ? (
         <>
           <span className={styles.spinner} aria-hidden="true" />
-          <span className={styles.text}>{t('connection.reconnecting')}</span>
+          <span className={shellStripText}>{t('connection.reconnecting')}</span>
         </>
       ) : (
         <>
-          <span className={styles.text}>
+          <span className={shellStripText}>
             {phone ? t('connection.updatedShort') : t('connection.updated')}
           </span>
-          <Button variant="link" className={styles.action} onClick={() => connection?.reload()}>
+          <Button variant="link" className={shellStripAction} onClick={() => connection?.reload()}>
             {t('connection.reload')}
           </Button>
         </>
       )}
-    </div>
+    </ShellStrip>
   );
 }
 

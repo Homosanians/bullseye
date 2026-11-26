@@ -33,7 +33,8 @@ export function isUpdatesDemoState(value: string | null): value is UpdatesDemoSt
   return value !== null && (UPDATES_DEMO_STATES as readonly string[]).includes(value);
 }
 
-const NOTES = (version: string) => `https://github.com/Homosanians/bullseye/releases/tag/v${version}`;
+const NOTES = (version: string) =>
+  `https://github.com/Homosanians/bullseye/releases/tag/v${version}`;
 
 const STEPS = (version: string) =>
   `# In .env, beside docker-compose.yml:\nBULLSEYE_VERSION=${version}\n# Then, in that folder:\ndocker compose pull\ndocker compose up --detach`;
@@ -48,7 +49,10 @@ const offer = (version: string, more: Partial<UpdateOffer> = {}): UpdateOffer =>
 });
 
 /** The demo's `GET updates` before any request, in a state; `at` is a moment an hour before the demo's clock. */
-export function seedUpdates(state: UpdatesDemoState | null, at: (offsetMs: number) => string): Updates {
+export function seedUpdates(
+  state: UpdatesDemoState | null,
+  at: (offsetMs: number) => string,
+): Updates {
   const checked: Updates = {
     running: '0.1.0+3f9c2ab',
     note: null,

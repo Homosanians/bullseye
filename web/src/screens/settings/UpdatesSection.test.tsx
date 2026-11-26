@@ -63,7 +63,7 @@ function renderUpdates(
   let updates: Updates = typeof state === 'string' ? seedUpdates(state, at) : state;
   const calls: Calls = { installs: [], checks: 0, patches: [] };
   const fetch: Fetch = (input, init) => {
-    const url = (typeof input === 'string' ? input : input.toString()).split('?')[0] ?? '';
+    const url = input.split('?')[0] ?? '';
     const method = init?.method ?? 'GET';
     if (method === 'PATCH' && typeof init?.body === 'string') calls.patches.push(init.body);
     if (url.endsWith('/updates') && method === 'GET') return json(200, updates);
@@ -72,7 +72,9 @@ function renderUpdates(
       return options.onCheck ? options.onCheck() : json(200, updates);
     }
     if (url.endsWith('/updates/install') && method === 'POST') {
-      const target = (JSON.parse(String(init?.body)) as { target: string }).target;
+      const target = (
+        JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as { target: string }
+      ).target;
       calls.installs.push(target);
       if (options.onInstall) return options.onInstall(target);
       updates = { ...updates, updater: 'busy', updaterStep: 'requested' };
@@ -126,7 +128,10 @@ test('the release offered links to its notes on GitHub', async () => {
   renderUpdates('available');
   const updates = await card();
   const notes = await within(updates).findByRole('link', { name: 'Release notes' });
-  expect(notes).toHaveAttribute('href', 'https://github.com/Homosanians/bullseye/releases/tag/v0.2.0');
+  expect(notes).toHaveAttribute(
+    'href',
+    'https://github.com/Homosanians/bullseye/releases/tag/v0.2.0',
+  );
   expect(notes).toHaveAttribute('target', '_blank');
   expect(within(updates).getByText('0.2.0')).toBeInTheDocument();
 });
@@ -238,7 +243,9 @@ test('interrupted offers Try again in place of Update now, through the same ques
   const calls = renderUpdates('interrupted');
   const updates = await card();
   expect(
-    await within(updates).findByText(/The update to 0\.2\.0 stopped before the switch, so nothing changed\./),
+    await within(updates).findByText(
+      /The update to 0\.2\.0 stopped before the switch, so nothing changed\./,
+    ),
   ).toBeInTheDocument();
   expect(within(updates).queryByRole('button', { name: 'Update now' })).not.toBeInTheDocument();
   await user.click(within(updates).getByRole('button', { name: 'Try again' }));
@@ -253,7 +260,9 @@ test('failed says going back failed too and the backup is kept', async () => {
   renderUpdates('failed');
   const updates = await card();
   expect(
-    await within(updates).findByText(/The update to 0\.2\.0 failed, and going back to 0\.1\.0 failed too\./),
+    await within(updates).findByText(
+      /The update to 0\.2\.0 failed, and going back to 0\.1\.0 failed too\./,
+    ),
   ).toHaveTextContent(/The backup made before the update is kept\./);
 });
 
@@ -261,7 +270,9 @@ test('refused says nothing stopped and recording never paused', async () => {
   renderUpdates('refused');
   const updates = await card();
   expect(
-    await within(updates).findByText(/Bullseye did not update to 0\.2\.0\. Nothing stopped, so recording never paused\./),
+    await within(updates).findByText(
+      /Bullseye did not update to 0\.2\.0\. Nothing stopped, so recording never paused\./,
+    ),
   ).toBeInTheDocument();
 });
 
@@ -283,10 +294,8 @@ test('the version check, its channel and how often it asks are settings of the c
   const updates = await card();
   expect(await within(updates).findByRole('switch', { name: 'Check for updates' })).toBeChecked();
   const channel = within(updates).getByRole('radiogroup', { name: 'Channel' });
-  expect(within(channel).getAllByRole('radio').map((radio) => radio.textContent)).toEqual([
-    'Stable',
-    'Beta',
-  ]);
+  expect(within(channel).getAllByRole('radio')).toHaveLength(2);
+  expect(within(channel).getByRole('radio', { name: 'Stable' })).toBeChecked();
   expect(within(updates).getByRole('spinbutton', { name: 'Check every' })).toHaveValue(1);
   await user.click(within(channel).getByRole('radio', { name: 'Beta' }));
   await user.click(screen.getByRole('button', { name: 'Save' }));

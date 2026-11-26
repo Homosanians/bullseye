@@ -1,0 +1,48 @@
+/*
+ * A calm strip in the shell's flow, right under the top bar: muted words on the raised surface,
+ * never a status colour (patterns/feedback.md, Connection). It takes its own row, so the screen
+ * below starts under it: it pushes the page down and never covers it, live video least of all.
+ * One line at every width; the words truncate before the actions do.
+ */
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  min-width: 0;
+  height: var(--size-control);
+  padding: 0 var(--space-4);
+  border-bottom: var(--border-width) solid var(--color-border);
+  background: var(--color-surface-raised);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  white-space: nowrap;
+}
+
+/*
+ * While the shell's strip shows, the page starts that much lower: everything fixed under the top
+ * bar (a single camera's picture, its list, a side panel, a phone popup) is placed from
+ * --shell-top, which counts the strip through --shell-notice. Exactly the strip's height above.
+ */
+:root:has([data-shell-notice]) {
+  --shell-notice: var(--size-control);
+}
+
+/* Shown on its own (the design system page): the same strip, with its whole edge. */
+.inline {
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-control);
+}
+
+.text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* An action of the strip (Reload, Release notes, Details): never shrinks, never wraps. */
+.action {
+  flex: none;
+}

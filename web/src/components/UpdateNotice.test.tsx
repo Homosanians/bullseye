@@ -30,13 +30,10 @@ function connectionOf(state: ConnectionState): Connection {
   } as unknown as Connection;
 }
 
-function renderNotice(
-  updates: Updates,
-  options: { me?: Me; connection?: ConnectionState } = {},
-) {
+function renderNotice(updates: Updates, options: { me?: Me; connection?: ConnectionState } = {}) {
   const asked: string[] = [];
   const fetch: Fetch = (input) => {
-    const url = typeof input === 'string' ? input : input.toString();
+    const url = input;
     asked.push(url);
     return Promise.resolve(
       new Response(JSON.stringify(updates), {
@@ -47,7 +44,9 @@ function renderNotice(
   };
   const tree = (
     <ApiContext value={createApiClient({ fetch })}>
-      <ConnectionContext value={connectionOf(options.connection ?? { reachable: true, updated: false })}>
+      <ConnectionContext
+        value={connectionOf(options.connection ?? { reachable: true, updated: false })}
+      >
         <AsAdmin {...(options.me ? { me: options.me } : {})}>
           <UpdateNotice />
         </AsAdmin>
@@ -64,7 +63,10 @@ test('an admin sees the newer release with its notes and the way to Settings, in
   expect(notice).toHaveTextContent('Bullseye 0.2.0 is available.');
   expect(notice).toHaveAttribute('data-shell-notice');
   const notes = screen.getByRole('link', { name: 'Release notes' });
-  expect(notes).toHaveAttribute('href', 'https://github.com/Homosanians/bullseye/releases/tag/v0.2.0');
+  expect(notes).toHaveAttribute(
+    'href',
+    'https://github.com/Homosanians/bullseye/releases/tag/v0.2.0',
+  );
   expect(screen.getByRole('link', { name: 'Details' })).toHaveAttribute(
     'href',
     '#/settings/system',

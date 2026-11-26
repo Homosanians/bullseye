@@ -157,7 +157,7 @@ function SystemPage(): JSX.Element {
             range={range}
             nowMs={aiLoad.data?.nowUnixMs ?? 0}
           />
-          <Hardware hardware={data.hardware} cameras={data.cameras} />
+          <Hardware hardware={data.hardware} cameras={data.cameras} version={data.version} />
         </ChartCrosshair>
       )}
     </div>

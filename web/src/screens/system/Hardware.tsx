@@ -1,4 +1,5 @@
 import { useEffect, useState, type JSX, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { CameraFigures, CodecFigures, SystemHardware } from '../../api/types';
 import { Card } from '../../components/Card';
 import { KeyValueList, type KeyValueItem } from '../../components/SidePanel';
@@ -199,15 +200,23 @@ export function CodecsCard({ codecs }: { codecs: readonly CodecFigures[] }): JSX
 export function Hardware({
   hardware,
   cameras,
+  version,
 }: {
   hardware: SystemHardware;
   cameras: readonly CameraFigures[];
+  /** The version Bullseye runs (`system/metrics`), first in the Server card (spec D2-a). */
+  version?: string;
 }): JSX.Element {
+  const { t } = useTranslation('core');
+  const items =
+    version === undefined
+      ? boxItems(hardware)
+      : [{ key: 'version', label: t('updates.version'), value: version }, ...boxItems(hardware)];
   return (
     <div className={styles.hardwareBox}>
       <div className={styles.hardware}>
         <Card title="Server">
-          <KeyValueList items={boxItems(hardware)} />
+          <KeyValueList items={items} />
         </Card>
         <Card title="Acceleration">
           <KeyValueList items={accelerationItems(hardware, cameras)} />

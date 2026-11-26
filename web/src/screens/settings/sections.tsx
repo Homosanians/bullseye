@@ -97,6 +97,7 @@ import {
   WEAK_PATHS,
 } from './DetectionSettings';
 import { english } from '../../i18n/generated/english';
+import { UPDATES_PATHS, UpdatesCard } from './UpdatesSection';
 import styles from './settings.module.css';
 import type { SettingsScope } from './useSettingsScope';
 
@@ -1684,6 +1685,7 @@ export function SystemSection({
         </div>
       </SettingGroup>
       <SectionForm scope={scope} name="System">
+        <UpdatesCard scope={scope} />
         <LogsCard scope={scope} />
         <SessionLimitsCard scope={scope} />
       </SectionForm>
@@ -1863,6 +1865,9 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'network.public_url': { label: 'Public address', ...NETWORK_WHERE },
   'logs.event_days': { label: 'Keep events for', ...SYSTEM_WHERE },
   'logs.audit_days': { label: 'Keep the audit log for', ...SYSTEM_WHERE },
+  'updates.check': { label: english.core.updates.check, ...SYSTEM_WHERE },
+  'updates.channel': { label: english.core.updates.channel, ...SYSTEM_WHERE },
+  'updates.check_interval': { label: english.core.updates.interval, ...SYSTEM_WHERE },
   'sessions.idle_limit': { label: english.core.sessionLimits.idle, ...SYSTEM_WHERE },
   'sessions.longest': { label: english.core.sessionLimits.longest, ...SYSTEM_WHERE },
   ...Object.fromEntries(
@@ -1914,7 +1919,7 @@ export const SECTION_PATHS: Readonly<Record<string, readonly string[]>> = {
   notifications: NOTIFICATIONS_PATHS,
   time: TIME_PATHS,
   network: ['network.public_url'],
-  system: [...SYSTEM_PATHS, ...SESSION_PATHS],
+  system: [...UPDATES_PATHS, ...SYSTEM_PATHS, ...SESSION_PATHS],
   // The motion event sensitivity is listed with detection but drawn on Events.
   intelligence: [
     ...DETECTION_PATHS.filter((path) => !(EVENTS_PATHS as readonly string[]).includes(path)),

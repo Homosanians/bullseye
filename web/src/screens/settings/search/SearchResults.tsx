@@ -46,6 +46,7 @@ import {
   TalkCard,
   ThemeCard,
 } from '../sections';
+import { UpdatesCard } from '../UpdatesSection';
 import styles from '../settings.module.css';
 import type { SettingsScope } from '../useSettingsScope';
 import {
@@ -249,6 +250,8 @@ export function CardView({
       return <NetworkFactsCard />;
     case 'network.public':
       return <PublicAddressCard scope={scope} />;
+    case 'system.updates':
+      return <UpdatesCard scope={scope} />;
     case 'system.logs':
       return <LogsCard scope={scope} />;
     case 'system.sessions':
