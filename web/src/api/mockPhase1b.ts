@@ -10,6 +10,7 @@
  * - the network check fails only for `pushApple`.
  * Off-site archiving is in the backlog: the mock has no archive route.
  */
+import { seedUpdates, type UpdatesDemoState } from './mockUpdates';
 import {
   AUDIT_ACTIONS,
   NOTIFICATION_TRIGGERS,
@@ -160,6 +161,12 @@ export interface Phase1bEnv {
   countsEvent?(cameraId: string | null, source: string, kind: string): boolean;
   /** A camera's effective Alert list (`events.counted`, with its override); none when absent. */
   countedOf?(cameraId: string): CountedType[];
+  /** How the demo's updates start (`?updates=`, `mockUpdates.ts`); not checked yet when absent. */
+  updates?: UpdatesDemoState;
+  /** `updates.check` as the settings hold it. */
+  updatesCheck?(): boolean;
+  /** `updates.channel` as the settings hold it. */
+  updatesChannel?(): 'stable' | 'beta';
   /** Plain detections added over 30 days on the box's cameras, to try a busy box; none when absent. */
   extraEvents?: number;
   /** The box's cameras, for the matrix's per-camera counts; none when absent. */
@@ -508,20 +515,14 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
 
   // ---------- Updates (release plumbing, Task 8) ----------
 
-  // Before any check: the running version, nothing offered, the updater there and waiting.
-  const updates: Updates = {
-    running: '0.1.0+3f9c2ab',
-    note: null,
-    channel: 'stable',
-    check: true,
-    lastCheck: null,
-    lastCheckResult: null,
-    available: null,
-    updater: 'idle',
-    updaterStep: null,
-    lastResult: null,
-    manualSteps: null,
-  };
+  // Before any check: the running version, nothing offered, the updater there and waiting; `?updates=` starts it in another state.
+  const updates: Updates = seedUpdates(env.updates ?? null, at);
+  // The version check's switch and channel are the settings' own.
+  const updatesNow = (): Updates => ({
+    ...updates,
+    check: env.updatesCheck?.() ?? updates.check,
+    channel: env.updatesChannel?.() ?? updates.channel,
+  });
   const updateRefused = (reason: string, title: string) =>
     problem(409, title, { type: PROBLEM_UPDATE, reason });
 
@@ -2165,14 +2166,16 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
         ntp: { server: 'ntp.example.com', state: 'ok', offsetMs: 40, answeredAt: at(-60_000) },
       }),
 
-    'GET updates': () => adminOnly(() => ok(200, { ...updates })),
+    'GET updates': () => adminOnly(() => ok(200, updatesNow())),
 
     // Check now finds 0.2.0, which the updater may install with one click.
     'POST updates/check': () =>
       adminOnly(() => {
-        if (!updates.check) return updateRefused('check-off', 'The version check is off');
+        if (!updatesNow().check) return updateRefused('check-off', 'The version check is off');
         updates.lastCheck = at(0);
         updates.lastCheckResult = 'ok';
+        // A development build is never offered a release.
+        if (updates.note !== null) return ok(200, updatesNow());
         updates.available = {
           version: '0.2.0',
           notes: 'https://github.com/Homosanians/bullseye/releases/tag/v0.2.0',
@@ -2187,6 +2190,8 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
 
     'POST updates/install': (request) =>
       adminOnly(() => {
+        if (updates.note !== null)
+          return updateRefused('development-build', 'This is a development build');
         const offered = updates.available;
         if (offered === null || offered.version !== request.target)
           return updateRefused('not-offered', 'That release is not on offer');
@@ -2204,7 +2209,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
           null,
           `Admin asked to update Bullseye from ${updates.running} to ${offered.version}.`,
         );
-        return ok(200, { ...updates });
+        return ok(200, updatesNow());
       }),
 
     'GET devices/{id}/clock': (_request, id) => {

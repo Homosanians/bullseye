@@ -1,0 +1,149 @@
+import { act, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, expect, test } from 'vitest';
+import { createApiClient, type Fetch } from '../api/client';
+import { ConnectionContext, type Connection, type ConnectionState } from '../api/connection';
+import { ApiContext } from '../api/context';
+import { seedUpdates } from '../api/mockUpdates';
+import type { Me, Updates } from '../api/types';
+import { AsAdmin } from '../test/asAdmin';
+import { UpdateNotice } from './UpdateNotice';
+
+const at = (offsetMs: number) => new Date(Date.now() + offsetMs).toISOString();
+
+beforeEach(() => {
+  window.localStorage.clear();
+});
+
+afterEach(() => {
+  window.localStorage.clear();
+});
+
+function connectionOf(state: ConnectionState): Connection {
+  return {
+    getState: () => state,
+    subscribe: () => () => undefined,
+    report: () => undefined,
+    retryNow: () => undefined,
+    reload: () => undefined,
+    onRecovered: () => () => undefined,
+  } as unknown as Connection;
+}
+
+function renderNotice(
+  updates: Updates,
+  options: { me?: Me; connection?: ConnectionState } = {},
+) {
+  const asked: string[] = [];
+  const fetch: Fetch = (input) => {
+    const url = typeof input === 'string' ? input : input.toString();
+    asked.push(url);
+    return Promise.resolve(
+      new Response(JSON.stringify(updates), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+  };
+  const tree = (
+    <ApiContext value={createApiClient({ fetch })}>
+      <ConnectionContext value={connectionOf(options.connection ?? { reachable: true, updated: false })}>
+        <AsAdmin {...(options.me ? { me: options.me } : {})}>
+          <UpdateNotice />
+        </AsAdmin>
+      </ConnectionContext>
+    </ApiContext>
+  );
+  const view = render(tree);
+  return { asked, view };
+}
+
+test('an admin sees the newer release with its notes and the way to Settings, in the shell strip', async () => {
+  renderNotice(seedUpdates('available', at));
+  const notice = await screen.findByTestId('update-notice');
+  expect(notice).toHaveTextContent('Bullseye 0.2.0 is available.');
+  expect(notice).toHaveAttribute('data-shell-notice');
+  const notes = screen.getByRole('link', { name: 'Release notes' });
+  expect(notes).toHaveAttribute('href', 'https://github.com/Homosanians/bullseye/releases/tag/v0.2.0');
+  expect(screen.getByRole('link', { name: 'Details' })).toHaveAttribute(
+    'href',
+    '#/settings/system',
+  );
+});
+
+test('notice hidden for non-admin', async () => {
+  const viewer = {
+    id: 'ann',
+    name: 'Ann',
+    email: null,
+    level: 'view',
+    permissions: [],
+    isAdmin: false,
+    mustChangePassword: false,
+  } as unknown as Me;
+  const { asked } = renderNotice(seedUpdates('available', at), { me: viewer });
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(screen.queryByTestId('update-notice')).not.toBeInTheDocument();
+  // Not even asked: `GET updates` is for admins.
+  expect(asked).toEqual([]);
+});
+
+test('notice dismissed for one version returns for next', async () => {
+  const user = userEvent.setup();
+  const first = renderNotice(seedUpdates('available', at));
+  await screen.findByTestId('update-notice');
+  await user.click(screen.getByRole('button', { name: 'Hide until the next release' }));
+  expect(screen.queryByTestId('update-notice')).not.toBeInTheDocument();
+  first.view.unmount();
+
+  // The same version stays hidden after a reload.
+  const again = renderNotice(seedUpdates('available', at));
+  await act(async () => {
+    await Promise.resolve();
+  });
+  await waitFor(() => {
+    expect(again.asked.length).toBeGreaterThan(0);
+  });
+  expect(screen.queryByTestId('update-notice')).not.toBeInTheDocument();
+  again.view.unmount();
+
+  // The next one shows.
+  const next = seedUpdates('available', at);
+  renderNotice({
+    ...next,
+    available: next.available && {
+      ...next.available,
+      version: '0.3.0',
+      notes: 'https://github.com/Homosanians/bullseye/releases/tag/v0.3.0',
+    },
+  });
+  expect(await screen.findByTestId('update-notice')).toHaveTextContent(
+    'Bullseye 0.3.0 is available.',
+  );
+});
+
+test('nothing while Bullseye cannot be reached or came back updated: the connection has the strip', async () => {
+  renderNotice(seedUpdates('available', at), {
+    connection: { reachable: false, updated: false },
+  });
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(screen.queryByTestId('update-notice')).not.toBeInTheDocument();
+});
+
+test('nothing while an update runs, on a development build, or with nothing newer', async () => {
+  for (const state of ['busy', 'dev', 'uptodate'] as const) {
+    const { view, asked } = renderNotice(seedUpdates(state, at));
+    await waitFor(() => {
+      expect(asked.length).toBeGreaterThan(0);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.queryByTestId('update-notice')).not.toBeInTheDocument();
+    view.unmount();
+  }
+});

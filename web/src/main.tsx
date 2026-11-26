@@ -88,6 +88,9 @@ async function start() {
     const startOn = (new URLSearchParams(window.location.search).get('modules') ?? '')
       .split(',')
       .filter((id) => id !== '');
+    // ?updates=<state> starts Settings › System › Updates and the update notice in that state (mockUpdates.ts).
+    const { isUpdatesDemoState } = await import('./api/mockUpdates');
+    const updatesState = new URLSearchParams(window.location.search).get('updates');
     const box = (await import('./api/mock')).createMockControlPlane(Date.now(), {
       ...(startOn.length > 0 ? { modelsFor: startOn } : {}),
       ...(fixedDays ? { retentionStrategy: 'days' as const } : {}),
@@ -101,6 +104,7 @@ async function start() {
       ...(new URLSearchParams(window.location.search).get('growing') === '1'
         ? { growing: true }
         : {}),
+      ...(isUpdatesDemoState(updatesState) ? { updates: updatesState } : {}),
       // ?detection=off starts with detection off on every camera: its screens are not drawn.
       ...(new URLSearchParams(window.location.search).get('detection') === 'off'
         ? { detection: false }
