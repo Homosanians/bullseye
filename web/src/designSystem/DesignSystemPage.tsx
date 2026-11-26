@@ -166,6 +166,7 @@ import { ModeAutotrackSpecimen, ModeCaptionSpecimen } from './ModeAutotrackSpeci
 import { ModeTokensSpecimen } from './ModeTokensSpecimen';
 import { HealthStripSpecimen } from './HealthStripSpecimen';
 import { UpdatesSpecimen } from './UpdatesSpecimen';
+import { BeyondPresetSpecimen, JurisdictionSpecimen } from './JurisdictionSpecimen';
 import { LowQualitySpecimen } from './LowQualitySpecimen';
 import { StillFallbackSpecimen } from './StillFallbackSpecimen';
 import { TurnedEventSpecimen } from './TurnedEventSpecimen';
@@ -864,6 +865,7 @@ export function DesignSystemPage() {
         <HealthProblemsPattern />
         <HealthStripPattern />
         <UpdatesPattern />
+        <JurisdictionPattern />
         <ModeButtonPattern />
         <ModeSchedulePattern />
         <ModeAutotrackPattern />
@@ -3701,6 +3703,27 @@ function TimeAxisPattern() {
         }}
       />
     </Block>
+  );
+}
+
+function JurisdictionPattern() {
+  return (
+    <>
+      <Block
+        id="jurisdiction-preset"
+        title="Jurisdiction preset"
+        rule="Settings, General (1h Task 14, D12; patterns/settings.md, A jurisdiction preset is a radio list, each marked Unverified), admins only: ChoiceSetting look radios, No preset first, then each preset the server lists, one per line, its warning Badge Unverified inside the label (Radio badge) until a qualified person has checked it, its (i) what it suggests and why. Once another preset is chosen, the row's note says what Save changes, a line per value (Keep faces of unknown people for: 14 days to 3 days), only values still at their starting value; the presets' notice is a SettingNote under the row. Don't: a Select (four choices that each need a sentence), Unverified only in the (i), or no word of what Save changes."
+      >
+        <JurisdictionSpecimen />
+      </Block>
+      <Block
+        id="beyond-preset"
+        title="A save beyond a preset"
+        rule="Any settings save bar, global or a camera's panel (1h D12; patterns/settings.md, A save beyond a preset asks in the save bar): a 409 beyond-preset keeps the change unsaved and asks in the bar's notice, each value with what the preset suggests (also at its row), Save beyond the preset (primary, waiting on itself) and Keep editing. Confirmed, the same change is sent with confirmBeyondPreset and audited with both values. Don't: the value quietly put back to the preset, a status line, or a lock."
+      >
+        <BeyondPresetSpecimen />
+      </Block>
+    </>
   );
 }
 

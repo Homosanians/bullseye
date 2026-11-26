@@ -22,9 +22,11 @@ public sealed record FaceVerdictRequest(string? Verdict);
 /// <summary>
 /// The reviews, the threshold proposed from them (null until there are enough, or when no rule proposes one), the global
 /// <see cref="SettingPaths.FaceMatchThreshold"/>, whether a calibrated one was accepted, the rule of the proposal (<c>lower</c>, <c>raise</c>,
-/// null for none) and, when nothing lowers it, how many more confirmed matches with none wrong would (null when not said).
+/// null for none), when nothing lowers it, how many more confirmed matches with none wrong would (null when not said), and when the latest
+/// calibrated threshold was accepted (null while none was; 1h Task 14 shows it under the threshold).
 /// </summary>
-public sealed record FaceCalibrationModel(int Reviewed, int Wrong, double? Proposed, double Current, bool Calibrated, string? Rule, int? LowerNeeds);
+public sealed record FaceCalibrationModel(int Reviewed, int Wrong, double? Proposed, double Current, bool Calibrated, string? Rule, int? LowerNeeds,
+    DateTimeOffset? CalibratedAt);
 
 /// <summary>
 /// The faces module's calibration (1h Task 9, D10), under its API prefix, for users with the faces feature at manage (admins have it;
@@ -81,7 +83,7 @@ public static class CalibrationApi
             _ => null,
         };
         return new FaceCalibrationModel(reviewed.Count, reviewed.Count(match => !match.Right), proposal.Threshold, current,
-            calibration.IsCalibrated(), rule, proposal.LowerNeeds);
+            calibration.IsCalibrated(), rule, proposal.LowerNeeds, calibration.CalibratedAt());
     }
 
     private static async Task<IResult> VerdictAsync(HttpContext context, ModuleManifest module, EventStore events, IdentityStore identities,

@@ -74,6 +74,15 @@ public sealed class FaceCalibrationStore(ControlDatabase database, TimeProvider 
         return Convert.ToInt64(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) == 1;
     }
 
+    /// <summary>When the latest calibrated threshold was accepted; null while none was.</summary>
+    public DateTimeOffset? CalibratedAt()
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT MAX(at_ms) FROM faces_calibrations;";
+        return command.ExecuteScalar() is long at ? DateTimeOffset.FromUnixTimeMilliseconds(at) : null;
+    }
+
     /// <summary>Records that <paramref name="userId"/> accepted <paramref name="threshold"/> in place of <paramref name="previous"/>.</summary>
     public void Accept(double threshold, double previous, int reviewed, int wrong, string userId)
     {

@@ -9,7 +9,7 @@ import { PROBLEM_BEYOND_PRESET } from './types';
  * longer than the preset suggests answers 409 until it is confirmed.
  */
 
-async function box() {
+function box() {
   const api = createApiClient({ fetch: createMockControlPlane(Date.now()).fetch });
   const value = async (path: string, camera?: string) =>
     (camera ? await api.getCameraSettings(camera) : await api.getSettings()).values.find(
@@ -19,7 +19,7 @@ async function box() {
 }
 
 test('choosing a preset sets only the values still at their starting value', async () => {
-  const { api, value } = await box();
+  const { api, value } = box();
   await api.updateSettings({ values: { 'analysis.face_embedding_days': 1 } });
   await api.updateSettings({ values: { 'privacy.jurisdiction': 'eu-gdpr' } });
   expect(await value('analysis.unknown_face_days')).toBe(3);
@@ -34,7 +34,7 @@ test('choosing a preset sets only the values still at their starting value', asy
 });
 
 test('a value beyond the preset answers 409 with its field until it is confirmed', async () => {
-  const { api, value } = await box();
+  const { api, value } = box();
   await api.updateSettings({ values: { 'privacy.jurisdiction': 'eu-gdpr' } });
   const refused = await api
     .updateSettings({ values: { 'analysis.face_embedding_days': 0, 'recording.audio': true } })

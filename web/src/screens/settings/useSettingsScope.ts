@@ -4,6 +4,7 @@ import { settingsSaved } from '../../modules/useModules';
 import {
   PROBLEM_SETTINGS_CHANGED,
   PROBLEM_SETTINGS_UNREADABLE,
+  PROBLEM_BEYOND_PRESET,
   PROBLEM_VALIDATION,
   type FieldError,
   type SettingData,
@@ -31,6 +32,15 @@ export type Notice =
   /** The save was refused because the stored layer has parts that cannot be read. */
   | { kind: 'unreadable'; retry: Pick<UpdateSettingsRequest, 'values' | 'inherit'> }
   | { kind: 'changed' }
+  /**
+   * The save keeps something longer than the chosen jurisdiction preset suggests (1h D12): nothing
+   * was saved; `entries` say what the preset suggests, each also at its row.
+   */
+  | {
+      kind: 'beyondPreset';
+      retry: Pick<UpdateSettingsRequest, 'values' | 'inherit'>;
+      entries: FieldError[];
+    }
   /** Refusals that belong to no field of this layer: another camera's, or a setting not shown. */
   | { kind: 'refused'; entries: FieldError[] };
 
@@ -76,6 +86,8 @@ export interface SettingsScope {
   requestFocus: (path: string | null) => void;
   /** Sends the refused change again, letting the save drop the unreadable parts. */
   discardUnreadable: () => void;
+  /** Sends the change refused as beyond the jurisdiction preset again, confirmed (audited with both values). */
+  confirmBeyondPreset: () => void;
   /** Closes the notice without doing anything. */
   dismissNotice: () => void;
   /** Throws away every edit and loads the scope again. */
@@ -226,12 +238,16 @@ export function useSettingsScope({
   const complete = (paths: readonly string[] = Object.keys(draft)) =>
     paths.every((path) => draft[path]?.complete ?? true);
 
-  function send(change: Pick<UpdateSettingsRequest, 'values' | 'inherit'>, discard = false) {
+  function send(
+    change: Pick<UpdateSettingsRequest, 'values' | 'inherit'>,
+    confirm: { discard?: boolean; beyondPreset?: boolean } = {},
+  ) {
     if (settings === null) return;
     const request: UpdateSettingsRequest = {
       ...change,
       revision: settings.revision,
-      ...(discard ? { discardUnreadable: true } : {}),
+      ...(confirm.discard ? { discardUnreadable: true } : {}),
+      ...(confirm.beyondPreset ? { confirmBeyondPreset: true } : {}),
     };
     setPending(true);
     setErrors({});
@@ -263,6 +279,16 @@ export function useSettingsScope({
         if (problem.type === PROBLEM_SETTINGS_UNREADABLE) {
           setFocusNotice(true);
           setNotice({ kind: 'unreadable', retry: change });
+        } else if (problem.type === PROBLEM_BEYOND_PRESET) {
+          const entries = problem.errors ?? [];
+          // Each at its row too, where this layer draws it.
+          const own = entries.filter(
+            (entry) => ownsPath(ownPaths, entry.path) && stored(entry.path) !== undefined,
+          );
+          setErrors(Object.fromEntries(own.map((entry) => [entry.path, entry.message])));
+          setErrorEntries(own);
+          setFocusNotice(true);
+          setNotice({ kind: 'beyondPreset', retry: change, entries });
         } else if (problem.type === PROBLEM_SETTINGS_CHANGED) {
           setFocusNotice(true);
           setNotice({ kind: 'changed' });
@@ -349,7 +375,10 @@ export function useSettingsScope({
     focusRequest,
     requestFocus: setFocusRequest,
     discardUnreadable: () => {
-      if (notice?.kind === 'unreadable') send(notice.retry, true);
+      if (notice?.kind === 'unreadable') send(notice.retry, { discard: true });
+    },
+    confirmBeyondPreset: () => {
+      if (notice?.kind === 'beyondPreset') send(notice.retry, { beyondPreset: true });
     },
     dismissNotice: () => {
       setNotice(null);

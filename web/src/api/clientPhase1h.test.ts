@@ -65,8 +65,11 @@ test('a person has samples of a known source, and calibration may propose nothin
     calibrated: false,
     rule: null,
     lowerNeeds: null,
+    calibratedAt: null,
   };
   expect(isFaceCalibration(calibration)).toBe(true);
+  expect(isFaceCalibration({ ...calibration, calibratedAt: '2026-11-20T10:00:00Z' })).toBe(true);
+  expect(isFaceCalibration({ ...calibration, calibratedAt: 5 })).toBe(false);
   expect(isFaceCalibration({ ...calibration, calibrated: 'no' })).toBe(false);
   expect(isFaceCalibration({ ...calibration, rule: 'walk' })).toBe(false);
   expect(isFaceCalibration({ ...calibration, rule: 'raise', proposed: 0.35 })).toBe(true);

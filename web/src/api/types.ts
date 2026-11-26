@@ -5735,6 +5735,8 @@ export interface FaceCalibration {
   rule: FaceCalibrationRule | null;
   /** With nothing lowering it: how many more confirmed matches, none wrong, a lowering needs. */
   lowerNeeds: number | null;
+  /** When the latest calibrated threshold was accepted (ISO 8601); null while none was. */
+  calibratedAt: string | null;
 }
 
 export type FaceCalibrationRule = 'lower' | 'raise';

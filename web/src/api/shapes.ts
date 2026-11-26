@@ -2915,7 +2915,8 @@ export function isFaceCalibration(value: unknown): value is FaceCalibration {
     isNumber(value.current) &&
     isBoolean(value.calibrated) &&
     (value.rule === null || value.rule === 'lower' || value.rule === 'raise') &&
-    isNullable(isNumber)(value.lowerNeeds)
+    isNullable(isNumber)(value.lowerNeeds) &&
+    isNullable(isString)(value.calibratedAt)
   );
 }
 

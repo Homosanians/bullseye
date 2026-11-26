@@ -455,9 +455,21 @@ export const CATALOG: readonly CatalogEntry[] = [
     key: 'privacy.jurisdiction',
     card: 'general.privacy',
     label: 'Jurisdiction preset',
-    help: 'A preset suggests starting values for privacy settings where you live. Presets are not checked by a lawyer yet; going beyond one asks you first.',
+    help: 'A preset suggests starting values for the privacy settings where your cameras are. No preset has been checked by a qualified person yet. A preset never locks a value: going beyond one asks you first and is written to the audit log.',
+    // The presets are the box's list (`GET privacy/presets`).
     options: ['No preset'],
-    keywords: ['country', 'region', 'law', 'legal', 'gdpr', 'privacy', 'compliance'],
+    optionsFromBox: true,
+    keywords: [
+      'country',
+      'region',
+      'law',
+      'legal',
+      'gdpr',
+      'bipa',
+      'privacy',
+      'compliance',
+      'unverified',
+    ],
   },
   // ---------- Recording ----------
   {

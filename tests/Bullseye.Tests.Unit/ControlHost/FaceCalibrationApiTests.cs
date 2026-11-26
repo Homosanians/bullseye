@@ -137,11 +137,11 @@ public sealed class FaceCalibrationApiTests
         JsonElement before = await host.Client.GetFromJsonAsync<JsonElement>(Calibration);
         Assert.Equal(JsonValueKind.Null, before.GetProperty("calibratedAt").ValueKind);
 
-        DateTimeOffset asked = DateTimeOffset.UtcNow;
         using HttpResponseMessage accepted = await host.Client.PostAsync($"{Calibration}/accept", null);
         Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
         DateTimeOffset answered = (await accepted.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("calibratedAt").GetDateTimeOffset();
-        Assert.InRange(answered, asked.AddSeconds(-5), DateTimeOffset.UtcNow.AddSeconds(5));
+        // The box's clock (the fixture's own time) at the accept.
+        Assert.Equal(host.Time.GetUtcNow().ToUnixTimeMilliseconds(), answered.ToUnixTimeMilliseconds());
 
         JsonElement after = await host.Client.GetFromJsonAsync<JsonElement>(Calibration);
         Assert.Equal(answered, after.GetProperty("calibratedAt").GetDateTimeOffset());

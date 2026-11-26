@@ -320,6 +320,7 @@ import type {
   ScanNetworks,
   StartScanRequest,
   TrustCertificateRequest,
+  PrivacyPresets,
   ProblemDetails,
   RecordedSegment,
   SegmentList,
@@ -951,6 +952,8 @@ export interface ApiClient {
   setFaceVerdict(sightingId: string, verdict: FaceVerdict): Promise<void>;
   getFaceCalibration(): Promise<FaceCalibration>;
   acceptFaceCalibration(): Promise<FaceCalibration>;
+  /** Admin: the jurisdiction presets and their notice (1h Task 10); the choice is `privacy.jurisdiction`. */
+  getPrivacyPresets(): Promise<PrivacyPresets>;
   // Smart search (1g).
   /** The ranked answer (D15); a sentence the worker could not read is answered with `textNotRead`. */
   smartSearch(request: SmartSearchRequest): Promise<SmartSearchAnswer>;
@@ -2466,6 +2469,9 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     getFaceCalibration() {
       return call('GET faces/calibration', null, undefined);
+    },
+    getPrivacyPresets() {
+      return call('GET privacy/presets', null, undefined);
     },
     acceptFaceCalibration() {
       return call('POST faces/calibration/accept', null, undefined);

@@ -15,6 +15,7 @@ import { createMockPhase1b, forbidden } from './mockPhase1b';
 import { createMockPhase1j } from './mockPhase1j';
 import { createMockModes } from './mockModes';
 import { createMockPhase1f } from './mockPhase1f';
+import { MOCK_PRIVACY_PRESETS } from '../modules/faces/mockPrivacy';
 import { modelTasksOf } from './mockModels';
 import { createMockReplay } from './mockReplay';
 import { createMockPhase1c } from './mockPhase1c';
@@ -44,6 +45,7 @@ import {
   PROBLEM_SESSION_REQUIRED,
   PROBLEM_SETTINGS_CHANGED,
   PROBLEM_SETTINGS_UNREADABLE,
+  PROBLEM_BEYOND_PRESET,
   PROBLEM_SETUP_DONE,
   PROBLEM_SIGN_IN_REFUSED,
   PROBLEM_VALIDATION,
@@ -700,6 +702,7 @@ export function createMockControlPlane(
     (cameraId) => phase1b.cameraKinds(cameraId),
     // A module's switch while it is not available yet, read when a change is saved.
     (path, value) => unavailableSwitch(path, value),
+    MOCK_PRIVACY_PRESETS.presets,
   );
   let nextAdoption = 1;
   let signedIn = true;
@@ -1029,6 +1032,12 @@ export function createMockControlPlane(
         type: PROBLEM_SETTINGS_UNREADABLE,
       });
     }
+    if (result.problem === 'beyond-preset') {
+      return problem(409, 'Beyond the jurisdiction preset', {
+        type: PROBLEM_BEYOND_PRESET,
+        errors: result.errors ?? [],
+      });
+    }
     return invalid('A setting cannot be saved', result.errors ?? []);
   };
 
@@ -1348,6 +1357,9 @@ export function createMockControlPlane(
     isAdmin: () => phase1b.me().isAdmin,
     featureLevel: (feature) => phase1b.me().features?.[feature] ?? 'none',
     userName: () => phase1b.me().name,
+    setGlobal: (path, value) => {
+      settingsStore.updateGlobal({ values: { [path]: value } });
+    },
     globalValue: (path) => settingsStore.globalValue(path),
     cameraValue: (cameraId, path) => settingsStore.cameraValue(cameraId, path),
     modelsPresent: (tasks) =>

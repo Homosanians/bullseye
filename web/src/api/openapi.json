@@ -29337,7 +29337,8 @@
           "current",
           "calibrated",
           "rule",
-          "lowerNeeds"
+          "lowerNeeds",
+          "calibratedAt"
         ],
         "type": "object",
         "properties": {
@@ -29391,6 +29392,13 @@
               "string"
             ],
             "format": "int32"
+          },
+          "calibratedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },

@@ -38,8 +38,10 @@ export const onForCamera = (module: ModuleInfo, camera: string): boolean =>
 function NotedNumberSetting({
   useNote,
   ...props
-}: Parameters<typeof NumberSetting>[0] & { useNote: () => ReactNode }) {
-  const note = useNote();
+}: Parameters<typeof NumberSetting>[0] & {
+  useNote: (scope: SettingsScope, path: string) => ReactNode;
+}) {
+  const note = useNote(props.scope, props.path);
   return <NumberSetting {...props} note={note ?? undefined} />;
 }
 

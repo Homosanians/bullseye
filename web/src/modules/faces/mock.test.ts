@@ -152,6 +152,7 @@ test('calibration proposes nothing until enough matches are reviewed', async () 
     proposed: null,
     current: 0.28,
     calibrated: false,
+    calibratedAt: null,
     rule: null,
     lowerNeeds: null,
   });
