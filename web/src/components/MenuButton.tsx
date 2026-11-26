@@ -8,6 +8,8 @@ import styles from './MenuButton.module.css';
 
 /** About one row of the list menu and its insets: enough to tell whether it fits below. */
 const ROW_PX = 48;
+/** The gap the menu keeps from the window's edge (`--space-2`). */
+const EDGE_PX = 8;
 
 export interface MenuButtonProps {
   /** The button's accessible name and tooltip. */
@@ -83,6 +85,7 @@ export function MenuButton({
   const button = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState<'pointer' | 'keyboard' | null>(null);
   const [side, setSide] = useState<'above' | 'below'>('below');
+  const [room, setRoom] = useState<number | null>(null);
 
   const close = useCallback((byKeyboard: boolean) => {
     setOpen(null);
@@ -99,7 +102,12 @@ export function MenuButton({
     const top = scroller === null ? 0 : scroller.getBoundingClientRect().top;
     const need = options.length * ROW_PX;
     setSide(bottom - box.bottom >= need || box.top - top < need ? 'below' : 'above');
-  }, [open, options.length]);
+    // The room on the side it opens toward, so a long value's row truncates on screen rather than
+    // running past the window's edge (a side panel's button near the left, 2026-11-27).
+    setRoom(
+      Math.floor(align === 'end' ? box.right - EDGE_PX : window.innerWidth - box.left - EDGE_PX),
+    );
+  }, [open, options.length, align]);
 
   // A press outside the button and its menu closes it.
   useEffect(() => {
@@ -165,6 +173,7 @@ export function MenuButton({
           align={align}
           takeFocus={open === 'keyboard'}
           className={styles.menuButtonList}
+          {...(room === null ? {} : { maxWidth: room })}
           onChoose={(value) => {
             close(open === 'keyboard');
             onChoose(value);

@@ -35,6 +35,8 @@ export interface ListMenuProps {
   /** Opened by the pointer resting on its control: it holds no focus and the keys of the view still work. */
   hover?: boolean;
   className?: string;
+  /** The room on the side it opens toward, in px: the menu never runs past the window's edge. */
+  maxWidth?: number;
   /** A list of commands: plain menu items, none of them checked (the first is the one the keys start on). */
   plain?: boolean;
 }
@@ -56,6 +58,7 @@ export function ListMenu({
   takeFocus = false,
   hover = false,
   className,
+  maxWidth,
   plain = false,
 }: ListMenuProps) {
   const id = useId();
@@ -150,6 +153,7 @@ export function ListMenu({
       data-side={side}
       data-align={align}
       className={cx(styles.menu, className)}
+      style={maxWidth === undefined ? undefined : { maxWidth: `min(20rem, ${String(maxWidth)}px)` }}
       onKeyDown={onKeyDown}
       onMouseDown={(event) => {
         // Keep the focus where it is while the pointer works the list.
