@@ -741,3 +741,30 @@
 .stillFallback160 {
   width: 160px;
 }
+
+/* The phone's feed picker at a phone's width: the new one, and the old pill row as its Don't. */
+.feedPickerSpecimen {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: min(100%, 360px);
+}
+
+.feedPickerOldRow {
+  display: flex;
+  gap: var(--space-2);
+  width: min(100%, 360px);
+  overflow-x: auto;
+}
+
+/* Capsule tabs over the feed's segments: one look, and the old accent tab as its Don't. */
+.tabsOverSegments {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: min(100%, 360px);
+}
+
+.tabsInAccent [role='tab'][aria-selected='true'] {
+  color: var(--color-text-accent);
+}

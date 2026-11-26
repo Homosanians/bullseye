@@ -11,6 +11,10 @@ export interface ListMenuOption {
   lead?: string;
   /** Shown but not choosable (a reason, or a command that is off for now): aria-disabled, dimmed, a pick does nothing. */
   disabled?: boolean;
+  /** A hairline above the option: a new group starts (the one grouping of filters, 2026-11-08). */
+  divider?: boolean;
+  /** A command among values (a menu of values' last row, "Edit conditions"): a plain item, never checked. */
+  command?: boolean;
 }
 
 export interface ListMenuProps {
@@ -31,6 +35,8 @@ export interface ListMenuProps {
   /** Opened by the pointer resting on its control: it holds no focus and the keys of the view still work. */
   hover?: boolean;
   className?: string;
+  /** The room on the side it opens toward, in px: the menu never runs past the window's edge. */
+  maxWidth?: number;
   /** A list of commands: plain menu items, none of them checked (the first is the one the keys start on). */
   plain?: boolean;
 }
@@ -52,12 +58,26 @@ export function ListMenu({
   takeFocus = false,
   hover = false,
   className,
+  maxWidth,
   plain = false,
 }: ListMenuProps) {
   const id = useId();
   // A value none of the options has (the phone's speed menu at 0.5×) checks none of them.
   const checked = plain ? -1 : options.findIndex((option) => option.value === value);
-  const [active, setActive] = useState(Math.max(checked, 0));
+  /**
+   * The row the keys are on, by its value: rows read again while the menu is open (a filter saved
+   * elsewhere) keep it on the same row, so Enter never picks another. Its row gone, the keys stay
+   * on the row in its place.
+   */
+  const [activeRow, setActiveRow] = useState(() => {
+    const at = Math.max(checked, 0);
+    return { value: options[at]?.value ?? null, at };
+  });
+  const byValue = options.findIndex((option) => option.value === activeRow.value);
+  const active = byValue >= 0 ? byValue : Math.max(0, Math.min(activeRow.at, options.length - 1));
+  const setActive = (at: number) => {
+    setActiveRow({ value: options[at]?.value ?? null, at });
+  };
   const items = useRef<(HTMLLIElement | null)[]>([]);
 
   useEffect(() => {
@@ -72,10 +92,7 @@ export function ListMenu({
   // A list that is read while the menu is open (the presets) replaces the rows: the keys' focus is put back.
   useEffect(() => {
     if (!takeFocus) return;
-    const at = Math.min(active, options.length - 1);
-    if (!items.current.some((item) => item !== null && item === document.activeElement)) {
-      items.current[Math.max(at, 0)]?.focus();
-    }
+    if (items.current[active] !== document.activeElement) items.current[active]?.focus();
     // Only when the rows change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rowsKey]);
@@ -136,13 +153,17 @@ export function ListMenu({
       data-side={side}
       data-align={align}
       className={cx(styles.menu, className)}
+      style={maxWidth === undefined ? undefined : { maxWidth: `min(20rem, ${String(maxWidth)}px)` }}
       onKeyDown={onKeyDown}
       onMouseDown={(event) => {
         // Keep the focus where it is while the pointer works the list.
         event.preventDefault();
       }}
     >
-      {options.map((option, index) => (
+      {options.map((option, index) => [
+        option.divider === true && index > 0 && (
+          <li key={`${option.value}-divider`} role="separator" className={styles.divider} />
+        ),
         // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- the menu's keys pick
         <li
           key={option.value}
@@ -150,8 +171,8 @@ export function ListMenu({
           ref={(element) => {
             items.current[index] = element;
           }}
-          role={plain ? 'menuitem' : 'menuitemradio'}
-          aria-checked={plain ? undefined : index === checked}
+          role={plain || option.command === true ? 'menuitem' : 'menuitemradio'}
+          aria-checked={plain || option.command === true ? undefined : index === checked}
           tabIndex={index === active ? 0 : -1}
           data-active={index === active ? '' : undefined}
           className={styles.option}
@@ -172,8 +193,8 @@ export function ListMenu({
           )}
           <span className={styles.optionText}>{option.label}</span>
           {index === checked && <Icon icon={Check} size="sm" />}
-        </li>
-      ))}
+        </li>,
+      ])}
     </ul>
   );
 }

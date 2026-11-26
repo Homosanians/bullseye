@@ -175,23 +175,27 @@ test('a wide screen has three columns: the filters and the editor, the results, 
   expect(screen.queryByRole('button', { name: /^Filters/ })).toBeNull();
 });
 
-test('a mid width has the results and the player, the lists and conditions behind Filters', async () => {
+test('a mid width has the results and the player, the lists as All | Detections and a menu, its conditions in the menu', async () => {
   renderEvents('?show=detections', 768);
   await screen.findByText(/results?$/);
   expect(columns()).toHaveAttribute('data-layout', 'mid');
   expect(screen.queryByRole('navigation', { name: 'Filters' })).toBeNull();
-  expect(screen.getByRole('combobox', { name: 'Show' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: /^Filters/ })).toBeInTheDocument();
+  // Option A at a mid width too: All | Detections and the saved filters' menu, one filter control.
+  expect(screen.getByRole('radiogroup', { name: 'Show' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /^Saved filter/ })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /^Filters/ })).toBeNull();
   expect(screen.getByRole('complementary', { name: 'Player' })).toBeInTheDocument();
 });
 
-test('a phone has the results alone, the lists as chips, and a result opens the player', async () => {
+test('a phone has the results alone, the lists as All | Detections and a menu, and a result opens the player', async () => {
   const { user } = renderEvents('?show=detections', 375);
   await screen.findByText(/results?$/);
   expect(columns()).toHaveAttribute('data-layout', 'narrow');
   expect(screen.queryByRole('complementary', { name: 'Player' })).toBeNull();
-  expect(screen.getByRole('group', { name: 'Show' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: /^Filters/ })).toBeInTheDocument();
+  expect(screen.getByRole('radiogroup', { name: 'Show' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /^Saved filter/ })).toBeInTheDocument();
+  // One filter control on a phone: the conditions are the saved filters' menu's last row.
+  expect(screen.queryByRole('button', { name: /^Filters/ })).toBeNull();
   // Nothing is selected on a phone until a result is opened.
   expect(current()).toBeNull();
   const first = document.querySelector<HTMLElement>('li[data-event-id] button');
@@ -579,7 +583,8 @@ test("a saved filter's urgent events come first under Critical, as Alerts had th
 test('on a phone the editor is its own full-screen sheet, named for the filter, not inside the Filters sheet', async () => {
   const { user } = renderEvents('?filter=rule-door', 375);
   await screen.findByText(/results?$/);
-  await user.click(screen.getByRole('button', { name: /^Filters/ }));
+  await user.click(screen.getByRole('button', { name: /^Saved filter/ }));
+  await user.click(screen.getByRole('menuitem', { name: /^Edit conditions/ }));
   const filters = await screen.findByRole('dialog', { name: 'Filters' });
   expect(
     within(filters).queryByRole('region', { name: 'Front door people: conditions' }),

@@ -126,8 +126,8 @@ test('the timeline marks follow the picker', async () => {
   });
   // A saved filter: the marks pass it too.
   await userEvent.click(screen.getByRole('tab', { name: 'Feed' }));
-  await userEvent.click(await screen.findByRole('combobox', { name: 'Show' }));
-  await userEvent.click(await screen.findByRole('option', { name: 'Gate' }));
+  await userEvent.click(await screen.findByRole('button', { name: /^Saved filter/ }));
+  await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Gate' }));
   await waitFor(() => {
     const marks = feed.feedAsks().filter((one) => one.query.get('from') !== null);
     expect(marks.at(-1)?.query.get('filter')).toBe('rule-gate');
@@ -160,8 +160,7 @@ test("the feed's list keeps to the kinds the timeline's event filter shows", asy
     </ApiContext>,
   );
   await userEvent.click(await screen.findByRole('tab', { name: 'Feed' }));
-  await userEvent.click(await screen.findByRole('combobox', { name: 'Show' }));
-  await userEvent.click(await screen.findByRole('option', { name: 'Detections' }));
+  await userEvent.click(await screen.findByRole('radio', { name: 'Detections' }));
   const list = await screen.findByRole('list', { name: 'Detections' });
   expect(within(list).getAllByTestId('feed-row')).toHaveLength(2);
   // The kind hidden in the event filter beside LIVE goes from the list too.

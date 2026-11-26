@@ -1,4 +1,4 @@
-import { Ellipsis, type LucideIcon } from 'lucide-react';
+import { ChevronDown, Ellipsis, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from './Button';
 import { cx } from './cx';
@@ -8,13 +8,15 @@ import styles from './MenuButton.module.css';
 
 /** About one row of the list menu and its insets: enough to tell whether it fits below. */
 const ROW_PX = 48;
+/** The gap the menu keeps from the window's edge (`--space-2`). */
+const EDGE_PX = 8;
 
 export interface MenuButtonProps {
   /** The button's accessible name and tooltip. */
   label: string;
   /** Names the menu for assistive technology. */
   menuLabel: string;
-  /** The commands, in order; none is checked. */
+  /** The commands, in order; none is checked (or the values, with `value`). */
   options: readonly ListMenuOption[];
   /** A command was picked: the menu is already closed. */
   onChoose: (value: string) => void;
@@ -33,6 +35,20 @@ export interface MenuButtonProps {
    * what can be added, where an icon alone would not say it.
    */
   text?: boolean;
+  /**
+   * A menu of values, not commands: the option with this value is checked (`ListMenu`'s radio
+   * items), and opened from the keyboard the focus starts on it.
+   */
+  value?: string;
+  /**
+   * The button shows `icon`, these words and a chevron, filled as a segmented track beside it and
+   * never outlined: the value in force ("Dune") or what the menu holds ("Filters"). The words
+   * keep one line and end in an ellipsis where the button is short of room; they are its tooltip.
+   * `label` stays its accessible name and holds the words (the feed's saved filters, 2026-11-26).
+   */
+  words?: string;
+  /** With `words`: a value of the menu is in force, and the button is tinted with the accent. */
+  chosen?: boolean;
   className?: string;
 }
 
@@ -48,7 +64,8 @@ function scrollerOf(element: HTMLElement): HTMLElement | null {
 /**
  * An icon button ("⋯") that opens a short menu of commands (`ListMenu`, plain): a click opens it
  * and shuts it, a pick or a press outside closes it, Escape and Tab close it and give the focus
- * back. It hangs below the button, or above it where the list would not fit below.
+ * back. It hangs below the button, or above it where the list would not fit below. With `value`
+ * and `words` it is a menu of values that names the one in force (the phone feed's saved filters).
  */
 export function MenuButton({
   label,
@@ -59,12 +76,16 @@ export function MenuButton({
   align = 'end',
   rowAction = false,
   text = false,
+  value,
+  words,
+  chosen = false,
   className,
 }: MenuButtonProps) {
   const root = useRef<HTMLSpanElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState<'pointer' | 'keyboard' | null>(null);
   const [side, setSide] = useState<'above' | 'below'>('below');
+  const [room, setRoom] = useState<number | null>(null);
 
   const close = useCallback((byKeyboard: boolean) => {
     setOpen(null);
@@ -81,7 +102,12 @@ export function MenuButton({
     const top = scroller === null ? 0 : scroller.getBoundingClientRect().top;
     const need = options.length * ROW_PX;
     setSide(bottom - box.bottom >= need || box.top - top < need ? 'below' : 'above');
-  }, [open, options.length]);
+    // The room on the side it opens toward, so a long value's row truncates on screen rather than
+    // running past the window's edge (a side panel's button near the left, 2026-11-27).
+    setRoom(
+      Math.floor(align === 'end' ? box.right - EDGE_PX : window.innerWidth - box.left - EDGE_PX),
+    );
+  }, [open, options.length, align]);
 
   // A press outside the button and its menu closes it.
   useEffect(() => {
@@ -99,14 +125,25 @@ export function MenuButton({
   }, [open, close]);
 
   return (
-    <span ref={root} className={cx(styles.menuButtonRoot, className)}>
+    <span
+      ref={root}
+      className={cx(
+        styles.menuButtonRoot,
+        words !== undefined && styles.menuButtonRootWords,
+        className,
+      )}
+    >
       <Button
         ref={button}
-        icon={!text}
+        icon={!text && words === undefined}
         variant={text ? 'link' : rowAction ? 'text' : 'secondary'}
-        className={rowAction && !text ? styles.menuButtonRowAction : undefined}
+        className={cx(
+          rowAction && !text && styles.menuButtonRowAction,
+          words !== undefined && styles.menuButtonValue,
+        )}
         aria-label={text ? undefined : label}
-        title={text ? undefined : label}
+        title={text ? undefined : (words ?? label)}
+        data-chosen={words !== undefined && chosen ? '' : undefined}
         aria-haspopup="menu"
         aria-expanded={open !== null}
         onClick={(event) => {
@@ -114,18 +151,29 @@ export function MenuButton({
           setOpen((was) => (was !== null ? null : event.detail === 0 ? 'keyboard' : 'pointer'));
         }}
       >
-        {text ? label : <Icon icon={icon} size={rowAction ? 'sm' : 'md'} />}
+        {text ? (
+          label
+        ) : words !== undefined ? (
+          <>
+            <Icon icon={icon} size="sm" />
+            <span className={styles.menuButtonWords}>{words}</span>
+            <Icon icon={ChevronDown} size="sm" />
+          </>
+        ) : (
+          <Icon icon={icon} size={rowAction ? 'sm' : 'md'} />
+        )}
       </Button>
       {open !== null && (
         <ListMenu
           label={menuLabel}
           options={options}
-          value=""
-          plain
+          value={value ?? ''}
+          plain={value === undefined}
           side={side}
           align={align}
           takeFocus={open === 'keyboard'}
           className={styles.menuButtonList}
+          {...(room === null ? {} : { maxWidth: room })}
           onChoose={(value) => {
             close(open === 'keyboard');
             onChoose(value);

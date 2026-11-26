@@ -28,6 +28,15 @@ const LAYOUTS = [
 
 type Layout = (typeof LAYOUTS)[number]['layout'];
 
+/**
+ * Opens the Filters sheet (a phone's and a mid width's) from the saved filters' menu: its last
+ * row, "Edit conditions", one filter control on the line.
+ */
+async function openSheet(page: Page) {
+  await page.getByRole('button', { name: /^Saved filter/ }).click();
+  await page.getByRole('menuitem', { name: /^Edit conditions/ }).click();
+}
+
 /** The selected filter's editor: in the left column on a wide screen, at the top of the Filters sheet otherwise. */
 async function editorOf(page: Page, layout: Layout, name: string): Promise<Locator> {
   const editor = page.getByRole('region', { name: `${name}: conditions` });
@@ -35,7 +44,7 @@ async function editorOf(page: Page, layout: Layout, name: string): Promise<Locat
     // A phone edits in a full-screen sheet of its own, from the Filters sheet's "Edit".
     if (!(await editor.isVisible())) {
       const sheet = page.getByRole('dialog', { name: 'Filters' });
-      if (!(await sheet.isVisible())) await page.getByRole('button', { name: /^Filters/ }).click();
+      if (!(await sheet.isVisible())) await openSheet(page);
       await sheet.getByRole('button', { name: `Edit ${name}` }).click();
     }
     await expect(editor).toBeVisible();
@@ -43,7 +52,7 @@ async function editorOf(page: Page, layout: Layout, name: string): Promise<Locat
   }
   if (layout !== 'wide') {
     const sheet = page.getByRole('dialog', { name: 'Filters' });
-    if (!(await sheet.isVisible())) await page.getByRole('button', { name: /^Filters/ }).click();
+    if (!(await sheet.isVisible())) await openSheet(page);
   }
   if (layout === 'wide') {
     // A wide screen edits in the middle column: the row's pencil opens it.
@@ -108,7 +117,7 @@ async function saveAs(page: Page, editor: Locator, name: string, everyone = fals
   await expect(dialog).toHaveCount(0);
 }
 
-/** The lists shown: the left column's buttons, the picker's options or the phone's chips (their marks' words left out). */
+/** The lists shown: the left column's buttons, the picker's options or the phone's segments and menu (their marks' words left out). */
 async function listNames(page: Page, layout: Layout): Promise<string[]> {
   return (await shownNames(page, layout)).map((name) =>
     name.replace(/, (public|private|pinned)$/, ''),
@@ -121,12 +130,20 @@ async function shownNames(page: Page, layout: Layout): Promise<string[]> {
       .getByRole('navigation', { name: 'Filters' })
       .locator('button[class*="filtersListButton"] [class*="filtersListName"]')
       .allTextContents();
-  if (layout === 'narrow')
-    return page.getByRole('group', { name: 'Show' }).getByRole('button').allTextContents();
-  await page.getByRole('combobox', { name: 'Show' }).click();
-  const names = await page.getByRole('option').allTextContents();
-  await page.keyboard.press('Escape');
-  return names;
+  {
+    // All | Detections, then the saved filters behind their menu button (None left out).
+    const segments = await page
+      .getByRole('radiogroup', { name: 'Show' })
+      .locator('label')
+      .allTextContents();
+    await page.getByRole('button', { name: /^Saved filter/ }).click();
+    const saved = await page
+      .getByRole('menu', { name: 'Saved filters' })
+      .getByRole('menuitemradio')
+      .allTextContents();
+    await page.getByRole('button', { name: /^Saved filter/ }).click();
+    return [...segments, ...saved.filter((name) => name !== 'None')];
+  }
 }
 
 const goTo = (page: Page, hash: string) =>
@@ -149,7 +166,7 @@ for (const { width, layout } of LAYOUTS) {
       if (layout === 'narrow') {
         // A phone: the results, the filter sheet, and a result opens the player's sheet.
         await expect(page.getByRole('complementary', { name: 'Player' })).toHaveCount(0);
-        await page.getByRole('button', { name: /^Filters/ }).click();
+        await openSheet(page);
         await expect(page.getByRole('dialog', { name: 'Filters' })).toBeVisible();
         await page.getByRole('button', { name: /^Show / }).click();
         await rows.first().getByRole('button').first().click();
@@ -283,9 +300,9 @@ for (const { width, layout } of LAYOUTS) {
       await goTo(page, '#/live/gate');
       const time = page.getByRole('region', { name: 'Time' });
       await time.getByRole('tab', { name: 'Feed' }).click();
-      await time.getByRole('combobox', { name: 'Show' }).click();
-      await page.getByRole('option', { name: 'Мои машины' }).click();
-      await expect(time.getByRole('combobox', { name: 'Show' })).toHaveText(/Мои машины/);
+      await time.getByRole('button', { name: /^Saved filter/ }).click();
+      await page.getByRole('menuitemradio', { name: 'Мои машины' }).click();
+      await expect(time.getByRole('button', { name: /^Saved filter/ })).toHaveText('Мои машины');
 
       // The grid's timeline marks it too: View options › Timeline events lists it.
       await goTo(page, '#/live');
@@ -346,8 +363,8 @@ test.describe('on a wide screen', () => {
     await page.goto('./#/live/gate');
     const time = page.getByRole('region', { name: 'Time' });
     await time.getByRole('tab', { name: 'Feed' }).click();
-    await time.getByRole('combobox', { name: 'Show' }).click();
-    await expect(page.getByRole('option', { name: 'Gate people' })).toBeVisible();
+    await time.getByRole('button', { name: /^Saved filter/ }).click();
+    await expect(page.getByRole('menuitemradio', { name: 'Gate people' })).toBeVisible();
   });
 });
 
@@ -390,7 +407,7 @@ for (const { width, layout } of [...LAYOUTS, { width: 1750, layout: 'wide' as co
                 .boundingBox()
             : null;
         if (editing) await editorOf(page, layout, 'Gate');
-        // A wide screen lists the filters in the left column; narrower ones show them as chips
+        // A wide screen lists the filters in the left column; narrower ones show them in a picker
         // (no rows), and the whole page must not scroll sideways.
         const column =
           layout === 'wide' ? page.locator('[class*="eventsLeft"]') : page.locator('html');

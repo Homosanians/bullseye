@@ -76,7 +76,9 @@ function renderEvents(api: ReturnType<typeof createApiClient>, path: string) {
 /** The filter column: the page's own on a wide screen, the Filters sheet on a phone. */
 async function filters(user: ReturnType<typeof userEvent.setup>, phone: boolean) {
   if (!phone) return document.body;
-  await user.click(await screen.findByRole('button', { name: /^Filters/ }));
+  // One filter control on a phone: the conditions are the saved filters' menu's last row.
+  await user.click(await screen.findByRole('button', { name: /^Saved filter/ }));
+  await user.click(await screen.findByRole('menuitem', { name: /^Edit conditions/ }));
   return screen.findByRole('dialog', { name: 'Filters' });
 }
 

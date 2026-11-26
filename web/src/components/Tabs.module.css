@@ -27,17 +27,21 @@
   outline-offset: -2px;
 }
 
-/* Capsule: a 40 px rounded track on the bar grey, 4 px inset; the selected tab a raised pill. */
+/*
+ * Capsule: one look with `SegmentedControl` (the two sat one over the other on
+ * the phone's Events page, the tabs in the accent): the same track on the bar grey, 2 px inset, the
+ * selected tab the same raised pill in the primary text colour, never the accent.
+ */
 .capsule {
   gap: var(--space-0-5);
-  height: calc(var(--size-control) + 2 * var(--space-1));
-  padding: var(--space-1);
-  border-radius: var(--radius-card);
+  height: var(--size-control);
+  padding: var(--space-0-5);
+  border-radius: var(--radius-control);
   background: var(--color-surface-bar);
 }
 
 .capsule .tab {
-  height: var(--size-control);
+  height: var(--size-control-sm);
   padding: 0 var(--space-4);
   border-radius: var(--radius-control);
 }
@@ -45,7 +49,7 @@
 .capsule .selected {
   background: var(--color-surface-pill);
   box-shadow: var(--shadow-pill);
-  color: var(--color-text-accent);
+  color: var(--color-text-primary);
 }
 
 /* Icons: equal-width tabs across the panel; the selected one raised. */
