@@ -647,11 +647,23 @@ export function EventsBrowser({
                   onChoose={chooseList}
                   lists={filters.lists}
                   chips={phone}
+                  // One filter control on a phone's line: the conditions
+                  // open from the saved filters' menu, not from a second Filters button.
+                  {...(phone
+                    ? {
+                        conditions: {
+                          count: activeCount,
+                          onOpen: () => {
+                            setSheet(true);
+                          },
+                        },
+                      }
+                    : {})}
                 />
               </div>
             )}
             {layout !== 'wide' && timeSelect}
-            {layout !== 'wide' && (
+            {layout !== 'wide' && !phone && (
               <Button
                 className={styles.eventsFilterButton}
                 onClick={() => {

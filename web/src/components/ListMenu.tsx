@@ -13,6 +13,8 @@ export interface ListMenuOption {
   disabled?: boolean;
   /** A hairline above the option: a new group starts (the one grouping of filters, 2026-11-08). */
   divider?: boolean;
+  /** A command among values (a menu of values' last row, "Edit conditions"): a plain item, never checked. */
+  command?: boolean;
 }
 
 export interface ListMenuProps {
@@ -155,8 +157,8 @@ export function ListMenu({
           ref={(element) => {
             items.current[index] = element;
           }}
-          role={plain ? 'menuitem' : 'menuitemradio'}
-          aria-checked={plain ? undefined : index === checked}
+          role={plain || option.command === true ? 'menuitem' : 'menuitemradio'}
+          aria-checked={plain || option.command === true ? undefined : index === checked}
           tabIndex={index === active ? 0 : -1}
           data-active={index === active ? '' : undefined}
           className={styles.option}

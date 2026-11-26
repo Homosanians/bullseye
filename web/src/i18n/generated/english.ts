@@ -1812,6 +1812,8 @@ export const english = {
       savedFilter: 'Saved filter: {name}',
       none: 'None',
       noSavedFilters: 'No saved filters',
+      editConditions:
+        '{count, plural, =0 {Edit conditions} one {Edit conditions, # set} other {Edit conditions, # set}}',
     },
   },
   smart_search: {

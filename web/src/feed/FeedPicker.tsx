@@ -22,7 +22,15 @@ export interface FeedPickerProps {
   chips: boolean;
   /** A one-camera feed's camera: only the filters whose cameras include it are listed. */
   cameraId?: string | null;
+  /**
+   * A phone's Events page: its conditions sheet opens from the menu's last row ("Edit conditions",
+   * with how many are set), so the line holds one filter control.
+   */
+  conditions?: { count: number; onOpen: () => void };
 }
+
+/** The menu's row that opens the conditions: a command among the values. */
+const CONDITIONS = 'conditions';
 
 /** The choice of a listed filter: a built-in is its own list, any other is `filter:<id>`. */
 export function choiceOf(filter: { id: string; builtIn: string | null }): FeedChoice {
@@ -79,15 +87,17 @@ function PhonePicker({
   choice,
   onChoose,
   options,
+  conditions,
 }: {
   choice: FeedChoice;
   onChoose: (choice: FeedChoice) => void;
   options: readonly PickerOption[];
+  conditions: FeedPickerProps['conditions'];
 }) {
   const { t } = useTranslation('core');
   const saved = options.filter((option) => filterIdOf(option.value) !== null);
   const chosen = saved.find((option) => option.value === choice) ?? null;
-  const items: ListMenuOption[] =
+  const values: ListMenuOption[] =
     saved.length === 0
       ? [{ value: NONE, label: t('feedPicker.noSavedFilters'), disabled: true }]
       : [
@@ -97,6 +107,18 @@ function PhonePicker({
             label: option.label,
             divider: at === 0 || saved[at - 1]?.group !== option.group,
           })),
+        ];
+  const items: ListMenuOption[] =
+    conditions === undefined
+      ? values
+      : [
+          ...values,
+          {
+            value: CONDITIONS,
+            label: t('feedPicker.editConditions', { count: conditions.count }),
+            command: true,
+            divider: true,
+          },
         ];
   return (
     <div className={styles.feedPicker}>
@@ -127,7 +149,8 @@ function PhonePicker({
         value={chosen === null ? (saved.length === 0 ? '' : NONE) : chosen.value}
         options={items}
         onChoose={(value) => {
-          onChoose(value === NONE ? DEFAULT_CHOICE : (value as FeedChoice));
+          if (value === CONDITIONS) conditions?.onOpen();
+          else onChoose(value === NONE ? DEFAULT_CHOICE : (value as FeedChoice));
         }}
       />
     </div>
@@ -139,9 +162,20 @@ function PhonePicker({
  * shares (`filterSections`). A select in a panel, a hairline and a small label between groups;
  * on a phone All | Detections and a menu of the saved filters (`PhonePicker`).
  */
-export function FeedPicker({ choice, onChoose, lists, chips, cameraId = null }: FeedPickerProps) {
+export function FeedPicker({
+  choice,
+  onChoose,
+  lists,
+  chips,
+  cameraId = null,
+  conditions,
+}: FeedPickerProps) {
   const options = pickerOptions(lists, choice, cameraId);
-  if (chips) return <PhonePicker choice={choice} onChoose={onChoose} options={options} />;
+  if (chips) {
+    return (
+      <PhonePicker choice={choice} onChoose={onChoose} options={options} conditions={conditions} />
+    );
+  }
   return (
     <Select
       label="Show"
