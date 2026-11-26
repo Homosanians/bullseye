@@ -48,6 +48,7 @@ export const AUDIT_ACTION_LABEL: Record<(typeof AUDIT_ACTIONS)[number], string> 
   ptz_follow: 'Started or stopped a PTZ follow',
   footage_deleted: "Deleted a deleted camera's footage",
   switched_mode: 'Switched the mode',
+  update_requested: 'Asked for an update',
 };
 
 export const SEVERITY_LABEL: Record<EventSeverity, string> = {

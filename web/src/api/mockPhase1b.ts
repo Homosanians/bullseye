@@ -10,6 +10,7 @@
  * - the network check fails only for `pushApple`.
  * Off-site archiving is in the backlog: the mock has no archive route.
  */
+import { seedUpdates, type UpdatesDemoState } from './mockUpdates';
 import {
   AUDIT_ACTIONS,
   NOTIFICATION_TRIGGERS,
@@ -20,6 +21,7 @@ import {
   PROBLEM_CASE_FULL,
   PROBLEM_CLIP_TOO_LONG,
   PROBLEM_CLOCK_SYNC_OFF,
+  PROBLEM_UPDATE,
   PROBLEM_FORBIDDEN,
   PROBLEM_INVITE_NOT_VALID,
   PROBLEM_LAST_ADMIN,
@@ -37,6 +39,7 @@ import {
   type AuditEntryModel,
   type BoxEventModel,
   type BoxTime,
+  type Updates,
   type HealthSpan,
   type CameraClock,
   type CameraEventPath,
@@ -158,6 +161,12 @@ export interface Phase1bEnv {
   countsEvent?(cameraId: string | null, source: string, kind: string): boolean;
   /** A camera's effective Alert list (`events.counted`, with its override); none when absent. */
   countedOf?(cameraId: string): CountedType[];
+  /** How the demo's updates start (`?updates=`, `mockUpdates.ts`); not checked yet when absent. */
+  updates?: UpdatesDemoState;
+  /** `updates.check` as the settings hold it. */
+  updatesCheck?(): boolean;
+  /** `updates.channel` as the settings hold it. */
+  updatesChannel?(): 'stable' | 'beta';
   /** Plain detections added over 30 days on the box's cameras, to try a busy box; none when absent. */
   extraEvents?: number;
   /** The box's cameras, for the matrix's per-camera counts; none when absent. */
@@ -165,6 +174,8 @@ export interface Phase1bEnv {
 }
 
 export interface Phase1b {
+  /** The version the demo runs, as `GET updates` says it: the System page's Server card shows the same. */
+  runningVersion(): string;
   handlers: Phase1bHandlers;
   /** The signed-in user. */
   me(): Me;
@@ -503,6 +514,20 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
   };
   const adminOnly = <Result>(then: () => Answer<Result>): Answer<Result> =>
     isAdmin() ? then() : forbidden();
+
+  // ---------- Updates (release plumbing, Task 8) ----------
+
+  // Before any check: the running version, nothing offered, the updater there and waiting; `?updates=` starts it in another state.
+  const updates: Updates = seedUpdates(env.updates ?? null, at);
+  // The version check's switch and channel are the settings' own.
+  const updatesNow = (): Updates => ({
+    ...updates,
+    // `?updates=off` starts it off whatever the settings say.
+    check: updates.check && (env.updatesCheck?.() ?? true),
+    channel: env.updatesChannel?.() ?? updates.channel,
+  });
+  const updateRefused = (reason: string, title: string) =>
+    problem(409, title, { type: PROBLEM_UPDATE, reason });
 
   // ---------- Events ----------
 
@@ -972,6 +997,14 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     'Admin',
     'nvt-3',
     'Admin deleted the footage of nvt-3, a deleted camera.',
+  );
+  addAudit(
+    118,
+    'update_requested',
+    'user',
+    'Admin',
+    null,
+    'Admin asked to update Bullseye from 0.1.0+3f9c2ab to 0.2.0 (request 01JDA2B3C4D5E6F7G8H9JKMNPQ).',
   );
   addAudit(
     119,
@@ -2136,6 +2169,52 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
         ntp: { server: 'ntp.example.com', state: 'ok', offsetMs: 40, answeredAt: at(-60_000) },
       }),
 
+    'GET updates': () => adminOnly(() => ok(200, updatesNow())),
+
+    // Check now finds 0.2.0, which the updater may install with one click.
+    'POST updates/check': () =>
+      adminOnly(() => {
+        if (!updatesNow().check) return updateRefused('check-off', 'The version check is off');
+        updates.lastCheck = at(0);
+        updates.lastCheckResult = 'ok';
+        // A development build is never offered a release.
+        if (updates.note !== null) return ok(200, updatesNow());
+        updates.available = {
+          version: '0.2.0',
+          notes: 'https://github.com/Homosanians/bullseye/releases/tag/v0.2.0',
+          breaking: false,
+          oneClick: true,
+          manualReason: null,
+        };
+        updates.manualSteps =
+          '# In .env, beside docker-compose.yml:\nBULLSEYE_VERSION=0.2.0\n# Then, in that folder:\ndocker compose pull\ndocker compose up --detach';
+        return ok(200, { ...updates });
+      }),
+
+    'POST updates/install': (request) =>
+      adminOnly(() => {
+        if (updates.note !== null)
+          return updateRefused('development-build', 'This is a development build');
+        const offered = updates.available;
+        if (offered === null || offered.version !== request.target)
+          return updateRefused('not-offered', 'That release is not on offer');
+        if (!offered.oneClick)
+          return updateRefused('manual-only', 'This release is installed by hand');
+        if (updates.updater === 'busy')
+          return updateRefused('pending', 'An update is already asked for');
+        updates.updater = 'busy';
+        updates.updaterStep = 'requested';
+        addAudit(
+          0,
+          'update_requested',
+          'user',
+          'Admin',
+          null,
+          `Admin asked to update Bullseye from ${updates.running} to ${offered.version}.`,
+        );
+        return ok(200, updatesNow());
+      }),
+
     'GET devices/{id}/clock': (_request, id) => {
       if (!cameraKnown(id)) return notFound('The device was not found');
       return mayWatch(id) ? ok(200, clockFor(id)) : forbidden();
@@ -2229,6 +2308,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
 
   return {
     handlers,
+    runningVersion: () => updates.running,
     me: () => {
       const user = current();
       return {

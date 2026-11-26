@@ -11,6 +11,7 @@ import {
 import { navigate, parseRoute } from './navigation';
 import styles from './App.module.css';
 import { ConnectionAnnouncer, ConnectionBar } from './components/ConnectionBar';
+import { UpdateNotice } from './components/UpdateNotice';
 import { cx } from './components/cx';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { BottomNav } from './components/BottomNav';
@@ -228,11 +229,13 @@ export function App({
             onSignOut={onSignOut}
           />
           {/* While Bullseye cannot be reached (on a phone; wider, the top bar says it), or came back
-              updated: one calm word for every screen, and one live region that says it once. The
-              strip has a row of its own, always there and empty while all is well, so the screen
-              starts under it and never sits beneath it. */}
+              updated: one calm word for every screen, and one live region that says it once. Else,
+              to an admin, a newer release (UpdateNotice), which says nothing while the connection
+              has the strip: one strip at a time. The strip has a row of its own, always there and
+              empty while all is well, so the screen starts under it and never sits beneath it. */}
           <div className={styles.notice}>
             <ConnectionBar />
+            <UpdateNotice />
           </div>
           <ConnectionAnnouncer />
           {!phone && <IconRail items={mainItems} footerItems={footerItems} activeId={activeId} />}

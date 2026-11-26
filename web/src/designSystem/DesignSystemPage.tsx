@@ -165,6 +165,7 @@ import {
 import { ModeAutotrackSpecimen, ModeCaptionSpecimen } from './ModeAutotrackSpecimen';
 import { ModeTokensSpecimen } from './ModeTokensSpecimen';
 import { HealthStripSpecimen } from './HealthStripSpecimen';
+import { UpdatesSpecimen } from './UpdatesSpecimen';
 import { LowQualitySpecimen } from './LowQualitySpecimen';
 import { StillFallbackSpecimen } from './StillFallbackSpecimen';
 import { TurnedEventSpecimen } from './TurnedEventSpecimen';
@@ -862,6 +863,7 @@ export function DesignSystemPage() {
         <TimeAxisPattern />
         <HealthProblemsPattern />
         <HealthStripPattern />
+        <UpdatesPattern />
         <ModeButtonPattern />
         <ModeSchedulePattern />
         <ModeAutotrackPattern />
@@ -3698,6 +3700,18 @@ function TimeAxisPattern() {
           why: 'times without a date on a 7 d chart: nobody can tell which day a point is.',
         }}
       />
+    </Block>
+  );
+}
+
+function UpdatesPattern() {
+  return (
+    <Block
+      id="updates"
+      title="Updates"
+      rule="Settings, System, Updates (release plumbing, 2026-11-26; patterns/system.md, Updates), admins only: a KeyValueList of the running version, the last check (Couldn't check for updates its muted second line, never a banner) and the newest release with its Release notes link to GitHub; then Update now, a primary Button asked first in a ConfirmDialog that says recording pauses, busy on the button while the updater works, or the steps by hand ready to copy, with why in a sentence. How the last update ended is one Callout in words for each of five: updated, rolled back (the earlier version is back and the backup is kept), interrupted (nothing changed, Try again in Update now's place), failed (danger) and refused (nothing stopped). Check now is busy on its button, never status text. A development build says Development build. Updates come from its own deploy, with no button. A newer release is said to admins in the shell's one strip (ShellStrip, after the connection): Bullseye 0.2.0 is available., Release notes, Details and a hide for that version; a failed update comes first (The update to Bullseye 0.2.0 failed., Details, hidden per attempt). Don't: status words beside the button, a second strip, the notice to anyone else, a reason joined to a time with a colon, a middle dot or the box."
+    >
+      <UpdatesSpecimen />
     </Block>
   );
 }

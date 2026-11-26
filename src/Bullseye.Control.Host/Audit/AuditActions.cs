@@ -91,6 +91,9 @@ public static class AuditActions
     /// <summary>An admin deleted a deleted camera's footage from Settings, Storage: its recordings and event footage, but what open cases hold.</summary>
     public const string FootageDeleted = "footage_deleted";
 
+    /// <summary>An admin asked the updater to install a release (release plumbing, Task 8): who, from which version to which, and the request's id.</summary>
+    public const string UpdateRequested = "update_requested";
+
     /// <summary>Every name above, in the contract's order.</summary>
     public static IReadOnlyList<string> All { get; } =
     [
@@ -99,6 +102,6 @@ public static class AuditActions
         DeviceAdded, DeviceChanged, DeviceDeleted, MediaReplaced, MailSettingsChanged, AccessRefused, TalkSession, TalkRefused,
         AlertRuleChanged, ArmedChanged, FilterChanged, SubscriptionChanged, FilterRuleChanged, DeliveryChanged, NoticeTested,
         ModuleDataDeleted, ReadGrantIssued, ListChanged, IdentityChanged, ReindexCancelled, ModelChanged, PtzFollow,
-        FootageDeleted,
+        FootageDeleted, UpdateRequested,
     ];
 }

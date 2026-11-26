@@ -102,6 +102,7 @@ export const CARD_IDS = [
   'time.cameras',
   'network.facts',
   'network.public',
+  'system.updates',
   'system.logs',
   'system.sessions',
   'notifications.device',
@@ -268,6 +269,12 @@ export const SEARCH_CARDS: Readonly<Record<CardId, SearchCard>> = {
     page: ['Network'],
     title: 'Public address',
     href: `${settings}/network`,
+  },
+  'system.updates': {
+    id: 'system.updates',
+    page: ['System'],
+    title: english.core.updates.title,
+    href: `${settings}/system`,
   },
   'system.logs': { id: 'system.logs', page: ['System'], title: 'Logs', href: `${settings}/system` },
   'system.sessions': {
@@ -1502,6 +1509,26 @@ export const CATALOG: readonly CatalogEntry[] = [
     ],
   },
   // ---------- System ----------
+  {
+    key: 'updates.check',
+    card: 'system.updates',
+    label: english.core.updates.check,
+    keywords: ['update', 'upgrade', 'new version', 'release', 'version check', 'github'],
+  },
+  {
+    key: 'updates.channel',
+    card: 'system.updates',
+    label: english.core.updates.channel,
+    options: [english.core.updates.channelStable, english.core.updates.channelBeta],
+    keywords: ['update', 'release channel', 'prerelease', 'release candidate', 'rc'],
+  },
+  {
+    key: 'updates.check_interval',
+    card: 'system.updates',
+    label: english.core.updates.interval,
+    options: SESSION_UNIT_WORDS,
+    keywords: ['update', 'how often', 'version check'],
+  },
   {
     key: 'logs.event_days',
     card: 'system.logs',

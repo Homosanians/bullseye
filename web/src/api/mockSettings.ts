@@ -1347,6 +1347,31 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
       "The embedding model descriptions are made and searched with, by its name in the model library (its image and text models go together). Empty uses the first one installed in the library's order. Descriptions made with another model are found again only after a re-index.",
     check: (value) => (value === '' ? null : modelName(value)),
   },
+  {
+    path: 'updates.check',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['updates.check'] ?? null,
+    unit: 'on/off',
+    description:
+      "Ask GitHub now and then whether a newer release is out. It reads the list of releases and the newest one's release.json, and sends nothing about this server but its version. Off: no request leaves the server for this.",
+    check: onOff,
+  },
+  {
+    path: 'updates.channel',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['updates.channel'] ?? null,
+    unit: 'channel',
+    description: 'Which releases are offered: stable (releases only) or beta (prereleases too).',
+    check: oneOf(['stable', 'beta']),
+  },
+  {
+    path: 'updates.check_interval',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['updates.check_interval'] ?? null,
+    unit: 'seconds',
+    description: 'How often the version check asks, 1 hour to 7 days.',
+    check: between(3600, 604800, true, ' seconds'),
+  },
 ];
 
 /** The server's words for a public address it would refuse (`SettingsValidator`), never repeating the value. */

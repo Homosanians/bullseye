@@ -77,6 +77,9 @@ import {
   type MailServer,
   type Me,
   type NetworkChecks,
+  type UpdateOffer,
+  type UpdateResult,
+  type Updates,
   type NetworkFacts,
   type NetworkInterfaceFacts,
   type NotificationRule,
@@ -1737,6 +1740,59 @@ export function isNetworkChecks(value: unknown): value is NetworkChecks {
       (check) =>
         isRecord(check) && isString(check.target) && isBoolean(check.ok) && isString(check.detail),
     )
+  );
+}
+
+function isUpdateOffer(value: unknown): value is UpdateOffer {
+  return (
+    isRecord(value) &&
+    isString(value.version) &&
+    isString(value.notes) &&
+    isBoolean(value.breaking) &&
+    isBoolean(value.oneClick) &&
+    (value.manualReason === null ||
+      value.manualReason === 'breaking' ||
+      value.manualReason === 'compose' ||
+      value.manualReason === 'min-upgrade-from' ||
+      value.manualReason === 'updater-absent')
+  );
+}
+
+function isUpdateResult(value: unknown): value is UpdateResult {
+  return (
+    isRecord(value) &&
+    (value.state === 'updated' ||
+      value.state === 'rolled-back' ||
+      value.state === 'interrupted' ||
+      value.state === 'failed' ||
+      value.state === 'refused') &&
+    isNullable(isString)(value.from) &&
+    isNullable(isString)(value.to) &&
+    isNullable(isString)(value.error) &&
+    isNullable(isString)(value.at)
+  );
+}
+
+export function isUpdates(value: unknown): value is Updates {
+  return (
+    isRecord(value) &&
+    isString(value.running) &&
+    isNullable(isString)(value.note) &&
+    (value.channel === 'stable' || value.channel === 'beta') &&
+    isBoolean(value.check) &&
+    isNullable(isString)(value.lastCheck) &&
+    (value.lastCheckResult === null ||
+      value.lastCheckResult === 'ok' ||
+      value.lastCheckResult === 'no-info' ||
+      value.lastCheckResult === 'failed') &&
+    isNullable(isUpdateOffer)(value.available) &&
+    (value.updater === 'absent' ||
+      value.updater === 'idle' ||
+      value.updater === 'busy' ||
+      value.updater === 'failed') &&
+    isNullable(isString)(value.updaterStep) &&
+    isNullable(isUpdateResult)(value.lastResult) &&
+    isNullable(isString)(value.manualSteps)
   );
 }
 

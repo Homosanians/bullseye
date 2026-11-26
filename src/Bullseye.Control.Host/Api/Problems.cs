@@ -326,6 +326,15 @@ public static class Problems
     /// <summary>409: System, Health was asked to dismiss an error; only a warning can be dismissed.</summary>
     public const string CannotDismissError = "urn:bullseye:problem:cannot-dismiss-error";
 
+    /// <summary>
+    /// 409 (release plumbing, Task 8): an update was not checked for or not asked. The <c>reason</c> extension says why: <c>check-off</c>
+    /// (<c>updates.check</c> is off, so nothing is sent), <c>not-offered</c> (the target is not the release on offer), <c>manual-only</c>
+    /// (a breaking release, another compose contract, or one past <c>minUpgradeFrom</c>), <c>updater-absent</c>, <c>busy</c> (an update
+    /// is in hand), <c>pending</c> (a request waits for the updater) or <c>development-build</c> (a <c>0.0.0-*</c> build, updated by its
+    /// own deploy).
+    /// </summary>
+    public const string Update = "urn:bullseye:problem:update";
+
     /// <summary>5xx: something failed on the server. Nothing about it is in the answer; the log has the type and the stack.</summary>
     public const string Internal = "urn:bullseye:problem:internal-error";
 

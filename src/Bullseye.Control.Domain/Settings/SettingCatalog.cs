@@ -149,6 +149,9 @@ public static class SettingPaths
     public const string SmartSearchMinConfidence = "smart_search.min_confidence";
     public const string SmartSearchVectorDays = "smart_search.vector_days";
     public const string SmartSearchModel = "smart_search.model";
+    public const string UpdatesCheck = "updates.check";
+    public const string UpdatesChannel = "updates.channel";
+    public const string UpdatesCheckInterval = "updates.check_interval";
 
     /// <summary>The weekly schedule of modes. Not a layered setting; see <see cref="ModeSchedule"/>.</summary>
     public const string ModeSchedule = "modes.schedule";
@@ -610,6 +613,16 @@ public static class SettingCatalog
     public static SettingInfo SmartSearchModel { get; } = new(
         SettingPaths.SmartSearchModel, GlobalOnly, "model name", "The embedding model descriptions are made and searched with, by its name in the model library (its image and text models go together). Empty uses the first one installed in the library's order. Descriptions made with another model are found again only after a re-index.");
 
+    // Global only, like every updates.* setting: the version check is the server's, not a camera's (release plumbing, Task 8).
+    public static SettingInfo UpdatesCheck { get; } = new(
+        SettingPaths.UpdatesCheck, GlobalOnly, "on/off", "Ask GitHub now and then whether a newer release is out. It reads the list of releases and the newest one's release.json, and sends nothing about this server but its version. Off: no request leaves the server for this.");
+
+    public static SettingInfo UpdatesChannel { get; } = new(
+        SettingPaths.UpdatesChannel, GlobalOnly, "channel", "Which releases are offered: stable (releases only) or beta (prereleases too).");
+
+    public static SettingInfo UpdatesCheckInterval { get; } = new(
+        SettingPaths.UpdatesCheckInterval, GlobalOnly, "seconds", "How often the version check asks, 1 hour to 7 days.");
+
     /// <summary>
     /// The levels, unit and description every path of <see cref="EventRecordPaths"/> shares. Not in <see cref="All"/>: the family has a
     /// path per source and kind, which the codec, the resolver and the settings list name one by one.
@@ -749,6 +762,9 @@ public static class SettingCatalog
         SmartSearchMinConfidence,
         SmartSearchVectorDays,
         SmartSearchModel,
+        UpdatesCheck,
+        UpdatesChannel,
+        UpdatesCheckInterval,
     ];
 }
 

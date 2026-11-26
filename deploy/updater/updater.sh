@@ -9,8 +9,8 @@
 #   release.json names; the only container it starts outside compose is its own new image, by digest, to replace itself;
 # - the data volume, for the backup and the restore; the updates volume, for the files it shares with Bullseye.
 #
-# How it is asked: Bullseye writes /updates/request.json, {"id": <ULID>, "target": <X.Y.Z[-pre]>, "requestedBy": <user id ULID
-# or "schedule">, "at": <ISO 8601 time>}, those four members in that order and nothing else. Anything else is refused unread
+# How it is asked: Bullseye writes /updates/request.json, {"id": <ULID>, "target": <X.Y.Z[-pre]>, "requestedBy": <the admin's user
+# id, 32 lower-case hex digits, or "schedule">, "at": <ISO 8601 time>}, those four members in that order and nothing else. Anything else is refused unread
 # beyond its shape: the app can ask for a version, never pass a command, a path or an image. An id handled once is ignored.
 # What it says back, in /updates: status.json {id, state, step, from, to, error, at} after every step, updater.json
 # {version, at} every 10 s, and its journal (journal.json), so a restart mid-update finishes or rolls back.
@@ -533,7 +533,7 @@ take_request() {
   body="$(tr '\r\n\t' '   ' <<<"$raw")"
   local w='[[:space:]]*'
   local at='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})'
-  local re="^$w\\{$w\"id\"$w:$w\"($ulid)\"$w,$w\"target\"$w:$w\"($semver)\"$w,$w\"requestedBy\"$w:$w\"(schedule|$ulid)\"$w,$w\"at\"$w:$w\"$at\"$w\\}$w\$"
+  local re="^$w\\{$w\"id\"$w:$w\"($ulid)\"$w,$w\"target\"$w:$w\"($semver)\"$w,$w\"requestedBy\"$w:$w\"(schedule|[0123456789abcdef]{32})\"$w,$w\"at\"$w:$w\"$at\"$w\\}$w\$"
   [[ "$body" =~ $re ]] || { bad_request "request.json is not a request for a version ({\"id\", \"target\", \"requestedBy\", \"at\"} and nothing else)"; return 0; }
   local rid="${BASH_REMATCH[1]}" target="${BASH_REMATCH[2]}"
   handled "$rid" && return 0

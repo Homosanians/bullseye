@@ -154,6 +154,10 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'smart_search.vector_days': 0,
   // Empty: the first embedding model installed in the library's order (2026-11-16).
   'smart_search.model': '',
+  // Release plumbing: the version check is on, stable releases only, once a day.
+  'updates.check': true,
+  'updates.channel': 'stable',
+  'updates.check_interval': 86400,
 };
 
 /** The default of a setting, or undefined for a setting this copy does not know. */

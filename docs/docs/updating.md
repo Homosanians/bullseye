@@ -7,9 +7,10 @@ sidebar_position: 2
 
 Bullseye runs the release named in `.env`, as `BULLSEYE_VERSION`, and changes it only when you do.
 **Nothing updates on its own:** automatic updates are off, and there is no setting that turns them
-on yet. [The updater](#the-updater), a separate container that you turn on yourself, installs a
-release when it is asked, backs up first and rolls back when the new release does not record. Without
-it, an update is the few commands below.
+on yet. [The version check](#the-version-check) tells admins when a newer release is out.
+[The updater](#the-updater), a separate container that you turn on yourself, installs a release
+when an admin asks, backs up first and rolls back when the new release does not record. Without it,
+an update is the few commands below.
 
 ## Which version runs
 
@@ -41,8 +42,8 @@ release's image does not change.
 
 On a server that cannot reach the registry, carry the image across:
 
-1. Bullseye sends no update requests yet. A later version adds a check for new releases; turn it
-   off on such a server, and then no request leaves it.
+1. Turn off [the version check](#the-version-check) on such a server (Settings, `updates.check`):
+   then no request leaves it for updates.
 2. On a machine with internet access, run `docker pull ghcr.io/homosanians/bullseye:<version>`,
    then `docker save ghcr.io/homosanians/bullseye:<version> --output bullseye-<version>.tar`.
    If that machine's architecture differs from the server's, add the server's to the pull:
@@ -146,6 +147,101 @@ To check the files you downloaded, run this in their folder:
 sha256sum --check --ignore-missing SHA256SUMS
 ```
 
+## The version check
+
+Bullseye asks GitHub now and then whether a newer release is out, and admins see the answer in
+Settings. It is **on unless you turn it off**.
+
+**What it sends.** Two plain HTTPS requests, about once a day:
+1. `GET https://api.github.com/repos/Homosanians/bullseye/releases?per_page=30`, the list of releases;
+2. when a newer release is on your channel, that release's `release.json` from its files on GitHub
+   (see [Release files](#release-files)).
+
+Each request carries exactly these headers, besides `Host`:
+- `User-Agent: Bullseye/<version>`, the running version without its commit;
+- `Accept: application/vnd.github+json, application/json`;
+- `X-GitHub-Api-Version: 2022-11-28`.
+
+Nothing else about the server is sent, not even the trace headers .NET would add: no site id, no address of yours beyond the one any connection shows, no
+camera, no count of anything, no cookie and no token. Nothing is downloaded but those two files: the
+check never pulls an image.
+
+**When.** The first check comes at a random time within 6 hours of the start, so that servers do not
+all ask at one hour; then once per `updates.check_interval`, a day by default (1 hour to 7 days).
+**Check now** in Settings asks at once, at most once a minute.
+
+**When it cannot tell.** A failed check is quiet: Settings says "Couldn't check for updates", and the
+log says it once, as a warning, when checks start failing; never a banner or a health alert.
+- GitHub unreachable, or an error on its side: it tries again after 1 hour, then 2, then 4, up to the
+  interval.
+- GitHub's limit for requests without an account (403 or 429): it tries again at the usual time.
+- A release without a `release.json`, or a repository GitHub does not show (404 or 401): no
+  information, not a failure.
+
+A release found before stays offered through a failed check.
+
+**Channels.** `updates.channel` is `stable` (releases only, the default) or `beta` (prereleases too).
+See [Channels and tags](#channels-and-tags).
+
+**What it offers.** The newest release above the running one on your channel. Settings shows its
+version and a link to its notes, and either **Update now**, when [the updater](#the-updater) is
+running, or the lines to copy for [Update by hand](#update-by-hand). A release is never offered for
+Update now, only by hand, when it is breaking, has another [compose contract](#the-compose-contract)
+than yours, or needs an earlier release first (its `minUpgradeFrom`).
+
+**Turning it off.** Set `updates.check` to off in Settings (or in the settings export). Then no request
+leaves the server for updates, and Check now is refused. All three settings are the server's, not a
+camera's.
+
+**Development builds** (`0.0.0-dev`, `0.0.0-edge`, `0.0.0-lan`) are never offered a release: they are
+updated by the deploy that built them. Settings says "Development build. Updates come from its own
+deploy." and shows no button; Update now is refused by the API too.
+
+**How the last update ended** is one of five: `updated`, `rolled-back` (the switch was undone),
+`interrupted` (stopped before the switch, nothing changed; ask again), `failed` (left for you) or
+`refused` (the updater or its update check turned it down before anything stopped; recording never
+paused). Its reason never names a path.
+
+**Update now** is for admins only. It writes one request for the updater (see
+[Its files](#its-files)) and is recorded in Logs, Audit, with the admin who asked. It is refused
+while a request waits or an update runs, and for any version but the one offered.
+
+### In the app
+
+Everything about updates is for admins; anyone else sees none of it, and their browser never asks.
+
+- **The notice.** When a newer release is offered, a strip under the top bar says "Bullseye 0.2.0 is
+  available.", with its release notes on GitHub and **Details**, which opens Settings, System,
+  Updates. Hiding it hides that version only, for the admin who hid it, in that browser: another
+  admin, even in the same browser, another browser, or the next release shows it again. It reads the server's answer when the page opens and then once
+  an hour, so a release found by the daily check can take up to an hour to appear in an open page.
+  It is not shown while Bullseye cannot be reached (that strip comes first), while an update runs,
+  on a development build, or when the last check failed.
+- **A failed update** (going back failed too) is said in the same strip first: "The update to
+  Bullseye 0.2.0 failed.", with **Details**. Hiding it hides that attempt only, for that admin in that browser; another attempt that
+  fails is said again.
+- **Settings, System, Updates** shows the running version with its commit, the last check, and the
+  newest release with a link to its notes. **Check now** asks at once. **Update now** asks first:
+  recording pauses for the restart, tens of seconds, and longer if the new release must be rolled
+  back. While the updater works the button stays busy; the page asks the server every 5 seconds and
+  frees it when the update ends. The connection strip then says Bullseye was updated, with Reload.
+- **By hand.** When the updater may not install the release, the card says why (a breaking release,
+  another compose file, an earlier release needed first, or no updater running) and shows the lines
+  of [Update by hand](#update-by-hand) to copy, or the pointer to the release's Upgrade notes.
+- **How the last update ended** stays on the card until the next one:
+  - *updated*: from which version to which;
+  - *rolled back*: the update was undone, the earlier version is back, and the backup made before
+    the update is kept (see [Rolling back](#rolling-back)), with the reason;
+  - *interrupted*: it stopped before the switch and nothing changed; **Try again** asks for the same
+    version;
+  - *failed*: going back failed too, and the backup is kept for you;
+  - *refused*: nothing stopped, so recording never paused, with the reason.
+- **The version check's settings** are on the same card: Check for updates, the channel (Stable or
+  Beta) and how often it asks.
+- **A development build** says "Development build. Updates come from its own deploy." and offers no
+  button.
+- **The System page** shows the running version in its Server card, for admins.
+
 ## The update check
 
 Bullseye has an update check of its own, which a tool that updates it runs inside the container
@@ -207,8 +303,9 @@ because a reverse proxy on the same machine makes outside requests look like the
 The updater is a second, small container, `bullseye-updater`, that installs a new release for you:
 it checks the release, backs up the data volume, switches, checks that Bullseye records again, and
 rolls back on its own when it does not. It is **off unless you turn it on**, and nothing updates
-without a request: an admin's **Update now** in Settings, or the schedule, both in a later version.
-Until then the updater only waits.
+without a request: an admin's **Update now** in Settings, System, Updates (see
+[In the app](#in-the-app)), or `POST /api/v1/updates/install`. Automatic updates on a schedule come
+later. Until asked, the updater only waits.
 
 ### Before you turn it on: the Docker socket
 
@@ -312,9 +409,9 @@ The `updates` volume holds what Bullseye and the updater share:
 
 | File | Written by | What it is |
 | --- | --- | --- |
-| `request.json` | Bullseye | A request: `{"id", "target", "requestedBy", "at"}`. Each id is handled once. The updater takes the file away as it reads it: one plain file of at most 1024 bytes, or it is refused |
+| `request.json` | Bullseye | A request: `{"id", "target", "requestedBy", "at"}`. Each id is handled once. The updater takes the file away as it reads it: one plain file of at most 1024 bytes, or it is refused. Bullseye writes it whole (under another name first, then renamed) and never over a request still waiting. `requestedBy` is `schedule`, or the admin's user id, 32 lower-case hex digits; anything else is refused. Logs, Audit names the admin |
 | `status.json` | the updater | The request in hand: `{id, state, step, from, to, error, at}`. `state` is `resolving`, `verifying`, `stopping`, `backing-up`, `switching`, `gating`, `rolling-back`, or how it ended: `done`, `interrupted` (stopped before the switch, nothing changed; ask again), `rolled-back` (the switch was undone), `failed` or `refused` |
-| `updater.json` | the updater | `{version, at}`, every 10 seconds while it runs |
+| `updater.json` | the updater | `{version, at}`, every 10 seconds while it runs. Bullseye takes the updater for absent when this is older than a minute, except while an update is in hand: a long backup writes none |
 | `journal.json`, `handled`, `release-<id>.json`, `snapshot-<id>.json` | the updater | Its own: where an update stands, the ids handled, and what the update check read |
 
 The updater makes the volume's folder its own, writable by Bullseye's group and sticky, so that

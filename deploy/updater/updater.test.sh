@@ -208,7 +208,7 @@ box() {
   request "$id1" 0.2.0
 }
 request() { # request <id> <target> [extra JSON members]
-  printf '{"id":"%s","target":"%s","requestedBy":"01JD3M5X0A7Q8R9S0T1V2W3X51","at":"2026-11-26T03:00:00Z"%s}\n' "$1" "$2" "${3:-}" \
+  printf '{"id":"%s","target":"%s","requestedBy":"0123456789abcdef0123456789abcdef","at":"2026-11-26T03:00:00Z"%s}\n' "$1" "$2" "${3:-}" \
     >"$STUB/updates/request.json"
 }
 run() { # run [env assignments...]: one pass of the updater
@@ -380,6 +380,11 @@ bad_request "an image member" "{\"id\":\"$id1\",\"target\":\"0.2.0\",\"requested
 bad_request "a command in the target" "{\"id\":\"$id1\",\"target\":\"0.2.0; reboot\",\"requestedBy\":\"schedule\",\"at\":\"2026-11-26T03:00:00Z\"}"
 bad_request "a path in the target" "{\"id\":\"$id1\",\"target\":\"../../etc\",\"requestedBy\":\"schedule\",\"at\":\"2026-11-26T03:00:00Z\"}"
 bad_request "an id that is not a ULID" "{\"id\":\"../x\",\"target\":\"0.2.0\",\"requestedBy\":\"schedule\",\"at\":\"2026-11-26T03:00:00Z\"}"
+# requestedBy is "schedule" or a user id as Bullseye keeps it: exactly 32 lower-case hex digits, nothing else.
+bad_request "a requester that is a ULID" "{\"id\":\"$id1\",\"target\":\"0.2.0\",\"requestedBy\":\"01JD3M5X0A7Q8R9S0T1V2W3X51\",\"at\":\"2026-11-26T03:00:00Z\"}"
+bad_request "a requester in upper-case hex" "{\"id\":\"$id1\",\"target\":\"0.2.0\",\"requestedBy\":\"0123456789ABCDEF0123456789ABCDEF\",\"at\":\"2026-11-26T03:00:00Z\"}"
+bad_request "a requester of 33 hex digits" "{\"id\":\"$id1\",\"target\":\"0.2.0\",\"requestedBy\":\"0123456789abcdef0123456789abcdef0\",\"at\":\"2026-11-26T03:00:00Z\"}"
+bad_request "a requester of 31 hex digits" "{\"id\":\"$id1\",\"target\":\"0.2.0\",\"requestedBy\":\"0123456789abcdef0123456789abcde\",\"at\":\"2026-11-26T03:00:00Z\"}"
 bad_request "a member missing" "{\"id\":\"$id1\",\"target\":\"0.2.0\"}"
 bad_request "not JSON" "update to 0.2.0 please"
 # A request that is not one plain file of its own is refused, never opened by its name again, and never waited on.

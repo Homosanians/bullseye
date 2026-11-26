@@ -180,6 +180,11 @@ public static class SettingLimits
     /// <summary><c>smart_search.vector_days</c>: up to ten years; 0 keeps them as long as their objects or footage (1g).</summary>
     public const int MaxSmartSearchVectorDays = 3650;
 
+    /// <summary><c>updates.check_interval</c>: from an hour, far inside GitHub's anonymous limit, to a week.</summary>
+    public static TimeSpan MinUpdatesCheckInterval { get; } = TimeSpan.FromHours(1);
+
+    public static TimeSpan MaxUpdatesCheckInterval { get; } = TimeSpan.FromDays(7);
+
     /// <summary><c>detection.motion_sensitivity</c> and <c>detection.motion_event_sensitivity</c>: 1 to 100 (1d D20).</summary>
     public const int MinMotionSensitivity = 1;
 
@@ -481,6 +486,11 @@ public static class SettingsValidator
         check.Whole(SettingPaths.SmartSearchVectorDays, layer.SmartSearchVectorDays, 0, SettingLimits.MaxSmartSearchVectorDays, " days");
         check.Level(SettingCatalog.SmartSearchModel, layer.SmartSearchModel is not null);
         check.ChosenModelName(SettingPaths.SmartSearchModel, layer.SmartSearchModel);
+        check.Level(SettingCatalog.UpdatesCheck, layer.UpdatesCheck is not null);
+        check.Level(SettingCatalog.UpdatesChannel, layer.UpdatesChannel is not null);
+        check.Defined(SettingPaths.UpdatesChannel, layer.UpdatesChannel);
+        check.Level(SettingCatalog.UpdatesCheckInterval, layer.UpdatesCheckInterval is not null);
+        check.Range(SettingPaths.UpdatesCheckInterval, layer.UpdatesCheckInterval, SettingLimits.MinUpdatesCheckInterval, SettingLimits.MaxUpdatesCheckInterval);
 
         check.Level(SettingCatalog.LiveLabels, layer.LiveLabels is not null);
         check.Defined(SettingPaths.LiveLabels, layer.LiveLabels);
