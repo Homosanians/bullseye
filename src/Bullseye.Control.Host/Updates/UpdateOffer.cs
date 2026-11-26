@@ -28,7 +28,7 @@ public static class UpdateOffer
             : facts.MinUpgradeFrom > (running with { Commit = null }) ? "min-upgrade-from"
             : !updaterPresent ? "updater-absent"
             : null;
-        return new UpdateOfferModel(VersionOf(facts), ReleaseFeed.NotesUrl(release.Tag), facts.Breaking, reason is null, reason);
+        return new UpdateOfferModel(VersionOf(facts), ReleaseFeed.NotesUrl(release.Tag), facts.Breaking, reason is null, reason, facts.Published);
     }
 
     /// <summary>

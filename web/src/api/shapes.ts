@@ -1754,7 +1754,8 @@ function isUpdateOffer(value: unknown): value is UpdateOffer {
       value.manualReason === 'breaking' ||
       value.manualReason === 'compose' ||
       value.manualReason === 'min-upgrade-from' ||
-      value.manualReason === 'updater-absent')
+      value.manualReason === 'updater-absent') &&
+    isNullable(isString)(value.published)
   );
 }
 
@@ -1794,7 +1795,8 @@ export function isUpdates(value: unknown): value is Updates {
     isNullable(isString)(value.updaterStep) &&
     isNullable(isUpdateResult)(value.lastResult) &&
     isNullable(isString)(value.manualSteps) &&
-    isNullable(isUpdateResult)(value.lastAutomatic)
+    isNullable(isUpdateResult)(value.lastAutomatic) &&
+    (value.auto === 'off' || value.auto === 'notify' || value.auto === 'install')
   );
 }
 

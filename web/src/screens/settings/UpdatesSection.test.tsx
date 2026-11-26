@@ -309,11 +309,9 @@ test('automatic updates notify by default; Install asks for the window and the w
   const calls = renderUpdates('available');
   const updates = await card();
   const auto = await within(updates).findByRole('radiogroup', { name: 'Automatic updates' });
-  expect(within(auto).getAllByRole('radio').map((radio) => radio.textContent)).toEqual([
-    'Off',
-    'Notify',
-    'Install',
-  ]);
+  expect(within(auto).getAllByRole('radio')).toEqual(
+    ['Off', 'Notify', 'Install'].map((name) => within(auto).getByRole('radio', { name })),
+  );
   expect(within(auto).getByRole('radio', { name: 'Notify' })).toBeChecked();
   expect(within(auto).getByRole('radio', { name: 'Install' })).toBeEnabled();
   expect(within(updates).queryByRole('textbox', { name: /Window starts at/ })).toBeNull();
@@ -336,7 +334,9 @@ test('Install needs the updater: unavailable, with the reason beside it', async 
   const auto = await within(updates).findByRole('radiogroup', { name: 'Automatic updates' });
   expect(within(auto).getByRole('radio', { name: 'Install' })).toBeDisabled();
   expect(within(auto).getByRole('radio', { name: 'Notify' })).toBeEnabled();
-  expect(within(updates).getByText('Install needs the updater, which is not running.')).toBeInTheDocument();
+  expect(
+    within(updates).getByText('Install needs the updater, which is not running.'),
+  ).toBeInTheDocument();
 });
 
 test('the last automatic attempt is on the card, with how it ended', async () => {

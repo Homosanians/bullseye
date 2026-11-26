@@ -47,6 +47,7 @@ const offer = (version: string, more: Partial<UpdateOffer> = {}): UpdateOffer =>
   breaking: false,
   oneClick: true,
   manualReason: null,
+  published: '2026-11-20T12:00:00Z',
   ...more,
 });
 
@@ -68,6 +69,7 @@ export function seedUpdates(
     lastResult: null,
     manualSteps: null,
     lastAutomatic: null,
+    auto: 'notify',
   };
   const offered = { ...checked, available: offer('0.2.0'), manualSteps: STEPS('0.2.0') };
   const ended = (

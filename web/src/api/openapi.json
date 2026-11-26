@@ -36417,6 +36417,13 @@
               "null",
               "string"
             ]
+          },
+          "published": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -36477,7 +36484,8 @@
           "updaterStep",
           "lastResult",
           "manualSteps",
-          "lastAutomatic"
+          "lastAutomatic",
+          "auto"
         ],
         "type": "object",
         "properties": {
@@ -36553,6 +36561,9 @@
                 "$ref": "#/components/schemas/UpdateResultModel"
               }
             ]
+          },
+          "auto": {
+            "type": "string"
           }
         }
       },

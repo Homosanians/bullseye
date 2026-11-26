@@ -1376,10 +1376,10 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     path: 'updates.auto',
     levels: GLOBAL,
     fallback: SETTING_DEFAULTS['updates.auto'] ?? null,
-    unit: 'on/off',
+    unit: 'off, notify or install',
     description:
-      'Install a new release by itself, in the window, through the updater: only one Update now could install (same compose file, not breaking), on the chosen channel, and never a version that was rolled back on this server. Off: an update runs only when an admin asks.',
-    check: onOff,
+      'What Bullseye does about a new release. Notify (the default): admins are told it is out. Install: also installs it by itself, in the window, through the updater, once it has been out updates.min_age_days: only one Update now could install (same compose file, not breaking), on the chosen channel, never a version rolled back on this server. Off: admins are not told; an update runs only when an admin asks.',
+    check: oneOf(['off', 'notify', 'install']),
   },
   {
     path: 'updates.window',
@@ -1389,6 +1389,15 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     description:
       "When automatic updates may start, in the server's time zone; the window lasts one hour, and one update is asked for at most in each.",
     check: clockTime,
+  },
+  {
+    path: 'updates.min_age_days',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['updates.min_age_days'] ?? null,
+    unit: 'days',
+    description:
+      'How many days a release must have been out before automatic updates install it, 0 to 30. Update now never waits.',
+    check: between(0, 30, true, ' days'),
   },
 ];
 

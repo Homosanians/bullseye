@@ -147,7 +147,8 @@ export function UpdateNotice({
   }
 
   const offered = updates.available;
-  if (offered === null || dismissed === offered.version) return null;
+  // With automatic updates off (updates.auto), a newer release is not said here; a failed update, above, still is.
+  if (offered === null || updates.auto === 'off' || dismissed === offered.version) return null;
   return (
     <ShellStrip placement={placement} testId="update-notice">
       <span className={shellStripText}>

@@ -114,12 +114,12 @@ export function UpdatesSpecimen() {
                   made before the update is kept.
                 </Callout>
                 <p className={styles.caption}>
-                  Install updates automatically: off and disabled, its note &quot;Needs the updater,
-                  which is not running.&quot;
+                  Automatic updates: Off | Notify | Install, Install disabled, the row&apos;s note
+                  &quot;Install needs the updater, which is not running.&quot;
                 </p>
               </div>
             ),
-            why: 'The last automatic attempt is one more row of the KeyValueList, its time the muted second line; an outcome the schedule asked for opens its Callout with "Automatic update."; without the updater the OnOffSetting is disabled with its own note saying why.',
+            why: 'The last automatic attempt is one more row of the KeyValueList, its time the muted second line; an outcome the schedule asked for opens its Callout with "Automatic update."; without the updater the Install segment of the ChoiceSetting is disabled, the row’s own note saying why.',
           }}
           bad={{
             example: (
@@ -131,7 +131,7 @@ export function UpdatesSpecimen() {
                 <p className={styles.caption}>Scheduled for 03:00…</p>
               </div>
             ),
-            why: 'A middle dot joining the outcome and its time; a Callout in place of the switch’s own note; status words ("Scheduled for 03:00…") beside the switch; an outcome that does not say it was automatic.',
+            why: 'A middle dot joining the outcome and its time; a Callout in place of the row’s own note; status words ("Scheduled for 03:00…", "Waiting 2 more days") beside the choice; an outcome that does not say it was automatic.',
           }}
         />
       </div>

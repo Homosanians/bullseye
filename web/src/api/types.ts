@@ -2418,6 +2418,8 @@ export interface UpdateOffer {
   breaking: boolean;
   oneClick: boolean;
   manualReason: 'breaking' | 'compose' | 'min-upgrade-from' | 'updater-absent' | null;
+  /** When the release was made, from its release.json; automatic updates wait `updates.min_age_days` from it. Null when not known. */
+  published: string | null;
 }
 /**
  * How the last update ended: `updated`, `rolled-back` (the switch was undone), `interrupted` (stopped before the switch, nothing
@@ -2453,6 +2455,8 @@ export interface Updates {
   manualSteps: string | null;
   /** How the last update automatic updates asked for ended, from the updater's history (no reason); null when there was none. */
   lastAutomatic: UpdateResult | null;
+  /** `updates.auto`: `off` (no notice), `notify` (the default: the notice) or `install` (and the nightly install). */
+  auto: 'off' | 'notify' | 'install';
 }
 
 export type ClockSyncMode = 'box' | 'ntp' | 'off';

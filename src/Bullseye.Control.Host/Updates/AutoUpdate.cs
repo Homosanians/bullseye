@@ -44,7 +44,8 @@ public enum AutoUpdatePass
 }
 
 /// <summary>
-/// Automatic updates (release plumbing, Task 10; spec D2-e). Off unless an admin turns on <c>updates.auto</c>. Every
+/// Automatic updates (release plumbing, Task 10; spec D2-e). Only with <c>updates.auto</c> set to install (notify, the
+/// default, only tells; off does neither), and only once the release has been out <c>updates.min_age_days</c>. Every
 /// <see cref="Interval"/>, in the window (<see cref="UpdateWindow"/>), it writes the request <b>Update now</b> writes, with
 /// <c>requestedBy: schedule</c>, through <see cref="UpdaterLink.Request"/>: the updater checks the release again (its signature, its
 /// compose contract, a version it rolled back) and refuses what it would refuse from an admin. The schedule asks only while the updater is
@@ -212,6 +213,12 @@ public sealed partial class AutoUpdate : BackgroundService
         if (!UpdateWindow.MayAutoInstall(offer, settings.Channel, history))
         {
             return AutoUpdatePass.NotAllowed;
+        }
+
+        // Out long enough (updates.min_age_days), by the date its release.json gives; no date known, no install.
+        if (offer.Published is not { } published || now - published < TimeSpan.FromDays(Math.Max(0, settings.MinAgeDays)))
+        {
+            return AutoUpdatePass.TooNew;
         }
 
         UpdateRequestResult result = _link.Request(offer.Version, "schedule");

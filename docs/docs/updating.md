@@ -6,8 +6,8 @@ sidebar_position: 2
 # Updating
 
 Bullseye runs the release named in `.env`, as `BULLSEYE_VERSION`, and changes it only when you do.
-**Nothing updates on its own unless an admin turns it on:** [automatic updates](#automatic-updates)
-are off by default. [The version check](#the-version-check) tells admins when a newer release is out.
+**Nothing updates on its own unless an admin chooses Install:** [automatic updates](#automatic-updates)
+only notify by default. [The version check](#the-version-check) tells admins when a newer release is out.
 [The updater](#the-updater), a separate container that you turn on yourself, installs a release
 when an admin asks, backs up first and rolls back when the new release does not record. Without it,
 an update is the few commands below.
@@ -237,9 +237,10 @@ Everything about updates is for admins; anyone else sees none of it, and their b
   - *failed*: going back failed too, and the backup is kept for you;
   - *refused*: nothing stopped, so recording never paused, with the reason.
 - **The version check's settings** are on the same card: Check for updates, the channel (Stable or
-  Beta) and how often it asks. Under them, **Install updates automatically** and, while it is on,
-  **Window starts at** (see [Automatic updates](#automatic-updates)). Without the updater the switch
-  cannot be turned on, and says "Needs the updater, which is not running."
+  Beta) and how often it asks. Under them, **Automatic updates**: Off, Notify or Install, and with
+  Install, **Window starts at** and **Wait after a release** (see [Automatic updates](#automatic-updates)).
+  Without the updater Install cannot be chosen, and the row says "Install needs the updater, which is
+  not running."
 - **Last automatic update** shows how the last update that automatic updates asked for ended, and
   when. How the last update ended starts with "Automatic update." when the schedule asked for it.
 - **A development build** says "Development build. Updates come from its own deploy." and offers no
@@ -456,9 +457,20 @@ backup.
 
 ## Automatic updates
 
-Bullseye can install a new release by itself, at night, through [the updater](#the-updater). It is
-**off until an admin turns it on**: Settings, System, Updates, **Install updates automatically**
-(`updates.auto`). Like every `updates.*` setting it is the server's, not a camera's.
+Settings, System, Updates, **Automatic updates** (`updates.auto`) says what Bullseye does about a new
+release. Like every `updates.*` setting it is the server's, not a camera's.
+- **Notify** (the default): admins are told in the strip under the top bar, as
+  [In the app](#in-the-app) says. Nothing is installed.
+- **Install**: the same, and Bullseye installs the release by itself, at night, through
+  [the updater](#the-updater), as below.
+- **Off**: the strip says nothing of a new release (Settings still shows it, and a failed update is
+  still said). Nothing is installed.
+
+A value saved while this setting was on/off is read as Install (on) or Off (off).
+
+**How long it waits.** A release is installed only once it has been out **Wait after a release**
+(`updates.min_age_days`) days, 3 by default, 0 to 30, counted from the `published` time in its
+`release.json`. A release without one is never installed automatically. **Update now** never waits.
 
 **When.** In a window of one hour that starts at **Window starts at** (`updates.window`, 03:00 by
 default), on the server's clock (`time.zone`). Bullseye looks every 5 minutes and asks at most once in

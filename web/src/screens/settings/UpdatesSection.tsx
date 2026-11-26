@@ -16,7 +16,14 @@ import { KeyValueList, type KeyValueItem } from '../../components/SidePanel';
 import { Skeleton, SkeletonGroup } from '../../components/Skeleton';
 import { describeError } from '../errors';
 import { formatLastEvent } from '../format';
-import { ChoiceSetting, ClockSetting, current, DurationSetting, OnOffSetting } from './fields';
+import {
+  ChoiceSetting,
+  ClockSetting,
+  current,
+  DurationSetting,
+  NumberSetting,
+  OnOffSetting,
+} from './fields';
 import styles from './updates.module.css';
 import type { SettingsScope } from './useSettingsScope';
 
@@ -27,6 +34,7 @@ export const UPDATES_PATHS = [
   'updates.check_interval',
   'updates.auto',
   'updates.window',
+  'updates.min_age_days',
 ] as const;
 
 /** The version check asks from once an hour to once a week (`SettingCatalog`). */
@@ -213,24 +221,45 @@ export function UpdatesCard({ scope }: { scope: SettingsScope }) {
   // without the updater they cannot be turned on, the row saying why. Once on, they stay changeable (an admin can always turn them
   // off), and the window shows under them. A development build has none.
   const updaterAbsent = state?.updates.updater === 'absent';
-  const autoOn = current(scope, 'updates.auto') === true;
+  const autoInstall = current(scope, 'updates.auto') === 'install';
   const auto =
     state !== null && state.updates.note !== null ? null : (
-      <OnOffSetting
+      <ChoiceSetting
         scope={scope}
         layer="global"
         path="updates.auto"
         label={t('updates.auto')}
-        disabled={updaterAbsent && !autoOn}
+        choices={[
+          { value: 'off', label: t('updates.autoOff') },
+          { value: 'notify', label: t('updates.autoNotify') },
+          {
+            value: 'install',
+            label: t('updates.autoInstall'),
+            disabled: updaterAbsent && !autoInstall,
+          },
+        ]}
         note={updaterAbsent ? t('updates.autoNeedsUpdater') : undefined}
       >
-        <ClockSetting
-          scope={scope}
-          layer="global"
-          path="updates.window"
-          label={t('updates.window')}
-        />
-      </OnOffSetting>
+        {autoInstall && (
+          <>
+            <ClockSetting
+              scope={scope}
+              layer="global"
+              path="updates.window"
+              label={t('updates.window')}
+            />
+            <NumberSetting
+              scope={scope}
+              layer="global"
+              path="updates.min_age_days"
+              label={t('updates.minAge')}
+              unit={t('updates.minAgeUnit')}
+              min={0}
+              max={30}
+            />
+          </>
+        )}
+      </ChoiceSetting>
     );
 
   const settings = (
