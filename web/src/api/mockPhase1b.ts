@@ -511,6 +511,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
   // Before any check: the running version, nothing offered, the updater there and waiting.
   const updates: Updates = {
     running: '0.1.0+3f9c2ab',
+    note: null,
     channel: 'stable',
     check: true,
     lastCheck: null,

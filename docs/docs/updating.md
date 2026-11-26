@@ -189,6 +189,15 @@ than yours, or needs an earlier release first (its `minUpgradeFrom`).
 leaves the server for updates, and Check now is refused. All three settings are the server's, not a
 camera's.
 
+**Development builds** (`0.0.0-dev`, `0.0.0-edge`, `0.0.0-lan`) are never offered a release: they are
+updated by the deploy that built them. Settings says "development build: updates come from its own
+deploy", and Update now is refused.
+
+**How the last update ended** is one of five: `updated`, `rolled-back` (the switch was undone),
+`interrupted` (stopped before the switch, nothing changed; ask again), `failed` (left for you) or
+`refused` (the updater or its update check turned it down before anything stopped; recording never
+paused). Its reason never names a path.
+
 **Update now** is for admins only. It writes one request for the updater (see
 [Its files](#its-files)) and is recorded in Logs, Audit, with the admin who asked. It is refused
 while a request waits or an update runs, and for any version but the one offered.
@@ -360,7 +369,7 @@ The `updates` volume holds what Bullseye and the updater share:
 
 | File | Written by | What it is |
 | --- | --- | --- |
-| `request.json` | Bullseye | A request: `{"id", "target", "requestedBy", "at"}`. Each id is handled once. The updater takes the file away as it reads it: one plain file of at most 1024 bytes, or it is refused. Bullseye writes it whole (under another name first, then renamed) and never over a request still waiting. `requestedBy` is `schedule`, or the admin's user id written in 26 letters and digits; Logs, Audit names the admin |
+| `request.json` | Bullseye | A request: `{"id", "target", "requestedBy", "at"}`. Each id is handled once. The updater takes the file away as it reads it: one plain file of at most 1024 bytes, or it is refused. Bullseye writes it whole (under another name first, then renamed) and never over a request still waiting. `requestedBy` is `schedule`, or the admin's user id, 32 lower-case hex digits; anything else is refused. Logs, Audit names the admin |
 | `status.json` | the updater | The request in hand: `{id, state, step, from, to, error, at}`. `state` is `resolving`, `verifying`, `stopping`, `backing-up`, `switching`, `gating`, `rolling-back`, or how it ended: `done`, `interrupted` (stopped before the switch, nothing changed; ask again), `rolled-back` (the switch was undone), `failed` or `refused` |
 | `updater.json` | the updater | `{version, at}`, every 10 seconds while it runs. Bullseye takes the updater for absent when this is older than a minute, except while an update is in hand: a long backup writes none |
 | `journal.json`, `handled`, `release-<id>.json`, `snapshot-<id>.json` | the updater | Its own: where an update stands, the ids handled, and what the update check read |

@@ -86,6 +86,32 @@ public sealed partial class UpdateCheck : BackgroundService
         UserAgent = "Bullseye/" + (running with { Commit = null });
     }
 
+    /// <summary>The version this server runs, which the check compares releases with.</summary>
+    public ProductVersion Running => _running;
+
+    /// <summary>
+    /// A development build: <c>0.0.0-dev</c>, <c>-edge</c> or <c>-lan</c>, from a build with no release version. It is updated by its own
+    /// deploy, never offered a release (owner, PR 468).
+    /// </summary>
+    public bool IsDevelopmentBuild => _running is { Major: 0, Minor: 0, Patch: 0, Prerelease: not null };
+
+    /// <summary>The check as the host makes it: the named client, the global settings, the host's clock and log.</summary>
+    public static UpdateCheck Create(IServiceProvider services, ProductVersion running)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        Store.SettingsStore settings = services.GetRequiredService<Store.SettingsStore>();
+        return new UpdateCheck(
+            services.GetRequiredService<IHttpClientFactory>(),
+            () =>
+            {
+                var resolved = settings.ResolveGlobal().Settings;
+                return new UpdateCheckSettings(resolved.UpdatesCheck, resolved.UpdatesChannel, resolved.UpdatesCheckInterval);
+            },
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory),
+            running);
+    }
+
     /// <summary><c>Bullseye/X.Y.Z[-pre]</c>: the running version without its commit, and nothing else.</summary>
     public string UserAgent { get; }
 

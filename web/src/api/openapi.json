@@ -36463,6 +36463,7 @@
       "UpdatesModel": {
         "required": [
           "running",
+          "note",
           "channel",
           "check",
           "lastCheck",
@@ -36477,6 +36478,12 @@
         "properties": {
           "running": {
             "type": "string"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "channel": {
             "type": "string"

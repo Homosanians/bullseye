@@ -342,6 +342,7 @@ export const UPDATE_REFUSAL_REASONS = [
   'updater-absent',
   'busy',
   'pending',
+  'development-build',
 ] as const;
 export type UpdateRefusalReason = (typeof UPDATE_REFUSAL_REASONS)[number];
 /**
@@ -2437,6 +2438,8 @@ export interface UpdateResult {
  */
 export interface Updates {
   running: string;
+  /** `development build: updates come from its own deploy` on a `0.0.0-*` build, which is never offered a release. */
+  note: string | null;
   channel: 'stable' | 'beta';
   check: boolean;
   lastCheck: string | null;

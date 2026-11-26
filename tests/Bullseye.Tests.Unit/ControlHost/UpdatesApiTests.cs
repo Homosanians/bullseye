@@ -32,7 +32,7 @@ public sealed class UpdatesApiTests : IDisposable
     private Task<ControlHostFixture> StartAsync(string running = "0.1.0+abc1234") => ControlHostFixture.StartAsync(
         services =>
         {
-            ProductVersion.TryParse(running, out ProductVersion version);
+            Assert.True(ProductVersion.TryParse(running, out ProductVersion version));
             services.RemoveAll<UpdateCheck>();
             services.AddSingleton(provider => UpdateCheck.Create(provider, version));
             // The named client's own handler, so what the app adds to each request is what GitHub would see.

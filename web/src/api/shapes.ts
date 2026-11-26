@@ -1777,6 +1777,7 @@ export function isUpdates(value: unknown): value is Updates {
   return (
     isRecord(value) &&
     isString(value.running) &&
+    isNullable(isString)(value.note) &&
     (value.channel === 'stable' || value.channel === 'beta') &&
     isBoolean(value.check) &&
     isNullable(isString)(value.lastCheck) &&

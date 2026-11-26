@@ -34,7 +34,7 @@ public enum UpdateRequestRefusal
     /// <summary>A request is waiting for the updater to take it.</summary>
     Pending,
 
-    /// <summary>The target is not a version <c>X.Y.Z[-pre]</c>, or the requester neither a ULID nor <c>schedule</c>.</summary>
+    /// <summary>The target is not a version <c>X.Y.Z[-pre]</c>, or the requester neither a user id (32 lower-case hex digits) nor <c>schedule</c>.</summary>
     BadRequest,
 }
 
@@ -121,7 +121,8 @@ public sealed partial class UpdaterLink
     }
 
     /// <summary>
-    /// Writes a request to update to <paramref name="target"/>, asked by <paramref name="requestedBy"/> (<see cref="RequesterOf"/>), and
+    /// Writes a request to update to <paramref name="target"/>, asked by <paramref name="requestedBy"/> (<c>schedule</c>, or the admin's user id as the account store keeps it, 32 lower-case hex
+    /// digits, the one other shape the updater takes), and
     /// returns its new id (a ULID); or refuses, writing nothing.
     /// </summary>
     public UpdateRequestResult Request(string target, string requestedBy)
@@ -129,7 +130,7 @@ public sealed partial class UpdaterLink
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(requestedBy);
         if (!ProductVersion.TryParse(target, out ProductVersion version) || version.Commit is not null || target.StartsWith('v')
-            || !(requestedBy == "schedule" || UlidShape().IsMatch(requestedBy)))
+            || !(requestedBy == "schedule" || UserIdShape().IsMatch(requestedBy)))
         {
             return new UpdateRequestResult(null, UpdateRequestRefusal.BadRequest);
         }
@@ -197,24 +198,6 @@ public sealed partial class UpdaterLink
         {
             TryDelete(path);
         }
-    }
-
-    /// <summary>
-    /// The requester as the updater takes it: <c>schedule</c>, or a user's id (32 hex digits) as its 16 bytes in Crockford base 32, 26
-    /// characters, the shape of a ULID. The same user is always the same 26 characters; the audit log names the user.
-    /// </summary>
-    public static string RequesterOf(string userId)
-    {
-        ArgumentNullException.ThrowIfNull(userId);
-        if (userId == "schedule")
-        {
-            return userId;
-        }
-
-        byte[] bytes = userId.Length == 32 && userId.All(char.IsAsciiHexDigit)
-            ? Convert.FromHexString(userId)
-            : SHA256.HashData(Encoding.UTF8.GetBytes(userId))[..16];
-        return Base32(bytes);
     }
 
     /// <summary>A ULID: 48 bits of milliseconds and 80 random bits, in Crockford base 32.</summary>
@@ -339,8 +322,8 @@ public sealed partial class UpdaterLink
         }
     }
 
-    [GeneratedRegex("^[0-9A-HJKMNP-TV-Z]{26}$")]
-    private static partial Regex UlidShape();
+    [GeneratedRegex("^[0-9a-f]{32}$")]
+    private static partial Regex UserIdShape();
 
     // A path: a slash that does not follow a word character or a dot (so "and/or" and "0.2.0/x" stay), then anything up to a space or quote.
     [GeneratedRegex("""(?<![\w.])/[^\s'"`]*""")]

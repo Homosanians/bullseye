@@ -1472,20 +1472,7 @@ public static class ControlApp
             })
             .ConfigurePrimaryHttpMessageHandler(Updates.UpdateCheck.CreateHandler)
             .RemoveAllLoggers();
-        builder.Services.AddSingleton(services =>
-        {
-            SettingsStore settings = services.GetRequiredService<SettingsStore>();
-            return new Updates.UpdateCheck(
-                services.GetRequiredService<IHttpClientFactory>(),
-                () =>
-                {
-                    var resolved = settings.ResolveGlobal().Settings;
-                    return new Updates.UpdateCheckSettings(resolved.UpdatesCheck, resolved.UpdatesChannel, resolved.UpdatesCheckInterval);
-                },
-                services.GetRequiredService<TimeProvider>(),
-                services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory),
-                ProductVersion.Current);
-        });
+        builder.Services.AddSingleton(services => Updates.UpdateCheck.Create(services, ProductVersion.Current));
         builder.Services.AddHostedService<Updates.UpdateCheckSchedule>();
         builder.Services.AddSingleton(services =>
         {

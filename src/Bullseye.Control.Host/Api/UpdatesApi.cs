@@ -11,6 +11,8 @@ namespace Bullseye.Control.Host.Api;
 /// Updates as an admin sees them (release plumbing, Task 8):
 /// <list type="bullet">
 /// <item><paramref name="Running"/>: this server's version, <c>X.Y.Z[-pre]+commit</c>;</item>
+/// <item><paramref name="Note"/>: <c>development build: updates come from its own deploy</c> on a <c>0.0.0-*</c> build, which is never
+/// offered a release; null otherwise;</item>
 /// <item><paramref name="Channel"/> (<c>stable</c> or <c>beta</c>) and <paramref name="Check"/>: <c>updates.channel</c> and <c>updates.check</c>;</item>
 /// <item><paramref name="LastCheck"/> and <paramref name="LastCheckResult"/>: when the version check last asked GitHub, and how it ended:
 /// <c>ok</c>, <c>no-info</c> (a private repository, or a release without <c>release.json</c>) or <c>failed</c> (no answer, or a rate
@@ -25,6 +27,7 @@ namespace Bullseye.Control.Host.Api;
 /// </summary>
 public sealed record UpdatesModel(
     string Running,
+    string? Note,
     string Channel,
     bool Check,
     DateTimeOffset? LastCheck,
@@ -82,6 +85,11 @@ public static class UpdatesApi
             return Problems.Invalid(new FieldError("target", "Give the version to install."));
         }
 
+        if (check.IsDevelopmentBuild)
+        {
+            return Refused("development-build", "This is a development build", DevelopmentNote + ".");
+        }
+
         UpdatesModel now = Model(check, link, settings, options);
         if (now.Available is not { } offered || !string.Equals(offered.Version, target, StringComparison.Ordinal))
         {
@@ -96,7 +104,12 @@ public static class UpdatesApi
         }
 
         UserRecord? user = context.SignedInUser();
-        UpdateRequestResult result = link.Request(target, UpdaterLink.RequesterOf(user?.Id ?? "schedule"));
+        if (user is null)
+        {
+            return Refused("not-offered", "That release is not on offer", "Only a signed-in admin can ask for an update.");
+        }
+
+        UpdateRequestResult result = link.Request(target, user.Id);
         switch (result.Refusal)
         {
             case UpdateRequestRefusal.None:
@@ -111,7 +124,7 @@ public static class UpdatesApi
                 return Refused("not-offered", "That release is not on offer", "Only a version can be installed.");
         }
 
-        string who = user?.Name ?? "An admin";
+        string who = user.Name;
         context.RequestServices.GetRequiredService<IAuditLog>().Write(
             context.Audit(AuditActions.UpdateRequested, $"{who} asked to update Bullseye from {now.Running} to {target} (request {result.Id}).", target: result.Id));
         return Results.Ok(Model(check, link, settings, options));
@@ -122,14 +135,15 @@ public static class UpdatesApi
         var resolved = settings.ResolveGlobal().Settings;
         UpdateCheckSnapshot snapshot = check.Snapshot;
         UpdaterView updater = link.Read();
-        ProductVersion running = ProductVersion.Current;
+        ProductVersion running = check.Running;
         // A release found on the beta channel is not offered once the channel is stable again, before the next check says so.
-        UpdateOfferModel? offer = snapshot.Available is { } release && release.Facts.Version > running
+        UpdateOfferModel? offer = !check.IsDevelopmentBuild && snapshot.Available is { } release && release.Facts.Version > running
             && (resolved.UpdatesChannel == UpdateChannel.Beta || release.Facts.Version.Prerelease is null)
             ? UpdateOffer.Of(release, running, options.ComposeContract, updater.Presence != "absent")
             : null;
         return new UpdatesModel(
             running.ToString(),
+            check.IsDevelopmentBuild ? DevelopmentNote : null,
             resolved.UpdatesChannel == UpdateChannel.Beta ? "beta" : "stable",
             resolved.UpdatesCheck,
             snapshot.LastCheck,
@@ -146,6 +160,9 @@ public static class UpdatesApi
             updater.LastResult,
             offer is null ? null : UpdateOffer.ManualSteps(snapshot.Available!, options.ComposeContract));
     }
+
+    /// <summary>What <c>note</c> says on a <c>0.0.0-*</c> build (owner, PR 468).</summary>
+    public const string DevelopmentNote = "development build: updates come from its own deploy";
 
     private static IResult Refused(string reason, string title, string detail) =>
         Problems.Of(StatusCodes.Status409Conflict, Problems.Update, title, detail, extensions: new Dictionary<string, object?> { ["reason"] = reason });
