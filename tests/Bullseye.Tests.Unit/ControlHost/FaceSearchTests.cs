@@ -127,6 +127,27 @@ public sealed class FaceSearchTests
     }
 
     [Fact]
+    public async Task A_person_named_on_a_face_of_a_camera_the_asker_may_watch_is_shown_to_them()
+    {
+        // A person named on a face is visible to anyone who may read that face's camera, as the face's claim is. Person B
+        // was enrolled from the yard only; once a gate face names them, Gina (gate only) may ask for them, and finds the gate's faces only.
+        await using ControlHostFixture host = await StartAsync();
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("yard", new SettingsLayer { FaceRecognition = true });
+        string yardPerson = await PersonAsync(host, "Person B", FaceSightingsApiTests.Track(host, "yard", FaceSightingsApiTests.FaceOf(2), ago: TimeSpan.FromHours(2)));
+        HttpClient gina = await UserAsync(host, ScopedUser.ViewOnly("gina", "gate") with { Features = FaceAccessTests.Views }, 109);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await gina.GetAsync($"{Search}?person={yardPerson}")).StatusCode);
+
+        string onYard = FaceSightingsApiTests.Track(host, "yard", FaceSightingsApiTests.FaceOf(2, 0.1), ago: TimeSpan.FromMinutes(30));
+        FaceSightingsApiTests.FaceEvent(host, onYard, FaceSightingsApiTests.Named(yardPerson));
+        // Named on a camera Gina may not watch: still no one to her.
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await gina.GetAsync($"{Search}?person={yardPerson}")).StatusCode);
+
+        string onGate = FaceSightingsApiTests.Track(host, "gate", FaceSightingsApiTests.FaceOf(2, 0.1), ago: TimeSpan.FromMinutes(20));
+        FaceSightingsApiTests.FaceEvent(host, onGate, FaceSightingsApiTests.Named(yardPerson));
+        Assert.Equal([EventOf(onGate)], await Found(gina, $"person={yardPerson}"));
+    }
+
+    [Fact]
     public async Task Faces_are_found_only_on_cameras_whose_recordings_the_asker_may_watch()
     {
         await using ControlHostFixture host = await StartAsync();
@@ -173,22 +194,125 @@ public sealed class FaceSearchTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await host.Client.GetAsync($"{Sightings}?{many}")).StatusCode);
     }
 
-    [Fact]
-    public async Task A_saved_filter_cannot_hold_a_person_or_an_unknown_face_yet()
-    {
-        // Search narrows its own ask to the cameras whose faces the asker reads; a saved filter is read by the feed, Search's filter= and
-        // notices with no such scope, so a Live only user could reach faces of a camera whose recordings they may not watch. Until the
-        // filter's readers scope faces, the two kinds are Search's only: refused on save and in a draft's preview.
-        await using ControlHostFixture host = await StartAsync();
-        string person = await PersonAsync(host, "Person A", FaceSightingsApiTests.Track(host, "gate", FaceSightingsApiTests.FaceOf(1)));
-        HttpClient lou = await UserAsync(host, ScopedUser.LiveOnly("lou", "gate") with { Features = FaceAccessTests.Views }, 108);
+    // ---------- Saved filters (face conditions everywhere) ----------
 
-        foreach (object condition in new object[] { new { kind = "unknown_face" }, new { kind = "identity_match", identities = new[] { person } } })
+    private const string Filters = "api/v1/filters";
+
+    private static object FilterOf(string name, string visibility, params object[] all) =>
+        new { name, visibility, conditions = new { version = 1, all } };
+
+    private static object PersonIs(params string[] identities) => new { kind = "identity_match", identities };
+
+    private static readonly object UnknownFace = new { kind = "unknown_face" };
+
+    private static async Task<string> FilterAsync(HttpClient client, object filter) =>
+        (await Json(await client.PostAsJsonAsync(Filters, filter), HttpStatusCode.Created)).GetProperty("id").GetString()!;
+
+    private static async Task<int> PreviewCount(HttpClient client, string filter) =>
+        (await Json(await client.GetAsync($"{Filters}/{filter}/preview"), HttpStatusCode.OK)).GetProperty("count").GetInt32();
+
+    /// <summary>Person A, named on a gate face and on a yard face, and an unknown face on each camera; faces on both cameras.</summary>
+    private static async Task<(string Person, string NamedGate, string NamedYard, string UnknownGate, string UnknownYard)> FacesOnBothAsync(ControlHostFixture host)
+    {
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("yard", new SettingsLayer { FaceRecognition = true });
+        string person = await PersonAsync(host, "Person A", FaceSightingsApiTests.Track(host, "gate", FaceSightingsApiTests.FaceOf(1), ago: TimeSpan.FromHours(2)));
+        string namedGate = FaceSightingsApiTests.Track(host, "gate", FaceSightingsApiTests.FaceOf(1, 0.1), ago: TimeSpan.FromMinutes(40));
+        string namedYard = FaceSightingsApiTests.Track(host, "yard", FaceSightingsApiTests.FaceOf(1, 0.1), ago: TimeSpan.FromMinutes(30));
+        string unknownGate = FaceSightingsApiTests.Track(host, "gate", FaceSightingsApiTests.FaceOf(5), ago: TimeSpan.FromMinutes(20));
+        string unknownYard = FaceSightingsApiTests.Track(host, "yard", FaceSightingsApiTests.FaceOf(6), ago: TimeSpan.FromMinutes(10));
+        FaceSightingsApiTests.FaceEvent(host, namedGate, FaceSightingsApiTests.Named(person));
+        FaceSightingsApiTests.FaceEvent(host, namedYard, FaceSightingsApiTests.Named(person));
+        FaceSightingsApiTests.FaceEvent(host, unknownGate, Unknown());
+        FaceSightingsApiTests.FaceEvent(host, unknownYard, Unknown());
+        return (person, namedGate, namedYard, unknownGate, unknownYard);
+    }
+
+    [Fact]
+    public async Task A_saved_filter_holds_a_person_and_an_unknown_face_and_finds_faces_only_on_cameras_its_reader_may_watch()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        (string person, string namedGate, string namedYard, string unknownGate, _) = await FacesOnBothAsync(host);
+
+        string admins = await FilterAsync(host.Client, FilterOf("Person A", "private", PersonIs(person)));
+        Assert.Equal([EventOf(namedYard), EventOf(namedGate)], await Found(host.Client, $"filter={admins}"));
+        Assert.Equal(2, await PreviewCount(host.Client, admins));
+
+        // Gina watches the gate only: her own filter of the same person, and an unknown face, finds the gate's faces alone.
+        HttpClient gina = await UserAsync(host, ScopedUser.ViewOnly("gina", "gate") with { Features = FaceAccessTests.Views }, 110);
+        string hers = await FilterAsync(gina, FilterOf("Faces", "private", new { kind = "any_of", groups = new[] { new[] { PersonIs(person) }, new[] { UnknownFace } } }));
+        Assert.Equal([EventOf(unknownGate), EventOf(namedGate)], await Found(gina, $"filter={hers}"));
+        Assert.Equal(2, await PreviewCount(gina, hers));
+    }
+
+    [Fact]
+    public async Task A_public_face_filter_finds_no_face_for_a_reader_without_the_faces_feature_or_the_recordings_and_never_errors()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        (string person, _, _, _, _) = await FacesOnBothAsync(host);
+        string shared = await FilterAsync(host.Client, FilterOf("Faces", "public", new { kind = "any_of", groups = new[] { new[] { PersonIs(person) }, new[] { UnknownFace } } }));
+
+        // Eve sees every camera's recordings but has no faces feature; Lou has the feature but sees the cameras live only.
+        HttpClient eve = await UserAsync(host, ScopedUser.ViewOnly("eve", "gate", "yard"), 111);
+        HttpClient lou = await UserAsync(host, ScopedUser.LiveOnly("lou", "gate", "yard") with { Features = FaceAccessTests.Views }, 112);
+        foreach (HttpClient reader in new[] { eve, lou })
         {
-            object filter = new { name = "Faces", visibility = "private", conditions = new { version = 1, all = new[] { condition } } };
-            Assert.Equal(HttpStatusCode.UnprocessableEntity, (await lou.PostAsJsonAsync("api/v1/filters", filter)).StatusCode);
-            Assert.Equal(HttpStatusCode.UnprocessableEntity, (await host.Client.PostAsJsonAsync("api/v1/filters", filter)).StatusCode);
+            Assert.Empty(await Found(reader, $"filter={shared}"));
+            Assert.Equal(0, await PreviewCount(reader, shared));
+            using HttpResponseMessage feed = await reader.GetAsync($"api/v1/feed?filter={shared}");
+            Assert.Equal(HttpStatusCode.OK, feed.StatusCode);
         }
+    }
+
+    [Fact]
+    public async Task A_draft_s_preview_and_a_change_read_a_person_inside_an_any_of_and_refuse_one_the_writer_is_not_shown()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        (string person, _, _, _, _) = await FacesOnBothAsync(host);
+        string other = await PersonAsync(host, "Person B", FaceSightingsApiTests.Track(host, "yard", FaceSightingsApiTests.FaceOf(2), ago: TimeSpan.FromHours(3)));
+        HttpClient gina = await UserAsync(host, ScopedUser.ViewOnly("gina", "gate") with { Features = FaceAccessTests.Views }, 113);
+        object nested = new { kind = "any_of", groups = new[] { new[] { PersonIs(person) }, new[] { new { kind = "mode", include = new[] { "away" }, leaveOut = Array.Empty<string>() } as object } } };
+
+        // The draft's preview: the person inside an any_of, read on the gate only.
+        JsonElement draft = await Json(await gina.PostAsJsonAsync($"{Filters}/preview", new { conditions = new { version = 1, all = new[] { nested } } }), HttpStatusCode.OK);
+        Assert.Equal(1, draft.GetProperty("count").GetInt32());
+
+        string id = await FilterAsync(gina, FilterOf("Faces", "private", UnknownFace));
+        Assert.Equal(HttpStatusCode.OK, (await gina.PutAsJsonAsync($"{Filters}/{id}", FilterOf("Faces", "private", nested))).StatusCode);
+        Assert.Equal(1, await PreviewCount(gina, id));
+
+        // Person B is named on no face Gina may watch, and none of their pictures is hers: answered as a made-up id, on save and in a draft.
+        object hidden = new { kind = "any_of", groups = new[] { new[] { PersonIs(other) }, new[] { UnknownFace } } };
+        using HttpResponseMessage refused = await gina.PutAsJsonAsync($"{Filters}/{id}", FilterOf("Faces", "private", hidden));
+        using HttpResponseMessage madeUp = await gina.PostAsJsonAsync(Filters, FilterOf("Faces", "private", PersonIs("no-such-person")));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, madeUp.StatusCode);
+        Assert.Equal((await madeUp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors").ToString(),
+            (await refused.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors").ToString());
+        Assert.Equal(HttpStatusCode.UnprocessableEntity,
+            (await gina.PostAsJsonAsync($"{Filters}/preview", new { conditions = new { version = 1, all = new[] { hidden } } })).StatusCode);
+
+        // A rename keeps the stored person, asked of no one again.
+        Assert.Equal(HttpStatusCode.OK, (await gina.PutAsJsonAsync($"{Filters}/{id}", new { name = "Renamed" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_saved_face_filter_whose_owner_lost_the_faces_feature_keeps_working_and_finds_no_face()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        (string person, _, _, _, _) = await FacesOnBothAsync(host);
+        HttpClient gina = host.NewBrowser(IPAddress.Parse("192.0.2.114"));
+        string user = await (ScopedUser.ViewOnly("gina", "gate") with { Features = FaceAccessTests.Views }).SignInAsync(host, gina);
+        string id = await FilterAsync(gina, FilterOf("Faces", "private", new { kind = "any_of", groups = new[] { new[] { PersonIs(person) }, new[] { UnknownFace } } }));
+        Assert.Equal(2, await PreviewCount(gina, id));
+
+        // A change of access ends her sessions: she signs in again.
+        host.Services.GetRequiredService<AccountStore>().UpdateUser(user, new UserChange(Features: new Dictionary<string, FeatureLevel?> { ["faces"] = FeatureLevel.None }));
+        gina = host.NewBrowser(IPAddress.Parse("192.0.2.115"));
+        (await gina.PostAsJsonAsync("api/v1/session", new { username = "gina", password = "another-long-enough-password" })).EnsureSuccessStatusCode();
+
+        Assert.Equal(0, await PreviewCount(gina, id));
+        Assert.Empty(await Found(gina, $"filter={id}"));
+        Assert.Equal(HttpStatusCode.OK, (await gina.GetAsync($"{Filters}/{id}")).StatusCode);
     }
 
     // ---------- Add to list ----------
@@ -278,5 +402,84 @@ public sealed class FaceSearchTests
         Assert.Empty(host.Services.GetRequiredService<IdentityStore>().List("faces", "person"));
 
         Assert.Equal(HttpStatusCode.Created, (await AddToList(max, gate, body)).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_face_named_as_someone_enrolled_on_another_camera_still_asks_a_manager_of_its_own_camera_first()
+    {
+        // The person a face names is shown to whoever may read the face. Person A's pictures are from the yard only; Max
+        // manages the gate's faces, so a gate face naming A asks him first, as it asks an admin.
+        await using ControlHostFixture host = await StartAsync();
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("yard", new SettingsLayer { FaceRecognition = true });
+        string staff = await ListAsync(host, "Staff");
+        string person = await PersonAsync(host, "Person A", FaceSightingsApiTests.Track(host, "yard", FaceSightingsApiTests.FaceOf(1), ago: TimeSpan.FromHours(2)));
+        string named = FaceSightingsApiTests.Track(host, "gate", FaceSightingsApiTests.FaceOf(1, 0.1));
+        FaceSightingsApiTests.FaceEvent(host, named, FaceSightingsApiTests.Named(person));
+        HttpClient max = await UserAsync(host, ScopedUser.ViewOnly("max", "gate") with { Features = FaceAccessTests.Manages }, 116);
+
+        JsonElement asked = await Json(await AddToList(max, named, new { name = "Someone", listIds = new[] { staff } }), HttpStatusCode.Conflict);
+        Assert.Equal(person, asked.GetProperty("linkedPerson").GetProperty("id").GetString());
+        Assert.Single(host.Services.GetRequiredService<IdentityStore>().List("faces", "person"));
+
+        JsonElement added = await Json(await AddToList(max, named, new { listIds = new[] { staff }, resolve = "addToExisting" }), HttpStatusCode.OK);
+        Assert.Equal(person, added.GetProperty("id").GetString());
+    }
+
+    [Fact]
+    public async Task A_face_linked_to_someone_the_manager_may_not_see_never_names_them()
+    {
+        // The face is already a sample of Person A, kept from before samples knew their camera: such a picture is shown only to a user who
+        // sees every camera. Max (gate only) is never told of A: no 409, no name, and addToExisting finds no one to add to.
+        await using ControlHostFixture host = await StartAsync();
+        string staff = await ListAsync(host, "Staff");
+        string face = FaceSightingsApiTests.Track(host, "gate", FaceSightingsApiTests.FaceOf(1));
+        FaceSightingsApiTests.FaceEvent(host, face, Unknown());
+        Identity person = host.Services.GetRequiredService<IdentityStore>().Create("faces", "person", "Person A", "admin");
+        Assert.NotNull(host.Services.GetRequiredService<FaceSampleStore>().Add(person.Id, "faces_gallery/" + person.Id + "/2026-11-24/s1.jpg", "sighting", face, 0.9,
+            "arcface", "1", FaceSightingsApiTests.FaceOf(1), "admin"));
+        HttpClient max = await UserAsync(host, ScopedUser.ViewOnly("max", "gate") with { Features = FaceAccessTests.Manages }, 117);
+
+        using HttpResponseMessage linked = await AddToList(max, face, new { listIds = new[] { staff }, resolve = "addToExisting" });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, linked.StatusCode);
+        Assert.DoesNotContain("Person A", await linked.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        string other = FaceSightingsApiTests.Track(host, "gate", FaceSightingsApiTests.FaceOf(4));
+        FaceSightingsApiTests.FaceEvent(host, other, Unknown());
+        using HttpResponseMessage unlinked = await AddToList(max, other, new { listIds = new[] { staff }, resolve = "addToExisting" });
+        Assert.Equal((await unlinked.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors").ToString(),
+            (await linked.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors").ToString());
+
+        using HttpResponseMessage made = await AddToList(max, face, new { name = "Someone", listIds = new[] { staff } });
+        Assert.Equal(HttpStatusCode.Created, made.StatusCode);
+        Assert.DoesNotContain("Person A", await made.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+
+        // An admin sees every camera, so the same face asks them first.
+        string third = FaceSightingsApiTests.Track(host, "gate", FaceSightingsApiTests.FaceOf(1, 0.2));
+        FaceSightingsApiTests.FaceEvent(host, third, Unknown());
+        Assert.NotNull(host.Services.GetRequiredService<FaceSampleStore>().Add(person.Id, "faces_gallery/" + person.Id + "/2026-11-24/s2.jpg", "sighting", third, 0.9,
+            "arcface", "1", FaceSightingsApiTests.FaceOf(1, 0.2), "admin"));
+        Assert.Equal(HttpStatusCode.Conflict, (await AddToList(host.Client, third, new { name = "Someone", listIds = new[] { staff } })).StatusCode);
+    }
+
+    [Fact]
+    public async Task The_same_add_to_list_by_a_second_manager_is_their_own_request_with_its_own_answer_and_audit()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        await AuditHooksTests.StartAuditAsync(host);
+        string staff = await ListAsync(host, "Staff");
+        string face = FaceSightingsApiTests.Track(host, "gate", FaceSightingsApiTests.FaceOf(3));
+        FaceSightingsApiTests.FaceEvent(host, face, Unknown());
+        HttpClient max = await UserAsync(host, ScopedUser.ViewOnly("max", "gate") with { Features = FaceAccessTests.Manages }, 118);
+        object body = new { name = "Person C", listIds = new[] { staff } };
+
+        string id = (await Json(await AddToList(host.Client, face, body), HttpStatusCode.Created)).GetProperty("id").GetString()!;
+
+        // Max asks the same: not the admin's answer replayed, but his own, which finds the face is now Person C's and asks first.
+        JsonElement his = await Json(await AddToList(max, face, body), HttpStatusCode.Conflict);
+        Assert.Equal(id, his.GetProperty("linkedPerson").GetProperty("id").GetString());
+
+        JsonElement made = await Json(await AddToList(max, face, new { name = "Person D", listIds = new[] { staff }, resolve = "newPerson" }), HttpStatusCode.Created);
+        Assert.NotEqual(id, made.GetProperty("id").GetString());
+        IReadOnlyList<StoredAudit> audit = await AuditHooksTests.FlushAuditAsync(host);
+        Assert.Single(audit, entry => entry.Action == "identity_changed" && entry.Description.Contains("max enrolled \"Person D\"", StringComparison.Ordinal));
     }
 }

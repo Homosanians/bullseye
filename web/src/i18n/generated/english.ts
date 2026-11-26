@@ -1550,6 +1550,15 @@ export const english = {
       makeNew: 'Make a new person',
       anyPerson: 'A face that named any of them',
       onlyUnknown: 'Only unknown faces',
+      conditionPersonInfo:
+        'A face that named any of the people ticked, with the word that named them. A suggestion never counts. Each reader of the filter finds faces only on the cameras whose recordings they may watch, and a notice never names the person.',
+      conditionUnknown: 'Unknown face',
+      conditionUnknownInfo:
+        'A face that named no one, a suggestion too. Each reader of the filter finds faces only on the cameras whose recordings they may watch.',
+      conditionUnknownNote: 'Any face Bullseye could not name.',
+      conditionHidden:
+        '{count, plural, one {# person you are not shown is kept} other {# people you are not shown are kept}}',
+      conditionNoPeople: 'No people you are shown yet.',
       addToList: 'Add to list',
       howSure: 'How sure',
       suggestionLabel: 'Suggestion',

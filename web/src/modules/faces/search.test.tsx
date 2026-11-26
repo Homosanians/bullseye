@@ -114,13 +114,24 @@ test('a search keeps its people and unknown faces in the address', () => {
   expect(written.get('unknownFaces')).toBe('1');
 });
 
-test('a filter saved from a search holds no person or unknown face yet', () => {
-  // Bullseye refuses them in a saved filter until its readers scope faces by camera.
-  const saved = withSearch(
+test('a filter saved from a search keeps its people and unknown faces, both asked as either', () => {
+  // Face conditions are a saved filter's too; each reader finds faces only on
+  // cameras whose recordings they may watch.
+  const both = withSearch(
     { version: 1, all: [] },
     { cameras: [], sources: [], types: [], people: ['person-a'], unknownFaces: true },
   );
-  expect(saved.all).toEqual([]);
+  expect(both.all).toEqual([
+    {
+      kind: 'any_of',
+      groups: [[{ kind: 'identity_match', identities: ['person-a'] }], [{ kind: 'unknown_face' }]],
+    },
+  ]);
+  const person = withSearch(
+    { version: 1, all: [] },
+    { cameras: [], sources: [], types: [], people: ['person-a'] },
+  );
+  expect(person.all).toEqual([{ kind: 'identity_match', identities: ['person-a'] }]);
 });
 
 test('searching by person finds the faces that named them, never a suggestion', async () => {

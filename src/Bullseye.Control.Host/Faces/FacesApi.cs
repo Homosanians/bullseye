@@ -479,7 +479,9 @@ public static class FacesApi
 
         string name = adding ? string.Empty : request.Name!.Trim();
         string user = User(context);
-        string requestKey = string.Join('\u001f', "sighting", id, name, string.Join(',', listIds), request.Resolve ?? string.Empty);
+        // The same request again by the same manager (a double submit); another manager's is their own, with its own answer and audit.
+        string requestKey = string.Join('\u001f', "sighting", context.SignedInUser()?.Id ?? string.Empty, id, name, string.Join(',', listIds),
+            request.Resolve ?? string.Empty);
 
         return await naming.AloneAsync(() =>
         {
@@ -585,9 +587,15 @@ public static class FacesApi
     /// <summary>The one rule of who reads and changes the module's people, lists and faces, built once at start.</summary>
     private static FaceReaders Readers(HttpContext context, ModuleManifest module) => FaceReaders.Of(context.RequestServices, module);
 
-    /// <summary>Whether the signed-in user is shown this person: through a picture of theirs they may see (<see cref="FaceReaders.MayReadPerson"/>).</summary>
-    private static bool Visible(HttpContext context, ModuleManifest module, FaceSampleStore samples, string identityId) =>
-        Readers(context, module).MayReadPerson(context.Principal(), samples.Samples(identityId));
+    /// <summary>
+    /// Whether the signed-in user is shown this person: through a picture of theirs they may see, or a face naming them on a camera they
+    /// may read (<see cref="FaceReaders.Shows"/>). What a stopped delete left of a person (no identity) is shown by their pictures alone.
+    /// </summary>
+    private static bool Visible(HttpContext context, ModuleManifest module, FaceSampleStore samples, string identityId)
+    {
+        FaceReaders readers = Readers(context, module);
+        return readers.MayReadPerson(context.Principal(), samples.Samples(identityId)) || readers.Shows(context.Principal(), identityId);
+    }
 
     /// <summary>Which of a person's pictures the signed-in user may see (<see cref="FaceReaders.MayReadSample"/>).</summary>
     private static Func<FaceSample, bool> Shows(HttpContext context, ModuleManifest module)

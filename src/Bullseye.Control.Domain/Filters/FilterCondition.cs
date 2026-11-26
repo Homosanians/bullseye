@@ -320,8 +320,9 @@ internal static class FilterGroup
     /// <summary>The binding a group hands to its OR groups: what it inherited, or a read condition of its own.</summary>
     public static bool InheritedBy(IReadOnlyList<FilterCondition> group, bool bound) => bound || HoldsARead(group);
 
+    // A face's person or unknown face is a read's fact as a list is: "a person in the Gate zone named A" is the face and its track.
     private static bool HoldsARead(IReadOnlyList<FilterCondition> group) =>
-        group.Any(condition => condition is TextMatchCondition or ListMatchCondition);
+        group.Any(condition => condition is TextMatchCondition or ListMatchCondition or IdentityMatchCondition or UnknownFaceCondition);
 
     /// <summary>
     /// Whether the group asks something only a module's enrichment of the event can answer (its attributes, its likeness to a sentence), itself

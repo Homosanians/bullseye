@@ -353,6 +353,23 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
     }
 
     /// <summary>
+    /// The cameras of the tracks with a face that named <paramref name="identityId"/> (its <c>search_key</c>, through <c>enrichments_by_key</c>):
+    /// where a face's claim names them, so whoever may read one of those faces is shown the person.
+    /// </summary>
+    public IReadOnlyList<string> NamingCameras(string identityId)
+    {
+        ArgumentNullException.ThrowIfNull(identityId);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT DISTINCT o.camera_id FROM enrichments n JOIN objects o ON o.id = n.object_id
+            WHERE n.kind = 'face' AND n.search_key = $identity ORDER BY o.camera_id;
+            """;
+        command.Parameters.AddWithValue("$identity", identityId);
+        return ReadIds(command);
+    }
+
+    /// <summary>
     /// Deletes every face enrichment and face vector of <paramref name="objectIds"/> (a deleted person's sightings, D11), and then the
     /// crop files they named. The objects and their events stay. Returns how many rows went.
     /// </summary>
