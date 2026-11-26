@@ -149,3 +149,48 @@ test('nothing while an update runs, on a development build, or with nothing newe
     view.unmount();
   }
 });
+
+test('a failed update is said in the strip to admins, links to the Updates card, and is hidden per attempt', async () => {
+  const user = userEvent.setup();
+  const failed = seedUpdates('failed', at);
+  const first = renderNotice(failed);
+  const notice = await screen.findByTestId('update-notice');
+  // The failure comes before the release offered: one strip, one message.
+  expect(notice).toHaveTextContent('The update to Bullseye 0.2.0 failed.');
+  expect(notice).not.toHaveTextContent('is available');
+  expect(screen.getByRole('link', { name: 'Details' })).toHaveAttribute(
+    'href',
+    '#/settings/system',
+  );
+  expect(screen.queryByRole('link', { name: 'Release notes' })).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Hide this message' }));
+  // Hidden, the release offered shows again in its place.
+  expect(await screen.findByTestId('update-notice')).toHaveTextContent(
+    'Bullseye 0.2.0 is available.',
+  );
+  first.view.unmount();
+
+  // The same attempt stays hidden after a reload.
+  const again = renderNotice(failed);
+  expect(await screen.findByTestId('update-notice')).not.toHaveTextContent('failed');
+  again.view.unmount();
+
+  // Another attempt that failed is said again.
+  renderNotice({
+    ...failed,
+    lastResult: failed.lastResult && { ...failed.lastResult, at: at(-60_000) },
+  });
+  expect(await screen.findByTestId('update-notice')).toHaveTextContent(
+    'The update to Bullseye 0.2.0 failed.',
+  );
+});
+
+test('a failed update is not said to anyone but an admin', async () => {
+  const viewer = { isAdmin: false, permissions: [] } as unknown as Me;
+  const { asked } = renderNotice(seedUpdates('failed', at), { me: viewer });
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(screen.queryByTestId('update-notice')).not.toBeInTheDocument();
+  expect(asked).toEqual([]);
+});
