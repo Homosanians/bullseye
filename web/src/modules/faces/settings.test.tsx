@@ -10,6 +10,7 @@ import { AsAdmin } from '../../test/asAdmin';
 import { Settings } from '../../screens/Settings';
 import { CATALOG } from '../../screens/settings/search/catalog';
 import manifest from './manifest.json';
+import { formatDate } from '../../time/boxTime';
 
 /*
  * Face recognition's settings are the faces module's. The core draws none of them: its switch is on Settings
@@ -36,23 +37,39 @@ function Routed() {
 async function renderPage({
   available = true,
   calibration,
-}: { available?: boolean; calibration?: FaceCalibration } = {}) {
+  accept,
+}: {
+  available?: boolean;
+  calibration?: FaceCalibration;
+  /** The answer of an accept, after it wrote the threshold as the box does. */
+  accept?: FaceCalibration;
+} = {}) {
   const box = createMockControlPlane(Date.now(), available ? { catalogued: manifest.models } : {});
+  const direct = createApiClient({ fetch: box.fetch });
   if (available) {
-    await createApiClient({ fetch: box.fetch }).updateCameraSettings('yard', {
+    await direct.updateCameraSettings('yard', {
       values: { 'analysis.face_recognition': true },
     });
   }
+  let calibrationNow = calibration;
   const writes: string[] = [];
-  const fetch: Fetch = (input, init) => {
+  const json = (body: unknown) =>
+    Promise.resolve(
+      new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+  const fetch: Fetch = async (input, init) => {
     const method = init?.method ?? 'GET';
-    if (calibration && method === 'GET' && input === 'api/v1/faces/calibration') {
-      return Promise.resolve(
-        new Response(JSON.stringify(calibration), {
-          status: 200,
-          headers: { 'content-type': 'application/json' },
-        }),
-      );
+    if (calibrationNow && method === 'GET' && input === 'api/v1/faces/calibration') {
+      return json(calibrationNow);
+    }
+    if (accept && method === 'POST' && input === 'api/v1/faces/calibration/accept') {
+      writes.push('POST faces/calibration/accept ');
+      await direct.updateSettings({ values: { 'faces.match_threshold': accept.current } });
+      calibrationNow = accept;
+      return json(accept);
     }
     if (method !== 'GET') {
       writes.push(
@@ -68,7 +85,9 @@ async function renderPage({
       </AsAdmin>
     </ApiContext>,
   );
-  return { writes };
+  const globalValue = async (path: string) =>
+    (await direct.getSettings()).values.find((one) => one.path === path)?.value;
+  return { writes, globalValue };
 }
 
 /** A camera panel's Settings tab, and its Detection group. */
@@ -137,6 +156,7 @@ test('the threshold says which calibration rule applies: a raise, or how many mo
       proposed: 0.35,
       current: 0.28,
       calibrated: false,
+      calibratedAt: null,
       rule: 'raise',
       lowerNeeds: null,
     },
@@ -158,6 +178,7 @@ test('with no raise, the note says how many more confirmed matches a lowering ne
       proposed: null,
       current: 0.28,
       calibrated: true,
+      calibratedAt: '2026-11-20T10:00:00Z',
       rule: null,
       lowerNeeds: 272,
     },
@@ -169,6 +190,108 @@ test('with no raise, the note says how many more confirmed matches a lowering ne
   ).toBeInTheDocument();
   expect(within(card).queryByText('Not calibrated yet')).toBeNull();
 });
+
+test('the threshold row says when the threshold in force was calibrated', async () => {
+  window.location.hash = '#/settings/intelligence/faces';
+  const at = '2026-11-20T10:00:00Z';
+  await renderPage({
+    calibration: {
+      reviewed: 40,
+      wrong: 5,
+      proposed: null,
+      current: 0.35,
+      calibrated: true,
+      calibratedAt: at,
+      rule: null,
+      lowerNeeds: null,
+    },
+  });
+  const panel = await screen.findByRole('tabpanel', { name: 'Face recognition' });
+  const card = await within(panel).findByRole('region', { name: 'Settings' });
+  expect(await within(card).findByText(`Calibrated on ${formatDate(at)}`)).toBeInTheDocument();
+  expect(within(card).queryByText('Not calibrated yet')).toBeNull();
+  expect(within(card).queryByRole('button', { name: /^Accept/ })).toBeNull();
+});
+
+test('a lowering the calibration proposes is said, as a raise is', async () => {
+  window.location.hash = '#/settings/intelligence/faces';
+  await renderPage({
+    calibration: {
+      reviewed: 300,
+      wrong: 5,
+      proposed: 0.23,
+      current: 0.28,
+      calibrated: false,
+      calibratedAt: null,
+      rule: 'lower',
+      lowerNeeds: null,
+    },
+  });
+  const panel = await screen.findByRole('tabpanel', { name: 'Face recognition' });
+  const card = await within(panel).findByRole('region', { name: 'Settings' });
+  expect(await within(card).findByText('Lower to 23% suggested')).toBeInTheDocument();
+  expect(within(card).getByRole('button', { name: 'Accept 23%' })).toBeEnabled();
+});
+
+test('accepting a proposal sets the threshold at once, and the next Save goes on from it', async () => {
+  const user = userEvent.setup();
+  window.location.hash = '#/settings/intelligence/faces';
+  const proposal: FaceCalibration = {
+    reviewed: 30,
+    wrong: 5,
+    proposed: 0.35,
+    current: 0.28,
+    calibrated: false,
+    calibratedAt: null,
+    rule: 'raise',
+    lowerNeeds: null,
+  };
+  const { writes, globalValue } = await renderPage({
+    calibration: proposal,
+    accept: {
+      ...proposal,
+      proposed: null,
+      current: 0.35,
+      calibrated: true,
+      calibratedAt: new Date().toISOString(),
+      rule: null,
+    },
+  });
+  const panel = await screen.findByRole('tabpanel', { name: 'Face recognition' });
+  const card = await within(panel).findByRole('region', { name: 'Settings' });
+  const threshold = within(card).getByRole('spinbutton', { name: 'Match threshold' });
+  await within(card).findByText('Raise to 35% suggested');
+  const accept = within(card).getByRole('button', { name: 'Accept 35%' });
+
+  // An unsaved edit of the threshold would be overwritten, so Accept waits for it.
+  await user.clear(threshold);
+  await user.type(threshold, '40');
+  expect(accept).toBeDisabled();
+  await user.clear(threshold);
+  await user.type(threshold, '28');
+  await waitFor(() => {
+    expect(accept).toBeEnabled();
+  });
+
+  await user.click(accept);
+  await waitFor(() => {
+    expect(threshold).toHaveValue(35);
+  });
+  expect(writes).toContain('POST faces/calibration/accept ');
+  expect(await within(card).findByText(/^Calibrated on /)).toBeInTheDocument();
+  expect(within(card).queryByText('Not calibrated yet')).toBeNull();
+  expect(within(card).queryByRole('button', { name: /^Accept/ })).toBeNull();
+
+  // The settings were read again: a Save now is not refused as changed by someone else.
+  const size = within(card).getByRole('spinbutton', { name: 'Minimum face height' });
+  await user.clear(size);
+  await user.type(size, '90');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(async () => {
+    expect(await globalValue('faces.min_size')).toBe(90);
+  });
+  expect(await globalValue('faces.match_threshold')).toBe(0.35);
+}, 30_000);
 
 test('the threshold says "Not calibrated yet" on the faces tab only, as its note', async () => {
   const user = userEvent.setup();
@@ -242,7 +365,9 @@ test('General has no face rows, on or off', async () => {
   window.location.hash = '#/settings/general';
   await renderPage();
   const form = await screen.findByRole('form', { name: 'General' });
-  expect(within(form).getByRole('combobox', { name: 'Jurisdiction preset' })).toBeInTheDocument();
+  expect(
+    await within(form).findByRole('radiogroup', { name: 'Jurisdiction preset' }),
+  ).toBeInTheDocument();
   expect(within(form).queryByRole('radiogroup', { name: 'Faces of unknown people' })).toBeNull();
   expect(within(form).queryByRole('switch', { name: 'Face recognition' })).toBeNull();
 });

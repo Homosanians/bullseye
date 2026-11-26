@@ -128,6 +128,26 @@ public sealed class FaceCalibrationApiTests
     }
 
     [Fact]
+    public async Task The_calibration_says_when_the_threshold_in_force_was_accepted()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        await ReviewThirtyAsync(host, await PersonAsync(host));
+
+        // A new box: never calibrated, so no time.
+        JsonElement before = await host.Client.GetFromJsonAsync<JsonElement>(Calibration);
+        Assert.Equal(JsonValueKind.Null, before.GetProperty("calibratedAt").ValueKind);
+
+        DateTimeOffset asked = DateTimeOffset.UtcNow;
+        using HttpResponseMessage accepted = await host.Client.PostAsync($"{Calibration}/accept", null);
+        Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+        DateTimeOffset answered = (await accepted.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("calibratedAt").GetDateTimeOffset();
+        Assert.InRange(answered, asked.AddSeconds(-5), DateTimeOffset.UtcNow.AddSeconds(5));
+
+        JsonElement after = await host.Client.GetFromJsonAsync<JsonElement>(Calibration);
+        Assert.Equal(answered, after.GetProperty("calibratedAt").GetDateTimeOffset());
+    }
+
+    [Fact]
     public async Task Accepting_sets_only_the_global_threshold_and_a_cameras_own_stays()
     {
         await using ControlHostFixture host = await StartAsync();

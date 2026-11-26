@@ -43,13 +43,22 @@ async function renderPage({
   cameras,
   read,
   tab = 'budget',
+  faces,
 }: {
   cameras?: readonly string[];
   read?: (target: string, body: unknown) => unknown;
   tab?: string;
+  /** Cameras face recognition is on for, its models catalogued (1h Task 14). */
+  faces?: readonly string[];
 } = {}) {
-  const box = createMockControlPlane(Date.now());
+  const box = createMockControlPlane(
+    Date.now(),
+    faces ? { catalogued: [...FACES_MODULE.models] } : {},
+  );
   const api = createApiClient({ fetch: box.fetch });
+  for (const camera of faces ?? []) {
+    await api.updateCameraSettings(camera, { values: { 'analysis.face_recognition': true } });
+  }
   if (cameras === undefined) {
     await api.updateSettings({ values: { 'analysis.plates': true } });
   } else {
@@ -170,6 +179,17 @@ test("the backlog shows the oldest item's age", async () => {
   expect(row).not.toBeNull();
   if (!row) return;
   expect(within(row).getByRole('cell', { name: 'Licence plates' })).toBeInTheDocument();
+});
+
+test('face recognition has its own backlog rows, named as the module (1h Task 14)', async () => {
+  await renderPage({ faces: ['yard'] });
+  const backlog = await screen.findByRole('table', { name: 'Backlog' });
+  const cells = await within(backlog).findAllByRole('cell', { name: 'Face recognition' });
+  expect(cells).toHaveLength(1);
+  const row = cells[0]?.closest('tr');
+  expect(row).not.toBeNull();
+  if (!row) return;
+  expect(within(row).getByRole('cell', { name: 'Yard' })).toBeInTheDocument();
 });
 
 // ---------- Re-analyse footage ----------
