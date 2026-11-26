@@ -460,6 +460,7 @@ test('every audit action has a label', () => {
     'Low quality only',
     'Recording gaps',
     'Cameras down together',
+    'Automatic update',
   ]);
 });
 

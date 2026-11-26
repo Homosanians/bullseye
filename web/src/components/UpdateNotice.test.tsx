@@ -136,6 +136,21 @@ test('nothing while Bullseye cannot be reached or came back updated: the connect
   expect(screen.queryByTestId('update-notice')).not.toBeInTheDocument();
 });
 
+test('with automatic updates off, a newer release is not said in the strip; a failed update still is', async () => {
+  const off = { ...seedUpdates('available', at), auto: 'off' as const };
+  const { view, asked } = renderNotice(off);
+  await waitFor(() => {
+    expect(asked.length).toBeGreaterThan(0);
+  });
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(screen.queryByTestId('update-notice')).not.toBeInTheDocument();
+  view.unmount();
+  renderNotice({ ...seedUpdates('failed', at), auto: 'off' });
+  expect(await screen.findByTestId('update-notice')).toHaveTextContent(/failed/);
+});
+
 test('nothing while an update runs, on a development build, or with nothing newer', async () => {
   for (const state of ['busy', 'dev', 'uptodate'] as const) {
     const { view, asked } = renderNotice(seedUpdates(state, at));

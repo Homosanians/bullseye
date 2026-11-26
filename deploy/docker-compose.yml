@@ -112,6 +112,8 @@ services:
       BULLSEYE_IMAGE_REPO: ghcr.io/homosanians/bullseye
       # Seconds a new release has to record again before it is rolled back: 300 to 1800.
       BULLSEYE_UPDATE_WAIT: ${BULLSEYE_UPDATE_WAIT:-300}
+      # How many update backups it keeps in /data/backups (1 to 10); older ones of its own are removed after an update passes.
+      BULLSEYE_UPDATE_KEEP: ${BULLSEYE_UPDATE_KEEP:-3}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       # This folder (the compose file and .env), which it changes only to set BULLSEYE_VERSION.

@@ -70,6 +70,7 @@ const BOX_NAMES: Readonly<Record<BoxTrigger, string>> = {
   cameras_down_together: healthNotice('healthNotices.camerasDown'),
   cameras_down_together_ended: healthNotice('healthNotices.camerasBack'),
   mode_changed: 'Mode changed',
+  update_ended: 'Automatic update ended',
 };
 
 /** Where a camera event comes from, kept in its name: a person from the camera and one from Bullseye never read alike. */
@@ -272,6 +273,7 @@ const BOX_WIDE: readonly BoxTrigger[] = [
   'cameras_down_together',
   'cameras_down_together_ended',
   'mode_changed',
+  'update_ended',
 ];
 
 /**

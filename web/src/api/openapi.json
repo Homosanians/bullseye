@@ -37217,6 +37217,13 @@
               "null",
               "string"
             ]
+          },
+          "published": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -37257,6 +37264,10 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "automatic": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -37272,7 +37283,9 @@
           "updater",
           "updaterStep",
           "lastResult",
-          "manualSteps"
+          "manualSteps",
+          "lastAutomatic",
+          "auto"
         ],
         "type": "object",
         "properties": {
@@ -37338,6 +37351,19 @@
               "null",
               "string"
             ]
+          },
+          "lastAutomatic": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UpdateResultModel"
+              }
+            ]
+          },
+          "auto": {
+            "type": "string"
           }
         }
       },

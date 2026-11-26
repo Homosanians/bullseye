@@ -9,6 +9,7 @@ import type { UpdateOffer, Updates } from './types';
  * - `busy`: the updater is backing up for 0.2.0;
  * - `updated`, `rolled-back`, `interrupted`, `failed`, `refused`: how the last update ended;
  * - `check-failed`: the last check could not reach GitHub; `off`: the version check is off;
+ * - `automatic`: the last update, asked for by automatic updates, was rolled back;
  * - `dev`: a development build, never offered a release.
  * Without it the demo has not checked yet and offers nothing, as a new server does.
  */
@@ -25,6 +26,7 @@ export const UPDATES_DEMO_STATES = [
   'refused',
   'check-failed',
   'off',
+  'automatic',
   'dev',
 ] as const;
 export type UpdatesDemoState = (typeof UPDATES_DEMO_STATES)[number];
@@ -45,6 +47,7 @@ const offer = (version: string, more: Partial<UpdateOffer> = {}): UpdateOffer =>
   breaking: false,
   oneClick: true,
   manualReason: null,
+  published: '2026-11-20T12:00:00Z',
   ...more,
 });
 
@@ -65,14 +68,21 @@ export function seedUpdates(
     updaterStep: null,
     lastResult: null,
     manualSteps: null,
+    lastAutomatic: null,
+    auto: 'notify',
   };
   const offered = { ...checked, available: offer('0.2.0'), manualSteps: STEPS('0.2.0') };
-  const ended = (result: NonNullable<Updates['lastResult']>['state'], error: string | null) => ({
+  const ended = (
+    result: NonNullable<Updates['lastResult']>['state'],
+    error: string | null,
+    automatic = false,
+  ) => ({
     state: result,
     from: '0.1.0',
     to: '0.2.0',
     error,
     at: at(-1_800_000),
+    automatic,
   });
   switch (state) {
     case null:
@@ -127,6 +137,16 @@ export function seedUpdates(
           'refused',
           'The data volume has less free space than twice the backup needs.',
         ),
+      };
+    case 'automatic':
+      return {
+        ...offered,
+        lastResult: ended(
+          'rolled-back',
+          'Camera Gate did not record again within 300 seconds.',
+          true,
+        ),
+        lastAutomatic: ended('rolled-back', null, true),
       };
     case 'check-failed':
       return { ...checked, lastCheckResult: 'failed' };

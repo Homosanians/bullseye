@@ -11,8 +11,9 @@ namespace Bullseye.Control.Host.Updates;
 /// How the last update ended, from the updater's <c>status.json</c>: <c>updated</c> (the updater's <c>done</c>), <c>rolled-back</c> (the
 /// switch was undone), <c>interrupted</c> (stopped before the switch, nothing changed; it may be asked again), <c>failed</c> (left for the
 /// admin) or <c>refused</c> (turned down before anything stopped). <paramref name="Error"/> is the updater's sentence with every path taken out.
+/// <paramref name="Automatic"/> is true when the schedule asked for it (<c>requestedBy: schedule</c>), not an admin.
 /// </summary>
-public sealed record UpdateResultModel(string State, string? From, string? To, string? Error, DateTimeOffset? At);
+public sealed record UpdateResultModel(string State, string? From, string? To, string? Error, DateTimeOffset? At, bool Automatic = false);
 
 /// <summary>
 /// The updater as Bullseye sees it: <c>absent</c>, <c>idle</c>, <c>busy</c> (a request waits or an update is in hand; <paramref name="Step"/>
@@ -59,6 +60,12 @@ public sealed partial class UpdaterLink
 
     public const string RequestFile = "request.json";
 
+    /// <summary>The updater's history: how each update ended and who asked, one JSON line each (Task 10).</summary>
+    public const string HistoryFile = "history";
+
+    // 99 lines and the rolled-back and failed ones, a few hundred bytes each (the updater reads at most 1 MiB of it too).
+    private const int MaxHistoryBytes = 1024 * 1024;
+
     /// <summary>An updater whose heartbeat is older than this is absent: it writes one every 10 s.</summary>
     public static readonly TimeSpan HeartbeatLimit = TimeSpan.FromSeconds(60);
 
@@ -88,6 +95,90 @@ public sealed partial class UpdaterLink
         _directory = directory ?? throw new ArgumentNullException(nameof(directory));
         _time = time ?? throw new ArgumentNullException(nameof(time));
         _random = random ?? RandomNumberGenerator.Create();
+    }
+
+    /// <summary>
+    /// How each update ended, oldest first, from the updater's <c>history</c> (one JSON line each: the newest 100 or so, and every rolled-back and failed one): empty before the first,
+    /// and null when the file is there but cannot be read (not a plain file, larger than a history, unreadable), so that a caller that
+    /// must know the history (the schedule) asks nothing. A line not in the updater's shape is left out.
+    /// </summary>
+    public IReadOnlyList<UpdateOutcome>? History()
+    {
+        string path = Path.Combine(_directory, HistoryFile);
+        try
+        {
+            if (!File.Exists(path) && !Directory.Exists(path))
+            {
+                return [];
+            }
+
+            var info = new FileInfo(path);
+            if (!info.Exists || info.LinkTarget is not null)
+            {
+                return null;
+            }
+
+            // One bounded read: at most one byte past the limit, so a file that grows between a look and a read is still refused.
+            byte[] buffer = new byte[MaxHistoryBytes + 1];
+            int length = 0;
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            {
+                int read;
+                while (length < buffer.Length && (read = stream.Read(buffer, length, buffer.Length - length)) > 0)
+                {
+                    length += read;
+                }
+            }
+
+            if (length > MaxHistoryBytes)
+            {
+                return null;
+            }
+
+            var outcomes = new List<UpdateOutcome>();
+            foreach (string line in Encoding.UTF8.GetString(buffer, 0, length).Split('\n'))
+            {
+                if (Outcome(line) is { } outcome)
+                {
+                    outcomes.Add(outcome);
+                }
+            }
+
+            return outcomes;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private static UpdateOutcome? Outcome(string line)
+    {
+        if (line.Length is 0 or > 1024)
+        {
+            return null;
+        }
+
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(line);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                return null;
+            }
+
+            Dictionary<string, JsonElement> json = document.RootElement.EnumerateObject()
+                .ToDictionary(property => property.Name, property => property.Value.Clone(), StringComparer.Ordinal);
+            string? raw = Text(json, "state");
+            string? state = raw == "done" ? "updated" : raw is "rolled-back" or "interrupted" or "failed" or "refused" ? raw : null;
+            return state is null || Text(json, "id") is not { } id || !UlidShape().IsMatch(id)
+                ? null
+                : new UpdateOutcome(id, state, VersionText(json, "from"), VersionText(json, "to"), Text(json, "requestedBy") == "schedule", TimeOf(json));
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     /// <summary>The updater now, from its heartbeat, its status and a request waiting.</summary>
@@ -260,7 +351,7 @@ public sealed partial class UpdaterLink
             inHand,
             state,
             at,
-            reported is null ? null : new UpdateResultModel(reported, VersionText(status, "from"), VersionText(status, "to"), Redact(Text(status, "error")), at));
+            reported is null ? null : new UpdateResultModel(reported, VersionText(status, "from"), VersionText(status, "to"), Redact(Text(status, "error")), at, Text(status, "requestedBy") == "schedule"));
     }
 
     private Dictionary<string, JsonElement>? ReadObject(string name)
@@ -324,6 +415,9 @@ public sealed partial class UpdaterLink
 
     [GeneratedRegex("^[0-9a-f]{32}$")]
     private static partial Regex UserIdShape();
+
+    [GeneratedRegex("^[0-9A-HJKMNP-TV-Z]{26}$")]
+    private static partial Regex UlidShape();
 
     // A path: a slash that does not follow a word character or a dot (so "and/or" and "0.2.0/x" stay), then anything up to a space or quote.
     [GeneratedRegex("""(?<![\w.])/[^\s'"`]*""")]

@@ -152,6 +152,9 @@ public static class SettingPaths
     public const string UpdatesCheck = "updates.check";
     public const string UpdatesChannel = "updates.channel";
     public const string UpdatesCheckInterval = "updates.check_interval";
+    public const string UpdatesAuto = "updates.auto";
+    public const string UpdatesWindow = "updates.window";
+    public const string UpdatesMinAgeDays = "updates.min_age_days";
 
     /// <summary>The weekly schedule of modes. Not a layered setting; see <see cref="ModeSchedule"/>.</summary>
     public const string ModeSchedule = "modes.schedule";
@@ -623,6 +626,16 @@ public static class SettingCatalog
     public static SettingInfo UpdatesCheckInterval { get; } = new(
         SettingPaths.UpdatesCheckInterval, GlobalOnly, "seconds", "How often the version check asks, 1 hour to 7 days.");
 
+    // Release plumbing, Task 10: off unless an admin turns it on, and global only, like every updates.* setting.
+    public static SettingInfo UpdatesAuto { get; } = new(
+        SettingPaths.UpdatesAuto, GlobalOnly, "off, notify or install", "What Bullseye does about a new release. Notify (the default): admins are told it is out. Install: also installs it by itself, in the window, through the updater, once it has been out updates.min_age_days: only one Update now could install (same compose file, not breaking), on the chosen channel, never a version rolled back on this server. Off: admins are not told; an update runs only when an admin asks.");
+
+    public static SettingInfo UpdatesMinAgeDays { get; } = new(
+        SettingPaths.UpdatesMinAgeDays, GlobalOnly, "days", "How many days a release must have been out before automatic updates install it, 0 to 30. Update now never waits.");
+
+    public static SettingInfo UpdatesWindow { get; } = new(
+        SettingPaths.UpdatesWindow, GlobalOnly, "HH:MM", "When automatic updates may start, in the server's time zone; the window lasts one hour, and one update is asked for at most in each.");
+
     /// <summary>
     /// The levels, unit and description every path of <see cref="EventRecordPaths"/> shares. Not in <see cref="All"/>: the family has a
     /// path per source and kind, which the codec, the resolver and the settings list name one by one.
@@ -765,6 +778,9 @@ public static class SettingCatalog
         UpdatesCheck,
         UpdatesChannel,
         UpdatesCheckInterval,
+        UpdatesAuto,
+        UpdatesWindow,
+        UpdatesMinAgeDays,
     ];
 }
 
