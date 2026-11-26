@@ -71,11 +71,32 @@ function show(box: ReturnType<typeof fakeFeedBox>, user = 'u1', cameras = CAMERA
   );
 }
 
-const picker = () => screen.getByRole('combobox', { name: 'Show' });
+// The panel's picker is the phone's: All | Detections, then the saved filters' menu.
+const segments = () => screen.getByRole('radiogroup', { name: 'Show' });
+const savedButton = () => screen.getByRole('button', { name: /^Saved filter/ });
 
 async function choose(label: string) {
-  await userEvent.click(picker());
-  await userEvent.click(await screen.findByRole('option', { name: label }));
+  if (label === 'All events' || label === 'Detections') {
+    await userEvent.click(
+      within(segments()).getByRole('radio', { name: label === 'All events' ? 'All' : label }),
+    );
+    return;
+  }
+  await userEvent.click(savedButton());
+  await userEvent.click(await screen.findByRole('menuitemradio', { name: label }));
+}
+
+/** The segments' words, then the saved filters in the menu (None left out); the menu is closed again. */
+async function pickerNames(): Promise<string[]> {
+  const words = within(segments())
+    .getAllByRole('radio')
+    .map((radio) => radio.closest('label')?.textContent ?? '');
+  await userEvent.click(savedButton());
+  const saved = (await screen.findAllByRole('menuitemradio'))
+    .map((item) => item.textContent)
+    .filter((name) => name !== 'None');
+  await userEvent.click(savedButton());
+  return [...words, ...saved];
 }
 
 test('the feed opens on detections and remembers the choice per user', async () => {
@@ -98,10 +119,8 @@ test('the feed opens on detections and remembers the choice per user', async () 
 test('the picker lists System, then Mine, then Shared, as the events page does', async () => {
   show(fakeFeedBox());
   await screen.findByRole('list', { name: 'Detections' });
-  await userEvent.click(picker());
   await waitFor(async () => {
-    const names = (await screen.findAllByRole('option')).map((option) => option.textContent);
-    expect(names).toEqual(['All events', 'Detections', 'My cars', 'Front door people']);
+    expect(await pickerNames()).toEqual(['All', 'Detections', 'My cars', 'Front door people']);
   });
 });
 
@@ -137,18 +156,17 @@ test('the feed has no filter sheet of its own: it shows the saved filter chosen'
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
-test('the picker draws the groups: System, Mine, Shared, each labelled but System', async () => {
+test('the picker draws the groups: the segments, then Mine and Shared apart in the menu', async () => {
   show(fakeFeedBox());
   await screen.findByRole('list', { name: 'Detections' });
-  await userEvent.click(picker());
-  const listbox = await screen.findByRole('listbox');
-  const groups = within(listbox).getAllByRole('group');
-  expect(groups.map((group) => group.getAttribute('aria-label'))).toEqual([null, 'Mine', 'Shared']);
+  await userEvent.click(savedButton());
+  const menu = await screen.findByRole('menu', { name: 'Saved filters' });
+  // None, a hairline, My cars (Mine), a hairline, Front door people (Shared).
   expect(
-    within(groups[1] as HTMLElement)
-      .getAllByRole('option')
-      .map((one) => one.textContent),
-  ).toEqual(['My cars']);
+    Array.from(menu.children).map((row) =>
+      row.getAttribute('role') === 'separator' ? '|' : row.textContent,
+    ),
+  ).toEqual(['None', '|', 'My cars', '|', 'Front door people']);
 });
 
 test('an empty list names the filter and offers all events', async () => {
@@ -199,11 +217,9 @@ const SCOPED: SavedFilter[] = [
 test("one camera's picker lists only the filters that include it, an empty one too", async () => {
   show(fakeFeedBox({ filters: SCOPED }));
   await screen.findByRole('list', { name: 'Detections' });
-  await userEvent.click(picker());
   await waitFor(async () => {
-    const names = (await screen.findAllByRole('option')).map((option) => option.textContent);
-    expect(names).toEqual([
-      'All events',
+    expect(await pickerNames()).toEqual([
+      'All',
       'Detections',
       'My cars',
       'Gate path',
@@ -222,7 +238,8 @@ test('a remembered filter that leaves the camera out shows detections there, and
     expect(box.feedAsks().at(-1)?.query.get('show')).toBe('detections');
   });
   expect(box.feedAsks().at(-1)?.query.get('filter')).toBeNull();
-  expect(picker()).toHaveTextContent('Detections');
+  expect(within(segments()).getByRole('radio', { name: 'Detections' })).toBeChecked();
+  expect(savedButton()).toHaveTextContent(/^Filters$/);
   expect(readFeedChoice('u1')).toBe('filter:yard-only');
 });
 
@@ -233,9 +250,9 @@ test("the grid's feed lists every filter and shows the remembered one as it is",
   await waitFor(() => {
     expect(box.feedAsks().at(-1)?.query.get('filter')).toBe('yard-only');
   });
-  await userEvent.click(picker());
-  const names = (await screen.findAllByRole('option')).map((option) => option.textContent);
-  expect(names).toEqual(expect.arrayContaining(['Yard only', 'Not the gate', 'Gate path']));
+  expect(await pickerNames()).toEqual(
+    expect.arrayContaining(['Yard only', 'Not the gate', 'Gate path']),
+  );
 });
 
 test("choosing a list in one camera's feed remembers it as before", async () => {
@@ -260,15 +277,13 @@ test("a choice made in the grid's feed is in one camera's feed mounted beside it
     </ApiContext>,
   );
   expect(await screen.findAllByRole('list', { name: 'Detections' })).toHaveLength(2);
-  const [grid] = screen.getAllByRole('combobox', { name: 'Show' });
+  const [grid] = screen.getAllByRole('radiogroup', { name: 'Show' });
   if (grid === undefined) throw new Error('no picker');
 
-  await userEvent.click(grid);
-  await userEvent.click(await screen.findByRole('option', { name: 'All events' }));
+  await userEvent.click(within(grid).getByRole('radio', { name: 'All' }));
 
   expect(await screen.findAllByRole('list', { name: 'All events' })).toHaveLength(2);
-  expect(screen.getAllByRole('combobox', { name: 'Show' }).map((one) => one.textContent)).toEqual([
-    'All events',
-    'All events',
-  ]);
+  for (const one of screen.getAllByRole('radiogroup', { name: 'Show' })) {
+    expect(within(one).getByRole('radio', { name: 'All' })).toBeChecked();
+  }
 });

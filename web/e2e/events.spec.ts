@@ -29,16 +29,12 @@ const LAYOUTS = [
 type Layout = (typeof LAYOUTS)[number]['layout'];
 
 /**
- * Opens the Filters sheet: a phone's from the saved filters' menu ("Edit conditions", one filter
- * control on the line), a mid width's from its Filters button.
+ * Opens the Filters sheet (a phone's and a mid width's) from the saved filters' menu: its last
+ * row, "Edit conditions", one filter control on the line.
  */
-async function openSheet(page: Page, layout: Layout) {
-  if (layout === 'narrow') {
-    await page.getByRole('button', { name: /^Saved filter/ }).click();
-    await page.getByRole('menuitem', { name: /^Edit conditions/ }).click();
-  } else {
-    await page.getByRole('button', { name: /^Filters/ }).click();
-  }
+async function openSheet(page: Page) {
+  await page.getByRole('button', { name: /^Saved filter/ }).click();
+  await page.getByRole('menuitem', { name: /^Edit conditions/ }).click();
 }
 
 /** The selected filter's editor: in the left column on a wide screen, at the top of the Filters sheet otherwise. */
@@ -48,7 +44,7 @@ async function editorOf(page: Page, layout: Layout, name: string): Promise<Locat
     // A phone edits in a full-screen sheet of its own, from the Filters sheet's "Edit".
     if (!(await editor.isVisible())) {
       const sheet = page.getByRole('dialog', { name: 'Filters' });
-      if (!(await sheet.isVisible())) await openSheet(page, layout);
+      if (!(await sheet.isVisible())) await openSheet(page);
       await sheet.getByRole('button', { name: `Edit ${name}` }).click();
     }
     await expect(editor).toBeVisible();
@@ -56,7 +52,7 @@ async function editorOf(page: Page, layout: Layout, name: string): Promise<Locat
   }
   if (layout !== 'wide') {
     const sheet = page.getByRole('dialog', { name: 'Filters' });
-    if (!(await sheet.isVisible())) await page.getByRole('button', { name: /^Filters/ }).click();
+    if (!(await sheet.isVisible())) await openSheet(page);
   }
   if (layout === 'wide') {
     // A wide screen edits in the middle column: the row's pencil opens it.
@@ -134,7 +130,7 @@ async function shownNames(page: Page, layout: Layout): Promise<string[]> {
       .getByRole('navigation', { name: 'Filters' })
       .locator('button[class*="filtersListButton"] [class*="filtersListName"]')
       .allTextContents();
-  if (layout === 'narrow') {
+  {
     // All | Detections, then the saved filters behind their menu button (None left out).
     const segments = await page
       .getByRole('radiogroup', { name: 'Show' })
@@ -148,10 +144,6 @@ async function shownNames(page: Page, layout: Layout): Promise<string[]> {
     await page.getByRole('button', { name: /^Saved filter/ }).click();
     return [...segments, ...saved.filter((name) => name !== 'None')];
   }
-  await page.getByRole('combobox', { name: 'Show' }).click();
-  const names = await page.getByRole('option').allTextContents();
-  await page.keyboard.press('Escape');
-  return names;
 }
 
 const goTo = (page: Page, hash: string) =>
@@ -174,7 +166,7 @@ for (const { width, layout } of LAYOUTS) {
       if (layout === 'narrow') {
         // A phone: the results, the filter sheet, and a result opens the player's sheet.
         await expect(page.getByRole('complementary', { name: 'Player' })).toHaveCount(0);
-        await openSheet(page, layout);
+        await openSheet(page);
         await expect(page.getByRole('dialog', { name: 'Filters' })).toBeVisible();
         await page.getByRole('button', { name: /^Show / }).click();
         await rows.first().getByRole('button').first().click();
@@ -308,9 +300,9 @@ for (const { width, layout } of LAYOUTS) {
       await goTo(page, '#/live/gate');
       const time = page.getByRole('region', { name: 'Time' });
       await time.getByRole('tab', { name: 'Feed' }).click();
-      await time.getByRole('combobox', { name: 'Show' }).click();
-      await page.getByRole('option', { name: 'Мои машины' }).click();
-      await expect(time.getByRole('combobox', { name: 'Show' })).toHaveText(/Мои машины/);
+      await time.getByRole('button', { name: /^Saved filter/ }).click();
+      await page.getByRole('menuitemradio', { name: 'Мои машины' }).click();
+      await expect(time.getByRole('button', { name: /^Saved filter/ })).toHaveText('Мои машины');
 
       // The grid's timeline marks it too: View options › Timeline events lists it.
       await goTo(page, '#/live');
@@ -371,8 +363,8 @@ test.describe('on a wide screen', () => {
     await page.goto('./#/live/gate');
     const time = page.getByRole('region', { name: 'Time' });
     await time.getByRole('tab', { name: 'Feed' }).click();
-    await time.getByRole('combobox', { name: 'Show' }).click();
-    await expect(page.getByRole('option', { name: 'Gate people' })).toBeVisible();
+    await time.getByRole('button', { name: /^Saved filter/ }).click();
+    await expect(page.getByRole('menuitemradio', { name: 'Gate people' })).toBeVisible();
   });
 });
 

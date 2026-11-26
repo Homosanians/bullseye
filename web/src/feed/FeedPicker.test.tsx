@@ -7,7 +7,7 @@ import type { FeedChoice } from './feedChoice';
 import { FeedPicker } from './FeedPicker';
 
 /*
- * The phone's picker (the outlined pill row looked old-fashioned): All |
+ * The feed's picker, on a phone and in a panel alike (the outlined pill row looked old-fashioned): All |
  * Detections in a segmented control, the saved filters behind one menu button that names the
  * chosen one. The choice is still one value (`feedChoice`): a segment or a filter, never both.
  */
@@ -67,7 +67,7 @@ const listsOf = (saved: SavedFilter[]) =>
 function renderPicker(choice: FeedChoice, saved: SavedFilter[] = SAVED) {
   const onChoose = vi.fn();
   const user = userEvent.setup();
-  render(<FeedPicker chips choice={choice} onChoose={onChoose} lists={listsOf(saved)} />);
+  render(<FeedPicker choice={choice} onChoose={onChoose} lists={listsOf(saved)} />);
   return { onChoose, user };
 }
 
@@ -103,6 +103,22 @@ test('with no saved filter chosen the button reads Filters, quiet, and None is c
     'aria-checked',
     'true',
   );
+});
+
+test('None picked again while All is chosen keeps All and only closes the menu', async () => {
+  const { onChoose, user } = renderPicker('all');
+  await user.click(filtersButton());
+  await user.click(screen.getByRole('menuitemradio', { name: 'None' }));
+  expect(onChoose).not.toHaveBeenCalled();
+  expect(screen.queryByRole('menu')).toBeNull();
+  expect(within(segments()).getByRole('radio', { name: 'All' })).toBeChecked();
+});
+
+test('a remembered filter this feed does not list shows Detections, as the feed does', () => {
+  // A one-camera feed whose cameras the filter leaves out (useFeedState).
+  render(<FeedPicker choice="filter:elsewhere" onChoose={vi.fn()} lists={listsOf(SAVED)} />);
+  expect(within(segments()).getByRole('radio', { name: 'Detections' })).toBeChecked();
+  expect(filtersButton()).toHaveTextContent(/^Filters$/);
 });
 
 test('choosing a saved filter from the menu chooses filter:<id> and closes the menu', async () => {
@@ -194,7 +210,6 @@ test("the Events page's conditions are the menu's last row, not a second Filters
   const user = userEvent.setup();
   render(
     <FeedPicker
-      chips
       choice="detections"
       onChoose={onChoose}
       lists={listsOf(SAVED)}

@@ -65,28 +65,44 @@ test.describe('at 1280 px', () => {
     const time = page.getByRole('region', { name: 'Time' });
     await time.getByRole('tab', { name: 'Feed' }).click();
     await expect(time.getByRole('button', { name: /^Filter/ })).toHaveCount(0);
-    await time.getByRole('combobox', { name: 'Show' }).click();
-    const listbox = page.getByRole('listbox');
-    const groups = listbox.getByRole('group');
-    await expect(groups).toHaveCount(3);
-    expect(
-      await groups.evaluateAll((all) => all.map((one) => one.getAttribute('aria-label'))),
-    ).toEqual([null, 'Mine', 'Shared']);
-    await expect(groups.nth(0).getByRole('option')).toHaveText(['All events', 'Detections']);
-    await expect(groups.nth(1).getByRole('option')).toHaveText(['Dune']);
+    // The panel's picker is the phone's: All | Detections, then the menu.
+    await expect(time.getByRole('radiogroup', { name: 'Show' }).locator('label')).toHaveText([
+      'All',
+      'Detections',
+    ]);
+    await time.getByRole('button', { name: /^Saved filter/ }).click();
+    const menu = page.getByRole('menu', { name: 'Saved filters' });
+    await expect(menu.getByRole('menuitemradio').nth(1)).toHaveText('Dune');
+    // None, then Mine (Dune), then Shared: a hairline before each group.
+    expect(await groupHairlines(page)).toBe(2);
     await shoot(page, 'live-feed-picker-1280-dark');
 
     // "Gate" keeps to the gate camera: nothing on the yard's.
-    await listbox.getByRole('option', { name: 'Gate', exact: true }).click();
+    await menu.getByRole('menuitemradio', { name: 'Gate', exact: true }).click();
     const empty = time.getByTestId('empty-state');
     await expect(empty).toContainText('Nothing from Gate yet');
     await expect(empty).not.toContainText(/Loading|·|›/);
     await shoot(page, 'live-feed-empty-1280-dark');
     await empty.getByRole('button', { name: 'Show all events' }).click();
-    await expect(time.getByRole('combobox', { name: 'Show' })).toHaveText(/All events/);
+    await expect(
+      time.getByRole('radiogroup', { name: 'Show' }).getByRole('radio', { name: 'All' }),
+    ).toBeChecked();
     await expect(time.getByTestId('feed-row').first()).toBeVisible();
   });
 });
+
+/** Hairlines between the saved filters' groups: each one followed by a filter, not by a command. */
+const groupHairlines = (page: Page) =>
+  page
+    .getByRole('menu', { name: 'Saved filters' })
+    .evaluate(
+      (menu) =>
+        Array.from(menu.children).filter(
+          (row) =>
+            row.getAttribute('role') === 'separator' &&
+            row.nextElementSibling?.getAttribute('role') === 'menuitemradio',
+        ).length,
+    );
 
 test.describe('a phone 375 px wide', () => {
   test.use({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true });
@@ -98,7 +114,10 @@ test.describe('a phone 375 px wide', () => {
     // The saved filters' menu: None, then Shared (the public filters), a hairline before each.
     await page.getByRole('button', { name: /^Saved filter/ }).click();
     const menu = page.getByRole('menu', { name: 'Saved filters' });
-    await expect(menu.getByRole('separator')).toHaveCount(1);
+    await expect(menu).toBeVisible();
+    expect(await groupHairlines(page)).toBe(1);
+    // The Events page's conditions are the menu's last row, apart: one filter control.
+    await expect(menu.getByRole('menuitem').last()).toHaveText(/^Edit conditions/);
     await expectNoSidewaysScroll(page, '#/events');
     await shoot(page, 'events-picker-375-dark');
     await page.getByRole('button', { name: /^Saved filter/ }).click();
@@ -106,9 +125,8 @@ test.describe('a phone 375 px wide', () => {
     await goTo(page, '#/live');
     await expect(page.getByRole('radiogroup', { name: 'Show' })).toBeVisible();
     await page.getByRole('button', { name: /^Saved filter/ }).click();
-    await expect(
-      page.getByRole('menu', { name: 'Saved filters' }).getByRole('separator'),
-    ).toHaveCount(1);
+    await expect(page.getByRole('menu', { name: 'Saved filters' })).toBeVisible();
+    expect(await groupHairlines(page)).toBe(1);
     await shoot(page, 'live-feed-picker-375-dark');
     await page.getByRole('menuitemradio', { name: 'Gate', exact: true }).click();
     await expect(page.getByRole('button', { name: /^Saved filter/ })).toHaveText('Gate');

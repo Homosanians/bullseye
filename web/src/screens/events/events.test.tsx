@@ -175,13 +175,15 @@ test('a wide screen has three columns: the filters and the editor, the results, 
   expect(screen.queryByRole('button', { name: /^Filters/ })).toBeNull();
 });
 
-test('a mid width has the results and the player, the lists and conditions behind Filters', async () => {
+test('a mid width has the results and the player, the lists as All | Detections and a menu, its conditions in the menu', async () => {
   renderEvents('?show=detections', 768);
   await screen.findByText(/results?$/);
   expect(columns()).toHaveAttribute('data-layout', 'mid');
   expect(screen.queryByRole('navigation', { name: 'Filters' })).toBeNull();
-  expect(screen.getByRole('combobox', { name: 'Show' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: /^Filters/ })).toBeInTheDocument();
+  // Option A at a mid width too: All | Detections and the saved filters' menu, one filter control.
+  expect(screen.getByRole('radiogroup', { name: 'Show' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /^Saved filter/ })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /^Filters/ })).toBeNull();
   expect(screen.getByRole('complementary', { name: 'Player' })).toBeInTheDocument();
 });
 
