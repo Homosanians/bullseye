@@ -13,7 +13,6 @@
   width: 100%;
   min-width: 0;
   overflow: hidden;
-  padding: var(--space-1) var(--space-1-5);
   border-radius: var(--radius-control);
   background: var(--color-surface-inverse-soft);
   color: var(--color-text-on-inverse);
@@ -21,7 +20,11 @@
   line-height: var(--line-height-sm);
 }
 
-/* An empty slot measures itself, so a small one shows its glyph instead of cut words. */
+/*
+ * An empty slot measures itself, so a small one shows its glyph instead of cut words. The slot has
+ * no padding of its own: a container query measures inside it, and a 96 px slot must measure 96
+ * (PR 467 review). The words carry the padding.
+ */
 :where(.slot):not(.stillPicture, .stillLoading) {
   container-type: inline-size;
 }
@@ -31,7 +34,9 @@
   flex: 1 1 auto;
   flex-direction: column;
   align-self: stretch;
+  box-sizing: border-box;
   min-width: 0;
+  padding: var(--space-1) var(--space-1-5);
 }
 
 .glyph {

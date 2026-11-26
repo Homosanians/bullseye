@@ -35,21 +35,25 @@ function NameGroupDialog({
   const api = useApi();
   const [lists, setLists] = useState<FaceList[]>([]);
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
+  const [failure, setFailure] = useState<{ error: unknown } | null>(null);
+  const [round, setRound] = useState(0);
 
   useEffect(() => {
     let alive = true;
     api.listFaceLists().then(
       (found) => {
-        if (alive) setLists(found);
+        if (!alive) return;
+        setLists(found);
+        setFailure(null);
       },
-      () => {
-        if (alive) setLists([]);
+      (error: unknown) => {
+        if (alive) setFailure({ error });
       },
     );
     return () => {
       alive = false;
     };
-  }, [api]);
+  }, [api, round]);
 
   return (
     <NameDialog
@@ -65,7 +69,19 @@ function NameGroupDialog({
       }}
       onClose={onClose}
     >
-      {lists.length > 0 && (
+      {failure !== null && (
+        <LoadFailure
+          inline
+          error={failure.error}
+          onRetry={() => {
+            setFailure(null);
+            setRound((was) => was + 1);
+          }}
+        >
+          <ErrorAlert>{describeError(failure.error).title}</ErrorAlert>
+        </LoadFailure>
+      )}
+      {failure === null && lists.length > 0 && (
         <div className={styles.nameLists}>
           <span className={styles.meta} aria-hidden="true">
             {t('faces.nameLists')}

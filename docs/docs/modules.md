@@ -207,7 +207,9 @@ View see all four. Only users at Manage see the buttons that change something.
   that names nobody says **Unknown**.
 - **A suggestion is never a name.** When the middle tier only suggests someone, the face still
   says **Unknown**, with a muted line under it: "Might be Person A, face crops + body 47%". A
-  suggestion has no word and never notifies.
+  suggestion has no word and never notifies. Bullseye suggests someone only when at least one face
+  of the track, at least **Minimum face height** tall, scores at or above the match threshold
+  minus 5 points. The body check never makes a suggestion and never raises one.
 - **A small face never names anyone.** A face shorter than **Minimum face height**, or a link
   made by the body check alone, may tie a track together. The screen still shows that face as
   **Unknown**, never as the person.
