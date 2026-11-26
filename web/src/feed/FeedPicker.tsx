@@ -1,10 +1,13 @@
-import { Fragment } from 'react';
-import { Select, type SelectOption } from '../components/Select';
-import { ToggleChip } from '../components/ToggleChip';
+import { ListFilter } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import type { ListMenuOption } from '../components/ListMenu';
+import { MenuButton } from '../components/MenuButton';
+import { SegmentedControl } from '../components/SegmentedControl';
+import type { SelectOption } from '../components/Select';
 import { filterIncludesCamera } from '../filters/cameraScope';
 import { filterSections, sectionedItems } from '../filters/filterGroups';
 import { isSystemFilter, type FilterLists } from '../filters/useFilters';
-import { type FeedChoice, filterChoice } from './feedChoice';
+import { DEFAULT_CHOICE, type FeedChoice, filterChoice, filterIdOf } from './feedChoice';
 import styles from './feed.module.css';
 
 export interface FeedPickerProps {
@@ -12,11 +15,17 @@ export interface FeedPickerProps {
   onChoose: (choice: FeedChoice) => void;
   /** The saved filters (`useFilters().lists`): the same list and order as the Events page's left column. */
   lists: FilterLists;
-  /** On a phone the choices are chips in a row that scrolls sideways. */
-  chips: boolean;
   /** A one-camera feed's camera: only the filters whose cameras include it are listed. */
   cameraId?: string | null;
+  /**
+   * The Events page below a wide screen: its conditions sheet opens from the menu's last row ("Edit
+   * conditions", with how many are set), so the line holds one filter control.
+   */
+  conditions?: { count: number; onOpen: () => void };
 }
+
+/** The menu's row that opens the conditions: a command among the values. */
+const CONDITIONS = 'conditions';
 
 /** The choice of a listed filter: a built-in is its own list, any other is `filter:<id>`. */
 export function choiceOf(filter: { id: string; builtIn: string | null }): FeedChoice {
@@ -59,45 +68,92 @@ export function pickerOptions(
   );
 }
 
+/** The menu's row that clears a saved filter: the feed goes back to its default list. */
+const NONE = 'none';
+
 /**
- * What the feed shows: the saved filters in the one grouping every filter list
- * shares (`filterSections`). A select in a panel, a hairline and a small label between groups;
- * chips on a phone, where a tap is one step, a hairline between groups.
+ * What the feed shows (option A, on a phone and in a panel alike,
+ * the outlined pill row and the drop-down retired): All | Detections in a segmented control
+ * filling the line, then the saved filters behind one menu button that names the chosen one in
+ * the accent, or reads Filters. The choice is one value: a filter chosen checks no segment, a
+ * segment tapped replaces the filter, and None goes back to Detections from a filter (picked again
+ * over All or Detections, it changes nothing). A remembered filter this feed does not list (a
+ * one-camera feed it leaves out) shows Detections, as the feed does. The menu keeps the one
+ * grouping (`filterSections`), a hairline before each group; the Events page's conditions are its
+ * last row, apart.
  */
-export function FeedPicker({ choice, onChoose, lists, chips, cameraId = null }: FeedPickerProps) {
+export function FeedPicker({
+  choice,
+  onChoose,
+  lists,
+  cameraId = null,
+  conditions,
+}: FeedPickerProps) {
+  const { t } = useTranslation('core');
   const options = pickerOptions(lists, choice, cameraId);
-  if (chips) {
-    return (
-      <div className={styles.feedChips} role="group" aria-label="Show">
-        {options.map((option, at) => (
-          <Fragment key={option.value}>
-            {/* A hairline between groups; chips carry no group label. */}
-            {at > 0 && options[at - 1]?.group !== option.group && (
-              <span className={styles.feedChipsDivider} aria-hidden="true" />
-            )}
-            <ToggleChip
-              pressed={option.value === choice}
-              onPress={() => {
-                onChoose(option.value);
-              }}
-            >
-              {option.label}
-            </ToggleChip>
-          </Fragment>
-        ))}
-      </div>
-    );
-  }
+  const saved = options.filter((option) => filterIdOf(option.value) !== null);
+  const chosen = saved.find((option) => option.value === choice) ?? null;
+  // A segment's choice; a saved filter not listed here shows Detections, the list the feed reads.
+  const segment: 'all' | 'detections' | '' =
+    choice === 'all' || choice === 'detections' ? choice : chosen === null ? 'detections' : '';
+  const values: ListMenuOption[] =
+    saved.length === 0
+      ? [{ value: NONE, label: t('feedPicker.noSavedFilters'), disabled: true }]
+      : [
+          { value: NONE, label: t('feedPicker.none') },
+          ...saved.map((option, at) => ({
+            value: option.value,
+            label: option.label,
+            divider: at === 0 || saved[at - 1]?.group !== option.group,
+          })),
+        ];
+  const items: ListMenuOption[] =
+    conditions === undefined
+      ? values
+      : [
+          ...values,
+          {
+            value: CONDITIONS,
+            label: t('feedPicker.editConditions', { count: conditions.count }),
+            command: true,
+            divider: true,
+          },
+        ];
   return (
-    <Select
-      label="Show"
-      hideLabel
-      className={styles.feedSelect}
-      options={options}
-      value={options.some((option) => option.value === choice) ? choice : 'detections'}
-      onChange={(event) => {
-        onChoose(event.target.value as FeedChoice);
-      }}
-    />
+    <div className={styles.feedPicker}>
+      {/* A filter chosen checks neither segment: '' is no option's value. */}
+      <SegmentedControl<'all' | 'detections' | ''>
+        label={t('feedPicker.show')}
+        fill
+        className={styles.feedPickerSegments}
+        options={[
+          { value: 'all', label: t('feedPicker.all') },
+          { value: 'detections', label: t('feedPicker.detections') },
+        ]}
+        value={segment}
+        onChange={(next) => {
+          if (next !== '') onChoose(next);
+        }}
+      />
+      <MenuButton
+        label={
+          chosen === null
+            ? t('feedPicker.savedFilters')
+            : t('feedPicker.savedFilter', { name: chosen.label })
+        }
+        menuLabel={t('feedPicker.savedFilters')}
+        icon={ListFilter}
+        words={chosen === null ? t('feedPicker.filters') : chosen.label}
+        chosen={chosen !== null}
+        value={chosen === null ? (saved.length === 0 ? '' : NONE) : chosen.value}
+        options={items}
+        onChoose={(value) => {
+          if (value === CONDITIONS) conditions?.onOpen();
+          else if (value !== NONE) onChoose(value as FeedChoice);
+          // None leaves All or Detections as they are; only a chosen filter goes back to the default.
+          else if (filterIdOf(choice) !== null) onChoose(DEFAULT_CHOICE);
+        }}
+      />
+    </div>
   );
 }

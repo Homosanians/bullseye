@@ -22,11 +22,14 @@ for (const { width, height } of [
       await page.goto('./?events=3000#/live/gate');
       const time = page.getByRole('region', { name: 'Time' });
       await time.getByRole('tab', { name: 'Feed' }).click();
-      await expect(time.getByRole('combobox', { name: 'Show' })).toBeVisible();
+      // The phone's picker in the panel too: All | Detections and the menu.
+      await expect(time.getByRole('radiogroup', { name: 'Show' })).toBeVisible();
+      await expect(time.getByRole('button', { name: /^Saved filter/ })).toBeVisible();
       await expect(time.getByTestId('feed-row').first()).toBeVisible();
       expect(await noSidewaysScroll(page)).toBe(true);
       // A project decision, one Filter: the feed shows the saved filter chosen, nothing more.
       await expect(time.getByRole('button', { name: /^Filter/ })).toHaveCount(0);
+      await expect(time.getByRole('menuitem', { name: /^Edit conditions/ })).toHaveCount(0);
     });
   });
 }
@@ -59,11 +62,15 @@ for (const { width, height } of [
       // The Feed opens on Detections.
       await expect(list.getByTestId('feed-row').first()).toBeVisible();
 
-      // The panel holds the picker.
+      // The panel holds the picker: the segments and the saved filters' button on one line.
       const panel = await time.getByTestId('feed-panel').boundingBox();
-      const picker = await time.getByRole('combobox', { name: 'Show' }).boundingBox();
-      if (panel === null || picker === null) throw new Error('no box');
+      const segments = await time.getByRole('radiogroup', { name: 'Show' }).boundingBox();
+      const picker = await time.getByRole('button', { name: /^Saved filter/ }).boundingBox();
+      if (panel === null || picker === null || segments === null) throw new Error('no box');
       expect(picker.x + picker.width).toBeLessThanOrEqual(panel.x + panel.width + 0.5);
+      expect(
+        Math.abs(picker.y + picker.height / 2 - (segments.y + segments.height / 2)),
+      ).toBeLessThan(2);
 
       // The date's words, the day label's and the rows' pictures start at one edge.
       const date = await textLeft(

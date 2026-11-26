@@ -126,8 +126,10 @@ const last = (urls: URL[]) => {
   return url;
 };
 
+/** The Filters sheet opens from the saved filters' menu's last row: one filter control. */
 async function openFilters(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(screen.getByRole('button', { name: /^Filters/ }));
+  await user.click(screen.getByRole('button', { name: /^Saved filter/ }));
+  await user.click(await screen.findByRole('menuitem', { name: /^Edit conditions/ }));
   return screen.findByRole('dialog', { name: 'Filters' });
 }
 
@@ -329,8 +331,7 @@ test('clearing every event type finds nothing and says so, and Clear filters goe
   await user.click(within(sheet).getByRole('button', { name: 'Close' }));
   expect(await screen.findByText('No event type selected')).toBeInTheDocument();
 
-  await user.click(screen.getByRole('button', { name: /^Filters/ }));
-  const again = await screen.findByRole('dialog', { name: 'Filters' });
+  const again = await openFilters(user);
   await user.click(within(again).getByRole('button', { name: 'Clear filters' }));
   await waitFor(() => {
     expect(window.location.hash).toBe('#/events?show=all&range=24h');
@@ -1045,6 +1046,7 @@ test('on a wide screen the filters sit beside the cards and each card names its 
     await loaded();
     expect(screen.getByRole('region', { name: 'Event filters' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Filters/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Saved filter/ })).toBeNull();
     const card = results().find((item) => item.textContent.includes('Person'));
     expect(card).toBeDefined();
     // A visible word beside the glyph, and the same facts in words for a screen reader.

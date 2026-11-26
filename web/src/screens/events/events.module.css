@@ -107,13 +107,11 @@
 }
 
 /* On a mid width the picker sits in the header's row; a phone's chips have a row of their own. */
+/* The feed's picker takes its own line below a wide screen (option A). */
 .eventsPicker {
   display: flex;
-  min-width: 0;
-}
-
-.eventsPicker[data-chips] {
   flex: 1 1 100%;
+  min-width: 0;
 }
 
 .eventsLists ul {
@@ -182,15 +180,6 @@
   font-weight: var(--font-weight-bold);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.eventsFilterButton {
-  gap: var(--space-1);
-}
-
-.eventsFilterCount {
-  margin-left: var(--space-1);
-  color: var(--color-text-accent);
 }
 
 .eventsViewSwitch {
@@ -270,20 +259,15 @@
   }
 
   .eventsColumns:not([data-layout='wide']) .eventsTime {
-    /* It gives way, so Filters, the Filter button and the view's "⋯" stay on its row. */
+    /* It gives way, so the view's "⋯" stays on its row. */
     flex: 1 1 0;
     min-width: 0;
   }
 
-  .eventsFilterButton,
   .eventsTouch,
   .eventsDetailsActions > a,
   .eventsDetailsActions > button {
     min-height: var(--size-touch);
-  }
-
-  .eventsFilterButton {
-    min-width: var(--size-touch);
   }
 
   .eventsChips {

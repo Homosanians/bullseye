@@ -80,8 +80,7 @@ test('held upright the one-camera view stacks: the picture, the standing scrolle
   // follow the Feed's picker: All events, the camera's every event.
   const time = page.getByRole('region', { name: 'Time' });
   await time.getByRole('tab', { name: 'Feed' }).click();
-  await time.getByRole('combobox', { name: 'Show' }).click();
-  await page.getByRole('option', { name: 'All events' }).click();
+  await time.getByRole('radiogroup', { name: 'Show' }).locator('label', { hasText: 'All' }).click();
   await time.getByRole('tab', { name: 'Timeline' }).click();
   await expect(page.getByTestId('event-thumb').first()).toBeVisible();
   const thumb = await page.getByTestId('event-thumb').first().boundingBox();

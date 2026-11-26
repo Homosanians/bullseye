@@ -23,8 +23,6 @@ export interface FeedPanelProps {
   now: number;
   day: ListDay | null;
   enabled: boolean;
-  /** On a phone: the picker is chips. */
-  chips?: boolean;
   /** The kinds the timeline's event filter shows: the list keeps to them. */
   shows?: (event: Pick<BoxEventModel, 'source' | 'kind'>) => boolean;
 }
@@ -60,7 +58,6 @@ export function FeedPanel({
   now,
   day,
   enabled,
-  chips = false,
   shows,
 }: FeedPanelProps) {
   // On the day played, the list reads up to its end: that day heads it at once.
@@ -86,7 +83,6 @@ export function FeedPanel({
           choice={state.choice}
           onChoose={state.choose}
           lists={state.filters.lists}
-          chips={chips}
           cameraId={state.cameraId}
         />
       </div>

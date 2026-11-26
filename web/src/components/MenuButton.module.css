@@ -11,6 +11,44 @@
 }
 
 /*
+ * A menu of values that names the one in force (`words`: the phone feed's saved filters, owner
+ * 2026-11-26). The button gives way before its neighbours do: it shrinks to its icon, a few
+ * letters and the chevron, its words ending in an ellipsis, so its line never scrolls sideways.
+ */
+.menuButtonRootWords {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+/* Filled as a segmented track beside it, never outlined; a value in force tints it. */
+.menuButtonValue.menuButtonValue {
+  min-width: 0;
+  max-width: 100%;
+  padding: 0 var(--space-3);
+  box-shadow: none;
+  color: var(--color-text-primary);
+}
+
+/* Three classes: above the secondary button's hover, which would grey it. */
+.menuButtonValue.menuButtonValue.menuButtonValue[data-chosen] {
+  background: var(--color-accent-subtle);
+  color: var(--color-text-accent);
+}
+
+.menuButtonWords {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Its values may be long names: the list is as wide as its longest up to its cap, then they truncate. */
+.menuButtonRootWords .menuButtonList {
+  width: max-content;
+  min-width: 100%;
+}
+
+/*
  * A row's own action (`rowAction`, a feed row's "⋯"): a quiet icon in a `--size-chip` square, so
  * a narrow row's words keep the room. Two classes, to beat
  * the icon button's own square.
