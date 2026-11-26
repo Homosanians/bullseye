@@ -28,9 +28,13 @@ public sealed class UpdatesApiTests : IDisposable
 
     public void Dispose() => _updates.Dispose();
 
-    private Task<ControlHostFixture> StartAsync() => ControlHostFixture.StartAsync(
+    // A release build, 0.1.0: a development build (0.0.0-*) is never offered an update.
+    private Task<ControlHostFixture> StartAsync(string running = "0.1.0+abc1234") => ControlHostFixture.StartAsync(
         services =>
         {
+            ProductVersion.TryParse(running, out ProductVersion version);
+            services.RemoveAll<UpdateCheck>();
+            services.AddSingleton(provider => UpdateCheck.Create(provider, version));
             // The named client's own handler, so what the app adds to each request is what GitHub would see.
             services.AddHttpClient(UpdateCheck.ClientName).ConfigurePrimaryHttpMessageHandler(() => _github);
             services.RemoveAll<IAuditLog>();
@@ -92,9 +96,10 @@ public sealed class UpdatesApiTests : IDisposable
         JsonElement updates = await JsonAsync(await host.Client.GetAsync(Api));
 
         Assert.Equal(
-            ["running", "channel", "check", "lastCheck", "lastCheckResult", "available", "updater", "updaterStep", "lastResult", "manualSteps"],
+            ["running", "note", "channel", "check", "lastCheck", "lastCheckResult", "available", "updater", "updaterStep", "lastResult", "manualSteps"],
             updates.EnumerateObject().Select(property => property.Name));
-        Assert.Equal(ProductVersion.Current.ToString(), updates.GetProperty("running").GetString());
+        Assert.Equal("0.1.0+abc1234", updates.GetProperty("running").GetString());
+        Assert.Equal(JsonValueKind.Null, updates.GetProperty("note").ValueKind);
         Assert.Equal(("stable", true, "absent"), (updates.GetProperty("channel").GetString(), updates.GetProperty("check").GetBoolean(), updates.GetProperty("updater").GetString()));
         Assert.Equal(JsonValueKind.Null, updates.GetProperty("available").ValueKind);
         Assert.Equal(JsonValueKind.Null, updates.GetProperty("lastCheck").ValueKind);
@@ -109,7 +114,7 @@ public sealed class UpdatesApiTests : IDisposable
         string newest = NewerThanRunning();
         _github.List = UpdateCheckTests.ListJson(("v" + newest, false));
         _github.Manifests.Clear();
-        _github.Manifests["v" + newest] = UpdateCheckTests.ManifestJson(newest, minUpgradeFrom: (ProductVersion.Current with { Commit = null }).ToString());
+        _github.Manifests["v" + newest] = UpdateCheckTests.ManifestJson(newest);
         Heartbeat(host);
 
         JsonElement checkedNow = await JsonAsync(await host.Client.PostAsync(Api + "/check", null));
@@ -123,6 +128,8 @@ public sealed class UpdatesApiTests : IDisposable
         Assert.Equal("busy", asked.GetProperty("updater").GetString());
         string request = File.ReadAllText(Path.Combine(_updates.Path, "request.json"));
         Assert.Contains($"\"target\":\"{newest}\"", request, StringComparison.Ordinal);
+        string adminId = host.Services.GetRequiredService<AccountStore>().ListUsers().Single(user => user.Name == ControlHostFixture.AdminUser).Id;
+        Assert.Contains($"\"requestedBy\":\"{adminId}\"", request, StringComparison.Ordinal);
         AuditEntry entry = Assert.Single(_audit.Entries, entry => entry.Action == AuditActions.UpdateRequested);
         Assert.Equal((ControlHostFixture.AdminUser, "done"), (entry.ActorName, entry.Outcome));
         Assert.Contains(newest, entry.Description, StringComparison.Ordinal);
@@ -174,6 +181,27 @@ public sealed class UpdatesApiTests : IDisposable
         Assert.Empty(_github.Requests);
     }
 
-    // A release above whatever this build reports (0.0.0-dev in a plain build, X.Y.Z in a release build).
-    private static string NewerThanRunning() => (ProductVersion.Current.Major + 1).ToString(CultureInfo.InvariantCulture) + ".0.0";
+    [Theory]
+    [InlineData("0.0.0-lan+abc1234")]
+    [InlineData("0.0.0-dev")]
+    [InlineData("0.0.0-edge+abc1234")]
+    public async Task A_development_build_is_never_offered_an_update(string running)
+    {
+        await using ControlHostFixture host = await StartAsync(running);
+        await host.SignInAsync();
+        _github.List = UpdateCheckTests.ListJson(("v0.2.0", false));
+        _github.Manifests["v0.2.0"] = UpdateCheckTests.ManifestJson("0.2.0", minUpgradeFrom: "0.0.0");
+        Heartbeat(host);
+
+        JsonElement updates = await JsonAsync(await host.Client.PostAsync(Api + "/check", null));
+
+        Assert.Equal("development build: updates come from its own deploy", updates.GetProperty("note").GetString());
+        Assert.Equal(JsonValueKind.Null, updates.GetProperty("available").ValueKind);
+        Assert.Equal(JsonValueKind.Null, updates.GetProperty("manualSteps").ValueKind);
+        Assert.Equal("development-build", await ReasonAsync(await host.Client.PostAsJsonAsync(Api + "/install", new { target = "0.2.0" }), HttpStatusCode.Conflict));
+        Assert.False(File.Exists(Path.Combine(_updates.Path, "request.json")));
+        Assert.DoesNotContain(_audit.Entries, entry => entry.Action == AuditActions.UpdateRequested);
+    }
+
+    private static string NewerThanRunning() => "0.2.0";
 }

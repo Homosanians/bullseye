@@ -22,7 +22,7 @@ public sealed partial class UpdaterLinkTests : IDisposable
 
     // deploy/updater/updater.sh, take_request: the request it accepts, word for word (bash ERE, [[:space:]] as \s). A request this does
     // not match is refused by the updater, so a change on either side fails here.
-    [GeneratedRegex("""^\s*\{\s*"id"\s*:\s*"([0-9A-HJKMNP-TV-Z]{26})"\s*,\s*"target"\s*:\s*"((0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?)"\s*,\s*"requestedBy"\s*:\s*"(schedule|[0-9A-HJKMNP-TV-Z]{26})"\s*,\s*"at"\s*:\s*"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})"\s*\}\s*$""")]
+    [GeneratedRegex("""^\s*\{\s*"id"\s*:\s*"([0-9A-HJKMNP-TV-Z]{26})"\s*,\s*"target"\s*:\s*"((0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?)"\s*,\s*"requestedBy"\s*:\s*"(schedule|[0-9a-f]{32})"\s*,\s*"at"\s*:\s*"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})"\s*\}\s*$""")]
     private static partial Regex UpdaterRequest();
 
     [GeneratedRegex("^[0-9A-HJKMNP-TV-Z]{26}$")]
@@ -70,7 +70,7 @@ public sealed partial class UpdaterLinkTests : IDisposable
     public void RequestWrittenAtomically()
     {
         Heartbeat(TimeSpan.FromSeconds(5));
-        string requester = UpdaterLink.RequesterOf("0123456789abcdef0123456789abcdef");
+        const string requester = "0123456789abcdef0123456789abcdef";
 
         UpdateRequestResult result = Link().Request("0.2.0-rc.1", requester);
 
@@ -87,16 +87,19 @@ public sealed partial class UpdaterLinkTests : IDisposable
     }
 
     [Fact]
-    public void AUserIdIsWrittenInTheShapeTheUpdaterTakes()
+    public void AUserIdIsWrittenAsItIsAndNothingElseIsTaken()
     {
-        string a = UpdaterLink.RequesterOf("0123456789abcdef0123456789abcdef");
-        string b = UpdaterLink.RequesterOf("fedcba9876543210fedcba9876543210");
+        Heartbeat(TimeSpan.FromSeconds(5));
 
-        Assert.Matches(Ulid(), a);
-        Assert.Matches(Ulid(), b);
-        Assert.NotEqual(a, b);
-        Assert.Equal(a, UpdaterLink.RequesterOf("0123456789ABCDEF0123456789ABCDEF"));
-        Assert.Equal("schedule", UpdaterLink.RequesterOf("schedule"));
+        // The owner (PR 468): the user's own id, 32 lower-case hex digits, as the account store keeps it; no other shape.
+        Assert.Equal(UpdateRequestRefusal.BadRequest, Link().Request("0.2.0", "01JD3M5X0A7Q8R9S0T1V2W3X51").Refusal);
+        Assert.Equal(UpdateRequestRefusal.BadRequest, Link().Request("0.2.0", "0123456789ABCDEF0123456789ABCDEF").Refusal);
+        Assert.Equal(UpdateRequestRefusal.BadRequest, Link().Request("0.2.0", "0123456789abcdef0123456789abcde").Refusal);
+        Assert.False(File.Exists(PathOf("request.json")));
+
+        UpdateRequestResult result = Link().Request("0.2.0", "fedcba9876543210fedcba9876543210");
+        Assert.Equal(UpdateRequestRefusal.None, result.Refusal);
+        Assert.Contains("\"requestedBy\":\"fedcba9876543210fedcba9876543210\"", File.ReadAllText(PathOf("request.json")), StringComparison.Ordinal);
     }
 
     [Fact]
