@@ -247,6 +247,39 @@ View see all four. Only users at Manage see the buttons that change something.
   they never join two groups and are never shown or counted in one. The naming and
   each list the person is put on are written to the audit log.
 
+### Faces in Events, Search and the feed
+
+Face recognition is coming later; when it is available, faces show outside the Faces screen too,
+only for users with Face recognition at View, and only for faces from cameras whose recordings
+they may watch.
+
+- **Person** and **Unknown faces** are filters of the Events page's search, drawn only while face
+  recognition is on. **Person** lists the people you are shown; ticking some finds the faces that
+  named any of them, with the word that named them. A suggestion never counts as the person.
+  **Unknown faces** finds the faces that named nobody, suggestions included. With both, a face
+  found by either is shown. They are the same conditions a saved filter holds (`identity_match`
+  and `unknown_face`), so a filter saved as a copy of the search keeps them; a person is kept by id, so renaming them
+  changes nothing. A person whose only pictures come from cameras you may not watch is not
+  offered, and asking for them by id is answered as for nobody: the search never tells who
+  exists. A user who sees a camera's events but not its recordings finds no face from it.
+- **On a result, a feed row and the event's details** a face says who it named in bold and how
+  sure on the line under it ("face 82%, likely"), or **Unknown** with a suggestion's muted line
+  under it, as on the Faces screen. The words are asked once for a page of rows.
+- **Right person** and **Wrong person** (Manage) in the event's details review a face that names
+  or suggests someone, as on the Faces screen's matches; each review feeds the calibration
+  (see [How sure a face match is](#how-sure-a-face-match-is)). The button you pressed turns busy
+  while Bullseye saves it, then stays pressed.
+- **Add to list** (Manage) on any face, named or not, asks for a name and the face lists. The
+  face's best crop that is fit to be a sample (at least 80 pixels high, sharp and frontal enough)
+  becomes the new person's sample and keeps the camera it was seen on; a smaller face only ties a
+  track together and is refused, and nobody is made. When the face already names someone you are
+  shown, or is already one of their samples, it asks first: **Add to Person A** (the face becomes
+  their sample, if it is not already, and they go on the lists) or **Make a new person**. It never
+  adds the face to someone silently. Pressing **Add** twice makes one person; adding a face that is
+  already theirs adds no second sample. The track is then matched again quietly, so its face names
+  the person from then on and no list notifies for it. The enrolment, the sample and each list the
+  person is put on are written to the audit log.
+
 ### How sure a face match is
 
 Face recognition is coming later; when it is available, every name it gives shows how it was made

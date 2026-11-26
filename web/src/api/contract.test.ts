@@ -56,6 +56,8 @@ test('the face sightings take the query the client sends', () => {
     'list',
     'unknown',
     'cursor',
+    // 1h Task 13: a page of results' tracks, sent as `objects` (one `object` each).
+    'object',
   ]);
 });
 
