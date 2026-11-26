@@ -116,7 +116,7 @@ public sealed class NotificationsApiTests
         Assert.True(Row(admins, "bullseye_offline").GetProperty("push").GetBoolean());
         Assert.True(Row(admins, "bullseye_offline").GetProperty("email").GetBoolean());
         Assert.Equal(AllRows, Triggers(admins));
-        Assert.Equal(["cameras", "cameras", "system", "system", "system", .. HealthGroups, "system", "system", "system", .. EventGroups], admins.GetProperty("rules").EnumerateArray().Select(row => row.GetProperty("group").GetString()));
+        Assert.Equal(["cameras", "cameras", "system", "system", "system", .. HealthGroups, "system", "system", "system", "system", .. EventGroups], admins.GetProperty("rules").EnumerateArray().Select(row => row.GetProperty("group").GetString()));
 
         // Her matrix is the default one: push for a camera offline, the camera-event defaults of D26, nothing by e-mail.
         Assert.True(Row(hers, "camera_offline").GetProperty("push").GetBoolean());

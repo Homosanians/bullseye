@@ -500,6 +500,14 @@ the schedule for a version it rolled back. Each request is in Logs, Audit, as th
 bullseye`), with who asked: a pass as information, anything else as a warning. The card shows the last automatic attempt; a failed update
 is also said in the strip under the top bar, as any failed update is.
 
+**Admins are told.** Each update automatic updates asked for that was installed, rolled back or
+failed is an event in Events (about no camera, so admins alone see it) and a notification,
+**Automatic update ended**, through the usual paths: push and e-mail for admins by default, a row of
+their notification settings they may turn off; nobody else has the row. It names the versions and
+nothing about anyone, and is in Logs, Audit, as the server, named "Automatic updates". Each update
+is told once, however often Bullseye restarts. An update that was interrupted or refused changed
+nothing and is not told; an update an admin asked for is on the card where they asked.
+
 ## Backups
 
 **Made for you.** When a release changes the database's layout, the control plane first copies the

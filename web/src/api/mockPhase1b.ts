@@ -1010,6 +1010,14 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     'Admin asked to update Bullseye from 0.1.0+3f9c2ab to 0.2.0 (request 01JDA2B3C4D5E6F7G8H9JKMNPQ).',
   );
   addAudit(
+    117,
+    'update_ended',
+    'system',
+    'Automatic updates',
+    null,
+    'The automatic update to Bullseye 0.2.0 was rolled back: 0.1.0 runs again, and 0.2.0 is not installed automatically again. (request 01JDA2B3C4D5E6F7G8H9JKMNPR)',
+  );
+  addAudit(
     119,
     'switched_mode',
     'user',

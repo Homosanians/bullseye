@@ -81,6 +81,7 @@ public static class NoticeTexts
             NotificationTriggers.RecorderUnreachable => ("The recorder is not answering", $"Since {Clock(e.StartUtc, zone, clock)}. Recording may still be running.", "#/live", e.StartUtc),
             NotificationTriggers.StorageProblem => ("Storage needs attention", e.Message, "#/settings/storage", e.StartUtc),
             NotificationTriggers.ModeChanged => ("Mode changed", e.Message, "#/live", e.StartUtc),
+            NotificationTriggers.UpdateEnded => (UpdateEndedTitle(e), e.Message, "#/settings/system", e.StartUtc),
             NotificationTriggers.BullseyeOffline => ("Bullseye was down", $"{Clock(e.StartUtc, zone, clock)}–{Clock(end, zone, clock)}: {OutageWhy(e)}.", "#/live", end),
             _ when NotificationTriggers.IsDetectorAlert(trigger) => DetectorAlert(trigger, e, cameraName, zone, clock),
             _ when NotificationTriggers.IsCameraEvent(trigger) => CameraEvent(trigger, e, cameraName, zone, clock),
@@ -167,6 +168,14 @@ public static class NoticeTexts
     private static string RoleOf(BoxEvent e) => e.Data.GetValueOrDefault(HealthData.Role) is "sub" ? "sub" : "main";
 
     // A stream that only feeds detection is "detection"; any other is its role.
+    // An automatic update's outcome: versions only, never a name or an address.
+    private static string UpdateEndedTitle(BoxEvent e) => e.Data.GetValueOrDefault(UpdateData.Outcome) switch
+    {
+        "updated" => "Bullseye was updated automatically",
+        "rolled-back" => "An automatic update was rolled back",
+        _ => "An automatic update failed",
+    };
+
     private static string RoleWords(BoxEvent e) => e.Data.GetValueOrDefault(HealthData.DetectionOnly) == "true" ? "detection" : RoleOf(e);
 
     private static long Seconds(BoxEvent e, string name) =>

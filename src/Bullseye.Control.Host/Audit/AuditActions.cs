@@ -94,6 +94,9 @@ public static class AuditActions
     /// <summary>An admin asked the updater to install a release (release plumbing, Task 8): who, from which version to which, and the request's id.</summary>
     public const string UpdateRequested = "update_requested";
 
+    /// <summary>An update automatic updates asked for ended: installed, rolled back or failed (Task 10), by the system: the versions and the request.</summary>
+    public const string UpdateEnded = "update_ended";
+
     /// <summary>Every name above, in the contract's order.</summary>
     public static IReadOnlyList<string> All { get; } =
     [
@@ -102,6 +105,6 @@ public static class AuditActions
         DeviceAdded, DeviceChanged, DeviceDeleted, MediaReplaced, MailSettingsChanged, AccessRefused, TalkSession, TalkRefused,
         AlertRuleChanged, ArmedChanged, FilterChanged, SubscriptionChanged, FilterRuleChanged, DeliveryChanged, NoticeTested,
         ModuleDataDeleted, ReadGrantIssued, ListChanged, IdentityChanged, ReindexCancelled, ModelChanged, PtzFollow,
-        FootageDeleted, UpdateRequested,
+        FootageDeleted, UpdateRequested, UpdateEnded,
     ];
 }

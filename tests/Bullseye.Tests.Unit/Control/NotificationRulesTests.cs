@@ -224,7 +224,7 @@ public sealed class NotificationRulesTests
                 "camera_offline", "camera_online", "recorder_unreachable", "bullseye_offline", "storage_problem",
                 "camera_stream_down", "camera_stream_down_ended", "camera_stream_flapping", "camera_stream_flapping_ended",
                 "recording_degraded", "recording_degraded_ended", "recording_gaps", "recording_gaps_ended",
-                "cameras_down_together", "cameras_down_together_ended", "mode_changed",
+                "cameras_down_together", "cameras_down_together_ended", "mode_changed", "update_ended",
                 "onvif_profile_t.motion", "onvif_profile_t.tamper", "onvif_profile_t.audio_alarm", "onvif_profile_t.io_input",
                 "onvif_profile_m.person", "onvif_profile_m.vehicle", "onvif_profile_m.face", "onvif_profile_m.plate", "onvif_profile_m.line_cross", "onvif_profile_m.intrusion",
                 "server_analytics.person", "server_analytics.vehicle", "server_analytics.animal",

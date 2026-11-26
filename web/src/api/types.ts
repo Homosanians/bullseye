@@ -1787,6 +1787,7 @@ export const SYSTEM_EVENT_KINDS = [
   'recording_degraded',
   'recording_gaps',
   'cameras_down_together',
+  'update_ended',
 ] as const;
 /** Kinds with a matrix row (D26); other kinds are free strings, `vendor.<topic>` included. */
 export const PROFILE_T_KINDS = ['motion', 'tamper', 'audio_alarm', 'io_input'] as const;
@@ -1817,6 +1818,8 @@ export const SYSTEM_TRIGGERS = [
   'cameras_down_together_ended',
   // Home and Away: the active mode changed. About no camera; off for everyone by default.
   'mode_changed',
+  // An update automatic updates asked for ended (installed, rolled back, failed). Admins only.
+  'update_ended',
 ] as const;
 /**
  * Bullseye's own detector alerts, by label (`server_analytics.<label>`): a zone, a label and a
@@ -2115,6 +2118,7 @@ export const AUDIT_ACTIONS = [
   'footage_deleted',
   'switched_mode',
   'update_requested',
+  'update_ended',
 ] as const;
 /** `description` is one plain sentence naming who and what; `count` is above 1 for refusals folded within a minute. */
 export interface AuditEntryModel {

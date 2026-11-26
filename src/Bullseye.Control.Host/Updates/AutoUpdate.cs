@@ -1,4 +1,5 @@
 using System.Globalization;
+using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
@@ -102,8 +103,58 @@ public sealed partial class AutoUpdate : BackgroundService
         _started = time.GetUtcNow();
     }
 
-    /// <summary>How the host tells admins of an automatic outcome.</summary>
-    public static Action<UpdateOutcome> TellerOf(IServiceProvider services) => _ => { };
+    /// <summary>
+    /// How the host tells admins of an automatic outcome: one finished <c>update_ended</c> system event about no
+    /// camera, so the existing notification path tells admins alone (push and e-mail by default) and the Events feed shows it to admins
+    /// alone; and one audit entry as the system, named <see cref="ActorName"/>. Once per request id, also across restarts: an event of
+    /// that request already kept is not kept again. Its words hold versions only, never a name or an address.
+    /// </summary>
+    public static Action<UpdateOutcome> TellerOf(IServiceProvider services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        Store.EventStore store = services.GetRequiredService<Store.EventStore>();
+        Events.OpenEvents events = services.GetRequiredService<Events.OpenEvents>();
+        IAuditLog audit = services.GetRequiredService<IAuditLog>();
+        TimeProvider time = services.GetRequiredService<TimeProvider>();
+        var random = System.Security.Cryptography.RandomNumberGenerator.Create();
+        return outcome =>
+        {
+            DateTimeOffset at = outcome.At ?? time.GetUtcNow();
+            bool kept = store.List(new Store.EventQuery(at.AddDays(-2), null, EventSources.System, SystemEventKinds.UpdateEnded, null, null, 200))
+                .Any(e => e.Data.GetValueOrDefault(UpdateData.Request) == outcome.Id);
+            if (kept)
+            {
+                return;
+            }
+
+            string to = outcome.To ?? "the new release";
+            string from = outcome.From ?? "the earlier release";
+            (EventSeverity severity, string message) = outcome.State switch
+            {
+                "updated" => (EventSeverity.Info, $"Automatic updates installed Bullseye {to}; it records again."),
+                "rolled-back" => (EventSeverity.Warning, $"The automatic update to Bullseye {to} was rolled back: {from} runs again, and {to} is not installed automatically again."),
+                _ => (EventSeverity.Error, $"The automatic update to Bullseye {to} failed, and {from} did not record again by itself either. It waits for you in Settings, System, Updates."),
+            };
+            var data = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                [UpdateData.Request] = outcome.Id,
+                [UpdateData.Outcome] = outcome.State,
+                [UpdateData.From] = outcome.From ?? string.Empty,
+                [UpdateData.To] = outcome.To ?? string.Empty,
+            };
+            events.Record(new BoxEvent(EventIds.New(at, random), EventSources.System, SystemEventKinds.UpdateEnded, null, severity, at, at, message, data));
+            try
+            {
+                audit.Write(new AuditEntry(AuditActions.UpdateEnded, "done", "system", null, ActorName, null, outcome.Id, string.Create(CultureInfo.InvariantCulture, $"{message} (request {outcome.Id})"), null));
+            }
+#pragma warning disable CA1031 // The event is kept; the audit never undoes it.
+            catch (Exception)
+#pragma warning restore CA1031
+            {
+                // Dropped, as the audit log drops a full queue.
+            }
+        };
+    }
 
     /// <summary>The schedule as the host makes it: the global settings, the version check's offer, the host's audit, clock and log.</summary>
     public static AutoUpdate Create(IServiceProvider services)
@@ -127,7 +178,8 @@ public sealed partial class AutoUpdate : BackgroundService
             check.IsDevelopmentBuild,
             services.GetRequiredService<IAuditLog>(),
             services.GetRequiredService<TimeProvider>(),
-            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory));
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory),
+            TellerOf(services));
     }
 
     /// <summary>One look: says the outcomes that ended since, then asks for the release when everything allows it.</summary>
@@ -278,6 +330,23 @@ public sealed partial class AutoUpdate : BackgroundService
             else
             {
                 Ended(_logger, to, ended.State, who);
+            }
+
+            // Admins are told of what automatic updates did: installed, rolled back or failed. An interrupted or refused update changed
+            // nothing; an admin's own is on the card where they asked.
+            if (ended.Automatic && ended.State is "updated" or "rolled-back" or "failed")
+            {
+                try
+                {
+                    _tell?.Invoke(ended);
+                }
+#pragma warning disable CA1031 // Telling must not stop the schedule; the next look tries again (the outcome stays unsaid).
+                catch (Exception error)
+#pragma warning restore CA1031
+                {
+                    _said.Remove(ended.Id);
+                    PassFailed(_logger, error.GetType().Name);
+                }
             }
         }
     }
