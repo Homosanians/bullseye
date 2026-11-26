@@ -13,6 +13,7 @@ import {
   parseEventRecordPath,
 } from './eventRecordPaths';
 import { mockClassOf } from './mockPhase1b';
+import { PRESET_LABELS, presetRank, presetWords } from '../screens/settings/jurisdiction';
 import { SETTING_DEFAULTS } from './settingDefaults';
 import {
   LIMITS as OWN_LIMITS,
@@ -27,7 +28,13 @@ import {
   VIDEO_CODEC_PATH,
   VIDEO_CODECS,
 } from './wantedCodecs';
-import type { FieldError, SettingData, Settings, UpdateSettingsRequest } from './types';
+import type {
+  FieldError,
+  PrivacyPreset,
+  SettingData,
+  Settings,
+  UpdateSettingsRequest,
+} from './types';
 
 type Level = 'global' | 'camera';
 
@@ -1543,9 +1550,12 @@ interface Scope {
 export interface MockSettingsAnswer {
   status: 200 | 404 | 409 | 422;
   body?: Settings;
-  problem?: 'changed' | 'unreadable' | 'not-found';
+  problem?: 'changed' | 'unreadable' | 'not-found' | 'beyond-preset';
   errors?: FieldError[];
 }
+
+/** The privacy settings a jurisdiction preset suggests (`JurisdictionPresets.Paths`). */
+const PRESET_PATHS = Object.keys(PRESET_LABELS);
 
 /** One installation's settings. `hasCamera` says whether a device id exists. */
 export function createMockSettings(
@@ -1556,6 +1566,8 @@ export function createMockSettings(
   kindsOf: (cameraId?: string) => readonly { source: string; kind: string }[] = () => [],
   /** A refusal the rest of the box makes of a value (a module's switch while it is not available yet), or null. */
   refuseValue: (path: string, value: SettingData) => string | null = () => null,
+  /** The jurisdiction presets (`GET privacy/presets`), taken as the box takes them (1h D12). */
+  presets: readonly PrivacyPreset[] = [],
 ) {
   const global: Scope = { layer: new Map(), revision: 1, unreadable: false };
   const cameras = new Map<string, Scope>();
@@ -1718,6 +1730,59 @@ export function createMockSettings(
       }
     }
     if (between.length > 0) return { status: 422, errors: between };
+
+    // The jurisdiction preset (1h D12): choosing one sets each privacy value still at its starting
+    // value (the previous preset's, or the built-in one), unless the request sets it; a value taken
+    // beyond the preset in force is refused until confirmed. What was beyond already holds nothing up.
+    const presetOf = (id: SettingData | null) => presets.find((preset) => preset.id === id);
+    const presetValue = (preset: PrivacyPreset, path: string) =>
+      preset.values.find((one) => one.path === path)?.value ?? null;
+    if (level === 'global' && next.has('privacy.jurisdiction')) {
+      const from = presetOf(resolve('privacy.jurisdiction', global.layer).value);
+      const to = presetOf(next.get('privacy.jurisdiction') ?? null);
+      for (const path of to ? PRESET_PATHS : []) {
+        if (!to || inherit.includes(path) || values.some(([sent]) => sent === path)) continue;
+        const starting = from
+          ? presetValue(from, path)
+          : Object.hasOwn(defaults, path)
+            ? (defaults[path] ?? null)
+            : (known(path)?.fallback ?? null);
+        const now = resolve(path, global.layer).value;
+        const wanted = presetValue(to, path);
+        if (
+          presetRank(path, now) === presetRank(path, starting) &&
+          presetRank(path, now) !== presetRank(path, wanted)
+        ) {
+          next.set(path, wanted);
+        }
+      }
+    }
+    const inForce = presetOf(
+      resolve('privacy.jurisdiction', level === 'global' ? next : global.layer).value,
+    );
+    if (inForce && request.confirmBeyondPreset !== true) {
+      const was = (path: string) =>
+        level === 'global'
+          ? resolve(path, global.layer).value
+          : resolve(path, global.layer, scope.layer).value;
+      const will = (path: string) =>
+        level === 'global' ? resolve(path, next).value : resolve(path, global.layer, next).value;
+      const beyond = PRESET_PATHS.filter(
+        (path) =>
+          presetRank(path, will(path)) !== presetRank(path, was(path)) &&
+          presetRank(path, will(path)) > presetRank(path, presetValue(inForce, path)),
+      );
+      if (beyond.length > 0) {
+        return {
+          status: 409,
+          problem: 'beyond-preset',
+          errors: beyond.map((path) => ({
+            path,
+            message: `Beyond the ${inForce.name} preset, which suggests ${presetWords(path, presetValue(inForce, path))}.`,
+          })),
+        };
+      }
+    }
 
     const before = JSON.stringify([...scope.layer]);
     scope.layer = next;

@@ -82,7 +82,12 @@ its own, in its block in the camera's panel.
 - **Match threshold:** how alike a face must be to a known person's to be named as them, shown as
   a whole percent. It starts at 28% and is not calibrated until a user with Face recognition at
   Manage accepts one calibrated from reviewed matches; until then the tab says **Not calibrated
-  yet** under it (a camera's own row does not). See [How sure a face match is](#how-sure-a-face-match-is).
+  yet** under it. Afterwards it says the day the threshold was accepted, in the date format of
+  **Settings › Time** ("Calibrated on 20/11/2026"), for as long as the threshold is still the value
+  accepted; once someone sets another value by hand it says **Set by hand** instead. When the
+  reviews propose a threshold, the row says so ("Raise to 35% suggested", "Lower to 23%
+  suggested") with an **Accept 35%** button beside it (a camera's own row says none of this). See
+  [How sure a face match is](#how-sure-a-face-match-is).
 - **High confidence margin** (`faces.high_margin`, for all cameras only): 1 to 30%, 5% by
   default. Once the match threshold is calibrated, a match this far above it is called **high**.
 - **Minimum face height:** faces shorter than this on the main stream's picture are not compared.
@@ -345,6 +350,16 @@ people, strangers too, so it needs much more proof than raising it:
 - Every accept works it out again from the threshold as it is then, so accepting again and again
   never walks the threshold down without that proof.
 
+**Accept** on the threshold's row takes the proposal at once: it does not wait for the page's
+**Save**, and the row shows the new value as soon as Bullseye has saved it. It sends the value on
+the button: if Bullseye proposes another one by then (more matches were reviewed, or a threshold
+was saved meanwhile), nothing is changed, the button is marked refused and the note reads the
+proposal again. While the threshold has an unsaved edit of your own, **Accept** is disabled and
+says why: save or undo the edit first, so the proposal never overwrites a value you were typing, or
+your edit the proposal. It also waits while a **Save** is on its way. After every **Save** the note
+reads the calibration again, so a threshold saved by hand at the proposed value takes the proposal
+away.
+
 Accepting the proposal sets **Match threshold** for all cameras and makes it calibrated. A camera
 with its own threshold keeps it, as with every setting a camera can override, and stays listed in
 **Cameras that differ**; the audit row says so. The audit log records who accepted it, the setting, the old and
@@ -356,8 +371,18 @@ matches.
 ### Jurisdiction presets
 
 A jurisdiction preset (`privacy.jurisdiction`, global, `none` by default) suggests starting values
-for how long face data of unknown people is kept and whether sound is recorded. Choosing presets
-is coming later, with face recognition; until then the picker offers **No preset** only.
+for how long face data of unknown people is kept and whether sound is recorded. It is chosen on
+**Settings › General**, administrators only: **No preset**, then each preset on its own line,
+each marked **Unverified** and with an (i) saying what it suggests and why. The presets' notice
+(not legal advice, your responsibility) is under the picker. The picker is there while face
+recognition is still coming later, because a preset also keeps sound off; its face values wait,
+unused, until face recognition runs.
+
+Choosing another preset says under the picker what **Save** will change, one line per value, such
+as "Keep faces of unknown people for: 14 days to 3 days". Only values still at their starting
+value are listed (see below); a value you set yourself, or edit in the same save, is not.
+**Keep faces of unknown people for** has no row of its own anywhere: a preset is the only place
+that sets it, and this line the only place that shows it.
 
 **The presets are not legal advice.** None has been checked by a qualified person, and each is
 marked unverified. Their values are Bullseye's conservative choices, informed by the sources
@@ -385,8 +410,13 @@ No preset allows hosted search; Bullseye has none. How a preset behaves:
   you set yourself stays. Choosing **No preset** changes nothing.
 - **A preset never locks a value.** Saving a value beyond the preset (keeping faces longer, keeping
   face vectors as long as their objects with **0**, or switching sound on), globally or for one
-  camera, asks you to confirm first. A value that was beyond the preset already does not hold up
-  other changes.
+  camera, asks you to confirm first. Nothing is saved until you do: the save bar (or the camera
+  panel's) lists each value with what the preset suggests, such as "Beyond the European Union
+  (GDPR) preset, which suggests 3 days.", the row says it too, and **Save beyond the preset** saves
+  the whole change; **Keep editing** leaves it unsaved. The question stays, its button waiting,
+  until Bullseye answers. Editing any value it asks about takes the question away: press **Save**
+  again, and Bullseye asks about the new value, never the old one. A value that was beyond the preset already
+  does not hold up other changes.
 - **Both are written to the audit log:** choosing a preset with each value it set, and each value
   saved beyond the preset with who saved it, the setting, the old and new value and what the preset
   suggests. No face data is ever written there.
@@ -442,6 +472,9 @@ shares the server with live detection, is on [Background analysis](./background-
   could run.
 - **This hour:** that camera and module's analysis in the last hour, against the camera's own
   share when it has one.
+
+Each module of footage has its own rows, named as the module: **Licence plates** and, once it
+runs, **Face recognition**, one row per camera it is on for.
 
 A backlog that only grows means the budget is too small for what the cameras see: raise the hourly
 or the night budget, give a busy camera less, or switch the module off where it is not needed.

@@ -314,6 +314,11 @@ export const PROBLEM_MODULE_OFF = 'urn:bullseye:problem:module-off';
  */
 export const PROBLEM_CALIBRATION_NOT_PROPOSED = 'urn:bullseye:problem:calibration-not-proposed';
 /**
+ * 409: an accept named another threshold than the one proposed now (more reviews, or a threshold
+ * saved meanwhile). Nothing was written; read the calibration again (PR 477 review).
+ */
+export const PROBLEM_CALIBRATION_CHANGED = 'urn:bullseye:problem:calibration-changed';
+/**
  * 409: a group of unknown faces being named looks like a person already enrolled whom the caller
  * is shown (`linkedPerson`); ask again with `resolve` (1h Task 12).
  */
@@ -3254,9 +3259,10 @@ export interface ApiRoutes {
   /**
    * Admin, audited with both values: sets the global `faces.match_threshold` to the proposed value
    * and makes it calibrated (a camera's own threshold stays). 409
-   * `PROBLEM_CALIBRATION_NOT_PROPOSED` while none is proposed.
+   * `PROBLEM_CALIBRATION_NOT_PROPOSED` while none is proposed, `PROBLEM_CALIBRATION_CHANGED` when
+   * `threshold` is not the value proposed now.
    */
-  'POST faces/calibration/accept': Route<undefined, FaceCalibration>;
+  'POST faces/calibration/accept': Route<FaceCalibrationAcceptRequest, FaceCalibration>;
   /** Admin (system settings). The jurisdiction presets; the choice is `privacy.jurisdiction` through the settings routes. */
   'GET privacy/presets': Route<undefined, PrivacyPresets>;
   /**
@@ -5735,6 +5741,15 @@ export interface FaceCalibration {
   rule: FaceCalibrationRule | null;
   /** With nothing lowering it: how many more confirmed matches, none wrong, a lowering needs. */
   lowerNeeds: number | null;
+  /** When the latest calibrated threshold was accepted (ISO 8601); null while none was. */
+  calibratedAt: string | null;
+  /** The latest calibrated threshold accepted; `current` differs once it was set by hand since. */
+  calibratedThreshold: number | null;
+}
+
+/** An accept of the proposal: the value the caller was shown. */
+export interface FaceCalibrationAcceptRequest {
+  threshold: number;
 }
 
 export type FaceCalibrationRule = 'lower' | 'raise';

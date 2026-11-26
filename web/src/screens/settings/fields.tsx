@@ -8,6 +8,7 @@ import {
   writeAloneOrSome,
   type AloneOrSomeRule,
 } from '../../components/checklistRules';
+import { Badge } from '../../components/Badge';
 import { Checkbox } from '../../components/Checkbox';
 import { Popover } from '../../components/Popover';
 import { useDismiss } from '../useDismiss';
@@ -204,10 +205,13 @@ export function NumberSetting({
   scale = 1,
   placeholder,
   note,
+  noteAction,
   children,
 }: FieldProps & {
   /** A short live value or a warning under the field ("≈ 4 days or more"), never help text. */
   note?: ReactNode;
+  /** An action on the note's line, never read out with the field (`SettingRow` `noteAction`). */
+  noteAction?: ReactNode;
   unit: string;
   min?: number;
   max?: number;
@@ -237,6 +241,7 @@ export function NumberSetting({
         path={path}
         error={scope.errors[path]}
         note={note}
+        noteAction={noteAction}
         {...caption(scope, layer, path, label, format)}
       >
         {(ids) => (
@@ -272,6 +277,8 @@ export interface Choice {
   disabled?: boolean;
   /** An (i) about this choice alone, on its line (radios only): why a model is refused. A choice with nothing to explain has none. */
   info?: ReactNode;
+  /** A warning tag after its words, read with them (radios only): a jurisdiction preset's "Unverified". */
+  badge?: string;
   /** Why a disabled choice cannot be changed, read out with it (checklists only): "At least one source stays on…". */
   reason?: string;
 }
@@ -339,6 +346,10 @@ export function ChoiceSetting({
                 label={label}
                 options={choices.map((choice) => ({
                   ...choice,
+                  badge:
+                    choice.badge === undefined ? undefined : (
+                      <Badge tone="warning">{choice.badge}</Badge>
+                    ),
                   after:
                     choice.info === undefined ? undefined : (
                       <InfoTip about={choice.label} placement="bottom" align="start">

@@ -1,4 +1,5 @@
-import { Info, Search } from 'lucide-react';
+import { JurisdictionSetting } from './JurisdictionSetting';
+import { Info } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useApi } from '../../api/context';
@@ -13,7 +14,6 @@ import { NumberField } from '../../components/NumberField';
 import { areaHref } from '../areas';
 import { RadioGroup } from '../../components/Radio';
 import { SegmentedControl } from '../../components/SegmentedControl';
-import { Select } from '../../components/Select';
 import {
   RowHighlightContext,
   SettingGroup,
@@ -1212,43 +1212,9 @@ export function TalkCard() {
 }
 
 export function GeneralPrivacyCard({ scope }: SectionProps) {
-  const jurisdiction = scope.stored('privacy.jurisdiction');
-  const preset = choiceText(current(scope, 'privacy.jurisdiction')) || 'none';
   return (
     <SettingGroup variant="plain">
-      {jurisdiction && (
-        <SettingRow
-          label="Jurisdiction preset"
-          labelFor="group"
-          info="A preset suggests starting values for privacy settings where you live. Presets are not checked by a lawyer yet; going beyond one asks you first."
-          path="privacy.jurisdiction"
-          error={scope.errors['privacy.jurisdiction']}
-          {...caption(scope, 'global', 'privacy.jurisdiction', 'Jurisdiction preset')}
-        >
-          {(ids) => (
-            <Select
-              label="Jurisdiction preset"
-              hideLabel
-              variant="filled"
-              leadingIcon={Search}
-              className={styles.select}
-              invalid={ids.invalid}
-              describedBy={ids.describedBy}
-              options={[
-                { value: 'none', label: 'No preset' },
-                ...(preset !== 'none' ? [{ value: preset, label: preset }] : []),
-              ]}
-              value={preset}
-              onChange={(event) => {
-                scope.setDraft('privacy.jurisdiction', {
-                  wire: event.target.value,
-                  complete: true,
-                });
-              }}
-            />
-          )}
-        </SettingRow>
-      )}
+      <JurisdictionSetting scope={scope} />
       <ModuleSettings target="general.privacy" scope={scope} />
     </SettingGroup>
   );

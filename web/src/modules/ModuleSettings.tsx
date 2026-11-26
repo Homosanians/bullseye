@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from 'react';
+import { Fragment } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ModuleInfo, ModuleSettingsContribution } from '../api/types';
 import { ActionLinks } from '../components/ActionLinks';
@@ -16,7 +16,7 @@ import {
 import settingsStyles from '../screens/settings/settings.module.css';
 import type { SettingsScope } from '../screens/settings/useSettingsScope';
 import { contributionsAt, drawnRows } from './contributions';
-import { fieldOf } from './fieldSpecs';
+import { fieldOf, type GlobalNote } from './fieldSpecs';
 import { layerOf, targetOf } from './targets';
 import { useModules } from './useModules';
 
@@ -38,9 +38,11 @@ export const onForCamera = (module: ModuleInfo, camera: string): boolean =>
 function NotedNumberSetting({
   useNote,
   ...props
-}: Parameters<typeof NumberSetting>[0] & { useNote: () => ReactNode }) {
-  const note = useNote();
-  return <NumberSetting {...props} note={note ?? undefined} />;
+}: Parameters<typeof NumberSetting>[0] & {
+  useNote: (scope: SettingsScope, path: string) => GlobalNote | null;
+}) {
+  const note = useNote(props.scope, props.path);
+  return <NumberSetting {...props} note={note?.words} noteAction={note?.action} />;
 }
 
 /** The rows of one contribution, each drawn by its module's field spec at the target's layer. */

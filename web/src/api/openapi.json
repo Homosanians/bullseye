@@ -25950,6 +25950,29 @@
           "Face recognition"
         ],
         "operationId": "AcceptFacesCalibration",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "required": [
+                  "threshold"
+                ],
+                "type": "object",
+                "properties": {
+                  "threshold": {
+                    "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+                    "type": [
+                      "null",
+                      "number",
+                      "string"
+                    ],
+                    "format": "double"
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "401": {
             "description": "Unauthorized",
@@ -29337,7 +29360,9 @@
           "current",
           "calibrated",
           "rule",
-          "lowerNeeds"
+          "lowerNeeds",
+          "calibratedAt",
+          "calibratedThreshold"
         ],
         "type": "object",
         "properties": {
@@ -29391,6 +29416,22 @@
               "string"
             ],
             "format": "int32"
+          },
+          "calibratedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "calibratedThreshold": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
           }
         }
       },

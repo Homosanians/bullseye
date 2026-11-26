@@ -4,6 +4,7 @@ import { settingsSaved } from '../../modules/useModules';
 import {
   PROBLEM_SETTINGS_CHANGED,
   PROBLEM_SETTINGS_UNREADABLE,
+  PROBLEM_BEYOND_PRESET,
   PROBLEM_VALIDATION,
   type FieldError,
   type SettingData,
@@ -31,6 +32,15 @@ export type Notice =
   /** The save was refused because the stored layer has parts that cannot be read. */
   | { kind: 'unreadable'; retry: Pick<UpdateSettingsRequest, 'values' | 'inherit'> }
   | { kind: 'changed' }
+  /**
+   * The save keeps something longer than the chosen jurisdiction preset suggests (1h D12): nothing
+   * was saved; `entries` say what the preset suggests, each also at its row.
+   */
+  | {
+      kind: 'beyondPreset';
+      retry: Pick<UpdateSettingsRequest, 'values' | 'inherit'>;
+      entries: FieldError[];
+    }
   /** Refusals that belong to no field of this layer: another camera's, or a setting not shown. */
   | { kind: 'refused'; entries: FieldError[] };
 
@@ -43,6 +53,8 @@ export interface SettingsScope {
   setDraft: (path: string, draft: Draft) => void;
   /** Drops the edits of these paths (all when omitted). */
   discard: (paths?: readonly string[]) => void;
+  /** Drops the edit of one setting and nothing else: the layer's refusals and notice stay. */
+  forget: (path: string) => void;
   /** The refusal at each field of this scope, by the setting's path (a list's entries folded in). */
   errors: Readonly<Record<string, string>>;
   /** The same refusals with the server's own paths: `events.counted[1]`, `events.counted[0].source`. */
@@ -76,6 +88,8 @@ export interface SettingsScope {
   requestFocus: (path: string | null) => void;
   /** Sends the refused change again, letting the save drop the unreadable parts. */
   discardUnreadable: () => void;
+  /** Sends the change refused as beyond the jurisdiction preset again, confirmed (audited with both values). */
+  confirmBeyondPreset: () => void;
   /** Closes the notice without doing anything. */
   dismissNotice: () => void;
   /** Throws away every edit and loads the scope again. */
@@ -226,17 +240,25 @@ export function useSettingsScope({
   const complete = (paths: readonly string[] = Object.keys(draft)) =>
     paths.every((path) => draft[path]?.complete ?? true);
 
-  function send(change: Pick<UpdateSettingsRequest, 'values' | 'inherit'>, discard = false) {
+  function send(
+    change: Pick<UpdateSettingsRequest, 'values' | 'inherit'>,
+    confirm: { discard?: boolean; beyondPreset?: boolean } = {},
+  ) {
     if (settings === null) return;
     const request: UpdateSettingsRequest = {
       ...change,
       revision: settings.revision,
-      ...(discard ? { discardUnreadable: true } : {}),
+      ...(confirm.discard ? { discardUnreadable: true } : {}),
+      ...(confirm.beyondPreset ? { confirmBeyondPreset: true } : {}),
     };
+    // A confirmation keeps its question, and its button waits on itself, until the answer comes.
+    const confirming = confirm.discard === true || confirm.beyondPreset === true;
     setPending(true);
-    setErrors({});
-    setErrorEntries([]);
-    setNotice(null);
+    if (!confirming) {
+      setErrors({});
+      setErrorEntries([]);
+      setNotice(null);
+    }
     update(request).then(
       (answer) => {
         const sent = new Set([...Object.keys(change.values ?? {}), ...(change.inherit ?? [])]);
@@ -244,6 +266,11 @@ export function useSettingsScope({
         settingsSaved(sent);
         if (!mounted.current) return;
         setPending(false);
+        if (confirming) {
+          setErrors({});
+          setErrorEntries([]);
+          setNotice(null);
+        }
         setSettings(answer);
         setDraftState((was) =>
           Object.fromEntries(Object.entries(was).filter(([path]) => !sent.has(path))),
@@ -254,6 +281,11 @@ export function useSettingsScope({
       (error: unknown) => {
         if (!mounted.current) return;
         setPending(false);
+        if (confirming) {
+          setErrors({});
+          setErrorEntries([]);
+          setNotice(null);
+        }
         if (!(error instanceof ApiError)) {
           setFocusNotice(true);
           setNotice({ kind: 'failure', text: describeError(error).title });
@@ -263,6 +295,16 @@ export function useSettingsScope({
         if (problem.type === PROBLEM_SETTINGS_UNREADABLE) {
           setFocusNotice(true);
           setNotice({ kind: 'unreadable', retry: change });
+        } else if (problem.type === PROBLEM_BEYOND_PRESET) {
+          const entries = problem.errors ?? [];
+          // Each at its row too, where this layer draws it.
+          const own = entries.filter(
+            (entry) => ownsPath(ownPaths, entry.path) && stored(entry.path) !== undefined,
+          );
+          setErrors(Object.fromEntries(own.map((entry) => [entry.path, entry.message])));
+          setErrorEntries(own);
+          setFocusNotice(true);
+          setNotice({ kind: 'beyondPreset', retry: change, entries });
         } else if (problem.type === PROBLEM_SETTINGS_CHANGED) {
           setFocusNotice(true);
           setNotice({ kind: 'changed' });
@@ -288,6 +330,24 @@ export function useSettingsScope({
     );
   }
 
+  /**
+   * A question about a change (beyond the preset, unreadable parts) goes once that change is edited:
+   * confirming it would send the old value and drop the new one.
+   */
+  function dropQuestionAbout(path: string) {
+    if (notice?.kind !== 'beyondPreset' && notice?.kind !== 'unreadable') return;
+    const { retry } = notice;
+    if (!Object.hasOwn(retry.values ?? {}, path) && !(retry.inherit ?? []).includes(path)) return;
+    setNotice(null);
+    if (notice.kind === 'beyondPreset') {
+      const asked = new Set(notice.entries.map((entry) => entry.path));
+      setErrors((was) =>
+        Object.fromEntries(Object.entries(was).filter(([key]) => !asked.has(key))),
+      );
+      setErrorEntries((was) => was.filter((entry) => !asked.has(entry.path)));
+    }
+  }
+
   return {
     settings,
     stored,
@@ -296,6 +356,10 @@ export function useSettingsScope({
       setDraftState((was) => ({ ...was, [path]: next }));
       // The message was about the old value.
       setErrors((was) => Object.fromEntries(Object.entries(was).filter(([key]) => key !== path)));
+      dropQuestionAbout(path);
+    },
+    forget: (path) => {
+      setDraftState((was) => Object.fromEntries(Object.entries(was).filter(([p]) => p !== path)));
     },
     discard: (paths) => {
       setDraftState((was) =>
@@ -343,13 +407,17 @@ export function useSettingsScope({
         },
       }));
       setErrors((was) => Object.fromEntries(Object.entries(was).filter(([key]) => key !== path)));
+      dropQuestionAbout(path);
     },
     inherited: inheritedValue,
     followsInherited,
     focusRequest,
     requestFocus: setFocusRequest,
     discardUnreadable: () => {
-      if (notice?.kind === 'unreadable') send(notice.retry, true);
+      if (notice?.kind === 'unreadable' && !pending) send(notice.retry, { discard: true });
+    },
+    confirmBeyondPreset: () => {
+      if (notice?.kind === 'beyondPreset' && !pending) send(notice.retry, { beyondPreset: true });
     },
     dismissNotice: () => {
       setNotice(null);
