@@ -225,7 +225,7 @@ public sealed partial class UpdaterLinkTests : IDisposable
         Assert.Null(Link().History());
 
         Directory.Delete(PathOf("history"));
-        File.WriteAllText(PathOf("history"), new string('x', 256 * 1024));
+        File.WriteAllText(PathOf("history"), new string('x', 2 * 1024 * 1024));
         Assert.Null(Link().History());
     }
 

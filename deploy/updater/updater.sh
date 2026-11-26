@@ -121,28 +121,41 @@ finish() { # finish <state> <step> [error]: a terminal state, kept in the histor
   journal "$1" || true
   status "$1" "$2" "${3:-}"
   record_outcome "$1"
+  case "$1" in interrupted | failed) if [ -n "$id" ]; then hold_backup "$id"; fi ;; esac
 }
 
 # A file of the updater's own in a folder the app may add to: a plain file, not a link, owned by the updater. Anything else at the
 # name (the app could make it first) is not read.
 own_file() { [ -f "$1" ] && [ ! -L "$1" ] && [ "$(stat -c %u "$1")" = "$(id -u)" ]; }
 
-# The history: one line for each update that ended, the newest last, at most 100. Bullseye reads it (the last automatic attempt, a
+# The history: one line for each update that ended, the newest last: about 100, and every rolled-back and failed line. Bullseye reads it (the last automatic attempt, a
 # version rolled back here); the updater refuses a schedule request for a version it rolled back, and keeps the backups of updates
 # that ended interrupted or failed.
 history_lines() {
   own_file "$history" || return 0
-  head -c 262144 -- "$history" | tr -d '\r' \
-    | grep -E "^\\{\"id\":\"$ulid\",\"state\":\"(done|rolled-back|interrupted|failed|refused)\",\"from\":\"($semver)?\",\"to\":\"$semver\",\"requestedBy\":\"(schedule|[0-9a-f]{32})?\",\"at\":\"[0-9T:Z-]+\"\\}\$" \
-    | tail -n 100
+  head -c 1048576 -- "$history" | tr -d '\r' \
+    | grep -E "^\\{\"id\":\"$ulid\",\"state\":\"(done|rolled-back|interrupted|failed|refused)\",\"from\":\"($semver)?\",\"to\":\"$semver\",\"requestedBy\":\"(schedule|[0-9a-f]{32})?\",\"at\":\"[0-9T:Z-]+\"\\}\$"
 }
 
+# One line more. The newest 99 other lines stay with it; a rolled-back or failed line is never dropped, so a version rolled back here
+# is refused to the schedule (and skipped by Bullseye's) however many nights of refusals follow. Such lines come only from real
+# rollbacks and failures, so they stay few.
 record_outcome() { # record_outcome <state>
   [ -n "$id" ] || return 0
   local old
-  old="$(history_lines | tail -n 99)"
+  old="$(history_lines | awk '
+    { line[NR] = $0; lasting[NR] = ($0 ~ /"state":"(rolled-back|failed)",/); if (!lasting[NR]) others++ }
+    END { seen = 0; for (i = 1; i <= NR; i++) { if (!lasting[i]) seen++; if (lasting[i] || others - seen < 99) print line[i] } }')"
   write_file "$history" 644 "${old:+$old
 }{\"id\":\"$id\",\"state\":\"$1\",\"from\":\"$from\",\"to\":\"$to\",\"requestedBy\":\"$requested_by\",\"at\":\"$(now)\"}" || say "could not add to the history"
+}
+
+# An update that ended interrupted or failed holds its backup in the ledger itself ("held"): never removed by the updater, whatever
+# the history says later. A failed update's backup is the admin's; an interrupted one's is kept as it was made.
+hold_backup() { # hold_backup <id>
+  own_file "$ledger" || return 0
+  ledger_lines | grep -q "^$1 " || return 0
+  ledger_set "$1" held || say "could not hold the backup of $1 in backups.ledger"
 }
 
 rolled_back_here() { # rolled_back_here <version>: an update to it ended rolled-back on this server
@@ -330,7 +343,7 @@ backup() {
 
 ledger_lines() { # the ledger's well-formed lines, or nothing when it is not the updater's own
   own_file "$ledger" || return 0
-  head -c 262144 -- "$ledger" | tr -d '\r' | grep -E "^$ulid $semver $semver (kept|pruning)\$" || true
+  head -c 262144 -- "$ledger" | tr -d '\r' | grep -E "^$ulid $semver $semver (kept|held|pruning)\$" || true
 }
 
 ledger_write() { write_file "$ledger" 600 "$1"; }
@@ -389,36 +402,53 @@ retire() { # retire <id> <from> <to>
 
 # After a pass (and at a start that follows one): every backup of the ledger beyond the newest $keep is removed, except those of
 # the running or the previous version and those of an update that ended interrupted or failed. A removal cut short is finished first.
-trim_backups() { # trim_backups <running> <previous>
-  local running="$1" previous="$2" rid rfrom rto rstate kept guarded n i=0
+trim_backups() { # trim_backups <running> <previous> <select: 1 after a pass, 0 to only finish marked removals>
+  local running="$1" previous="$2" select="$3" rid rfrom rto rstate kept guarded n i=0
   if [ -e "$ledger" ] || [ -L "$ledger" ]; then
     own_file "$ledger" || { say "backups.ledger is not the updater's own; no backup is removed"; return 0; }
   fi
   [ -d "$data/backups" ] && [ ! -L "$data/backups" ] && [ "$(stat -c %u "$data/backups")" = "$(id -u)" ] || return 0
+  # Belt and braces beside "held": the history's interrupted and failed ids.
+  guarded="$(history_lines | sed -nE 's/^\{"id":"([0-9A-Z]+)","state":"(interrupted|failed)",.*/\1/p')"
+  # A removal marked but cut short. Once renamed aside it is finished; still under its own name, it is checked against the guards
+  # again (the version that runs may have changed since the mark) and goes back to kept when one holds.
   while read -r rid rfrom rto rstate; do
-    if [ "$rstate" = pruning ]; then retire "$rid" "$rfrom" "$rto"; fi
+    [ "$rstate" = pruning ] || continue
+    if [ -d "$data/backups/update-$rfrom-to-$rto-$rid" ] && is_guarded "$rid" "$rfrom" "$rto"; then
+      ledger_set "$rid" kept || true
+      say "the removal of backups/update-$rfrom-to-$rto-$rid was not begun and the backup is guarded now; it is kept"
+      continue
+    fi
+    retire "$rid" "$rfrom" "$rto"
   done <<<"$(ledger_lines)"
-  [ -n "$running" ] || return 0
+  [ "$select" = 1 ] && [ -n "$running" ] || return 0
   kept="$(ledger_lines | awk '$4 == "kept"')"
   [ -n "$kept" ] || return 0
-  guarded="$(history_lines | sed -nE 's/^\{"id":"([0-9A-Z]+)","state":"(interrupted|failed)",.*/\1/p')"
   n="$(grep -c '' <<<"$kept")"
   while read -r rid rfrom rto rstate; do
     i=$((i + 1))
     if ((n - i < keep)); then continue; fi
-    if [ "$rfrom" = "$running" ] || [ "$rto" = "$running" ] || { [ -n "$previous" ] && [ "$rfrom" = "$previous" ]; }; then continue; fi
-    if grep -qxF -- "$rid" <<<"$guarded"; then continue; fi
+    if is_guarded "$rid" "$rfrom" "$rto"; then continue; fi
     retire "$rid" "$rfrom" "$rto"
   done <<<"$kept"
 }
 
-# At start: finish a removal a restart cut short; and when the last update passed, remove what that pass would have.
+# Never removed: a backup made from the running or the previous version, or to the running one, or of an update that ended interrupted
+# or failed. Uses trim_backups' running, previous and guarded.
+is_guarded() { # is_guarded <id> <from> <to>
+  { [ -n "$running" ] && { [ "$2" = "$running" ] || [ "$3" = "$running" ]; }; } \
+    || { [ -n "$previous" ] && [ "$2" = "$previous" ]; } \
+    || grep -qxF -- "$1" <<<"$guarded"
+}
+
+# At start: finish a removal a restart cut short (the guards checked against the version .env names); and when the last update passed,
+# remove what that pass would have.
 trim_at_start() {
   local running previous
   running="$(tr -d '\r' <"$install/.env" 2>/dev/null | sed -n 's/^BULLSEYE_VERSION=//p' | head -n 1)"
   [[ "$running" =~ ^$semver$ ]] || running=""
   previous="$( (read_journal 2>/dev/null && [ "$state" = done ] && [ "$to" = "$running" ] && printf 'ok %s' "$from") || true)"
-  if [ "${previous%% *}" = ok ]; then trim_backups "$running" "${previous#ok }"; else trim_backups "" ""; fi
+  if [ "${previous%% *}" = ok ]; then trim_backups "$running" "${previous#ok }" 1; else trim_backups "$running" "" 0; fi
 }
 
 manifest_entries() { # path<TAB>sha256<TAB>owner<TAB>mode, one per file of the backup's manifest
@@ -570,7 +600,7 @@ passed() {
   finish done done
   remove_old_image
   # Only after a pass: a rollback, a refusal or a failure keeps every backup.
-  trim_backups "$to" "$from"
+  trim_backups "$to" "$from" 1
   self_update
 }
 

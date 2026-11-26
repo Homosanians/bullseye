@@ -420,8 +420,8 @@ The `updates` volume holds what Bullseye and the updater share:
 | `request.json` | Bullseye | A request: `{"id", "target", "requestedBy", "at"}`. Each id is handled once. The updater takes the file away as it reads it: one plain file of at most 1024 bytes, or it is refused. Bullseye writes it whole (under another name first, then renamed) and never over a request still waiting. `requestedBy` is `schedule`, or the admin's user id, 32 lower-case hex digits; anything else is refused. Logs, Audit names the admin |
 | `status.json` | the updater | The request in hand: `{id, state, step, from, to, error, requestedBy, at}`. `state` is `resolving`, `verifying`, `stopping`, `backing-up`, `switching`, `gating`, `rolling-back`, or how it ended: `done`, `interrupted` (stopped before the switch, nothing changed; ask again), `rolled-back` (the switch was undone), `failed` or `refused` |
 | `updater.json` | the updater | `{version, at}`, every 10 seconds while it runs. Bullseye takes the updater for absent when this is older than a minute, except while an update is in hand: a long backup writes none |
-| `history` | the updater | How each update ended, one line each, the newest last, at most 100: `{"id", "state", "from", "to", "requestedBy", "at"}`. Bullseye reads it for the last automatic attempt and for the versions rolled back here |
-| `backups.ledger` | the updater | The backups it made, one line each: `<id> <from> <to> kept`, or `pruning` while one is removed. Only a backup named here is ever removed (see [Old backups](#old-backups)) |
+| `history` | the updater | How each update ended, one line each, the newest last: the newest 100 or so, and every `rolled-back` and `failed` line, which are never dropped: `{"id", "state", "from", "to", "requestedBy", "at"}`. Bullseye reads it for the last automatic attempt and for the versions rolled back here |
+| `backups.ledger` | the updater | The backups it made, one line each: `<id> <from> <to> kept`, `held` for the backup of an update that ended `interrupted` or `failed`, or `pruning` while one is removed. Only a backup named here is ever removed (see [Old backups](#old-backups)) |
 | `journal.json`, `handled`, `release-<id>.json`, `snapshot-<id>.json` | the updater | Its own: where an update stands, the ids handled, and what the update check read |
 
 The updater makes the volume's folder its own, writable by Bullseye's group and sticky, so that
@@ -440,7 +440,7 @@ backup.
 - **What never goes, whatever its age:**
   - the newest backup;
   - a backup made from the version that runs now, or from the version before it;
-  - the backup of an update that ended `interrupted` or `failed` (the latter is kept for you);
+  - the backup of an update that ended `interrupted` or `failed`: it is `held` in `backups.ledger` itself, so no number of later updates or refusals lets it go (remove it by hand when you no longer need it);
   - a backup not listed in `backups.ledger`, among them every backup made before this version of the
     updater: remove those by hand when you no longer need them;
   - a listed backup whose folder is a link, is not the updater's, or has no `manifest.json` naming that
@@ -449,7 +449,8 @@ backup.
 - **How:** the updater marks the backup in `backups.ledger`, renames its folder to
   `.pruning-<id>` beside it, removes that, then drops the line. It works inside `/data/backups` by
   the folder's own name and follows no link. An updater stopped halfway finishes the removal when it
-  starts again, from the mark; running it again removes nothing more.
+  starts again, from the mark; a removal not yet begun is first checked against the rules above
+  again, and the backup is kept if one of them holds now. Running it again removes nothing more.
 - **Who decides:** only the updater, which holds the backups (Bullseye cannot even read them).
   Bullseye has no way to name a backup or a path to remove: a request is a version and nothing else.
 

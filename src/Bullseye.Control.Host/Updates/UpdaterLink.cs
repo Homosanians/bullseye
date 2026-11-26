@@ -63,8 +63,8 @@ public sealed partial class UpdaterLink
     /// <summary>The updater's history: how each update ended and who asked, one JSON line each (Task 10).</summary>
     public const string HistoryFile = "history";
 
-    // 100 lines of at most a few hundred bytes; anything larger is not the updater's.
-    private const int MaxHistoryBytes = 128 * 1024;
+    // 99 lines and the rolled-back and failed ones, a few hundred bytes each (the updater reads at most 1 MiB of it too).
+    private const int MaxHistoryBytes = 1024 * 1024;
 
     /// <summary>An updater whose heartbeat is older than this is absent: it writes one every 10 s.</summary>
     public static readonly TimeSpan HeartbeatLimit = TimeSpan.FromSeconds(60);
@@ -98,7 +98,7 @@ public sealed partial class UpdaterLink
     }
 
     /// <summary>
-    /// How each update ended, oldest first, from the updater's <c>history</c> (one JSON line each, at most 100): empty before the first,
+    /// How each update ended, oldest first, from the updater's <c>history</c> (one JSON line each: the newest 100 or so, and every rolled-back and failed one): empty before the first,
     /// and null when the file is there but cannot be read (not a plain file, larger than a history, unreadable), so that a caller that
     /// must know the history (the schedule) asks nothing. A line not in the updater's shape is left out.
     /// </summary>
@@ -113,13 +113,30 @@ public sealed partial class UpdaterLink
             }
 
             var info = new FileInfo(path);
-            if (!info.Exists || info.LinkTarget is not null || info.Length > MaxHistoryBytes)
+            if (!info.Exists || info.LinkTarget is not null)
+            {
+                return null;
+            }
+
+            // One bounded read: at most one byte past the limit, so a file that grows between a look and a read is still refused.
+            byte[] buffer = new byte[MaxHistoryBytes + 1];
+            int length = 0;
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            {
+                int read;
+                while (length < buffer.Length && (read = stream.Read(buffer, length, buffer.Length - length)) > 0)
+                {
+                    length += read;
+                }
+            }
+
+            if (length > MaxHistoryBytes)
             {
                 return null;
             }
 
             var outcomes = new List<UpdateOutcome>();
-            foreach (string line in File.ReadAllLines(path))
+            foreach (string line in Encoding.UTF8.GetString(buffer, 0, length).Split('\n'))
             {
                 if (Outcome(line) is { } outcome)
                 {
