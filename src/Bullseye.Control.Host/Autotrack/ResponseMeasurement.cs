@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using Bullseye.Control.Domain.Autotrack;
 using Bullseye.Control.Domain.Ptz;
 using Bullseye.Control.Domain.Settings;
@@ -293,15 +292,15 @@ public sealed partial class PtzService
         }
 
         var samples = new List<PositionSample> { new(TimeSpan.Zero, pan) };
-        long sent = Stopwatch.GetTimestamp();
+        long sent = options.Clock.GetTimestamp();
         await CallAsync(cameraId, PtzOperation.Move, send, token).ConfigureAwait(false);
         TimeSpan? settled = null;
         PtzStatus? previous = null;
-        while (settled is null && Stopwatch.GetElapsedTime(sent) < ResponseSettleLimit)
+        while (settled is null && options.Clock.GetElapsedTime(sent) < ResponseSettleLimit)
         {
             await options.Pause(ResponsePoll, token).ConfigureAwait(false);
             PtzStatus? status = await TryStatusAsync(cameraId, ptz, token).ConfigureAwait(false);
-            TimeSpan at = Stopwatch.GetElapsedTime(sent);
+            TimeSpan at = options.Clock.GetElapsedTime(sent);
             if (status?.Position?.Pan is not { } now)
             {
                 break;
@@ -370,7 +369,7 @@ public sealed partial class PtzService
             bool low = !wraps && (absolute is { } range ? TowardLow(at, range) : at > 0);
             double velocity = low ? speeds.Min * share : speeds.Max * share;
             var samples = new List<PositionSample> { new(TimeSpan.Zero, at) };
-            long sent = Stopwatch.GetTimestamp();
+            long sent = options.Clock.GetTimestamp();
             try
             {
                 await CallAsync(cameraId, PtzOperation.Move, call => ptz.ContinuousMoveAsync(pan ? velocity : 0, pan ? 0 : velocity, 0, ResponseRunTimeout, call), token).ConfigureAwait(false);
@@ -387,7 +386,7 @@ public sealed partial class PtzService
                 {
                     await options.Pause(ResponsePoll, token).ConfigureAwait(false);
                     PtzStatus? status = await TryStatusAsync(cameraId, ptz, token).ConfigureAwait(false);
-                    TimeSpan elapsed = Stopwatch.GetElapsedTime(sent);
+                    TimeSpan elapsed = options.Clock.GetElapsedTime(sent);
                     if ((pan ? status?.Position?.Pan : status?.Position?.Tilt) is not { } now)
                     {
                         break;
@@ -440,7 +439,7 @@ public sealed partial class PtzService
 
         double velocity = (TowardLow(at, range) ? speeds.Min : speeds.Max) * AutotrackFigures.ZoomVelocity;
         var samples = new List<PositionSample> { new(TimeSpan.Zero, at) };
-        long sent = Stopwatch.GetTimestamp();
+        long sent = options.Clock.GetTimestamp();
         try
         {
             await CallAsync(cameraId, PtzOperation.Zoom, call => ptz.ContinuousMoveAsync(0, 0, velocity, ResponseRunTimeout, call), token).ConfigureAwait(false);
@@ -456,7 +455,7 @@ public sealed partial class PtzService
             {
                 await options.Pause(ResponsePoll, token).ConfigureAwait(false);
                 PtzStatus? status = await TryStatusAsync(cameraId, ptz, token).ConfigureAwait(false);
-                TimeSpan elapsed = Stopwatch.GetElapsedTime(sent);
+                TimeSpan elapsed = options.Clock.GetElapsedTime(sent);
                 if (status?.Position?.Zoom is not { } now)
                 {
                     break;

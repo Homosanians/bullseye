@@ -1712,6 +1712,9 @@ export const english = {
         'Send the token in the Authorization header, as Bearer and the token. Modes in the docs has a Home Assistant example.',
       done: 'Done',
     },
+    feedList: {
+      loadNewer: 'Load newer',
+    },
   },
   smart_search: {
     metrics: {

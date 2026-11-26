@@ -464,8 +464,9 @@ public sealed class AnalysisResultsIngestTests : IDisposable
         Assert.Equal(sure.EventId, shown.Id);
         BoxEvent stored = _harness.Events.Find(kept.EventId!)!;
         Assert.True(WeakDetections.Of(stored.Data));
-        Assert.EndsWith("|1|0", _harness.Rows("events")[kept.EventId!], StringComparison.Ordinal);
-        Assert.EndsWith("|0", _harness.Rows("events")[sure.EventId!], StringComparison.Ordinal);
+        // By name: the events table gained columns after these (found_later, mode), and a row's tail is not its weak column.
+        Assert.Equal((1L, 0L), (_harness.Column("events", kept.EventId!, "weak"), _harness.Column("events", kept.EventId!, "found_later")));
+        Assert.Equal((0L, 0L), (_harness.Column("events", sure.EventId!, "weak"), _harness.Column("events", sure.EventId!, "found_later")));
         Assert.Single(_harness.Rows("review_items"));
     }
 }

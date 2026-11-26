@@ -110,11 +110,15 @@ public sealed class TalkCheckTests : IDisposable
         host.Media.HungProbes.Add("rtsp://192.0.2.10/sub");
         CameraRefresh audio = host.Services.GetRequiredService<CameraRefresh>();
 
-        Task adopted = audio.AdoptedAsync("gate", CancellationToken.None);
+        // The check is cut while the sub stream's probe hangs. Not by advancing past the adoption's limit: the probe's own limit falls due
+        // first on the test clock, and whether the check had seen it before the adoption's limit fell was a race (other services' timers
+        // on the same clock settle it). The read's token is cut instead, as the server stopping cuts it, through the same linked token.
+        using var stopping = new CancellationTokenSource();
+        Task adopted = audio.AdoptedAsync("gate", stopping.Token);
         Assert.True(SpinWait.SpinUntil(() => host.Media.ProbeCount == 1, TimeSpan.FromSeconds(10)), "the main stream was never probed");
         host.Time.Advance(TalkCheck.ProbeLimit);
         Assert.True(SpinWait.SpinUntil(() => host.Media.ProbeCount == 2, TimeSpan.FromSeconds(10)), "a hung main stream kept the sub stream from being probed");
-        host.Time.Advance(CameraRefresh.AdoptionLimit);
+        await stopping.CancelAsync();
         await adopted.WaitAsync(TimeSpan.FromSeconds(10));
 
         CameraAudioFacts facts = host.Services.GetRequiredService<CameraStore>().AudioFacts("gate")!;
@@ -123,6 +127,50 @@ public sealed class TalkCheckTests : IDisposable
         Assert.Null(facts.Talk);
         Assert.DoesNotContain("could not be read", host.Logs.Text, StringComparison.Ordinal);
         Assert.Contains("talk check of camera gate was cut short", host.Logs.Text, StringComparison.Ordinal);
+    }
+
+    /// <summary>The camera's ONVIF answers, held from when <see cref="On"/> is set until the caller gives up.</summary>
+    private sealed class Hold
+    {
+        public volatile bool On;
+
+        public TaskCompletionSource Reached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public HttpMessageHandler Wrap(HttpMessageHandler inner) => new Held(this, inner);
+
+        private sealed class Held(Hold hold, HttpMessageHandler inner) : DelegatingHandler(inner)
+        {
+            protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            {
+                if (hold.On)
+                {
+                    hold.Reached.TrySetResult();
+                    await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+                }
+
+                return await base.SendAsync(request, cancellationToken);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task The_read_after_an_adoption_is_given_up_at_the_adoption_limit_on_a_camera_that_stops_answering()
+    {
+        var hold = new Hold();
+        await using AudioEncoderApiTests.Rig rig = await AudioEncoderApiTests.HostAsync(SimulatedCamera.Cam1, wrap: hold.Wrap);
+        ControlHostFixture host = rig.Host;
+        CameraRefresh audio = host.Services.GetRequiredService<CameraRefresh>();
+        hold.On = true;
+
+        Task adopted = audio.AdoptedAsync("gate", CancellationToken.None);
+        await hold.Reached.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        host.Time.Advance(CameraRefresh.AdoptionLimit - TimeSpan.FromTicks(1));
+        Assert.False(adopted.IsCompleted, "the read was given up before the adoption's limit");
+        host.Time.Advance(TimeSpan.FromTicks(1));
+        await adopted.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Contains("The audio of camera gate could not be read", host.Logs.Text, StringComparison.Ordinal);
+        Assert.Null(host.Services.GetRequiredService<CameraStore>().AudioFacts("gate"));
     }
 
     [Fact]

@@ -46,7 +46,8 @@ public class PtzResponseMeasurementTests
     /// The ONVIF calls that reached the camera, by name, in order, over every session the box opened to it; the calls named in <paramref name="refused"/> are
     /// refused, and the next call named there as <c>drop:</c> and its name is lost on the way (the camera unreachable for it).
     /// </summary>
-    private sealed class Tape(ConcurrentQueue<string> calls, ConcurrentDictionary<string, byte> refused, HttpMessageHandler inner) : DelegatingHandler(inner)
+    private sealed class Tape(ConcurrentQueue<string> calls, ConcurrentDictionary<string, byte> refused, ConcurrentDictionary<string, TaskCompletionSource> held,
+        HttpMessageHandler inner) : DelegatingHandler(inner)
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -64,6 +65,12 @@ public class PtzResponseMeasurementTests
                     calls.Enqueue("zoom:" + (zoom.Success ? zoom.Groups[1].Value : "none"));
                 }
 
+                // A call held by the test ("AbsoluteMove#2", the second one) waits, sent, until the test lets it go or its sender gives up.
+                if (held.TryGetValue($"{call}#{calls.Count(seen => seen == call)}", out TaskCompletionSource? hold))
+                {
+                    await hold.Task.WaitAsync(cancellationToken);
+                }
+
                 if (refused.TryRemove("drop:" + call, out _))
                 {
                     throw new HttpRequestException("The test dropped the call.");
@@ -79,13 +86,25 @@ public class PtzResponseMeasurementTests
         }
     }
 
-    private sealed record Rig(ControlHostFixture Host, OnvifResponder Responder, ConcurrentQueue<string> Calls, ConcurrentDictionary<string, byte> Refused) : IAsyncDisposable
+    private sealed record Rig(ControlHostFixture Host, OnvifResponder Responder, ConcurrentQueue<string> Calls, ConcurrentDictionary<string, byte> Refused,
+        ConcurrentDictionary<string, TaskCompletionSource> Held) : IAsyncDisposable
     {
         public HttpClient Client => Host.Client;
 
         public PtzResponse? Stored => Host.Services.GetRequiredService<PtzStore>().Capabilities("gate")?.Response;
 
-        public ValueTask DisposeAsync() => Host.DisposeAsync();
+        public ValueTask DisposeAsync()
+        {
+            foreach (TaskCompletionSource hold in Held.Values)
+            {
+                hold.TrySetResult();
+            }
+
+            return Host.DisposeAsync();
+        }
+
+        /// <summary>Holds the <paramref name="nth"/> <paramref name="call"/> once it is sent, until the rig is disposed or its sender gives up.</summary>
+        public void Hold(string call, int nth) => Held[$"{call}#{nth}"] = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public void Calibrate(double pan, double tilt)
         {
@@ -108,19 +127,27 @@ public class PtzResponseMeasurementTests
         }
     }
 
-    private static async Task<Rig> RigAsync(SimulatedCamera camera, bool calibrated)
+    /// <summary>
+    /// A host with the camera. With <paramref name="timed"/>, for the tests that read what was measured, the camera turns on a clock of its
+    /// own that moves only as far as the measurement waits (<see cref="PtzOptions.Pause"/>), and the measurement reads that clock: what it
+    /// measures is what the camera did, however busy the machine is. The others keep the wall clock, as their requests, presses and expiries
+    /// meet a measurement that is under way.
+    /// </summary>
+    private static async Task<Rig> RigAsync(SimulatedCamera camera, bool calibrated, bool timed = false)
     {
-        var responder = new OnvifResponder(camera, TimeProvider.System)
+        Bullseye.Tests.Unit.Media.ManualTimeProvider? cameraClock = timed ? new(DateTimeOffset.UtcNow) : null;
+        var responder = new OnvifResponder(camera, cameraClock ?? TimeProvider.System)
         {
             // The host runs on a fake clock the tests jump by minutes; the camera reads the real one, so it takes any login time.
             LoginWindow = TimeSpan.FromDays(3650),
         };
         var calls = new ConcurrentQueue<string>();
         var refused = new ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
+        var held = new ConcurrentDictionary<string, TaskCompletionSource>(StringComparer.Ordinal);
         ControlHostFixture host = await ControlHostFixture.StartAsync(services =>
         {
             services.RemoveAll<OnvifConnector>();
-            services.AddSingleton<OnvifConnector>(_ => _ => new Tape(calls, refused, new SimulatedCameraHandler(responder)));
+            services.AddSingleton<OnvifConnector>(_ => _ => new Tape(calls, refused, held, new SimulatedCameraHandler(responder)));
             services.RemoveAll<PtzOptions>();
             services.AddSingleton(new PtzOptions
             {
@@ -134,13 +161,22 @@ public class PtzResponseMeasurementTests
                 ResponseSample = TimeSpan.FromMilliseconds(300),
                 ResponseFocusWait = TimeSpan.Zero,
                 ResponsePictureLag = TimeSpan.FromMilliseconds(5),
+                Clock = cameraClock ?? TimeProvider.System,
+                Pause = cameraClock is null
+                    ? (span, token) => Task.Delay(span, TimeProvider.System, token)
+                    : (span, token) =>
+                    {
+                        token.ThrowIfCancellationRequested();
+                        cameraClock.Advance(span);
+                        return Task.CompletedTask;
+                    },
             });
         });
         await host.SignInAsync();
         host.Services.GetRequiredService<CameraStore>().Add(
             new CameraRecord("gate", "Gate", camera.Manufacturer, camera.Model, "192.0.2.10", new Uri("http://192.0.2.10:8581/onvif/device_service"), "main", "sub", host.Time.GetUtcNow()),
             new CameraSecret("viewer", "sim-password", new Uri("rtsp://192.0.2.10/main"), new Uri("rtsp://192.0.2.10/sub")));
-        var rig = new Rig(host, responder, calls, refused);
+        var rig = new Rig(host, responder, calls, refused, held);
         if (calibrated)
         {
             // The view spans a quarter of the pan range and a fifth of the tilt range: a full velocity (0.5 units a second over a range of 2) is a picture a second on pan.
@@ -161,7 +197,7 @@ public class PtzResponseMeasurementTests
     [Fact]
     public async Task The_delay_measured_matches_the_simulated_start_delay_within_100_ms()
     {
-        await using Rig rig = await RigAsync(Camera(), calibrated: false);
+        await using Rig rig = await RigAsync(Camera(), calibrated: false, timed: true);
 
         JsonElement measured = await MeasureAsync(rig);
 
@@ -173,7 +209,7 @@ public class PtzResponseMeasurementTests
     [Fact]
     public async Task Step_time_matches_the_simulated_move_time()
     {
-        await using Rig rig = await RigAsync(Camera(), calibrated: false);
+        await using Rig rig = await RigAsync(Camera(), calibrated: false, timed: true);
 
         JsonElement measured = await MeasureAsync(rig);
 
@@ -185,7 +221,7 @@ public class PtzResponseMeasurementTests
     [Fact]
     public async Task Speed_steps_are_fitted_from_the_camera_one_axis_at_a_time()
     {
-        await using Rig rig = await RigAsync(Camera(), calibrated: true);
+        await using Rig rig = await RigAsync(Camera(), calibrated: true, timed: true);
 
         JsonElement measured = await MeasureAsync(rig);
 
@@ -234,7 +270,7 @@ public class PtzResponseMeasurementTests
     public async Task The_zoom_speed_is_measured_and_the_zoom_put_back()
     {
         // 1k Task 12: the simulated camera zooms at half the velocity sent a second, and autotrack sends half speed: a quarter of the range a second.
-        await using Rig rig = await RigAsync(Camera(), calibrated: true);
+        await using Rig rig = await RigAsync(Camera(), calibrated: true, timed: true);
         PtzStatus before = await StatusAsync(rig.Responder);
 
         await MeasureAsync(rig);
@@ -307,7 +343,7 @@ public class PtzResponseMeasurementTests
     [Fact]
     public async Task The_speeds_follow_a_calibration_made_after_the_measurement()
     {
-        await using Rig rig = await RigAsync(Camera(), calibrated: false);
+        await using Rig rig = await RigAsync(Camera(), calibrated: false, timed: true);
         await MeasureAsync(rig);
 
         rig.Calibrate(0.25, 0.2);
@@ -367,9 +403,11 @@ public class PtzResponseMeasurementTests
     public async Task A_measurement_that_runs_out_of_time_while_putting_the_camera_back_is_kept_and_audited()
     {
         await using Rig rig = await RigAsync(Camera(), calibrated: true);
+        // The second absolute move is the one back, after the measurement was kept: it is held, so the time runs out while it is under way
+        // however long the test takes to see it sent.
+        rig.Hold("AbsoluteMove", 2);
         Task<JsonElement> measuring = MeasureAsync(rig);
 
-        // The second absolute move is the one back, after the measurement was kept.
         await rig.UntilCalledAsync("AbsoluteMove", 2);
         rig.Host.Time.Advance(new PtzOptions().ResponseBudget + TimeSpan.FromSeconds(1));
         JsonElement measured = await measuring.WaitAsync(TimeSpan.FromSeconds(20));

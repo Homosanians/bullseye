@@ -37,12 +37,14 @@ import {
   type FaceVerdict,
   type FieldError,
   type PHASE_1H_ROUTES,
+  type PRIVACY_ROUTES,
   type ProblemDetails,
   type UnknownFaceGroup,
 } from '../../api/types';
+import { MOCK_PRIVACY_PRESETS } from './mockPrivacy';
 
 export type FacesHandlers = {
-  [Key in (typeof PHASE_1H_ROUTES)[number]]: (
+  [Key in (typeof PHASE_1H_ROUTES)[number] | (typeof PRIVACY_ROUTES)[number]]: (
     request: ApiRoutes[Key]['request'],
     id: string,
     query: URLSearchParams,
@@ -433,6 +435,9 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
   }
 
   const handlers: FacesHandlers = {
+    // The jurisdiction presets (1h Task 10) suggest this module's retention values: a read that always answers.
+    'GET privacy/presets': () => ok(200, MOCK_PRIVACY_PRESETS),
+
     'GET faces/sightings': (_request, _id, query) => {
       const refused = refuseRead();
       if (refused) return refused;

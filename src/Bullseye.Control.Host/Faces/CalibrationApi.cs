@@ -21,7 +21,7 @@ public sealed record FaceVerdictRequest(string? Verdict);
 
 /// <summary>
 /// The reviews, the threshold proposed from them (null until there are enough, or when no rule proposes one), the global
-/// <c>faces.match_threshold</c>, whether a calibrated one was accepted, the rule of the proposal (<c>lower</c>, <c>raise</c>,
+/// <see cref="SettingPaths.FaceMatchThreshold"/>, whether a calibrated one was accepted, the rule of the proposal (<c>lower</c>, <c>raise</c>,
 /// null for none) and, when nothing lowers it, how many more confirmed matches with none wrong would (null when not said).
 /// </summary>
 public sealed record FaceCalibrationModel(int Reviewed, int Wrong, double? Proposed, double Current, bool Calibrated, string? Rule, int? LowerNeeds);
@@ -35,7 +35,7 @@ public sealed record FaceCalibrationModel(int Reviewed, int Wrong, double? Propo
 /// 2026-11-25), so a proposal can go below today's threshold; a review never names anyone and never pushes. A sighting with neither has
 /// nothing to review (422). A later review replaces an earlier one.</item>
 /// <item><c>calibration</c>: the reviewed matches and the proposal (<see cref="Calibration"/>).</item>
-/// <item><c>calibration/accept</c>: sets the global <c>faces.match_threshold</c> to the proposal, recomputed here, and makes the
+/// <item><c>calibration/accept</c>: sets the global <see cref="SettingPaths.FaceMatchThreshold"/> to the proposal, recomputed here, and makes the
 /// threshold calibrated, so a name may be called high (<see cref="ConfidenceWords"/>). Audited with the user, the setting and both values
 /// as whole percents, and saying that a camera's own threshold stays its own (global plus per-camera override; those
 /// cameras show in Cameras that differ). 409 while nothing is proposed.</item>

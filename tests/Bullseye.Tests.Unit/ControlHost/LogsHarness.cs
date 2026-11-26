@@ -97,6 +97,18 @@ internal sealed class LogsHarness : IDisposable
         return rows;
     }
 
+    /// <summary>One column of one row, by the column's name, so a column added later does not move what a test reads.</summary>
+    public object? Column(string table, string id, string column)
+    {
+        using Microsoft.Data.Sqlite.SqliteConnection connection = Database.Connect();
+        using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+#pragma warning disable CA2100 // A test's own table and column names.
+        command.CommandText = $"SELECT {column} FROM {table} WHERE id = $id;";
+#pragma warning restore CA2100
+        command.Parameters.AddWithValue("$id", id);
+        return command.ExecuteScalar() is { } value and not DBNull ? value : null;
+    }
+
     public void Dispose()
     {
         Bus.Dispose();

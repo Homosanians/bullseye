@@ -236,6 +236,12 @@ public sealed class PtzOptions
 
     /// <summary>Waits for the camera. Wall-clock by default.</summary>
     public Func<TimeSpan, CancellationToken, Task> Pause { get; init; } = (span, token) => Task.Delay(span, TimeProvider.System, token);
+
+    /// <summary>
+    /// Times the camera's moves in a response measurement: the delay, the step time and the speeds are read on it. Wall-clock by default; a
+    /// test gives it the clock its <see cref="Pause"/> moves and its simulated camera turns on, so what is measured is what the camera did.
+    /// </summary>
+    public TimeProvider Clock { get; init; } = TimeProvider.System;
 }
 
 /// <summary>

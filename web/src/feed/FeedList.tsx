@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { FeedRow, FeedShow } from '../api/types';
 import { Button } from '../components/Button';
 import { LoadFailure } from '../components/LoadFailure';
@@ -98,6 +99,7 @@ export function FeedList({
   emptyWords,
   onShowAll,
 }: FeedListProps) {
+  const { t } = useTranslation('core');
   const list = useRef<HTMLDivElement>(null);
   const sentinel = useRef<HTMLDivElement>(null);
   const topSentinel = useRef<HTMLDivElement>(null);
@@ -230,7 +232,7 @@ export function FeedList({
       {onNewer !== undefined && count > 0 && (
         <div ref={topSentinel} className={styles.feedFoot} data-testid="feed-list-top">
           <Button onClick={onNewer} waiting={newerLoading}>
-            Load newer
+            {t('feedList.loadNewer')}
           </Button>
         </div>
       )}

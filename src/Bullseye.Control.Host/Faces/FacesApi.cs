@@ -100,20 +100,20 @@ public static class FacesApi
     {
         string name = char.ToUpperInvariant(module.Id[0]) + module.Id[1..];
 
-        group.MapGet("lists", (HttpContext context, ListStore lists) => Results.Ok(new FaceListsResponse(
-                Readers(context, module).MayRead(context.Principal()) ? [.. lists.List(module.Id).Select(list => ListModel(lists, list))] : [])))
+        group.MapGet("lists", (HttpContext context, ListStore lists, FaceSampleStore samples) => Results.Ok(new FaceListsResponse(
+                Readers(context, module).MayRead(context.Principal()) ? [.. lists.List(module.Id).Select(list => ListModel(context, module, lists, samples, list))] : [])))
             .WithName($"Get{name}Lists").ReadsFaces(module)
             .Produces<FaceListsResponse>();
 
-        group.MapPost("lists", (HttpContext context, ListStore lists) => CreateList(context, module, lists))
+        group.MapPost("lists", (HttpContext context, ListStore lists, FaceSampleStore samples) => CreateList(context, module, lists, samples))
             .WithName($"Create{name}List").ManagesFaces(module).TakesJson<SaveFaceListRequest>()
             .Produces<FaceListModel>(StatusCodes.Status201Created).Writes();
 
-        group.MapPut("lists/{id}", (string id, HttpContext context, ListStore lists) => RenameList(context, module, lists, id))
+        group.MapPut("lists/{id}", (string id, HttpContext context, ListStore lists, FaceSampleStore samples) => RenameList(context, module, lists, samples, id))
             .WithName($"Save{name}List").ManagesFaces(module).TakesJson<SaveFaceListRequest>()
             .Produces<FaceListModel>().ProducesProblem(StatusCodes.Status404NotFound).Writes();
 
-        group.MapPut("lists/{id}/cooldown", (string id, HttpContext context, ListStore lists) => SaveCooldown(context, module, lists, id))
+        group.MapPut("lists/{id}/cooldown", (string id, HttpContext context, ListStore lists, FaceSampleStore samples) => SaveCooldown(context, module, lists, samples, id))
             .WithName($"Save{name}ListCooldown").ManagesFaces(module).TakesJson<SaveFaceListCooldownRequest>()
             .Produces<FaceListModel>().ProducesProblem(StatusCodes.Status404NotFound).Writes();
 
@@ -140,9 +140,12 @@ public static class FacesApi
             .WithName($"Add{name}ListMember").ManagesFaces(module).TakesJson<AddFaceListMemberRequest>()
             .Produces<FaceListMemberModel>(StatusCodes.Status201Created).ProducesProblem(StatusCodes.Status404NotFound).Writes();
 
-        group.MapDelete("lists/{id}/members/{identityId}", (string id, string identityId, HttpContext context, ListStore lists, IdentityStore identities) =>
+        group.MapDelete("lists/{id}/members/{identityId}", (string id, string identityId, HttpContext context, ListStore lists, IdentityStore identities,
+                FaceSampleStore samples) =>
             {
-                if (lists.Get(id) is not { } list || list.Module != module.Id || !lists.RemoveMember(id, identityId))
+                // A person the manager is not shown is answered as no such member, before anything is changed or audited.
+                if (lists.Get(id) is not { } list || list.Module != module.Id || !Visible(context, module, samples, identityId)
+                    || !lists.RemoveMember(id, identityId))
                 {
                     return Problems.Missing("The member");
                 }
@@ -185,8 +188,8 @@ public static class FacesApi
             .AnswersWhileModuleOff()
             .Produces(StatusCodes.Status204NoContent).ProducesProblem(StatusCodes.Status404NotFound).ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
-        group.MapPost("identities/{id}/samples", (string id, HttpContext context, IdentityStore identities, FaceGallery gallery, FacePeople people) =>
-                AddSample(context, module, identities, gallery, people, id))
+        group.MapPost("identities/{id}/samples", (string id, HttpContext context, IdentityStore identities, FaceSampleStore samples, FaceGallery gallery,
+                FacePeople people) => AddSample(context, module, identities, samples, gallery, people, id))
             .WithName($"Add{name}IdentitySample").ManagesFaces(module).TakesJson<AddFaceSampleRequest>()
             .Produces<FaceSampleModel>(StatusCodes.Status201Created).ProducesProblem(StatusCodes.Status404NotFound).Writes();
 
@@ -260,8 +263,10 @@ public static class FacesApi
     private static IReadOnlyList<ModuleNamedRef> ListsOf(ModuleManifest module, ListStore lists, string identityId) =>
         [.. lists.ListsOf(identityId).Where(list => list.Module == module.Id).Select(list => new ModuleNamedRef(list.Id, list.Name))];
 
-    private static FaceListModel ListModel(ListStore lists, IdentityList list) =>
-        new(list.Id, list.Name, lists.Members(list.Id).Count, list.RuleId, list.Cooldown is { } cooldown ? (int)cooldown.TotalSeconds : null);
+    /// <summary>A list with the count of the people on it the signed-in user is shown (<see cref="Visible"/>), never of those they may not see.</summary>
+    private static FaceListModel ListModel(HttpContext context, ModuleManifest module, ListStore lists, FaceSampleStore samples, IdentityList list) =>
+        new(list.Id, list.Name, lists.Members(list.Id).Count(member => Visible(context, module, samples, member.IdentityId)), list.RuleId,
+            list.Cooldown is { } cooldown ? (int)cooldown.TotalSeconds : null);
 
     /// <summary>A list's person with the pictures the user may see (<paramref name="shows"/>): their count and the best one's address.</summary>
     private static FaceListMemberModel MemberModel(ModuleManifest module, FaceSampleStore samples, Identity identity, Func<FaceSample, bool> shows)
@@ -291,7 +296,7 @@ public static class FacesApi
     private static FieldError UnusableSighting(string path, int least) => new(path, string.Create(CultureInfo.InvariantCulture,
         $"This sighting has no face of at least {least} pixels that is sharp and frontal enough to enrol."));
 
-    private static async Task<IResult> CreateList(HttpContext context, ModuleManifest module, ListStore lists)
+    private static async Task<IResult> CreateList(HttpContext context, ModuleManifest module, ListStore lists, FaceSampleStore samples)
     {
         JsonBody.Read<SaveFaceListRequest> body = await JsonBody.ReadAsync<SaveFaceListRequest>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is not null)
@@ -314,10 +319,10 @@ public static class FacesApi
         }
 
         context.Record(AuditActions.ListChanged, $"{User(context)} made the list {name} of {module.Name}.");
-        return Results.Created((string?)null, ListModel(lists, list));
+        return Results.Created((string?)null, ListModel(context, module, lists, samples, list));
     }
 
-    private static async Task<IResult> RenameList(HttpContext context, ModuleManifest module, ListStore lists, string id)
+    private static async Task<IResult> RenameList(HttpContext context, ModuleManifest module, ListStore lists, FaceSampleStore samples, string id)
     {
         JsonBody.Read<SaveFaceListRequest> body = await JsonBody.ReadAsync<SaveFaceListRequest>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is not null)
@@ -348,11 +353,11 @@ public static class FacesApi
             context.Record(AuditActions.ListChanged, $"{User(context)} renamed the list {list.Name} of {module.Name} to {name}.");
         }
 
-        return Results.Ok(ListModel(lists, lists.Get(id)!));
+        return Results.Ok(ListModel(context, module, lists, samples, lists.Get(id)!));
     }
 
     /// <summary>A list's own break between pushes, or back to the module's setting; audited with both values.</summary>
-    private static async Task<IResult> SaveCooldown(HttpContext context, ModuleManifest module, ListStore lists, string id)
+    private static async Task<IResult> SaveCooldown(HttpContext context, ModuleManifest module, ListStore lists, FaceSampleStore samples, string id)
     {
         JsonBody.Read<SaveFaceListCooldownRequest> body = await JsonBody.ReadAsync<SaveFaceListCooldownRequest>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is not null)
@@ -384,7 +389,7 @@ public static class FacesApi
                 $"{User(context)} changed the break of the list {list.Name} of {module.Name} from {BreakWords(list.Cooldown)} to {BreakWords(cooldown)}.");
         }
 
-        return Results.Ok(ListModel(lists, lists.Get(id)!));
+        return Results.Ok(ListModel(context, module, lists, samples, lists.Get(id)!));
     }
 
     /// <summary>A list's break as an audit row says it.</summary>
@@ -483,7 +488,8 @@ public static class FacesApi
             return Problems.Missing("The list");
         }
 
-        if (body.Value!.IdentityId is not { } identityId || !people.IsPerson(identityId))
+        // A person the manager is not shown is answered as no such person: their name never comes back.
+        if (body.Value!.IdentityId is not { } identityId || !people.IsPerson(identityId) || !Visible(context, module, samples, identityId))
         {
             return Problems.Invalid(new FieldError("identityId", "The person was not found."));
         }
@@ -559,7 +565,8 @@ public static class FacesApi
             return body.Problem;
         }
 
-        if (!people.IsPerson(id))
+        // A person the manager is not shown is answered as no such person, before anything is changed or audited.
+        if (!people.IsPerson(id) || !Visible(context, module, samples, id))
         {
             return Problems.Missing("The person");
         }
@@ -583,8 +590,9 @@ public static class FacesApi
     private static IResult DeletePerson(HttpContext context, ModuleManifest module, IdentityStore identities, FaceSampleStore samples, FacePeople people,
         string id, string? confirm)
     {
-        // A person, or what a stopped delete left of one: their sightings still naming the id.
-        if (!people.HasData(id))
+        // A person, or what a stopped delete left of one: their sightings still naming the id. One the manager is not shown is answered as no
+        // such person, before anything is deleted or audited.
+        if (!people.HasData(id) || !Visible(context, module, samples, id))
         {
             return Problems.Missing("The person");
         }
@@ -606,7 +614,8 @@ public static class FacesApi
         return Results.NoContent();
     }
 
-    private static async Task<IResult> AddSample(HttpContext context, ModuleManifest module, IdentityStore identities, FaceGallery gallery, FacePeople people, string id)
+    private static async Task<IResult> AddSample(HttpContext context, ModuleManifest module, IdentityStore identities, FaceSampleStore samples, FaceGallery gallery,
+        FacePeople people, string id)
     {
         JsonBody.Read<AddFaceSampleRequest> body = await JsonBody.ReadAsync<AddFaceSampleRequest>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is not null)
@@ -614,7 +623,8 @@ public static class FacesApi
             return body.Problem;
         }
 
-        if (!people.IsPerson(id))
+        // A person the manager is not shown is answered as no such person, before anything is added or audited.
+        if (!people.IsPerson(id) || !Visible(context, module, samples, id))
         {
             return Problems.Missing("The person");
         }
