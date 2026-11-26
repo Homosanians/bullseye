@@ -9,6 +9,7 @@ import {
   type NoticeLevel,
   type SavedFilter,
 } from '../api/types';
+import { Button } from '../components/Button';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Select } from '../components/Select';
 import { SettingGroup, SettingNote, SettingRow } from '../components/SettingRow';
@@ -23,6 +24,7 @@ import {
 } from './problems';
 import { forgetFollowRule } from '../screens/ptz/followRules';
 import { useMyDelivery } from './SubscriptionForm';
+import styles from './filters.module.css';
 import { levelLine, levelName } from './urgencyWords';
 
 const KEEP_INFO = "Footage of what this filter matches is kept longer (the event's own retention).";
@@ -90,7 +92,7 @@ function urgencyOfRule(rule: FilterRule | undefined): NoticeLevel {
  */
 /** Bullseye's reason, as it gives it, for no rule on a filter that asks for a face. */
 export const FACE_RULES_WORDS =
-  'A rule for everyone cannot act on a filter that asks for a person or an unknown face yet. Notify me and Notify others still tell each person who may see the face.';
+  "A rule for everyone cannot act on a filter that asks for a person or an unknown face yet. Everyone the filter tells is still told; only those who may see the face get the person's name.";
 
 /** Whether conditions hold a person or an unknown face, in an any-of too. */
 export function holdsFace(all: readonly FilterCondition[]): boolean {
@@ -185,14 +187,6 @@ export function FilterRules({
   );
 
   if (rules === null) return null;
-  // A filter that asks for a person or an unknown face takes no rule for everyone:
-  // Bullseye refuses one, so none is offered; one kept from before is still shown, to be taken away.
-  if (rules.length === 0 && holdsFace(filter.conditions?.all ?? []))
-    return (
-      <SettingGroup title="For everyone" info={RULES_INFO}>
-        <SettingNote>{FACE_RULES_WORDS}</SettingNote>
-      </SettingGroup>
-    );
   const urgencyRule = rules.find((rule) => rule.kind === 'urgency');
   const keep = rules.find((rule) => rule.kind === 'keep_footage');
   const followRule = rules.find((rule) => rule.kind === 'ptz_autotrack');
@@ -274,6 +268,61 @@ export function FilterRules({
       );
     }
   };
+
+  // A filter that asks for a person or an unknown face takes no rule for everyone:
+  // Bullseye refuses one, so none is offered. One kept from before may only be turned off or
+  // removed, each its own button, busy and refused on itself.
+  if (holdsFace(filter.conditions?.all ?? [])) {
+    const ruleName = (rule: FilterRule) =>
+      rule.kind === 'urgency'
+        ? t('urgency.label')
+        : rule.kind === 'ptz_autotrack'
+          ? t('filterFollow.label')
+          : 'Keep footage';
+    return (
+      <SettingGroup title="For everyone" info={RULES_INFO}>
+        <SettingNote>{FACE_RULES_WORDS}</SettingNote>
+        {rules.map((rule) => (
+          <SettingRow key={rule.id} label={ruleName(rule)}>
+            <div className={styles.filtersActions}>
+              {rule.on && (
+                <Button
+                  variant="link"
+                  aria-label={`Turn off ${ruleName(rule)}`}
+                  disabled={busy}
+                  saveFailure={refusals.of(`off-${rule.id}`)}
+                  onClick={() => {
+                    void run(`off-${rule.id}`, ruleName(rule), async () => {
+                      replace(
+                        await api.changeFilterRule(filter.id, rule.id, {
+                          on: false,
+                          offUntil: null,
+                        }),
+                      );
+                    });
+                  }}
+                >
+                  Turn off
+                </Button>
+              )}
+              <Button
+                variant="link"
+                aria-label={`Remove ${ruleName(rule)}`}
+                disabled={busy}
+                saveFailure={refusals.of(`remove-${rule.id}`)}
+                onClick={() => {
+                  void run(`remove-${rule.id}`, ruleName(rule), remove(rule));
+                }}
+              >
+                Remove
+              </Button>
+            </div>
+          </SettingRow>
+        ))}
+        {refusals.announcer}
+      </SettingGroup>
+    );
+  }
 
   return (
     <SettingGroup title="For everyone" info={RULES_INFO}>

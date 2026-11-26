@@ -611,7 +611,9 @@ public static class FacesApi
             context.Items[key] = named;
         }
 
-        return named.Contains(identityId);
+        // A face naming the id shows only a person of this module: what a stopped delete left (no person) is shown by pictures alone, so a
+        // manager of some cameras never finishes a delete that reaches faces on cameras he may not read.
+        return named.Contains(identityId) && readers.IsPerson(identityId);
     }
 
     /// <summary>The request's item that keeps who is named on its user's readable cameras, per module.</summary>

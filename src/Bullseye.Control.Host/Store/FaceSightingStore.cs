@@ -385,9 +385,8 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
         using SqliteCommand command = connection.CreateCommand();
         string[] names = [.. cameraIds.Select((_, n) => "$camera" + n.ToString(CultureInfo.InvariantCulture))];
         command.CommandText = $"""
-            SELECT n.search_key, o.camera_id FROM enrichments n JOIN objects o ON o.id = n.object_id
-            WHERE n.kind = 'face' AND n.search_key IS NOT NULL AND o.camera_id IN ({string.Join(", ", names)})
-            GROUP BY n.search_key, o.camera_id;
+            SELECT DISTINCT n.search_key FROM enrichments n JOIN objects o ON o.id = n.object_id
+            WHERE n.kind = 'face' AND n.search_key IS NOT NULL AND o.camera_id IN ({string.Join(", ", names)});
             """;
         foreach ((string name, string camera) in names.Zip(cameraIds))
         {

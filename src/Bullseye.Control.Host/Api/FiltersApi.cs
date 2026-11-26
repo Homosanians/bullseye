@@ -664,7 +664,7 @@ public static class FiltersApi
     /// per person (rules on face filters wait until they read the face per viewer).
     /// </summary>
     internal const string FaceRulesWords =
-        "A rule for everyone cannot act on a filter that asks for a person or an unknown face yet. Notify me and Notify others still tell each person who may see the face.";
+        "A rule for everyone cannot act on a filter that asks for a person or an unknown face yet. Everyone the filter tells is still told; only those who may see the face get the person's name.";
 
     /// <summary>The 422 of a rule on a filter that holds a face condition, at <paramref name="field"/>; null for any other filter.</summary>
     private static IResult? FaceRuleRefusal(FilterConditions? conditions, string field) =>
@@ -729,12 +729,6 @@ public static class FiltersApi
             errors.Add(off);
         }
 
-        // A filter with a rule takes no face condition (FaceRuleRefusal): its rule would never act on the face.
-        if (errors.Count == 0 && conditions is not null && rules.Of(id).Count > 0 && FaceRuleRefusal(conditions, "conditions") is not null)
-        {
-            errors.Add(new FieldError("conditions", FaceRulesWords));
-        }
-
         // A person newly written needs to be shown to the writer; one the stored filter already holds is not asked again.
         if (errors.Count == 0 && Modules.FaceConditionReaders.Of(context.RequestServices).Unshown(conditions, viewer, "conditions",
                 stored.Conditions is { } before ? FaceScope.People(before.All) : null) is { } unshown)
@@ -747,12 +741,38 @@ public static class FiltersApi
             return Problems.Invalid([.. errors]);
         }
 
-        // Only an admin writes a public filter or makes one public, and an owner their own private one: neither reads it cut (Model), so a save
-        // never widens a filter by cameras or zones its writer could not see.
+        // A filter with a rule takes no face condition (FaceRuleRefusal): its rule would never act on the face. The check and the write hold the
+        // rules routes' gate (FollowChoice), as adding a rule does, so a face condition and a rule written at once never both pass.
+        bool facesNow = conditions is not null && FaceScope.Holds(conditions.All);
+        if (facesNow)
+        {
+            await Autotrack.AutotrackApi.FollowChoice.WaitAsync(context.RequestAborted).ConfigureAwait(false);
+        }
+
+        Filter? changed;
+        FilterRefusal refusal;
         FieldError? full = null;
-        string? owner = visibility == FilterVisibility.Public ? null : stored.OwnerUserId;
-        (Filter? changed, FilterRefusal refusal) = filters.Change(id, name!, conditions, visibility!.Value,
-            DwellGuard(id, owner, conditions ?? stored.Conditions, FilterEvents.Box(cameras, zones, settings), becomesLive: false, error => full = error));
+        try
+        {
+            if (facesNow && rules.Of(id).Count > 0)
+            {
+                return Problems.Invalid(new FieldError("conditions", FaceRulesWords));
+            }
+
+            // Only an admin writes a public filter or makes one public, and an owner their own private one: neither reads it cut (Model), so a
+            // save never widens a filter by cameras or zones its writer could not see.
+            string? owner = visibility == FilterVisibility.Public ? null : stored.OwnerUserId;
+            (changed, refusal) = filters.Change(id, name!, conditions, visibility!.Value,
+                DwellGuard(id, owner, conditions ?? stored.Conditions, FilterEvents.Box(cameras, zones, settings), becomesLive: false, error => full = error));
+        }
+        finally
+        {
+            if (facesNow)
+            {
+                Autotrack.AutotrackApi.FollowChoice.Release();
+            }
+        }
+
         if (full is not null)
         {
             return Problems.Invalid(full);
@@ -1360,6 +1380,14 @@ public static class FiltersApi
         }
 
         FilterRuleChangeRequest sent = request;
+
+        // A rule kept on a face filter (from before they refused rules) may only go off, or be removed: never on again, never changed.
+        if (filter.Conditions is { } held && FaceScope.Holds(held.All)
+            && (sent.On != false || sent.Params is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) }))
+        {
+            return Problems.Invalid(new FieldError(sent.On != false ? "on" : "params", FaceRulesWords));
+        }
+
         // An urgency's params are read by the reader of both names (normal, important, critical, and an older app's urgent).
         FilterRuleParams? @params = null;
         if (sent.Params is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } && (@params = ParamsOf(stored.Kind == FilterRuleKinds.Urgency ? FilterRuleKinds.LegacyPriority : stored.Kind, sent.Params)) is null)

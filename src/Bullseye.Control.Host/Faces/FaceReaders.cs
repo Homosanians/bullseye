@@ -124,7 +124,7 @@ public sealed class FaceReaders : IListReaders
     public bool Shows(Principal? who, string identityId)
     {
         ArgumentNullException.ThrowIfNull(identityId);
-        if (_identities?.Get(identityId) is not { Kind: "person" } person || person.Module != ModuleId || !MayRead(who))
+        if (!IsPerson(identityId) || !MayRead(who))
         {
             return false;
         }
@@ -132,6 +132,9 @@ public sealed class FaceReaders : IListReaders
         return (_samples is not null && MayReadPerson(who, _samples.Samples(identityId)))
             || (_sightings is not null && _sightings.NamingCameras(identityId).Any(camera => MayRead(who, camera)));
     }
+
+    /// <summary>Whether <paramref name="identityId"/> is a person of the module now (a made-up id, another module's identity, or what a stopped delete left is not).</summary>
+    public bool IsPerson(string identityId) => _identities?.Get(identityId) is { Kind: "person" } person && person.Module == ModuleId;
 
     /// <summary>
     /// The people <paramref name="who"/> is shown through a face (<see cref="Shows"/>'s second way): those named on a camera they may read,

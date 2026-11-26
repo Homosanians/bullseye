@@ -274,12 +274,14 @@ they may watch.
   with them, or your own filter after you lose Face recognition, keeps working and never shows an
   error. A notification from a filter with a face condition names the person, as another recorder does,
   only to a recipient who may see that face (Face recognition at View and the camera's
-  recordings): "Person A, Door", with how sure Bullseye is and the face's picture, or "Unknown
-  face, Door". Everyone else told by the filter gets its name and the camera, never the person's
-  name nor the face; a notification sent again later is checked the same way. **Rules** for
-  everyone (Urgency, Keep footage, Follow with a PTZ camera) are not offered on a filter that
-  holds a person or an unknown face, and Bullseye refuses them, with the reason: a rule acts on the
-  detection, not the face, so it would never act. A filter that has a rule cannot take a face
+  recordings): "Person A, Door", with how sure Bullseye is, or "Unknown face, Door"; a push
+  also carries the face's picture, an e-mail never does. Everyone else told by the filter gets its
+  name and the camera, never the person's name nor the face; a notification sent again later is
+  checked again for who receives it then. **Rules** for everyone (Urgency, Keep footage, Follow with
+  a PTZ camera) are not offered on a filter that holds a person or an unknown face, and Bullseye
+  refuses them, with the reason: a rule acts on the detection, not the face, so it would never act.
+  Everyone the filter tells is still told; only those who may see the face get the name. A rule
+  kept from before may only be turned off or removed. A filter that has a rule cannot take a face
   condition either. A person you are not shown can only be saved into a filter
   by someone who is shown them; a filter that already holds them keeps them, and the editor says
   how many it keeps without naming them.
