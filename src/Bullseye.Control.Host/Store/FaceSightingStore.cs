@@ -228,12 +228,26 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
     /// <summary>
     /// The newest face vectors of <paramref name="module"/>, at most <paramref name="scan"/> of them by <c>embeddings_by_module_time</c>, whose
     /// face row still names its crop and whose track named nobody (no face of it has a <c>search_key</c>): what unknown faces are grouped from
-    /// (1h D9). The caller drops small faces, cameras the user may not watch and faces past their camera's retention.
+    /// (1h D9), newest first, and whether the scan was read to its budget (older faces were left out). The caller drops small faces,
+    /// cameras the user may not watch and faces past their camera's retention.
     /// </summary>
-    public IReadOnlyList<UnknownFaceRow> Unknown(string module, int scan)
+    public (IReadOnlyList<UnknownFaceRow> Rows, bool ScanFull) Unknown(string module, int scan)
     {
         ArgumentNullException.ThrowIfNull(module);
         using SqliteConnection connection = database.Connect();
+        bool full;
+        using (SqliteCommand count = connection.CreateCommand())
+        {
+            // Whether the scan was read to its budget, so older faces were left out: the index alone, at most scan entries.
+            count.CommandText = """
+                SELECT count(*) FROM (SELECT 1 FROM embeddings INDEXED BY embeddings_by_module_time
+                    WHERE module = $module AND owner_kind = 'object' AND kind = 'face' ORDER BY created_ms DESC LIMIT $scan);
+                """;
+            count.Parameters.AddWithValue("$module", module);
+            count.Parameters.AddWithValue("$scan", scan);
+            full = Convert.ToInt64(count.ExecuteScalar(), CultureInfo.InvariantCulture) >= scan;
+        }
+
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = """
             SELECT v.id, v.owner_id, o.camera_id, o.start_ms, v.created_ms, n.value, v.model, v.model_version, v.vector
@@ -242,7 +256,8 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
             JOIN enrichments n ON n.id = v.id AND n.kind = 'face'
             JOIN objects o ON o.id = v.owner_id
             WHERE n.crop_ref IS NOT NULL
-            AND NOT EXISTS (SELECT 1 FROM enrichments k WHERE k.object_id = v.owner_id AND k.module = $module AND k.kind = 'face' AND k.search_key IS NOT NULL);
+            AND NOT EXISTS (SELECT 1 FROM enrichments k WHERE k.object_id = v.owner_id AND k.module = $module AND k.kind = 'face' AND k.search_key IS NOT NULL)
+            ORDER BY v.created_ms DESC, v.id;
             """;
         command.Parameters.AddWithValue("$module", module);
         command.Parameters.AddWithValue("$scan", scan);
@@ -255,7 +270,7 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
                 EmbeddingVectors.Decode((byte[])reader.GetValue(8))));
         }
 
-        return rows;
+        return (rows, full);
     }
 
     /// <summary>

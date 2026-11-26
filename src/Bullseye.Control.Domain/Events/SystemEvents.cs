@@ -234,6 +234,12 @@ public sealed record EventChange(BoxEvent Event, EventPhase Phase)
     /// moved: it is no sign that the track lives or changed, so a listener that acts on those lets it pass.
     /// </summary>
     public bool Enrichment { get; init; }
+
+    /// <summary>
+    /// True for a correction of the past (a group of unknown faces named later, its old face events revised): written and shown, but no
+    /// notice, e-mail or rule acts on it, whatever facts it brings.
+    /// </summary>
+    public bool Quiet { get; init; }
 }
 
 /// <summary>Event ids: they sort by the time the event started.</summary>

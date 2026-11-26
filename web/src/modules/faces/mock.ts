@@ -647,6 +647,7 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
           }))
           .filter((group) => group.sightings.length > 0)
           .map(asGroup),
+        truncated: false,
       }),
 
     'POST faces/unknown-groups/{id}/name': (request, id) => {

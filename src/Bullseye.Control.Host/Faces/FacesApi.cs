@@ -239,8 +239,9 @@ public static class FacesApi
 
         group.MapGet("unknown-groups", (HttpContext context, FaceSightingStore sightings, SettingsStore settings, TimeProvider time) =>
             {
-                var groups = new UnknownFaceGroups(module, sightings, settings, time);
-                return Results.Ok(new UnknownFaceGroupsResponse([.. groups.Groups(context.Principal(), Readers(context, module)).Select(groups.Model)]));
+                var groups = new UnknownFaceGroups(module, sightings, settings, time, context.RequestServices.GetService<UnknownFaceGroupLimits>());
+                UnknownGroups found = groups.Groups(context.Principal(), Readers(context, module));
+                return Results.Ok(new UnknownFaceGroupsResponse([.. found.Groups.Select(groups.Model)], found.Truncated));
             })
             .WithName($"Get{name}UnknownGroups").ReadsFaces(module)
             .Produces<UnknownFaceGroupsResponse>();
@@ -252,7 +253,8 @@ public static class FacesApi
 
         group.MapPost("unknown-groups/{id}/name", (string id, HttpContext context, IdentityStore identities, ListStore lists, FaceSampleStore samples,
                 FaceGallery gallery, FaceSightingStore sightings, SettingsStore settings, TimeProvider time, FaceGroupNaming naming) =>
-                NameGroupAsync(context, module, identities, lists, samples, gallery, new UnknownFaceGroups(module, sightings, settings, time), naming, time, id))
+                NameGroupAsync(context, module, identities, lists, samples, gallery,
+                    new UnknownFaceGroups(module, sightings, settings, time, context.RequestServices.GetService<UnknownFaceGroupLimits>()), naming, time, id))
             .WithName($"Name{name}UnknownGroup").ManagesFaces(module).TakesJson<NameFaceGroupRequest>()
             .Produces<FaceIdentityModel>(StatusCodes.Status201Created).ProducesProblem(StatusCodes.Status404NotFound).Writes();
 
@@ -297,17 +299,32 @@ public static class FacesApi
         Principal? who = context.Principal();
         string name = request.Name!.Trim();
         string user = User(context);
+        // A person named before, answered again only while they are shown to this manager (else as if there were no such group); one since
+        // deleted is forgotten, and the group may be named anew.
+        IResult? Replay(string? made) =>
+            made is null || identities.Get(made) is not { } person ? null
+            : Visible(context, module, samples, made) ? Results.Ok(IdentityModel(module, lists, samples, person, Shows(context, module)))
+            : Problems.Missing("The group");
+
         return await naming.AloneAsync(() =>
         {
             DateTimeOffset now = time.GetUtcNow();
-            if (naming.NamedAs(id, now) is { } made && identities.Get(made) is { } person)
+            string groupKey = "group:" + id;
+            if (Replay(naming.NamedAs([groupKey], now)) is { } again)
             {
-                return Results.Ok(IdentityModel(module, lists, samples, person, Shows(context, module)));
+                return again;
             }
 
-            if (groups.Groups(who, readers).FirstOrDefault(group => group.Id == id) is not { } chosen)
+            if (groups.Groups(who, readers).Groups.FirstOrDefault(group => group.Id == id) is not { } chosen)
             {
                 return Problems.Missing("The group");
+            }
+
+            // A track of a group already named (the far end of its chain): the same person, never a second one.
+            string[] tracks = [.. chosen.Faces.Select(face => face.ObjectId).Distinct(StringComparer.Ordinal)];
+            if (Replay(naming.NamedAs(tracks, now)) is { } same)
+            {
+                return same;
             }
 
             Identity identity = identities.Create(module.Id, Person, name, user);
@@ -346,13 +363,13 @@ public static class FacesApi
             if (context.RequestServices.GetService<IReadOnlyList<Tier2.ITier2Results>>()?.OfType<FaceIngest>().FirstOrDefault(ingest => ingest.ModuleId == module.Id)
                 is { } decider)
             {
-                foreach (string track in chosen.Faces.Select(face => face.ObjectId).Distinct(StringComparer.Ordinal))
+                foreach (string track in tracks)
                 {
                     decider.Redecide(track);
                 }
             }
 
-            naming.Remember(id, identity.Id, now);
+            naming.Remember([.. tracks, groupKey], identity.Id, now);
             return Results.Created((string?)null, IdentityModel(module, lists, samples, identities.Get(identity.Id)!, Shows(context, module)));
         }, context.RequestAborted).ConfigureAwait(false);
     }

@@ -5555,6 +5555,8 @@ export interface UnknownFaceGroup {
 
 export interface UnknownFaceGroupsResponse {
   items: UnknownFaceGroup[];
+  /** True when Bullseye's bounds cut the groups short: only the newest unknown faces were grouped. */
+  truncated: boolean;
 }
 
 /** Names a group once (1h D9): its best 5 faces become a new person's samples, on these lists. */

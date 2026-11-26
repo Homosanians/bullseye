@@ -243,7 +243,7 @@ import type {
   SaveFaceIdentityRequest,
   SaveFaceListRequest,
   SaveFaceListCooldownRequest,
-  UnknownFaceGroup,
+  UnknownFaceGroupsResponse,
   MailServer,
   MailServerRequest,
   NetworkFacts,
@@ -934,7 +934,8 @@ export interface ApiClient {
   deleteFaceIdentity(identityId: string): Promise<void>;
   addFaceSample(identityId: string, request: AddFaceSampleRequest): Promise<FaceSample>;
   removeFaceSample(identityId: string, sampleId: string): Promise<void>;
-  listUnknownFaceGroups(): Promise<UnknownFaceGroup[]>;
+  /** The groups, and whether Bullseye's bounds cut them short (only the newest faces grouped). */
+  listUnknownFaceGroups(): Promise<UnknownFaceGroupsResponse>;
   nameFaceGroup(groupId: string, request: NameFaceGroupRequest): Promise<FaceIdentity>;
   setFaceVerdict(sightingId: string, verdict: FaceVerdict): Promise<void>;
   getFaceCalibration(): Promise<FaceCalibration>;
@@ -2422,8 +2423,8 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
         sampleId,
       );
     },
-    async listUnknownFaceGroups() {
-      return (await call('GET faces/unknown-groups', null, undefined)).items;
+    listUnknownFaceGroups() {
+      return call('GET faces/unknown-groups', null, undefined);
     },
     nameFaceGroup(groupId, request) {
       return call('POST faces/unknown-groups/{id}/name', groupId, request);

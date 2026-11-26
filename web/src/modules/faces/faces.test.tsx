@@ -282,7 +282,10 @@ test('unknown faces cut short say they are the newest, and a whole list says not
 
   const cut: ApiClient = {
     ...api,
-    listUnknownFaceGroups: async () => ({ ...(await api.listUnknownFaceGroups()), truncated: true }),
+    listUnknownFaceGroups: async () => ({
+      ...(await api.listUnknownFaceGroups()),
+      truncated: true,
+    }),
   };
   renderFaces(cut, 'unknown');
   expect(await screen.findByText('Showing the newest unknown faces')).toBeInTheDocument();

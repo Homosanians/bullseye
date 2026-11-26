@@ -224,7 +224,8 @@ View see all four. Only users at Manage see the buttons that change something.
   least as alike as the **Match threshold** for all cameras, and so is every face alike to either;
   the faces of one track are always together. A group is not a person and is never stored as
   one: Bullseye works the groups out each time the tab is opened, from the newest faces (at most
-  600 of them). Small faces are in no group. A face from a camera whose recordings you may not
+  600 of them, of the newest 4000 face vectors). When those bounds leave older faces out, the tab
+  says **Showing the newest unknown faces**. Small faces are in no group. A face from a camera whose recordings you may not
   watch is left out before the groups are made, so it never shows and never joins two of your
   faces into one group: someone who watches fewer cameras may see a smaller group, or none.
   Faces older than their camera's `analysis.unknown_face_days` are in no group.
@@ -232,9 +233,13 @@ View see all four. Only users at Manage see the buttons that change something.
   group's tracks, the five with the best faces each give their best face that is fit to be a
   sample (at least 80 pixels high, sharp and frontal enough), and each sample keeps the camera it
   was seen on. If no face of the group is fit, nobody is made. The group's tracks are then
-  matched again against the new person, quietly (no face list notifies for them), so their faces
-  name the person and the group goes: a group is named once. Pressing **Name** twice makes one
-  person. The naming and each list the person is put on are written to the audit log.
+  matched again against the new person, so their faces name the person and the group goes: a
+  group is named once. This is a correction of the past: there is no push or email for past
+  events, by any filter, and a past event is only rewritten while it is still kept (one deleted
+  is never made again, nor a face retention took). Pressing **Name** twice makes one person, and
+  for 14 days so does naming any group that holds a track of a group already named (the far end
+  of a chain the new samples do not match); a restart of Bullseye forgets this. The naming and
+  each list the person is put on are written to the audit log.
 
 ### How sure a face match is
 

@@ -7,6 +7,7 @@ using System.Text.Json.Nodes;
 using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Faces;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Host.Tier2;
@@ -363,9 +364,15 @@ public sealed class FaceSightingsApiTests
         string group = Assert.Single(Items(await host.Client.GetFromJsonAsync<JsonElement>(Groups))).GetProperty("id").GetString()!;
         host.Services.GetRequiredService<FaceSightingStore>().DeleteObjects([tracks[3]]);
         var changes = new System.Collections.Concurrent.ConcurrentQueue<EventChange>();
+        // Only the group's face events: the host's own events (a camera's health) come and go meanwhile.
+        HashSet<string> faceEvents = [.. tracks.Select(track => EnrichmentIngest.EventIdOf("faces", track))];
         using IDisposable listening = host.Services.GetRequiredService<IEventBus>().Subscribe("test-naming", (change, _) =>
         {
-            changes.Enqueue(change);
+            if (faceEvents.Contains(change.Event.Id))
+            {
+                changes.Enqueue(change);
+            }
+
             return ValueTask.CompletedTask;
         });
 
@@ -373,7 +380,7 @@ public sealed class FaceSightingsApiTests
             HttpStatusCode.Created);
 
         EventStore events = host.Services.GetRequiredService<EventStore>();
-        DateTimeOffset until = DateTimeOffset.UtcNow.AddSeconds(5);
+        DateTimeOffset until = DateTimeOffset.UtcNow.AddSeconds(20);
         while (changes.Count < 2 && DateTimeOffset.UtcNow < until)
         {
             await Task.Delay(20);

@@ -36774,7 +36774,8 @@
       },
       "UnknownFaceGroupsResponse": {
         "required": [
-          "items"
+          "items",
+          "truncated"
         ],
         "type": "object",
         "properties": {
@@ -36783,6 +36784,9 @@
             "items": {
               "$ref": "#/components/schemas/UnknownFaceGroupModel"
             }
+          },
+          "truncated": {
+            "type": "boolean"
           }
         }
       },

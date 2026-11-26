@@ -2830,7 +2830,12 @@ function isUnknownFaceGroup(value: unknown): value is UnknownFaceGroup {
 }
 
 export function isUnknownFaceGroupsResponse(value: unknown): value is UnknownFaceGroupsResponse {
-  return isRecord(value) && Array.isArray(value.items) && value.items.every(isUnknownFaceGroup);
+  return (
+    isRecord(value) &&
+    Array.isArray(value.items) &&
+    value.items.every(isUnknownFaceGroup) &&
+    typeof value.truncated === 'boolean'
+  );
 }
 
 export function isFaceCalibration(value: unknown): value is FaceCalibration {

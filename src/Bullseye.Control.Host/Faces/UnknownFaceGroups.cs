@@ -11,8 +11,24 @@ namespace Bullseye.Control.Host.Faces;
 /// <summary>A group of unknown faces as the screen shows it (1h D9): how many tracks, first and last seen, the cameras and its best face.</summary>
 public sealed record UnknownFaceGroupModel(string Id, int Count, DateTimeOffset FirstAt, DateTimeOffset LastAt, IReadOnlyList<string> Cameras, string CropUrl);
 
-/// <summary>The groups, the most recently seen first.</summary>
-public sealed record UnknownFaceGroupsResponse(IReadOnlyList<UnknownFaceGroupModel> Items);
+/// <summary>
+/// The groups, the most recently seen first. <paramref name="Truncated"/> is true when the bounds cut them short (the newest faces only
+/// were grouped): the screen says so.
+/// </summary>
+public sealed record UnknownFaceGroupsResponse(IReadOnlyList<UnknownFaceGroupModel> Items, bool Truncated);
+
+/// <summary>
+/// The bounds of the unknown face groups: the most face vectors read, newest first (<paramref name="Scan"/>), and the most faces grouped
+/// (<paramref name="MostFaces"/>). A test may register its own.
+/// </summary>
+public sealed record UnknownFaceGroupLimits(int Scan, int MostFaces)
+{
+    /// <summary>What Bullseye uses: 4000 vectors read, 600 faces grouped (brute force).</summary>
+    public static UnknownFaceGroupLimits Default { get; } = new(4000, 600);
+}
+
+/// <summary>Groups of unknown faces, and whether the bounds cut them short.</summary>
+public sealed record UnknownGroups(IReadOnlyList<UnknownGroup> Groups, bool Truncated);
 
 /// <summary>Names a group once: its best faces become a new person's samples, on these lists.</summary>
 public sealed record NameFaceGroupRequest(string? Name, IReadOnlyList<string>? ListIds);
@@ -22,30 +38,31 @@ public sealed record NameFaceGroupRequest(string? Name, IReadOnlyList<string>? L
 /// global match threshold, computed when asked and never stored as people. Only large faces (a small face only links a track), still
 /// kept, within their camera's <c>analysis.unknown_face_days</c>, and of cameras the user may watch: a face the user may not see is left
 /// out before grouping, so it neither shows nor joins two of their faces into one group (the safe rule). Bounded: the newest
-/// <see cref="Scan"/> face vectors are read (<c>embeddings_by_module_time</c>), and at most <see cref="MostFaces"/> of them are grouped.
+/// <see cref="UnknownFaceGroupLimits.Scan"/> face vectors are read (<c>embeddings_by_module_time</c>), at most
+/// <see cref="UnknownFaceGroupLimits.MostFaces"/> of them are grouped, and the answer says when either cut it short.
 /// </summary>
-public sealed class UnknownFaceGroups(ModuleManifest module, FaceSightingStore store, SettingsStore settings, TimeProvider time)
+public sealed class UnknownFaceGroups(ModuleManifest module, FaceSightingStore store, SettingsStore settings, TimeProvider time,
+    UnknownFaceGroupLimits? limits = null)
 {
-    /// <summary>The most face vectors read, newest first.</summary>
-    public const int Scan = 4000;
-
-    /// <summary>The most faces grouped: brute force over at most this many.</summary>
-    public const int MostFaces = 600;
+    private readonly UnknownFaceGroupLimits _limits = limits ?? UnknownFaceGroupLimits.Default;
 
     /// <summary>The most faces of a group that become the new person's samples.</summary>
     public const int SamplesFromGroup = 5;
 
     /// <summary>The groups <paramref name="who"/> may see.</summary>
-    public IReadOnlyList<UnknownGroup> Groups(Principal? who, FaceReaders readers)
+    public UnknownGroups Groups(Principal? who, FaceReaders readers)
     {
         ArgumentNullException.ThrowIfNull(readers);
         DateTimeOffset now = time.GetUtcNow();
         var cutoffs = new Dictionary<string, DateTimeOffset?>(StringComparer.Ordinal);
         var faces = new List<UnknownFace>();
-        foreach (FaceSightingStore.UnknownFaceRow row in store.Unknown(module.Id, Scan))
+        (IReadOnlyList<FaceSightingStore.UnknownFaceRow> rows, bool scanFull) = store.Unknown(module.Id, _limits.Scan);
+        bool truncated = scanFull;
+        foreach (FaceSightingStore.UnknownFaceRow row in rows)
         {
-            if (faces.Count == MostFaces)
+            if (faces.Count == _limits.MostFaces)
             {
+                truncated = true;
                 break;
             }
 
@@ -69,7 +86,7 @@ public sealed class UnknownFaceGroups(ModuleManifest module, FaceSightingStore s
             faces.Add(new UnknownFace(row.Id, row.ObjectId, row.CameraId, row.At, Number(value, "quality") ?? 0, row.Vector, row.Model, row.ModelVersion));
         }
 
-        return UnknownGrouping.Group(faces, settings.ResolveGlobal().Settings.FaceMatchThreshold);
+        return new UnknownGroups(UnknownGrouping.Group(faces, settings.ResolveGlobal().Settings.FaceMatchThreshold), truncated);
     }
 
     /// <summary>A group as the screen shows it.</summary>
@@ -108,20 +125,21 @@ public sealed class UnknownFaceGroups(ModuleManifest module, FaceSightingStore s
 }
 
 /// <summary>
-/// Naming a group of unknown faces is done once (1h D9): one naming at a time, and a group named in the last <see cref="Remembered"/>
-/// answers with the person it made, so a double submit makes one person. Kept in memory: a restart forgets it, but by then the group's
-/// faces name the person and the group is gone.
+/// Naming a group of unknown faces is done once (1h D9): one naming at a time, and a group any of whose tracks was in a group named in
+/// the last <see cref="Remembered"/> answers with the person it made. So a double submit makes one person, and so does the far end of a
+/// named group's chain that the new person's samples do not match (single link joins faces the samples may not reach). Kept in memory,
+/// bounded: a restart forgets it.
 /// </summary>
 public sealed class FaceGroupNaming : IDisposable
 {
-    public void Dispose() => _one.Dispose();
+    /// <summary>How long the tracks of a named group are remembered: as long as unknown faces are kept by default.</summary>
+    public static readonly TimeSpan Remembered = TimeSpan.FromDays(14);
 
-    /// <summary>How long a named group's person is remembered.</summary>
-    public static readonly TimeSpan Remembered = TimeSpan.FromMinutes(10);
-
-    private const int MostRemembered = 256;
+    private const int MostRemembered = 20_000;
     private readonly SemaphoreSlim _one = new(1, 1);
-    private readonly Dictionary<string, (string IdentityId, DateTimeOffset At)> _named = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (string IdentityId, DateTimeOffset At)> _tracks = new(StringComparer.Ordinal);
+
+    public void Dispose() => _one.Dispose();
 
     /// <summary>Runs <paramref name="work"/> alone.</summary>
     public async Task<T> AloneAsync<T>(Func<T> work, CancellationToken cancellationToken)
@@ -138,24 +156,35 @@ public sealed class FaceGroupNaming : IDisposable
         }
     }
 
-    /// <summary>The person a group was named as, while remembered.</summary>
-    public string? NamedAs(string groupId, DateTimeOffset now) =>
-        _named.TryGetValue(groupId, out (string IdentityId, DateTimeOffset At) held) && now - held.At < Remembered ? held.IdentityId : null;
-
-    /// <summary>Remembers that a group was named.</summary>
-    public void Remember(string groupId, string identityId, DateTimeOffset now)
+    /// <summary>The person a group of these tracks was named as, while remembered; the most recent when several.</summary>
+    public string? NamedAs(IEnumerable<string> tracks, DateTimeOffset now)
     {
-        foreach (string old in _named.Where(each => now - each.Value.At >= Remembered).Select(each => each.Key).ToList())
+        ArgumentNullException.ThrowIfNull(tracks);
+        return tracks.Select(track => _tracks.TryGetValue(track, out (string IdentityId, DateTimeOffset At) held) && now - held.At < Remembered ? held : default)
+            .Where(held => held.IdentityId is not null)
+            .OrderByDescending(held => held.At)
+            .Select(held => held.IdentityId)
+            .FirstOrDefault();
+    }
+
+    /// <summary>Remembers the tracks of a group that was named.</summary>
+    public void Remember(IEnumerable<string> tracks, string identityId, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(tracks);
+        foreach (string old in _tracks.Where(each => now - each.Value.At >= Remembered).Select(each => each.Key).ToList())
         {
-            _named.Remove(old);
+            _tracks.Remove(old);
         }
 
-        if (_named.Count >= MostRemembered)
+        foreach (string track in tracks)
         {
-            _named.Remove(_named.MinBy(each => each.Value.At).Key);
-        }
+            if (_tracks.Count >= MostRemembered && !_tracks.ContainsKey(track))
+            {
+                _tracks.Remove(_tracks.MinBy(each => each.Value.At).Key);
+            }
 
-        _named[groupId] = (identityId, now);
+            _tracks[track] = (identityId, now);
+        }
     }
 
     /// <summary>The audit words of a naming.</summary>

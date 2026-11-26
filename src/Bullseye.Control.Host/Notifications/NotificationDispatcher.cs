@@ -183,6 +183,12 @@ public sealed partial class NotificationDispatcher : BackgroundService
     public async Task HandleAsync(EventChange change, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(change);
+        if (change.Quiet)
+        {
+            // A correction of the past (a named group's old faces): told to no one, by any filter, push or e-mail.
+            return;
+        }
+
         if (Domain.Analysis.FoundLater.Of(change.Event.Data) || Domain.Analysis.LateKept.Of(change.Event.Data))
         {
             // Never live (found later), or reported only as its track ended (kept late): it tells no one.

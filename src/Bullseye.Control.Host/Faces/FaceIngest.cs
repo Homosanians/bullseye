@@ -195,20 +195,22 @@ public sealed class FaceIngest : ITier2Results
     }
 
     /// <summary>
-    /// Decides a track again against today's galleries, quietly (its lists never push): after a group of unknown faces was named, so its
-    /// faces name the new person from then on. Nothing for a track that is gone or has no face kept.
+    /// Decides a track again against today's galleries, as a correction of the past: after a group of unknown faces was named, so its
+    /// faces name the new person from then on. Its face event is only revised while it is still there, and the revision is quiet
+    /// (<see cref="EventChange.Quiet"/>: no notice, e-mail or rule of any filter acts on it); a purged event is never made again. Nothing
+    /// for a track that is gone or has no face kept.
     /// </summary>
     public void Redecide(string objectId)
     {
         ArgumentNullException.ThrowIfNull(objectId);
         if (_objects.Find(objectId) is { } row)
         {
-            Decide(row, quiet: true, _index.Gallery());
+            Decide(row, quiet: true, _index.Gallery(), correction: true);
         }
     }
 
     /// <summary>The track's decision from all its faces so far, written to their search keys and to its event, under one lock.</summary>
-    private void Decide(ObjectRow row, bool quiet, IReadOnlyList<GalleryFace> gallery)
+    private void Decide(ObjectRow row, bool quiet, IReadOnlyList<GalleryFace> gallery, bool correction = false)
     {
         lock (_gate)
         {
@@ -231,12 +233,12 @@ public sealed class FaceIngest : ITier2Results
             Store.Enrichment lead = decision.Crops is [{ } first, ..]
                 ? faces.First(face => face.Id == first)
                 : faces.Zip(crops).OrderByDescending(each => each.Second.Quality).ThenBy(each => each.First.Id, StringComparer.Ordinal).First().First;
-            Event(row, decision, lead, quiet, threshold);
+            Event(row, decision, lead, quiet, threshold, correction);
         }
     }
 
     /// <param name="threshold">The camera's match threshold the decision was made at; the name's word is from it.</param>
-    private void Event(ObjectRow row, FaceDecision decision, Store.Enrichment lead, bool quiet, double threshold)
+    private void Event(ObjectRow row, FaceDecision decision, Store.Enrichment lead, bool quiet, double threshold, bool correction)
     {
         (string source, string kind) = _tier2.EventParts;
         if (!Records(row.CameraId, source, kind))
@@ -308,13 +310,18 @@ public sealed class FaceIngest : ITier2Results
         var made = new BoxEvent(id, source, kind, row.CameraId, EventSeverity.Info, row.Start, end, Message, data);
         if (_events.Find(id) is not { } held)
         {
-            _open.Record(made);
+            // A correction of the past never makes or revives an event: one purged, or never recorded, stays so.
+            if (!correction)
+            {
+                _open.Record(made);
+            }
+
             return;
         }
 
         if (!Same(held.Data, data))
         {
-            _open.Revise(held, made with { EndUtc = held.EndUtc is { } heldEnd && heldEnd > end ? heldEnd : end });
+            _open.Revise(held, made with { EndUtc = held.EndUtc is { } heldEnd && heldEnd > end ? heldEnd : end }, quiet: correction);
         }
     }
 

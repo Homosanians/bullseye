@@ -144,7 +144,8 @@ function GroupTile({
 /**
  * The Unknown faces tab (the faces feature at view; manage names): faces Bullseye saw but could
  * not name, grouped by likeness, each named once into a new person. Only faces from cameras whose
- * recordings the user may watch are in a group (Bullseye decides).
+ * recordings the user may watch are in a group (Bullseye decides). When Bullseye's bounds cut the
+ * groups short, a muted note says they are the newest unknown faces.
  */
 export function UnknownFaces() {
   const { t } = useTranslation('core');
@@ -152,6 +153,7 @@ export function UnknownFaces() {
   const { canManage } = useFacesAccess();
   const names = useCameraNames(true);
   const [groups, setGroups] = useState<UnknownFaceGroup[] | null>(null);
+  const [truncated, setTruncated] = useState(false);
   const [failure, setFailure] = useState<{ error: unknown } | null>(null);
   const [naming, setNaming] = useState<UnknownFaceGroup | null>(null);
   const [round, setRound] = useState(0);
@@ -164,7 +166,8 @@ export function UnknownFaces() {
     api.listUnknownFaceGroups().then(
       (found) => {
         if (!alive) return;
-        setGroups(found);
+        setGroups(found.items);
+        setTruncated(found.truncated);
         setFailure(null);
       },
       (error: unknown) => {
@@ -216,6 +219,7 @@ export function UnknownFaces() {
             ))}
           </ul>
         ))}
+      {groups !== null && truncated && <p className={styles.hint}>{t('faces.unknownNewest')}</p>}
       {naming !== null && (
         <NameGroupDialog
           group={naming}
