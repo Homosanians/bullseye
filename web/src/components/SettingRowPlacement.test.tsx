@@ -7,6 +7,7 @@ import { SegmentedControl } from './SegmentedControl';
 import { CompactRows, SettingRow } from './SettingRow';
 import { Slider } from './Slider';
 import { Switch } from './Switch';
+import { focusRow } from '../screens/settings/SectionForm';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -185,4 +186,23 @@ test('a refused choice on a phone marks its summary invalid, so a refusal can fo
   const summary = screen.getByRole('button', { name: 'Recording Always' });
   expect(summary).toHaveAttribute('aria-invalid', 'true');
   expect(summary).toHaveAccessibleDescription('Not allowed here.');
+});
+
+test('a link or a reset that asks for a sheet row focuses its summary, the control being in the sheet', () => {
+  stubViewportWidth(PHONE);
+  render(
+    <CompactRows value>
+      <SettingRow
+        label="Recording"
+        labelFor="group"
+        kind="choice"
+        summary="Always"
+        reset={{ text: 'Reset to default: Always', onReset: () => undefined }}
+      >
+        {() => <span />}
+      </SettingRow>
+    </CompactRows>,
+  );
+  focusRow(row('Recording') as HTMLElement);
+  expect(screen.getByRole('button', { name: 'Recording Always' })).toHaveFocus();
 });
