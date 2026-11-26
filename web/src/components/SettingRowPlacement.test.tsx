@@ -1,0 +1,188 @@
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
+import { afterEach, expect, test, vi } from 'vitest';
+import { stubViewportWidth } from '../test/viewport';
+import { SegmentedControl } from './SegmentedControl';
+import { CompactRows, SettingRow } from './SettingRow';
+import { Slider } from './Slider';
+import { Switch } from './Switch';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+const PHONE = 390;
+const DESKTOP = 1440;
+
+const MODES = [
+  { value: 'always', label: 'Always' },
+  { value: 'events', label: 'On events' },
+  { value: 'off', label: 'Off' },
+] as const;
+
+/** A row of every kind, as a camera's settings panel draws them. */
+function Rows({ onMode = () => undefined }: { onMode?: (next: string) => void }) {
+  const [mode, setMode] = useState('always');
+  const [level, setLevel] = useState(40);
+  return (
+    <CompactRows value>
+      <SettingRow label="Record audio" labelFor="group">
+        {(ids) => (
+          <Switch
+            label="Record audio"
+            hideLabel
+            checked
+            describedBy={ids.describedBy}
+            onChange={() => undefined}
+          />
+        )}
+      </SettingRow>
+      <SettingRow
+        label="Recording"
+        labelFor="group"
+        kind="choice"
+        summary={MODES.find((one) => one.value === mode)?.label ?? ''}
+      >
+        {(ids) => (
+          <SegmentedControl
+            label="Recording"
+            options={MODES}
+            value={mode}
+            describedBy={ids.describedBy}
+            onChange={(next) => {
+              setMode(next);
+              onMode(next);
+            }}
+          />
+        )}
+      </SettingRow>
+      <SettingRow label="Sensitivity" kind="slider" summary={`${String(level)}%`}>
+        {(ids) => (
+          <Slider
+            id={ids.controlId}
+            label="Sensitivity"
+            layout="inline"
+            value={level}
+            onChange={setLevel}
+          />
+        )}
+      </SettingRow>
+      <SettingRow label="Zones" labelFor="group" kind="block">
+        {() => <table aria-label="Zones list" />}
+      </SettingRow>
+    </CompactRows>
+  );
+}
+
+const row = (label: string) => document.querySelector(`[data-setting-row="label:${label}"]`);
+
+test('at a desktop width every control sits in the right column, and a table is a block of its own', () => {
+  stubViewportWidth(DESKTOP);
+  render(<Rows />);
+  expect(row('Record audio')).toHaveAttribute('data-placement', 'right');
+  expect(row('Recording')).toHaveAttribute('data-placement', 'right');
+  expect(row('Sensitivity')).toHaveAttribute('data-placement', 'right');
+  expect(row('Zones')).toHaveAttribute('data-placement', 'block');
+  // The choice is drawn in the row itself: no summary button.
+  expect(screen.getByRole('radiogroup', { name: 'Recording' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Recording/ })).toBeNull();
+});
+
+test('on a phone a switch stays right, a choice becomes a summary row, a slider goes under its label', () => {
+  stubViewportWidth(PHONE);
+  render(<Rows />);
+  expect(row('Record audio')).toHaveAttribute('data-placement', 'right');
+  expect(row('Recording')).toHaveAttribute('data-placement', 'sheet');
+  expect(row('Sensitivity')).toHaveAttribute('data-placement', 'below');
+  expect(row('Zones')).toHaveAttribute('data-placement', 'block');
+
+  // "Recording … Always ›": the value is a button named by the label and the value.
+  const summary = screen.getByRole('button', { name: 'Recording Always' });
+  expect(summary).toHaveAttribute('aria-haspopup', 'dialog');
+  expect(summary).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByRole('radiogroup', { name: 'Recording' })).toBeNull();
+
+  // The slider's value is on the label's line.
+  expect(within(row('Sensitivity') as HTMLElement).getByText('40%')).toBeInTheDocument();
+});
+
+test('one rule per kind: the same kind is placed the same way whatever its label or value', () => {
+  stubViewportWidth(PHONE);
+  render(
+    <CompactRows value>
+      <SettingRow label="A" labelFor="group" kind="choice" summary="Short">
+        {() => <span />}
+      </SettingRow>
+      <SettingRow
+        label="A much longer label that would have wrapped in the old row"
+        labelFor="group"
+        kind="choice"
+        summary="A long value as well"
+      >
+        {() => <span />}
+      </SettingRow>
+    </CompactRows>,
+  );
+  const rows = document.querySelectorAll('[data-setting-row]');
+  expect(Array.from(rows, (one) => one.getAttribute('data-placement'))).toEqual(['sheet', 'sheet']);
+});
+
+test('the summary opens a sheet with the full control; a pick is kept as the row kept it, and Done closes it', async () => {
+  stubViewportWidth(PHONE);
+  const user = userEvent.setup();
+  const onMode = vi.fn();
+  render(<Rows onMode={onMode} />);
+
+  await user.click(screen.getByRole('button', { name: 'Recording Always' }));
+  const sheet = screen.getByRole('dialog', { name: 'Recording' });
+  await user.click(within(sheet).getByRole('radio', { name: 'Off' }));
+  expect(onMode).toHaveBeenCalledWith('off');
+
+  await user.click(within(sheet).getByRole('button', { name: 'Done' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  // The row shows what was picked, and the focus is back on it.
+  const summary = screen.getByRole('button', { name: 'Recording Off' });
+  expect(summary).toHaveFocus();
+});
+
+test('the sheet is reached and left by keyboard: Enter opens it, the focus moves in, Escape closes it', async () => {
+  stubViewportWidth(PHONE);
+  const user = userEvent.setup();
+  render(<Rows />);
+
+  const summary = screen.getByRole('button', { name: 'Recording Always' });
+  summary.focus();
+  await user.keyboard('{Enter}');
+  const sheet = screen.getByRole('dialog', { name: 'Recording' });
+  expect(summary).toHaveAttribute('aria-expanded', 'true');
+  expect(sheet).toContainElement(document.activeElement as HTMLElement);
+
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(summary).toHaveFocus();
+
+  // Space opens it too.
+  await user.keyboard(' ');
+  expect(screen.getByRole('dialog', { name: 'Recording' })).toBeInTheDocument();
+});
+
+test('a refused choice on a phone marks its summary invalid, so a refusal can focus it', () => {
+  stubViewportWidth(PHONE);
+  render(
+    <CompactRows value>
+      <SettingRow
+        label="Recording"
+        labelFor="group"
+        kind="choice"
+        summary="Always"
+        error="Not allowed here."
+      >
+        {() => <span />}
+      </SettingRow>
+    </CompactRows>,
+  );
+  const summary = screen.getByRole('button', { name: 'Recording Always' });
+  expect(summary).toHaveAttribute('aria-invalid', 'true');
+  expect(summary).toHaveAccessibleDescription('Not allowed here.');
+});
