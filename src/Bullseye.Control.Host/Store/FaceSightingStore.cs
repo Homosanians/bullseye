@@ -227,9 +227,9 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
 
     /// <summary>
     /// The newest face vectors of <paramref name="module"/>, at most <paramref name="scan"/> of them by <c>embeddings_by_module_time</c>, whose
-    /// face row still names its crop and whose track named nobody (no face of it has a <c>search_key</c>): what unknown faces are grouped from
-    /// (1h D9), newest first, and whether the scan was read to its budget (older faces were left out). The caller drops small faces,
-    /// cameras the user may not watch and faces past their camera's retention.
+    /// face row still names its crop, each with the person its track names (a face of it with a <c>search_key</c>) or null: what unknown faces
+    /// are grouped from, the named ones only linking (1h D9), newest first, and whether the scan was read to its budget (older faces were left
+    /// out). The caller drops small faces, cameras the user may not watch and unknown faces past their camera's retention.
     /// </summary>
     public (IReadOnlyList<UnknownFaceRow> Rows, bool ScanFull) Unknown(string module, int scan)
     {
@@ -250,13 +250,14 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
 
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = """
-            SELECT v.id, v.owner_id, o.camera_id, o.start_ms, v.created_ms, n.value, v.model, v.model_version, v.vector
+            SELECT v.id, v.owner_id, o.camera_id, o.start_ms, v.created_ms, n.value, v.model, v.model_version, v.vector,
+                (SELECT k.search_key FROM enrichments k WHERE k.object_id = v.owner_id AND k.module = $module AND k.kind = 'face' AND k.search_key IS NOT NULL
+                 ORDER BY k.id LIMIT 1)
             FROM (SELECT id, owner_id, model, model_version, vector, created_ms FROM embeddings INDEXED BY embeddings_by_module_time
                   WHERE module = $module AND owner_kind = 'object' AND kind = 'face' ORDER BY created_ms DESC LIMIT $scan) v
             JOIN enrichments n ON n.id = v.id AND n.kind = 'face'
             JOIN objects o ON o.id = v.owner_id
             WHERE n.crop_ref IS NOT NULL
-            AND NOT EXISTS (SELECT 1 FROM enrichments k WHERE k.object_id = v.owner_id AND k.module = $module AND k.kind = 'face' AND k.search_key IS NOT NULL)
             ORDER BY v.created_ms DESC, v.id;
             """;
         command.Parameters.AddWithValue("$module", module);
@@ -267,7 +268,7 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
         {
             rows.Add(new UnknownFaceRow(reader.GetString(0), reader.GetString(1), reader.GetString(2), DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(3)),
                 DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(4)), reader.IsDBNull(5) ? null : reader.GetString(5), reader.GetString(6), reader.GetString(7),
-                EmbeddingVectors.Decode((byte[])reader.GetValue(8))));
+                EmbeddingVectors.Decode((byte[])reader.GetValue(8)), reader.IsDBNull(9) ? null : reader.GetString(9)));
         }
 
         return (rows, full);
@@ -275,10 +276,10 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
 
     /// <summary>
     /// One unknown face (<see cref="Unknown"/>): its row id (its vector's), its track, camera, the track's start, when it was made, its
-    /// value (quality, size, <c>small</c>) and its vector with the model that made it.
+    /// value (quality, size, <c>small</c>), its vector with the model that made it, and the person its track names (null when none).
     /// </summary>
     public sealed record UnknownFaceRow(string Id, string ObjectId, string CameraId, DateTimeOffset At, DateTimeOffset Created, string? Value, string Model,
-        string ModelVersion, IReadOnlyList<float> Vector);
+        string ModelVersion, IReadOnlyList<float> Vector, string? NamedAs);
 
     /// <summary>One face event (<see cref="Events"/>): its id, camera, start, data as stored, and whether its track still has a face.</summary>
     public sealed record FaceEventRow(string Id, string CameraId, DateTimeOffset Start, string Data, bool HasFace);

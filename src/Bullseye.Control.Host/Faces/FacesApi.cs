@@ -237,9 +237,9 @@ public static class FacesApi
             .WithName($"Get{name}SightingCrop").ReadsFaces(module)
             .Produces<byte[]>(StatusCodes.Status200OK, "image/jpeg").ProducesProblem(StatusCodes.Status404NotFound).ProducesProblem(StatusCodes.Status429TooManyRequests);
 
-        group.MapGet("unknown-groups", (HttpContext context, FaceSightingStore sightings, SettingsStore settings, TimeProvider time) =>
+        group.MapGet("unknown-groups", (HttpContext context, FaceSightingStore sightings, SettingsStore settings, TimeProvider time, FaceSampleStore samples) =>
             {
-                var groups = new UnknownFaceGroups(module, sightings, settings, time, context.RequestServices.GetService<UnknownFaceGroupLimits>());
+                var groups = new UnknownFaceGroups(module, sightings, settings, time, context.RequestServices.GetService<UnknownFaceGroupLimits>(), samples);
                 UnknownGroups found = groups.Groups(context.Principal(), Readers(context, module));
                 return Results.Ok(new UnknownFaceGroupsResponse([.. found.Groups.Select(groups.Model)], found.Truncated));
             })
@@ -254,7 +254,7 @@ public static class FacesApi
         group.MapPost("unknown-groups/{id}/name", (string id, HttpContext context, IdentityStore identities, ListStore lists, FaceSampleStore samples,
                 FaceGallery gallery, FaceSightingStore sightings, SettingsStore settings, TimeProvider time, FaceGroupNaming naming) =>
                 NameGroupAsync(context, module, identities, lists, samples, gallery,
-                    new UnknownFaceGroups(module, sightings, settings, time, context.RequestServices.GetService<UnknownFaceGroupLimits>()), naming, time, id))
+                    new UnknownFaceGroups(module, sightings, settings, time, context.RequestServices.GetService<UnknownFaceGroupLimits>(), samples), naming, time, id))
             .WithName($"Name{name}UnknownGroup").ManagesFaces(module).TakesJson<NameFaceGroupRequest>()
             .Produces<FaceIdentityModel>(StatusCodes.Status201Created).ProducesProblem(StatusCodes.Status404NotFound).Writes();
 
@@ -310,7 +310,7 @@ public static class FacesApi
         {
             DateTimeOffset now = time.GetUtcNow();
             string groupKey = "group:" + id;
-            if (Replay(naming.NamedAs([groupKey], now)) is { } again)
+            if (Replay(naming.NamedAs(groupKey, now)) is { } again)
             {
                 return again;
             }
@@ -320,9 +320,10 @@ public static class FacesApi
                 return Problems.Missing("The group");
             }
 
-            // A track of a group already named (the far end of its chain): the same person, never a second one.
+            // A group linked to a person's named or enrolled tracks (the far end of a named group's chain) is that person already, read from the
+            // data, so a restart never names it into a second one.
             string[] tracks = [.. chosen.Faces.Select(face => face.ObjectId).Distinct(StringComparer.Ordinal)];
-            if (Replay(naming.NamedAs(tracks, now)) is { } same)
+            if (Replay(chosen.NamedAs) is { } same)
             {
                 return same;
             }
@@ -369,7 +370,7 @@ public static class FacesApi
                 }
             }
 
-            naming.Remember([.. tracks, groupKey], identity.Id, now);
+            naming.Remember(groupKey, identity.Id, now);
             return Results.Created((string?)null, IdentityModel(module, lists, samples, identities.Get(identity.Id)!, Shows(context, module)));
         }, context.RequestAborted).ConfigureAwait(false);
     }

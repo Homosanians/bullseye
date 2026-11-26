@@ -42,7 +42,7 @@ public sealed record NameFaceGroupRequest(string? Name, IReadOnlyList<string>? L
 /// <see cref="UnknownFaceGroupLimits.MostFaces"/> of them are grouped, and the answer says when either cut it short.
 /// </summary>
 public sealed class UnknownFaceGroups(ModuleManifest module, FaceSightingStore store, SettingsStore settings, TimeProvider time,
-    UnknownFaceGroupLimits? limits = null)
+    UnknownFaceGroupLimits? limits = null, FaceSampleStore? samples = null)
 {
     private readonly UnknownFaceGroupLimits _limits = limits ?? UnknownFaceGroupLimits.Default;
 
@@ -57,6 +57,11 @@ public sealed class UnknownFaceGroups(ModuleManifest module, FaceSightingStore s
         var cutoffs = new Dictionary<string, DateTimeOffset?>(StringComparer.Ordinal);
         var faces = new List<UnknownFace>();
         (IReadOnlyList<FaceSightingStore.UnknownFaceRow> rows, bool scanFull) = store.Unknown(module.Id, _limits.Scan);
+        // A track a sample was enrolled from is its person's, whether or not its faces were matched again since.
+        Dictionary<string, string> enrolledFrom = (samples?.All() ?? [])
+            .Where(sample => sample.SourceObjectId is not null)
+            .GroupBy(sample => sample.SourceObjectId!, StringComparer.Ordinal)
+            .ToDictionary(each => each.Key, each => each.First().IdentityId, StringComparer.Ordinal);
         bool truncated = scanFull;
         foreach (FaceSightingStore.UnknownFaceRow row in rows)
         {
@@ -78,12 +83,17 @@ public sealed class UnknownFaceGroups(ModuleManifest module, FaceSightingStore s
                 cutoffs[row.CameraId] = cutoff;
             }
 
-            if (cutoff is { } before && row.Created < before)
+            string? named = row.NamedAs ?? enrolledFrom.GetValueOrDefault(row.ObjectId);
+            // Unknown faces past their camera's retention are in no group; a named face is kept with its person and only links.
+            if (named is null && cutoff is { } before && row.Created < before)
             {
                 continue;
             }
 
-            faces.Add(new UnknownFace(row.Id, row.ObjectId, row.CameraId, row.At, Number(value, "quality") ?? 0, row.Vector, row.Model, row.ModelVersion));
+            faces.Add(new UnknownFace(row.Id, row.ObjectId, row.CameraId, row.At, Number(value, "quality") ?? 0, row.Vector, row.Model, row.ModelVersion)
+            {
+                NamedAs = named,
+            });
         }
 
         return new UnknownGroups(UnknownGrouping.Group(faces, settings.ResolveGlobal().Settings.FaceMatchThreshold), truncated);
@@ -125,19 +135,19 @@ public sealed class UnknownFaceGroups(ModuleManifest module, FaceSightingStore s
 }
 
 /// <summary>
-/// Naming a group of unknown faces is done once (1h D9): one naming at a time, and a group any of whose tracks was in a group named in
-/// the last <see cref="Remembered"/> answers with the person it made. So a double submit makes one person, and so does the far end of a
-/// named group's chain that the new person's samples do not match (single link joins faces the samples may not reach). Kept in memory,
-/// bounded: a restart forgets it.
+/// Naming a group of unknown faces is done once (1h D9). One naming runs at a time, and the group just named answers with the person it
+/// made for <see cref="Remembered"/>: a fast path for a double submit, whose second request finds the group gone. What holds across a
+/// restart is read from the data, not kept here: a group linked to a person's named or enrolled tracks is that person
+/// (<see cref="UnknownGroup.NamedAs"/>).
 /// </summary>
 public sealed class FaceGroupNaming : IDisposable
 {
-    /// <summary>How long the tracks of a named group are remembered: as long as unknown faces are kept by default.</summary>
-    public static readonly TimeSpan Remembered = TimeSpan.FromDays(14);
+    /// <summary>How long the group just named answers with its person.</summary>
+    public static readonly TimeSpan Remembered = TimeSpan.FromMinutes(10);
 
-    private const int MostRemembered = 20_000;
+    private const int MostRemembered = 256;
     private readonly SemaphoreSlim _one = new(1, 1);
-    private readonly Dictionary<string, (string IdentityId, DateTimeOffset At)> _tracks = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (string IdentityId, DateTimeOffset At)> _named = new(StringComparer.Ordinal);
 
     public void Dispose() => _one.Dispose();
 
@@ -156,35 +166,24 @@ public sealed class FaceGroupNaming : IDisposable
         }
     }
 
-    /// <summary>The person a group of these tracks was named as, while remembered; the most recent when several.</summary>
-    public string? NamedAs(IEnumerable<string> tracks, DateTimeOffset now)
-    {
-        ArgumentNullException.ThrowIfNull(tracks);
-        return tracks.Select(track => _tracks.TryGetValue(track, out (string IdentityId, DateTimeOffset At) held) && now - held.At < Remembered ? held : default)
-            .Where(held => held.IdentityId is not null)
-            .OrderByDescending(held => held.At)
-            .Select(held => held.IdentityId)
-            .FirstOrDefault();
-    }
+    /// <summary>The person a group was just named as, while remembered.</summary>
+    public string? NamedAs(string groupKey, DateTimeOffset now) =>
+        _named.TryGetValue(groupKey, out (string IdentityId, DateTimeOffset At) held) && now - held.At < Remembered ? held.IdentityId : null;
 
-    /// <summary>Remembers the tracks of a group that was named.</summary>
-    public void Remember(IEnumerable<string> tracks, string identityId, DateTimeOffset now)
+    /// <summary>Remembers that a group was named.</summary>
+    public void Remember(string groupKey, string identityId, DateTimeOffset now)
     {
-        ArgumentNullException.ThrowIfNull(tracks);
-        foreach (string old in _tracks.Where(each => now - each.Value.At >= Remembered).Select(each => each.Key).ToList())
+        foreach (string old in _named.Where(each => now - each.Value.At >= Remembered).Select(each => each.Key).ToList())
         {
-            _tracks.Remove(old);
+            _named.Remove(old);
         }
 
-        foreach (string track in tracks)
+        if (_named.Count >= MostRemembered)
         {
-            if (_tracks.Count >= MostRemembered && !_tracks.ContainsKey(track))
-            {
-                _tracks.Remove(_tracks.MinBy(each => each.Value.At).Key);
-            }
-
-            _tracks[track] = (identityId, now);
+            _named.Remove(_named.MinBy(each => each.Value.At).Key);
         }
+
+        _named[groupKey] = (identityId, now);
     }
 
     /// <summary>The audit words of a naming.</summary>
