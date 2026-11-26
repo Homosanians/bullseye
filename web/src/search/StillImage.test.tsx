@@ -283,6 +283,20 @@ test('a small slot without a picture shows a glyph, never squeezed words, and ke
   expect(css).toMatch(/\.glyph\s*\{[^}]*display:\s*none/);
 });
 
+test('the empty slot measures its whole width: under 96 px the glyph, at 96 px and wider the words', () => {
+  // PR 467 review: a container query measures inside the container's padding, so a 96 or 100 px
+  // slot with 12 px of padding measured under 96 and lost its words (Search rows, the Alerts feed).
+  const css = readFileSync(resolve(import.meta.dirname, 'StillImage.module.css'), 'utf8');
+  const slot = /:where\(\.slot\)\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+  expect(slot).not.toMatch(/padding\s*:/);
+  const words = /\n\.words\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+  expect(words).toMatch(/padding\s*:\s*var\(--space-1\) var\(--space-1-5\)/);
+  // The threshold is the slot's own width: 95 px is under it, 96 px is not.
+  const threshold = Number(/@container\s*\(width < (\d+)px\)\s*\{\s*\n\s*\.words/.exec(css)?.[1]);
+  expect(95 < threshold).toBe(true);
+  expect(96 < threshold).toBe(false);
+});
+
 test('a result off the screen gets its picture too, without coming into view', async () => {
   vi.stubGlobal(
     'IntersectionObserver',

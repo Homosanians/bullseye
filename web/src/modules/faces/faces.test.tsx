@@ -273,6 +273,19 @@ test('naming an unknown group asks for a name and lists once', async () => {
   ]);
 });
 
+test('naming a group says so when the lists could not be read, never dropping them silently', async () => {
+  const api = await box();
+  const refusing: ApiClient = {
+    ...api,
+    listFaceLists: () => Promise.reject(new Error('The lists could not be read')),
+  };
+  const user = renderFaces(refusing, 'unknown');
+  await user.click(await screen.findByRole('button', { name: 'Name this person' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Name this person' });
+  expect(await within(dialog).findByRole('alert')).toBeInTheDocument();
+  expect(within(dialog).queryByRole('checkbox')).toBeNull();
+});
+
 test('faces at view shows the people and the lists without a change', async () => {
   // The faces feature at view reads; manage changes. The box refuses the rest.
   const api = await box();
