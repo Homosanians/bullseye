@@ -154,6 +154,9 @@ echo "chmod $*" >>"$STUB/log"
 EOF
 cat >"$work/bin/stat" <<'EOF'
 #!/usr/bin/env bash
+if [ "${1:-}" = -c ] && [ "${2:-}" = '%u:%g:%a' ] && [ "${3:-}" = "$STUB/install/.env" ] && [ -f "$STUB/crash_at_env" ]; then
+  echo $$ >"$STUB/blocked"; while :; do "$REAL_SLEEP" 1; done
+fi
 if [ "${1:-}" = -c ] && [ "${2:-}" = '%u:%g:%a' ]; then
   case "$3" in "$STUB/data/"* | "$STUB/data/backups/"*) echo "1654:1654:600"; exit 0 ;; esac
 fi
@@ -338,6 +341,10 @@ refused "a breaking release is refused, pointing to the steps by hand" 'update-b
 box same
 request "$id1" 0.1.0; echo 0.1.0 >"$STUB/to"; release_json 0.1.0 1; run
 refused "a request for the running version is refused" 'already'
+box downgrade
+request "$id1" 0.0.5; echo 0.0.5 >"$STUB/to"; release_json 0.0.5 1; run
+refused "an older release is refused by the updater itself, even when the gate's preflight passes" 'downgrade'
+if ! grep -q curl "$STUB/log"; then pass "a downgrade is refused before anything is fetched"; else fail "downgrade fetched" "$(grep curl "$STUB/log")"; fi
 box own-image
 printf 'BULLSEYE_IMAGE=registry.example/other:1\n' >>"$STUB/install/.env"; run
 refused "an install that names an image of its own (BULLSEYE_IMAGE) is refused" 'BULLSEYE_IMAGE'
@@ -375,13 +382,35 @@ bad_request "a path in the target" "{\"id\":\"$id1\",\"target\":\"../../etc\",\"
 bad_request "an id that is not a ULID" "{\"id\":\"../x\",\"target\":\"0.2.0\",\"requestedBy\":\"schedule\",\"at\":\"2026-11-26T03:00:00Z\"}"
 bad_request "a member missing" "{\"id\":\"$id1\",\"target\":\"0.2.0\"}"
 bad_request "not JSON" "update to 0.2.0 please"
+# A request that is not one plain file of its own is refused, never opened by its name again, and never waited on.
+odd_request() { # odd_request <name>: the case's request.json is made already
+  timeout 60 env PATH="$work/bin:$PATH" BULLSEYE_INSTALL_DIR="$STUB/install" BULLSEYE_DATA_DIR="$STUB/data" \
+    BULLSEYE_UPDATES_DIR="$STUB/updates" BULLSEYE_UPDATE_WAIT=300 BULLSEYE_UPDATER_VERSION=0.1.0 BULLSEYE_IMAGE_REPO="$image_repo" \
+    COMPOSE_PROJECT_NAME=bullseye bash "$script" --once >"$STUB/out" 2>&1
+  rc=$?
+  if [ "$rc" -ne 124 ] && [ "$(state)" = refused ] && ! grep -qE 'docker (pull|compose|exec|run)' "$STUB/log" && ! grep -q curl "$STUB/log" \
+    && [ "$(env_version)" = 0.1.0 ]; then
+    pass "request refused unread: $1"
+  else fail "request refused unread: $1" "$(show)"; fi
+}
 box symlinked-request
-rm -f "$STUB/updates/request.json"; ln -s "$STUB/install/.env" "$STUB/updates/request.json" 2>/dev/null
-run
-if [ -L "$STUB/updates/request.json" ]; then
-  if [ "$(state)" = refused ] && ! grep -qE 'docker (pull|compose|exec)' "$STUB/log"; then pass "a request that is a symbolic link is refused unread"
-  else fail "symlinked request" "$(show)"; fi
-else pass "a request that is a symbolic link is refused unread (no symbolic links here)"; fi
+rm -f "$STUB/updates/request.json"
+if ln -s "$STUB/install/.env" "$STUB/updates/request.json" 2>/dev/null && [ -L "$STUB/updates/request.json" ]; then
+  odd_request "a symbolic link"
+  if grep -q '^BULLSEYE_VERSION=0.1.0$' "$STUB/install/.env"; then pass "the link's target is untouched"; else fail "link target" "$(cat "$STUB/install/.env")"; fi
+else pass "request refused unread: a symbolic link (none here)"; fi
+box fifo-request
+rm -f "$STUB/updates/request.json"
+if mkfifo "$STUB/updates/request.json" 2>/dev/null; then odd_request "a FIFO"; else pass "request refused unread: a FIFO (none here)"; fi
+box hardlink-request
+cp "$STUB/updates/request.json" "$STUB/request.elsewhere"; rm -f "$STUB/updates/request.json"
+if ln "$STUB/request.elsewhere" "$STUB/updates/request.json" 2>/dev/null && [ "$(stat -c %h "$STUB/updates/request.json")" -gt 1 ]; then
+  odd_request "a hard link"
+else pass "request refused unread: a hard link (none here)"; fi
+box oversized-request
+{ head -c 1 "$STUB/updates/request.json"; printf '%2000s' ""; tail -c +2 "$STUB/updates/request.json"; } >"$STUB/request.big"
+mv "$STUB/request.big" "$STUB/updates/request.json"
+odd_request "larger than 1024 bytes, though a valid request"
 box schedule
 request "$id1" 0.2.0
 sed -i 's/"requestedBy":"[^"]*"/"requestedBy":"schedule"/' "$STUB/updates/request.json"; run
@@ -438,7 +467,7 @@ release_json 0.2.0 2; touch "$STUB/verify_fails_0.2.0"; run
 runline="$(grep '^run ' "$STUB/events" || true)"
 if [ "$(state)" = rolled-back ] && grep -q 'index.sqlite' <<<"$runline" && grep -q -- '--rm' <<<"$runline" && grep -q 'version=0.1.0' <<<"$runline" \
   && [ "$(line_no '^run ')" -lt "$(grep -n 'version=0.1.0 data=OLD' "$STUB/events" | tail -n 1 | cut -d: -f1)" ] \
-  && ! grep -qE '(^|[;&|[:space:]])rm ' <<<"$runline"; then
+  && ! grep -qE '(^|[;&|[:space:]])rm ' <<<"$runline" && grep -qF 'mv -n --' <<<"$runline"; then
   pass "a changed index schema: the index is moved aside, as the earlier release's user, before it starts"
 else fail "index changed" "$(show)"; fi
 
@@ -509,6 +538,37 @@ run
 if [ "$(state)" = done ] && [ "$(env_version)" = 0.2.0 ] && grep -q "\"id\":\"$id2\"" "$STUB/updates/status.json"; then
   pass "an interrupted version is asked for again and installed, never skipped as bad"
 else fail "retry after interrupted" "$(show)"; fi
+
+# test_crash_between_journal_and_switch: killed after the journal says switching but before .env names the new release.
+box crash-before-env
+release_json 0.2.0 2
+touch "$STUB/crash_at_env"
+env PATH="$work/bin:$PATH" BULLSEYE_INSTALL_DIR="$STUB/install" BULLSEYE_DATA_DIR="$STUB/data" BULLSEYE_UPDATES_DIR="$STUB/updates" \
+  BULLSEYE_UPDATE_WAIT=300 BULLSEYE_UPDATER_VERSION=0.1.0 BULLSEYE_IMAGE_REPO="$image_repo" COMPOSE_PROJECT_NAME=bullseye \
+  bash "$script" --once >"$STUB/out" 2>&1 &
+pid=$!
+disown "$pid"
+for _ in $(seq 1 300); do [ -f "$STUB/blocked" ] && break; "$real_sleep" 0.1; done
+kill -9 "$pid" 2>/dev/null; [ -f "$STUB/blocked" ] && kill -9 "$(cat "$STUB/blocked")" 2>/dev/null
+for _ in $(seq 1 50); do kill -0 "$pid" 2>/dev/null || break; "$real_sleep" 0.1; done
+crashed_state="$(state)" crashed_env="$(env_version)"
+rm -f "$STUB/crash_at_env" "$STUB/blocked"
+: >"$STUB/log"
+run
+if [ "$crashed_state" = switching ] && [ "$crashed_env" = 0.1.0 ] && [ "$(state)" = interrupted ] && [ "$(env_version)" = 0.1.0 ] \
+  && ! grep -q '^run ' "$STUB/events" && ! grep -q "^chown 1654:1654 $STUB/data/" "$STUB/log" && [ "$(cat "$STUB/data/control.sqlite")" = OLD ]; then
+  pass "killed between the switching journal and .env: interrupted, no restore and no index moved"
+else fail "crash before .env" "crashed in '$crashed_state' with .env '$crashed_env'; $(show)"; fi
+
+# Handled ids are kept whole: an id handled long ago is still ignored.
+box old-id
+{ echo "$id1"; for i in $(seq 1 1500); do printf '01JD3M5X0A7Q8R9S0T%08d\n' "$i"; done; } >"$STUB/updates/handled"
+# One more request handled since (refused: that version runs), then the old id again.
+request "$id2" 0.1.0; run
+: >"$STUB/events"; rm -f "$STUB/updates/status.json"
+request "$id1" 0.2.0; run
+if [ -z "$(events)" ] && [ ! -f "$STUB/updates/status.json" ] && [ "$(env_version)" = 0.1.0 ]; then pass "an id handled 1500 requests ago is still ignored"
+else fail "old id" "$(show)"; fi
 
 box forged-journal
 printf '{"id":"%s","state":"rolling-back","from":"9.9.9","to":"0.2.0"}' "$id2" >"$STUB/updates/journal.json"
