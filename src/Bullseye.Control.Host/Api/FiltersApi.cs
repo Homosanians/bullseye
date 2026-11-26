@@ -536,11 +536,13 @@ public static class FiltersApi
             return (null, Problems.Missing("The filter"));
         }
 
-        if (Modules.ModuleGate.ConditionsFeatureRefusal(context, filter.Conditions) is { } notViewed)
+        if (Modules.ModuleGate.ConditionsFeatureRefusal(context, filter.Conditions, reading: true) is { } notViewed)
         {
             return (null, notViewed);
         }
 
+        // Its faces only on the cameras whose faces the viewer may read.
+        filter = Modules.FaceConditionReaders.Of(context.RequestServices).Scoped(filter, viewer, cameras);
         return (FilterClause.Of(filter, ReaderOf(viewer, cameras), FilterEvents.Box(cameras, zones, settings, SmartSearch.FilterVectors.From(context.RequestServices)), "sf", "$sf"), null);
     }
 
@@ -628,6 +630,12 @@ public static class FiltersApi
             errors.Add(off);
         }
 
+        // A person is written only by someone shown them, answered as a made-up id otherwise.
+        if (errors.Count == 0 && Modules.FaceConditionReaders.Of(context.RequestServices).Unshown(conditions, viewer, "conditions") is { } unshown)
+        {
+            errors.Add(unshown);
+        }
+
         if (errors.Count > 0)
         {
             return Problems.Invalid([.. errors]);
@@ -709,6 +717,13 @@ public static class FiltersApi
             errors.Add(off);
         }
 
+        // A person newly written needs to be shown to the writer; one the stored filter already holds is not asked again.
+        if (errors.Count == 0 && Modules.FaceConditionReaders.Of(context.RequestServices).Unshown(conditions, viewer, "conditions",
+                stored.Conditions is { } before ? FaceScope.People(before.All) : null) is { } unshown)
+        {
+            errors.Add(unshown);
+        }
+
         if (errors.Count > 0)
         {
             return Problems.Invalid([.. errors]);
@@ -775,8 +790,8 @@ public static class FiltersApi
             return Task.FromResult(Problems.Missing("The filter"));
         }
 
-        // A module's conditions need its feature at view now (permissions layer 1).
-        if (Modules.ModuleGate.ConditionsFeatureRefusal(context, filter.Conditions) is { } notViewed)
+        // A module's conditions need its feature at view now (permissions layer 1); its faces are read through the viewer's own access.
+        if (Modules.ModuleGate.ConditionsFeatureRefusal(context, filter.Conditions, reading: true) is { } notViewed)
         {
             return Task.FromResult(notViewed);
         }
@@ -808,8 +823,13 @@ public static class FiltersApi
         }
 
         Principal viewer = context.Principal()!;
+        if (Modules.FaceConditionReaders.Of(context.RequestServices).Unshown(conditions, viewer, "conditions") is { } unshown)
+        {
+            return Problems.Invalid(unshown);
+        }
+
         DateTimeOffset now = time.GetUtcNow();
-        var draft = new Filter("draft", "Draft", viewer.User.Id, FilterVisibility.Private, null, conditions, 1, viewer.User.Id, now, now);
+        var draft =new Filter("draft", "Draft", viewer.User.Id, FilterVisibility.Private, null, conditions, 1, viewer.User.Id, now, now);
         return await RunPreviewAsync(draft, context, viewer, query, gate, cameras, zones, settings, time, loggers).ConfigureAwait(false);
     }
 
@@ -827,6 +847,8 @@ public static class FiltersApi
             return Problems.Of(StatusCodes.Status429TooManyRequests, Problems.TooManyPreviews, "Other previews are running", "Ask again in a moment.");
         }
 
+        // Its faces only on the cameras whose faces the viewer may read.
+        filter = Modules.FaceConditionReaders.Of(context.RequestServices).Scoped(filter, viewer, cameras);
         Stopwatch watch = Stopwatch.StartNew();
         int count;
         bool capped;
@@ -998,9 +1020,10 @@ public static class FiltersApi
             FilterContext box = FilterEvents.Box(cameras, zones, settings, SmartSearch.FilterVectors.From(context.RequestServices));
             DateTimeOffset since = time.GetUtcNow() - PreviewWindow;
             List<FilterSummaryModel> rows = [];
+            Modules.FaceConditionReaders faces = Modules.FaceConditionReaders.Of(context.RequestServices);
             foreach (Filter filter in listed)
             {
-                (int count, bool capped, _) = query.Preview(filter, reader, box, since, SummaryCountCap, 0, aborted);
+                (int count, bool capped, _) = query.Preview(faces.Scoped(filter, viewer, cameras), reader, box, since, SummaryCountCap, 0, aborted);
                 rows.Add(new FilterSummaryModel(filter.Id, count, capped, mine.Contains(filter.Id), [.. rules.Of(filter.Id).Select(Badge)]) { NotifiesEveryone = everyone.Contains(filter.Id) });
             }
 
@@ -1509,14 +1532,6 @@ public static class FiltersApi
                 errors.AddRange(FilterConditions.Check(conditions, textRead).Select(found => new FieldError(
                     found.Path.StartsWith("conditions[", StringComparison.Ordinal) ? "conditions.all" + found.Path["conditions".Length..] : found.Path, found.Message)));
             }
-        }
-
-        // 1h Task 13: a person or an unknown face is asked in Search only, which narrows it to the cameras whose faces the asker reads. A
-        // saved filter is read by the feed, Search's filter= and notices with no such scope, so it may not hold them until they have one.
-        if (conditions is not null && Modules.ModuleGate.KindsOf(conditions)
-                .Any(kind => kind is IdentityMatchCondition.Name or UnknownFaceCondition.Name))
-        {
-            errors.Add(new FieldError("conditions", "A person or an unknown face is asked in Search only, not in a saved filter yet."));
         }
 
         return (name, asked, conditions, errors);

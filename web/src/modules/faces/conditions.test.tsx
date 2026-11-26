@@ -39,8 +39,14 @@ async function renderEditor({ on = true, me = ADMIN_ME }: { on?: boolean; me?: M
   }
   const posted: FilterCondition[][] = [];
   const fetch: Fetch = (input, init) => {
-    if ((init?.method ?? 'GET') === 'POST' && /filters$/.test(input) && typeof init?.body === 'string')
-      posted.push((JSON.parse(init.body) as { conditions: { all: FilterCondition[] } }).conditions.all);
+    if (
+      (init?.method ?? 'GET') === 'POST' &&
+      /filters$/.test(input) &&
+      typeof init?.body === 'string'
+    )
+      posted.push(
+        (JSON.parse(init.body) as { conditions: { all: FilterCondition[] } }).conditions.all,
+      );
     return box.fetch(input, init);
   };
   const onSavedAs = vi.fn();

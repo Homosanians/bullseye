@@ -1424,7 +1424,7 @@ public static class ControlApp
         builder.Services.AddSingleton(services => new Modules.ListReaders([.. services.GetRequiredService<ModuleRegistry>().All
             .Where(module => module.Tier2?.Kind == FaceSightingStore.Kind)
             .Select(module => new Faces.FaceReaders(module, services.GetRequiredService<ObjectStore>(), services.GetRequiredService<CameraStore>(),
-                services.GetRequiredService<IdentityStore>(), services.GetRequiredService<FaceSampleStore>()))]));
+                services.GetRequiredService<IdentityStore>(), services.GetRequiredService<FaceSampleStore>(), services.GetRequiredService<FaceSightingStore>()))]));
         builder.Services.AddSingleton(services => new NotificationDispatcher(
             services.GetRequiredService<IEventBus>(),
             services.GetRequiredService<NotificationStore>(),

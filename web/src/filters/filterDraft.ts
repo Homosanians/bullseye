@@ -343,8 +343,17 @@ export function withSearch(
   if (search.lists !== undefined && search.lists.length > 0) {
     all.push({ kind: 'list_match', lists: [...search.lists] });
   }
-  // 1h Task 13: Search's Person and Unknown faces (`identity_match`, `unknown_face`) are not copied:
-  // Bullseye refuses them in a saved filter until its readers scope faces by camera.
+  // Search's Person and Unknown faces are the filter's own conditions; both
+  // asked are either. Each reader finds faces only on cameras whose recordings they may watch.
+  const people = search.people ?? [];
+  const named: FilterCondition | null =
+    people.length > 0 ? { kind: 'identity_match', identities: [...people] } : null;
+  const unknown: FilterCondition | null =
+    search.unknownFaces === true ? { kind: 'unknown_face' } : null;
+  if (named !== null && unknown !== null)
+    all.push({ kind: 'any_of', groups: [[named], [unknown]] });
+  else if (named !== null) all.push(named);
+  else if (unknown !== null) all.push(unknown);
   return { ...conditions, all };
 }
 

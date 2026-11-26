@@ -527,9 +527,11 @@ public sealed class FaceSightingsApiTests
     }
 
     [Fact]
-    public async Task A_repeat_naming_of_a_person_the_manager_is_not_shown_is_not_found()
+    public async Task A_repeat_naming_is_answered_by_whether_the_manager_is_shown_the_person()
     {
         // An admin names a group whose best faces are all on yard; a manager of gate alone sends the same request for the same group.
+        // Before the naming decides the group's tracks again, Max is shown no one; once the gate face names Person C, he is (owner,
+        // 2026-11-26: a person named on a face is shown to whoever may read it), and the repeat is the same person, nothing made twice.
         await using ControlHostFixture host = await StartAsync();
         foreach (int n in Enumerable.Range(0, 5))
         {
@@ -542,9 +544,20 @@ public sealed class FaceSightingsApiTests
         await Json(await host.Client.PostAsJsonAsync($"{Groups}/{group}/name", request), HttpStatusCode.Created);
         HttpClient max = await UserAsync(host, ScopedUser.ViewOnly("max", "gate") with { Features = FaceAccessTests.Manages }, 98);
 
+        string gate = host.Services.GetRequiredService<ObjectStore>().Find(host.Services.GetRequiredService<FaceSightingStore>()
+            .NamingObjects(Assert.Single(host.Services.GetRequiredService<IdentityStore>().List("faces", "person")).Id)
+            .Single(id => host.Services.GetRequiredService<ObjectStore>().Find(id)!.CameraId == "gate"))!.Id;
+        host.Services.GetRequiredService<FaceSightingStore>().SetNamed(gate, null, []);
+        using (HttpResponseMessage hidden = await max.PostAsJsonAsync($"{Groups}/{group}/name", request))
+        {
+            Assert.Equal(HttpStatusCode.NotFound, hidden.StatusCode);
+        }
+
+        host.Services.GetRequiredService<FaceSightingStore>().SetNamed(gate, Assert.Single(host.Services.GetRequiredService<IdentityStore>().List("faces", "person")).Id,
+            [.. host.Services.GetRequiredService<EnrichmentStore>().ForObject(gate, "faces").Select(face => face.Id)]);
         using HttpResponseMessage again = await max.PostAsJsonAsync($"{Groups}/{group}/name", request);
 
-        Assert.Equal(HttpStatusCode.NotFound, again.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, again.StatusCode);
         Assert.Single(host.Services.GetRequiredService<IdentityStore>().List("faces", "person"));
     }
 

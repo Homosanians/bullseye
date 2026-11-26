@@ -305,7 +305,10 @@ public sealed class FaceSearchTests
         string id = await FilterAsync(gina, FilterOf("Faces", "private", new { kind = "any_of", groups = new[] { new[] { PersonIs(person) }, new[] { UnknownFace } } }));
         Assert.Equal(2, await PreviewCount(gina, id));
 
+        // A change of access ends her sessions: she signs in again.
         host.Services.GetRequiredService<AccountStore>().UpdateUser(user, new UserChange(Features: new Dictionary<string, FeatureLevel?> { ["faces"] = FeatureLevel.None }));
+        gina = host.NewBrowser(IPAddress.Parse("192.0.2.115"));
+        (await gina.PostAsJsonAsync("api/v1/session", new { username = "gina", password = "another-long-enough-password" })).EnsureSuccessStatusCode();
 
         Assert.Equal(0, await PreviewCount(gina, id));
         Assert.Empty(await Found(gina, $"filter={id}"));

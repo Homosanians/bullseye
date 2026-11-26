@@ -255,38 +255,14 @@ public static class SearchApi
     private static (Domain.Filters.FilterConditions? Asked, FieldError? Unshown) WithFaceScope(Domain.Filters.FilterConditions? asked,
         IServiceProvider services, Principal viewer, CameraStore cameraStore)
     {
-        if (asked is null || !Modules.ModuleGate.KindsOf(asked).Any(kind => kind is Domain.Filters.IdentityMatchCondition.Name or Domain.Filters.UnknownFaceCondition.Name))
+        if (asked is null || !Domain.Filters.FaceScope.Holds(asked.All))
         {
             return (asked, null);
         }
 
-        Modules.ListReaders all = services.GetService<Modules.ListReaders>() ?? Modules.ListReaders.None;
-        Modules.IListReaders[] readers = [.. (services.GetService<Modules.ModuleRegistry>()?.All ?? [])
-            .Where(module => module.Contributes.FilterConditions.Contains(Domain.Filters.IdentityMatchCondition.Name, StringComparer.Ordinal))
-            .Select(module => all.Of(module.Id)).OfType<Modules.IListReaders>()];
-        HashSet<string> cameras = [.. cameraStore.List().Select(camera => camera.Id).Where(camera => readers.Any(reader => reader.MayRead(viewer, camera)))];
-        bool unshown = false;
-
-        Domain.Filters.FilterCondition Scoped(Domain.Filters.FilterCondition condition)
-        {
-            switch (condition)
-            {
-                case Domain.Filters.IdentityMatchCondition named:
-                    unshown |= named.Identities.Any(id => !readers.Any(reader => reader.Shows(viewer, id)));
-                    return named with { Cameras = cameras };
-                case Domain.Filters.UnknownFaceCondition unknown:
-                    return unknown with { Cameras = cameras };
-                case Domain.Filters.AnyOfCondition anyOf:
-                    return new Domain.Filters.AnyOfCondition([.. anyOf.Groups.Select(group => (IReadOnlyList<Domain.Filters.FilterCondition>)[.. group.Select(Scoped)])]);
-                default:
-                    return condition;
-            }
-        }
-
-        var scoped = new Domain.Filters.FilterConditions([.. asked.All.Select(Scoped)]);
-        return unshown ? (null, new FieldError("person", "A person was not found.")) : (scoped, null);
+        var readers = Modules.FaceConditionReaders.Of(services);
+        return readers.Unshown(asked, viewer, "person") is { } unshown ? (null, unshown) : (readers.Scoped(asked, viewer, cameraStore), null);
     }
-
     /// <summary>
     /// The asked text's reads as the trigram index of read keys finds them (a part of a plate, and with <paramref name="near"/>
     /// one edit off a part), so the query passes the events that show one (<see cref="Domain.Filters.TextMatchCondition.Found"/>). The look-up
