@@ -185,6 +185,7 @@ public static class SettingsResolver
             UpdatesCheckInterval = pass.Value(SettingCatalog.UpdatesCheckInterval, layer => layer.UpdatesCheckInterval, defaults.UpdatesCheckInterval),
             UpdatesAuto = pass.Value(SettingCatalog.UpdatesAuto, layer => layer.UpdatesAuto, defaults.UpdatesAuto),
             UpdatesWindow = pass.Reference(SettingCatalog.UpdatesWindow, layer => layer.UpdatesWindow, defaults.UpdatesWindow) ?? defaults.UpdatesWindow,
+            UpdatesMinAgeDays = pass.Value(SettingCatalog.UpdatesMinAgeDays, layer => layer.UpdatesMinAgeDays, defaults.UpdatesMinAgeDays),
             EventRecording = pass.Entries(SettingCatalog.EventRecord, layer => layer.EventRecording, defaults.EventRecording),
         };
 

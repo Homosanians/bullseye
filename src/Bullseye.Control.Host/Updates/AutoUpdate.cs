@@ -5,8 +5,8 @@ using Bullseye.Control.Host.Hosting;
 
 namespace Bullseye.Control.Host.Updates;
 
-/// <summary>The schedule's settings: <c>updates.auto</c>, <c>updates.window</c>, <c>time.zone</c> and <c>updates.channel</c>.</summary>
-public sealed record AutoUpdateSettings(bool Enabled, TimeOnly Window, TimeZoneInfo Zone, UpdateChannel Channel);
+/// <summary>The schedule's settings: <c>updates.auto</c>, <c>updates.window</c>, <c>time.zone</c>, <c>updates.channel</c> and <c>updates.min_age_days</c>.</summary>
+public sealed record AutoUpdateSettings(UpdateAuto Mode, TimeOnly Window, TimeZoneInfo Zone, UpdateChannel Channel, int MinAgeDays);
 
 /// <summary>What one pass of the schedule did.</summary>
 public enum AutoUpdatePass
@@ -33,6 +33,9 @@ public enum AutoUpdatePass
 
     /// <summary>The release is not one the schedule may install (<see cref="UpdateWindow.MayAutoInstall"/>).</summary>
     NotAllowed,
+
+    /// <summary>The release has not been out <c>updates.min_age_days</c> yet, or its date is not known.</summary>
+    TooNew,
 
     Requested,
 
@@ -111,7 +114,7 @@ public sealed partial class AutoUpdate : BackgroundService
                 TimeOnly window = TimeOnly.TryParseExact(resolved.UpdatesWindow, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out TimeOnly at)
                     ? at
                     : new TimeOnly(3, 0);
-                return new AutoUpdateSettings(resolved.UpdatesAuto, window, resolved.TimeZone, resolved.UpdatesChannel);
+                return new AutoUpdateSettings(resolved.UpdatesAuto, window, resolved.TimeZone, resolved.UpdatesChannel, resolved.UpdatesMinAgeDays);
             },
             () => Api.UpdatesApi.Offer(check, link.Read(), settings, options),
             check.IsDevelopmentBuild,
@@ -170,7 +173,7 @@ public sealed partial class AutoUpdate : BackgroundService
     private AutoUpdatePass Decide(IReadOnlyList<UpdateOutcome>? history)
     {
         AutoUpdateSettings settings = _settings();
-        if (!settings.Enabled)
+        if (settings.Mode != UpdateAuto.Install)
         {
             return AutoUpdatePass.Off;
         }

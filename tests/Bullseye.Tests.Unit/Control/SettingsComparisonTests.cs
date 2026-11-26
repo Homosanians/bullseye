@@ -142,7 +142,8 @@ public class SettingsComparisonTests
         [SettingPaths.UpdatesCheck] = s => s with { UpdatesCheck = false },
         [SettingPaths.UpdatesChannel] = s => s with { UpdatesChannel = UpdateChannel.Beta },
         [SettingPaths.UpdatesCheckInterval] = s => s with { UpdatesCheckInterval = TimeSpan.FromHours(2) },
-        [SettingPaths.UpdatesAuto] = s => s with { UpdatesAuto = true },
+        [SettingPaths.UpdatesAuto] = s => s with { UpdatesAuto = UpdateAuto.Install },
+        [SettingPaths.UpdatesMinAgeDays] = s => s with { UpdatesMinAgeDays = 5 },
         [SettingPaths.UpdatesWindow] = s => s with { UpdatesWindow = "04:30" },
     };
 

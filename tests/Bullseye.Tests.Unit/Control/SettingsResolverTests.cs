@@ -184,7 +184,8 @@ public class SettingsResolverTests
         new(SettingCatalog.UpdatesCheck, (l, n) => l with { UpdatesCheck = n == 2 }, s => s.UpdatesCheck, n => n == 2),
         new(SettingCatalog.UpdatesChannel, (l, n) => l with { UpdatesChannel = n == 2 ? UpdateChannel.Stable : UpdateChannel.Beta }, s => s.UpdatesChannel, n => n == 2 ? UpdateChannel.Stable : UpdateChannel.Beta),
         new(SettingCatalog.UpdatesCheckInterval, (l, n) => l with { UpdatesCheckInterval = TimeSpan.FromHours(1 + n) }, s => s.UpdatesCheckInterval, n => TimeSpan.FromHours(1 + n)),
-        new(SettingCatalog.UpdatesAuto, (l, n) => l with { UpdatesAuto = n != 2 }, s => s.UpdatesAuto, n => n != 2),
+        new(SettingCatalog.UpdatesAuto, (l, n) => l with { UpdatesAuto = n == 2 ? UpdateAuto.Off : UpdateAuto.Install }, s => s.UpdatesAuto, n => n == 2 ? UpdateAuto.Off : UpdateAuto.Install),
+        new(SettingCatalog.UpdatesMinAgeDays, (l, n) => l with { UpdatesMinAgeDays = 5 + n }, s => s.UpdatesMinAgeDays, n => 5 + n),
         new(SettingCatalog.UpdatesWindow, (l, n) => l with { UpdatesWindow = $"0{n}:15" }, s => s.UpdatesWindow, n => $"0{n}:15"),
     }.ToDictionary(probe => probe.Info.Path, StringComparer.Ordinal);
 
@@ -302,8 +303,9 @@ public class SettingsResolverTests
         Assert.Equal(UpdateChannel.Stable, d.UpdatesChannel);
         Assert.Equal(TimeSpan.FromHours(24), d.UpdatesCheckInterval);
 
-        // Release plumbing, Task 10: automatic updates are off until an admin turns them on; their window opens at 03:00.
-        Assert.False(d.UpdatesAuto);
+        // Release plumbing, Task 10: automatic updates notify (no install) until an admin chooses install; their window opens at 03:00, and a release waits 3 days.
+        Assert.Equal(UpdateAuto.Notify, d.UpdatesAuto);
+        Assert.Equal(3, d.UpdatesMinAgeDays);
         Assert.Equal("03:00", d.UpdatesWindow);
 
         // Task 52 and Task 79: tiles seamless, sub in the grid and main in the large view.

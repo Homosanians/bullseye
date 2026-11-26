@@ -96,7 +96,7 @@ public sealed class UpdatesApiTests : IDisposable
         JsonElement updates = await JsonAsync(await host.Client.GetAsync(Api));
 
         Assert.Equal(
-            ["running", "note", "channel", "check", "lastCheck", "lastCheckResult", "available", "updater", "updaterStep", "lastResult", "manualSteps", "lastAutomatic"],
+            ["running", "note", "channel", "check", "lastCheck", "lastCheckResult", "available", "updater", "updaterStep", "lastResult", "manualSteps", "lastAutomatic", "auto"],
             updates.EnumerateObject().Select(property => property.Name));
         Assert.Equal("0.1.0+abc1234", updates.GetProperty("running").GetString());
         Assert.Equal(JsonValueKind.Null, updates.GetProperty("note").ValueKind);
@@ -122,6 +122,9 @@ public sealed class UpdatesApiTests : IDisposable
         Assert.Equal((newest, true, false, "idle"), (available.GetProperty("version").GetString(), available.GetProperty("oneClick").GetBoolean(), available.GetProperty("breaking").GetBoolean(), checkedNow.GetProperty("updater").GetString()));
         Assert.Equal("https://github.com/Homosanians/bullseye/releases/tag/v" + newest, available.GetProperty("notes").GetString());
         Assert.Equal("ok", checkedNow.GetProperty("lastCheckResult").GetString());
+        // The release date the schedule waits on (updates.min_age_days); Update now, below, never waits on it.
+        Assert.Equal(new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero), available.GetProperty("published").GetDateTimeOffset());
+        Assert.Equal("notify", checkedNow.GetProperty("auto").GetString());
         Assert.Contains("BULLSEYE_VERSION=" + newest, checkedNow.GetProperty("manualSteps").GetString(), StringComparison.Ordinal);
 
         JsonElement asked = await JsonAsync(await host.Client.PostAsJsonAsync(Api + "/install", new { target = newest }));

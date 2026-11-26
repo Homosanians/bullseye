@@ -154,6 +154,7 @@ public static class SettingPaths
     public const string UpdatesCheckInterval = "updates.check_interval";
     public const string UpdatesAuto = "updates.auto";
     public const string UpdatesWindow = "updates.window";
+    public const string UpdatesMinAgeDays = "updates.min_age_days";
 
     /// <summary>The weekly schedule of modes. Not a layered setting; see <see cref="ModeSchedule"/>.</summary>
     public const string ModeSchedule = "modes.schedule";
@@ -627,7 +628,10 @@ public static class SettingCatalog
 
     // Release plumbing, Task 10: off unless an admin turns it on, and global only, like every updates.* setting.
     public static SettingInfo UpdatesAuto { get; } = new(
-        SettingPaths.UpdatesAuto, GlobalOnly, "on/off", "Install a new release by itself, in the window, through the updater: only one Update now could install (same compose file, not breaking), on the chosen channel, and never a version that was rolled back on this server. Off: an update runs only when an admin asks.");
+        SettingPaths.UpdatesAuto, GlobalOnly, "off, notify or install", "What Bullseye does about a new release. Notify (the default): admins are told it is out. Install: also installs it by itself, in the window, through the updater, once it has been out updates.min_age_days: only one Update now could install (same compose file, not breaking), on the chosen channel, never a version rolled back on this server. Off: admins are not told; an update runs only when an admin asks.");
+
+    public static SettingInfo UpdatesMinAgeDays { get; } = new(
+        SettingPaths.UpdatesMinAgeDays, GlobalOnly, "days", "How many days a release must have been out before automatic updates install it, 0 to 30. Update now never waits.");
 
     public static SettingInfo UpdatesWindow { get; } = new(
         SettingPaths.UpdatesWindow, GlobalOnly, "HH:MM", "When automatic updates may start, in the server's time zone; the window lasts one hour, and one update is asked for at most in each.");
@@ -776,6 +780,7 @@ public static class SettingCatalog
         UpdatesCheckInterval,
         UpdatesAuto,
         UpdatesWindow,
+        UpdatesMinAgeDays,
     ];
 }
 

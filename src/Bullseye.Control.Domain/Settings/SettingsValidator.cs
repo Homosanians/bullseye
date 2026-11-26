@@ -494,6 +494,9 @@ public static class SettingsValidator
         check.Level(SettingCatalog.UpdatesAuto, layer.UpdatesAuto is not null);
         check.Level(SettingCatalog.UpdatesWindow, layer.UpdatesWindow is not null);
         check.TimeOfDay(SettingPaths.UpdatesWindow, layer.UpdatesWindow);
+        check.Level(SettingCatalog.UpdatesMinAgeDays, layer.UpdatesMinAgeDays is not null);
+        check.Whole(SettingPaths.UpdatesMinAgeDays, layer.UpdatesMinAgeDays, 0, 30, "days");
+        check.Defined(SettingPaths.UpdatesAuto, layer.UpdatesAuto);
 
         check.Level(SettingCatalog.LiveLabels, layer.LiveLabels is not null);
         check.Defined(SettingPaths.LiveLabels, layer.LiveLabels);

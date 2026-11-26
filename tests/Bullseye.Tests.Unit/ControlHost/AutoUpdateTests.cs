@@ -23,8 +23,8 @@ public sealed class AutoUpdateTests : IDisposable
     private readonly TempDirectory _directory = new();
     private readonly ManualTimeProvider _time = new(InWindow);
     private readonly ModelLibraryTests.CapturedAudit _audit = new();
-    private AutoUpdateSettings _settings = new(true, new TimeOnly(3, 0), TimeZoneInfo.Utc, UpdateChannel.Stable);
-    private UpdateOfferModel? _offer = new("0.3.0", "https://github.com/Homosanians/bullseye/releases/tag/v0.3.0", false, true, null);
+    private AutoUpdateSettings _settings = new(UpdateAuto.Install, new TimeOnly(3, 0), TimeZoneInfo.Utc, UpdateChannel.Stable, 3);
+    private UpdateOfferModel? _offer = new("0.3.0", "https://github.com/Homosanians/bullseye/releases/tag/v0.3.0", false, true, null, InWindow.AddDays(-10));
 
     public void Dispose() => _directory.Dispose();
 
@@ -45,19 +45,60 @@ public sealed class AutoUpdateTests : IDisposable
     private bool Requested => File.Exists(PathOf("request.json"));
 
     [Fact]
-    public void AutoUpdatesAreOffByDefault()
+    public void AutoUpdatesNotifyByDefaultAndNeverInstall()
     {
-        Assert.False(BuiltInDefaults.Settings.UpdatesAuto);
+        // Notify by default (the notice, no install), and a release waits three days before the schedule installs it.
+        Assert.Equal(UpdateAuto.Notify, BuiltInDefaults.Settings.UpdatesAuto);
+        Assert.Equal(3, BuiltInDefaults.Settings.UpdatesMinAgeDays);
+        Assert.Equal(SettingLevels.Global, SettingCatalog.UpdatesMinAgeDays.Levels);
         Assert.Equal("03:00", BuiltInDefaults.Settings.UpdatesWindow);
         Assert.Equal(SettingLevels.Global, SettingCatalog.UpdatesAuto.Levels);
         Assert.Equal(SettingLevels.Global, SettingCatalog.UpdatesWindow.Levels);
     }
 
     [Fact]
+    public void NotifyAsksNothing()
+    {
+        Heartbeat();
+        _settings = _settings with { Mode = UpdateAuto.Notify };
+
+        Assert.Equal(AutoUpdatePass.Off, Schedule().RunOnce());
+        Assert.False(Requested);
+        Assert.Empty(_audit.Entries);
+    }
+
+    // The schedule waits until the release has been out updates.min_age_days (3), by the date its release.json
+    // gives; one whose date is not known waits too. Update now never waits (UpdatesApiTests).
+    [Fact]
+    public void AReleaseWaitsItsMinimumAgeBeforeTheScheduleInstallsIt()
+    {
+        Heartbeat();
+        _offer = _offer! with { Published = InWindow.AddDays(-3).AddMinutes(1) };
+        Assert.Equal(AutoUpdatePass.TooNew, Schedule().RunOnce());
+
+        _offer = _offer with { Published = null };
+        Assert.Equal(AutoUpdatePass.TooNew, Schedule().RunOnce());
+        Assert.False(Requested);
+
+        _settings = _settings with { MinAgeDays = 0 };
+        _offer = _offer with { Published = InWindow.AddMinutes(-1) };
+        Assert.Equal(AutoUpdatePass.Requested, Schedule().RunOnce());
+    }
+
+    [Fact]
+    public void AReleaseOutLongEnoughIsAskedFor()
+    {
+        Heartbeat();
+        _offer = _offer! with { Published = InWindow.AddDays(-3) };
+
+        Assert.Equal(AutoUpdatePass.Requested, Schedule().RunOnce());
+    }
+
+    [Fact]
     public void OffAsksNothing()
     {
         Heartbeat();
-        _settings = _settings with { Enabled = false };
+        _settings = _settings with { Mode = UpdateAuto.Off };
 
         Assert.Equal(AutoUpdatePass.Off, Schedule().RunOnce());
         Assert.False(Requested);

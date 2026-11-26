@@ -39,7 +39,8 @@ public sealed record UpdatesModel(
     string? UpdaterStep,
     UpdateResultModel? LastResult,
     string? ManualSteps,
-    UpdateResultModel? LastAutomatic);
+    UpdateResultModel? LastAutomatic,
+    string Auto);
 
 /// <summary>The release to install: the version <c>GET updates</c> offers, <c>X.Y.Z[-pre]</c>.</summary>
 public sealed record UpdateInstallRequest(string? Target);
@@ -161,7 +162,8 @@ public static class UpdatesApi
             updater.Step,
             updater.LastResult,
             offer is null ? null : UpdateOffer.ManualSteps(snapshot.Available!, options.ComposeContract),
-            lastAutomatic);
+            lastAutomatic,
+            resolved.UpdatesAuto switch { UpdateAuto.Off => "off", UpdateAuto.Install => "install", _ => "notify" });
     }
 
     /// <summary>

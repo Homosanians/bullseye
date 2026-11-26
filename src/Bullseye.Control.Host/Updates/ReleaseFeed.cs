@@ -104,7 +104,7 @@ public static class ReleaseFeed
 /// What the check reads from a release's <c>release.json</c> (spec D2-d): its version, compose contract, whether it is breaking, and the
 /// oldest version that may update to it. Every other key is left alone; <c>updaterDigest</c> may be null.
 /// </summary>
-public sealed record ReleaseSummary(ProductVersion Version, int Compose, bool Breaking, ProductVersion MinUpgradeFrom)
+public sealed record ReleaseSummary(ProductVersion Version, int Compose, bool Breaking, ProductVersion MinUpgradeFrom, DateTimeOffset? Published = null)
 {
     /// <summary>Reads the facts; anything missing or of the wrong type throws <see cref="FormatException"/>.</summary>
     public static ReleaseSummary Parse(string json)

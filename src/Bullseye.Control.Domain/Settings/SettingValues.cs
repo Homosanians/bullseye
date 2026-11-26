@@ -298,6 +298,18 @@ public sealed record LogRuleSetting(
     string? AttributeName = null,
     string? AttributeValue = null);
 
+/// <summary>
+/// What automatic updates do (<c>updates.auto</c>): <see cref="Off"/>, nothing (no notice in the shell either);
+/// <see cref="Notify"/>, the default, the version check and the notice; <see cref="Install"/>, those and the nightly install. An earlier
+/// on/off value is read as <see cref="Install"/> (true) or <see cref="Off"/> (false).
+/// </summary>
+public enum UpdateAuto
+{
+    Off,
+    Notify,
+    Install,
+}
+
 /// <summary>Which releases the version check offers (<c>updates.channel</c>).</summary>
 public enum UpdateChannel
 {

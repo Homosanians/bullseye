@@ -415,10 +415,13 @@ public sealed record SettingsLayer
     public TimeSpan? UpdatesCheckInterval { get; init; }
 
     /// <summary><c>updates.auto</c>: whether the schedule installs a new release by itself. Global only.</summary>
-    public bool? UpdatesAuto { get; init; }
+    public UpdateAuto? UpdatesAuto { get; init; }
 
     /// <summary><c>updates.window</c>: HH:MM, server-local, when the hour of automatic updates starts. Global only.</summary>
     public string? UpdatesWindow { get; init; }
+
+    /// <summary><c>updates.min_age_days</c>: days a release must have been out before the schedule installs it, 0 to 30. Global only.</summary>
+    public int? UpdatesMinAgeDays { get; init; }
 
     /// <summary>
     /// <c>events.record.&lt;source&gt;.&lt;kind&gt;</c> (<see cref="EventRecordPaths"/>): the kinds this layer switches on or off, by path.
@@ -762,10 +765,13 @@ public sealed record EffectiveSettings
     public required TimeSpan UpdatesCheckInterval { get; init; }
 
     /// <summary>Whether the schedule installs a new release by itself, in the window (<c>updates.auto</c>).</summary>
-    public required bool UpdatesAuto { get; init; }
+    public required UpdateAuto UpdatesAuto { get; init; }
 
     /// <summary>When the hour of automatic updates starts, HH:MM on the server's clock (<c>updates.window</c>).</summary>
     public required string UpdatesWindow { get; init; }
+
+    /// <summary>How many days a release must have been out before the schedule installs it (<c>updates.min_age_days</c>).</summary>
+    public required int UpdatesMinAgeDays { get; init; }
 
     /// <summary>
     /// The kinds some layer switches on or off, by <see cref="EventRecordPaths"/> path, with every layer applied entry by entry. A kind
@@ -946,6 +952,7 @@ public sealed record EffectiveSettings
         UpdatesCheckInterval = UpdatesCheckInterval,
         UpdatesAuto = UpdatesAuto,
         UpdatesWindow = UpdatesWindow,
+        UpdatesMinAgeDays = UpdatesMinAgeDays,
         EventRecording = EventRecording.Count > 0 ? EventRecording : null,
     };
 }
@@ -1151,7 +1158,8 @@ public static class BuiltInDefaults
         UpdatesChannel = UpdateChannel.Stable,
         UpdatesCheckInterval = TimeSpan.FromHours(24),
         // Release plumbing, Task 10: automatic updates are off until an admin turns them on; the window opens at 03:00.
-        UpdatesAuto = false,
+        UpdatesAuto = UpdateAuto.Notify,
+        UpdatesMinAgeDays = 3,
         UpdatesWindow = "03:00",
     };
 }
