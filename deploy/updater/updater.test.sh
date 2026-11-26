@@ -162,6 +162,12 @@ if [ "${1:-}" = -c ] && [ "${2:-}" = '%u:%g:%a' ]; then
 fi
 # A file the case marks foreign_<name> is owned by someone else (the app, uid 1654): the updater must not act on it.
 if [ "${1:-}" = -c ] && [ "${2:-}" = '%u' ] && [ -n "${3:-}" ] && [ -f "$STUB/foreign_${3##*/}" ]; then echo 1654; exit 0; fi
+# $STUB/crash_at_hold: the updater blocks when it looks at backups.ledger once the journal says an update ended interrupted or failed,
+# so a test can kill it between that journal and the hold of the backup.
+if [ "${1:-}" = -c ] && [ "${2:-}" = '%u' ] && [ "${3##*/}" = backups.ledger ] && [ -f "$STUB/crash_at_hold" ] \
+  && grep -qE '"state":"(interrupted|failed)"' "$STUB/updates/journal.json" 2>/dev/null; then
+  echo $$ >"$STUB/blocked"; while :; do "$REAL_SLEEP" 1; done
+fi
 exec "$REAL_STAT" "$@"
 EOF
 # rm: a recursive remove is logged (with the folder it ran in) and blocks with $STUB/crash_at_rm, so a test can kill the updater
@@ -807,6 +813,52 @@ else fail "held after 100 lines" "failed as '$failed_state'; $(ls -A "$STUB/data
 
 # test_rolled_back_lock_outlives_100_history_lines: a version rolled back stays refused to the schedule after 120 later lines, and the
 # app's reading of the history still finds it (the line is never evicted).
+crash_once() { # crash_once <marker>: one pass killed where the marker blocks (or let finish when it never blocks)
+  touch "$STUB/$1"
+  env PATH="$work/bin:$PATH" BULLSEYE_INSTALL_DIR="$STUB/install" BULLSEYE_DATA_DIR="$STUB/data" BULLSEYE_UPDATES_DIR="$STUB/updates" \
+    BULLSEYE_UPDATE_WAIT=300 BULLSEYE_UPDATER_VERSION=0.1.0 BULLSEYE_IMAGE_REPO="$image_repo" COMPOSE_PROJECT_NAME=bullseye \
+    bash "$script" --once >"$STUB/out" 2>&1 &
+  local pid=$!
+  disown "$pid"
+  for _ in $(seq 1 300); do { [ -f "$STUB/blocked" ] || ! kill -0 "$pid" 2>/dev/null; } && break; "$real_sleep" 0.1; done
+  kill -9 "$pid" 2>/dev/null; [ -f "$STUB/blocked" ] && kill -9 "$(cat "$STUB/blocked")" 2>/dev/null
+  for _ in $(seq 1 50); do kill -0 "$pid" 2>/dev/null || break; "$real_sleep" 0.1; done
+  rm -f "$STUB/$1" "$STUB/blocked"
+}
+two_passes_keep_one() { # then 0.2.0 and 0.3.0 pass with BULLSEYE_UPDATE_KEEP=1 (the interrupted backup is then of neither version)
+  request "$id2" 0.2.0; run BULLSEYE_UPDATE_KEEP=1
+  echo 0.3.0 >"$STUB/to"; release_json 0.3.0 2; request "01JD3M5X0A7Q8R9S0T1V2W3XB3" 0.3.0; run BULLSEYE_UPDATE_KEEP=1
+}
+
+# test_interrupted_backup_held_alone: killed before .env names 0.2.0 (the backup made), the restart ends the update interrupted. 120
+# refusals push its history line out; only "held" in the ledger keeps its backup through two passes with BULLSEYE_UPDATE_KEEP=1.
+box held-interrupted
+release_json 0.2.0 2
+crash_once crash_at_env
+run
+interrupted_state="$(state)"
+refused_lines 120
+two_passes_keep_one
+if [ "$interrupted_state" = interrupted ] && ! grep -q "\"id\":\"$id1\"" "$STUB/updates/history" && [ "$(env_version)" = 0.3.0 ] \
+  && [ -f "$(backup_dir "$id1")/manifest.json" ] && grep -q "^$id1 0.1.0 0.2.0 held\$" "$STUB/updates/backups.ledger" \
+  && [ ! -e "$(backup_dir "$id2")" ]; then
+  pass "an interrupted update's backup is held by the ledger alone, its history line long gone"
+else fail "held interrupted" "ended '$interrupted_state'; $(ls -A "$STUB/data/backups" | tr '\n' ' ') | $(tr '\n' ';' <"$STUB/updates/backups.ledger") | $(show)"; fi
+
+# test_crash_between_journal_and_hold: killed after the journal says interrupted and before the backup is held; the next start holds
+# the journal's backup, so 120 refusals and two passes with BULLSEYE_UPDATE_KEEP=1 still leave it.
+box held-after-crash
+release_json 0.2.0 2
+crash_once crash_at_env
+crash_once crash_at_hold
+journal_state="$(sed -n 's/.*"state":"\([a-z-]*\)".*/\1/p' "$STUB/updates/journal.json")"
+refused_lines 120
+two_passes_keep_one
+if [ "$journal_state" = interrupted ] && [ "$(env_version)" = 0.3.0 ] && [ -f "$(backup_dir "$id1")/manifest.json" ] \
+  && grep -q "^$id1 0.1.0 0.2.0 held\$" "$STUB/updates/backups.ledger" && [ ! -e "$(backup_dir "$id2")" ]; then
+  pass "killed between the journal and the hold, the backup is held at the next start and survives"
+else fail "held after crash" "journal '$journal_state'; $(ls -A "$STUB/data/backups" | tr '\n' ' ') | $(tr '\n' ';' <"$STUB/updates/backups.ledger") | $(show)"; fi
+
 box held-rolled-back
 sed -i 's/"requestedBy":"[^"]*"/"requestedBy":"schedule"/' "$STUB/updates/request.json"
 touch "$STUB/verify_fails_0.2.0"; run
