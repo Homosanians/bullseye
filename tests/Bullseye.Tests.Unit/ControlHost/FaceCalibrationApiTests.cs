@@ -148,6 +148,35 @@ public sealed class FaceCalibrationApiTests
     }
 
     [Fact]
+    public async Task An_accept_of_another_value_than_the_proposal_is_refused_and_the_one_proposed_is_kept_as_calibrated()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        await ReviewThirtyAsync(host, await PersonAsync(host));
+
+        // The button said 33%; the proposal is 35% now: nothing is written.
+        using HttpResponseMessage moved = await host.Client.PostAsJsonAsync($"{Calibration}/accept", new { threshold = 0.33 });
+        Assert.Equal(HttpStatusCode.Conflict, moved.StatusCode);
+        Assert.Equal("urn:bullseye:problem:calibration-changed",
+            (await moved.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("type").GetString());
+        Assert.Equal(0.28, host.Services.GetRequiredService<SettingsStore>().ResolveGlobal().Settings.FaceMatchThreshold, 6);
+        Assert.False(host.Services.GetRequiredService<FaceCalibrationStore>().IsCalibrated());
+
+        using HttpResponseMessage accepted = await host.Client.PostAsJsonAsync($"{Calibration}/accept", new { threshold = 0.35 });
+        Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+        JsonElement after = await accepted.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(0.35, after.GetProperty("calibratedThreshold").GetDouble(), 6);
+
+        // A threshold set by hand afterwards: the calibration still says which value it accepted.
+        Assert.True(host.Services.GetRequiredService<SettingsStore>().UpdateGlobal(new Dictionary<string, JsonElement>(StringComparer.Ordinal)
+        {
+            [SettingPaths.FaceMatchThreshold] = JsonSerializer.SerializeToElement(0.4),
+        }).IsSaved);
+        JsonElement later = await host.Client.GetFromJsonAsync<JsonElement>(Calibration);
+        Assert.Equal(0.4, later.GetProperty("current").GetDouble(), 6);
+        Assert.Equal(0.35, later.GetProperty("calibratedThreshold").GetDouble(), 6);
+    }
+
+    [Fact]
     public async Task Accepting_sets_only_the_global_threshold_and_a_cameras_own_stays()
     {
         await using ControlHostFixture host = await StartAsync();

@@ -28,19 +28,30 @@ function Routed() {
 }
 
 /** The page on the mock with faces available and on for Yard, `preset` chosen beforehand. */
-async function renderPage({ preset }: { preset?: string } = {}) {
+async function renderPage({
+  preset,
+  hold,
+}: {
+  preset?: string;
+  /** Holds a confirmed save's answer until the returned `release` is called. */
+  hold?: boolean;
+} = {}) {
   const box = createMockControlPlane(Date.now(), { catalogued: manifest.models });
   const direct = createApiClient({ fetch: box.fetch });
   await direct.updateCameraSettings('yard', { values: { 'analysis.face_recognition': true } });
   if (preset) await direct.updateSettings({ values: { 'privacy.jurisdiction': preset } });
   const writes: string[] = [];
-  const fetch: Fetch = (input, init) => {
+  let release = () => undefined as void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const fetch: Fetch = async (input, init) => {
     const method = init?.method ?? 'GET';
+    const body = typeof init?.body === 'string' ? init.body : '';
     if (method !== 'GET') {
-      writes.push(
-        `${method} ${input.replace(/^api\/v1\//, '')} ${typeof init?.body === 'string' ? init.body : ''}`,
-      );
+      writes.push(`${method} ${input.replace(/^api\/v1\//, '')} ${body}`);
     }
+    if (hold && body.includes('confirmBeyondPreset')) await held;
     return box.fetch(input, init);
   };
   render(
@@ -54,7 +65,7 @@ async function renderPage({ preset }: { preset?: string } = {}) {
     (await direct.getSettings()).values.find((one) => one.path === path)?.value;
   const cameraValue = async (camera: string, path: string) =>
     (await direct.getCameraSettings(camera)).values.find((one) => one.path === path)?.value;
-  return { writes, globalValue, cameraValue };
+  return { writes, globalValue, cameraValue, release };
 }
 
 beforeEach(() => {
@@ -156,3 +167,54 @@ test("a camera's own value beyond the preset asks in its panel too", async () =>
     expect(await cameraValue('yard', 'analysis.face_embedding_days')).toBe(30);
   });
 }, 60_000);
+
+/** The faces tab with the EU preset, face vectors edited to `days` and saved: the question shows. */
+async function askBeyond(user: ReturnType<typeof userEvent.setup>, days: string) {
+  const panel = await screen.findByRole('tabpanel', { name: 'Face recognition' });
+  const card = await within(panel).findByRole('region', { name: 'Settings' });
+  const field = await within(card).findByRole('spinbutton', {
+    name: 'Keep face vectors of unknown people for',
+  });
+  await user.clear(field);
+  await user.type(field, days);
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  return { field, confirm: await screen.findByRole('button', { name: 'Save beyond the preset' }) };
+}
+
+test('Save beyond the preset stays, busy and focused, until the answer comes', async () => {
+  const user = userEvent.setup();
+  window.location.hash = '#/settings/intelligence/faces';
+  const { release, globalValue } = await renderPage({ preset: 'eu-gdpr', hold: true });
+  const { confirm } = await askBeyond(user, '30');
+  await user.click(confirm);
+  // The question and its button stay while Bullseye answers; the button waits on itself.
+  await waitFor(() => {
+    expect(confirm).toHaveAttribute('aria-busy', 'true');
+  });
+  expect(confirm).toBeInTheDocument();
+  expect(confirm).toHaveFocus();
+  release();
+  await waitFor(() => {
+    expect(screen.queryByRole('button', { name: 'Save beyond the preset' })).toBeNull();
+  });
+  expect(await globalValue('analysis.face_embedding_days')).toBe(30);
+}, 30_000);
+
+test('an edit after the question drops it, so the old value is never confirmed', async () => {
+  const user = userEvent.setup();
+  window.location.hash = '#/settings/intelligence/faces';
+  const { writes, globalValue } = await renderPage({ preset: 'eu-gdpr' });
+  const { field } = await askBeyond(user, '30');
+  await user.clear(field);
+  await user.type(field, '7');
+  // The question was about 30: it goes with the edit.
+  expect(screen.queryByRole('button', { name: 'Save beyond the preset' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await user.click(await screen.findByRole('button', { name: 'Save beyond the preset' }));
+  await waitFor(async () => {
+    expect(await globalValue('analysis.face_embedding_days')).toBe(7);
+  });
+  expect(writes.filter((write) => write.includes('"analysis.face_embedding_days":30'))).toEqual([
+    expect.not.stringContaining('confirmBeyondPreset'),
+  ]);
+}, 30_000);

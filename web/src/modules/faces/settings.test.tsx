@@ -40,7 +40,8 @@ async function renderPage({
   accept,
 }: {
   available?: boolean;
-  calibration?: FaceCalibration;
+  /** The calibration as the box answers it, or worked out from the global threshold saved now. */
+  calibration?: FaceCalibration | ((threshold: number) => FaceCalibration);
   /** The answer of an accept, after it wrote the threshold as the box does. */
   accept?: FaceCalibration;
 } = {}) {
@@ -52,6 +53,12 @@ async function renderPage({
     });
   }
   let calibrationNow = calibration;
+  const threshold = async () => {
+    const value = (await direct.getSettings()).values.find(
+      (one) => one.path === 'faces.match_threshold',
+    )?.value;
+    return typeof value === 'number' ? value : 0.28;
+  };
   const writes: string[] = [];
   const json = (body: unknown) =>
     Promise.resolve(
@@ -63,10 +70,14 @@ async function renderPage({
   const fetch: Fetch = async (input, init) => {
     const method = init?.method ?? 'GET';
     if (calibrationNow && method === 'GET' && input === 'api/v1/faces/calibration') {
-      return json(calibrationNow);
+      return json(
+        typeof calibrationNow === 'function' ? calibrationNow(await threshold()) : calibrationNow,
+      );
     }
     if (accept && method === 'POST' && input === 'api/v1/faces/calibration/accept') {
-      writes.push('POST faces/calibration/accept ');
+      writes.push(
+        `POST faces/calibration/accept ${typeof init?.body === 'string' ? init.body : ''}`,
+      );
       await direct.updateSettings({ values: { 'faces.match_threshold': accept.current } });
       calibrationNow = accept;
       return json(accept);
@@ -169,6 +180,7 @@ test('the threshold says which calibration rule applies: a raise, or how many mo
       current: 0.28,
       calibrated: false,
       calibratedAt: null,
+      calibratedThreshold: null,
       rule: 'raise',
       lowerNeeds: null,
     },
@@ -193,6 +205,7 @@ test('with no raise, the note says how many more confirmed matches a lowering ne
       current: 0.28,
       calibrated: true,
       calibratedAt: '2026-11-20T10:00:00Z',
+      calibratedThreshold: 0.28,
       rule: null,
       lowerNeeds: 272,
     },
@@ -220,6 +233,7 @@ test('the threshold row says when the threshold in force was calibrated', async 
       current: 0.35,
       calibrated: true,
       calibratedAt: at,
+      calibratedThreshold: 0.35,
       rule: null,
       lowerNeeds: null,
     },
@@ -243,6 +257,7 @@ test('a lowering the calibration proposes is said, as a raise is', async () => {
       current: 0.28,
       calibrated: false,
       calibratedAt: null,
+      calibratedThreshold: null,
       rule: 'lower',
       lowerNeeds: null,
     },
@@ -276,6 +291,7 @@ test('accepting a proposal sets the threshold at once, and the next Save goes on
       current: 0.35,
       calibrated: true,
       calibratedAt: new Date().toISOString(),
+      calibratedThreshold: 0.35,
       rule: null,
     },
   });
@@ -285,10 +301,13 @@ test('accepting a proposal sets the threshold at once, and the next Save goes on
   await within(settingsCard()).findByText('Raise to 35% suggested', undefined, NOTE_WAIT);
   const accept = within(settingsCard()).getByRole('button', { name: 'Accept 35%' });
 
-  // An unsaved edit of the threshold would be overwritten, so Accept waits for it.
+  // An unsaved edit of the threshold would be overwritten, so Accept waits for it, and says why.
   await user.clear(threshold);
   await user.type(threshold, '40');
   expect(accept).toBeDisabled();
+  expect(accept).toHaveAccessibleDescription('Save or undo the change to Match threshold first.');
+  // The field's own description is the note's words, never the button or its announcements.
+  expect(threshold).not.toHaveAccessibleDescription(/Accept/);
   await user.clear(threshold);
   await user.type(threshold, '28');
   await waitFor(() => {
@@ -299,7 +318,8 @@ test('accepting a proposal sets the threshold at once, and the next Save goes on
   await waitFor(() => {
     expect(threshold).toHaveValue(35);
   });
-  expect(writes).toContain('POST faces/calibration/accept ');
+  // It says which value it accepts: the box refuses it if the proposal moved meanwhile.
+  expect(writes).toContain('POST faces/calibration/accept {"threshold":0.35}');
   expect(
     await within(settingsCard()).findByText(/^Calibrated on /, undefined, NOTE_WAIT),
   ).toBeInTheDocument();
@@ -315,6 +335,55 @@ test('accepting a proposal sets the threshold at once, and the next Save goes on
     expect(await globalValue('faces.min_size')).toBe(90);
   });
   expect(await globalValue('faces.match_threshold')).toBe(0.35);
+}, 30_000);
+
+test('after an ordinary Save at the proposed value, the note reads the calibration again', async () => {
+  const user = userEvent.setup();
+  window.location.hash = '#/settings/intelligence/faces';
+  await renderPage({
+    calibration: (threshold) => ({
+      reviewed: 30,
+      wrong: 5,
+      proposed: threshold < 0.35 ? 0.35 : null,
+      current: threshold,
+      calibrated: false,
+      calibratedAt: null,
+      calibratedThreshold: null,
+      rule: threshold < 0.35 ? 'raise' : null,
+      lowerNeeds: null,
+    }),
+  });
+  await screen.findByText('Raise to 35% suggested', undefined, NOTE_WAIT);
+  const threshold = within(settingsCard()).getByRole('spinbutton', { name: 'Match threshold' });
+  await user.clear(threshold);
+  await user.type(threshold, '35');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(
+    () => {
+      expect(within(settingsCard()).queryByRole('button', { name: 'Accept 35%' })).toBeNull();
+    },
+    { timeout: 10_000 },
+  );
+  expect(within(settingsCard()).queryByText('Raise to 35% suggested')).toBeNull();
+}, 30_000);
+
+test('a calibrated threshold changed by hand since says so, not Calibrated on', async () => {
+  window.location.hash = '#/settings/intelligence/faces';
+  await renderPage({
+    calibration: {
+      reviewed: 40,
+      wrong: 5,
+      proposed: null,
+      current: 0.4,
+      calibrated: true,
+      calibratedAt: '2026-11-20T10:00:00Z',
+      calibratedThreshold: 0.35,
+      rule: null,
+      lowerNeeds: null,
+    },
+  });
+  expect(await screen.findByText('Set by hand', undefined, NOTE_WAIT)).toBeInTheDocument();
+  expect(within(settingsCard()).queryByText(/^Calibrated on /)).toBeNull();
 }, 30_000);
 
 test('the threshold says "Not calibrated yet" on the faces tab only, as its note', async () => {
