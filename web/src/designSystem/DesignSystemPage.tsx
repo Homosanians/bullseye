@@ -1291,6 +1291,25 @@ function Molecules() {
             why: 'the chosen tab in the accent over neutral segments: two looks one over the other.',
           }}
         />
+        {/* A filled track in the docked feed: each choice starts from its own width. */}
+        <DoDont
+          good={{
+            example: (
+              <div className={styles.dockedFeedWidth}>
+                <FeedPicker choice="detections" onChoose={() => undefined} lists={DS_LISTS} />
+              </div>
+            ),
+            why: 'filling its line, each choice starts from its own width and the room left is shared: Detections keeps its padding beside a short All.',
+          }}
+          bad={{
+            example: (
+              <div className={`${styles.dockedFeedWidth} ${styles.evenSplit}`}>
+                <FeedPicker choice="detections" onChoose={() => undefined} lists={DS_LISTS} />
+              </div>
+            ),
+            why: 'an even split with no padding: All gets room it does not need and Detections presses its words against its pill.',
+          }}
+        />
         {/* README rule 25: a text link ends with its words. */}
         <DoDont
           good={{
