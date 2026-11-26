@@ -1,5 +1,7 @@
+using System.Globalization;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Audit;
+using Bullseye.Control.Host.Hosting;
 
 namespace Bullseye.Control.Host.Updates;
 
@@ -9,29 +11,270 @@ public sealed record AutoUpdateSettings(bool Enabled, TimeOnly Window, TimeZoneI
 /// <summary>What one pass of the schedule did.</summary>
 public enum AutoUpdatePass
 {
+    /// <summary><c>updates.auto</c> is off: nothing is asked (the default).</summary>
     Off,
+
+    /// <summary>A development build is updated by its own deploy, never by the schedule.</summary>
     DevelopmentBuild,
+
     OutsideWindow,
+
+    /// <summary>The version check offers no release.</summary>
     NothingOffered,
+
+    /// <summary>The updater is absent, busy, has a request waiting, or was left failed for an admin.</summary>
     UpdaterNotIdle,
+
+    /// <summary>The updater's history is there but cannot be read: whether the release was rolled back here is unknown.</summary>
     HistoryUnreadable,
+
+    /// <summary>The schedule asked already in this window.</summary>
     AlreadyTried,
+
+    /// <summary>The release is not one the schedule may install (<see cref="UpdateWindow.MayAutoInstall"/>).</summary>
     NotAllowed,
+
     Requested,
+
+    /// <summary><see cref="UpdaterLink.Request"/> refused (an update began between the look and the write).</summary>
     Refused,
 }
 
-/// <summary>Automatic updates (release plumbing, Task 10).</summary>
-public sealed class AutoUpdate(
-    UpdaterLink link,
-    Func<AutoUpdateSettings> settings,
-    Func<UpdateOfferModel?> offer,
-    bool developmentBuild,
-    IAuditLog audit,
-    TimeProvider time,
-    ILogger logger)
+/// <summary>
+/// Automatic updates (release plumbing, Task 10; spec D2-e). Off unless an admin turns on <c>updates.auto</c>. Every
+/// <see cref="Interval"/>, in the window (<see cref="UpdateWindow"/>), it writes the request <b>Update now</b> writes, with
+/// <c>requestedBy: schedule</c>, through <see cref="UpdaterLink.Request"/>: the updater checks the release again (its signature, its
+/// compose contract, a version it rolled back) and refuses what it would refuse from an admin. The schedule asks only while the updater is
+/// idle, so never while another update waits or runs, and never while the last one is left failed for an admin; only for the release the
+/// version check offers with one click on the chosen channel; never for a version rolled back here; and at most once a window, by its own
+/// memory and by the updater's history, so a restart in the window (an update restarts Bullseye) does not ask again.
+/// <para>
+/// Each request is audited as the system, named <see cref="ActorName"/>. Each update that ends is said once in the log, with who asked: a
+/// pass as information, anything else as a warning.
+/// </para>
+/// </summary>
+public sealed partial class AutoUpdate : BackgroundService
 {
-    private readonly object[] _parts = [link, settings, offer, developmentBuild, audit, time, logger];
+    /// <summary>The name the audit log gives the schedule (a system actor).</summary>
+    public const string ActorName = "Automatic updates";
 
-    public AutoUpdatePass RunOnce() => throw new NotImplementedException(_parts.Length.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    /// <summary>How often the schedule looks: several times in each one-hour window.</summary>
+    public static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
+
+    // An update's outcome lands within the gate's longest wait of the start it caused; older ones were said by an earlier process.
+    private static readonly TimeSpan OutcomesSince = TimeSpan.FromHours(1);
+
+    private readonly UpdaterLink _link;
+    private readonly Func<AutoUpdateSettings> _settings;
+    private readonly Func<UpdateOfferModel?> _offer;
+    private readonly bool _development;
+    private readonly IAuditLog _audit;
+    private readonly TimeProvider _time;
+    private readonly ILogger _logger;
+    private readonly DateTimeOffset _started;
+    private readonly HashSet<string> _said = new(StringComparer.Ordinal);
+    private readonly Lock _gate = new();
+    private DateTimeOffset? _askedAt;
+
+    public AutoUpdate(
+        UpdaterLink link,
+        Func<AutoUpdateSettings> settings,
+        Func<UpdateOfferModel?> offer,
+        bool developmentBuild,
+        IAuditLog audit,
+        TimeProvider time,
+        ILogger logger)
+    {
+        _link = link ?? throw new ArgumentNullException(nameof(link));
+        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+        _offer = offer ?? throw new ArgumentNullException(nameof(offer));
+        _development = developmentBuild;
+        _audit = audit ?? throw new ArgumentNullException(nameof(audit));
+        _time = time ?? throw new ArgumentNullException(nameof(time));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _started = time.GetUtcNow();
+    }
+
+    /// <summary>The schedule as the host makes it: the global settings, the version check's offer, the host's audit, clock and log.</summary>
+    public static AutoUpdate Create(IServiceProvider services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        Store.SettingsStore settings = services.GetRequiredService<Store.SettingsStore>();
+        UpdateCheck check = services.GetRequiredService<UpdateCheck>();
+        UpdaterLink link = services.GetRequiredService<UpdaterLink>();
+        ControlOptions options = services.GetRequiredService<ControlOptions>();
+        return new AutoUpdate(
+            link,
+            () =>
+            {
+                EffectiveSettings resolved = settings.ResolveGlobal().Settings;
+                TimeOnly window = TimeOnly.TryParseExact(resolved.UpdatesWindow, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out TimeOnly at)
+                    ? at
+                    : new TimeOnly(3, 0);
+                return new AutoUpdateSettings(resolved.UpdatesAuto, window, resolved.TimeZone, resolved.UpdatesChannel);
+            },
+            () => Api.UpdatesApi.Offer(check, link.Read(), settings, options),
+            check.IsDevelopmentBuild,
+            services.GetRequiredService<IAuditLog>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory));
+    }
+
+    /// <summary>One look: says the outcomes that ended since, then asks for the release when everything allows it.</summary>
+    public AutoUpdatePass RunOnce()
+    {
+        lock (_gate)
+        {
+            IReadOnlyList<UpdateOutcome>? history = _link.History();
+            if (history is not null)
+            {
+                SayOutcomes(history);
+            }
+
+            return Decide(history);
+        }
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        await Task.Yield();
+        using var timer = new PeriodicTimer(Interval, _time);
+        do
+        {
+            try
+            {
+                RunOnce();
+            }
+#pragma warning disable CA1031 // A pass that fails must not end the schedule: the next one looks again.
+            catch (Exception error)
+#pragma warning restore CA1031
+            {
+                PassFailed(_logger, error.GetType().Name);
+            }
+        }
+        while (await WaitAsync(timer, stoppingToken).ConfigureAwait(false));
+    }
+
+    private static async Task<bool> WaitAsync(PeriodicTimer timer, CancellationToken stoppingToken)
+    {
+        try
+        {
+            return await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+    }
+
+    private AutoUpdatePass Decide(IReadOnlyList<UpdateOutcome>? history)
+    {
+        AutoUpdateSettings settings = _settings();
+        if (!settings.Enabled)
+        {
+            return AutoUpdatePass.Off;
+        }
+
+        if (_development)
+        {
+            return AutoUpdatePass.DevelopmentBuild;
+        }
+
+        DateTimeOffset now = _time.GetUtcNow();
+        if (UpdateWindow.OpenedAt(now, settings.Zone, settings.Window) is not { } opened)
+        {
+            return AutoUpdatePass.OutsideWindow;
+        }
+
+        if (_offer() is not { } offer)
+        {
+            return AutoUpdatePass.NothingOffered;
+        }
+
+        if (_link.Read().Presence != "idle")
+        {
+            return AutoUpdatePass.UpdaterNotIdle;
+        }
+
+        if (history is null)
+        {
+            return AutoUpdatePass.HistoryUnreadable;
+        }
+
+        if (_askedAt >= opened || history.Any(ended => ended.Automatic && ended.At >= opened))
+        {
+            return AutoUpdatePass.AlreadyTried;
+        }
+
+        if (!UpdateWindow.MayAutoInstall(offer, settings.Channel, history))
+        {
+            return AutoUpdatePass.NotAllowed;
+        }
+
+        UpdateRequestResult result = _link.Request(offer.Version, "schedule");
+        if (result.Refusal != UpdateRequestRefusal.None)
+        {
+            return AutoUpdatePass.Refused;
+        }
+
+        _askedAt = now;
+        Asked(_logger, offer.Version, result.Id!);
+        try
+        {
+            _audit.Write(new AuditEntry(
+                AuditActions.UpdateRequested,
+                "done",
+                "system",
+                null,
+                ActorName,
+                null,
+                result.Id,
+                string.Create(CultureInfo.InvariantCulture, $"{ActorName} asked to update Bullseye to {offer.Version} in the window from {settings.Window:HH\\:mm} (request {result.Id})."),
+                null));
+        }
+#pragma warning disable CA1031 // The request is written; the audit never undoes it.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            // Dropped, as the audit log drops a full queue.
+        }
+
+        return AutoUpdatePass.Requested;
+    }
+
+    // Each update that ended since this process started (less an hour: the outcome of the update that started it comes after), once.
+    private void SayOutcomes(IReadOnlyList<UpdateOutcome> history)
+    {
+        foreach (UpdateOutcome ended in history)
+        {
+            if (ended.At is not { } at || at < _started - OutcomesSince || !_said.Add(ended.Id))
+            {
+                continue;
+            }
+
+            string who = ended.Automatic ? ActorName : "an admin";
+            string from = ended.From ?? "the earlier release";
+            string to = ended.To ?? "the new release";
+            if (ended.State == "updated")
+            {
+                Updated(_logger, from, to, who);
+            }
+            else
+            {
+                Ended(_logger, to, ended.State, who);
+            }
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Automatic updates asked to update Bullseye to {Version} (request {Id})")]
+    private static partial void Asked(ILogger logger, string version, string id);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Bullseye was updated from {From} to {To}, asked for by {Who}")]
+    private static partial void Updated(ILogger logger, string from, string to, string who);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The update to Bullseye {To} ended {State}, asked for by {Who}. Settings, System, Updates says why")]
+    private static partial void Ended(ILogger logger, string to, string state, string who);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A pass of automatic updates failed ({Error}); the next one looks again")]
+    private static partial void PassFailed(ILogger logger, string error);
 }

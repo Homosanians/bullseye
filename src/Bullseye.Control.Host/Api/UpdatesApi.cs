@@ -21,7 +21,9 @@ namespace Bullseye.Control.Host.Api;
 /// <item><paramref name="Updater"/>: <c>absent</c>, <c>idle</c>, <c>busy</c> (<paramref name="UpdaterStep"/> names the step:
 /// <c>requested</c> while the request waits, then the updater's own) or <c>failed</c>;</item>
 /// <item><paramref name="LastResult"/>: how the last update ended, or null;</item>
-/// <item><paramref name="ManualSteps"/>: what to do by hand for the release on offer, ready to copy, or null with none.</item>
+/// <item><paramref name="ManualSteps"/>: what to do by hand for the release on offer, ready to copy, or null with none;</item>
+/// <item><paramref name="LastAutomatic"/>: how the last update automatic updates asked for ended, from the updater's history (no
+/// reason: that is in <paramref name="LastResult"/> while it is the last one), or null when there was none (Task 10).</item>
 /// </list>
 /// Never a token, a path or anything the updater could be told beyond a version.
 /// </summary>
@@ -137,10 +139,9 @@ public static class UpdatesApi
         UpdateCheckSnapshot snapshot = check.Snapshot;
         UpdaterView updater = link.Read();
         ProductVersion running = check.Running;
-        // A release found on the beta channel is not offered once the channel is stable again, before the next check says so.
-        UpdateOfferModel? offer = !check.IsDevelopmentBuild && snapshot.Available is { } release && release.Facts.Version > running
-            && (resolved.UpdatesChannel == UpdateChannel.Beta || release.Facts.Version.Prerelease is null)
-            ? UpdateOffer.Of(release, running, options.ComposeContract, updater.Presence != "absent")
+        UpdateOfferModel? offer = Offer(check, snapshot, updater, settings, options);
+        UpdateResultModel? lastAutomatic = link.History()?.LastOrDefault(ended => ended.Automatic) is { } automatic
+            ? new UpdateResultModel(automatic.State, automatic.From, automatic.To, null, automatic.At, Automatic: true)
             : null;
         return new UpdatesModel(
             running.ToString(),
@@ -160,7 +161,33 @@ public static class UpdatesApi
             updater.Step,
             updater.LastResult,
             offer is null ? null : UpdateOffer.ManualSteps(snapshot.Available!, options.ComposeContract),
-            null);
+            lastAutomatic);
+    }
+
+    /// <summary>
+    /// The release offered, as <c>available</c> says it and as the schedule (<see cref="AutoUpdate"/>) takes it: the newest release above the
+    /// running one that the version check found, on the channel now chosen (a release found on beta is not offered once the channel is
+    /// stable again, before the next check says so), never on a development build.
+    /// </summary>
+    internal static UpdateOfferModel? Offer(UpdateCheck check, UpdaterView updater, SettingsStore settings, ControlOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(check);
+        return Offer(check, check.Snapshot, updater, settings, options);
+    }
+
+    // With the snapshot the caller read, so that the offer and the steps by hand are of one answer.
+    private static UpdateOfferModel? Offer(UpdateCheck check, UpdateCheckSnapshot snapshot, UpdaterView updater, SettingsStore settings, ControlOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(check);
+        ArgumentNullException.ThrowIfNull(updater);
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(options);
+        UpdateChannel channel = settings.ResolveGlobal().Settings.UpdatesChannel;
+        ProductVersion running = check.Running;
+        return !check.IsDevelopmentBuild && snapshot.Available is { } release && release.Facts.Version > running
+            && (channel == UpdateChannel.Beta || release.Facts.Version.Prerelease is null)
+            ? UpdateOffer.Of(release, running, options.ComposeContract, updater.Presence != "absent")
+            : null;
     }
 
     /// <summary>What <c>note</c> says on a <c>0.0.0-*</c> build (owner, PR 468).</summary>

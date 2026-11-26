@@ -1308,7 +1308,17 @@
     "rolledBack": "The update to {to} was undone, and {from} is back. The backup made before the update is kept.",
     "interrupted": "The update to {to} stopped before the switch, so nothing changed.",
     "failed": "The update to {to} failed, and going back to {from} failed too. The backup made before the update is kept.",
-    "refused": "Bullseye did not update to {to}. Nothing stopped, so recording never paused."
+    "refused": "Bullseye did not update to {to}. Nothing stopped, so recording never paused.",
+    "auto": "Install updates automatically",
+    "autoNeedsUpdater": "Needs the updater, which is not running.",
+    "window": "Window starts at",
+    "lastAutomatic": "Last automatic update",
+    "automaticLead": "Automatic update.",
+    "autoUpdated": "Updated to {to}",
+    "autoRolledBack": "Rolled back from {to}",
+    "autoInterrupted": "Stopped before installing {to}",
+    "autoFailed": "Failed while installing {to}",
+    "autoRefused": "Did not install {to}"
   },
   "updateNotice": {
     "available": "Bullseye {version} is available.",

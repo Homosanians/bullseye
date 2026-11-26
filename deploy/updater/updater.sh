@@ -32,10 +32,15 @@
 #               <from>; start; the gate again: rolled-back, or failed when that fails too (then nothing more is touched).
 # A refusal (refused) happens before anything stops: recording never pauses for it. An update stopped before the switch (the
 # updater restarted, or the stop or the backup failed) ends interrupted: nothing changed, the earlier release runs again, the
-# version is not a bad one and may be asked for again. rolled-back is only a switch undone. Backups are never deleted here.
+# version is not a bad one and may be asked for again. rolled-back is only a switch undone. Each ended update is one line of
+# history (with who asked); a request from the schedule for a version rolled back here is refused.
+# Old backups: after a pass only, those of backups.ledger (its own list of the backups it made) beyond the newest
+# BULLSEYE_UPDATE_KEEP are removed, never one of the running or previous version, nor of an update that ended interrupted or
+# failed, nor anything the ledger does not name (see trim_backups). Bullseye cannot name a backup or a path to remove.
 #
 # Environment: BULLSEYE_IMAGE_REPO (the image repository, fixed by the compose file), COMPOSE_PROJECT_NAME (the project, the
-# compose file's name), BULLSEYE_UPDATE_WAIT (seconds the gate waits, 300 to 1800, 300 unless set), BULLSEYE_UPDATER_VERSION
+# compose file's name), BULLSEYE_UPDATE_WAIT (seconds the gate waits, 300 to 1800, 300 unless set), BULLSEYE_UPDATE_KEEP (update
+# backups kept, 1 to 10, 3 unless set), BULLSEYE_UPDATER_VERSION
 # (its own version, set by its image). BULLSEYE_INSTALL_DIR, BULLSEYE_DATA_DIR and BULLSEYE_UPDATES_DIR are for its tests
 # (deploy/updater/updater.test.sh); in the container the install folder is found from its own mount of it.
 # Usage: bullseye-updater [--once]   (--once: one pass, for the tests)
@@ -71,8 +76,12 @@ self_version="${BULLSEYE_UPDATER_VERSION:-0.0.0-dev}"
 once=0
 
 # The update in hand: the journal's fields.
-id="" state="" from="" to="" digest="" updater_digest="null" index_from="null" index_to="null" from_image=""
+id="" state="" from="" to="" digest="" updater_digest="null" index_from="null" index_to="null" from_image="" requested_by=""
 verdict="" work=""
+# Old update backups kept (BULLSEYE_UPDATE_KEEP, 1 to 10); the updater's own records of what ended and of the backups it made.
+keep=3
+history="$updates/history"
+ledger="$updates/backups.ledger"
 
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 say() { printf '%s bullseye-updater: %s\n' "$(now)" "$*" >&2; }
@@ -94,13 +103,13 @@ write_file() { # write_file <path> <mode> <content>
 heartbeat() { write_file "$updates/updater.json" 644 "{\"version\":\"$(json_text "$self_version")\",\"at\":\"$(now)\"}" || true; }
 
 status() { # status <state> <step> [error]
-  write_file "$updates/status.json" 644 "{\"id\":$(json_or_null "$id"),\"state\":\"$1\",\"step\":\"$2\",\"from\":$(json_or_null "$from"),\"to\":$(json_or_null "$to"),\"error\":$(json_or_null "${3:-}"),\"at\":\"$(now)\"}" || true
+  write_file "$updates/status.json" 644 "{\"id\":$(json_or_null "$id"),\"state\":\"$1\",\"step\":\"$2\",\"from\":$(json_or_null "$from"),\"to\":$(json_or_null "$to"),\"error\":$(json_or_null "${3:-}"),\"requestedBy\":$(json_or_null "$requested_by"),\"at\":\"$(now)\"}" || true
   say "$1 ($2)${3:+: $3}"
 }
 
 journal() { # journal <state>: what a restart needs, in one line of a fixed shape (read_journal reads exactly this)
   state="$1"
-  write_file "$updates/journal.json" 600 "{\"id\":\"$id\",\"state\":\"$state\",\"from\":\"$from\",\"to\":\"$to\",\"digest\":\"$digest\",\"updaterDigest\":$(json_or_null "${updater_digest#null}"),\"indexFrom\":$index_from,\"indexTo\":$index_to,\"fromImage\":\"$from_image\"}"
+  write_file "$updates/journal.json" 600 "{\"id\":\"$id\",\"state\":\"$state\",\"from\":\"$from\",\"to\":\"$to\",\"digest\":\"$digest\",\"updaterDigest\":$(json_or_null "${updater_digest#null}"),\"indexFrom\":$index_from,\"indexTo\":$index_to,\"fromImage\":\"$from_image\",\"requestedBy\":\"$requested_by\"}"
 }
 
 step() { # step <state> <step>: journal first, then status
@@ -108,9 +117,36 @@ step() { # step <state> <step>: journal first, then status
   status "$1" "$2"
 }
 
-finish() { # finish <state> <step> [error]: a terminal state
+finish() { # finish <state> <step> [error]: a terminal state, kept in the history too
   journal "$1" || true
   status "$1" "$2" "${3:-}"
+  record_outcome "$1"
+}
+
+# A file of the updater's own in a folder the app may add to: a plain file, not a link, owned by the updater. Anything else at the
+# name (the app could make it first) is not read.
+own_file() { [ -f "$1" ] && [ ! -L "$1" ] && [ "$(stat -c %u "$1")" = "$(id -u)" ]; }
+
+# The history: one line for each update that ended, the newest last, at most 100. Bullseye reads it (the last automatic attempt, a
+# version rolled back here); the updater refuses a schedule request for a version it rolled back, and keeps the backups of updates
+# that ended interrupted or failed.
+history_lines() {
+  own_file "$history" || return 0
+  head -c 262144 -- "$history" | tr -d '\r' \
+    | grep -E "^\\{\"id\":\"$ulid\",\"state\":\"(done|rolled-back|interrupted|failed|refused)\",\"from\":\"($semver)?\",\"to\":\"$semver\",\"requestedBy\":\"(schedule|[0-9a-f]{32})?\",\"at\":\"[0-9T:Z-]+\"\\}\$" \
+    | tail -n 100
+}
+
+record_outcome() { # record_outcome <state>
+  [ -n "$id" ] || return 0
+  local old
+  old="$(history_lines | tail -n 99)"
+  write_file "$history" 644 "${old:+$old
+}{\"id\":\"$id\",\"state\":\"$1\",\"from\":\"$from\",\"to\":\"$to\",\"requestedBy\":\"$requested_by\",\"at\":\"$(now)\"}" || say "could not add to the history"
+}
+
+rolled_back_here() { # rolled_back_here <version>: an update to it ended rolled-back on this server
+  history_lines | grep -F '"state":"rolled-back",' | grep -qF "\"to\":\"$1\","
 }
 
 refuse() { finish refused "$current_step" "$1"; return 1; }
@@ -122,10 +158,11 @@ read_journal() {
   [ "$(stat -c %u "$f")" = "$(id -u)" ] || { say "journal.json is not the updater's own; it is not acted on"; return 1; }
   line="$(head -c 2048 -- "$f" | tr -d '\r\n')"
   local states='resolving|verifying|stopping|backing-up|switching|gating|rolling-back|done|rolled-back|interrupted|failed|refused'
-  local re="^\\{\"id\":\"($ulid)\",\"state\":\"($states)\",\"from\":\"($semver)?\",\"to\":\"($semver)\",\"digest\":\"($sha)?\",\"updaterDigest\":(\"$sha\"|null),\"indexFrom\":([0-9]{1,9}|null),\"indexTo\":([0-9]{1,9}|null),\"fromImage\":\"($sha)?\"\\}$"
+  local re="^\\{\"id\":\"($ulid)\",\"state\":\"($states)\",\"from\":\"($semver)?\",\"to\":\"($semver)\",\"digest\":\"($sha)?\",\"updaterDigest\":(\"$sha\"|null),\"indexFrom\":([0-9]{1,9}|null),\"indexTo\":([0-9]{1,9}|null),\"fromImage\":\"($sha)?\"(,\"requestedBy\":\"(schedule|[0-9a-f]{32})?\")?\\}$"
   [[ "$line" =~ $re ]] || { say "journal.json is not in the updater's shape; it is not acted on"; return 1; }
   id="${BASH_REMATCH[1]}" state="${BASH_REMATCH[2]}" from="${BASH_REMATCH[3]}" to="${BASH_REMATCH[9]}" digest="${BASH_REMATCH[15]}"
   updater_digest="${BASH_REMATCH[16]//\"/}" index_from="${BASH_REMATCH[17]}" index_to="${BASH_REMATCH[18]}" from_image="${BASH_REMATCH[19]}"
+  requested_by="${BASH_REMATCH[21]}"
 }
 
 handled() { [ -f "$updates/handled" ] && grep -qxF -- "$1" "$updates/handled"; }
@@ -281,7 +318,107 @@ backup() {
   # The manifest last: a backup without one is incomplete, and is neither restored nor counted as the updater's.
   tmp="$(mktemp "$b/.manifest.XXXXXX")" || return 1
   printf '{\n  "from": "%s",\n  "to": "%s",\n  "id": "%s",\n  "made": "%s",\n  "files": [\n%s\n  ]\n}\n' "$from" "$to" "$id" "$(now)" "$lines" >"$tmp" \
-    && chmod 600 "$tmp" && mv -f -- "$tmp" "$b/manifest.json"
+    && chmod 600 "$tmp" && mv -f -- "$tmp" "$b/manifest.json" || return 1
+  # Then the ledger: only a backup it names may ever be removed. One that never joins it is kept.
+  ledger_add || say "could not add the backup to backups.ledger; it is kept until removed by hand"
+}
+
+# --- Old backups: the ledger --------------------------------------------------------------------------------------------------
+# backups.ledger, the updater's own, one line per backup it made: "<id> <from> <to> kept", or "pruning" while it is removed. Old
+# backups are removed by this ledger alone, never by a look at the names in /data/backups: a folder it does not name is never
+# touched, nor anything outside /data/backups.
+
+ledger_lines() { # the ledger's well-formed lines, or nothing when it is not the updater's own
+  own_file "$ledger" || return 0
+  head -c 262144 -- "$ledger" | tr -d '\r' | grep -E "^$ulid $semver $semver (kept|pruning)\$" || true
+}
+
+ledger_write() { write_file "$ledger" 600 "$1"; }
+
+ledger_add() {
+  local lines
+  lines="$(ledger_lines)"
+  ledger_write "${lines:+$lines
+}$id $from $to kept"
+}
+
+ledger_set() { # ledger_set <id> <state>
+  ledger_write "$(ledger_lines | awk -v id="$1" -v s="$2" '$1 == id { $4 = s } { print }')"
+}
+
+ledger_drop() { # ledger_drop <id>
+  ledger_write "$(ledger_lines | awk -v id="$1" '$1 != id')"
+}
+
+manifest_is() { # manifest_is <file> <id> <from> <to>: the manifest backup() wrote for that backup
+  [ -f "$1" ] && [ ! -L "$1" ] && grep -qxF "  \"id\": \"$2\"," "$1" && grep -qxF "  \"from\": \"$3\"," "$1" && grep -qxF "  \"to\": \"$4\"," "$1"
+}
+
+# One old backup of the ledger: marked in the ledger, renamed aside to .pruning-<id> (so a half-removed folder never looks like a
+# backup), removed, then taken out of the ledger. Each step may be cut short; the next start finishes it from the mark. All inside
+# /data/backups, by relative names: a folder or link swapped in for it is never followed.
+retire() { # retire <id> <from> <to>
+  local rid="$1" name="update-$2-to-$3-$1" rc
+  ledger_set "$rid" pruning || return 1
+  (
+    cd -P -- "$data/backups" 2>/dev/null || exit 1
+    [ "$(pwd -P)" = "$(cd -P -- "$data" && pwd -P)/backups" ] || exit 1
+    if [ -e "$name" ] || [ -L "$name" ]; then
+      if [ -L "$name" ] || [ ! -d "$name" ] || [ "$(stat -c %u -- "$name")" != "$(id -u)" ] || ! manifest_is "$name/manifest.json" "$rid" "$2" "$3"; then
+        say "backups/$name is not the backup the ledger names; it is kept"
+        exit 3
+      fi
+      if [ -e ".pruning-$rid" ] || [ -L ".pruning-$rid" ]; then say "backups/.pruning-$rid exists already; backups/$name is kept"; exit 1; fi
+      mv -- "$name" ".pruning-$rid" || exit 1
+    fi
+    if [ -e ".pruning-$rid" ] || [ -L ".pruning-$rid" ]; then
+      if [ -L ".pruning-$rid" ] || [ ! -d ".pruning-$rid" ] || [ "$(stat -c %u -- ".pruning-$rid")" != "$(id -u)" ]; then
+        say "backups/.pruning-$rid is not the updater's; it is kept"
+        exit 1
+      fi
+      rm -r -- ".pruning-$rid" || exit 1
+    fi
+  )
+  rc=$?
+  case "$rc" in
+    0) ledger_drop "$rid" && say "removed the old backup $name" ;;
+    3) ledger_drop "$rid" ;;
+    *) say "could not remove the old backup $name; it is tried again at the next start" ;;
+  esac
+}
+
+# After a pass (and at a start that follows one): every backup of the ledger beyond the newest $keep is removed, except those of
+# the running or the previous version and those of an update that ended interrupted or failed. A removal cut short is finished first.
+trim_backups() { # trim_backups <running> <previous>
+  local running="$1" previous="$2" rid rfrom rto rstate kept guarded n i=0
+  if [ -e "$ledger" ] || [ -L "$ledger" ]; then
+    own_file "$ledger" || { say "backups.ledger is not the updater's own; no backup is removed"; return 0; }
+  fi
+  [ -d "$data/backups" ] && [ ! -L "$data/backups" ] && [ "$(stat -c %u "$data/backups")" = "$(id -u)" ] || return 0
+  while read -r rid rfrom rto rstate; do
+    if [ "$rstate" = pruning ]; then retire "$rid" "$rfrom" "$rto"; fi
+  done <<<"$(ledger_lines)"
+  [ -n "$running" ] || return 0
+  kept="$(ledger_lines | awk '$4 == "kept"')"
+  [ -n "$kept" ] || return 0
+  guarded="$(history_lines | sed -nE 's/^\{"id":"([0-9A-Z]+)","state":"(interrupted|failed)",.*/\1/p')"
+  n="$(grep -c '' <<<"$kept")"
+  while read -r rid rfrom rto rstate; do
+    i=$((i + 1))
+    if ((n - i < keep)); then continue; fi
+    if [ "$rfrom" = "$running" ] || [ "$rto" = "$running" ] || { [ -n "$previous" ] && [ "$rfrom" = "$previous" ]; }; then continue; fi
+    if grep -qxF -- "$rid" <<<"$guarded"; then continue; fi
+    retire "$rid" "$rfrom" "$rto"
+  done <<<"$kept"
+}
+
+# At start: finish a removal a restart cut short; and when the last update passed, remove what that pass would have.
+trim_at_start() {
+  local running previous
+  running="$(tr -d '\r' <"$install/.env" 2>/dev/null | sed -n 's/^BULLSEYE_VERSION=//p' | head -n 1)"
+  [[ "$running" =~ ^$semver$ ]] || running=""
+  previous="$( (read_journal 2>/dev/null && [ "$state" = done ] && [ "$to" = "$running" ] && printf 'ok %s' "$from") || true)"
+  if [ "${previous%% *}" = ok ]; then trim_backups "$running" "${previous#ok }"; else trim_backups "" ""; fi
 }
 
 manifest_entries() { # path<TAB>sha256<TAB>owner<TAB>mode, one per file of the backup's manifest
@@ -432,6 +569,8 @@ switched() {
 passed() {
   finish done done
   remove_old_image
+  # Only after a pass: a rollback, a refusal or a failure keeps every backup.
+  trim_backups "$to" "$from"
   self_update
 }
 
@@ -535,18 +674,24 @@ take_request() {
   local at='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})'
   local re="^$w\\{$w\"id\"$w:$w\"($ulid)\"$w,$w\"target\"$w:$w\"($semver)\"$w,$w\"requestedBy\"$w:$w\"(schedule|[0123456789abcdef]{32})\"$w,$w\"at\"$w:$w\"$at\"$w\\}$w\$"
   [[ "$body" =~ $re ]] || { bad_request "request.json is not a request for a version ({\"id\", \"target\", \"requestedBy\", \"at\"} and nothing else)"; return 0; }
-  local rid="${BASH_REMATCH[1]}" target="${BASH_REMATCH[2]}"
+  local rid="${BASH_REMATCH[1]}" target="${BASH_REMATCH[2]}" by="${BASH_REMATCH[8]}"
   handled "$rid" && return 0
   # Handled before it runs: a restart never starts the same request again; the journal finishes it instead.
   mark_handled "$rid" || { say "could not record the request as handled; not acting on it"; return 0; }
-  id="$rid" to="$target" from="" digest="" updater_digest=null index_from=null index_to=null from_image=""
-  say "request $id: update to $to"
+  id="$rid" to="$target" from="" digest="" updater_digest=null index_from=null index_to=null from_image="" requested_by="$by"
+  say "request $id: update to $to${by:+, asked by ${by/#schedule/the schedule}}"
+  # The schedule never installs a version rolled back here (the app does not ask; this is the second lock). An admin may.
+  if [ "$by" = schedule ] && rolled_back_here "$to"; then
+    current_step=request
+    finish refused request "release $to was rolled back on this server before: automatic updates never install it again (an admin may still ask for it)"
+    return 0
+  fi
   update || true
   if [ -n "${work:-}" ]; then rm -f -- "$work"/* 2>/dev/null; rmdir -- "$work" 2>/dev/null; work=""; fi
 }
 
 bad_request() { # bad_request <why>: the request was taken away, so it is said once
-  id="" from="" to=""
+  id="" from="" to="" requested_by=""
   current_step=request
   status refused request "$1"
 }
@@ -589,10 +734,16 @@ main() {
   wait_s=$((10#$wait_s))
   ((wait_s >= 300)) || wait_s=300
   ((wait_s <= 1800)) || wait_s=1800
+  keep="${BULLSEYE_UPDATE_KEEP:-3}"
+  [[ "$keep" =~ ^[0-9]{1,6}$ ]] || die "BULLSEYE_UPDATE_KEEP must be a number of backups"
+  keep=$((10#$keep))
+  ((keep >= 1)) || keep=1
+  ((keep <= 10)) || keep=10
   [ -f "$semver_newer" ] || die "semver-newer.sh is not beside the updater"
   prepare_updates
   find_install
-  say "version $self_version, project $project, install $install; checking $updates every $poll s"
+  say "version $self_version, project $project, install $install; checking $updates every $poll s; keeping $keep update backups"
+  trim_at_start
   while :; do
     heartbeat
     resume

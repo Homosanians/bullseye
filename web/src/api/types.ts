@@ -2429,6 +2429,8 @@ export interface UpdateResult {
   to: string | null;
   error: string | null;
   at: string | null;
+  /** True when automatic updates asked for it (`requestedBy: schedule`), not an admin. */
+  automatic: boolean;
 }
 /**
  * `GET updates` (admins): the running version, the version check's settings and last answer, the release offered, the updater and
@@ -2449,6 +2451,8 @@ export interface Updates {
   updaterStep: string | null;
   lastResult: UpdateResult | null;
   manualSteps: string | null;
+  /** How the last update automatic updates asked for ended, from the updater's history (no reason); null when there was none. */
+  lastAutomatic: UpdateResult | null;
 }
 
 export type ClockSyncMode = 'box' | 'ntp' | 'off';

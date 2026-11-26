@@ -1769,7 +1769,8 @@ function isUpdateResult(value: unknown): value is UpdateResult {
     isNullable(isString)(value.from) &&
     isNullable(isString)(value.to) &&
     isNullable(isString)(value.error) &&
-    isNullable(isString)(value.at)
+    isNullable(isString)(value.at) &&
+    isBoolean(value.automatic)
   );
 }
 
@@ -1792,7 +1793,8 @@ export function isUpdates(value: unknown): value is Updates {
       value.updater === 'failed') &&
     isNullable(isString)(value.updaterStep) &&
     isNullable(isUpdateResult)(value.lastResult) &&
-    isNullable(isString)(value.manualSteps)
+    isNullable(isString)(value.manualSteps) &&
+    isNullable(isUpdateResult)(value.lastAutomatic)
   );
 }
 

@@ -752,14 +752,18 @@ four_old
 rm -rf "$(bdir "$ida" 0.0.1 0.0.2)"
 cp -r "$(bdir "$idb" 0.0.2 0.0.3)/manifest.json" "$STUB/outside/manifest.json"
 sed -i "s/$idb/$ida/; s/\"from\": \"0.0.2\"/\"from\": \"0.0.1\"/; s/\"to\": \"0.0.3\"/\"to\": \"0.0.2\"/" "$STUB/outside/manifest.json"
-ln -s "$STUB/outside" "$(bdir "$ida" 0.0.1 0.0.2)"
+# Where ln -s cannot make a link (Git Bash on Windows copies instead), the link half is left out and only the paths are checked.
+linked=0
+if ln -s "$STUB/outside" "$(bdir "$ida" 0.0.1 0.0.2)" 2>/dev/null && [ -L "$(bdir "$ida" 0.0.1 0.0.2)" ]; then linked=1
+else rm -rf "$(bdir "$ida" 0.0.1 0.0.2)"; fi
 sed -i "1i 01JD3M5X0A7Q8R9S0T1V2W3XC1 ../../../outside 0.0.1 kept" "$STUB/updates/backups.ledger"
 sed -i "1i 01JD3M5X0A7Q8R9S0T1V2W3XC2 0.0.1/../../.. 0.0.1 kept" "$STUB/updates/backups.ledger"
 run
 if [ "$(state)" = done ] && [ "$(cat "$STUB/outside/data/control.sqlite" 2>/dev/null)" = PRECIOUS ] && [ -f "$STUB/outside/manifest.json" ] \
-  && [ -L "$(bdir "$ida" 0.0.1 0.0.2)" ] && kept_others && [ -f "$STUB/install/.env" ]; then
-  pass "a ledger backup that is a link is not followed, and a ledger line naming a path is ignored"
-else fail "prune outside" "$(find "$STUB/outside" | tr '\n' ' ') | $(ls -A "$STUB/data/backups" | tr '\n' ' ')"; fi
+  && { [ "$linked" -eq 0 ] || [ -L "$(bdir "$ida" 0.0.1 0.0.2)" ]; } && kept_others && [ -f "$STUB/install/.env" ] \
+  && ! grep '^rm ' "$STUB/log" | grep -qv "^rm -r -- \\.pruning-$idb in "; then
+  pass "a ledger line naming a path is ignored$([ "$linked" -eq 1 ] && echo ", and a ledger backup that is a link is not followed")"
+else fail "prune outside" "$(find "$STUB/outside" | tr '\n' ' ') | $(ls -A "$STUB/data/backups" | tr '\n' ' ') | $(grep '^rm ' "$STUB/log")"; fi
 box prune-foreign-ledger
 four_old; touch "$STUB/foreign_backups.ledger"; run
 if [ "$(state)" = done ] && [ -f "$(bdir "$ida" 0.0.1 0.0.2)/manifest.json" ] && ! grep -q '^rm ' "$STUB/log"; then
@@ -767,11 +771,13 @@ if [ "$(state)" = done ] && [ -f "$(bdir "$ida" 0.0.1 0.0.2)/manifest.json" ] &&
 else fail "foreign ledger" "$(ls -A "$STUB/data/backups" | tr '\n' ' ')"; fi
 box prune-linked-backups
 mkdir -p "$STUB/elsewhere"; four_old
-mv "$STUB/data/backups"/* "$STUB/elsewhere/"; rmdir "$STUB/data/backups"; ln -s "$STUB/elsewhere" "$STUB/data/backups"
-run
-if [ -f "$STUB/elsewhere/update-0.0.1-to-0.0.2-$ida/manifest.json" ] && ! grep -q '^rm ' "$STUB/log"; then
-  pass "a backups folder that is a link is never removed from"
-else fail "linked backups folder" "$(ls -A "$STUB/elsewhere" | tr '\n' ' ') | $(show)"; fi
+mv "$STUB/data/backups"/* "$STUB/elsewhere/"; rmdir "$STUB/data/backups"
+if ln -s "$STUB/elsewhere" "$STUB/data/backups" 2>/dev/null && [ -L "$STUB/data/backups" ]; then
+  run
+  if [ -f "$STUB/elsewhere/update-0.0.1-to-0.0.2-$ida/manifest.json" ] && ! grep -q '^rm ' "$STUB/log"; then
+    pass "a backups folder that is a link is never removed from"
+  else fail "linked backups folder" "$(ls -A "$STUB/elsewhere" | tr '\n' ' ') | $(show)"; fi
+else pass "a backups folder that is a link is never removed from (no links here)"; fi
 
 # test_prune_consistent_after_crash: killed while removing an old backup; the next start finishes it from the ledger, and no other.
 box prune-crash

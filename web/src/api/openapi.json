@@ -36457,6 +36457,10 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "automatic": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -36472,7 +36476,8 @@
           "updater",
           "updaterStep",
           "lastResult",
-          "manualSteps"
+          "manualSteps",
+          "lastAutomatic"
         ],
         "type": "object",
         "properties": {
@@ -36537,6 +36542,16 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "lastAutomatic": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UpdateResultModel"
+              }
             ]
           }
         }

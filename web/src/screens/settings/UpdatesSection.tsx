@@ -16,7 +16,7 @@ import { KeyValueList, type KeyValueItem } from '../../components/SidePanel';
 import { Skeleton, SkeletonGroup } from '../../components/Skeleton';
 import { describeError } from '../errors';
 import { formatLastEvent } from '../format';
-import { ChoiceSetting, DurationSetting, OnOffSetting } from './fields';
+import { ChoiceSetting, ClockSetting, current, DurationSetting, OnOffSetting } from './fields';
 import styles from './updates.module.css';
 import type { SettingsScope } from './useSettingsScope';
 
@@ -25,6 +25,8 @@ export const UPDATES_PATHS = [
   'updates.check',
   'updates.channel',
   'updates.check_interval',
+  'updates.auto',
+  'updates.window',
 ] as const;
 
 /** The version check asks from once an hour to once a week (`SettingCatalog`). */
@@ -117,11 +119,29 @@ function ResultCallout({ result }: { result: UpdateResult }) {
           : result.state === 'failed'
             ? t('updates.failed', { from, to })
             : t('updates.refused', { to });
+  const said = result.automatic ? `${t('updates.automaticLead')} ${words}` : words;
   return (
     <Callout tone={RESULT_TONE[result.state]}>
-      <span data-testid="update-result">{result.error ? `${words} ${result.error}` : words}</span>
+      <span data-testid="update-result">{result.error ? `${said} ${result.error}` : said}</span>
     </Callout>
   );
+}
+
+/** How the last automatic attempt ended, in a few words for its row: "Rolled back from 0.2.0". */
+function automaticWords(t: TFunction, result: UpdateResult): string {
+  const to = result.to ?? t('updates.theNewRelease');
+  switch (result.state) {
+    case 'updated':
+      return t('updates.autoUpdated', { to });
+    case 'rolled-back':
+      return t('updates.autoRolledBack', { to });
+    case 'interrupted':
+      return t('updates.autoInterrupted', { to });
+    case 'failed':
+      return t('updates.autoFailed', { to });
+    case 'refused':
+      return t('updates.autoRefused', { to });
+  }
 }
 
 /** The steps to update by hand, as the server wrote them, ready to copy; a long line wraps in its box, never widening the page. */
@@ -189,6 +209,30 @@ export function UpdatesCard({ scope }: { scope: SettingsScope }) {
   const failureOf = (reason: string | null, clear: () => void): SaveFailure | null =>
     reason === null ? null : { reason, onEnd: clear };
 
+  // Automatic updates install through the updater, and only what the version check offers: they sit under Check for updates, and
+  // without the updater they cannot be turned on, the row saying why. Once on, they stay changeable (an admin can always turn them
+  // off), and the window shows under them. A development build has none.
+  const updaterAbsent = state?.updates.updater === 'absent';
+  const autoOn = current(scope, 'updates.auto') === true;
+  const auto =
+    state !== null && state.updates.note !== null ? null : (
+      <OnOffSetting
+        scope={scope}
+        layer="global"
+        path="updates.auto"
+        label={t('updates.auto')}
+        disabled={updaterAbsent && !autoOn}
+        note={updaterAbsent ? t('updates.autoNeedsUpdater') : undefined}
+      >
+        <ClockSetting
+          scope={scope}
+          layer="global"
+          path="updates.window"
+          label={t('updates.window')}
+        />
+      </OnOffSetting>
+    );
+
   const settings = (
     <OnOffSetting scope={scope} layer="global" path="updates.check" label={t('updates.check')}>
       <ChoiceSetting
@@ -210,6 +254,7 @@ export function UpdatesCard({ scope }: { scope: SettingsScope }) {
         max={UPDATES_INTERVAL_MAX}
         units={LONG_DURATION_UNITS}
       />
+      {auto}
     </OnOffSetting>
   );
 
@@ -262,6 +307,15 @@ export function UpdatesCard({ scope }: { scope: SettingsScope }) {
     });
     const release = releaseItem(t, updates, offered);
     if (release !== null) items.push(release);
+    const automatic = updates.lastAutomatic;
+    if (automatic !== null) {
+      items.push({
+        key: 'lastAutomatic',
+        label: t('updates.lastAutomatic'),
+        value: automaticWords(t, automatic),
+        detail: automatic.at === null ? undefined : formatLastEvent(automatic.at, at),
+      });
+    }
   }
 
   const check = async () => {

@@ -1868,6 +1868,8 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'updates.check': { label: english.core.updates.check, ...SYSTEM_WHERE },
   'updates.channel': { label: english.core.updates.channel, ...SYSTEM_WHERE },
   'updates.check_interval': { label: english.core.updates.interval, ...SYSTEM_WHERE },
+  'updates.auto': { label: english.core.updates.auto, ...SYSTEM_WHERE },
+  'updates.window': { label: english.core.updates.window, ...SYSTEM_WHERE },
   'sessions.idle_limit': { label: english.core.sessionLimits.idle, ...SYSTEM_WHERE },
   'sessions.longest': { label: english.core.sessionLimits.longest, ...SYSTEM_WHERE },
   ...Object.fromEntries(

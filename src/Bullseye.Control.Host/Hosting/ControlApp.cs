@@ -1481,6 +1481,10 @@ public static class ControlApp
             return link;
         });
 
+        // Task 10: automatic updates, off unless an admin turns on updates.auto; in its window it writes the same request as Update now.
+        builder.Services.AddSingleton(Updates.AutoUpdate.Create);
+        builder.Services.AddHostedService(services => services.GetRequiredService<Updates.AutoUpdate>());
+
         // Task 16: the mail server, its sender and the e-mail channel. The mail check connects only after the host and the addresses
         // it resolves to are judged by MailTargets (the host is an admin's choice). A test swaps MailTargets, IMailSender or the channel.
         builder.Services.AddSingleton(services => new MailServerStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>(), MailKey(options)));

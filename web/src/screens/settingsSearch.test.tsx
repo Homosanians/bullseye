@@ -64,6 +64,8 @@ const REVEALING: Readonly<Record<string, SettingData>> = {
   'analysis.plates': true,
   // Weaker detections kept (F7), which reveals the floor under its switch.
   'detection.keep_weak': true,
+  // Automatic updates on, which reveals the window under its switch.
+  'updates.auto': true,
 };
 
 /** The event footage rows the share hides: the event days, which only the days mode reveals. */

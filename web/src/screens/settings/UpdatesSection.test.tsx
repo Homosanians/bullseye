@@ -313,9 +313,12 @@ test('automatic updates are off until turned on, and then ask for the window, sa
   });
   expect(auto).not.toBeChecked();
   expect(auto).toBeEnabled();
-  expect(within(updates).queryByRole('textbox', { name: 'Window starts at' })).toBeNull();
+  expect(within(updates).queryByRole('textbox', { name: /Window starts at/ })).toBeNull();
   await user.click(auto);
-  expect(within(updates).getByRole('textbox', { name: 'Window starts at' })).toHaveValue('03:00');
+  // 03:00, as the server's clock format shows it (3:00 AM on a 12-hour clock).
+  expect(
+    within(updates).getByRole<HTMLInputElement>('textbox', { name: /Window starts at/ }).value,
+  ).toMatch(/^0?3:00/);
   await user.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => {
     expect(calls.patches.at(-1)).toContain('"updates.auto":true');
@@ -329,9 +332,7 @@ test('automatic updates need the updater: off and unavailable, with the reason b
     name: 'Install updates automatically',
   });
   expect(auto).toBeDisabled();
-  expect(
-    within(updates).getByText('Needs the updater, which is not running.'),
-  ).toBeInTheDocument();
+  expect(within(updates).getByText('Needs the updater, which is not running.')).toBeInTheDocument();
 });
 
 test('the last automatic attempt is on the card, with how it ended', async () => {

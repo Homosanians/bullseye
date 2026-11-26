@@ -92,6 +92,48 @@ export function UpdatesSpecimen() {
             why: 'A reason joined to the time with a colon; status words beside an idle button; "the box"; a second banner under the connection strip, or the notice shown to someone who is not an admin.',
           }}
         />
+        <span className={styles.caption}>
+          Automatic updates (Task 10): the switch under Check for updates, and the last attempt
+        </span>
+        <DoDont
+          good={{
+            example: (
+              <div className={styles.panel}>
+                <KeyValueList
+                  items={[
+                    {
+                      key: 'auto',
+                      label: 'Last automatic update',
+                      value: 'Rolled back from 0.2.0',
+                      detail: 'Yesterday at 03:12',
+                    },
+                  ]}
+                />
+                <Callout tone="warning">
+                  Automatic update. The update to 0.2.0 was undone, and 0.1.0 is back. The backup
+                  made before the update is kept.
+                </Callout>
+                <p className={styles.caption}>
+                  Install updates automatically: off and disabled, its note &quot;Needs the updater,
+                  which is not running.&quot;
+                </p>
+              </div>
+            ),
+            why: 'The last automatic attempt is one more row of the KeyValueList, its time the muted second line; an outcome the schedule asked for opens its Callout with "Automatic update."; without the updater the OnOffSetting is disabled with its own note saying why.',
+          }}
+          bad={{
+            example: (
+              <div className={styles.panel}>
+                <KeyValueList
+                  items={[{ key: 'auto', label: 'Automatic', value: 'Rolled back · yesterday' }]}
+                />
+                <Callout tone="info">Automatic updates are unavailable.</Callout>
+                <p className={styles.caption}>Scheduled for 03:00…</p>
+              </div>
+            ),
+            why: 'A middle dot joining the outcome and its time; a Callout in place of the switch’s own note; status words ("Scheduled for 03:00…") beside the switch; an outcome that does not say it was automatic.',
+          }}
+        />
       </div>
     </ApiContext>
   );

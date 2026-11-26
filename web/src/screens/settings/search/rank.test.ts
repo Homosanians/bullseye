@@ -128,8 +128,9 @@ describe('realistic searches and typos', () => {
   });
 
   test('the current value is searched too', () => {
-    // The slow-disk priority's default is one of its options; "System" is the theme's.
-    expect(find('system')[0]?.card).toBe<CardId>('general.theme');
+    // The slow-disk priority's default is one of its options; "System" is the theme's. The System page's own
+    // cards (Updates, five rows) come too, by the page's name.
+    expect(find('system').map((hit) => hit.card)).toContain<CardId>('general.theme');
   });
 
   test('the section names are searched: "storage" brings the storage cards', () => {

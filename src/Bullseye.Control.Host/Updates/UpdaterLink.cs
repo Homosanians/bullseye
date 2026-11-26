@@ -11,6 +11,7 @@ namespace Bullseye.Control.Host.Updates;
 /// How the last update ended, from the updater's <c>status.json</c>: <c>updated</c> (the updater's <c>done</c>), <c>rolled-back</c> (the
 /// switch was undone), <c>interrupted</c> (stopped before the switch, nothing changed; it may be asked again), <c>failed</c> (left for the
 /// admin) or <c>refused</c> (turned down before anything stopped). <paramref name="Error"/> is the updater's sentence with every path taken out.
+/// <paramref name="Automatic"/> is true when the schedule asked for it (<c>requestedBy: schedule</c>), not an admin.
 /// </summary>
 public sealed record UpdateResultModel(string State, string? From, string? To, string? Error, DateTimeOffset? At, bool Automatic = false);
 
@@ -59,6 +60,12 @@ public sealed partial class UpdaterLink
 
     public const string RequestFile = "request.json";
 
+    /// <summary>The updater's history: how each update ended and who asked, one JSON line each (Task 10).</summary>
+    public const string HistoryFile = "history";
+
+    // 100 lines of at most a few hundred bytes; anything larger is not the updater's.
+    private const int MaxHistoryBytes = 128 * 1024;
+
     /// <summary>An updater whose heartbeat is older than this is absent: it writes one every 10 s.</summary>
     public static readonly TimeSpan HeartbeatLimit = TimeSpan.FromSeconds(60);
 
@@ -90,8 +97,72 @@ public sealed partial class UpdaterLink
         _random = random ?? RandomNumberGenerator.Create();
     }
 
-    /// <summary>How each update ended, oldest first; null when the history cannot be read.</summary>
-    public IReadOnlyList<UpdateOutcome>? History() => throw new NotImplementedException();
+    /// <summary>
+    /// How each update ended, oldest first, from the updater's <c>history</c> (one JSON line each, at most 100): empty before the first,
+    /// and null when the file is there but cannot be read (not a plain file, larger than a history, unreadable), so that a caller that
+    /// must know the history (the schedule) asks nothing. A line not in the updater's shape is left out.
+    /// </summary>
+    public IReadOnlyList<UpdateOutcome>? History()
+    {
+        string path = Path.Combine(_directory, HistoryFile);
+        try
+        {
+            if (!File.Exists(path) && !Directory.Exists(path))
+            {
+                return [];
+            }
+
+            var info = new FileInfo(path);
+            if (!info.Exists || info.LinkTarget is not null || info.Length > MaxHistoryBytes)
+            {
+                return null;
+            }
+
+            var outcomes = new List<UpdateOutcome>();
+            foreach (string line in File.ReadAllLines(path))
+            {
+                if (Outcome(line) is { } outcome)
+                {
+                    outcomes.Add(outcome);
+                }
+            }
+
+            return outcomes;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private static UpdateOutcome? Outcome(string line)
+    {
+        if (line.Length is 0 or > 1024)
+        {
+            return null;
+        }
+
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(line);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                return null;
+            }
+
+            Dictionary<string, JsonElement> json = document.RootElement.EnumerateObject()
+                .ToDictionary(property => property.Name, property => property.Value.Clone(), StringComparer.Ordinal);
+            string? raw = Text(json, "state");
+            string? state = raw == "done" ? "updated" : raw is "rolled-back" or "interrupted" or "failed" or "refused" ? raw : null;
+            return state is null || Text(json, "id") is not { } id || !UlidShape().IsMatch(id)
+                ? null
+                : new UpdateOutcome(id, state, VersionText(json, "from"), VersionText(json, "to"), Text(json, "requestedBy") == "schedule", TimeOf(json));
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>The updater now, from its heartbeat, its status and a request waiting.</summary>
     public UpdaterView Read()
@@ -263,7 +334,7 @@ public sealed partial class UpdaterLink
             inHand,
             state,
             at,
-            reported is null ? null : new UpdateResultModel(reported, VersionText(status, "from"), VersionText(status, "to"), Redact(Text(status, "error")), at));
+            reported is null ? null : new UpdateResultModel(reported, VersionText(status, "from"), VersionText(status, "to"), Redact(Text(status, "error")), at, Text(status, "requestedBy") == "schedule"));
     }
 
     private Dictionary<string, JsonElement>? ReadObject(string name)
@@ -327,6 +398,9 @@ public sealed partial class UpdaterLink
 
     [GeneratedRegex("^[0-9a-f]{32}$")]
     private static partial Regex UserIdShape();
+
+    [GeneratedRegex("^[0-9A-HJKMNP-TV-Z]{26}$")]
+    private static partial Regex UlidShape();
 
     // A path: a slash that does not follow a word character or a dot (so "and/or" and "0.2.0/x" stay), then anything up to a space or quote.
     [GeneratedRegex("""(?<![\w.])/[^\s'"`]*""")]

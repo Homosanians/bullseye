@@ -1372,6 +1372,24 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     description: 'How often the version check asks, 1 hour to 7 days.',
     check: between(3600, 604800, true, ' seconds'),
   },
+  {
+    path: 'updates.auto',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['updates.auto'] ?? null,
+    unit: 'on/off',
+    description:
+      'Install a new release by itself, in the window, through the updater: only one Update now could install (same compose file, not breaking), on the chosen channel, and never a version that was rolled back on this server. Off: an update runs only when an admin asks.',
+    check: onOff,
+  },
+  {
+    path: 'updates.window',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['updates.window'] ?? null,
+    unit: 'HH:MM',
+    description:
+      "When automatic updates may start, in the server's time zone; the window lasts one hour, and one update is asked for at most in each.",
+    check: clockTime,
+  },
 ];
 
 /** The server's words for a public address it would refuse (`SettingsValidator`), never repeating the value. */
