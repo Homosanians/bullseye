@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Hosting;
@@ -172,6 +174,9 @@ public sealed class UpdateCheckTests
         using SocketsHttpHandler handler = UpdateCheck.CreateHandler();
         Assert.False(handler.UseCookies);
         Assert.Null(handler.Credentials);
+
+        // No trace context either (traceparent, tracestate, baggage): .NET adds it from the current activity unless told not to.
+        Assert.Null(handler.ActivityHeadersPropagator);
         Assert.Equal(ReleaseSummary.Parse(UpdateCheckTests.ManifestJson("0.2.0")).Version, rig.Check.Snapshot.Available?.Facts.Version);
         Assert.Equal("v0.2.0", rig.Check.Snapshot.Available?.Tag);
         Assert.Equal((Start, CheckResult.Ok), (rig.Check.Snapshot.LastCheck, rig.Check.Snapshot.Result));
@@ -309,6 +314,124 @@ public sealed class UpdateCheckTests
 
         Assert.Equal([CheckNowOutcome.Checked, CheckNowOutcome.TooSoon, CheckNowOutcome.Checked], [first, second, third]);
         Assert.Equal(2, rig.GitHub.Requests.Count(request => request.RequestUri!.AbsoluteUri == ReleaseFeed.ReleasesUrl));
+    }
+
+    /// <summary>The real handler, sent to a listener on the loopback instead of GitHub: what it puts on the wire.</summary>
+    private sealed class Loopback(int port) : DelegatingHandler(UpdateCheck.CreateHandler()), IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            request.RequestUri = new Uri($"http://127.0.0.1:{port}{request.RequestUri!.PathAndQuery}");
+            return base.SendAsync(request, cancellationToken);
+        }
+    }
+
+    [Fact]
+    public async Task OnTheWireARequestCarriesExactlyTheAllowedHeaders()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        Task<string> received = Task.Run(async () =>
+        {
+            using TcpClient client = await listener.AcceptTcpClientAsync();
+            NetworkStream stream = client.GetStream();
+            var head = new StringBuilder();
+            byte[] buffer = new byte[4096];
+            while (!head.ToString().Contains("\r\n\r\n", StringComparison.Ordinal))
+            {
+                int read = await stream.ReadAsync(buffer);
+                if (read == 0)
+                {
+                    break;
+                }
+
+                head.Append(Encoding.ASCII.GetString(buffer, 0, read));
+            }
+
+            await stream.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"));
+            return head.ToString();
+        });
+
+        // A trace in progress, as a request to the API would have: none of it may reach GitHub.
+        using var activity = new Activity("an admin's request").SetIdFormat(ActivityIdFormat.W3C).Start();
+        activity.AddBaggage("user", "admin");
+        using var loopback = new Loopback(port);
+        var check = new UpdateCheck(loopback, () => new UpdateCheckSettings(true, UpdateChannel.Stable, TimeSpan.FromHours(24)), new ManualTimeProvider(Start), new KeptLogger(), V("0.1.0+abc1234"));
+
+        await check.RunOnceAsync(CancellationToken.None);
+        string[] lines = (await received.WaitAsync(TimeSpan.FromSeconds(30))).Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+
+        Assert.Equal("GET /repos/Homosanians/bullseye/releases?per_page=30 HTTP/1.1", lines[0]);
+        Dictionary<string, string> headers = lines.Skip(1).Select(line => line.Split(':', 2)).ToDictionary(part => part[0].ToLowerInvariant(), part => part[1].Trim(), StringComparer.Ordinal);
+        Assert.Equal(["accept", "host", "user-agent", "x-github-api-version"], headers.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal("Bullseye/0.1.0", headers["user-agent"]);
+    }
+
+    /// <summary>An answer whose headers come at once and whose body never does.</summary>
+    private sealed class StalledBody : HttpMessageHandler, IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new Endless()) });
+
+        private sealed class Endless : Stream
+        {
+            public override bool CanRead => true;
+
+            public override bool CanSeek => false;
+
+            public override bool CanWrite => false;
+
+            public override long Length => throw new NotSupportedException();
+
+            public override long Position { get => 0; set => throw new NotSupportedException(); }
+
+            public override void Flush()
+            {
+            }
+
+            public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+            public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+            {
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+                return 0;
+            }
+
+            public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+                ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+            public override void SetLength(long value) => throw new NotSupportedException();
+
+            public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        }
+    }
+
+    [Fact]
+    public async Task ASlowBodyEndsAtTheRequestLimitAndFreesTheCheck()
+    {
+        var time = new ManualTimeProvider(Start);
+        var check = new UpdateCheck(new StalledBody(), () => new UpdateCheckSettings(true, UpdateChannel.Stable, TimeSpan.FromHours(24)), time, new KeptLogger(), V("0.1.0"));
+
+        Task<TimeSpan> running = check.RunOnceAsync(CancellationToken.None);
+        await time.UntilAsync(clock => clock.ActiveTimers > 0).WaitAsync(TimeSpan.FromSeconds(30));
+        time.Advance(UpdateCheck.RequestLimit + TimeSpan.FromSeconds(1));
+
+        await running.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal(CheckResult.Failed, check.Snapshot.Result);
+
+        // The check is free again: Check now runs once the minute is over, not behind the stalled read.
+        time.Advance(TimeSpan.FromMinutes(1));
+        Task<CheckNowOutcome> again = check.CheckNowAsync(CancellationToken.None);
+        await time.UntilAsync(clock => clock.ActiveTimers > 0).WaitAsync(TimeSpan.FromSeconds(30));
+        time.Advance(UpdateCheck.RequestLimit + TimeSpan.FromSeconds(1));
+        Assert.Equal(CheckNowOutcome.Checked, await again.WaitAsync(TimeSpan.FromSeconds(30)));
     }
 
     [Fact]
