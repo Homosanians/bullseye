@@ -4,11 +4,15 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Faces;
+using Bullseye.Control.Domain.Modules;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Faces;
+using Bullseye.Control.Host.Modules;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Host.Tier2;
 using Bullseye.Security;
@@ -420,6 +424,37 @@ public sealed class FaceSightingsApiTests
         using HttpResponseMessage again = await host.Client.PostAsJsonAsync($"{Groups}/{left.GetProperty("id").GetString()}/name",
             new { name = "Person D", listIds = Array.Empty<string>() });
 
+        Assert.True(again.IsSuccessStatusCode, ((int)again.StatusCode).ToString(CultureInfo.InvariantCulture));
+        Assert.Equal(first, (await again.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString());
+        Assert.Single(host.Services.GetRequiredService<IdentityStore>().List("faces", "person"));
+    }
+
+    [Fact]
+    public async Task A_group_named_before_a_restart_answers_with_the_same_person_from_the_data()
+    {
+        // Owner, via the PR 469 review: a group whose faces link to a person's named tracks is that person, read from the data, so a restart
+        // (nothing remembered) never names it into a second one.
+        await using ControlHostFixture host = await StartAsync();
+        foreach (int n in Enumerable.Range(0, 5))
+        {
+            Track(host, "gate", FaceOf(1, n * 0.02), quality: 0.9);
+        }
+
+        Track(host, "gate", FaceOf(1, 0.9), quality: 0.4);
+        Track(host, "gate", FaceOf(1, 1.8), quality: 0.35);
+        string group = Assert.Single(Items(await host.Client.GetFromJsonAsync<JsonElement>(Groups))).GetProperty("id").GetString()!;
+        string first = (await Json(await host.Client.PostAsJsonAsync($"{Groups}/{group}/name", new { name = "Person C", listIds = Array.Empty<string>() }),
+            HttpStatusCode.Created)).GetProperty("id").GetString()!;
+
+        // A new service over the same store, as after a restart: the leftover group is known as that person from the data alone.
+        ModuleManifest module = host.Services.GetRequiredService<ModuleRegistry>().All.Single(each => each.Id == "faces");
+        var fresh = new UnknownFaceGroups(module, host.Services.GetRequiredService<FaceSightingStore>(), host.Services.GetRequiredService<SettingsStore>(),
+            host.Services.GetRequiredService<TimeProvider>());
+        UnknownGroup left = Assert.Single(fresh.Groups(new Principal(User.Admin("a")), FaceReaders.Of(host.Services, module)).Groups);
+        Assert.Equal(first, left.NamedAs);
+        Assert.Equal(1, fresh.Model(left).Count);
+
+        using HttpResponseMessage again = await host.Client.PostAsJsonAsync($"{Groups}/{left.Id}/name", new { name = "Person D", listIds = Array.Empty<string>() });
         Assert.True(again.IsSuccessStatusCode, ((int)again.StatusCode).ToString(CultureInfo.InvariantCulture));
         Assert.Equal(first, (await again.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString());
         Assert.Single(host.Services.GetRequiredService<IdentityStore>().List("faces", "person"));
