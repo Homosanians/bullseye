@@ -483,8 +483,8 @@ admin has dealt with that and an update ends otherwise, it goes on.
 **How it asks.** It writes the same request as Update now, with `"requestedBy": "schedule"`; the
 updater checks everything again (the signatures, the update check), and itself refuses a request from
 the schedule for a version it rolled back. Each request is in Logs, Audit, as the server, named
-"Automatic updates". Each update that ends is said once in the log, with who asked: a pass as
-information, anything else as a warning. The card shows the last automatic attempt; a failed update
+"Automatic updates". Each update that ends is said once in the server's log (`docker compose logs
+bullseye`), with who asked: a pass as information, anything else as a warning. The card shows the last automatic attempt; a failed update
 is also said in the strip under the top bar, as any failed update is.
 
 ## Backups

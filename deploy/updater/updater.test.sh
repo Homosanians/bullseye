@@ -673,7 +673,7 @@ if [ "$(state)" = done ] && [ ! -e "$(bdir "$ida" 0.0.1 0.0.2)" ] && [ ! -e "$(b
 else fail "prune keeps newest three" "$(ls -A "$STUB/data/backups" | tr '\n' ' ') | $(tr '\n' ';' <"$STUB/updates/backups.ledger" 2>/dev/null) | $(show)"; fi
 if grep -q "^$id1 0.1.0 0.2.0 kept\$" "$STUB/updates/backups.ledger"; then pass "the new backup joins the ledger"
 else fail "ledger line of the new backup" "$(cat "$STUB/updates/backups.ledger" 2>/dev/null)"; fi
-if grep '^rm ' "$STUB/log" | grep -qvE "^rm -r -- \\.pruning-($ida|$idb) in $STUB/data/backups\$"; then
+if grep '^rm ' "$STUB/log" | grep -qvE "^rm -r -- \\.pruning-($ida|$idb) in $(cd -P "$STUB/data/backups" && pwd -P)\$"; then
   fail "every removal is of a ledger backup, renamed aside, by its relative name inside backups" "$(grep '^rm ' "$STUB/log")"
 else pass "every removal is of a ledger backup, renamed aside, by its relative name inside backups"; fi
 # test_prune_idempotent
@@ -778,6 +778,25 @@ if ln -s "$STUB/elsewhere" "$STUB/data/backups" 2>/dev/null && [ -L "$STUB/data/
     pass "a backups folder that is a link is never removed from"
   else fail "linked backups folder" "$(ls -A "$STUB/elsewhere" | tr '\n' ' ') | $(show)"; fi
 else pass "a backups folder that is a link is never removed from (no links here)"; fi
+
+# test_prune_never_during_an_update_in_hand: killed mid-update (in the stop), the restart finishes the update as interrupted and
+# removes no backup, though the ledger has more than it keeps: only a pass removes any.
+box prune-in-hand
+four_old; touch "$STUB/crash_at_stop"
+env PATH="$work/bin:$PATH" BULLSEYE_INSTALL_DIR="$STUB/install" BULLSEYE_DATA_DIR="$STUB/data" BULLSEYE_UPDATES_DIR="$STUB/updates" \
+  BULLSEYE_UPDATE_WAIT=300 BULLSEYE_UPDATER_VERSION=0.1.0 BULLSEYE_IMAGE_REPO="$image_repo" COMPOSE_PROJECT_NAME=bullseye \
+  bash "$script" --once >"$STUB/out" 2>&1 &
+pid=$!
+disown "$pid"
+for _ in $(seq 1 300); do [ -f "$STUB/blocked" ] && break; "$real_sleep" 0.1; done
+kill -9 "$pid" 2>/dev/null; [ -f "$STUB/blocked" ] && kill -9 "$(cat "$STUB/blocked")" 2>/dev/null
+for _ in $(seq 1 50); do kill -0 "$pid" 2>/dev/null || break; "$real_sleep" 0.1; done
+rm -f "$STUB/crash_at_stop" "$STUB/blocked"
+run BULLSEYE_UPDATE_KEEP=1
+if [ "$(state)" = interrupted ] && [ -f "$(bdir "$ida" 0.0.1 0.0.2)/manifest.json" ] && [ -f "$(bdir "$idd" 0.0.4 0.0.5)/manifest.json" ] \
+  && ! grep -q '^rm ' "$STUB/log" && [ -z "$(leftovers)" ]; then
+  pass "an update in hand, resumed after a crash, removes no backup"
+else fail "prune during an update in hand" "$(ls -A "$STUB/data/backups" | tr '\n' ' ') | $(show)"; fi
 
 # test_prune_consistent_after_crash: killed while removing an old backup; the next start finishes it from the ledger, and no other.
 box prune-crash
