@@ -247,8 +247,9 @@ it is rolled back: 300 (the default) to 1800.
 Each step is written to `updates/status.json` before it runs, and to a journal, so that an updater
 stopped halfway (a power cut, `docker compose down`) finishes or rolls back when it starts again.
 
-1. **Check the release.** It downloads the release's `release.json`, `SHA256SUMS` and the signature
-   of `SHA256SUMS`, with the same rules as the install script: every release from 0.1.0 on, its
+1. **Check the release.** It refuses a release older than the one running, itself, whatever the
+   update check says: going back is done by hand. It downloads the release's `release.json`,
+   `SHA256SUMS` and the signature of `SHA256SUMS`, with the same rules as the install script: every release from 0.1.0 on, its
    prereleases too, must be signed by this repository's release workflow. `release.json` must name
    Bullseye's own image. A breaking release is refused: update it by hand, following its Upgrade
    notes and [Update by hand](#update-by-hand).
@@ -311,7 +312,7 @@ The `updates` volume holds what Bullseye and the updater share:
 
 | File | Written by | What it is |
 | --- | --- | --- |
-| `request.json` | Bullseye | A request: `{"id", "target", "requestedBy", "at"}`. Each id is handled once |
+| `request.json` | Bullseye | A request: `{"id", "target", "requestedBy", "at"}`. Each id is handled once. The updater takes the file away as it reads it: one plain file of at most 1024 bytes, or it is refused |
 | `status.json` | the updater | The request in hand: `{id, state, step, from, to, error, at}`. `state` is `resolving`, `verifying`, `stopping`, `backing-up`, `switching`, `gating`, `rolling-back`, or how it ended: `done`, `interrupted` (stopped before the switch, nothing changed; ask again), `rolled-back` (the switch was undone), `failed` or `refused` |
 | `updater.json` | the updater | `{version, at}`, every 10 seconds while it runs |
 | `journal.json`, `handled`, `release-<id>.json`, `snapshot-<id>.json` | the updater | Its own: where an update stands, the ids handled, and what the update check read |

@@ -57,6 +57,10 @@ media=/app/media/Bullseye.Media.Host.dll
 # /updates as the Bullseye container sees it, for the paths handed to its update gate.
 shared=/updates
 
+# The release tooling's SemVer comparison: beside this script in the image, deploy/release/ in the repository.
+here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+semver_newer="$here/semver-newer.sh"
+[ -f "$semver_newer" ] || semver_newer="$here/../release/semver-newer.sh"
 image_repo="${BULLSEYE_IMAGE_REPO:-ghcr.io/homosanians/bullseye}"
 updater_repo="$image_repo-updater"
 project="${COMPOSE_PROJECT_NAME:-bullseye}"
@@ -68,7 +72,7 @@ once=0
 
 # The update in hand: the journal's fields.
 id="" state="" from="" to="" digest="" updater_digest="null" index_from="null" index_to="null" from_image=""
-verdict="" bad_request_sum="" work=""
+verdict="" work=""
 
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 say() { printf '%s bullseye-updater: %s\n' "$(now)" "$*" >&2; }
@@ -127,7 +131,7 @@ read_journal() {
 handled() { [ -f "$updates/handled" ] && grep -qxF -- "$1" "$updates/handled"; }
 mark_handled() {
   local list=""
-  if [ -f "$updates/handled" ] && [ ! -L "$updates/handled" ]; then list="$(tail -n 999 -- "$updates/handled")"; fi
+  if [ -f "$updates/handled" ] && [ ! -L "$updates/handled" ]; then list="$(cat -- "$updates/handled")"; fi
   write_file "$updates/handled" 644 "${list:+$list
 }$1"
 }
@@ -325,7 +329,7 @@ restore() {
 # and user, with the service's own mounts, so that it is made again from the files. Never deleted.
 move_index_aside() {
   compose run --rm --no-deps --entrypoint sh bullseye -c \
-    'cd "${BULLSEYE_RECORDINGS:-/recordings}" && for f in index.sqlite index.sqlite-wal index.sqlite-shm; do if [ -e "$f" ]; then mv -- "$f" "$f.from-$1"; fi; done' \
+    'cd "${BULLSEYE_RECORDINGS:-/recordings}" && for f in index.sqlite index.sqlite-wal index.sqlite-shm; do if [ -e "$f" ]; then mv -n -- "$f" "$f.from-$1"; fi; done' \
     sh "$to-$id" >/dev/null
 }
 
@@ -337,7 +341,7 @@ gate() { # gate <version>: --update-check verify until it passes or the wait run
   for ((i = 0; i < tries; i++)); do
     heartbeat
     if cid="$(container)"; then
-      if verdict="$(gate_exec "$cid" verify "$1" "$shared/snapshot-$id.json" 2>/dev/null)"; then return 0; fi
+      if verdict="$(gate_exec "$cid" verify "$1" "$shared/snapshot-$id.json" 2>/dev/null | head -c 4096)"; then return 0; fi
     fi
     sleep "$poll"
   done
@@ -353,12 +357,19 @@ update() {
   current_step=release; step resolving release || return 1
   read_env || return 1
   [ "$to" != "$from" ] || { refuse "Bullseye $to runs already"; return 1; }
+  # Never older: whatever the app's update check says, and so never an older updater image through the self-update either.
+  rc=0; bash "$semver_newer" "$to" "$from" >/dev/null 2>&1 || rc=$?
+  case "$rc" in
+    0) ;;
+    1) refuse "release $to is older than the running $from (downgrade): going back is done by hand (the Updating page)"; return 1 ;;
+    *) refuse "release $to cannot be compared with the running $from"; return 1 ;;
+  esac
   fetch_release || return 1
   check_release || return 1
   cid="$(container)" || { refuse "Bullseye is not running: start it, then ask again"; return 1; }
   write_file "$updates/release-$id.json" 644 "$(cat "$work/release.json")" || { refuse "could not hand release.json to the update check"; return 1; }
   current_step=preflight; step resolving preflight || return 1
-  gate_exec "$cid" preflight "$shared/release-$id.json" >"$work/preflight" 2>/dev/null; rc=$?
+  gate_exec "$cid" preflight "$shared/release-$id.json" 2>/dev/null | head -c 65536 >"$work/preflight"; rc=${PIPESTATUS[0]}
   case "$rc" in
     0) ;;
     3) refuse "refused by the update check (schema): the database is newer than release $to knows"; return 1 ;;
@@ -385,18 +396,21 @@ update() {
     pull_digest "$updater_repo" "$updater_digest" "$to" || { refuse "could not pull $updater_repo@$updater_digest, or it is not the release's digest"; return 1; }
   fi
   current_step=snapshot; step verifying snapshot || return 1
-  snap="$(gate_exec "$cid" snapshot 2>/dev/null)" && [[ "$snap" == "{"*"}" ]] || { refuse "the update check's snapshot did not answer"; return 1; }
+  snap="$(gate_exec "$cid" snapshot 2>/dev/null | head -c 65536)" && [[ "$snap" == "{"*"}" ]] || { refuse "the update check's snapshot did not answer"; return 1; }
   write_file "$updates/snapshot-$id.json" 644 "$snap" || { refuse "could not keep the snapshot"; return 1; }
   # The volume the backup copies must be Bullseye's own /data (a host path or another project's volume would back up nothing
   # real): the update token Bullseye writes at each start, read inside its container and here, must be the same.
   local token_there token_here
-  token_there="$(docker exec "$cid" cat /data/run/update-token 2>/dev/null)" || token_there=""
-  token_here="$(cat "$data/run/update-token" 2>/dev/null)" || token_here=""
+  token_there="$(docker exec "$cid" cat /data/run/update-token 2>/dev/null | head -c 4096)" || token_there=""
+  token_here=""
+  if [ -f "$data/run/update-token" ] && [ ! -L "$data/run/update-token" ]; then
+    token_here="$(timeout 5 head -c 4096 -- "$data/run/update-token" 2>/dev/null)" || token_here=""
+  fi
   [ -n "$token_here" ] && [ "$token_here" = "$token_there" ] \
     || { refuse "the updater's data volume is not Bullseye's /data: mount the same volume (data:/bullseye-data)"; return 1; }
-  facts="$(docker exec "$cid" dotnet "$media" --release-facts 2>/dev/null | tr -d '\r')"
+  facts="$(docker exec "$cid" dotnet "$media" --release-facts 2>/dev/null | head -c 256 | tr -d '\r')"
   if [[ "$facts" =~ ^\{\"index\":([0-9]{1,9})\}$ ]]; then index_from="${BASH_REMATCH[1]}"; else index_from=null; fi
-  from_image="$(docker inspect --format '{{.Image}}' "$cid" 2>/dev/null | tr -d '\r')"
+  from_image="$(docker inspect --format '{{.Image}}' "$cid" 2>/dev/null | head -c 256 | tr -d '\r')"
   [[ "$from_image" =~ ^$sha$ ]] || from_image=""
 
   current_step=stop; step stopping stop || return 1
@@ -488,25 +502,39 @@ resume() {
     switching | gating)
       local cur
       cur="$(tr -d '\r' <"$install/.env" | sed -n 's/^BULLSEYE_VERSION=//p' | head -n 1)"
-      if [ "$cur" = "$to" ] && compose up --detach --no-deps --pull never bullseye >/dev/null; then switched
+      # .env still naming the earlier release: the switch never happened and nothing changed since the backup.
+      if [ "$cur" = "$from" ]; then start_unchanged "the updater was stopped before .env named $to; nothing was changed"
+      elif [ "$cur" = "$to" ] && compose up --detach --no-deps --pull never bullseye >/dev/null; then switched
       else rollback "the updater was stopped during the switch"; fi ;;
     rolling-back) rollback "the updater was stopped while rolling back" ;;
   esac
 }
 
-# The request: a version and nothing else, or it is refused unread beyond its shape.
+# The request: a version and nothing else, or it is refused unread beyond its shape. It is first renamed into a fresh folder
+# only the updater may change, so the app can no longer swap or relink what is checked; there it must be a plain file with one
+# name (not a link, a FIFO or a hard link to something else), and it is read once, at most 1025 bytes.
 take_request() {
-  local f="$updates/request.json" body size sum
+  local f="$updates/request.json" taken raw body why="" n
   [ -e "$f" ] || [ -L "$f" ] || return 0
-  if [ -L "$f" ] || [ ! -f "$f" ]; then bad_request "request.json is not a plain file" link; return 0; fi
-  size="$(wc -c <"$f" | tr -d ' ')"
-  [ "$size" -le 1024 ] || { bad_request "request.json is larger than a request" "size-$size"; return 0; }
-  body="$(tr '\r\n\t' '   ' <"$f")"
-  sum="$(printf '%s' "$body" | sha256sum | cut -d' ' -f1)"
+  taken="$(mktemp -d "$updates/.request.XXXXXX")" || { say "could not take request.json"; return 0; }
+  chmod 700 "$taken"
+  if ! mv -- "$f" "$taken/request.json" 2>/dev/null; then rmdir -- "$taken" 2>/dev/null; return 0; fi
+  if [ -L "$taken/request.json" ] || [ ! -f "$taken/request.json" ]; then why="request.json is not a plain file"
+  elif [ "$(stat -c %h "$taken/request.json")" != 1 ]; then why="request.json has other names (a hard link)"
+  else
+    raw="$(head -c 1025 -- "$taken/request.json" 2>/dev/null; printf x)"
+    raw="${raw%x}"
+    n="$(LC_ALL=C; printf '%s' "${#raw}")"
+    if [ "$n" -gt 1024 ]; then why="request.json is larger than a request"; fi
+  fi
+  rm -f -- "$taken/request.json"
+  rmdir -- "$taken" 2>/dev/null
+  [ -z "$why" ] || { bad_request "$why"; return 0; }
+  body="$(tr '\r\n\t' '   ' <<<"$raw")"
   local w='[[:space:]]*'
   local at='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})'
   local re="^$w\\{$w\"id\"$w:$w\"($ulid)\"$w,$w\"target\"$w:$w\"($semver)\"$w,$w\"requestedBy\"$w:$w\"(schedule|$ulid)\"$w,$w\"at\"$w:$w\"$at\"$w\\}$w\$"
-  [[ "$body" =~ $re ]] || { bad_request "request.json is not a request for a version ({\"id\", \"target\", \"requestedBy\", \"at\"} and nothing else)" "$sum"; return 0; }
+  [[ "$body" =~ $re ]] || { bad_request "request.json is not a request for a version ({\"id\", \"target\", \"requestedBy\", \"at\"} and nothing else)"; return 0; }
   local rid="${BASH_REMATCH[1]}" target="${BASH_REMATCH[2]}"
   handled "$rid" && return 0
   # Handled before it runs: a restart never starts the same request again; the journal finishes it instead.
@@ -517,9 +545,7 @@ take_request() {
   if [ -n "${work:-}" ]; then rm -f -- "$work"/* 2>/dev/null; rmdir -- "$work" 2>/dev/null; work=""; fi
 }
 
-bad_request() { # bad_request <why> <what it was>: said once per content
-  [ "$2" != "$bad_request_sum" ] || return 0
-  bad_request_sum="$2"
+bad_request() { # bad_request <why>: the request was taken away, so it is said once
   id="" from="" to=""
   current_step=request
   status refused request "$1"
@@ -563,6 +589,7 @@ main() {
   wait_s=$((10#$wait_s))
   ((wait_s >= 300)) || wait_s=300
   ((wait_s <= 1800)) || wait_s=1800
+  [ -f "$semver_newer" ] || die "semver-newer.sh is not beside the updater"
   prepare_updates
   find_install
   say "version $self_version, project $project, install $install; checking $updates every $poll s"

@@ -25,6 +25,8 @@ RUN echo "$BULLSEYE_VERSION" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[
  && apk add --no-cache bash curl docker-cli docker-cli-compose
 COPY --from=cosign /cosign /usr/local/bin/cosign
 COPY --chmod=0755 updater/updater.sh /usr/local/bin/bullseye-updater
+# The release tooling's SemVer comparison, which the updater uses to refuse an older release.
+COPY --chmod=0755 release/semver-newer.sh /usr/local/bin/semver-newer.sh
 ENV BULLSEYE_UPDATER_VERSION=$BULLSEYE_VERSION
 LABEL org.opencontainers.image.version=$BULLSEYE_VERSION \
       org.opencontainers.image.title="Bullseye updater"
