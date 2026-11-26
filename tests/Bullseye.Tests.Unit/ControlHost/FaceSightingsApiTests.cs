@@ -52,7 +52,7 @@ public sealed class FaceSightingsApiTests
     }
 
     /// <summary>A made-up person's face: their axis, turned a little by <paramref name="turn"/> (still alike above the threshold).</summary>
-    private static float[] FaceOf(int person, double turn = 0)
+    internal static float[] FaceOf(int person, double turn = 0)
     {
         var vector = new float[Dim];
         vector[person % Dim] = (float)Math.Cos(turn);
@@ -61,7 +61,7 @@ public sealed class FaceSightingsApiTests
     }
 
     /// <summary>A person track with one face (120 px unless <paramref name="small"/>), made <paramref name="ago"/> before now; its id.</summary>
-    private static string Track(ControlHostFixture host, string camera, float[] vector, double quality = 0.8, bool small = false, TimeSpan? ago = null,
+    internal static string Track(ControlHostFixture host, string camera, float[] vector, double quality = 0.8, bool small = false, TimeSpan? ago = null,
         int size = 120)
     {
         DateTimeOffset start = host.Time.GetUtcNow() - (ago ?? TimeSpan.FromMinutes(10));
@@ -84,7 +84,7 @@ public sealed class FaceSightingsApiTests
     }
 
     /// <summary>The track's face event, as the ingest writes it, with <paramref name="claim"/>'s keys on top of the shared ones.</summary>
-    private static void FaceEvent(ControlHostFixture host, string objectId, IReadOnlyDictionary<string, string> claim)
+    internal static void FaceEvent(ControlHostFixture host, string objectId, IReadOnlyDictionary<string, string> claim)
     {
         ObjectRow track = host.Services.GetRequiredService<ObjectStore>().Find(objectId)!;
         var data = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -104,7 +104,7 @@ public sealed class FaceSightingsApiTests
             track.CameraId, EventSeverity.Info, track.Start, track.End, "Faces: face", data));
     }
 
-    private static Dictionary<string, string> Named(string identity, string confidence = "0.820", string word = "likely", string method = "face") => new()
+    internal static Dictionary<string, string> Named(string identity, string confidence = "0.820", string word = "likely", string method = "face") => new()
     {
         [FaceIngest.IdentityData] = identity,
         [FaceIngest.MethodData] = method,

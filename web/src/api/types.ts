@@ -3945,6 +3945,14 @@ export interface EventSearchQuery {
   near?: boolean;
   /** Add-only (1f Task 18): the ids of a module's lists a read is on, any of them (`list_match`). */
   lists?: string[];
+  /**
+   * Add-only (1h Task 13): people by id (`person=`), a face that named any of them, the filter's
+   * `identity_match`; only on cameras whose faces the user may see. 403 without the faces feature at
+   * view; 422 at `person` for a person the user is not shown, as for none.
+   */
+  people?: string[];
+  /** Add-only (1h Task 13): a face that named no one (`unknownFaces=true`, `unknown_face`); with `people`, either. */
+  unknownFaces?: boolean;
 }
 export const FOOTAGE_STATES = ['available', 'expired', 'not-allowed', 'unknown'] as const;
 export type FootageState = (typeof FOOTAGE_STATES)[number];

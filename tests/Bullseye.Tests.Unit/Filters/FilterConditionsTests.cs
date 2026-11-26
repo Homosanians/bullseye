@@ -53,6 +53,27 @@ public sealed class FilterConditionsTests
     }
 
     [Fact]
+    public void A_person_and_an_unknown_face_read_back_as_written_without_Search_s_cameras()
+    {
+        // 1h Task 13: Search's camera scope is its own, never stored with a saved filter.
+        var conditions = new FilterConditions(
+        [
+            new IdentityMatchCondition(["p-a", "p-b"]) { Cameras = new HashSet<string>(["gate"]) },
+            new UnknownFaceCondition { Cameras = new HashSet<string>(["gate"]) },
+        ]);
+
+        string json = conditions.ToJson();
+
+        Assert.Equal("""{"version":1,"all":[{"kind":"identity_match","identities":["p-a","p-b"]},{"kind":"unknown_face"}]}""", json);
+        FilterConditions read = FilterConditions.FromJson(json)!;
+        Assert.Equal(["p-a", "p-b"], Assert.IsType<IdentityMatchCondition>(read.All[0]).Identities);
+        Assert.Null(Assert.IsType<IdentityMatchCondition>(read.All[0]).Cameras);
+        Assert.Null(Assert.IsType<UnknownFaceCondition>(read.All[1]).Cameras);
+        Assert.Empty(FilterConditions.Check(read));
+        Assert.NotEmpty(FilterConditions.Check(new FilterConditions([new IdentityMatchCondition([])])));
+    }
+
+    [Fact]
     public void A_part_of_a_plate_is_Search_s_alone_never_a_saved_filter_s_or_an_alert_s()
     {
         // Invented plate. Search asks the text as a part; a saved text_match stays whole, so an alert never fires on a part.

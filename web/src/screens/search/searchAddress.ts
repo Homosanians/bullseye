@@ -51,6 +51,10 @@ export interface EventSearchState {
   /** With a `text`: also the reads one character off a part of it (`near=1`), asked for. */
   near?: boolean;
   lists?: string[];
+  /** The faces module's people by id (`person=`): a face that named any of them (1h Task 13). */
+  people?: string[];
+  /** A face that named no one (`unknownFaces=1`); with `people`, either. */
+  unknownFaces?: boolean;
   /**
    * A sentence of what to find (1g Task 13, `describe=`), ranked by a module's results, and the
    * phrases of it the user kept in it rather than as chips (`keep=`). Kept in the address like the

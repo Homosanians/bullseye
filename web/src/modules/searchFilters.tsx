@@ -33,6 +33,13 @@ export interface ModuleSearch {
   near?: boolean;
   /** List ids: a read on any of them. */
   lists?: readonly string[];
+  /**
+   * People (identity ids, 1h Task 13): a face that named any of them (`person=`), read by the box as
+   * the filter's `identity_match`, only on cameras whose faces the user may see.
+   */
+  people?: readonly string[];
+  /** A face that named no one (`unknownFaces=1`), the filter's `unknown_face`; with `people`, either. */
+  unknownFaces?: boolean;
   /** A sentence of what to find ("a man in a red jacket"), ranked by a module's results (`RANKED`). */
   describe?: string;
   /** Phrases of the sentence the user kept in it: words its module would otherwise lift into chips. */
