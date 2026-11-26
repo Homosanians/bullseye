@@ -173,6 +173,24 @@ public sealed class FaceSearchTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await host.Client.GetAsync($"{Sightings}?{many}")).StatusCode);
     }
 
+    [Fact]
+    public async Task A_saved_filter_cannot_hold_a_person_or_an_unknown_face_yet()
+    {
+        // Search narrows its own ask to the cameras whose faces the asker reads; a saved filter is read by the feed, Search's filter= and
+        // notices with no such scope, so a Live only user could reach faces of a camera whose recordings they may not watch. Until the
+        // filter's readers scope faces, the two kinds are Search's only: refused on save and in a draft's preview.
+        await using ControlHostFixture host = await StartAsync();
+        string person = await PersonAsync(host, "Person A", FaceSightingsApiTests.Track(host, "gate", FaceSightingsApiTests.FaceOf(1)));
+        HttpClient lou = await UserAsync(host, ScopedUser.LiveOnly("lou", "gate") with { Features = FaceAccessTests.Views }, 108);
+
+        foreach (object condition in new object[] { new { kind = "unknown_face" }, new { kind = "identity_match", identities = new[] { person } } })
+        {
+            object filter = new { name = "Faces", visibility = "private", conditions = new { version = 1, all = new[] { condition } } };
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, (await lou.PostAsJsonAsync("api/v1/filters", filter)).StatusCode);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, (await host.Client.PostAsJsonAsync("api/v1/filters", filter)).StatusCode);
+        }
+    }
+
     // ---------- Add to list ----------
 
     [Fact]

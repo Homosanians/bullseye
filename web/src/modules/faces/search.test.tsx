@@ -5,6 +5,7 @@ import { createApiClient, type ApiClient } from '../../api/client';
 import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
 import type { Me, ModuleInfo } from '../../api/types';
+import { withSearch } from '../../filters/filterDraft';
 import { parseSearch, writeConditions } from '../../screens/search/searchAddress';
 import { ADMIN_ME, AsAdmin } from '../../test/asAdmin';
 import { stubViewportWidth } from '../../test/viewport';
@@ -111,6 +112,15 @@ test('a search keeps its people and unknown faces in the address', () => {
   writeConditions(written, events);
   expect(written.getAll('person')).toEqual(['person-a', 'person-b']);
   expect(written.get('unknownFaces')).toBe('1');
+});
+
+test('a filter saved from a search holds no person or unknown face yet', () => {
+  // Bullseye refuses them in a saved filter until its readers scope faces by camera.
+  const saved = withSearch(
+    { version: 1, all: [] },
+    { cameras: [], sources: [], types: [], people: ['person-a'], unknownFaces: true },
+  );
+  expect(saved.all).toEqual([]);
 });
 
 test('searching by person finds the faces that named them, never a suggestion', async () => {
