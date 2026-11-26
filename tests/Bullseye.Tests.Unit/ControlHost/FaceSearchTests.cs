@@ -205,6 +205,8 @@ public sealed class FaceSearchTests
 
     private static readonly object UnknownFace = new { kind = "unknown_face" };
 
+    private static readonly string[] GateOnly = ["gate"];
+
     private static async Task<string> FilterAsync(HttpClient client, object filter) =>
         (await Json(await client.PostAsJsonAsync(Filters, filter), HttpStatusCode.Created)).GetProperty("id").GetString()!;
 
@@ -313,6 +315,123 @@ public sealed class FaceSearchTests
         Assert.Equal(0, await PreviewCount(gina, id));
         Assert.Empty(await Found(gina, $"filter={id}"));
         Assert.Equal(HttpStatusCode.OK, (await gina.GetAsync($"{Filters}/{id}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_rule_on_a_filter_holding_a_face_condition_is_refused_with_its_reason()
+    {
+        // Rules act for everyone and read the detection track, not the face: until they read faces per viewer, a filter that holds a person or
+        // an unknown face takes no urgency, keep-footage or follow rule, and a filter with a rule takes no face condition.
+        await using ControlHostFixture host = await StartAsync();
+        (string person, _, _, _, _) = await FacesOnBothAsync(host);
+        string faces = await FilterAsync(host.Client, FilterOf("Faces", "public", new { kind = "any_of", groups = new[] { new[] { PersonIs(person) }, new[] { UnknownFace } } }));
+
+        foreach (object rule in new object[] { new { kind = "keep_footage" }, new { kind = "urgency", @params = new { level = "critical" } } })
+        {
+            using HttpResponseMessage refused = await host.Client.PostAsJsonAsync($"{Filters}/{faces}/rules", rule);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+            Assert.Contains("face", await refused.Content.ReadAsStringAsync(), StringComparison.OrdinalIgnoreCase);
+        }
+
+        Assert.Empty((await Json(await host.Client.GetAsync($"{Filters}/{faces}/rules"), HttpStatusCode.OK)).EnumerateArray());
+
+        string plain = await FilterAsync(host.Client, FilterOf("Gate", "public", new { kind = "camera", include = GateOnly, leaveOut = Array.Empty<string>() }));
+        Assert.Equal(HttpStatusCode.Created, (await host.Client.PostAsJsonAsync($"{Filters}/{plain}/rules", new { kind = "keep_footage" })).StatusCode);
+        using HttpResponseMessage withFace = await host.Client.PutAsJsonAsync($"{Filters}/{plain}", FilterOf("Gate", "public", PersonIs(person)));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, withFace.StatusCode);
+        Assert.Contains("face", await withFace.Content.ReadAsStringAsync(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task A_face_filter_s_follow_rule_is_refused_on_the_camera_s_route_too()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        (string person, _, _, _, _) = await FacesOnBothAsync(host);
+        string faces = await FilterAsync(host.Client, FilterOf("Faces", "public", PersonIs(person)));
+
+        using HttpResponseMessage refused = await host.Client.PutAsJsonAsync("api/v1/devices/gate/ptz/follow/rule", new { filterId = faces });
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+        Assert.Contains("face", await refused.Content.ReadAsStringAsync(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task A_rule_kept_on_a_face_filter_may_only_be_turned_off_or_deleted()
+    {
+        // A rule from before face filters refused them: it may go off and go, never come back on or change.
+        await using ControlHostFixture host = await StartAsync();
+        (string person, _, _, _, _) = await FacesOnBothAsync(host);
+        string id = await FilterAsync(host.Client, FilterOf("Gate", "public", new { kind = "camera", include = GateOnly, leaveOut = Array.Empty<string>() }));
+        string rule = (await Json(await host.Client.PostAsJsonAsync($"{Filters}/{id}/rules", new { kind = "urgency", @params = new { level = "important" } }),
+            HttpStatusCode.Created)).GetProperty("id").GetString()!;
+        FilterStore filters = host.Services.GetRequiredService<FilterStore>();
+        (Filter? changed, _) = filters.Change(id, "Gate", new FilterConditions([new IdentityMatchCondition([person])]), FilterVisibility.Public);
+        Assert.NotNull(changed);
+
+        foreach (object change in new object[] { new { on = true }, new { @params = new { level = "critical" } } })
+        {
+            using HttpResponseMessage refused = await host.Client.PutAsJsonAsync($"{Filters}/{id}/rules/{rule}", change);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+            Assert.Contains("face", await refused.Content.ReadAsStringAsync(), StringComparison.OrdinalIgnoreCase);
+        }
+
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.PutAsJsonAsync($"{Filters}/{id}/rules/{rule}", new { on = false })).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await host.Client.PutAsJsonAsync($"{Filters}/{id}/rules/{rule}", new { on = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.DeleteAsync($"{Filters}/{id}/rules/{rule}")).StatusCode);
+    }
+
+    /// <summary>What a stopped delete of Person X leaves: no person, no picture, and faces still naming X on the gate and the yard.</summary>
+    private static async Task<(string Person, string OnYard)> HalfDeletedAsync(ControlHostFixture host)
+    {
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("yard", new SettingsLayer { FaceRecognition = true });
+        string x = await PersonAsync(host, "Person X", FaceSightingsApiTests.Track(host, "gate", FaceSightingsApiTests.FaceOf(7), ago: TimeSpan.FromHours(2)));
+        string onGate = FaceSightingsApiTests.Track(host, "gate", FaceSightingsApiTests.FaceOf(7, 0.1), ago: TimeSpan.FromMinutes(30));
+        string onYard = FaceSightingsApiTests.Track(host, "yard", FaceSightingsApiTests.FaceOf(7, 0.1), ago: TimeSpan.FromMinutes(20));
+        FaceSightingsApiTests.FaceEvent(host, onGate, FaceSightingsApiTests.Named(x));
+        FaceSightingsApiTests.FaceEvent(host, onYard, FaceSightingsApiTests.Named(x));
+        host.Services.GetRequiredService<FaceSampleStore>().DeleteIdentity(x);
+        host.Services.GetRequiredService<IdentityStore>().Delete(x);
+        Assert.Null(host.Services.GetRequiredService<IdentityStore>().Get(x));
+        return (x, onYard);
+    }
+
+    [Fact]
+    public async Task What_a_stopped_delete_left_is_not_deleted_by_a_manager_of_some_cameras()
+    {
+        // The faces naming X on the gate do not make X "shown" once X is no person: only someone who sees every camera finishes the delete.
+        await using ControlHostFixture host = await StartAsync();
+        (string x, string onYard) = await HalfDeletedAsync(host);
+        HttpClient max = await UserAsync(host, ScopedUser.ViewOnly("max", "gate") with { Features = FaceAccessTests.Manages }, 120);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await max.DeleteAsync($"{People}/{x}?confirm={x}")).StatusCode);
+        Assert.NotEmpty(host.Services.GetRequiredService<EnrichmentStore>().ForObject(onYard, "faces"));
+
+        string staff = await ListAsync(host, "Staff");
+        Assert.Equal(HttpStatusCode.NotFound, (await max.DeleteAsync($"{Lists}/{staff}/members/{x}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await max.GetAsync($"{People}/{x}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task The_people_list_shows_a_person_named_on_a_readable_camera_once_and_not_one_named_elsewhere()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("yard", new SettingsLayer { FaceRecognition = true });
+        string a = await PersonAsync(host, "Person A", FaceSightingsApiTests.Track(host, "yard", FaceSightingsApiTests.FaceOf(1), ago: TimeSpan.FromHours(2)));
+        string b = await PersonAsync(host, "Person B", FaceSightingsApiTests.Track(host, "yard", FaceSightingsApiTests.FaceOf(2), ago: TimeSpan.FromHours(2)));
+        foreach (int n in Enumerable.Range(0, 3))
+        {
+            string onGate = FaceSightingsApiTests.Track(host, "gate", FaceSightingsApiTests.FaceOf(1, 0.1 + (n * 0.01)), ago: TimeSpan.FromMinutes(30 - n));
+            FaceSightingsApiTests.FaceEvent(host, onGate, FaceSightingsApiTests.Named(a));
+        }
+
+        string onYard = FaceSightingsApiTests.Track(host, "yard", FaceSightingsApiTests.FaceOf(2, 0.1), ago: TimeSpan.FromMinutes(5));
+        FaceSightingsApiTests.FaceEvent(host, onYard, FaceSightingsApiTests.Named(b));
+        HttpClient gina = await UserAsync(host, ScopedUser.ViewOnly("gina", "gate") with { Features = FaceAccessTests.Views }, 119);
+
+        JsonElement people = await Json(await gina.GetAsync(People), HttpStatusCode.OK);
+        Assert.Equal(["Person A"], people.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("name").GetString()));
+        Assert.Equal(HttpStatusCode.OK, (await gina.GetAsync($"{People}/{a}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await gina.GetAsync($"{People}/{b}")).StatusCode);
     }
 
     // ---------- Add to list ----------

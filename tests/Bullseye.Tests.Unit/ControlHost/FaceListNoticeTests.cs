@@ -142,8 +142,11 @@ public sealed class FaceListNoticeTests
         return e;
     }
 
-    /// <summary>A person track on <paramref name="camera"/> and its face event naming Person A (no list), told to the dispatcher at its start.</summary>
-    private static async Task<BoxEvent> NamedTrackAsync(Box box, string camera)
+    /// <summary>
+    /// A person track on <paramref name="camera"/> and its face event naming Person A (no list), or, not <paramref name="named"/>, naming no one,
+    /// told to the dispatcher at its start.
+    /// </summary>
+    private static async Task<BoxEvent> NamedTrackAsync(Box box, string camera, bool named = true)
     {
         IServiceProvider services = box.Walk.Host.Services;
         DateTimeOffset now = box.Walk.Host.Time.GetUtcNow();
@@ -163,17 +166,88 @@ public sealed class FaceListNoticeTests
             [EnrichmentIngest.ConfidenceData] = "0.820",
             [FaceIngest.WordData] = "likely",
         };
+        if (!named)
+        {
+            foreach (string key in new[] { FaceIngest.IdentityData, FaceIngest.NameData, FaceIngest.MethodData, EnrichmentIngest.ConfidenceData, FaceIngest.WordData })
+            {
+                data.Remove(key);
+            }
+
+            data[UnknownFaceCondition.DataKey] = "true";
+        }
+
         var e = new BoxEvent(EnrichmentIngest.EventIdOf("faces", objectId), AnalysisSources.ServerAnalytics, "face", camera, EventSeverity.Info, now, null,
             "Face recognition: face", data);
         await box.Walk.HandleAsync(new EventChange(e, EventPhase.Started));
         return e;
     }
 
+    private static string CropOf(BoxEvent face) => $"api/v1/faces/reads/{face.Data[EnrichmentIngest.EnrichmentData]}/crop";
+
+    /// <summary>A viewer of the door with the faces feature at view.</summary>
+    private static UserRecord DoorReader(IServiceProvider services, string name) =>
+        services.GetRequiredService<AccountStore>().CreateUser(new NewUser(name, null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer),
+            CameraScope.NoneExcept("door"), CameraScope.None, "a-long-enough-password")
+        { Features = FaceAccessTests.Views });
+
     [Fact]
-    public async Task A_person_filter_tells_only_subscribers_who_may_read_the_face_and_never_names_the_person()
+    public async Task An_unknown_face_is_told_as_one_to_a_reader_with_its_picture()
     {
-        // Identity_match in a saved filter notifies; each recipient is checked against the faces feature and the face's
-        // camera before the face may count, and no push or e-mail carries the person's name.
+        await using Box box = await StartAsync();
+        IServiceProvider services = box.Walk.Host.Services;
+        UserRecord vic = DoorReader(services, "vic");
+        UserRecord admin = services.GetRequiredService<AccountStore>().ListUsers().Single(user => user.Role == Role.Admin);
+        (Filter? filter, _) = services.GetRequiredService<FilterStore>().AddPublic(admin.Id, "Strangers", new FilterConditions([new UnknownFaceCondition()]));
+        Subscribe(services, vic.Id, filter!.Id, box.Walk.Host.Time.GetUtcNow());
+
+        BoxEvent face = await NamedTrackAsync(box, "door", named: false);
+
+        Notice told = Assert.Single(box.Walk.Push.Calls, call => call.UserId == vic.Id).Notice;
+        Assert.Equal("Unknown face, Door", told.Title);
+        Assert.Equal(CropOf(face), told.Image);
+    }
+
+    [Fact]
+    public async Task A_retry_is_worded_for_its_recipient_as_they_are_now()
+    {
+        // Both pushes fail at first. Before the retry Lena loses the faces feature: her retry carries the filter's name and no picture, while
+        // Vic's still names the person with the face's crop.
+        await using Box box = await StartAsync();
+        IServiceProvider services = box.Walk.Host.Services;
+        UserRecord vic = DoorReader(services, "vic");
+        UserRecord lena = DoorReader(services, "lena");
+        UserRecord admin = services.GetRequiredService<AccountStore>().ListUsers().Single(user => user.Role == Role.Admin);
+        (Filter? filter, _) = services.GetRequiredService<FilterStore>().AddPublic(admin.Id, "Front door watch",
+            new FilterConditions([new AnyOfCondition([[new IdentityMatchCondition([box.Identity])], [new CameraCondition(Pick.Only("door"))]])]));
+        DateTimeOffset now = box.Walk.Host.Time.GetUtcNow();
+        Subscribe(services, vic.Id, filter!.Id, now);
+        Subscribe(services, lena.Id, filter.Id, now);
+        box.Walk.Push.Outcome = _ => DeliveryOutcome.Retry;
+
+        BoxEvent face = await NamedTrackAsync(box, "door");
+        Assert.Equal("Person A, Door", box.Walk.Push.Calls.Last(call => call.UserId == lena.Id).Notice.Title);
+
+        services.GetRequiredService<AccountStore>().UpdateUser(lena.Id, new UserChange(Features: new Dictionary<string, FeatureLevel?> { ["faces"] = FeatureLevel.None }));
+        box.Walk.Push.Outcome = _ => DeliveryOutcome.Sent;
+        box.Walk.Host.Time.Advance(NotificationDispatcher.RetryDelays[0]);
+        await services.GetRequiredService<NotificationDispatcher>().DeliverDueAsync(CancellationToken.None);
+
+        Notice vics = box.Walk.Push.Calls.Last(call => call.UserId == vic.Id).Notice;
+        Assert.Equal("Person A, Door", vics.Title);
+        Assert.Equal(CropOf(face), vics.Image);
+        Notice lenas = box.Walk.Push.Calls.Last(call => call.UserId == lena.Id).Notice;
+        Assert.Equal("Front door watch", lenas.Title);
+        Assert.Null(lenas.Image);
+        Assert.DoesNotContain("Person A", lenas.Title + lenas.Body, StringComparison.Ordinal);
+        Assert.Equal(2, box.Walk.Push.Calls.Count(call => call.UserId == lena.Id));
+    }
+
+    [Fact]
+    public async Task A_person_filter_names_the_person_to_a_recipient_who_may_see_them_and_tells_anyone_else_the_filter_s_name_only()
+    {
+        // /27: identity_match in a saved filter notifies; each recipient is checked against the faces feature and the face's
+        // camera. One who may see the face is told who it named, "Person A, Door"; anyone else, told by the filter's other
+        // branch, is told its name only, never the person's.
         await using Box box = await StartAsync(email: true);
         IServiceProvider services = box.Walk.Host.Services;
         AlertWalk.AddCamera(box.Walk.Host, "yard", "Yard");
@@ -184,32 +258,38 @@ public sealed class FaceListNoticeTests
         UserRecord carl = accounts.CreateUser(new NewUser("carl", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer),
             CameraScope.All, CameraScope.None, "a-long-enough-password"));
         UserRecord admin = accounts.ListUsers().Single(user => user.Role == Role.Admin);
-        (Filter? filter, _) = services.GetRequiredService<FilterStore>().AddPublic(admin.Id, "Person A seen",
-            new FilterConditions([new IdentityMatchCondition([box.Identity])]));
+        (Filter? filter, _) = services.GetRequiredService<FilterStore>().AddPublic(admin.Id, "Front door watch",
+            new FilterConditions([new AnyOfCondition([[new IdentityMatchCondition([box.Identity])], [new CameraCondition(Pick.Only("door"))]])]));
         DateTimeOffset now = box.Walk.Host.Time.GetUtcNow();
         foreach (UserRecord user in new[] { vic, carl, admin })
         {
             Subscribe(services, user.Id, filter!.Id, now);
         }
 
-        int Told(string user) => box.Walk.Push.Calls.Count(call => call.UserId == user);
+        Notice[] To(string user) => [.. box.Walk.Push.Calls.Where(call => call.UserId == user).Select(call => call.Notice)];
+        Notice[] Mailed(string user) => [.. box.Walk.Email!.Calls.Where(call => call.UserId == user).Select(call => call.Notice)];
 
-        await NamedTrackAsync(box, "door");
-        Assert.Equal(1, Told(vic.Id));
-        Assert.Equal(1, Told(admin.Id));
-        Assert.Equal(0, Told(carl.Id));
+        BoxEvent first = await NamedTrackAsync(box, "door");
+        Assert.Equal("Person A, Door", Assert.Single(To(vic.Id)).Title);
+        Assert.Equal(CropOf(first), Assert.Single(To(vic.Id)).Image);
+        Assert.Equal("Person A, Door", Assert.Single(To(admin.Id)).Title);
+        Assert.EndsWith(", face 82%, likely.", Assert.Single(To(vic.Id)).Body, StringComparison.Ordinal);
+        // Carl sees the door's recordings but has no faces access: told by the camera branch, by the filter's name.
+        Notice carls = Assert.Single(To(carl.Id));
+        Assert.Equal("Front door watch", carls.Title);
+        Assert.Null(carls.Image);
 
         box.Walk.Host.Time.Advance(TimeSpan.FromMinutes(10));
         await NamedTrackAsync(box, "yard");
-        Assert.Equal(2, Told(vic.Id));
-        Assert.Equal(0, Told(carl.Id));
+        Assert.Equal("Person A, Yard", To(vic.Id)[^1].Title);
+        Assert.Single(To(carl.Id));
 
-        Assert.All(box.Walk.Push.Calls, call => Assert.DoesNotContain("Person A", call.Notice.Title + call.Notice.Body, StringComparison.Ordinal));
-        Assert.All(box.Walk.Email!.Calls, call => Assert.DoesNotContain("Person A", call.Notice.Title + call.Notice.Body, StringComparison.Ordinal));
+        Assert.All(To(carl.Id).Concat(Mailed(carl.Id)), notice => Assert.DoesNotContain("Person A", notice.Title + notice.Body, StringComparison.Ordinal));
+        Assert.All(Mailed(vic.Id), notice => Assert.StartsWith("Person A, ", notice.Title, StringComparison.Ordinal));
     }
 
     [Fact]
-    public async Task A_face_named_on_a_later_revision_tells_a_person_filter_once_and_never_by_name()
+    public async Task A_face_named_on_a_later_revision_tells_a_person_filter_once_by_name_to_a_reader()
     {
         // A track's face often starts unknown and is named by a later, non-quiet revision of its event (FaceIngest.Event).
         await using Box box = await StartAsync();
@@ -221,7 +301,7 @@ public sealed class FaceListNoticeTests
         UserRecord carl = accounts.CreateUser(new NewUser("carl", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer),
             CameraScope.All, CameraScope.None, "a-long-enough-password"));
         UserRecord admin = accounts.ListUsers().Single(user => user.Role == Role.Admin);
-        (Filter? filter, _) = services.GetRequiredService<FilterStore>().AddPublic(admin.Id, "Person A seen",
+        (Filter? filter, _) = services.GetRequiredService<FilterStore>().AddPublic(admin.Id, "Front door watch",
             new FilterConditions([new IdentityMatchCondition([box.Identity])]));
         DateTimeOffset now = box.Walk.Host.Time.GetUtcNow();
         Subscribe(services, vic.Id, filter!.Id, now);
@@ -253,7 +333,7 @@ public sealed class FaceListNoticeTests
 
         Assert.Equal(before + 1, box.Walk.Push.Calls.Count(call => call.UserId == vic.Id));
         Assert.DoesNotContain(box.Walk.Push.Calls, call => call.UserId == carl.Id);
-        Assert.All(box.Walk.Push.Calls, call => Assert.DoesNotContain("Person A", call.Notice.Title + call.Notice.Body, StringComparison.Ordinal));
+        Assert.Equal("Person A, Door", box.Walk.Push.Calls.Last(call => call.UserId == vic.Id).Notice.Title);
     }
 
     private static List<Notice> Pushes(Box box) => [.. box.Walk.Push.Calls.Where(call => call.UserId == box.Anna).Select(call => call.Notice)];

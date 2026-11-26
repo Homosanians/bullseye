@@ -6,6 +6,7 @@ import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
 import type { FilterCondition, Me } from '../../api/types';
 import { FilterEditor, newFilterDraft } from '../../filters/FilterEditor';
+import { FilterRules } from '../../filters/FilterRules';
 import { ADMIN_ME, AsAdmin } from '../../test/asAdmin';
 import manifest from './manifest.json';
 
@@ -30,13 +31,24 @@ const NO_FACES: Me = {
   features: { faces: 'none' },
 };
 
-async function renderEditor({ on = true, me = ADMIN_ME }: { on?: boolean; me?: Me } = {}) {
+async function renderEditor({
+  on = true,
+  me = ADMIN_ME,
+  saved,
+}: {
+  on?: boolean;
+  me?: Me;
+  saved?: Parameters<ReturnType<typeof createApiClient>['createFilter']>[0];
+} = {}) {
   const box = createMockControlPlane(Date.now(), { catalogued: manifest.models });
   if (on) {
     await createApiClient({ fetch: box.fetch }).updateCameraSettings('gate', {
       values: { 'analysis.face_recognition': true },
     });
   }
+  const filter = saved
+    ? await createApiClient({ fetch: box.fetch }).createFilter(saved)
+    : newFilterDraft(me);
   const posted: FilterCondition[][] = [];
   const fetch: Fetch = (input, init) => {
     if (
@@ -54,7 +66,7 @@ async function renderEditor({ on = true, me = ADMIN_ME }: { on?: boolean; me?: M
     <ApiContext value={createApiClient({ fetch })}>
       <AsAdmin me={me}>
         <FilterEditor
-          filter={newFilterDraft(me)}
+          filter={filter}
           cameras={[{ id: 'gate', name: 'Gate' }]}
           search={{ cameras: [], sources: [], types: [] }}
           onSavedAs={onSavedAs}
@@ -98,4 +110,44 @@ test('neither is offered while faces are off or to a user who does not view face
     expect(screen.queryByRole('menuitem', { name: 'Unknown face' })).toBeNull();
     cleanup();
   }
+});
+
+test('a public filter holding a face condition takes no rule for everyone, and says why', async () => {
+  await renderEditor({
+    saved: {
+      name: 'Faces',
+      visibility: 'public',
+      conditions: { version: 1, all: [{ kind: 'unknown_face' }] },
+    },
+  });
+  const everyone = await screen.findByRole('region', { name: 'For everyone' });
+  expect(within(everyone).getByText(/Everyone the filter tells is still told/)).toBeInTheDocument();
+  expect(within(everyone).queryByRole('switch', { name: 'Keep footage' })).toBeNull();
+});
+
+test('a rule kept on a face filter may only be turned off or removed, and the card says why', async () => {
+  const box = createMockControlPlane(Date.now(), { catalogued: manifest.models });
+  const api = createApiClient({ fetch: box.fetch });
+  await api.updateCameraSettings('gate', { values: { 'analysis.face_recognition': true } });
+  const filter = await api.createFilter({
+    name: 'Faces',
+    visibility: 'public',
+    conditions: { version: 1, all: [{ kind: 'unknown_face' }] },
+  });
+  await api.addFilterRule(filter.id, { kind: 'keep_footage' });
+  render(
+    <ApiContext value={api}>
+      <AsAdmin>
+        <FilterRules filter={filter} />
+      </AsAdmin>
+    </ApiContext>,
+  );
+  const everyone = await screen.findByRole('region', { name: 'For everyone' });
+  expect(within(everyone).getByText(/Everyone the filter tells is still told/)).toBeInTheDocument();
+  expect(
+    await within(everyone).findByRole('button', { name: 'Turn off Keep footage' }),
+  ).toBeInTheDocument();
+  expect(within(everyone).getByRole('button', { name: 'Remove Keep footage' })).toBeInTheDocument();
+  expect(within(everyone).queryByRole('switch', { name: 'Keep footage' })).toBeNull();
+  expect(within(everyone).queryByRole('radio', { name: 'Critical' })).toBeNull();
 });

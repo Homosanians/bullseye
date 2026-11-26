@@ -393,7 +393,9 @@ function PersonConditionSpecimen({ broken }: { broken: boolean }) {
           )
         }
       </SettingRow>
-      {!broken && <SettingNote>A notice from it never names the person.</SettingNote>}
+      {!broken && (
+        <SettingNote>Its notice names the person only to someone who may see the face.</SettingNote>
+      )}
     </SettingGroup>
   );
 }
@@ -402,16 +404,16 @@ export const SPECIMENS: readonly Specimen[] = [
   {
     id: 'face-conditions',
     title: "Face recognition: a filter's Person and Unknown face",
-    rule: ": Person (identity_match) and Unknown face (unknown_face) are a saved filter's conditions, offered by Add condition only while faces are on and the user views them. Person is the people the user is shown as a CheckboxTree, by id; a person the filter holds whom the user is not shown is kept and counted in the row's note, never shown by id and never dropped by a save. Unknown face is a card with one SettingNote. Each reader of the filter, and each notice's recipient, finds faces only on cameras whose recordings they may watch, and a notice never names the person. For a user without faces view a saved one is Kept as it is, and finds no face for them.",
+    rule: ": Person (identity_match) and Unknown face (unknown_face) are a saved filter's conditions, offered by Add condition only while faces are on and the user views them. Person is the people the user is shown as a CheckboxTree, by id; a person the filter holds whom the user is not shown is kept and counted in the row's note, never shown by id and never dropped by a save. Unknown face is a card with one SettingNote. Each reader of the filter, and each notice's recipient, finds faces only on cameras whose recordings they may watch, and a notice names the person ('Person A, Door') only to a recipient who may see the face, the filter's name to anyone else; a face filter takes no rule for everyone (its For everyone card says why). For a user without faces view a saved one is Kept as it is, and finds no face for them.",
     draw: () => (
       <DoDont
         good={{
           example: <PersonConditionSpecimen broken={false} />,
-          why: 'people ticked by id, a hidden person kept and counted, and no name anywhere a notice or a line would carry it.',
+          why: 'people ticked by id, a hidden person kept and counted, and the person named in a notice only to someone who may see the face.',
         }}
         bad={{
           example: <PersonConditionSpecimen broken />,
-          why: "a person the user may not see shown by a raw id, and the person's name put in the filter's line, which a notice would then carry to anyone.",
+          why: "a person the user may not see shown by a raw id, and the person's name put in the filter's line, which a notice would then carry to anyone told by the filter.",
         }}
       />
     ),

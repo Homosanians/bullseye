@@ -236,7 +236,8 @@ View see all four. Only users at Manage see the buttons that change something.
   matched again against the new person, so their faces name the person and the group goes: a
   group is named once. This is a correction of the past: there is no push or email for past
   events, by any filter, and a past event is only rewritten while it is still kept (one deleted
-  is never made again, nor a face retention took). Pressing **Name** twice makes one person.
+  is never made again, nor a face retention took). Pressing **Name** twice makes one person; another
+  manager sending the same naming makes their own request, and finds the group gone once named.
 - **A group that looks like someone already enrolled asks first.** When a face of the group is
   alike to a track that already names someone, or that a sample was enrolled from (such as the
   far end of a named group's chain that the new samples do not match), **Name** says "This looks
@@ -271,8 +272,17 @@ they may watch.
   recordings they may watch, and only with Face recognition at View. For anyone else the face
   part of the filter finds nothing and the rest of it works as ever, so a public filter shared
   with them, or your own filter after you lose Face recognition, keeps working and never shows an
-  error. A notification from a face condition is worded like the notice of the person it saw:
-  it never carries the person's name. A person you are not shown can only be saved into a filter
+  error. A notification from a filter with a face condition names the person, as another recorder does,
+  only to a recipient who may see that face (Face recognition at View and the camera's
+  recordings): "Person A, Door", with how sure Bullseye is, or "Unknown face, Door"; a push
+  also carries the face's picture, an e-mail never does. Everyone else told by the filter gets its
+  name and the camera, never the person's name nor the face; a notification sent again later is
+  checked again for who receives it then. **Rules** for everyone (Urgency, Keep footage, Follow with
+  a PTZ camera) are not offered on a filter that holds a person or an unknown face, and Bullseye
+  refuses them, with the reason: a rule acts on the detection, not the face, so it would never act.
+  Everyone the filter tells is still told; only those who may see the face get the name. A rule
+  kept from before may only be turned off or removed. A filter that has a rule cannot take a face
+  condition either. A person you are not shown can only be saved into a filter
   by someone who is shown them; a filter that already holds them keeps them, and the editor says
   how many it keeps without naming them.
 - **On a result, a feed row and the event's details** a face says who it named in bold and how
