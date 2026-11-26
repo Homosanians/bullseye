@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { STILL_ASPECT_RATIO, StillImage } from './StillImage';
@@ -257,6 +259,28 @@ test('a slot with no still to ask shows the camera and the time, not a skeleton'
   expect(slot).toHaveTextContent('Gate');
   expect(slot).toHaveTextContent('3:05:12 PM');
   expect(slot?.querySelector('[data-testid="skeleton-bone"]')).toBeNull();
+});
+
+test('a small slot without a picture shows a glyph, never squeezed words, and keeps its words as its name', async () => {
+  // Coordinator, PR 467: below about 96 px the words of an empty slot are cut to "A fac…".
+  withLoader(
+    () => answer(404),
+    <StillImage cameraName="Gate" time="3:05:12 PM" still={{ url: '/s', atMs: 0 }} />,
+  );
+  const slot = await screen.findByRole('img', {
+    name: 'Gate at 3:05:12 PM. No recording at this time',
+  });
+  const glyph = slot.querySelector('[data-still-glyph]');
+  expect(glyph?.querySelector('svg')).not.toBeNull();
+  expect(glyph).toHaveAttribute('aria-hidden', 'true');
+  expect(slot.querySelector('[data-still-words]')).toHaveTextContent('Gate');
+
+  // The slot measures itself: under 96 px its words give way to the glyph, centred.
+  const css = readFileSync(resolve(import.meta.dirname, 'StillImage.module.css'), 'utf8');
+  const small = /@container\s*\(width < 96px\)\s*\{([\s\S]*?)\n\}/.exec(css)?.[1] ?? '';
+  expect(small).toMatch(/\.words\s*\{[^}]*display:\s*none/);
+  expect(small).toMatch(/\.glyph\s*\{[^}]*display:\s*flex/);
+  expect(css).toMatch(/\.glyph\s*\{[^}]*display:\s*none/);
 });
 
 test('a result off the screen gets its picture too, without coming into view', async () => {
