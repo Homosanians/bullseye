@@ -5,7 +5,9 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createApiClient, type ApiClient } from '../../api/client';
 import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
+import { leadInOf, playFromMs } from '../../events/playFrom';
 import { AREAS, type Area } from '../../screens/areas';
+import { liveHref } from '../../screens/liveAddress';
 import { ADMIN_ME, AsAdmin } from '../../test/asAdmin';
 import { stubViewportWidth } from '../../test/viewport';
 import { COMING_LATER } from '../comingLater';
@@ -159,6 +161,131 @@ test("a list's break between pushes is its own or Bullseye's setting, saved from
   expect(staff?.cooldownSeconds).toBe(300);
 });
 
+const sightingsList = () => screen.findByRole('list', { name: 'Recent sightings' });
+const sightingOf = async (id: string) => {
+  const list = await sightingsList();
+  return within(list).findByTestId(`sighting-${id}`);
+};
+
+test('the screen has four tabs: people, lists, recent sightings and unknown faces', async () => {
+  const api = await box();
+  renderFaces(api);
+  const tabs = await screen.findByRole('tablist', { name: 'Faces' });
+  expect(
+    within(tabs)
+      .getAllByRole('tab')
+      .map((tab) => tab.textContent),
+  ).toEqual(['People', 'Lists', 'Recent sightings', 'Unknown faces']);
+});
+
+test('a sighting opens playback at its moment', async () => {
+  const api = await box();
+  renderFaces(api, 'sightings');
+  const [named] = (await api.listFaceSightings()).items;
+  if (!named) throw new Error('the mock has no sighting');
+
+  const row = await sightingOf(named.id);
+  const open = within(row).getByRole('link', { name: /Person A/ });
+  expect(open).toHaveAttribute(
+    'href',
+    liveHref(named.camera, playFromMs(Date.parse(named.at), leadInOf(ADMIN_ME))),
+  );
+  // A name always says how it was made and how sure: the method, a whole percent and the word.
+  expect(within(row).getByText('face 82%, likely')).toBeInTheDocument();
+  expect(within(row).getByText(/^Gate, /)).toBeInTheDocument();
+  expect(within(row).getByText('Staff')).toBeInTheDocument();
+});
+
+test('a suggestion is drawn as a suggestion, never as a name', async () => {
+  const api = await box();
+  renderFaces(api, 'sightings');
+  const row = await sightingOf('face-2');
+
+  // The middle tier suggested Person A: the name slot says Unknown, the suggestion is its own muted
+  // line with its method and percent and no word.
+  expect(within(row).getByText('Unknown')).toBeInTheDocument();
+  expect(within(row).getByText('Might be Person A, face crops + body 47%')).toBeInTheDocument();
+  expect(within(row).queryByText('Person A')).toBeNull();
+  expect(within(row).queryByText(/likely|high/)).toBeNull();
+  // An unknown face with no suggestion is Unknown, and claims nothing.
+  const unknown = await sightingOf('face-3');
+  expect(within(unknown).getByText('Unknown')).toBeInTheDocument();
+  expect(within(unknown).queryByText(/%/)).toBeNull();
+});
+
+test('a name without its score and word, as a link-only crop, is never drawn as a name', async () => {
+  // Small faces only link a track; they never name anyone. Should a sighting ever carry a person
+  // without the score and word that named them, the screen shows it as Unknown.
+  const api = await box();
+  const linked: ApiClient = {
+    ...api,
+    listFaceSightings: async (query) => {
+      const page = await api.listFaceSightings(query);
+      return {
+        ...page,
+        items: page.items.map((one) =>
+          one.id === 'face-1' ? { ...one, confidence: null, word: null } : one,
+        ),
+      };
+    },
+  };
+  renderFaces(linked, 'sightings');
+  const row = await sightingOf('face-1');
+  expect(within(row).getByText('Unknown')).toBeInTheDocument();
+  expect(within(row).queryByText(/Person A/)).toBeNull();
+  expect(within(row).queryByText('Staff')).toBeNull();
+});
+
+test('naming an unknown group asks for a name and lists once', async () => {
+  const api = await box();
+  const naming = vi.spyOn(api, 'nameFaceGroup');
+  const user = renderFaces(api, 'unknown');
+  const groups = await screen.findByRole('list', { name: 'Unknown faces' });
+  const [group] = within(groups).getAllByRole('listitem');
+  if (!group) throw new Error('no group drawn');
+  expect(group).toHaveTextContent('Seen 3 times');
+  expect(group).toHaveTextContent('Gate');
+
+  await user.click(within(group).getByRole('button', { name: 'Name this person' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Name this person' });
+  // A name is asked first.
+  await user.click(within(dialog).getByRole('button', { name: 'Name' }));
+  expect(within(dialog).getByText('Give it a name.')).toBeInTheDocument();
+  expect(naming).not.toHaveBeenCalled();
+
+  await user.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'Person C');
+  await user.click(within(dialog).getByRole('checkbox', { name: 'Staff' }));
+  await user.click(within(dialog).getByRole('button', { name: 'Name' }));
+
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+  expect(naming).toHaveBeenCalledTimes(1);
+  expect(naming).toHaveBeenCalledWith('group-1', {
+    name: 'Person C',
+    listIds: ['face-list-staff'],
+  });
+  // Named once: the group is gone, and the person is on the list chosen.
+  expect(await screen.findByText('No unknown faces')).toBeInTheDocument();
+  const people = await api.listFaceIdentities();
+  expect(people.find((one) => one.name === 'Person C')?.lists.map((list) => list.name)).toEqual([
+    'Staff',
+  ]);
+});
+
+test('naming a group says so when the lists could not be read, never dropping them silently', async () => {
+  const api = await box();
+  const refusing: ApiClient = {
+    ...api,
+    listFaceLists: () => Promise.reject(new Error('The lists could not be read')),
+  };
+  const user = renderFaces(refusing, 'unknown');
+  await user.click(await screen.findByRole('button', { name: 'Name this person' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Name this person' });
+  expect(await within(dialog).findByRole('alert')).toBeInTheDocument();
+  expect(within(dialog).queryByRole('checkbox')).toBeNull();
+});
+
 test('faces at view shows the people and the lists without a change', async () => {
   // The faces feature at view reads; manage changes. The box refuses the rest.
   const api = await box();
@@ -180,4 +307,11 @@ test('faces at view shows the people and the lists without a change', async () =
   expect(within(list).queryByRole('button', { name: /Add a person/ })).toBeNull();
   expect(within(list).queryByRole('button', { name: /^Remove/ })).toBeNull();
   expect(screen.queryByRole('button', { name: /New list/ })).toBeNull();
+  cleanup();
+
+  // Unknown faces are shown, but only a manager names one.
+  renderFaces(api, 'unknown', viewer);
+  const groups = await screen.findByRole('list', { name: 'Unknown faces' });
+  expect(within(groups).getByText('Seen 3 times')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Name this person' })).toBeNull();
 });

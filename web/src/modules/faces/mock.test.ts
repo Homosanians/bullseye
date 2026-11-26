@@ -7,6 +7,7 @@ import {
   PROBLEM_VALIDATION,
 } from '../../api/types';
 import manifest from './manifest.json';
+import { createFacesMock } from './mock';
 
 const NOW = Date.parse('2026-11-04T12:00:00Z');
 
@@ -156,6 +157,28 @@ test('a suggestion is reviewed too, and counts towards calibration', async () =>
   const api = await on();
   await api.setFaceVerdict('face-2', 'wrong');
   expect(await api.getFaceCalibration()).toMatchObject({ reviewed: 1, wrong: 1 });
+});
+
+test('a viewer reads unknown faces only from cameras whose recordings they may watch', () => {
+  // A face is read with its camera's recordings, an unknown one too.
+  const { handlers } = createFacesMock({
+    now: NOW,
+    mayPlayBack: (camera) => camera !== 'gate',
+    level: () => 'view',
+    isOn: () => true,
+    threshold: () => 0.28,
+    highMargin: () => 0.05,
+    userName: () => 'Ann',
+  });
+  const query = new URLSearchParams();
+  expect(handlers['GET faces/unknown-groups'](undefined, '', query)).toMatchObject({
+    kind: 'ok',
+    body: { items: [] },
+  });
+  expect(handlers['GET faces/sightings'](undefined, '', query)).toMatchObject({
+    kind: 'ok',
+    body: { items: [] },
+  });
 });
 
 test("the module's data goes with its delete-all", async () => {

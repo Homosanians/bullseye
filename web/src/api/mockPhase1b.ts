@@ -148,6 +148,8 @@ export interface Phase1bEnv {
   eventLeadInSeconds?(): number;
   /** `live` makes the mock's signed-in user the live-only `ben`; `view` the View only `ann`. */
   as?: 'live' | 'view';
+  /** Feature levels chosen for the signed-in user at start (`?features=`), beyond their preset's. */
+  features?: Readonly<Record<string, FeatureLevel>>;
   /** Whether the settings record a camera's events of this source and kind; every kind when absent (the store applies `eventRecordDefault`). */
   recordsEvent?(cameraId: string, source: string, kind: string): boolean;
   /** Whether the global settings record this source and kind (`events.record.*`); every kind when absent (the store applies `eventRecordDefault`). */
@@ -422,6 +424,10 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
   ];
   const startId = env.as === 'live' ? 'ben' : env.as === 'view' ? 'ann' : 'you';
   let currentId = startId;
+  const starting = users.find((user) => user.id === startId);
+  if (starting && env.features !== undefined) {
+    starting.chosen = { ...starting.chosen, ...env.features };
+  }
   /** Each user's password, for `PUT session/password` to check against. */
   const passwords = new Map<string, string>([
     ['you', env.adminPassword],

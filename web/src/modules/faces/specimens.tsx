@@ -8,6 +8,7 @@ import { SegmentedControl } from '../../components/SegmentedControl';
 import { Select } from '../../components/Select';
 import { SettingGroup, SettingRow } from '../../components/SettingRow';
 import { DoDont } from '../../designSystem/DoDont';
+import styles from './faces.module.css';
 
 /*
  * Face recognition's specimens on the design-system page (design-system/patterns/settings.md › A
@@ -211,7 +212,117 @@ function BreakSpecimen({ broken }: { broken: boolean }) {
   );
 }
 
+/** A face's square stand-in: no real face is ever in git. */
+function FaceSquare({ size }: { size: number }) {
+  return (
+    <span
+      aria-hidden="true"
+      style={{
+        flex: '0 0 auto',
+        width: size,
+        aspectRatio: '1 / 1',
+        borderRadius: 'var(--radius-control)',
+        background: 'var(--color-surface-inverse-soft)',
+      }}
+    />
+  );
+}
+
+/** Two rows of Recent sightings: a name with its claim, and a suggestion that names no one. */
+function SightingsSpecimen({ broken }: { broken: boolean }) {
+  return (
+    <ul className={styles.sightings} aria-label="Recent sightings">
+      <li className={styles.sighting}>
+        <a className={styles.open} href="#face-sightings">
+          <FaceSquare size={56} />
+          <span className={styles.what}>
+            <span className={styles.who}>Person A</span>
+            <span className={styles.claim}>{broken ? 'likely' : 'face 82%, likely'}</span>
+            <span className={styles.meta}>Gate, 14:05</span>
+          </span>
+        </a>
+        <span className={styles.on}>
+          <Badge tone="neutral">Staff</Badge>
+        </span>
+      </li>
+      <li className={styles.sighting}>
+        <a className={styles.open} href="#face-sightings">
+          <FaceSquare size={56} />
+          <span className={styles.what}>
+            <span className={styles.who}>{broken ? 'Person A?' : 'Unknown'}</span>
+            <span className={broken ? styles.claim : styles.meta}>
+              {broken ? 'face crops + body · 47%' : 'Might be Person A, face crops + body 47%'}
+            </span>
+            <span className={styles.meta}>Gate, 13:44</span>
+          </span>
+        </a>
+      </li>
+    </ul>
+  );
+}
+
+/** A group of unknown faces and a manager's Name this person: named once, the group goes. */
+function UnknownGroupSpecimen({ broken }: { broken: boolean }) {
+  const [named, setNamed] = useState(false);
+  if (named && !broken) return <p className={styles.meta}>No unknown faces</p>;
+  return (
+    <ul className={styles.groups} aria-label="Unknown faces">
+      <li className={styles.group}>
+        <FaceSquare size={72} />
+        <span className={styles.what}>
+          <span className={styles.who}>{broken ? 'Unknown 1' : 'Seen 3 times'}</span>
+          <span className={styles.meta}>First 11/24/2026, last 11/26/2026</span>
+          <span className={styles.meta}>Gate</span>
+        </span>
+        <Button
+          variant="link"
+          onClick={() => {
+            setNamed(true);
+          }}
+        >
+          Name this person
+        </Button>
+        {broken && named && <p className={styles.meta}>Named. Saved.</p>}
+      </li>
+    </ul>
+  );
+}
+
 export const SPECIMENS: readonly Specimen[] = [
+  {
+    id: 'face-sightings',
+    title: 'Face recognition: recent sightings',
+    rule: '1h Task 12: a sighting is a row of a bordered list with hairlines, as a plate read, never a wide Table. The row is a link that plays its moment from Bullseye\'s lead-in. It shows the face (a square StillImage, no time chip), then the person it names in bold, or Unknown. A name always comes with its method, whole percent and word on the line under it ("face 82%, likely", formatPercent). A middle-tier suggestion is a muted line of its own, "Might be Person A, face crops + body 47%", with no word, and never stands in the name\'s place. A person without the score and word that named them (a small face or a body link only links a track) is drawn as Unknown. Then the camera and the time, and the lists of a named person as neutral Badges.',
+    draw: () => (
+      <DoDont
+        good={{
+          example: <SightingsSpecimen broken={false} />,
+          why: 'the name with how it was made and how sure; a suggestion its own muted line under Unknown.',
+        }}
+        bad={{
+          example: <SightingsSpecimen broken />,
+          why: 'a suggestion in the name’s place ("Person A?") reads as a name, a word with no method or percent, and a middle dot between them (owner: never a middle dot in UI text).',
+        }}
+      />
+    ),
+  },
+  {
+    id: 'face-unknown-group',
+    title: 'Face recognition: a group of unknown faces',
+    rule: "1h Task 12: unknown faces grouped by likeness are tiles in a grid (one column on a phone), not Cards: a list that grows. A tile shows the group's best face, how many times it was seen, from when to when, and the cameras; it is never a person and has no name. A manager's Name this person (a link button) opens the name dialog with the face lists as a CheckboxTree under the name; Name is busy on itself, the dialog closes on success, and the group goes: it is named once. A viewer sees the tiles with no button.",
+    draw: () => (
+      <DoDont
+        good={{
+          example: <UnknownGroupSpecimen broken={false} />,
+          why: 'the group says what was seen, and once named it is gone: the button said the rest while it was busy.',
+        }}
+        bad={{
+          example: <UnknownGroupSpecimen broken />,
+          why: 'a made-up name for a group ("Unknown 1") draws it as a person, and a status line after naming with the group left in place (save state lives on the button).',
+        }}
+      />
+    ),
+  },
   {
     id: 'module-choice',
     title: 'Face recognition: a choice of a few',

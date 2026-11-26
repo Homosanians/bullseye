@@ -634,8 +634,18 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       return noContent;
     },
 
+    // A group shows only the faces seen on cameras whose recordings the user may watch; one with none is not shown.
     'GET faces/unknown-groups': () =>
-      refuseRead() ?? ok(200, { items: [...groups.values()].map(asGroup) }),
+      refuseRead() ??
+      ok(200, {
+        items: [...groups.values()]
+          .map((group) => ({
+            ...group,
+            sightings: group.sightings.filter((one) => env.mayPlayBack(one.camera)),
+          }))
+          .filter((group) => group.sightings.length > 0)
+          .map(asGroup),
+      }),
 
     'POST faces/unknown-groups/{id}/name': (request, id) => {
       const refused = refuseWrite();
