@@ -40,7 +40,6 @@ export const english = {
       allTheSpace: 'All the space',
       automatic: 'Automatic',
       fixed: 'Fixed',
-      noPreset: 'No preset',
       gigabytes: '{size} GB',
     },
     cameraNotifications: {
@@ -1499,7 +1498,14 @@ export const english = {
       tabs: 'Faces',
       peopleTab: 'People',
       notCalibrated: 'Not calibrated yet',
+      calibratedOn: 'Calibrated on {date}',
       calibrationRaise: 'Raise to {percent} suggested',
+      calibrationLower: 'Lower to {percent} suggested',
+      calibrationAccept: 'Accept {percent}',
+      calibrationAcceptAfterEdit: 'Save or undo the change to Match threshold first.',
+      calibrationAcceptAfterSave: 'Wait for the Save to finish.',
+      setByHand: 'Set by hand',
+      calibrationThreshold: 'The match threshold',
       calibrationLowerNeeds:
         'Lowering needs {count, plural, one {# more confirmed match} other {# more confirmed matches}}',
       listsTab: 'Lists',

@@ -87,6 +87,14 @@
   color: var(--color-text-tertiary-small);
 }
 
+/* The note's words beside its action (`noteAction`): laid out as the note's own items are. */
+.noteWords {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+}
+
 /*
  * The reset: a 20 px rotate-ccw button on the label line, after the (i) tip. It adds no height
  * (a negative block margin cancels the box beyond the text line), and its touch target is 44 px

@@ -93,6 +93,8 @@ export interface Phase1fEnv {
   featureLevel?: (feature: string) => 'none' | 'view' | 'manage';
   /** A setting's global value, and a camera's effective value. */
   globalValue(path: string): unknown;
+  /** Writes a global value as a save would (an accepted calibration). Absent: nothing is written. */
+  setGlobal?: (path: string, value: number) => void;
   cameraValue(cameraId: string, path: string): unknown;
   /** The signed-in user's name. */
   userName(): string;
@@ -366,6 +368,13 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
       const value = env.globalValue('faces.high_margin');
       return typeof value === 'number' ? value : 0.05;
     },
+    ...(env.setGlobal
+      ? {
+          setThreshold: (value: number) => {
+            env.setGlobal?.('faces.match_threshold', value);
+          },
+        }
+      : {}),
     userName: () => env.userName(),
   });
 
@@ -492,7 +501,8 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
 
   /**
    * The backlog of the demo box: two detection jobs waiting per camera with plates on, the oldest
-   * 25 minutes old, and 54 s of the hour used by each. With the cap
+   * 25 minutes old, and 54 s of the hour used by each; one face job per camera face recognition runs
+   * on, 10 minutes old, 30 s used (1h Task 14). With the cap
    * (`analysis.tier2_hourly_seconds`) at or under the hour's use, the waiting jobs are held and
    * resume in 40 minutes, as the box says (1f Task 19).
    */
@@ -504,20 +514,36 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
     const cameras = env
       .cameraIds()
       .filter((camera) => isOn(env.cameraValue(camera, PLATES_MODULE.switch)));
-    const used = 54 * cameras.length;
+    const faceCameras = runs(moduleOf(FACES_MODULE))
+      ? env.cameraIds().filter((camera) => isOn(env.cameraValue(camera, FACES_MODULE.switch)))
+      : [];
+    const used = 54 * cameras.length + 30 * faceCameras.length;
     const cap = Number(env.globalValue('analysis.tier2_hourly_seconds') ?? 600);
     const spent = used >= cap;
+    const faceRows = faceCameras.map((camera) => ({
+      camera,
+      module: 'faces',
+      queued: { alert: 0, detection: 1, catchup: 0, reindex: 0 },
+      oldestAt: iso(-10 * 60_000),
+      skippedFootageGone: 0,
+      usedSeconds: 30,
+      capSeconds: null,
+      held: { detection: spent ? 1 : 0 },
+    }));
     return {
-      rows: cameras.map((camera) => ({
-        camera,
-        module: 'plates',
-        queued: { alert: 0, detection: 2, catchup: 0, reindex: 0 },
-        oldestAt: iso(-25 * 60_000),
-        skippedFootageGone: 1,
-        usedSeconds: 54,
-        capSeconds: null,
-        held: { detection: spent ? 2 : 0 },
-      })),
+      rows: [
+        ...cameras.map((camera) => ({
+          camera,
+          module: 'plates',
+          queued: { alert: 0, detection: 2, catchup: 0, reindex: 0 },
+          oldestAt: iso(-25 * 60_000),
+          skippedFootageGone: 1,
+          usedSeconds: 54,
+          capSeconds: null,
+          held: { detection: spent ? 2 : 0 },
+        })),
+        ...faceRows,
+      ],
       hour: { usedSeconds: used, capSeconds: cap, resumesAt: spent ? iso(40 * 60_000) : null },
       tonight: {
         from: clock('analysis.overnight_from', '01:00'),

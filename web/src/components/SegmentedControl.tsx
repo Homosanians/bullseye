@@ -26,7 +26,7 @@ export interface SegmentedControlProps<Value extends string> {
   onChange: (value: Value) => void;
   /** The selected option picked again (a click, or Space on it): a retry of the choice. */
   onReselect?: (value: Value) => void;
-  /** Options share the container's width equally. */
+  /** Fills the container's width: each option starts from its own width and shares the rest. */
   fill?: boolean;
   /** Marks the group as refused (a setting row's error). */
   invalid?: boolean;

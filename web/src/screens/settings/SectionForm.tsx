@@ -4,6 +4,7 @@ import { Callout } from '../../components/Callout';
 import { cx } from '../../components/cx';
 import { Status } from '../../components/Status';
 import styles from './settings.module.css';
+import { PRESET_LABELS } from './jurisdiction';
 import type { SettingsScope } from './useSettingsScope';
 
 /** Where a setting's row is: for a refusal listed in the save bar as a link to it. */
@@ -102,6 +103,35 @@ function NoticeText({
               }}
             >
               Keep them
+            </Button>
+          </div>
+        </>
+      )}
+      {notice?.kind === 'beyondPreset' && (
+        <>
+          <p>
+            {lead}This keeps more than the jurisdiction preset suggests. Nothing has been saved yet;
+            saving anyway is written to the audit log.
+          </p>
+          <ul className={styles.noticeList}>
+            {notice.entries.map((entry) => (
+              <li key={entry.path}>
+                {places[entry.path]?.label ?? PRESET_LABELS[entry.path] ?? entry.path}:{' '}
+                {entry.message}
+              </li>
+            ))}
+          </ul>
+          <div className={styles.noticeActions}>
+            <Button variant="primary" waiting={scope.pending} onClick={scope.confirmBeyondPreset}>
+              Save beyond the preset
+            </Button>
+            <Button
+              onClick={() => {
+                scope.dismissNotice();
+                onKeep();
+              }}
+            >
+              Keep editing
             </Button>
           </div>
         </>

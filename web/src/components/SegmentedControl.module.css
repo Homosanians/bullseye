@@ -81,12 +81,14 @@
   flex-shrink: 0;
 }
 
+/*
+ * Filling its line, an item starts from its own width (its words, padding and spacers) and the
+ * room left over is shared. An even split with no padding gave "All" room it did not need and
+ * pressed "Detections" against its pill's edges in the docked feed. Short of
+ * room, the spacers give way first, never the padding.
+ */
 .fill .item {
-  flex: 1;
-}
-
-.track.fill .item {
-  padding: 0;
+  flex: 1 1 auto;
 }
 
 /* A refused choice: the danger outline (the row's message says why). */

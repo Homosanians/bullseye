@@ -100,6 +100,56 @@ function ChoiceSpecimen() {
   );
 }
 
+/** The match threshold's row with a proposal: its note says it, Accept beside it, busy on itself. */
+function ThresholdSpecimen({ broken }: { broken: boolean }) {
+  const [value, setValue] = useState('28');
+  const [accepted, setAccepted] = useState(false);
+  const note = accepted ? (
+    <span>Calibrated on 27/11/2026</span>
+  ) : (
+    <>
+      <span>Not calibrated yet</span>
+      <span>Raise to 35% suggested</span>
+    </>
+  );
+  const action = accepted ? undefined : (
+    <Button
+      variant="text"
+      onClick={() => {
+        setValue('35');
+        setAccepted(true);
+      }}
+    >
+      Accept 35%
+    </Button>
+  );
+  return (
+    <SettingGroup title="Settings">
+      <SettingRow
+        label="Match threshold"
+        note={broken ? undefined : note}
+        noteAction={broken ? undefined : action}
+      >
+        <NumberField label="Match threshold" hideLabel value={value} onChange={setValue} unit="%" />
+      </SettingRow>
+      {broken && (
+        <>
+          <SettingNote>Not calibrated yet. The calibration proposes 35%.</SettingNote>
+          <Button
+            onClick={() => {
+              setValue('35');
+              setAccepted(true);
+            }}
+          >
+            Use calibration
+          </Button>
+          {accepted && <SettingNote>Threshold accepted.</SettingNote>}
+        </>
+      )}
+    </SettingGroup>
+  );
+}
+
 /** A person's card as the People tab draws it: samples side by side, each with its own Remove. */
 function PersonSpecimen({ broken }: { broken: boolean }) {
   const [samples, setSamples] = useState(['s1', 's2', 's3']);
@@ -499,6 +549,23 @@ export const SPECIMENS: readonly Specimen[] = [
     title: 'Face recognition: a choice of a few',
     rule: "Module settings tabs, Task 5: a module's setting of two to four values is a `choice` field spec, drawn as ChoiceSetting's segmented capsule on its tab and in a camera's block (Middle tier: Automatic, On, Off); a number of days is a number with its unit, its (i) the server's description (Keep face vectors of unknown people for: 0 keeps them as long as their objects). Unknown faces' own days are not drawn.",
     draw: () => <ChoiceSpecimen />,
+  },
+  {
+    id: 'face-threshold',
+    title: 'Face recognition: a proposed threshold',
+    rule: "1h Task 14: the match threshold's row on the module's tab says its calibration in its own note: Not calibrated yet until a threshold is accepted, then Calibrated on and the day; a proposal in words (Raise to 35% suggested, Lower to 23% suggested) with a text Button Accept 35% beside it. Accept writes at once, outside the Save bar and audited: waiting on itself, a refusal marked on itself, and the page reads its settings again. It is disabled while the threshold has an unsaved edit. Accept is the row's noteAction, never in the field's description; it sends the value it shows (409 if the proposal moved), and waits with its reason while the row holds an edit or a Save is on its way. Calibrated on shows only while the value in force is the one accepted, else Set by hand. A camera's own row says none of it.",
+    draw: () => (
+      <DoDont
+        good={{
+          example: <ThresholdSpecimen broken={false} />,
+          why: "the proposal and its Accept in the row's own note; once accepted the value moves and the note says the day.",
+        }}
+        bad={{
+          example: <ThresholdSpecimen broken />,
+          why: 'the proposal in a loose paragraph away from the row, a button with no value on it, and "Threshold accepted." as status text (save state lives on the button).',
+        }}
+      />
+    ),
   },
   {
     id: 'face-person',
