@@ -53,6 +53,8 @@ export interface SettingsScope {
   setDraft: (path: string, draft: Draft) => void;
   /** Drops the edits of these paths (all when omitted). */
   discard: (paths?: readonly string[]) => void;
+  /** Drops the edit of one setting and nothing else: the layer's refusals and notice stay. */
+  forget: (path: string) => void;
   /** The refusal at each field of this scope, by the setting's path (a list's entries folded in). */
   errors: Readonly<Record<string, string>>;
   /** The same refusals with the server's own paths: `events.counted[1]`, `events.counted[0].source`. */
@@ -249,10 +251,14 @@ export function useSettingsScope({
       ...(confirm.discard ? { discardUnreadable: true } : {}),
       ...(confirm.beyondPreset ? { confirmBeyondPreset: true } : {}),
     };
+    // A confirmation keeps its question, and its button waits on itself, until the answer comes.
+    const confirming = confirm.discard === true || confirm.beyondPreset === true;
     setPending(true);
-    setErrors({});
-    setErrorEntries([]);
-    setNotice(null);
+    if (!confirming) {
+      setErrors({});
+      setErrorEntries([]);
+      setNotice(null);
+    }
     update(request).then(
       (answer) => {
         const sent = new Set([...Object.keys(change.values ?? {}), ...(change.inherit ?? [])]);
@@ -260,6 +266,11 @@ export function useSettingsScope({
         settingsSaved(sent);
         if (!mounted.current) return;
         setPending(false);
+        if (confirming) {
+          setErrors({});
+          setErrorEntries([]);
+          setNotice(null);
+        }
         setSettings(answer);
         setDraftState((was) =>
           Object.fromEntries(Object.entries(was).filter(([path]) => !sent.has(path))),
@@ -270,6 +281,11 @@ export function useSettingsScope({
       (error: unknown) => {
         if (!mounted.current) return;
         setPending(false);
+        if (confirming) {
+          setErrors({});
+          setErrorEntries([]);
+          setNotice(null);
+        }
         if (!(error instanceof ApiError)) {
           setFocusNotice(true);
           setNotice({ kind: 'failure', text: describeError(error).title });
@@ -314,6 +330,24 @@ export function useSettingsScope({
     );
   }
 
+  /**
+   * A question about a change (beyond the preset, unreadable parts) goes once that change is edited:
+   * confirming it would send the old value and drop the new one.
+   */
+  function dropQuestionAbout(path: string) {
+    if (notice?.kind !== 'beyondPreset' && notice?.kind !== 'unreadable') return;
+    const { retry } = notice;
+    if (!Object.hasOwn(retry.values ?? {}, path) && !(retry.inherit ?? []).includes(path)) return;
+    setNotice(null);
+    if (notice.kind === 'beyondPreset') {
+      const asked = new Set(notice.entries.map((entry) => entry.path));
+      setErrors((was) =>
+        Object.fromEntries(Object.entries(was).filter(([key]) => !asked.has(key))),
+      );
+      setErrorEntries((was) => was.filter((entry) => !asked.has(entry.path)));
+    }
+  }
+
   return {
     settings,
     stored,
@@ -322,6 +356,10 @@ export function useSettingsScope({
       setDraftState((was) => ({ ...was, [path]: next }));
       // The message was about the old value.
       setErrors((was) => Object.fromEntries(Object.entries(was).filter(([key]) => key !== path)));
+      dropQuestionAbout(path);
+    },
+    forget: (path) => {
+      setDraftState((was) => Object.fromEntries(Object.entries(was).filter(([p]) => p !== path)));
     },
     discard: (paths) => {
       setDraftState((was) =>
@@ -369,16 +407,17 @@ export function useSettingsScope({
         },
       }));
       setErrors((was) => Object.fromEntries(Object.entries(was).filter(([key]) => key !== path)));
+      dropQuestionAbout(path);
     },
     inherited: inheritedValue,
     followsInherited,
     focusRequest,
     requestFocus: setFocusRequest,
     discardUnreadable: () => {
-      if (notice?.kind === 'unreadable') send(notice.retry, { discard: true });
+      if (notice?.kind === 'unreadable' && !pending) send(notice.retry, { discard: true });
     },
     confirmBeyondPreset: () => {
-      if (notice?.kind === 'beyondPreset') send(notice.retry, { beyondPreset: true });
+      if (notice?.kind === 'beyondPreset' && !pending) send(notice.retry, { beyondPreset: true });
     },
     dismissNotice: () => {
       setNotice(null);

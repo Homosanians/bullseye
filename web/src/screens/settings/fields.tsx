@@ -205,10 +205,13 @@ export function NumberSetting({
   scale = 1,
   placeholder,
   note,
+  noteAction,
   children,
 }: FieldProps & {
   /** A short live value or a warning under the field ("≈ 4 days or more"), never help text. */
   note?: ReactNode;
+  /** An action on the note's line, never read out with the field (`SettingRow` `noteAction`). */
+  noteAction?: ReactNode;
   unit: string;
   min?: number;
   max?: number;
@@ -238,6 +241,7 @@ export function NumberSetting({
         path={path}
         error={scope.errors[path]}
         note={note}
+        noteAction={noteAction}
         {...caption(scope, layer, path, label, format)}
       >
         {(ids) => (

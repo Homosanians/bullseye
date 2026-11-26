@@ -951,7 +951,8 @@ export interface ApiClient {
   addFaceToList(sightingId: string, request: AddFaceToListRequest): Promise<FaceIdentity>;
   setFaceVerdict(sightingId: string, verdict: FaceVerdict): Promise<void>;
   getFaceCalibration(): Promise<FaceCalibration>;
-  acceptFaceCalibration(): Promise<FaceCalibration>;
+  /** Accepts the proposal the caller was shown, `threshold`; 409 when another is proposed now. */
+  acceptFaceCalibration(threshold: number): Promise<FaceCalibration>;
   /** Admin: the jurisdiction presets and their notice (1h Task 10); the choice is `privacy.jurisdiction`. */
   getPrivacyPresets(): Promise<PrivacyPresets>;
   // Smart search (1g).
@@ -2473,8 +2474,8 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     getPrivacyPresets() {
       return call('GET privacy/presets', null, undefined);
     },
-    acceptFaceCalibration() {
-      return call('POST faces/calibration/accept', null, undefined);
+    acceptFaceCalibration(threshold) {
+      return call('POST faces/calibration/accept', null, { threshold });
     },
     smartSearch(request) {
       return call('POST smart-search/search', null, request);

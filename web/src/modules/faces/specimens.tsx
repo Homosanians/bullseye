@@ -102,20 +102,26 @@ function ThresholdSpecimen({ broken }: { broken: boolean }) {
     <>
       <span>Not calibrated yet</span>
       <span>Raise to 35% suggested</span>
-      <Button
-        variant="text"
-        onClick={() => {
-          setValue('35');
-          setAccepted(true);
-        }}
-      >
-        Accept 35%
-      </Button>
     </>
+  );
+  const action = accepted ? undefined : (
+    <Button
+      variant="text"
+      onClick={() => {
+        setValue('35');
+        setAccepted(true);
+      }}
+    >
+      Accept 35%
+    </Button>
   );
   return (
     <SettingGroup title="Settings">
-      <SettingRow label="Match threshold" note={broken ? undefined : note}>
+      <SettingRow
+        label="Match threshold"
+        note={broken ? undefined : note}
+        noteAction={broken ? undefined : action}
+      >
         <NumberField label="Match threshold" hideLabel value={value} onChange={setValue} unit="%" />
       </SettingRow>
       {broken && (
@@ -539,7 +545,7 @@ export const SPECIMENS: readonly Specimen[] = [
   {
     id: 'face-threshold',
     title: 'Face recognition: a proposed threshold',
-    rule: "1h Task 14: the match threshold's row on the module's tab says its calibration in its own note: Not calibrated yet until a threshold is accepted, then Calibrated on and the day; a proposal in words (Raise to 35% suggested, Lower to 23% suggested) with a text Button Accept 35% beside it. Accept writes at once, outside the Save bar and audited: waiting on itself, a refusal marked on itself, and the page reads its settings again. It is disabled while the threshold has an unsaved edit. A camera's own row says none of it.",
+    rule: "1h Task 14: the match threshold's row on the module's tab says its calibration in its own note: Not calibrated yet until a threshold is accepted, then Calibrated on and the day; a proposal in words (Raise to 35% suggested, Lower to 23% suggested) with a text Button Accept 35% beside it. Accept writes at once, outside the Save bar and audited: waiting on itself, a refusal marked on itself, and the page reads its settings again. It is disabled while the threshold has an unsaved edit. Accept is the row's noteAction, never in the field's description; it sends the value it shows (409 if the proposal moved), and waits with its reason while the row holds an edit or a Save is on its way. Calibrated on shows only while the value in force is the one accepted, else Set by hand. A camera's own row says none of it.",
     draw: () => (
       <DoDont
         good={{

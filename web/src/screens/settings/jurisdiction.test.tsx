@@ -41,7 +41,7 @@ async function renderPage({
   await direct.updateCameraSettings('yard', { values: { 'analysis.face_recognition': true } });
   if (preset) await direct.updateSettings({ values: { 'privacy.jurisdiction': preset } });
   const writes: string[] = [];
-  let release = () => undefined as void;
+  let release: () => void = () => undefined;
   const held = new Promise<void>((resolve) => {
     release = resolve;
   });
@@ -184,15 +184,16 @@ async function askBeyond(user: ReturnType<typeof userEvent.setup>, days: string)
 test('Save beyond the preset stays, busy and focused, until the answer comes', async () => {
   const user = userEvent.setup();
   window.location.hash = '#/settings/intelligence/faces';
-  const { release, globalValue } = await renderPage({ preset: 'eu-gdpr', hold: true });
+  const { release, globalValue, writes } = await renderPage({ preset: 'eu-gdpr', hold: true });
   const { confirm } = await askBeyond(user, '30');
   await user.click(confirm);
-  // The question and its button stay while Bullseye answers; the button waits on itself.
-  await waitFor(() => {
-    expect(confirm).toHaveAttribute('aria-busy', 'true');
-  });
+  // The question and its button stay while Bullseye answers; the button waits on itself (its
+  // spinner comes after the busy delay, an animation jsdom does not run), so a second press sends
+  // nothing more.
   expect(confirm).toBeInTheDocument();
   expect(confirm).toHaveFocus();
+  await user.click(confirm);
+  expect(writes.filter((write) => write.includes('confirmBeyondPreset'))).toHaveLength(1);
   release();
   await waitFor(() => {
     expect(screen.queryByRole('button', { name: 'Save beyond the preset' })).toBeNull();

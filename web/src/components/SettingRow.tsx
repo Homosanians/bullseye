@@ -151,6 +151,12 @@ export interface SettingRowProps {
   /** Small visible text under the control: a hint. Nothing when there is nothing to say. */
   note?: ReactNode;
   /**
+   * An action that belongs to the note's words, on the note's line after them (a calibrated
+   * threshold's "Accept 35%" beside "Raise to 35% suggested"). Never part of the control's
+   * description: only the note's words are read out with the control.
+   */
+  noteAction?: ReactNode;
+  /**
    * Read out with the control but not shown: where the value comes from ("Default value",
    * "Follows the global setting: 30 days"), so a screen reader user loses nothing the eye skips.
    */
@@ -185,6 +191,7 @@ export function SettingRow({
   reset,
   labelFor = 'field',
   note,
+  noteAction,
   description,
   error,
   marked = false,
@@ -260,10 +267,21 @@ export function SettingRow({
             {error}
           </p>
         )}
-        {hasNote && (
+        {hasNote && !noteAction && (
           <div id={noteId} className={visibleNote ? styles.note : 'sr-only'}>
             {description && <span className="sr-only">{description}</span>}
             {visibleNote && note}
+          </div>
+        )}
+        {noteAction && (
+          <div className={styles.note}>
+            {hasNote && (
+              <span id={noteId} className={visibleNote ? styles.noteWords : 'sr-only'}>
+                {description && <span className="sr-only">{description}</span>}
+                {visibleNote && note}
+              </span>
+            )}
+            {noteAction}
           </div>
         )}
       </div>

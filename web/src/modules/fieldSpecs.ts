@@ -29,11 +29,18 @@ export interface NumberFieldSpec extends FieldBase {
   /**
    * A short state under the row, on the module's tab (the global layer) only, read by the module
    * itself: the row's `note` (faces: "Not calibrated yet", "Calibrated on 20/11/2026", "Raise to
-   * 35% suggested" with its Accept). Null says nothing. Never help text, which is the (i). A hook:
-   * the row calls it on every draw, with the layer's scope and the row's setting, so an action in
-   * the note can wait for the row's unsaved edit and have the layer read again after it.
+   * 35% suggested") and an action on its line (Accept 35%), never read out with the field. Null
+   * says nothing. Never help text, which is the (i). A hook: the row calls it on every draw, with
+   * the layer's scope and the row's setting, so the action can wait for the row's unsaved edit and
+   * have the layer read again after it.
    */
-  useGlobalNote?: (scope: SettingsScope, path: string) => ReactNode;
+  useGlobalNote?: (scope: SettingsScope, path: string) => GlobalNote | null;
+}
+
+/** A module row's own state under it: its words, and an action on their line. */
+export interface GlobalNote {
+  words: ReactNode;
+  action?: ReactNode;
 }
 
 /**

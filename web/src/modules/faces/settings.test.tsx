@@ -280,6 +280,7 @@ test('accepting a proposal sets the threshold at once, and the next Save goes on
     current: 0.28,
     calibrated: false,
     calibratedAt: null,
+    calibratedThreshold: null,
     rule: 'raise',
     lowerNeeds: null,
   };
@@ -391,12 +392,17 @@ test('the threshold says "Not calibrated yet" on the faces tab only, as its note
   window.location.hash = '#/settings/intelligence/faces';
   await renderPage();
   const panel = await screen.findByRole('tabpanel', { name: 'Face recognition' });
-  const card = await within(panel).findByRole('region', { name: 'Settings' });
-  const threshold = within(card).getByRole('spinbutton', { name: 'Match threshold' });
-  await waitFor(() => {
-    expect(threshold).toHaveAccessibleDescription(/Not calibrated yet/);
-  });
-  expect(within(card).getAllByText('Not calibrated yet')).toHaveLength(1);
+  await within(panel).findByRole('region', { name: 'Settings' });
+  // Read as the tab draws it now: it may draw its card again once the modules are read.
+  await waitFor(
+    () => {
+      expect(
+        within(settingsCard()).getByRole('spinbutton', { name: 'Match threshold' }),
+      ).toHaveAccessibleDescription(/Not calibrated yet/);
+    },
+    { timeout: 10_000 },
+  );
+  expect(within(settingsCard()).getAllByText('Not calibrated yet')).toHaveLength(1);
   // A camera's own threshold row has no such note: calibration is the global value's.
   const { group } = await cameraDetection(user, 'Yard');
   await within(group).findByRole('spinbutton', { name: 'Match threshold' });

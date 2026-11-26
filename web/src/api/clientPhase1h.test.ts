@@ -66,6 +66,7 @@ test('a person has samples of a known source, and calibration may propose nothin
     rule: null,
     lowerNeeds: null,
     calibratedAt: null,
+    calibratedThreshold: null,
   };
   expect(isFaceCalibration(calibration)).toBe(true);
   expect(isFaceCalibration({ ...calibration, calibratedAt: '2026-11-20T10:00:00Z' })).toBe(true);

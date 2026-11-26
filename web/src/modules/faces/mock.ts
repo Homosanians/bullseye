@@ -20,6 +20,7 @@ import {
   FACE_SAMPLES_MAX,
   FACE_VERDICTS,
   PROBLEM_CALIBRATION_NOT_PROPOSED,
+  PROBLEM_CALIBRATION_CHANGED,
   PROBLEM_FACE_GROUP_LINKED,
   PROBLEM_FORBIDDEN,
   PROBLEM_MODULE_OFF,
@@ -252,6 +253,7 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
   let calibrated = false;
   /** When the latest calibration was accepted. */
   let calibratedAt: string | null = null;
+  let calibratedThreshold: number | null = null;
   /** The threshold accepted from calibration, for a mock that cannot write settings (`setThreshold`). */
   let accepted: number | null = null;
   /**
@@ -417,6 +419,7 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       current,
       calibrated,
       calibratedAt,
+      calibratedThreshold,
       ...propose(current),
     };
   }
@@ -835,7 +838,7 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
     'GET faces/calibration': () =>
       env.level() === 'manage' ? ok(200, calibration()) : forbidden(),
 
-    'POST faces/calibration/accept': () => {
+    'POST faces/calibration/accept': (request) => {
       const refused = refuseWrite();
       if (refused) return refused;
       const proposed = calibration().proposed;
@@ -845,9 +848,16 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
           detail: `Review at least ${String(FACE_CALIBRATION_REVIEWED_MIN)} matches, ${String(FACE_CALIBRATION_WRONG_MIN)} of them wrong. A raise needs wrong matches above today's threshold; a lowering needs enough confirmed matches above the lower one.`,
         });
       }
+      if (Math.abs(request.threshold - proposed) > 1e-9) {
+        return problem(409, 'The proposed threshold changed', {
+          type: PROBLEM_CALIBRATION_CHANGED,
+          detail: `Bullseye now proposes ${String(Math.round(proposed * 100))}%, not ${String(Math.round(request.threshold * 100))}%. Nothing was changed; read the calibration again.`,
+        });
+      }
       if (env.setThreshold) env.setThreshold(proposed);
       else accepted = proposed;
       calibrated = true;
+      calibratedThreshold = proposed;
       calibratedAt = iso(0);
       return ok(200, calibration());
     },

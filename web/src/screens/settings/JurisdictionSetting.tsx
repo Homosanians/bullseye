@@ -78,7 +78,7 @@ export function JurisdictionSetting({ scope }: { scope: SettingsScope }) {
         layer="global"
         path={PATH}
         label="Jurisdiction preset"
-        info="A preset suggests starting values for the privacy settings where your cameras are. No preset has been checked by a qualified person yet. A preset never locks a value: going beyond one asks you first and is written to the audit log."
+        info="A preset suggests starting values for the privacy settings where your cameras are. No preset has been checked by a qualified person yet. A preset only suggests: going beyond one asks you first and is written to the audit log."
         look="radios"
         choices={choices}
         note={

@@ -23,10 +23,14 @@ public sealed record FaceVerdictRequest(string? Verdict);
 /// The reviews, the threshold proposed from them (null until there are enough, or when no rule proposes one), the global
 /// <see cref="SettingPaths.FaceMatchThreshold"/>, whether a calibrated one was accepted, the rule of the proposal (<c>lower</c>, <c>raise</c>,
 /// null for none), when nothing lowers it, how many more confirmed matches with none wrong would (null when not said), and when the latest
-/// calibrated threshold was accepted (null while none was; 1h Task 14 shows it under the threshold).
+/// calibrated threshold was accepted and its value (null while none was; 1h Task 14 shows "Calibrated on" while the threshold in force is
+/// that value, else "Set by hand").
 /// </summary>
 public sealed record FaceCalibrationModel(int Reviewed, int Wrong, double? Proposed, double Current, bool Calibrated, string? Rule, int? LowerNeeds,
-    DateTimeOffset? CalibratedAt);
+    DateTimeOffset? CalibratedAt, double? CalibratedThreshold);
+
+/// <summary>An accept of the proposal: <c>threshold</c> is the value the caller was shown, refused (409) when the proposal is another now.</summary>
+public sealed record FaceCalibrationAcceptRequest(double? Threshold);
 
 /// <summary>
 /// The faces module's calibration (1h Task 9, D10), under its API prefix, for users with the faces feature at manage (admins have it;
@@ -65,8 +69,8 @@ public static class CalibrationApi
             .Produces<FaceCalibrationModel>();
 
         group.MapPost("calibration/accept", (HttpContext context, FaceCalibrationStore calibration, SettingsStore settings) =>
-                Accept(context, calibration, settings))
-            .WithName($"Accept{name}Calibration").ManagesFaces(module)
+                AcceptAsync(context, calibration, settings))
+            .WithName($"Accept{name}Calibration").ManagesFaces(module).TakesOptionalJson<FaceCalibrationAcceptRequest>()
             .Produces<FaceCalibrationModel>()
             .ProducesProblem(StatusCodes.Status409Conflict);
     }
@@ -83,7 +87,7 @@ public static class CalibrationApi
             _ => null,
         };
         return new FaceCalibrationModel(reviewed.Count, reviewed.Count(match => !match.Right), proposal.Threshold, current,
-            calibration.IsCalibrated(), rule, proposal.LowerNeeds, calibration.CalibratedAt());
+            calibration.IsCalibrated(), rule, proposal.LowerNeeds, calibration.CalibratedAt(), calibration.CalibratedThreshold());
     }
 
     private static async Task<IResult> VerdictAsync(HttpContext context, ModuleManifest module, EventStore events, IdentityStore identities,
@@ -151,8 +155,20 @@ public static class CalibrationApi
         }
     }
 
-    private static IResult Accept(HttpContext context, FaceCalibrationStore calibration, SettingsStore settings)
+    private static async Task<IResult> AcceptAsync(HttpContext context, FaceCalibrationStore calibration, SettingsStore settings)
     {
+        double? expected = null;
+        if (JsonBody.HasBody(context.Request))
+        {
+            JsonBody.Read<FaceCalibrationAcceptRequest> body = await JsonBody.ReadAsync<FaceCalibrationAcceptRequest>(context, MaxBodyBytes).ConfigureAwait(false);
+            if (body.Problem is not null)
+            {
+                return body.Problem;
+            }
+
+            expected = body.Value?.Threshold;
+        }
+
         IReadOnlyList<ReviewedMatch> reviewed = calibration.Reviewed();
         double previous = settings.ResolveGlobal().Settings.FaceMatchThreshold;
         // Recomputed from today's threshold on every accept, so accepting again never walks it down without the bound.
@@ -161,6 +177,14 @@ public static class CalibrationApi
             return Problems.Of(StatusCodes.Status409Conflict, Problems.CalibrationNotProposed, "No threshold is proposed yet",
                 string.Create(CultureInfo.InvariantCulture,
                     $"Review at least {Calibration.MinReviewed} matches, {Calibration.MinWrong} of them wrong. A raise needs wrong matches above today's threshold; a lowering needs enough confirmed matches above the lower one."));
+        }
+
+        // The value the caller was shown, when it says one: a proposal that moved meanwhile is not written under another's name.
+        if (expected is { } shown && Math.Abs(shown - proposed) > 1e-9)
+        {
+            return Problems.Of(StatusCodes.Status409Conflict, Problems.CalibrationChanged, "The proposed threshold changed",
+                string.Create(CultureInfo.InvariantCulture,
+                    $"Bullseye now proposes {WholePercent.Of(proposed)}, not {WholePercent.Of(shown)}. Nothing was changed; read the calibration again."));
         }
 
         int wrong = reviewed.Count(match => !match.Right);
