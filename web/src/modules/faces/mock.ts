@@ -20,6 +20,7 @@ import {
   FACE_SAMPLES_MAX,
   FACE_VERDICTS,
   PROBLEM_CALIBRATION_NOT_PROPOSED,
+  PROBLEM_CALIBRATION_CHANGED,
   PROBLEM_FACE_GROUP_LINKED,
   PROBLEM_FORBIDDEN,
   PROBLEM_MODULE_OFF,
@@ -72,6 +73,11 @@ export interface FacesMockEnv {
   threshold(cameraId?: string): number;
   /** `faces.high_margin`: how far above the threshold a calibrated name is high. */
   highMargin(): number;
+  /**
+   * Writes the global `faces.match_threshold`, as an accepted calibration does on the box (its
+   * revision moves on). Absent: the mock keeps the accepted value to itself.
+   */
+  setThreshold?: (value: number) => void;
   /** The signed-in user's name, for a sample's `addedBy`. */
   userName(): string;
 }
@@ -245,7 +251,10 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
           .filter((list) => list.members.includes(identityId))
           .map((list) => ({ id: list.id, name: list.name }));
   let calibrated = false;
-  /** The threshold accepted from calibration; the mock cannot write settings, so it reads it here. */
+  /** When the latest calibration was accepted. */
+  let calibratedAt: string | null = null;
+  let calibratedThreshold: number | null = null;
+  /** The threshold accepted from calibration, for a mock that cannot write settings (`setThreshold`). */
   let accepted: number | null = null;
   /**
    * "high" at the threshold plus `faces.high_margin` once calibrated, "likely" at it; before
@@ -409,6 +418,8 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       wrong: reviewed.filter((one) => one.verdict === 'wrong').length,
       current,
       calibrated,
+      calibratedAt,
+      calibratedThreshold,
       ...propose(current),
     };
   }
@@ -827,7 +838,7 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
     'GET faces/calibration': () =>
       env.level() === 'manage' ? ok(200, calibration()) : forbidden(),
 
-    'POST faces/calibration/accept': () => {
+    'POST faces/calibration/accept': (request) => {
       const refused = refuseWrite();
       if (refused) return refused;
       const proposed = calibration().proposed;
@@ -837,8 +848,17 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
           detail: `Review at least ${String(FACE_CALIBRATION_REVIEWED_MIN)} matches, ${String(FACE_CALIBRATION_WRONG_MIN)} of them wrong. A raise needs wrong matches above today's threshold; a lowering needs enough confirmed matches above the lower one.`,
         });
       }
-      accepted = proposed;
+      if (Math.abs(request.threshold - proposed) > 1e-9) {
+        return problem(409, 'The proposed threshold changed', {
+          type: PROBLEM_CALIBRATION_CHANGED,
+          detail: `Bullseye now proposes ${String(Math.round(proposed * 100))}%, not ${String(Math.round(request.threshold * 100))}%. Nothing was changed; read the calibration again.`,
+        });
+      }
+      if (env.setThreshold) env.setThreshold(proposed);
+      else accepted = proposed;
       calibrated = true;
+      calibratedThreshold = proposed;
+      calibratedAt = iso(0);
       return ok(200, calibration());
     },
   };

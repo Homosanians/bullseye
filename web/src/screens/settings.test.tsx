@@ -1010,7 +1010,7 @@ test('a refused choice is marked, and its checked radio takes the focus', async 
   expect(within(group).getByRole('radio', { name: 'Equal' })).toHaveFocus();
 });
 
-test('a refused select and a refused switch are marked and the first takes the focus', async () => {
+test('a refused choice and a refused switch are marked and the first takes the focus', async () => {
   const user = userEvent.setup();
   window.location.hash = '#/settings/general';
   renderSettings((method, path) =>
@@ -1031,7 +1031,7 @@ test('a refused select and a refused switch are marked and the first takes the f
   await save(user);
 
   await within(form).findByText('Not in this release.');
-  const select = within(form).getByRole('combobox', { name: 'Jurisdiction preset' });
+  const select = within(form).getByRole('radiogroup', { name: 'Jurisdiction preset' });
   expect(select).toHaveAttribute('aria-invalid', 'true');
   expect(select).toHaveAccessibleDescription(expect.stringContaining('No such preset.'));
   expect(tiles).toHaveAttribute('aria-invalid', 'true');
@@ -1340,7 +1340,8 @@ test('General follows the long list: the theme is kept in this browser, and it d
   expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
 
   const form = await general();
-  expect(within(form).getByRole('combobox', { name: 'Jurisdiction preset' })).toHaveValue('none');
+  const presets = within(form).getByRole('radiogroup', { name: 'Jurisdiction preset' });
+  expect(within(presets).getByRole('radio', { name: 'No preset' })).toBeChecked();
   // Face recognition is a module: the core draws none of its rows.
   expect(within(form).queryByText('Labs')).toBeNull();
   expect(within(form).queryByRole('radiogroup', { name: 'Faces of unknown people' })).toBeNull();

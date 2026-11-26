@@ -4,13 +4,19 @@ import styles from './Choice.module.css';
 
 export interface RadioProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> {
   label: ReactNode;
+  /**
+   * A short tag after the words, inside the label so it is read with them and never cut off by
+   * them (a jurisdiction preset's "Unverified"): a `Badge`.
+   */
+  badge?: ReactNode;
 }
 
-export function Radio({ label, className, ...rest }: RadioProps) {
+export function Radio({ label, badge, className, ...rest }: RadioProps) {
   return (
     <label className={cx(styles.choice, styles.radio, className)}>
       <input type="radio" {...rest} />
       <span>{label}</span>
+      {badge}
     </label>
   );
 }
@@ -20,8 +26,17 @@ export interface RadioGroupProps<Value extends string> {
   label: string;
   /** ...unless a text on screen names it (a settings row's label): its id, the group's one name. */
   labelledBy?: string;
-  /** `after`: beside the option, outside its label (an (i) about that option), kept on the option's line. */
-  options: readonly { value: Value; label: ReactNode; disabled?: boolean; after?: ReactNode }[];
+  /**
+   * `after`: beside the option, outside its label (an (i) about that option), kept on the option's
+   * line. `badge`: a tag inside the label, after its words (`Radio`).
+   */
+  options: readonly {
+    value: Value;
+    label: ReactNode;
+    disabled?: boolean;
+    after?: ReactNode;
+    badge?: ReactNode;
+  }[];
   value: Value;
   onChange: (value: Value) => void;
   name?: string;
@@ -80,6 +95,7 @@ export function RadioGroup<Value extends string>({
             name={name ?? generatedName}
             value={option.value}
             label={option.label}
+            badge={option.badge}
             disabled={option.disabled}
             checked={option.value === value}
             onChange={() => {
