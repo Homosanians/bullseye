@@ -17,12 +17,14 @@ public sealed record ModuleContributions(IReadOnlyList<ModuleSettingsContributio
     /// The filter condition kinds a module may contribute (1f Task 14): a condition of one of these is offered, and accepted in a filter that
     /// is written, only while a module that contributes it is on. <c>list_match</c> needs the module's identities and lists; <c>text_match</c>
     /// (1f Task 18) its tier-2 reads with text; <c>attribute</c> (1g D14) its tier-2 reads of an object's look; <c>describes</c> a text model
-    /// to read a sentence with.
+    /// to read a sentence with; <c>identity_match</c> and <c>unknown_face</c> (1h Task 13) its tier-2 reads of faces.
     /// </summary>
     public static IReadOnlySet<string> FilterConditionKinds { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
         Filters.ListMatchCondition.Name,
         Filters.TextMatchCondition.Name,
+        Filters.IdentityMatchCondition.Name,
+        Filters.UnknownFaceCondition.Name,
         Filters.AttributeCondition.Name,
         Filters.DescribesCondition.Name,
     };
@@ -151,6 +153,10 @@ public static class ModuleContributionRules
             else if (kind == Filters.TextMatchCondition.Name && manifest.Tier2 is not { Text: true })
             {
                 yield return $"{who} contributes the filter condition {kind} but reads no text, so it has none to match.";
+            }
+            else if (kind is Filters.IdentityMatchCondition.Name or Filters.UnknownFaceCondition.Name && manifest.Tier2 is null)
+            {
+                yield return $"{who} contributes the filter condition {kind} but declares no tier-2 work, so it reads no faces.";
             }
             else if (kind == Filters.AttributeCondition.Name && manifest.Tier2 is null)
             {

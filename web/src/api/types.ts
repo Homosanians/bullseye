@@ -3222,6 +3222,16 @@ export interface ApiRoutes {
    */
   'POST faces/unknown-groups/{id}/name': Route<NameFaceGroupRequest, FaceIdentity>;
   /**
+   * 1h Task 13, manage and the face's camera, audited: "Add to list" on one face. Its best usable
+   * face becomes a sample (keeping its camera) of a new person named `name`, or, with
+   * `resolve: addToExisting`, of the person it is linked to; then they go on `listIds`. 201 for a
+   * new person, 200 when added to one. A face linked to a person the caller is shown (its name, or
+   * already one of their samples; never a suggestion) answers 409 `PROBLEM_FACE_GROUP_LINKED` with
+   * `linkedPerson` while `resolve` is left out. The same request again answers the same. 404 for a
+   * face the caller is not shown; 422 for a face too small or unclear to enrol.
+   */
+  'POST faces/sightings/{id}/lists': Route<AddFaceToListRequest, FaceIdentity>;
+  /**
    * Admin. 204; a match or a suggestion, at its own score; a later review of
    * the same one replaces it. 404 for no such sighting; 422 when it names and suggests no one (or a
    * deleted person) or the verdict is neither `right` nor `wrong`.
@@ -3945,6 +3955,14 @@ export interface EventSearchQuery {
   near?: boolean;
   /** Add-only (1f Task 18): the ids of a module's lists a read is on, any of them (`list_match`). */
   lists?: string[];
+  /**
+   * Add-only (1h Task 13): people by id (`person=`), a face that named any of them, the filter's
+   * `identity_match`; only on cameras whose faces the user may see. 403 without the faces feature at
+   * view; 422 at `person` for a person the user is not shown, as for none.
+   */
+  people?: string[];
+  /** Add-only (1h Task 13): a face that named no one (`unknownFaces=true`, `unknown_face`); with `people`, either. */
+  unknownFaces?: boolean;
 }
 export const FOOTAGE_STATES = ['available', 'expired', 'not-allowed', 'unknown'] as const;
 export type FootageState = (typeof FOOTAGE_STATES)[number];
@@ -4393,6 +4411,7 @@ export const PHASE_1H_ROUTES = [
   'DELETE faces/identities/{id}/samples/{sampleId}',
   'GET faces/unknown-groups',
   'POST faces/unknown-groups/{id}/name',
+  'POST faces/sightings/{id}/lists',
   'POST faces/sightings/{id}/verdict',
   'GET faces/calibration',
   'POST faces/calibration/accept',
@@ -4489,6 +4508,9 @@ type FilterConditionBody =
   // any of its lists, and a read's text (`?` one character, `*` any run).
   | { kind: 'list_match'; lists: string[] }
   | { kind: 'text_match'; text: string }
+  // A module's (1h Task 13): a face that named one of these people (ids), or that named no one.
+  | { kind: 'identity_match'; identities: string[] }
+  | { kind: 'unknown_face' }
   // A module's (1g D14), on its read of an object's look (one event per track), accepted only
   // while a module that adds it is on. Label and zone conditions in the same group bind to the
   // read's object. `attribute`: one of the vocabulary's values (`GET smart-search/vocabulary`) at
@@ -5517,6 +5539,11 @@ export interface FaceSightingsQuery {
   list?: string;
   unknown?: boolean;
   cursor?: string;
+  /**
+   * 1h Task 13: the faces of these tracks only (`object=`, at most a page), one page with no cursor:
+   * a page of results' claims, asked together.
+   */
+  objects?: readonly string[];
 }
 
 /**
@@ -5653,6 +5680,13 @@ export const FACE_GROUP_RESOLVES: readonly FaceGroupResolve[] = ['addToExisting'
  */
 export interface NameFaceGroupRequest {
   name: string;
+  listIds: string[];
+  resolve?: FaceGroupResolve;
+}
+
+/** "Add to list" on one face (1h Task 13): `name` is not asked when adding to the linked person. */
+export interface AddFaceToListRequest {
+  name?: string;
   listIds: string[];
   resolve?: FaceGroupResolve;
 }

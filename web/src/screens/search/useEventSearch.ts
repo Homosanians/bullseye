@@ -77,7 +77,13 @@ export async function searchPage(
 ): Promise<EventSearchResponse> {
   const show = state.show ?? 'all';
   // A module's read text or lists ask for its read events, which only the search route holds.
-  if (show === 'all' || query.text !== undefined || (query.lists ?? []).length > 0) {
+  if (
+    show === 'all' ||
+    query.text !== undefined ||
+    (query.lists ?? []).length > 0 ||
+    (query.people ?? []).length > 0 ||
+    query.unknownFaces === true
+  ) {
     return reader.search(query);
   }
   const chosen = conditionsFilter(query.filter === undefined ? {} : { saved: query.filter }, {
@@ -148,6 +154,8 @@ function queryOf(state: EventSearchState, from: string, to: string): EventSearch
     ...(state.text === undefined || state.text === '' ? {} : { text: state.text }),
     ...(state.near === true && (state.text ?? '') !== '' ? { near: true } : {}),
     ...((state.lists ?? []).length === 0 ? {} : { lists: [...(state.lists ?? [])] }),
+    ...((state.people ?? []).length === 0 ? {} : { people: [...(state.people ?? [])] }),
+    ...(state.unknownFaces === true ? { unknownFaces: true } : {}),
     limit: PAGE_SIZE,
   };
 }

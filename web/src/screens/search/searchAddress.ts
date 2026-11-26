@@ -51,6 +51,10 @@ export interface EventSearchState {
   /** With a `text`: also the reads one character off a part of it (`near=1`), asked for. */
   near?: boolean;
   lists?: string[];
+  /** The faces module's people by id (`person=`): a face that named any of them (1h Task 13). */
+  people?: string[];
+  /** A face that named no one (`unknownFaces=1`); with `people`, either. */
+  unknownFaces?: boolean;
   /**
    * A sentence of what to find (1g Task 13, `describe=`), ranked by a module's results, and the
    * phrases of it the user kept in it rather than as chips (`keep=`). Kept in the address like the
@@ -69,10 +73,15 @@ export interface EventSearchState {
 
 /** The modules' part of a search: none asks nothing. */
 export const asksModules = (
-  state: Pick<EventSearchState, 'text' | 'lists' | 'describe' | 'similar'>,
+  state: Pick<
+    EventSearchState,
+    'text' | 'lists' | 'people' | 'unknownFaces' | 'describe' | 'similar'
+  >,
 ) =>
   (state.text ?? '') !== '' ||
   (state.lists ?? []).length > 0 ||
+  (state.people ?? []).length > 0 ||
+  state.unknownFaces === true ||
   (state.describe ?? '') !== '' ||
   (state.similar ?? '') !== '';
 
@@ -82,6 +91,8 @@ export function withoutModules(state: EventSearchState): EventSearchState {
   delete rest.text;
   delete rest.near;
   delete rest.lists;
+  delete rest.people;
+  delete rest.unknownFaces;
   delete rest.describe;
   delete rest.keep;
   delete rest.similar;
@@ -107,6 +118,8 @@ export function moduleSearchOf(state: EventSearchState): ModuleSearch {
     ...(state.text === undefined ? {} : { text: state.text }),
     ...(state.near === true ? { near: true } : {}),
     ...(state.lists === undefined ? {} : { lists: state.lists }),
+    ...(state.people === undefined ? {} : { people: state.people }),
+    ...(state.unknownFaces === true ? { unknownFaces: true } : {}),
     ...(state.describe === undefined ? {} : { describe: state.describe }),
     ...(state.keep === undefined ? {} : { keep: state.keep }),
     ...(state.similar === undefined ? {} : { similar: state.similar }),
@@ -122,6 +135,8 @@ export function withModuleSearch(state: EventSearchState, next: ModuleSearch): E
     ...(next.text === undefined || next.text === '' ? {} : { text: next.text }),
     ...(next.near === true && next.text !== undefined && next.text !== '' ? { near: true } : {}),
     ...(next.lists === undefined || next.lists.length === 0 ? {} : { lists: [...next.lists] }),
+    ...(next.people === undefined || next.people.length === 0 ? {} : { people: [...next.people] }),
+    ...(next.unknownFaces === true ? { unknownFaces: true } : {}),
     ...(describe === '' ? {} : { describe }),
     ...(describe === '' || next.keep === undefined || next.keep.length === 0
       ? {}
@@ -223,6 +238,9 @@ export function conditionsOf(
   if (text !== '' && params.get('near') === '1') events.near = true;
   const lists = unique(params.getAll('list'));
   if (lists.length > 0) events.lists = lists;
+  const people = unique(params.getAll('person'));
+  if (people.length > 0) events.people = people;
+  if (params.get('unknownFaces') === '1') events.unknownFaces = true;
   const similar = params.get('similar')?.trim() ?? '';
   if (similar !== '' && similar.length <= OBJECT_ID_MAX) {
     events.similar = similar;
@@ -286,6 +304,8 @@ export function writeConditions(
     if (events.near === true) query.set('near', '1');
   }
   for (const list of events.lists ?? []) query.append('list', list);
+  for (const person of events.people ?? []) query.append('person', person);
+  if (events.unknownFaces === true) query.set('unknownFaces', '1');
   if (events.describe !== undefined && events.describe !== '') {
     query.set('describe', events.describe);
     for (const phrase of events.keep ?? []) query.append('keep', phrase);

@@ -731,6 +731,14 @@ export function toProblem(value: unknown, status: number): ProblemDetails {
   if (isString(body.usedBy)) problem.usedBy = body.usedBy;
   if (isNumber(body.maxSeconds)) problem.maxSeconds = body.maxSeconds;
   if (isString(body.replayingUser)) problem.replayingUser = body.replayingUser;
+  // PROBLEM_FACE_GROUP_LINKED's person: without it a linked face or group could never be asked about.
+  if (
+    isRecord(body.linkedPerson) &&
+    isString(body.linkedPerson.id) &&
+    isString(body.linkedPerson.name)
+  ) {
+    problem.linkedPerson = { id: body.linkedPerson.id, name: body.linkedPerson.name };
+  }
   if (
     Array.isArray(body.uses) &&
     body.uses.every((use) => isRecord(use) && isString(use.kind) && isString(use.description))

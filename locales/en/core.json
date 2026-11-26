@@ -1413,7 +1413,16 @@
     "nameLists": "Put on lists",
     "looksLike": "This looks like {name}",
     "addTo": "Add to {name}",
-    "makeNew": "Make a new person"
+    "makeNew": "Make a new person",
+    "anyPerson": "A face that named any of them",
+    "onlyUnknown": "Only unknown faces",
+    "addToList": "Add to list",
+    "howSure": "How sure",
+    "suggestionLabel": "Suggestion",
+    "listsLabel": "Lists",
+    "review": "Review this match",
+    "rightPerson": "Right person",
+    "wrongPerson": "Wrong person"
   },
   "player": {
     "failed": "Playback failed.",

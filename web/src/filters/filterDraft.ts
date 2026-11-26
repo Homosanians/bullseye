@@ -56,6 +56,8 @@ export const KIND_WORDS: Record<FilterCondition['kind'], string> = {
   counted: 'Counted by the camera events rule',
   any_of: 'Any of these groups',
   list_match: 'On a list',
+  identity_match: 'Person',
+  unknown_face: 'Unknown face',
   text_match: 'Read text',
   // A module's kinds: its own words name them where it is installed (`modules/conditions.ts`).
   attribute: 'Appearance',
@@ -306,7 +308,10 @@ export const sameConditions = (a: FilterConditions | null, b: FilterConditions |
  */
 export function withSearch(
   conditions: FilterConditions,
-  search: Pick<EventSearchState, 'cameras' | 'sources' | 'types' | 'text' | 'lists'>,
+  search: Pick<
+    EventSearchState,
+    'cameras' | 'sources' | 'types' | 'text' | 'lists' | 'people' | 'unknownFaces'
+  >,
 ): FilterConditions {
   let all = [...conditions.all];
   const add = (kind: 'camera' | 'source' | 'kind', values: readonly string[]) => {
@@ -338,6 +343,8 @@ export function withSearch(
   if (search.lists !== undefined && search.lists.length > 0) {
     all.push({ kind: 'list_match', lists: [...search.lists] });
   }
+  // 1h Task 13: Search's Person and Unknown faces (`identity_match`, `unknown_face`) are not copied:
+  // Bullseye refuses them in a saved filter until its readers scope faces by camera.
   return { ...conditions, all };
 }
 

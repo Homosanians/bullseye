@@ -1511,6 +1511,14 @@ public static class FiltersApi
             }
         }
 
+        // 1h Task 13: a person or an unknown face is asked in Search only, which narrows it to the cameras whose faces the asker reads. A
+        // saved filter is read by the feed, Search's filter= and notices with no such scope, so it may not hold them until they have one.
+        if (conditions is not null && Modules.ModuleGate.KindsOf(conditions)
+                .Any(kind => kind is IdentityMatchCondition.Name or UnknownFaceCondition.Name))
+        {
+            errors.Add(new FieldError("conditions", "A person or an unknown face is asked in Search only, not in a saved filter yet."));
+        }
+
         return (name, asked, conditions, errors);
     }
 

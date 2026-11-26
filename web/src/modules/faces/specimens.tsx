@@ -308,7 +308,78 @@ function LinkedGroupSpecimen({ broken }: { broken: boolean }) {
   );
 }
 
+/** A face's claim on a search result and in the event's details, as a manager sees them. */
+function ClaimSpecimen({ broken }: { broken: boolean }) {
+  const [saved, setSaved] = useState<'right' | 'wrong' | null>(null);
+  if (broken) {
+    return (
+      <Card title="Gate">
+        <span className={styles.claimRead}>
+          <span className={styles.who}>Person A?</span>
+          <span className={styles.claim}>82%</span>
+        </span>
+        <div className={styles.detailsRead}>
+          <span className={styles.meta}>Marked as the right person.</span>
+          <Button variant="link">Add Person A to a list</Button>
+        </div>
+      </Card>
+    );
+  }
+  return (
+    <Card title="Gate">
+      <span className={styles.claimRead}>
+        <span className={styles.who}>Person A</span>
+        <span className={styles.claim}>face 82%, likely</span>
+      </span>
+      <span className={styles.claimRead}>
+        <span className={styles.who}>Unknown</span>
+        <span className={styles.meta}>Might be Person A, face crops + body 47%</span>
+      </span>
+      <div className={styles.detailsRead}>
+        <div className={styles.review} role="group" aria-label="Review this match">
+          <Button
+            aria-pressed={saved === 'right'}
+            onClick={() => {
+              setSaved('right');
+            }}
+          >
+            Right person
+          </Button>
+          <Button
+            aria-pressed={saved === 'wrong'}
+            onClick={() => {
+              setSaved('wrong');
+            }}
+          >
+            Wrong person
+          </Button>
+        </div>
+        <Button variant="link" className={styles.cardAction}>
+          Add to list
+        </Button>
+      </div>
+    </Card>
+  );
+}
+
 export const SPECIMENS: readonly Specimen[] = [
+  {
+    id: 'face-claim',
+    title: "Face recognition: a face's claim on a result",
+    rule: '1h Task 13: wherever a face is shown outside the Faces screen (a search result, a review item in the feed, the event\'s details), the person it names is bold with its claim on the line under it: the method, the whole percent (formatPercent) and the word, "face 82%, likely", from faceClaimWords. A face that names no one is Unknown, a middle-tier suggestion a muted line of its own under it, never in the name\'s place. Only a user with the faces feature sees it, and only a face from a camera whose recordings they may watch. In the details a manager has Right person and Wrong person (two Buttons, each busy on itself while Bullseye saves the review, pressed once saved, a refusal marked on it; a viewer has neither) and Add to list on any face, named or not: the faces naming dialog (a name and the face lists), never AddToListDialog, because a face may be a new person. A face that names someone, or is one of their samples, asks first (409): Add to Person A or Make a new person.',
+    draw: () => (
+      <DoDont
+        good={{
+          example: <ClaimSpecimen broken={false} />,
+          why: 'the name with how it was made and how sure, a suggestion under Unknown, and the review saved on its own button.',
+        }}
+        bad={{
+          example: <ClaimSpecimen broken />,
+          why: 'a suggestion drawn as a name ("Person A?"), a bare percentage with no method or word, a status line after a review (save state lives on the button), and Add to list as a known subject, which would put the face on Person A without asking.',
+        }}
+      />
+    ),
+  },
   {
     id: 'face-group-linked',
     title: 'Face recognition: a group that looks like someone',

@@ -24,17 +24,24 @@ public sealed class FaceReaders : IListReaders
 {
     private readonly ObjectStore? _objects;
     private readonly CameraStore? _cameras;
+    private readonly IdentityStore? _identities;
+    private readonly FaceSampleStore? _samples;
 
     /// <param name="module">The faces module, whose manifest declares its feature.</param>
     /// <param name="objects">The tracks, to find a sighting's camera; without them a sighting is never read.</param>
     /// <param name="cameras">The cameras, to tell who sees every one; without them only an admin does.</param>
-    public FaceReaders(ModuleManifest module, ObjectStore? objects = null, CameraStore? cameras = null)
+    /// <param name="identities">The people, to tell a person of the module; without them nobody is shown by id (<see cref="Shows"/>).</param>
+    /// <param name="samples">The people's pictures, whose cameras decide who is shown a person.</param>
+    public FaceReaders(ModuleManifest module, ObjectStore? objects = null, CameraStore? cameras = null, IdentityStore? identities = null,
+        FaceSampleStore? samples = null)
     {
         ArgumentNullException.ThrowIfNull(module);
         ModuleId = module.Id;
         Feature = FeatureOf(module);
         _objects = objects;
         _cameras = cameras;
+        _identities = identities;
+        _samples = samples;
     }
 
     /// <summary>The faces module's one rule, built once at start (<see cref="ListReaders"/>).</summary>
@@ -103,6 +110,17 @@ public sealed class FaceReaders : IListReaders
     {
         ArgumentNullException.ThrowIfNull(samples);
         return MayRead(who) && (SeesEveryCamera(who) || samples.Any(sample => MayReadSample(who, sample)));
+    }
+
+    /// <summary>
+    /// Whether <paramref name="who"/> is shown the person <paramref name="identityId"/> (Search's Person, 1h Task 13): a person of the module,
+    /// through a picture they may see (<see cref="MayReadPerson"/>). Anything else, a made-up id, another module's identity, is not.
+    /// </summary>
+    public bool Shows(Principal? who, string identityId)
+    {
+        ArgumentNullException.ThrowIfNull(identityId);
+        return _identities?.Get(identityId) is { Kind: "person" } person && person.Module == ModuleId && _samples is not null
+            && MayReadPerson(who, _samples.Samples(identityId));
     }
 
     /// <summary>Whether <paramref name="who"/> may watch the recordings of every camera there is: an admin always, anyone else of at least one.</summary>
