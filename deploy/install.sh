@@ -55,7 +55,7 @@ semver='(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A
 
 root="${BULLSEYE_INSTALL_ROOT:-}"
 dir="/opt/bullseye" version="latest" channel="stable" updater="" address="" assume_yes=0 skip_signature=0
-tmp="" image_digest="" tz="UTC" updater_supported=0 signed=0
+tmp="" image_digest="" updater_digest="" tz="UTC" updater_supported=0 signed=0
 
 # "sudo " when run through sudo: .env is then root's alone (mode 600), and every compose command reads it.
 as_user() { if [ "$(id -u)" -eq 0 ] && [ -n "${SUDO_USER:-}" ]; then printf 'sudo '; fi; }
@@ -259,7 +259,9 @@ check_release() {
   [[ "$image_digest" =~ ^sha256:[0-9a-f]{64}$ ]] || die "release.json has no image digest; nothing was written"
   [ "$(grep -c '^BULLSEYE_VERSION=' "$tmp/env.example")" -eq 1 ] && grep -qx "BULLSEYE_VERSION=$version" <(tr -d '\r' <"$tmp/env.example") \
     || die "env.example of release $version does not set BULLSEYE_VERSION=$version; nothing was written"
-  if grep -qE "$updater_profile" "$tmp/docker-compose.yml"; then updater_supported=1; fi
+  # The updater needs its service in the compose file and its image in the release (updaterDigest; null before it existed).
+  updater_digest="$(json_field updaterDigest "$tmp/release.json")" || updater_digest=""
+  if grep -qE "$updater_profile" "$tmp/docker-compose.yml" && [[ "$updater_digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then updater_supported=1; fi
 }
 
 confirm_version() {
@@ -337,6 +339,22 @@ pull_image() {
   docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image_repo:$version" | grep -qx "$image_repo@$image_digest" \
     || die "the image pulled for $version is not the release's digest $image_digest; nothing was written or started"
   say "The image is the release's ($image_digest)."
+}
+
+# The updater's image, when it is turned on: compose starts it with --pull never too. Its signature (a signed release) and its digest
+# must be the release's, as the image's are.
+pull_updater() {
+  [ "$updater" = yes ] || return 0
+  local ref="$image_repo-updater"
+  if [ "$signed" -eq 1 ]; then
+    cosign verify "${signer[@]}" "$ref@$updater_digest" >/dev/null 2>&1 \
+      || die "the updater image's signature did not verify ($ref@$updater_digest): it is not the image this repository's release workflow published. Nothing was written"
+  fi
+  say "Pulling $ref:$version ..."
+  docker pull "$ref:$version" >/dev/null || die "could not pull $ref:$version; nothing was written"
+  docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$ref:$version" | grep -qx "$ref@$updater_digest" \
+    || die "the updater image pulled for $version is not the release's digest $updater_digest; nothing was written or started"
+  say "The updater image is the release's ($updater_digest)."
 }
 
 detect_timezone() {
@@ -463,6 +481,7 @@ main() {
   detect_timezone
   choose_address
   choose_updater
+  pull_updater
   write_install
   report_accelerators
   start

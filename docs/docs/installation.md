@@ -86,8 +86,8 @@ What it does, in order:
    It sets no admin password, so the first page asks for the [setup code](#the-setup-code).
 8. It asks whether to turn on the updater, which installs new releases for you. The updater
    holds the Docker socket, which gives it full control of Docker on the server, so the default
-   is no. It asks only for a release that has the updater; until one does, updates are the
-   manual steps on [Updating](./updating.md).
+   is no. It asks only for a release that has the updater, and then pulls the updater's image too,
+   checked as the image is. [Updating](./updating.md#the-updater) says what the updater does.
 9. It reports an Intel, AMD or NVIDIA GPU when it finds one, and configures none: this version
    runs detection on the CPU.
 10. It starts Bullseye with `docker compose up --detach` and prints the address to open and the

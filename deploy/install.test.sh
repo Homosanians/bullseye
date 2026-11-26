@@ -19,6 +19,7 @@ pass() { echo "PASS $1"; }
 fail() { echo "FAIL $1: $2"; failed=1; }
 status_before="$(git -C "$repo" status --porcelain 2>/dev/null || true)"
 digest="sha256:$(printf '%064d' 0 | tr 0 a)"
+updater_digest="sha256:$(printf '%064d' 0 | tr 0 c)"
 
 mkdir -p "$work/bin" "$work/cosign-bin" "$work/nvidia-bin"
 # uname: Linux, and the architecture in $STUB/arch (x86_64 unless set); $STUB/kernel replaces Linux.
@@ -84,7 +85,7 @@ esac
 EOF
 # docker: logs each call to $STUB/log; never runs anything. info fails with $STUB/no_daemon; volume inspect finds
 # bullseye_data with $STUB/volume; ps lists $STUB/containers; image inspect answers $STUB/repo_digest (the release's digest
-# unless set). compose up logs the BULLSEYE_IMAGE and COMPOSE_PROFILES it was given.
+# unless set; for the updater image $STUB/updater_repo_digest, the release's updaterDigest unless set). compose up logs the BULLSEYE_IMAGE and COMPOSE_PROFILES it was given.
 cat >"$work/bin/docker" <<'EOF'
 #!/usr/bin/env bash
 echo "docker $*" >>"$STUB/log"
@@ -92,7 +93,7 @@ case "$1" in
   info) [ ! -f "$STUB/no_daemon" ] ;;
   volume) [ -f "$STUB/volume" ] ;;
   ps) cat "$STUB/containers" 2>/dev/null; exit 0 ;;
-  image) cat "$STUB/repo_digest" ;;
+  image) case "$*" in *-updater*) cat "$STUB/updater_repo_digest" ;; *) cat "$STUB/repo_digest" ;; esac ;;
   compose)
     case "$*" in
       *"version --short"*) echo 2.29.1 ;;
@@ -127,6 +128,8 @@ box() {
   : >"$root/dev/tty"
   echo 0.1.0 >"$STUB/served_version"
   echo "ghcr.io/homosanians/bullseye@$digest" >"$STUB/repo_digest"
+  echo "ghcr.io/homosanians/bullseye-updater@$updater_digest" >"$STUB/updater_repo_digest"
+  UPDATER_JSON=null
   cp "$repo/deploy/docker-compose.yml" "$STUB/release/docker-compose.yml"
   sed "s/^BULLSEYE_VERSION=.*/BULLSEYE_VERSION=0.1.0/" "$repo/deploy/.env.example" >"$STUB/release/env.example"
   release_json 0.1.0 1
@@ -143,7 +146,7 @@ release_json() {
   "published": "2026-12-01T00:00:00Z",
   "image": "ghcr.io/homosanians/bullseye",
   "digest": "$digest",
-  "updaterDigest": null,
+  "updaterDigest": $UPDATER_JSON,
   "minUpgradeFrom": "0.1.0",
   "compose": $2,
   "schemas": { "control": 31, "index": 1 },
@@ -350,11 +353,53 @@ cat >>"$STUB/release/docker-compose.yml" <<'EOF'
     profiles: [updater]
     image: ghcr.io/homosanians/bullseye-updater:${BULLSEYE_VERSION}
 EOF
+cp "$STUB/release/docker-compose.yml" "$work/compose-with-updater.yml"
+UPDATER_JSON="\"$updater_digest\""; release_json 0.1.0 1
 sums
 run --yes --version 0.1.0 --updater yes
 if [ "$rc" -eq 0 ] && [ "$(env_value COMPOSE_PROFILES)" = updater ] && grep -qi "docker socket" "$STUB/out"; then
   pass "updater yes: COMPOSE_PROFILES=updater, the socket said"
 else fail "updater yes" "rc=$rc $(cat "$STUB/out")"; fi
+# The updater's image too is pulled before the start (compose starts with --pull never), checked to be the release's
+# updaterDigest, and its signature verified.
+if grep -qx "docker pull ghcr.io/homosanians/bullseye-updater:0.1.0" "$STUB/log" \
+  && grep -qF "cosign verify --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-identity-regexp ^https://github\\.com/Homosanians/bullseye/\\.github/workflows/publish\\.yml@refs/tags/v ghcr.io/homosanians/bullseye-updater@$updater_digest" "$STUB/log" \
+  && [ "$(grep -n -m1 'bullseye-updater:0.1.0' "$STUB/log" | cut -d: -f1)" -lt "$(grep -n -m1 '^up ' "$STUB/log" | cut -d: -f1)" ]; then
+  pass "updater yes: its image is pulled, signature and digest checked, before the start"
+else fail "updater image" "$(cat "$STUB/log")"; fi
+box updater-wrong-digest
+cp "$work/compose-with-updater.yml" "$STUB/release/docker-compose.yml"
+UPDATER_JSON="\"$updater_digest\""; release_json 0.1.0 1; sums
+echo "ghcr.io/homosanians/bullseye-updater@sha256:$(printf '%064d' 0 | tr 0 e)" >"$STUB/updater_repo_digest"
+run --yes --version 0.1.0 --updater yes
+if [ "$rc" -eq 1 ] && nothing_written && grep -qi "updater" "$STUB/out"; then pass "an updater image of another digest: nothing written or started"
+else fail "updater wrong digest" "rc=$rc $(cat "$STUB/out")"; fi
+box updater-unsigned
+cp "$work/compose-with-updater.yml" "$STUB/release/docker-compose.yml"
+UPDATER_JSON="\"$updater_digest\""; release_json 0.1.0 1; sums
+cat >"$work/cosign-bin/cosign" <<'EOF'
+#!/usr/bin/env bash
+echo "cosign $*" >>"$STUB/log"
+case "$*" in *bullseye-updater@*) exit 1 ;; esac
+exit 0
+EOF
+run --yes --version 0.1.0 --updater yes
+if [ "$rc" -eq 1 ] && nothing_written && grep -qi "updater" "$STUB/out"; then pass "an updater image whose signature does not verify: nothing written or started"
+else fail "updater unsigned" "rc=$rc $(cat "$STUB/out")"; fi
+cat >"$work/cosign-bin/cosign" <<'EOF'
+#!/usr/bin/env bash
+echo "cosign $*" >>"$STUB/log"
+case "${1:-}" in
+  verify-blob) [ ! -f "$STUB/blob_bad" ] || { echo "Error: none of the expected identities matched" >&2; exit 1; } ;;
+  verify) [ ! -f "$STUB/image_bad" ] || { echo "Error: no matching signatures" >&2; exit 1; } ;;
+esac
+EOF
+box updater-no-image
+cp "$work/compose-with-updater.yml" "$STUB/release/docker-compose.yml"; sums
+run --yes --version 0.1.0 --updater yes
+if [ "$rc" -eq 0 ] && ! grep -q "COMPOSE_PROFILES" "$dir/.env" && grep -qi "no updater" "$STUB/out" && ! grep -q "bullseye-updater" "$STUB/log"; then
+  pass "a release with the service but no updater image (updaterDigest null): no profile, said so"
+else fail "updater without image" "rc=$rc $(cat "$STUB/out")"; fi
 box updater-absent
 run --yes --version 0.1.0 --updater yes
 if [ "$rc" -eq 0 ] && ! grep -q "COMPOSE_PROFILES" "$dir/.env" && grep -qi "no updater" "$STUB/out"; then
@@ -371,6 +416,7 @@ cat >>"$STUB/release/docker-compose.yml" <<'EOF'
   bullseye-updater:
     profiles: [updater]
 EOF
+UPDATER_JSON="\"$updater_digest\""; release_json 0.1.0 1
 sums
 printf '%s\n' "" "192.0.2.30" "y" >"$root/dev/tty"
 run --version 0.1.0 </dev/null

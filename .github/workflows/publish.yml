@@ -13,6 +13,9 @@ name: Publish image
 # architecture, so arm64 needs no emulation to build; the runner is amd64, so the arm64 image is
 # only started under QEMU (--version and --health, no end-to-end test) and is not tested on hardware.
 #
+# The same job builds the updater sidecar (deploy/updater) as $IMAGE-updater, under the same tags, and the sign job signs both
+# digests; release.json names the updater's (updaterDigest).
+#
 # Once the repository is public, every pushed digest is signed with cosign, keyless: the job's
 # OIDC token gets a short-lived Sigstore certificate naming this workflow and its ref, so no key is
 # kept anywhere. The updater verifies a release against .github/workflows/publish.yml@refs/tags/v*.
@@ -59,6 +62,7 @@ jobs:
     # The sign and arm64 smoke jobs read what they act on from here.
     outputs:
       digest: ${{ steps.build.outputs.digest }}
+      updater_digest: ${{ steps.updater-build.outputs.digest }}
       version: ${{ steps.version.outputs.version }}
       tags: ${{ steps.meta.outputs.tags }}
     steps:
@@ -118,6 +122,9 @@ jobs:
         run: |
           if [ "$REF_TYPE" = tag ]; then tags="$IMAGE:$VERSION"; else tags="$ALL_TAGS"; fi
           { echo 'tags<<END_OF_TAGS'; echo "$tags"; echo END_OF_TAGS; } >>"$GITHUB_OUTPUT"
+          # The updater image goes under the same tags with its own name; compose runs it as <image>-updater:<version>.
+          updater_tags="$(sed "s|^$IMAGE:|$IMAGE-updater:|" <<<"$tags")"
+          { echo 'updater_tags<<END_OF_TAGS'; echo "$updater_tags"; echo END_OF_TAGS; } >>"$GITHUB_OUTPUT"
       - id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -132,6 +139,22 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
           # Both are written by BuildKit into the registry next to the image and need no secret.
+          provenance: mode=max
+          sbom: true
+      # The updater sidecar (deploy/updater): Alpine, the docker CLI, compose, cosign and one script, built from deploy/. Its
+      # digest goes into release.json (updaterDigest), which the updater checks before it replaces itself.
+      - id: updater-build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: deploy
+          file: deploy/updater/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.push-tags.outputs.updater_tags }}
+          build-args: |
+            BULLSEYE_VERSION=${{ steps.version.outputs.version }}
+          cache-from: type=gha,scope=updater
+          cache-to: type=gha,mode=max,scope=updater
           provenance: mode=max
           sbom: true
 
@@ -152,6 +175,7 @@ jobs:
       # attestations: write   # with the attestation step below
     env:
       DIGEST: ${{ needs.image.outputs.digest }}
+      UPDATER_DIGEST: ${{ needs.image.outputs.updater_digest }}
     steps:
       - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
         with:
@@ -161,8 +185,9 @@ jobs:
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           cosign-release: v3.1.5
-      - name: Sign the pushed digest
-        run: cosign sign --yes "$IMAGE@$DIGEST"
+      # Bullseye's image and the updater's, which the updater verifies before it starts either.
+      - name: Sign the pushed digests
+        run: cosign sign --yes "$IMAGE@$DIGEST" "$IMAGE-updater@$UPDATER_DIGEST"
       # GitHub's own provenance attestation, public too: uncomment with "attestations: write" above. Whether a private
       # repository on this plan supports it is not verified; this job runs only when public anyway.
       # - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -255,6 +280,7 @@ jobs:
     env:
       TAG: ${{ github.ref_name }}
       DIGEST: ${{ needs.image.outputs.digest }}
+      UPDATER_DIGEST: ${{ needs.image.outputs.updater_digest }}
       VERSION: ${{ needs.image.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -278,9 +304,9 @@ jobs:
           min_from="$(sed -n 's/^min-upgrade-from=//p' deploy/release/release.conf)"
           notes_file=()
           if [ -f deploy/release/upgrade-notes.md ]; then notes_file=(--notes-file deploy/release/upgrade-notes.md); fi
-          # No updater image is published yet: the manifest says null until the updater sidecar's image exists.
+          # The updater image the image job pushed beside Bullseye's (updaterDigest).
           bash deploy/release/make-release-json.sh --version "$VERSION" --channel "$channel" --image "$IMAGE" --image-digest "$DIGEST" \
-            --updater-digest none --control-facts "$facts/control.json" --media-facts "$facts/media.json" \
+            --updater-digest "$UPDATER_DIGEST" --control-facts "$facts/control.json" --media-facts "$facts/media.json" \
             --compose-file deploy/docker-compose.yml --min-upgrade-from "$min_from" --breaking "$breaking" "${notes_file[@]}" \
             --notes "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG" --published "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             >"$assets/release.json"
