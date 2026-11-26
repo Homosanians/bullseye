@@ -6,7 +6,7 @@ import { ConnectionContext, type Connection, type ConnectionState } from '../api
 import { ApiContext } from '../api/context';
 import { seedUpdates } from '../api/mockUpdates';
 import type { Me, Updates } from '../api/types';
-import { AsAdmin } from '../test/asAdmin';
+import { ADMIN_ME, AsAdmin } from '../test/asAdmin';
 import { UpdateNotice } from './UpdateNotice';
 
 const at = (offsetMs: number) => new Date(Date.now() + offsetMs).toISOString();
@@ -180,6 +180,50 @@ test('a failed update is said in the strip to admins, links to the Updates card,
     ...failed,
     lastResult: failed.lastResult && { ...failed.lastResult, at: at(-60_000) },
   });
+  expect(await screen.findByTestId('update-notice')).toHaveTextContent(
+    'The update to Bullseye 0.2.0 failed.',
+  );
+});
+
+test('one admin hiding the notice in a browser does not hide it for another admin in that browser', async () => {
+  const user = userEvent.setup();
+  const other = { ...ADMIN_ME, id: 'other-admin', name: 'Other' };
+  const first = renderNotice(seedUpdates('available', at));
+  await screen.findByTestId('update-notice');
+  await user.click(screen.getByRole('button', { name: 'Hide until the next release' }));
+  expect(screen.queryByTestId('update-notice')).not.toBeInTheDocument();
+  first.view.unmount();
+
+  const theirs = renderNotice(seedUpdates('available', at), { me: other });
+  expect(await screen.findByTestId('update-notice')).toHaveTextContent(
+    'Bullseye 0.2.0 is available.',
+  );
+  theirs.view.unmount();
+
+  // A failed attempt one admin hid is still said to the other.
+  const failed = seedUpdates('failed', at);
+  const mine = renderNotice(failed);
+  await screen.findByTestId('update-notice');
+  await user.click(screen.getByRole('button', { name: 'Hide this message' }));
+  mine.view.unmount();
+  renderNotice(failed, { me: other });
+  expect(await screen.findByTestId('update-notice')).toHaveTextContent(
+    'The update to Bullseye 0.2.0 failed.',
+  );
+});
+
+test('two failed attempts that ended at no known time are still two attempts', async () => {
+  const user = userEvent.setup();
+  const failed = seedUpdates('failed', at);
+  const withoutTime = (error: string): Updates => ({
+    ...failed,
+    lastResult: failed.lastResult && { ...failed.lastResult, at: null, error },
+  });
+  const first = renderNotice(withoutTime('The backup could not be checked.'));
+  await screen.findByTestId('update-notice');
+  await user.click(screen.getByRole('button', { name: 'Hide this message' }));
+  first.view.unmount();
+  renderNotice(withoutTime('Bullseye 0.1.0 did not record again.'));
   expect(await screen.findByTestId('update-notice')).toHaveTextContent(
     'The update to Bullseye 0.2.0 failed.',
   );
