@@ -1493,6 +1493,9 @@ export const english = {
       nameGroup: 'Name this person',
       nameAction: 'Name',
       nameLists: 'Put on lists',
+      looksLike: 'This looks like {name}',
+      addTo: 'Add to {name}',
+      makeNew: 'Make a new person',
     },
     player: {
       failed: 'Playback failed.',

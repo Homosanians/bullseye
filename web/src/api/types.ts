@@ -52,6 +52,8 @@ export interface ProblemDetails {
   reason?: string;
   /** Extension member of `PROBLEM_MODEL_LIBRARY` `InUse`: the id of the module that uses the model; absent for the detector with no module. */
   usedBy?: string;
+  /** Extension member of `PROBLEM_FACE_GROUP_LINKED`: the person the group looks like. */
+  linkedPerson?: { id: string; name: string };
   /** Extension member of `PROBLEM_MODULE_DATA_DEPENDENTS`: the other modules' rows that go with the data. */
   dependents?: ModuleDataDependent[];
   /** Extension member of `PROBLEM_CAMERA_CERTIFICATE_UNTRUSTED` and `PROBLEM_CERTIFICATE_NOT_SHOWN`: the certificate the box saw. */
@@ -311,6 +313,11 @@ export const PROBLEM_MODULE_OFF = 'urn:bullseye:problem:module-off';
  * matches, too few wrong ones, or no threshold keeps wrong matches under 1 in 100 (1h Task 9).
  */
 export const PROBLEM_CALIBRATION_NOT_PROPOSED = 'urn:bullseye:problem:calibration-not-proposed';
+/**
+ * 409: a group of unknown faces being named looks like a person already enrolled whom the caller
+ * is shown (`linkedPerson`); ask again with `resolve` (1h Task 12).
+ */
+export const PROBLEM_FACE_GROUP_LINKED = 'urn:bullseye:problem:face-group-linked';
 /** 409: deleting a module's data while it is on for any camera; switch it off first. */
 export const PROBLEM_MODULE_ON = 'urn:bullseye:problem:module-on';
 /** 422: an analysis replay's span is longer than `analysis.replay_max_seconds` (`maxSeconds`). */
@@ -3139,9 +3146,12 @@ export interface ApiRoutes {
   /** Only faces of cameras whose recordings the caller may see are grouped; a group is never a person. */
   'GET faces/unknown-groups': Route<undefined, UnknownFaceGroupsResponse>;
   /**
-   * Faces at manage, audited. 201 with the new person, its samples the group's best faces; the same
-   * group named again a moment later answers 200 with that person (a double submit makes one). 404
-   * for a group the caller is not shown; 422 when no face of it is fit to enrol.
+   * Faces at manage, audited. 201 with the new person, its samples the group's best faces; with
+   * `resolve: 'addToExisting'`, 200 with the linked person the faces were added to. Without
+   * `resolve`, a group linked to a person the caller is shown answers 409
+   * `PROBLEM_FACE_GROUP_LINKED` with `linkedPerson`; a link to a person not shown is never told.
+   * The same request again a moment later answers the same (a double submit makes one). 404 for a
+   * group the caller is not shown; 422 when no face of it is fit to enrol.
    */
   'POST faces/unknown-groups/{id}/name': Route<NameFaceGroupRequest, FaceIdentity>;
   /**
@@ -5559,10 +5569,22 @@ export interface UnknownFaceGroupsResponse {
   truncated: boolean;
 }
 
-/** Names a group once (1h D9): its best 5 faces become a new person's samples, on these lists. */
+/**
+ * How a group linked to a person already enrolled is named, once a 409
+ * `PROBLEM_FACE_GROUP_LINKED` has said whom: its faces added to them, or a new person anyway.
+ */
+export type FaceGroupResolve = 'addToExisting' | 'newPerson';
+export const FACE_GROUP_RESOLVES: readonly FaceGroupResolve[] = ['addToExisting', 'newPerson'];
+
+/**
+ * Names a group once (1h D9): its best 5 faces become a new person's samples, on these lists.
+ * Without `resolve`, a group linked to a person the caller is shown answers 409
+ * `PROBLEM_FACE_GROUP_LINKED` with `linkedPerson`, never silently with them.
+ */
 export interface NameFaceGroupRequest {
   name: string;
   listIds: string[];
+  resolve?: FaceGroupResolve;
 }
 
 /** An admin's review of a face match (1h D10). */

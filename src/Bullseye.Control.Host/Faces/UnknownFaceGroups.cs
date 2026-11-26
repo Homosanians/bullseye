@@ -30,8 +30,19 @@ public sealed record UnknownFaceGroupLimits(int Scan, int MostFaces)
 /// <summary>Groups of unknown faces, and whether the bounds cut them short.</summary>
 public sealed record UnknownGroups(IReadOnlyList<UnknownGroup> Groups, bool Truncated);
 
-/// <summary>Names a group once: its best faces become a new person's samples, on these lists.</summary>
-public sealed record NameFaceGroupRequest(string? Name, IReadOnlyList<string>? ListIds);
+/// <summary>
+/// Names a group once: its best faces become a new person's samples, on these lists. <paramref name="Resolve"/> answers a group linked to a
+/// person already enrolled (409 <c>face-group-linked</c>): <see cref="AddToExisting"/> adds its faces to that person, <see cref="NewPerson"/>
+/// makes a new one anyway; left out, a link is asked about first.
+/// </summary>
+public sealed record NameFaceGroupRequest(string? Name, IReadOnlyList<string>? ListIds, string? Resolve = null)
+{
+    /// <summary>Add the group's faces to the person it is linked to.</summary>
+    public const string AddToExisting = "addToExisting";
+
+    /// <summary>Make a new person even though the group is linked to one.</summary>
+    public const string NewPerson = "newPerson";
+}
 
 /// <summary>
 /// The Faces screen's Unknown faces (1h Task 12, D9): faces that named nobody, grouped by likeness (<see cref="UnknownGrouping"/>) at the
@@ -63,14 +74,9 @@ public sealed class UnknownFaceGroups(ModuleManifest module, FaceSightingStore s
             .GroupBy(sample => sample.SourceObjectId!, StringComparer.Ordinal)
             .ToDictionary(each => each.Key, each => each.First().IdentityId, StringComparer.Ordinal);
         bool truncated = scanFull;
+        int unknown = 0, linking = 0;
         foreach (FaceSightingStore.UnknownFaceRow row in rows)
         {
-            if (faces.Count == _limits.MostFaces)
-            {
-                truncated = true;
-                break;
-            }
-
             JsonObject value = ValueOf(row.Value);
             if (Flag(value, "small") || !readers.MayRead(who, row.CameraId))
             {
@@ -88,6 +94,27 @@ public sealed class UnknownFaceGroups(ModuleManifest module, FaceSightingStore s
             if (named is null && cutoff is { } before && row.Created < before)
             {
                 continue;
+            }
+
+            // The cap counts the unknown faces shown; the named faces that only link have a cap of their own, never counted against it.
+            if (named is null)
+            {
+                if (unknown == _limits.MostFaces)
+                {
+                    truncated = true;
+                    continue;
+                }
+
+                unknown++;
+            }
+            else
+            {
+                if (linking == _limits.MostFaces)
+                {
+                    continue;
+                }
+
+                linking++;
             }
 
             faces.Add(new UnknownFace(row.Id, row.ObjectId, row.CameraId, row.At, Number(value, "quality") ?? 0, row.Vector, row.Model, row.ModelVersion)
@@ -135,8 +162,8 @@ public sealed class UnknownFaceGroups(ModuleManifest module, FaceSightingStore s
 }
 
 /// <summary>
-/// Naming a group of unknown faces is done once (1h D9). One naming runs at a time, and the group just named answers with the person it
-/// made for <see cref="Remembered"/>: a fast path for a double submit, whose second request finds the group gone. What holds across a
+/// Naming a group of unknown faces is done once (1h D9). One naming runs at a time, and the same request for the group just named
+/// answers with the same result for <see cref="Remembered"/>: a fast path for a double submit, whose second request finds the group gone. What holds across a
 /// restart is read from the data, not kept here: a group linked to a person's named or enrolled tracks is that person
 /// (<see cref="UnknownGroup.NamedAs"/>).
 /// </summary>
@@ -147,7 +174,7 @@ public sealed class FaceGroupNaming : IDisposable
 
     private const int MostRemembered = 256;
     private readonly SemaphoreSlim _one = new(1, 1);
-    private readonly Dictionary<string, (string IdentityId, DateTimeOffset At)> _named = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (string IdentityId, bool Created, DateTimeOffset At)> _named = new(StringComparer.Ordinal);
 
     public void Dispose() => _one.Dispose();
 
@@ -166,12 +193,14 @@ public sealed class FaceGroupNaming : IDisposable
         }
     }
 
-    /// <summary>The person a group was just named as, while remembered.</summary>
-    public string? NamedAs(string groupKey, DateTimeOffset now) =>
-        _named.TryGetValue(groupKey, out (string IdentityId, DateTimeOffset At) held) && now - held.At < Remembered ? held.IdentityId : null;
+    /// <summary>The person the same request just named (and whether it made them), while remembered.</summary>
+    public (string IdentityId, bool Created)? NamedAs(string requestKey, DateTimeOffset now) =>
+        _named.TryGetValue(requestKey, out (string IdentityId, bool Created, DateTimeOffset At) held) && now - held.At < Remembered
+            ? (held.IdentityId, held.Created)
+            : null;
 
-    /// <summary>Remembers that a group was named.</summary>
-    public void Remember(string groupKey, string identityId, DateTimeOffset now)
+    /// <summary>Remembers what a request naming a group did.</summary>
+    public void Remember(string requestKey, string identityId, bool created, DateTimeOffset now)
     {
         foreach (string old in _named.Where(each => now - each.Value.At >= Remembered).Select(each => each.Key).ToList())
         {
@@ -183,8 +212,12 @@ public sealed class FaceGroupNaming : IDisposable
             _named.Remove(_named.MinBy(each => each.Value.At).Key);
         }
 
-        _named[groupKey] = (identityId, now);
+        _named[requestKey] = (identityId, created, now);
     }
+
+    /// <summary>The audit words of a group added to the person it was linked to.</summary>
+    public static string AddedWords(string user, string name, string module, int samples) =>
+        string.Create(CultureInfo.InvariantCulture, $"{user} added a group of unknown faces to \"{name}\" of {module}, {samples} of its faces.");
 
     /// <summary>The audit words of a naming.</summary>
     public static string AuditWords(string user, string name, string module, int samples) =>

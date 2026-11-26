@@ -282,6 +282,13 @@ public static class Problems
     public const string CalibrationNotProposed = "urn:bullseye:problem:calibration-not-proposed";
 
     /// <summary>
+    /// 409: a group of unknown faces being named links to a person already enrolled whom the caller is shown (1h Task 12). Its
+    /// <c>linkedPerson</c> (<c>id</c>, <c>name</c>) is that person; the caller asks again with <c>resolve</c> <c>addToExisting</c> or
+    /// <c>newPerson</c>.
+    /// </summary>
+    public const string FaceGroupLinked = "urn:bullseye:problem:face-group-linked";
+
+    /// <summary>
     /// 409: deleting a module's data while the module is on for any camera. Its data is deleted only while
     /// nothing writes it. The <c>module</c> extension names the module.
     /// </summary>

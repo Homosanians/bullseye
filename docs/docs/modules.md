@@ -236,11 +236,15 @@ View see all four. Only users at Manage see the buttons that change something.
   matched again against the new person, so their faces name the person and the group goes: a
   group is named once. This is a correction of the past: there is no push or email for past
   events, by any filter, and a past event is only rewritten while it is still kept (one deleted
-  is never made again, nor a face retention took). Pressing **Name** twice makes one person. A group
-  whose faces are alike to a track that already names someone, or that a sample was enrolled from
-  (such as the far end of a named group's chain that the new samples do not match), is that person
-  already: naming it answers with them, never a second person, also after a restart. Faces of
-  named tracks only link groups; they are never shown or counted in one. The naming and
+  is never made again, nor a face retention took). Pressing **Name** twice makes one person.
+- **A group that looks like someone already enrolled asks first.** When a face of the group is
+  alike to a track that already names someone, or that a sample was enrolled from (such as the
+  far end of a named group's chain that the new samples do not match), **Name** says "This looks
+  like Person A" and offers **Add to Person A** (the group's best faces become their samples) or
+  **Make a new person**. Bullseye knows this from the stored faces, so it holds after a restart.
+  It asks only about a person you are shown; a link to someone you may not see is never told,
+  and the group is named as a new person. Faces of named tracks only say whom a group looks like:
+  they never join two groups and are never shown or counted in one. The naming and
   each list the person is put on are written to the audit log.
 
 ### How sure a face match is

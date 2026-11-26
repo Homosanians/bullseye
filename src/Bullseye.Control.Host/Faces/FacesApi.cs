@@ -263,10 +263,17 @@ public static class FacesApi
     }
 
     /// <summary>
-    /// Names a group of unknown faces once (1h D9): a person by the name, the group's best faces (at most
-    /// <see cref="UnknownFaceGroups.SamplesFromGroup"/>, each the best usable face of its track) enrolled through the gallery so each keeps
-    /// its camera, the person put on the lists, and the group's tracks decided again so their faces name them from then on. One naming at a
-    /// time; a group named a moment ago answers with the person it made. A group the manager is not shown is answered as no such group.
+    /// Names a group of unknown faces once (1h D9): the group's best faces (at most <see cref="UnknownFaceGroups.SamplesFromGroup"/>, each
+    /// the best usable face of its track) enrolled through the gallery so each keeps its camera, the person put on the lists, and the
+    /// group's tracks decided again so their faces name them from then on. One naming at a time. A group the manager is not shown is
+    /// answered as no such group.
+    /// <list type="bullet">
+    /// <item>A group linked to a person already enrolled whom the manager is shown (<see cref="UnknownGroup.NamedAs"/>, read from the
+    /// data) is never answered silently with them: without <c>resolve</c> it is a 409 <see cref="Problems.FaceGroupLinked"/> naming them;
+    /// <c>addToExisting</c> adds the group's faces to them, <c>newPerson</c> makes a new person anyway. A link to a person the manager is
+    /// not shown is never told: the naming goes on as for a group linked to no one, and <c>addToExisting</c> is refused as such.</item>
+    /// <item>The same request for the group just named answers with the same result (a double submit), only while its person is shown.</item>
+    /// </list>
     /// </summary>
     private static async Task<IResult> NameGroupAsync(HttpContext context, ModuleManifest module, IdentityStore identities, ListStore lists,
         FaceSampleStore samples, FaceGallery gallery, UnknownFaceGroups groups, FaceGroupNaming naming, TimeProvider time, string id)
@@ -284,10 +291,15 @@ public static class FacesApi
             errors.Add(nameProblem);
         }
 
-        string[] listIds = [.. (request.ListIds ?? []).Distinct(StringComparer.Ordinal)];
+        string[] listIds = [.. (request.ListIds ?? []).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
         if (listIds.Any(listId => lists.Get(listId) is not { } found || found.Module != module.Id))
         {
             errors.Add(new FieldError("listIds", "A list was not found."));
+        }
+
+        if (request.Resolve is not (null or NameFaceGroupRequest.AddToExisting or NameFaceGroupRequest.NewPerson))
+        {
+            errors.Add(new FieldError("resolve", $"Give {NameFaceGroupRequest.AddToExisting}, {NameFaceGroupRequest.NewPerson} or nothing."));
         }
 
         if (errors.Count > 0)
@@ -299,20 +311,18 @@ public static class FacesApi
         Principal? who = context.Principal();
         string name = request.Name!.Trim();
         string user = User(context);
-        // A person named before, answered again only while they are shown to this manager (else as if there were no such group); one since
-        // deleted is forgotten, and the group may be named anew.
-        IResult? Replay(string? made) =>
-            made is null || identities.Get(made) is not { } person ? null
-            : Visible(context, module, samples, made) ? Results.Ok(IdentityModel(module, lists, samples, person, Shows(context, module)))
-            : Problems.Missing("The group");
+        // The same request again (a double submit) is known by everything it asks.
+        string requestKey = string.Join('\u001f', "group", id, name, string.Join(',', listIds), request.Resolve ?? string.Empty);
 
         return await naming.AloneAsync(() =>
         {
             DateTimeOffset now = time.GetUtcNow();
-            string groupKey = "group:" + id;
-            if (Replay(naming.NamedAs(groupKey, now)) is { } again)
+            if (naming.NamedAs(requestKey, now) is { } held && identities.Get(held.IdentityId) is { } before)
             {
-                return again;
+                // Answered again only while that person is shown to this manager, else as if there were no such group.
+                return !Visible(context, module, samples, before.Id) ? Problems.Missing("The group")
+                    : held.Created ? Results.Created((string?)null, IdentityModel(module, lists, samples, before, Shows(context, module)))
+                    : Results.Ok(IdentityModel(module, lists, samples, before, Shows(context, module)));
             }
 
             if (groups.Groups(who, readers).Groups.FirstOrDefault(group => group.Id == id) is not { } chosen)
@@ -320,15 +330,22 @@ public static class FacesApi
                 return Problems.Missing("The group");
             }
 
-            // A group linked to a person's named or enrolled tracks (the far end of a named group's chain) is that person already, read from the
-            // data, so a restart never names it into a second one.
             string[] tracks = [.. chosen.Faces.Select(face => face.ObjectId).Distinct(StringComparer.Ordinal)];
-            if (Replay(chosen.NamedAs) is { } same)
+            Identity? linked = chosen.NamedAs is { } link && identities.Get(link) is { } found && Visible(context, module, samples, found.Id) ? found : null;
+            if (linked is not null && request.Resolve is null)
             {
-                return same;
+                return Problems.Of(StatusCodes.Status409Conflict, Problems.FaceGroupLinked, "This group looks like someone already enrolled",
+                    $"Add its faces to {linked.Name} or make a new person.",
+                    extensions: new Dictionary<string, object?> { ["linkedPerson"] = new ModuleNamedRef(linked.Id, linked.Name ?? string.Empty) });
             }
 
-            Identity identity = identities.Create(module.Id, Person, name, user);
+            if (request.Resolve == NameFaceGroupRequest.AddToExisting && linked is null)
+            {
+                return Problems.Invalid(new FieldError("resolve", "This group is linked to no one you may add it to."));
+            }
+
+            bool adding = request.Resolve == NameFaceGroupRequest.AddToExisting;
+            Identity identity = adding ? linked! : identities.Create(module.Id, Person, name, user);
             int added = 0;
             foreach (string track in UnknownFaceGroups.TracksByBestFace(chosen))
             {
@@ -345,21 +362,28 @@ public static class FacesApi
 
             if (added == 0)
             {
-                // No face of the group is fit to enrol: nobody is kept.
-                identities.Delete(identity.Id);
+                // No face of the group is fit to enrol: nobody new is kept, and the person added to is as they were.
+                if (!adding)
+                {
+                    identities.Delete(identity.Id);
+                }
+
                 return Problems.Invalid(new FieldError("id", string.Create(CultureInfo.InvariantCulture,
                     $"No face of this group is at least {Domain.Faces.FaceEnrolment.LeastSizePx} pixels high and sharp and frontal enough to enrol.")));
             }
 
+            string shown = identity.Name ?? name;
             foreach (string listId in listIds)
             {
                 if (lists.AddMember(module.Id, listId, identity.Id, user))
                 {
-                    context.Record(AuditActions.ListChanged, $"{user} put \"{name}\" on the list {lists.Get(listId)?.Name} of {module.Name}.");
+                    context.Record(AuditActions.ListChanged, $"{user} put \"{shown}\" on the list {lists.Get(listId)?.Name} of {module.Name}.");
                 }
             }
 
-            context.Record(AuditActions.IdentityChanged, FaceGroupNaming.AuditWords(user, name, module.Name, added));
+            context.Record(AuditActions.IdentityChanged, adding
+                ? FaceGroupNaming.AddedWords(user, shown, module.Name, added)
+                : FaceGroupNaming.AuditWords(user, name, module.Name, added));
             // From now on the group's faces name the person: decided again quietly, so the group is gone and no list pushes for old sightings.
             if (context.RequestServices.GetService<IReadOnlyList<Tier2.ITier2Results>>()?.OfType<FaceIngest>().FirstOrDefault(ingest => ingest.ModuleId == module.Id)
                 is { } decider)
@@ -370,8 +394,9 @@ public static class FacesApi
                 }
             }
 
-            naming.Remember(groupKey, identity.Id, now);
-            return Results.Created((string?)null, IdentityModel(module, lists, samples, identities.Get(identity.Id)!, Shows(context, module)));
+            naming.Remember(requestKey, identity.Id, created: !adding, now);
+            FaceIdentityModel model = IdentityModel(module, lists, samples, identities.Get(identity.Id)!, Shows(context, module));
+            return adding ? Results.Ok(model) : Results.Created((string?)null, model);
         }, context.RequestAborted).ConfigureAwait(false);
     }
 

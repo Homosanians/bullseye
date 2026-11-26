@@ -37,8 +37,8 @@ public sealed record UnknownGroup(IReadOnlyList<UnknownFace> Faces, IReadOnlyLis
 /// <summary>
 /// Unknown faces grouped by likeness (1h D9), so a person seen many times is named once: single link at the match threshold (two faces
 /// whose cosine is at or above it are in one group, and so is everything linked to either), and the crops of one track always together.
-/// Only vectors of one model and version are compared. Faces of named tracks (<see cref="UnknownFace.NamedAs"/>) link like any other but are
-/// never shown: a group of only those is no group, and a group linked to one is that person already. The callers give only large faces (a small face only links a track) of cameras the
+/// Only vectors of one model and version are compared. Faces of named tracks (<see cref="UnknownFace.NamedAs"/>) are never grouped or shown: a
+/// group with a face alike to one is linked to that person (<see cref="UnknownGroup.NamedAs"/>), but they never join two groups. The callers give only large faces (a small face only links a track) of cameras the
 /// user may watch, so a face they may not see never joins two groups. Brute force over a bounded set. Pure.
 /// </summary>
 public static class UnknownGrouping
@@ -47,33 +47,35 @@ public static class UnknownGrouping
     public static IReadOnlyList<UnknownGroup> Group(IReadOnlyList<UnknownFace> faces, double threshold)
     {
         ArgumentNullException.ThrowIfNull(faces);
-        int[] parent = [.. Enumerable.Range(0, faces.Count)];
+        // The unknown faces are grouped among themselves; a named face never joins two groups, it only says whom a group touches.
+        UnknownFace[] unknown = [.. faces.Where(face => face.NamedAs is null)];
+        UnknownFace[] named = [.. faces.Where(face => face.NamedAs is not null)];
+        int[] parent = [.. Enumerable.Range(0, unknown.Length)];
         var firstOfTrack = new Dictionary<string, int>(StringComparer.Ordinal);
-        for (int i = 0; i < faces.Count; i++)
+        for (int i = 0; i < unknown.Length; i++)
         {
-            if (firstOfTrack.TryGetValue(faces[i].ObjectId, out int first))
+            if (firstOfTrack.TryGetValue(unknown[i].ObjectId, out int first))
             {
                 Join(parent, i, first);
             }
             else
             {
-                firstOfTrack[faces[i].ObjectId] = i;
+                firstOfTrack[unknown[i].ObjectId] = i;
             }
 
             for (int j = 0; j < i; j++)
             {
-                if (Alike(faces[i], faces[j], threshold))
+                if (Alike(unknown[i], unknown[j], threshold))
                 {
                     Join(parent, i, j);
                 }
             }
         }
 
-        return [.. Enumerable.Range(0, faces.Count)
+        return [.. Enumerable.Range(0, unknown.Length)
             .GroupBy(i => Root(parent, i))
-            .Select(members => members.Select(i => faces[i]).ToList())
-            .Where(members => members.Any(face => face.NamedAs is null))
-            .Select(members => new UnknownGroup([.. members.Where(face => face.NamedAs is null)], [.. members.Where(face => face.NamedAs is not null)]))
+            .Select(members => members.Select(i => unknown[i]).ToList())
+            .Select(members => new UnknownGroup(members, [.. named.Where(face => members.Any(member => Alike(member, face, threshold)))]))
             .OrderByDescending(group => group.Faces.Max(face => face.At))
             .ThenBy(group => group.Id, StringComparer.Ordinal)];
     }

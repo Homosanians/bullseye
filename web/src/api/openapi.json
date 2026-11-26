@@ -25343,6 +25343,12 @@
                     "items": {
                       "type": "string"
                     }
+                  },
+                  "resolve": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
                   }
                 }
               }
