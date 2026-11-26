@@ -143,6 +143,9 @@ public class SettingsCodecTests
         [SettingPaths.SmartSearchMinConfidence] = "0.6",
         [SettingPaths.SmartSearchVectorDays] = "30",
         [SettingPaths.SmartSearchModel] = "\"mobileclip2-s0\"",
+        [SettingPaths.UpdatesCheck] = "false",
+        [SettingPaths.UpdatesChannel] = "\"beta\"",
+        [SettingPaths.UpdatesCheckInterval] = "7200",
     };
 
     private static readonly string[] OptionalPaths = [SettingPaths.AudioRetentionDays, SettingPaths.RetentionMaxDays, SettingPaths.SpaceLimitBytes, SettingPaths.WriteQueueBudgetBytes];

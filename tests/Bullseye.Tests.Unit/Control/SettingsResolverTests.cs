@@ -181,6 +181,9 @@ public class SettingsResolverTests
         new(SettingCatalog.SmartSearchMinConfidence, (l, n) => l with { SmartSearchMinConfidence = 0.55 + (n * 0.1) }, s => s.SmartSearchMinConfidence, n => 0.55 + (n * 0.1)),
         new(SettingCatalog.SmartSearchVectorDays, (l, n) => l with { SmartSearchVectorDays = 10 + n }, s => s.SmartSearchVectorDays, n => 10 + n),
         new(SettingCatalog.SmartSearchModel, (l, n) => l with { SmartSearchModel = $"embed-{n}" }, s => s.SmartSearchModel, n => $"embed-{n}"),
+        new(SettingCatalog.UpdatesCheck, (l, n) => l with { UpdatesCheck = n == 2 }, s => s.UpdatesCheck, n => n == 2),
+        new(SettingCatalog.UpdatesChannel, (l, n) => l with { UpdatesChannel = n == 2 ? UpdateChannel.Stable : UpdateChannel.Beta }, s => s.UpdatesChannel, n => n == 2 ? UpdateChannel.Stable : UpdateChannel.Beta),
+        new(SettingCatalog.UpdatesCheckInterval, (l, n) => l with { UpdatesCheckInterval = TimeSpan.FromHours(1 + n) }, s => s.UpdatesCheckInterval, n => TimeSpan.FromHours(1 + n)),
     }.ToDictionary(probe => probe.Info.Path, StringComparer.Ordinal);
 
     public static TheoryData<string, bool, bool, bool> EveryLayerCombination
@@ -291,6 +294,11 @@ public class SettingsResolverTests
         Assert.True(d.Multicast);
         Assert.False(d.NetworkScan);
         Assert.Equal(string.Empty, d.NetworkScanRange);
+
+        // Release plumbing: the version check is on by default, stable releases only, once a day.
+        Assert.True(d.UpdatesCheck);
+        Assert.Equal(UpdateChannel.Stable, d.UpdatesChannel);
+        Assert.Equal(TimeSpan.FromHours(24), d.UpdatesCheckInterval);
 
         // Task 52 and Task 79: tiles seamless, sub in the grid and main in the large view.
         Assert.True(d.SeamlessTiles);
