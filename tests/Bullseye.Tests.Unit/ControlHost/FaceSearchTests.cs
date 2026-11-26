@@ -390,7 +390,8 @@ public sealed class FaceSearchTests
         FaceSightingsApiTests.FaceEvent(host, onGate, FaceSightingsApiTests.Named(x));
         FaceSightingsApiTests.FaceEvent(host, onYard, FaceSightingsApiTests.Named(x));
         host.Services.GetRequiredService<FaceSampleStore>().DeleteIdentity(x);
-        Assert.True(host.Services.GetRequiredService<IdentityStore>().Delete(x));
+        host.Services.GetRequiredService<IdentityStore>().Delete(x);
+        Assert.Null(host.Services.GetRequiredService<IdentityStore>().Get(x));
         return (x, onYard);
     }
 
