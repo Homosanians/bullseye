@@ -208,6 +208,54 @@ public sealed class FaceListNoticeTests
         Assert.All(box.Walk.Email!.Calls, call => Assert.DoesNotContain("Person A", call.Notice.Title + call.Notice.Body, StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task A_face_named_on_a_later_revision_tells_a_person_filter_once_and_never_by_name()
+    {
+        // A track's face often starts unknown and is named by a later, non-quiet revision of its event (FaceIngest.Event).
+        await using Box box = await StartAsync();
+        IServiceProvider services = box.Walk.Host.Services;
+        AccountStore accounts = services.GetRequiredService<AccountStore>();
+        UserRecord vic = accounts.CreateUser(new NewUser("vic", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer),
+            CameraScope.NoneExcept("door"), CameraScope.None, "a-long-enough-password")
+        { Features = FaceAccessTests.Views });
+        UserRecord carl = accounts.CreateUser(new NewUser("carl", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer),
+            CameraScope.All, CameraScope.None, "a-long-enough-password"));
+        UserRecord admin = accounts.ListUsers().Single(user => user.Role == Role.Admin);
+        (Filter? filter, _) = services.GetRequiredService<FilterStore>().AddPublic(admin.Id, "Person A seen",
+            new FilterConditions([new IdentityMatchCondition([box.Identity])]));
+        DateTimeOffset now = box.Walk.Host.Time.GetUtcNow();
+        Subscribe(services, vic.Id, filter!.Id, now);
+        Subscribe(services, carl.Id, filter.Id, now);
+
+        BoxEvent named = await NamedTrackAsync(box, "door");
+        int before = box.Walk.Push.Calls.Count(call => call.UserId == vic.Id);
+        var unknownData = new Dictionary<string, string>(named.Data, StringComparer.Ordinal) { [UnknownFaceCondition.DataKey] = "true" };
+        foreach (string key in new[] { FaceIngest.IdentityData, FaceIngest.NameData, FaceIngest.MethodData, EnrichmentIngest.ConfidenceData, FaceIngest.WordData })
+        {
+            unknownData.Remove(key);
+        }
+
+        // A second track, past the camera's break: unknown at its start, named by its revision.
+        box.Walk.Host.Time.Advance(TimeSpan.FromMinutes(10));
+        now = box.Walk.Host.Time.GetUtcNow();
+        string objectId = GlobalIds.New(now, Random);
+        LogsHarness.PutObject(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<ObjectStore>(),
+            new ObjectRow(objectId, "door", AnalysisSources.ServerAnalytics, DetectorLabels.Person, null, now, null, null, 0.9, "t", null, null, now));
+        unknownData[EnrichmentIngest.ObjectData] = objectId;
+        var unknown = new BoxEvent(EnrichmentIngest.EventIdOf("faces", objectId), AnalysisSources.ServerAnalytics, "face", "door", EventSeverity.Info, now, null,
+            "Face recognition: face", unknownData);
+        await box.Walk.HandleAsync(new EventChange(unknown, EventPhase.Started));
+        Assert.Equal(before, box.Walk.Push.Calls.Count(call => call.UserId == vic.Id));
+
+        var namedData = new Dictionary<string, string>(named.Data, StringComparer.Ordinal) { [EnrichmentIngest.ObjectData] = objectId };
+        BoxEvent revised = unknown with { Data = namedData };
+        await box.Walk.HandleAsync(new EventChange(revised, EventPhase.Updated) { NewFacts = [.. namedData.Keys] });
+
+        Assert.Equal(before + 1, box.Walk.Push.Calls.Count(call => call.UserId == vic.Id));
+        Assert.DoesNotContain(box.Walk.Push.Calls, call => call.UserId == carl.Id);
+        Assert.All(box.Walk.Push.Calls, call => Assert.DoesNotContain("Person A", call.Notice.Title + call.Notice.Body, StringComparison.Ordinal));
+    }
+
     private static List<Notice> Pushes(Box box) => [.. box.Walk.Push.Calls.Where(call => call.UserId == box.Anna).Select(call => call.Notice)];
 
     [Fact]
