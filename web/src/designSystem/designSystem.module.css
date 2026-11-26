@@ -768,3 +768,15 @@
 .tabsInAccent [role='tab'][aria-selected='true'] {
   color: var(--color-text-accent);
 }
+
+/* The docked feed's width, and the old even split of a filled track as its Don't. */
+.dockedFeedWidth {
+  display: flex;
+  width: 248px;
+  max-width: 100%;
+}
+
+.evenSplit [role='radiogroup'] > label {
+  flex: 1 1 0;
+  padding: 0;
+}
