@@ -150,7 +150,7 @@ export function SettingsGallery() {
               />
             </SettingRow>
             {schedule === 'custom' && (
-              <SettingRow label="Who" labelFor="group" wide>
+              <SettingRow kind="block" label="Who" labelFor="group">
                 <RadioGroup
                   label="Who"
                   options={[
@@ -167,9 +167,10 @@ export function SettingsGallery() {
             )}
             <SettingSubheading>Advanced</SettingSubheading>
             <SettingRow
+              kind="slider"
+              summary={`${String(sensitivity)} %`}
               label="Detection sensitivity"
               badge={<Badge icon={FlaskConical}>Beta</Badge>}
-              wide
             >
               <Slider
                 label="Detection sensitivity"
@@ -179,7 +180,7 @@ export function SettingsGallery() {
                 formatValue={(value) => `${value} %`}
               />
             </SettingRow>
-            <SettingRow label="Stream encoding" labelFor="group">
+            <SettingRow kind="choice" summary="H.264" label="Stream encoding" labelFor="group">
               <Select
                 label="Encoding"
                 variant="filled"

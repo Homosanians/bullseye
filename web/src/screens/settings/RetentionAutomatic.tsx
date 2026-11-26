@@ -141,10 +141,10 @@ function BalanceSetting({
   const global = layer === 'global';
   return (
     <SettingRow
+      kind="block"
       label="History or quality"
       labelFor="group"
       info={BALANCE_INFO}
-      wide
       path={SHARE_PATH}
       error={scope.errors[SHARE_PATH]}
       {...caption(scope, layer, SHARE_PATH, 'History or quality', (shown) =>
@@ -194,6 +194,8 @@ function AgeLimit({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
   const text = edit?.text ?? (typeof value === 'number' ? String(value) : '');
   return (
     <SettingRow
+      kind="choice"
+      summary={on ? `${text} days` : 'Off'}
       label="Age limit"
       labelFor="group"
       info={AGE_LIMIT_INFO}

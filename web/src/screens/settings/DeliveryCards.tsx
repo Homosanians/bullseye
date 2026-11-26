@@ -218,7 +218,7 @@ function QuietHoursCard({ value, failureOf, onChange }: CardProps) {
         )}
       </SettingRow>
       {on && (
-        <SettingRow label="Hours" labelFor="group" wide>
+        <SettingRow kind="block" label="Hours" labelFor="group">
           {(ids) => (
             <WeekScheduleField
               value={painting ?? value.quietHours ?? NIGHTS}
@@ -230,7 +230,15 @@ function QuietHoursCard({ value, failureOf, onChange }: CardProps) {
         </SettingRow>
       )}
       {on && zone !== null && zone !== value.boxTimeZone && (
-        <SettingRow label="Clock">
+        <SettingRow
+          kind="choice"
+          summary={
+            value.timeZone === zone
+              ? `This device's (${zone})`
+              : `The server's (${value.boxTimeZone})`
+          }
+          label="Clock"
+        >
           {(ids) => (
             <Select
               id={ids.controlId}
@@ -274,7 +282,14 @@ function PauseCard({ value, failureOf, onChange, now }: CardProps & { now: () =>
       title="Pause all"
       info="While paused, only critical notices reach you. Everything else stays in Events."
     >
-      <SettingRow label="Pause until">
+      <SettingRow
+        kind="choice"
+        summary={
+          options.find((option) => option.value === (paused === null ? 'off' : 'current'))?.label ??
+          ''
+        }
+        label="Pause until"
+      >
         {(ids) => (
           <Select
             id={ids.controlId}

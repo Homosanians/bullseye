@@ -80,13 +80,14 @@ const SORT_OPTIONS = [
 ] as const;
 
 /**
- * Too narrow for the camera panel to dock beside the table, even with the filters folded: rail
- * 50 + folded filters 48 + content padding 32 + panel 400 + the docked columns 700 = 1230 px,
- * every side panel's dock width (`PANEL_DOCK_MIN_PX`).
+ * Too narrow for the camera panel to dock beside the table, even with the filters folded: every
+ * side panel's dock width (`PANEL_DOCK_MIN_PX`, 1230 px). The camera panel is 560 px
+ * (`--size-camera-panel`), so at 1230 the docked columns keep 540 px.
  */
 export const UNDOCKED_QUERY = PANEL_UNDOCKED_QUERY;
 /**
- * Too narrow to dock with the filters open (rail 50 + filters 244 + 32 + 400 + 700 = 1426 px):
+ * Too narrow to dock with the filters open (rail 50 + filters 244 + 32 + 400 + 700 = 1426 px, the
+ * width of the other side panels; beside the 560 px camera panel the columns keep 540 px there):
  * opening the panel here folds the filter column, and closing it unfolds the column again.
  */
 export const FOLD_TO_DOCK_QUERY = '(max-width: 1425px)';

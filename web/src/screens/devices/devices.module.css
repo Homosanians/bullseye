@@ -16,9 +16,9 @@
   padding: var(--space-4);
 }
 
-/* A docked panel covers the right 400 px; the list ends before it. */
+/* The docked camera panel covers the right 560 px; the list ends before it. */
 .docked .content {
-  margin-right: var(--size-side-panel);
+  margin-right: var(--size-camera-panel);
 }
 
 .toolbar {

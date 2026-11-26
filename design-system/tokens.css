@@ -227,12 +227,14 @@
   /* Settings area (Task 42). */
   --size-settings-menu: 248px;            /* second-level menu column */
   --size-settings-label: 300px;           /* label column of a setting row */
+  --size-setting-control: 240px;          /* the one right column of a compact setting row, where every control sits */
   --size-settings-content: 880px;         /* widest content column */
   --size-setting-row: calc(var(--size-control) + 2 * var(--space-1)); /* a setting row: its control and 4 px above and below (40; 52 on touch) */
   --size-two-line-row: calc(var(--size-setting-row) + var(--space-3)); /* a list row with a name and a line under it (Notifications): 52; 64 on touch */
   --size-menu-item: 40px;                 /* settings menu item; a row of the Presets menu */
   --size-menu-min: 192px;                 /* least width of a bar menu of named items, Presets */
   --size-side-panel: 400px;               /* right side panel */
+  --size-camera-panel: 560px;             /* a camera's panel (its settings): a label and the 240 px control column side by side */
   --size-switch-width: 36px;
   --size-switch-height: 20px;
   --size-usage-bar: 8px;

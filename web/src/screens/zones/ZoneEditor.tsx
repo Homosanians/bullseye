@@ -96,11 +96,12 @@ function CameraValues({ scope, ptz }: { scope: SettingsScope; ptz: boolean }) {
     <SettingGroup title="This camera">
       {stored && (
         <SettingRow
+          kind="slider"
+          summary={String(wakeValue)}
           label={WAKE_LABEL}
           info={WAKE_INFO}
           path={WAKE_PATH}
           error={scope.errors[WAKE_PATH]}
-          wide
           {...caption(scope, 'camera', WAKE_PATH, WAKE_LABEL)}
         >
           {(ids) => (

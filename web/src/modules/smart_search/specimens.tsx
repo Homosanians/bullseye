@@ -88,7 +88,7 @@ function AppearanceSpecimen() {
       good={{
         example: (
           <SettingGroup title="Appearance">
-            <SettingRow label="Values" labelFor="group" wide>
+            <SettingRow kind="block" label="Values" labelFor="group">
               <Chips words={['Black', 'Red', 'Blue', 'Grey']} pressed={['Red', 'Blue']} />
             </SettingRow>
             <Strength />
@@ -99,7 +99,7 @@ function AppearanceSpecimen() {
       bad={{
         example: (
           <SettingGroup title="Colour or way">
-            <SettingRow label="Values" labelFor="group" wide>
+            <SettingRow kind="block" label="Values" labelFor="group">
               <Chips
                 words={['upper_color:red', 'upper_color:blue', 'towards']}
                 pressed={['upper_color:red']}
@@ -132,9 +132,9 @@ function DescribesSpecimen() {
         example: (
           <SettingGroup title="Described as">
             <SettingRow
+              kind="block"
               label="Words"
               labelFor="group"
-              wide
               error="This sentence has not been read: the AI worker is away. Try again once it is back."
             >
               {(ids) => (
@@ -155,7 +155,7 @@ function DescribesSpecimen() {
       bad={{
         example: (
           <SettingGroup title="Described as">
-            <SettingRow label="Words" labelFor="group" wide>
+            <SettingRow kind="block" label="Words" labelFor="group">
               <TextInput label="Words" hideLabel defaultValue="a person in a red jacket" />
             </SettingRow>
             <SettingRow label="Least cosine">

@@ -320,7 +320,11 @@ export function OthersSubscriptionsCard() {
     <SettingGroup title="Subscriptions of others">
       {/* Label left, control at the right end: one edge with the subscriptions listed under it. */}
       <CompactRows value>
-        <SettingRow label={t('othersSubscriptions.user')}>
+        <SettingRow
+          kind="choice"
+          summary={users.find((user) => user.id === chosen)?.name ?? ''}
+          label={t('othersSubscriptions.user')}
+        >
           {(ids) => (
             <Select
               id={ids.controlId}
@@ -374,7 +378,16 @@ export function OthersSubscriptionsCard() {
             })}
           </ul>
         )}
-        <SettingRow label={t('othersSubscriptions.subscribeTo')}>
+        <SettingRow
+          kind="choice"
+          summary={
+            offered
+              .filter((filter) => filter.id === adding)
+              .map((filter) => plainFilterName(filter))
+              .join('') || t('othersSubscriptions.chooseFilter')
+          }
+          label={t('othersSubscriptions.subscribeTo')}
+        >
           {(ids) => (
             <Select
               id={ids.controlId}

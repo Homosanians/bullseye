@@ -34,6 +34,11 @@ export interface SidePanelProps<Tab extends string> {
   footer?: ReactNode;
   /** Marks the content as one settings layer (`data-scope`), for its save bar. */
   scope?: string;
+  /**
+   * `default`: `--size-side-panel` (400 px). `camera`: `--size-camera-panel` (560 px), a camera's
+   * panel, so each setting's label has room beside the one control column.
+   */
+  size?: 'default' | 'camera';
   children: ReactNode;
 }
 
@@ -107,7 +112,7 @@ function Frame({
 }
 
 /** The modal panel: a portal over a scrim, with the page inert and the focus trapped. */
-function ModalPanel(props: FrameProps & { scope?: string }) {
+function ModalPanel(props: FrameProps & { scope?: string; size?: 'default' | 'camera' }) {
   const layer = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   useFocusTrap(layer, panel, { onEscape: props.onCloseRequest, initialFocus: 'container' });
@@ -134,7 +139,7 @@ function ModalPanel(props: FrameProps & { scope?: string }) {
         aria-modal="true"
         aria-labelledby={props.titleId}
         tabIndex={-1}
-        className={styles.panel}
+        className={cx(styles.panel, props.size === 'camera' && styles.camera)}
         data-scope={props.scope}
       >
         <Frame {...props} />
@@ -145,7 +150,9 @@ function ModalPanel(props: FrameProps & { scope?: string }) {
 }
 
 /** The docked panel: beside the page, which stays usable. */
-function DockedPanel(props: FrameProps & { scope?: string; sheet?: boolean }) {
+function DockedPanel(
+  props: FrameProps & { scope?: string; sheet?: boolean; size?: 'default' | 'camera' },
+) {
   const panel = useRef<HTMLElement>(null);
   // A layout effect: the title has the focus in the commit that shows the panel, before the first paint.
   useLayoutEffect(() => {
@@ -159,7 +166,12 @@ function DockedPanel(props: FrameProps & { scope?: string; sheet?: boolean }) {
     <aside
       ref={panel}
       aria-labelledby={props.titleId}
-      className={cx(styles.panel, styles.docked, props.sheet && styles.panelSheet)}
+      className={cx(
+        styles.panel,
+        props.size === 'camera' && styles.camera,
+        styles.docked,
+        props.sheet && styles.panelSheet,
+      )}
       data-scope={props.scope}
       onKeyDown={(event) => {
         // Only an Escape inside the panel's own page part: a dialog or tip it opened is portalled
@@ -195,6 +207,7 @@ export function SidePanel<Tab extends string>({
   onTabChange,
   footer,
   scope,
+  size = 'default',
   children,
 }: SidePanelProps<Tab>) {
   const titleId = useId();
@@ -207,7 +220,7 @@ export function SidePanel<Tab extends string>({
     else onClose();
   };
 
-  const frame: FrameProps & { scope?: string } = {
+  const frame: FrameProps & { scope?: string; size?: 'default' | 'camera' } = {
     title,
     titleId,
     idBase,
@@ -219,6 +232,7 @@ export function SidePanel<Tab extends string>({
     children,
     titleRef,
     scope,
+    size,
   };
 
   return (

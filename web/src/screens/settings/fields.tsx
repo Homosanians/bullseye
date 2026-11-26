@@ -186,6 +186,9 @@ export function caption(
   };
 }
 
+/** A value in words as a phone's summary row shows it ("None", not "none"). */
+const asSummary = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
+
 export const parseNumber = (text: string) =>
   text.trim() !== '' && Number.isFinite(Number(text)) ? Number(text) : null;
 
@@ -276,6 +279,16 @@ export interface Choice {
   reason?: string;
 }
 
+/**
+ * Whether a segmented choice is short enough to sit beside its label on a phone (`compact`): two
+ * segments of a few words, 16 characters together at most ("By time | By space", "Main | Sub").
+ * Three or more, or two long ones ("Automatic (by space) | Fixed days"), are a `choice`, a sheet
+ * there. Decided by the choices, never by measuring, so the same choice is always placed alike.
+ */
+export function shortSegments(choices: readonly { label: string }[]): boolean {
+  return choices.length <= 2 && choices.reduce((sum, one) => sum + one.label.length, 0) <= 16;
+}
+
 /** One of a few: a segmented capsule (default) or a row of radios. */
 export function ChoiceSetting({
   scope,
@@ -310,6 +323,13 @@ export function ChoiceSetting({
     if (onChoose && !onChoose(next)) return;
     scope.setDraft(path, { wire: next, complete: true });
   };
+  const kind =
+    look === 'radios' || !shortSegments(choices)
+      ? {
+          kind: 'choice' as const,
+          summary: choices.find((choice) => choice.value === value)?.label ?? value,
+        }
+      : {};
   return (
     <>
       <SettingRow
@@ -319,7 +339,7 @@ export function ChoiceSetting({
         badge={badge}
         path={path}
         error={scope.errors[path]}
-        wide={look === 'radios'}
+        {...kind}
         note={note}
         {...caption(scope, layer, path, label)}
       >
@@ -551,6 +571,8 @@ export function ChecklistSetting({
         badge={badge}
         path={path}
         error={scope.errors[path]}
+        kind="choice"
+        summary={asSummary(format(value))}
         {...caption(scope, layer, path, label, format)}
       >
         {(ids) => (
@@ -733,7 +755,8 @@ export function AloneOrSomeSetting({
         badge={badge}
         path={path}
         error={scope.errors[path]}
-        wide
+        kind="choice"
+        summary={asSummary(format(current(scope, path)))}
         {...caption(scope, layer, path, label, format)}
       >
         {(ids) => (
@@ -883,6 +906,7 @@ export function RankedListSetting({
         badge={badge}
         path={path}
         error={scope.errors[path]}
+        kind="block"
         {...caption(scope, layer, path, label, format)}
       >
         {(ids) => (
@@ -1037,6 +1061,8 @@ export function DurationSetting({
         badge={badge}
         path={path}
         error={scope.errors[path]}
+        kind="choice"
+        summary={text === '' ? asSummary(format(shown ?? null)) : `${text} ${unit.label}`}
         {...caption(scope, layer, path, label, format)}
       >
         {(ids) => (

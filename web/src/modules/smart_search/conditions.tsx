@@ -125,7 +125,16 @@ function AppearanceCard({ condition, onChange, action, writable, error }: Condit
       info={t('conditions.appearanceInfo')}
       action={action}
     >
-      <SettingRow label={t('conditions.attribute')} error={errorAt('attribute')}>
+      <SettingRow
+        kind="choice"
+        summary={
+          options.find((option) => option.value === condition.attribute)?.label ??
+          attributeName(t, condition.attribute) ??
+          t('conditions.appearance')
+        }
+        label={t('conditions.attribute')}
+        error={errorAt('attribute')}
+      >
         {(ids) =>
           // While the box is read: the control's skeleton, no words (rule 24), never a code.
           loading ? (
@@ -151,9 +160,9 @@ function AppearanceCard({ condition, onChange, action, writable, error }: Condit
         }
       </SettingRow>
       <SettingRow
+        kind="block"
         label={t('conditions.values')}
         labelFor="group"
-        wide
         error={valuesError}
         note={condition.values.length === 0 && !loading ? t('conditions.anyValue') : undefined}
       >
@@ -231,9 +240,9 @@ function DescribesCard({ condition, onChange, action, writable, error }: Conditi
     >
       {/* The field names itself (its own hidden label), so the row's label is not a second name. */}
       <SettingRow
+        kind="block"
         label={t('conditions.sentence')}
         labelFor="group"
-        wide
         error={error !== undefined && error.field !== 'strength' ? error.message : undefined}
       >
         {(ids) => (

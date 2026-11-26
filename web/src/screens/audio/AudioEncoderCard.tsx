@@ -424,6 +424,8 @@ export function AudioEncoderCard({ deviceId, role, reads = 0, wanted }: AudioEnc
         </SettingNote>
       )}
       <SettingRow
+        kind="choice"
+        summary={encodings.find((option) => option.value === (draft.encoding ?? ''))?.label ?? ''}
         label="Encoding"
         labelFor="group"
         error={fieldErrors.encoding}
@@ -445,6 +447,14 @@ export function AudioEncoderCard({ deviceId, role, reads = 0, wanted }: AudioEnc
       </SettingRow>
       {rates.length > 0 && (
         <SettingRow
+          kind="choice"
+          summary={
+            rates.find(
+              (option) =>
+                option.value ===
+                (draft.sampleRateKhz === undefined ? '' : String(draft.sampleRateKhz)),
+            )?.label ?? ''
+          }
           label="Sample rate"
           labelFor="group"
           error={fieldErrors.sampleRateKhz}
@@ -464,6 +474,13 @@ export function AudioEncoderCard({ deviceId, role, reads = 0, wanted }: AudioEnc
       )}
       {bitrates.length > 0 && (
         <SettingRow
+          kind="choice"
+          summary={
+            bitrates.find(
+              (option) =>
+                option.value === (draft.bitrateKbps === undefined ? '' : String(draft.bitrateKbps)),
+            )?.label ?? ''
+          }
           label="Bitrate"
           labelFor="group"
           error={fieldErrors.bitrateKbps}

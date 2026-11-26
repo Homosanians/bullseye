@@ -168,7 +168,7 @@ test('the sheet is reached and left by keyboard: Enter opens it, the focus moves
   expect(screen.getByRole('dialog', { name: 'Recording' })).toBeInTheDocument();
 });
 
-test('a refused choice on a phone marks its summary invalid, so a refusal can focus it', () => {
+test('a refused choice on a phone marks its summary, its error read out with it', () => {
   stubViewportWidth(PHONE);
   render(
     <CompactRows value>
@@ -184,7 +184,7 @@ test('a refused choice on a phone marks its summary invalid, so a refusal can fo
     </CompactRows>,
   );
   const summary = screen.getByRole('button', { name: 'Recording Always' });
-  expect(summary).toHaveAttribute('aria-invalid', 'true');
+  expect(summary).toHaveAttribute('data-invalid');
   expect(summary).toHaveAccessibleDescription('Not allowed here.');
 });
 

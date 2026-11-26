@@ -225,6 +225,11 @@ export function FilterRules({
   }
   const urgency = urgencyOfRule(urgencyRule);
   const off = rulesOffWords(rules);
+  const offOptions =
+    off === null
+      ? OFF_FOR
+      : [{ value: 'now', label: off.replace(' for everyone', '') }, ...OFF_FOR];
+  const offValue = off === null ? 'on' : 'now';
   const replace = (kept: FilterRule) => {
     setRules((list) => (list ?? []).map((one) => (one.id === kept.id ? kept : one)));
     // A follow rule turned on or off: Live's auto-follow status of its camera reads it again (followRules.ts).
@@ -327,6 +332,8 @@ export function FilterRules({
   return (
     <SettingGroup title="For everyone" info={RULES_INFO}>
       <SettingRow
+        kind="choice"
+        summary={levelName(t, urgency)}
         label={t('urgency.label')}
         labelFor="group"
         info={t('urgency.info')}
@@ -364,7 +371,14 @@ export function FilterRules({
         )}
       </SettingRow>
       {(followCamera !== null || (ptzCameras?.length ?? 0) > 0) && (
-        <SettingRow label={t('filterFollow.label')} info={t('filterFollow.info')}>
+        <SettingRow
+          kind="choice"
+          summary={
+            followOptions.find((option) => option.value === (followCamera ?? ''))?.label ?? ''
+          }
+          label={t('filterFollow.label')}
+          info={t('filterFollow.info')}
+        >
           {(ids) => (
             <Select
               id={ids.controlId}
@@ -388,7 +402,11 @@ export function FilterRules({
         </SettingRow>
       )}
       {rules.length > 0 && (
-        <SettingRow label="Rules">
+        <SettingRow
+          kind="choice"
+          summary={offOptions.find((option) => option.value === offValue)?.label ?? ''}
+          label="Rules"
+        >
           {(ids) => (
             <Select
               id={ids.controlId}
@@ -396,12 +414,8 @@ export function FilterRules({
               hideLabel
               disabled={busy}
               saveFailure={refusals.of('off')}
-              options={
-                off === null
-                  ? OFF_FOR
-                  : [{ value: 'now', label: off.replace(' for everyone', '') }, ...OFF_FOR]
-              }
-              value={off === null ? 'on' : 'now'}
+              options={offOptions}
+              value={offValue}
               onChange={(event) => {
                 const choice = event.target.value;
                 if (choice === 'now') return;

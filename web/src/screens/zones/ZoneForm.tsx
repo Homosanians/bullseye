@@ -75,6 +75,8 @@ export function ZoneForm({
         )}
       </SettingRow>
       <SettingRow
+        kind="choice"
+        summary={kinds.find((option) => option.value === zone.kind)?.label ?? ''}
         label={t('zones.kind')}
         labelFor="group"
         info={t('zones.kindInfo')}
@@ -95,6 +97,14 @@ export function ZoneForm({
       </SettingRow>
       {zone.kind === 'object_mask' && (
         <SettingRow
+          kind="choice"
+          summary={
+            DETECTOR_LABEL_CHOICES.filter((choice) =>
+              zone.labels.includes(choice.value as DetectorLabel),
+            )
+              .map((choice) => choice.label)
+              .join(', ') || t('analysisReplay.panel.noLabels')
+          }
           label={t('zones.hides')}
           labelFor="group"
           info={t('zones.hidesInfo')}

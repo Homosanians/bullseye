@@ -141,7 +141,13 @@ export function ModeAutotrackCard() {
       {MODE_IDS.map((mode) => {
         const name = mode === 'away' ? t('modes.away') : t('modes.home');
         return (
-          <SettingRow key={mode} label={name} labelFor="group">
+          <SettingRow
+            kind="choice"
+            summary={options.find((option) => option.value === current(mode))?.label ?? ''}
+            key={mode}
+            label={name}
+            labelFor="group"
+          >
             {(ids) => (
               <SegmentedControl
                 label={t('modes.autotrackIn', { mode: name })}

@@ -25,7 +25,7 @@ The rail, the bottom bar and More come from one list (`areas.ts`): Live, Events,
 ## Grids
 
 - **Shell:** top bar `--size-topbar`, rail `--size-rail` (0 on a phone), content scrolls under the top bar. Page padding `--space-4` at every tier.
-- **Settings:** menu `--size-settings-menu` | content up to `--size-settings-content`, rows with a `--size-settings-label` label column (compact below 1024 and in side panels).
+- **Settings:** menu `--size-settings-menu` | content up to `--size-settings-content`, rows with a `--size-settings-label` label column (compact below 1024 and in side panels: the label left and one `--size-setting-control` right column for every control). A camera's panel is `--size-camera-panel` (560 px); every other side panel `--size-side-panel`.
 - **List with filters:** `--size-filter-sidebar` column | list | optional `--size-side-panel` panel. The Events page's player pane is that panel, growing with the width ([patterns/events.md](patterns/events.md)).
 - **Cards and tiles:** `repeat(auto-fill, minmax(<least width>, 1fr))` with `--space-2` gaps; the least width is a `--size-*` token (a grid tile: `--size-strip-tile`).
 - **Live grid:** columns by `autoColumns` (choice or Auto's tier, capped by the count and by the least tile width), 16:9 tiles.

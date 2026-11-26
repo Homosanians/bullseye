@@ -171,7 +171,7 @@ export function CamerasSection({
     );
 
   return (
-    <div className={open && docks ? styles.dockedRoom : undefined}>
+    <div className={open && docks ? styles.dockedRoomCamera : undefined}>
       <div className={styles.stack}>
         {global.settings !== null && (
           <SectionForm scope={global} name="Cameras">

@@ -20,6 +20,8 @@ export function focusRow(row: Element) {
   const target =
     row.querySelector<HTMLElement>('[aria-invalid="true"]') ??
     row.querySelector<HTMLElement>('[role="radiogroup"]') ??
+    // A phone's sheet row: its control is in the sheet, so its summary button is the control here.
+    row.querySelector<HTMLElement>('[data-setting-summary]') ??
     row.querySelector<HTMLElement>(
       'input:not(:disabled), select, textarea, button[role="switch"]',
     ) ??

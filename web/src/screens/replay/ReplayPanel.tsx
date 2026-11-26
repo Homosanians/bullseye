@@ -391,6 +391,14 @@ export function ReplayPanel({
             );
           })}
           <SettingRow
+            kind="choice"
+            summary={
+              DETECTOR_LABEL_CHOICES.filter((choice) =>
+                (tried.labels ?? camera.labels).includes(choice.value),
+              )
+                .map((choice) => choice.label)
+                .join(', ') || t('analysisReplay.panel.noLabels')
+            }
             label={DETECTION_LABELS['detection.labels']}
             labelFor="group"
             info={LABELS_INFO}
@@ -417,6 +425,12 @@ export function ReplayPanel({
           </SettingRow>
           {liveModel !== null && detectors.length > 0 && (
             <SettingRow
+              kind="choice"
+              summary={
+                detectorOptions(t, detectors, liveModel).find(
+                  (option) => option.value === (tried.model ?? liveModel),
+                )?.label ?? ''
+              }
               label={t('analysisReplay.panel.model')}
               info={t('analysisReplay.panel.modelInfo')}
             >

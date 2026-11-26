@@ -360,7 +360,7 @@ export function TalkSettingsPanel({
       />
     );
     return rows ? (
-      <SettingRow label={label} info={info} wide>
+      <SettingRow kind="slider" summary={format(value)} label={label} info={info}>
         {control}
       </SettingRow>
     ) : (
@@ -587,7 +587,14 @@ export function TalkSettingsPanel({
     return (
       <div className={styles.panel}>
         <p className={styles.note}>{KEPT_HERE}</p>
-        <SettingRow label="Microphone" labelFor="group">
+        <SettingRow
+          kind="choice"
+          summary={
+            choices.find((option) => option.value === (settings.microphoneId ?? ''))?.label ?? ''
+          }
+          label="Microphone"
+          labelFor="group"
+        >
           {microphone}
         </SettingRow>
         {processing}
@@ -598,7 +605,7 @@ export function TalkSettingsPanel({
         {manual && compressor}
         {gate}
         <SettingSubheading>Test</SettingSubheading>
-        <SettingRow label="Level" labelFor="group" info={TALK_INFO.level} wide>
+        <SettingRow kind="block" label="Level" labelFor="group" info={TALK_INFO.level}>
           {meterView}
         </SettingRow>
         {aiStatus}

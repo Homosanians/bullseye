@@ -217,6 +217,8 @@ function AudioRetentionRow({
       label="Audio retention"
       labelFor="group"
       info={AUDIO_RETENTION_INFO}
+      kind="choice"
+      summary={on ? `${text} days` : 'Same as the video'}
       path={AUDIO_RETENTION_PATH}
       error={
         tooLong
@@ -733,6 +735,9 @@ function SpaceLimit({ scope, health }: { scope: SettingsScope; health: Health | 
   const sizeText =
     (bytesEdit?.inherit ? undefined : bytesEdit?.text) ??
     (typeof bytes?.value === 'number' ? String(Math.round(bytes.value / 1e9)) : '');
+  const percentText =
+    scope.draft[SPACE_PERCENT]?.text ??
+    (typeof percent.value === 'number' ? String(percent.value) : '');
   const sizeValue = bytesEdit ? (bytesEdit.inherit ? null : bytesEdit.wire) : bytes?.value;
   const over = fixed ? overTheDisk(sizeValue, health?.storage?.filesystemBytes) : null;
   const takeAll = () => {
@@ -754,6 +759,8 @@ function SpaceLimit({ scope, health }: { scope: SettingsScope; health: Health | 
     <SettingRow
       label="Space limit"
       labelFor="group"
+      kind="choice"
+      summary={all ? 'All the space' : fixed ? `${sizeText} GB` : `${percentText} %`}
       info="Recordings never use more than this. The real limit is the smaller of this and what the disk has; when it fills, the oldest footage goes first. All the space is what the disk holds beside its other data and the space kept free."
       path={fixed ? bytesPath : SPACE_PERCENT}
       error={scope.errors[fixed ? bytesPath : SPACE_PERCENT] ?? over ?? undefined}
@@ -812,10 +819,7 @@ function SpaceLimit({ scope, health }: { scope: SettingsScope; health: Health | 
               min={1}
               max={100}
               step="any"
-              value={
-                scope.draft['storage.space_limit_percent']?.text ??
-                (typeof percent.value === 'number' ? String(percent.value) : '')
-              }
+              value={percentText}
               invalid={ids.invalid}
               describedBy={ids.describedBy}
               onChange={(text) => {
@@ -857,7 +861,8 @@ function WriteQueueBudget({ scope }: { scope: SettingsScope }) {
         label="Write queue memory"
         labelFor="group"
         info="Memory shared by the queues that hold footage while the disk catches up. Automatic is 1/16 of the memory, at least 64 MiB."
-        wide
+        kind="choice"
+        summary={fixed ? 'Fixed' : 'Automatic'}
         path={path}
         error={fixed ? undefined : scope.errors[path]}
         {...caption(scope, 'global', path, 'Write queue memory', (bytes) =>
@@ -1182,6 +1187,8 @@ export function ThemeCard() {
         label="Theme"
         labelFor="group"
         info="Kept in this browser only. The switch at the top right flips between light and dark."
+        kind="choice"
+        summary={THEMES.find((one) => one.value === choice)?.label ?? choice}
       >
         <SegmentedControl
           label="Theme"
@@ -1223,6 +1230,8 @@ export function GeneralPrivacyCard({ scope }: SectionProps) {
           info="A preset suggests starting values for privacy settings where you live. Presets are not checked by a lawyer yet; going beyond one asks you first."
           path="privacy.jurisdiction"
           error={scope.errors['privacy.jurisdiction']}
+          kind="choice"
+          summary={preset === 'none' ? 'No preset' : preset}
           {...caption(scope, 'global', 'privacy.jurisdiction', 'Jurisdiction preset')}
         >
           {(ids) => (

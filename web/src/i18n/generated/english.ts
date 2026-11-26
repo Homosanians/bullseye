@@ -31,6 +31,9 @@ export const english = {
       groupCountUnit: 'cameras',
       groupWindow: 'Cameras down together within',
     },
+    settingRow: {
+      done: 'Done',
+    },
     cameraNotifications: {
       tab: 'Notifications',
       form: '{camera} notifications',

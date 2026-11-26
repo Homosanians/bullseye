@@ -667,6 +667,10 @@ export function StreamTuneCard({ tuner, measured, buttons, wanted }: CardProps) 
         </SettingNote>
       )}
       <SettingRow
+        kind="choice"
+        summary={
+          encodings.find((option) => option.value === draft.encoding)?.label ?? draft.encoding
+        }
         label="Codec"
         labelFor="group"
         info="The codec is your choice. A browser that cannot play it gets the stream transcoded by the server, which costs processor time."
@@ -698,6 +702,8 @@ export function StreamTuneCard({ tuner, measured, buttons, wanted }: CardProps) 
       </SettingRow>
 
       <SettingRow
+        kind="choice"
+        summary={sizes.find((option) => option.value === draft.size)?.label ?? draft.size}
         label="Resolution"
         labelFor="group"
         error={fieldProblem('size')}
@@ -718,6 +724,12 @@ export function StreamTuneCard({ tuner, measured, buttons, wanted }: CardProps) 
       </SettingRow>
 
       <SettingRow
+        kind="choice"
+        summary={
+          rates
+            ? (rates.find((option) => option.value === draft.frameRate)?.label ?? draft.frameRate)
+            : `${draft.frameRate} fps`
+        }
         label="Frame rate"
         labelFor="group"
         error={fieldProblem('frameRate')}
@@ -799,6 +811,8 @@ export function StreamTuneCard({ tuner, measured, buttons, wanted }: CardProps) 
 
       {modes.length > 1 && (
         <SettingRow
+          kind="choice"
+          summary={(draft.rateControl || modes[0] || '').toUpperCase()}
           label="Rate control"
           labelFor="group"
           info="VBR lets the bitrate follow the scene and keeps the quality even; CBR holds the bitrate steady."
@@ -838,7 +852,15 @@ export function StreamTuneCard({ tuner, measured, buttons, wanted }: CardProps) 
       )}
 
       {profiles && (
-        <SettingRow label="Profile" labelFor="group" note={differ('profile')}>
+        <SettingRow
+          kind="choice"
+          summary={
+            profiles.find((option) => option.value === draft.profile)?.label ?? draft.profile
+          }
+          label="Profile"
+          labelFor="group"
+          note={differ('profile')}
+        >
           <Select
             label={`${title} profile`}
             hideLabel

@@ -1,18 +1,13 @@
-import { RotateCcw, type LucideIcon } from 'lucide-react';
-import {
-  createContext,
-  useContext,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactNode,
-  type RefObject,
-} from 'react';
+import { ChevronRight, RotateCcw, type LucideIcon } from 'lucide-react';
+import { createContext, useContext, useId, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import { BottomSheet } from './BottomSheet';
+import { Button } from './Button';
 import { cx } from './cx';
 import { Icon } from './Icon';
 import { InfoTip } from './InfoTip';
 import styles from './SettingRow.module.css';
+import { PHONE_QUERY, useMediaQuery } from './useMediaQuery';
 
 /** The ids a row hands its control, so the label, the note and the error belong to the control. */
 export interface SettingRowIds {
@@ -35,6 +30,13 @@ export interface SettingRowIds {
 
 /** Makes every row inside compact: the label left, the control at the right end (a side panel). */
 export const CompactRows = createContext(false);
+
+/**
+ * Draws every row inside as on a phone (`true`) or as on a wide window (`false`), whatever the
+ * window is: the design-system page shows both placements side by side. Null (the default): the
+ * window decides (`PHONE_QUERY`).
+ */
+export const PhoneRows = createContext<boolean | null>(null);
 
 /** The rows a search found, lit, with the words it matched marked in their labels. */
 export interface RowHighlight {
@@ -89,53 +91,24 @@ export function SettingMark({ shown = true }: { shown?: boolean }) {
 }
 
 /**
- * Whether a compact row's control has no room beside its label (it would wrap): the row then
- * puts the label on top and the control under it, from the left. CSS cannot see a wrap, so the row measures itself as it would lie on one line.
+ * What a row's control is, which alone decides where it sits:
+ *
+ * - `compact` (default): a switch, a short number field, a two-way segmented choice, a button.
+ *   In the right column at every width.
+ * - `choice`: a segmented choice of three or more, a select, a list of radios, a number with its
+ *   unit, a switch with a number. In the right column; on a phone a "label … value ›" row whose
+ *   value opens a `BottomSheet` with the control.
+ * - `slider`: in the right column; on a phone under its label at the full width, its value at the
+ *   right of the label's line.
+ * - `block`: a table, a list, a tree, a schedule: not a row but a block of its own, its label a
+ *   heading over the control at the full width, at every width.
  */
-function useWrapped(
-  row: RefObject<HTMLDivElement | null>,
-  label: RefObject<HTMLDivElement | null>,
-  line: RefObject<HTMLDivElement | null>,
-  enabled: boolean,
-): boolean {
-  const [wrapped, setWrapped] = useState(false);
-  const remeasure = useRef<(() => void) | null>(null);
-  useLayoutEffect(() => {
-    const box = row.current;
-    const head = label.current;
-    const control = line.current;
-    if (!enabled || !box || !head || !control) return;
-    const wideClass = styles.wide ?? '';
-    const measure = () => {
-      // Measured as one line would lie: without the stacked look this hook may have set.
-      const stacked = wideClass !== '' && box.classList.contains(wideClass);
-      if (stacked) box.classList.remove(wideClass);
-      const next = control.getBoundingClientRect().top >= head.getBoundingClientRect().bottom;
-      if (stacked) box.classList.add(wideClass);
-      setWrapped(next);
-    };
-    measure();
-    remeasure.current = measure;
-    if (typeof ResizeObserver === 'undefined') return;
-    // The row's width, and the control's own size: stacked, the line is full width and does not
-    // change when what is in it shrinks, so its children are watched too.
-    const observer = new ResizeObserver(measure);
-    observer.observe(box);
-    observer.observe(control);
-    for (const child of control.children) observer.observe(child);
-    return () => {
-      remeasure.current = null;
-      observer.disconnect();
-    };
-  }, [row, label, line, enabled]);
-  // A render can change the label or swap the control: measured again after each.
-  useLayoutEffect(() => {
-    remeasure.current?.();
-  });
-  return enabled && wrapped;
-}
+export type SettingRowKind = 'compact' | 'choice' | 'slider' | 'block';
 
-export interface SettingRowProps {
+/** Where a row's control is drawn, as `data-placement` says it. */
+export type SettingPlacement = 'right' | 'sheet' | 'below' | 'block';
+
+interface SettingRowBase {
   label: string;
   /** The text of the (i) tip after the label. */
   info?: ReactNode;
@@ -163,20 +136,35 @@ export interface SettingRowProps {
   path?: string;
   /** The control, or a function given the ids to wire it with. */
   children: ReactNode | ((ids: SettingRowIds) => ReactNode);
-  /**
-   * A control too wide to sit beside its label (a slider, a table, a list of radios): in a
-   * compact row it goes under the label at the full width. Everything else stays on the right.
-   */
-  wide?: boolean;
   className?: string;
 }
 
+export type SettingRowProps = SettingRowBase &
+  (
+    | { kind?: 'compact' | 'block'; summary?: undefined }
+    | {
+        kind: 'choice' | 'slider';
+        /**
+         * The value in words, short ("On events", "10 min", "40%"): a phone's summary row shows it
+         * (`choice`), or the label's line over a slider (`slider`).
+         */
+        summary: string;
+      }
+  );
+
+/** Where a kind of control is drawn: the one rule (`SettingRowKind`). */
+export function placementOf(kind: SettingRowKind, phone: boolean): SettingPlacement {
+  if (kind === 'block') return 'block';
+  if (!phone || kind === 'compact') return 'right';
+  return kind === 'choice' ? 'sheet' : 'below';
+}
+
 /**
- * One setting: a label column of fixed width (with its (i) tip) and a control column. The control
- * sits in a 32 px line centred on the label's line; the note and the error go under it. Compact
- * (inside `CompactRows`, and any row below 1024 px) the label is on the left and the control at
- * the right end of its line; only a `wide` control goes under the label. The row draws no card; a
- * `SettingGroup` around rows does, when the page wants one.
+ * One setting: its label and its control. On a wide page a label column of fixed width and the
+ * control column; compact (inside `CompactRows`, and any row below 1024 px) the label on the left
+ * and one fixed right column where every control sits, on one right edge. Where the control goes
+ * is decided by its `kind` alone (`placementOf`), never by measuring. The note and the error go
+ * under it. The row draws no card; a `SettingGroup` around rows does, when the page wants one.
  */
 export function SettingRow({
   label,
@@ -190,15 +178,18 @@ export function SettingRow({
   marked = false,
   path,
   children,
-  wide = false,
+  kind = 'compact',
+  summary,
   className,
 }: SettingRowProps) {
+  const { t } = useTranslation('core');
   const base = useId();
-  const rowRef = useRef<HTMLDivElement>(null);
-  const labelRef = useRef<HTMLDivElement>(null);
-  const lineRef = useRef<HTMLDivElement>(null);
   const stack = useContext(CompactRows);
   const highlight = useContext(RowHighlightContext);
+  const phoneWindow = useMediaQuery(PHONE_QUERY);
+  const phone = useContext(PhoneRows) ?? phoneWindow;
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const placement = placementOf(kind, phone);
   const lit = highlight?.rows.has(path ?? `label:${label}`) ?? false;
   const labelText = lit && highlight ? highlight.mark(label) : label;
   const hasNote = (note !== undefined && note !== null && note !== false) || Boolean(description);
@@ -214,25 +205,34 @@ export function SettingRow({
     invalid: Boolean(error),
   };
   const visibleNote = note !== undefined && note !== null && note !== false;
-  const wrapped = useWrapped(rowRef, labelRef, lineRef, !wide);
+  const control = typeof children === 'function' ? children(ids) : children;
+  const sheet = placement === 'sheet';
+  // In a sheet row the control is not in the row, so nothing there for a `<label for>` to name.
+  const labelIsFor = labelFor === 'field' && !sheet;
+  const summaryId = `${base}-summary`;
+  const closeSheet = () => {
+    setSheetOpen(false);
+  };
 
   return (
     <div
-      ref={rowRef}
       className={cx(
         styles.row,
         stack && styles.compact,
-        (wide || wrapped) && styles.wide,
+        styles[placement],
+        phone && styles.phone,
+        kind === 'slider' && styles.slider,
         lit && styles.lit,
         className,
       )}
       data-setting-path={path}
       data-setting-row={path ?? `label:${label}`}
+      data-placement={placement}
       data-search-hit={lit ? '' : undefined}
     >
-      <div ref={labelRef} className={styles.label}>
+      <div className={styles.label}>
         {marked && <SettingMark />}
-        {labelFor === 'field' ? (
+        {labelIsFor ? (
           <label id={ids.labelId} htmlFor={ids.controlId}>
             {labelText}
           </label>
@@ -251,9 +251,36 @@ export function SettingRow({
         {reset && <SettingResetButton reset={reset} />}
         {badge}
       </div>
+      {placement === 'below' && (
+        // The slider reads its value out itself (aria-valuetext); this is the eye's copy.
+        <span className={styles.labelValue} aria-hidden="true">
+          {summary}
+        </span>
+      )}
       <div className={styles.control}>
-        <div ref={lineRef} className={styles.line}>
-          {typeof children === 'function' ? children(ids) : children}
+        <div className={styles.line}>
+          {sheet ? (
+            <button
+              type="button"
+              className={styles.summary}
+              aria-labelledby={`${ids.labelId} ${summaryId}`}
+              aria-describedby={ids.describedBy}
+              data-invalid={ids.invalid ? '' : undefined}
+              aria-haspopup="dialog"
+              aria-expanded={sheetOpen}
+              data-setting-summary=""
+              onClick={() => {
+                setSheetOpen(true);
+              }}
+            >
+              <span id={summaryId} className={styles.summaryValue}>
+                {summary}
+              </span>
+              <Icon icon={ChevronRight} size="sm" />
+            </button>
+          ) : (
+            control
+          )}
         </div>
         {error && (
           <p id={errorId} className={styles.error}>
@@ -267,10 +294,29 @@ export function SettingRow({
           </div>
         )}
       </div>
+      {sheet && sheetOpen && (
+        // The same control as the row's, so a change is kept as the row keeps it (the page's draft
+        // and its save bar); the sheet saves nothing itself, and Done or Escape closes it.
+        <BottomSheet title={label} onClose={closeSheet}>
+          <div className={styles.sheetControl}>
+            {/* The sheet's title is the label for the eye; a field named by the row's label keeps its name here. */}
+            {labelFor === 'field' && (
+              <label className="sr-only" htmlFor={ids.controlId}>
+                {label}
+              </label>
+            )}
+            {control}
+          </div>
+          <div className={styles.sheetFoot}>
+            <Button variant="primary" onClick={closeSheet}>
+              {t('settingRow.done')}
+            </Button>
+          </div>
+        </BottomSheet>
+      )}
     </div>
   );
 }
-
 export interface SettingGroupProps {
   /** The bold heading of the group. */
   title?: string;

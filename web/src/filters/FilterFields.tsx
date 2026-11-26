@@ -176,6 +176,12 @@ export function ObjectsGroup({
       </SettingRow>
       {objectsOnly && (
         <SettingRow
+          kind="choice"
+          summary={
+            leastOptions(t, leastScore).find(
+              (option) => option.value === (leastScore === null ? '' : String(leastScore)),
+            )?.label ?? ''
+          }
           label={t('filters.fields.leastConfidence')}
           info={t('filters.fields.leastInfo')}
         >

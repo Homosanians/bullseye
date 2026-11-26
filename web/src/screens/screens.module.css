@@ -1687,7 +1687,7 @@ a.cardStorage:hover {
 
 @media (min-width: 1024px), (min-width: 600px) and (orientation: landscape) {
   .liveStagedPage[data-panel] .tileStaged {
-    right: var(--size-side-panel);
+    right: var(--size-camera-panel);
     bottom: 0;
     left: var(--size-rail);
     /* The picture is in the list of cameras, which steps aside: it stays. */
@@ -1711,7 +1711,7 @@ a.cardStorage:hover {
 .tileStaged[data-panel]:fullscreen .stageBar,
 .tileStaged[data-panel][data-full] .tilePicture,
 .tileStaged[data-panel][data-full] .stageBar {
-  right: var(--size-side-panel);
+  right: var(--size-camera-panel);
 }
 
 .thumbList {

@@ -168,6 +168,13 @@ export function SubscriptionFields({
   return (
     <>
       <SettingRow
+        kind="choice"
+        summary={
+          breakOptions(t, draft.breakSeconds).find(
+            (option) =>
+              option.value === (draft.breakSeconds === null ? '' : String(draft.breakSeconds)),
+          )?.label ?? ''
+        }
         label={t('filters.notify.breakLabel')}
         info={t('filters.notify.breakInfo')}
         error={errors.breakSeconds}
@@ -187,7 +194,18 @@ export function SubscriptionFields({
           />
         )}
       </SettingRow>
-      <SettingRow label={t('filters.notify.pause')} error={errors.pausedUntil}>
+      <SettingRow
+        kind="choice"
+        summary={
+          draft.pause === 'keep'
+            ? pausedWords
+            : draft.pause === 'none'
+              ? t('filters.notify.notPaused')
+              : pauseWords(t, Number(draft.pause))
+        }
+        label={t('filters.notify.pause')}
+        error={errors.pausedUntil}
+      >
         {(ids) => (
           <Select
             id={ids.controlId}
@@ -215,6 +233,12 @@ export function SubscriptionFields({
         forceOpen={errors.channels !== undefined || errors.nudge !== undefined}
       >
         <SettingRow
+          kind="choice"
+          summary={
+            nudgeOptions(t, draft.nudge, mayGoQuieter).find(
+              (option) => option.value === String(draft.nudge),
+            )?.label ?? ''
+          }
           label={t('urgency.forMe')}
           info={`${t('urgency.forMeInfo')} ${t('filters.notify.criticalNote')}`}
           error={errors.nudge ?? errors.level}
@@ -240,7 +264,12 @@ export function SubscriptionFields({
             />
           )}
         </SettingRow>
-        <SettingRow label={t('filters.notify.channels')} error={errors.channels}>
+        <SettingRow
+          kind="choice"
+          summary={draft.custom ? t('filters.notify.custom') : asInSettings}
+          label={t('filters.notify.channels')}
+          error={errors.channels}
+        >
           {(ids) => (
             <Select
               id={ids.controlId}
