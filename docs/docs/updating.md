@@ -250,7 +250,8 @@ stopped halfway (a power cut, `docker compose down`) finishes or rolls back when
 1. **Check the release.** It downloads the release's `release.json`, `SHA256SUMS` and the signature
    of `SHA256SUMS`, with the same rules as the install script: every release from 0.1.0 on, its
    prereleases too, must be signed by this repository's release workflow. `release.json` must name
-   Bullseye's own image. A breaking release is refused: its Upgrade notes are steps by hand.
+   Bullseye's own image. A breaking release is refused: update it by hand, following its Upgrade
+   notes and [Update by hand](#update-by-hand).
 2. **Ask the update check** (`--update-check preflight`, see [The update check](#the-update-check)).
    It refuses a release with another compose contract, a `minUpgradeFrom` above the running
    version, a database newer than the release knows, an older release, a separate AI service that
@@ -272,6 +273,11 @@ stopped halfway (a power cut, `docker compose down`) finishes or rolls back when
    (by its tag and digest, never a prune), then replaces itself with the new release's updater.
 
 Nothing has stopped before step 5, so a refusal or a failed check there never pauses recording.
+
+**Interrupted.** When an update stops before the switch (the updater was restarted, or the stop or
+the backup failed), the earlier release starts again and must pass its check; the state is then
+`interrupted`. Nothing changed: the version is not a bad one, and you may ask for it again. If the
+earlier release does not pass its check, the state is `failed`.
 
 ### Rolling back
 
@@ -306,7 +312,7 @@ The `updates` volume holds what Bullseye and the updater share:
 | File | Written by | What it is |
 | --- | --- | --- |
 | `request.json` | Bullseye | A request: `{"id", "target", "requestedBy", "at"}`. Each id is handled once |
-| `status.json` | the updater | The request in hand: `{id, state, step, from, to, error, at}`. `state` is `resolving`, `verifying`, `stopping`, `backing-up`, `switching`, `gating`, `rolling-back`, or how it ended: `done`, `rolled-back`, `failed` or `refused` |
+| `status.json` | the updater | The request in hand: `{id, state, step, from, to, error, at}`. `state` is `resolving`, `verifying`, `stopping`, `backing-up`, `switching`, `gating`, `rolling-back`, or how it ended: `done`, `interrupted` (stopped before the switch, nothing changed; ask again), `rolled-back` (the switch was undone), `failed` or `refused` |
 | `updater.json` | the updater | `{version, at}`, every 10 seconds while it runs |
 | `journal.json`, `handled`, `release-<id>.json`, `snapshot-<id>.json` | the updater | Its own: where an update stands, the ids handled, and what the update check read |
 

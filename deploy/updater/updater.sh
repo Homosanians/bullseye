@@ -30,7 +30,9 @@
 #   rolling-back  stop; restore the backup over the data volume (owner and mode kept; a -wal or -shm beside a restored file
 #               that is not in the backup removed); the recordings index moved aside when its schema changed; .env back to
 #               <from>; start; the gate again: rolled-back, or failed when that fails too (then nothing more is touched).
-# A refusal (refused) happens before anything stops: recording never pauses for it. Backups are never deleted here.
+# A refusal (refused) happens before anything stops: recording never pauses for it. An update stopped before the switch (the
+# updater restarted, or the stop or the backup failed) ends interrupted: nothing changed, the earlier release runs again, the
+# version is not a bad one and may be asked for again. rolled-back is only a switch undone. Backups are never deleted here.
 #
 # Environment: BULLSEYE_IMAGE_REPO (the image repository, fixed by the compose file), COMPOSE_PROJECT_NAME (the project, the
 # compose file's name), BULLSEYE_UPDATE_WAIT (seconds the gate waits, 300 to 1800, 300 unless set), BULLSEYE_UPDATER_VERSION
@@ -115,7 +117,7 @@ read_journal() {
   [ -f "$f" ] && [ ! -L "$f" ] || return 1
   [ "$(stat -c %u "$f")" = "$(id -u)" ] || { say "journal.json is not the updater's own; it is not acted on"; return 1; }
   line="$(head -c 2048 -- "$f" | tr -d '\r\n')"
-  local states='resolving|verifying|stopping|backing-up|switching|gating|rolling-back|done|rolled-back|failed|refused'
+  local states='resolving|verifying|stopping|backing-up|switching|gating|rolling-back|done|rolled-back|interrupted|failed|refused'
   local re="^\\{\"id\":\"($ulid)\",\"state\":\"($states)\",\"from\":\"($semver)?\",\"to\":\"($semver)\",\"digest\":\"($sha)?\",\"updaterDigest\":(\"$sha\"|null),\"indexFrom\":([0-9]{1,9}|null),\"indexTo\":([0-9]{1,9}|null),\"fromImage\":\"($sha)?\"\\}$"
   [[ "$line" =~ $re ]] || { say "journal.json is not in the updater's shape; it is not acted on"; return 1; }
   id="${BASH_REMATCH[1]}" state="${BASH_REMATCH[2]}" from="${BASH_REMATCH[3]}" to="${BASH_REMATCH[9]}" digest="${BASH_REMATCH[15]}"
@@ -215,7 +217,7 @@ check_release() { # release.json is the target, of this repository, and one the 
   updater_digest="$(json_field updaterDigest "$f")" || updater_digest=""
   [[ "$updater_digest" =~ ^($sha|null)$ ]] || { updater_digest=null; refuse "release.json's updaterDigest is neither a digest nor null"; return 1; }
   got="$(json_field breaking "$f")" || got=""
-  [ "$got" = false ] || { refuse "release $to is breaking: follow its Upgrade notes by hand (the Updating page)"; return 1; }
+  [ "$got" = false ] || { refuse "release $to is breaking: update by hand, following its Upgrade notes and the steps under Update by hand on the Updating page (docs/docs/updating.md#update-by-hand)"; return 1; }
   got="$(sed -n 's/^[[:space:]]*"schemas":.*"index":[[:space:]]*\([0-9]\{1,9\}\)[^0-9].*$/\1/p' "$f" | head -n 1)"
   index_to="${got:-null}"
 }
@@ -424,7 +426,7 @@ start_unchanged() { # start_unchanged <why>
   current_step=start
   set_env_version "$from" "back to $from" || true
   if compose up --detach --no-deps --pull never bullseye >/dev/null && gate "$from"; then
-    finish rolled-back start "$1; Bullseye $from runs again"
+    finish interrupted start "$1; Bullseye $from runs again, and $to may be asked for again"
   else
     finish failed start "$1; and Bullseye $from did not pass the update check either: nothing more was done"
   fi
@@ -478,10 +480,10 @@ self_update() {
 # A restart mid-update: the journal says where it stopped.
 resume() {
   read_journal || return 0
-  case "$state" in done | rolled-back | failed | refused) return 0 ;; esac
+  case "$state" in done | rolled-back | interrupted | failed | refused) return 0 ;; esac
   say "resuming the update $id ($from to $to), stopped while $state"
   case "$state" in
-    resolving | verifying) current_step=resume; finish refused resume "the updater was stopped before anything stopped; nothing was changed. Ask again" ;;
+    resolving | verifying) current_step=resume; finish interrupted resume "the updater was stopped before anything stopped; nothing was changed, and $to may be asked for again" ;;
     stopping | backing-up) start_unchanged "the updater was stopped before the switch; nothing was changed" ;;
     switching | gating)
       local cur
