@@ -221,8 +221,140 @@ public static class FacesApi
             .WithName($"Get{name}IdentitySampleCrop").ReadsFaces(module)
             .Produces<byte[]>(StatusCodes.Status200OK, "image/jpeg").ProducesProblem(StatusCodes.Status404NotFound);
 
+        // 1h Task 12: the Faces screen's Recent sightings and Unknown faces.
+        group.MapGet("sightings", (string? camera, DateTimeOffset? from, DateTimeOffset? to, string? identity, string? list, bool? unknown, string? cursor,
+                HttpContext context, FaceSightingStore sightings, IdentityStore identities, ListStore lists, CameraStore cameras) =>
+                Results.Ok(new FaceSightings(module, sightings, identities, lists, cameras).Page(context.Principal(), Readers(context, module),
+                    new FaceSightingsQuery(camera, from, to, identity, list, unknown == true, cursor))))
+            .WithName($"Get{name}Sightings").ReadsFaces(module)
+            .Produces<FaceSightingsPage>();
+
+        group.MapGet("sightings/{id}/crop", (string id, HttpContext context, FaceSightingStore sightings, IdentityStore identities, ListStore lists,
+                CameraStore cameras, EventStore events, EnrichmentCropStore crops) =>
+                new FaceSightings(module, sightings, identities, lists, cameras).LeadFace(id, events) is { } lead
+                    ? ReadCropAsync(context, module, sightings, crops, lead.EnrichmentId)
+                    : Task.FromResult(Problems.Missing("The face")))
+            .WithName($"Get{name}SightingCrop").ReadsFaces(module)
+            .Produces<byte[]>(StatusCodes.Status200OK, "image/jpeg").ProducesProblem(StatusCodes.Status404NotFound).ProducesProblem(StatusCodes.Status429TooManyRequests);
+
+        group.MapGet("unknown-groups", (HttpContext context, FaceSightingStore sightings, SettingsStore settings, TimeProvider time) =>
+            {
+                var groups = new UnknownFaceGroups(module, sightings, settings, time);
+                return Results.Ok(new UnknownFaceGroupsResponse([.. groups.Groups(context.Principal(), Readers(context, module)).Select(groups.Model)]));
+            })
+            .WithName($"Get{name}UnknownGroups").ReadsFaces(module)
+            .Produces<UnknownFaceGroupsResponse>();
+
+        group.MapGet("unknown-groups/{id}/crop", (string id, HttpContext context, FaceSightingStore sightings, EnrichmentCropStore crops) =>
+                sightings.IsUnknownFace(module.Id, id) ? ReadCropAsync(context, module, sightings, crops, id) : Task.FromResult(Problems.Missing("The face")))
+            .WithName($"Get{name}UnknownGroupCrop").ReadsFaces(module)
+            .Produces<byte[]>(StatusCodes.Status200OK, "image/jpeg").ProducesProblem(StatusCodes.Status404NotFound).ProducesProblem(StatusCodes.Status429TooManyRequests);
+
+        group.MapPost("unknown-groups/{id}/name", (string id, HttpContext context, IdentityStore identities, ListStore lists, FaceSampleStore samples,
+                FaceGallery gallery, FaceSightingStore sightings, SettingsStore settings, TimeProvider time, FaceGroupNaming naming) =>
+                NameGroupAsync(context, module, identities, lists, samples, gallery, new UnknownFaceGroups(module, sightings, settings, time), naming, time, id))
+            .WithName($"Name{name}UnknownGroup").ManagesFaces(module).TakesJson<NameFaceGroupRequest>()
+            .Produces<FaceIdentityModel>(StatusCodes.Status201Created).ProducesProblem(StatusCodes.Status404NotFound).Writes();
+
         // 1h Task 9: the reviews of face matches and the calibrated threshold.
         CalibrationApi.Map(group, module, name);
+    }
+
+    /// <summary>
+    /// Names a group of unknown faces once (1h D9): a person by the name, the group's best faces (at most
+    /// <see cref="UnknownFaceGroups.SamplesFromGroup"/>, each the best usable face of its track) enrolled through the gallery so each keeps
+    /// its camera, the person put on the lists, and the group's tracks decided again so their faces name them from then on. One naming at a
+    /// time; a group named a moment ago answers with the person it made. A group the manager is not shown is answered as no such group.
+    /// </summary>
+    private static async Task<IResult> NameGroupAsync(HttpContext context, ModuleManifest module, IdentityStore identities, ListStore lists,
+        FaceSampleStore samples, FaceGallery gallery, UnknownFaceGroups groups, FaceGroupNaming naming, TimeProvider time, string id)
+    {
+        JsonBody.Read<NameFaceGroupRequest> body = await JsonBody.ReadAsync<NameFaceGroupRequest>(context, MaxBodyBytes).ConfigureAwait(false);
+        if (body.Problem is not null)
+        {
+            return body.Problem;
+        }
+
+        NameFaceGroupRequest request = body.Value!;
+        var errors = new List<FieldError>();
+        if (NameProblem(request.Name) is { } nameProblem)
+        {
+            errors.Add(nameProblem);
+        }
+
+        string[] listIds = [.. (request.ListIds ?? []).Distinct(StringComparer.Ordinal)];
+        if (listIds.Any(listId => lists.Get(listId) is not { } found || found.Module != module.Id))
+        {
+            errors.Add(new FieldError("listIds", "A list was not found."));
+        }
+
+        if (errors.Count > 0)
+        {
+            return Problems.Invalid([.. errors]);
+        }
+
+        FaceReaders readers = Readers(context, module);
+        Principal? who = context.Principal();
+        string name = request.Name!.Trim();
+        string user = User(context);
+        return await naming.AloneAsync(() =>
+        {
+            DateTimeOffset now = time.GetUtcNow();
+            if (naming.NamedAs(id, now) is { } made && identities.Get(made) is { } person)
+            {
+                return Results.Ok(IdentityModel(module, lists, samples, person, Shows(context, module)));
+            }
+
+            if (groups.Groups(who, readers).FirstOrDefault(group => group.Id == id) is not { } chosen)
+            {
+                return Problems.Missing("The group");
+            }
+
+            Identity identity = identities.Create(module.Id, Person, name, user);
+            int added = 0;
+            foreach (string track in UnknownFaceGroups.TracksByBestFace(chosen))
+            {
+                if (added == UnknownFaceGroups.SamplesFromGroup)
+                {
+                    break;
+                }
+
+                if (readers.MayReadSighting(who, track) && gallery.AddFromSighting(identity.Id, track, user).Outcome == EnrolOutcome.Added)
+                {
+                    added++;
+                }
+            }
+
+            if (added == 0)
+            {
+                // No face of the group is fit to enrol: nobody is kept.
+                identities.Delete(identity.Id);
+                return Problems.Invalid(new FieldError("id", string.Create(CultureInfo.InvariantCulture,
+                    $"No face of this group is at least {Domain.Faces.FaceEnrolment.LeastSizePx} pixels high and sharp and frontal enough to enrol.")));
+            }
+
+            foreach (string listId in listIds)
+            {
+                if (lists.AddMember(module.Id, listId, identity.Id, user))
+                {
+                    context.Record(AuditActions.ListChanged, $"{user} put \"{name}\" on the list {lists.Get(listId)?.Name} of {module.Name}.");
+                }
+            }
+
+            context.Record(AuditActions.IdentityChanged, FaceGroupNaming.AuditWords(user, name, module.Name, added));
+            // From now on the group's faces name the person: decided again quietly, so the group is gone and no list pushes for old sightings.
+            if (context.RequestServices.GetService<IReadOnlyList<Tier2.ITier2Results>>()?.OfType<FaceIngest>().FirstOrDefault(ingest => ingest.ModuleId == module.Id)
+                is { } decider)
+            {
+                foreach (string track in chosen.Faces.Select(face => face.ObjectId).Distinct(StringComparer.Ordinal))
+                {
+                    decider.Redecide(track);
+                }
+            }
+
+            naming.Remember(id, identity.Id, now);
+            return Results.Created((string?)null, IdentityModel(module, lists, samples, identities.Get(identity.Id)!, Shows(context, module)));
+        }, context.RequestAborted).ConfigureAwait(false);
     }
 
     private static RouteHandlerBuilder Writes(this RouteHandlerBuilder route) => route

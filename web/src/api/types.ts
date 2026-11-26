@@ -3136,8 +3136,13 @@ export interface ApiRoutes {
   /** Admin, audited. 201; 422 when the sighting has no face of at least `faces.min_size`. */
   'POST faces/identities/{id}/samples': Route<AddFaceSampleRequest, FaceSample>;
   'DELETE faces/identities/{id}/samples/{sampleId}': Route<undefined, undefined>;
+  /** Only faces of cameras whose recordings the caller may see are grouped; a group is never a person. */
   'GET faces/unknown-groups': Route<undefined, UnknownFaceGroupsResponse>;
-  /** Admin, audited. 201 with the new person. */
+  /**
+   * Faces at manage, audited. 201 with the new person, its samples the group's best faces; the same
+   * group named again a moment later answers 200 with that person (a double submit makes one). 404
+   * for a group the caller is not shown; 422 when no face of it is fit to enrol.
+   */
   'POST faces/unknown-groups/{id}/name': Route<NameFaceGroupRequest, FaceIdentity>;
   /**
    * Admin. 204; a match or a suggestion, at its own score; a later review of

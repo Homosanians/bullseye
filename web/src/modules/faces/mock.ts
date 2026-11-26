@@ -211,6 +211,8 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       },
     ],
   ]);
+  /** The person each group was named as: naming it again answers with them. */
+  const named = new Map<string, string>();
   /** Each reviewed sighting's verdict, at the score it was named with. */
   const verdicts = new Map<string, { verdict: FaceVerdict; score: number }>();
 
@@ -650,6 +652,10 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
     'POST faces/unknown-groups/{id}/name': (request, id) => {
       const refused = refuseWrite();
       if (refused) return refused;
+      // Named a moment ago: the same person again, as the server answers a double submit.
+      const before = named.get(id);
+      const made = before === undefined ? undefined : identities.get(before);
+      if (made) return ok(200, asIdentity(made));
       const group = groups.get(id);
       if (!group) return notFound('The group was not found');
       const errors = nameErrors(request.name);
@@ -678,6 +684,7 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       identities.set(identity.id, identity);
       for (const listId of request.listIds) lists.get(listId)?.members.push(identity.id);
       groups.delete(id);
+      named.set(id, identity.id);
       return ok(201, asIdentity(identity));
     },
 
@@ -726,6 +733,7 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       sightings.length = 0;
       identities.clear();
       groups.clear();
+      named.clear();
       verdicts.clear();
       calibrated = false;
       accepted = null;

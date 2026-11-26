@@ -194,6 +194,19 @@ public sealed class FaceIngest : ITier2Results
         Decide(row, quiet: Tier2Classes.IsBackfill(job.Klass), gallery);
     }
 
+    /// <summary>
+    /// Decides a track again against today's galleries, quietly (its lists never push): after a group of unknown faces was named, so its
+    /// faces name the new person from then on. Nothing for a track that is gone or has no face kept.
+    /// </summary>
+    public void Redecide(string objectId)
+    {
+        ArgumentNullException.ThrowIfNull(objectId);
+        if (_objects.Find(objectId) is { } row)
+        {
+            Decide(row, quiet: true, _index.Gallery());
+        }
+    }
+
     /// <summary>The track's decision from all its faces so far, written to their search keys and to its event, under one lock.</summary>
     private void Decide(ObjectRow row, bool quiet, IReadOnlyList<GalleryFace> gallery)
     {

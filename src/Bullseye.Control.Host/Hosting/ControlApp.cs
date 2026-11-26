@@ -990,6 +990,8 @@ public static class ControlApp
         // 1h Task 6: the enrolled galleries in memory, read again on every gallery change.
         builder.Services.AddSingleton(services => new Faces.FaceIndex(services.GetRequiredService<FaceSampleStore>()));
         builder.Services.AddSingleton(services => new FaceCalibrationStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
+        // 1h Task 12: one naming of a group of unknown faces at a time, and the groups just named, so a double submit makes one person.
+        builder.Services.AddSingleton<Faces.FaceGroupNaming>();
         // 1h Task 7: the people's deletes and enrolment from a sighting, behind the people API.
         builder.Services.AddSingleton(services => new Faces.FacePeople(FaceSampleStore.ModuleOf(services.GetRequiredService<ModuleRegistry>()),
             services.GetRequiredService<IdentityStore>(), services.GetRequiredService<FaceSampleStore>(), services.GetRequiredService<FaceSightingStore>()));

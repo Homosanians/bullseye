@@ -188,6 +188,102 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
         return reader.Read() ? (reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetString(1)) : null;
     }
 
+    /// <summary>
+    /// One camera's face events, newest first (the Faces screen's Recent sightings): at most <paramref name="limit"/> rows of
+    /// <c>events_by_camera_type</c> (camera, source, kind, id) under <paramref name="below"/> and at or above <paramref name="floor"/>, each
+    /// with whether its track still has a face of <paramref name="module"/> (through <c>enrichments_by_object</c>). The rows read are the
+    /// rows given, whether or not their faces are kept: a page never scans past its budget.
+    /// </summary>
+    public IReadOnlyList<FaceEventRow> Events(string cameraId, string source, string kind, string module, string? below, string? floor, int limit)
+    {
+        ArgumentNullException.ThrowIfNull(cameraId);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT e.id, e.start_ms, e.data,
+                EXISTS (SELECT 1 FROM enrichments n WHERE n.object_id = json_extract(e.data, '$.objectId') AND n.module = $module AND n.kind = 'face')
+            FROM events e INDEXED BY events_by_camera_type
+            WHERE e.camera_id = $camera AND e.source = $source AND e.kind = $kind
+            AND ($below IS NULL OR e.id < $below) AND ($floor IS NULL OR e.id >= $floor)
+            ORDER BY e.id DESC LIMIT $limit;
+            """;
+        command.Parameters.AddWithValue("$camera", cameraId);
+        command.Parameters.AddWithValue("$source", source);
+        command.Parameters.AddWithValue("$kind", kind);
+        command.Parameters.AddWithValue("$module", module);
+        command.Parameters.AddWithValue("$below", (object?)below ?? DBNull.Value);
+        command.Parameters.AddWithValue("$floor", (object?)floor ?? DBNull.Value);
+        command.Parameters.AddWithValue("$limit", limit);
+        var rows = new List<FaceEventRow>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            rows.Add(new FaceEventRow(reader.GetString(0), cameraId, DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(1)), reader.GetString(2),
+                reader.GetInt64(3) != 0));
+        }
+
+        return rows;
+    }
+
+    /// <summary>
+    /// The newest face vectors of <paramref name="module"/>, at most <paramref name="scan"/> of them by <c>embeddings_by_module_time</c>, whose
+    /// face row still names its crop and whose track named nobody (no face of it has a <c>search_key</c>): what unknown faces are grouped from
+    /// (1h D9). The caller drops small faces, cameras the user may not watch and faces past their camera's retention.
+    /// </summary>
+    public IReadOnlyList<UnknownFaceRow> Unknown(string module, int scan)
+    {
+        ArgumentNullException.ThrowIfNull(module);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT v.id, v.owner_id, o.camera_id, o.start_ms, v.created_ms, n.value, v.model, v.model_version, v.vector
+            FROM (SELECT id, owner_id, model, model_version, vector, created_ms FROM embeddings INDEXED BY embeddings_by_module_time
+                  WHERE module = $module AND owner_kind = 'object' AND kind = 'face' ORDER BY created_ms DESC LIMIT $scan) v
+            JOIN enrichments n ON n.id = v.id AND n.kind = 'face'
+            JOIN objects o ON o.id = v.owner_id
+            WHERE n.crop_ref IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM enrichments k WHERE k.object_id = v.owner_id AND k.module = $module AND k.kind = 'face' AND k.search_key IS NOT NULL);
+            """;
+        command.Parameters.AddWithValue("$module", module);
+        command.Parameters.AddWithValue("$scan", scan);
+        var rows = new List<UnknownFaceRow>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            rows.Add(new UnknownFaceRow(reader.GetString(0), reader.GetString(1), reader.GetString(2), DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(3)),
+                DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(4)), reader.IsDBNull(5) ? null : reader.GetString(5), reader.GetString(6), reader.GetString(7),
+                EmbeddingVectors.Decode((byte[])reader.GetValue(8))));
+        }
+
+        return rows;
+    }
+
+    /// <summary>
+    /// One unknown face (<see cref="Unknown"/>): its row id (its vector's), its track, camera, the track's start, when it was made, its
+    /// value (quality, size, <c>small</c>) and its vector with the model that made it.
+    /// </summary>
+    public sealed record UnknownFaceRow(string Id, string ObjectId, string CameraId, DateTimeOffset At, DateTimeOffset Created, string? Value, string Model,
+        string ModelVersion, IReadOnlyList<float> Vector);
+
+    /// <summary>One face event (<see cref="Events"/>): its id, camera, start, data as stored, and whether its track still has a face.</summary>
+    public sealed record FaceEventRow(string Id, string CameraId, DateTimeOffset Start, string Data, bool HasFace);
+
+    /// <summary>Whether <paramref name="id"/> is a face of <paramref name="module"/> whose track named nobody (an unknown face's picture).</summary>
+    public bool IsUnknownFace(string module, string id)
+    {
+        ArgumentNullException.ThrowIfNull(module);
+        ArgumentNullException.ThrowIfNull(id);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT EXISTS (SELECT 1 FROM enrichments n WHERE n.id = $id AND n.module = $module AND n.kind = 'face'
+                AND NOT EXISTS (SELECT 1 FROM enrichments k WHERE k.object_id = n.object_id AND k.module = $module AND k.kind = 'face' AND k.search_key IS NOT NULL));
+            """;
+        command.Parameters.AddWithValue("$id", id);
+        command.Parameters.AddWithValue("$module", module);
+        return Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture) != 0;
+    }
+
     /// <summary>The objects with a face that named <paramref name="identityId"/>, through <c>enrichments_by_key</c>.</summary>
     public IReadOnlyList<string> NamingObjects(string identityId)
     {

@@ -59,7 +59,7 @@ public sealed class FaceSightingsApiTests
     private static string Track(ControlHostFixture host, string camera, float[] vector, double quality = 0.8, bool small = false, TimeSpan? ago = null,
         int size = 120)
     {
-        DateTimeOffset start = DateTimeOffset.UtcNow - (ago ?? TimeSpan.FromMinutes(10));
+        DateTimeOffset start = host.Time.GetUtcNow() - (ago ?? TimeSpan.FromMinutes(10));
         string objectId = GlobalIds.New(start, Random);
         LogsHarness.PutObject(host.Services.GetRequiredService<LogDatabase>(), host.Services.GetRequiredService<ObjectStore>(),
             new ObjectRow(objectId, camera, AnalysisSources.ServerAnalytics, DetectorLabels.Person, null, start, start.AddSeconds(5), "event", 0.9, "t", null, null, start));
