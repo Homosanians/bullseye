@@ -55,6 +55,9 @@ public sealed partial class UpdateCheck : BackgroundService
     /// <summary>The first check comes within this long of the start.</summary>
     public static readonly TimeSpan FirstWindow = TimeSpan.FromHours(6);
 
+    /// <summary>The longest one request may take, its body included, on the host's clock.</summary>
+    public static readonly TimeSpan RequestLimit = TimeSpan.FromSeconds(30);
+
     private static readonly TimeSpan FirstBackOff = TimeSpan.FromHours(1);
 
     // Re-read the settings at least this often while waiting, so turning the check on, or a shorter interval, is not missed for a day.
@@ -135,6 +138,9 @@ public sealed partial class UpdateCheck : BackgroundService
         AllowAutoRedirect = true,
         MaxAutomaticRedirections = 3,
         ConnectTimeout = TimeSpan.FromSeconds(15),
+
+        // No trace context (traceparent, tracestate, baggage) from whatever request or job is running: GitHub gets none of it.
+        ActivityHeadersPropagator = null,
     };
 
     /// <summary>When the first check runs: a random share of 6 hours, or of the interval when it is shorter.</summary>
@@ -339,8 +345,12 @@ public sealed partial class UpdateCheck : BackgroundService
         _ => (CheckResult.Failed, null, (int)status >= 500),
     };
 
-    private async Task<(HttpStatusCode Status, string? Body)> GetAsync(string url, int maxBytes, CancellationToken cancellation)
+    // The whole request, its body included, ends at RequestLimit: a body that trickles or stalls cannot hold the check.
+    private async Task<(HttpStatusCode Status, string? Body)> GetAsync(string url, int maxBytes, CancellationToken outer)
     {
+        using var limit = new CancellationTokenSource(RequestLimit, _time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(outer, limit.Token);
+        CancellationToken cancellation = linked.Token;
         using HttpClient client = _clients.CreateClient(ClientName);
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         request.Headers.UserAgent.ParseAdd(UserAgent);

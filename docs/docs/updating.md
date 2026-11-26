@@ -157,8 +157,12 @@ Settings. It is **on unless you turn it off**.
 2. when a newer release is on your channel, that release's `release.json` from its files on GitHub
    (see [Release files](#release-files)).
 
-Each request carries `User-Agent: Bullseye/<version>`, the running version without its commit, and
-nothing else about the server: no site id, no address of yours beyond the one any connection shows, no
+Each request carries exactly these headers, besides `Host`:
+- `User-Agent: Bullseye/<version>`, the running version without its commit;
+- `Accept: application/vnd.github+json, application/json`;
+- `X-GitHub-Api-Version: 2022-11-28`.
+
+Nothing else about the server is sent, not even the trace headers .NET would add: no site id, no address of yours beyond the one any connection shows, no
 camera, no count of anything, no cookie and no token. Nothing is downloaded but those two files: the
 check never pulls an image.
 
