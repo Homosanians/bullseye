@@ -39,6 +39,9 @@ public static class NotificationTriggers
     /// <summary>The active mode changed (Home or Away). Off for everyone until they turn it on.</summary>
     public const string ModeChanged = "mode_changed";
 
+    /// <summary>An update automatic updates asked for ended: installed, rolled back or failed. Admins only.</summary>
+    public const string UpdateEnded = "update_ended";
+
     public const string SystemGroup = "system";
     public const string CamerasGroup = "cameras";
 
@@ -94,6 +97,7 @@ public static class NotificationTriggers
         CamerasDownTogether,
         CamerasDownTogetherEnded,
         ModeChanged,
+        UpdateEnded,
         .. ProfileTKinds.Select(kind => Join(CameraEventSources.ProfileT, kind)),
         .. ProfileMKinds.Select(kind => Join(CameraEventSources.ProfileM, kind)),
         .. DetectorLabels.All.Select(label => Join(AnalysisSources.ServerAnalytics, label)),
@@ -245,6 +249,7 @@ public static class NotificationRules
         new(NotificationTriggers.CamerasDownTogether, Push: isAdmin, Email: isAdmin),
         new(NotificationTriggers.CamerasDownTogetherEnded, Push: isAdmin, Email: false),
         new(NotificationTriggers.ModeChanged, Push: false, Email: false),
+        new(NotificationTriggers.UpdateEnded, Push: isAdmin, Email: isAdmin),
         .. NotificationTriggers.All.Where(NotificationTriggers.IsCameraEvent).Select(trigger => new RuleSetting(trigger, Push: CameraEventPushByDefault(trigger), Email: false)),
     ];
 
@@ -298,6 +303,7 @@ public static class NotificationRules
             (SystemEventKinds.RecorderUnreachable, EventPhase.Started) when e.Data.GetValueOrDefault(OutageData.Quiet) != "true" => NotificationTriggers.RecorderUnreachable,
             (SystemEventKinds.StorageProblem, EventPhase.Started) => NotificationTriggers.StorageProblem,
             (SystemEventKinds.ModeChanged, EventPhase.Started) => NotificationTriggers.ModeChanged,
+            (SystemEventKinds.UpdateEnded, EventPhase.Started) => NotificationTriggers.UpdateEnded,
             // Only an outage nobody planned is told: a stop or an update is recorded in Events, never pushed.
             (SystemEventKinds.BullseyeOffline, EventPhase.Ended) when e.Data.GetValueOrDefault(OutageData.Quiet) != "true" && !IsPlanned(e) => NotificationTriggers.BullseyeOffline,
             _ => null,
@@ -389,7 +395,8 @@ public static class NotificationRules
         return trigger switch
         {
             NotificationTriggers.RecorderUnreachable or NotificationTriggers.BullseyeOffline or NotificationTriggers.ModeChanged => true,
-            NotificationTriggers.StorageProblem or NotificationTriggers.CamerasDownTogether or NotificationTriggers.CamerasDownTogetherEnded => user.Role == Role.Admin,
+            NotificationTriggers.StorageProblem or NotificationTriggers.CamerasDownTogether or NotificationTriggers.CamerasDownTogetherEnded
+                or NotificationTriggers.UpdateEnded => user.Role == Role.Admin,
             _ => false,
         };
     }

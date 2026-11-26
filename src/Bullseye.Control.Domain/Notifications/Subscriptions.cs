@@ -233,6 +233,7 @@ public static class SystemFilters
             NotificationTriggers.CamerasDownTogether => "Cameras down together",
             NotificationTriggers.CamerasDownTogetherEnded => "Cameras back together",
             NotificationTriggers.ModeChanged => "Mode changed",
+            NotificationTriggers.UpdateEnded => "Automatic update ended",
             _ => trigger,
         };
     }
@@ -253,6 +254,7 @@ public static class SystemFilters
             NotificationTriggers.RecordingGaps or NotificationTriggers.RecordingGapsEnded => (EventSources.System, SystemEventKinds.RecordingGaps),
             NotificationTriggers.CamerasDownTogether or NotificationTriggers.CamerasDownTogetherEnded => (EventSources.System, SystemEventKinds.CamerasDownTogether),
             NotificationTriggers.ModeChanged => (EventSources.System, SystemEventKinds.ModeChanged),
+            NotificationTriggers.UpdateEnded => (EventSources.System, SystemEventKinds.UpdateEnded),
             _ => (trigger[..trigger.IndexOf('.', StringComparison.Ordinal)], trigger[(trigger.IndexOf('.', StringComparison.Ordinal) + 1)..]),
         };
         return new FilterConditions([new SourceCondition(Pick.Only(source)), new KindCondition(Pick.Only(kind))]);

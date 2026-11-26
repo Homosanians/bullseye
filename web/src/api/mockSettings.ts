@@ -1372,6 +1372,33 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     description: 'How often the version check asks, 1 hour to 7 days.',
     check: between(3600, 604800, true, ' seconds'),
   },
+  {
+    path: 'updates.auto',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['updates.auto'] ?? null,
+    unit: 'off, notify or install',
+    description:
+      'What Bullseye does about a new release. Notify (the default): admins are told it is out. Install: also installs it by itself, in the window, through the updater, once it has been out updates.min_age_days: only one Update now could install (same compose file, not breaking), on the chosen channel, never a version rolled back on this server. Off: admins are not told; an update runs only when an admin asks.',
+    check: oneOf(['off', 'notify', 'install']),
+  },
+  {
+    path: 'updates.window',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['updates.window'] ?? null,
+    unit: 'HH:MM',
+    description:
+      "When automatic updates may start, in the server's time zone; the window lasts one hour, and one update is asked for at most in each.",
+    check: clockTime,
+  },
+  {
+    path: 'updates.min_age_days',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['updates.min_age_days'] ?? null,
+    unit: 'days',
+    description:
+      'How many days a release must have been out before automatic updates install it, 0 to 30. Update now never waits.',
+    check: between(0, 30, true, ' days'),
+  },
 ];
 
 /** The server's words for a public address it would refuse (`SettingsValidator`), never repeating the value. */

@@ -96,7 +96,7 @@ public sealed class UpdatesApiTests : IDisposable
         JsonElement updates = await JsonAsync(await host.Client.GetAsync(Api));
 
         Assert.Equal(
-            ["running", "note", "channel", "check", "lastCheck", "lastCheckResult", "available", "updater", "updaterStep", "lastResult", "manualSteps"],
+            ["running", "note", "channel", "check", "lastCheck", "lastCheckResult", "available", "updater", "updaterStep", "lastResult", "manualSteps", "lastAutomatic", "auto"],
             updates.EnumerateObject().Select(property => property.Name));
         Assert.Equal("0.1.0+abc1234", updates.GetProperty("running").GetString());
         Assert.Equal(JsonValueKind.Null, updates.GetProperty("note").ValueKind);
@@ -122,6 +122,9 @@ public sealed class UpdatesApiTests : IDisposable
         Assert.Equal((newest, true, false, "idle"), (available.GetProperty("version").GetString(), available.GetProperty("oneClick").GetBoolean(), available.GetProperty("breaking").GetBoolean(), checkedNow.GetProperty("updater").GetString()));
         Assert.Equal("https://github.com/Homosanians/bullseye/releases/tag/v" + newest, available.GetProperty("notes").GetString());
         Assert.Equal("ok", checkedNow.GetProperty("lastCheckResult").GetString());
+        // The release date the schedule waits on (updates.min_age_days); Update now, below, never waits on it.
+        Assert.Equal(new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero), available.GetProperty("published").GetDateTimeOffset());
+        Assert.Equal("notify", checkedNow.GetProperty("auto").GetString());
         Assert.Contains("BULLSEYE_VERSION=" + newest, checkedNow.GetProperty("manualSteps").GetString(), StringComparison.Ordinal);
 
         JsonElement asked = await JsonAsync(await host.Client.PostAsJsonAsync(Api + "/install", new { target = newest }));
@@ -201,6 +204,75 @@ public sealed class UpdatesApiTests : IDisposable
         Assert.Equal("development-build", await ReasonAsync(await host.Client.PostAsJsonAsync(Api + "/install", new { target = "0.2.0" }), HttpStatusCode.Conflict));
         Assert.False(File.Exists(Path.Combine(_updates.Path, "request.json")));
         Assert.DoesNotContain(_audit.Entries, entry => entry.Action == AuditActions.UpdateRequested);
+    }
+
+    // Task 10: the last automatic attempt, from the updater's history, beside the last outcome (which says when it was automatic).
+    [Fact]
+    public async Task The_last_automatic_attempt_is_in_the_answer()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        await host.SignInAsync();
+        Heartbeat(host);
+        File.WriteAllText(
+            Path.Combine(_updates.Path, "history"),
+            """
+            {"id":"01JDA2B3C4D5E6F7G8H9JKMNPQ","state":"rolled-back","from":"0.1.0","to":"0.2.0","requestedBy":"schedule","at":"2026-11-30T03:20:00Z"}
+            {"id":"01JDA2B3C4D5E6F7G8H9JKMNPR","state":"refused","from":"0.1.0","to":"0.2.0","requestedBy":"0123456789abcdef0123456789abcdef","at":"2026-12-01T10:00:00Z"}
+
+            """);
+
+        JsonElement updates = await JsonAsync(await host.Client.GetAsync(Api));
+
+        JsonElement automatic = updates.GetProperty("lastAutomatic");
+        Assert.Equal(("rolled-back", "0.1.0", "0.2.0", true), (automatic.GetProperty("state").GetString(), automatic.GetProperty("from").GetString(), automatic.GetProperty("to").GetString(), automatic.GetProperty("automatic").GetBoolean()));
+        Assert.Equal(JsonValueKind.Null, automatic.GetProperty("error").ValueKind);
+    }
+
+    // Every automatic outcome (installed, rolled back, failed) is an admin's notice: a system event about no camera,
+    // so only admins see it and are told (update_ended), audited as the system, once per update however often Bullseye looks or
+    // restarts. Not one an admin asked for, nor an interrupted or refused one. No name or address in it.
+    [Fact]
+    public async Task An_automatic_outcome_is_one_admin_event_and_audited_as_the_system()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        Heartbeat(host);
+        string at = host.Time.GetUtcNow().ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
+        File.WriteAllText(
+            Path.Combine(_updates.Path, "history"),
+            $$"""
+            {"id":"01JDA2B3C4D5E6F7G8H9JKMNP1","state":"done","from":"0.1.0","to":"0.2.0","requestedBy":"schedule","at":"{{at}}"}
+            {"id":"01JDA2B3C4D5E6F7G8H9JKMNP2","state":"rolled-back","from":"0.2.0","to":"0.3.0","requestedBy":"schedule","at":"{{at}}"}
+            {"id":"01JDA2B3C4D5E6F7G8H9JKMNP3","state":"failed","from":"0.2.0","to":"0.3.1","requestedBy":"schedule","at":"{{at}}"}
+            {"id":"01JDA2B3C4D5E6F7G8H9JKMNP4","state":"interrupted","from":"0.2.0","to":"0.3.2","requestedBy":"schedule","at":"{{at}}"}
+            {"id":"01JDA2B3C4D5E6F7G8H9JKMNP5","state":"refused","from":"0.2.0","to":"0.3.3","requestedBy":"schedule","at":"{{at}}"}
+            {"id":"01JDA2B3C4D5E6F7G8H9JKMNP6","state":"failed","from":"0.2.0","to":"0.3.4","requestedBy":"0123456789abcdef0123456789abcdef","at":"{{at}}"}
+
+            """);
+
+        AutoUpdate schedule = host.Services.GetRequiredService<AutoUpdate>();
+        schedule.RunOnce();
+        schedule.RunOnce();
+
+        IReadOnlyList<Bullseye.Control.Domain.Events.BoxEvent> told = host.Events.List(new EventQuery(null, null, "system", "update_ended", null, null, 50));
+        Assert.Equal(
+            ["failed 0.3.1", "rolled-back 0.3.0", "updated 0.2.0"],
+            told.Select(e => e.Data["outcome"] + " " + e.Data["to"]).Order(StringComparer.Ordinal));
+        Assert.All(told, e => Assert.Null(e.CameraId));
+        Assert.All(told, e => Assert.DoesNotContain(ControlHostFixture.AdminUser, e.Message, StringComparison.Ordinal));
+        Assert.Equal(3, _audit.Entries.Count(entry => entry.Action == "update_ended" && entry.ActorKind == "system" && entry.ActorName == AutoUpdate.ActorName));
+
+        // A restart reads the same history: nothing is told twice.
+        new AutoUpdate(
+            host.Services.GetRequiredService<UpdaterLink>(),
+            () => new AutoUpdateSettings(UpdateAuto.Notify, new TimeOnly(3, 0), TimeZoneInfo.Utc, UpdateChannel.Stable, 3),
+            () => null,
+            false,
+            _audit,
+            host.Time,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance,
+            AutoUpdate.TellerOf(host.Services)).RunOnce();
+        Assert.Equal(3, host.Events.List(new EventQuery(null, null, "system", "update_ended", null, null, 50)).Count);
+        Assert.Equal(3, _audit.Entries.Count(entry => entry.Action == "update_ended"));
     }
 
     private static string NewerThanRunning() => "0.2.0";

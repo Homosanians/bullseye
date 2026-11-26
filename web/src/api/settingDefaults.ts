@@ -158,6 +158,9 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'updates.check': true,
   'updates.channel': 'stable',
   'updates.check_interval': 86400,
+  'updates.auto': 'notify',
+  'updates.window': '03:00',
+  'updates.min_age_days': 3,
 };
 
 /** The default of a setting, or undefined for a setting this copy does not know. */

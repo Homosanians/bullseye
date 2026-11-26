@@ -9,7 +9,7 @@ namespace Bullseye.Control.Host.Updates;
 /// <c>breaking</c>, <c>compose</c> (another compose contract than the installed one, or none known), <c>min-upgrade-from</c> (an older
 /// release must be installed first) or <c>updater-absent</c>.
 /// </summary>
-public sealed record UpdateOfferModel(string Version, string Notes, bool Breaking, bool OneClick, string? ManualReason);
+public sealed record UpdateOfferModel(string Version, string Notes, bool Breaking, bool OneClick, string? ManualReason, DateTimeOffset? Published = null);
 
 /// <summary>Whether a release may be installed with one click, and the steps to install it by hand (spec D2-a, D2-b step 1, D6).</summary>
 public static class UpdateOffer
@@ -28,7 +28,7 @@ public static class UpdateOffer
             : facts.MinUpgradeFrom > (running with { Commit = null }) ? "min-upgrade-from"
             : !updaterPresent ? "updater-absent"
             : null;
-        return new UpdateOfferModel(VersionOf(facts), ReleaseFeed.NotesUrl(release.Tag), facts.Breaking, reason is null, reason);
+        return new UpdateOfferModel(VersionOf(facts), ReleaseFeed.NotesUrl(release.Tag), facts.Breaking, reason is null, reason, facts.Published);
     }
 
     /// <summary>

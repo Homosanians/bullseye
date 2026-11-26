@@ -167,6 +167,8 @@ export interface Phase1bEnv {
   updatesCheck?(): boolean;
   /** `updates.channel` as the settings hold it. */
   updatesChannel?(): 'stable' | 'beta';
+  /** `updates.auto` as the settings hold it. */
+  updatesAuto?(): 'off' | 'notify' | 'install';
   /** Plain detections added over 30 days on the box's cameras, to try a busy box; none when absent. */
   extraEvents?: number;
   /** The box's cameras, for the matrix's per-camera counts; none when absent. */
@@ -525,6 +527,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     // `?updates=off` starts it off whatever the settings say.
     check: updates.check && (env.updatesCheck?.() ?? true),
     channel: env.updatesChannel?.() ?? updates.channel,
+    auto: env.updatesAuto?.() ?? updates.auto,
   });
   const updateRefused = (reason: string, title: string) =>
     problem(409, title, { type: PROBLEM_UPDATE, reason });
@@ -1005,6 +1008,14 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     'Admin',
     null,
     'Admin asked to update Bullseye from 0.1.0+3f9c2ab to 0.2.0 (request 01JDA2B3C4D5E6F7G8H9JKMNPQ).',
+  );
+  addAudit(
+    117,
+    'update_ended',
+    'system',
+    'Automatic updates',
+    null,
+    'The automatic update to Bullseye 0.2.0 was rolled back: 0.1.0 runs again, and 0.2.0 is not installed automatically again. (request 01JDA2B3C4D5E6F7G8H9JKMNPR)',
   );
   addAudit(
     119,
@@ -2185,6 +2196,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
           breaking: false,
           oneClick: true,
           manualReason: null,
+          published: at(-4 * 86_400_000),
         };
         updates.manualSteps =
           '# In .env, beside docker-compose.yml:\nBULLSEYE_VERSION=0.2.0\n# Then, in that folder:\ndocker compose pull\ndocker compose up --detach';
