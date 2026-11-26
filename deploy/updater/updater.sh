@@ -385,6 +385,13 @@ update() {
   current_step=snapshot; step verifying snapshot || return 1
   snap="$(gate_exec "$cid" snapshot 2>/dev/null)" && [[ "$snap" == "{"*"}" ]] || { refuse "the update check's snapshot did not answer"; return 1; }
   write_file "$updates/snapshot-$id.json" 644 "$snap" || { refuse "could not keep the snapshot"; return 1; }
+  # The volume the backup copies must be Bullseye's own /data (a host path or another project's volume would back up nothing
+  # real): the update token Bullseye writes at each start, read inside its container and here, must be the same.
+  local token_there token_here
+  token_there="$(docker exec "$cid" cat /data/run/update-token 2>/dev/null)" || token_there=""
+  token_here="$(cat "$data/run/update-token" 2>/dev/null)" || token_here=""
+  [ -n "$token_here" ] && [ "$token_here" = "$token_there" ] \
+    || { refuse "the updater's data volume is not Bullseye's /data: mount the same volume (data:/bullseye-data)"; return 1; }
   facts="$(docker exec "$cid" dotnet "$media" --release-facts 2>/dev/null | tr -d '\r')"
   if [[ "$facts" =~ ^\{\"index\":([0-9]{1,9})\}$ ]]; then index_from="${BASH_REMATCH[1]}"; else index_from=null; fi
   from_image="$(docker inspect --format '{{.Image}}' "$cid" 2>/dev/null | tr -d '\r')"

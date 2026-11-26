@@ -257,7 +257,9 @@ stopped halfway (a power cut, `docker compose down`) finishes or rolls back when
    must be updated first, and a data volume with less free space than twice the backup.
 3. **Check the images.** It verifies the signatures of Bullseye's new image and of the updater's,
    pulls both by digest and checks that each is the release's digest.
-4. **Note what records** (`--update-check snapshot`): the cameras recording now.
+4. **Note what records** (`--update-check snapshot`): the cameras recording now. It also checks
+   that the `data` volume it backs up is the one Bullseye runs on, by the token Bullseye writes there
+   at each start, and refuses otherwise.
 5. **Stop** Bullseye, with its 30 seconds to close the recordings' segments.
 6. **Back up** the `data` volume, without `models/`, `backups/` and `run/`, to
    `/data/backups/update-<from>-to-<to>-<id>/`, with a `manifest.json` that lists every file with
