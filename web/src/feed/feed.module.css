@@ -17,13 +17,8 @@
   min-width: 0;
 }
 
-.feedSelect {
-  flex: 1;
-  min-width: 0;
-}
-
 /*
- * On a phone: All | Detections fills the line and the saved filters' button
+ * The picker (option A, a phone and a panel alike): All | Detections fills the line and the saved filters' button
  * stands at its end. The segments never get narrower than their words; the button gives way
  * first, its name ending in an ellipsis, so the line never scrolls sideways.
  */

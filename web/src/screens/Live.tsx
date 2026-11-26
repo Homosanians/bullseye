@@ -1679,7 +1679,6 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                 {...(phoneFeed.saved ? { savedName: phoneFeed.saved.name } : {})}
                 picker={
                   <FeedPicker
-                    chips
                     choice={phoneFeed.choice}
                     onChoose={phoneFeed.choose}
                     lists={phoneFeed.filters.lists}

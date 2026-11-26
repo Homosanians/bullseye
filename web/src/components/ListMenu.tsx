@@ -61,7 +61,20 @@ export function ListMenu({
   const id = useId();
   // A value none of the options has (the phone's speed menu at 0.5×) checks none of them.
   const checked = plain ? -1 : options.findIndex((option) => option.value === value);
-  const [active, setActive] = useState(Math.max(checked, 0));
+  /**
+   * The row the keys are on, by its value: rows read again while the menu is open (a filter saved
+   * elsewhere) keep it on the same row, so Enter never picks another. Its row gone, the keys stay
+   * on the row in its place.
+   */
+  const [activeRow, setActiveRow] = useState(() => {
+    const at = Math.max(checked, 0);
+    return { value: options[at]?.value ?? null, at };
+  });
+  const byValue = options.findIndex((option) => option.value === activeRow.value);
+  const active = byValue >= 0 ? byValue : Math.max(0, Math.min(activeRow.at, options.length - 1));
+  const setActive = (at: number) => {
+    setActiveRow({ value: options[at]?.value ?? null, at });
+  };
   const items = useRef<(HTMLLIElement | null)[]>([]);
 
   useEffect(() => {
@@ -76,10 +89,7 @@ export function ListMenu({
   // A list that is read while the menu is open (the presets) replaces the rows: the keys' focus is put back.
   useEffect(() => {
     if (!takeFocus) return;
-    const at = Math.min(active, options.length - 1);
-    if (!items.current.some((item) => item !== null && item === document.activeElement)) {
-      items.current[Math.max(at, 0)]?.focus();
-    }
+    if (items.current[active] !== document.activeElement) items.current[active]?.focus();
     // Only when the rows change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rowsKey]);

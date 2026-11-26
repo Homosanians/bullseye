@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { LayoutGrid, List, ListFilter } from 'lucide-react';
+import { LayoutGrid, List } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
@@ -641,40 +641,23 @@ export function EventsBrowser({
             {layout === 'wide' ? (
               <h2 className={styles.eventsTitle}>{listWords(list, feedState)}</h2>
             ) : (
-              <div className={styles.eventsPicker} data-chips={phone || undefined}>
+              <div className={styles.eventsPicker}>
+                {/* One filter control on the line: the conditions open from
+                    the saved filters' menu, never from a second Filters button. */}
                 <FeedPicker
                   choice={list}
                   onChoose={chooseList}
                   lists={filters.lists}
-                  chips={phone}
-                  // One filter control on a phone's line: the conditions
-                  // open from the saved filters' menu, not from a second Filters button.
-                  {...(phone
-                    ? {
-                        conditions: {
-                          count: activeCount,
-                          onOpen: () => {
-                            setSheet(true);
-                          },
-                        },
-                      }
-                    : {})}
+                  conditions={{
+                    count: activeCount,
+                    onOpen: () => {
+                      setSheet(true);
+                    },
+                  }}
                 />
               </div>
             )}
             {layout !== 'wide' && timeSelect}
-            {layout !== 'wide' && !phone && (
-              <Button
-                className={styles.eventsFilterButton}
-                onClick={() => {
-                  setSheet(true);
-                }}
-              >
-                <Icon icon={ListFilter} />
-                Filters
-                {activeCount > 0 && <span className={styles.eventsFilterCount}>{activeCount}</span>}
-              </Button>
-            )}
             {layout !== 'narrow' && (
               <SegmentedControl
                 label="Show results as"

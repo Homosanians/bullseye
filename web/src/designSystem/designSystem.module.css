@@ -756,3 +756,15 @@
   width: min(100%, 360px);
   overflow-x: auto;
 }
+
+/* Capsule tabs over the feed's segments: one look, and the old accent tab as its Don't. */
+.tabsOverSegments {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: min(100%, 360px);
+}
+
+.tabsInAccent [role='tab'][aria-selected='true'] {
+  color: var(--color-text-accent);
+}

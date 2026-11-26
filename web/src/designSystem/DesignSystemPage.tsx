@@ -1244,20 +1244,53 @@ function Molecules() {
               value={tab}
               onChange={setTab}
             />
-            {/* The Feed's picker: a select in a panel; on a phone All | Detections and a menu of the saved filters. */}
-            <FeedPicker
-              chips={false}
-              choice={feedChoice}
-              onChoose={setFeedChoice}
-              lists={DS_LISTS}
-            />
-            <FeedPicker chips choice={feedChoice} onChoose={setFeedChoice} lists={DS_LISTS} />
+            {/* The Feed's picker: All | Detections and a menu of the saved filters, on a phone and in a panel alike. */}
+            <FeedPicker choice={feedChoice} onChoose={setFeedChoice} lists={DS_LISTS} />
             <ActionLinks>
               <Button variant="link">Create new</Button>
               <Button variant="link">Manage</Button>
             </ActionLinks>
           </div>
         </div>
+        {/* One look: capsule tabs over segments, the phone's Events page. */}
+        <DoDont
+          good={{
+            example: (
+              <div className={styles.tabsOverSegments}>
+                <Tabs
+                  label="Events page"
+                  idBase="ds-tabs-good"
+                  tabs={[
+                    { value: 'events', label: 'Events' },
+                    { value: 'notices', label: 'Notifications' },
+                  ]}
+                  value="events"
+                  onChange={() => undefined}
+                />
+                <FeedPicker choice="detections" onChoose={() => undefined} lists={DS_LISTS} />
+              </div>
+            ),
+            why: 'capsule tabs and segments are one look: the same track, the same raised pill, its words in the primary text colour.',
+          }}
+          bad={{
+            example: (
+              <div className={`${styles.tabsOverSegments} ${styles.tabsInAccent}`}>
+                <Tabs
+                  label="Events page, old"
+                  idBase="ds-tabs-bad"
+                  tabs={[
+                    { value: 'events', label: 'Events' },
+                    { value: 'notices', label: 'Notifications' },
+                  ]}
+                  value="events"
+                  onChange={() => undefined}
+                />
+                <FeedPicker choice="detections" onChoose={() => undefined} lists={DS_LISTS} />
+              </div>
+            ),
+            why: 'the chosen tab in the accent over neutral segments: two looks one over the other.',
+          }}
+        />
         {/* README rule 25: a text link ends with its words. */}
         <DoDont
           good={{
@@ -4481,9 +4514,7 @@ function FiltersDoDontPattern() {
       <FilterDoDont
         title="One grouping everywhere"
         why="An unsorted picker: a public filter first, All events not first, the selected one moved to the end, no separators."
-        good={
-          <FeedPicker chips choice="filter:dune" onChoose={() => undefined} lists={DS_LISTS} />
-        }
+        good={<FeedPicker choice="filter:dune" onChoose={() => undefined} lists={DS_LISTS} />}
         bad={bad(DS_UNSORTED.map((name) => <span key={name}>{name}</span>))}
       />
       <FilterDoDont
@@ -4491,13 +4522,8 @@ function FiltersDoDontPattern() {
         why="A row of outlined pills that scrolls sideways (old-fashioned): All events and Detections beside every saved filter, the chosen one off screen."
         good={
           <div className={styles.feedPickerSpecimen}>
-            <FeedPicker chips choice="detections" onChoose={() => undefined} lists={DS_LISTS} />
-            <FeedPicker
-              chips
-              choice="filter:dune"
-              onChoose={() => undefined}
-              lists={DS_LISTS}
-            />
+            <FeedPicker choice="detections" onChoose={() => undefined} lists={DS_LISTS} />
+            <FeedPicker choice="filter:dune" onChoose={() => undefined} lists={DS_LISTS} />
           </div>
         }
         bad={
@@ -4515,7 +4541,6 @@ function FiltersDoDontPattern() {
         why="Every saved filter offered beside one camera: the remembered Dune stays chosen, and Pantry's feed is empty."
         good={
           <FeedPicker
-            chips
             choice="detections"
             onChoose={() => undefined}
             lists={DS_CAMERA_LISTS}
