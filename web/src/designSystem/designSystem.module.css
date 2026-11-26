@@ -732,3 +732,12 @@
   color: var(--color-text-danger);
   font-size: var(--font-size-sm);
 }
+
+/* StillFallbackSpecimen: a face-sized slot and a frame-sized one. */
+.stillFallback56 {
+  width: 56px;
+}
+
+.stillFallback160 {
+  width: 160px;
+}

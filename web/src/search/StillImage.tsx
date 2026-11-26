@@ -1,4 +1,6 @@
+import { ImageOff, VideoOff } from 'lucide-react';
 import { useRef } from 'react';
+import { Icon } from '../components/Icon';
 import { Skeleton } from '../components/Skeleton';
 import { cx } from '../components/cx';
 import { formatClock } from '../time/boxTime';
@@ -57,7 +59,9 @@ const clockMinute = (ms: number) => formatClock(ms);
 /**
  * The slot of a result's picture: the box's JPEG of the moment once it is there; a skeleton while
  * it is on its way; and whenever there is none, the camera's name and the time at the picture's size, so that a list
- * never jumps. It shows no glyph and no codec message; only a moment with no recording says so.
+ * never jumps. It shows no codec message; only a moment with no recording says so. A slot narrower
+ * than 96 px (a face, a member's picture) shows a glyph in their place, never words cut to a
+ * letter or two; the words stay its name (PR 467).
  * Every picture shows its time in one chip at its bottom right: an event's picture the event's time,
  * any other its own, with no mark; a picture of another moment than the one asked says how far in
  * the chip's title and to a screen reader. Only `timeChip={false}` leaves it out.
@@ -147,9 +151,15 @@ export function StillImage({
         ? { role: 'img', 'aria-label': `${cameraName} at ${time}. ${NO_RECORDING}` }
         : { 'aria-hidden': true })}
     >
-      <span className={styles.camera}>{cameraName}</span>
-      <span className={styles.time}>{time}</span>
-      {none && <span className={styles.stillReason}>{NO_RECORDING}</span>}
+      <span className={styles.words} data-still-words="">
+        <span className={styles.camera}>{cameraName}</span>
+        <span className={styles.time}>{time}</span>
+        {none && <span className={styles.stillReason}>{NO_RECORDING}</span>}
+      </span>
+      {/* Under 96 px the words would be cut to a letter or two: the glyph takes their place. */}
+      <span className={styles.glyph} data-still-glyph="" aria-hidden="true">
+        <Icon icon={none ? VideoOff : ImageOff} size="sm" />
+      </span>
     </span>
   );
 }

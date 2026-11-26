@@ -21,6 +21,42 @@
   line-height: var(--line-height-sm);
 }
 
+/* An empty slot measures itself, so a small one shows its glyph instead of cut words. */
+:where(.slot):not(.stillPicture, .stillLoading) {
+  container-type: inline-size;
+}
+
+.words {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-self: stretch;
+  min-width: 0;
+}
+
+.glyph {
+  display: none;
+}
+
+/*
+ * Under 96 px (a face at 56 or 72 px, a list member's 40 px) the words would be cut to "A fac…":
+ * the glyph alone, centred, says there is no picture; the words stay the slot's name (PR 467).
+ */
+@container (width < 96px) {
+  .words {
+    display: none;
+  }
+
+  .glyph {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    align-self: stretch;
+    justify-content: center;
+    opacity: 0.8;
+  }
+}
+
 .camera,
 .time {
   max-width: 100%;

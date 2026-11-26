@@ -166,6 +166,7 @@ import { ModeAutotrackSpecimen, ModeCaptionSpecimen } from './ModeAutotrackSpeci
 import { ModeTokensSpecimen } from './ModeTokensSpecimen';
 import { HealthStripSpecimen } from './HealthStripSpecimen';
 import { LowQualitySpecimen } from './LowQualitySpecimen';
+import { StillFallbackSpecimen } from './StillFallbackSpecimen';
 import { TurnedEventSpecimen } from './TurnedEventSpecimen';
 import { AutotrackSpecimen } from './AutotrackSpecimen';
 import { ZonesSpecimen } from './ZonesSpecimen';
@@ -889,6 +890,7 @@ export function DesignSystemPage() {
         <FollowPattern />
         <LiveStepPattern />
         <LowQualityPattern />
+        <StillFallbackPattern />
         <CameraSwipePattern />
         <CameraPickerPattern />
         <LiveGridFillPattern />
@@ -3927,6 +3929,18 @@ function UserFeaturesPattern() {
       rule="A user's panel has a Features group after Level (and Custom's permissions), before the cameras (permissions layer 1). Each feature Bullseye offers, the core's Cases and each module's while it is on, is its name over a SegmentedControl of three, No access, View and Manage, filling the panel's width, and one quiet line under it saying what the chosen level lets them do. Picking a level shows every feature at that level's default, which is what is saved; a level picked for a feature after it stays. An admin's panel says Admins manage every feature. and offers no choice. Don't: a tick per feature, a Select, or features in the camera permission tree: the cameras say whose footage, the features say what they may do with it."
     >
       <UserFeaturesSpecimen />
+    </Block>
+  );
+}
+
+function StillFallbackPattern() {
+  return (
+    <Block
+      id="still-small-empty"
+      title="A small picture slot with no picture"
+      rule="StillImage with no picture (PR 467): at 96 px and wider the slot says the camera and the time, and a moment with no recording says so. Narrower (a face at 56 or 72 px, a list member's 40 px), the words would be cut to a letter or two, so the slot shows one muted glyph, centred (ImageOff, or VideoOff for no recording); its words stay its accessible name. The slot measures itself (a container query), so every caller gets this at any size. Don't: the words squeezed into a small slot."
+    >
+      <StillFallbackSpecimen />
     </Block>
   );
 }
