@@ -6,7 +6,8 @@ import { DurationField, formatDuration } from '../../components/DurationField';
 import { NumberField } from '../../components/NumberField';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { Select } from '../../components/Select';
-import { SettingGroup, SettingRow } from '../../components/SettingRow';
+import { CheckboxTree } from '../../components/CheckboxTree';
+import { SettingGroup, SettingNote, SettingRow } from '../../components/SettingRow';
 import { DoDont } from '../../designSystem/DoDont';
 import styles from './faces.module.css';
 
@@ -288,7 +289,167 @@ function UnknownGroupSpecimen({ broken }: { broken: boolean }) {
   );
 }
 
+/** Naming a group that looks like someone enrolled: the dialog asks, or (broken) names them silently. */
+function LinkedGroupSpecimen({ broken }: { broken: boolean }) {
+  return (
+    <Card title="Name this person">
+      <p className={styles.meta}>Name: Person C</p>
+      {broken ? (
+        <p className={styles.meta}>Named Person A.</p>
+      ) : (
+        <>
+          <p className={styles.hint}>This looks like Person A</p>
+          <p style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', margin: 0 }}>
+            <Button>Make a new person</Button>
+            <Button variant="primary">Add to Person A</Button>
+          </p>
+        </>
+      )}
+    </Card>
+  );
+}
+
+/** A face's claim on a search result and in the event's details, as a manager sees them. */
+function ClaimSpecimen({ broken }: { broken: boolean }) {
+  const [saved, setSaved] = useState<'right' | 'wrong' | null>(null);
+  if (broken) {
+    return (
+      <Card title="Gate">
+        <span className={styles.claimRead}>
+          <span className={styles.who}>Person A?</span>
+          <span className={styles.claim}>82%</span>
+        </span>
+        <div className={styles.detailsRead}>
+          <span className={styles.meta}>Marked as the right person.</span>
+          <Button variant="link">Add Person A to a list</Button>
+        </div>
+      </Card>
+    );
+  }
+  return (
+    <Card title="Gate">
+      <span className={styles.claimRead}>
+        <span className={styles.who}>Person A</span>
+        <span className={styles.claim}>face 82%, likely</span>
+      </span>
+      <span className={styles.claimRead}>
+        <span className={styles.who}>Unknown</span>
+        <span className={styles.meta}>Might be Person A, face crops + body 47%</span>
+      </span>
+      <div className={styles.detailsRead}>
+        <div className={styles.review} role="group" aria-label="Review this match">
+          <Button
+            aria-pressed={saved === 'right'}
+            onClick={() => {
+              setSaved('right');
+            }}
+          >
+            Right person
+          </Button>
+          <Button
+            aria-pressed={saved === 'wrong'}
+            onClick={() => {
+              setSaved('wrong');
+            }}
+          >
+            Wrong person
+          </Button>
+        </div>
+        <Button variant="link" className={styles.cardAction}>
+          Add to list
+        </Button>
+      </div>
+    </Card>
+  );
+}
+
+/** A filter's Person card: the people I am shown, ticked by id; one I am not shown kept and counted (Do), or shown by id with its name in the line (Don't). */
+function PersonConditionSpecimen({ broken }: { broken: boolean }) {
+  const [checked, setChecked] = useState<ReadonlySet<string>>(new Set(['person-a']));
+  return (
+    <SettingGroup title="Person" info="A face that named any of the people ticked.">
+      <SettingRow
+        label="Person"
+        labelFor="group"
+        wide
+        note={broken ? undefined : '1 person you are not shown is kept'}
+      >
+        {() =>
+          broken ? (
+            <div>
+              <div>Person A, 3f9c27a1e0b4 (hidden)</div>
+              <div>Matches: Person A at the door</div>
+            </div>
+          ) : (
+            <CheckboxTree
+              label="Person"
+              items={[
+                { id: 'person-a', label: 'Person A' },
+                { id: 'person-b', label: 'Person B' },
+              ]}
+              checked={checked}
+              onChange={setChecked}
+            />
+          )
+        }
+      </SettingRow>
+      {!broken && <SettingNote>A notice from it never names the person.</SettingNote>}
+    </SettingGroup>
+  );
+}
+
 export const SPECIMENS: readonly Specimen[] = [
+  {
+    id: 'face-conditions',
+    title: "Face recognition: a filter's Person and Unknown face",
+    rule: ": Person (identity_match) and Unknown face (unknown_face) are a saved filter's conditions, offered by Add condition only while faces are on and the user views them. Person is the people the user is shown as a CheckboxTree, by id; a person the filter holds whom the user is not shown is kept and counted in the row's note, never shown by id and never dropped by a save. Unknown face is a card with one SettingNote. Each reader of the filter, and each notice's recipient, finds faces only on cameras whose recordings they may watch, and a notice never names the person. For a user without faces view a saved one is Kept as it is, and finds no face for them.",
+    draw: () => (
+      <DoDont
+        good={{
+          example: <PersonConditionSpecimen broken={false} />,
+          why: 'people ticked by id, a hidden person kept and counted, and no name anywhere a notice or a line would carry it.',
+        }}
+        bad={{
+          example: <PersonConditionSpecimen broken />,
+          why: "a person the user may not see shown by a raw id, and the person's name put in the filter's line, which a notice would then carry to anyone.",
+        }}
+      />
+    ),
+  },
+  {
+    id: 'face-claim',
+    title: "Face recognition: a face's claim on a result",
+    rule: '1h Task 13: wherever a face is shown outside the Faces screen (a search result, a review item in the feed, the event\'s details), the person it names is bold with its claim on the line under it: the method, the whole percent (formatPercent) and the word, "face 82%, likely", from faceClaimWords. A face that names no one is Unknown, a middle-tier suggestion a muted line of its own under it, never in the name\'s place. Only a user with the faces feature sees it, and only a face from a camera whose recordings they may watch. In the details a manager has Right person and Wrong person (two Buttons, each busy on itself while Bullseye saves the review, pressed once saved, a refusal marked on it; a viewer has neither) and Add to list on any face, named or not: the faces naming dialog (a name and the face lists), never AddToListDialog, because a face may be a new person. A face that names someone, or is one of their samples, asks first (409): Add to Person A or Make a new person.',
+    draw: () => (
+      <DoDont
+        good={{
+          example: <ClaimSpecimen broken={false} />,
+          why: 'the name with how it was made and how sure, a suggestion under Unknown, and the review saved on its own button.',
+        }}
+        bad={{
+          example: <ClaimSpecimen broken />,
+          why: 'a suggestion drawn as a name ("Person A?"), a bare percentage with no method or word, a status line after a review (save state lives on the button), and Add to list as a known subject, which would put the face on Person A without asking.',
+        }}
+      />
+    ),
+  },
+  {
+    id: 'face-group-linked',
+    title: 'Face recognition: a group that looks like someone',
+    rule: 'PR 469: when Bullseye answers that a group of unknown faces looks like a person already enrolled whom the manager is shown (409), the naming dialog stays open, says "This looks like Person A" in a muted line, and its buttons become Make a new person and, primary, Add to Person A, each busy and refused on itself; it closes on success. A link to a person the manager is not shown is never told.',
+    draw: () => (
+      <DoDont
+        good={{
+          example: <LinkedGroupSpecimen broken={false} />,
+          why: 'the manager decides: the faces go to the person they look like, or to a new one.',
+        }}
+        bad={{
+          example: <LinkedGroupSpecimen broken />,
+          why: 'the name typed is dropped and the faces silently go to someone else, with a status line saying so after the fact.',
+        }}
+      />
+    ),
+  },
   {
     id: 'face-sightings',
     title: 'Face recognition: recent sightings',

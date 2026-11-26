@@ -17,6 +17,12 @@ public interface IListReaders
     /// (null for none).
     /// </summary>
     bool MayRead(Principal? who, string? cameraId);
+
+    /// <summary>
+    /// Whether <paramref name="who"/> is shown the module's identity <paramref name="identityId"/> (1h Task 13: Search's Person names only
+    /// people the asker may see); false for an id that is no identity of the module.
+    /// </summary>
+    bool Shows(Principal? who, string identityId);
 }
 
 /// <summary>Every module's own rule of who reads its lists; a module with none is read as its feature allows.</summary>

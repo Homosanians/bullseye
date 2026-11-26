@@ -59,6 +59,6 @@
       { "target": "module", "title": "Face recognition", "order": 110, "rows": ["faces.match_threshold", "faces.high_margin", "faces.min_size", "faces.middle_tier", "analysis.face_embedding_days", "faces.list_cooldown"] },
       { "target": "camera.detection", "title": "Face recognition", "order": 110, "rows": ["analysis.face_recognition", "faces.match_threshold", "faces.min_size", "faces.middle_tier", "analysis.face_embedding_days"] }
     ],
-    "filterConditions": ["list_match"]
+    "filterConditions": ["list_match", "identity_match", "unknown_face"]
   }
 }

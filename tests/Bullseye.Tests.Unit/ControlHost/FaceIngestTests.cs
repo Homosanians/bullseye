@@ -354,6 +354,42 @@ public sealed class FaceIngestTests : IDisposable
     }
 
     [Fact]
+    public void Each_outcome_writes_what_the_face_conditions_read_and_a_re_decide_to_a_name_clears_unknown_face()
+    {
+        // 1h Task 13 follow-up: identity_match reads identityId with its word, unknown_face reads unknownFace; a suggestion is unknown.
+        (string ann, _) = Enrol(Ann, "Ann", onList: false);
+        Tier2QueuedJob unknownJob = ConfirmedPerson(track: 1);
+        _faces.Accept(unknownJob, Reply(unknownJob, Crop(Stranger)));
+        _jobs.Complete(unknownJob.Id);
+        Tier2QueuedJob suggestedJob = ConfirmedPerson(track: 2);
+        _faces.Accept(suggestedJob, Reply(suggestedJob, Near(Ann, 0.26), Near(Ann, 0.25)));
+        _jobs.Complete(suggestedJob.Id);
+        Tier2QueuedJob namedJob = ConfirmedPerson(track: 3);
+        _faces.Accept(namedJob, Reply(namedJob, Crop(Ann)));
+        _jobs.Complete(namedJob.Id);
+
+        BoxEvent Of(Tier2QueuedJob job) => FaceEvents().Single(face => face.Data[EnrichmentIngest.ObjectData] == job.ObjectId);
+        Assert.Equal("true", Of(unknownJob).Data[Bullseye.Control.Domain.Filters.UnknownFaceCondition.DataKey]);
+        Assert.False(Of(unknownJob).Data.ContainsKey("identityId"));
+        Assert.Equal("true", Of(suggestedJob).Data[Bullseye.Control.Domain.Filters.UnknownFaceCondition.DataKey]);
+        Assert.True(Of(suggestedJob).Data.ContainsKey("suggestion"));
+        Assert.False(Of(namedJob).Data.ContainsKey(Bullseye.Control.Domain.Filters.UnknownFaceCondition.DataKey));
+        Assert.Equal(ann, Of(namedJob).Data["identityId"]);
+        Assert.Equal("likely", Of(namedJob).Data["word"]);
+
+        // The stranger is enrolled, and the unknown track decided again (FaceIngest.cs, the unknownFace branch): it names them now, and
+        // unknownFace is gone from its event, not left beside the name.
+        Identity stranger = _people.Create("faces", "person", "Stranger", "admin");
+        Assert.NotNull(_samples.Add(stranger.Id, "faces_gallery/" + stranger.Id + "/2026-11-24/s1.jpg", "upload", null, 0.9, Model, Version,
+            FakeFaceFamily.VectorOf(Stranger), "admin"));
+        _faces.Redecide(unknownJob.ObjectId!);
+
+        BoxEvent renamed = Of(unknownJob);
+        Assert.Equal(stranger.Id, renamed.Data["identityId"]);
+        Assert.False(renamed.Data.ContainsKey(Bullseye.Control.Domain.Filters.UnknownFaceCondition.DataKey));
+    }
+
+    [Fact]
     public void A_job_tried_again_stores_nothing_twice()
     {
         Tier2QueuedJob job = ConfirmedPerson();

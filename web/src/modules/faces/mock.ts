@@ -16,14 +16,18 @@ import type { Answer } from '../../api/mockPhase1f';
 import {
   FACE_CALIBRATION_REVIEWED_MIN,
   FACE_CALIBRATION_WRONG_MIN,
+  FACE_GROUP_RESOLVES,
   FACE_SAMPLES_MAX,
   FACE_VERDICTS,
   PROBLEM_CALIBRATION_NOT_PROPOSED,
+  PROBLEM_FACE_GROUP_LINKED,
   PROBLEM_FORBIDDEN,
   PROBLEM_MODULE_OFF,
   PROBLEM_NOT_FOUND,
   PROBLEM_VALIDATION,
   type ApiRoutes,
+  type BoxEventModel,
+  type EventDetails,
   type FaceCalibration,
   type FaceConfidenceWord,
   type FaceIdentity,
@@ -41,6 +45,7 @@ import {
   type ProblemDetails,
   type UnknownFaceGroup,
 } from '../../api/types';
+import manifest from './manifest.json';
 import { MOCK_PRIVACY_PRESETS } from './mockPrivacy';
 
 export type FacesHandlers = {
@@ -73,11 +78,22 @@ export interface FacesMockEnv {
 
 export interface FacesMock {
   handlers: FacesHandlers;
+  /** Each sighting as its track's face event, as the box's ingest writes it (Search, 1h Task 13). */
+  searchEvents(): { event: BoxEventModel; details: EventDetails }[];
+  /**
+   * Whether a face event passes Search's Person (a face that named one of `people` with its word)
+   * or Unknown faces (one that named no one, a suggestion too); only on cameras the user may watch.
+   */
+  searchPasses(objectId: string, people: readonly string[], unknownFaces: boolean): boolean;
   /** `DELETE modules/faces/data`: everything the module made goes. */
   deleteAll(): void;
 }
 
 const NAME_MAX = 64;
+/** The face event of a track, as the manifest names it (`server_analytics.face`). */
+const [FACE_EVENT_SOURCE = '', FACE_EVENT_KIND = ''] = (manifest.eventKinds[0] ?? '').split('.');
+/** The most sightings a page holds, and the most tracks one `object=` ask names. */
+const SIGHTINGS_PAGE = 50;
 
 const ok = <Body>(status: 200 | 201, body: Body): Answer<Body> => ({ kind: 'ok', status, body });
 const noContent: Answer<undefined> = { kind: 'ok', status: 204, body: undefined };
@@ -113,6 +129,8 @@ interface StoredIdentity {
 interface StoredGroup {
   id: string;
   sightings: { camera: string; at: string; quality: number }[];
+  /** The person enrolled already whom the group looks like, if any: naming it asks first. */
+  linkedTo?: string;
 }
 
 /** A face list: its people and its own break between pushes (null follows the setting). */
@@ -211,6 +229,8 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       },
     ],
   ]);
+  /** What each naming request did: the same request again answers the same. */
+  const named = new Map<string, { identityId: string; created: boolean }>();
   /** Each reviewed sighting's verdict, at the score it was named with. */
   const verdicts = new Map<string, { verdict: FaceVerdict; score: number }>();
 
@@ -447,7 +467,13 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       const identity = query.get('identity');
       const list = query.get('list');
       const unknown = query.get('unknown') === 'true';
+      // 1h Task 13: the faces of a page of results' tracks, at most a page of them.
+      const objects = new Set(query.getAll('object'));
+      if (objects.size > SIGHTINGS_PAGE) {
+        return invalid([{ path: 'object', message: `At most ${String(SIGHTINGS_PAGE)} tracks.` }]);
+      }
       const items = sightings
+        .filter((one) => objects.size === 0 || objects.has(one.objectId))
         .filter((one) => env.mayPlayBack(one.camera))
         .filter((one) => camera === null || one.camera === camera)
         .filter((one) => from === null || one.at >= from)
@@ -645,40 +671,137 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
           }))
           .filter((group) => group.sightings.length > 0)
           .map(asGroup),
+        truncated: false,
       }),
 
     'POST faces/unknown-groups/{id}/name': (request, id) => {
       const refused = refuseWrite();
       if (refused) return refused;
+      // The same request a moment ago: the same answer, as the server answers a double submit.
+      const key = JSON.stringify([
+        id,
+        request.name,
+        request.listIds.toSorted(),
+        request.resolve ?? null,
+      ]);
+      const before = named.get(key);
+      const made = before === undefined ? undefined : identities.get(before.identityId);
+      if (made && before) return ok(before.created ? 201 : 200, asIdentity(made));
       const group = groups.get(id);
       if (!group) return notFound('The group was not found');
       const errors = nameErrors(request.name);
       if (!Array.isArray(request.listIds) || request.listIds.some((one) => !lists.has(one))) {
         errors.push({ path: 'listIds', message: 'A list was not found.' });
       }
+      if (request.resolve !== undefined && !FACE_GROUP_RESOLVES.includes(request.resolve)) {
+        errors.push({ path: 'resolve', message: 'Give addToExisting, newPerson or nothing.' });
+      }
       if (errors.length > 0) return invalid(errors);
-      // The group's best 5 faces become the new person's samples, once (1h D9).
-      const identity: StoredIdentity = {
-        id: newId('person'),
-        name: request.name.trim(),
-        createdAt: iso(0),
-        samples: group.sightings
-          .toSorted((a, b) => b.quality - a.quality)
-          .slice(0, 5)
-          .map((one) => ({
-            id: newId('sample'),
-            source: 'sighting' as const,
-            sightingId: null,
-            quality: one.quality,
-            addedBy: env.userName(),
-            addedAt: iso(0),
-            cropUrl: '',
-          })),
-      };
+      // A group that looks like someone enrolled is asked about first, never named silently as them.
+      const linked = group.linkedTo === undefined ? undefined : identities.get(group.linkedTo);
+      if (linked && request.resolve === undefined) {
+        return problem(409, 'This group looks like someone already enrolled', {
+          type: PROBLEM_FACE_GROUP_LINKED,
+          detail: `Add its faces to ${linked.name} or make a new person.`,
+          linkedPerson: { id: linked.id, name: linked.name },
+        });
+      }
+      if (request.resolve === 'addToExisting' && !linked) {
+        return invalid([
+          { path: 'resolve', message: 'This group is linked to no one you may add it to.' },
+        ]);
+      }
+      // The group's best 5 faces become the person's samples, once (1h D9).
+      const faces = group.sightings
+        .toSorted((a, b) => b.quality - a.quality)
+        .slice(0, 5)
+        .map((one) => ({
+          id: newId('sample'),
+          source: 'sighting' as const,
+          sightingId: null,
+          quality: one.quality,
+          addedBy: env.userName(),
+          addedAt: iso(0),
+          cropUrl: '',
+        }));
+      const adding = request.resolve === 'addToExisting' && linked !== undefined;
+      const identity: StoredIdentity = adding
+        ? linked
+        : { id: newId('person'), name: request.name.trim(), createdAt: iso(0), samples: [] };
+      identity.samples.push(...faces);
       identities.set(identity.id, identity);
-      for (const listId of request.listIds) lists.get(listId)?.members.push(identity.id);
+      for (const listId of request.listIds) {
+        const list = lists.get(listId);
+        if (list && !list.members.includes(identity.id)) list.members.push(identity.id);
+      }
       groups.delete(id);
-      return ok(201, asIdentity(identity));
+      named.set(key, { identityId: identity.id, created: !adding });
+      return ok(adding ? 200 : 201, asIdentity(identity));
+    },
+
+    'POST faces/sightings/{id}/lists': (request, id) => {
+      const refused = refuseWrite();
+      if (refused) return refused;
+      const sighting = sightings.find((one) => one.id === id);
+      if (!sighting || !env.mayPlayBack(sighting.camera)) return notFound('The face was not found');
+      const adding = request.resolve === 'addToExisting';
+      // The same request a moment ago: the same answer, as the server answers a double submit.
+      const key = JSON.stringify([
+        'sighting',
+        id,
+        adding ? '' : request.name,
+        request.listIds.toSorted(),
+        request.resolve ?? null,
+      ]);
+      const before = named.get(key);
+      const made = before === undefined ? undefined : identities.get(before.identityId);
+      if (made && before) return ok(before.created ? 201 : 200, asIdentity(made));
+      const errors = adding ? [] : nameErrors(request.name);
+      if (!Array.isArray(request.listIds) || request.listIds.some((one) => !lists.has(one))) {
+        errors.push({ path: 'listIds', message: 'A list was not found.' });
+      }
+      if (request.resolve !== undefined && !FACE_GROUP_RESOLVES.includes(request.resolve)) {
+        errors.push({ path: 'resolve', message: 'Give addToExisting, newPerson or nothing.' });
+      }
+      if (errors.length > 0) return invalid(errors);
+      // A face that names someone, or is already one of their samples, is asked about first; a
+      // suggestion is no link.
+      const linked =
+        (sighting.identityId === null ? undefined : identities.get(sighting.identityId)) ??
+        [...identities.values()].find((one) =>
+          one.samples.some((sample) => sample.sightingId === sighting.id),
+        );
+      if (linked && request.resolve === undefined) {
+        return problem(409, 'This face looks like someone already enrolled', {
+          type: PROBLEM_FACE_GROUP_LINKED,
+          detail: `Add it to ${linked.name} or make a new person.`,
+          linkedPerson: { id: linked.id, name: linked.name },
+        });
+      }
+      if (adding && !linked) {
+        return invalid([
+          { path: 'resolve', message: 'This face is linked to no one you may add it to.' },
+        ]);
+      }
+      const identity: StoredIdentity =
+        adding && linked
+          ? linked
+          : {
+              id: newId('person'),
+              name: (request.name ?? '').trim(),
+              createdAt: iso(0),
+              samples: [],
+            };
+      if (!identity.samples.some((sample) => sample.sightingId === sighting.id)) {
+        addSample(identity, sighting);
+      }
+      identities.set(identity.id, identity);
+      for (const listId of request.listIds) {
+        const list = lists.get(listId);
+        if (list && !list.members.includes(identity.id)) list.members.push(identity.id);
+      }
+      named.set(key, { identityId: identity.id, created: !adding });
+      return ok(adding ? 200 : 201, asIdentity(identity));
     },
 
     'POST faces/sightings/{id}/verdict': (request, id) => {
@@ -722,10 +845,43 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
 
   return {
     handlers,
+    searchEvents: () =>
+      sightings.map((sighting) => ({
+        event: {
+          id: `event-${sighting.id}`,
+          source: FACE_EVENT_SOURCE,
+          kind: FACE_EVENT_KIND,
+          cameraId: sighting.camera,
+          severity: 'info' as const,
+          start: sighting.at,
+          end: new Date(Date.parse(sighting.at) + 5_000).toISOString(),
+          message: 'Face recognition: face',
+        },
+        details: {
+          rule: null,
+          objectClass: null,
+          confidence: sighting.confidence,
+          timeSource: null,
+          objectId: sighting.objectId,
+        },
+      })),
+    searchPasses: (objectId, people, unknownFaces) => {
+      const sighting = sightings.find((one) => one.objectId === objectId);
+      if (sighting === undefined || !env.mayPlayBack(sighting.camera)) return false;
+      const named =
+        sighting.identityId !== null &&
+        identities.has(sighting.identityId) &&
+        wordOf(sighting.confidence, sighting.camera) !== null;
+      return (
+        (named && people.includes(sighting.identityId ?? '')) ||
+        (unknownFaces && sighting.identityId === null)
+      );
+    },
     deleteAll() {
       sightings.length = 0;
       identities.clear();
       groups.clear();
+      named.clear();
       verdicts.clear();
       calibrated = false;
       accepted = null;

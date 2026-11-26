@@ -123,8 +123,11 @@ public static class ModuleGate
     /// user below view on that module's feature (its manifest's <c>userAccess</c>; permissions layer 1): the 403 of
     /// <see cref="Access.FeatureRefusal"/>, logged and audited. A kind is allowed when the user views the feature of one module that
     /// contributes it, or when one contributing module declares no feature. Null when every kind is allowed. The core names no module.
+    /// <paramref name="reading"/>: a filter read for its user (the feed, Search's <c>filter=</c>, a preview, the explain view), not written;
+    /// its face conditions are then never refused, as they are read through the reader's own access (<see cref="FaceConditionReaders"/>):
+    /// a saved filter whose owner lost the faces access keeps working and finds no face.
     /// </summary>
-    public static IResult? ConditionsFeatureRefusal(HttpContext context, Domain.Filters.FilterConditions? conditions)
+    public static IResult? ConditionsFeatureRefusal(HttpContext context, Domain.Filters.FilterConditions? conditions, bool reading = false)
     {
         ArgumentNullException.ThrowIfNull(context);
         if (conditions is null || context.RequestServices.GetService<ModuleRegistry>() is not { } registry)
@@ -132,7 +135,7 @@ public static class ModuleGate
             return null;
         }
 
-        return FeatureNotViewed(context.Principal(), conditions, registry, context.RequestServices.GetService<ListStore>()) is { } feature
+        return FeatureNotViewed(context.Principal(), conditions, registry, context.RequestServices.GetService<ListStore>(), reading) is { } feature
             ? Access.FeatureRefusal(context, feature, Domain.Access.FeatureLevel.View)
             : null;
     }
@@ -173,10 +176,11 @@ public static class ModuleGate
     /// <c>list_match</c> by the modules whose lists it names (1h Task 11: faces and plates both offer the kind, and a plate list must never be
     /// told to a user who may not view plates because faces offers it too); every other kind by the modules offering it. A list whose module
     /// is not known (gone, never there, or no <paramref name="lists"/>) needs the feature of every module offering <c>list_match</c> that
-    /// declares one. Null when every condition is allowed.
+    /// declares one. Null when every condition is allowed. <paramref name="reading"/>: the face conditions are left out, read through the
+    /// reader's own access instead (<see cref="FaceConditionReaders"/>).
     /// </summary>
     public static Domain.Access.UserFeature? FeatureNotViewed(Domain.Access.Principal? who, Domain.Filters.FilterConditions? conditions, ModuleRegistry registry,
-        ListStore? lists)
+        ListStore? lists, bool reading = false)
     {
         ArgumentNullException.ThrowIfNull(registry);
         if (conditions is null)
@@ -198,7 +202,8 @@ public static class ModuleGate
             }
         }
 
-        return FeatureNotViewed(who, KindsOf(conditions).Where(kind => kind != Domain.Filters.ListMatchCondition.Name), registry);
+        return FeatureNotViewed(who, KindsOf(conditions).Where(kind => kind != Domain.Filters.ListMatchCondition.Name
+            && !(reading && kind is Domain.Filters.IdentityMatchCondition.Name or Domain.Filters.UnknownFaceCondition.Name)), registry);
     }
 
     /// <summary>

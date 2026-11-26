@@ -108,7 +108,9 @@ export function FacePicture({
  * A name asked in a short dialog, for a new person or list or a new name, or for a group of
  * unknown faces with the lists it goes on (`children`, under the name). Its button is busy while
  * Bullseye answers and the dialog closes on success; a refused name is said under it, any other
- * refusal marked on the button (README rule 23).
+ * refusal marked on the button (README rule 23). `onSave` answering `'ask'` keeps the dialog open
+ * for a question its `children` ask, and `actions` then replace Cancel and the save button with
+ * the answers, each busy and refused on itself.
  */
 export function NameDialog({
   title,
@@ -117,6 +119,7 @@ export function NameDialog({
   placeholder,
   suggestions = [],
   children,
+  actions,
   onSave,
   onClose,
 }: {
@@ -126,7 +129,9 @@ export function NameDialog({
   placeholder?: string;
   suggestions?: readonly string[];
   children?: ReactNode;
-  onSave: (name: string) => Promise<void>;
+  actions?: ReactNode;
+  /** Saves the name; resolving to `'ask'` keeps the dialog open for a question. */
+  onSave: (name: string) => Promise<unknown>;
   onClose: () => void;
 }) {
   const { t } = useTranslation('core');
@@ -145,7 +150,7 @@ export function NameDialog({
     failures.succeed('save');
     setBusy(true);
     try {
-      await onSave(name.trim());
+      if ((await onSave(name.trim())) === 'ask') setBusy(false);
     } catch (refused) {
       setBusy(false);
       const field = fieldRefusal(refused, 'name');
@@ -161,7 +166,7 @@ export function NameDialog({
         aria-label={title}
         onSubmit={(event) => {
           event.preventDefault();
-          void save();
+          if (actions === undefined) void save();
         }}
       >
         <TextInput
@@ -194,18 +199,22 @@ export function NameDialog({
         {children}
         {failures.announcer}
         <ModalActions>
-          <Button block onClick={onClose}>
-            {t('faces.cancel')}
-          </Button>
-          <Button
-            block
-            variant="primary"
-            type="submit"
-            busy={busy}
-            saveFailure={failures.of('save')}
-          >
-            {action}
-          </Button>
+          {actions ?? (
+            <>
+              <Button block onClick={onClose}>
+                {t('faces.cancel')}
+              </Button>
+              <Button
+                block
+                variant="primary"
+                type="submit"
+                busy={busy}
+                saveFailure={failures.of('save')}
+              >
+                {action}
+              </Button>
+            </>
+          )}
         </ModalActions>
       </form>
     </Modal>

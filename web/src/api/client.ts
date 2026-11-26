@@ -226,6 +226,7 @@ import type {
   Vehicle,
   AddFaceListMemberRequest,
   AddFaceSampleRequest,
+  AddFaceToListRequest,
   CreateFaceIdentityRequest,
   FaceCalibration,
   SmartSearchAnswer,
@@ -245,7 +246,7 @@ import type {
   SaveFaceIdentityRequest,
   SaveFaceListRequest,
   SaveFaceListCooldownRequest,
-  UnknownFaceGroup,
+  UnknownFaceGroupsResponse,
   MailServer,
   MailServerRequest,
   NetworkFacts,
@@ -942,8 +943,11 @@ export interface ApiClient {
   deleteFaceIdentity(identityId: string): Promise<void>;
   addFaceSample(identityId: string, request: AddFaceSampleRequest): Promise<FaceSample>;
   removeFaceSample(identityId: string, sampleId: string): Promise<void>;
-  listUnknownFaceGroups(): Promise<UnknownFaceGroup[]>;
+  /** The groups, and whether Bullseye's bounds cut them short (only the newest faces grouped). */
+  listUnknownFaceGroups(): Promise<UnknownFaceGroupsResponse>;
   nameFaceGroup(groupId: string, request: NameFaceGroupRequest): Promise<FaceIdentity>;
+  /** "Add to list" on one face (1h Task 13); 409 `PROBLEM_FACE_GROUP_LINKED` asks first. */
+  addFaceToList(sightingId: string, request: AddFaceToListRequest): Promise<FaceIdentity>;
   setFaceVerdict(sightingId: string, verdict: FaceVerdict): Promise<void>;
   getFaceCalibration(): Promise<FaceCalibration>;
   acceptFaceCalibration(): Promise<FaceCalibration>;
@@ -1269,6 +1273,7 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'DELETE faces/identities/{id}/samples/{sampleId}': null,
   'GET faces/unknown-groups': isUnknownFaceGroupsResponse,
   'POST faces/unknown-groups/{id}/name': isFaceIdentity,
+  'POST faces/sightings/{id}/lists': isFaceIdentity,
   'POST faces/sightings/{id}/verdict': null,
   'GET faces/calibration': isFaceCalibration,
   'POST faces/calibration/accept': isFaceCalibration,
@@ -2137,12 +2142,14 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
       return call('PUT live-views/order', null, { order });
     },
     searchEvents(query) {
-      const { cameras, sources, types, lists, ...single } = query;
+      const { cameras, sources, types, lists, people, unknownFaces, ...single } = query;
       const search = new URLSearchParams(queryOf(single));
       for (const camera of cameras ?? []) search.append('camera', camera);
       for (const source of sources ?? []) search.append('source', source);
       for (const type of types ?? []) search.append('type', type);
       for (const list of lists ?? []) search.append('list', list);
+      for (const person of people ?? []) search.append('person', person);
+      if (unknownFaces === true) search.append('unknownFaces', 'true');
       return call('GET search/events', null, undefined, search);
     },
     getEventHit(eventId) {
@@ -2383,7 +2390,10 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
       return (await call('POST reindex/stale', null, { module })).items;
     },
     listFaceSightings(query = {}) {
-      return call('GET faces/sightings', null, undefined, queryOf(query));
+      const { objects, ...single } = query;
+      const search = new URLSearchParams(queryOf(single));
+      for (const objectId of objects ?? []) search.append('object', objectId);
+      return call('GET faces/sightings', null, undefined, search);
     },
     async listFaceLists() {
       return (await call('GET faces/lists', null, undefined)).items;
@@ -2442,11 +2452,14 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
         sampleId,
       );
     },
-    async listUnknownFaceGroups() {
-      return (await call('GET faces/unknown-groups', null, undefined)).items;
+    listUnknownFaceGroups() {
+      return call('GET faces/unknown-groups', null, undefined);
     },
     nameFaceGroup(groupId, request) {
       return call('POST faces/unknown-groups/{id}/name', groupId, request);
+    },
+    addFaceToList(sightingId, request) {
+      return call('POST faces/sightings/{id}/lists', sightingId, request);
     },
     setFaceVerdict(sightingId, verdict) {
       return call('POST faces/sightings/{id}/verdict', sightingId, { verdict });

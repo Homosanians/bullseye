@@ -39,9 +39,10 @@ public sealed class FaceListNoticeTests
     /// Anna, who sees every camera and views faces, follows the filter of the face list "Staff" (its one condition: <c>list_match</c> on it) and the camera's
     /// own person events on "Door". "Person A" is on the list.
     /// </summary>
-    private static async Task<Box> StartAsync()
+    private static async Task<Box> StartAsync(bool email = false)
     {
-        AlertWalk walk = await AlertWalk.StartAsync(path: NotificationPath.Subscriptions, services: collection => collection.AddSingleton(FacesApiTests.FacesAvailable()));
+        AlertWalk walk = await AlertWalk.StartAsync(path: NotificationPath.Subscriptions, email: email,
+            services: collection => collection.AddSingleton(FacesApiTests.FacesAvailable()));
         IServiceProvider services = walk.Host.Services;
         AlertWalk.AddCamera(walk.Host, "door", "Door");
         UserRecord anna = services.GetRequiredService<AccountStore>().CreateUser(
@@ -141,6 +142,120 @@ public sealed class FaceListNoticeTests
         return e;
     }
 
+    /// <summary>A person track on <paramref name="camera"/> and its face event naming Person A (no list), told to the dispatcher at its start.</summary>
+    private static async Task<BoxEvent> NamedTrackAsync(Box box, string camera)
+    {
+        IServiceProvider services = box.Walk.Host.Services;
+        DateTimeOffset now = box.Walk.Host.Time.GetUtcNow();
+        string objectId = GlobalIds.New(now, Random);
+        LogsHarness.PutObject(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<ObjectStore>(),
+            new ObjectRow(objectId, camera, AnalysisSources.ServerAnalytics, DetectorLabels.Person, null, now, null, null, 0.9, "t", null, null, now));
+        var data = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [EnrichmentIngest.ObjectData] = objectId,
+            [EnrichmentIngest.EnrichmentData] = GlobalIds.New(now, Random),
+            [EnrichmentIngest.ModelData] = "arcface",
+            [EnrichmentIngest.ModelVersionData] = "1",
+            [EnrichmentIngest.ListsData] = "[]",
+            [FaceIngest.IdentityData] = box.Identity,
+            [FaceIngest.NameData] = "Person A",
+            [FaceIngest.MethodData] = "face",
+            [EnrichmentIngest.ConfidenceData] = "0.820",
+            [FaceIngest.WordData] = "likely",
+        };
+        var e = new BoxEvent(EnrichmentIngest.EventIdOf("faces", objectId), AnalysisSources.ServerAnalytics, "face", camera, EventSeverity.Info, now, null,
+            "Face recognition: face", data);
+        await box.Walk.HandleAsync(new EventChange(e, EventPhase.Started));
+        return e;
+    }
+
+    [Fact]
+    public async Task A_person_filter_tells_only_subscribers_who_may_read_the_face_and_never_names_the_person()
+    {
+        // Identity_match in a saved filter notifies; each recipient is checked against the faces feature and the face's
+        // camera before the face may count, and no push or e-mail carries the person's name.
+        await using Box box = await StartAsync(email: true);
+        IServiceProvider services = box.Walk.Host.Services;
+        AlertWalk.AddCamera(box.Walk.Host, "yard", "Yard");
+        AccountStore accounts = services.GetRequiredService<AccountStore>();
+        UserRecord vic = accounts.CreateUser(new NewUser("vic", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer),
+            CameraScope.NoneExcept("door", "yard"), CameraScope.None, "a-long-enough-password")
+        { Features = FaceAccessTests.Views });
+        UserRecord carl = accounts.CreateUser(new NewUser("carl", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer),
+            CameraScope.All, CameraScope.None, "a-long-enough-password"));
+        UserRecord admin = accounts.ListUsers().Single(user => user.Role == Role.Admin);
+        (Filter? filter, _) = services.GetRequiredService<FilterStore>().AddPublic(admin.Id, "Person A seen",
+            new FilterConditions([new IdentityMatchCondition([box.Identity])]));
+        DateTimeOffset now = box.Walk.Host.Time.GetUtcNow();
+        foreach (UserRecord user in new[] { vic, carl, admin })
+        {
+            Subscribe(services, user.Id, filter!.Id, now);
+        }
+
+        int Told(string user) => box.Walk.Push.Calls.Count(call => call.UserId == user);
+
+        await NamedTrackAsync(box, "door");
+        Assert.Equal(1, Told(vic.Id));
+        Assert.Equal(1, Told(admin.Id));
+        Assert.Equal(0, Told(carl.Id));
+
+        box.Walk.Host.Time.Advance(TimeSpan.FromMinutes(10));
+        await NamedTrackAsync(box, "yard");
+        Assert.Equal(2, Told(vic.Id));
+        Assert.Equal(0, Told(carl.Id));
+
+        Assert.All(box.Walk.Push.Calls, call => Assert.DoesNotContain("Person A", call.Notice.Title + call.Notice.Body, StringComparison.Ordinal));
+        Assert.All(box.Walk.Email!.Calls, call => Assert.DoesNotContain("Person A", call.Notice.Title + call.Notice.Body, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_face_named_on_a_later_revision_tells_a_person_filter_once_and_never_by_name()
+    {
+        // A track's face often starts unknown and is named by a later, non-quiet revision of its event (FaceIngest.Event).
+        await using Box box = await StartAsync();
+        IServiceProvider services = box.Walk.Host.Services;
+        AccountStore accounts = services.GetRequiredService<AccountStore>();
+        UserRecord vic = accounts.CreateUser(new NewUser("vic", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer),
+            CameraScope.NoneExcept("door"), CameraScope.None, "a-long-enough-password")
+        { Features = FaceAccessTests.Views });
+        UserRecord carl = accounts.CreateUser(new NewUser("carl", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer),
+            CameraScope.All, CameraScope.None, "a-long-enough-password"));
+        UserRecord admin = accounts.ListUsers().Single(user => user.Role == Role.Admin);
+        (Filter? filter, _) = services.GetRequiredService<FilterStore>().AddPublic(admin.Id, "Person A seen",
+            new FilterConditions([new IdentityMatchCondition([box.Identity])]));
+        DateTimeOffset now = box.Walk.Host.Time.GetUtcNow();
+        Subscribe(services, vic.Id, filter!.Id, now);
+        Subscribe(services, carl.Id, filter.Id, now);
+
+        BoxEvent named = await NamedTrackAsync(box, "door");
+        int before = box.Walk.Push.Calls.Count(call => call.UserId == vic.Id);
+        var unknownData = new Dictionary<string, string>(named.Data, StringComparer.Ordinal) { [UnknownFaceCondition.DataKey] = "true" };
+        foreach (string key in new[] { FaceIngest.IdentityData, FaceIngest.NameData, FaceIngest.MethodData, EnrichmentIngest.ConfidenceData, FaceIngest.WordData })
+        {
+            unknownData.Remove(key);
+        }
+
+        // A second track, past the camera's break: unknown at its start, named by its revision.
+        box.Walk.Host.Time.Advance(TimeSpan.FromMinutes(10));
+        now = box.Walk.Host.Time.GetUtcNow();
+        string objectId = GlobalIds.New(now, Random);
+        LogsHarness.PutObject(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<ObjectStore>(),
+            new ObjectRow(objectId, "door", AnalysisSources.ServerAnalytics, DetectorLabels.Person, null, now, null, null, 0.9, "t", null, null, now));
+        unknownData[EnrichmentIngest.ObjectData] = objectId;
+        var unknown = new BoxEvent(EnrichmentIngest.EventIdOf("faces", objectId), AnalysisSources.ServerAnalytics, "face", "door", EventSeverity.Info, now, null,
+            "Face recognition: face", unknownData);
+        await box.Walk.HandleAsync(new EventChange(unknown, EventPhase.Started));
+        Assert.Equal(before, box.Walk.Push.Calls.Count(call => call.UserId == vic.Id));
+
+        var namedData = new Dictionary<string, string>(named.Data, StringComparer.Ordinal) { [EnrichmentIngest.ObjectData] = objectId };
+        BoxEvent revised = unknown with { Data = namedData };
+        await box.Walk.HandleAsync(new EventChange(revised, EventPhase.Updated) { NewFacts = [.. namedData.Keys] });
+
+        Assert.Equal(before + 1, box.Walk.Push.Calls.Count(call => call.UserId == vic.Id));
+        Assert.DoesNotContain(box.Walk.Push.Calls, call => call.UserId == carl.Id);
+        Assert.All(box.Walk.Push.Calls, call => Assert.DoesNotContain("Person A", call.Notice.Title + call.Notice.Body, StringComparison.Ordinal));
+    }
+
     private static List<Notice> Pushes(Box box) => [.. box.Walk.Push.Calls.Where(call => call.UserId == box.Anna).Select(call => call.Notice)];
 
     [Fact]
@@ -194,6 +309,32 @@ public sealed class FaceListNoticeTests
         await FaceAsync(box, quiet: true);
 
         Assert.Empty(Pushes(box));
+    }
+
+    [Fact]
+    public async Task A_quiet_correction_of_a_past_face_tells_no_one_by_any_filter_kind()
+    {
+        // PR 469 review: a group of unknown faces named later rewrites its old face events. Such a revision is quiet: no push and no e-mail
+        // by a list's filter, a filter that reads a module's read, or any other, whatever facts it brings.
+        await using Box box = await StartAsync(email: true);
+        BoxEvent unknown = await FaceAsync(box, Decision.Unknown);
+        var data = new Dictionary<string, string>(unknown.Data, StringComparer.Ordinal)
+        {
+            [FaceIngest.IdentityData] = box.Identity,
+            [FaceIngest.NameData] = "Person A",
+            [FaceIngest.MethodData] = "face",
+            [EnrichmentIngest.ConfidenceData] = "0.820",
+            [FaceIngest.WordData] = "likely",
+            [EnrichmentIngest.ListsData] = JsonSerializer.Serialize(new[] { box.List }),
+            [EnrichmentIngest.ListIdentitiesData] = JsonSerializer.Serialize(new Dictionary<string, string> { [box.List] = box.Identity }),
+        };
+        BoxEvent named = unknown with { Data = data };
+
+        await box.Walk.HandleAsync(new EventChange(named, EventPhase.Updated) { NewFacts = [.. data.Keys], Quiet = true });
+
+        Assert.Empty(box.Walk.Push.Calls);
+        Assert.Empty(box.Walk.Email!.Calls);
+        Assert.False(EventRules.Reads(new EventChange(named, EventPhase.Updated) { NewFacts = [.. data.Keys], Quiet = true }));
     }
 
     [Fact]

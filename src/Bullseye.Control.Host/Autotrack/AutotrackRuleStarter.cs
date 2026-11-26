@@ -159,7 +159,8 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
     {
         ArgumentNullException.ThrowIfNull(change);
         BoxEvent e = change.Event;
-        if (e.Source != AnalysisSources.ServerAnalytics || e.CameraId is not { } cameraId || Domain.Analysis.FoundLater.Of(e.Data) || Domain.Analysis.LateKept.Of(e.Data))
+        if (change.Quiet || e.Source != AnalysisSources.ServerAnalytics || e.CameraId is not { } cameraId || Domain.Analysis.FoundLater.Of(e.Data)
+            || Domain.Analysis.LateKept.Of(e.Data))
         {
             return ValueTask.CompletedTask;
         }

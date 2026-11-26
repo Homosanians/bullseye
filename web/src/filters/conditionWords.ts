@@ -87,6 +87,10 @@ export function conditionWords(
       return `${head} (${String(condition.groups.length)})`;
     case 'list_match':
       return `${head} (${String(condition.lists.length)})`;
+    case 'identity_match':
+      return `${head} (${String(condition.identities.length)})`;
+    case 'unknown_face':
+      return head;
     case 'text_match':
       // A saved filter matches the whole plate, never a part (Search's parts are its own; 2026-11-17).
       return `${head}: ${condition.text}, the whole plate`;
@@ -177,6 +181,14 @@ export function filterSummary(all: readonly FilterCondition[], names: SummaryNam
         return ['counted by the camera events rule'];
       case 'list_match':
         return ['on a list'];
+      case 'identity_match':
+        return [
+          condition.identities.length === 1
+            ? 'a named person'
+            : `one of ${String(condition.identities.length)} people`,
+        ];
+      case 'unknown_face':
+        return ['an unknown face'];
       case 'text_match':
         return [`read as ${condition.text}, the whole plate`];
       case 'attribute':

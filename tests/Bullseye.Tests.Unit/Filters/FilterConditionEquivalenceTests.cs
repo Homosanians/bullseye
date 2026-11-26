@@ -196,6 +196,14 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
         ["text match as Search asks it: a part at the end"] = (Of(new TextMatchCondition("234") { Parts = true }), false),
         ["text match as Search asks it: two characters are no part"] = (Of(new TextMatchCondition("X7") { Parts = true }), true),
         ["text match and a list"] = (Of(new TextMatchCondition("QX7KZ93"), new ListMatchCondition(["l-banned"])), false),
+        ["identity match: a person, named with a word only"] = (Of(new IdentityMatchCondition(["p-a"])), false),
+        ["identity match: either of two, one gone"] = (Of(new IdentityMatchCondition(["p-a", "p-b", "p-gone"])), false),
+        ["identity match as Search asks it: on the cameras the asker reads faces of"] = (Of(new IdentityMatchCondition(["p-a", "p-b"]) { Cameras = new HashSet<string>(["yard"]) }), false),
+        ["identity match as Search asks it: on no camera, nothing"] = (Of(new IdentityMatchCondition(["p-a"]) { Cameras = new HashSet<string>() }), true),
+        ["unknown face: a suggestion is unknown too"] = (Of(new UnknownFaceCondition()), false),
+        ["unknown face as Search asks it: on one camera"] = (Of(new UnknownFaceCondition { Cameras = new HashSet<string>(["gate"]) }), false),
+        ["a person or an unknown face"] = (Of(new AnyOfCondition([[new IdentityMatchCondition(["p-b"])], [new UnknownFaceCondition()]])), false),
+        ["unknown face on a camera"] = (Of(new UnknownFaceCondition(), new CameraCondition(Pick.Only("yard"))), false),
         ["attribute: an upper colour"] = (Of(new AttributeCondition("upper_color", ["red"])), false),
         ["attribute: raised to a least confidence"] = (Of(new AttributeCondition("upper_color", ["red"], 0.6)), false),
         ["attribute: below the camera's bar is never named, whatever the least"] = (Of(new AttributeCondition("lower_color", ["green"], 0.1)), true),
@@ -314,6 +322,18 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
         HashSet<string> tested = [.. Table.Values.SelectMany(row => Flat(row.Conditions.All)).Select(condition => condition.Kind)];
 
         Assert.All(kinds, kind => Assert.Contains(kind, tested));
+    }
+
+    [Fact]
+    public void A_person_passes_only_where_a_face_named_them_with_its_word_and_an_unknown_face_only_where_one_named_no_one()
+    {
+        // 1h Task 13: a name without its word, a suggestion and a plate naming an id are never the person; a suggestion is an unknown face.
+        Assert.Equal(["f00"], Query(sql => Of(new IdentityMatchCondition(["p-a"])).Sql(sql, Context)));
+        Assert.Equal(["f00"], [.. Events.Where(e => Of(new IdentityMatchCondition(["p-a"])).Passes(e, Context)).Select(e => e.Id)]);
+        Assert.Equal(["f01"], Query(sql => Of(new IdentityMatchCondition(["p-a", "p-b"]) { Cameras = new HashSet<string>(["yard"]) }).Sql(sql, Context)));
+        Assert.Equal(["f03", "f04"], Query(sql => Of(new UnknownFaceCondition()).Sql(sql, Context)));
+        Assert.Equal(["f03", "f04"], [.. Events.Where(e => Of(new UnknownFaceCondition()).Passes(e, Context)).Select(e => e.Id)]);
+        Assert.Empty(Query(sql => Of(new IdentityMatchCondition(["p-c"])).Sql(sql, Context)));
     }
 
     [Fact]
@@ -461,6 +481,19 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
             [new("person", 0.25, ["z-porch"], Weak: true)], Weak(TrackFactsOf(5, late, ["z-porch"], away: false))));
         events.Add(new FilterEvent("w01", "yard", AnalysisSources.ServerAnalytics, "car", late.AddMinutes(47),
             [new("car", 0.15, [], Weak: true)], Weak(TrackFactsOf(6, late.AddMinutes(47), [], away: false))));
+
+        // 1h Task 13: a faces module's face events, one per track, as its ingest writes them: a name with its word, another person's, a name
+        // without its word (never a name), a suggestion (unknown, never a name), an unknown face, and a plate read naming a person's id with
+        // no face at all.
+        DateTimeOffset faces = late.AddMinutes(94);
+        FilterEvent Face(int n, string camera, string kind, Dictionary<string, string> data) =>
+            new($"f{n:00}", camera, AnalysisSources.ServerAnalytics, kind, faces.AddMinutes(47 * n), [], data);
+        events.Add(Face(0, "door", "face", new() { [IdentityMatchCondition.DataKey] = "p-a", [ListMatchCondition.WordKey] = "likely", ["method"] = "face" }));
+        events.Add(Face(1, "yard", "face", new() { [IdentityMatchCondition.DataKey] = "p-b", [ListMatchCondition.WordKey] = "high", ["method"] = "face" }));
+        events.Add(Face(2, "door", "face", new() { [IdentityMatchCondition.DataKey] = "p-a", ["method"] = "face" }));
+        events.Add(Face(3, "gate", "face", new() { [UnknownFaceCondition.DataKey] = "true", ["suggestion"] = """{"identityId":"p-a","confidence":0.6}""" }));
+        events.Add(Face(4, "yard", "face", new() { [UnknownFaceCondition.DataKey] = "true" }));
+        events.Add(Face(5, "door", "plate", new() { [IdentityMatchCondition.DataKey] = "p-c", [UnknownFaceCondition.DataKey] = "false" }));
 
         // A module's results are on the track's own event: the best value of each attribute at the camera's bar, with its
         // probability and row; one with no value at all; one unreadable.

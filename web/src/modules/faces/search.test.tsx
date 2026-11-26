@@ -1,0 +1,217 @@
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { createApiClient, type ApiClient } from '../../api/client';
+import { ApiContext } from '../../api/context';
+import { createMockControlPlane } from '../../api/mock';
+import type { Me, ModuleInfo } from '../../api/types';
+import { withSearch } from '../../filters/filterDraft';
+import { parseSearch, writeConditions } from '../../screens/search/searchAddress';
+import { ADMIN_ME, AsAdmin } from '../../test/asAdmin';
+import { stubViewportWidth } from '../../test/viewport';
+import { searchFiltersOn, type ModuleSearch, type ReadPlace } from '../searchFilters';
+import manifest from './manifest.json';
+import { READ } from './reads';
+import { SEARCH_FILTERS } from './searchFilters';
+
+/*
+ * 1h Task 13: Search's Person and Unknown faces (drawn by the faces module only while it is on),
+ * a face's claim on a result, a feed row and the event's details, and a manager's Add to list and
+ * Right person / Wrong person there. The mock's people are made up ("Person A", "Person B").
+ */
+
+vi.setConfig({ testTimeout: 30_000 });
+
+const NOW = Date.now();
+
+const VIEWER: Me = {
+  ...ADMIN_ME,
+  id: 'viewer',
+  name: 'Viewer',
+  isAdmin: false,
+  level: 'viewOnly',
+  features: { faces: 'view' },
+};
+
+beforeEach(() => {
+  stubViewportWidth(375);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+async function box(): Promise<ApiClient> {
+  const mock = createMockControlPlane(NOW, { catalogued: manifest.models });
+  const api = createApiClient({ fetch: (input, init) => mock.fetch(input, init) });
+  await api.updateCameraSettings('gate', { values: { 'analysis.face_recognition': true } });
+  return api;
+}
+
+async function facesModule(api: ApiClient, on: boolean): Promise<ModuleInfo> {
+  const found = (await api.listModules()).find((module) => module.id === 'faces');
+  if (found === undefined) throw new Error('The mock has no faces module');
+  return { ...found, on, state: on ? 'on' : 'off' };
+}
+
+function renderRead(api: ApiClient, objectId: string, place: ReadPlace, me: Me = ADMIN_ME) {
+  const { Read } = READ;
+  render(
+    <ApiContext value={api}>
+      <AsAdmin me={me}>
+        <Read
+          objectId={objectId}
+          label="person"
+          source="server_analytics"
+          kind="face"
+          cameraName="Gate"
+          place={place}
+        />
+      </AsAdmin>
+    </ApiContext>,
+  );
+}
+
+test('the person filter is absent while faces are off', async () => {
+  const api = await box();
+  const off = await facesModule(api, false);
+  const on = await facesModule(api, true);
+
+  expect(searchFiltersOn([off]).map((filter) => filter.id)).toEqual([]);
+  expect(searchFiltersOn([on]).map((filter) => filter.id)).toEqual(['person', 'unknown_faces']);
+});
+
+test('the person filter offers the people the user is shown and asks them by id', async () => {
+  const api = await box();
+  const user = userEvent.setup();
+  const asked: ModuleSearch[] = [];
+  const Person = SEARCH_FILTERS.person?.Filter;
+  const Unknown = SEARCH_FILTERS.unknown_faces?.Filter;
+  if (Person === undefined || Unknown === undefined) throw new Error('No faces search filters');
+  render(
+    <ApiContext value={api}>
+      <AsAdmin>
+        <Person value={{}} onChange={(next) => asked.push(next)} />
+        <Unknown value={{}} onChange={(next) => asked.push(next)} />
+      </AsAdmin>
+    </ApiContext>,
+  );
+
+  await user.click(await screen.findByRole('checkbox', { name: 'Person A' }));
+  expect(asked.at(-1)).toEqual({ people: ['person-a'] });
+  await user.click(screen.getByRole('switch', { name: 'Only unknown faces' }));
+  expect(asked.at(-1)).toEqual({ unknownFaces: true });
+});
+
+test('a search keeps its people and unknown faces in the address', () => {
+  const events = parseSearch('?person=person-a&person=person-b&unknownFaces=1').events;
+  expect(events.people).toEqual(['person-a', 'person-b']);
+  expect(events.unknownFaces).toBe(true);
+  const written = new URLSearchParams();
+  writeConditions(written, events);
+  expect(written.getAll('person')).toEqual(['person-a', 'person-b']);
+  expect(written.get('unknownFaces')).toBe('1');
+});
+
+test('a filter saved from a search keeps its people and unknown faces, both asked as either', () => {
+  // Face conditions are a saved filter's too; each reader finds faces only on
+  // cameras whose recordings they may watch.
+  const both = withSearch(
+    { version: 1, all: [] },
+    { cameras: [], sources: [], types: [], people: ['person-a'], unknownFaces: true },
+  );
+  expect(both.all).toEqual([
+    {
+      kind: 'any_of',
+      groups: [[{ kind: 'identity_match', identities: ['person-a'] }], [{ kind: 'unknown_face' }]],
+    },
+  ]);
+  const person = withSearch(
+    { version: 1, all: [] },
+    { cameras: [], sources: [], types: [], people: ['person-a'] },
+  );
+  expect(person.all).toEqual([{ kind: 'identity_match', identities: ['person-a'] }]);
+});
+
+test('searching by person finds the faces that named them, never a suggestion', async () => {
+  const api = await box();
+  const named = await api.searchEvents({ people: ['person-a'] });
+  expect(named.items.map((hit) => hit.details.objectId)).toEqual(['object-face-1']);
+  const unknown = await api.searchEvents({ unknownFaces: true });
+  expect(unknown.items.map((hit) => hit.details.objectId)).toEqual([
+    'object-face-2',
+    'object-face-3',
+  ]);
+});
+
+test('an identity claim shows method and word', async () => {
+  const api = await box();
+  renderRead(api, 'object-face-1', 'card');
+  const read = await screen.findByTestId('module-read');
+  expect(within(read).getByText('Person A')).toBeInTheDocument();
+  expect(within(read).getByText('face 82%, likely')).toBeInTheDocument();
+  cleanup();
+
+  // A suggestion is never a name: Unknown, and the suggestion on its own line.
+  renderRead(api, 'object-face-2', 'feed');
+  const suggested = await screen.findByTestId('module-read');
+  expect(within(suggested).getByText('Unknown')).toBeInTheDocument();
+  expect(
+    within(suggested).getByText('Might be Person A, face crops + body 47%'),
+  ).toBeInTheDocument();
+  expect(within(suggested).queryByText('Person A')).toBeNull();
+});
+
+test('a viewer sees no add to list', async () => {
+  const api = await box();
+  renderRead(api, 'object-face-1', 'details', VIEWER);
+  const read = await screen.findByTestId('module-read');
+  expect(within(read).getByText('Person A')).toBeInTheDocument();
+  expect(within(read).queryByRole('button', { name: 'Add to list' })).toBeNull();
+  expect(within(read).queryByRole('button', { name: 'Right person' })).toBeNull();
+  expect(within(read).queryByRole('button', { name: 'Wrong person' })).toBeNull();
+  cleanup();
+
+  renderRead(api, 'object-face-1', 'details');
+  const managed = await screen.findByTestId('module-read');
+  expect(within(managed).getByRole('button', { name: 'Add to list' })).toBeInTheDocument();
+  expect(within(managed).getByRole('button', { name: 'Right person' })).toBeInTheDocument();
+  expect(within(managed).getByRole('button', { name: 'Wrong person' })).toBeInTheDocument();
+});
+
+test('a verdict is saved on its own button', async () => {
+  const api = await box();
+  const user = userEvent.setup();
+  const verdict = vi.spyOn(api, 'setFaceVerdict');
+  renderRead(api, 'object-face-1', 'details');
+  const read = await screen.findByTestId('module-read');
+  await user.click(within(read).getByRole('button', { name: 'Right person' }));
+  await waitFor(() => {
+    expect(verdict).toHaveBeenCalledWith('face-1', 'right');
+  });
+  await waitFor(() => {
+    expect(within(read).getByRole('button', { name: 'Right person' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+  });
+});
+
+test('adding a named face to a list asks first, then adds to the person', async () => {
+  const api = await box();
+  const user = userEvent.setup();
+  renderRead(api, 'object-face-1', 'details');
+  const read = await screen.findByTestId('module-read');
+  await user.click(within(read).getByRole('button', { name: 'Add to list' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Add to list' });
+  await user.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'Someone');
+  await user.click(within(dialog).getByRole('checkbox', { name: 'Staff' }));
+  await user.click(within(dialog).getByRole('button', { name: 'Add' }));
+  // Never merged silently: Bullseye says who it looks like, and the manager chooses.
+  expect(await within(dialog).findByText('This looks like Person A')).toBeInTheDocument();
+  await user.click(within(dialog).getByRole('button', { name: 'Add to Person A' }));
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog', { name: 'Add to list' })).toBeNull();
+  });
+});

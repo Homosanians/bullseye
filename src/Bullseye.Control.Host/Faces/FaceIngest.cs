@@ -39,8 +39,8 @@ namespace Bullseye.Control.Host.Faces;
 public sealed class FaceIngest : ITier2Results
 {
     /// <summary>The names of the face event's data beyond the plate reads' shared ones.</summary>
-    public const string IdentityData = "identityId", NameData = Domain.Filters.ListMatchCondition.NameKey, MethodData = Domain.Filters.ListMatchCondition.MethodKey,
-        WordData = Domain.Filters.ListMatchCondition.WordKey, SuggestionData = "suggestion";
+    public const string IdentityData = Domain.Filters.IdentityMatchCondition.DataKey, NameData = Domain.Filters.ListMatchCondition.NameKey, MethodData = Domain.Filters.ListMatchCondition.MethodKey,
+        WordData = Domain.Filters.ListMatchCondition.WordKey, SuggestionData = "suggestion", UnknownData = Domain.Filters.UnknownFaceCondition.DataKey;
 
     /// <summary>The key of a face row's value that names the job it came from.</summary>
     public const string JobKey = "job";
@@ -70,7 +70,7 @@ public sealed class FaceIngest : ITier2Results
     [
         EnrichmentIngest.ObjectData, EnrichmentIngest.EnrichmentData, EnrichmentIngest.ModelData, EnrichmentIngest.ModelVersionData,
         EnrichmentIngest.ListsData, EnrichmentIngest.ListIdentitiesData, EnrichmentIngest.ListsQuietData, EnrichmentIngest.ConfidenceData,
-        IdentityData, NameData, MethodData, WordData, SuggestionData, FoundLater.Data, LateKept.Data,
+        IdentityData, NameData, MethodData, WordData, SuggestionData, UnknownData, FoundLater.Data, LateKept.Data,
     ];
 
     private readonly ModuleManifest _module;
@@ -194,8 +194,23 @@ public sealed class FaceIngest : ITier2Results
         Decide(row, quiet: Tier2Classes.IsBackfill(job.Klass), gallery);
     }
 
+    /// <summary>
+    /// Decides a track again against today's galleries, as a correction of the past: after a group of unknown faces was named, so its
+    /// faces name the new person from then on. Its face event is only revised while it is still there, and the revision is quiet
+    /// (<see cref="EventChange.Quiet"/>: no notice, e-mail or rule of any filter acts on it); a purged event is never made again. Nothing
+    /// for a track that is gone or has no face kept.
+    /// </summary>
+    public void Redecide(string objectId)
+    {
+        ArgumentNullException.ThrowIfNull(objectId);
+        if (_objects.Find(objectId) is { } row)
+        {
+            Decide(row, quiet: true, _index.Gallery(), correction: true);
+        }
+    }
+
     /// <summary>The track's decision from all its faces so far, written to their search keys and to its event, under one lock.</summary>
-    private void Decide(ObjectRow row, bool quiet, IReadOnlyList<GalleryFace> gallery)
+    private void Decide(ObjectRow row, bool quiet, IReadOnlyList<GalleryFace> gallery, bool correction = false)
     {
         lock (_gate)
         {
@@ -218,12 +233,12 @@ public sealed class FaceIngest : ITier2Results
             Store.Enrichment lead = decision.Crops is [{ } first, ..]
                 ? faces.First(face => face.Id == first)
                 : faces.Zip(crops).OrderByDescending(each => each.Second.Quality).ThenBy(each => each.First.Id, StringComparer.Ordinal).First().First;
-            Event(row, decision, lead, quiet, threshold);
+            Event(row, decision, lead, quiet, threshold, correction);
         }
     }
 
     /// <param name="threshold">The camera's match threshold the decision was made at; the name's word is from it.</param>
-    private void Event(ObjectRow row, FaceDecision decision, Store.Enrichment lead, bool quiet, double threshold)
+    private void Event(ObjectRow row, FaceDecision decision, Store.Enrichment lead, bool quiet, double threshold, bool correction)
     {
         (string source, string kind) = _tier2.EventParts;
         if (!Records(row.CameraId, source, kind))
@@ -269,7 +284,13 @@ public sealed class FaceIngest : ITier2Results
                 }
             }
         }
-        else if (decision.Outcome == FaceOutcome.Suggested && decision.IdentityId is { } suggested)
+        else
+        {
+            // A face that names no one, a suggestion too (a suggestion is never a name): Search's Unknown faces (1h Task 13).
+            data[UnknownData] = "true";
+        }
+
+        if (decision.Outcome == FaceOutcome.Suggested && decision.IdentityId is { } suggested)
         {
             data[SuggestionData] = new JsonObject
             {
@@ -295,13 +316,18 @@ public sealed class FaceIngest : ITier2Results
         var made = new BoxEvent(id, source, kind, row.CameraId, EventSeverity.Info, row.Start, end, Message, data);
         if (_events.Find(id) is not { } held)
         {
-            _open.Record(made);
+            // A correction of the past never makes or revives an event: one purged, or never recorded, stays so.
+            if (!correction)
+            {
+                _open.Record(made);
+            }
+
             return;
         }
 
         if (!Same(held.Data, data))
         {
-            _open.Revise(held, made with { EndUtc = held.EndUtc is { } heldEnd && heldEnd > end ? heldEnd : end });
+            _open.Revise(held, made with { EndUtc = held.EndUtc is { } heldEnd && heldEnd > end ? heldEnd : end }, quiet: correction);
         }
     }
 

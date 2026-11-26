@@ -160,7 +160,10 @@ export interface FilterEditorProps {
   /** The cameras I see, for the conditions' lists. */
   cameras: readonly SheetCamera[];
   /** The page's search over the filter: "Save as copy" keeps its cameras, kinds and a module's part too. */
-  search: Pick<EventSearchState, 'cameras' | 'sources' | 'types' | 'text' | 'lists'>;
+  search: Pick<
+    EventSearchState,
+    'cameras' | 'sources' | 'types' | 'text' | 'lists' | 'people' | 'unknownFaces'
+  >;
   /** Drawn in the middle column of a wide screen, in place of the results. */
   wide?: boolean;
   /** A filter was saved as new (Save as copy): the page shows it. */

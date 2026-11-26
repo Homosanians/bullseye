@@ -900,31 +900,48 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
    * the one-character-off match is the box's) and lists. Null while plates are off.
    */
   const moduleSearch = (): MockModuleSearch | null => {
-    if (!moduleOf(PLATES_MODULE).on) return null;
+    const platesOn = moduleOf(PLATES_MODULE).on;
+    // 1h Task 13: the faces module's face events, with Person and Unknown faces, while it runs.
+    const facesOn = runs(moduleOf(FACES_MODULE));
+    if (!platesOn && !facesOn) return null;
     const [source = '', kind = ''] = (PLATES_MODULE.eventKinds[0] ?? '').split('.');
+    const faceEvents = facesOn ? faces.searchEvents() : [];
+    const faceObjects = new Set(faceEvents.map((one) => one.details.objectId));
     return {
-      events: reads.map((read) => ({
-        event: {
-          id: `event-${read.id}`,
-          source,
-          kind,
-          cameraId: read.camera,
-          severity: 'info' as const,
-          start: read.at,
-          end: new Date(Date.parse(read.at) + 5_000).toISOString(),
-          message: 'Licence plates: read',
-        },
-        details: {
-          rule: null,
-          objectClass: null,
-          confidence: read.confidence,
-          timeSource: null,
-          objectId: read.objectId,
-        },
-      })),
-      passes: (details, text, wanted) => {
+      events: [
+        ...faceEvents,
+        ...(platesOn ? reads : []).map((read) => ({
+          event: {
+            id: `event-${read.id}`,
+            source,
+            kind,
+            cameraId: read.camera,
+            severity: 'info' as const,
+            start: read.at,
+            end: new Date(Date.parse(read.at) + 5_000).toISOString(),
+            message: 'Licence plates: read',
+          },
+          details: {
+            rule: null,
+            objectClass: null,
+            confidence: read.confidence,
+            timeSource: null,
+            objectId: read.objectId,
+          },
+        })),
+      ],
+      passes: (details, { text, lists: wanted, people, unknownFaces }) => {
+        const asksFaces = people.length > 0 || unknownFaces;
+        if (faceObjects.has(details.objectId)) {
+          return (
+            text === null &&
+            wanted.length === 0 &&
+            asksFaces &&
+            faces.searchPasses(details.objectId ?? '', people, unknownFaces)
+          );
+        }
         const read = reads.find((one) => one.objectId === details.objectId);
-        if (read === undefined) return false;
+        if (read === undefined || asksFaces) return false;
         return (
           (text === null || matchOf(text, read.text) !== null) &&
           (wanted.length === 0 || asRead(read, null).lists.some((list) => wanted.includes(list.id)))

@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
-import type { FaceList, UnknownFaceGroup } from '../../api/types';
+import type { UnknownFaceGroup } from '../../api/types';
 import { Button } from '../../components/Button';
-import { CheckboxTree } from '../../components/CheckboxTree';
 import { EmptyState } from '../../components/EmptyState';
 import { InfoTip } from '../../components/InfoTip';
 import { LoadFailure } from '../../components/LoadFailure';
@@ -14,13 +13,14 @@ import { describeError } from '../../screens/errors';
 import { useCameraNames } from '../../screens/settings/useCameraNames';
 import { formatDate } from '../../time/boxTime';
 import { useFacesAccess } from './access';
-import { FacePicture, NameDialog } from './parts';
+import { NameFaceDialog } from './NameFaceDialog';
+import { FacePicture } from './parts';
 import styles from './faces.module.css';
 
 /**
- * Names a group of unknown faces once (1h D9): a name, and the face lists the new person goes on
- * (a `CheckboxTree`, none ticked). Name is busy while Bullseye answers and the dialog closes on
- * success; the group is then gone, its best faces the person's samples.
+ * Names a group of unknown faces once (1h D9) in the shared `NameFaceDialog`: a name and the face
+ * lists, Name busy while Bullseye answers; the group is then gone, its best faces the person's
+ * samples. A group that looks like someone enrolled asks first (409, PR 469).
  */
 function NameGroupDialog({
   group,
@@ -33,68 +33,14 @@ function NameGroupDialog({
 }) {
   const { t } = useTranslation('core');
   const api = useApi();
-  const [lists, setLists] = useState<FaceList[]>([]);
-  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
-  const [failure, setFailure] = useState<{ error: unknown } | null>(null);
-  const [round, setRound] = useState(0);
-
-  useEffect(() => {
-    let alive = true;
-    api.listFaceLists().then(
-      (found) => {
-        if (!alive) return;
-        setLists(found);
-        setFailure(null);
-      },
-      (error: unknown) => {
-        if (alive) setFailure({ error });
-      },
-    );
-    return () => {
-      alive = false;
-    };
-  }, [api, round]);
-
   return (
-    <NameDialog
+    <NameFaceDialog
       title={t('faces.nameGroup')}
       action={t('faces.nameAction')}
-      placeholder={t('faces.nameHint')}
-      onSave={async (name) => {
-        await api.nameFaceGroup(group.id, {
-          name,
-          listIds: lists.filter((list) => ticked.has(list.id)).map((list) => list.id),
-        });
-        onNamed();
-      }}
+      submit={(naming) => api.nameFaceGroup(group.id, naming)}
+      onDone={onNamed}
       onClose={onClose}
-    >
-      {failure !== null && (
-        <LoadFailure
-          inline
-          error={failure.error}
-          onRetry={() => {
-            setFailure(null);
-            setRound((was) => was + 1);
-          }}
-        >
-          <ErrorAlert>{describeError(failure.error).title}</ErrorAlert>
-        </LoadFailure>
-      )}
-      {failure === null && lists.length > 0 && (
-        <div className={styles.nameLists}>
-          <span className={styles.meta} aria-hidden="true">
-            {t('faces.nameLists')}
-          </span>
-          <CheckboxTree
-            label={t('faces.nameLists')}
-            items={lists.map((list) => ({ id: list.id, label: list.name }))}
-            checked={ticked}
-            onChange={setTicked}
-          />
-        </div>
-      )}
-    </NameDialog>
+    />
   );
 }
 
@@ -144,7 +90,8 @@ function GroupTile({
 /**
  * The Unknown faces tab (the faces feature at view; manage names): faces Bullseye saw but could
  * not name, grouped by likeness, each named once into a new person. Only faces from cameras whose
- * recordings the user may watch are in a group (Bullseye decides).
+ * recordings the user may watch are in a group (Bullseye decides). When Bullseye's bounds cut the
+ * groups short, a muted note says they are the newest unknown faces.
  */
 export function UnknownFaces() {
   const { t } = useTranslation('core');
@@ -152,6 +99,7 @@ export function UnknownFaces() {
   const { canManage } = useFacesAccess();
   const names = useCameraNames(true);
   const [groups, setGroups] = useState<UnknownFaceGroup[] | null>(null);
+  const [truncated, setTruncated] = useState(false);
   const [failure, setFailure] = useState<{ error: unknown } | null>(null);
   const [naming, setNaming] = useState<UnknownFaceGroup | null>(null);
   const [round, setRound] = useState(0);
@@ -164,7 +112,8 @@ export function UnknownFaces() {
     api.listUnknownFaceGroups().then(
       (found) => {
         if (!alive) return;
-        setGroups(found);
+        setGroups(found.items);
+        setTruncated(found.truncated);
         setFailure(null);
       },
       (error: unknown) => {
@@ -216,6 +165,7 @@ export function UnknownFaces() {
             ))}
           </ul>
         ))}
+      {groups !== null && truncated && <p className={styles.hint}>{t('faces.unknownNewest')}</p>}
       {naming !== null && (
         <NameGroupDialog
           group={naming}
