@@ -46,3 +46,26 @@ test('a press outside closes the menu and escape gives the focus back to the but
   expect(screen.queryByRole('menu')).toBeNull();
   expect(button).toHaveFocus();
 });
+
+test('a menu of long values never runs past the window on the side it opens toward', async () => {
+  render(
+    <MenuButton
+      label="Saved filters"
+      menuLabel="Saved filters"
+      words="Filters"
+      value="none"
+      options={[
+        { value: 'none', label: 'None' },
+        { value: 'long', label: 'Front gate and the whole dune after dark on weekdays' },
+      ]}
+      onChoose={vi.fn()}
+    />,
+  );
+  const button = screen.getByRole('button', { name: 'Saved filters' });
+  // A side panel's button, its right edge 200 px from the window's left: the menu opens leftward.
+  vi.spyOn(button, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 100, 100, 32));
+  await userEvent.click(button);
+  expect(screen.getByRole('menu', { name: 'Saved filters' }).style.maxWidth).toBe(
+    'min(20rem, 192px)',
+  );
+});
