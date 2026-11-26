@@ -118,10 +118,12 @@ step() { # step <state> <step>: journal first, then status
 }
 
 finish() { # finish <state> <step> [error]: a terminal state, kept in the history too
+  # The backup is held before the journal says how it ended: once the journal is ended, a restart resumes nothing, so a hold after
+  # it could be lost to a crash (trim_at_start holds the journal's backup too, for a journal written by an earlier version).
+  case "$1" in interrupted | failed) if [ -n "$id" ]; then hold_backup "$id"; fi ;; esac
   journal "$1" || true
   status "$1" "$2" "${3:-}"
   record_outcome "$1"
-  case "$1" in interrupted | failed) if [ -n "$id" ]; then hold_backup "$id"; fi ;; esac
 }
 
 # A file of the updater's own in a folder the app may add to: a plain file, not a link, owned by the updater. Anything else at the
@@ -447,6 +449,10 @@ trim_at_start() {
   local running previous
   running="$(tr -d '\r' <"$install/.env" 2>/dev/null | sed -n 's/^BULLSEYE_VERSION=//p' | head -n 1)"
   [[ "$running" =~ ^$semver$ ]] || running=""
+  # A journal that ended interrupted or failed holds its backup, whatever a crash cut short before (hold_backup is idempotent).
+  local ended
+  ended="$( (read_journal 2>/dev/null && case "$state" in interrupted | failed) printf '%s' "$id" ;; esac) || true)"
+  if [[ "$ended" =~ ^$ulid$ ]]; then hold_backup "$ended"; fi
   previous="$( (read_journal 2>/dev/null && [ "$state" = done ] && [ "$to" = "$running" ] && printf 'ok %s' "$from") || true)"
   if [ "${previous%% *}" = ok ]; then trim_backups "$running" "${previous#ok }" 1; else trim_backups "$running" "" 0; fi
 }
