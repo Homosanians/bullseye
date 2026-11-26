@@ -40,6 +40,8 @@ export interface SystemEnv {
   now: number;
   /** Whether the signed-in user holds `ChangeSystemSettings`. */
   mayChangeSystemSettings(): boolean;
+  /** The version the demo runs, as `GET updates` says it (Settings, System, Updates); `0.0.0-dev` when absent. */
+  version?(): string;
 }
 
 const SECOND = 1000;
@@ -300,7 +302,12 @@ function figuresOf(camera: MockCamera): CameraFigures {
   };
 }
 
-function metricsOf(now: number, range: MetricsRange, since: number | null): SystemMetrics {
+function metricsOf(
+  now: number,
+  range: MetricsRange,
+  since: number | null,
+  version = '0.0.0-dev',
+): SystemMetrics {
   return {
     nowUnixMs: now,
     // The sentences the server's `Verdicts` write: one camera drops frames while the disk is stalled.
@@ -335,7 +342,7 @@ function metricsOf(now: number, range: MetricsRange, since: number | null): Syst
     },
     cameras: CAMERAS.map(figuresOf),
     series: seriesOf(now, range, since),
-    version: '0.0.0-dev',
+    version,
   };
 }
 
@@ -363,7 +370,7 @@ export function createMockSystem(env: SystemEnv): { handlers: SystemHandlers } {
           { path: 'since', message: 'Must be a time in unix milliseconds.' },
         ]);
       }
-      return ok(200, metricsOf(env.now, range, since));
+      return ok(200, metricsOf(env.now, range, since, env.version?.()));
     },
     'GET system/ai-load': () => {
       if (!env.mayChangeSystemSettings()) return forbidden();

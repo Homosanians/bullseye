@@ -6,6 +6,7 @@
  * The handlers are typed by `ApiRoutes`: an answer that diverges from types.ts,
  * or a route without a handler, does not compile.
  */
+import type { UpdatesDemoState } from './mockUpdates';
 import type { Fetch } from './client';
 import { createMockEncoders } from './mockEncoders';
 import { mockCatalogResponse } from './mockI18n';
@@ -651,6 +652,8 @@ export interface MockOptions {
    * recording camera's does, instead of the moment the box was made.
    */
   growing?: boolean;
+  /** How the demo's updates start (`?updates=<state>`, `mockUpdates.ts`): not checked yet when absent. */
+  updates?: UpdatesDemoState;
 }
 
 export function createMockControlPlane(
@@ -740,6 +743,10 @@ export function createMockControlPlane(
     },
     ...(options.as === undefined ? {} : { as: options.as }),
     ...(options.features === undefined ? {} : { features: options.features }),
+    ...(options.updates === undefined ? {} : { updates: options.updates }),
+    updatesCheck: () => settingsStore.globalValue('updates.check') !== false,
+    updatesChannel: () =>
+      settingsStore.globalValue('updates.channel') === 'beta' ? 'beta' : 'stable',
   });
 
   /** The Phase 1c routes: event search and footage days. Their visibility is the 1b mock's own. */
@@ -858,6 +865,7 @@ export function createMockControlPlane(
   const system = createMockSystem({
     now,
     mayChangeSystemSettings: () => phase1b.mayManageSystem(),
+    version: () => phase1b.runningVersion(),
   });
 
   /** The Phase 1e routes: what a camera's streams carry as audio, and the audio encoder. */

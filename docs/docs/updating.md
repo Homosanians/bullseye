@@ -194,8 +194,8 @@ leaves the server for updates, and Check now is refused. All three settings are 
 camera's.
 
 **Development builds** (`0.0.0-dev`, `0.0.0-edge`, `0.0.0-lan`) are never offered a release: they are
-updated by the deploy that built them. Settings says "development build: updates come from its own
-deploy", and Update now is refused.
+updated by the deploy that built them. Settings says "Development build. Updates come from its own
+deploy." and shows no button; Update now is refused by the API too.
 
 **How the last update ended** is one of five: `updated`, `rolled-back` (the switch was undone),
 `interrupted` (stopped before the switch, nothing changed; ask again), `failed` (left for you) or
@@ -205,6 +205,42 @@ paused). Its reason never names a path.
 **Update now** is for admins only. It writes one request for the updater (see
 [Its files](#its-files)) and is recorded in Logs, Audit, with the admin who asked. It is refused
 while a request waits or an update runs, and for any version but the one offered.
+
+### In the app
+
+Everything about updates is for admins; anyone else sees none of it, and their browser never asks.
+
+- **The notice.** When a newer release is offered, a strip under the top bar says "Bullseye 0.2.0 is
+  available.", with its release notes on GitHub and **Details**, which opens Settings, System,
+  Updates. Hiding it hides that version only, for the admin who hid it, in that browser: another
+  admin, even in the same browser, another browser, or the next release shows it again. It reads the server's answer when the page opens and then once
+  an hour, so a release found by the daily check can take up to an hour to appear in an open page.
+  It is not shown while Bullseye cannot be reached (that strip comes first), while an update runs,
+  on a development build, or when the last check failed.
+- **A failed update** (going back failed too) is said in the same strip first: "The update to
+  Bullseye 0.2.0 failed.", with **Details**. Hiding it hides that attempt only, for that admin in that browser; another attempt that
+  fails is said again.
+- **Settings, System, Updates** shows the running version with its commit, the last check, and the
+  newest release with a link to its notes. **Check now** asks at once. **Update now** asks first:
+  recording pauses for the restart, tens of seconds, and longer if the new release must be rolled
+  back. While the updater works the button stays busy; the page asks the server every 5 seconds and
+  frees it when the update ends. The connection strip then says Bullseye was updated, with Reload.
+- **By hand.** When the updater may not install the release, the card says why (a breaking release,
+  another compose file, an earlier release needed first, or no updater running) and shows the lines
+  of [Update by hand](#update-by-hand) to copy, or the pointer to the release's Upgrade notes.
+- **How the last update ended** stays on the card until the next one:
+  - *updated*: from which version to which;
+  - *rolled back*: the update was undone, the earlier version is back, and the backup made before
+    the update is kept (see [Rolling back](#rolling-back)), with the reason;
+  - *interrupted*: it stopped before the switch and nothing changed; **Try again** asks for the same
+    version;
+  - *failed*: going back failed too, and the backup is kept for you;
+  - *refused*: nothing stopped, so recording never paused, with the reason.
+- **The version check's settings** are on the same card: Check for updates, the channel (Stable or
+  Beta) and how often it asks.
+- **A development build** says "Development build. Updates come from its own deploy." and offers no
+  button.
+- **The System page** shows the running version in its Server card, for admins.
 
 ## The update check
 
@@ -267,9 +303,9 @@ because a reverse proxy on the same machine makes outside requests look like the
 The updater is a second, small container, `bullseye-updater`, that installs a new release for you:
 it checks the release, backs up the data volume, switches, checks that Bullseye records again, and
 rolls back on its own when it does not. It is **off unless you turn it on**, and nothing updates
-without a request: an admin's **Update now** in Settings (its page comes in a later version; the API
-is `POST /api/v1/updates/install`). Automatic updates on a schedule come later too. Until asked, the
-updater only waits.
+without a request: an admin's **Update now** in Settings, System, Updates (see
+[In the app](#in-the-app)), or `POST /api/v1/updates/install`. Automatic updates on a schedule come
+later. Until asked, the updater only waits.
 
 ### Before you turn it on: the Docker socket
 
