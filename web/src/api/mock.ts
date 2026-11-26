@@ -865,6 +865,7 @@ export function createMockControlPlane(
   const system = createMockSystem({
     now,
     mayChangeSystemSettings: () => phase1b.mayManageSystem(),
+    version: () => phase1b.runningVersion(),
   });
 
   /** The Phase 1e routes: what a camera's streams carry as audio, and the audio encoder. */

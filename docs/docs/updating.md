@@ -194,8 +194,8 @@ leaves the server for updates, and Check now is refused. All three settings are 
 camera's.
 
 **Development builds** (`0.0.0-dev`, `0.0.0-edge`, `0.0.0-lan`) are never offered a release: they are
-updated by the deploy that built them. Settings says "development build: updates come from its own
-deploy", and Update now is refused.
+updated by the deploy that built them. Settings says "Development build. Updates come from its own
+deploy." and shows no button; Update now is refused by the API too.
 
 **How the last update ended** is one of five: `updated`, `rolled-back` (the switch was undone),
 `interrupted` (stopped before the switch, nothing changed; ask again), `failed` (left for you) or
@@ -212,13 +212,13 @@ Everything about updates is for admins; anyone else sees none of it, and their b
 
 - **The notice.** When a newer release is offered, a strip under the top bar says "Bullseye 0.2.0 is
   available.", with its release notes on GitHub and **Details**, which opens Settings, System,
-  Updates. Hiding it hides that version only, in that browser: another admin, another browser, or
-  the next release shows it again. It reads the server's answer when the page opens and then once
+  Updates. Hiding it hides that version only, for the admin who hid it, in that browser: another
+  admin, even in the same browser, another browser, or the next release shows it again. It reads the server's answer when the page opens and then once
   an hour, so a release found by the daily check can take up to an hour to appear in an open page.
   It is not shown while Bullseye cannot be reached (that strip comes first), while an update runs,
   on a development build, or when the last check failed.
 - **A failed update** (going back failed too) is said in the same strip first: "The update to
-  Bullseye 0.2.0 failed.", with **Details**. Hiding it hides that attempt only; another attempt that
+  Bullseye 0.2.0 failed.", with **Details**. Hiding it hides that attempt only, for that admin in that browser; another attempt that
   fails is said again.
 - **Settings, System, Updates** shows the running version with its commit, the last check, and the
   newest release with a link to its notes. **Check now** asks at once. **Update now** asks first:

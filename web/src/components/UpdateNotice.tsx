@@ -15,16 +15,19 @@ import { PHONE_QUERY, useMediaQuery } from './useMediaQuery';
 /** How often the shell reads `GET updates` again: the server itself checks about once a day. */
 const READ_EVERY_MS = 3_600_000;
 
-/** The version an admin hid the notice for, in this browser. */
-const DISMISSED_KEY = 'bullseye.updateNotice.dismissed';
-/** The failed update attempt (its version and when it ended) an admin hid the notice for, in this browser. */
-const FAILED_DISMISSED_KEY = 'bullseye.updateNotice.failedDismissed';
+/** The version an admin hid the notice for, in this browser, under that admin's user id. */
+const dismissedKey = (userId: string) => `bullseye.updateNotice.dismissed.${userId}`;
+/** The failed update attempt an admin hid the notice for, in this browser, under that admin's user id. */
+const failedDismissedKey = (userId: string) => `bullseye.updateNotice.failedDismissed.${userId}`;
+
+/** Hides kept in this page too: without storage the notice stays hidden until the page is loaded again. */
+const hiddenHere = new Map<string, string>();
 
 function readStored(key: string): string | null {
   try {
     return window.localStorage.getItem(key);
   } catch {
-    return null;
+    return hiddenHere.get(key) ?? null;
   }
 }
 
@@ -32,19 +35,23 @@ function writeStored(key: string, value: string): void {
   try {
     window.localStorage.setItem(key, value);
   } catch {
-    // Without storage the notice is hidden until the page is loaded again.
+    hiddenHere.set(key, value);
   }
 }
 
-/** One failed attempt: its version and when it ended, so the next attempt that fails is said again. */
+/**
+ * One failed attempt, so the next attempt that fails is said again. `GET updates` carries no id for
+ * an attempt and each of its fields may be null, so the attempt is all of them together: two
+ * failures alike in every one (versions, reason and end time) are the same report read twice.
+ */
 const attemptOf = (result: NonNullable<Updates['lastResult']>) =>
-  `${result.to ?? ''}@${result.at ?? ''}`;
+  JSON.stringify([result.from, result.to, result.error, result.at]);
 
 /**
  * A newer release is out (patterns/system.md, Updates; spec D2-a): "Bullseye 0.2.0 is available."
  * with its release notes on GitHub and Details (Settings, System), in the shell's one strip
  * (`ShellStrip`). Admins only: anyone else never asks `GET updates`, and sees nothing. Hidden per
- * version in this browser, so the next release shows again. Nothing while the connection has the
+ * version, for that admin in this browser, so the next release shows again. Nothing while the connection has the
  * strip (`ConnectionBar` comes first), while an update runs, on a development build, or when the
  * last check failed and offers nothing: a failed check is said on the Updates card only.
  * An update that failed, going back included (spec D2-b, step 10.6), comes first: "The update to
@@ -64,13 +71,16 @@ export function UpdateNotice({
 }) {
   const { t } = useTranslation('core');
   const api = useApi();
-  const { isAdmin } = usePermissions();
+  const { isAdmin, me } = usePermissions();
+  const userId = me?.id ?? '';
   const { reachable, updated } = useConnectionState();
   const phoneWindow = useMediaQuery(PHONE_QUERY);
   const phone = phoneShown ?? phoneWindow;
   const [read, setRead] = useState<Updates | null>(null);
-  const [dismissed, setDismissed] = useState(() => readStored(DISMISSED_KEY));
-  const [failedDismissed, setFailedDismissed] = useState(() => readStored(FAILED_DISMISSED_KEY));
+  // Each hide is kept under the admin who hid it; a hide draws the notice again from storage.
+  const [, setHidden] = useState(0);
+  const dismissed = readStored(dismissedKey(userId));
+  const failedDismissed = readStored(failedDismissedKey(userId));
   const specimen = given !== undefined;
 
   useEffect(() => {
@@ -126,8 +136,8 @@ export function UpdateNotice({
           aria-label={hide}
           title={hide}
           onClick={() => {
-            writeStored(FAILED_DISMISSED_KEY, attemptOf(result));
-            setFailedDismissed(attemptOf(result));
+            writeStored(failedDismissedKey(userId), attemptOf(result));
+            setHidden((count) => count + 1);
           }}
         >
           <Icon icon={X} size="sm" />
@@ -158,8 +168,8 @@ export function UpdateNotice({
         aria-label={dismiss}
         title={dismiss}
         onClick={() => {
-          writeStored(DISMISSED_KEY, offered.version);
-          setDismissed(offered.version);
+          writeStored(dismissedKey(userId), offered.version);
+          setHidden((count) => count + 1);
         }}
       >
         <Icon icon={X} size="sm" />

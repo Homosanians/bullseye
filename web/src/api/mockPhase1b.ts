@@ -174,6 +174,8 @@ export interface Phase1bEnv {
 }
 
 export interface Phase1b {
+  /** The version the demo runs, as `GET updates` says it: the System page's Server card shows the same. */
+  runningVersion(): string;
   handlers: Phase1bHandlers;
   /** The signed-in user. */
   me(): Me;
@@ -2306,6 +2308,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
 
   return {
     handlers,
+    runningVersion: () => updates.running,
     me: () => {
       const user = current();
       return {
