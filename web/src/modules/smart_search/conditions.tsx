@@ -2,9 +2,9 @@ import type { i18n } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { SMART_SEARCH_TEXT_MAX, type FilterCondition, type SmartSearchWord } from '../../api/types';
 import { Button } from '../../components/Button';
-import { SegmentedControl } from '../../components/SegmentedControl';
+import { SegmentedControl, type SegmentedOption } from '../../components/SegmentedControl';
 import { Select } from '../../components/Select';
-import { SettingGroup, SettingNote, SettingRow } from '../../components/SettingRow';
+import { SettingGroup, SettingNote, SettingRow, segmentedKind } from '../../components/SettingRow';
 import { Skeleton } from '../../components/Skeleton';
 import { TextInput } from '../../components/TextInput';
 import { ToggleChip } from '../../components/ToggleChip';
@@ -58,8 +58,14 @@ function StrengthRow({
   error?: string;
   onChange: (next: SmartSearchWord) => void;
 }) {
+  const options: SegmentedOption<Strength>[] = [
+    { value: 'good', label: t('conditions.good'), disabled: !writable },
+    { value: 'strong', label: t('conditions.strong'), disabled: !writable || !strongReady },
+    ...(value === KEPT && kept !== undefined ? [{ value: KEPT, label: kept, disabled: true }] : []),
+  ];
   return (
     <SettingRow
+      {...segmentedKind(options, value)}
       label={t('conditions.atLeast')}
       labelFor="group"
       info={t('conditions.atLeastInfo')}
@@ -70,13 +76,7 @@ function StrengthRow({
           label={t('conditions.atLeast')}
           invalid={ids.invalid}
           describedBy={ids.describedBy}
-          options={[
-            { value: 'good', label: t('conditions.good'), disabled: !writable },
-            { value: 'strong', label: t('conditions.strong'), disabled: !writable || !strongReady },
-            ...(value === KEPT && kept !== undefined
-              ? [{ value: KEPT, label: kept, disabled: true }]
-              : []),
-          ]}
+          options={options}
           value={value}
           onChange={(next) => {
             if (next !== KEPT) onChange(next);

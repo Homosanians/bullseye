@@ -39,6 +39,10 @@ import { areaHref } from './areas';
 import { formatBytes } from './settings/sections';
 import styles from './screens.module.css';
 
+const ENCODINGS = [
+  { value: 'h264', label: 'H.264' },
+  { value: 'h265', label: 'H.265' },
+] as const;
 /**
  * The settings-area components (Task 42) and the list and panel parts of Devices (Task 43) on one page, at `#/gallery/settings`: a development
  * page next to design-system/index.html. It is apart from `#/gallery`, whose names the e2e
@@ -180,15 +184,13 @@ export function SettingsGallery() {
                 formatValue={(value) => `${value} %`}
               />
             </SettingRow>
-            <SettingRow kind="choice" summary="H.264" label="Stream encoding" labelFor="group">
-              <Select
-                label="Encoding"
-                variant="filled"
-                options={[
-                  { value: 'h264', label: 'H.264' },
-                  { value: 'h265', label: 'H.265' },
-                ]}
-              />
+            <SettingRow
+              kind="choice"
+              summary={ENCODINGS[0].label}
+              label="Stream encoding"
+              labelFor="group"
+            >
+              <Select label="Encoding" variant="filled" options={ENCODINGS} />
             </SettingRow>
           </SettingGroup>
         </TabPanel>

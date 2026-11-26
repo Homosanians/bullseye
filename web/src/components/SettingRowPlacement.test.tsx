@@ -206,3 +206,30 @@ test('a link or a reset that asks for a sheet row focuses its summary, the contr
   focusRow(row('Recording') as HTMLElement);
   expect(screen.getByRole('button', { name: 'Recording Always' })).toHaveFocus();
 });
+
+test('a control that saves at once closes its sheet on success, and only in a sheet is it asked to', async () => {
+  stubViewportWidth(PHONE);
+  const user = userEvent.setup();
+  const closers: (string | undefined)[] = [];
+  render(
+    <CompactRows value>
+      <SettingRow label="Follow" labelFor="group" kind="choice" summary="Off">
+        {(ids) => (
+          <button
+            type="button"
+            onClick={() => {
+              closers.push(typeof ids.closeSheet);
+              ids.closeSheet?.();
+            }}
+          >
+            Pick
+          </button>
+        )}
+      </SettingRow>
+    </CompactRows>,
+  );
+  await user.click(screen.getByRole('button', { name: 'Follow Off' }));
+  await user.click(within(screen.getByRole('dialog', { name: 'Follow' })).getByText('Pick'));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(closers).toEqual(['function']);
+});

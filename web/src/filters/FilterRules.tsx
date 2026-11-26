@@ -176,9 +176,11 @@ export function FilterRules({
         await write();
         setInUse(false);
         refusals.succeed(key);
+        return true;
       } catch (failure) {
         if (isFilterInUse(failure)) setInUse(true);
         else refusals.fail(key, label, words(failure));
+        return false;
       } finally {
         setBusy(false);
       }
@@ -339,20 +341,24 @@ export function FilterRules({
         info={t('urgency.info')}
         note={levelLine(t, urgency, delivery)}
       >
-        <SegmentedControl<NoticeLevel>
-          label={t('urgency.label')}
-          // Off while a rule is written: one press, one rule (no second rule on a double press).
-          options={NOTICE_LEVELS.map((level) => ({
-            value: level,
-            label: levelName(t, level),
-            disabled: busy,
-          }))}
-          value={urgency}
-          saveFailure={refusals.of('urgency')}
-          onChange={(next) => {
-            void run('urgency', t('urgency.label'), setUrgency(next));
-          }}
-        />
+        {(ids) => (
+          <SegmentedControl<NoticeLevel>
+            label={t('urgency.label')}
+            // Off while a rule is written: one press, one rule (no second rule on a double press).
+            options={NOTICE_LEVELS.map((level) => ({
+              value: level,
+              label: levelName(t, level),
+              disabled: busy,
+            }))}
+            value={urgency}
+            saveFailure={refusals.of('urgency')}
+            onChange={(next) => {
+              void run('urgency', t('urgency.label'), setUrgency(next)).then((saved) => {
+                if (saved) ids.closeSheet?.();
+              });
+            }}
+          />
+        )}
       </SettingRow>
       <SettingRow label="Keep footage" info={KEEP_INFO}>
         {(ids) => (
@@ -395,7 +401,9 @@ export function FilterRules({
                   t('filterFollow.label'),
                   setFollow(next),
                   followRuleRefusalWords,
-                );
+                ).then((saved) => {
+                  if (saved) ids.closeSheet?.();
+                });
               }}
             />
           )}
@@ -430,7 +438,9 @@ export function FilterRules({
                           ? null
                           : new Date(Date.now() + Number(choice) * 3_600_000).toISOString(),
                       ),
-                );
+                ).then((saved) => {
+                  if (saved) ids.closeSheet?.();
+                });
               }}
             />
           )}

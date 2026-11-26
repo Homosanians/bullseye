@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useEffect, useMemo, useState } from 'react';
 import { useApi } from '../../api/context';
 import type { DeletedCamera, Health, StreamEstimate } from '../../api/types';
@@ -185,6 +186,7 @@ function BalanceSetting({
 
 /** "Never keep footage longer than N days": off, or a number of days; the disk decides the rest. */
 function AgeLimit({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
+  const { t } = useTranslation('core');
   const stored = scope.stored(MAX_DAYS_PATH);
   if (!stored) return null;
   const value = current(scope, MAX_DAYS_PATH);
@@ -195,7 +197,7 @@ function AgeLimit({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
   return (
     <SettingRow
       kind="choice"
-      summary={on ? `${text} days` : 'Off'}
+      summary={on ? t('settingRow.days', { count: Number(text) }) : t('settingRow.off')}
       label="Age limit"
       labelFor="group"
       info={AGE_LIMIT_INFO}

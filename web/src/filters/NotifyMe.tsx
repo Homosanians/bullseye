@@ -9,7 +9,7 @@ import { Button } from '../components/Button';
 import { CheckboxTree } from '../components/CheckboxTree';
 import { EmptyState } from '../components/EmptyState';
 import { SegmentedControl } from '../components/SegmentedControl';
-import { SettingGroup, SettingRow } from '../components/SettingRow';
+import { SettingGroup, SettingRow, segmentedKind } from '../components/SettingRow';
 import { Switch } from '../components/Switch';
 import { errorsByPath, fieldErrorsOf } from './problems';
 import {
@@ -316,6 +316,10 @@ export function NotifyOthersGroup({ then }: { then: ThenState }) {
   if (!audience.loaded) return null;
   const on = others.on;
   const chosen = new Set(others.chosen);
+  const whoOptions = [
+    { value: 'everyone' as const, label: t('filters.others.everyone') },
+    { value: 'chosen' as const, label: t('filters.others.chosen') },
+  ];
   const people = audience.users.filter((user) => chosen.has(user.id));
   return (
     <SettingGroup
@@ -344,6 +348,7 @@ export function NotifyOthersGroup({ then }: { then: ThenState }) {
       )}
       {on && (
         <SettingRow
+          {...segmentedKind(whoOptions, others.everyone ? 'everyone' : 'chosen')}
           label={t('filters.others.who')}
           labelFor="group"
           note={t('filters.others.setByAdmin')}
@@ -352,10 +357,7 @@ export function NotifyOthersGroup({ then }: { then: ThenState }) {
             <SegmentedControl<'everyone' | 'chosen'>
               label={t('filters.others.who')}
               describedBy={ids.describedBy}
-              options={[
-                { value: 'everyone', label: t('filters.others.everyone') },
-                { value: 'chosen', label: t('filters.others.chosen') },
-              ]}
+              options={whoOptions}
               value={others.everyone ? 'everyone' : 'chosen'}
               onChange={(next) => {
                 then.setOthers({

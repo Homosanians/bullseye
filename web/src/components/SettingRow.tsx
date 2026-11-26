@@ -26,6 +26,12 @@ export interface SettingRowIds {
   describedBy: string | undefined;
   /** True when the row has an error: give it to the control as `invalid`. */
   invalid: boolean;
+  /**
+   * Set while the control is in a phone's sheet (`kind="choice"`): a control that saves the moment
+   * it is changed (not through the page's save bar) calls it once the save succeeded, so the sheet
+   * closes on success; a refusal leaves it open, the refusal on the control.
+   */
+  closeSheet?: () => void;
 }
 
 /** Makes every row inside compact: the label left, the control at the right end (a side panel). */
@@ -93,9 +99,9 @@ export function SettingMark({ shown = true }: { shown?: boolean }) {
 /**
  * What a row's control is, which alone decides where it sits:
  *
- * - `compact` (default): a switch, a short number field, a two-way segmented choice, a button.
- *   In the right column at every width.
- * - `choice`: a segmented choice of three or more, a select, a list of radios, a number with its
+ * - `compact` (default): a switch, a short number field, two short segments (`shortSegments`), a
+ *   button. In the right column at every width.
+ * - `choice`: segments that are not `shortSegments`, a select, a list of radios, a number with its
  *   unit, a switch with a number. In the right column; on a phone a "label … value ›" row whose
  *   value opens a `BottomSheet` with the control.
  * - `slider`: in the right column; on a phone under its label at the full width, its value at the
@@ -152,6 +158,35 @@ export type SettingRowProps = SettingRowBase &
       }
   );
 
+/**
+ * Whether a segmented choice is short enough to sit beside its label on a phone (`compact`): two
+ * segments of a few words, 16 characters together at most ("By time | By space", "Main | Sub").
+ * Three or more, or two long ones ("Automatic (by space) | Fixed days"), are a `choice`, a sheet
+ * there. Decided by the choices, never by measuring, so the same choice is always placed alike.
+ * Every row that holds a `SegmentedControl` asks this one rule.
+ */
+export function shortSegments(choices: readonly { label: ReactNode }[]): boolean {
+  if (choices.length > 2) return false;
+  const length = choices.reduce(
+    (sum, one) => sum + (typeof one.label === 'string' ? one.label.length : 0),
+    0,
+  );
+  return length <= 16;
+}
+
+/**
+ * The `kind` and `summary` of a row whose control is a `SegmentedControl`: spread on the row
+ * (`<SettingRow {...segmentedKind(options, value)}>`), so every segmented row asks `shortSegments`.
+ */
+export function segmentedKind(
+  options: readonly { value: string; label: ReactNode }[],
+  value: string,
+): { kind: 'choice'; summary: string } | { kind?: undefined; summary?: undefined } {
+  if (shortSegments(options)) return {};
+  const label = options.find((one) => one.value === value)?.label;
+  return { kind: 'choice', summary: typeof label === 'string' ? label : value };
+}
+
 /** Where a kind of control is drawn: the one rule (`SettingRowKind`). */
 export function placementOf(kind: SettingRowKind, phone: boolean): SettingPlacement {
   if (kind === 'block') return 'block';
@@ -195,7 +230,12 @@ export function SettingRow({
   const hasNote = (note !== undefined && note !== null && note !== false) || Boolean(description);
   const noteId = `${base}-note`;
   const errorId = `${base}-error`;
+  const sheet = placement === 'sheet';
+  const closeSheet = () => {
+    setSheetOpen(false);
+  };
   const ids: SettingRowIds = {
+    closeSheet: sheet ? closeSheet : undefined,
     controlId: `${base}-control`,
     labelId: `${base}-label`,
     noteId,
@@ -206,13 +246,9 @@ export function SettingRow({
   };
   const visibleNote = note !== undefined && note !== null && note !== false;
   const control = typeof children === 'function' ? children(ids) : children;
-  const sheet = placement === 'sheet';
   // In a sheet row the control is not in the row, so nothing there for a `<label for>` to name.
   const labelIsFor = labelFor === 'field' && !sheet;
   const summaryId = `${base}-summary`;
-  const closeSheet = () => {
-    setSheetOpen(false);
-  };
 
   return (
     <div

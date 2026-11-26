@@ -26,7 +26,7 @@ const KNOWN_AT_MOST = 1884;
 
 /** Props whose string is words the user reads. */
 const TEXT_PROP =
-  /^(label|title|placeholder|alt|aria-label|aria-description|aria-valuetext|info|about|why|rule|detail|note|empty|error|hint|unit|description|caption|heading|word|words)$|(Label|Note|Heading|Title|Text)$/;
+  /^(label|title|placeholder|alt|aria-label|aria-description|aria-valuetext|info|about|why|rule|detail|note|empty|error|hint|unit|description|caption|heading|word|words|summary)$|(Label|Note|Heading|Title|Text)$/;
 
 const LETTER = /\p{L}/u;
 

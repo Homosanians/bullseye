@@ -77,6 +77,19 @@ async function choiceControl(
   return screen.getByRole('dialog', { name: label });
 }
 
+/**
+ * What a choice row shows: on a phone the value on its summary button (its sheet closed), else the
+ * control's own text.
+ */
+function shownChoice(group: HTMLElement, label: string): string {
+  const row = Array.from(group.querySelectorAll<HTMLElement>('[data-setting-row]')).find(
+    (one) => one.querySelector('[id$="-label"]')?.textContent === label,
+  );
+  const summary = row?.querySelector('[data-setting-summary]');
+  if (summary) return summary.textContent;
+  return within(row ?? group).getByRole('combobox', { name: label }).textContent;
+}
+
 /** Closes a phone's choice sheet, if one is open. */
 async function closeChoice(user: ReturnType<typeof userEvent.setup>) {
   const done = screen
@@ -480,29 +493,31 @@ describe.each([1440, 375] as const)('follow automatically at %i px', (px) => {
     await waitFor(() => {
       expect(group.querySelector('[data-setting-row="label:Follow automatically"]')).not.toBeNull();
     });
-    const picker = within(await choiceControl(user, group, 'Follow automatically')).getByRole(
-      'combobox',
-      { name: 'Follow automatically' },
-    );
-    expect(picker).toHaveTextContent('Off');
+    const pickerIn = async () =>
+      within(await choiceControl(user, group, 'Follow automatically')).getByRole('combobox', {
+        name: 'Follow automatically',
+      });
+    expect(shownChoice(group, 'Follow automatically')).toBe('Off');
     const before = await client.getCameraFollowRule('yard');
     const mine = before.filters.find((choice) => choice.name === 'Yard people');
     expect(mine).toBeDefined();
     // A built-in is never offered: its rules card is not drawn, so the rule could not be seen on it.
     expect(before.filters.map((choice) => choice.name)).not.toContain('Detections');
 
-    await user.click(picker);
+    await user.click(await pickerIn());
     await user.click(await screen.findByRole('option', { name: 'Yard people' }));
     await waitFor(() => {
-      expect(picker).toHaveTextContent('Yard people');
+      expect(shownChoice(group, 'Follow automatically')).toBe('Yard people');
     });
+    // Saved at once, so a phone's sheet closes on its success.
+    expect(screen.queryByRole('dialog', { name: 'Follow automatically' })).toBeNull();
     // One source of truth: the same rule, on the filter.
     const [rule] = await client.listFilterRules(mine?.filterId ?? '');
     expect(rule).toMatchObject({ kind: 'ptz_autotrack', params: { camera_id: 'yard' } });
     // Saved at once: the settings' Save bar has nothing to save.
     expect(within(form).queryByRole('button', { name: 'Discard' })).toBeNull();
 
-    await user.click(picker);
+    await user.click(await pickerIn());
     await user.click(await screen.findByRole('option', { name: 'Off' }));
     await waitFor(async () => {
       expect(await client.listFilterRules(mine?.filterId ?? '')).toEqual([]);
@@ -562,7 +577,7 @@ describe.each([1440, 375] as const)('follow automatically at %i px', (px) => {
     await user.click(picker);
     await user.click(await screen.findByRole('option', { name: 'Everything' }));
     await waitFor(() => {
-      expect(picker).toHaveTextContent('Everything');
+      expect(shownChoice(group, 'Follow automatically')).toBe('Everything');
     });
     expect((await client.getCameraFollowRule('yard')).everything).toBe(true);
     // What was saved is what Live's auto-follow status says, beside the picture this panel opens over.

@@ -33,6 +33,15 @@ export const english = {
     },
     settingRow: {
       done: 'Done',
+      off: 'Off',
+      days: '{count, plural, one {# day} other {# days}}',
+      fps: '{rate} fps',
+      sameAsVideo: 'Same as the video',
+      allTheSpace: 'All the space',
+      automatic: 'Automatic',
+      fixed: 'Fixed',
+      noPreset: 'No preset',
+      gigabytes: '{size} GB',
     },
     cameraNotifications: {
       tab: 'Notifications',

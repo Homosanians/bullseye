@@ -15,10 +15,13 @@ export interface SettingPlace {
   href: string;
 }
 
+/** A refused control, or a phone's sheet row whose control is refused (its summary button). */
+const REFUSED = '[aria-invalid="true"], [data-setting-summary][data-invalid]';
+
 /** The control of a row to focus: its refused control, else the first one; a radio group's checked radio. */
 export function focusRow(row: Element) {
   const target =
-    row.querySelector<HTMLElement>('[aria-invalid="true"]') ??
+    row.querySelector<HTMLElement>(REFUSED) ??
     row.querySelector<HTMLElement>('[role="radiogroup"]') ??
     // A phone's sheet row: its control is in the sheet, so its summary button is the control here.
     row.querySelector<HTMLElement>('[data-setting-summary]') ??
@@ -304,7 +307,7 @@ export function SaveBar({
     refocus.current = null;
     const layer = root();
     if (!layer) return;
-    const refused = inLayer(layer, '[aria-invalid="true"]')[0];
+    const refused = inLayer(layer, REFUSED)[0];
     if (refused) focusControl(refused);
     else alert.current?.querySelector<HTMLElement>('a')?.focus();
   }, [scope.errors]);
@@ -313,7 +316,7 @@ export function SaveBar({
   useEffect(() => {
     if (editRefusals === 0) return;
     const layer = root();
-    const refused = layer ? inLayer(layer, '[aria-invalid="true"]')[0] : undefined;
+    const refused = layer ? inLayer(layer, REFUSED)[0] : undefined;
     if (refused) focusControl(refused);
   }, [editRefusals]);
 

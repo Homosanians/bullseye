@@ -553,6 +553,7 @@ function AutoStartRow({ deviceId, scope }: { deviceId: string; scope: SettingsSc
                   setBusy(false);
                   setRule(saved);
                   refusals.succeed('autoStart');
+                  ids.closeSheet?.();
                   // Everything is a camera setting: its layer has a new revision, read without losing the card's edits.
                   if (touchesSettings) scope.refresh();
                 },

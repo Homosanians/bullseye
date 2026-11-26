@@ -28,6 +28,7 @@ import {
   SettingMark,
   SettingResetButton,
   SettingRow,
+  shortSegments,
   type SettingReset,
 } from '../../components/SettingRow';
 import { Switch } from '../../components/Switch';
@@ -277,16 +278,6 @@ export interface Choice {
   info?: ReactNode;
   /** Why a disabled choice cannot be changed, read out with it (checklists only): "At least one source stays on…". */
   reason?: string;
-}
-
-/**
- * Whether a segmented choice is short enough to sit beside its label on a phone (`compact`): two
- * segments of a few words, 16 characters together at most ("By time | By space", "Main | Sub").
- * Three or more, or two long ones ("Automatic (by space) | Fixed days"), are a `choice`, a sheet
- * there. Decided by the choices, never by measuring, so the same choice is always placed alike.
- */
-export function shortSegments(choices: readonly { label: string }[]): boolean {
-  return choices.length <= 2 && choices.reduce((sum, one) => sum + one.label.length, 0) <= 16;
 }
 
 /** One of a few: a segmented capsule (default) or a row of radios. */

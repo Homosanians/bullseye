@@ -103,6 +103,12 @@ const DWELL_MAX_S = RULE_STAYS_MAX_SECONDS;
 const FIRST_STEP_INFO = 'The first step a track is confirmed on, in any zone.';
 const DIRECTION_INFO = 'A crossing whose direction the camera does not say matches no direction.';
 
+/** A line's direction, as its Select offers it (and its row's summary says it). */
+const DIRECTION_OPTIONS = [
+  { value: '', label: 'Either way' },
+  { value: 'a_to_b', label: 'A to B' },
+  { value: 'b_to_a', label: 'B to A' },
+];
 /** "+ New filter"'s draft: not on the box until Save. */
 export const NEW_FILTER_ID = '';
 
@@ -562,11 +568,8 @@ export function FilterEditor({
             <SettingRow
               kind="choice"
               summary={
-                condition.direction === 'a_to_b'
-                  ? 'A to B'
-                  : condition.direction === 'b_to_a'
-                    ? 'B to A'
-                    : 'Either way'
+                DIRECTION_OPTIONS.find((option) => option.value === (condition.direction ?? ''))
+                  ?.label ?? ''
               }
               label="Direction"
               info={DIRECTION_INFO}
@@ -576,11 +579,7 @@ export function FilterEditor({
                   id={ids.controlId}
                   label="Direction"
                   hideLabel
-                  options={[
-                    { value: '', label: 'Either way' },
-                    { value: 'a_to_b', label: 'A to B' },
-                    { value: 'b_to_a', label: 'B to A' },
-                  ]}
+                  options={DIRECTION_OPTIONS}
                   value={condition.direction ?? ''}
                   onChange={(event) => {
                     const next = { ...condition };
