@@ -257,12 +257,24 @@ they may watch.
   recognition is on. **Person** lists the people you are shown; ticking some finds the faces that
   named any of them, with the word that named them. A suggestion never counts as the person.
   **Unknown faces** finds the faces that named nobody, suggestions included. With both, a face
-  found by either is shown. They are filter conditions (`identity_match` and `unknown_face`), but
-  for now only Search asks them: a saved filter, and a copy saved from the search, cannot hold
-  them yet, because the feed and notifications do not yet limit faces to the cameras whose
-  recordings you may watch. A person is asked by id, so renaming them changes nothing. A person whose only pictures come from cameras you may not watch is not
-  offered, and asking for them by id is answered as for nobody: the search never tells who
-  exists. A user who sees a camera's events but not its recordings finds no face from it.
+  found by either is shown. A person is asked by id, so renaming them changes nothing. You are
+  shown a person when one of their pictures comes from a camera whose recordings you may watch,
+  or when a face on such a camera named them: whoever may see a face may see who it named. Anyone
+  else is not offered, and asking for them by id is answered as for nobody: the search never
+  tells who exists. A user who sees a camera's events but not its recordings finds no face from it.
+- **Saved filters, the feed and notifications** hold the same two conditions (`identity_match`
+  and `unknown_face`): in the filter editor they are **Person** and **Unknown face** under
+  **Add condition**, offered while face recognition is on and you have it at View, and a filter
+  saved as a copy of the search keeps them. Every place that reads a filter decides its faces for
+  the person reading it, event by event: the feed, Search's saved filter, the editor's preview and
+  counts, "Why is this here?" and each notification's recipient find a face only on cameras whose
+  recordings they may watch, and only with Face recognition at View. For anyone else the face
+  part of the filter finds nothing and the rest of it works as ever, so a public filter shared
+  with them, or your own filter after you lose Face recognition, keeps working and never shows an
+  error. A notification from a face condition is worded like the notice of the person it saw:
+  it never carries the person's name. A person you are not shown can only be saved into a filter
+  by someone who is shown them; a filter that already holds them keeps them, and the editor says
+  how many it keeps without naming them.
 - **On a result, a feed row and the event's details** a face says who it named in bold and how
   sure on the line under it ("face 82%, likely"), or **Unknown** with a suggestion's muted line
   under it, as on the Faces screen. The words are asked once for a page of rows.
@@ -274,9 +286,11 @@ they may watch.
   face's best crop that is fit to be a sample (at least 80 pixels high, sharp and frontal enough)
   becomes the new person's sample and keeps the camera it was seen on; a smaller face only ties a
   track together and is refused, and nobody is made. When the face already names someone you are
-  shown, or is already one of their samples, it asks first: **Add to Person A** (the face becomes
+  shown (a face on a camera you may read naming them is enough), or is already one of their
+  samples, it asks first: **Add to Person A** (the face becomes
   their sample, if it is not already, and they go on the lists) or **Make a new person**. It never
-  adds the face to someone silently. Pressing **Add** twice makes one person; adding a face that is
+  adds the face to someone silently. Pressing **Add** twice makes one person (each manager's request is
+  their own: a second manager asking the same is asked first, and audited as theirs); adding a face that is
   already theirs adds no second sample. The track is then matched again quietly, so its face names
   the person from then on and no list notifies for it. The enrolment, the sample and each list the
   person is put on are written to the audit log.

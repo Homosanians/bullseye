@@ -62,7 +62,7 @@ function PersonCard({ condition, onChange, action, writable, error }: ConditionC
   return (
     <SettingGroup title={t('faces.person')} info={t('faces.conditionPersonInfo')} action={action}>
       <SettingRow
-        label={t('faces.person')}
+        label={t('faces.peopleTab')}
         labelFor="group"
         wide
         error={error?.message}
@@ -73,7 +73,7 @@ function PersonCard({ condition, onChange, action, writable, error }: ConditionC
             <SettingNote>{t('faces.conditionNoPeople')}</SettingNote>
           ) : (
             <CheckboxTree
-              label={t('faces.person')}
+              label={t('faces.peopleTab')}
               items={items}
               checked={new Set(identities.filter((id) => shown.has(id)))}
               onChange={(checked) => {
