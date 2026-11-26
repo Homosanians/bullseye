@@ -273,6 +273,21 @@ test('naming an unknown group asks for a name and lists once', async () => {
   ]);
 });
 
+test('unknown faces cut short say they are the newest, and a whole list says nothing', async () => {
+  const api = await box();
+  renderFaces(api, 'unknown');
+  await screen.findByRole('list', { name: 'Unknown faces' });
+  expect(screen.queryByText('Showing the newest unknown faces')).toBeNull();
+  cleanup();
+
+  const cut: ApiClient = {
+    ...api,
+    listUnknownFaceGroups: async () => ({ ...(await api.listUnknownFaceGroups()), truncated: true }),
+  };
+  renderFaces(cut, 'unknown');
+  expect(await screen.findByText('Showing the newest unknown faces')).toBeInTheDocument();
+});
+
 test('naming a group says so when the lists could not be read, never dropping them silently', async () => {
   const api = await box();
   const refusing: ApiClient = {

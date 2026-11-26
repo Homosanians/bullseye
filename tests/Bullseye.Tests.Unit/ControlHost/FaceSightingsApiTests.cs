@@ -351,6 +351,96 @@ public sealed class FaceSightingsApiTests
     }
 
     [Fact]
+    public async Task Naming_a_group_rewrites_only_events_still_there_quietly_and_revives_nothing()
+    {
+        // PR 469 review: the group's tracks are matched again, but a past event is only revised, never made or revived, and the revision
+        // is quiet; a track whose event was purged, or whose faces retention took, stays as it is.
+        await using ControlHostFixture host = await StartAsync();
+        string[] tracks = [.. Enumerable.Range(0, 4).Select(n => Track(host, "gate", FaceOf(1, n * 0.05)))];
+        FaceEvent(host, tracks[0], new Dictionary<string, string>());
+        FaceEvent(host, tracks[1], new Dictionary<string, string>());
+        // tracks[2] has no face event (purged, or never recorded); tracks[3]'s faces go before the naming.
+        string group = Assert.Single(Items(await host.Client.GetFromJsonAsync<JsonElement>(Groups))).GetProperty("id").GetString()!;
+        host.Services.GetRequiredService<FaceSightingStore>().DeleteObjects([tracks[3]]);
+        var changes = new System.Collections.Concurrent.ConcurrentQueue<EventChange>();
+        using IDisposable listening = host.Services.GetRequiredService<IEventBus>().Subscribe("test-naming", (change, _) =>
+        {
+            changes.Enqueue(change);
+            return ValueTask.CompletedTask;
+        });
+
+        JsonElement person = await Json(await host.Client.PostAsJsonAsync($"{Groups}/{group}/name", new { name = "Person C", listIds = Array.Empty<string>() }),
+            HttpStatusCode.Created);
+
+        EventStore events = host.Services.GetRequiredService<EventStore>();
+        DateTimeOffset until = DateTimeOffset.UtcNow.AddSeconds(5);
+        while (changes.Count < 2 && DateTimeOffset.UtcNow < until)
+        {
+            await Task.Delay(20);
+        }
+
+        await Task.Delay(200);
+        Assert.Equal(2, changes.Count);
+        Assert.All(changes, change => Assert.True(change.Quiet && change.Phase == EventPhase.Updated, $"{change.Phase} quiet={change.Quiet}"));
+        Assert.Equal(person.GetProperty("id").GetString(), events.Find(EnrichmentIngest.EventIdOf("faces", tracks[0]))!.Data[FaceIngest.IdentityData]);
+        Assert.Null(events.Find(EnrichmentIngest.EventIdOf("faces", tracks[2])));
+        Assert.Null(events.Find(EnrichmentIngest.EventIdOf("faces", tracks[3])));
+        Assert.Empty(host.Services.GetRequiredService<EnrichmentStore>().ForObject(tracks[3], "faces"));
+        Assert.DoesNotContain(host.Services.GetRequiredService<FaceSampleStore>().Samples(person.GetProperty("id").GetString()!),
+            sample => sample.SourceObjectId == tracks[3]);
+    }
+
+    [Fact]
+    public async Task A_group_named_once_is_never_named_into_a_second_person()
+    {
+        // Five tracks close to one face and a chain of two further off: the five best become the samples; the far end of the chain is not
+        // matched by them and stays unknown, but it was in the named group, so naming it again answers with the same person.
+        await using ControlHostFixture host = await StartAsync();
+        foreach (int n in Enumerable.Range(0, 5))
+        {
+            Track(host, "gate", FaceOf(1, n * 0.02), quality: 0.9);
+        }
+
+        Track(host, "gate", FaceOf(1, 0.9), quality: 0.4);
+        string far = Track(host, "gate", FaceOf(1, 1.8), quality: 0.35);
+        string group = Assert.Single(Items(await host.Client.GetFromJsonAsync<JsonElement>(Groups))).GetProperty("id").GetString()!;
+        string first = (await Json(await host.Client.PostAsJsonAsync($"{Groups}/{group}/name", new { name = "Person C", listIds = Array.Empty<string>() }),
+            HttpStatusCode.Created)).GetProperty("id").GetString()!;
+        host.Time.Advance(TimeSpan.FromHours(2));
+
+        JsonElement left = Assert.Single(Items(await host.Client.GetFromJsonAsync<JsonElement>(Groups)));
+        Assert.Equal(host.Services.GetRequiredService<EnrichmentStore>().ForObject(far, "faces")[0].Id, left.GetProperty("id").GetString());
+        using HttpResponseMessage again = await host.Client.PostAsJsonAsync($"{Groups}/{left.GetProperty("id").GetString()}/name",
+            new { name = "Person D", listIds = Array.Empty<string>() });
+
+        Assert.True(again.IsSuccessStatusCode, ((int)again.StatusCode).ToString(CultureInfo.InvariantCulture));
+        Assert.Equal(first, (await again.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString());
+        Assert.Single(host.Services.GetRequiredService<IdentityStore>().List("faces", "person"));
+    }
+
+    [Fact]
+    public async Task A_group_list_cut_short_says_so()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(services =>
+        {
+            services.AddSingleton(FacesApiTests.FacesAvailable());
+            services.AddSingleton(new UnknownFaceGroupLimits(Scan: 10, MostFaces: 2));
+        });
+        MediaLinkTests.AddCamera(host, "gate");
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { FaceRecognition = true });
+        await host.SignInAsync();
+        Track(host, "gate", FaceOf(1));
+        Track(host, "gate", FaceOf(3));
+        Assert.False((await host.Client.GetFromJsonAsync<JsonElement>(Groups)).GetProperty("truncated").GetBoolean());
+
+        Track(host, "gate", FaceOf(5));
+
+        JsonElement cut = await host.Client.GetFromJsonAsync<JsonElement>(Groups);
+        Assert.True(cut.GetProperty("truncated").GetBoolean());
+        Assert.Equal(2, Items(cut).Length);
+    }
+
+    [Fact]
     public async Task Naming_a_group_twice_at_once_makes_one_person()
     {
         await using ControlHostFixture host = await StartAsync();
