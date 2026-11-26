@@ -11,6 +11,8 @@ export interface ListMenuOption {
   lead?: string;
   /** Shown but not choosable (a reason, or a command that is off for now): aria-disabled, dimmed, a pick does nothing. */
   disabled?: boolean;
+  /** A hairline above the option: a new group starts (the one grouping of filters, 2026-11-08). */
+  divider?: boolean;
 }
 
 export interface ListMenuProps {
@@ -142,7 +144,10 @@ export function ListMenu({
         event.preventDefault();
       }}
     >
-      {options.map((option, index) => (
+      {options.map((option, index) => [
+        option.divider === true && index > 0 && (
+          <li key={`${option.value}-divider`} role="separator" className={styles.divider} />
+        ),
         // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- the menu's keys pick
         <li
           key={option.value}
@@ -172,8 +177,8 @@ export function ListMenu({
           )}
           <span className={styles.optionText}>{option.label}</span>
           {index === checked && <Icon icon={Check} size="sm" />}
-        </li>
-      ))}
+        </li>,
+      ])}
     </ul>
   );
 }

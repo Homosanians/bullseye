@@ -28,7 +28,7 @@
   "components/TopBar.tsx": 1,
   "components/WeekScheduleField.tsx": 1,
   "feed/FeedList.tsx": 7,
-  "feed/FeedPicker.tsx": 2,
+  "feed/FeedPicker.tsx": 1,
   "filters/CameraPlaces.tsx": 7,
   "filters/FilterColumn.tsx": 32,
   "filters/FilterEditor.tsx": 53,

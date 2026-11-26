@@ -96,6 +96,13 @@
   outline-offset: -2px;
 }
 
+/* A hairline between two groups of options (`divider`), as a picker's between filter groups. */
+.divider {
+  height: var(--border-width);
+  margin: var(--space-1) 0;
+  background: var(--color-border);
+}
+
 .option[aria-checked='true'] {
   font-weight: var(--font-weight-bold);
 }

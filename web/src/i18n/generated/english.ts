@@ -1803,6 +1803,16 @@ export const english = {
     feedList: {
       loadNewer: 'Load newer',
     },
+    feedPicker: {
+      show: 'Show',
+      all: 'All',
+      detections: 'Detections',
+      filters: 'Filters',
+      savedFilters: 'Saved filters',
+      savedFilter: 'Saved filter: {name}',
+      none: 'None',
+      noSavedFilters: 'No saved filters',
+    },
   },
   smart_search: {
     metrics: {

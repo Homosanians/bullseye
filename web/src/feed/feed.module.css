@@ -22,24 +22,21 @@
   min-width: 0;
 }
 
-/* A hairline between the chips of two filter groups (one grouping, 2026-11-08). */
-.feedChipsDivider {
-  flex: none;
-  align-self: stretch;
-  width: var(--border-width);
-  margin: var(--space-1) 0;
-  background: var(--color-border);
-}
-
-/* On a phone the picker is chips in one row that scrolls sideways (a strip). */
-.feedChips {
+/*
+ * On a phone: All | Detections fills the line and the saved filters' button
+ * stands at its end. The segments never get narrower than their words; the button gives way
+ * first, its name ending in an ellipsis, so the line never scrolls sideways.
+ */
+.feedPicker {
   display: flex;
   flex: 1;
+  align-items: center;
   gap: var(--space-2);
   min-width: 0;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scrollbar-width: none;
+}
+
+.feedPickerSegments.feedPickerSegments {
+  flex: 1 0 auto;
 }
 
 /* ---------- The list ---------- */

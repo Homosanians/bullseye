@@ -120,6 +120,7 @@ import { BracketGroup } from '../components/BracketGroup';
 import { CellStack } from '../components/CellStack';
 import { Table, type TableColumn } from '../components/Table';
 import { Tabs } from '../components/Tabs';
+import { ToggleChip } from '../components/ToggleChip';
 import { ChartCrosshair, TimeChart } from '../components/TimeChart';
 import { TextInput } from '../components/TextInput';
 import { Toast, ToastRow } from '../components/Toast';
@@ -1243,7 +1244,7 @@ function Molecules() {
               value={tab}
               onChange={setTab}
             />
-            {/* The Feed's picker: a select in a panel, chips on a phone, in groups. */}
+            {/* The Feed's picker: a select in a panel; on a phone All | Detections and a menu of the saved filters. */}
             <FeedPicker
               chips={false}
               choice={feedChoice}
@@ -4484,6 +4485,30 @@ function FiltersDoDontPattern() {
           <FeedPicker chips choice="filter:dune" onChoose={() => undefined} lists={DS_LISTS} />
         }
         bad={bad(DS_UNSORTED.map((name) => <span key={name}>{name}</span>))}
+      />
+      <FilterDoDont
+        title="The phone's feed picker"
+        why="A row of outlined pills that scrolls sideways (old-fashioned): All events and Detections beside every saved filter, the chosen one off screen."
+        good={
+          <div className={styles.feedPickerSpecimen}>
+            <FeedPicker chips choice="detections" onChoose={() => undefined} lists={DS_LISTS} />
+            <FeedPicker
+              chips
+              choice="filter:dune"
+              onChoose={() => undefined}
+              lists={DS_LISTS}
+            />
+          </div>
+        }
+        bad={
+          <div className={styles.feedPickerOldRow}>
+            {['All events', 'Detections', 'Loitering', 'Walkway', 'Dune'].map((name) => (
+              <ToggleChip key={name} pressed={name === 'Dune'} onPress={() => undefined}>
+                {name}
+              </ToggleChip>
+            ))}
+          </div>
+        }
       />
       <FilterDoDont
         title="A one-camera feed"

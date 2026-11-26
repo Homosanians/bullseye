@@ -1,10 +1,13 @@
-import { Fragment } from 'react';
+import { ListFilter } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import type { ListMenuOption } from '../components/ListMenu';
+import { MenuButton } from '../components/MenuButton';
+import { SegmentedControl } from '../components/SegmentedControl';
 import { Select, type SelectOption } from '../components/Select';
-import { ToggleChip } from '../components/ToggleChip';
 import { filterIncludesCamera } from '../filters/cameraScope';
 import { filterSections, sectionedItems } from '../filters/filterGroups';
 import { isSystemFilter, type FilterLists } from '../filters/useFilters';
-import { type FeedChoice, filterChoice } from './feedChoice';
+import { DEFAULT_CHOICE, type FeedChoice, filterChoice, filterIdOf } from './feedChoice';
 import styles from './feed.module.css';
 
 export interface FeedPickerProps {
@@ -12,7 +15,10 @@ export interface FeedPickerProps {
   onChoose: (choice: FeedChoice) => void;
   /** The saved filters (`useFilters().lists`): the same list and order as the Events page's left column. */
   lists: FilterLists;
-  /** On a phone the choices are chips in a row that scrolls sideways. */
+  /**
+   * On a phone: All | Detections in a segmented control and the saved filters behind one menu
+   * button, on one line that never scrolls sideways.
+   */
   chips: boolean;
   /** A one-camera feed's camera: only the filters whose cameras include it are listed. */
   cameraId?: string | null;
@@ -59,35 +65,83 @@ export function pickerOptions(
   );
 }
 
+/** The menu's row that clears a saved filter: the feed goes back to its default list. */
+const NONE = 'none';
+
+/**
+ * The phone's picker (the outlined pill row looked old-fashioned): All |
+ * Detections in a segmented control filling the line, then the saved filters behind one menu
+ * button that names the chosen one in the accent, or reads Filters. The choice is one value: a
+ * filter chosen checks no segment, a segment tapped replaces the filter, and None goes back to
+ * Detections. The menu keeps the one grouping, a hairline before each group.
+ */
+function PhonePicker({
+  choice,
+  onChoose,
+  options,
+}: {
+  choice: FeedChoice;
+  onChoose: (choice: FeedChoice) => void;
+  options: readonly PickerOption[];
+}) {
+  const { t } = useTranslation('core');
+  const saved = options.filter((option) => filterIdOf(option.value) !== null);
+  const chosen = saved.find((option) => option.value === choice) ?? null;
+  const items: ListMenuOption[] =
+    saved.length === 0
+      ? [{ value: NONE, label: t('feedPicker.noSavedFilters'), disabled: true }]
+      : [
+          { value: NONE, label: t('feedPicker.none') },
+          ...saved.map((option, at) => ({
+            value: option.value,
+            label: option.label,
+            divider: at === 0 || saved[at - 1]?.group !== option.group,
+          })),
+        ];
+  return (
+    <div className={styles.feedPicker}>
+      {/* A filter chosen checks neither segment: '' is no option's value. */}
+      <SegmentedControl<'all' | 'detections' | ''>
+        label={t('feedPicker.show')}
+        fill
+        className={styles.feedPickerSegments}
+        options={[
+          { value: 'all', label: t('feedPicker.all') },
+          { value: 'detections', label: t('feedPicker.detections') },
+        ]}
+        value={choice === 'all' || choice === 'detections' ? choice : ''}
+        onChange={(segment) => {
+          if (segment !== '') onChoose(segment);
+        }}
+      />
+      <MenuButton
+        label={
+          chosen === null
+            ? t('feedPicker.savedFilters')
+            : t('feedPicker.savedFilter', { name: chosen.label })
+        }
+        menuLabel={t('feedPicker.savedFilters')}
+        icon={ListFilter}
+        words={chosen === null ? t('feedPicker.filters') : chosen.label}
+        chosen={chosen !== null}
+        value={chosen === null ? (saved.length === 0 ? '' : NONE) : chosen.value}
+        options={items}
+        onChoose={(value) => {
+          onChoose(value === NONE ? DEFAULT_CHOICE : (value as FeedChoice));
+        }}
+      />
+    </div>
+  );
+}
+
 /**
  * What the feed shows: the saved filters in the one grouping every filter list
  * shares (`filterSections`). A select in a panel, a hairline and a small label between groups;
- * chips on a phone, where a tap is one step, a hairline between groups.
+ * on a phone All | Detections and a menu of the saved filters (`PhonePicker`).
  */
 export function FeedPicker({ choice, onChoose, lists, chips, cameraId = null }: FeedPickerProps) {
   const options = pickerOptions(lists, choice, cameraId);
-  if (chips) {
-    return (
-      <div className={styles.feedChips} role="group" aria-label="Show">
-        {options.map((option, at) => (
-          <Fragment key={option.value}>
-            {/* A hairline between groups; chips carry no group label. */}
-            {at > 0 && options[at - 1]?.group !== option.group && (
-              <span className={styles.feedChipsDivider} aria-hidden="true" />
-            )}
-            <ToggleChip
-              pressed={option.value === choice}
-              onPress={() => {
-                onChoose(option.value);
-              }}
-            >
-              {option.label}
-            </ToggleChip>
-          </Fragment>
-        ))}
-      </div>
-    );
-  }
+  if (chips) return <PhonePicker choice={choice} onChoose={onChoose} options={options} />;
   return (
     <Select
       label="Show"
