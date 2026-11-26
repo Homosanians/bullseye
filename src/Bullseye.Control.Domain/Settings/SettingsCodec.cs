@@ -172,6 +172,9 @@ public static class SettingsCodec
         new Plain<bool>(SettingPaths.UpdatesCheck, layer => layer.UpdatesCheck, (layer, value) => layer with { UpdatesCheck = value }, Kinds.Boolean, settings => settings.UpdatesCheck),
         new Plain<UpdateChannel>(SettingPaths.UpdatesChannel, layer => layer.UpdatesChannel, (layer, value) => layer with { UpdatesChannel = value }, Kinds.Channel, settings => settings.UpdatesChannel),
         new Plain<TimeSpan>(SettingPaths.UpdatesCheckInterval, layer => layer.UpdatesCheckInterval, (layer, value) => layer with { UpdatesCheckInterval = value }, Kinds.Seconds, settings => settings.UpdatesCheckInterval),
+        new Plain<UpdateAuto>(SettingPaths.UpdatesAuto, layer => layer.UpdatesAuto, (layer, value) => layer with { UpdatesAuto = value }, Kinds.AutoUpdates, settings => settings.UpdatesAuto),
+        new Reference<string>(SettingPaths.UpdatesWindow, layer => layer.UpdatesWindow, (layer, value) => layer with { UpdatesWindow = value }, Kinds.Text, settings => settings.UpdatesWindow),
+        new Plain<int>(SettingPaths.UpdatesMinAgeDays, layer => layer.UpdatesMinAgeDays, (layer, value) => layer with { UpdatesMinAgeDays = value }, Kinds.Int, settings => settings.UpdatesMinAgeDays),
     ];
 
     private static readonly Dictionary<string, Binding> ByPath = Bindings.ToDictionary(binding => binding.Path, StringComparer.Ordinal);
@@ -531,6 +534,33 @@ public static class SettingsCodec
             ("auto", Settings.LiveQuality.Auto),
             ("high", Settings.LiveQuality.High),
             ("low", Settings.LiveQuality.Low));
+
+        // Off, notify or install. A value saved while the setting was on/off is read as install (true) or off (false),
+        // so an admin's earlier choice holds; it is written by its name from the next save on.
+        public static readonly Codec<UpdateAuto> AutoUpdates = Earlier(
+            Names(("off", UpdateAuto.Off), ("notify", UpdateAuto.Notify), ("install", UpdateAuto.Install)),
+            element => element.ValueKind switch
+            {
+                JsonValueKind.True => UpdateAuto.Install,
+                JsonValueKind.False => UpdateAuto.Off,
+                _ => null,
+            });
+
+        /// <summary>A codec that also reads a value an earlier release wrote in another shape, mapped onto this one.</summary>
+        private static Codec<T> Earlier<T>(Codec<T> current, Func<JsonElement, T?> earlier)
+            where T : struct => current with
+            {
+                Read = (JsonElement element, string path, ICollection<SettingProblem> problems, out T value) =>
+                {
+                    if (earlier(element) is { } mapped)
+                    {
+                        value = mapped;
+                        return true;
+                    }
+
+                    return current.Read(element, path, problems, out value);
+                },
+            };
 
         public static readonly Codec<UpdateChannel> Channel = Names(
             ("stable", UpdateChannel.Stable),

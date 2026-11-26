@@ -6,8 +6,8 @@ sidebar_position: 2
 # Updating
 
 Bullseye runs the release named in `.env`, as `BULLSEYE_VERSION`, and changes it only when you do.
-**Nothing updates on its own:** automatic updates are off, and there is no setting that turns them
-on yet. [The version check](#the-version-check) tells admins when a newer release is out.
+**Nothing updates on its own unless an admin chooses Install:** [automatic updates](#automatic-updates)
+only notify by default. [The version check](#the-version-check) tells admins when a newer release is out.
 [The updater](#the-updater), a separate container that you turn on yourself, installs a release
 when an admin asks, backs up first and rolls back when the new release does not record. Without it,
 an update is the few commands below.
@@ -237,7 +237,12 @@ Everything about updates is for admins; anyone else sees none of it, and their b
   - *failed*: going back failed too, and the backup is kept for you;
   - *refused*: nothing stopped, so recording never paused, with the reason.
 - **The version check's settings** are on the same card: Check for updates, the channel (Stable or
-  Beta) and how often it asks.
+  Beta) and how often it asks. Under them, **Automatic updates**: Off, Notify or Install, and with
+  Install, **Window starts at** and **Wait after a release** (see [Automatic updates](#automatic-updates)).
+  Without the updater Install cannot be chosen, and the row says "Install needs the updater, which is
+  not running."
+- **Last automatic update** shows how the last update that automatic updates asked for ended, and
+  when. How the last update ended starts with "Automatic update." when the schedule asked for it.
 - **A development build** says "Development build. Updates come from its own deploy." and offers no
   button.
 - **The System page** shows the running version in its Server card, for admins.
@@ -304,8 +309,8 @@ The updater is a second, small container, `bullseye-updater`, that installs a ne
 it checks the release, backs up the data volume, switches, checks that Bullseye records again, and
 rolls back on its own when it does not. It is **off unless you turn it on**, and nothing updates
 without a request: an admin's **Update now** in Settings, System, Updates (see
-[In the app](#in-the-app)), or `POST /api/v1/updates/install`. Automatic updates on a schedule come
-later. Until asked, the updater only waits.
+[In the app](#in-the-app)), `POST /api/v1/updates/install`, or [automatic updates](#automatic-updates)
+when an admin turned them on. Until asked, the updater only waits.
 
 ### Before you turn it on: the Docker socket
 
@@ -339,6 +344,9 @@ To turn it off, remove that line and run `docker compose stop bullseye-updater`,
 `BULLSEYE_UPDATE_WAIT` in `.env` sets how many seconds a new release has to record again before
 it is rolled back: 300 (the default) to 1800.
 
+`BULLSEYE_UPDATE_KEEP` in `.env` sets how many of its backups the updater keeps: 3 (the default), 1
+to 10; a number outside that is taken as the nearest end. See [Old backups](#old-backups).
+
 ### What it does
 
 Each step is written to `updates/status.json` before it runs, and to a journal, so that an updater
@@ -368,7 +376,8 @@ stopped halfway (a power cut, `docker compose down`) finishes or rolls back when
 8. **Check again** (`--update-check verify`), every 10 seconds for up to `BULLSEYE_UPDATE_WAIT`.
    Docker's own health is not enough: it stays healthy while the recorder is away, on purpose.
 9. **Pass:** the state is `done`. It removes the earlier release's image when no other tag names it
-   (by its tag and digest, never a prune), then replaces itself with the new release's updater.
+   (by its tag and digest, never a prune), removes [old backups](#old-backups) beyond the ones it
+   keeps, then replaces itself with the new release's updater.
 
 Nothing has stopped before step 5, so a refusal or a failed check there never pauses recording.
 
@@ -410,15 +419,94 @@ The `updates` volume holds what Bullseye and the updater share:
 | File | Written by | What it is |
 | --- | --- | --- |
 | `request.json` | Bullseye | A request: `{"id", "target", "requestedBy", "at"}`. Each id is handled once. The updater takes the file away as it reads it: one plain file of at most 1024 bytes, or it is refused. Bullseye writes it whole (under another name first, then renamed) and never over a request still waiting. `requestedBy` is `schedule`, or the admin's user id, 32 lower-case hex digits; anything else is refused. Logs, Audit names the admin |
-| `status.json` | the updater | The request in hand: `{id, state, step, from, to, error, at}`. `state` is `resolving`, `verifying`, `stopping`, `backing-up`, `switching`, `gating`, `rolling-back`, or how it ended: `done`, `interrupted` (stopped before the switch, nothing changed; ask again), `rolled-back` (the switch was undone), `failed` or `refused` |
+| `status.json` | the updater | The request in hand: `{id, state, step, from, to, error, requestedBy, at}`. `state` is `resolving`, `verifying`, `stopping`, `backing-up`, `switching`, `gating`, `rolling-back`, or how it ended: `done`, `interrupted` (stopped before the switch, nothing changed; ask again), `rolled-back` (the switch was undone), `failed` or `refused` |
 | `updater.json` | the updater | `{version, at}`, every 10 seconds while it runs. Bullseye takes the updater for absent when this is older than a minute, except while an update is in hand: a long backup writes none |
+| `history` | the updater | How each update ended, one line each, the newest last: the newest 100 or so, and every `rolled-back` and `failed` line, which are never dropped: `{"id", "state", "from", "to", "requestedBy", "at"}`. Bullseye reads it for the last automatic attempt and for the versions rolled back here |
+| `backups.ledger` | the updater | The backups it made, one line each: `<id> <from> <to> kept`, `held` for the backup of an update that ended `interrupted` or `failed`, or `pruning` while one is removed. Only a backup named here is ever removed (see [Old backups](#old-backups)) |
 | `journal.json`, `handled`, `release-<id>.json`, `snapshot-<id>.json` | the updater | Its own: where an update stands, the ids handled, and what the update check read |
 
 The updater makes the volume's folder its own, writable by Bullseye's group and sticky, so that
-Bullseye can add a request but never change or remove a file the updater wrote.
+Bullseye can add a request but never change or remove a file the updater wrote. It reads its
+`journal.json`, `history` and `backups.ledger` only when they are plain files it owns, so a file
+Bullseye put there first is never acted on.
 
-The backups in `/data/backups` are never deleted by this version: remove old ones by hand when you
-no longer need them.
+### Old backups
+
+Each update makes a backup in `/data/backups` (step 6). The updater removes old ones itself, and only
+after an update passes (`done`): a rollback, a refusal, an interrupted or a failed update keeps every
+backup.
+
+- **What goes:** the backups it made beyond the newest `BULLSEYE_UPDATE_KEEP` (3 by default, 1 to 10),
+  oldest first.
+- **What never goes, whatever its age:**
+  - the newest backup;
+  - a backup made from the version that runs now, or from the version before it;
+  - the backup of an update that ended `interrupted` or `failed`: it is `held` in `backups.ledger` itself, so no number of later updates or refusals lets it go (remove it by hand when you no longer need it);
+  - a backup not listed in `backups.ledger`, among them every backup made before this version of the
+    updater: remove those by hand when you no longer need them;
+  - a listed backup whose folder is a link, is not the updater's, or has no `manifest.json` naming that
+    backup's id and versions (it is left alone and dropped from the list);
+  - anything else in `/data/backups`, such as a copy of your own, and anything outside it.
+- **How:** the updater marks the backup in `backups.ledger`, renames its folder to
+  `.pruning-<id>` beside it, removes that, then drops the line. It works inside `/data/backups` by
+  the folder's own name and follows no link. An updater stopped halfway finishes the removal when it
+  starts again, from the mark; a removal not yet begun is first checked against the rules above
+  again, and the backup is kept if one of them holds now. Running it again removes nothing more.
+- **Who decides:** only the updater, which holds the backups (Bullseye cannot even read them).
+  Bullseye has no way to name a backup or a path to remove: a request is a version and nothing else.
+
+## Automatic updates
+
+Settings, System, Updates, **Automatic updates** (`updates.auto`) says what Bullseye does about a new
+release. Like every `updates.*` setting it is the server's, not a camera's.
+- **Notify** (the default): admins are told in the strip under the top bar, as
+  [In the app](#in-the-app) says. Nothing is installed.
+- **Install**: the same, and Bullseye installs the release by itself, at night, through
+  [the updater](#the-updater), as below.
+- **Off**: the strip says nothing of a new release (Settings still shows it, and a failed update is
+  still said). Nothing is installed.
+
+A value saved while this setting was on/off is read as Install (on) or Off (off).
+
+**How long it waits.** A release is installed only once it has been out **Wait after a release**
+(`updates.min_age_days`) days, 3 by default, 0 to 30, counted from the `published` time in its
+`release.json`. A release without one is never installed automatically. **Update now** never waits.
+
+**When.** In a window of one hour that starts at **Window starts at** (`updates.window`, 03:00 by
+default), on the server's clock (`time.zone`). Bullseye looks every 5 minutes and asks at most once in
+each window, even when an update restarts it inside the window.
+- On the night the clocks go forward, a start the clock skips (02:30 when 02:00 jumps to 03:00) opens
+  the window at the jump, for an hour.
+- On the night the clocks go back, a start the clock passes twice opens the window the first time,
+  for one hour of real time: one window that night.
+
+**What it installs.** Exactly what **Update now** could install, and less:
+- only the release the version check offers, so only with Check for updates on;
+- only on your channel: a prerelease only on Beta;
+- only one click could install: the same compose contract, not breaking, no earlier release needed
+  first, and the updater running;
+- never a version an update rolled back on this server, whoever asked for that update. The next newer
+  version is tried. A version whose update was `interrupted` changed nothing, so it is tried again;
+- never on a development build.
+
+**When it waits.** It asks only while the updater is idle: never while a request waits or an update
+runs, never without the updater, and never while the last update is left `failed` for you. Once an
+admin has dealt with that and an update ends otherwise, it goes on.
+
+**How it asks.** It writes the same request as Update now, with `"requestedBy": "schedule"`; the
+updater checks everything again (the signatures, the update check), and itself refuses a request from
+the schedule for a version it rolled back. Each request is in Logs, Audit, as the server, named
+"Automatic updates". Each update that ends is said once in the server's log (`docker compose logs
+bullseye`), with who asked: a pass as information, anything else as a warning. The card shows the last automatic attempt; a failed update
+is also said in the strip under the top bar, as any failed update is.
+
+**Admins are told.** Each update automatic updates asked for that was installed, rolled back or
+failed is an event in Events (about no camera, so admins alone see it) and a notification,
+**Automatic update ended**, through the usual paths: push and e-mail for admins by default, a row of
+their notification settings they may turn off; nobody else has the row. It names the versions and
+nothing about anyone, and is in Logs, Audit, as the server, named "Automatic updates". Each update
+is told once, however often Bullseye restarts. An update that was interrupted or refused changed
+nothing and is not told; an update an admin asked for is on the card where they asked.
 
 ## Backups
 

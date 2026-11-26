@@ -135,6 +135,19 @@ public sealed class UpdateCheckTests
         }
     }
 
+    // Task 10: the release's date, from its release.json, is what updates.min_age_days waits on; a release.json without
+    // one, or with one that is not a time, has none (and the schedule then waits), never a failure of the check.
+    [Fact]
+    public void TheReleaseDateIsReadFromReleaseJson()
+    {
+        Assert.Equal(new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero), ReleaseSummary.Parse(ManifestJson("0.2.0")).Published);
+        Assert.Null(ReleaseSummary.Parse(ManifestJson("0.2.0").Replace("\"published\":\"2026-12-01T00:00:00Z\",", string.Empty, StringComparison.Ordinal)).Published);
+        Assert.Null(ReleaseSummary.Parse(ManifestJson("0.2.0").Replace("2026-12-01T00:00:00Z", "soon", StringComparison.Ordinal)).Published);
+        Assert.Equal(
+            new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero),
+            UpdateOffer.Of(new AvailableRelease("v0.2.0", ReleaseSummary.Parse(ManifestJson("0.2.0"))), V("0.1.0"), 1, true).Published);
+    }
+
     [Fact]
     public async Task DisabledSendsNoRequest()
     {

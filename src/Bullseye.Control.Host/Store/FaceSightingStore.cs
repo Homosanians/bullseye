@@ -353,6 +353,57 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
     }
 
     /// <summary>
+    /// The cameras of the tracks with a face that named <paramref name="identityId"/> (its <c>search_key</c>, through <c>enrichments_by_key</c>):
+    /// where a face's claim names them, so whoever may read one of those faces is shown the person.
+    /// </summary>
+    public IReadOnlyList<string> NamingCameras(string identityId)
+    {
+        ArgumentNullException.ThrowIfNull(identityId);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT DISTINCT o.camera_id FROM enrichments n JOIN objects o ON o.id = n.object_id
+            WHERE n.kind = 'face' AND n.search_key = $identity ORDER BY o.camera_id;
+            """;
+        command.Parameters.AddWithValue("$identity", identityId);
+        return ReadIds(command);
+    }
+
+    /// <summary>
+    /// The people named by a face of a track on one of <paramref name="cameraIds"/> (their <c>search_key</c>), each once: who a viewer of
+    /// those cameras is shown through a face, read in one query for a whole list (no query per person).
+    /// </summary>
+    public IReadOnlySet<string> NamedOn(IReadOnlyCollection<string> cameraIds)
+    {
+        ArgumentNullException.ThrowIfNull(cameraIds);
+        if (cameraIds.Count == 0)
+        {
+            return new HashSet<string>(StringComparer.Ordinal);
+        }
+
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        string[] names = [.. cameraIds.Select((_, n) => "$camera" + n.ToString(CultureInfo.InvariantCulture))];
+        command.CommandText = $"""
+            SELECT DISTINCT n.search_key FROM enrichments n JOIN objects o ON o.id = n.object_id
+            WHERE n.kind = 'face' AND n.search_key IS NOT NULL AND o.camera_id IN ({string.Join(", ", names)});
+            """;
+        foreach ((string name, string camera) in names.Zip(cameraIds))
+        {
+            command.Parameters.AddWithValue(name, camera);
+        }
+
+        var named = new HashSet<string>(StringComparer.Ordinal);
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            named.Add(reader.GetString(0));
+        }
+
+        return named;
+    }
+
+    /// <summary>
     /// Deletes every face enrichment and face vector of <paramref name="objectIds"/> (a deleted person's sightings, D11), and then the
     /// crop files they named. The objects and their events stay. Returns how many rows went.
     /// </summary>

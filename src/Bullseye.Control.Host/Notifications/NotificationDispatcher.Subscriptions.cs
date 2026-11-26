@@ -249,6 +249,7 @@ public sealed partial class NotificationDispatcher
         TimeZoneInfo boxZone = _settings.ResolveGlobal().Settings.TimeZone;
         var built = new Dictionary<string, Notice>(StringComparer.Ordinal);
         var cameraMatch = new Dictionary<string, string?>(StringComparer.Ordinal);
+        var withoutFaces = new Dictionary<string, bool>(StringComparer.Ordinal);
         bool pushed = false;
         string? pushedMatch = null;
         foreach (UserRecord user in _accounts.ListUsers())
@@ -267,7 +268,7 @@ public sealed partial class NotificationDispatcher
                 Noticing about = noticing[subscription.FilterId];
                 bool may = about.ForCameraViewers
                     ? MayTellViewer(user, about, subscriptions, filters)
-                    : MayTell(user, filter, about.Trigger, e.CameraId);
+                    : MayTell(user, filter, about.Trigger, e.CameraId) && ReadsItsFaces(user, filter, e, read, withoutFaces);
 
                 // A camera offline subscription tells a viewer of a group's start and of its end: once each, not once for the event.
                 bool noticed = about.ForCameraViewers
@@ -404,7 +405,8 @@ public sealed partial class NotificationDispatcher
                     ControlLog.NotificationsHeldOverCap(_logger, decision.HeldOverCap);
                 }
 
-                Notice notice = NoticeTexts.WithHeld(baseNotice, decision.Folded, decision.HeldInBreak + found.Held, CameraName(e.CameraId)) with { Silent = decided == NoticeDelivery.Silent };
+                Notice worded = found.ForCameraViewers ? baseNotice : FaceWords(baseNotice, trigger, e, filter, user);
+                Notice notice = NoticeTexts.WithHeld(worded, decision.Folded, decision.HeldInBreak + found.Held, CameraName(e.CameraId)) with { Silent = decided == NoticeDelivery.Silent };
                 foreach (INotificationChannel channel in taken)
                 {
                     string state = await DeliverAsync(user, channel, notice, previousAttempts: 0, cancellation).ConfigureAwait(false);
@@ -449,6 +451,7 @@ public sealed partial class NotificationDispatcher
                 || _events.Find(due.EventId) is not { } e
                 || !MayAlert(e)
                 || !MayTell(user, filter, row.Trigger, e.CameraId)
+                || !ReadsItsFaces(user, filter, e, new Lazy<(FilterEvent Event, FilterContext Context)>(() => ReadForFilters(e)), [])
                 || subscription.Paused(now)
                 || channel.UnavailableReason(user) is not null)
             {
@@ -472,7 +475,9 @@ public sealed partial class NotificationDispatcher
                 continue;
             }
 
-            Notice notice = await BuildNoticeAsync(row.Trigger, e, phase, cancellation).ConfigureAwait(false) with { Silent = decided == NoticeDelivery.Silent };
+            // A retry is worded for its recipient as the first try was: a face's person only to one who may see it now.
+            Notice notice = FaceWords(await BuildNoticeAsync(row.Trigger, e, phase, cancellation).ConfigureAwait(false), row.Trigger, e, filter, user)
+                with { Silent = decided == NoticeDelivery.Silent };
             _store.FinishDelivery(due.EventId, due.Phase, due.UserId, due.Channel, DeliveryStates.Sending, null);
             string state = await DeliverAsync(user, channel, notice, due.Attempts, cancellation).ConfigureAwait(false);
             _notices.Finish(due.EventId, due.Phase, due.UserId, due.Channel, state, _time.GetUtcNow(), decided);
@@ -787,13 +792,60 @@ public sealed partial class NotificationDispatcher
             return false;
         }
 
-        if (Registry is null || Modules.ModuleGate.FeatureNotViewed(new Domain.Access.Principal(user.ToAccessUser()), conditions, Registry, Lists) is not { } feature)
+        // Its face conditions are read per recipient instead (ReadsItsFaces): a filter is never refused whole for them.
+        if (Registry is null || Modules.ModuleGate.FeatureNotViewed(new Domain.Access.Principal(user.ToAccessUser()), conditions, Registry, Lists, reading: true) is not { } feature)
         {
             return true;
         }
 
         ControlLog.NoticeSkippedForFeature(_logger, user.Id, trigger, feature.Id);
         return false;
+    }
+
+    /// <summary>
+    /// The words of a notice of a filter holding a face condition, for one recipient: "Person A, Door" with how sure and
+    /// the face's crop to one who may see the face (the faces access and the camera's recordings, <see cref="Modules.FaceConditionReaders"/>),
+    /// the filter's name to anyone else (<see cref="NoticeTexts.FaceFilter"/>). Any other filter's notice, and a list's, as they are.
+    /// </summary>
+    private Notice FaceWords(Notice notice, string trigger, BoxEvent e, Filter filter, UserRecord user)
+    {
+        if (filter.Conditions is not { } conditions || !FaceScope.Holds(conditions.All) || NotificationTriggers.ListOf(trigger) is not null)
+        {
+            return notice;
+        }
+
+        bool may = Modules.FaceConditionReaders.Of(Registry, ListReaders).MayRead(new Domain.Access.Principal(user.ToAccessUser()), e.CameraId);
+        EffectiveSettings settings = _settings.ResolveGlobal().Settings;
+        return NoticeTexts.FaceFilter(notice, e, filter.Name, CameraName(e.CameraId), settings.TimeZone, settings.TimeClockFormat, may, may ? CropOf(e) : null);
+    }
+
+    /// <summary>
+    /// Whether a filter's face conditions may count for this recipient: always for a filter without one, or a recipient
+    /// who may read faces on the event's camera (the faces access and its recordings, <see cref="Modules.FaceConditionReaders"/>); for anyone
+    /// else only when the filter passes the event with its faces finding nothing, so the notice is never about a face they may not read. The
+    /// notice of such a filter is worded as its object's, never with a name. <paramref name="withoutFaces"/> keeps each filter's answer for
+    /// the event.
+    /// </summary>
+    private bool ReadsItsFaces(UserRecord user, Filter filter, BoxEvent e, Lazy<(FilterEvent Event, FilterContext Context)> read, Dictionary<string, bool> withoutFaces)
+    {
+        if (filter.Conditions is not { } conditions || !FaceScope.Holds(conditions.All)
+            || Modules.FaceConditionReaders.Of(Registry, ListReaders).MayRead(new Domain.Access.Principal(user.ToAccessUser()), e.CameraId))
+        {
+            return true;
+        }
+
+        if (!withoutFaces.TryGetValue(filter.Id, out bool passes))
+        {
+            passes = FaceScope.Within(filter, new HashSet<string>(StringComparer.Ordinal)).Passes(read.Value.Event, FilterReader.Admin, read.Value.Context);
+            withoutFaces[filter.Id] = passes;
+        }
+
+        if (!passes)
+        {
+            ControlLog.NoticeSkippedForFeature(_logger, user.Id, filter.Id, IdentityMatchCondition.Name);
+        }
+
+        return passes;
     }
 
     /// <summary>

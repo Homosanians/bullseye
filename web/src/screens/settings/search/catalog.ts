@@ -1530,6 +1530,31 @@ export const CATALOG: readonly CatalogEntry[] = [
     keywords: ['update', 'how often', 'version check'],
   },
   {
+    key: 'updates.auto',
+    card: 'system.updates',
+    label: english.core.updates.auto,
+    options: [
+      english.core.updates.autoOff,
+      english.core.updates.autoNotify,
+      english.core.updates.autoInstall,
+    ],
+    keywords: ['update', 'automatic', 'auto update', 'upgrade', 'nightly', 'updater', 'notify'],
+  },
+  {
+    key: 'updates.min_age_days',
+    card: 'system.updates',
+    label: english.core.updates.minAge,
+    parent: 'updates.auto',
+    keywords: ['update', 'automatic', 'wait', 'days', 'new release', 'age'],
+  },
+  {
+    key: 'updates.window',
+    card: 'system.updates',
+    label: english.core.updates.window,
+    parent: 'updates.auto',
+    keywords: ['update', 'automatic', 'window', 'night', 'time', 'schedule'],
+  },
+  {
     key: 'logs.event_days',
     card: 'system.logs',
     label: 'Keep events for',

@@ -304,6 +304,59 @@ test('the version check, its channel and how often it asks are settings of the c
   });
 });
 
+test('automatic updates notify by default; Install asks for the window and the wait, saved with the page', async () => {
+  const user = userEvent.setup();
+  const calls = renderUpdates('available');
+  const updates = await card();
+  const auto = await within(updates).findByRole('radiogroup', { name: 'Automatic updates' });
+  expect(within(auto).getAllByRole('radio')).toEqual(
+    ['Off', 'Notify', 'Install'].map((name) => within(auto).getByRole('radio', { name })),
+  );
+  expect(within(auto).getByRole('radio', { name: 'Notify' })).toBeChecked();
+  expect(within(auto).getByRole('radio', { name: 'Install' })).toBeEnabled();
+  expect(within(updates).queryByRole('textbox', { name: /Window starts at/ })).toBeNull();
+  expect(within(updates).queryByRole('spinbutton', { name: /Wait after a release/ })).toBeNull();
+  await user.click(within(auto).getByRole('radio', { name: 'Install' }));
+  // 03:00, as the server's clock format shows it (3:00 AM on a 12-hour clock).
+  expect(
+    within(updates).getByRole<HTMLInputElement>('textbox', { name: /Window starts at/ }).value,
+  ).toMatch(/^0?3:00/);
+  expect(within(updates).getByRole('spinbutton', { name: /Wait after a release/ })).toHaveValue(3);
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(calls.patches.at(-1)).toContain('"updates.auto":"install"');
+  });
+});
+
+test('Install needs the updater: unavailable, with the reason beside it', async () => {
+  renderUpdates('manual');
+  const updates = await card();
+  const auto = await within(updates).findByRole('radiogroup', { name: 'Automatic updates' });
+  expect(within(auto).getByRole('radio', { name: 'Install' })).toBeDisabled();
+  expect(within(auto).getByRole('radio', { name: 'Notify' })).toBeEnabled();
+  expect(
+    within(updates).getByText('Install needs the updater, which is not running.'),
+  ).toBeInTheDocument();
+});
+
+test('the last automatic attempt is on the card, with how it ended', async () => {
+  renderUpdates('automatic');
+  const updates = await card();
+  const label = await within(updates).findByText('Last automatic update');
+  const row = label.closest('div');
+  if (!row) throw new Error('no row');
+  expect(row).toHaveTextContent(/Rolled back from 0\.2\.0/);
+  expect(updates.textContent).not.toMatch(/·/);
+});
+
+test('an outcome the schedule asked for says it was automatic', async () => {
+  renderUpdates('automatic');
+  const updates = await card();
+  expect(await within(updates).findByTestId('update-result')).toHaveTextContent(
+    /^Automatic update\. The update to 0\.2\.0 was undone/,
+  );
+});
+
 test('no middle dot and no "the box" in texts', () => {
   const core = JSON.parse(
     readFileSync(join(import.meta.dirname, '../../../../locales/en/core.json'), 'utf8'),

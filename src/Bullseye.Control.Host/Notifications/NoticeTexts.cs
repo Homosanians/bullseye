@@ -81,6 +81,7 @@ public static class NoticeTexts
             NotificationTriggers.RecorderUnreachable => ("The recorder is not answering", $"Since {Clock(e.StartUtc, zone, clock)}. Recording may still be running.", "#/live", e.StartUtc),
             NotificationTriggers.StorageProblem => ("Storage needs attention", e.Message, "#/settings/storage", e.StartUtc),
             NotificationTriggers.ModeChanged => ("Mode changed", e.Message, "#/live", e.StartUtc),
+            NotificationTriggers.UpdateEnded => (UpdateEndedTitle(e), e.Message, "#/settings/system", e.StartUtc),
             NotificationTriggers.BullseyeOffline => ("Bullseye was down", $"{Clock(e.StartUtc, zone, clock)}–{Clock(end, zone, clock)}: {OutageWhy(e)}.", "#/live", end),
             _ when NotificationTriggers.IsDetectorAlert(trigger) => DetectorAlert(trigger, e, cameraName, zone, clock),
             _ when NotificationTriggers.IsCameraEvent(trigger) => CameraEvent(trigger, e, cameraName, zone, clock),
@@ -167,6 +168,14 @@ public static class NoticeTexts
     private static string RoleOf(BoxEvent e) => e.Data.GetValueOrDefault(HealthData.Role) is "sub" ? "sub" : "main";
 
     // A stream that only feeds detection is "detection"; any other is its role.
+    // An automatic update's outcome: versions only, never a name or an address.
+    private static string UpdateEndedTitle(BoxEvent e) => e.Data.GetValueOrDefault(UpdateData.Outcome) switch
+    {
+        "updated" => "Bullseye was updated automatically",
+        "rolled-back" => "An automatic update was rolled back",
+        _ => "An automatic update failed",
+    };
+
     private static string RoleWords(BoxEvent e) => e.Data.GetValueOrDefault(HealthData.DetectionOnly) == "true" ? "detection" : RoleOf(e);
 
     private static long Seconds(BoxEvent e, string name) =>
@@ -324,6 +333,41 @@ public static class NoticeTexts
         {
             Image = crop,
         };
+    }
+
+    /// <summary>
+    /// The notice of a filter that holds a face condition (as another recorder words it). To a recipient who may see the face
+    /// (<paramref name="mayReadFace"/>: the faces access and the camera's recordings), a face that named someone is "Person A, Door" with the
+    /// time, the method, its whole percent and its word, and its crop; a face that named no one "Unknown face, Door". To anyone else, and for
+    /// any event that is no face, the filter's name and the camera, never a name nor a face's picture.
+    /// </summary>
+    /// <param name="crop">The face's crop address, relative to the app; given to a recipient who may see the face only.</param>
+    public static Notice FaceFilter(Notice notice, BoxEvent e, string filterName, string cameraName, TimeZoneInfo zone, ClockFormat clock, bool mayReadFace, string? crop)
+    {
+        ArgumentNullException.ThrowIfNull(notice);
+        ArgumentNullException.ThrowIfNull(e);
+        ArgumentNullException.ThrowIfNull(filterName);
+        ArgumentNullException.ThrowIfNull(cameraName);
+        string at = Clock(e.StartUtc, zone, clock);
+        bool named = e.Data.GetValueOrDefault(Domain.Filters.IdentityMatchCondition.DataKey) is { Length: > 0 }
+            && e.Data.GetValueOrDefault(Domain.Filters.ListMatchCondition.WordKey) is { Length: > 0 };
+        bool unknown = e.Data.GetValueOrDefault(Domain.Filters.UnknownFaceCondition.DataKey) == "true";
+        if (mayReadFace && named && e.Data.GetValueOrDefault(Domain.Filters.ListMatchCondition.NameKey) is { Length: > 0 } name)
+        {
+            string word = e.Data[Domain.Filters.ListMatchCondition.WordKey];
+            string method = e.Data.GetValueOrDefault(Domain.Filters.ListMatchCondition.MethodKey) is { Length: > 0 } how ? how : "face";
+            string sure = double.TryParse(e.Data.GetValueOrDefault(Tier2.EnrichmentIngest.ConfidenceData), NumberStyles.Float, CultureInfo.InvariantCulture, out double confidence)
+                ? $", {method} {Domain.Localization.WholePercent.Of(confidence)}, {word}"
+                : $", {method}, {word}";
+            return notice with { Title = $"{name}, {cameraName}", Body = $"At {at}{sure}.", Image = crop };
+        }
+
+        if (mayReadFace && unknown)
+        {
+            return notice with { Title = $"Unknown face, {cameraName}", Body = $"At {at}.", Image = crop };
+        }
+
+        return notice with { Title = filterName, Body = cameraName.Length > 0 ? $"{cameraName}, {at}." : $"At {at}.", Image = null };
     }
 
     /// <summary>The notice with "(and N more)" added to its title when <paramref name="folded"/> is above 0.</summary>

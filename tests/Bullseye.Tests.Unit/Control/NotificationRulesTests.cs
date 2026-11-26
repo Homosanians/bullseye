@@ -224,7 +224,7 @@ public sealed class NotificationRulesTests
                 "camera_offline", "camera_online", "recorder_unreachable", "bullseye_offline", "storage_problem",
                 "camera_stream_down", "camera_stream_down_ended", "camera_stream_flapping", "camera_stream_flapping_ended",
                 "recording_degraded", "recording_degraded_ended", "recording_gaps", "recording_gaps_ended",
-                "cameras_down_together", "cameras_down_together_ended", "mode_changed",
+                "cameras_down_together", "cameras_down_together_ended", "mode_changed", "update_ended",
                 "onvif_profile_t.motion", "onvif_profile_t.tamper", "onvif_profile_t.audio_alarm", "onvif_profile_t.io_input",
                 "onvif_profile_m.person", "onvif_profile_m.vehicle", "onvif_profile_m.face", "onvif_profile_m.plate", "onvif_profile_m.line_cross", "onvif_profile_m.intrusion",
                 "server_analytics.person", "server_analytics.vehicle", "server_analytics.animal",
@@ -249,6 +249,24 @@ public sealed class NotificationRulesTests
         var change = new BoxEvent("e1", EventSources.System, SystemEventKinds.ModeChanged, null, EventSeverity.Info, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, "Away, by the schedule.", new Dictionary<string, string>());
         Assert.Equal("mode_changed", NotificationRules.TriggerOf(new EventChange(change, EventPhase.Started)));
         Assert.Equal("system", NotificationTriggers.GroupOf("mode_changed"));
+    }
+
+    // Admins are told every automatic update outcome (installed, rolled back, failed), by push and e-mail; nobody else
+    // has the row or receives it.
+    [Fact]
+    public void An_automatic_update_outcome_is_an_admins_row_on_by_default_told_at_its_start()
+    {
+        Assert.Equal(new RuleSetting("update_ended", true, true), NotificationRules.Defaults(isAdmin: true).Single(rule => rule.Trigger == "update_ended"));
+        Assert.Equal(new RuleSetting("update_ended", false, false), NotificationRules.Defaults(isAdmin: false).Single(rule => rule.Trigger == "update_ended"));
+        Assert.True(NotificationRules.IsListedFor(true, "update_ended"));
+        Assert.False(NotificationRules.IsListedFor(false, "update_ended"));
+        Assert.True(NotificationRules.MayReceive(new User("a", Role.Admin, CameraScope.All, CameraScope.All), "update_ended", null));
+        Assert.False(NotificationRules.MayReceive(new User("v", Role.Viewer, CameraScope.All, CameraScope.None), "update_ended", null));
+
+        var change = new BoxEvent("e1", EventSources.System, SystemEventKinds.UpdateEnded, null, EventSeverity.Warning, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, "The automatic update to Bullseye 0.3.0 was rolled back.", new Dictionary<string, string>());
+        Assert.Equal("update_ended", NotificationRules.TriggerOf(new EventChange(change, EventPhase.Started)));
+        Assert.Null(NotificationRules.TriggerOf(new EventChange(change, EventPhase.Ended)));
+        Assert.Equal("system", NotificationTriggers.GroupOf("update_ended"));
     }
 
     [Fact]

@@ -146,6 +146,9 @@ public class SettingsCodecTests
         [SettingPaths.UpdatesCheck] = "false",
         [SettingPaths.UpdatesChannel] = "\"beta\"",
         [SettingPaths.UpdatesCheckInterval] = "7200",
+        [SettingPaths.UpdatesAuto] = "\"install\"",
+        [SettingPaths.UpdatesMinAgeDays] = "5",
+        [SettingPaths.UpdatesWindow] = "\"04:30\"",
     };
 
     private static readonly string[] OptionalPaths = [SettingPaths.AudioRetentionDays, SettingPaths.RetentionMaxDays, SettingPaths.SpaceLimitBytes, SettingPaths.WriteQueueBudgetBytes];
@@ -563,5 +566,21 @@ public class SettingsCodecTests
         Assert.Equal(OptionalPaths.Order(), SettingsCodec.Paths.Where(SettingsCodec.HasNoValueState).Order());
         Assert.False(SettingsCodec.HasNoValueState("no.such.setting"));
         Assert.False(SettingsCodec.HasNoValueState(null!));
+    }
+
+    // Updates.auto is off, notify or install. A value saved while it was on/off is read as install (true) or off
+    // (false), without a problem, so an admin's earlier choice holds.
+    [Theory]
+    [InlineData("true", UpdateAuto.Install)]
+    [InlineData("false", UpdateAuto.Off)]
+    [InlineData("\"notify\"", UpdateAuto.Notify)]
+    [InlineData("\"install\"", UpdateAuto.Install)]
+    [InlineData("\"off\"", UpdateAuto.Off)]
+    public void An_earlier_on_off_updates_auto_is_read_as_install_or_off(string stored, UpdateAuto read)
+    {
+        (SettingsLayer layer, List<SettingProblem> problems) = Parse($$"""{"updates.auto":{{stored}}}""");
+
+        Assert.Empty(problems);
+        Assert.Equal(read, layer.UpdatesAuto);
     }
 }

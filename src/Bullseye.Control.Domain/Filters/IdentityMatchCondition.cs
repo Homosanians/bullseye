@@ -19,8 +19,9 @@ public sealed record IdentityMatchCondition(IReadOnlyList<string> Identities) : 
     public override string Kind => Name;
 
     /// <summary>
-    /// Search's own ask only: the cameras whose faces the asker may read (the module's rule, <c>FaceReaders</c>); an event of any other
-    /// camera never passes. Null for a saved filter's, which is never stored with it.
+    /// The cameras whose faces the reader may read (the module's rule, <c>FaceReaders</c>), set on every reading for a person: Search's
+    /// own ask, a saved filter read by the feed, a preview or a notice's recipient (<see cref="FaceScope"/>); an event of any other camera
+    /// never passes. Null reads every camera (a rule's system reading); never stored with the filter.
     /// </summary>
     public IReadOnlySet<string>? Cameras { get; init; }
 
@@ -57,4 +58,62 @@ public sealed record IdentityMatchCondition(IReadOnlyList<string> Identities) : 
     /// <summary>The query form of <see cref="ReadAlerting.Refuses"/>: an uncalibrated read alerts no one.</summary>
     internal static string UncalibratedSql(FilterSqlWriter sql, FilterContext context, string e) =>
         context.Alerting ? $" AND COALESCE(json_extract({e}.data, {sql.Value(EventFacts.PathOf(FilterEvent.UncalibratedKey))}), '') <> 'true'" : string.Empty;
+}
+
+/// <summary>
+/// The face conditions (<see cref="IdentityMatchCondition"/>, <see cref="UnknownFaceCondition"/>) read through one reader's eyes (owner,
+/// 2026-11-26: face conditions everywhere): each is given the cameras whose faces the reader may read, inside any-of groups too, so a reader
+/// without the faces access, or without a camera's recordings, finds no face there, and the rest of the filter reads as ever.
+/// </summary>
+public static class FaceScope
+{
+    /// <summary>Whether the conditions hold a face condition, in an any-of too.</summary>
+    public static bool Holds(IEnumerable<FilterCondition> conditions)
+    {
+        ArgumentNullException.ThrowIfNull(conditions);
+        return conditions.Any(condition => condition switch
+        {
+            IdentityMatchCondition or UnknownFaceCondition => true,
+            AnyOfCondition anyOf => anyOf.Groups.Any(Holds),
+            _ => false,
+        });
+    }
+
+    /// <summary>The ids of the people the conditions name, each once, in an any-of too.</summary>
+    public static IReadOnlyList<string> People(IEnumerable<FilterCondition> conditions)
+    {
+        ArgumentNullException.ThrowIfNull(conditions);
+        return
+        [
+            .. conditions.SelectMany(condition => condition switch
+            {
+                IdentityMatchCondition named => named.Identities,
+                AnyOfCondition anyOf => anyOf.Groups.SelectMany(People),
+                _ => [],
+            }).Distinct(StringComparer.Ordinal),
+        ];
+    }
+
+    /// <summary>The conditions with every face condition read on <paramref name="cameras"/> only; the same when there is none.</summary>
+    public static FilterConditions Within(FilterConditions conditions, IReadOnlySet<string> cameras)
+    {
+        ArgumentNullException.ThrowIfNull(conditions);
+        ArgumentNullException.ThrowIfNull(cameras);
+        return Holds(conditions.All) ? conditions with { All = [.. conditions.All.Select(condition => Within(condition, cameras))] } : conditions;
+    }
+
+    /// <summary>The filter with its face conditions read on <paramref name="cameras"/> only.</summary>
+    public static Filter Within(Filter filter, IReadOnlySet<string> cameras)
+    {
+        ArgumentNullException.ThrowIfNull(filter);
+        return filter.Conditions is { } conditions && Holds(conditions.All) ? filter with { Conditions = Within(conditions, cameras) } : filter;
+    }
+
+    private static FilterCondition Within(FilterCondition condition, IReadOnlySet<string> cameras) => condition switch
+    {
+        IdentityMatchCondition named => named with { Cameras = cameras },
+        UnknownFaceCondition unknown => unknown with { Cameras = cameras },
+        AnyOfCondition anyOf => anyOf with { Groups = [.. anyOf.Groups.Select(group => (IReadOnlyList<FilterCondition>)[.. group.Select(one => Within(one, cameras))])] },
+        _ => condition,
+    };
 }

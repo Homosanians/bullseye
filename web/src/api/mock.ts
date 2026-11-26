@@ -747,6 +747,10 @@ export function createMockControlPlane(
     updatesCheck: () => settingsStore.globalValue('updates.check') !== false,
     updatesChannel: () =>
       settingsStore.globalValue('updates.channel') === 'beta' ? 'beta' : 'stable',
+    updatesAuto: () => {
+      const auto = settingsStore.globalValue('updates.auto');
+      return auto === 'off' || auto === 'install' ? auto : 'notify';
+    },
   });
 
   /** The Phase 1c routes: event search and footage days. Their visibility is the 1b mock's own. */

@@ -8,6 +8,7 @@ import {
   House,
   Network,
   PowerOff,
+  RefreshCw,
   ServerCrash,
   Signal,
   SignalMedium,
@@ -59,6 +60,7 @@ const BOX_TILES: Readonly<Record<BoxTrigger, { icon: typeof Video; tone: IconTil
   cameras_down_together: { icon: Unplug, tone: 'neutral' },
   cameras_down_together_ended: { icon: Network, tone: 'neutral' },
   mode_changed: { icon: House, tone: 'neutral' },
+  update_ended: { icon: RefreshCw, tone: 'neutral' },
 };
 
 /**

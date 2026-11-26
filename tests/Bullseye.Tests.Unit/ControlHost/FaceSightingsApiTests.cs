@@ -102,6 +102,13 @@ public sealed class FaceSightingsApiTests
 
         host.Services.GetRequiredService<EventStore>().Insert(new BoxEvent(EnrichmentIngest.EventIdOf("faces", objectId), AnalysisSources.ServerAnalytics, "face",
             track.CameraId, EventSeverity.Info, track.Start, track.End, "Faces: face", data));
+
+        // As the ingest does: the faces a name rests on carry the person as their search key, a suggestion or an unknown face none.
+        if (claim.TryGetValue(FaceIngest.IdentityData, out string? named))
+        {
+            host.Services.GetRequiredService<FaceSightingStore>().SetNamed(objectId, named,
+                [.. host.Services.GetRequiredService<EnrichmentStore>().ForObject(objectId, "faces").Select(face => face.Id)]);
+        }
     }
 
     internal static Dictionary<string, string> Named(string identity, string confidence = "0.820", string word = "likely", string method = "face") => new()
@@ -520,9 +527,10 @@ public sealed class FaceSightingsApiTests
     }
 
     [Fact]
-    public async Task A_repeat_naming_of_a_person_the_manager_is_not_shown_is_not_found()
+    public async Task A_repeat_naming_is_the_same_manager_s_own_and_another_manager_s_is_theirs()
     {
-        // An admin names a group whose best faces are all on yard; a manager of gate alone sends the same request for the same group.
+        // An admin names a group whose best faces are all on yard; the same request again is the same person. A manager of gate alone who
+        // sends that request is not given the admin's answer: his is his own, and the group is gone once named, so there is no such group.
         await using ControlHostFixture host = await StartAsync();
         foreach (int n in Enumerable.Range(0, 5))
         {
@@ -532,12 +540,13 @@ public sealed class FaceSightingsApiTests
         Track(host, "gate", FaceOf(1, 0.05), quality: 0.5);
         string group = Assert.Single(Items(await host.Client.GetFromJsonAsync<JsonElement>(Groups))).GetProperty("id").GetString()!;
         var request = new { name = "Person C", listIds = Array.Empty<string>() };
-        await Json(await host.Client.PostAsJsonAsync($"{Groups}/{group}/name", request), HttpStatusCode.Created);
+        string made = (await Json(await host.Client.PostAsJsonAsync($"{Groups}/{group}/name", request), HttpStatusCode.Created)).GetProperty("id").GetString()!;
+        Assert.Equal(made, (await Json(await host.Client.PostAsJsonAsync($"{Groups}/{group}/name", request), HttpStatusCode.Created)).GetProperty("id").GetString());
         HttpClient max = await UserAsync(host, ScopedUser.ViewOnly("max", "gate") with { Features = FaceAccessTests.Manages }, 98);
 
-        using HttpResponseMessage again = await max.PostAsJsonAsync($"{Groups}/{group}/name", request);
+        using HttpResponseMessage his = await max.PostAsJsonAsync($"{Groups}/{group}/name", request);
 
-        Assert.Equal(HttpStatusCode.NotFound, again.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, his.StatusCode);
         Assert.Single(host.Services.GetRequiredService<IdentityStore>().List("faces", "person"));
     }
 

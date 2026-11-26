@@ -104,7 +104,7 @@ public static class ReleaseFeed
 /// What the check reads from a release's <c>release.json</c> (spec D2-d): its version, compose contract, whether it is breaking, and the
 /// oldest version that may update to it. Every other key is left alone; <c>updaterDigest</c> may be null.
 /// </summary>
-public sealed record ReleaseSummary(ProductVersion Version, int Compose, bool Breaking, ProductVersion MinUpgradeFrom)
+public sealed record ReleaseSummary(ProductVersion Version, int Compose, bool Breaking, ProductVersion MinUpgradeFrom, DateTimeOffset? Published = null)
 {
     /// <summary>Reads the facts; anything missing or of the wrong type throws <see cref="FormatException"/>.</summary>
     public static ReleaseSummary Parse(string json)
@@ -124,7 +124,12 @@ public sealed record ReleaseSummary(ProductVersion Version, int Compose, bool Br
             int compose = root.TryGetProperty("compose", out JsonElement contract) && contract.ValueKind == JsonValueKind.Number && contract.TryGetInt32(out int number)
                 ? number
                 : throw new FormatException("release.json has no \"compose\".");
-            return new ReleaseSummary(VersionAt(root, "version"), compose, breaking, VersionAt(root, "minUpgradeFrom"));
+            // When the release was made (Task 10: updates.min_age_days waits on it). Missing or not a time: unknown, never a failure.
+            DateTimeOffset? published = root.TryGetProperty("published", out JsonElement date) && date.ValueKind == JsonValueKind.String
+                && DateTimeOffset.TryParse(date.GetString(), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal, out DateTimeOffset at)
+                ? at
+                : null;
+            return new ReleaseSummary(VersionAt(root, "version"), compose, breaking, VersionAt(root, "minUpgradeFrom"), published);
         }
         catch (JsonException error)
         {

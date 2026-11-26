@@ -236,7 +236,8 @@ View see all four. Only users at Manage see the buttons that change something.
   matched again against the new person, so their faces name the person and the group goes: a
   group is named once. This is a correction of the past: there is no push or email for past
   events, by any filter, and a past event is only rewritten while it is still kept (one deleted
-  is never made again, nor a face retention took). Pressing **Name** twice makes one person.
+  is never made again, nor a face retention took). Pressing **Name** twice makes one person; another
+  manager sending the same naming makes their own request, and finds the group gone once named.
 - **A group that looks like someone already enrolled asks first.** When a face of the group is
   alike to a track that already names someone, or that a sample was enrolled from (such as the
   far end of a named group's chain that the new samples do not match), **Name** says "This looks
@@ -257,12 +258,33 @@ they may watch.
   recognition is on. **Person** lists the people you are shown; ticking some finds the faces that
   named any of them, with the word that named them. A suggestion never counts as the person.
   **Unknown faces** finds the faces that named nobody, suggestions included. With both, a face
-  found by either is shown. They are filter conditions (`identity_match` and `unknown_face`), but
-  for now only Search asks them: a saved filter, and a copy saved from the search, cannot hold
-  them yet, because the feed and notifications do not yet limit faces to the cameras whose
-  recordings you may watch. A person is asked by id, so renaming them changes nothing. A person whose only pictures come from cameras you may not watch is not
-  offered, and asking for them by id is answered as for nobody: the search never tells who
-  exists. A user who sees a camera's events but not its recordings finds no face from it.
+  found by either is shown. A person is asked by id, so renaming them changes nothing. You are
+  shown a person when one of their pictures comes from a camera whose recordings you may watch,
+  or when a face on such a camera named them: whoever may see a face may see who it named. Anyone
+  else is not offered, and asking for them by id is answered as for nobody: the search never
+  tells who exists. A user who sees a camera's events but not its recordings finds no face from it.
+- **Saved filters, the feed and notifications** hold the same two conditions (`identity_match`
+  and `unknown_face`): in the filter editor they are **Person** and **Unknown face** under
+  **Add condition**, offered while face recognition is on and you have it at View, and a filter
+  saved as a copy of the search keeps them. Every place that reads a filter decides its faces for
+  the person reading it, event by event: the feed, Search's saved filter, the editor's preview and
+  counts, "Why is this here?" and each notification's recipient find a face only on cameras whose
+  recordings they may watch, and only with Face recognition at View. For anyone else the face
+  part of the filter finds nothing and the rest of it works as ever, so a public filter shared
+  with them, or your own filter after you lose Face recognition, keeps working and never shows an
+  error. A notification from a filter with a face condition names the person, as another recorder does,
+  only to a recipient who may see that face (Face recognition at View and the camera's
+  recordings): "Person A, Door", with how sure Bullseye is, or "Unknown face, Door"; a push
+  also carries the face's picture, an e-mail never does. Everyone else told by the filter gets its
+  name and the camera, never the person's name nor the face; a notification sent again later is
+  checked again for who receives it then. **Rules** for everyone (Urgency, Keep footage, Follow with
+  a PTZ camera) are not offered on a filter that holds a person or an unknown face, and Bullseye
+  refuses them, with the reason: a rule acts on the detection, not the face, so it would never act.
+  Everyone the filter tells is still told; only those who may see the face get the name. A rule
+  kept from before may only be turned off or removed. A filter that has a rule cannot take a face
+  condition either. A person you are not shown can only be saved into a filter
+  by someone who is shown them; a filter that already holds them keeps them, and the editor says
+  how many it keeps without naming them.
 - **On a result, a feed row and the event's details** a face says who it named in bold and how
   sure on the line under it ("face 82%, likely"), or **Unknown** with a suggestion's muted line
   under it, as on the Faces screen. The words are asked once for a page of rows.
@@ -274,9 +296,11 @@ they may watch.
   face's best crop that is fit to be a sample (at least 80 pixels high, sharp and frontal enough)
   becomes the new person's sample and keeps the camera it was seen on; a smaller face only ties a
   track together and is refused, and nobody is made. When the face already names someone you are
-  shown, or is already one of their samples, it asks first: **Add to Person A** (the face becomes
+  shown (a face on a camera you may read naming them is enough), or is already one of their
+  samples, it asks first: **Add to Person A** (the face becomes
   their sample, if it is not already, and they go on the lists) or **Make a new person**. It never
-  adds the face to someone silently. Pressing **Add** twice makes one person; adding a face that is
+  adds the face to someone silently. Pressing **Add** twice makes one person (each manager's request is
+  their own: a second manager asking the same is asked first, and audited as theirs); adding a face that is
   already theirs adds no second sample. The track is then matched again quietly, so its face names
   the person from then on and no list notifies for it. The enrolment, the sample and each list the
   person is put on are written to the audit log.

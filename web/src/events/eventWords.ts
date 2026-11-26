@@ -205,6 +205,7 @@ const KIND_LABEL: Readonly<Record<string, string>> = {
   recording_degraded: 'Low quality only',
   recording_gaps: 'Recording gaps',
   cameras_down_together: 'Cameras down together',
+  update_ended: 'Automatic update',
   motion: 'Motion',
   tamper: 'Tamper',
   audio_alarm: 'Audio alarm',

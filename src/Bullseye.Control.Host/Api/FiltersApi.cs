@@ -536,11 +536,13 @@ public static class FiltersApi
             return (null, Problems.Missing("The filter"));
         }
 
-        if (Modules.ModuleGate.ConditionsFeatureRefusal(context, filter.Conditions) is { } notViewed)
+        if (Modules.ModuleGate.ConditionsFeatureRefusal(context, filter.Conditions, reading: true) is { } notViewed)
         {
             return (null, notViewed);
         }
 
+        // Its faces only on the cameras whose faces the viewer may read.
+        filter = Modules.FaceConditionReaders.Of(context.RequestServices).Scoped(filter, viewer, cameras);
         return (FilterClause.Of(filter, ReaderOf(viewer, cameras), FilterEvents.Box(cameras, zones, settings, SmartSearch.FilterVectors.From(context.RequestServices)), "sf", "$sf"), null);
     }
 
@@ -628,6 +630,12 @@ public static class FiltersApi
             errors.Add(off);
         }
 
+        // A person is written only by someone shown them, answered as a made-up id otherwise.
+        if (errors.Count == 0 && Modules.FaceConditionReaders.Of(context.RequestServices).Unshown(conditions, viewer, "conditions") is { } unshown)
+        {
+            errors.Add(unshown);
+        }
+
         if (errors.Count > 0)
         {
             return Problems.Invalid([.. errors]);
@@ -650,11 +658,23 @@ public static class FiltersApi
         return Results.Created($"filters/{made!.Id}", Model(made, ViewingOf(viewer, cameras, zones)));
     }
 
+    /// <summary>
+    /// Why a filter holding a face condition (<c>identity_match</c>, <c>unknown_face</c>) takes no rule: a rule acts for everyone on the
+    /// detection, not the face, so it would never act, and what it marks would reach people who may not see the face. Its notices still go,
+    /// per person (rules on face filters wait until they read the face per viewer).
+    /// </summary>
+    internal const string FaceRulesWords =
+        "A rule for everyone cannot act on a filter that asks for a person or an unknown face yet. Everyone the filter tells is still told; only those who may see the face get the person's name.";
+
+    /// <summary>The 422 of a rule on a filter that holds a face condition, at <paramref name="field"/>; null for any other filter.</summary>
+    private static IResult? FaceRuleRefusal(FilterConditions? conditions, string field) =>
+        conditions is not null && FaceScope.Holds(conditions.All) ? Problems.Invalid(new FieldError(field, FaceRulesWords)) : null;
+
     private static (Filter? Filter, FilterRefusal Refusal, int Count) WithCount((Filter? Filter, FilterRefusal Refusal) written) => (written.Filter, written.Refusal, 0);
 
     private static async Task<IResult> UpdateAsync(
-        string id, HttpContext context, FilterStore filters, AlertRuleStore alertRules, FeedViewStore views, FilterPaths paths, CameraStore cameras, ZoneStore zones, SettingsStore settings,
-        ILoggerFactory loggers)
+        string id, HttpContext context, FilterStore filters, FilterRuleStore rules, AlertRuleStore alertRules, FeedViewStore views, FilterPaths paths, CameraStore cameras, ZoneStore zones,
+        SettingsStore settings, ILoggerFactory loggers)
     {
         JsonBody.Read<FilterRequest> body = await JsonBody.ReadAsync<FilterRequest>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is { } problem)
@@ -709,17 +729,50 @@ public static class FiltersApi
             errors.Add(off);
         }
 
+        // A person newly written needs to be shown to the writer; one the stored filter already holds is not asked again.
+        if (errors.Count == 0 && Modules.FaceConditionReaders.Of(context.RequestServices).Unshown(conditions, viewer, "conditions",
+                stored.Conditions is { } before ? FaceScope.People(before.All) : null) is { } unshown)
+        {
+            errors.Add(unshown);
+        }
+
         if (errors.Count > 0)
         {
             return Problems.Invalid([.. errors]);
         }
 
-        // Only an admin writes a public filter or makes one public, and an owner their own private one: neither reads it cut (Model), so a save
-        // never widens a filter by cameras or zones its writer could not see.
+        // A filter with a rule takes no face condition (FaceRuleRefusal): its rule would never act on the face. The check and the write hold the
+        // rules routes' gate (FollowChoice), as adding a rule does, so a face condition and a rule written at once never both pass.
+        bool facesNow = conditions is not null && FaceScope.Holds(conditions.All);
+        if (facesNow)
+        {
+            await Autotrack.AutotrackApi.FollowChoice.WaitAsync(context.RequestAborted).ConfigureAwait(false);
+        }
+
+        Filter? changed;
+        FilterRefusal refusal;
         FieldError? full = null;
-        string? owner = visibility == FilterVisibility.Public ? null : stored.OwnerUserId;
-        (Filter? changed, FilterRefusal refusal) = filters.Change(id, name!, conditions, visibility!.Value,
-            DwellGuard(id, owner, conditions ?? stored.Conditions, FilterEvents.Box(cameras, zones, settings), becomesLive: false, error => full = error));
+        try
+        {
+            if (facesNow && rules.Of(id).Count > 0)
+            {
+                return Problems.Invalid(new FieldError("conditions", FaceRulesWords));
+            }
+
+            // Only an admin writes a public filter or makes one public, and an owner their own private one: neither reads it cut (Model), so a
+            // save never widens a filter by cameras or zones its writer could not see.
+            string? owner = visibility == FilterVisibility.Public ? null : stored.OwnerUserId;
+            (changed, refusal) = filters.Change(id, name!, conditions, visibility!.Value,
+                DwellGuard(id, owner, conditions ?? stored.Conditions, FilterEvents.Box(cameras, zones, settings), becomesLive: false, error => full = error));
+        }
+        finally
+        {
+            if (facesNow)
+            {
+                Autotrack.AutotrackApi.FollowChoice.Release();
+            }
+        }
+
         if (full is not null)
         {
             return Problems.Invalid(full);
@@ -775,8 +828,8 @@ public static class FiltersApi
             return Task.FromResult(Problems.Missing("The filter"));
         }
 
-        // A module's conditions need its feature at view now (permissions layer 1).
-        if (Modules.ModuleGate.ConditionsFeatureRefusal(context, filter.Conditions) is { } notViewed)
+        // A module's conditions need its feature at view now (permissions layer 1); its faces are read through the viewer's own access.
+        if (Modules.ModuleGate.ConditionsFeatureRefusal(context, filter.Conditions, reading: true) is { } notViewed)
         {
             return Task.FromResult(notViewed);
         }
@@ -808,6 +861,11 @@ public static class FiltersApi
         }
 
         Principal viewer = context.Principal()!;
+        if (Modules.FaceConditionReaders.Of(context.RequestServices).Unshown(conditions, viewer, "conditions") is { } unshown)
+        {
+            return Problems.Invalid(unshown);
+        }
+
         DateTimeOffset now = time.GetUtcNow();
         var draft = new Filter("draft", "Draft", viewer.User.Id, FilterVisibility.Private, null, conditions, 1, viewer.User.Id, now, now);
         return await RunPreviewAsync(draft, context, viewer, query, gate, cameras, zones, settings, time, loggers).ConfigureAwait(false);
@@ -827,6 +885,8 @@ public static class FiltersApi
             return Problems.Of(StatusCodes.Status429TooManyRequests, Problems.TooManyPreviews, "Other previews are running", "Ask again in a moment.");
         }
 
+        // Its faces only on the cameras whose faces the viewer may read.
+        filter = Modules.FaceConditionReaders.Of(context.RequestServices).Scoped(filter, viewer, cameras);
         Stopwatch watch = Stopwatch.StartNew();
         int count;
         bool capped;
@@ -998,9 +1058,10 @@ public static class FiltersApi
             FilterContext box = FilterEvents.Box(cameras, zones, settings, SmartSearch.FilterVectors.From(context.RequestServices));
             DateTimeOffset since = time.GetUtcNow() - PreviewWindow;
             List<FilterSummaryModel> rows = [];
+            Modules.FaceConditionReaders faces = Modules.FaceConditionReaders.Of(context.RequestServices);
             foreach (Filter filter in listed)
             {
-                (int count, bool capped, _) = query.Preview(filter, reader, box, since, SummaryCountCap, 0, aborted);
+                (int count, bool capped, _) = query.Preview(faces.Scoped(filter, viewer, cameras), reader, box, since, SummaryCountCap, 0, aborted);
                 rows.Add(new FilterSummaryModel(filter.Id, count, capped, mine.Contains(filter.Id), [.. rules.Of(filter.Id).Select(Badge)]) { NotifiesEveryone = everyone.Contains(filter.Id) });
             }
 
@@ -1228,6 +1289,11 @@ public static class FiltersApi
             return Problems.Missing("The filter");
         }
 
+        if (FaceRuleRefusal(filter.Conditions, "kind") is { } faces)
+        {
+            return faces;
+        }
+
         string kind = request.Kind ?? string.Empty;
         if (ParamsOf(kind, request.Params) is not { } @params)
         {
@@ -1314,6 +1380,14 @@ public static class FiltersApi
         }
 
         FilterRuleChangeRequest sent = request;
+
+        // A rule kept on a face filter (from before they refused rules) may only go off, or be removed: never on again, never changed.
+        if (filter.Conditions is { } held && FaceScope.Holds(held.All)
+            && (sent.On != false || sent.Params is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) }))
+        {
+            return Problems.Invalid(new FieldError(sent.On != false ? "on" : "params", FaceRulesWords));
+        }
+
         // An urgency's params are read by the reader of both names (normal, important, critical, and an older app's urgent).
         FilterRuleParams? @params = null;
         if (sent.Params is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } && (@params = ParamsOf(stored.Kind == FilterRuleKinds.Urgency ? FilterRuleKinds.LegacyPriority : stored.Kind, sent.Params)) is null)
@@ -1509,14 +1583,6 @@ public static class FiltersApi
                 errors.AddRange(FilterConditions.Check(conditions, textRead).Select(found => new FieldError(
                     found.Path.StartsWith("conditions[", StringComparison.Ordinal) ? "conditions.all" + found.Path["conditions".Length..] : found.Path, found.Message)));
             }
-        }
-
-        // 1h Task 13: a person or an unknown face is asked in Search only, which narrows it to the cameras whose faces the asker reads. A
-        // saved filter is read by the feed, Search's filter= and notices with no such scope, so it may not hold them until they have one.
-        if (conditions is not null && Modules.ModuleGate.KindsOf(conditions)
-                .Any(kind => kind is IdentityMatchCondition.Name or UnknownFaceCondition.Name))
-        {
-            errors.Add(new FieldError("conditions", "A person or an unknown face is asked in Search only, not in a saved filter yet."));
         }
 
         return (name, asked, conditions, errors);
@@ -1760,6 +1826,11 @@ public static class FiltersApi
         if (everything && wanted is not null)
         {
             return Problems.Invalid(new FieldError("everything", "Pick Everything or a filter, not both."));
+        }
+
+        if (wanted is not null && filters.Find(wanted) is { } chosen && FaceRuleRefusal(chosen.Conditions, "filterId") is { } faces)
+        {
+            return faces;
         }
 
         // One choice at a time across this route, the filter rules routes and the settings: the checks and the writes below see one state.

@@ -6,7 +6,8 @@ import { DurationField, formatDuration } from '../../components/DurationField';
 import { NumberField } from '../../components/NumberField';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { Select } from '../../components/Select';
-import { SettingGroup, SettingRow } from '../../components/SettingRow';
+import { CheckboxTree } from '../../components/CheckboxTree';
+import { SettingGroup, SettingNote, SettingRow } from '../../components/SettingRow';
 import { DoDont } from '../../designSystem/DoDont';
 import styles from './faces.module.css';
 
@@ -362,7 +363,61 @@ function ClaimSpecimen({ broken }: { broken: boolean }) {
   );
 }
 
+/** A filter's Person card: the people I am shown, ticked by id; one I am not shown kept and counted (Do), or shown by id with its name in the line (Don't). */
+function PersonConditionSpecimen({ broken }: { broken: boolean }) {
+  const [checked, setChecked] = useState<ReadonlySet<string>>(new Set(['person-a']));
+  return (
+    <SettingGroup title="Person" info="A face that named any of the people ticked.">
+      <SettingRow
+        label="Person"
+        labelFor="group"
+        wide
+        note={broken ? undefined : '1 person you are not shown is kept'}
+      >
+        {() =>
+          broken ? (
+            <div>
+              <div>Person A, 3f9c27a1e0b4 (hidden)</div>
+              <div>Matches: Person A at the door</div>
+            </div>
+          ) : (
+            <CheckboxTree
+              label="Person"
+              items={[
+                { id: 'person-a', label: 'Person A' },
+                { id: 'person-b', label: 'Person B' },
+              ]}
+              checked={checked}
+              onChange={setChecked}
+            />
+          )
+        }
+      </SettingRow>
+      {!broken && (
+        <SettingNote>Its notice names the person only to someone who may see the face.</SettingNote>
+      )}
+    </SettingGroup>
+  );
+}
+
 export const SPECIMENS: readonly Specimen[] = [
+  {
+    id: 'face-conditions',
+    title: "Face recognition: a filter's Person and Unknown face",
+    rule: ": Person (identity_match) and Unknown face (unknown_face) are a saved filter's conditions, offered by Add condition only while faces are on and the user views them. Person is the people the user is shown as a CheckboxTree, by id; a person the filter holds whom the user is not shown is kept and counted in the row's note, never shown by id and never dropped by a save. Unknown face is a card with one SettingNote. Each reader of the filter, and each notice's recipient, finds faces only on cameras whose recordings they may watch, and a notice names the person ('Person A, Door') only to a recipient who may see the face, the filter's name to anyone else; a face filter takes no rule for everyone (its For everyone card says why). For a user without faces view a saved one is Kept as it is, and finds no face for them.",
+    draw: () => (
+      <DoDont
+        good={{
+          example: <PersonConditionSpecimen broken={false} />,
+          why: 'people ticked by id, a hidden person kept and counted, and the person named in a notice only to someone who may see the face.',
+        }}
+        bad={{
+          example: <PersonConditionSpecimen broken />,
+          why: "a person the user may not see shown by a raw id, and the person's name put in the filter's line, which a notice would then carry to anyone told by the filter.",
+        }}
+      />
+    ),
+  },
   {
     id: 'face-claim',
     title: "Face recognition: a face's claim on a result",
