@@ -11,13 +11,13 @@ namespace Bullseye.Control.Host.Audit;
 /// and holds <see cref="AuditTargets.Placeholder"/> where the name goes; the name is the one the person has now, read for the whole page in
 /// one query (<see cref="IdentityStore.Cached"/>, none when every person is cached), so the cost of a page follows its size alone.
 /// <list type="bullet">
-/// <item>A person who is no longer there reads <see cref="Deleted"/>, never their id.</item>
+/// <item>A person who is no longer there reads <see cref="Deleted"/>, never their id; in the delete's own rows, which say so already,
+/// <see cref="Hidden"/> ("deleted a person").</item>
 /// <item>A reader the faces rules do not show the person (<see cref="FaceReaders.Shows(Principal?, Identity)"/>) reads <see cref="Hidden"/>;
 /// the row itself is never hidden.</item>
-/// <item>A row whose target is no person reference reads <see cref="Hidden"/> too, so the placeholder never shows.</item>
-/// <item>A row from before, with the name in its words, stays as it was.</item>
+/// <item>Only a faces action whose target is a person reference is read this way. Any other row keeps its words as written, a typed
+/// <see cref="AuditTargets.Placeholder"/> included; a row from before, with the name in its words, stays as it was.</item>
 /// </list>
-/// Only the faces actions hold the placeholder, so only their rows are read this way.
 /// </summary>
 public sealed class AuditRenderer(IdentityStore identities, ListReaders readers)
 {
@@ -36,35 +36,29 @@ public sealed class AuditRenderer(IdentityStore identities, ListReaders readers)
     public IReadOnlyList<AuditEntryModel> Page(IReadOnlyList<StoredAudit> rows, Principal? who)
     {
         ArgumentNullException.ThrowIfNull(rows);
-        List<string> ids = [];
-        foreach (StoredAudit row in rows)
-        {
-            if (HoldsPerson(row) && AuditTargets.TryIdentity(row.Target, out string? id))
-            {
-                ids.Add(id);
-            }
-        }
-
+        List<string> ids = [.. rows.Select(PersonOf).OfType<string>()];
         IReadOnlyDictionary<string, Identity?> people = ids.Count == 0 ? new Dictionary<string, Identity?>() : identities.Cached(ids);
         Dictionary<string, string> shown = new(StringComparer.Ordinal);
-        return [.. rows.Select(row => LogsApi.Model(HoldsPerson(row) ? row with { Description = Words(row, people, shown, who) } : row))];
+        return [.. rows.Select(row => LogsApi.Model(PersonOf(row) is { } id ? row with { Description = Words(row, id, people, shown, who) } : row))];
     }
 
-    private static bool HoldsPerson(StoredAudit row) =>
-        PersonActions.Contains(row.Action) && row.Description.Contains(AuditTargets.Placeholder, StringComparison.Ordinal);
+    /// <summary>The person a row refers to: a faces action whose target is a person reference and whose words hold the placeholder; else null.</summary>
+    private static string? PersonOf(StoredAudit row) =>
+        PersonActions.Contains(row.Action) && row.Description.Contains(AuditTargets.Placeholder, StringComparison.Ordinal)
+            && AuditTargets.TryIdentity(row.Target, out string? id) ? id : null;
 
-    private string Words(StoredAudit row, IReadOnlyDictionary<string, Identity?> people, Dictionary<string, string> shown, Principal? who)
+    private string Words(StoredAudit row, string id, IReadOnlyDictionary<string, Identity?> people, Dictionary<string, string> shown, Principal? who)
     {
-        string name = Hidden;
-        if (AuditTargets.TryIdentity(row.Target, out string? id))
+        if (!shown.TryGetValue(id, out string? name))
         {
-            if (!shown.TryGetValue(id, out string? known))
-            {
-                known = people.GetValueOrDefault(id) is not { } person ? Deleted : Named(person, who);
-                shown[id] = known;
-            }
+            name = people.GetValueOrDefault(id) is { } person ? Named(person, who) : Deleted;
+            shown[id] = name;
+        }
 
-            name = known;
+        // The delete's own rows already say the person was deleted: "deleted a person", not "deleted a deleted person".
+        if (name == Deleted && row.Action is AuditActions.IdentityDeleteStarted or AuditActions.IdentityDeleted)
+        {
+            name = Hidden;
         }
 
         // One pass: a name that holds the placeholder is not read again.

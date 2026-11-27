@@ -987,7 +987,7 @@ public static class ControlApp
             services.GetRequiredService<CaseStore>(), services.GetRequiredService<TimeProvider>(), services.GetRequiredService<ILoggerFactory>()));
         builder.Services.AddSingleton(services => new FaceSampleStore(services.GetRequiredService<ControlDatabase>(),
             FaceSampleStore.ModuleOf(services.GetRequiredService<ModuleRegistry>()), services.GetRequiredService<TimeProvider>(),
-            services.GetService<IEnrichmentCrops>(), services.GetRequiredService<LogDatabase>()));
+            services.GetService<IEnrichmentCrops>(), services.GetRequiredService<LogDatabase>(), services.GetRequiredService<IdentityStore>()));
         // 1h Task 6: the enrolled galleries in memory, read again on every gallery change.
         builder.Services.AddSingleton(services => new Faces.FaceIndex(services.GetRequiredService<FaceSampleStore>()));
         builder.Services.AddSingleton(services => new FaceCalibrationStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
