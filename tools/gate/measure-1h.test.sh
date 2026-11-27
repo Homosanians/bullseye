@@ -81,6 +81,7 @@ box() {
   camera_settings false default 40 camera off >"$STUB/devices_door_settings.json"
   echo '{"rows":[],"hour":{"usedSeconds":0,"capSeconds":600}}' >"$STUB/tier2_backlog.json"
   echo "$ai_load" >"$STUB/system_ai-load.json"
+  echo '[{"id":"plates","version":"1.0.0","name":"Plates","on":false,"onCameras":[],"licensed":true,"state":"unavailable"},{"id":"faces","version":"1.0.0","name":"Face recognition","on":true,"onCameras":["gate"],"licensed":true,"state":"on"}]' >"$STUB/modules.json"
   echo '{"reviewed":40,"wrong":0,"proposed":null,"current":0.42,"calibrated":false,"rule":null,"lowerNeeds":12,"calibratedAt":null,"calibratedThreshold":null}' >"$STUB/faces_calibration.json"
 }
 
@@ -231,6 +232,15 @@ if [ "$code" = 0 ] && [ "$(patches)" = "$expected" ] && [ -z "$others" ] && grep
   && grep -q '^| as set | 1 | loaded | [0-9]* | 500.0 | 6.00 | 0.00 | 120.0 | 300.0 |$' "$STUB/out"/*/rows.md; then
   pass The_rows_switch_faces_off_only_where_it_is_on_never_on_and_put_it_back
 else fail The_rows_switch_faces_off_only_where_it_is_on_never_on_and_put_it_back "exit $code; $(results); $(patches); $others"; fi
+
+# The_rows_refuse_while_face_recognition_cannot_be_switched_back_on
+box unavailable
+sed -i 's/"licensed":true,"state":"on"/"licensed":true,"state":"unavailable"/' "$STUB/modules.json"
+measure rows --cameras gate --yes --runs 1 --seconds 1 --settle 0
+code=$?
+if [ "$code" = 2 ] && [ -z "$(patches)" ] && grep -q 'would refuse to switch it back on' "$STUB/output"; then
+  pass The_rows_refuse_while_face_recognition_cannot_be_switched_back_on
+else fail The_rows_refuse_while_face_recognition_cannot_be_switched_back_on "exit $code; $(results); $(patches)"; fi
 
 # The_rows_refuse_all_cameras
 box all
