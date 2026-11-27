@@ -402,8 +402,8 @@ public sealed class IdentityMergeTests : IDisposable
     {
         { "lists", "control", "BEFORE UPDATE ON list_members" },
         { "filters", "control", "BEFORE UPDATE ON filters" },
-        { "faces", "logs", "BEFORE UPDATE ON enrichments" },
         { "events", "logs", "BEFORE UPDATE ON events" },
+        { "faces", "logs", "BEFORE UPDATE ON enrichments" },
         { "samples", "control", "BEFORE UPDATE ON faces_samples" },
         { "person", "control", "BEFORE DELETE ON identities" },
     };

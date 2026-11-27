@@ -347,12 +347,11 @@ public sealed class FaceSampleStore(ControlDatabase database, string module, Tim
     /// one of <paramref name="intoId"/>'s and the person merged in goes. Each crop is copied into the kept person's gallery folder first (a
     /// second run copies over the first); then, in one transaction, the rows move by sample id, the kept person keeps at most
     /// <see cref="MostPerIdentity"/> (the lowest quality go, as in <see cref="Add"/>'s replace) and the merged person's identity row goes, with
-    /// what is left of theirs (ON DELETE CASCADE). Then the files no row names any more go: the dropped samples' crops and what is left in
-    /// the merged person's folder, never through a link, never one a sample or a sighting still names. The merged person keeps their
-    /// pictures until this write, so a manager who is shown them through those pictures can run the merge again after a stop. True for the
-    /// write that removed the person; false when either is no such person, and nothing is written then.
+    /// what is left of theirs (ON DELETE CASCADE). The merged person keeps their pictures until this write, so a manager who is shown them
+    /// through those pictures can run the merge again after a stop. The crops the write left unnamed, for <see cref="FinishMerge"/> once the
+    /// merge is audited; null when either is no such person, and nothing is written then.
     /// </summary>
-    public bool MergeInto(string fromId, string intoId)
+    public IReadOnlyList<string>? MergeInto(string fromId, string intoId)
     {
         ArgumentNullException.ThrowIfNull(fromId);
         ArgumentNullException.ThrowIfNull(intoId);
@@ -434,16 +433,27 @@ public sealed class FaceSampleStore(ControlDatabase database, string module, Tim
 
         if (!removed)
         {
-            return false;
+            return null;
         }
 
         identities?.Forget(fromId);
         identities?.Forget(intoId);
-        DeleteFiles(files);
+        Changed?.Invoke();
+        return files;
+    }
+
+    /// <summary>
+    /// The file clean-up after <see cref="MergeInto"/>'s write, once its audit row is written: the crops <paramref name="files"/> names that
+    /// no row names any more, then what is left in the merged person's gallery folder, never through a link, then one try at emptying the
+    /// log. With no files, as a run that finds the merged person already gone does, it sweeps the folder alone.
+    /// </summary>
+    public void FinishMerge(string fromId, IReadOnlyList<string> files)
+    {
+        ArgumentNullException.ThrowIfNull(fromId);
+        ArgumentNullException.ThrowIfNull(files);
+        DeleteFiles([.. files]);
         SweepGallery(fromId);
         WalCheckpoint.TryOnce(database.Connect);
-        Changed?.Invoke();
-        return true;
     }
 
     /// <summary>The ref a crop has in another owner's folder of the same top folder; null for a ref of another shape.</summary>

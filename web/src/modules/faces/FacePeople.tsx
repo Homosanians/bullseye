@@ -52,7 +52,7 @@ function MergeDialog({
     failures.succeed('merge');
     setBusy(true);
     try {
-      await api.mergeFaceIdentity(into.id, { from: person.id, confirm: person.name });
+      await api.mergeFaceIdentity(into.id, { from: person.id, confirm: person.name || person.id });
       onMerged();
     } catch (refused) {
       setBusy(false);

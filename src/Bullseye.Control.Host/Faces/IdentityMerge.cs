@@ -35,13 +35,14 @@ public enum IdentityMergeOutcome
 /// is not pushed again too soon; B's reviewed matches become A's, A's own kept where both reviewed one sighting; B's members become A's.</item>
 /// <item><b>Saved filters</b> that name B name A instead, once, so a "Person B" filter keeps finding them. A filter this release cannot
 /// read is never rewritten.</item>
-/// <item><b>Faces</b> (<c>logs.sqlite</c>): faces that named B name A.</item>
 /// <item><b>Events</b>: face events that name or suggest B name or suggest A, with A's name, quietly (nothing notifies). Their lists, word
-/// and confidence stay as recorded.</item>
+/// and confidence stay as recorded. Before the faces, so whoever is shown B through a face still is after a stop here.</item>
+/// <item><b>Faces</b> (<c>logs.sqlite</c>): faces that named B name A.</item>
 /// <item><b>Samples and person</b>, in one write (<see cref="FaceSampleStore.MergeInto"/>): B's samples become A's, each crop copied into
 /// A's gallery folder first, so no file stays under B's id; A holds at most <see cref="FaceSampleStore.MostPerIdentity"/>, past it the
 /// lowest quality go with their crops, as when a better sample replaces one; and B goes. What is left in B's gallery folder goes after,
-/// never through a link. The one audit row is written, once: by the run whose write removed B.</item>
+/// never through a link, after the one audit row, written once: by the run whose write removed B. A run that finds B gone sweeps B's
+/// folder again.</item>
 /// </list>
 /// The whole run holds the gate face decisions share (<see cref="FaceDecisionGate"/>): no face is named B while B's faces move, and a
 /// decision after the merge finds B gone and names no one. B and B's samples go last, so a stop at any step leaves B there, still shown
@@ -79,6 +80,12 @@ public sealed class IdentityMerge(string module, string moduleName, (string Sour
         {
             if (Person(intoId) is not { } into || Person(fromId) is null)
             {
+                // A run after B went (a stop between B's write and B's files): what is left in B's id folder goes, as after a delete.
+                if (identities.Get(fromId) is null)
+                {
+                    samples.FinishMerge(fromId, []);
+                }
+
                 return IdentityMergeOutcome.NotFound;
             }
 
@@ -90,14 +97,18 @@ public sealed class IdentityMerge(string module, string moduleName, (string Sour
             MovePersonRows(fromId, intoId);
             long now = time.GetUtcNow().ToUnixTimeMilliseconds();
             control.Write((connection, transaction) => FilterStore.RepointPerson(connection, transaction, fromId, intoId, now));
-            sightings.Repoint(fromId, intoId, module);
+
+            // The events before the faces: a manager shown B only through a face (its search key) still finds B after a stop here.
             foreach (BoxEvent face in FaceEvents(fromId))
             {
                 Rewrite(face, fromId, into);
             }
 
-            // Last, in one write: B's samples move (the best kept) and B goes; only the run whose write removed B audits.
-            if (!samples.MergeInto(fromId, intoId))
+            sightings.Repoint(fromId, intoId, module);
+
+            // Last, in one write: B's samples move (the best kept) and B goes; only the run whose write removed B audits, at once, before
+            // B's files go, so a stop in the clean-up loses no row (a run after it sweeps B's folder).
+            if (samples.MergeInto(fromId, intoId) is not { } files)
             {
                 return IdentityMergeOutcome.NotFound;
             }
@@ -108,6 +119,7 @@ public sealed class IdentityMerge(string module, string moduleName, (string Sour
 
             audit.Write(entry(AuditActions.IdentityMerged, string.Create(CultureInfo.InvariantCulture,
                 $"merged {Merged} into {AuditTargets.Placeholder} of {AuditTargets.Plain(moduleName)}: that person's samples (the best {FaceSampleStore.MostPerIdentity} kept), lists, reviews and sightings are theirs now, and filters of that person find them.")) with { Target = AuditTargets.Identity(intoId) });
+            samples.FinishMerge(fromId, files);
             return IdentityMergeOutcome.Merged;
         }
     }

@@ -656,7 +656,7 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       if (into.id === from.id) {
         return invalid([{ path: 'from', message: 'A person cannot be merged into themselves.' }]);
       }
-      if (request.confirm !== from.name) {
+      if (request.confirm !== (from.name || from.id)) {
         return invalid([
           { path: 'confirm', message: 'Confirm with the name of the person merged in.' },
         ]);

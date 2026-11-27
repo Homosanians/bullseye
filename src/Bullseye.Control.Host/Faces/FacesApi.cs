@@ -1018,8 +1018,10 @@ public static class FacesApi
     /// Merges the person <c>from</c> into the person <paramref name="id"/> (<see cref="IdentityMerge"/>, 1h Task 16b), confirmed with the
     /// merged person's name (their id when they have none). Either one the manager is not shown is answered as no such person; data of either
     /// on a camera whose faces the manager may not read is refused, since the merge moves the faces there (the delete's rule, an upload
-    /// needing every camera); a person merged into themselves is refused; all before anything is changed or audited. A merge done before
-    /// finds no such person and changes nothing, as does a person whose delete has begun.
+    /// needing every camera); a person merged into themselves is refused; all before anything is changed or audited. A person merged in
+    /// with nothing left on any camera is shown to whoever is shown the person kept, so a merge cut short after their faces moved can be
+    /// finished by whoever started it. A merge done before finds no such person and changes no row, only sweeping what a stop left in the
+    /// merged person's id folder; a person whose delete has begun is no such person either.
     /// </summary>
     private static async Task<IResult> MergeAsync(HttpContext context, ModuleManifest module, IdentityStore identities, ListStore lists, FaceSampleStore samples,
         IdentityDeletion deletion, IdentityMerge merge, string id)
@@ -1035,8 +1037,23 @@ public static class FacesApi
             return Problems.Invalid(new FieldError("from", "Give the person to merge in."));
         }
 
-        if (!Readers(context, module).IsPerson(id) || !Visible(context, module, samples, id)
-            || !Readers(context, module).IsPerson(from) || !Visible(context, module, samples, from))
+        string user = User(context);
+        if (!Readers(context, module).IsPerson(id) || !Visible(context, module, samples, id))
+        {
+            return Problems.Missing("The person");
+        }
+
+        if (identities.Get(from) is null)
+        {
+            // B gone, by a merge whose files a stop cut short: the run finds no one and sweeps what is left in B's id folder.
+            merge.Merge(id, from, (action, description) => context.Audit(action, $"{Typed(user)} {description}"));
+            return Problems.Missing("The person");
+        }
+
+        // B with nothing left on any camera (no sample, no face, no claim: a merge cut short after B's faces moved, or a person never seen)
+        // is shown to whoever is shown A and may merge, so the manager who started the merge can finish it.
+        IReadOnlyList<string?> fromCameras = deletion.Cameras(from);
+        if (!Readers(context, module).IsPerson(from) || (fromCameras.Count > 0 && !Visible(context, module, samples, from)))
         {
             return Problems.Missing("The person");
         }
@@ -1046,18 +1063,17 @@ public static class FacesApi
             return Problems.Invalid(new FieldError("from", "A person cannot be merged into themselves."));
         }
 
-        if (!Readers(context, module).MayDeletePerson(context.Principal(), deletion.Cameras(id).Concat(deletion.Cameras(from))))
+        if (!Readers(context, module).MayDeletePerson(context.Principal(), deletion.Cameras(id).Concat(fromCameras)))
         {
             return Problems.Of(StatusCodes.Status403Forbidden, Problems.Forbidden,
                 "One of these people was seen on cameras whose recordings you may not watch, so you may not merge them");
         }
 
-        if (!string.Equals(body.Value.Confirm, identities.Get(from)?.Name ?? from, StringComparison.Ordinal))
+        if (!string.Equals(body.Value.Confirm, identities.Get(from)?.Name is { Length: > 0 } fromName ? fromName : from, StringComparison.Ordinal))
         {
             return Problems.Invalid(new FieldError("confirm", "Confirm with the name of the person merged in."));
         }
 
-        string user = User(context);
         return merge.Merge(id, from, (action, description) => context.Audit(action, $"{Typed(user)} {description}")) switch
         {
             IdentityMergeOutcome.Merged => Results.Ok(IdentityModel(module, lists, samples, identities.Get(id)!, Shows(context, module))),
