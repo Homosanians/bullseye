@@ -533,7 +533,9 @@ on, as for a deleted person. See [How a row names a person](./logs.md#the-audit-
 camera either person was seen on, since the merge moves their faces on all of them; a person with
 an uploaded sample needs every camera. This is the rule for deleting a person. Anyone else is told
 they may not, and nothing changes. A person cannot be merged into themselves, and a person whose
-delete has begun cannot be merged.
+delete has begun cannot be merged. A person with no sample and no face on any camera can be merged
+by anyone who may merge and is shown the person kept, even if they are not shown that empty person,
+as long as they give its id; saved filters that asked for it then ask for the person kept.
 
 **A merge that is cut short is finished by merging again.** The person merged in goes last, so if
 Bullseye stops in the middle (a restart, a power cut), they are still there: Merge into… the same

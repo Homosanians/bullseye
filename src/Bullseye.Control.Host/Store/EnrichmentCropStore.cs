@@ -243,7 +243,27 @@ public sealed partial class EnrichmentCropStore : IEnrichmentCrops
         }
 
         string root = Path.Combine(Folder, folder!, owner!);
-        return Directory.Exists(root) && !HasLink(root) ? root : null;
+        return Directory.Exists(root) && !HasLink(root) && NamedExactly(root, folder!, owner!) ? root : null;
+    }
+
+    /// <summary>
+    /// Whether the top folder and the owner's folder are named on the disk exactly as asked, byte for byte (PR 511 re-review): on a disk
+    /// that ignores case, "ABC" would open the folder "abc", whose files no row names under "ABC", so a sweep would take another owner's.
+    /// </summary>
+    private bool NamedExactly(string root, string folder, string owner)
+    {
+        try
+        {
+            // The names are letters, digits, '-' and '_' (SegmentShape), so each is its own search pattern; the match is then compared exactly.
+            string top = Path.Combine(Folder, folder);
+            return new DirectoryInfo(Folder).EnumerateDirectories(folder).Any(entry => string.Equals(entry.Name, folder, StringComparison.Ordinal))
+                && new DirectoryInfo(top).EnumerateDirectories(owner).Any(entry => string.Equals(entry.Name, owner, StringComparison.Ordinal))
+                && Directory.Exists(root);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     private static void DeleteIfEmpty(string folder)

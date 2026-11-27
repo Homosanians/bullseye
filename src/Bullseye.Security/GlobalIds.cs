@@ -24,6 +24,10 @@ public static class GlobalIds
         return Prefix(start) + Convert.ToHexStringLower(bytes);
     }
 
+    /// <summary>Whether <paramref name="id"/> has the exact shape <see cref="New"/> makes: <see cref="Length"/> lower-case hex digits.</summary>
+    public static bool IsCanonical(string? id) =>
+        id is { Length: Length } && id.All(c => c is (>= '0' and <= '9') or (>= 'a' and <= 'f'));
+
     /// <summary>The first 12 characters of an id made at <paramref name="start"/>: the same prefix as <c>EventIds.Prefix</c>.</summary>
     public static string Prefix(DateTimeOffset start)
     {

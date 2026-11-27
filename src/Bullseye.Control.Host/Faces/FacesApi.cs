@@ -8,6 +8,7 @@ using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Modules;
 using Bullseye.Control.Host.Stills;
 using Bullseye.Control.Host.Store;
+using Bullseye.Security;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -1035,6 +1036,13 @@ public static class FacesApi
         if (body.Value!.From is not { Length: > 0 } from)
         {
             return Problems.Invalid(new FieldError("from", "Give the person to merge in."));
+        }
+
+        // Only ids of the exact shape Bullseye makes, before any lookup or sweep: a case variant of an id is no person, and on a disk that
+        // ignores case it would name that person's real folder (PR 511 re-review).
+        if (!GlobalIds.IsCanonical(id) || !GlobalIds.IsCanonical(from))
+        {
+            return Problems.Missing("The person");
         }
 
         string user = User(context);
