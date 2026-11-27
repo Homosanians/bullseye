@@ -1,10 +1,14 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Bullseye.Control.Domain.Analysis;
+using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Audit;
+using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Faces;
 using Bullseye.Control.Host.Store;
+using Bullseye.Control.Host.Tier2;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Bullseye.Tests.Unit.ControlHost;
@@ -176,5 +180,75 @@ public sealed class FaceAddSampleTests
 
         await Json(await host.Client.PostAsJsonAsync($"{Groups}/{group}/samples", new { identityId = b, resolve = AddFaceSampleRequest.AddAnyway }), HttpStatusCode.OK);
         Assert.Contains(host.Services.GetRequiredService<FaceSampleStore>().Samples(b), sample => sample.SourceObjectId == far);
+    }
+
+    [Fact]
+    public async Task A_link_to_a_person_the_manager_is_not_shown_never_asks_and_never_names_them()
+    {
+        // Person C is enrolled only from yard; a manager of gate alone adds the gate leftover of C's chain to Person B with no question.
+        await using ControlHostFixture host = await StartAsync();
+        foreach (int n in Enumerable.Range(0, 5))
+        {
+            FaceSightingsApiTests.Track(host, "yard", FaceSightingsApiTests.FaceOf(1, n * 0.02), quality: 0.9);
+        }
+
+        FaceSightingsApiTests.Track(host, "yard", FaceSightingsApiTests.FaceOf(1, 0.9), quality: 0.4);
+        string far = FaceSightingsApiTests.Track(host, "gate", FaceSightingsApiTests.FaceOf(1, 1.8), quality: 0.35);
+        string group = Assert.Single((await host.Client.GetFromJsonAsync<JsonElement>(Groups)).GetProperty("items").EnumerateArray()).GetProperty("id").GetString()!;
+        string c = (await Json(await host.Client.PostAsJsonAsync($"{Groups}/{group}/name", new { name = "Person C", listIds = Array.Empty<string>() }),
+            HttpStatusCode.Created)).GetProperty("id").GetString()!;
+        string b = await PersonAsync(host, "Person B", FaceSightingsApiTests.Track(host, "gate", FaceSightingsApiTests.FaceOf(5)));
+        HttpClient max = await UserAsync(host, ScopedUser.ViewOnly("max", "gate") with { Features = FaceAccessTests.Manages }, 74);
+        string left = Assert.Single((await max.GetFromJsonAsync<JsonElement>(Groups)).GetProperty("items").EnumerateArray()).GetProperty("id").GetString()!;
+
+        using HttpResponseMessage added = await max.PostAsJsonAsync($"{Groups}/{left}/samples", new { identityId = b });
+        string body = await added.Content.ReadAsStringAsync();
+
+        Assert.Equal(HttpStatusCode.OK, added.StatusCode);
+        Assert.DoesNotContain(c, body, StringComparison.Ordinal);
+        Assert.DoesNotContain("Person C", body, StringComparison.Ordinal);
+        Assert.Contains(host.Services.GetRequiredService<FaceSampleStore>().Samples(b), sample => sample.SourceObjectId == far);
+    }
+
+    [Fact]
+    public async Task A_group_added_to_a_person_rewrites_its_events_quietly_and_goes()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        string person = await PersonAsync(host, "Person C");
+        string[] tracks = [.. Enumerable.Range(0, 2).Select(n => FaceSightingsApiTests.Track(host, "gate", FaceSightingsApiTests.FaceOf(1, n * 0.05), quality: 0.9 - (n * 0.1)))];
+        foreach (string track in tracks)
+        {
+            FaceSightingsApiTests.FaceEvent(host, track, new Dictionary<string, string>());
+        }
+
+        string group = Assert.Single((await host.Client.GetFromJsonAsync<JsonElement>(Groups)).GetProperty("items").EnumerateArray()).GetProperty("id").GetString()!;
+        var changes = new System.Collections.Concurrent.ConcurrentQueue<EventChange>();
+        HashSet<string> faceEvents = [.. tracks.Select(track => EnrichmentIngest.EventIdOf("faces", track))];
+        var sentinel = new BoxEvent("sentinel-of-the-add-to-person-test", AnalysisSources.ServerAnalytics, "face", "gate", EventSeverity.Info,
+            host.Time.GetUtcNow(), null, "sentinel", new Dictionary<string, string>());
+        var drained = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        IEventBus bus = host.Services.GetRequiredService<IEventBus>();
+        using IDisposable listening = bus.Subscribe("test-add-to-person", (change, _) =>
+        {
+            if (change.Event.Id == sentinel.Id)
+            {
+                drained.TrySetResult();
+            }
+            else if (faceEvents.Contains(change.Event.Id))
+            {
+                changes.Enqueue(change);
+            }
+
+            return ValueTask.CompletedTask;
+        });
+
+        await Json(await host.Client.PostAsJsonAsync($"{Groups}/{group}/samples", new { identityId = person }), HttpStatusCode.OK);
+        bus.Publish(new EventChange(sentinel, EventPhase.Started));
+        await drained.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Equal(2, changes.Count);
+        Assert.All(changes, change => Assert.True(change.Quiet && change.Phase == EventPhase.Updated, $"{change.Phase} quiet={change.Quiet}"));
+        Assert.Equal(person, host.Services.GetRequiredService<EventStore>().Find(EnrichmentIngest.EventIdOf("faces", tracks[0]))!.Data[FaceIngest.IdentityData]);
+        Assert.Empty((await host.Client.GetFromJsonAsync<JsonElement>(Groups)).GetProperty("items").EnumerateArray());
     }
 }

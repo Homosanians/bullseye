@@ -219,6 +219,12 @@ public sealed class FacePhotoHolds(TimeProvider time)
     /// <summary>The most photos held at once; the oldest goes first.</summary>
     public const int MostHeld = 32;
 
+    /// <summary>The most photos one manager holds at once; their oldest goes first.</summary>
+    public const int MostPerUser = 4;
+
+    /// <summary>How often expired photos are swept out of memory, a request or not.</summary>
+    public static readonly TimeSpan SweepEvery = TimeSpan.FromMinutes(1);
+
     private readonly Lock _gate = new();
     private readonly Dictionary<string, FacePhotoHold> _held = new(StringComparer.Ordinal);
 
@@ -239,6 +245,18 @@ public sealed class FacePhotoHolds(TimeProvider time)
         }
 
         return token;
+    }
+
+    /// <summary>How many photos are held now.</summary>
+    public int Count
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _held.Count;
+            }
+        }
     }
 
     /// <summary>The photo held under the token for this manager and module; null when there is none (gone, saved long ago, or another's).</summary>

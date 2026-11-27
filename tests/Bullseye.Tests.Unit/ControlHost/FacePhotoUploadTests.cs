@@ -7,6 +7,7 @@ using Bullseye.Contracts.Ai;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Analysis;
 using Bullseye.Control.Host.Audit;
+using Bullseye.Control.Host.Faces;
 using Bullseye.Control.Host.Store;
 using Google.Protobuf;
 using Microsoft.Extensions.DependencyInjection;
@@ -354,6 +355,81 @@ public sealed class FacePhotoUploadTests
             Assert.Equal(FaceSampleStore.MostPerIdentity, kept.Count);
             Assert.Equal(0.95, kept.Max(sample => sample.Quality), 4);
             Assert.DoesNotContain(kept, sample => sample.Quality < 0.505);
+        }
+    }
+
+    [Fact]
+    public async Task A_saved_photo_is_never_enrolled_again_once_its_person_is_deleted()
+    {
+        // PR 512 review B1: a token replayed after its person was deleted must not bring the deleted face back, into anyone.
+        (ControlHostFixture host, _) = await StartAsync();
+        await using (host)
+        {
+            string q = (await Json(await host.Client.PostAsJsonAsync(People, new { name = "Person Q" }), HttpStatusCode.Created)).GetProperty("id").GetString()!;
+            string[] before = Files(host);
+            string token = await CheckAsync(host.Client);
+            string p = (await Json(await host.Client.PostAsJsonAsync(Enrol, new { token, name = "Person P" }), HttpStatusCode.Created)).GetProperty("id").GetString()!;
+            using (HttpResponseMessage deleted = await host.Client.DeleteAsync($"{People}/{p}?confirm={p}"))
+            {
+                Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+            }
+
+            using HttpResponseMessage again = await host.Client.PostAsJsonAsync(Enrol, new { token, name = "Person P" });
+            using HttpResponseMessage elsewhere = await host.Client.PostAsJsonAsync(Enrol, new { token, identityId = q });
+
+            Assert.Equal(HttpStatusCode.NotFound, again.StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, elsewhere.StatusCode);
+            Assert.Equal(["Person Q"], host.Services.GetRequiredService<IdentityStore>().List("faces", "person").Select(person => person.Name));
+            Assert.Empty(host.Services.GetRequiredService<FaceSampleStore>().Samples(q));
+            Assert.Equal(before, Files(host));
+        }
+    }
+
+    [Fact]
+    public async Task A_saved_photo_replayed_for_another_person_is_refused()
+    {
+        (ControlHostFixture host, _) = await StartAsync();
+        await using (host)
+        {
+            string a = (await Json(await host.Client.PostAsJsonAsync(People, new { name = "Person A" }), HttpStatusCode.Created)).GetProperty("id").GetString()!;
+            string b = (await Json(await host.Client.PostAsJsonAsync(People, new { name = "Person B" }), HttpStatusCode.Created)).GetProperty("id").GetString()!;
+            string token = await CheckAsync(host.Client);
+            await Json(await host.Client.PostAsJsonAsync(Enrol, new { token, identityId = a }), HttpStatusCode.OK);
+
+            using HttpResponseMessage other = await host.Client.PostAsJsonAsync(Enrol, new { token, identityId = b });
+            using HttpResponseMessage named = await host.Client.PostAsJsonAsync(Enrol, new { token, name = "Person N" });
+
+            Assert.Equal(HttpStatusCode.Conflict, other.StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict, named.StatusCode);
+            Assert.Empty(host.Services.GetRequiredService<FaceSampleStore>().Samples(b));
+            Assert.Single(host.Services.GetRequiredService<FaceSampleStore>().Samples(a));
+            Assert.Equal(2, host.Services.GetRequiredService<IdentityStore>().List("faces", "person").Count);
+        }
+    }
+
+    [Fact]
+    public async Task A_preview_expires_and_a_manager_holds_only_a_few()
+    {
+        (ControlHostFixture host, _) = await StartAsync();
+        await using (host)
+        {
+            string old = await CheckAsync(host.Client);
+            host.Time.Advance(FacePhotoHolds.HeldFor + TimeSpan.FromSeconds(1));
+            using HttpResponseMessage expired = await host.Client.PostAsJsonAsync(Enrol, new { token = old, name = "Person E" });
+
+            string[] tokens = [.. await Task.WhenAll(Enumerable.Range(0, FacePhotoHolds.MostPerUser + 1).Select(_ => CheckAsync(host.Client)))];
+            int kept = 0;
+            foreach (string token in tokens)
+            {
+                using HttpResponseMessage saved = await host.Client.PostAsJsonAsync(Enrol, new { token, name = $"Person {kept}" });
+                kept += saved.StatusCode == HttpStatusCode.Created ? 1 : 0;
+            }
+
+            Assert.Equal(HttpStatusCode.NotFound, expired.StatusCode);
+            Assert.Equal(FacePhotoHolds.MostPerUser, kept);
+            // On an idle server the held faces leave memory by themselves once they expire.
+            host.Time.Advance(FacePhotoHolds.HeldFor + FacePhotoHolds.SweepEvery);
+            Assert.Equal(0, host.Services.GetRequiredService<FacePhotoHolds>().Count);
         }
     }
 

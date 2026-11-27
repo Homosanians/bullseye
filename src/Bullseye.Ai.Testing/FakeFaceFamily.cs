@@ -83,6 +83,9 @@ public sealed class FakeFaceFamily : ITier2Family
     /// <summary>The faces in every frame.</summary>
     public IReadOnlyList<FakeFace> Faces { get; init; } = [];
 
+    /// <summary>Faces too small for the detector's own canvas, found only on a larger one (an uploaded photo's count, 1h Q6).</summary>
+    public IReadOnlyList<FakeFace> OnLargerCanvas { get; init; } = [];
+
     /// <summary>How many times the detector ran.</summary>
     public int Detections => Volatile.Read(ref _detections);
 

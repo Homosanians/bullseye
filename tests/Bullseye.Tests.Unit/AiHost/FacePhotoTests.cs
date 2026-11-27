@@ -88,6 +88,24 @@ public sealed class FacePhotoTests : IDisposable
     }
 
     [Fact]
+    public async Task A_face_too_small_for_the_detector_s_canvas_is_counted_on_the_photo_s_larger_one()
+    {
+        // PR 512 review: a 40 px face in a 1280 px photo is about 10 px on the 320 px canvas and is missed there; the photo is counted
+        // again at FaceModule.PhotoCountInput.
+        var pool = new Tier2ModelPool([new FakeFaceFamily { Faces = [new FakeFace(Large, 0.9)], OnLargerCanvas = [new FakeFace(Small, 0.6)] }], new Tier2Limits(),
+            _time, NullLogger.Instance, residentBytes: () => 0);
+        _pools.Add(pool);
+        var executor = new Tier2Executor(pool, null, null, new Tier2ExecutorTests.FakeJpeg(), () => _configuration, new Tier2Limits(), _time, NullLogger.Instance);
+
+        FacePhotoReply reply = await executor.ReadFacePhotoAsync(Photo(), default);
+
+        Assert.True(FaceModule.PhotoCountInput > FaceModule.DetectorInput);
+        Assert.Equal(0, FaceModule.PhotoCountInput % FaceCanvas.Multiple);
+        Assert.Equal(2, reply.Faces);
+        Assert.Empty(reply.Vector);
+    }
+
+    [Fact]
     public async Task A_picture_over_the_test_size_or_with_rows_not_its_size_is_refused_before_the_models_load()
     {
         Tier2Executor executor = Executor(new FakeFace(Large, 0.9));
