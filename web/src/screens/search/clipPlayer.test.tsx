@@ -847,3 +847,54 @@ test("another camera's event drops the held frame, as Playback's hold does: neve
   view.switchTo('three', 'gate');
   expect(held()).toBe(false);
 });
+
+/*
+ * The clip's end (2026-11-27, the Events page: "0:23 / 0:12" while an event played). The player
+ * plays the camera's recording, which goes on past the clip: the position is the clip's, never
+ * past its length, and playback stops at the clip's end, as another recorder's event player does.
+ */
+interface TimeOptions {
+  onTime: (timeMs: number) => void;
+}
+const timeOf = (index: number) =>
+  (seek.mock.contexts[index] as { options: TimeOptions }).options.onTime;
+
+test('the position beside the bar never runs past the length, however far the recording plays on', async () => {
+  await playerUp();
+  act(() => {
+    stateOf(0)('playing');
+    timeOf(0)(FROM + 59_400);
+  });
+  expect(screen.getByText('0:59 / 1:00')).toBeInTheDocument();
+  act(() => {
+    timeOf(0)(TO + 23_000);
+  });
+  expect(screen.getByText('1:00 / 1:00')).toBeInTheDocument();
+  expect(screen.queryByText('1:23 / 1:00')).toBeNull();
+});
+
+test("playback stops at the clip's end: the picture pauses there", async () => {
+  const pause = vi.spyOn(RecordedPlayer.prototype, 'pause');
+  await playerUp();
+  act(() => {
+    stateOf(0)('playing');
+    timeOf(0)(TO - 1000);
+  });
+  expect(pause).not.toHaveBeenCalled();
+  act(() => {
+    timeOf(0)(TO + 200);
+  });
+  expect(pause).toHaveBeenCalledTimes(1);
+});
+
+test("Play at the clip's end plays the clip again from its start", async () => {
+  await playerUp();
+  act(() => {
+    stateOf(0)('playing');
+    timeOf(0)(TO + 200);
+    stateOf(0)('paused');
+  });
+  seek.mockClear();
+  fireEvent.click(playButton());
+  expect(seek).toHaveBeenLastCalledWith(FROM);
+});

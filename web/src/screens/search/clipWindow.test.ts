@@ -1,5 +1,7 @@
 import { afterEach, expect, test } from 'vitest';
 import {
+  clipGrows,
+  clipPositionMs,
   clipWindowOf,
   fractionOf,
   holesIn,
@@ -62,6 +64,33 @@ test('the post roll stops at now for an event that just ended', () => {
   const clip = clipWindowOf({ event: event(START + 10_000), postRollMs: 10_000 }, START + 12_000);
 
   expect(clip.toMs).toBe(START + 12_000);
+});
+
+test('a 2 s event plays with its pre-roll and post-roll: the clip is all three long', () => {
+  const hit = { event: event(START + 2000), preRollMs: 5000, postRollMs: 10_000 };
+  const clip = clipWindowOf(hit, START + 3_600_000);
+
+  expect(clip.toMs - clip.fromMs).toBe(17_000);
+});
+
+test('an event that ended inside its post-roll still grows: its clip reaches its whole length later', () => {
+  // The Events page (2026-11-27): opened 5 s after a 2 s event ended, its clip was 12 s long
+  // and stayed so, though the camera's post-roll is 10 s.
+  const hit = { event: event(START + 2000), preRollMs: 5000, postRollMs: 10_000 };
+
+  expect(clipGrows(hit, START + 7000)).toBe(true);
+  expect(clipGrows(hit, START + 12_000)).toBe(false);
+  expect(clipGrows({ event: event(null) }, START + 3_600_000)).toBe(true);
+  const later = clipWindowOf(hit, START + 12_000);
+  expect(later.toMs - later.fromMs).toBe(17_000);
+});
+
+test("the position in a clip is from the clip's start, never below nought nor past its length", () => {
+  const clip = { fromMs: START - 5000, toMs: START + 7000 };
+
+  expect(clipPositionMs(clip, START)).toBe(5000);
+  expect(clipPositionMs(clip, START + 18_000)).toBe(12_000);
+  expect(clipPositionMs(clip, START - 9000)).toBe(0);
 });
 
 test('an event that ended after the player was opened keeps its whole span, never cut at a stale now', () => {
