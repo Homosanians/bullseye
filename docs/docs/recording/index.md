@@ -160,6 +160,14 @@ In Playback, the Feed tab beside the timeline follows the day played. Paused or 
 
 The days after the one played are above it: scrolling up reads them, a span of time at a time, and the rows on screen stay where they are while rows come in above. A new event that arrives meanwhile does not move the list either: it waits above and comes in when you scroll up. Back to live, the list starts at now again, and new events come in at the top as they happen.
 
+## The event player
+
+The player of an event (in Events, in a search and in a case) plays its clip: from the camera's pre-roll before the event to its post-roll after it (`events.pre_roll`, `events.post_roll`), so a 2 s event with the defaults is a 17 s clip. It starts at the lead-in before the event (`playback.event_lead_in`), never before the clip.
+
+- **The time beside the bar is the clip's**: how far into the clip the picture is, then the clip's length. It never shows more than the length.
+- **Playback stops at the clip's end.** The recording goes on past it, but the clip does not: the picture pauses on its last moment. **Play** there plays the clip again from where it began. To watch on, use **Open in timeline**.
+- **An event that has just ended** is still in its post-roll: its clip runs to now and grows each second until the post-roll is over, so it reaches its whole length while you watch. An event still going on grows the same way, and has no end to stop at until it ends.
+
 ## Mouse and keyboard
 
 In Live and in Playback, with a mouse, the wheel over a player control changes that control while the pointer is over it. The page does not scroll, and the timeline's own wheel is unchanged. A touch screen works as before.
