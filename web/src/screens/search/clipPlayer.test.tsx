@@ -4,12 +4,12 @@ import { afterEach, beforeEach, expect, test, vi, type MockInstance } from 'vite
 import { createApiClient, type Fetch } from '../../api/client';
 import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
-import type { DeviceStream, SegmentAudio, StreamRole } from '../../api/types';
+import type { DeviceStream, EventHit, SegmentAudio, StreamRole } from '../../api/types';
 import { AsAdmin } from '../../test/asAdmin';
 import { RecordedPlayer, type RecordedPlayerOptions } from '../../video/recordedPlayer';
 import { FILL_WORDS } from '../holeFill';
 import { forgetRecordedChoices, recordedChoice } from '../recordedQuality';
-import { ClipPlayer, type PlayerNeighbours } from './QuickPlayer';
+import { ClipPlayer, QuickPlayer, type PlayerNeighbours } from './QuickPlayer';
 
 const FROM = Date.parse('2026-10-24T11:00:00Z');
 const TO = FROM + 60_000;
@@ -846,4 +846,200 @@ test("another camera's event drops the held frame, as Playback's hold does: neve
   // Back on the first camera, the frame of the yard is not carried either.
   view.switchTo('three', 'gate');
   expect(held()).toBe(false);
+});
+
+/*
+ * The clip's end (2026-11-27, the Events page: "0:23 / 0:12" while an event played). The player
+ * plays the camera's recording, which goes on past the clip: the position is the clip's, never
+ * past its length, and playback stops at the clip's end, as another recorder's event player does.
+ */
+interface TimeOptions {
+  onTime: (timeMs: number) => void;
+}
+const timeOf = (index: number) =>
+  (seek.mock.contexts[index] as { options: TimeOptions }).options.onTime;
+
+test('the position beside the bar never runs past the length, however far the recording plays on', async () => {
+  await playerUp();
+  act(() => {
+    stateOf(0)('playing');
+    timeOf(0)(FROM + 59_400);
+  });
+  expect(screen.getByText('0:59 / 1:00')).toBeInTheDocument();
+  act(() => {
+    timeOf(0)(TO + 23_000);
+  });
+  expect(screen.getByText('1:00 / 1:00')).toBeInTheDocument();
+  expect(screen.queryByText('1:23 / 1:00')).toBeNull();
+  // The slider says the same: never a value past its maximum.
+  expect(slider()).toHaveAttribute('aria-valuenow', String(TO));
+});
+
+test("playback stops at the clip's end: the picture pauses there", async () => {
+  const pause = vi.spyOn(RecordedPlayer.prototype, 'pause');
+  await playerUp();
+  act(() => {
+    stateOf(0)('playing');
+    timeOf(0)(TO - 1000);
+  });
+  expect(pause).not.toHaveBeenCalled();
+  act(() => {
+    timeOf(0)(TO + 200);
+  });
+  expect(pause).toHaveBeenCalledTimes(1);
+});
+
+test("Play at the clip's end plays the clip again from its start, and the end's stop lets it play", async () => {
+  const pause = vi.spyOn(RecordedPlayer.prototype, 'pause');
+  await playerUp();
+  act(() => {
+    stateOf(0)('playing');
+    timeOf(0)(TO + 200);
+  });
+  expect(pause).toHaveBeenCalledTimes(1);
+  act(() => {
+    stateOf(0)('paused');
+  });
+  const before = seek.mock.calls.length;
+  fireEvent.click(playButton());
+  expect(seek).toHaveBeenLastCalledWith(FROM);
+  const run = seek.mock.calls.length - 1;
+  expect(run).toBeGreaterThanOrEqual(before);
+  // The new run plays before its first tick: nothing pauses it again at the old end.
+  act(() => {
+    stateOf(run)('playing');
+  });
+  expect(pause).toHaveBeenCalledTimes(1);
+  act(() => {
+    timeOf(run)(FROM);
+  });
+  expect(screen.getByText('0:00 / 1:00')).toBeInTheDocument();
+  expect(pause).toHaveBeenCalledTimes(1);
+});
+
+test("a late time from the old end never pauses the replay; the clip's end still stops it after", async () => {
+  const pause = vi.spyOn(RecordedPlayer.prototype, 'pause');
+  await playerUp();
+  act(() => {
+    stateOf(0)('playing');
+    timeOf(0)(TO + 200);
+  });
+  act(() => {
+    stateOf(0)('paused');
+  });
+  fireEvent.click(playButton());
+  const run = seek.mock.calls.length - 1;
+  act(() => {
+    stateOf(run)('playing');
+  });
+  // The old position's last timeupdate comes in after the replay was asked for.
+  act(() => {
+    timeOf(0)(TO + 300);
+  });
+  expect(pause).toHaveBeenCalledTimes(1);
+  // The replay plays from its start; at the clip's end it stops again.
+  act(() => {
+    timeOf(run)(FROM + 1000);
+  });
+  expect(pause).toHaveBeenCalledTimes(1);
+  act(() => {
+    timeOf(run)(TO + 100);
+  });
+  expect(pause).toHaveBeenCalledTimes(2);
+});
+
+/*
+ * The Events page's player of a result (`QuickPlayer`): a 2 s event that ended 5 s before it was
+ * opened, with 5 s of pre-roll and 10 s of post-roll. Its clip runs to now (12 s) and grows each
+ * second to its whole 17 s; once whole, the coverage is asked again for the part it grew by.
+ */
+const EVENT_END = FROM + 30_000;
+const OPENED = EVENT_END + 5000;
+const justEnded = {
+  event: {
+    id: 'car-1',
+    source: 'bullseye',
+    kind: 'vehicle',
+    cameraId: 'gate',
+    severity: 'info',
+    start: iso(EVENT_END - 2000),
+    end: iso(EVENT_END),
+    message: '',
+  },
+  details: {},
+  footage: 'kept',
+  preRollMs: 5000,
+  postRollMs: 10_000,
+} as unknown as EventHit;
+
+function renderQuickPlayer() {
+  const box = createMockControlPlane(FROM, {});
+  const asked: { to: number }[] = [];
+  const fetch: Fetch = async (input, init) => {
+    const url = new URL(input, 'http://box');
+    if (url.pathname.endsWith('/coverage')) {
+      asked.push({ to: Date.parse(url.searchParams.get('to') ?? '') });
+      // Footage only up to the moment the clip was opened: the camera dropped in the post-roll.
+      return Response.json({
+        streams: [
+          { role: 'main', ranges: [{ start: iso(FROM - 60_000), end: iso(OPENED) }] },
+          { role: 'sub', ranges: [{ start: iso(FROM - 60_000), end: iso(OPENED) }] },
+        ],
+        drops: [],
+      });
+    }
+    return box.fetch(input, init);
+  };
+  render(
+    <ApiContext value={createApiClient({ fetch })}>
+      <AsAdmin>
+        <QuickPlayer
+          frame="pane"
+          hit={justEnded}
+          cameraName="Car park"
+          tag={null}
+          streams={STREAMS}
+          onClose={() => undefined}
+        />
+      </AsAdmin>
+    </ApiContext>,
+  );
+  return asked;
+}
+
+/** Lets the requests and their answers through (setTimeout is never faked here). */
+const settle = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
+test("a just-ended event's clip grows each second to its pre-roll, event and post-roll", async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], now: OPENED });
+  try {
+    renderQuickPlayer();
+    await settle();
+    expect(screen.getByText(/ 0:12$/)).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(6000);
+    });
+    expect(screen.getByText(/ 0:17$/)).toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('once the clip is whole its coverage is asked again, so a gap in the part it grew by is drawn', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], now: OPENED });
+  try {
+    const asked = renderQuickPlayer();
+    await settle();
+    expect(asked.map((each) => each.to)).toEqual([OPENED]);
+    act(() => {
+      vi.advanceTimersByTime(6000);
+    });
+    await settle();
+    expect(asked.map((each) => each.to)).toEqual([OPENED, EVENT_END + 10_000]);
+  } finally {
+    vi.useRealTimers();
+  }
 });

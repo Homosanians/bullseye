@@ -13,6 +13,7 @@ import {
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -59,6 +60,8 @@ import { AddToCaseButton } from '../cases/AddToCaseDialog';
 import { eventHref } from '../events/eventsAddress';
 import {
   CLIP_SPEEDS,
+  clipGrows,
+  clipPositionMs,
   clipWindowOf,
   holesIn,
   playWindowOf,
@@ -132,8 +135,12 @@ export interface ClipPlayerProps {
    * item is chosen never cuts the new one at an older now.
    */
   window: PlayWindow | ((nowMs: number) => PlayWindow);
-  /** The window grows with now (an event still going on): it is worked out again each second. */
-  growing?: boolean;
+  /**
+   * The window grows with now (an event still going on, or one that ended less than its
+   * post-roll ago): it is worked out again each second while this says so, as of that second.
+   * Playback stops at the window's end only once it has stopped growing.
+   */
+  growing?: boolean | ((nowMs: number) => boolean);
   /** Whether the footage can be played; why not is said in its place. */
   access: ResultAccess;
   /** The stream Download takes; omitted, main where it has footage of the window, else sub. */
@@ -325,7 +332,6 @@ export function QuickPlayer({
   what,
 }: QuickPlayerProps) {
   const { event } = hit;
-  const ongoing = event.end === null;
   const leadInMs = useEventLeadIn();
   // The window is worked out against now by the player of each event, which reads now as it opens
   // it (a pane keeps its frame while another event is chosen); an event still going on grows.
@@ -347,7 +353,7 @@ export function QuickPlayer({
       cameraId={event.cameraId}
       streams={streams}
       window={window}
-      growing={ongoing}
+      growing={(nowMs) => clipGrows(hit, nowMs)}
       access={accessOf(hit)}
       tooLongWords="A clip is at most 30 minutes long. Add a longer span to a case and download the case."
       neighbours={{
@@ -396,15 +402,16 @@ function PlayerBody({
 }) {
   // Now as this item was opened, and each second after while its window grows.
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const grows = typeof growing === 'function' ? growing(nowMs) : growing;
   useEffect(() => {
-    if (!growing) return;
+    if (!grows) return;
     const timer = setInterval(() => {
       setNowMs(Date.now());
     }, 1000);
     return () => {
       clearInterval(timer);
     };
-  }, [growing]);
+  }, [grows]);
   const clip = typeof windowAt === 'function' ? windowAt(nowMs) : windowAt;
   const api = useApi();
   const { has } = usePermissions();
@@ -423,15 +430,17 @@ function PlayerBody({
     wantedRecordedRole(cameraId ?? '', roles.length === 0 ? ['main', 'sub'] : roles),
   );
 
-  // The coverage of the window, for the holes on the bar and the choice of stream. Asked once:
-  // an ongoing event's last part is being recorded, not missing.
-  const coverageTo = useRef(clip.toMs);
+  // The coverage of the window, for the holes on the bar and the choice of stream. Asked as the
+  // item opens, and again once a growing window is whole: while it grows its last part is being
+  // recorded, not missing; once whole, a gap there (the camera dropped in the post-roll) is drawn.
+  const [openedToMs] = useState(clip.toMs);
+  const coverageToMs = grows ? openedToMs : clip.toMs;
   const [coverage, setCoverage] = useState<Coverage | null>(null);
   const loaded = useRef<LoadedCoverage | null>(null);
   useEffect(() => {
     if (!playable) return;
     let live = true;
-    const toMs = coverageTo.current;
+    const toMs = coverageToMs;
     api
       .getCoverage(cameraId, {
         from: new Date(fromMs).toISOString(),
@@ -448,7 +457,7 @@ function PlayerBody({
     return () => {
       live = false;
     };
-  }, [api, playable, cameraId, fromMs]);
+  }, [api, playable, cameraId, fromMs, coverageToMs]);
   const heldCoverage = useCallback(() => loaded.current, []);
 
   // The moment asked for: where the window says playback begins (an event's lead-in, else the
@@ -594,9 +603,34 @@ function PlayerBody({
           : (STATE_WORDS[state] ?? '');
   const shownMs = dragMs ?? timeMs;
 
+  // A replay from the clip's end, until it is seen playing: the seek puts the time at its start,
+  // and the first time past that start inside the clip is the replay's own. Until then a late
+  // time from the old end is not the replay reaching the end.
+  const [replayFrom, setReplayFrom] = useState<number | null>(null);
+  if (replayFrom !== null && timeMs > replayFrom && timeMs < clip.toMs) setReplayFrom(null);
+
   const seek = (ms: number) => {
     setDragMs(null);
+    setReplayFrom(null);
     view.seek(ms);
+  };
+  // The clip's end, as another recorder's event player: the recording goes on past it, the clip does not.
+  // Playing, the picture pauses there (a tick past it at most; the readout never shows more than
+  // the length); Play there plays the clip again from where it began. A window still growing
+  // (an event going on, or inside its post-roll) has no end yet.
+  const atEnd = controls && !grows && dragMs === null && replayFrom === null && timeMs >= clip.toMs;
+  const stopAtEnd = useEffectEvent(() => {
+    view.pause();
+  });
+  useEffect(() => {
+    if (atEnd && !paused) stopAtEnd();
+  }, [atEnd, paused]);
+  const playOrPause = () => {
+    if (atEnd && paused) {
+      const startMs = clip.startMs ?? clip.fromMs;
+      setReplayFrom(startMs);
+      view.jump(startMs);
+    } else view.togglePause();
   };
   const stepFrame = (direction: -1 | 1) => {
     if (!controls) return;
@@ -654,9 +688,7 @@ function PlayerBody({
       ...(pressable || !controls
         ? {}
         : {
-            ' ': () => {
-              view.togglePause();
-            },
+            ' ': playOrPause,
           }),
       // The start of the clip, from anywhere in the player (the bar's own Home does the same).
       ...(playable && target.getAttribute('role') !== 'slider'
@@ -764,8 +796,13 @@ function PlayerBody({
         <div className={styles.playerScrubRow}>
           <ScrubBar
             clip={clip}
-            valueMs={shownMs}
-            holes={holesIn(clip, coverage === null ? null : footageOf(coverage))}
+            // Never past the clip's end, as the time beside it: the slider's value and its words too.
+            valueMs={Math.min(shownMs, clip.toMs)}
+            // Holes only where the coverage was asked: what the window grew by since is being recorded.
+            holes={holesIn(
+              { fromMs: clip.fromMs, toMs: Math.min(clip.toMs, coverageToMs) },
+              coverage === null ? null : footageOf(coverage),
+            )}
             onPreview={(ms) => {
               setDragMs(ms);
               view.preview(ms);
@@ -774,7 +811,7 @@ function PlayerBody({
           />
           {/* Elapsed / length; the clock is the bar's tip on a hover or a drag, and the details'. */}
           <span className={styles.playerTime}>
-            {`${clipTimeText(shownMs - clip.fromMs)} / ${clipTimeText(Math.round((clip.toMs - clip.fromMs) / 1000) * 1000)}`}
+            {`${clipTimeText(clipPositionMs(clip, shownMs))} / ${clipTimeText(Math.round((clip.toMs - clip.fromMs) / 1000) * 1000)}`}
           </span>
         </div>
       )}
@@ -790,7 +827,7 @@ function PlayerBody({
             disabled={!controls}
             aria-label={controls && !paused ? 'Pause' : 'Play'}
             title={controls && !paused ? 'Pause (Space)' : 'Play (Space)'}
-            onClick={view.togglePause}
+            onClick={playOrPause}
           >
             <Icon icon={controls && !paused ? Pause : Play} />
           </Button>

@@ -3,4 +3,8 @@
 *.g726 binary
 *.png binary
 *.jpg binary
+*.jpeg binary
+*.webp binary
+*.gif binary
+*.svg text eol=lf
 src/Bullseye.Ai.Decode/Samples/*.bin binary
