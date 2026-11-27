@@ -14,7 +14,7 @@ case "$-" in *x*) echo "$me: refusing to run with set -x (bash -x): it would pri
 # gate_init: the box, the admin and the certificate check, from the environment (see the callers' usage).
 gate_init() {
   work="${work:?the caller sets work}"
-  local raw="${BULLSEYE_URL:?set BULLSEYE_URL to the box, such as https://192.0.2.10}"
+  local raw="${BULLSEYE_URL:?set BULLSEYE_URL to the server, such as https://192.0.2.10}"
   url="${raw%/}/api/v1"
   # The box's host as given, for the scrub: a name is no address, so no pattern would catch it.
   box_host="${raw#*://}"
@@ -28,7 +28,7 @@ gate_init() {
   tls=()
   if [ -n "${BULLSEYE_CACERT:-}" ]; then tls=(--cacert "$BULLSEYE_CACERT")
   elif [ -n "${BULLSEYE_PINNEDPUBKEY:-}" ]; then tls=(--insecure --pinnedpubkey "$BULLSEYE_PINNEDPUBKEY")
-  else echo "$me: set BULLSEYE_CACERT or BULLSEYE_PINNEDPUBKEY: the box's certificate is checked" >&2; exit 2
+  else echo "$me: set BULLSEYE_CACERT or BULLSEYE_PINNEDPUBKEY: the server's certificate is checked" >&2; exit 2
   fi
   # Git Bash on Windows: curl and docker are Windows programs; give them C:/... paths and keep MSYS from rewriting the arguments of
   # the commands run inside the container.
@@ -123,7 +123,7 @@ json_string() {
 setting() {
   local found
   found="$(printf '%s' "$1" | grep -o "{\"path\":\"${2//./\\.}\",\"value\":[^,]*,\"source\":\"[a-z]*\"" | head -n 1)" || true
-  [ -n "$found" ] || { echo "$me: the box does not answer the setting $2" >&2; return 1; }
+  [ -n "$found" ] || { echo "$me: the server does not answer the setting $2" >&2; return 1; }
   printf '%s %s\n' "$(printf '%s' "$found" | sed 's/.*"value":\(.*\),"source".*/\1/')" "$(printf '%s' "$found" | sed 's/.*"source":"\([a-z]*\)"/\1/')"
 }
 
@@ -136,7 +136,7 @@ change() {
     # A setting that cannot be read is never changed: without its source, putting it back could overwrite the owner's value.
     if ! parsed="$(setting "$answer" "$path")"; then exit 1; fi
     read -r now source <<<"$parsed"
-    if [ -z "$now" ] || [ -z "$source" ]; then echo "$me: the box's answer for $path on $layer cannot be read" >&2; exit 1; fi
+    if [ -z "$now" ] || [ -z "$source" ]; then echo "$me: the server's answer for $path on $layer cannot be read" >&2; exit 1; fi
     if { [ "$layer" = global ] && [ "$source" = global ]; } || { [ "$layer" != global ] && [ "$source" = camera ]; }; then
       echo "$layer $path value $now" >>"$restore"
     else

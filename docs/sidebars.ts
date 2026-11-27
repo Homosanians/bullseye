@@ -43,7 +43,7 @@ const sidebars: SidebarsConfig = {
       type: 'category',
       label: 'Development',
       collapsible: false,
-      items: ['development/index', 'development/camera-simulator', 'development/web-app'],
+      items: ['development/index', 'development/camera-simulator', 'development/web-app', 'development/measuring-faces'],
     },
     {
       type: 'category',

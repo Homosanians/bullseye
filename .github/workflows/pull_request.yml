@@ -155,7 +155,7 @@ jobs:
       # shellcheck: installed here when the self-hosted runner lacks it. Warnings and errors fail; notes such as "no expansion in
       # single quotes" (the commands smoke.sh runs inside the container) do not.
       - name: Check the shell scripts
-        run: command -v shellcheck >/dev/null || (sudo -n true 2>/dev/null && sudo apt-get update && sudo apt-get install --yes --no-install-recommends shellcheck) || { echo "::error::Install shellcheck on the self-hosted runner (sudo needs a password here)"; exit 1; }; shellcheck --severity=warning deploy/supervisor.sh deploy/smoke.sh deploy/e2e.sh deploy/fetch-models.sh deploy/fetch-models.test.sh deploy/lan.sh deploy/lan.test.sh deploy/version-check.test.sh deploy/publish-workflow.test.sh deploy/release/make-release-json.sh deploy/release/make-release-json.test.sh deploy/release/semver-newer.sh deploy/release/semver-newer.test.sh deploy/install.sh deploy/install.test.sh deploy/updater/updater.sh deploy/updater/updater.test.sh tools/gate/measure-1f.sh tools/gate/measure-1f.test.sh tools/gate/gate-common.sh tools/gate/measure-1g.sh tools/gate/measure-1g.test.sh
+        run: command -v shellcheck >/dev/null || (sudo -n true 2>/dev/null && sudo apt-get update && sudo apt-get install --yes --no-install-recommends shellcheck) || { echo "::error::Install shellcheck on the self-hosted runner (sudo needs a password here)"; exit 1; }; shellcheck --severity=warning deploy/supervisor.sh deploy/smoke.sh deploy/e2e.sh deploy/fetch-models.sh deploy/fetch-models.test.sh deploy/lan.sh deploy/lan.test.sh deploy/version-check.test.sh deploy/publish-workflow.test.sh deploy/release/make-release-json.sh deploy/release/make-release-json.test.sh deploy/release/semver-newer.sh deploy/release/semver-newer.test.sh deploy/install.sh deploy/install.test.sh deploy/updater/updater.sh deploy/updater/updater.test.sh tools/gate/measure-1f.sh tools/gate/measure-1f.test.sh tools/gate/gate-common.sh tools/gate/measure-1g.sh tools/gate/measure-1g.test.sh tools/gate/measure-1h.sh tools/gate/measure-1h.test.sh tools/gate/check-1h.sh tools/gate/check-1h.test.sh
       # How fetch-models.sh reads models.json and which model the build takes: no network, no Docker.
       - name: Test the model fetch script
         run: bash deploy/fetch-models.test.sh
@@ -188,6 +188,12 @@ jobs:
       # The 1g one the same way: the module's switch on the named cameras its only change, nothing private in what it writes.
       - name: Test the 1g measurement script
         run: bash tools/gate/measure-1g.test.sh
+      # The 1h one: day and quality read only, rows switch face recognition off (never on) after a yes, no name or id in what it writes.
+      - name: Test the 1h measurement script
+        run: bash tools/gate/measure-1h.test.sh
+      # The 1h dry gate check with dotnet stubbed: a PASS or FAIL per gate line, a filter that matches no test fails its line.
+      - name: Test the 1h dry gate check
+        run: bash tools/gate/check-1h.test.sh
       # The whole box through deploy/docker-compose.yml: healthy, linked, either process restarted alone,
       # a clean stop. No camera: recording in the image is the end-to-end test's (Task 36).
       - name: Smoke-test the image
