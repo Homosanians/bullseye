@@ -427,6 +427,128 @@ public sealed class IdentityDeletionTests : IDisposable
     }
 
     [Fact]
+    public void A_log_a_reader_holds_leaves_the_delete_pending_until_it_can_be_emptied()
+    {
+        // PR 486 review: the person's data is gone, but the delete is not finished (no end row) while the log still holds old pages.
+        using (SqliteConnection reader = _logs.Database.Connect())
+        using (SqliteTransaction snapshot = reader.BeginTransaction(deferred: true))
+        {
+            using (SqliteCommand read = reader.CreateCommand())
+            {
+                read.Transaction = snapshot;
+                read.CommandText = "SELECT count(*) FROM events;";
+                read.ExecuteScalar();
+            }
+
+            Delete();
+
+            Assert.Null(_identities.Get(_a.Id));
+            Assert.Equal([_a.Id], _deletion.Pending());
+            Assert.DoesNotContain(_audit.Entries, entry => entry.Action == "identity_deleted");
+        }
+
+        Assert.Equal(1, NewDeletion().Resume());
+
+        Assert.Empty(_deletion.Pending());
+        Assert.Equal(["identity_delete_started", "identity_deleted"], _audit.Entries.Select(entry => entry.Action));
+    }
+
+    [Fact]
+    public void A_link_inside_the_persons_gallery_folder_is_never_followed()
+    {
+        // PR 486 review: a link under the gallery folder points outside it; the empty-folder walk neither enters nor removes through it.
+        string outside = Path.Combine(_logs.Directory.Path, "outside");
+        Directory.CreateDirectory(Path.Combine(outside, "empty"));
+        File.WriteAllBytes(Path.Combine(outside, "keep.jpg"), [1]);
+        string gallery = Path.Combine(_crops.Folder, Module + FaceCropStore.GallerySuffix, _a.Id);
+        Link(Path.Combine(gallery, "2026-11-30"), outside);
+
+        Delete();
+
+        Assert.True(Directory.Exists(Path.Combine(outside, "empty")));
+        Assert.True(File.Exists(Path.Combine(outside, "keep.jpg")));
+    }
+
+    [Fact]
+    public void A_stop_after_the_person_went_and_before_their_files_leaves_no_gallery_folder_after_the_resume()
+    {
+        // PR 486 review: the person's rows committed and the process stopped before the files went: the resume takes the id's folder.
+        Identity c = _identities.Create(Module, "person", "Person C", "admin");
+        Sample(c, "upload", null, null, seed: 41);
+        string gallery = Path.Combine(_crops.Folder, Module + FaceCropStore.GallerySuffix, c.Id);
+        Assert.True(Directory.Exists(gallery));
+        RunControl($"""
+            DELETE FROM faces_samples WHERE identity_id = '{c.Id}';
+            DELETE FROM identities WHERE id = '{c.Id}';
+            INSERT INTO faces_identity_deletions (identity_id, started_ms, step) VALUES ('{c.Id}', 1, 'person');
+            """);
+
+        Assert.Equal(1, NewDeletion().Resume());
+
+        Assert.False(Directory.Exists(gallery));
+        Assert.True(Directory.Exists(Path.Combine(_crops.Folder, Module + FaceCropStore.GallerySuffix, _a.Id)));
+    }
+
+    [Fact]
+    public void The_rewritten_events_are_told_quietly()
+    {
+        var told = new List<Bullseye.Control.Domain.Events.EventChange>();
+        using IDisposable subscription = _logs.Bus.Subscribe("test", (change, _) =>
+        {
+            lock (told)
+            {
+                told.Add(change);
+                Monitor.PulseAll(told);
+            }
+
+            return ValueTask.CompletedTask;
+        });
+
+        Delete();
+        var marker = LogsHarness.Event("marker", LogsHarness.Start);
+        _logs.Bus.Publish(new Bullseye.Control.Domain.Events.EventChange(marker, Bullseye.Control.Domain.Events.EventPhase.Started));
+        lock (told)
+        {
+            DateTime limit = DateTime.UtcNow.AddSeconds(10);
+            while (!told.Any(change => change.Event.Id == "marker"))
+            {
+                Assert.True(Monitor.Wait(told, limit - DateTime.UtcNow), "The bus did not deliver.");
+            }
+        }
+
+        string[] faces = [.. ItsSightings.Select(id => EnrichmentIngest.EventIdOf(Module, id))];
+        Bullseye.Control.Domain.Events.EventChange[] rewritten = [.. told.Where(change => faces.Contains(change.Event.Id))];
+        Assert.Equal(faces.Order(StringComparer.Ordinal), rewritten.Select(change => change.Event.Id).Distinct().Order(StringComparer.Ordinal));
+        Assert.All(rewritten, change =>
+        {
+            Assert.True(change.Quiet);
+            Assert.Equal(Bullseye.Control.Domain.Events.EventPhase.Updated, change.Phase);
+            Assert.Equal("true", change.Event.Data[IdentityDeletion.DeletedData]);
+        });
+    }
+
+    /// <summary>A link at <paramref name="path"/> to the folder <paramref name="target"/>: a junction on Windows, a symbolic link elsewhere.</summary>
+    private static void Link(string path, string target)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        if (OperatingSystem.IsWindows())
+        {
+            using var mklink = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /J \"{path}\" \"{target}\"")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+            })!;
+            mklink.WaitForExit();
+            Assert.Equal(0, mklink.ExitCode);
+        }
+        else
+        {
+            Directory.CreateSymbolicLink(path, target);
+        }
+    }
+
+    [Fact]
     public void After_a_resumed_delete_the_id_is_no_person_and_has_no_data()
     {
         RunControl("CREATE TRIGGER injected BEFORE DELETE ON faces_samples BEGIN SELECT RAISE(ABORT, 'injected'); END;");

@@ -230,6 +230,23 @@ public sealed class FaceSearchTests
     }
 
     [Fact]
+    public async Task A_saved_filter_of_a_deleted_person_keeps_their_id_and_finds_nothing()
+    {
+        // PR 486 review: the condition is kept (taking it out could widen the filter to anyone); the id it holds matches no face.
+        await using ControlHostFixture host = await StartAsync();
+        (string person, _, _, _, _) = await FacesOnBothAsync(host);
+        string filter = await FilterAsync(host.Client, FilterOf("Person A", "private", PersonIs(person)));
+        Assert.Equal(2, (await Found(host.Client, $"filter={filter}")).Length);
+
+        using HttpResponseMessage deleted = await host.Client.DeleteAsync($"{People}/{person}?confirm={person}");
+
+        Assert.Equal(System.Net.HttpStatusCode.NoContent, deleted.StatusCode);
+        Assert.Empty(await Found(host.Client, $"filter={filter}"));
+        Assert.Equal(0, await PreviewCount(host.Client, filter));
+        Assert.Contains(person, (await host.Client.GetStringAsync($"{Filters}/{filter}")), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task A_saved_filter_holds_a_person_and_an_unknown_face_and_finds_faces_only_on_cameras_its_reader_may_watch()
     {
         await using ControlHostFixture host = await StartAsync();

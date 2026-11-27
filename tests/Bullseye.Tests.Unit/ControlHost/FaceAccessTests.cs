@@ -409,6 +409,28 @@ public sealed class FaceAccessTests
         Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
     }
 
+    [Fact]
+    public async Task A_person_with_an_uploaded_sample_is_deleted_only_by_a_manager_of_every_camera()
+    {
+        // PR 486 review: max manages faces on the gate, the camera of the person's only sighting, but not the yard: the upload has no
+        // camera, so it needs every camera.
+        await using ControlHostFixture host = await StartAsync();
+        string a = await MadeAsync(await host.Client.PostAsJsonAsync(People,
+            new { name = "Person A", sightingId = FacesApiTests.Sighting(host, "gate", new FacesApiTests.Face(120, 0.8, Seed: 4)) }));
+        string crop = host.Services.GetRequiredService<EnrichmentCropStore>().Write("faces_gallery", a, DateTimeOffset.UtcNow, "u2", [0xFF, 0xD8, 7, 0xFF, 0xD9]);
+        Assert.NotNull(host.Services.GetRequiredService<FaceSampleStore>().Add(a, crop, "upload", null, 0.7, "arcface", "1",
+            [.. Enumerable.Range(0, 8).Select(n => (float)(n + 1))], "admin"));
+        HttpClient max = await UserAsync(host, ScopedUser.ViewOnly("max", "gate") with { Features = Manages }, 96);
+
+        using HttpResponseMessage refused = await max.DeleteAsync($"{People}/{a}?confirm={a}");
+
+        Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+        Assert.Equal(2, host.Services.GetRequiredService<FaceSampleStore>().Samples(a).Count);
+        HttpClient all = await UserAsync(host, ScopedUser.ViewOnly("vic", "gate", "yard") with { Features = Manages }, 97);
+        using HttpResponseMessage deleted = await all.DeleteAsync($"{People}/{a}?confirm={a}");
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+    }
+
     /// <summary>A problem's body less its trace id, which differs per request.</summary>
     private static async Task<string> ProblemAsync(HttpResponseMessage response)
     {

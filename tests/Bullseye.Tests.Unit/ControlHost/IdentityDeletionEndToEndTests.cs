@@ -69,17 +69,43 @@ public sealed class IdentityDeletionEndToEndTests
         await walk.HandleAsync(new EventChange(named, EventPhase.Started));
         Assert.Contains(walk.Push.Calls, call => call.UserId == anna.Id && call.Notice.Title.Contains(Name, StringComparison.Ordinal));
         long events = Rows(services.GetRequiredService<LogDatabase>().Connect, "events");
+        // A saved filter of the person, kept by the delete (PR 486 review: taking the condition out could widen it to anyone).
+        Assert.NotNull(services.GetRequiredService<FilterStore>().AddPublic(anna.Id, "Them", new FilterConditions([new IdentityMatchCondition([person])])).Item1);
+        int pushes = walk.Push.Calls.Count;
+        var told = new List<EventChange>();
+        using IDisposable listening = services.GetRequiredService<Bullseye.Control.Host.Events.IEventBus>().Subscribe("deletion-test", (change, _) =>
+        {
+            lock (told)
+            {
+                told.Add(change);
+                Monitor.PulseAll(told);
+            }
+
+            return ValueTask.CompletedTask;
+        });
 
         using HttpResponseMessage deleted = await host.Client.DeleteAsync($"{People}/{person}?confirm={person}");
 
         Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+
+        // What the delete told the bus goes through the dispatcher as the box's would: quiet, so no push goes out.
+        EventChange[] rewrites = Told(services, told);
+        Assert.Contains(rewrites, change => change.Event.Id == named.Id);
+        Assert.All(rewrites.Where(change => change.Event.Kind == "face"), change => Assert.True(change.Quiet));
+        foreach (EventChange change in rewrites)
+        {
+            await services.GetRequiredService<NotificationDispatcher>().HandleAsync(change, CancellationToken.None);
+        }
+
+        Assert.Equal(pushes, walk.Push.Calls.Count);
         using (SqliteConnection logs = services.GetRequiredService<LogDatabase>().Connect())
         {
             Assert.DoesNotContain(IdentityDeletionTests.Mentions(logs, null, [person, Name]), place => !place.StartsWith("audit.", StringComparison.Ordinal));
         }
 
-        Assert.Empty(services.GetRequiredService<ControlDatabase>().Write((connection, transaction) =>
-            IdentityDeletionTests.Mentions(connection, transaction, [person, Name])));
+        // Only the saved filter's condition may keep the id; it matches nothing now.
+        Assert.DoesNotContain(services.GetRequiredService<ControlDatabase>().Write((connection, transaction) =>
+            IdentityDeletionTests.Mentions(connection, transaction, [person, Name])), place => !place.StartsWith("filter", StringComparison.Ordinal));
         Assert.DoesNotContain(Directory.EnumerateFileSystemEntries(host.DataDirectory, "*", SearchOption.AllDirectories),
             path => path.Contains(person, StringComparison.Ordinal));
         Assert.Equal(events, Rows(services.GetRequiredService<LogDatabase>().Connect, "events"));
@@ -89,6 +115,25 @@ public sealed class IdentityDeletionEndToEndTests
         IReadOnlyList<StoredAudit> audit = await AuditHooksTests.FlushAuditAsync(host);
         Assert.Single(audit, entry => entry.Action == "identity_delete_started");
         Assert.Single(audit, entry => entry.Action == "identity_deleted");
+    }
+
+    /// <summary>Every change the bus delivered up to a marker published now, in order, the marker left out.</summary>
+    private static EventChange[] Told(IServiceProvider services, List<EventChange> told)
+    {
+        var marker = new BoxEvent("marker-" + Guid.NewGuid().ToString("N"), "test_marker", "marker", null, EventSeverity.Info, DateTimeOffset.UtcNow, null, "-",
+            new Dictionary<string, string>());
+        services.GetRequiredService<Bullseye.Control.Host.Events.IEventBus>().Publish(new EventChange(marker, EventPhase.Started));
+        lock (told)
+        {
+            DateTime limit = DateTime.UtcNow.AddSeconds(10);
+            while (!told.Any(change => change.Event.Id == marker.Id))
+            {
+                TimeSpan left = limit - DateTime.UtcNow;
+                Assert.True(left > TimeSpan.Zero && Monitor.Wait(told, left), "The bus did not deliver the delete's changes.");
+            }
+
+            return [.. told.TakeWhile(change => change.Event.Id != marker.Id)];
+        }
     }
 
     /// <summary>Anna sees every camera and views faces; the box's filters and subscriptions are as an upgraded box has them.</summary>
