@@ -140,8 +140,8 @@ they see: seeing every camera alone shows no one.
   a push or e-mail naming them come only from a camera whose recordings the user may watch.
 - **A person's pictures keep their camera.** Each sample remembers the camera its face was seen
   on, so its picture is shown only to users who may watch that camera, even after the sighting
-  itself is deleted. A sample kept before Bullseye remembered its camera is shown only to users who
-  may watch every camera.
+  itself is deleted. A sample from an uploaded photo has no camera, and neither has a sample kept
+  before Bullseye remembered its camera: those are shown only to users who may watch every camera.
 - **Who you are shown.** The people list, a list's people, a person's page, Search's **Person**
   filter and the audit log show you a person when at least one of their pictures comes from a
   camera whose recordings you may watch, or when a face on such a camera named them: whoever may
@@ -152,6 +152,8 @@ they see: seeing every camera alone shows no one.
   the calibrated threshold. A face from a camera the user may not watch cannot be enrolled or
   reviewed by them, and a person they are not shown cannot be renamed, put on or taken off a list,
   given a sample, merged or deleted by them: Bullseye answers as if there were no such person.
+  Enrolling from an uploaded photo also needs every camera, because a photo has no camera of its
+  own.
 
 Bullseye decides all of this in one place, so the screen, the pictures, the notices and the
 calibration always agree.
@@ -165,11 +167,12 @@ hold for every person:
   enrolment, rename, sample added or removed, list change and delete is written to the audit log
   with who did it. The row names the person as they are when it is read, so a rename shows in
   older rows too.
-- **A person's sample is a face Bullseye saw clearly.** Of the faces of one sighting, Bullseye
-  takes the best that is at least 80 pixels high (or the camera's minimum face size, if that is
-  larger) and sharp and frontal enough. A smaller face never becomes a sample, never names anyone
-  and never suggests a name. If a sighting has no such face, nobody is enrolled from it. A sample
-  always comes from a face Bullseye saw on one of your cameras: there is no enrolling from a photo.
+- **A person's sample is a clear face.** Of the faces of one sighting, Bullseye takes the best
+  that is at least 80 pixels high (or the camera's minimum face size, if that is larger) and sharp
+  and frontal enough. A smaller face never becomes a sample, never names anyone and never suggests
+  a name. If a sighting has no such face, nobody is enrolled from it. A sample comes from a face
+  Bullseye saw on one of your cameras, or from a photo you upload (see
+  [Enrolling from a photo](#enrolling-from-a-photo)).
 - **Each sample is kept on its own.** A person has up to 20 samples; a better face replaces the
   weakest. Bullseye never averages a person's faces into one: a face is compared with every
   sample, and the closest one counts.
@@ -180,12 +183,66 @@ hold for every person:
   recognition is switched off. See [What deleting a person removes and keeps](#what-deleting-a-person-removes-and-keeps).
 
 **The People tab** lists the people you are shown, each with their samples you may see and the
-lists they are on. With Manage, **New person** makes a person by name alone, with no sample yet,
-and such a person names no face. The screen has no way yet to give them a sample: **Add to list**
-on a face offers an existing person only when the face already names them or is their sample. So
-enrol a person from a face, with **Add to list** or **Name this person**, rather than by name.
-A person's **Rename**, **Delete** and each sample's **Remove** are on the tab too. **Delete** says what goes before it does anything (see
+lists they are on. With Manage, **New person** makes a person by name, from a photo or with no
+sample yet; a person with no sample names no face until one is added. A person's
+**Rename**, **Upload a photo**, **Merge into…**, **Delete**, and each sample's **Remove** are on
+the tab too. A
+sample cut from a sighting also has **Add to person**, which adds that face to someone else (it
+stays this person's sample too). **Delete** says what goes before it does anything (see
 [What deleting a person removes and keeps](#what-deleting-a-person-removes-and-keeps)).
+
+### Adding a face to a person
+
+**Add to person** (Manage) adds a face to someone already enrolled. It is on every face Bullseye
+shows: a row of **Recent sightings**, a group of **Unknown faces**, a face in an event's details
+(from Events, Search or the feed), and a person's sample. It opens a short list of the people you
+are shown; pick one and press **Add**.
+
+- **Which face.** From a sighting, its best face that is fit to be a sample (at least 80 pixels
+  high, or the camera's minimum face size, and sharp and frontal enough). From a group of unknown
+  faces, the best faces of up to five of its tracks, as **Name this person** takes them. Each sample
+  keeps the camera it was seen on. A face too small or unclear is refused with the reason, and
+  nothing is added.
+- **The 20-sample cap.** A person with 20 samples keeps the best 20: a better face replaces the
+  weakest, and a face no better than all of them is refused with that reason.
+- **A face that names someone else asks first.** When the face already names someone you are shown
+  (with the word that named them), or is already one of their samples, or a group looks like
+  them, the dialog says "This looks like Person A" and offers **Add to Person A** or
+  **Add to Person B anyway**, Person B being the one you picked. It never adds the face to
+  someone silently. A suggestion is no name, and never asks.
+- **Once.** Pressing **Add** twice, or adding a face that is already the person's sample, adds no
+  second sample and writes one audit row. The track is then matched again quietly, so its face
+  names the person from then on and no list notifies for it.
+- **Who may.** Face recognition at Manage, and the recordings of the face's camera. A face, a group
+  or a person you are not shown is answered as if it were not there.
+
+### Enrolling from a photo
+
+**Upload a photo** on a person's card adds a face from a photo to them; **New person** can make a
+person from a photo the same way. Choose a photo: Bullseye shows the face it found, as the square
+picture it would keep, and nothing is saved until you press **Save** (or **Create**).
+
+- **What leaves your browser.** The browser opens the photo, turns it upright, makes it smaller if
+  it is larger than 1280 pixels on its long side (never larger), and sends only its pixels. The
+  photo's file, and the metadata in it (EXIF, the place it was taken, the phone or camera that took
+  it), never reach Bullseye.
+- **What is kept.** Only the face's square picture, cut from those pixels and written as a new
+  picture with no metadata in it, and the face's vector, as for any sample. The photo itself is not
+  kept anywhere. A photo you check but do not save is forgotten after 10 minutes (a manager holds
+  at most 4 at once), and nothing of it was written. Once saved, only that it was saved is
+  remembered: saving it again gives the same answer, never a second sample, and nothing at all
+  once its person is deleted.
+- **What is refused.** A photo with no face, or with more than one face. Bullseye finds the face
+  to keep on its detector's usual 320 pixel square, then counts the faces again on a 640 pixel
+  one, so a small face in the background still counts. A face under the minimum face size (`faces.min_size`, and never under
+  80 pixels), or a face not sharp or frontal enough. The reason shows under **Choose a photo**.
+  The photo is never enhanced or enlarged to pass.
+- **The sample.** It counts as an upload: it has no camera, so it is shown only to users who may
+  watch every camera, and it follows the 20-sample cap. It is matched like any other sample.
+- **Who may.** Face recognition at Manage and the recordings of every camera, because a photo has
+  no camera of its own (the same rule as deleting a person with a sample of no camera). Each save
+  is written to the audit log; saving the same photo twice adds it once. Bullseye's AI host must
+  be running face recognition (on for at least one camera) to read a photo.
 
 ## Face lists
 
@@ -214,7 +271,8 @@ faces**. Users with Face recognition at View see all four. Only users at Manage 
   event. A sighting is the track's face event, so a track is listed only while the face event
   kind is recorded for its camera, and only while its face is kept: once retention deletes an
   unknown face, its sighting leaves the list (the event stays). A page holds at most 50 faces,
-  and **Show more** brings the next.
+  and **Show more** brings the next. With Manage, each row has **Add to person** (see
+  [Adding a face to a person](#adding-a-face-to-a-person)).
 - **A name comes from the match, never from the list.** A sighting names a person only when
   the match stored the method, the score and the word with it, and the person is still enrolled.
   A deleted person's sightings, and any face whose match is incomplete, say **Unknown**.
@@ -248,6 +306,8 @@ faces**. Users with Face recognition at View see all four. Only users at Manage 
   events, by any filter, and a past event is only rewritten while it is still kept (one deleted
   is never made again, nor a face retention took). Pressing **Name** twice makes one person; another
   manager sending the same naming makes their own request, and finds the group gone once named.
+- **Add to person** (Manage) adds the group's best faces to someone already enrolled instead,
+  and the group goes the same way (see [Adding a face to a person](#adding-a-face-to-a-person)).
 - **A group that looks like someone already enrolled asks first.** When a face of the group is
   alike to a track that already names someone, or that a sample was enrolled from (such as the
   far end of a named group's chain that the new samples do not match), **Name** says "This looks
@@ -302,6 +362,8 @@ for faces from cameras whose recordings they may watch.
   or suggests someone, as on the Faces screen's matches; each review feeds the calibration
   (see [How sure a face match is](#how-sure-a-face-match-is)). The button you pressed turns busy
   while Bullseye saves it, then stays pressed.
+- **Add to person** (Manage) on any face adds it to someone already enrolled (see
+  [Adding a face to a person](#adding-a-face-to-a-person)).
 - **Add to list** (Manage) on any face, named or not, asks for a name and the face lists. The
   face's best crop that is fit to be a sample (at least 80 pixels high, sharp and frontal enough)
   becomes the new person's sample and keeps the camera it was seen on; a smaller face only ties a

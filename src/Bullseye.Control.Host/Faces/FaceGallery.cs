@@ -101,6 +101,29 @@ public sealed class FaceGallery(string module, FacePeople people, FaceSampleStor
             : new EnrolResult(EnrolOutcome.Added, sample, least);
     }
 
+    /// <summary>
+    /// Adds a face from an uploaded photo to the person (1h Q6): its crop written into the gallery as a file of its own, its vector and model
+    /// kept with it, source <c>upload</c> and no camera. The 20-sample cap and its lowest-quality rule are the store's, as for a sighting:
+    /// <see cref="EnrolOutcome.NotBetter"/> when the person has 20 at least as good, and then no file is left.
+    /// </summary>
+    public EnrolResult AddFromPhoto(string identityId, ReadOnlySpan<byte> crop, double quality, string model, string modelVersion, IReadOnlyList<float> vector,
+        string addedBy)
+    {
+        ArgumentNullException.ThrowIfNull(identityId);
+        ArgumentNullException.ThrowIfNull(addedBy);
+        if (!people.IsPerson(identityId))
+        {
+            return new EnrolResult(EnrolOutcome.NoPerson, null, FaceEnrolment.LeastSizePx);
+        }
+
+        DateTimeOffset now = time.GetUtcNow();
+        string copy = crops.WriteGallery(identityId, GlobalIds.New(now, Random), now, crop);
+        FaceSample? sample = samples.Add(identityId, copy, "upload", null, quality, model, modelVersion, vector, addedBy);
+        return sample is null
+            ? new EnrolResult(people.IsPerson(identityId) ? EnrolOutcome.NotBetter : EnrolOutcome.NoPerson, null, FaceEnrolment.LeastSizePx)
+            : new EnrolResult(EnrolOutcome.Added, sample, FaceEnrolment.LeastSizePx);
+    }
+
     private static EnrolCandidate Candidate(Enrichment face)
     {
         JsonObject value = ValueOf(face.Value);

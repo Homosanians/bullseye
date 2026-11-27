@@ -341,6 +341,99 @@ public sealed class Tier2Executor
         return reply;
     }
 
+    /// <summary>
+    /// The faces in one uploaded picture (1h Q6), through the faces module's place in the pool and its loaded models. Refused <c>invalid</c>
+    /// for a picture over the test size or rows that are not its size, <c>unknown_module</c>, and <c>module_off</c> while the module is on
+    /// for no camera, all before anything loads; <c>busy</c> or <c>module_failed</c> as a job would be. Every face the detector finds counts,
+    /// whatever its size (the least size is 0 and the middle tier off here), so one large face beside a small one is two faces; only with
+    /// exactly one is it embedded and cut out. The picture is never enhanced or kept, and nothing about it is logged.
+    /// </summary>
+    public async Task<FacePhotoReply> ReadFacePhotoAsync(FacePhotoRequest request, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (request.Module.Length == 0 || request.Width <= 0 || request.Height <= 0 || Math.Max(request.Width, request.Height) > ModelLimits.MaxTestSide
+            || (long)request.Width * request.Height > ModelLimits.MaxTestPixels || request.Bgr.Length != (long)request.Width * request.Height * 3)
+        {
+            return new FacePhotoReply { Refused = Tier2Reasons.Invalid };
+        }
+
+        if (_pool.Family(request.Module) is null)
+        {
+            return new FacePhotoReply { Refused = Tier2Reasons.UnknownModule };
+        }
+
+        if (_configuration()?.Cameras.Any(camera => camera.Modules.Contains(request.Module)) != true)
+        {
+            return new FacePhotoReply { Refused = Tier2Reasons.ModuleOff };
+        }
+
+        (Tier2ModelPool.Lease? lease, string reason) = _pool.TryTake(request.Module);
+        if (lease is null)
+        {
+            return new FacePhotoReply { Refused = reason };
+        }
+
+        using (lease)
+        {
+            try
+            {
+                FacePhotoReply reply = await Task.Run(() => ReadFacePhoto(lease, request, cancellation), cancellation).ConfigureAwait(false);
+                lease.Succeeded();
+                return reply;
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                AiLog.Tier2JobFailed(_logger, "photo", request.Module, Tier2Reasons.Model, error.GetType().Name);
+                lease.Failed(restart: true);
+                return new FacePhotoReply { Refused = Tier2Reasons.Unavailable };
+            }
+        }
+    }
+
+    private FacePhotoReply ReadFacePhoto(Tier2ModelPool.Lease lease, FacePhotoRequest request, CancellationToken cancellation)
+    {
+        ITier2Models models = lease.Models(cancellation);
+        DateTimeOffset now = _time.GetUtcNow();
+        var frame = new DecodedFrame(now, request.Width, request.Height, request.Bgr.Memory, new Domain.Frames.GreyPlane(1, 1, new byte[1]));
+        float scale = Math.Min(1f, (float)lease.Family.InputSize / Math.Max(request.Width, request.Height));
+        var photo = new Tier2Frame(frame, new CutOutArea(new PixelRect(0, 0, request.Width, request.Height), scale), now)
+        {
+            // Every face counts: none is dropped as small, and none is kept only to link a track.
+            Settings = new Dictionary<string, string>(StringComparer.Ordinal) { [Domain.Faces.FaceModule.MinSizeSetting] = "0", [Domain.Faces.FaceModule.MiddleTierSetting] = "Off" },
+            Scene = true,
+        };
+        long started = _time.GetTimestamp();
+        IReadOnlyList<Tier2Finding> found = models.Run(photo, cancellation);
+        // The detector's own canvas finds the face to cut and embed; a small face in the background is counted on a larger one, so a
+        // photo of two people is never taken for one.
+        int faces = found.Count;
+        if (faces == 1 && models is Domain.Faces.IFacePhotoCount counter)
+        {
+            faces = Math.Max(faces, counter.CountFaces(photo, Domain.Faces.FaceModule.PhotoCountInput, cancellation));
+        }
+
+        var reply = new FacePhotoReply { Faces = faces };
+        if (faces == 1 && models.Conclude(found, cancellation) is [{ Vector: { Length: > 0 } vector } face])
+        {
+            double length = Math.Sqrt(vector.Sum(value => (double)value * value));
+            if (double.IsFinite(length) && length > 0)
+            {
+                reply.ValueJson = face.ValueJson;
+                reply.Confidence = face.Confidence;
+                reply.Model = models.Model;
+                reply.ModelVersion = models.ModelVersion;
+                reply.Vector.AddRange(vector.Select(value => (float)(value / length)));
+                if (_jpeg?.Encode(frame, found[0].Crop) is { Length: > 0 } jpeg)
+                {
+                    reply.CropJpeg = Google.Protobuf.ByteString.CopyFrom(jpeg);
+                }
+            }
+        }
+
+        lease.ModelRan(_time.GetElapsedTime(started));
+        return reply;
+    }
+
     /// <summary>A scene job (1g D7): no object, so no track; one moment of the whole frame.</summary>
     internal static bool IsScene(Tier2Job job) => job.ObjectId.Length == 0;
 

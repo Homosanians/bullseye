@@ -82,8 +82,14 @@ public sealed class FaceTier2Family : ITier2Family
         return JsonSerializer.Serialize(value);
     }
 
-    private sealed class Models(FaceStages stages) : ITier2Models
+    private sealed class Models(FaceStages stages) : ITier2Models, IFacePhotoCount
     {
+        public int CountFaces(Tier2Frame frame, int maxSide, CancellationToken cancellation)
+        {
+            ArgumentNullException.ThrowIfNull(frame);
+            return frame.Enhanced ? 0 : stages.Detector.Detect(frame.Frame, new PixelRect(0, 0, frame.Frame.Width, frame.Frame.Height), maxSide, cancellation).Count;
+        }
+
         // Each finding's aligned crop and quality, for the job's reduction: the finding is the key, so a job that fails before its end
         // leaves nothing behind. A crop is 112 x 112 x 3 bytes.
         private readonly ConditionalWeakTable<Tier2Finding, Aligned> _aligned = [];

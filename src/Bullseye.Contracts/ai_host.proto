@@ -44,6 +44,13 @@ service AiHostControl {
   // Refused: module_off (the model's module is on for no camera), no_model (no text model of that name here, or it would not load),
   // unavailable (this AI host runs no tier-2 work, or the model failed), invalid (no text or no model asked).
   rpc EmbedText(TextEmbedRequest) returns (TextEmbedReply);
+  // 1h Q6: enrolling a person from an uploaded photo. The faces module's detector and embedder, through its tier-2 pool, run on one
+  // picture the browser decoded: only its pixels come, so no file and none of its metadata reach the AI host. Every face the detector
+  // finds is counted, whatever its size; with exactly one, its crop (a fresh JPEG of the pixels), value, confidence and unit vector come
+  // back. Nothing is enhanced or upscaled, and nothing is kept. Not a tier-2 job: no queue and no hourly cap, but it takes the module's
+  // place in the pool like one. Refused: invalid (no module, a picture over ModelLimits' test size, or rows that are not its size),
+  // unknown_module, module_off (the module is on for no camera), busy, module_failed, unavailable (no tier-2 work here, or the models failed).
+  rpc ReadFacePhoto(FacePhotoRequest) returns (FacePhotoReply);
 }
 
 message AnalysisConfiguration {
@@ -397,6 +404,20 @@ message Enrichment {
 message TextEmbedRequest { string text = 1; string model = 2; }
 // The sentence's vector, unit length, with the model and version that made it; refused says why there is none (see EmbedText).
 message TextEmbedReply { repeated float vector = 1; string model = 2; string model_version = 3; string refused = 4; }
+// 1h Q6: one picture as packed BGR24 rows, at most ModelLimits.MaxTestSide on its long side and MaxTestPixels in all.
+message FacePhotoRequest { string module = 1; int32 width = 2; int32 height = 3; bytes bgr = 4; }
+// faces: how many faces the detector found. The rest only with exactly one: its value as a sighting's (box, landmarks, quality, size_px),
+// the detector's confidence, its crop as a JPEG made from the pixels, its unit vector and the embedder that made it.
+message FacePhotoReply {
+  string refused = 1;
+  int32 faces = 2;
+  string value_json = 3;
+  double confidence = 4;
+  bytes crop_jpeg = 5;
+  repeated float vector = 6;
+  string model = 7;
+  string model_version = 8;
+}
 
 // h264 | h265 | av1, and whether a one-frame sample of it decoded on VA-API.
 message CodecSupport { string codec = 1; bool hardware = 2; }

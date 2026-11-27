@@ -2480,11 +2480,11 @@ export function createMockControlPlane(
     },
     fetch: (input, init) => {
       const target = /(?:^|\/)api\/v1\/(.*)$/.exec(input)?.[1] ?? '';
-      // A file (a model's upload, a test picture) comes as it is; every other body is JSON.
+      // A file (a model's upload, a test picture) or a form (a photo's pixels) comes as it is; every other body is JSON.
       const body: unknown =
         typeof init?.body === 'string'
           ? JSON.parse(init.body)
-          : init?.body instanceof Blob
+          : init?.body instanceof Blob || init?.body instanceof FormData
             ? init.body
             : undefined;
       // Answer on a later task, as a network would, so loading states are real.

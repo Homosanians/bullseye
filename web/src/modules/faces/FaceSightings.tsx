@@ -16,6 +16,8 @@ import { describeError } from '../../screens/errors';
 import { liveHref } from '../../screens/liveAddress';
 import { useCameraNames } from '../../screens/settings/useCameraNames';
 import { formatDateTime } from '../../time/boxTime';
+import { useFacesAccess } from './access';
+import { AddToPersonDialog } from './AddToPersonDialog';
 import { faceClaimWords, FacePicture } from './parts';
 import styles from './faces.module.css';
 
@@ -24,16 +26,19 @@ import styles from './faces.module.css';
  * the person it names or Unknown, how it was named and how sure ("face 82%, likely"), a middle-tier
  * suggestion on its own muted line (never in the name's place), the camera and the time, and the
  * lists the person is on. The row is a link that plays its moment from Bullseye's lead-in, as a
- * plate read's does.
+ * plate read's does; a manager's Add to person sits after it, outside the link.
  */
 function SightingRow({
   sighting,
   cameraName,
   me,
+  onAddToPerson,
 }: {
   sighting: FaceSighting;
   cameraName: string;
   me: Me | null;
+  /** A manager's Add to person; none for a viewer. */
+  onAddToPerson?: () => void;
 }) {
   const { t, i18n } = useTranslation('core');
   const atMs = Date.parse(sighting.at);
@@ -66,6 +71,11 @@ function SightingRow({
           ))}
         </span>
       )}
+      {onAddToPerson !== undefined && (
+        <Button variant="link" onClick={onAddToPerson}>
+          {t('faces.addToPerson')}
+        </Button>
+      )}
     </li>
   );
 }
@@ -79,7 +89,9 @@ export function FaceSightings() {
   const { t } = useTranslation('core');
   const api = useApi();
   const { me } = usePermissions();
+  const { canManage } = useFacesAccess();
   const names = useCameraNames(true);
+  const [adding, setAdding] = useState<FaceSighting | null>(null);
   const [sightings, setSightings] = useState<FaceSighting[] | null>(null);
   const [next, setNext] = useState<string | null>(null);
   const [more, setMore] = useState(false);
@@ -153,6 +165,13 @@ export function FaceSightings() {
                 sighting={sighting}
                 cameraName={names.get(sighting.camera) ?? sighting.camera}
                 me={me}
+                {...(canManage
+                  ? {
+                      onAddToPerson: () => {
+                        setAdding(sighting);
+                      },
+                    }
+                  : {})}
               />
             ))}
           </ul>
@@ -161,6 +180,23 @@ export function FaceSightings() {
         <Button className={styles.more} busy={more} onClick={() => void showMore()}>
           {t('faces.showMore')}
         </Button>
+      )}
+      {adding !== null && (
+        <AddToPersonDialog
+          submit={(identityId, resolve) =>
+            api.addFaceSample(identityId, {
+              sightingId: adding.id,
+              ...(resolve === undefined ? {} : { resolve }),
+            })
+          }
+          onDone={() => {
+            setAdding(null);
+            setRound((count) => count + 1);
+          }}
+          onClose={() => {
+            setAdding(null);
+          }}
+        />
       )}
     </>
   );

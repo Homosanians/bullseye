@@ -117,7 +117,10 @@ public static class FaceDetectorFamily
 
         public string Device { get; }
 
-        public IReadOnlyList<FaceBox> Detect(DecodedFrame frame, PixelRect region, CancellationToken cancellation)
+        public IReadOnlyList<FaceBox> Detect(DecodedFrame frame, PixelRect region, CancellationToken cancellation) =>
+            Detect(frame, region, _entry.InputWidth, cancellation);
+
+        public IReadOnlyList<FaceBox> Detect(DecodedFrame frame, PixelRect region, int maxSide, CancellationToken cancellation)
         {
             ArgumentNullException.ThrowIfNull(frame);
             cancellation.ThrowIfCancellationRequested();
@@ -128,7 +131,7 @@ public static class FaceDetectorFamily
 
             (int side, float scale) = _fixedSide > 0
                 ? (_fixedSide, MathF.Min(1f, (float)_fixedSide / Math.Max(region.Width, region.Height)))
-                : FaceCanvas.For(region.Width, region.Height, _entry.InputWidth);
+                : FaceCanvas.For(region.Width, region.Height, maxSide);
             if (_canvas.Length != 3 * side * side)
             {
                 _canvas = new float[3 * side * side];

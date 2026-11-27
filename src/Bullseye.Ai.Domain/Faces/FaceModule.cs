@@ -76,6 +76,12 @@ public static class FaceModule
     public const int DetectorInput = 320;
 
     /// <summary>
+    /// The canvas an uploaded photo's faces are counted on again (1h Q6): a background face too small for <see cref="DetectorInput"/>
+    /// still counts, so a photo of two people is never one face. A multiple of <see cref="FaceCanvas.Multiple"/>.
+    /// </summary>
+    public const int PhotoCountInput = 640;
+
+    /// <summary>
     /// How much the track's box is widened on each side, as a share of its size, before faces are looked for in it: the spike's cut-out
     /// margin (<c>faces_bench.py cut_out</c>), so a head at the box's edge is still inside.
     /// </summary>

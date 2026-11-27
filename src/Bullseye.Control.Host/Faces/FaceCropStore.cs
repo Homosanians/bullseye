@@ -49,6 +49,12 @@ public sealed class FaceCropStore(EnrichmentCropStore crops, string module)
         return crops.Write(GalleryFolder, identityId, day, name, jpeg);
     }
 
+    /// <summary>
+    /// Writes an uploaded photo's face crop into the gallery folder, by person and day (1h Q6); returns its ref. The bytes are the crop the
+    /// AI host cut, its metadata stripped (<see cref="FacePhotos.StripMetadata"/>); the photo itself is never written.
+    /// </summary>
+    public string WriteGallery(string identityId, string name, DateTimeOffset day, ReadOnlySpan<byte> jpeg) => crops.Write(GalleryFolder, identityId, day, name, jpeg);
+
     /// <summary>Deletes crop files by ref (a job's crops whose rows were not stored).</summary>
     public void Delete(IReadOnlyList<string> references) => crops.Delete(references);
 }

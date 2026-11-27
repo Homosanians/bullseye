@@ -20,6 +20,15 @@ public interface ITier2Runner
     /// <exception cref="AiHostUnavailableException">The AI host is not wanted or not reachable.</exception>
     Task<TextEmbedReply> EmbedTextAsync(TextEmbedRequest request, CancellationToken cancellation) =>
         Task.FromResult(new TextEmbedReply { Refused = "unavailable" });
+
+    /// <summary>
+    /// The faces in one uploaded picture (<c>ReadFacePhoto</c>, 1h Q6), on the worker: how many the detector found and, with exactly one,
+    /// its crop, value and vector. Not a tier-2 job: it is not queued and not counted against the hourly cap. One that runs no faces
+    /// module answers refused <c>unavailable</c>.
+    /// </summary>
+    /// <exception cref="AiHostUnavailableException">The AI host is not wanted or not reachable.</exception>
+    Task<FacePhotoReply> ReadFacePhotoAsync(FacePhotoRequest request, CancellationToken cancellation) =>
+        Task.FromResult(new FacePhotoReply { Refused = "unavailable" });
 }
 
 /// <summary>A tier-2 call that went out and brought no answer (timed out, or broke after it started): the AI host may have done the work.</summary>

@@ -83,6 +83,9 @@ public sealed class FakeFaceFamily : ITier2Family
     /// <summary>The faces in every frame.</summary>
     public IReadOnlyList<FakeFace> Faces { get; init; } = [];
 
+    /// <summary>Faces too small for the detector's own canvas, found only on a larger one (an uploaded photo's count, 1h Q6).</summary>
+    public IReadOnlyList<FakeFace> OnLargerCanvas { get; init; } = [];
+
     /// <summary>How many times the detector ran.</summary>
     public int Detections => Volatile.Read(ref _detections);
 
@@ -136,10 +139,13 @@ public sealed class FakeFaceFamily : ITier2Family
 
         public string Device => "fake";
 
-        public IReadOnlyList<FaceBox> Detect(DecodedFrame frame, PixelRect region, CancellationToken cancellation)
+        public IReadOnlyList<FaceBox> Detect(DecodedFrame frame, PixelRect region, CancellationToken cancellation) =>
+            Detect(frame, region, FaceModule.DetectorInput, cancellation);
+
+        public IReadOnlyList<FaceBox> Detect(DecodedFrame frame, PixelRect region, int maxSide, CancellationToken cancellation)
         {
             Interlocked.Increment(ref owner._detections);
-            return [.. owner.Faces
+            return [.. owner.Faces.Concat(maxSide > FaceModule.DetectorInput ? owner.OnLargerCanvas : [])
                 .Where(face => face.Rect.X >= region.X && face.Rect.Y >= region.Y && face.Rect.Right <= region.Right && face.Rect.Bottom <= region.Bottom)
                 .OrderByDescending(face => face.Score)
                 .Select(face => new FaceBox(

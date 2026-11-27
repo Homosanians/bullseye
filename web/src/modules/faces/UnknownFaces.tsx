@@ -13,6 +13,7 @@ import { describeError } from '../../screens/errors';
 import { useCameraNames } from '../../screens/settings/useCameraNames';
 import { formatDate } from '../../time/boxTime';
 import { useFacesAccess } from './access';
+import { AddToPersonDialog } from './AddToPersonDialog';
 import { NameFaceDialog } from './NameFaceDialog';
 import { FacePicture } from './parts';
 import styles from './faces.module.css';
@@ -47,18 +48,21 @@ function NameGroupDialog({
 /**
  * One group of unknown faces (design-system/components.md › Unknown face groups): its best face,
  * how many times it was seen, from when to when and on which cameras, and a manager's Name this
- * person. A group is never a person until named.
+ * person and Add to person (its best faces to someone enrolled). A group is never a person until
+ * named.
  */
 function GroupTile({
   group,
   cameraNames,
   canName,
   onName,
+  onAddToPerson,
 }: {
   group: UnknownFaceGroup;
   cameraNames: string;
   canName: boolean;
   onName: () => void;
+  onAddToPerson: () => void;
 }) {
   const { t } = useTranslation('core');
   const first = formatDate(group.firstAt);
@@ -79,9 +83,14 @@ function GroupTile({
         <span className={styles.meta}>{cameraNames}</span>
       </span>
       {canName && (
-        <Button variant="link" className={styles.cardAction} onClick={onName}>
-          {t('faces.nameGroup')}
-        </Button>
+        <span className={styles.rowActions}>
+          <Button variant="link" className={styles.cardAction} onClick={onName}>
+            {t('faces.nameGroup')}
+          </Button>
+          <Button variant="link" className={styles.cardAction} onClick={onAddToPerson}>
+            {t('faces.addToPerson')}
+          </Button>
+        </span>
       )}
     </li>
   );
@@ -102,6 +111,7 @@ export function UnknownFaces() {
   const [truncated, setTruncated] = useState(false);
   const [failure, setFailure] = useState<{ error: unknown } | null>(null);
   const [naming, setNaming] = useState<UnknownFaceGroup | null>(null);
+  const [adding, setAdding] = useState<UnknownFaceGroup | null>(null);
   const [round, setRound] = useState(0);
   const changed = useCallback(() => {
     setRound((was) => was + 1);
@@ -161,6 +171,9 @@ export function UnknownFaces() {
                 onName={() => {
                   setNaming(group);
                 }}
+                onAddToPerson={() => {
+                  setAdding(group);
+                }}
               />
             ))}
           </ul>
@@ -175,6 +188,23 @@ export function UnknownFaces() {
           }}
           onClose={() => {
             setNaming(null);
+          }}
+        />
+      )}
+      {adding !== null && (
+        <AddToPersonDialog
+          submit={(identityId, resolve) =>
+            api.addFaceGroupToPerson(adding.id, {
+              identityId,
+              ...(resolve === undefined ? {} : { resolve }),
+            })
+          }
+          onDone={() => {
+            setAdding(null);
+            changed();
+          }}
+          onClose={() => {
+            setAdding(null);
           }}
         />
       )}

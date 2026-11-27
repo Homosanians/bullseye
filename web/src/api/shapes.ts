@@ -240,6 +240,7 @@ import {
   type FaceListMember,
   type FaceListMembersResponse,
   type FaceListsResponse,
+  type FacePhotoCheck,
   type FaceSample,
   type FaceSighting,
   type FaceSightingsPage,
@@ -2860,6 +2861,17 @@ export function isFaceSample(value: unknown): value is FaceSample {
     isString(value.addedBy) &&
     isIso(value.addedAt) &&
     isString(value.cropUrl)
+  );
+}
+
+export function isFacePhotoCheck(value: unknown): value is FacePhotoCheck {
+  return (
+    isRecord(value) &&
+    isString(value.token) &&
+    isString(value.crop) &&
+    value.crop.startsWith('data:image/jpeg;base64,') &&
+    isNumber(value.sizePx) &&
+    isNumber(value.quality)
   );
 }
 
