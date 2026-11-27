@@ -3229,7 +3229,14 @@ export interface ApiRoutes {
    * again. 204.
    */
   'DELETE faces/identities/{id}': Route<undefined, undefined>;
-  /** Admin, audited. 201; 422 when the sighting has no face of at least `faces.min_size`. */
+  /**
+   * Add to person: faces at manage and the face's camera, audited. 201 with the sample; 200 with
+   * the sample it already is when the face is one of the person's (a second press adds nothing). A
+   * face linked to someone else the caller is shown (its name, or one of their samples) answers 409
+   * `PROBLEM_FACE_GROUP_LINKED` with `linkedPerson` while `resolve` is left out; `addAnyway` adds it
+   * to the person chosen all the same. 422 when the sighting has no face of at least
+   * `faces.min_size`, or the person has 20 samples all at least as good.
+   */
   'POST faces/identities/{id}/samples': Route<AddFaceSampleRequest, FaceSample>;
   'DELETE faces/identities/{id}/samples/{sampleId}': Route<undefined, undefined>;
   /** Only faces of cameras whose recordings the caller may see are grouped; a group is never a person. */
@@ -3243,6 +3250,24 @@ export interface ApiRoutes {
    * group the caller is not shown; 422 when no face of it is fit to enrol.
    */
   'POST faces/unknown-groups/{id}/name': Route<NameFaceGroupRequest, FaceIdentity>;
+  /**
+   * Add to person on a group, faces at manage, audited: its best 5 faces added to the person
+   * chosen; 200 with them. The same request again answers the same. A group linked to someone else
+   * answers 409 `PROBLEM_FACE_GROUP_LINKED` with `linkedPerson` until `resolve: 'addAnyway'`.
+   */
+  'POST faces/unknown-groups/{id}/samples': Route<AddFaceGroupToPersonRequest, FaceIdentity>;
+  /**
+   * 1h Q6, faces at manage and every camera: the face in an uploaded photo, before it is saved. The
+   * body is `multipart/form-data` with `width`, `height` and `pixels` (the picture's BGR rows,
+   * decoded and scaled down in the browser): the photo's file never leaves the browser. 422 at
+   * `photo` with no face, more than one, or one under `faces.min_size` (and 80 px) or too blurred.
+   */
+  'POST faces/photos/check': Route<FormData, FacePhotoCheck>;
+  /**
+   * 1h Q6: saves a checked photo's face, audited: 200 added to `identityId`, or 201 as a new person
+   * named `name`. Only its uploader, within 10 minutes; the same save again answers the same.
+   */
+  'POST faces/photos/enrol': Route<EnrolFacePhotoRequest, FaceIdentity>;
   /**
    * 1h Task 13, manage and the face's camera, audited: "Add to list" on one face. Its best usable
    * face becomes a sample (keeping its camera) of a new person named `name`, or, with
@@ -4434,6 +4459,9 @@ export const PHASE_1H_ROUTES = [
   'DELETE faces/identities/{id}/samples/{sampleId}',
   'GET faces/unknown-groups',
   'POST faces/unknown-groups/{id}/name',
+  'POST faces/unknown-groups/{id}/samples',
+  'POST faces/photos/check',
+  'POST faces/photos/enrol',
   'POST faces/sightings/{id}/lists',
   'POST faces/sightings/{id}/verdict',
   'GET faces/calibration',
@@ -5673,13 +5701,46 @@ export interface SaveFaceIdentityRequest {
 }
 
 /**
- * Adds a sighting's face as a sample: the best of its faces at least 80 px high (and the camera's
- * `faces.min_size`) that passes quality; 422 at `sightingId` when it has none. (An uploaded photo,
- * 1h Q6, is a multipart body that comes with the photo upload.)
+ * Adds a sighting's face as a sample (Add to person): the best of its faces at least 80 px high
+ * (and the camera's `faces.min_size`) that passes quality; 422 at `sightingId` when it has none.
+ * `resolve: 'addAnyway'` answers a 409 for a face linked to someone else.
  */
 export interface AddFaceSampleRequest {
   sightingId: string;
+  resolve?: FaceSampleResolve;
 }
+
+/** The answer to a face or group linked to someone else, once a 409 has said whom: add it to the person chosen all the same. */
+export type FaceSampleResolve = 'addAnyway';
+
+/** Add to person on a group of unknown faces: the person chosen. */
+export interface AddFaceGroupToPersonRequest {
+  identityId: string;
+  resolve?: FaceSampleResolve;
+}
+
+/**
+ * The face Bullseye found in an uploaded photo (1h Q6), held for its save: its token, its crop as a
+ * `data:` address (the picture that is kept, with no metadata), its height and quality.
+ */
+export interface FacePhotoCheck {
+  token: string;
+  crop: string;
+  sizePx: number;
+  quality: number;
+}
+
+/** A photo's pixels as the AI host takes them: packed BGR rows, scaled down (never up) to the model test's limits. */
+export interface FacePhotoPixels {
+  width: number;
+  height: number;
+  bgr: Uint8Array<ArrayBuffer>;
+}
+
+/** Saves a checked photo's face: to a person (`identityId`) or as a new person (`name`), one of the two. */
+export type EnrolFacePhotoRequest =
+  | { token: string; identityId: string; name?: never }
+  | { token: string; name: string; identityId?: never };
 
 /**
  * Unknown faces grouped by similarity (1h D9): a computed view, never stored as an identity. Its

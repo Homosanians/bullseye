@@ -2,7 +2,12 @@ import { Plus } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
-import type { FaceIdentity, FaceIdentitySummary } from '../../api/types';
+import type {
+  FaceIdentity,
+  FaceIdentitySummary,
+  FacePhotoCheck,
+  FaceSample,
+} from '../../api/types';
 import { Badge } from '../../components/Badge';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
@@ -14,13 +19,16 @@ import { Skeleton, SkeletonGroup } from '../../components/Skeleton';
 import { KIND_ICONS } from '../../events/EventGlyph';
 import { ErrorAlert } from '../../screens/ErrorAlert';
 import { useFacesAccess } from './access';
+import { AddToPersonDialog } from './AddToPersonDialog';
+import { FacePhotoDialog, FacePhotoPicker } from './FacePhoto';
 import { FacePicture, NameDialog, reasonOf } from './parts';
 import styles from './faces.module.css';
 
 /**
- * One person: their samples (each its own face, never averaged), the lists they are on, and an
- * faces manager's Rename, Delete and Remove of a sample. Delete asks first and says everything that
- * goes with them; each button is busy while Bullseye answers and carries its refusal.
+ * One person: their samples (each its own face, never averaged), the lists they are on, and a
+ * faces manager's Upload a photo, Rename, Delete, and a sample's Remove and Add to person (a sample
+ * cut from a sighting, added to someone else). Delete asks first and says everything that goes with
+ * them; each button is busy while Bullseye answers and carries its refusal.
  */
 function PersonCard({ person, onChanged }: { person: FaceIdentitySummary; onChanged: () => void }) {
   const { t, i18n } = useTranslation('core');
@@ -28,6 +36,8 @@ function PersonCard({ person, onChanged }: { person: FaceIdentitySummary; onChan
   const { canManage } = useFacesAccess();
   const [detail, setDetail] = useState<FaceIdentity | null>(null);
   const [renaming, setRenaming] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [moving, setMoving] = useState<FaceSample | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [round, setRound] = useState(0);
   const failures = useSaveFailures();
@@ -68,6 +78,14 @@ function PersonCard({ person, onChanged }: { person: FaceIdentitySummary; onChan
       action={
         canManage && (
           <span className={styles.actions}>
+            <Button
+              variant="link"
+              onClick={() => {
+                setUploading(true);
+              }}
+            >
+              {t('faces.uploadPhoto')}
+            </Button>
             <Button
               variant="link"
               onClick={() => {
@@ -133,11 +151,53 @@ function PersonCard({ person, onChanged }: { person: FaceIdentitySummary; onChan
                     {t('faces.removeSample')}
                   </Button>
                 )}
+                {canManage && sample.sightingId !== null && (
+                  <Button
+                    variant="link"
+                    aria-label={t('faces.addSampleToPerson', { name: person.name })}
+                    onClick={() => {
+                      setMoving(sample);
+                    }}
+                  >
+                    {t('faces.addToPerson')}
+                  </Button>
+                )}
               </li>
             ))}
           </ul>
         ))}
       {failures.announcer}
+      {uploading && (
+        <FacePhotoDialog
+          person={person}
+          onDone={() => {
+            setUploading(false);
+            setRound((was) => was + 1);
+            onChanged();
+          }}
+          onClose={() => {
+            setUploading(false);
+          }}
+        />
+      )}
+      {moving?.sightingId != null && (
+        <AddToPersonDialog
+          exclude={person.id}
+          submit={(identityId, resolve) =>
+            api.addFaceSample(identityId, {
+              sightingId: moving.sightingId ?? '',
+              ...(resolve === undefined ? {} : { resolve }),
+            })
+          }
+          onDone={() => {
+            setMoving(null);
+            onChanged();
+          }}
+          onClose={() => {
+            setMoving(null);
+          }}
+        />
+      )}
       {renaming && (
         <NameDialog
           title={t('faces.renameNamed', { name: person.name })}
@@ -158,9 +218,10 @@ function PersonCard({ person, onChanged }: { person: FaceIdentitySummary; onChan
 }
 
 /**
- * The People tab (the faces feature: view reads, manage changes): everyone enrolled, each with their samples and lists. A person
- * is made here by name; their samples come from faces Bullseye saw ("Add to list" on a face, 1h
- * Task 13).
+ * The People tab (the faces feature: view reads, manage changes): everyone enrolled, each with
+ * their samples and lists. A person is made here by name, from a photo or not (1h Q6); their
+ * samples come from faces Bullseye saw (Add to list or Add to person on a face or a group) and
+ * from uploaded photos.
  */
 export function FacePeople() {
   const { t } = useTranslation('core');
@@ -169,6 +230,7 @@ export function FacePeople() {
   const [people, setPeople] = useState<FaceIdentitySummary[] | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [making, setMaking] = useState(false);
+  const [photo, setPhoto] = useState<FacePhotoCheck | null>(null);
   const [round, setRound] = useState(0);
   const changed = useCallback(() => {
     setRound((was) => was + 1);
@@ -227,14 +289,20 @@ export function FacePeople() {
           action={t('faces.create')}
           placeholder={t('faces.nameHint')}
           onSave={async (name) => {
-            await api.createFaceIdentity({ name });
+            // With a photo whose face was shown, the person is made from it (1h Q6); else by name alone.
+            if (photo === null) await api.createFaceIdentity({ name });
+            else await api.enrolFacePhoto({ token: photo.token, name });
             setMaking(false);
+            setPhoto(null);
             changed();
           }}
           onClose={() => {
             setMaking(false);
+            setPhoto(null);
           }}
-        />
+        >
+          <FacePhotoPicker checked={photo} onChecked={setPhoto} />
+        </NameDialog>
       )}
     </>
   );

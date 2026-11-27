@@ -74,6 +74,11 @@ async function pickPhoto(user: ReturnType<typeof userEvent.setup>, within_: HTML
   await user.upload(input, new File([new Uint8Array(10)], 'photo.jpg', { type: 'image/jpeg' }));
 }
 
+async function pick(user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement, name: string) {
+  await user.click(await within(dialog).findByRole('combobox', { name: 'Person' }));
+  await user.click(within(dialog).getByRole('option', { name }));
+}
+
 test('a sighting is added to the person picked and the dialog closes on success', async () => {
   const api = await box();
   const adding = vi.spyOn(api, 'addFaceSample');
@@ -82,7 +87,7 @@ test('a sighting is added to the person picked and the dialog closes on success'
 
   await user.click(within(row).getByRole('button', { name: 'Add to person' }));
   const dialog = await screen.findByRole('dialog', { name: 'Add to person' });
-  await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Person' }), 'Person B');
+  await pick(user, dialog, 'Person B');
   await user.click(within(dialog).getByRole('button', { name: 'Add' }));
 
   await waitFor(() => {
@@ -116,7 +121,7 @@ test('a face that names someone else asks first, then adds to them or to the per
 
   await user.click(within(row).getByRole('button', { name: 'Add to person' }));
   const dialog = await screen.findByRole('dialog', { name: 'Add to person' });
-  await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Person' }), 'Person B');
+  await pick(user, dialog, 'Person B');
   await user.click(within(dialog).getByRole('button', { name: 'Add' }));
 
   expect(await within(dialog).findByText('This looks like Person A')).toBeInTheDocument();
@@ -140,7 +145,7 @@ test('a group of unknown faces is added to the person picked', async () => {
 
   await user.click(within(groups).getByRole('button', { name: 'Add to person' }));
   const dialog = await screen.findByRole('dialog', { name: 'Add to person' });
-  await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Person' }), 'Person B');
+  await pick(user, dialog, 'Person B');
   await user.click(within(dialog).getByRole('button', { name: 'Add' }));
 
   await waitFor(() => {
@@ -162,15 +167,18 @@ test("a photo shows the face found before it is saved to a person's samples", as
   expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled();
   await pickPhoto(user, dialog);
 
-  expect(await within(dialog).findByRole('img', { name: 'The face found in the photo' })).toBeInTheDocument();
-  expect(checking).toHaveBeenCalledWith({ width: 4, height: 4, bgr: expect.any(Uint8Array) });
+  expect(
+    await within(dialog).findByRole('img', { name: 'The face found in the photo' }),
+  ).toBeInTheDocument();
+  expect(checking.mock.calls[0]?.[0]).toMatchObject({ width: 4, height: 4 });
   expect(enrolling).not.toHaveBeenCalled();
   await user.click(within(dialog).getByRole('button', { name: 'Save' }));
 
   await waitFor(() => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
-  expect(enrolling).toHaveBeenCalledWith({ token: expect.any(String), identityId: 'person-b' });
+  expect(enrolling.mock.calls[0]?.[0]).toMatchObject({ identityId: 'person-b' });
+  expect(enrolling.mock.calls[0]?.[0].token).toMatch(/^photo-/);
   expect(within(await cardOf('Person B')).getByText('2 samples')).toBeInTheDocument();
 });
 
@@ -185,14 +193,17 @@ test('a new person is made from a photo after its face is shown', async () => {
   const dialog = await screen.findByRole('dialog', { name: 'New person' });
   await user.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'Person C');
   await pickPhoto(user, dialog);
-  expect(await within(dialog).findByRole('img', { name: 'The face found in the photo' })).toBeInTheDocument();
+  expect(
+    await within(dialog).findByRole('img', { name: 'The face found in the photo' }),
+  ).toBeInTheDocument();
   await user.click(within(dialog).getByRole('button', { name: 'Create' }));
 
   await waitFor(() => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
   expect(making).not.toHaveBeenCalled();
-  expect(enrolling).toHaveBeenCalledWith({ token: expect.any(String), name: 'Person C' });
+  expect(enrolling.mock.calls[0]?.[0]).toMatchObject({ name: 'Person C' });
+  expect(enrolling.mock.calls[0]?.[0].token).toMatch(/^photo-/);
   expect(within(await cardOf('Person C')).getByText('1 sample')).toBeInTheDocument();
 });
 
@@ -207,7 +218,12 @@ test('a photo Bullseye refuses says why on the button that chose it, and nothing
           type: PROBLEM_VALIDATION,
           title: 'The request is not valid',
           status: 422,
-          errors: [{ path: 'photo', message: 'This photo holds 2 faces. Give a photo of one person alone.' }],
+          errors: [
+            {
+              path: 'photo',
+              message: 'This photo holds 2 faces. Give a photo of one person alone.',
+            },
+          ],
         }),
       ),
   };

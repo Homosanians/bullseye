@@ -8,6 +8,7 @@ import { useSaveFailures } from '../../components/saveFailure';
 import { KeyValueList } from '../../components/SidePanel';
 import type { ReadProps, ReadsModule } from '../searchFilters';
 import { useFacesAccess } from './access';
+import { AddToPersonDialog } from './AddToPersonDialog';
 import manifest from './manifest.json';
 import { NameFaceDialog } from './NameFaceDialog';
 import { faceClaimWords, reasonOf } from './parts';
@@ -86,6 +87,7 @@ function FaceOfObject({ objectId, label, source, kind, place }: ReadProps) {
   const ours = OWN_EVENTS.has(`${source}.${kind}`) || (label !== null && READ_LABELS.has(label));
   const { sighting, reload } = useSightingOf(ours && canView ? objectId : null);
   const [adding, setAdding] = useState(false);
+  const [addingTo, setAddingTo] = useState(false);
   if (!sighting) return null;
 
   const words = faceClaimWords(sighting, t, i18n.language);
@@ -143,16 +145,44 @@ function FaceOfObject({ objectId, label, source, kind, place }: ReadProps) {
       {canManage && (
         <>
           {reviewable && <Review sighting={sighting} />}
-          <Button
-            variant="link"
-            className={styles.cardAction}
-            onClick={() => {
-              setAdding(true);
-            }}
-          >
-            {t('faces.addToList')}
-          </Button>
+          <span className={styles.rowActions}>
+            <Button
+              variant="link"
+              className={styles.cardAction}
+              onClick={() => {
+                setAdding(true);
+              }}
+            >
+              {t('faces.addToList')}
+            </Button>
+            <Button
+              variant="link"
+              className={styles.cardAction}
+              onClick={() => {
+                setAddingTo(true);
+              }}
+            >
+              {t('faces.addToPerson')}
+            </Button>
+          </span>
         </>
+      )}
+      {addingTo && (
+        <AddToPersonDialog
+          submit={(identityId, resolve) =>
+            api.addFaceSample(identityId, {
+              sightingId: sighting.id,
+              ...(resolve === undefined ? {} : { resolve }),
+            })
+          }
+          onDone={() => {
+            setAddingTo(false);
+            reload();
+          }}
+          onClose={() => {
+            setAddingTo(false);
+          }}
+        />
       )}
       {adding && (
         <NameFaceDialog

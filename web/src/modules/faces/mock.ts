@@ -49,6 +49,10 @@ import {
 import manifest from './manifest.json';
 import { MOCK_PRIVACY_PRESETS } from './mockPrivacy';
 
+/** The demo's face crop of a photo: a plain grey square, as a JPEG address. No real face anywhere. */
+const MOCK_PHOTO_CROP =
+  'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=';
+
 export type FacesHandlers = {
   [Key in (typeof PHASE_1H_ROUTES)[number] | (typeof PRIVACY_ROUTES)[number]]: (
     request: ApiRoutes[Key]['request'],
@@ -235,6 +239,11 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       },
     ],
   ]);
+  /** The photos checked (1h Q6), by token, and the save each came to. */
+  const photos = new Map<
+    string,
+    { quality: number; saved: { identityId: string; created: boolean } | null }
+  >();
   /** What each naming request did: the same request again answers the same. */
   const named = new Map<string, { identityId: string; created: boolean }>();
   /** Each reviewed sighting's verdict, at the score it was named with. */
@@ -653,8 +662,24 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       const identity = identities.get(id);
       if (!identity) return notFound('The person was not found');
       const sighting = sightings.find((one) => one.id === request.sightingId);
-      if (!sighting) {
+      if (!sighting || !env.mayPlayBack(sighting.camera)) {
         return invalid([{ path: 'sightingId', message: 'The sighting was not found.' }]);
+      }
+      // Already theirs: the sample it is, nothing added again.
+      const held = identity.samples.find((sample) => sample.sightingId === sighting.id);
+      if (held) return ok(200, sampleUrl(identity.id, held));
+      // A face that names someone else, or is one of their samples, is asked about first.
+      const linked =
+        (sighting.identityId === null ? undefined : identities.get(sighting.identityId)) ??
+        [...identities.values()].find((one) =>
+          one.samples.some((sample) => sample.sightingId === sighting.id),
+        );
+      if (linked && linked.id !== id && request.resolve === undefined) {
+        return problem(409, 'This face looks like someone already enrolled', {
+          type: PROBLEM_FACE_GROUP_LINKED,
+          detail: `Add it to ${linked.name} or to the person chosen anyway.`,
+          linkedPerson: { id: linked.id, name: linked.name },
+        });
       }
       return ok(201, addSample(identity, sighting));
     },
@@ -748,6 +773,97 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       groups.delete(id);
       named.set(key, { identityId: identity.id, created: !adding });
       return ok(adding ? 200 : 201, asIdentity(identity));
+    },
+
+    'POST faces/unknown-groups/{id}/samples': (request, id) => {
+      const refused = refuseWrite();
+      if (refused) return refused;
+      const identity = identities.get(request.identityId);
+      if (!identity) return invalid([{ path: 'identityId', message: 'The person was not found.' }]);
+      const key = JSON.stringify([
+        'group-to-person',
+        id,
+        request.identityId,
+        request.resolve ?? null,
+      ]);
+      if (named.get(key)) return ok(200, asIdentity(identity));
+      const group = groups.get(id);
+      if (!group) return notFound('The group was not found');
+      const linked = group.linkedTo === undefined ? undefined : identities.get(group.linkedTo);
+      if (linked && linked.id !== identity.id && request.resolve === undefined) {
+        return problem(409, 'This group looks like someone already enrolled', {
+          type: PROBLEM_FACE_GROUP_LINKED,
+          detail: `Add its faces to ${linked.name} or to the person chosen anyway.`,
+          linkedPerson: { id: linked.id, name: linked.name },
+        });
+      }
+      // The group's best 5 faces become the person's samples, once (as naming it would).
+      for (const one of group.sightings.toSorted((a, b) => b.quality - a.quality).slice(0, 5)) {
+        identity.samples.push({
+          id: newId('sample'),
+          source: 'sighting',
+          sightingId: null,
+          quality: one.quality,
+          addedBy: env.userName(),
+          addedAt: iso(0),
+          cropUrl: '',
+        });
+      }
+      groups.delete(id);
+      named.set(key, { identityId: identity.id, created: false });
+      return ok(200, asIdentity(identity));
+    },
+
+    // 1h Q6: a photo's pixels in, the face found out, held for its save. The demo finds one face in any photo.
+    'POST faces/photos/check': () => {
+      const refused = refuseWrite();
+      if (refused) return refused;
+      const token = newId('photo');
+      photos.set(token, { quality: 0.8, saved: null });
+      return ok(200, { token, crop: MOCK_PHOTO_CROP, sizePx: 160, quality: 0.8 });
+    },
+
+    'POST faces/photos/enrol': (request) => {
+      const refused = refuseWrite();
+      if (refused) return refused;
+      const photo = photos.get(request.token);
+      if (!photo) return notFound('The photo was not found');
+      const before = photo.saved === null ? undefined : identities.get(photo.saved.identityId);
+      if (before && photo.saved) return ok(photo.saved.created ? 201 : 200, asIdentity(before));
+      const creating = request.name !== undefined;
+      if (creating) {
+        const errors = nameErrors(request.name);
+        if (errors.length > 0) return invalid(errors);
+      }
+      const identity: StoredIdentity | undefined =
+        request.name !== undefined
+          ? { id: newId('person'), name: request.name.trim(), createdAt: iso(0), samples: [] }
+          : identities.get(request.identityId);
+      if (!identity) return invalid([{ path: 'identityId', message: 'The person was not found.' }]);
+      if (identity.samples.length >= FACE_SAMPLES_MAX) {
+        const lowest = identity.samples.toSorted((a, b) => a.quality - b.quality)[0];
+        if (lowest && lowest.quality >= photo.quality) {
+          return invalid([
+            {
+              path: 'photo',
+              message: `This person has ${String(FACE_SAMPLES_MAX)} samples, all at least as good as this face.`,
+            },
+          ]);
+        }
+        identity.samples = identity.samples.filter((one) => one !== lowest);
+      }
+      identity.samples.push({
+        id: newId('sample'),
+        source: 'upload',
+        sightingId: null,
+        quality: photo.quality,
+        addedBy: env.userName(),
+        addedAt: iso(0),
+        cropUrl: '',
+      });
+      identities.set(identity.id, identity);
+      photo.saved = { identityId: identity.id, created: creating };
+      return ok(creating ? 201 : 200, asIdentity(identity));
     },
 
     'POST faces/sightings/{id}/lists': (request, id) => {

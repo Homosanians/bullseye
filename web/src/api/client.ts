@@ -107,6 +107,7 @@ import {
   isFaceListMember,
   isFaceListMembersResponse,
   isFaceListsResponse,
+  isFacePhotoCheck,
   isFaceSample,
   isFaceSightingsPage,
   isUnknownFaceGroupsResponse,
@@ -225,7 +226,11 @@ import type {
   Tier2Backlog,
   Vehicle,
   AddFaceListMemberRequest,
+  AddFaceGroupToPersonRequest,
   AddFaceSampleRequest,
+  EnrolFacePhotoRequest,
+  FacePhotoCheck,
+  FacePhotoPixels,
   AddFaceToListRequest,
   CreateFaceIdentityRequest,
   FaceCalibration,
@@ -947,6 +952,15 @@ export interface ApiClient {
   /** The groups, and whether Bullseye's bounds cut them short (only the newest faces grouped). */
   listUnknownFaceGroups(): Promise<UnknownFaceGroupsResponse>;
   nameFaceGroup(groupId: string, request: NameFaceGroupRequest): Promise<FaceIdentity>;
+  /** Add to person on a group: its best faces to the person chosen; 409 `PROBLEM_FACE_GROUP_LINKED` asks first. */
+  addFaceGroupToPerson(
+    groupId: string,
+    request: AddFaceGroupToPersonRequest,
+  ): Promise<FaceIdentity>;
+  /** 1h Q6: the face in a photo's pixels (decoded in the browser), held for `enrolFacePhoto`. */
+  checkFacePhoto(photo: FacePhotoPixels): Promise<FacePhotoCheck>;
+  /** 1h Q6: saves a checked photo's face to a person, or as a new person. */
+  enrolFacePhoto(request: EnrolFacePhotoRequest): Promise<FaceIdentity>;
   /** "Add to list" on one face (1h Task 13); 409 `PROBLEM_FACE_GROUP_LINKED` asks first. */
   addFaceToList(sightingId: string, request: AddFaceToListRequest): Promise<FaceIdentity>;
   setFaceVerdict(sightingId: string, verdict: FaceVerdict): Promise<void>;
@@ -1277,6 +1291,9 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'DELETE faces/identities/{id}/samples/{sampleId}': null,
   'GET faces/unknown-groups': isUnknownFaceGroupsResponse,
   'POST faces/unknown-groups/{id}/name': isFaceIdentity,
+  'POST faces/unknown-groups/{id}/samples': isFaceIdentity,
+  'POST faces/photos/check': isFacePhotoCheck,
+  'POST faces/photos/enrol': isFaceIdentity,
   'POST faces/sightings/{id}/lists': isFaceIdentity,
   'POST faces/sightings/{id}/verdict': null,
   'GET faces/calibration': isFaceCalibration,
@@ -1443,8 +1460,10 @@ function createCaller(
 
     // A PTZ command says which tab it comes from (PTZ round 2): every control of one tab is one holder of the camera.
     const ptz = template.includes('/ptz/');
-    // A file goes as it is (a model's upload, a test picture's rows); every other body is JSON.
+    // A file goes as it is (a model's upload, a test picture's rows), a form as a form (a photo's
+    // pixels, whose boundary the browser writes); every other body is JSON.
     const raw = body instanceof Blob;
+    const form = body instanceof FormData;
     let response: Response;
     try {
       response = await send(`${baseUrl}/${path}${search}`, {
@@ -1453,11 +1472,11 @@ function createCaller(
           Accept: 'application/json',
           ...headers,
           ...(ptz ? { [PTZ_CLIENT_HEADER]: PTZ_CLIENT_ID } : {}),
-          ...(body === undefined
+          ...(body === undefined || form
             ? {}
             : { 'Content-Type': raw ? 'application/octet-stream' : 'application/json' }),
         },
-        body: body === undefined ? undefined : raw ? body : JSON.stringify(body),
+        body: body === undefined ? undefined : raw || form ? body : JSON.stringify(body),
         signal,
         // A Stop sent as the tab closes still reaches the box.
         ...(route === 'POST devices/{id}/ptz/stop' ? { keepalive: true } : {}),
@@ -2461,6 +2480,23 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     nameFaceGroup(groupId, request) {
       return call('POST faces/unknown-groups/{id}/name', groupId, request);
+    },
+    addFaceGroupToPerson(groupId, request) {
+      return call('POST faces/unknown-groups/{id}/samples', groupId, request);
+    },
+    checkFacePhoto(photo) {
+      const form = new FormData();
+      form.append('width', String(photo.width));
+      form.append('height', String(photo.height));
+      form.append(
+        'pixels',
+        new Blob([photo.bgr], { type: 'application/octet-stream' }),
+        'pixels.bgr',
+      );
+      return call('POST faces/photos/check', null, form);
+    },
+    enrolFacePhoto(request) {
+      return call('POST faces/photos/enrol', null, request);
     },
     addFaceToList(sightingId, request) {
       return call('POST faces/sightings/{id}/lists', sightingId, request);
