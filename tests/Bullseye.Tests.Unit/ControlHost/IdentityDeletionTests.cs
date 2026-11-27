@@ -383,6 +383,50 @@ public sealed class IdentityDeletionTests : IDisposable
     }
 
     [Fact]
+    public void After_delete_neither_database_file_nor_its_log_holds_the_id_or_the_name()
+    {
+        // SQLite reads cannot see a replaced page left in the file or its write-ahead log: the bytes on the disk are read.
+        Delete();
+
+        string[] files =
+        [
+            Path.Combine(_logs.Directory.Path, ControlDatabase.FileName),
+            Path.Combine(_logs.Directory.Path, ControlDatabase.FileName + "-wal"),
+            Path.Combine(_logs.Directory.Path, LogDatabase.FileName),
+            Path.Combine(_logs.Directory.Path, LogDatabase.FileName + "-wal"),
+        ];
+        foreach (string file in files.Where(File.Exists))
+        {
+            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var copy = new MemoryStream();
+            stream.CopyTo(copy);
+            byte[] bytes = copy.ToArray();
+            Assert.True(bytes.AsSpan().IndexOf(Encoding.ASCII.GetBytes(_a.Id)) < 0, $"{Path.GetFileName(file)} holds the id");
+            Assert.True(bytes.AsSpan().IndexOf(Encoding.ASCII.GetBytes(Name)) < 0, $"{Path.GetFileName(file)} holds the name");
+        }
+    }
+
+    [Fact]
+    public void A_face_named_while_the_delete_runs_is_taken_too()
+    {
+        // A face job decided against the gallery before the person went lands as the person goes: its name is taken by the same delete.
+        _samples.Changed += () =>
+        {
+            if (!Directory.Exists(Path.Combine(_crops.Folder, Module, "gate")))
+            {
+                Track("lateA", "gate", named: _a.Id, claim: Claim.Named, person: _a);
+            }
+        };
+
+        Delete();
+
+        Assert.Equal(0, Logs("SELECT count(*) FROM enrichments WHERE object_id = 'lateA' AND module = 'faces';"));
+        Assert.Equal("true", EventData("lateA")[IdentityDeletion.DeletedData]);
+        Assert.DoesNotContain(Mentions(_logs.Database.Connect, [_a.Id, Name]), place => !place.StartsWith("audit.", StringComparison.Ordinal));
+        Assert.Empty(_deletion.Pending());
+    }
+
+    [Fact]
     public void After_a_resumed_delete_the_id_is_no_person_and_has_no_data()
     {
         RunControl("CREATE TRIGGER injected BEFORE DELETE ON faces_samples BEGIN SELECT RAISE(ABORT, 'injected'); END;");
