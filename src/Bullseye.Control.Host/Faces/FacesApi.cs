@@ -59,8 +59,15 @@ public sealed record CreateFaceIdentityRequest(string? Name, string? SightingId)
 /// <summary>A person's name.</summary>
 public sealed record SaveFaceIdentityRequest(string? Name);
 
-/// <summary>Adds a sighting's face to a person.</summary>
-public sealed record AddFaceSampleRequest(string? SightingId);
+/// <summary>
+/// Adds a sighting's face to a person (Add to person). <paramref name="Resolve"/> answers a face linked to someone else (409
+/// <see cref="Problems.FaceGroupLinked"/>): <see cref="AddAnyway"/> adds it to the person chosen all the same.
+/// </summary>
+public sealed record AddFaceSampleRequest(string? SightingId, string? Resolve = null)
+{
+    /// <summary>Add the face to the person chosen although it is linked to someone else.</summary>
+    public const string AddAnyway = "addAnyway";
+}
 
 /// <summary>
 /// "Add to list" on one face (1h Task 13): the new person's <paramref name="Name"/> (not asked when adding to the person it is linked to),

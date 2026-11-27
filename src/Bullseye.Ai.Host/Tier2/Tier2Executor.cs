@@ -341,6 +341,10 @@ public sealed class Tier2Executor
         return reply;
     }
 
+    /// <summary>The faces in one uploaded picture (1h Q6). Not built yet.</summary>
+    public Task<FacePhotoReply> ReadFacePhotoAsync(FacePhotoRequest request, CancellationToken cancellation) =>
+        Task.FromResult(new FacePhotoReply { Refused = Tier2Reasons.Unavailable });
+
     /// <summary>A scene job (1g D7): no object, so no track; one moment of the whole frame.</summary>
     internal static bool IsScene(Tier2Job job) => job.ObjectId.Length == 0;
 
