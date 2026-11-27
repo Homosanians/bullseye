@@ -43,6 +43,8 @@ export interface RowHit {
   score: number;
   /** How many query words it matched. */
   matched: number;
+  /** The query is the row's whole label: its card goes before cards that only have the words. */
+  wholeLabel: boolean;
 }
 
 /** Whether two neighbouring query words are, exactly, neighbouring words of one of the texts. */
@@ -65,12 +67,20 @@ function hasPhrase(row: IndexedRow, query: Query): boolean {
 /** A query that is a row's whole label ("Alert", "Motion sensitivity") adds this much. */
 const WHOLE_LABEL = 5;
 
-/** Whether the query's words are, exactly and in order, all the words of the row's label. */
+/**
+ * Whether the query's words are, exactly and in order, all the words of the row's label. A small
+ * word still being typed ("Keep events for", whose "for" may yet become "format") is the label's
+ * own when it is the label's last word, and no whole label otherwise.
+ */
 function isWholeLabel(row: IndexedRow, query: Query): boolean {
   const label = row.fields.label.filter((word) => !isStopWord(word));
+  const typing = query.words.at(-1)?.startOnly ? query.words.at(-1) : undefined;
+  const words = typing ? query.words.slice(0, -1) : query.words;
+  if (typing && row.fields.label.at(-1) !== typing.word) return false;
   return (
-    label.length === query.words.length &&
-    query.words.every((word, at) => matchWord(word, label[at] ?? '') === QUALITY.exact)
+    words.length > 0 &&
+    label.length === words.length &&
+    words.every((word, at) => matchWord(word, label[at] ?? '') === QUALITY.exact)
   );
 }
 
@@ -101,15 +111,17 @@ export function scoreRow(row: IndexedRow, query: Query, found?: readonly number[
       score += best;
     }
   });
-  if (matched === 0) return { key: row.key, score: 0, matched };
+  if (matched === 0) return { key: row.key, score: 0, matched, wholeLabel: false };
+  const wholeLabel = isWholeLabel(row, query);
   return {
     key: row.key,
     score:
       matched * PER_WORD +
       score +
       (hasPhrase(row, query) ? PHRASE : 0) +
-      (isWholeLabel(row, query) ? WHOLE_LABEL : 0),
+      (wholeLabel ? WHOLE_LABEL : 0),
     matched,
+    wholeLabel,
   };
 }
 
@@ -129,6 +141,8 @@ export interface CardHit<Card extends string = string> {
  *   does not bring every card that has one of the words.
  * - A card is as good as its best row, with a small bonus for each further row that matches as
  *   many words, so several weak hits in one card do not beat the one strong hit in another.
+ * - A card with a row whose whole label is the query goes before the cards without one, however
+ *   many of their rows have the words: an exact label outranks the same words in other rows' help.
  * - Equal cards keep the index's order.
  */
 export function rankCards<Card extends string>(
@@ -160,6 +174,7 @@ export function rankCards<Card extends string>(
       card,
       order,
       most,
+      wholeLabel: strongest.some((hit) => hit.wholeLabel),
       score: (strongest[0]?.score ?? 0) + PER_EXTRA_ROW * (strongest.length - 1),
       rows: strongest.map((hit) => hit.key),
     };
@@ -167,7 +182,10 @@ export function rankCards<Card extends string>(
   const top = Math.max(0, ...cards.map((card) => card.most));
   return cards
     .filter((card) => card.most === top)
-    .sort((a, b) => b.score - a.score || a.order - b.order)
+    .sort(
+      (a, b) =>
+        Number(b.wholeLabel) - Number(a.wholeLabel) || b.score - a.score || a.order - b.order,
+    )
     .slice(0, limit)
     .map(({ card, score, rows: keys }) => ({ card, score, rows: keys }));
 }
