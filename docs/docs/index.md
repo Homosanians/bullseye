@@ -38,7 +38,7 @@ not expose it directly to the internet.
 - **Filters, notifications and modes:** push and e-mail [notifications](./notifications.md) chosen
   by each user, and [Home and Away](./modes.md) modes.
 - **PTZ** controls, presets and click to move, and [autotrack](./autotrack.md). See [PTZ](./ptz.md).
-- **Modules** for [licence plates](./plates.md), face recognition and [smart search](./smart-search.md),
+- **Modules** for [licence plates](./plates.md), [face recognition](./faces.md) and [smart search](./smart-search.md),
   each switched on in Settings. See [Modules](./modules.md).
 - **Cases** that collect clips about one incident. See [Cases](./cases.md).
 - **Users** with levels, permissions and camera scopes, and an audit log. See [Users](./users.md).
