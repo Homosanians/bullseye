@@ -343,3 +343,28 @@ test('a narrow row below 1024 px still opens its choice in the bottom sheet', as
   expect(screen.getByRole('dialog', { name: 'Recording' }).closest('[data-popover]')).toBeNull();
   vi.restoreAllMocks();
 });
+
+test('a save that succeeds at once in the desktop popover closes it and gives the focus back to the row', async () => {
+  stubViewportWidth(DESKTOP);
+  stubWidths(380);
+  const user = userEvent.setup();
+  render(
+    <CompactRows value>
+      <SettingRow label="Follow" labelFor="group" kind="choice" summary="Off">
+        {(ids) => (
+          <button type="button" onClick={() => ids.closeSheet?.()}>
+            Pick
+          </button>
+        )}
+      </SettingRow>
+    </CompactRows>,
+  );
+  const summary = screen.getByRole('button', { name: 'Follow Off' });
+  await user.click(summary);
+  const popup = screen.getByRole('dialog', { name: 'Follow' });
+  expect(popup.closest('[data-popover]')).not.toBeNull();
+  await user.click(within(popup).getByText('Pick'));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(summary).toHaveFocus();
+  vi.restoreAllMocks();
+});
