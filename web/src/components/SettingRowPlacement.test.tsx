@@ -311,3 +311,35 @@ test('a row 420 px or wider keeps the right column, even in a phone-wide window'
   expect(row('Sensitivity')).toHaveAttribute('data-placement', 'right');
   vi.restoreAllMocks();
 });
+
+test('a narrow row on a desktop window opens its choice in a popover by the row, never a bottom sheet', async () => {
+  stubViewportWidth(DESKTOP);
+  stubWidths(380);
+  const user = userEvent.setup();
+  const onMode = vi.fn();
+  render(<Rows onMode={onMode} />);
+  const summary = screen.getByRole('button', { name: 'Recording Always' });
+  await user.click(summary);
+  const popup = screen.getByRole('dialog', { name: 'Recording' });
+  expect(popup.closest('[data-popover]')).not.toBeNull();
+  expect(screen.queryByTestId('sheet-scrim')).toBeNull();
+  expect(summary).toHaveAttribute('aria-expanded', 'true');
+  await user.click(within(popup).getByRole('radio', { name: 'Off' }));
+  expect(onMode).toHaveBeenCalledWith('off');
+  // Escape closes it and gives the focus back to the row's value.
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Recording Off' })).toHaveFocus();
+  vi.restoreAllMocks();
+});
+
+test('a narrow row below 1024 px still opens its choice in the bottom sheet', async () => {
+  stubViewportWidth(900);
+  stubWidths(380);
+  const user = userEvent.setup();
+  render(<Rows />);
+  await user.click(screen.getByRole('button', { name: 'Recording Always' }));
+  expect(screen.getByTestId('sheet-scrim')).toBeInTheDocument();
+  expect(screen.getByRole('dialog', { name: 'Recording' }).closest('[data-popover]')).toBeNull();
+  vi.restoreAllMocks();
+});
