@@ -23,7 +23,7 @@ The scripts print camera ids, counts, sizes and times. They never print:
 
 Everything they print or save also passes through a scrub that replaces RTSP URLs, `user:password@`, IP addresses, your server's host name and your admin's name and password. You can paste the results anywhere.
 
-The logs database names people in its events, so the `day` step streams it out of the container into Python's memory on your machine and reads it there. It is never written to a file. Its queries read single keys and counts.
+The logs database names people in its events, so the `day` step streams it out of the container into Python's memory on your machine and reads it there. It is never written to a file. Its queries read single keys and counts. While it reads, it takes about twice the database's size in memory on your machine.
 
 Results are saved under `.superpowers/gate/1h/<time>-<step>/` in your checkout, which git ignores. Set `BULLSEYE_GATE_OUT` to save them elsewhere.
 
@@ -34,6 +34,7 @@ Results are saved under `.superpowers/gate/1h/<time>-<step>/` in your checkout, 
 - The .NET SDK, for the dry check and the bench.
 - An admin account on your server. The `quality` step needs a user who manages faces; admins do.
 - A way to reach the server's Docker from your machine, for `day` and `rows`. This can be `docker` itself, or `ssh` to the server.
+- Face recognition running on your server. While the faces module is marked `comingLater` in `src/Bullseye.Control.Host/Modules/manifests/faces.json`, Bullseye refuses to switch it on and runs no face job. Measure on a build with `comingLater` set to `false`.
 
 Set these in the shell first. The address and names are examples.
 
@@ -99,7 +100,7 @@ It prints:
 | Face jobs by camera | The tier-2 seconds per face job, the share of crops checked by body and how many linked, and the same split into hours with and without the middle tier. |
 | Time to the first face | From a track's start to its first face stored, p50 and p95. This includes the wait for the track's best moments and the queue. |
 
-The face jobs table divides each camera hour's tier-2 seconds by the jobs that stored a face. A job that found no face adds seconds but no job, so read these figures as upper bounds. The split with and without the middle tier needs a camera of each kind. With `faces.middle_tier` at auto, the default, the middle tier is on for cameras whose main stream is 4 MP or less, when the body re-ID model is installed.
+The face jobs table divides each camera hour's tier-2 seconds by the jobs that stored a face. A job that found no face adds seconds but no job, so read these figures as upper bounds. They are wall and accelerator seconds: Bullseye counts CPU time for the whole module, not per job, so CPU seconds per job is one figure for all cameras. Memory is the module's too, all its models together. The split with and without the middle tier needs a camera of each kind. With `faces.middle_tier` at auto, the default, the middle tier is on for cameras whose main stream is 4 MP or less, when the body re-ID model is installed.
 
 The step also writes `budget.json`, the faces module's budget with `measured: true`. Copy it over the `budget` block of `src/Bullseye.Control.Host/Modules/manifests/faces.json` in a pull request.
 
@@ -129,6 +130,8 @@ What it changes, and what it never does:
 - It only changes `analysis.face_recognition` on the cameras you name, and only switches it off. It never switches face recognition on, because that would start storing faces.
 - It shows the cameras it will switch and asks you to type `yes`. With no terminal to ask, it refuses unless you add `--yes`.
 - It refuses `--cameras all`, and a camera whose setting comes from a mode.
+- It changes nothing while Bullseye says face recognition is not available (coming later, or no models), because Bullseye would then refuse to switch it back on.
+- Switched off, a camera keeps the faces it stored. The face retentions do not depend on the switch.
 - Switching face recognition off drops the face jobs waiting in the queue. So it refuses to start while any are waiting, unless you add `--drop-backlog`.
 - It puts the setting back at the end of the off row, on an error, and on Ctrl+C. A value the camera held is written back; one it inherited is inherited again. If a setting cannot be put back, the script names it, keeps the list in its results folder, and exits with code 3. Set those settings by hand.
 

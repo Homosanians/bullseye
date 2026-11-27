@@ -18,7 +18,9 @@
 #            --runs times (3) of --seconds (600) each, after --settle seconds (180, longer than the AI host keeps idle tier-2 models,
 #            Tier2Limits.IdleUnload). Every 10 s: CPU and resident memory of the three processes (/proc) and the module's row of
 #            GET system/ai-load, kept apart by its state (loaded or idle). Face recognition is only ever switched off, never on (on would
-#            start storing faces), and is put back at the end of the off row, also on an error or Ctrl-C, as measure-1f.sh does. A camera
+#            start storing faces), and is put back at the end of the off row, also on an error or Ctrl-C, as measure-1f.sh does. Switched
+#            off, a camera's stored faces stay (the face retentions do not read the switch). Nothing changes while GET modules says faces
+#            is not available (coming later, or no models): Bullseye would refuse to switch it back on. A camera
 #            whose switch comes from a mode is refused; switching faces off drops the face jobs the queue holds, so the off row refuses to
 #            start while the backlog holds face jobs, unless --drop-backlog says they may go.
 #   bench    on this machine, no server: the gallery's Measurement tests (FaceIndex rebuild per 100 people, a match against it). Needs
@@ -216,6 +218,13 @@ mapfile -t every < <(grep -oE '\{"id":"[A-Za-z0-9_-]+","kind":"camera"' <<<"$dev
 
 # ---------------------------------------------------------------------------------------------------------------------------------
 if [ "$mode" = rows ]; then
+  # Bullseye refuses to switch a module on while it is not available (coming later in its manifest, or no models for it): putting the
+  # switch back would fail, so nothing is changed unless GET modules says faces is available. An answer that cannot be read is refused too.
+  state="$(api GET modules | { grep -o "\"id\":\"$module\"[^{]*\"state\":\"[a-z_]*\"" || true; } | head -n 1 | sed 's/.*"state":"//; s/"$//')"
+  case "$state" in
+    on | off | needs_models | no_worker | failed) ;;
+    *) echo "$me: face recognition is ${state:-not listed} on this server: Bullseye would refuse to switch it back on, so rows change nothing" >&2; exit 2 ;;
+  esac
   IFS=, read -r -a named <<<"$cameras"
   on=()
   for camera in "${named[@]}"; do
