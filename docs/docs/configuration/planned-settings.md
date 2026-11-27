@@ -35,7 +35,7 @@ Events page; Bullseye's own "Camera alarms" filter keeps the camera's alarms tha
 | `retention.high_quality_share` | percent, 10 to 90 | global, camera | 30 | Under `space`: with `retention.quality_split` `time`, high quality is kept for this part of the history; with `space`, this part of the camera's space is for the main stream. The newest hour of the sub stream of every camera that still exists is always kept; a deleted camera keeps none. |
 | `retention.camera_sharing` | `equal_time` or `equal_space` | global | `equal_time` | Under `space`: `equal_time` gives every camera the same history (busy cameras get more of the disk); `equal_space` gives every camera the same space (busy cameras keep fewer days). |
 | `retention.quality_split` | `time` or `space` | global, camera | `time` | Under `space`: whether `retention.high_quality_share` divides the history (`time`) or the camera's space (`space`). |
-| `retention.max_days` | integer, 1 to 3650, optional | global, camera | unset: no cap | Under `space`: nothing older is kept, whatever the space. For privacy rules. |
+| `retention.max_days` | integer, 1 to 3650, optional | global, camera | unset: no cap | Under `space`: nothing older is kept, whatever the space, high quality, low quality and event footage alike; the space it frees goes to the other cameras. For privacy rules, or a less important camera ([Recording](../recording/index.md#the-age-limit-under-automatic-retention)). |
 
 ## How the settings are meant to work
 
