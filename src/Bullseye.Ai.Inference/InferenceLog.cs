@@ -26,6 +26,9 @@ internal static partial class InferenceLog
     [LoggerMessage(EventId = 9008, Level = LogLevel.Warning, Message = "The optional model {Model} is left out, and its work skipped: {Reason}")]
     public static partial void OptionalModelLeftOut(ILogger logger, string model, string reason);
 
+    [LoggerMessage(EventId = 9009, Level = LogLevel.Warning, Message = "The face detector {Model} is a fixed-size export: an uploaded photo's faces are not counted again at {Side} px, so a small face in the background may go uncounted")]
+    public static partial void PhotoRecountOff(ILogger logger, string model, int side);
+
     [LoggerMessage(EventId = 9005, Level = LogLevel.Error, Message = "The model {Model} cannot be loaded: {Reason}")]
     public static partial void LoadFailed(ILogger logger, string model, string reason);
 }

@@ -184,10 +184,9 @@ hold for every person:
 
 **The People tab** lists the people you are shown, each with their samples you may see and the
 lists they are on. With Manage, **New person** makes a person by name, from a photo or with no
-sample yet; a person with no sample names no face until one is added. A person's
-**Rename**, **Upload a photo**, **Merge into…**, **Delete**, and each sample's **Remove** are on
-the tab too. A
-sample cut from a sighting also has **Add to person**, which adds that face to someone else (it
+sample yet; a person with no sample names no face until one is added. A person's **Rename**,
+**Upload a photo**, **Merge into…**, **Delete**, and each sample's **Remove** are on the tab too.
+A sample cut from a sighting also has **Add to person**, which adds that face to someone else (it
 stays this person's sample too). **Delete** says what goes before it does anything (see
 [What deleting a person removes and keeps](#what-deleting-a-person-removes-and-keeps)).
 
@@ -230,13 +229,17 @@ picture it would keep, and nothing is saved until you press **Save** (or **Creat
   picture with no metadata in it, and the face's vector, as for any sample. The photo itself is not
   kept anywhere. A photo you check but do not save is forgotten after 10 minutes (a manager holds
   at most 4 at once), and nothing of it was written. Once saved, only that it was saved is
-  remembered: saving it again gives the same answer, never a second sample, and nothing at all
-  once its person is deleted.
-- **What is refused.** A photo with no face, or with more than one face. Bullseye finds the face
-  to keep on its detector's usual 320 pixel square, then counts the faces again on a 640 pixel
-  one, so a small face in the background still counts. A face under the minimum face size (`faces.min_size`, and never under
-  80 pixels), or a face not sharp or frontal enough. The reason shows under **Choose a photo**.
-  The photo is never enhanced or enlarged to pass.
+  remembered: saving it again to the same person gives the same answer, never a second sample;
+  saving it to anyone else is refused; and once its person is deleted, merged into someone else
+  or no longer shown to you, saving it again gives nothing at all.
+- **What is refused.** A photo with no face or with more than one face, a face under the minimum
+  face size (`faces.min_size`, and never under 80 pixels), and a face not sharp or frontal
+  enough. The reason shows under **Choose a photo**. The photo is never enhanced or enlarged to
+  pass.
+- **How faces are counted.** Bullseye finds the face to keep on its detector's usual 320 pixel
+  square, then, on detectors that take any size, counts the faces again on a 640 pixel one, so a
+  small face in the background still counts. A detector exported at one fixed size counts on its
+  own square only, and the AI host's log says so when it loads.
 - **The sample.** It counts as an upload: it has no camera, so it is shown only to users who may
   watch every camera, and it follows the 20-sample cap. It is matched like any other sample.
 - **Who may.** Face recognition at Manage and the recordings of every camera, because a photo has

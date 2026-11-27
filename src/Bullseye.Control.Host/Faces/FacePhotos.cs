@@ -35,7 +35,11 @@ public static class FacePhotos
     /// <see cref="MaxRequestBytes"/>, announced or sent, or rows longer than the largest picture's: 413, read no further. A size over the
     /// model test's limits, a missing field, or rows that are not width × height × 3 bytes: 422. Nothing of the body is logged.
     /// </summary>
-    public static async Task<(FacePhotoPixels? Pixels, IResult? Problem)> ReadAsync(HttpContext context)
+    public static Task<(FacePhotoPixels? Pixels, IResult? Problem)> ReadAsync(HttpContext context) =>
+        ReadAsync(context, context?.RequestAborted ?? default);
+
+    /// <summary>The same, read under <paramref name="cancellation"/>: the request's own, or a deadline linked to it.</summary>
+    public static async Task<(FacePhotoPixels? Pixels, IResult? Problem)> ReadAsync(HttpContext context, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(context);
         HttpRequest request = context.Request;
@@ -63,7 +67,7 @@ public static class FacePhotos
         long total = 0;
         try
         {
-            for (int part = 0; part < MaxParts && await reader.ReadNextSectionAsync(context.RequestAborted).ConfigureAwait(false) is { } section; part++)
+            for (int part = 0; part < MaxParts && await reader.ReadNextSectionAsync(cancellation).ConfigureAwait(false) is { } section; part++)
             {
                 string name = ContentDispositionHeaderValue.TryParse(section.ContentDisposition, out ContentDispositionHeaderValue? disposition)
                     ? HeaderUtilities.RemoveQuotes(disposition.Name).Value ?? string.Empty
@@ -78,7 +82,7 @@ public static class FacePhotos
                     }
 
                     pixels = new byte[w * h * 3];
-                    (int filled, long beyond) = await FillAsync(section.Body, pixels, ModelLimits.MaxTestPixels * 3L, context.RequestAborted).ConfigureAwait(false);
+                    (int filled, long beyond) = await FillAsync(section.Body, pixels, ModelLimits.MaxTestPixels * 3L, cancellation).ConfigureAwait(false);
                     total += filled + beyond;
                     if (filled + beyond > ModelLimits.MaxTestPixels * 3L || total > MaxRequestBytes)
                     {
@@ -93,7 +97,7 @@ public static class FacePhotos
                     continue;
                 }
 
-                byte[]? read = await ReadPartAsync(section.Body, MaxFieldBytes, context.RequestAborted).ConfigureAwait(false);
+                byte[]? read = await ReadPartAsync(section.Body, MaxFieldBytes, cancellation).ConfigureAwait(false);
                 total += read?.Length ?? MaxFieldBytes + 1;
                 if (read is null || total > MaxRequestBytes)
                 {
@@ -123,7 +127,8 @@ public static class FacePhotos
             return (null, problem);
         }
 
-        if (pixels is null)
+        // A width or a height sent again after the pixels changes the size they were read at: refused, never sent on mismatched.
+        if (pixels is null || pixels.Length != (long)w * h * 3)
         {
             return (null, RowsProblem());
         }
@@ -301,6 +306,12 @@ public sealed class FacePhotoHolds : IDisposable
         _time = time ?? throw new ArgumentNullException(nameof(time));
         _sweeper = time.CreateTimer(_ => SweepNow(), null, SweepEvery, SweepEvery);
     }
+
+    /// <summary>How long a check waits for the one before it; then Bullseye answers busy. Tests shorten it.</summary>
+    public TimeSpan WaitFor { get; set; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>How long a photo's form may take to arrive. Tests shorten it.</summary>
+    public TimeSpan ReadFor { get; set; } = TimeSpan.FromSeconds(30);
 
     /// <summary>One photo's check at a time: the next waits its turn.</summary>
     public SemaphoreSlim ReadAlone { get; } = new(1, 1);

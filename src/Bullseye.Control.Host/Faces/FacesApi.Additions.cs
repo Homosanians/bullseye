@@ -49,7 +49,8 @@ public static partial class FacesApi
         // Not JSON: the form's pixels (FacePhotos), so the route states no JSON body.
         group.MapPost("photos/check", (HttpContext context, SettingsStore settings, FacePhotoHolds holds) => CheckPhotoAsync(context, module, settings, holds))
             .WithName($"Check{name}Photo").ManagesFaces(module)
-            .Produces<FacePhotoCheckModel>().ProducesProblem(StatusCodes.Status403Forbidden).ProducesProblem(StatusCodes.Status503ServiceUnavailable).Writes();
+            .Produces<FacePhotoCheckModel>().ProducesProblem(StatusCodes.Status403Forbidden).ProducesProblem(StatusCodes.Status408RequestTimeout)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable).Writes();
 
         group.MapPost("photos/enrol", (HttpContext context, IdentityStore identities, ListStore lists, FaceSampleStore samples, FaceGallery gallery,
                 FacePeople people, FacePhotoHolds holds, FaceGroupNaming naming) => EnrolPhotoAsync(context, module, identities, lists, samples, gallery, people, holds, naming))
@@ -162,8 +163,14 @@ public static partial class FacesApi
             return UploadRefused();
         }
 
-        // One photo at a time: its pixels are the most a request holds, so a second waits its turn rather than doubling them.
-        await holds.ReadAlone.WaitAsync(context.RequestAborted).ConfigureAwait(false);
+        // One photo at a time: its pixels are the most a request holds, so a second waits its turn rather than doubling them; only a
+        // while, then it is told Bullseye is busy.
+        if (!await holds.ReadAlone.WaitAsync(holds.WaitFor, context.RequestAborted).ConfigureAwait(false))
+        {
+            return Problems.Of(StatusCodes.Status503ServiceUnavailable, Problems.AiUnavailable, "Bullseye is busy reading another photo",
+                "Try the photo again in a moment.");
+        }
+
         try
         {
             return await CheckPhotoAloneAsync(context, module, settings, holds).ConfigureAwait(false);
@@ -176,7 +183,21 @@ public static partial class FacesApi
 
     private static async Task<IResult> CheckPhotoAloneAsync(HttpContext context, ModuleManifest module, SettingsStore settings, FacePhotoHolds holds)
     {
-        (FacePhotoPixels? pixels, IResult? problem) = await FacePhotos.ReadAsync(context).ConfigureAwait(false);
+        // The form arrives within a deadline, so a slow upload never holds the turn for long.
+        using var arriving = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+        arriving.CancelAfter(holds.ReadFor);
+        FacePhotoPixels? pixels;
+        IResult? problem;
+        try
+        {
+            (pixels, problem) = await FacePhotos.ReadAsync(context, arriving.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (arriving.IsCancellationRequested && !context.RequestAborted.IsCancellationRequested)
+        {
+            return Problems.Of(StatusCodes.Status408RequestTimeout, Problems.Validation, "The photo took too long to arrive",
+                "Try it again, or a smaller photo.");
+        }
+
         if (problem is not null)
         {
             return problem;
@@ -326,10 +347,11 @@ public static partial class FacesApi
                     : Problems.Invalid(new FieldError("identityId", "The person was not found."));
             }
 
+            // Saved first: whatever fails after this, the crop and the vector are gone from the hold and never added twice.
+            held.Save(new FacePhotoSaved(identityId, creating, creating ? request.Name!.Trim() : null));
             RecordPerson(context, AuditActions.IdentityChanged, identityId, creating
                 ? $"{Typed(user)} enrolled {AuditTargets.Placeholder} of {Typed(module.Name)} from an uploaded photo."
                 : $"{Typed(user)} added a sample to {AuditTargets.Placeholder} of {Typed(module.Name)} from an uploaded photo.");
-            held.Save(new FacePhotoSaved(identityId, creating, creating ? request.Name!.Trim() : null));
             FaceIdentityModel model = IdentityModel(module, lists, samples, identities.Get(identityId)!, Shows(context, module));
             return creating ? Results.Created((string?)null, model) : Results.Ok(model);
         }, context.RequestAborted).ConfigureAwait(false);

@@ -457,6 +457,112 @@ public sealed class FacePhotoUploadTests
         }
     }
 
+    [Fact]
+    public async Task A_check_waits_its_turn_only_a_while_then_answers_busy()
+    {
+        (ControlHostFixture host, PhotoWorker worker) = await StartAsync();
+        await using (host)
+        {
+            FacePhotoHolds holds = host.Services.GetRequiredService<FacePhotoHolds>();
+            holds.WaitFor = TimeSpan.FromMilliseconds(200);
+            await holds.ReadAlone.WaitAsync();
+            try
+            {
+                using HttpResponseMessage busy = await host.Client.PostAsync(Check, Photo());
+
+                Assert.Equal(HttpStatusCode.ServiceUnavailable, busy.StatusCode);
+                Assert.Contains("busy", await busy.Content.ReadAsStringAsync(), StringComparison.OrdinalIgnoreCase);
+                Assert.Empty(worker.Asked);
+            }
+            finally
+            {
+                holds.ReadAlone.Release();
+            }
+        }
+    }
+
+    [Fact]
+    public async Task A_photo_that_arrives_too_slowly_is_refused_and_frees_the_turn()
+    {
+        (ControlHostFixture host, PhotoWorker worker) = await StartAsync();
+        await using (host)
+        {
+            FacePhotoHolds holds = host.Services.GetRequiredService<FacePhotoHolds>();
+            holds.ReadFor = TimeSpan.FromMilliseconds(300);
+            using var slow = new StreamContent(new StallingStream("--x\r\nContent-Disposition: form-data; name=\"width\"\r\n\r\n64\r\n"u8.ToArray()));
+            slow.Headers.ContentType = MediaTypeHeaderValue.Parse("multipart/form-data; boundary=x");
+            using var request = new HttpRequestMessage(HttpMethod.Post, Check) { Content = slow };
+            request.Headers.TransferEncodingChunked = true;
+
+            using HttpResponseMessage refused = await host.Client.SendAsync(request);
+            using HttpResponseMessage next = await host.Client.PostAsync(Check, Photo());
+
+            Assert.Equal(HttpStatusCode.RequestTimeout, refused.StatusCode);
+            Assert.Equal(HttpStatusCode.OK, next.StatusCode);
+            Assert.Single(worker.Asked);
+        }
+    }
+
+    [Fact]
+    public async Task A_width_or_height_sent_again_after_the_pixels_is_refused()
+    {
+        (ControlHostFixture host, PhotoWorker worker) = await StartAsync();
+        await using (host)
+        {
+            using MultipartFormDataContent form = Photo();
+            form.Add(new StringContent("32"), "width");
+
+            using HttpResponseMessage refused = await host.Client.PostAsync(Check, form);
+
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+            Assert.Empty(worker.Asked);
+        }
+    }
+
+    /// <summary>A body that sends its first bytes and then nothing more until the request is given up.</summary>
+    private sealed class StallingStream(byte[] first) : Stream
+    {
+        private bool _sent;
+
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (!_sent)
+            {
+                _sent = true;
+                first.CopyTo(buffer);
+                return first.Length;
+            }
+
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return 0;
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override void Flush()
+        {
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
     /// <summary>The upload's cap: the largest picture's rows and the form around them.</summary>
     private const long FacePhotoLimitsBytes = Bullseye.Control.Host.Faces.FacePhotos.MaxRequestBytes;
 }

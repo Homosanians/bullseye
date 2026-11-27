@@ -13,7 +13,7 @@ namespace Bullseye.Ai.Inference.Faces;
 public static class FaceModelFiles
 {
     /// <summary>Loads both models. Throws <see cref="DetectorLoadException"/> with the reason when one is missing, altered or does not load.</summary>
-    public static FaceStages Load(string directory, DetectorOptions options, CancellationToken cancellation)
+    public static FaceStages Load(string directory, DetectorOptions options, CancellationToken cancellation, Microsoft.Extensions.Logging.ILogger? logger = null)
     {
         ArgumentNullException.ThrowIfNull(directory);
         ArgumentNullException.ThrowIfNull(options);
@@ -21,6 +21,7 @@ public static class FaceModelFiles
         (ModelEntry detectorEntry, string detectorPath) = PlateModelFiles.Pick(entries, directory, FaceModule.DetectTask, FaceDetectorFamily.Name);
         (ModelEntry embedderEntry, string embedderPath) = PlateModelFiles.Pick(entries, directory, FaceModule.EmbedTask, FaceEmbedderFamily.Name);
         IFaceDetector detector = FaceDetectorFamily.Create(detectorEntry, detectorPath, options, cancellation);
+        NoteFixedSize(detector, logger);
         try
         {
             return new FaceStages(detector, FaceEmbedderFamily.Create(embedderEntry, embedderPath, options, cancellation))
@@ -35,6 +36,20 @@ public static class FaceModelFiles
         {
             detector.Dispose();
             throw;
+        }
+    }
+
+    /// <summary>
+    /// Says once, at the detector's load, when an uploaded photo's faces cannot be counted again on a larger canvas
+    /// (<see cref="FaceModule.PhotoCountInput"/>): a detector exported at one size takes that size only, so a small background face may
+    /// go uncounted.
+    /// </summary>
+    public static void NoteFixedSize(IFaceDetector detector, Microsoft.Extensions.Logging.ILogger? logger)
+    {
+        ArgumentNullException.ThrowIfNull(detector);
+        if (!detector.TakesAnySize && logger is not null)
+        {
+            InferenceLog.PhotoRecountOff(logger, detector.Model, FaceModule.PhotoCountInput);
         }
     }
 
