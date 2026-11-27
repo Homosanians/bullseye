@@ -8,6 +8,7 @@ using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Modules;
 using Bullseye.Control.Host.Stills;
 using Bullseye.Control.Host.Store;
+using Bullseye.Security;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -59,6 +60,9 @@ public sealed record CreateFaceIdentityRequest(string? Name, string? SightingId)
 /// <summary>A person's name.</summary>
 public sealed record SaveFaceIdentityRequest(string? Name);
 
+/// <summary>Merges the person <paramref name="From"/> into the one in the path, confirmed with <paramref name="From"/>'s name (1h Task 16b).</summary>
+public sealed record MergeFaceIdentityRequest(string? From, string? Confirm);
+
 /// <summary>
 /// Adds a sighting's face to a person (Add to person). <paramref name="Resolve"/> answers a face linked to someone else (409
 /// <see cref="Problems.FaceGroupLinked"/>): <see cref="AddAnyway"/> adds it to the person chosen all the same.
@@ -87,7 +91,8 @@ public sealed record AddFaceToListRequest(string? Name, IReadOnlyList<string>? L
 /// <item><c>reads/{id}/crop</c>: one face's picture, the one a face list's push carries, for a faces viewer who may see the recordings of
 /// its camera.</item>
 /// <item><c>identities</c>: enrolment with an optional first sample from a sighting, renaming, deleting (<see cref="IdentityDeletion"/>, by a
-/// manager of every camera of the person's data, with <c>confirm</c> set to the person's id), and the samples: added from a sighting
+/// manager of every camera of the person's data, with <c>confirm</c> set to the person's id), merging one person into another
+/// (<see cref="IdentityMerge"/>, by a manager of every camera of both people's data, confirmed with the merged person's name), and the samples: added from a sighting
 /// (<see cref="FaceGallery"/>), removed, and their pictures.</item>
 /// </list>
 /// </summary>
@@ -202,6 +207,12 @@ public static partial class FacesApi
             .AnswersWhileModuleOff()
             .Produces(StatusCodes.Status204NoContent).ProducesProblem(StatusCodes.Status403Forbidden).ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapPost("identities/{id}/merge", (string id, HttpContext context, IdentityStore identities, ListStore lists, FaceSampleStore samples,
+                IdentityDeletion deletion, IdentityMerge merge) => MergeAsync(context, module, identities, lists, samples, deletion, merge, id))
+            .WithName($"Merge{name}Identity").ManagesFaces(module).TakesJson<MergeFaceIdentityRequest>()
+            .Produces<FaceIdentityModel>().ProducesProblem(StatusCodes.Status403Forbidden).ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity).Writes();
 
         group.MapPost("identities/{id}/samples", (string id, HttpContext context, IdentityStore identities, FaceSampleStore samples, FaceGallery gallery,
                 FacePeople people, EventStore events, FaceGroupNaming naming) => AddSample(context, module, identities, samples, gallery, people, events, naming, id))
@@ -1015,6 +1026,81 @@ public static partial class FacesApi
     }
 
     /// <summary>
+    /// Merges the person <c>from</c> into the person <paramref name="id"/> (<see cref="IdentityMerge"/>, 1h Task 16b), confirmed with the
+    /// merged person's name (their id when they have none). Either one the manager is not shown is answered as no such person; data of either
+    /// on a camera whose faces the manager may not read is refused, since the merge moves the faces there (the delete's rule, an upload
+    /// needing every camera); a person merged into themselves is refused; all before anything is changed or audited. A person merged in
+    /// with nothing left on any camera is shown to whoever is shown the person kept, so a merge cut short after their faces moved can be
+    /// finished by whoever started it. A merge done before finds no such person and changes no row, only sweeping what a stop left in the
+    /// merged person's id folder; a person whose delete has begun is no such person either.
+    /// </summary>
+    private static async Task<IResult> MergeAsync(HttpContext context, ModuleManifest module, IdentityStore identities, ListStore lists, FaceSampleStore samples,
+        IdentityDeletion deletion, IdentityMerge merge, string id)
+    {
+        JsonBody.Read<MergeFaceIdentityRequest> body = await JsonBody.ReadAsync<MergeFaceIdentityRequest>(context, MaxBodyBytes).ConfigureAwait(false);
+        if (body.Problem is not null)
+        {
+            return body.Problem;
+        }
+
+        if (body.Value!.From is not { Length: > 0 } from)
+        {
+            return Problems.Invalid(new FieldError("from", "Give the person to merge in."));
+        }
+
+        // Only ids of the exact shape Bullseye makes, before any lookup or sweep: a case variant of an id is no person, and on a disk that
+        // ignores case it would name that person's real folder (PR 511 re-review).
+        if (!GlobalIds.IsCanonical(id) || !GlobalIds.IsCanonical(from))
+        {
+            return Problems.Missing("The person");
+        }
+
+        string user = User(context);
+        if (!Readers(context, module).IsPerson(id) || !Visible(context, module, samples, id))
+        {
+            return Problems.Missing("The person");
+        }
+
+        if (identities.Get(from) is null)
+        {
+            // B gone, by a merge whose files a stop cut short: the run finds no one and sweeps what is left in B's id folder.
+            merge.Merge(id, from, (action, description) => context.Audit(action, $"{Typed(user)} {description}"));
+            return Problems.Missing("The person");
+        }
+
+        // B with nothing left on any camera (no sample, no face, no claim: a merge cut short after B's faces moved, or a person never seen)
+        // is shown to whoever is shown A and may merge, so the manager who started the merge can finish it.
+        IReadOnlyList<string?> fromCameras = deletion.Cameras(from);
+        if (!Readers(context, module).IsPerson(from) || (fromCameras.Count > 0 && !Visible(context, module, samples, from)))
+        {
+            return Problems.Missing("The person");
+        }
+
+        if (string.Equals(id, from, StringComparison.Ordinal))
+        {
+            return Problems.Invalid(new FieldError("from", "A person cannot be merged into themselves."));
+        }
+
+        if (!Readers(context, module).MayDeletePerson(context.Principal(), deletion.Cameras(id).Concat(fromCameras)))
+        {
+            return Problems.Of(StatusCodes.Status403Forbidden, Problems.Forbidden,
+                "One of these people was seen on cameras whose recordings you may not watch, so you may not merge them");
+        }
+
+        if (!string.Equals(body.Value.Confirm, identities.Get(from)?.Name is { Length: > 0 } fromName ? fromName : from, StringComparison.Ordinal))
+        {
+            return Problems.Invalid(new FieldError("confirm", "Confirm with the name of the person merged in."));
+        }
+
+        return merge.Merge(id, from, (action, description) => context.Audit(action, $"{Typed(user)} {description}")) switch
+        {
+            IdentityMergeOutcome.Merged => Results.Ok(IdentityModel(module, lists, samples, identities.Get(id)!, Shows(context, module))),
+            IdentityMergeOutcome.Same => Problems.Invalid(new FieldError("from", "A person cannot be merged into themselves.")),
+            _ => Problems.Missing("The person"),
+        };
+    }
+
+    /// <summary>
     /// Add to person on one face: the sighting's best usable face added to the person the manager chose, through the gallery so its camera
     /// stays with it. Faces manage and the face's camera; audited (never in a log line); one at a time, and idempotent: a face already one
     /// of the person's samples answers with that sample (200), added and audited once. A face linked to someone else whom the manager is
@@ -1032,7 +1118,7 @@ public static partial class FacesApi
         }
 
         // A person the manager is not shown is answered as no such person, before anything is added or audited.
-        if (!people.IsPerson(id) || !Visible(context, module, samples, id))
+        if (!GlobalIds.IsCanonical(id) || !people.IsPerson(id) || !Visible(context, module, samples, id))
         {
             return Problems.Missing("The person");
         }
@@ -1041,6 +1127,11 @@ public static partial class FacesApi
         if (request.SightingId is not { } sightingId)
         {
             return Problems.Invalid(new FieldError("sightingId", "Give the sighting whose face to add."));
+        }
+
+        if (!GlobalIds.IsCanonical(sightingId))
+        {
+            return Problems.Invalid(new FieldError("sightingId", "The sighting was not found."));
         }
 
         if (request.Resolve is not (null or AddFaceSampleRequest.AddAnyway))

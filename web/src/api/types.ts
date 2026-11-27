@@ -2130,6 +2130,7 @@ export const AUDIT_ACTIONS = [
   'identity_changed',
   'identity_delete_started',
   'identity_deleted',
+  'identity_merged',
   'model_changed',
   'ptz_follow',
   'footage_deleted',
@@ -3229,6 +3230,12 @@ export interface ApiRoutes {
    * again. 204.
    */
   'DELETE faces/identities/{id}': Route<undefined, undefined>;
+  /**
+   * Faces manage on every camera of both people's data, audited: merges `from` into this person (1h
+   * Task 16b); `confirm` is the name of `from`. 200 with the person kept; 404 when either is gone or
+   * not shown; 403 for data on a camera the caller may not watch; 422 for a person into themselves.
+   */
+  'POST faces/identities/{id}/merge': Route<MergeFaceIdentityRequest, FaceIdentity>;
   /**
    * Add to person: faces at manage and the face's camera, audited. 201 with the sample; 200 with
    * the sample it already is when the face is one of the person's (a second press adds nothing). A
@@ -4455,6 +4462,7 @@ export const PHASE_1H_ROUTES = [
   'GET faces/identities/{id}',
   'PUT faces/identities/{id}',
   'DELETE faces/identities/{id}',
+  'POST faces/identities/{id}/merge',
   'POST faces/identities/{id}/samples',
   'DELETE faces/identities/{id}/samples/{sampleId}',
   'GET faces/unknown-groups',
@@ -5698,6 +5706,12 @@ export interface CreateFaceIdentityRequest {
 
 export interface SaveFaceIdentityRequest {
   name: string;
+}
+
+/** Merges the person `from` into the one in the path, confirmed with the name of `from`. */
+export interface MergeFaceIdentityRequest {
+  from: string;
+  confirm: string;
 }
 
 /**

@@ -49,6 +49,7 @@ export const AUDIT_ACTION_LABEL: Record<(typeof AUDIT_ACTIONS)[number], string> 
   identity_changed: 'Changed a person or a vehicle',
   identity_delete_started: 'Started deleting a person',
   identity_deleted: 'Deleted a person',
+  identity_merged: 'Merged two people',
   model_changed: 'Changed the model library',
   ptz_follow: 'Started or stopped a PTZ follow',
   footage_deleted: "Deleted a deleted camera's footage",

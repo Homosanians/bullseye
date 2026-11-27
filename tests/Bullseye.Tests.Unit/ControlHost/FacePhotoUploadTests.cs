@@ -386,6 +386,30 @@ public sealed class FacePhotoUploadTests
     }
 
     [Fact]
+    public async Task A_saved_photo_is_never_enrolled_again_once_its_person_is_merged_away()
+    {
+        // PR 512 review B1, after PR 511: P merged into Q takes P's face with it; the token never adds it a second time, to anyone.
+        (ControlHostFixture host, _) = await StartAsync();
+        await using (host)
+        {
+            string q = (await Json(await host.Client.PostAsJsonAsync(People, new { name = "Person Q" }), HttpStatusCode.Created)).GetProperty("id").GetString()!;
+            string token = await CheckAsync(host.Client);
+            string p = (await Json(await host.Client.PostAsJsonAsync(Enrol, new { token, name = "Person P" }), HttpStatusCode.Created)).GetProperty("id").GetString()!;
+            await Json(await host.Client.PostAsJsonAsync($"{People}/{q}/merge", new { from = p, confirm = "Person P" }), HttpStatusCode.OK);
+            string[] merged = Files(host);
+
+            using HttpResponseMessage again = await host.Client.PostAsJsonAsync(Enrol, new { token, name = "Person P" });
+            using HttpResponseMessage into = await host.Client.PostAsJsonAsync(Enrol, new { token, identityId = q });
+
+            Assert.Equal(HttpStatusCode.NotFound, again.StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, into.StatusCode);
+            Assert.Equal(["Person Q"], host.Services.GetRequiredService<IdentityStore>().List("faces", "person").Select(person => person.Name));
+            Assert.Single(host.Services.GetRequiredService<FaceSampleStore>().Samples(q));
+            Assert.Equal(merged, Files(host));
+        }
+    }
+
+    [Fact]
     public async Task A_saved_photo_replayed_for_another_person_is_refused()
     {
         (ControlHostFixture host, _) = await StartAsync();

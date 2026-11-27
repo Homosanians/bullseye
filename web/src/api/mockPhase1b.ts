@@ -1019,6 +1019,14 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
   );
   addAudit(
     119,
+    'identity_merged',
+    'user',
+    'Admin',
+    null,
+    'Admin merged a merged person into "Person A" of Face recognition: that person\'s samples (the best 20 kept), lists, reviews and sightings are theirs now, and filters of that person find them.',
+  );
+  addAudit(
+    119,
     'model_changed',
     'user',
     'Admin',

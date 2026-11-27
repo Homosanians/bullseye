@@ -1012,6 +1012,16 @@ public static class ControlApp
                 services.GetRequiredService<FaceSightingStore>(), services.GetRequiredService<EventStore>(), services.GetRequiredService<IEventBus>(),
                 services.GetRequiredService<IAuditLog>(), services.GetRequiredService<TimeProvider>(), services.GetRequiredService<Faces.FaceDecisionGate>());
         });
+        // 1h Task 16b: merging two people, under the same gate for its whole run; a person being deleted is not merged.
+        builder.Services.AddSingleton(services =>
+        {
+            Domain.Modules.ModuleManifest module = services.GetRequiredService<ModuleRegistry>().Find(FaceSampleStore.ModuleOf(services.GetRequiredService<ModuleRegistry>()))!;
+            return new Faces.IdentityMerge(module.Id, module.Name, module.Tier2?.EventParts ?? (string.Empty, string.Empty),
+                services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<IdentityStore>(), services.GetRequiredService<FaceSampleStore>(),
+                services.GetRequiredService<FaceSightingStore>(), services.GetRequiredService<EventStore>(), services.GetRequiredService<IEventBus>(),
+                services.GetRequiredService<IAuditLog>(), services.GetRequiredService<TimeProvider>(), services.GetRequiredService<Faces.FaceDecisionGate>(),
+                services.GetRequiredService<Faces.IdentityDeletion>());
+        });
         builder.Services.AddSingleton<IHostedService>(services => FaceSampleStore.OwnerOf(services.GetRequiredService<ModuleRegistry>()) is null
             ? new NothingToRun()
             : new Faces.IdentityDeletionResume(services.GetRequiredService<Faces.IdentityDeletion>(), services.GetRequiredService<ILoggerFactory>(),

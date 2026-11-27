@@ -365,6 +365,27 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
         return ReadIds(command);
     }
 
+    /// <summary>
+    /// Makes the faces of <paramref name="module"/> that named <paramref name="fromId"/> name <paramref name="intoId"/> (a merge of two people,
+    /// 1h Task 16b): by the search key, exactly. How many changed; none the second time.
+    /// </summary>
+    public int Repoint(string fromId, string intoId, string module)
+    {
+        ArgumentNullException.ThrowIfNull(fromId);
+        ArgumentNullException.ThrowIfNull(intoId);
+        ArgumentNullException.ThrowIfNull(module);
+        return database.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "UPDATE enrichments SET search_key = $into WHERE kind = 'face' AND module = $module AND search_key = $from;";
+            command.Parameters.AddWithValue("$from", fromId);
+            command.Parameters.AddWithValue("$into", intoId);
+            command.Parameters.AddWithValue("$module", module);
+            return command.ExecuteNonQuery();
+        });
+    }
+
     /// <summary>One face event that claims a person (<see cref="Claiming"/>): its id, its track and its camera.</summary>
     public sealed record ClaimRow(string EventId, string? ObjectId, string? CameraId);
 

@@ -14,7 +14,9 @@ import { Card } from '../../components/Card';
 import { ConfirmAction } from '../../components/ConfirmDialog';
 import { EmptyState } from '../../components/EmptyState';
 import { Icon } from '../../components/Icon';
+import { Modal, ModalActions } from '../../components/Modal';
 import { useSaveFailures } from '../../components/saveFailure';
+import { Select } from '../../components/Select';
 import { Skeleton, SkeletonGroup } from '../../components/Skeleton';
 import { KIND_ICONS } from '../../events/EventGlyph';
 import { ErrorAlert } from '../../screens/ErrorAlert';
@@ -24,13 +26,127 @@ import { FacePhotoDialog, FacePhotoPicker } from './FacePhoto';
 import { FacePicture, NameDialog, reasonOf } from './parts';
 import styles from './faces.module.css';
 
+/** The most samples one person keeps (1h D8); a merge past it drops the lowest quality. */
+const MOST_SAMPLES = 20;
+
+/**
+ * "Merge into…" (1h Task 16b): the person is merged into one picked from the other people the
+ * user is shown, and goes. People of the same name are told apart by their samples; once one is
+ * picked the dialog names both and says what happens. Merge is busy on itself, carries a refusal and
+ * closes the dialog on success.
+ */
+function MergeDialog({
+  person,
+  others,
+  onMerged,
+  onClose,
+}: {
+  person: FaceIdentitySummary;
+  others: FaceIdentitySummary[];
+  onMerged: () => void;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation('core');
+  const api = useApi();
+  const [picked, setPicked] = useState(others[0]?.id ?? '');
+  const [busy, setBusy] = useState(false);
+  const failures = useSaveFailures();
+  const title = t('faces.mergeTitle', { name: person.name });
+  const into = others.find((one) => one.id === picked);
+
+  async function merge() {
+    if (busy || !into) return;
+    failures.succeed('merge');
+    setBusy(true);
+    try {
+      await api.mergeFaceIdentity(into.id, { from: person.id, confirm: person.name || person.id });
+      onMerged();
+    } catch (refused) {
+      setBusy(false);
+      failures.fail('merge', t('faces.merge'), reasonOf(refused));
+    }
+  }
+
+  return (
+    <Modal title={title} onClose={onClose} compact>
+      <form
+        className={styles.form}
+        aria-label={title}
+        onSubmit={(event) => {
+          event.preventDefault();
+          void merge();
+        }}
+      >
+        {others.length === 0 ? (
+          <p className={styles.hint}>{t('faces.noOneToMerge')}</p>
+        ) : (
+          <>
+            <Select
+              label={t('faces.person')}
+              options={others.map((one) => ({
+                value: one.id,
+                label: t('faces.mergeOption', { name: one.name, count: one.sampleCount }),
+              }))}
+              value={picked}
+              onChange={(event) => {
+                setPicked(event.target.value);
+              }}
+            />
+            {into && (
+              <p className={styles.hint}>
+                {t('faces.mergeWhat', {
+                  from: person.name,
+                  fromCount: person.sampleCount,
+                  into: into.name,
+                  intoCount: into.sampleCount,
+                })}{' '}
+                {person.sampleCount + into.sampleCount > MOST_SAMPLES &&
+                  `${t('faces.mergeDropped', {
+                    most: MOST_SAMPLES,
+                    count: person.sampleCount + into.sampleCount - MOST_SAMPLES,
+                  })} `}
+                {t('faces.mergeUndo')}
+              </p>
+            )}
+          </>
+        )}
+        {failures.announcer}
+        <ModalActions>
+          <Button block onClick={onClose}>
+            {t('faces.cancel')}
+          </Button>
+          <Button
+            block
+            variant="destructive"
+            type="submit"
+            disabled={!into}
+            busy={busy}
+            saveFailure={failures.of('merge')}
+          >
+            {t('faces.merge')}
+          </Button>
+        </ModalActions>
+      </form>
+    </Modal>
+  );
+}
+
 /**
  * One person: their samples (each its own face, never averaged), the lists they are on, and a
- * faces manager's Upload a photo, Rename, Delete, and a sample's Remove and Add to person (a sample
- * cut from a sighting, added to someone else). Delete asks first and says everything that goes with
- * them; each button is busy while Bullseye answers and carries its refusal.
+ * faces manager's Rename, Upload a photo, Merge into, Delete, and a sample's Remove and Add to
+ * person (a sample cut from a sighting, added to someone else). Merge and Delete ask first and say
+ * everything that goes with them; each button is busy while Bullseye answers and carries its
+ * refusal.
  */
-function PersonCard({ person, onChanged }: { person: FaceIdentitySummary; onChanged: () => void }) {
+function PersonCard({
+  person,
+  others,
+  onChanged,
+}: {
+  person: FaceIdentitySummary;
+  others: FaceIdentitySummary[];
+  onChanged: () => void;
+}) {
   const { t, i18n } = useTranslation('core');
   const api = useApi();
   const { canManage } = useFacesAccess();
@@ -38,6 +154,7 @@ function PersonCard({ person, onChanged }: { person: FaceIdentitySummary; onChan
   const [renaming, setRenaming] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [moving, setMoving] = useState<FaceSample | null>(null);
+  const [merging, setMerging] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
   const [round, setRound] = useState(0);
   const failures = useSaveFailures();
@@ -81,6 +198,14 @@ function PersonCard({ person, onChanged }: { person: FaceIdentitySummary; onChan
             <Button
               variant="link"
               onClick={() => {
+                setRenaming(true);
+              }}
+            >
+              {t('faces.rename')}
+            </Button>
+            <Button
+              variant="link"
+              onClick={() => {
                 setUploading(true);
               }}
             >
@@ -89,10 +214,10 @@ function PersonCard({ person, onChanged }: { person: FaceIdentitySummary; onChan
             <Button
               variant="link"
               onClick={() => {
-                setRenaming(true);
+                setMerging(true);
               }}
             >
-              {t('faces.rename')}
+              {t('faces.mergeInto')}
             </Button>
             <ConfirmAction
               label={t('faces.delete')}
@@ -213,6 +338,19 @@ function PersonCard({ person, onChanged }: { person: FaceIdentitySummary; onChan
           }}
         />
       )}
+      {merging && (
+        <MergeDialog
+          person={person}
+          others={others}
+          onMerged={() => {
+            setMerging(false);
+            onChanged();
+          }}
+          onClose={() => {
+            setMerging(false);
+          }}
+        />
+      )}
     </Card>
   );
 }
@@ -279,7 +417,12 @@ export function FacePeople() {
         ) : (
           <div className={styles.cards}>
             {people.map((person) => (
-              <PersonCard key={person.id} person={person} onChanged={changed} />
+              <PersonCard
+                key={person.id}
+                person={person}
+                others={people.filter((one) => one.id !== person.id)}
+                onChanged={changed}
+              />
             ))}
           </div>
         ))}

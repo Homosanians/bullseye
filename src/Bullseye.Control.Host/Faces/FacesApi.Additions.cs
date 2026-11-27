@@ -11,6 +11,7 @@ using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Modules;
 using Bullseye.Control.Host.Store;
+using Bullseye.Security;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -79,8 +80,14 @@ public static partial class FacesApi
             return Problems.Invalid(new FieldError("resolve", $"Give {AddFaceSampleRequest.AddAnyway} or nothing."));
         }
 
+        if (!GlobalIds.IsCanonical(id))
+        {
+            return Problems.Missing("The group");
+        }
+
         // A person the manager is not shown is answered as no such person: their name never comes back.
-        if (request.IdentityId is not { } identityId || !people.IsPerson(identityId) || !Visible(context, module, samples, identityId))
+        if (request.IdentityId is not { } identityId || !GlobalIds.IsCanonical(identityId) || !people.IsPerson(identityId)
+            || !Visible(context, module, samples, identityId))
         {
             return Problems.Invalid(new FieldError("identityId", "The person was not found."));
         }
@@ -298,7 +305,8 @@ public static partial class FacesApi
             }
 
             bool creating = request.Name is not null;
-            if (!creating && (!people.IsPerson(request.IdentityId!) || !Visible(context, module, samples, request.IdentityId!)))
+            if (!creating && (!GlobalIds.IsCanonical(request.IdentityId) || !people.IsPerson(request.IdentityId!)
+                || !Visible(context, module, samples, request.IdentityId!)))
             {
                 return Problems.Invalid(new FieldError("identityId", "The person was not found."));
             }
