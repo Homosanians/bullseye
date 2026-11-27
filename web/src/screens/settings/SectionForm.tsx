@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode, type SubmitEvent } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
 import { cx } from '../../components/cx';
@@ -69,6 +70,7 @@ function NoticeText({
   /** For a layer saved with the bar's own (a camera of a table): its name leads each notice. */
   layerName?: string;
 }) {
+  const { t } = useTranslation('core');
   const { notice } = scope;
   const lead = layerName === undefined ? '' : `${layerName}: `;
   // Refusals of this layer's settings whose rows are on another page: links that go there.
@@ -105,8 +107,8 @@ function NoticeText({
       {notice?.kind === 'beyondPreset' && (
         <>
           <p>
-            {lead}This keeps more than the jurisdiction preset suggests. Nothing has been saved yet;
-            saving anyway is written to the audit log.
+            {lead}
+            {t('jurisdiction.beyond')}
           </p>
           <ul className={styles.noticeList}>
             {notice.entries.map((entry) => (
@@ -118,7 +120,7 @@ function NoticeText({
           </ul>
           <div className={styles.noticeActions}>
             <Button variant="primary" waiting={scope.pending} onClick={scope.confirmBeyondPreset}>
-              Save beyond the preset
+              {t('jurisdiction.saveBeyond')}
             </Button>
             <Button
               onClick={() => {
@@ -126,7 +128,7 @@ function NoticeText({
                 onKeep();
               }}
             >
-              Keep editing
+              {t('jurisdiction.keepEditing')}
             </Button>
           </div>
         </>

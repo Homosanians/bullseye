@@ -66,9 +66,9 @@ export function useCalibrationNote(scope: SettingsScope, path: string): GlobalNo
   if (proposed !== null) {
     const percent = formatPercent(proposed);
     lines.push(
-      t(calibration.rule === 'raise' ? 'faces.calibrationRaise' : 'faces.calibrationLower', {
-        percent,
-      }),
+      calibration.rule === 'raise'
+        ? t('faces.calibrationRaise', { percent })
+        : t('faces.calibrationLower', { percent }),
     );
   } else if (calibration.rule === null && calibration.lowerNeeds !== null) {
     lines.push(t('faces.calibrationLowerNeeds', { count: calibration.lowerNeeds }));

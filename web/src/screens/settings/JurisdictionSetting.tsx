@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
 import { SETTING_DEFAULTS } from '../../api/settingDefaults';
 import type { PrivacyPresets } from '../../api/types';
@@ -18,6 +19,7 @@ const PATH = 'privacy.jurisdiction';
  * beyond it asks first in the save bar (`beyondPreset`).
  */
 export function JurisdictionSetting({ scope }: { scope: SettingsScope }) {
+  const { t } = useTranslation('core');
   const api = useApi();
   const [presets, setPresets] = useState<PrivacyPresets | null>(null);
   useEffect(() => {
@@ -39,11 +41,11 @@ export function JurisdictionSetting({ scope }: { scope: SettingsScope }) {
   const chosen = choiceText(current(scope, PATH)) || 'none';
   const find = (id: string) => list.find((preset) => preset.id === id);
   const choices: Choice[] = [
-    { value: 'none', label: 'No preset' },
+    { value: 'none', label: t('jurisdiction.none') },
     ...list.map((preset) => ({
       value: preset.id,
       label: preset.name,
-      ...(preset.verified ? {} : { badge: 'Unverified' }),
+      ...(preset.verified ? {} : { badge: t('jurisdiction.unverified') }),
       info: (
         <>
           {preset.summary}{' '}
@@ -77,8 +79,8 @@ export function JurisdictionSetting({ scope }: { scope: SettingsScope }) {
         scope={scope}
         layer="global"
         path={PATH}
-        label="Jurisdiction preset"
-        info="A preset suggests starting values for the privacy settings where your cameras are. No preset has been checked by a qualified person yet. A preset only suggests: going beyond one asks you first and is written to the audit log."
+        label={t('jurisdiction.label')}
+        info={t('jurisdiction.info')}
         look="radios"
         choices={choices}
         note={
@@ -86,7 +88,11 @@ export function JurisdictionSetting({ scope }: { scope: SettingsScope }) {
             ? undefined
             : changes.map((change) => (
                 <span key={change.path}>
-                  {`${PRESET_LABELS[change.path] ?? change.path}: ${presetWords(change.path, change.from)} to ${presetWords(change.path, change.to)}`}
+                  {t('jurisdiction.change', {
+                    setting: PRESET_LABELS[change.path] ?? change.path,
+                    from: presetWords(change.path, change.from),
+                    to: presetWords(change.path, change.to),
+                  })}
                 </span>
               ))
         }

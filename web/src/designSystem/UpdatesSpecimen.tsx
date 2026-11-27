@@ -83,13 +83,13 @@ export function UpdatesSpecimen() {
                     },
                   ]}
                 />
-                <p className={styles.caption}>Updating, backing up the box (step 6 of 9)…</p>
+                <p className={styles.caption}>Update in progress, step 6 of 9</p>
                 <div>
                   <Button variant="primary">Update now</Button>
                 </div>
               </div>
             ),
-            why: 'A reason joined to the time with a colon; status words beside an idle button; "the box"; a second banner under the connection strip, or the notice shown to someone who is not an admin.',
+            why: 'A reason joined to the time with a colon; status words beside an idle button; a second banner under the connection strip, or the notice shown to someone who is not an admin.',
           }}
         />
         <span className={styles.caption}>
@@ -131,7 +131,7 @@ export function UpdatesSpecimen() {
                 <p className={styles.caption}>Scheduled for 03:00…</p>
               </div>
             ),
-            why: 'A middle dot joining the outcome and its time; a Callout in place of the row’s own note; status words ("Scheduled for 03:00…", "Waiting 2 more days") beside the choice; an outcome that does not say it was automatic.',
+            why: 'A middle dot between the outcome and its time; a Callout in place of the row’s own note; status words ("Scheduled for 03:00…", "Waiting 2 more days") beside the choice; an outcome that does not say it was automatic.',
           }}
         />
       </div>

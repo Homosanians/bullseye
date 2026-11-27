@@ -30,7 +30,7 @@
   "filters/CameraPlaces.tsx": 7,
   "filters/FilterColumn.tsx": 32,
   "filters/FilterEditor.tsx": 53,
-  "filters/FilterRules.tsx": 5,
+  "filters/FilterRules.tsx": 4,
   "filters/PreviewStrip.tsx": 3,
   "filters/ResultFilterActions.tsx": 6,
   "filters/SubscriptionForm.tsx": 6,
