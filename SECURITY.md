@@ -44,5 +44,4 @@ Do not test against a server that is not yours.
 
 - We confirm that we have the report.
 - We tell you whether we can reproduce it, and what we plan.
-- We fix it in a release, and say in the release notes that it was a security fix.
-- We credit you in the advisory, unless you ask us not to.
+- We fix it in a release.
