@@ -71,7 +71,7 @@ It keeps a reference to the person, and the name is looked up each time the row 
   id is not shown either.
 - **After a rename**, older rows show the new name too. The rename's own row says that the name
   was changed, without the old or the new one.
-- **A reader who is not shown the person** (see [Who sees named people](./modules.md#who-sees-named-people))
+- **A reader who is not shown the person** (see [Who sees named people](./faces.md#who-sees-named-people))
   would read "a person" in its place, with the row itself still shown. Today only admins read the
   audit log, and they are shown every person.
 

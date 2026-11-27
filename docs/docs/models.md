@@ -19,6 +19,10 @@ you switch, and why some models cannot be removed.
 | `oim-v9t-384` | Finds licence plates | Licence plates |
 | `fpo-cct-xs-v2` | Reads licence plates | Licence plates |
 | `easyocr-cyrillic-g2` | Reads full-Cyrillic plates | Licence plates, when needed |
+| `scrfd-500m` | Finds faces | Face recognition |
+| MobileFaceNet (`arcface-mbf-w600k`) | Turns a face into a vector | Face recognition; the default |
+| ResNet-50 (`arcface-r50-w600k`) | Turns a face into a vector | Face recognition, when installed alone |
+| OSNet x0.25 (`osnet-x0-25`) | Tells whether two pictures show the same body | Face recognition's middle tier, optional |
 | SigLIP 2 B/16 (image and text) | Describes pictures; reads sentences | Smart search |
 | MobileCLIP2-S0 (image and text) | Describes pictures; reads sentences | Smart search, when chosen |
 
@@ -102,6 +106,29 @@ The [Licence plates](plates.md) module needs two models, and can use a third:
   and **Used when needed**: it runs beside the main reader, never alone, and does not make the module
   ready by itself. Its confidence is not calibrated yet, so its reads are kept and found by search,
   but marked uncalibrated: they match no list and never notify.
+
+## The face models
+
+[Face recognition](faces.md) is coming later. When it is available, it needs two models and can use
+a third. None of them has a download: an administrator uploads each file on its card, and Bullseye
+checks it against the file it expects before installing it.
+
+- **`scrfd-500m` finds the faces** and their landmarks inside a person's box, from the recorded main
+  stream.
+- **A face embedder turns each face into a vector**, the numbers Bullseye compares faces by.
+  **MobileFaceNet** (`arcface-mbf-w600k`) is the default: small and fast on a processor alone.
+  **ResNet-50** (`arcface-r50-w600k`) holds up better on small, soft faces but takes far longer per
+  face; it is used only while MobileFaceNet is not installed. With either embedder and the face
+  finder installed, the module can run.
+- **`osnet-x0-25` checks a person's body** within one track, for the
+  [middle tier](faces.md#what-it-does-and-does-not-do). It is optional: the module runs without it,
+  comparing faces one by one, and the model never names anyone.
+
+**Switching the embedder.** Vectors of two embedders, or of two versions of one, are never
+compared. A person's samples keep the embedder that made them, so after a switch the people you
+enrolled with the other one are named by no face until they have samples made with the embedder in
+use: add new samples from faces seen since the switch. Unknown faces made with the other embedder
+are no longer grouped with new ones either.
 
 ## Its settings
 
