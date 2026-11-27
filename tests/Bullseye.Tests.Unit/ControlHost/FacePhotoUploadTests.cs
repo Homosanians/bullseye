@@ -297,7 +297,7 @@ public sealed class FacePhotoUploadTests
             using HttpResponseMessage tooLong = await host.Client.SendAsync(chunked);
             using HttpResponseMessage wrongRows = await host.Client.PostAsync(Check, Photo(bytes: (64 * 48 * 3) - 1));
             using HttpResponseMessage wide = await host.Client.PostAsync(Check, Photo(width: ModelLimits.MaxTestSide + 1, height: 2));
-            using HttpResponseMessage many = await host.Client.PostAsync(Check, Photo(width: 1280, height: 1280));
+            using HttpResponseMessage many = await host.Client.PostAsync(Check, Photo(width: 1280, height: 1280, bytes: 3));
             using HttpResponseMessage nothing = await host.Client.PostAsync(Check, new MultipartFormDataContent { { new StringContent("64"), "width" } });
 
             Assert.Equal(HttpStatusCode.UnsupportedMediaType, json.StatusCode);

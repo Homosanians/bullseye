@@ -232,6 +232,15 @@ public sealed class AiHostService : AiHostControl.AiHostControlBase
             : _tier2.EmbedTextAsync(request, context?.CancellationToken ?? default);
     }
 
+    /// <summary>1h Q6: the faces in an uploaded picture, on the tier-2 pool; refused <c>unavailable</c> without an executor.</summary>
+    public override Task<FacePhotoReply> ReadFacePhoto(FacePhotoRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return _tier2 is null
+            ? Task.FromResult(new FacePhotoReply { Refused = Tier2.Tier2Reasons.Unavailable })
+            : _tier2.ReadFacePhotoAsync(request, context?.CancellationToken ?? default);
+    }
+
     public override Task<PtzStateReply> SetPtzState(PtzStateRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);

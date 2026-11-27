@@ -995,6 +995,7 @@ public static class ControlApp
         builder.Services.AddSingleton(services => new FaceCalibrationStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         // 1h Task 12: one naming of a group of unknown faces at a time, and the groups just named, so a double submit makes one person.
         builder.Services.AddSingleton<Faces.FaceGroupNaming>();
+        builder.Services.AddSingleton<Faces.FacePhotoHolds>();
         // 1h Task 7: a person's samples and enrolment from a sighting, behind the people API.
         builder.Services.AddSingleton(services => new Faces.FacePeople(FaceSampleStore.ModuleOf(services.GetRequiredService<ModuleRegistry>()),
             services.GetRequiredService<IdentityStore>(), services.GetRequiredService<FaceSampleStore>()));

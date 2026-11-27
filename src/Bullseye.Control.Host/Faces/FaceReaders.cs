@@ -161,6 +161,13 @@ public sealed class FaceReaders : IListReaders
         return MayManage(who) && cameras.All(camera => camera is null ? MayRead(who) && SeesEveryCamera(who) : MayRead(who, camera));
     }
 
+    /// <summary>
+    /// Whether <paramref name="who"/> may enrol from an uploaded photo (1h Q6): a photo has no camera, so its sample is shown only to whoever
+    /// sees every camera (<see cref="MayReadSample"/>); uploading it needs the feature at manage and every camera, the rule a delete has
+    /// for a sample of no camera.
+    /// </summary>
+    public bool MayUpload(Principal? who) => MayDeletePerson(who, [null]);
+
     /// <summary>Whether <paramref name="identityId"/> is a person of the module now (a made-up id, another module's identity, or what a stopped delete left is not).</summary>
     public bool IsPerson(string identityId) => _identities?.Get(identityId) is { Kind: "person" } person && person.Module == ModuleId;
 

@@ -90,9 +90,9 @@ public sealed class FaceAddSampleTests
         Assert.Equal(HttpStatusCode.Conflict, own.StatusCode);
         Assert.Empty(host.Services.GetRequiredService<FaceSampleStore>().Samples(b));
 
-        await Json(await host.Client.PostAsJsonAsync($"{People}/{b}/samples", new { sightingId = track, resolve = AddFaceSampleRequest.AddAnyway }), HttpStatusCode.Created);
         // The person the face names is the one chosen: no question.
         await Json(await host.Client.PostAsJsonAsync($"{People}/{a}/samples", new { sightingId = track }), HttpStatusCode.Created);
+        await Json(await host.Client.PostAsJsonAsync($"{People}/{b}/samples", new { sightingId = track, resolve = AddFaceSampleRequest.AddAnyway }), HttpStatusCode.Created);
         using HttpResponseMessage wrong = await host.Client.PostAsJsonAsync($"{People}/{b}/samples", new { sightingId = first, resolve = "newPerson" });
 
         Assert.Equal(track, Assert.Single(host.Services.GetRequiredService<FaceSampleStore>().Samples(b)).SourceObjectId);
