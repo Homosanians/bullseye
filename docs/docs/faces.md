@@ -19,8 +19,9 @@ when the face is close enough to one of their samples. Every name says how it wa
 sure Bullseye is. A face list can notify you when someone on it is seen.
 
 Faces are read on a server whose analysis worker can run the module, from the recorded main
-stream, and the module is off on every camera until you switch it on: a newly added camera has it
-off too.
+stream, and the module is off on every camera until you switch it on. While it is on for some
+cameras, a camera added later has it off; while it is on for all cameras, a camera added later has
+it on too.
 
 ## What it does and does not do
 
@@ -60,10 +61,10 @@ placed for them does far better.
   picture to be compared (`faces.min_size`, 80 pixels by default, 16 to 400). A face to be
   enrolled must be at least 80 pixels high whatever the setting. A smaller face never names or
   suggests anyone; on a camera with the middle tier it can only tie a track together.
-- **Sharp and lit.** Bullseye keeps the best faces of a track by size, sharpness and how frontal
-  they are: it looks at up to 5 moments of each confirmed person track and compares the best 3
-  faces. Give the camera light at night and a short enough shutter that a walking face does not
-  smear.
+- **Sharp and lit.** Bullseye looks at a person track when it is confirmed, and again when it ends
+  if no face has named anyone yet, then at up to 5 moments where the person was largest in the
+  picture. Each time it compares the best 3 faces by size, sharpness and how frontal they are. Give
+  the camera light at night and a short enough shutter that a walking face does not smear.
 
 ## Setting it up
 
@@ -177,6 +178,31 @@ hold for every person:
 - **Deleting a person deletes everything Bullseye holds for them**, so they are never matched,
   grouped among unknown faces or found by name again. A person can be deleted while face
   recognition is switched off. See [What deleting a person removes and keeps](#what-deleting-a-person-removes-and-keeps).
+
+**The People tab** lists the people you are shown, each with their samples you may see and the
+lists they are on. With Manage, **New person** makes a person by name alone, with no sample yet,
+and such a person names no face. The screen has no way yet to give them a sample: **Add to list**
+on a face offers an existing person only when the face already names them or is their sample. So
+enrol a person from a face, with **Add to list** or **Name this person**, rather than by name.
+A person's **Rename**, **Delete** and each sample's **Remove** are on the tab too. **Delete** says what goes before it does anything (see
+[What deleting a person removes and keeps](#what-deleting-a-person-removes-and-keeps)).
+
+## Face lists
+
+A face list is a named set of people, such as Staff or Family. On the **Lists** tab, a user with
+Manage makes a list (**New list**), renames it, deletes it, puts a person on it (**Add a person**)
+and takes one off (**Remove**). Each of these is written to the audit log.
+
+- **A face is on a list only through the person it names.** A suggestion never puts anyone on a
+  list, and a person on no list is still named wherever faces show.
+- **Every list has a filter,** made with it and named after it, whose one condition is **On a
+  list**, that list. **Open its filter** leads to it, and whoever made the list follows it. Renaming
+  the list renames its filter too, as long as the filter still has the list's old name. Deleting the
+  list deletes its filter, with who followed it; its people stay enrolled.
+- **A list's break between pushes** is on its card, with **Change break**: see
+  [When a face list notifies](#when-a-face-list-notifies).
+- **Lists are not ranked.** A person on two lists is matched on both, and each list's filter
+  notifies on its own.
 
 ## The Faces screen
 
