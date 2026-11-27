@@ -88,12 +88,13 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
     /// (a sentence never read passes nothing, 1g D14). Problems name the condition by its place: <c>conditions[2].include</c>.
     /// </summary>
     /// <param name="textRead">Whether the box keeps a vector of a sentence; null: not asked (a sentence is then judged by its words alone).</param>
-    public static IReadOnlyList<RuleProblem> Check(FilterConditions conditions, Func<string, bool>? textRead = null)
+    /// <param name="textModelMissing">A sentence was not read because no text model is installed (not because the worker is away): the problem says so.</param>
+    public static IReadOnlyList<RuleProblem> Check(FilterConditions conditions, Func<string, bool>? textRead = null, bool textModelMissing = false)
     {
         ArgumentNullException.ThrowIfNull(conditions);
         var problems = new List<RuleProblem>();
         int count = 0;
-        CheckGroup(conditions.All, "conditions", nested: false, problems, ref count, textRead);
+        CheckGroup(conditions.All, "conditions", nested: false, problems, ref count, textRead, textModelMissing);
         if (count > FilterLimits.MaxConditions)
         {
             problems.Add(new RuleProblem("conditions", Invariant($"At most {FilterLimits.MaxConditions} conditions.")));
@@ -142,7 +143,7 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
     }
 
     private static void CheckGroup(IReadOnlyList<FilterCondition> group, string path, bool nested, List<RuleProblem> problems, ref int count,
-        Func<string, bool>? textRead)
+        Func<string, bool>? textRead, bool textModelMissing)
     {
         for (int i = 0; i < group.Count; i++)
         {
@@ -266,7 +267,9 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
                     }
                     else if (textRead is not null && !textRead(describes.Text))
                     {
-                        problems.Add(new RuleProblem(at + ".text", "This sentence has not been read: the AI worker is away. Try again once it is back."));
+                        problems.Add(new RuleProblem(at + ".text", textModelMissing
+                            ? "This sentence has not been read: its text model is not installed. Install it in the model library, then save again."
+                            : "This sentence has not been read: the AI worker is away. Try again once it is back."));
                     }
 
                     if (describes.Strength is not (SmartSearch.StrengthWords.Good or SmartSearch.StrengthWords.Strong))
@@ -293,7 +296,7 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
                             problems.Add(new RuleProblem(groupPath, "Give at least one condition."));
                         }
 
-                        CheckGroup(anyOf.Groups[g], groupPath, nested: true, problems, ref count, textRead);
+                        CheckGroup(anyOf.Groups[g], groupPath, nested: true, problems, ref count, textRead, textModelMissing);
                     }
 
                     break;

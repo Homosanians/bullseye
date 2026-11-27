@@ -33,6 +33,7 @@ import { Switch } from '../../components/Switch';
 import { keyframeHintOf } from '../../modules/cameraHints';
 import { contributionsAt, drawnRows } from '../../modules/contributions';
 import { ModuleSettings } from '../../modules/ModuleSettings';
+import { moduleMissingKey } from '../../modules/modelTasks';
 import { useModuleWords } from '../../modules/moduleWords';
 import { isModuleOn, MODULES_CHANGED, useModules } from '../../modules/useModules';
 import { describeError } from '../errors';
@@ -77,7 +78,7 @@ export const stateWords = (
 
 /**
  * What a module that needs models lacks, in one sentence: one task missing in the module's own
- * words (`models.missing.<task>`, "Smart search needs its text model."), else the core's count. A
+ * words (its `MISSING_TASK_KEYS`, "Smart search needs its text model."), else the core's count. A
  * box that names none (an older one, or two half sets) is said as one model.
  */
 export function missingWords(
@@ -87,8 +88,9 @@ export function missingWords(
 ): string {
   const missing = module.missingModels ?? [];
   const one = missing.length === 1 ? missing[0] : undefined;
+  const key = one === undefined ? null : moduleMissingKey(module.id, one.task);
   return (
-    (one === undefined ? null : own(module.id, `models.missing.${one.task}`)) ??
+    (key === null ? null : own(key.module, key.key)) ??
     t('tier2.modules.missingModels', { count: Math.max(missing.length, 1) })
   );
 }

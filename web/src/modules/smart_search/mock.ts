@@ -680,6 +680,14 @@ export function createSmartSearchMock(env: SmartSearchMockEnv): SmartSearchMock 
               'This sentence has not been read: the AI worker is away. Try again once it is back.',
           },
         ];
+      if (!kept.has(sentenceKey(text)) && env.modelMissing?.() === true)
+        return [
+          {
+            path: 'text',
+            message:
+              'This sentence has not been read: its text model is not installed. Install it in the model library, then save again.',
+          },
+        ];
       kept.add(sentenceKey(text));
       return [];
     },

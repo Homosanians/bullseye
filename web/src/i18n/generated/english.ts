@@ -2019,8 +2019,7 @@ export const english = {
         'A sentence such as: a man in a red jacket at the gate yesterday. Camera, zone and day words become filters you can remove, and the rest is matched against what the cameras saw. Up to 200 characters.',
       chips: 'Taken from your description',
       chipCamera: 'Camera {name}',
-      textModelMissing:
-        'Smart search needs its text model, so these results match your other filters only.',
+      textModelMissing: 'Smart search needs its text model.',
       installTextModel: 'Install it in the model library',
       bestFirst: 'Best matches first',
       newestFirst: 'Newest first',

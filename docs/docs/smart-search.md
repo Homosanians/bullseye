@@ -66,8 +66,8 @@ Bullseye says what is missing:
   group, where a set's row has **Install both**, or **Install the missing part** when its image
   model is already there. Plates work the same way: every module names the models it lacks and
   links to them.
-- **Search** with a sentence shows "Smart search needs its text model, so these results match your
-  other filters only." with the same link. Your other filters still apply, newest first.
+- **Search** with a sentence shows "Smart search needs its text model." with the same link. The
+  results are what your other filters match, newest first and not ranked.
 
 The text model is the one that reads the sentences you search with. Without it nothing can be
 compared with what the cameras saw, even when the image model has already described hours of
@@ -77,8 +77,10 @@ This is not the same as **"the AI worker that reads it is away"**. That message 
 could not be reached at all (it is restarting, or it stopped), and it goes away by itself once the
 host is back. A missing model never goes away by itself, so Bullseye names it instead.
 
-A filter saved with a **Described as** condition still says "This sentence has not been read" when
-no text model is installed: install the text model first, then save it.
+Saving a filter with a **Described as** condition reads its sentence too. Without the text model
+the field says "This sentence has not been read: its text model is not installed. Install it in
+the model library, then save again." Only an AI host that cannot be reached says the worker is
+away.
 
 ## Searching with a sentence
 
@@ -156,6 +158,8 @@ camera and span that was left out, and why:
   descriptions of an older model version, which a sentence cannot be compared with. A re-analysis
   brings those hours to the current model.
 - **The AI worker that reads it is away:** the worker that reads sentences cannot be reached.
+- **Smart search needs its text model:** no text model is installed; see
+  [First run: install the text model](#first-run-install-the-text-model).
 - **Too many matches, so only the newer ones were ranked:** your other filters passed more objects
   than one search ranks. Narrow the time or the cameras to rank the older ones.
 

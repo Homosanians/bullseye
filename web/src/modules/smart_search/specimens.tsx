@@ -283,7 +283,7 @@ export const SPECIMENS: readonly Specimen[] = [
   {
     id: 'text-model-missing',
     title: 'Its text model not installed',
-    rule: '2026-11-27 (design-system/patterns/feedback.md › Error): on a fresh install no text model reads a sentence. Bullseye names it (textNotRead model_missing, with the family to install) and keeps "away" for an AI host it could not reach. The results show one warning Callout, "Smart search needs its text model, so these results match your other filters only.", with "Install it in the model library" as its action, which opens the Models tab at that family. The module\'s switch says the same under Needs models. Nothing downloads on its own.',
+    rule: '2026-11-27 (design-system/patterns/feedback.md › Error): on a fresh install no text model reads a sentence. Bullseye names it (textNotRead model_missing, with the family to install) and keeps "away" for an AI host it could not reach. The results show one warning Callout, "Smart search needs its text model.", with "Install it in the model library" as its action, which opens the Models tab at that family. The module\'s switch says the same under Needs models. Nothing downloads on its own.',
     draw: () => <MissingModelSpecimen />,
   },
 ];
@@ -301,7 +301,7 @@ function MissingModelSpecimen() {
               </ActionLinks>
             }
           >
-            Smart search needs its text model, so these results match your other filters only.
+            Smart search needs its text model.
           </Callout>
         ),
         why: 'what is missing, in words, and the one way to it: the model library at that family.',
