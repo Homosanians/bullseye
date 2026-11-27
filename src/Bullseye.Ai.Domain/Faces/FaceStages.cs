@@ -17,6 +17,20 @@ public interface IFaceDetector : IDisposable
 
     /// <summary>The faces in <paramref name="region"/> of the frame, in the frame's pixels, best first.</summary>
     IReadOnlyList<FaceBox> Detect(DecodedFrame frame, PixelRect region, CancellationToken cancellation);
+
+    /// <summary>
+    /// The same on a canvas of up to <paramref name="maxSide"/> (a multiple of <see cref="FaceCanvas.Multiple"/>) instead of the model's
+    /// own input: an uploaded photo's faces counted again on a larger one (1h Q6). A model exported at one size, or a detector that has
+    /// no other, uses its own.
+    /// </summary>
+    IReadOnlyList<FaceBox> Detect(DecodedFrame frame, PixelRect region, int maxSide, CancellationToken cancellation) => Detect(frame, region, cancellation);
+}
+
+/// <summary>Models that can count the faces of a whole picture on a larger canvas than their own (an uploaded photo, 1h Q6).</summary>
+public interface IFacePhotoCount
+{
+    /// <summary>How many faces the detector finds in the whole frame on a canvas of up to <paramref name="maxSide"/>, whatever their size.</summary>
+    int CountFaces(Tier2Frame frame, int maxSide, CancellationToken cancellation);
 }
 
 /// <summary>A loaded face embedder. One call at a time; disposing it unloads it.</summary>

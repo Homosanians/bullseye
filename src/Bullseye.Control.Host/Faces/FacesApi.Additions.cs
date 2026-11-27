@@ -155,6 +155,20 @@ public static partial class FacesApi
             return UploadRefused();
         }
 
+        // One photo at a time: its pixels are the most a request holds, so a second waits its turn rather than doubling them.
+        await holds.ReadAlone.WaitAsync(context.RequestAborted).ConfigureAwait(false);
+        try
+        {
+            return await CheckPhotoAloneAsync(context, module, settings, holds).ConfigureAwait(false);
+        }
+        finally
+        {
+            holds.ReadAlone.Release();
+        }
+    }
+
+    private static async Task<IResult> CheckPhotoAloneAsync(HttpContext context, ModuleManifest module, SettingsStore settings, FacePhotoHolds holds)
+    {
         (FacePhotoPixels? pixels, IResult? problem) = await FacePhotos.ReadAsync(context).ConfigureAwait(false);
         if (problem is not null)
         {
@@ -170,7 +184,7 @@ public static partial class FacesApi
         try
         {
             reply = await worker.ReadFacePhotoAsync(
-                new FacePhotoRequest { Module = module.Id, Width = pixels!.Width, Height = pixels.Height, Bgr = Google.Protobuf.ByteString.CopyFrom(pixels.Bgr) },
+                new FacePhotoRequest { Module = module.Id, Width = pixels!.Width, Height = pixels.Height, Bgr = Google.Protobuf.UnsafeByteOperations.UnsafeWrap(pixels.Bgr) },
                 context.RequestAborted).ConfigureAwait(false);
         }
         catch (AiHostUnavailableException)
@@ -216,9 +230,14 @@ public static partial class FacesApi
 
     /// <summary>
     /// Saves a previewed photo's face (1h Q6): as a sample of the person chosen (200), or of a new person by that name (201), source
-    /// <c>upload</c> and no camera, its crop the one file written. Audited; the same save again answers the same. Only the manager who
-    /// uploaded it, within <see cref="FacePhotoHolds.HeldFor"/>, may save it; another's or an old one is not there (404). The 20-sample
-    /// cap applies: a face no better than a full gallery's worst is refused, and a new person whose face is refused is not kept.
+    /// <c>upload</c> and no camera, its crop the one file written. Audited. Only the manager who uploaded it, within
+    /// <see cref="FacePhotoHolds.HeldFor"/>, may save it; another's or an old one is not there (404). The 20-sample cap applies: a face no
+    /// better than a full gallery's worst is refused, and a new person whose face is refused is not kept.
+    /// <para>
+    /// A photo is saved once (PR 512 review): the save keeps only its outcome, never the crop or the vector. The same save again answers the
+    /// same while its person is there and shown; once they are deleted, merged away or no longer shown it is 404, and a save to anyone else
+    /// is 409. So a deleted person's face never comes back from a token.
+    /// </para>
     /// </summary>
     private static async Task<IResult> EnrolPhotoAsync(HttpContext context, ModuleManifest module, IdentityStore identities, ListStore lists,
         FaceSampleStore samples, FaceGallery gallery, FacePeople people, FacePhotoHolds holds, FaceGroupNaming naming)
@@ -253,10 +272,29 @@ public static partial class FacesApi
         string user = User(context);
         return await naming.AloneAsync(() =>
         {
-            if (held.Saved is { } saved && identities.Get(saved.IdentityId) is { } before && Visible(context, module, samples, before.Id))
+            if (held.Saved is { } saved)
             {
-                FaceIdentityModel again = IdentityModel(module, lists, samples, before, Shows(context, module));
+                if (!people.IsPerson(saved.IdentityId) || !Visible(context, module, samples, saved.IdentityId))
+                {
+                    return Problems.Missing("The photo");
+                }
+
+                bool same = saved.Created
+                    ? request.Name is { } asked && asked.Trim() == saved.Name
+                    : request.IdentityId == saved.IdentityId;
+                if (!same)
+                {
+                    return Problems.Of(StatusCodes.Status409Conflict, Problems.Validation, "This photo was saved already",
+                        "Its face is a sample of the person it was saved to. Check the photo again to add it to someone else.");
+                }
+
+                FaceIdentityModel again = IdentityModel(module, lists, samples, identities.Get(saved.IdentityId)!, Shows(context, module));
                 return saved.Created ? Results.Created((string?)null, again) : Results.Ok(again);
+            }
+
+            if (held.Crop is not { } crop || held.Vector is not { } vector)
+            {
+                return Problems.Missing("The photo");
             }
 
             bool creating = request.Name is not null;
@@ -266,7 +304,7 @@ public static partial class FacesApi
             }
 
             string identityId = creating ? identities.Create(module.Id, Person, request.Name!.Trim(), user).Id : request.IdentityId!;
-            EnrolResult result = gallery.AddFromPhoto(identityId, held.Crop, held.Quality, held.Model, held.ModelVersion, held.Vector, user);
+            EnrolResult result = gallery.AddFromPhoto(identityId, crop, held.Quality, held.Model, held.ModelVersion, vector, user);
             if (result.Outcome != EnrolOutcome.Added)
             {
                 if (creating)
@@ -283,7 +321,7 @@ public static partial class FacesApi
             RecordPerson(context, AuditActions.IdentityChanged, identityId, creating
                 ? $"{Typed(user)} enrolled {AuditTargets.Placeholder} of {Typed(module.Name)} from an uploaded photo."
                 : $"{Typed(user)} added a sample to {AuditTargets.Placeholder} of {Typed(module.Name)} from an uploaded photo.");
-            held.Saved = (identityId, creating);
+            held.Save(new FacePhotoSaved(identityId, creating, creating ? request.Name!.Trim() : null));
             FaceIdentityModel model = IdentityModel(module, lists, samples, identities.Get(identityId)!, Shows(context, module));
             return creating ? Results.Created((string?)null, model) : Results.Ok(model);
         }, context.RequestAborted).ConfigureAwait(false);

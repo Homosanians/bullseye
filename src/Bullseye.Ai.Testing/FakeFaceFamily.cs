@@ -139,10 +139,13 @@ public sealed class FakeFaceFamily : ITier2Family
 
         public string Device => "fake";
 
-        public IReadOnlyList<FaceBox> Detect(DecodedFrame frame, PixelRect region, CancellationToken cancellation)
+        public IReadOnlyList<FaceBox> Detect(DecodedFrame frame, PixelRect region, CancellationToken cancellation) =>
+            Detect(frame, region, FaceModule.DetectorInput, cancellation);
+
+        public IReadOnlyList<FaceBox> Detect(DecodedFrame frame, PixelRect region, int maxSide, CancellationToken cancellation)
         {
             Interlocked.Increment(ref owner._detections);
-            return [.. owner.Faces
+            return [.. owner.Faces.Concat(maxSide > FaceModule.DetectorInput ? owner.OnLargerCanvas : [])
                 .Where(face => face.Rect.X >= region.X && face.Rect.Y >= region.Y && face.Rect.Right <= region.Right && face.Rect.Bottom <= region.Bottom)
                 .OrderByDescending(face => face.Score)
                 .Select(face => new FaceBox(

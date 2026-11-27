@@ -404,8 +404,16 @@ public sealed class Tier2Executor
         };
         long started = _time.GetTimestamp();
         IReadOnlyList<Tier2Finding> found = models.Run(photo, cancellation);
-        var reply = new FacePhotoReply { Faces = found.Count };
-        if (found.Count == 1 && models.Conclude(found, cancellation) is [{ Vector: { Length: > 0 } vector } face])
+        // The detector's own canvas finds the face to cut and embed; a small face in the background is counted on a larger one, so a
+        // photo of two people is never taken for one.
+        int faces = found.Count;
+        if (faces == 1 && models is Domain.Faces.IFacePhotoCount counter)
+        {
+            faces = Math.Max(faces, counter.CountFaces(photo, Domain.Faces.FaceModule.PhotoCountInput, cancellation));
+        }
+
+        var reply = new FacePhotoReply { Faces = faces };
+        if (faces == 1 && models.Conclude(found, cancellation) is [{ Vector: { Length: > 0 } vector } face])
         {
             double length = Math.Sqrt(vector.Sum(value => (double)value * value));
             if (double.IsFinite(length) && length > 0)

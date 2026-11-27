@@ -59,6 +59,7 @@ public static class FacePhotos
         var reader = new MultipartReader(boundary, request.Body) { HeadersLengthLimit = 4 * 1024, HeadersCountLimit = 8 };
         string? width = null, height = null;
         byte[]? pixels = null;
+        int w = 0, h = 0;
         long total = 0;
         try
         {
@@ -67,15 +68,34 @@ public static class FacePhotos
                 string name = ContentDispositionHeaderValue.TryParse(section.ContentDisposition, out ContentDispositionHeaderValue? disposition)
                     ? HeaderUtilities.RemoveQuotes(disposition.Name).Value ?? string.Empty
                     : string.Empty;
-                int limit = name == "pixels" ? ModelLimits.MaxTestPixels * 3 : MaxFieldBytes;
-                byte[]? read = await ReadPartAsync(section.Body, limit, context.RequestAborted).ConfigureAwait(false);
-                if (read is null)
+                if (name == "pixels")
                 {
-                    return (null, TooLarge());
+                    // The rows go straight into one array of the picture's size, which the width and height before them set: never a
+                    // second copy of them.
+                    if (SizeProblem(width, height, out w, out h) is { } sizeProblem)
+                    {
+                        return (null, sizeProblem);
+                    }
+
+                    pixels = new byte[w * h * 3];
+                    (int filled, long beyond) = await FillAsync(section.Body, pixels, ModelLimits.MaxTestPixels * 3L, context.RequestAborted).ConfigureAwait(false);
+                    total += filled + beyond;
+                    if (filled + beyond > ModelLimits.MaxTestPixels * 3L || total > MaxRequestBytes)
+                    {
+                        return (null, TooLarge());
+                    }
+
+                    if (filled != pixels.Length || beyond > 0)
+                    {
+                        return (null, RowsProblem());
+                    }
+
+                    continue;
                 }
 
-                total += read.Length;
-                if (total > MaxRequestBytes)
+                byte[]? read = await ReadPartAsync(section.Body, MaxFieldBytes, context.RequestAborted).ConfigureAwait(false);
+                total += read?.Length ?? MaxFieldBytes + 1;
+                if (read is null || total > MaxRequestBytes)
                 {
                     return (null, TooLarge());
                 }
@@ -88,9 +108,6 @@ public static class FacePhotos
                     case "height":
                         height = System.Text.Encoding.ASCII.GetString(read);
                         break;
-                    case "pixels":
-                        pixels = read;
-                        break;
                 }
             }
         }
@@ -101,16 +118,14 @@ public static class FacePhotos
                 : Problems.Of(StatusCodes.Status400BadRequest, Problems.Validation, "The photo's form could not be read"));
         }
 
-        if (!int.TryParse(width, NumberStyles.None, CultureInfo.InvariantCulture, out int w) || !int.TryParse(height, NumberStyles.None, CultureInfo.InvariantCulture, out int h)
-            || w <= 0 || h <= 0 || Math.Max(w, h) > ModelLimits.MaxTestSide || (long)w * h > ModelLimits.MaxTestPixels)
+        if (SizeProblem(width, height, out w, out h) is { } problem)
         {
-            return (null, Problems.Invalid(new FieldError("width", string.Create(CultureInfo.InvariantCulture,
-                $"Give the picture's width and height, at most {ModelLimits.MaxTestSide} pixels on its long side and {ModelLimits.MaxTestPixels} pixels in all."))));
+            return (null, problem);
         }
 
-        if (pixels is null || pixels.Length != (long)w * h * 3)
+        if (pixels is null)
         {
-            return (null, Problems.Invalid(new FieldError("pixels", "The picture's rows must be width × height × 3 bytes of BGR.")));
+            return (null, RowsProblem());
         }
 
         return (new FacePhotoPixels(w, h, pixels), null);
@@ -181,6 +196,54 @@ public static class FacePhotos
         return null;
     }
 
+    /// <summary>The picture's size from the form's fields, or the problem: none, or over the model test's limits.</summary>
+    private static IResult? SizeProblem(string? width, string? height, out int w, out int h)
+    {
+        w = 0;
+        h = 0;
+        return int.TryParse(width, NumberStyles.None, CultureInfo.InvariantCulture, out w) && int.TryParse(height, NumberStyles.None, CultureInfo.InvariantCulture, out h)
+            && w > 0 && h > 0 && Math.Max(w, h) <= ModelLimits.MaxTestSide && (long)w * h <= ModelLimits.MaxTestPixels
+            ? null
+            : Problems.Invalid(new FieldError("width", string.Create(CultureInfo.InvariantCulture,
+                $"Give the picture's width and height before its pixels, at most {ModelLimits.MaxTestSide} pixels on its long side and {ModelLimits.MaxTestPixels} pixels in all.")));
+    }
+
+    private static IResult RowsProblem() => Problems.Invalid(new FieldError("pixels", "The picture's rows must be width × height × 3 bytes of BGR."));
+
+    /// <summary>
+    /// Fills <paramref name="into"/> from the part, then counts what is left of it without keeping it, no further than past
+    /// <paramref name="limit"/> in all: how many bytes went in, and how many came beyond.
+    /// </summary>
+    private static async Task<(int Filled, long Beyond)> FillAsync(Stream body, byte[] into, long limit, CancellationToken cancellation)
+    {
+        int filled = 0;
+        while (filled < into.Length)
+        {
+            int read = await body.ReadAsync(into.AsMemory(filled), cancellation).ConfigureAwait(false);
+            if (read == 0)
+            {
+                return (filled, 0);
+            }
+
+            filled += read;
+        }
+
+        long beyond = 0;
+        byte[] scrap = new byte[8192];
+        while (filled + beyond <= limit)
+        {
+            int read = await body.ReadAsync(scrap, cancellation).ConfigureAwait(false);
+            if (read == 0)
+            {
+                break;
+            }
+
+            beyond += read;
+        }
+
+        return (filled, beyond);
+    }
+
     private static IResult TooLarge() => Problems.Of(StatusCodes.Status413PayloadTooLarge, Problems.Validation, "The photo is too large");
 
     /// <summary>A part's bytes, or null when it is longer than <paramref name="limit"/>; read no further than one byte past it.</summary>
@@ -207,11 +270,14 @@ public static class FacePhotos
 
 /// <summary>
 /// The faces found in uploaded photos, held a short while between the preview and the save (1h Q6): the crop (its metadata stripped) and
-/// the face's vector, in memory only, each under a random token, for the manager who uploaded it and the module it was for. A save of a
-/// held photo is remembered with it, so the same save again answers the same. At most <see cref="MostHeld"/>, each for
-/// <see cref="HeldFor"/>; nothing is written to the disk until a save, and nothing is kept of a photo never saved.
+/// the face's vector, in memory only, each under a random token, for the manager who uploaded it and the module it was for. At most
+/// <see cref="MostHeld"/> in all and <see cref="MostPerUser"/> per manager, the oldest going first, each for <see cref="HeldFor"/>; a
+/// timer sweeps the expired ones every <see cref="SweepEvery"/>, so they leave memory on an idle server too. Nothing is written to the
+/// disk until a save, and a save keeps only its outcome (<see cref="FacePhotoHold.Save"/>): the crop and the vector leave memory, so a
+/// token replayed later can never bring the face back. One photo is read at a time (<see cref="ReadAlone"/>): its pixels are the
+/// largest thing a request holds.
 /// </summary>
-public sealed class FacePhotoHolds(TimeProvider time)
+public sealed class FacePhotoHolds : IDisposable
 {
     /// <summary>How long a preview may be saved.</summary>
     public static readonly TimeSpan HeldFor = TimeSpan.FromMinutes(10);
@@ -225,27 +291,19 @@ public sealed class FacePhotoHolds(TimeProvider time)
     /// <summary>How often expired photos are swept out of memory, a request or not.</summary>
     public static readonly TimeSpan SweepEvery = TimeSpan.FromMinutes(1);
 
+    private readonly TimeProvider _time;
     private readonly Lock _gate = new();
     private readonly Dictionary<string, FacePhotoHold> _held = new(StringComparer.Ordinal);
+    private readonly ITimer _sweeper;
 
-    /// <summary>Holds a face found in a photo; returns its token.</summary>
-    public string Hold(string userId, string module, byte[] crop, IReadOnlyList<float> vector, string model, string modelVersion, double quality, int sizePx)
+    public FacePhotoHolds(TimeProvider time)
     {
-        string token = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
-        DateTimeOffset now = time.GetUtcNow();
-        lock (_gate)
-        {
-            Sweep(now);
-            while (_held.Count >= MostHeld)
-            {
-                _held.Remove(_held.MinBy(each => each.Value.At).Key);
-            }
-
-            _held[token] = new FacePhotoHold(userId, module, crop, [.. vector], model, modelVersion, quality, sizePx, now);
-        }
-
-        return token;
+        _time = time ?? throw new ArgumentNullException(nameof(time));
+        _sweeper = time.CreateTimer(_ => SweepNow(), null, SweepEvery, SweepEvery);
     }
+
+    /// <summary>One photo's check at a time: the next waits its turn.</summary>
+    public SemaphoreSlim ReadAlone { get; } = new(1, 1);
 
     /// <summary>How many photos are held now.</summary>
     public int Count
@@ -259,7 +317,31 @@ public sealed class FacePhotoHolds(TimeProvider time)
         }
     }
 
-    /// <summary>The photo held under the token for this manager and module; null when there is none (gone, saved long ago, or another's).</summary>
+    /// <summary>Holds a face found in a photo; returns its token.</summary>
+    public string Hold(string userId, string module, byte[] crop, IReadOnlyList<float> vector, string model, string modelVersion, double quality, int sizePx)
+    {
+        string token = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
+        DateTimeOffset now = _time.GetUtcNow();
+        lock (_gate)
+        {
+            Sweep(now);
+            while (_held.Count(each => each.Value.UserId == userId) >= MostPerUser)
+            {
+                _held.Remove(_held.Where(each => each.Value.UserId == userId).MinBy(each => each.Value.At).Key);
+            }
+
+            while (_held.Count >= MostHeld)
+            {
+                _held.Remove(_held.MinBy(each => each.Value.At).Key);
+            }
+
+            _held[token] = new FacePhotoHold(userId, module, crop, [.. vector], model, modelVersion, quality, sizePx, now);
+        }
+
+        return token;
+    }
+
+    /// <summary>The photo held under the token for this manager and module; null when there is none (gone, expired, or another's).</summary>
     public FacePhotoHold? Get(string? token, string userId, string module)
     {
         if (string.IsNullOrEmpty(token))
@@ -269,8 +351,22 @@ public sealed class FacePhotoHolds(TimeProvider time)
 
         lock (_gate)
         {
-            Sweep(time.GetUtcNow());
+            Sweep(_time.GetUtcNow());
             return _held.TryGetValue(token, out FacePhotoHold? held) && held.UserId == userId && held.Module == module ? held : null;
+        }
+    }
+
+    public void Dispose()
+    {
+        _sweeper.Dispose();
+        ReadAlone.Dispose();
+    }
+
+    private void SweepNow()
+    {
+        lock (_gate)
+        {
+            Sweep(_time.GetUtcNow());
         }
     }
 
@@ -283,16 +379,24 @@ public sealed class FacePhotoHolds(TimeProvider time)
     }
 }
 
-/// <summary>A face held from an uploaded photo; <see cref="Saved"/> once a save made it a sample: the person, and whether the save made them.</summary>
+/// <summary>What a held photo's save came to: the person, whether the save made them, and the name it made them by (null when added to one).</summary>
+public sealed record FacePhotoSaved(string IdentityId, bool Created, string? Name);
+
+/// <summary>
+/// A face held from an uploaded photo. Before its save it holds the crop and the vector; once saved (<see cref="Save"/>) only
+/// <see cref="Saved"/>, the outcome: the crop and the vector are let go.
+/// </summary>
 public sealed class FacePhotoHold(string userId, string module, byte[] crop, float[] vector, string model, string modelVersion, double quality, int sizePx, DateTimeOffset at)
 {
     public string UserId { get; } = userId;
 
     public string Module { get; } = module;
 
-    public byte[] Crop { get; } = crop;
+    /// <summary>The face's crop; null once saved.</summary>
+    public byte[]? Crop { get; private set; } = crop;
 
-    public float[] Vector { get; } = vector;
+    /// <summary>The face's vector; null once saved.</summary>
+    public float[]? Vector { get; private set; } = vector;
 
     public string Model { get; } = model;
 
@@ -304,5 +408,14 @@ public sealed class FacePhotoHold(string userId, string module, byte[] crop, flo
 
     public DateTimeOffset At { get; } = at;
 
-    public (string IdentityId, bool Created)? Saved { get; set; }
+    /// <summary>What the save came to; null before it.</summary>
+    public FacePhotoSaved? Saved { get; private set; }
+
+    /// <summary>Keeps the save's outcome and lets the crop and the vector go.</summary>
+    public void Save(FacePhotoSaved saved)
+    {
+        Saved = saved ?? throw new ArgumentNullException(nameof(saved));
+        Crop = null;
+        Vector = null;
+    }
 }
