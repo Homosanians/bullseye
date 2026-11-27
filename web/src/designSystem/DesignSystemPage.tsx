@@ -150,6 +150,7 @@ import { InfoBesideSpecimen } from './InfoBesideSpecimen';
 import { LiveGridFillSpecimen } from './LiveGridFillSpecimen';
 import { LiveStepSpecimen } from './LiveStepSpecimen';
 import { CameraPickerSpecimen } from './CameraPickerSpecimen';
+import { ThemeMenuSpecimen } from './ThemeMenuSpecimen';
 import { DeletedCamerasSpecimen } from './DeletedCamerasSpecimen';
 import { CameraSwipeSpecimen } from './CameraSwipeSpecimen';
 import { StreamFallbackSpecimen } from './StreamFallbackSpecimen';
@@ -868,6 +869,7 @@ export function DesignSystemPage() {
         <UpdatesPattern />
         <JurisdictionPattern />
         <ModeButtonPattern />
+        <ThemeMenuPattern />
         <ModeSchedulePattern />
         <ModeAutotrackPattern />
         <ModeCaptionPattern />
@@ -3812,6 +3814,18 @@ function ModeButtonPattern() {
       rule="The mode button (modes plan, Task 2; components.md, ModeButton): in the top bar before the health indicator, a borderless button with the mode's icon and words, House Home mode or DoorOpen Away mode (never the bare name: a site may be called Home), its tooltip the reason (Away, switched by Anna, until 18:00); on a phone the icon alone, a 44 px target named Mode: Away. Its box is there from the first frame: skeletons while the mode is asked, and if it could not be read, the button disabled with the reason on its tooltip; never an empty gap that moves the health indicator. It is a mode, never a status: no dot, no warning tone. It opens a Popover (a BottomSheet on a phone): the state line; for a user who may switch, Home | Away (a SegmentedControl, the focus on it), How long (a RadioGroup: Until the schedule changes (18:00), the default, or Until I change it; hidden when no change is ahead), the primary Switch to Away, busy until Bullseye answers, the popup closing on success; a refusal is marked on the button that asked (saveFailure: its ring, the reason on its tooltip and in its description, its label kept), the popup staying open, never an ErrorBlock or a Try again; Back to the schedule while a switch holds, its refusal marked the same way. A view-only user sees the state line only. Don't: the mode as a coloured badge or dot beside the health indicator; a one-tap flip with no hold choice; Mode · Away."
     >
       <ModeButtonSpecimen />
+    </Block>
+  );
+}
+
+function ThemeMenuPattern() {
+  return (
+    <Block
+      id="theme-menu"
+      title="The theme in the top bar"
+      rule="The top bar's theme (ThemeToggle; components.md), and the same button in the phone's More: a quiet round icon button that opens a MenuButton menu of values, System, Light and Dark, the choice in force checked. Its icon is the choice: Monitor for System, Sun for Light, Moon for Dark; its name and tooltip Theme: System. Opened from the keyboard the focus starts on the choice; the arrows move, Enter or Space picks, Escape or Tab closes and gives the focus back. It is the one choice of Settings › General › Theme, kept in this browser. Don't: a one-press flip between light and dark, which throws System away."
+    >
+      <ThemeMenuSpecimen />
     </Block>
   );
 }

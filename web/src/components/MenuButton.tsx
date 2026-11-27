@@ -49,6 +49,11 @@ export interface MenuButtonProps {
   words?: string;
   /** With `words`: a value of the menu is in force, and the button is tinted with the accent. */
   chosen?: boolean;
+  /**
+   * An icon among the top bar's own (the theme): borderless and round, in the secondary text
+   * colour, the chip fill under the pointer, as the bar's other icon buttons are drawn.
+   */
+  quiet?: boolean;
   className?: string;
 }
 
@@ -79,6 +84,7 @@ export function MenuButton({
   value,
   words,
   chosen = false,
+  quiet = false,
   className,
 }: MenuButtonProps) {
   const root = useRef<HTMLSpanElement>(null);
@@ -136,9 +142,10 @@ export function MenuButton({
       <Button
         ref={button}
         icon={!text && words === undefined}
-        variant={text ? 'link' : rowAction ? 'text' : 'secondary'}
+        variant={text ? 'link' : rowAction || quiet ? 'text' : 'secondary'}
         className={cx(
           rowAction && !text && styles.menuButtonRowAction,
+          quiet && styles.menuButtonQuiet,
           words !== undefined && styles.menuButtonValue,
         )}
         aria-label={text ? undefined : label}

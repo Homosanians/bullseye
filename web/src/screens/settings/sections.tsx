@@ -1175,14 +1175,11 @@ export function LiveViewCard({ scope }: SectionProps) {
 }
 
 export function ThemeCard() {
+  const { t } = useTranslation('core');
   const { choice } = useTheme();
   return (
     <SettingGroup variant="plain">
-      <SettingRow
-        label="Theme"
-        labelFor="group"
-        info="Kept in this browser only. The switch at the top right flips between light and dark."
-      >
+      <SettingRow label="Theme" labelFor="group" info={t('themeMenu.settingsInfo')}>
         <SegmentedControl
           label="Theme"
           options={THEMES}
