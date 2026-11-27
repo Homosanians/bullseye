@@ -367,6 +367,79 @@ function LinkedGroupSpecimen({ broken }: { broken: boolean }) {
   );
 }
 
+/** Add to person after Bullseye said the face names someone else: it asks (Do), or adds it silently (Don't). */
+function AddToPersonSpecimen({ broken }: { broken: boolean }) {
+  const [picked, setPicked] = useState('person-b');
+  return (
+    <Card title="Add to person">
+      <div className={styles.form}>
+        <Select
+          label="Person"
+          options={[
+            { value: 'person-a', label: 'Person A' },
+            { value: 'person-b', label: 'Person B' },
+          ]}
+          value={picked}
+          disabled={!broken}
+          onChange={(event) => {
+            setPicked(event.target.value);
+          }}
+        />
+        {broken ? (
+          <p className={styles.meta}>Added to Person B. Saved.</p>
+        ) : (
+          <>
+            <p className={styles.hint}>This looks like Person A</p>
+            <p style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', margin: 0 }}>
+              <Button>Add to Person B anyway</Button>
+              <Button variant="primary">Add to Person A</Button>
+            </p>
+          </>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+/** Upload a photo: the face found shown before Save (Do); or Save straight after picking, the photo itself shown (Don't). */
+function PhotoSpecimen({ broken }: { broken: boolean }) {
+  return (
+    <Card title="Upload a photo of Person A">
+      <div className={styles.form}>
+        {broken ? (
+          <>
+            <span
+              aria-hidden="true"
+              style={{
+                width: '100%',
+                aspectRatio: '4 / 3',
+                borderRadius: 'var(--radius-control)',
+                background: 'var(--color-surface-inverse-soft)',
+              }}
+            />
+            <p className={styles.meta}>IMG_2041.jpg uploaded. Saved.</p>
+          </>
+        ) : (
+          <div className={styles.photo}>
+            <FaceSquare size={96} />
+            <span className={styles.photoSide}>
+              <Button>Choose another photo</Button>
+              <span className={styles.meta}>
+                One person alone, the face clear and from the front. Only the face is kept, with no
+                metadata; the photo itself never leaves this browser.
+              </span>
+            </span>
+          </div>
+        )}
+        <p style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', margin: 0 }}>
+          <Button>Cancel</Button>
+          <Button variant="primary">Save</Button>
+        </p>
+      </div>
+    </Card>
+  );
+}
+
 /** A face's claim on a search result and in the event's details, as a manager sees them. */
 function ClaimSpecimen({ broken }: { broken: boolean }) {
   const [saved, setSaved] = useState<'right' | 'wrong' | null>(null);
@@ -510,6 +583,40 @@ export const SPECIMENS: readonly Specimen[] = [
         bad={{
           example: <LinkedGroupSpecimen broken />,
           why: 'the name typed is dropped and the faces silently go to someone else, with a status line saying so after the fact.',
+        }}
+      />
+    ),
+  },
+  {
+    id: 'face-add-to-person',
+    title: 'Face recognition: Add to person',
+    rule: "The faces docs' first gap: Add to person (a link button) on every face a manager is shown, a Recent sightings row, a group of unknown faces beside Name this person, a face in the event's details beside Add to list, and a sample cut from a sighting on a person's card, opens AddToPersonDialog: a compact Modal with a Select of the people Bullseye shows them (the first picked; the person whose sample it is left out), Cancel and Add, Add busy on itself, closing on success, a refusal (too small, the 20-sample cap) marked on it. When Bullseye answers that the face or group names someone else (409, linkedPerson), the same dialog says \"This looks like Person A\" in a muted line, the Select is locked, and its buttons become Add to Person B anyway and, primary, Add to Person A, each busy and refused on itself. It is not NameFaceDialog (no name is asked: the person exists) and not AddToListDialog (a person, not a list). The label has no ellipsis: one is only for something still happening (writing.md).",
+    draw: () => (
+      <DoDont
+        good={{
+          example: <AddToPersonSpecimen broken={false} />,
+          why: 'the manager decides whose sample a face that names someone else becomes, and the answer is on the button pressed.',
+        }}
+        bad={{
+          example: <AddToPersonSpecimen broken />,
+          why: "a face that names Person A silently made Person B's sample, then a status line saying so (save state lives on the button).",
+        }}
+      />
+    ),
+  },
+  {
+    id: 'face-photo',
+    title: 'Face recognition: enrolling from a photo',
+    rule: "1h Q6: Upload a photo (a link button on a person's card) opens FacePhotoDialog, and New person holds the same FacePhotoPicker under its name. Choose a photo is a Button over a hidden file input, busy while the browser decodes the photo and Bullseye reads its pixels; the face found is then shown as the square crop that would be kept (96 px), beside Choose another photo and a muted hint that only the face is kept, with no metadata. Save (Create in New person) is disabled until a face is shown, busy on itself, and closes the dialog on success. A refused photo (no face, two faces, a face too small or blurred) says why under Choose a photo in the danger text, as a refused field, and nothing is held. The photo itself is never drawn and its file name never shown: only the pixels go to Bullseye.",
+    draw: () => (
+      <DoDont
+        good={{
+          example: <PhotoSpecimen broken={false} />,
+          why: 'the face Bullseye would keep is shown before anything is saved, and a refusal says what to change under the button that chose the photo.',
+        }}
+        bad={{
+          example: <PhotoSpecimen broken />,
+          why: 'the whole photo drawn with its file name, saved before the face was shown, and a status line after it.',
         }}
       />
     ),
