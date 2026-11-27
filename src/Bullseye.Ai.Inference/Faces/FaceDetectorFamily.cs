@@ -117,6 +117,8 @@ public static class FaceDetectorFamily
 
         public string Device { get; }
 
+        public bool TakesAnySize => _fixedSide == 0;
+
         public IReadOnlyList<FaceBox> Detect(DecodedFrame frame, PixelRect region, CancellationToken cancellation) =>
             Detect(frame, region, _entry.InputWidth, cancellation);
 

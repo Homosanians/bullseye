@@ -290,8 +290,9 @@ public static class AiComposition
                 cancellation => Bullseye.Ai.Inference.SmartSearch.ImageEmbedFamily.Load(options.SentModels, devices, cancellation), smartSearch));
 
             // Faces (1h Task 4): the detector and the embedder from the same cache, read at each load.
+            ILogger faces = provider.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Ai.Faces");
             families.Add(new Bullseye.Ai.Domain.Faces.FaceTier2Family(
-                cancellation => Bullseye.Ai.Inference.Faces.FaceModelFiles.Load(options.SentModels, devices, cancellation)));
+                cancellation => Bullseye.Ai.Inference.Faces.FaceModelFiles.Load(options.SentModels, devices, cancellation, faces)));
 #endif
             return families;
         });
