@@ -215,11 +215,14 @@ public sealed class FaceGroupNaming : IDisposable
         _named[requestKey] = (identityId, created, now);
     }
 
-    /// <summary>The audit words of a group added to the person it was linked to.</summary>
-    public static string AddedWords(string user, string name, string module, int samples) =>
-        string.Create(CultureInfo.InvariantCulture, $"{user} added a group of unknown faces to \"{name}\" of {module}, {samples} of its faces.");
+    /// <summary>
+    /// The audit words of a group added to the person it was linked to. The person is <see cref="Audit.AuditTargets.Placeholder"/>, named
+    /// when the row is read (the row's target refers to them).
+    /// </summary>
+    public static string AddedWords(string user, string module, int samples) =>
+        string.Create(CultureInfo.InvariantCulture, $"{user} added a group of unknown faces to {Audit.AuditTargets.Placeholder} of {module}, {samples} of its faces.");
 
-    /// <summary>The audit words of a naming.</summary>
-    public static string AuditWords(string user, string name, string module, int samples) =>
-        string.Create(CultureInfo.InvariantCulture, $"{user} named a group of unknown faces \"{name}\" of {module}, from {samples} of its faces.");
+    /// <summary>The audit words of a naming; the person as in <see cref="AddedWords"/>.</summary>
+    public static string AuditWords(string user, string module, int samples) =>
+        string.Create(CultureInfo.InvariantCulture, $"{user} named a group of unknown faces {Audit.AuditTargets.Placeholder} of {module}, from {samples} of its faces.");
 }

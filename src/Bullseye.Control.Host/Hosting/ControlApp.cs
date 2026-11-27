@@ -948,7 +948,7 @@ public static class ControlApp
         builder.Services.AddSingleton(services => new EventStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>(), services.GetRequiredService<BestFrameStore>(),
             services.GetService<IEnrichmentCrops>()));
         builder.Services.AddSingleton(services => new AuditStore(services.GetRequiredService<LogDatabase>()));
-        builder.Services.AddSingleton(_ => new AuditRenderer());
+        builder.Services.AddSingleton(services => new AuditRenderer(services.GetRequiredService<IdentityStore>(), services.GetRequiredService<Modules.ListReaders>()));
         // 1f Task 4: detection's data is our source's rows in the core's tables, deleted by its own owner.
         builder.Services.AddSingleton<IModuleDataOwner>(services => new DetectionData(services.GetRequiredService<EventStore>(), services.GetRequiredService<WrongDetectionStore>())
         {

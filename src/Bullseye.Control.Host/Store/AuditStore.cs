@@ -171,7 +171,10 @@ public sealed class AuditStore(LogDatabase database)
         return rows;
     }
 
-    /// <summary>A test hook, called between two of the purge's writes.</summary>
+    /// <summary>The most rows one of the purge's writes removes, so a write never holds the log for long and new rows land between.</summary>
+    public const int PurgeBatch = 5_000;
+
+    /// <summary>A test hook, called between two of the purge's writes (never inside one).</summary>
     internal Action? BetweenPurgeBatches { get; set; }
 
     /// <summary>How many writes the purge made. A test hook.</summary>
@@ -179,42 +182,57 @@ public sealed class AuditStore(LogDatabase database)
 
     private long _purgeWrites;
 
-    internal int Purge(DateTimeOffset olderThan, int keepAtMost, int batch) => Purge(olderThan, keepAtMost);
+    /// <summary>
+    /// Removes rows older than <paramref name="olderThan"/>, then the oldest beyond <paramref name="keepAtMost"/> rows in all, and the notice
+    /// log's rows older than the same age. Each in writes of at most <see cref="PurgeBatch"/> rows, oldest first (by the time index, or by id
+    /// for the cap), one transaction each.
+    /// </summary>
+    /// <returns>How many audit rows went.</returns>
+    public int Purge(DateTimeOffset olderThan, int keepAtMost) => Purge(olderThan, keepAtMost, PurgeBatch);
 
-    /// <summary>Removes rows older than <paramref name="olderThan"/>, then the oldest beyond <paramref name="keepAtMost"/> rows in all.</summary>
-    /// <returns>How many rows went.</returns>
-    public int Purge(DateTimeOffset olderThan, int keepAtMost)
+    internal int Purge(DateTimeOffset olderThan, int keepAtMost, int batch)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(keepAtMost);
-        Interlocked.Increment(ref _purgeWrites);
-        return database.Write((connection, transaction) =>
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(batch);
+        long before = olderThan.ToUnixTimeMilliseconds();
+        int removed = Batches("DELETE FROM audit WHERE id IN (SELECT id FROM audit WHERE at_ms < $value ORDER BY at_ms LIMIT $batch);", before, batch);
+
+        // F3 (R6): the notice log is kept like the audit log, by the same age. Its rows are not counted with the audit's.
+        Batches("DELETE FROM notice_log WHERE id IN (SELECT id FROM notice_log WHERE at_ms < $value ORDER BY at_ms LIMIT $batch);", before, batch);
+
+        // The row just past the newest $value, and everything before it, found again at each write so rows added meanwhile count; no row at
+        // that place means there is nothing to remove.
+        return removed + Batches(
+            "DELETE FROM audit WHERE id IN (SELECT id FROM audit WHERE id <= (SELECT id FROM audit ORDER BY id DESC LIMIT 1 OFFSET $value) ORDER BY id LIMIT $batch);",
+            keepAtMost, batch);
+    }
+
+    /// <summary>Runs one of the purge's bounded deletes until a write removes less than a batch; one transaction each.</summary>
+    private int Batches(string sql, long value, int batch)
+    {
+        int total = 0;
+        while (true)
         {
-            int removed;
-            using (SqliteCommand byAge = connection.CreateCommand())
+            int removed = database.Write((connection, transaction) =>
             {
-                byAge.Transaction = transaction;
-                byAge.CommandText = "DELETE FROM audit WHERE at_ms < $before;";
-                byAge.Parameters.AddWithValue("$before", olderThan.ToUnixTimeMilliseconds());
-                removed = byAge.ExecuteNonQuery();
+                using SqliteCommand command = connection.CreateCommand();
+                command.Transaction = transaction;
+#pragma warning disable CA2100 // The purge's own statements, with their values as parameters.
+                command.CommandText = sql;
+#pragma warning restore CA2100
+                command.Parameters.AddWithValue("$value", value);
+                command.Parameters.AddWithValue("$batch", batch);
+                return command.ExecuteNonQuery();
+            });
+            Interlocked.Increment(ref _purgeWrites);
+            total += removed;
+            if (removed < batch)
+            {
+                return total;
             }
 
-            using (SqliteCommand notices = connection.CreateCommand())
-            {
-                // F3 (R6): the notice log is kept like the audit log, by the same age. Its rows are not counted with the audit's.
-                notices.Transaction = transaction;
-                notices.CommandText = "DELETE FROM notice_log WHERE at_ms < $before;";
-                notices.Parameters.AddWithValue("$before", olderThan.ToUnixTimeMilliseconds());
-                notices.ExecuteNonQuery();
-            }
-
-            using SqliteCommand byCount = connection.CreateCommand();
-            byCount.Transaction = transaction;
-
-            // The row just past the newest $keep, and everything before it; no row at that place means there is nothing to remove.
-            byCount.CommandText = "DELETE FROM audit WHERE id <= (SELECT id FROM audit ORDER BY id DESC LIMIT 1 OFFSET $keep);";
-            byCount.Parameters.AddWithValue("$keep", keepAtMost);
-            return removed + byCount.ExecuteNonQuery();
-        });
+            BetweenPurgeBatches?.Invoke();
+        }
     }
 
     private static bool Bump(SqliteConnection connection, SqliteTransaction transaction, long row)

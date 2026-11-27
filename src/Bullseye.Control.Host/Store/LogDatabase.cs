@@ -576,6 +576,12 @@ public sealed class LogDatabase : IDisposable
         """
         ALTER TABLE skipped_spans ADD COLUMN parked INTEGER NOT NULL DEFAULT 0 CHECK (parked IN (0, 1));
         """,
+
+        // An audit row about a person refers to them by target (identity:<id>) and names them only when read: the rows
+        // about one person, newest first, by this index.
+        """
+        CREATE INDEX audit_by_target ON audit (target, at_ms);
+        """,
     ];
 
     public static int SchemaVersion => Migrations.Count;

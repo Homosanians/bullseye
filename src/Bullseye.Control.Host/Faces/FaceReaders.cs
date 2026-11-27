@@ -134,6 +134,23 @@ public sealed class FaceReaders : IListReaders
     }
 
     /// <summary>
+    /// <see cref="Shows(Principal?, string)"/> for an identity already read (the audit's page reads its people in one query): the same rule,
+    /// without reading the identity again, and without reading the person's pictures for one who sees every camera.
+    /// </summary>
+    public bool Shows(Principal? who, Identity identity)
+    {
+        ArgumentNullException.ThrowIfNull(identity);
+        if (identity.Kind != "person" || identity.Module != ModuleId || !MayRead(who))
+        {
+            return false;
+        }
+
+        return SeesEveryCamera(who)
+            || (_samples is not null && _samples.Samples(identity.Id).Any(sample => MayReadSample(who, sample)))
+            || (_sightings is not null && _sightings.NamingCameras(identity.Id).Any(camera => MayRead(who, camera)));
+    }
+
+    /// <summary>
     /// Whether <paramref name="who"/> may delete a person whose data is on <paramref name="cameras"/> (<see cref="IdentityDeletion.Cameras"/>,
     /// 1h Task 16): the feature at manage and the faces of every one of those cameras, since the delete takes the faces on all of them;
     /// a null camera (a sample of no known camera, such as an upload) needs every camera.

@@ -305,8 +305,10 @@ public sealed class FacesApiTests
         Assert.Equal(events, LogRows(host, "events"));
         IReadOnlyList<StoredAudit> audit = await AuditHooksTests.FlushAuditAsync(host);
         // 1h D11: a start row and an end row, each once, and no other row for the delete.
-        Assert.Single(audit, entry => entry.Action == "identity_delete_started" && entry.Description.Contains("\"Person A\"", StringComparison.Ordinal));
-        Assert.Single(audit, entry => entry.Action == "identity_deleted" && entry.Description.Contains("\"Person A\"", StringComparison.Ordinal));
+        // Both refer to the person by their id, never by name: the name is read when a row is shown.
+        Assert.Single(audit, entry => entry.Action == "identity_delete_started" && entry.Target == AuditTargets.Identity(a));
+        Assert.Single(audit, entry => entry.Action == "identity_deleted" && entry.Target == AuditTargets.Identity(a));
+        Assert.DoesNotContain(audit, entry => entry.Description.Contains("Person A", StringComparison.Ordinal));
         Assert.DoesNotContain(audit, entry => entry.Action == "identity_changed" && entry.Description.Contains("deleted", StringComparison.Ordinal));
     }
 

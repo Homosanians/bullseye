@@ -127,7 +127,8 @@ Face recognition is coming later. When it is available, these rules hold for the
 
 - **Only a user with Face recognition at Manage enrols a person** (admins have it), and every
   enrolment, rename, sample added or removed, list change and delete is written to the audit log
-  with who did it.
+  with who did it. The row names the person as they are when it is read, so a rename shows in
+  older rows too.
 - **A person's sample is a face Bullseye saw clearly.** Of the faces of one sighting, Bullseye
   takes the best that is at least 80 pixels high (or the camera's minimum face size, if that is
   larger) and sharp and frontal enough. A smaller face never becomes a sample, never names anyone
@@ -162,8 +163,12 @@ Face recognition is coming later. When it is available, these rules hold for the
   else has from a sighting this person was also seen in, and so does a sighting that named
   someone else.
 - **Other modules' data**, such as a plate read of the same moment.
-- **The audit log.** It shows who started the delete and when it finished, naming the person
-  as they were.
+- **The audit log.** It shows who started the delete and when it finished. Its rows keep a
+  reference to the person, never their name, and the name is looked up when a row is shown: once
+  the person is deleted, every row about them, the delete's own rows included, reads "a deleted
+  person", so the log keeps who did what and when without keeping who the person was. No row is
+  removed. Rows written by an earlier version of Bullseye keep the name they were written with.
+  See [How a row names a person](./logs.md#the-audit-log).
 
 **Who may delete a person:** a user with Face recognition at Manage who may watch the recordings
 of every camera the person was seen on, since the delete takes their faces on all of them. A

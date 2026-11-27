@@ -157,7 +157,7 @@ public static class FacesApi
                     return Problems.Missing("The member");
                 }
 
-                context.Record(AuditActions.ListChanged, $"{User(context)} took {Shown(identities, identityId)} off the list {list.Name} of {module.Name}.");
+                RecordPerson(context, AuditActions.ListChanged, identityId, $"{Typed(User(context))} took {AuditTargets.Placeholder} off the list {Typed(list.Name)} of {Typed(module.Name)}.");
                 return Results.NoContent();
             })
             .WithName($"Remove{name}ListMember").ManagesFaces(module)
@@ -208,7 +208,7 @@ public static class FacesApi
                     return Problems.Missing("The sample");
                 }
 
-                context.Record(AuditActions.IdentityChanged, $"{User(context)} removed a sample of {Shown(identities, id)} of {module.Name}.");
+                RecordPerson(context, AuditActions.IdentityChanged, id, $"{Typed(User(context))} removed a sample of {AuditTargets.Placeholder} of {Typed(module.Name)}.");
                 return Results.NoContent();
             })
             .WithName($"Remove{name}IdentitySample").ManagesFaces(module)
@@ -398,18 +398,17 @@ public static class FacesApi
                     $"No face of this group is at least {Domain.Faces.FaceEnrolment.LeastSizePx} pixels high and sharp and frontal enough to enrol.")));
             }
 
-            string shown = identity.Name ?? name;
             foreach (string listId in listIds)
             {
                 if (lists.AddMember(module.Id, listId, identity.Id, user))
                 {
-                    context.Record(AuditActions.ListChanged, $"{user} put \"{shown}\" on the list {lists.Get(listId)?.Name} of {module.Name}.");
+                    RecordPerson(context, AuditActions.ListChanged, identity.Id, $"{Typed(user)} put {AuditTargets.Placeholder} on the list {Typed(lists.Get(listId)?.Name)} of {Typed(module.Name)}.");
                 }
             }
 
-            context.Record(AuditActions.IdentityChanged, adding
-                ? FaceGroupNaming.AddedWords(user, shown, module.Name, added)
-                : FaceGroupNaming.AuditWords(user, name, module.Name, added));
+            RecordPerson(context, AuditActions.IdentityChanged, identity.Id, adding
+                ? FaceGroupNaming.AddedWords(Typed(user), Typed(module.Name), added)
+                : FaceGroupNaming.AuditWords(Typed(user), Typed(module.Name), added));
             // From now on the group's faces name the person: decided again quietly, so the group is gone and no list pushes for old sightings.
             if (context.RequestServices.GetService<IReadOnlyList<Tier2.ITier2Results>>()?.OfType<FaceIngest>().FirstOrDefault(ingest => ingest.ModuleId == module.Id)
                 is { } decider)
@@ -531,14 +530,13 @@ public static class FacesApi
                 sampled = result.Outcome == EnrolOutcome.Added;
             }
 
-            string shown = identity.Name ?? name;
             if (!adding)
             {
-                context.Record(AuditActions.IdentityChanged, $"{user} enrolled \"{shown}\" of {module.Name} from a face.");
+                RecordPerson(context, AuditActions.IdentityChanged, identity.Id, $"{Typed(user)} enrolled {AuditTargets.Placeholder} of {Typed(module.Name)} from a face.");
             }
             else if (sampled)
             {
-                context.Record(AuditActions.IdentityChanged, $"{user} added a sample to \"{shown}\" of {module.Name} from a face.");
+                RecordPerson(context, AuditActions.IdentityChanged, identity.Id, $"{Typed(user)} added a sample to {AuditTargets.Placeholder} of {Typed(module.Name)} from a face.");
             }
 
             foreach (string listId in listIds)
@@ -546,7 +544,7 @@ public static class FacesApi
                 bool already = lists.Members(listId).Any(member => member.IdentityId == identity.Id);
                 if (!already && lists.AddMember(module.Id, listId, identity.Id, user))
                 {
-                    context.Record(AuditActions.ListChanged, $"{user} put \"{shown}\" on the list {lists.Get(listId)?.Name} of {module.Name}.");
+                    RecordPerson(context, AuditActions.ListChanged, identity.Id, $"{Typed(user)} put {AuditTargets.Placeholder} on the list {Typed(lists.Get(listId)?.Name)} of {Typed(module.Name)}.");
                 }
             }
 
@@ -631,9 +629,15 @@ public static class FacesApi
 
     private static string User(HttpContext context) => context.SignedInUser()?.Name ?? "-";
 
-    /// <summary>A person as an audit row names them.</summary>
-    private static string Shown(IdentityStore identities, string identityId) =>
-        identities.Get(identityId)?.Name is { Length: > 0 } named ? $"\"{named}\"" : "a person";
+    /// <summary>
+    /// Audits a change about a person: the row refers to them by its target and holds <see cref="AuditTargets.Placeholder"/> where their
+    /// name goes, read when the row is shown (<see cref="AuditRenderer"/>), so a deleted person is never named by the log.
+    /// </summary>
+    private static void RecordPerson(HttpContext context, string action, string identityId, string words) =>
+        context.Record(context.Audit(action, words, target: AuditTargets.Identity(identityId)));
+
+    /// <summary>A typed text in a person row's words (<see cref="AuditTargets.Plain"/>).</summary>
+    private static string Typed(string? text) => AuditTargets.Plain(text);
 
     private static string SampleUrl(ModuleManifest module, string identityId, string sampleId) =>
         $"{module.ApiPrefix.TrimStart('/')}/identities/{Uri.EscapeDataString(identityId)}/samples/{Uri.EscapeDataString(sampleId)}/crop";
@@ -882,7 +886,7 @@ public static class FacesApi
             return Problems.Missing("The list");
         }
 
-        context.Record(AuditActions.ListChanged, $"{user} put {Shown(identities, identityId)} on the list {list.Name} of {module.Name}.");
+        RecordPerson(context, AuditActions.ListChanged, identityId, $"{Typed(user)} put {AuditTargets.Placeholder} on the list {Typed(list.Name)} of {Typed(module.Name)}.");
         return Results.Created((string?)null, MemberModel(module, samples, identities.Get(identityId)!, Shows(context, module)));
     }
 
@@ -932,9 +936,9 @@ public static class FacesApi
             return Problems.Invalid(UnusableSighting("sightingId", refused.LeastSize));
         }
 
-        context.Record(AuditActions.IdentityChanged, request.SightingId is null
-            ? $"{user} enrolled \"{name}\" of {module.Name}, with no sample yet."
-            : $"{user} enrolled \"{name}\" of {module.Name} from a sighting.");
+        RecordPerson(context, AuditActions.IdentityChanged, identity.Id, request.SightingId is null
+            ? $"{Typed(user)} enrolled {AuditTargets.Placeholder} of {Typed(module.Name)}, with no sample yet."
+            : $"{Typed(user)} enrolled {AuditTargets.Placeholder} of {Typed(module.Name)} from a sighting.");
         return Results.Created((string?)null, IdentityModel(module, lists, samples, identities.Get(identity.Id)!, Shows(context, module)));
     }
 
@@ -963,7 +967,8 @@ public static class FacesApi
         if (old != name)
         {
             identities.Rename(id, name);
-            context.Record(AuditActions.IdentityChanged, $"{User(context)} renamed {(old is { Length: > 0 } ? $"\"{old}\"" : "a person")} of {module.Name} \"{name}\".");
+            // Neither name is written: the row shows the name the person has when it is read.
+            RecordPerson(context, AuditActions.IdentityChanged, id, $"{Typed(User(context))} changed the name of {AuditTargets.Placeholder} of {Typed(module.Name)}.");
         }
 
         return Results.Ok(IdentityModel(module, lists, samples, identities.Get(id)!, Shows(context, module)));
@@ -994,7 +999,7 @@ public static class FacesApi
         }
 
         string user = User(context);
-        return deletion.Delete(id, (action, description) => context.Audit(action, $"{user} {description}"))
+        return deletion.Delete(id, (action, description) => context.Audit(action, $"{Typed(user)} {description}"))
             ? Results.NoContent()
             : Problems.Missing("The person");
     }
@@ -1039,7 +1044,7 @@ public static class FacesApi
                     $"This person has {FaceSampleStore.MostPerIdentity} samples, all at least as good as this face.")));
         }
 
-        context.Record(AuditActions.IdentityChanged, $"{user} added a sample to {Shown(identities, id)} of {module.Name} from a sighting.");
+        RecordPerson(context, AuditActions.IdentityChanged, id, $"{Typed(user)} added a sample to {AuditTargets.Placeholder} of {Typed(module.Name)} from a sighting.");
         return Results.Created((string?)null, SampleModel(module, result.Sample!));
     }
 }

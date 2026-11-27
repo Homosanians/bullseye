@@ -55,10 +55,16 @@ public sealed class IdentityStore(ControlDatabase database, TimeProvider time)
         return identity;
     }
 
+    /// <summary>The most identities <see cref="Cached"/> remembers; past it the cache starts again empty. Above the audit's largest page.</summary>
+    internal const int CacheSize = 10_000;
+
+    private readonly Lock _caching = new();
+    private readonly Dictionary<string, Identity?> _cache = new(StringComparer.Ordinal);
+    private long _generation;
+    private long _lookups;
+
     /// <summary>How many times the identities were read from the database by id. A test hook.</summary>
     internal long Lookups => Interlocked.Read(ref _lookups);
-
-    private long _lookups;
 
     public Identity? Get(string id)
     {
@@ -71,11 +77,109 @@ public sealed class IdentityStore(ControlDatabase database, TimeProvider time)
         return ReadIdentities(command).SingleOrDefault();
     }
 
+    /// <summary>
+    /// The identities of <paramref name="ids"/>, null for one that is not there (deleted, or never was), for reading many at once (the
+    /// audit's page, <see cref="Audit.AuditRenderer"/>). Read through a cache in memory keyed by id: the ids it does not hold are read in
+    /// one query, and none when it holds them all. A rename or a delete here, the delete of a person's samples
+    /// (<see cref="FaceSampleStore.DeleteIdentity"/>, through <see cref="Forget"/>) and a module's data delete (<see cref="ForgetAll"/>)
+    /// take what they change out of it. An id is never used again, so one found missing stays missing.
+    /// </summary>
+    public IReadOnlyDictionary<string, Identity?> Cached(IEnumerable<string> ids)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        var found = new Dictionary<string, Identity?>(StringComparer.Ordinal);
+        var missing = new List<string>();
+        long generation;
+        lock (_caching)
+        {
+            generation = _generation;
+            foreach (string id in ids)
+            {
+                if (found.ContainsKey(id))
+                {
+                    continue;
+                }
+
+                if (_cache.TryGetValue(id, out Identity? identity))
+                {
+                    found[id] = identity;
+                }
+                else if (!missing.Contains(id, StringComparer.Ordinal))
+                {
+                    missing.Add(id);
+                }
+            }
+        }
+
+        if (missing.Count == 0)
+        {
+            return found;
+        }
+
+        Interlocked.Increment(ref _lookups);
+        Dictionary<string, Identity> read;
+        using (SqliteConnection connection = database.Connect())
+        using (SqliteCommand command = connection.CreateCommand())
+        {
+            // One parameter per id (a page holds at most a few hundred, far below SQLite's limit).
+            command.CommandText = $"SELECT {IdentityColumns} FROM identities WHERE id IN ({string.Join(", ", missing.Select((_, n) => "$id" + n.ToString(System.Globalization.CultureInfo.InvariantCulture)))});";
+            for (int n = 0; n < missing.Count; n++)
+            {
+                command.Parameters.AddWithValue("$id" + n.ToString(System.Globalization.CultureInfo.InvariantCulture), missing[n]);
+            }
+
+            read = ReadIdentities(command).ToDictionary(identity => identity.Id, StringComparer.Ordinal);
+        }
+
+        lock (_caching)
+        {
+            // A rename or delete while the query ran may have read past it: what was read is answered but not kept.
+            bool keep = generation == _generation;
+            if (keep && _cache.Count + missing.Count > CacheSize)
+            {
+                _cache.Clear();
+            }
+
+            foreach (string id in missing)
+            {
+                Identity? identity = read.GetValueOrDefault(id);
+                found[id] = identity;
+                if (keep)
+                {
+                    _cache[id] = identity;
+                }
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>Takes one identity out of <see cref="Cached"/>'s cache, after it changed in the database.</summary>
+    public void Forget(string id)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        lock (_caching)
+        {
+            _generation++;
+            _cache.Remove(id);
+        }
+    }
+
+    /// <summary>Empties <see cref="Cached"/>'s cache, after many identities changed at once (a module's data deleted).</summary>
+    public void ForgetAll()
+    {
+        lock (_caching)
+        {
+            _generation++;
+            _cache.Clear();
+        }
+    }
+
     /// <summary>Names (or unnames, with null) an identity. False when there is no such identity.</summary>
     public bool Rename(string id, string? name)
     {
         ArgumentNullException.ThrowIfNull(id);
-        return database.Write((connection, transaction) =>
+        bool renamed = database.Write((connection, transaction) =>
         {
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
@@ -85,6 +189,8 @@ public sealed class IdentityStore(ControlDatabase database, TimeProvider time)
             command.Parameters.AddWithValue("$at", time.GetUtcNow().ToUnixTimeMilliseconds());
             return command.ExecuteNonQuery() == 1;
         });
+        Forget(id);
+        return renamed;
     }
 
     /// <summary>
@@ -94,14 +200,21 @@ public sealed class IdentityStore(ControlDatabase database, TimeProvider time)
     public bool Delete(string id)
     {
         ArgumentNullException.ThrowIfNull(id);
-        return database.Write((connection, transaction) =>
+        try
         {
-            using SqliteCommand command = connection.CreateCommand();
-            command.Transaction = transaction;
-            command.CommandText = "DELETE FROM identities WHERE id = $id;";
-            command.Parameters.AddWithValue("$id", id);
-            return command.ExecuteNonQuery() == 1;
-        });
+            return database.Write((connection, transaction) =>
+            {
+                using SqliteCommand command = connection.CreateCommand();
+                command.Transaction = transaction;
+                command.CommandText = "DELETE FROM identities WHERE id = $id;";
+                command.Parameters.AddWithValue("$id", id);
+                return command.ExecuteNonQuery() == 1;
+            });
+        }
+        finally
+        {
+            Forget(id);
+        }
     }
 
     /// <summary>Adds a member to an identity of <paramref name="module"/>. Null when there is no such identity of that module.</summary>
