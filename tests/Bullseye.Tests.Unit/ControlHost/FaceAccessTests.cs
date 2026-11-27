@@ -519,6 +519,77 @@ public sealed class FaceAccessTests
         Assert.Equal(3, host.Services.GetRequiredService<FaceSampleStore>().Samples(a).Count);
     }
 
+    [Theory]
+    [InlineData("logs", "BEFORE UPDATE ON events")]
+    [InlineData("logs", "BEFORE UPDATE ON enrichments")]
+    [InlineData("control", "BEFORE DELETE ON identities")]
+    public async Task A_manager_of_some_cameras_finishes_a_cut_short_merge_of_a_person_shown_only_through_a_face(string database, string when)
+    {
+        // PR 511 review: B has no sample and is shown to max (the gate) only by a gate face that named them. Wherever the merge stops (at
+        // the events, at the faces, at the last write), max can run it again: the events are rewritten before the faces, and a B left with
+        // nothing on any camera is merged by whoever is shown A and may merge.
+        await using ControlHostFixture host = await StartAsync();
+        string a = await MadeAsync(await host.Client.PostAsJsonAsync(People,
+            new { name = "Person A", sightingId = FacesApiTests.Sighting(host, "gate", new FacesApiTests.Face(120, 0.8, Seed: 4)) }));
+        string b = await MadeAsync(await host.Client.PostAsJsonAsync(People, new { name = "Person B" }));
+        string sighting = FacesApiTests.Sighting(host, "gate", new FacesApiTests.Face(125, 0.8, Seed: 5));
+        string face = Assert.Single(host.Services.GetRequiredService<EnrichmentStore>().ForObject(sighting, "faces")).Id;
+        host.Services.GetRequiredService<FaceSightingStore>().SetNamed(sighting, b, [face]);
+        (string source, string kind) = host.Services.GetRequiredService<ModuleRegistry>().Find("faces")!.Tier2!.EventParts;
+        string eventId = Bullseye.Control.Host.Tier2.EnrichmentIngest.EventIdOf("faces", sighting);
+        host.Services.GetRequiredService<EventStore>().Insert(new Bullseye.Control.Domain.Events.BoxEvent(eventId, source, kind, "gate",
+            Bullseye.Control.Domain.Events.EventSeverity.Info, DateTimeOffset.UtcNow.AddMinutes(-10), DateTimeOffset.UtcNow.AddMinutes(-9), "Face",
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["objectId"] = sighting,
+                [FaceIngest.IdentityData] = b,
+                [FaceIngest.NameData] = "Person B",
+                [FaceIngest.WordData] = "likely",
+                ["lists"] = "[]",
+            }));
+        HttpClient max = await UserAsync(host, ScopedUser.ViewOnly("max", "gate") with { Features = Manages }, 102);
+        Assert.Equal(HttpStatusCode.OK, (await max.GetAsync($"{People}/{b}")).StatusCode);
+        void Run(string sql)
+        {
+            if (database == "control")
+            {
+                host.Services.GetRequiredService<ControlDatabase>().Write((connection, transaction) =>
+                {
+                    using SqliteCommand command = connection.CreateCommand();
+                    command.Transaction = transaction;
+                    command.CommandText = sql;
+                    return command.ExecuteNonQuery();
+                });
+                return;
+            }
+
+            using SqliteConnection logs = host.Services.GetRequiredService<LogDatabase>().Connect();
+            using SqliteCommand run = logs.CreateCommand();
+            run.CommandText = sql;
+            run.ExecuteNonQuery();
+        }
+
+        Run($"CREATE TRIGGER injected {when} BEGIN SELECT RAISE(ABORT, 'injected'); END;");
+        try
+        {
+            using HttpResponseMessage cut = await max.PostAsJsonAsync($"{People}/{a}/merge", new { from = b, confirm = "Person B" });
+            Assert.Equal(HttpStatusCode.InternalServerError, cut.StatusCode);
+        }
+        catch (SqliteException)
+        {
+            // The test host may hand the failure to the caller as it is.
+        }
+
+        Run("DROP TRIGGER injected;");
+        Assert.NotNull(host.Services.GetRequiredService<IdentityStore>().Get(b));
+
+        using HttpResponseMessage merged = await max.PostAsJsonAsync($"{People}/{a}/merge", new { from = b, confirm = "Person B" });
+
+        Assert.Equal(HttpStatusCode.OK, merged.StatusCode);
+        Assert.Null(host.Services.GetRequiredService<IdentityStore>().Get(b));
+        Assert.Equal(a, host.Services.GetRequiredService<EventStore>().Find(eventId)!.Data[FaceIngest.IdentityData]);
+    }
+
     [Fact]
     public async Task A_merge_is_confirmed_with_the_merged_persons_name_audited_once_and_idempotent()
     {

@@ -516,10 +516,38 @@ public sealed class IdentityMergeTests : IDisposable
         Assert.True(gone, "A decision ran while B was still there.");
     }
 
-    /// <summary>The crop store, telling when a crop is copied.</summary>
-    private sealed class HookedCrops(EnrichmentCropStore inner, Action copied) : IEnrichmentCrops
+    [Fact]
+    public void The_audit_row_is_written_before_the_files_go_and_a_run_after_B_went_sweeps_Bs_folder()
     {
-        public void Delete(IReadOnlyList<string> cropRefs) => inner.Delete(cropRefs);
+        // PR 511 review: the write that removed B is audited at once; a stop in the file clean-up after it loses no row. Run again, the
+        // merge finds B gone and still takes what is left in B's id folder (the link-safe walk), as a person's delete does.
+        var failing = new HookedCrops(_crops, () => { }, () => throw new IOException("injected"));
+        var samples = new FaceSampleStore(_control, Module, _logs.Time, failing, _logs.Database, _identities);
+        var merge = new IdentityMerge(Module, "Face recognition", (Source, Kind), _control, _identities, samples, _sightings, _logs.Events, _logs.Bus,
+            _audit, _logs.Time, _gate);
+
+        Assert.ThrowsAny<IOException>(() => merge.Merge(_a.Id, _b.Id, ByAdmin));
+
+        Assert.Null(_identities.Get(_b.Id));
+        AuditEntry merged = Assert.Single(_audit.Entries);
+        Assert.Equal("identity_merged", merged.Action);
+        Assert.True(Directory.Exists(Gallery(_b.Id)));
+
+        Assert.Equal(IdentityMergeOutcome.NotFound, NewMerge().Merge(_a.Id, _b.Id, ByAdmin));
+
+        Assert.False(Directory.Exists(Gallery(_b.Id)));
+        Assert.Single(_audit.Entries);
+        Assert.All(_samples.Samples(_a.Id), sample => Assert.NotNull(_crops.PathOf(sample.CropRef)));
+    }
+
+    /// <summary>The crop store, telling when a crop is copied, and failing its deletes when asked.</summary>
+    private sealed class HookedCrops(EnrichmentCropStore inner, Action copied, Action? deleting = null) : IEnrichmentCrops
+    {
+        public void Delete(IReadOnlyList<string> cropRefs)
+        {
+            deleting?.Invoke();
+            inner.Delete(cropRefs);
+        }
 
         public void DeleteEmptyFolders(string folder, string owner) => inner.DeleteEmptyFolders(folder, owner);
 
