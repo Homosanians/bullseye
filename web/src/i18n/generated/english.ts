@@ -1550,7 +1550,7 @@ export const english = {
       delete: 'Delete',
       deleteNamed: 'Delete {name}',
       deletePerson:
-        'Deletes {name}, {count, plural, =0 {who has no samples} one {their # sample} other {their # samples}}, their place on every list, and the face pictures and face data of every sighting that named them. The events stay. This cannot be undone.',
+        'Deletes {name}, {count, plural, =0 {who has no samples} one {their # sample} other {their # samples}}, their place on every list, and the face pictures and face data of every sighting that named or suggested them. The recordings and the events stay, with no name or face picture. This cannot be undone.',
       name: 'Name',
       nameHint: 'Such as Person A',
       nameIt: 'Give it a name.',
@@ -1616,7 +1616,7 @@ export const english = {
         'A face that named no one, a suggestion too. Each reader of the filter finds faces only on the cameras whose recordings they may watch.',
       conditionUnknownNote: 'Any face Bullseye could not name.',
       conditionHidden:
-        '{count, plural, one {# person you are not shown is kept} other {# people you are not shown are kept}}',
+        '{count, plural, one {# person you are not shown, or a deleted person, is kept} other {# people you are not shown, or deleted people, are kept}}. A deleted person matches nothing.',
       conditionNoPeople: 'No people you are shown yet',
       addToList: 'Add to list',
       howSure: 'How sure',

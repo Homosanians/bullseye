@@ -430,7 +430,11 @@ function PersonConditionSpecimen({ broken }: { broken: boolean }) {
         kind="block"
         label="Person"
         labelFor="group"
-        note={broken ? undefined : '1 person you are not shown is kept'}
+        note={
+          broken
+            ? undefined
+            : '1 person you are not shown, or a deleted person, is kept. A deleted person matches nothing.'
+        }
       >
         {() =>
           broken ? (
@@ -570,7 +574,7 @@ export const SPECIMENS: readonly Specimen[] = [
   {
     id: 'face-person',
     title: 'Face recognition: a person and their samples',
-    rule: "1h Task 7: a person is a Card in the People tab's grid (one column on a phone). Its samples stand side by side, each its own square face with its own Remove, never one averaged picture; a Remove is busy on its own button while Bullseye answers and the face simply goes. Delete asks first in a ConfirmAction that names what goes: the samples, the person's place on every list, and the face pictures and face data of every sighting that named them, and that the events stay. Only a face of at least 80 px that passes quality ever becomes a sample.",
+    rule: "1h Task 7: a person is a Card in the People tab's grid (one column on a phone). Its samples stand side by side, each its own square face with its own Remove, never one averaged picture; a Remove is busy on its own button while Bullseye answers and the face simply goes. Delete asks first in a ConfirmAction that names what goes: the samples, the person's place on every list, and the face pictures and face data of every sighting that named or suggested them, and that the recordings and the events stay with no name or face picture. Only a manager who may watch every camera the person was seen on may delete them; anyone else is refused with the reason on the button. Only a face of at least 80 px that passes quality ever becomes a sample.",
     draw: () => (
       <DoDont
         good={{

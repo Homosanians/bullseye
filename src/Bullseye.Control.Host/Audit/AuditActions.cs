@@ -76,6 +76,12 @@ public static class AuditActions
     /// <summary>An admin made, named, changed or deleted a module's identity (a known vehicle, 1f Task 13); its texts are never written out.</summary>
     public const string IdentityChanged = "identity_changed";
 
+    /// <summary>A person's delete began (1h D11): written once, before anything of theirs goes; who, and whom.</summary>
+    public const string IdentityDeleteStarted = "identity_delete_started";
+
+    /// <summary>A person's delete finished (1h D11), by who asked or, after a stop, by the system at start; written once.</summary>
+    public const string IdentityDeleted = "identity_deleted";
+
     /// <summary>An admin cancelled a re-index run (1f Task 15): what it had done stays, the rest of its work leaves the queue.</summary>
     public const string ReindexCancelled = "reindex_cancelled";
 
@@ -104,7 +110,8 @@ public static class AuditActions
         ShareRevoked, ShareOpened, ShareRefused, UserCreated, UserChanged, UserDeleted, InviteAccepted, InviteSent, SettingsChanged,
         DeviceAdded, DeviceChanged, DeviceDeleted, MediaReplaced, MailSettingsChanged, AccessRefused, TalkSession, TalkRefused,
         AlertRuleChanged, ArmedChanged, FilterChanged, SubscriptionChanged, FilterRuleChanged, DeliveryChanged, NoticeTested,
-        ModuleDataDeleted, ReadGrantIssued, ListChanged, IdentityChanged, ReindexCancelled, ModelChanged, PtzFollow,
+        ModuleDataDeleted, ReadGrantIssued, ListChanged, IdentityChanged, IdentityDeleteStarted, IdentityDeleted,
+        ReindexCancelled, ModelChanged, PtzFollow,
         FootageDeleted, UpdateRequested, UpdateEnded,
     ];
 }

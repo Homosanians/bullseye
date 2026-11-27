@@ -282,8 +282,8 @@ public sealed class FaceSampleStore(ControlDatabase database, string module, Tim
     /// <summary>
     /// Deletes a person of the faces module from <c>control.sqlite</c> in one transaction: the gallery (samples and their vectors), then
     /// the identity with its members, list memberships, cooldowns and reviewed matches (ON DELETE CASCADE); then the gallery's crop files.
-    /// The sightings in <c>logs.sqlite</c> are <see cref="FaceSightingStore.DeleteObjects"/>'s (D11, Task 16 runs both). False when there
-    /// was no such person.
+    /// The sightings in <c>logs.sqlite</c> are <see cref="FaceSightingStore.DeleteObjects"/>'s (<see cref="Faces.IdentityDeletion"/> runs both, D11).
+    /// False when there was no such person.
     /// </summary>
     public bool DeleteIdentity(string identityId)
     {
@@ -321,10 +321,22 @@ public sealed class FaceSampleStore(ControlDatabase database, string module, Tim
             return identity.ExecuteNonQuery() == 1;
         });
         DeleteFiles(files);
+
+        // The person's gallery folder is named by their id. A stop after the rows committed and before their files went left files no
+        // row names: they are found by the id's folder and go (none another sample names), then the folder once empty, also when this
+        // call found no person (a retry after that stop, 1h Task 16, PR 486 review).
+        string gallery = module + Faces.FaceCropStore.GallerySuffix;
+        if (crops is not null)
+        {
+            DeleteFiles([.. crops.CropsOf(gallery, identityId)]);
+            crops.DeleteEmptyFolders(gallery, identityId);
+        }
+
         if (deleted)
         {
-            // The freed pages are zeroed (secure_delete); emptying the log takes the old copies out of it too.
-            WalCheckpoint.Truncate(database.Connect);
+            // The freed pages are zeroed (secure_delete); one try at emptying the log, never waiting: the person's delete empties it at
+            // its end, and tries again off the request while a reader keeps it busy.
+            WalCheckpoint.TryOnce(database.Connect);
             Changed?.Invoke();
         }
 

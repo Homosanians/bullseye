@@ -352,6 +352,90 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
         return ReadIds(command);
     }
 
+    /// <summary>The objects with a face of <paramref name="module"/> that named <paramref name="identityId"/> (a person's delete, 1h Task 16).</summary>
+    public IReadOnlyList<string> NamingObjects(string identityId, string module)
+    {
+        ArgumentNullException.ThrowIfNull(identityId);
+        ArgumentNullException.ThrowIfNull(module);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT DISTINCT object_id FROM enrichments WHERE kind = 'face' AND search_key = $identity AND module = $module ORDER BY object_id;";
+        command.Parameters.AddWithValue("$identity", identityId);
+        command.Parameters.AddWithValue("$module", module);
+        return ReadIds(command);
+    }
+
+    /// <summary>One face event that claims a person (<see cref="Claiming"/>): its id, its track and its camera.</summary>
+    public sealed record ClaimRow(string EventId, string? ObjectId, string? CameraId);
+
+    /// <summary>
+    /// The face events (<paramref name="source"/>, <paramref name="kind"/>) whose data names <paramref name="identityId"/> under
+    /// <paramref name="identityKey"/> or suggests them under <paramref name="suggestionKey"/> (a JSON object with its own <c>identityId</c>),
+    /// compared exactly, never by a pattern: what a person's delete rewrites (1h D11), and how it finds the sightings a suggestion alone ties
+    /// to them, since a suggestion carries no search key.
+    /// </summary>
+    public IReadOnlyList<ClaimRow> Claiming(string identityId, string source, string kind, string identityKey, string suggestionKey, string objectKey)
+    {
+        ArgumentNullException.ThrowIfNull(identityId);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT id, json_extract(data, $object), camera_id FROM events
+            WHERE source = $source AND kind = $kind AND json_valid(data) AND (
+                json_extract(data, $identity) = $id
+                OR (json_valid(json_extract(data, $suggestion)) AND json_extract(json_extract(data, $suggestion), '$.identityId') = $id))
+            ORDER BY id;
+            """;
+        command.Parameters.AddWithValue("$source", source);
+        command.Parameters.AddWithValue("$kind", kind);
+        command.Parameters.AddWithValue("$id", identityId);
+        command.Parameters.AddWithValue("$identity", "$." + identityKey);
+        command.Parameters.AddWithValue("$suggestion", "$." + suggestionKey);
+        command.Parameters.AddWithValue("$object", "$." + objectKey);
+        var rows = new List<ClaimRow>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            rows.Add(new ClaimRow(reader.GetString(0), reader.IsDBNull(1) ? null : Convert.ToString(reader.GetValue(1), CultureInfo.InvariantCulture),
+                reader.IsDBNull(2) ? null : reader.GetString(2)));
+        }
+
+        return rows;
+    }
+
+    /// <summary>Whether a face of <paramref name="module"/> on <paramref name="objectId"/> names anyone (has a search key).</summary>
+    public bool IsNamed(string objectId, string module)
+    {
+        ArgumentNullException.ThrowIfNull(objectId);
+        ArgumentNullException.ThrowIfNull(module);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT EXISTS (SELECT 1 FROM enrichments WHERE object_id = $object AND module = $module AND kind = 'face' AND search_key IS NOT NULL);";
+        command.Parameters.AddWithValue("$object", objectId);
+        command.Parameters.AddWithValue("$module", module);
+        return Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture) != 0;
+    }
+
+    /// <summary>The cameras of the objects there are among <paramref name="objectIds"/>, each once, sorted.</summary>
+    public IReadOnlyList<string> CamerasOf(IReadOnlyCollection<string> objectIds)
+    {
+        ArgumentNullException.ThrowIfNull(objectIds);
+        var cameras = new SortedSet<string>(StringComparer.Ordinal);
+        using SqliteConnection connection = database.Connect();
+        foreach (string objectId in objectIds.Distinct(StringComparer.Ordinal))
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.CommandText = "SELECT camera_id FROM objects WHERE id = $object;";
+            command.Parameters.AddWithValue("$object", objectId);
+            if (command.ExecuteScalar() is string camera)
+            {
+                cameras.Add(camera);
+            }
+        }
+
+        return [.. cameras];
+    }
+
     /// <summary>
     /// The cameras of the tracks with a face that named <paramref name="identityId"/> (its <c>search_key</c>, through <c>enrichments_by_key</c>):
     /// where a face's claim names them, so whoever may read one of those faces is shown the person.
@@ -407,7 +491,14 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
     /// Deletes every face enrichment and face vector of <paramref name="objectIds"/> (a deleted person's sightings, D11), and then the
     /// crop files they named. The objects and their events stay. Returns how many rows went.
     /// </summary>
-    public int DeleteObjects(IReadOnlyCollection<string> objectIds)
+    public int DeleteObjects(IReadOnlyCollection<string> objectIds) => DeleteObjects(objectIds, null);
+
+    /// <summary>
+    /// As <see cref="DeleteObjects(IReadOnlyCollection{string})"/>, only the face rows and vectors of <paramref name="module"/> (a person's
+    /// delete, 1h Task 16): another module's rows on the same objects stay, whatever their kind. With a module the log is not emptied
+    /// here: the person's delete empties it once at its end (<see cref="Checkpoint"/>).
+    /// </summary>
+    public int DeleteObjects(IReadOnlyCollection<string> objectIds, string? module)
     {
         ArgumentNullException.ThrowIfNull(objectIds);
         if (objectIds.Count == 0)
@@ -419,9 +510,9 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
         int rows = database.Write((connection, transaction) =>
         {
             files.Clear();
-            return DeleteFaceRows(connection, transaction, [.. objectIds.Distinct(StringComparer.Ordinal)], files);
+            return DeleteFaceRows(connection, transaction, [.. objectIds.Distinct(StringComparer.Ordinal)], files, module);
         });
-        Finish(rows, files, FaceHolds.None);
+        Finish(rows, files, FaceHolds.None, checkpoint: module is null);
         return rows;
     }
 
@@ -486,7 +577,8 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
     }
 
     /// <summary>Deletes the face enrichments and vectors of the objects, adding the crops the enrichments named to <paramref name="files"/>.</summary>
-    private static int DeleteFaceRows(SqliteConnection connection, SqliteTransaction transaction, List<string> objectIds, List<string> files)
+    private static int DeleteFaceRows(SqliteConnection connection, SqliteTransaction transaction, List<string> objectIds, List<string> files,
+        string? module = null)
     {
         int rows = 0;
         for (int at = 0; at < objectIds.Count; at += Batch)
@@ -495,8 +587,9 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
             string names = string.Join(", ", Enumerable.Range(0, count).Select(n => "$o" + n.ToString(CultureInfo.InvariantCulture)));
             using (SqliteCommand enrichments = Command(connection, transaction, objectIds, at, count))
             {
+                enrichments.Parameters.AddWithValue("$module", (object?)module ?? DBNull.Value);
 #pragma warning disable CA2100 // Only parameter names are put into the statement.
-                enrichments.CommandText = $"DELETE FROM enrichments WHERE object_id IN ({names}) AND kind = 'face' RETURNING crop_ref;";
+                enrichments.CommandText = $"DELETE FROM enrichments WHERE object_id IN ({names}) AND kind = 'face' AND ($module IS NULL OR module = $module) RETURNING crop_ref;";
 #pragma warning restore CA2100
                 using SqliteDataReader reader = enrichments.ExecuteReader();
                 while (reader.Read())
@@ -510,8 +603,9 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
             }
 
             using SqliteCommand vectors = Command(connection, transaction, objectIds, at, count);
+            vectors.Parameters.AddWithValue("$module", (object?)module ?? DBNull.Value);
 #pragma warning disable CA2100 // Only parameter names are put into the statement.
-            vectors.CommandText = $"DELETE FROM embeddings WHERE owner_kind = 'object' AND owner_id IN ({names}) AND kind = 'face';";
+            vectors.CommandText = $"DELETE FROM embeddings WHERE owner_kind = 'object' AND owner_id IN ({names}) AND kind = 'face' AND ($module IS NULL OR module = $module);";
 #pragma warning restore CA2100
             rows += vectors.ExecuteNonQuery();
         }
@@ -536,7 +630,8 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
     /// Only files <see cref="MayDelete"/> allows go; the log is emptied even when a file delete throws. A file left behind is named by no
     /// row any more, so the crop sweep takes it.
     /// </remarks>
-    private void Finish(int rows, List<string> files, FaceHolds holds)
+    /// <param name="checkpoint">False for a person's delete, which empties the log once at its end, off a request when a reader holds it.</param>
+    private void Finish(int rows, List<string> files, FaceHolds holds, bool checkpoint = true)
     {
         try
         {
@@ -548,12 +643,17 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
         }
         finally
         {
-            if (rows > 0)
+            if (rows > 0 && checkpoint)
             {
                 WalCheckpoint.Truncate(database.Connect);
             }
         }
     }
+
+    /// <summary>Empties the log, so no page a delete freed or an update replaced keeps face data there (a person's delete, 1h Task 16).</summary>
+    /// <param name="patient">Tried a few times with short waits (off a request); otherwise once, never waiting.</param>
+    /// <returns>True when the log was emptied.</returns>
+    public bool Checkpoint(bool patient) => patient ? WalCheckpoint.Truncate(database.Connect) : WalCheckpoint.TryOnce(database.Connect);
 
     private static List<string> ReadIds(SqliteCommand command)
     {

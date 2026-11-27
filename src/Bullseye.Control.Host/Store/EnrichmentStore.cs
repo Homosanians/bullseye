@@ -32,6 +32,20 @@ public sealed record Enrichment(
 public interface IEnrichmentCrops
 {
     void Delete(IReadOnlyList<string> cropRefs);
+
+    /// <summary>
+    /// Removes the folders of one owner under one top folder (a module's, or its gallery's) that hold no file (a deleted person's gallery folder, named by their id, 1h Task 16).
+    /// Never a file, and never another owner's folder. A store without folders has nothing to do.
+    /// </summary>
+    void DeleteEmptyFolders(string folder, string owner)
+    {
+    }
+
+    /// <summary>
+    /// The refs of the crops in one owner's folder under one top folder (a deleted person's gallery, named by their id, 1h Task 16), so
+    /// files a stop left after their rows went can be found by the owner. A store without folders has none.
+    /// </summary>
+    IReadOnlyList<string> CropsOf(string folder, string owner) => [];
 }
 
 /// <summary>

@@ -81,11 +81,13 @@ test('deleting a person asks for confirmation and names what goes', async () => 
   await user.click(within(card).getByRole('button', { name: 'Delete' }));
   const dialog = await screen.findByRole('dialog', { name: 'Delete Person A' });
 
-  // It names the samples, the lists and the sightings' faces that go, and that the events stay.
+  // It names the samples, the lists and the sightings' faces that go (named or suggested), and what stays.
   expect(dialog).toHaveTextContent(/their 1 sample/);
   expect(dialog).toHaveTextContent(/every list/);
-  expect(dialog).toHaveTextContent(/every sighting that named them/);
-  expect(dialog).toHaveTextContent(/The events stay/);
+  expect(dialog).toHaveTextContent(/every sighting that named or suggested them/);
+  expect(dialog).toHaveTextContent(
+    /The recordings and the events stay, with no name or face picture/,
+  );
   await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
 
   await waitFor(() => {

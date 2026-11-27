@@ -131,6 +131,104 @@ public sealed partial class EnrichmentCropStore : IEnrichmentCrops
         return path is not null && File.Exists(path) && !IsLink(path) ? path : null;
     }
 
+    /// <summary>How an owner's folder is listed: one level (the owner/day layout), never through a link (PR 486 review).</summary>
+    private static readonly EnumerationOptions OneLevel = new()
+    {
+        RecurseSubdirectories = false,
+        AttributesToSkip = FileAttributes.ReparsePoint,
+        IgnoreInaccessible = true,
+    };
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Only <c>&lt;crops&gt;/folder/owner</c> and its day folders, one level, each only while it is empty. Nothing under a link is
+    /// entered or removed: a link anywhere on the way (<see cref="HasLink"/>), or a day folder that is one, is passed over. A folder that
+    /// cannot be listed or removed is passed over too (a later delete of the same owner tries again).
+    /// </remarks>
+    public void DeleteEmptyFolders(string folder, string owner)
+    {
+        if (OwnerFolder(folder, owner) is not { } root)
+        {
+            return;
+        }
+
+        lock (_gate)
+        {
+            try
+            {
+                foreach (string day in Directory.EnumerateDirectories(root, "*", OneLevel).Where(day => !IsLink(day)))
+                {
+                    DeleteIfEmpty(day);
+                }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                // Passed over: the owner's folder stays until a later delete finds it empty.
+            }
+
+            DeleteIfEmpty(root);
+        }
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>The crops (context pictures left out) in the owner's day folders, one level, never through a link.</remarks>
+    public IReadOnlyList<string> CropsOf(string folder, string owner)
+    {
+        if (OwnerFolder(folder, owner) is not { } root)
+        {
+            return [];
+        }
+
+        var found = new List<string>();
+        try
+        {
+            foreach (string day in Directory.EnumerateDirectories(root, "*", OneLevel).Where(day => !IsLink(day)))
+            {
+                foreach (string file in Directory.EnumerateFiles(day, "*" + Jpeg, OneLevel))
+                {
+                    string reference = Path.GetRelativePath(Folder, file).Replace('\\', '/');
+                    if (RefShape().IsMatch(reference) && IsCrop(reference) && Resolve(reference) is not null)
+                    {
+                        found.Add(reference);
+                    }
+                }
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // Passed over: what could not be listed stays until a later delete of the same owner.
+        }
+
+        return found;
+    }
+
+    /// <summary>The full path of <c>&lt;crops&gt;/folder/owner</c> when it is there with no link on the way; null otherwise.</summary>
+    private string? OwnerFolder(string? folder, string? owner)
+    {
+        if (!SegmentShape().IsMatch(folder ?? string.Empty) || !SegmentShape().IsMatch(owner ?? string.Empty))
+        {
+            return null;
+        }
+
+        string root = Path.Combine(Folder, folder!, owner!);
+        return Directory.Exists(root) && !HasLink(root) ? root : null;
+    }
+
+    private static void DeleteIfEmpty(string folder)
+    {
+        try
+        {
+            if (!Directory.EnumerateFileSystemEntries(folder).Any())
+            {
+                Directory.Delete(folder);
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // Passed over.
+        }
+    }
+
     /// <summary>
     /// Deletes the files of the refs, each crop with its context picture. A ref this store does not make, or a file already gone, is
     /// passed over.
@@ -319,15 +417,21 @@ public sealed partial class EnrichmentCropStore : IEnrichmentCrops
             return null;
         }
 
+        return HasLink(path) ? null : path;
+    }
+
+    /// <summary>Whether the path, or any folder on the way to it under the store's folder, is a link (a link could point anywhere).</summary>
+    private bool HasLink(string path)
+    {
         for (string? step = path; step is not null && step.Length > Folder.Length; step = Path.GetDirectoryName(step))
         {
             if (IsLink(step))
             {
-                return null;
+                return true;
             }
         }
 
-        return path;
+        return false;
     }
 
     /// <summary>True when the path is there and is a link (a symbolic link or another reparse point).</summary>

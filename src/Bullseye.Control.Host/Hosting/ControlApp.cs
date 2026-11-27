@@ -992,9 +992,26 @@ public static class ControlApp
         builder.Services.AddSingleton(services => new FaceCalibrationStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         // 1h Task 12: one naming of a group of unknown faces at a time, and the groups just named, so a double submit makes one person.
         builder.Services.AddSingleton<Faces.FaceGroupNaming>();
-        // 1h Task 7: the people's deletes and enrolment from a sighting, behind the people API.
+        // 1h Task 7: a person's samples and enrolment from a sighting, behind the people API.
         builder.Services.AddSingleton(services => new Faces.FacePeople(FaceSampleStore.ModuleOf(services.GetRequiredService<ModuleRegistry>()),
-            services.GetRequiredService<IdentityStore>(), services.GetRequiredService<FaceSampleStore>(), services.GetRequiredService<FaceSightingStore>()));
+            services.GetRequiredService<IdentityStore>(), services.GetRequiredService<FaceSampleStore>()));
+        // 1h Task 16 (D11): a person's delete across both databases, and its finish at start when a stop cut it short. The finish runs
+        // as the host starts, in its own start-up step, before the tier-2 enqueuer below queues new face jobs; nothing runs
+        // when no module owns the galleries (its manifest failed). Later it tries every minute a delete whose logs a reader kept busy.
+        // The face decisions and the delete's last pass share one gate (FaceDecisionGate), so no name of a deleted person is written after.
+        builder.Services.AddSingleton<Faces.FaceDecisionGate>();
+        builder.Services.AddSingleton(services =>
+        {
+            Domain.Modules.ModuleManifest module = services.GetRequiredService<ModuleRegistry>().Find(FaceSampleStore.ModuleOf(services.GetRequiredService<ModuleRegistry>()))!;
+            return new Faces.IdentityDeletion(module.Id, module.Name, module.Tier2?.EventParts ?? (string.Empty, string.Empty),
+                services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<IdentityStore>(), services.GetRequiredService<FaceSampleStore>(),
+                services.GetRequiredService<FaceSightingStore>(), services.GetRequiredService<EventStore>(), services.GetRequiredService<IEventBus>(),
+                services.GetRequiredService<IAuditLog>(), services.GetRequiredService<TimeProvider>(), services.GetRequiredService<Faces.FaceDecisionGate>());
+        });
+        builder.Services.AddSingleton<IHostedService>(services => FaceSampleStore.OwnerOf(services.GetRequiredService<ModuleRegistry>()) is null
+            ? new NothingToRun()
+            : new Faces.IdentityDeletionResume(services.GetRequiredService<Faces.IdentityDeletion>(), services.GetRequiredService<ILoggerFactory>(),
+                services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services =>
         {
             string module = FaceSampleStore.ModuleOf(services.GetRequiredService<ModuleRegistry>());
@@ -1097,7 +1114,8 @@ public static class ControlApp
                 services.GetRequiredService<ListStore>(),
                 services.GetRequiredService<FaceCalibrationStore>(),
                 services.GetRequiredService<TimeProvider>(),
-                services.GetRequiredService<ILoggerFactory>())),
+                services.GetRequiredService<ILoggerFactory>(),
+                services.GetRequiredService<Faces.FaceDecisionGate>())),
             .. services.GetRequiredService<ModuleRegistry>().All.Where(module => module.Tier2 is not null && module.Tier2.Kind != AppearanceIngest.Tier2Kind
                 && module.Tier2.Kind != FaceSightingStore.Kind).Select(module => new Tier2.EnrichmentIngest(
                 module,

@@ -301,7 +301,10 @@ public sealed class FacesApiTests
         Assert.NotNull(host.Services.GetRequiredService<ObjectStore>().Find(seen));
         Assert.Equal(events, LogRows(host, "events"));
         IReadOnlyList<StoredAudit> audit = await AuditHooksTests.FlushAuditAsync(host);
-        Assert.Contains(audit, entry => entry.Action == "identity_changed" && entry.Description.Contains("deleted \"Person A\"", StringComparison.Ordinal));
+        // 1h D11: a start row and an end row, each once, and no other row for the delete.
+        Assert.Single(audit, entry => entry.Action == "identity_delete_started" && entry.Description.Contains("\"Person A\"", StringComparison.Ordinal));
+        Assert.Single(audit, entry => entry.Action == "identity_deleted" && entry.Description.Contains("\"Person A\"", StringComparison.Ordinal));
+        Assert.DoesNotContain(audit, entry => entry.Action == "identity_changed" && entry.Description.Contains("deleted", StringComparison.Ordinal));
     }
 
     [Fact]

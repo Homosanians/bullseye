@@ -7,7 +7,7 @@ using Microsoft.Data.Sqlite;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// 1h Task 7: the two deletes the people API makes, a person's sample and a whole person (D11's first half; Task 16 adds the rest).
+/// 1h Task 7: the two deletes the people API makes, a person's sample and a whole person (since Task 16 through <see cref="IdentityDeletion"/>).
 /// Each is scoped by ids from the stores, never by a path, and is idempotent. What must never go: another person's samples (even one
 /// cut from a sighting that also named the deleted person), and the events of the sightings. Vectors are synthetic; crops are
 /// placeholder bytes.
@@ -22,6 +22,7 @@ public sealed class FacePeopleDeletionTests : IDisposable
     private readonly FaceSampleStore _samples;
     private readonly FaceSightingStore _sightings;
     private readonly FacePeople _people;
+    private readonly IdentityDeletion _deletion;
 
     public FacePeopleDeletionTests()
     {
@@ -30,7 +31,9 @@ public sealed class FacePeopleDeletionTests : IDisposable
         _identities = new IdentityStore(_control, _logs.Time);
         _samples = new FaceSampleStore(_control, "faces", _logs.Time, _crops, _logs.Database);
         _sightings = new FaceSightingStore(_logs.Database, _crops, "s");
-        _people = new FacePeople("faces", _identities, _samples, _sightings);
+        _people = new FacePeople("faces", _identities, _samples);
+        _deletion = new IdentityDeletion("faces", "Face recognition", ("server_analytics", "face"), _control, _identities, _samples, _sightings, _logs.Events,
+            null, new NoAudit(), _logs.Time);
     }
 
     public void Dispose()
@@ -39,6 +42,16 @@ public sealed class FacePeopleDeletionTests : IDisposable
         _directory.Dispose();
         _logs.Dispose();
     }
+
+    private sealed class NoAudit : Bullseye.Control.Host.Audit.IAuditLog
+    {
+        public void Write(Bullseye.Control.Host.Audit.AuditEntry entry)
+        {
+        }
+    }
+
+    private static Bullseye.Control.Host.Audit.AuditEntry ByAdmin(string action, string description) =>
+        new(action, "done", "user", "u-admin", "admin", null, null, description, null);
 
     private sealed class CropFiles(string root) : IEnrichmentCrops
     {
@@ -123,7 +136,7 @@ public sealed class FacePeopleDeletionTests : IDisposable
         // B was enrolled from the same track: B's sample is its own copy and stays.
         FaceSample bs = Sample(b, "g/b.jpg", fromObject: "seen", seed: 11);
 
-        Assert.True(_people.Delete(a.Id));
+        Assert.True(_deletion.Delete(a.Id, ByAdmin));
 
         Assert.Null(_identities.Get(a.Id));
         Assert.False(_crops.Exists("g/a.jpg"));
@@ -141,7 +154,7 @@ public sealed class FacePeopleDeletionTests : IDisposable
         Sighting("seen", "000000000001aaaa", "s/seen.jpg", identity: a.Id);
         Sighting("other", "000000000002bbbb", "s/other.jpg", identity: null);
 
-        Assert.True(_people.Delete(a.Id));
+        Assert.True(_deletion.Delete(a.Id, ByAdmin));
 
         Assert.Equal("2", Count("SELECT count(*) FROM events;"));
         Assert.Equal("2", Count("SELECT count(*) FROM objects;"));
@@ -155,7 +168,7 @@ public sealed class FacePeopleDeletionTests : IDisposable
         Identity car = _identities.Create("plates", "plate", "Grey van", "admin");
         _identities.AddMember("plates", car.Id, "plate", "QX7KZ93", "QX7KZ93");
 
-        Assert.False(_people.Delete(car.Id));
+        Assert.False(_deletion.Delete(car.Id, ByAdmin));
 
         Assert.NotNull(_identities.Get(car.Id));
         Assert.Single(_identities.Members(car.Id));
@@ -170,8 +183,8 @@ public sealed class FacePeopleDeletionTests : IDisposable
         Sample(b, "g/b.jpg");
         Sighting("other", "000000000002bbbb", "s/other.jpg", identity: b.Id);
 
-        Assert.True(_people.Delete(a.Id));
-        Assert.False(_people.Delete(a.Id));
+        Assert.True(_deletion.Delete(a.Id, ByAdmin));
+        Assert.False(_deletion.Delete(a.Id, ByAdmin));
 
         Assert.Single(_samples.Samples(b.Id));
         Assert.True(_crops.Exists("g/b.jpg"));
@@ -187,7 +200,7 @@ public sealed class FacePeopleDeletionTests : IDisposable
         // The first try took the sightings (logs.sqlite) and stopped before the person (control.sqlite).
         _sightings.DeleteObjects(_sightings.NamingObjects(a.Id));
 
-        Assert.True(_people.Delete(a.Id));
+        Assert.True(_deletion.Delete(a.Id, ByAdmin));
 
         Assert.Null(_identities.Get(a.Id));
         Assert.Empty(_samples.Samples(a.Id));
@@ -203,12 +216,12 @@ public sealed class FacePeopleDeletionTests : IDisposable
         // A crash left the person gone and the sightings still naming them.
         Assert.True(_samples.DeleteIdentity(a.Id));
 
-        Assert.True(_people.Delete(a.Id));
+        Assert.True(_deletion.Delete(a.Id, ByAdmin));
 
         Assert.Equal("0", Count($"SELECT count(*) FROM enrichments WHERE search_key = '{a.Id}';"));
         Assert.Equal("0", Count("SELECT count(*) FROM embeddings WHERE owner_id = 'seen';"));
         Assert.False(_crops.Exists("s/seen.jpg"));
-        Assert.False(_people.Delete(a.Id));
+        Assert.False(_deletion.Delete(a.Id, ByAdmin));
     }
 
     [Fact]
@@ -219,12 +232,12 @@ public sealed class FacePeopleDeletionTests : IDisposable
         Sighting("seen", "000000000001aaaa", "s/seen.jpg", identity: a.Id);
         Run(_logs.Database, "CREATE TRIGGER injected BEFORE DELETE ON enrichments BEGIN SELECT RAISE(ABORT, 'injected'); END;");
 
-        Assert.ThrowsAny<SqliteException>(() => _people.Delete(a.Id));
+        Assert.ThrowsAny<SqliteException>(() => _deletion.Delete(a.Id, ByAdmin));
         // The person is still there to be found by the retry.
         Assert.NotNull(_identities.Get(a.Id));
         Run(_logs.Database, "DROP TRIGGER injected;");
 
-        Assert.True(_people.Delete(a.Id));
+        Assert.True(_deletion.Delete(a.Id, ByAdmin));
         Assert.Null(_identities.Get(a.Id));
         Assert.Equal("0", Count($"SELECT count(*) FROM enrichments WHERE search_key = '{a.Id}';"));
     }
@@ -237,10 +250,10 @@ public sealed class FacePeopleDeletionTests : IDisposable
         Sighting("seen", "000000000001aaaa", "s/seen.jpg", identity: a.Id);
         RunControl("CREATE TRIGGER injected BEFORE DELETE ON identities BEGIN SELECT RAISE(ABORT, 'injected'); END;");
 
-        Assert.ThrowsAny<SqliteException>(() => _people.Delete(a.Id));
+        Assert.ThrowsAny<SqliteException>(() => _deletion.Delete(a.Id, ByAdmin));
         RunControl("DROP TRIGGER injected;");
 
-        Assert.True(_people.Delete(a.Id));
+        Assert.True(_deletion.Delete(a.Id, ByAdmin));
         Assert.Null(_identities.Get(a.Id));
         Assert.Empty(_samples.Samples(a.Id));
         Assert.False(_crops.Exists("g/a.jpg"));

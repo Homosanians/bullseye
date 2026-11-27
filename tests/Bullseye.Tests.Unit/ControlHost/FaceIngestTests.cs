@@ -173,6 +173,39 @@ public sealed class FaceIngestTests : IDisposable
     }
 
     [Fact]
+    public void A_face_decided_after_its_person_was_deleted_names_no_one()
+    {
+        // PR 486 review: a job takes the gallery when it starts and decides later. Its gallery is read before the delete (an index over
+        // a store the delete does not tell, as a job holding the gallery from its start), and it decides after the delete has returned.
+        (string ann, _) = Enrol(Ann, "Ann", onList: true);
+        var held = new FaceIndex(_samples);
+        Assert.NotEmpty(held.Gallery());
+        var faces = new FaceIngest(ModuleRegistry.Builtin().Find("faces")!, new FaceSightingStore(_harness.Database, _crops), _enrichments, _embeddings,
+            new FaceCropStore(_crops, "faces"), _objects, _harness.Events, _harness.Open, _settings, held, _people, _lists, _calibration, _harness.Time,
+            _harness.Loggers);
+        var deletion = new IdentityDeletion("faces", "Face recognition", (AnalysisSources.ServerAnalytics, "face"), _control, _people,
+            new FaceSampleStore(_control, "faces", _harness.Time, _crops, _harness.Database), new FaceSightingStore(_harness.Database, _crops, "faces"),
+            _harness.Events, _harness.Bus, new NoAudit(), _harness.Time);
+        Assert.True(deletion.Delete(ann, (action, description) => new Bullseye.Control.Host.Audit.AuditEntry(action, "done", "user", null, "admin", null, null, description, null)));
+        Tier2QueuedJob job = ConfirmedPerson();
+
+        faces.Accept(job, Reply(job, Crop(Ann)));
+
+        BoxEvent face = Assert.Single(FaceEvents());
+        Assert.False(face.Data.ContainsKey("identityId"));
+        Assert.False(face.Data.ContainsKey("name"));
+        Assert.Equal("[]", face.Data[EnrichmentIngest.ListsData]);
+        Assert.DoesNotContain(_enrichments.ForObject(job.ObjectId!, "faces"), row => row.SearchKey == ann);
+    }
+
+    private sealed class NoAudit : Bullseye.Control.Host.Audit.IAuditLog
+    {
+        public void Write(Bullseye.Control.Host.Audit.AuditEntry entry)
+        {
+        }
+    }
+
+    [Fact]
     public void An_enrolled_person_above_threshold_is_named_with_method_face()
     {
         (string ann, string list) = Enrol(Ann, "Ann", onList: true);

@@ -11,6 +11,53 @@ public static class WalCheckpoint
 {
     private const int Attempts = 5;
 
+    /// <summary>
+    /// One try that never waits (no busy timeout, no sleep), for a request's thread: true when the log was emptied, false when a reader
+    /// or a writer kept it busy (the caller tries again later, off the request).
+    /// </summary>
+    public static bool TryOnce(Func<SqliteConnection> connect)
+    {
+        ArgumentNullException.ThrowIfNull(connect);
+        try
+        {
+            using SqliteConnection connection = connect();
+
+            // The connection goes back to the pool with the wait it came with (PR 486 re-review).
+            long before;
+            using (SqliteCommand read = connection.CreateCommand())
+            {
+                read.CommandText = "PRAGMA busy_timeout;";
+                before = Convert.ToInt64(read.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
+            }
+
+            Patience(connection, 0);
+            try
+            {
+                using SqliteCommand command = connection.CreateCommand();
+                command.CommandText = "PRAGMA wal_checkpoint(TRUNCATE);";
+                using SqliteDataReader reader = command.ExecuteReader();
+                return reader.Read() && reader.GetInt64(0) == 0;
+            }
+            finally
+            {
+                Patience(connection, before);
+            }
+        }
+        catch (SqliteException error) when (error.SqliteErrorCode is 5 or 6)
+        {
+            return false;
+        }
+    }
+
+    private static void Patience(SqliteConnection connection, long milliseconds)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+#pragma warning disable CA2100 // Only a number read from the connection itself is put into the statement.
+        command.CommandText = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"PRAGMA busy_timeout = {milliseconds};");
+#pragma warning restore CA2100
+        command.ExecuteNonQuery();
+    }
+
     /// <summary>True when the log was emptied; false when readers kept it busy every time.</summary>
     public static bool Truncate(Func<SqliteConnection> connect)
     {
