@@ -1,12 +1,40 @@
+using System.Globalization;
+using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Events;
+using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Store;
+using Bullseye.Control.Host.Tier2;
+using Microsoft.Data.Sqlite;
 
 namespace Bullseye.Control.Host.Faces;
 
-/// <summary>Deleting one person of the faces module end to end (1h D11, Task 16). Red: not built yet.</summary>
+/// <summary>
+/// Deleting one person of the faces module, end to end (1h D11, Task 16). It spans both databases, so it goes in steps, each idempotent,
+/// recorded in <c>faces_identity_deletions</c> so a stop between them is finished at start (<see cref="IdentityDeletionResume"/>):
+/// <list type="number">
+/// <item>The row is written and <c>identity_delete_started</c> audited, once, before anything goes.</item>
+/// <item><b>Sightings</b> (<c>logs.sqlite</c>): every face row, vector and crop file of this module on the tracks a face named them on
+/// (the search key), the tracks whose face event names or suggests them (a suggestion has no search key), and the tracks a sample of
+/// theirs came from while no face there named anyone (so the person is never grouped again among unknown faces or matched from old
+/// vectors).</item>
+/// <item><b>Events</b>: those tracks' face events are rewritten to <see cref="DeletedData"/> with no claim and no crop, quietly (nothing
+/// notifies). The events stay: that a face was seen is recorded.</item>
+/// <item><b>Person</b> (<c>control.sqlite</c>): their samples with their files and gallery folder, then the identity with its members,
+/// list rows, cooldowns and reviewed matches (<see cref="FaceSampleStore.DeleteIdentity"/>). The person goes last, so they stay findable
+/// by id until the end.</item>
+/// <item>The row goes and <c>identity_deleted</c> is audited, once.</item>
+/// </list>
+/// Everything is found by the person's id, exactly: never by a pattern, a path or a time. Never deleted: another person's samples, faces,
+/// reviews and list rows (a track named by someone else keeps its faces even when this person has a sample from it); the objects and
+/// every event; footage and case clips; another module's rows on the same tracks; the audit log.
+/// </summary>
+/// <param name="module">The faces module's id.</param>
+/// <param name="moduleName">Its name, as the audit rows say it.</param>
+/// <param name="eventParts">The source and kind of its face events.</param>
+/// <param name="bus">Where a rewritten event is told, quietly, so open screens drop the name (no notice, e-mail or rule acts on it).</param>
 public sealed class IdentityDeletion(string module, string moduleName, (string Source, string Kind) eventParts, ControlDatabase control,
-    IdentityStore identities, FaceSampleStore samples, FaceSightingStore sightings, EventStore events, OpenEvents? open, IAuditLog audit, TimeProvider time)
+    IdentityStore identities, FaceSampleStore samples, FaceSightingStore sightings, EventStore events, IEventBus? bus, IAuditLog audit, TimeProvider time)
 {
     /// <summary>The key a face event of a deleted person's sighting carries instead of its claim.</summary>
     public const string DeletedData = "deletedIdentity";
@@ -14,25 +42,280 @@ public sealed class IdentityDeletion(string module, string moduleName, (string S
     /// <summary>The name the audit log gives a delete finished at start.</summary>
     public const string SystemActor = "Bullseye";
 
-    private readonly object _unused = (module, moduleName, eventParts, control, identities, samples, sightings, events, open!, audit, time);
+    /// <summary>The face event's keys that claim someone or point at a face: none survives a person's delete.</summary>
+    private static readonly string[] ClaimKeys =
+    [
+        FaceIngest.IdentityData, FaceIngest.NameData, FaceIngest.MethodData, FaceIngest.WordData, FaceIngest.SuggestionData, FaceIngest.UnknownData,
+        EnrichmentIngest.ConfidenceData, EnrichmentIngest.EnrichmentData, EnrichmentIngest.ListIdentitiesData, EnrichmentIngest.ListsQuietData,
+        EnrichmentIngest.UncalibratedData,
+    ];
 
-    public bool HasData(string identityId) => throw new NotImplementedException();
+    private const string SightingsStep = "sightings", EventsStep = "events", PersonStep = "person";
 
-    public IReadOnlyList<string?> Cameras(string identityId) => throw new NotImplementedException();
+    private readonly Lock _gate = new();
 
-    public bool Delete(string identityId, Func<string, string, AuditEntry> entry) => throw new NotImplementedException();
+    /// <summary>
+    /// Whether anything of a person of this module is left: the person, an unfinished delete of theirs, or what a stop left of one (a face
+    /// still naming the id, an event still claiming them). Never for another module's identity or kind.
+    /// </summary>
+    public bool HasData(string identityId)
+    {
+        ArgumentNullException.ThrowIfNull(identityId);
+        if (identities.Get(identityId) is { } identity)
+        {
+            return IsPerson(identity);
+        }
 
-    public IReadOnlyList<string> Pending() => throw new NotImplementedException();
+        return Pending().Contains(identityId, StringComparer.Ordinal)
+            || sightings.NamingObjects(identityId, module).Count > 0
+            || Claims(identityId).Count > 0;
+    }
 
-    public int Resume() => throw new NotImplementedException();
+    /// <summary>
+    /// Every camera the person's data is on: their samples' (null for a sample of no known camera, such as an upload) and their
+    /// sightings'. Deleting the person needs faces manage on each (a null one: every camera).
+    /// </summary>
+    public IReadOnlyList<string?> Cameras(string identityId)
+    {
+        ArgumentNullException.ThrowIfNull(identityId);
+        var cameras = new List<string?>();
+        foreach (string? camera in samples.Samples(identityId).Select(sample => sample.CameraId)
+            .Concat(sightings.CamerasOf(Sightings(identityId))).Concat(Claims(identityId).Select(claim => claim.CameraId)))
+        {
+            if (!cameras.Contains(camera))
+            {
+                cameras.Add(camera);
+            }
+        }
+
+        return cameras;
+    }
+
+    /// <summary>
+    /// Deletes a person of this module and everything held for them (the class's steps). <paramref name="entry"/> makes the audit row of
+    /// an action and a description that starts with a verb ("started deleting …"), for whoever asked. False when nothing of such a person
+    /// was left, and always for another module's identity or kind: nothing is written then. A step that throws leaves the delete pending;
+    /// trying again, or the next start, finishes it.
+    /// </summary>
+    public bool Delete(string identityId, Func<string, string, AuditEntry> entry)
+    {
+        ArgumentNullException.ThrowIfNull(identityId);
+        ArgumentNullException.ThrowIfNull(entry);
+        lock (_gate)
+        {
+            if (identities.Get(identityId) is { } identity && !IsPerson(identity))
+            {
+                return false;
+            }
+
+            if (!HasData(identityId))
+            {
+                return false;
+            }
+
+            string shown = Shown(identityId);
+            if (Begin(identityId))
+            {
+                audit.Write(entry(AuditActions.IdentityDeleteStarted, string.Create(CultureInfo.InvariantCulture,
+                    $"started deleting {shown} of {moduleName}: their samples, their lists' entries, their reviews and the faces of every sighting that named or suggested them.")));
+            }
+
+            Run(identityId, shown, entry);
+            return true;
+        }
+    }
+
+    /// <summary>The people whose delete has begun and not finished, oldest first.</summary>
+    public IReadOnlyList<string> Pending() => control.Write((connection, transaction) =>
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT identity_id FROM faces_identity_deletions ORDER BY started_ms, identity_id;";
+        var ids = new List<string>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            ids.Add(reader.GetString(0));
+        }
+
+        return ids;
+    });
+
+    /// <summary>Finishes one pending delete, as the system: false when it was not pending.</summary>
+    public bool Resume(string identityId)
+    {
+        ArgumentNullException.ThrowIfNull(identityId);
+        lock (_gate)
+        {
+            if (!Pending().Contains(identityId, StringComparer.Ordinal))
+            {
+                return false;
+            }
+
+            Run(identityId, Shown(identityId), System);
+            return true;
+        }
+    }
+
+    /// <summary>Finishes every pending delete, as the system; returns how many. The first that throws stops the rest.</summary>
+    public int Resume() => Pending().Count(Resume);
+
+    private static AuditEntry System(string action, string description) =>
+        new(action, "done", "system", null, SystemActor, null, null, $"{SystemActor} {description}", null);
+
+    private void Run(string identityId, string shown, Func<string, string, AuditEntry> entry)
+    {
+        // Found before anything goes: the sample-source tracks are read from the samples, which go in the last step.
+        IReadOnlyCollection<string> tracks = Sightings(identityId);
+        sightings.DeleteObjects(tracks, module);
+        Step(identityId, EventsStep);
+
+        foreach (BoxEvent face in FaceEvents(identityId, tracks))
+        {
+            Rewrite(face);
+        }
+
+        Step(identityId, PersonStep);
+        samples.DeleteIdentity(identityId);
+        if (Finish(identityId))
+        {
+            audit.Write(entry(AuditActions.IdentityDeleted, string.Create(CultureInfo.InvariantCulture,
+                $"deleted {shown} of {moduleName}, with their samples, their lists' entries, their reviews and the faces of every sighting that named or suggested them; the events stay, as a deleted person's.")));
+        }
+    }
+
+    /// <summary>The tracks whose faces go: named by the person, claimed by a face event, or a sample's source that named no one.</summary>
+    private HashSet<string> Sightings(string identityId)
+    {
+        var tracks = new HashSet<string>(sightings.NamingObjects(identityId, module), StringComparer.Ordinal);
+        tracks.UnionWith(Claims(identityId).Select(claim => claim.ObjectId).OfType<string>());
+        foreach (string source in samples.Samples(identityId).Select(sample => sample.SourceObjectId).OfType<string>().Distinct(StringComparer.Ordinal))
+        {
+            // A track that named someone, or whose event names or suggests someone, is that person's sighting: it stays.
+            if (tracks.Contains(source) || sightings.IsNamed(source, module)
+                || events.Find(EnrichmentIngest.EventIdOf(module, source)) is { } held && Claimed(held))
+            {
+                continue;
+            }
+
+            tracks.Add(source);
+        }
+
+        return tracks;
+    }
+
+    /// <summary>The face events to rewrite: those claiming the person, and those of their tracks (only this module's kind).</summary>
+    private List<BoxEvent> FaceEvents(string identityId, IReadOnlyCollection<string> tracks)
+    {
+        var found = new Dictionary<string, BoxEvent>(StringComparer.Ordinal);
+        foreach (string id in Claims(identityId).Select(claim => claim.EventId).Concat(tracks.Select(track => EnrichmentIngest.EventIdOf(module, track))))
+        {
+            if (!found.ContainsKey(id) && events.Find(id) is { } face && face.Source == eventParts.Source && face.Kind == eventParts.Kind)
+            {
+                found[id] = face;
+            }
+        }
+
+        return [.. found.Values];
+    }
+
+    private IReadOnlyList<FaceSightingStore.ClaimRow> Claims(string identityId) => sightings.Claiming(identityId, eventParts.Source, eventParts.Kind,
+        FaceIngest.IdentityData, FaceIngest.SuggestionData, EnrichmentIngest.ObjectData);
+
+    /// <summary>Whether a face event names or suggests anyone.</summary>
+    private static bool Claimed(BoxEvent face) => face.Data.ContainsKey(FaceIngest.IdentityData) || face.Data.ContainsKey(FaceIngest.SuggestionData);
+
+    /// <summary>A face event as a deleted person's sighting: its claim and its crop gone, on no list. Unchanged when it already is.</summary>
+    private void Rewrite(BoxEvent face)
+    {
+        var data = face.Data.Where(pair => !ClaimKeys.Contains(pair.Key, StringComparer.Ordinal)).ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+        data[EnrichmentIngest.ListsData] = "[]";
+        data[DeletedData] = "true";
+        if (data.Count == face.Data.Count && data.All(pair => face.Data.TryGetValue(pair.Key, out string? held) && held == pair.Value))
+        {
+            return;
+        }
+
+        // Written by the store, which throws when the write fails (OpenEvents.Revise would log and go on): a delete never finishes over
+        // an event still naming the person. Then told quietly, so open screens drop the name and nothing notifies.
+        BoxEvent revised = face with { Data = data };
+        events.Update(revised);
+        bus?.Publish(new EventChange(revised, EventPhase.Updated) { Quiet = true });
+    }
+
+    private bool IsPerson(Store.Identity identity) => identity.Module == module && identity.Kind == "person";
+
+    /// <summary>A person as an audit row names them.</summary>
+    private string Shown(string identityId) => identities.Get(identityId)?.Name is { Length: > 0 } named ? $"\"{named}\"" : "a person";
+
+    /// <summary>Records the delete as begun; true when it was not already pending (so the start is audited once).</summary>
+    private bool Begin(string identityId) => control.Write((connection, transaction) =>
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            INSERT INTO faces_identity_deletions (identity_id, started_ms, step) VALUES ($identity, $now, $step)
+            ON CONFLICT (identity_id) DO NOTHING;
+            """;
+        command.Parameters.AddWithValue("$identity", identityId);
+        command.Parameters.AddWithValue("$now", time.GetUtcNow().ToUnixTimeMilliseconds());
+        command.Parameters.AddWithValue("$step", SightingsStep);
+        return command.ExecuteNonQuery() == 1;
+    });
+
+    private void Step(string identityId, string step) => control.Write((connection, transaction) =>
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "UPDATE faces_identity_deletions SET step = $step WHERE identity_id = $identity;";
+        command.Parameters.AddWithValue("$identity", identityId);
+        command.Parameters.AddWithValue("$step", step);
+        return command.ExecuteNonQuery();
+    });
+
+    /// <summary>Removes the delete's row (no row names the person afterwards); true for the one call that removed it, so the end is audited once.</summary>
+    private bool Finish(string identityId) => control.Write((connection, transaction) =>
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "DELETE FROM faces_identity_deletions WHERE identity_id = $identity;";
+        command.Parameters.AddWithValue("$identity", identityId);
+        return command.ExecuteNonQuery() == 1;
+    });
 }
 
-/// <summary>Finishes at start every person's delete a stop left unfinished. Red: not built yet.</summary>
+/// <summary>
+/// Finishes at start every person's delete a stop cut short (1h D11), before face jobs are taken, so a person half deleted is neither
+/// matched nor shown. A delete that fails again stays pending for the next start or a retry; the host starts all the same. Logs counts only.
+/// </summary>
 public sealed class IdentityDeletionResume(IdentityDeletion deletion, ILoggerFactory loggers) : IHostedService
 {
-    private readonly object _unused = (deletion, loggers);
+    private readonly ILogger _logger = loggers.CreateLogger(ControlLog.AiCategory);
 
-    public Task StartAsync(CancellationToken cancellationToken) => throw new NotImplementedException();
+    public Task StartAsync(CancellationToken cancellationToken)
+    {
+        int finished = 0;
+        foreach (string identityId in deletion.Pending())
+        {
+            try
+            {
+                finished += deletion.Resume(identityId) ? 1 : 0;
+            }
+#pragma warning disable CA1031 // A delete that cannot finish now must not stop the host: it stays pending and is tried again.
+            catch (Exception error)
+#pragma warning restore CA1031
+            {
+                ControlLog.IdentityDeleteNotResumed(_logger, error.GetType().Name);
+            }
+        }
+
+        if (finished > 0)
+        {
+            ControlLog.IdentityDeletesResumed(_logger, finished);
+        }
+
+        return Task.CompletedTask;
+    }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }

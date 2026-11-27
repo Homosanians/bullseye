@@ -79,8 +79,9 @@ public sealed record AddFaceToListRequest(string? Name, IReadOnlyList<string>? L
 /// between pushes (1h Task 11).</item>
 /// <item><c>reads/{id}/crop</c>: one face's picture, the one a face list's push carries, for a faces viewer who may see the recordings of
 /// its camera.</item>
-/// <item><c>identities</c>: enrolment with an optional first sample from a sighting, renaming, deleting (<see cref="FacePeople"/>, with
-/// <c>confirm</c> set to the person's id), and the samples: added from a sighting (<see cref="FaceGallery"/>), removed, and their pictures.</item>
+/// <item><c>identities</c>: enrolment with an optional first sample from a sighting, renaming, deleting (<see cref="IdentityDeletion"/>, by a
+/// manager of every camera of the person's data, with <c>confirm</c> set to the person's id), and the samples: added from a sighting
+/// (<see cref="FaceGallery"/>), removed, and their pictures.</item>
 /// </list>
 /// </summary>
 public static class FacesApi
@@ -187,12 +188,13 @@ public static class FacesApi
             .WithName($"Save{name}Identity").ManagesFaces(module).TakesJson<SaveFaceIdentityRequest>()
             .Produces<FaceIdentityModel>().ProducesProblem(StatusCodes.Status404NotFound).Writes();
 
-        group.MapDelete("identities/{id}", (string id, string? confirm, HttpContext context, IdentityStore identities, FaceSampleStore samples, FacePeople people) =>
-                DeletePerson(context, module, identities, samples, people, id, confirm))
+        group.MapDelete("identities/{id}", (string id, string? confirm, HttpContext context, FaceSampleStore samples, IdentityDeletion deletion) =>
+                DeletePerson(context, module, samples, deletion, id, confirm))
             .WithName($"Delete{name}Identity").ManagesFaces(module)
             // A person's data is always deleted on request, with face recognition off too.
             .AnswersWhileModuleOff()
-            .Produces(StatusCodes.Status204NoContent).ProducesProblem(StatusCodes.Status404NotFound).ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+            .Produces(StatusCodes.Status204NoContent).ProducesProblem(StatusCodes.Status403Forbidden).ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         group.MapPost("identities/{id}/samples", (string id, HttpContext context, IdentityStore identities, FaceSampleStore samples, FaceGallery gallery,
                 FacePeople people) => AddSample(context, module, identities, samples, gallery, people, id))
@@ -967,14 +969,23 @@ public static class FacesApi
         return Results.Ok(IdentityModel(module, lists, samples, identities.Get(id)!, Shows(context, module)));
     }
 
-    private static IResult DeletePerson(HttpContext context, ModuleManifest module, IdentityStore identities, FaceSampleStore samples, FacePeople people,
-        string id, string? confirm)
+    /// <summary>
+    /// Deletes a person and everything held for them (<see cref="IdentityDeletion"/>, 1h D11). A person, or what a stopped delete left of
+    /// one, that the manager is not shown is answered as no such person; one whose data is on a camera whose faces the manager may not read
+    /// is refused, since the delete takes the faces there; both before anything is deleted or audited. The audit's start and end rows name
+    /// the manager.
+    /// </summary>
+    private static IResult DeletePerson(HttpContext context, ModuleManifest module, FaceSampleStore samples, IdentityDeletion deletion, string id, string? confirm)
     {
-        // A person, or what a stopped delete left of one: their sightings still naming the id. One the manager is not shown is answered as no
-        // such person, before anything is deleted or audited.
-        if (!people.HasData(id) || !Visible(context, module, samples, id))
+        if (!deletion.HasData(id) || !Visible(context, module, samples, id))
         {
             return Problems.Missing("The person");
+        }
+
+        if (!Readers(context, module).MayDeletePerson(context.Principal(), deletion.Cameras(id)))
+        {
+            return Problems.Of(StatusCodes.Status403Forbidden, Problems.Forbidden,
+                "This person was seen on cameras whose recordings you may not watch, so you may not delete them");
         }
 
         if (!string.Equals(confirm, id, StringComparison.Ordinal))
@@ -982,16 +993,10 @@ public static class FacesApi
             return Problems.Invalid(new FieldError("confirm", "Confirm with the person's id."));
         }
 
-        string shown = Shown(identities, id);
-        int count = samples.Samples(id).Count;
-        if (!people.Delete(id))
-        {
-            return Problems.Missing("The person");
-        }
-
-        context.Record(AuditActions.IdentityChanged, string.Create(CultureInfo.InvariantCulture,
-            $"{User(context)} deleted {shown} of {module.Name}, with their {count} samples, their lists' entries and the faces of the sightings that named them."));
-        return Results.NoContent();
+        string user = User(context);
+        return deletion.Delete(id, (action, description) => context.Audit(action, $"{user} {description}"))
+            ? Results.NoContent()
+            : Problems.Missing("The person");
     }
 
     private static async Task<IResult> AddSample(HttpContext context, ModuleManifest module, IdentityStore identities, FaceSampleStore samples, FaceGallery gallery,

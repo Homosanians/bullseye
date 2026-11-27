@@ -133,6 +133,17 @@ public sealed class FaceReaders : IListReaders
             || (_sightings is not null && _sightings.NamingCameras(identityId).Any(camera => MayRead(who, camera)));
     }
 
+    /// <summary>
+    /// Whether <paramref name="who"/> may delete a person whose data is on <paramref name="cameras"/> (<see cref="IdentityDeletion.Cameras"/>,
+    /// 1h Task 16): the feature at manage and the faces of every one of those cameras, since the delete takes the faces on all of them;
+    /// a null camera (a sample of no known camera, such as an upload) needs every camera.
+    /// </summary>
+    public bool MayDeletePerson(Principal? who, IEnumerable<string?> cameras)
+    {
+        ArgumentNullException.ThrowIfNull(cameras);
+        return MayManage(who) && cameras.All(camera => camera is null ? MayRead(who) && SeesEveryCamera(who) : MayRead(who, camera));
+    }
+
     /// <summary>Whether <paramref name="identityId"/> is a person of the module now (a made-up id, another module's identity, or what a stopped delete left is not).</summary>
     public bool IsPerson(string identityId) => _identities?.Get(identityId) is { Kind: "person" } person && person.Module == ModuleId;
 

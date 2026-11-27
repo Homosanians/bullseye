@@ -1539,7 +1539,7 @@ export const english = {
       delete: 'Delete',
       deleteNamed: 'Delete {name}',
       deletePerson:
-        'Deletes {name}, {count, plural, =0 {who has no samples} one {their # sample} other {their # samples}}, their place on every list, and the face pictures and face data of every sighting that named them. The events stay. This cannot be undone.',
+        'Deletes {name}, {count, plural, =0 {who has no samples} one {their # sample} other {their # samples}}, their place on every list, and the face pictures and face data of every sighting that named or suggested them. The recordings and the events stay, with no name or face picture. This cannot be undone.',
       name: 'Name',
       nameHint: 'Such as Person A',
       nameIt: 'Give it a name.',

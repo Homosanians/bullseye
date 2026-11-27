@@ -137,10 +137,44 @@ Face recognition is coming later. When it is available, these rules hold for the
   sample, and the closest one counts.
 - **A sample is a copy.** It stays when the sighting it came from is deleted by retention, and it
   goes only when it is removed or its person is deleted.
-- **Deleting a person deletes their samples, their place on lists, and the face pictures and face
-  data of every sighting that named them.** The events stay, so the history still shows that a
-  face was seen. Nobody else's samples are touched. A person can be deleted while face
-  recognition is switched off.
+- **Deleting a person deletes everything Bullseye holds for them**, so they are never matched,
+  grouped among unknown faces or found by name again. A person can be deleted while face
+  recognition is switched off. See [What deleting a person removes and keeps](#what-deleting-a-person-removes-and-keeps).
+
+### What deleting a person removes and keeps
+
+**Removed:**
+
+- the person, their name and every sample, with its picture and its face data;
+- their place on every face list, the list breaks kept for them, and the right or wrong marks
+  given to their matches;
+- the face pictures and face data of every sighting that named them, that only suggested them
+  ("Might be …"), or that one of their samples was taken from while it named nobody.
+
+**Kept:**
+
+- **The recordings and the events.** Each face event of those sightings stays, marked as a
+  deleted person's, with no name, no list, no score and no face picture, so the history still
+  shows that a face was seen there. The detection events and tracks are not touched.
+- **Case clips.** A clip over one of those sightings keeps its footage. Because the footage stays,
+  analysing it again later can find the face again, as an unknown face.
+- **Everybody else.** Other people's samples, faces, lists and marks stay, even a sample someone
+  else has from a sighting this person was also seen in, and so does a sighting that named
+  someone else.
+- **Other modules' data**, such as a plate read of the same moment.
+- **The audit log.** It shows who started the delete and when it finished, naming the person
+  as they were.
+
+**Who may delete a person:** a user with Face recognition at Manage who may watch the recordings
+of every camera the person was seen on, since the delete takes their faces on all of them. A
+person with an uploaded sample needs every camera. Anyone else is told they may not.
+
+**A delete that is cut short finishes by itself.** If Bullseye stops in the middle (a restart,
+a power cut), it finishes the delete as it starts again, and the audit log shows it finished by
+Bullseye. Asking again finishes it too.
+
+**Backups made before the delete still hold the person.** Bullseye cannot reach into a copy
+taken earlier.
 
 ### When a face list notifies
 

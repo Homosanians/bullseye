@@ -282,8 +282,8 @@ public sealed class FaceSampleStore(ControlDatabase database, string module, Tim
     /// <summary>
     /// Deletes a person of the faces module from <c>control.sqlite</c> in one transaction: the gallery (samples and their vectors), then
     /// the identity with its members, list memberships, cooldowns and reviewed matches (ON DELETE CASCADE); then the gallery's crop files.
-    /// The sightings in <c>logs.sqlite</c> are <see cref="FaceSightingStore.DeleteObjects"/>'s (D11, Task 16 runs both). False when there
-    /// was no such person.
+    /// The sightings in <c>logs.sqlite</c> are <see cref="FaceSightingStore.DeleteObjects"/>'s (<see cref="Faces.IdentityDeletion"/> runs both, D11).
+    /// False when there was no such person.
     /// </summary>
     public bool DeleteIdentity(string identityId)
     {
@@ -321,6 +321,9 @@ public sealed class FaceSampleStore(ControlDatabase database, string module, Tim
             return identity.ExecuteNonQuery() == 1;
         });
         DeleteFiles(files);
+
+        // The person's gallery folder is named by their id: it goes once empty, also on a retry after a stop (1h Task 16).
+        crops?.DeleteEmptyFolders(module + Faces.FaceCropStore.GallerySuffix, identityId);
         if (deleted)
         {
             // The freed pages are zeroed (secure_delete); emptying the log takes the old copies out of it too.

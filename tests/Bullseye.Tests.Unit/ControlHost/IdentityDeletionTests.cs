@@ -102,7 +102,7 @@ public sealed class IdentityDeletionTests : IDisposable
     }
 
     private IdentityDeletion NewDeletion() => new(Module, "Face recognition", (Source, Kind), _control, _identities, _samples, _sightings, _logs.Events,
-        _logs.Open, _audit, _logs.Time);
+        _logs.Bus, _audit, _logs.Time);
 
     private static AuditEntry ByAdmin(string action, string description) => new(action, "done", "user", "u-admin", "admin", null, null, description, null);
 

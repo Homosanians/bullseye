@@ -979,6 +979,22 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
   );
   addAudit(
     119,
+    'identity_delete_started',
+    'user',
+    'Admin',
+    null,
+    'Admin started deleting "Person C" of Face recognition: their samples, their lists\' entries, their reviews and the faces of every sighting that named or suggested them.',
+  );
+  addAudit(
+    119,
+    'identity_deleted',
+    'user',
+    'Admin',
+    null,
+    'Admin deleted "Person C" of Face recognition, with their samples, their lists\' entries, their reviews and the faces of every sighting that named or suggested them; the events stay, as a deleted person\'s.',
+  );
+  addAudit(
+    119,
     'model_changed',
     'user',
     'Admin',

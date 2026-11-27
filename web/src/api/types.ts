@@ -2125,6 +2125,8 @@ export const AUDIT_ACTIONS = [
   'notice_tested',
   'module_data_deleted',
   'read_grant_issued',
+  'identity_delete_started',
+  'identity_deleted',
   'model_changed',
   'ptz_follow',
   'footage_deleted',

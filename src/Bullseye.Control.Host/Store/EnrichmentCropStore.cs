@@ -131,6 +131,57 @@ public sealed partial class EnrichmentCropStore : IEnrichmentCrops
         return path is not null && File.Exists(path) && !IsLink(path) ? path : null;
     }
 
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Only <c>&lt;crops&gt;/folder/owner</c> and the day folders under it, deepest first, each only while it is empty; a folder that
+    /// cannot be listed or removed is passed over (a later delete of the same owner tries again).
+    /// </remarks>
+    public void DeleteEmptyFolders(string folder, string owner)
+    {
+        if (!SegmentShape().IsMatch(folder ?? string.Empty) || !SegmentShape().IsMatch(owner ?? string.Empty))
+        {
+            return;
+        }
+
+        string root = Path.Combine(Folder, folder!, owner!);
+        lock (_gate)
+        {
+            if (!Directory.Exists(root) || IsLink(root))
+            {
+                return;
+            }
+
+            try
+            {
+                foreach (string under in Directory.EnumerateDirectories(root, "*", SearchOption.AllDirectories).OrderByDescending(path => path.Length))
+                {
+                    DeleteIfEmpty(under);
+                }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                // Passed over: the owner's folder stays until a later delete finds it empty.
+            }
+
+            DeleteIfEmpty(root);
+        }
+    }
+
+    private static void DeleteIfEmpty(string folder)
+    {
+        try
+        {
+            if (!Directory.EnumerateFileSystemEntries(folder).Any())
+            {
+                Directory.Delete(folder);
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // Passed over.
+        }
+    }
+
     /// <summary>
     /// Deletes the files of the refs, each crop with its context picture. A ref this store does not make, or a file already gone, is
     /// passed over.

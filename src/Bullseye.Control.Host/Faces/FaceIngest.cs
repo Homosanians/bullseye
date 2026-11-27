@@ -34,7 +34,7 @@ namespace Bullseye.Control.Host.Faces;
 /// confidence and method as JSON), never in <c>lists</c>, so a suggestion never alerts (the fusion rule). A re-index's or a found-later
 /// track's lists are quiet.</item>
 /// </list>
-/// Identity deletion (D11, Task 16) must find suggested sightings by the event's <c>suggestion</c> too, not by the search key alone.
+/// Identity deletion (D11, <see cref="IdentityDeletion"/>) finds suggested sightings by the event's <c>suggestion</c> too, not by the search key alone.
 /// </summary>
 public sealed class FaceIngest : ITier2Results
 {

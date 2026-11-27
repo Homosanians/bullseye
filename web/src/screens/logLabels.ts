@@ -44,6 +44,8 @@ export const AUDIT_ACTION_LABEL: Record<(typeof AUDIT_ACTIONS)[number], string> 
   filter_rule_changed: "Changed a filter's rule",
   module_data_deleted: "Deleted a module's data",
   read_grant_issued: 'Allowed reading recordings for a re-index',
+  identity_delete_started: 'Started deleting a person',
+  identity_deleted: 'Deleted a person',
   model_changed: 'Changed the model library',
   ptz_follow: 'Started or stopped a PTZ follow',
   footage_deleted: "Deleted a deleted camera's footage",
