@@ -676,6 +676,29 @@ public sealed class SmartSearchApiTests
     }
 
     [Fact]
+    public async Task A_describes_filter_without_a_text_model_is_refused_for_the_model_never_the_worker()
+    {
+        // A fresh install: the worker answers, but no text model is installed or sent to it.
+        (ControlHostFixture host, Worker worker) = await StartAsync("gate");
+        await using (host)
+        {
+            await host.SignInAsync();
+            worker.Refuse = "no_model";
+            using HttpResponseMessage missing = await SaveFilterAsync(host.Client, new DescribesCondition("a woman with a pram", StrengthWords.Good));
+            worker.Refuse = null;
+            worker.Away = true;
+            using HttpResponseMessage away = await SaveFilterAsync(host.Client, new DescribesCondition("a man with a dog", StrengthWords.Good));
+
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, missing.StatusCode);
+            string said = await missing.Content.ReadAsStringAsync();
+            Assert.Contains("its text model is not installed", said, StringComparison.Ordinal);
+            Assert.DoesNotContain("worker is away", said, StringComparison.Ordinal);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, away.StatusCode);
+            Assert.Contains("the AI worker is away", await away.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
     public async Task A_camera_the_module_is_off_for_is_named_and_a_question_with_nothing_is_refused()
     {
         (ControlHostFixture host, Worker _) = await StartAsync("gate", "yard");
