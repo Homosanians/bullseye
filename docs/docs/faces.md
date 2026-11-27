@@ -226,10 +226,13 @@ picture it would keep, and nothing is saved until you press **Save** (or **Creat
   it), never reach Bullseye.
 - **What is kept.** Only the face's square picture, cut from those pixels and written as a new
   picture with no metadata in it, and the face's vector, as for any sample. The photo itself is not
-  kept anywhere. A photo you check but do not save is forgotten after 10 minutes, and nothing of it
-  was written.
-- **What is refused.** A photo with no face, or with more than one face (a second face counts
-  whatever its size), a face under the minimum face size (`faces.min_size`, and never under
+  kept anywhere. A photo you check but do not save is forgotten after 10 minutes (a manager holds
+  at most 4 at once), and nothing of it was written. Once saved, only that it was saved is
+  remembered: saving it again gives the same answer, never a second sample, and nothing at all
+  once its person is deleted.
+- **What is refused.** A photo with no face, or with more than one face. Bullseye finds the face
+  to keep on its detector's usual 320 pixel square, then counts the faces again on a 640 pixel
+  one, so a small face in the background still counts. A face under the minimum face size (`faces.min_size`, and never under
   80 pixels), or a face not sharp or frontal enough. The reason shows under **Choose a photo**.
   The photo is never enhanced or enlarged to pass.
 - **The sample.** It counts as an upload: it has no camera, so it is shown only to users who may

@@ -1552,7 +1552,7 @@ export const english = {
       otherPhoto: 'Choose another photo',
       photoFace: 'The face found in the photo',
       photoHint:
-        'One person alone, the face clear and from the front. Only the face is kept, with no metadata; the photo itself never leaves this browser.',
+        'One person alone, the face clear and from the front. Only the face is kept, with no metadata; the file and its metadata never leave this browser.',
       addToPerson: 'Add to person',
       addToAnyway: 'Add to {name} anyway',
       addSampleToPerson: 'Add a sample of {name} to another person',

@@ -426,7 +426,7 @@ function PhotoSpecimen({ broken }: { broken: boolean }) {
               <Button>Choose another photo</Button>
               <span className={styles.meta}>
                 One person alone, the face clear and from the front. Only the face is kept, with no
-                metadata; the photo itself never leaves this browser.
+                metadata; the file and its metadata never leave this browser.
               </span>
             </span>
           </div>
