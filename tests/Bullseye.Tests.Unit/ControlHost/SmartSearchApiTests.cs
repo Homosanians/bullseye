@@ -518,12 +518,18 @@ public sealed class SmartSearchApiTests
             SentenceRead missing = await Reader(present: false).ReadForSearchAsync("a van that was never asked about", CancellationToken.None);
             worker.Refuse = "no_model";
             SentenceRead notSent = await Reader(present: true).ReadForSearchAsync("a car that was never asked about", CancellationToken.None);
+            // A Described as save reads its sentence the same way.
+            SentenceRead notSentOnSave = await Reader(present: true).ReadAsync("a truck that was never asked about", CancellationToken.None);
+            SentenceRead noModelAtAll = await Reader(present: false).ReadAsync("a bike that was never asked about", CancellationToken.None);
 
             // Installed, a refusal is the worker's: it is away for this sentence, and there is nothing to install.
             Assert.Equal((TextNotRead.WorkerAway, (string?)null), (installed.NotRead, installed.MissingFamily));
             Assert.Equal((TextNotRead.ModelMissing, "embed-text"), (missing.NotRead, missing.MissingFamily));
-            // Installed yet not sent to the AI host: its own no_model is the same reason.
-            Assert.Equal((TextNotRead.ModelMissing, "embed-text"), (notSent.NotRead, notSent.MissingFamily));
+            // Installed, the AI host's no_model is the worker's state (not sent yet after a restart, a load that failed, a worker not
+            // synced): nothing to install, so the worker is away.
+            Assert.Equal((TextNotRead.WorkerAway, (string?)null), (notSent.NotRead, notSent.MissingFamily));
+            Assert.Equal((TextNotRead.WorkerAway, (string?)null), (notSentOnSave.NotRead, notSentOnSave.MissingFamily));
+            Assert.Equal((TextNotRead.ModelMissing, "embed-text"), (noModelAtAll.NotRead, noModelAtAll.MissingFamily));
         }
     }
 
