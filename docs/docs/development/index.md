@@ -135,13 +135,18 @@ Every pull request runs the checks below on GitHub Actions. They are defined in 
 
 | What triggers it | Runner | Why |
 | --- | --- | --- |
-| A pull request (`pull_request.yml`, `docs.yml`) | The project's self-hosted runner | It has Docker, the simulated cameras and warm caches, and costs nothing per minute. |
+| A pull request from a branch of this repository (`pull_request.yml`, `docs.yml`) | The project's self-hosted runner | It has Docker, the simulated cameras and warm caches, and costs nothing per minute. |
+| A pull request from a fork (`pull_request_fork.yml`) | GitHub-hosted, `ubuntu-24.04` | A fork's code never runs on the self-hosted runner. |
 | A push to `main` (`publish.yml`) | The self-hosted runner | The same reasons. The `edge` image is built there. |
 | A version tag, a release (`publish.yml`) | GitHub-hosted runners: `ubuntu-24.04`, and `ubuntu-24.04-arm` for the arm64 smoke | A release is built, signed and drafted on a clean machine that holds nothing of the self-hosted one. |
 
-A pull request from a fork gets no run. Every job of `pull_request.yml` and `docs.yml` checks that the pull request's branch is in this repository, so the self-hosted runner never runs a fork's code. No workflow uses `pull_request_target`. A fork can change the workflow files in its own pull request, so the check is backed by the repository's setting that holds every outside contributor's run for a maintainer's approval; a maintainer approves only after reading the pull request's changes under `.github/`. A skipped job shows as passed: a fork's green checks mean nothing ran.
+Every job of `pull_request.yml` and `docs.yml` checks that the pull request's branch is in this repository, so the self-hosted runner never runs a fork's code. A fork's pull request gets the light checks of `pull_request_fork.yml` instead. No workflow uses `pull_request_target`.
 
-The release jobs read nothing that only the self-hosted runner has. The image build cache is GitHub's (`type=gha`) on both runners.
+A fork can change the workflow files in its own pull request, so the check is backed by a repository setting: under Settings, Actions, General, the approval for fork pull request workflows must be **Require approval for all external contributors**. GitHub's default holds only first-time contributors. A maintainer approves a run only after reading the pull request's changes under `.github/`.
+
+The release jobs read nothing that only the self-hosted runner has. A tag builds its images with no cache at all; main builds with GitHub's cache (`type=gha`), which the self-hosted runner fills.
+
+Before the first real release, push a throwaway prerelease tag (`vX.Y.Z-rc.N`) as a rehearsal: it runs every release job on the hosted runners and makes a draft prerelease, which is then deleted with its tag.
 
 ### `pull_request.yml`
 
@@ -160,6 +165,18 @@ Runs for every pull request, except one that changes only `docs/`, `internal/` o
 ### `docs.yml`
 
 Runs for pull requests that touch `docs/`. It installs the pinned dependencies and builds this site. A broken link fails the build. Nothing is deployed.
+
+### `pull_request_fork.yml`
+
+Runs for every ready pull request from a fork, on a GitHub-hosted runner, with read-only rights and no secrets. For a pull request from this repository its jobs are skipped.
+
+| Job | What it does |
+| --- | --- |
+| Fork - .NET format, build, unit tests | The formatting check, the Release build and the unit tests, as the .NET job of `pull_request.yml`. |
+| Fork - Web lint, test, build | ESLint and Prettier, the web unit tests and the production build. |
+| Fork - Docs build | Builds this site when the pull request touches `docs/`. |
+
+There is no simulator, image or end-to-end test for a fork. A maintainer who wants them pushes the change, once read, to a branch of this repository and opens a pull request from it.
 
 ### `publish.yml`
 

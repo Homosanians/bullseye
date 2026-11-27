@@ -12,7 +12,8 @@ name: Publish image
 # Where the jobs run: a version tag (a release) runs every job on a GitHub-hosted runner, so a release is built, signed and
 # drafted on a clean machine that holds nothing of the homelab; a push to main keeps the self-hosted runner. The jobs both run
 # (image, sign, arm64-smoke) choose by github.ref_type; the jobs only a tag runs name ubuntu-24.04. Nothing here reads a
-# folder only the self-hosted runner has: the build cache is GitHub's (type=gha) on both.
+# folder only the self-hosted runner has. Main builds with GitHub's cache (type=gha); a tag builds with no cache at all, so a
+# release takes nothing from what the self-hosted runner wrote.
 #
 # Both linux/amd64 and linux/arm64 are built. The .NET and web stages cross-publish from the runner's
 # architecture; the updater image runs apk in its arm64 stage, which needs QEMU on an amd64 runner (registered once on the
@@ -149,8 +150,11 @@ jobs:
           build-args: |
             BULLSEYE_VERSION=${{ steps.version.outputs.version }}
             BULLSEYE_COMMIT=${{ github.sha }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # A release is built from nothing cached: the GitHub cache is filled by main's builds on the self-hosted runner, so a
+          # tag neither reads nor writes it. Main keeps it.
+          no-cache: ${{ github.ref_type == 'tag' }}
+          cache-from: ${{ github.ref_type == 'tag' && '' || 'type=gha' }}
+          cache-to: ${{ github.ref_type == 'tag' && '' || 'type=gha,mode=max' }}
           # Both are written by BuildKit into the registry next to the image and need no secret.
           provenance: mode=max
           sbom: true
@@ -166,8 +170,10 @@ jobs:
           tags: ${{ steps.push-tags.outputs.updater_tags }}
           build-args: |
             BULLSEYE_VERSION=${{ steps.version.outputs.version }}
-          cache-from: type=gha,scope=updater
-          cache-to: type=gha,mode=max,scope=updater
+          # No cache for a release, as above.
+          no-cache: ${{ github.ref_type == 'tag' }}
+          cache-from: ${{ github.ref_type == 'tag' && '' || 'type=gha,scope=updater' }}
+          cache-to: ${{ github.ref_type == 'tag' && '' || 'type=gha,mode=max,scope=updater' }}
           provenance: mode=max
           sbom: true
 
