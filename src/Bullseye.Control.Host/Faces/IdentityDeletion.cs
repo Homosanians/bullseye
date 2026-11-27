@@ -23,9 +23,11 @@ namespace Bullseye.Control.Host.Faces;
 /// <item><b>Person</b> (<c>control.sqlite</c>): their samples with their files and gallery folder, then the identity with its members,
 /// list rows, cooldowns and reviewed matches (<see cref="FaceSampleStore.DeleteIdentity"/>). The person goes last, so they stay findable
 /// by id until the end.</item>
-/// <item>One more pass over what still names or claims them (a face job decided against the gallery just before it forgot them), then
-/// both logs are emptied, so no replaced page keeps a name, a vector or the delete's row.</item>
-/// <item>The row goes and <c>identity_deleted</c> is audited, once.</item>
+/// <item>Under the gate face decisions share (<see cref="FaceDecisionGate"/>), the person goes, then one more pass over what a decision
+/// named or claimed meanwhile from a gallery read before; a decision after it finds the person gone and names no one.</item>
+/// <item>The logs are emptied, so no replaced page keeps a name or a vector. While a reader keeps one busy the delete stays pending with
+/// no end row; on a request it is tried once, never waited on, and <see cref="IdentityDeletionResume"/> tries again every minute.</item>
+/// <item><c>identity_deleted</c> is audited, once (the step moves to done in one write), then the row goes.</item>
 /// </list>
 /// Everything is found by the person's id, exactly: never by a pattern, a path or a time. Never deleted: another person's samples, faces,
 /// reviews and list rows (a track named by someone else keeps its faces even when this person has a sample from it); the objects and
@@ -36,7 +38,8 @@ namespace Bullseye.Control.Host.Faces;
 /// <param name="eventParts">The source and kind of its face events.</param>
 /// <param name="bus">Where a rewritten event is told, quietly, so open screens drop the name (no notice, e-mail or rule acts on it).</param>
 public sealed class IdentityDeletion(string module, string moduleName, (string Source, string Kind) eventParts, ControlDatabase control,
-    IdentityStore identities, FaceSampleStore samples, FaceSightingStore sightings, EventStore events, IEventBus? bus, IAuditLog audit, TimeProvider time)
+    IdentityStore identities, FaceSampleStore samples, FaceSightingStore sightings, EventStore events, IEventBus? bus, IAuditLog audit, TimeProvider time,
+    FaceDecisionGate? gate = null)
 {
     /// <summary>The key a face event of a deleted person's sighting carries instead of its claim.</summary>
     public const string DeletedData = "deletedIdentity";
@@ -52,9 +55,11 @@ public sealed class IdentityDeletion(string module, string moduleName, (string S
         EnrichmentIngest.UncalibratedData,
     ];
 
-    private const string SightingsStep = "sightings", EventsStep = "events", PersonStep = "person";
+    private const string SightingsStep = "sightings", EventsStep = "events", PersonStep = "person", DoneStep = "done";
 
     private readonly Lock _gate = new();
+    private readonly FaceDecisionGate _decisions = gate ?? new FaceDecisionGate();
+    private volatile bool _controlLogBusy;
 
     /// <summary>
     /// Whether anything of a person of this module is left: the person, an unfinished delete of theirs, or what a stop left of one (a face
@@ -123,7 +128,8 @@ public sealed class IdentityDeletion(string module, string moduleName, (string S
                     $"started deleting {shown} of {moduleName}: their samples, their lists' entries, their reviews and the faces of every sighting that named or suggested them.")));
             }
 
-            Run(identityId, shown, entry);
+            // On the request's thread the logs are tried once, never waited on: a busy log leaves the end to the background finish.
+            Run(identityId, shown, entry, patient: false);
             return true;
         }
     }
@@ -144,7 +150,7 @@ public sealed class IdentityDeletion(string module, string moduleName, (string S
         return ids;
     });
 
-    /// <summary>Finishes one pending delete, as the system: false when it was not pending.</summary>
+    /// <summary>Finishes one pending delete, as the system, off a request: true when it finished, false when it was not pending or its logs are still busy.</summary>
     public bool Resume(string identityId)
     {
         ArgumentNullException.ThrowIfNull(identityId);
@@ -155,18 +161,32 @@ public sealed class IdentityDeletion(string module, string moduleName, (string S
                 return false;
             }
 
-            Run(identityId, Shown(identityId), System);
-            return true;
+            return Run(identityId, Shown(identityId), System, patient: true);
         }
     }
 
-    /// <summary>Finishes every pending delete, as the system; returns how many. The first that throws stops the rest.</summary>
-    public int Resume() => Pending().Count(Resume);
+    /// <summary>Finishes every pending delete, as the system; returns how many finished. The first that throws stops the rest.</summary>
+    public int Resume()
+    {
+        int finished = Pending().Count(Resume);
+        CheckpointControl();
+        return finished;
+    }
+
+    /// <summary>Empties the control database's log when a finished delete could not (its row's old page); off a request.</summary>
+    public void CheckpointControl()
+    {
+        if (_controlLogBusy)
+        {
+            _controlLogBusy = !WalCheckpoint.Truncate(control.Connect);
+        }
+    }
 
     private static AuditEntry System(string action, string description) =>
         new(action, "done", "system", null, SystemActor, null, null, $"{SystemActor} {description}", null);
 
-    private void Run(string identityId, string shown, Func<string, string, AuditEntry> entry)
+    /// <returns>True when the delete finished; false when a log was busy, so it stays pending for the background finish.</returns>
+    private bool Run(string identityId, string shown, Func<string, string, AuditEntry> entry, bool patient)
     {
         // Found before anything goes: the sample-source tracks are read from the samples, which go in the last step.
         IReadOnlyList<FaceSightingStore.ClaimRow> claims = Claims(identityId);
@@ -175,23 +195,39 @@ public sealed class IdentityDeletion(string module, string moduleName, (string S
         Step(identityId, EventsStep);
         RewriteAll(FaceEvents(claims, tracks));
         Step(identityId, PersonStep);
-        samples.DeleteIdentity(identityId);
 
-        // A face job decided against the gallery before the person went may have named them again meanwhile (the gallery forgets them
-        // only now): one more pass over what still names or claims them, both steps idempotent.
-        IReadOnlyList<FaceSightingStore.ClaimRow> late = Claims(identityId);
-        HashSet<string> again = [.. sightings.NamingObjects(identityId, module), .. late.Select(claim => claim.ObjectId).OfType<string>()];
-        sightings.DeleteObjects(again, module);
-        RewriteAll(FaceEvents(late, again));
-
-        // The old pages of the rewritten events and of the delete's row leave the logs too (secure_delete zeroes freed pages).
-        sightings.Checkpoint();
-        if (Finish(identityId))
+        // Under the gate face decisions share (FaceDecisionGate): the person goes, then one more pass over what a decision named or
+        // claimed meanwhile from a gallery read before (both steps idempotent). A decision after this finds the person gone.
+        lock (_decisions.Lock)
         {
-            WalCheckpoint.Truncate(control.Connect);
+            samples.DeleteIdentity(identityId);
+            IReadOnlyList<FaceSightingStore.ClaimRow> late = Claims(identityId);
+            HashSet<string> again = [.. sightings.NamingObjects(identityId, module), .. late.Select(claim => claim.ObjectId).OfType<string>()];
+            sightings.DeleteObjects(again, module);
+            RewriteAll(FaceEvents(late, again));
+        }
+
+        // The old pages of the rewritten events leave the logs' file too (secure_delete zeroes freed pages). While a reader keeps the log
+        // busy the delete is not finished: it stays pending, with no end row, and the background finish tries again.
+        if (!sightings.Checkpoint(patient))
+        {
+            return false;
+        }
+
+        // The end row is written before the delete's row goes, once: the step moves to done in one write, and only that write audits.
+        if (Done(identityId))
+        {
             audit.Write(entry(AuditActions.IdentityDeleted, string.Create(CultureInfo.InvariantCulture,
                 $"deleted {shown} of {moduleName}, with their samples, their lists' entries, their reviews and the faces of every sighting that named or suggested them; the events stay, as a deleted person's.")));
         }
+
+        Finish(identityId);
+        if (!(patient ? WalCheckpoint.Truncate(control.Connect) : WalCheckpoint.TryOnce(control.Connect)))
+        {
+            _controlLogBusy = true;
+        }
+
+        return true;
     }
 
     private void RewriteAll(List<BoxEvent> faces)
@@ -285,55 +321,100 @@ public sealed class IdentityDeletion(string module, string moduleName, (string S
     {
         using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "UPDATE faces_identity_deletions SET step = $step WHERE identity_id = $identity;";
+        // A delete done (its end row written) and stopped before its row went is never moved back, so its end is not audited twice.
+        command.CommandText = "UPDATE faces_identity_deletions SET step = $step WHERE identity_id = $identity AND step <> $done;";
         command.Parameters.AddWithValue("$identity", identityId);
         command.Parameters.AddWithValue("$step", step);
+        command.Parameters.AddWithValue("$done", DoneStep);
         return command.ExecuteNonQuery();
     });
 
-    /// <summary>Removes the delete's row (no row names the person afterwards); true for the one call that removed it, so the end is audited once.</summary>
-    private bool Finish(string identityId) => control.Write((connection, transaction) =>
+    /// <summary>Marks the delete done; true for the one write that did, so the end row is written once, before the row goes.</summary>
+    private bool Done(string identityId) => control.Write((connection, transaction) =>
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "UPDATE faces_identity_deletions SET step = $done, done_ms = $now WHERE identity_id = $identity AND step <> $done;";
+        command.Parameters.AddWithValue("$identity", identityId);
+        command.Parameters.AddWithValue("$done", DoneStep);
+        command.Parameters.AddWithValue("$now", time.GetUtcNow().ToUnixTimeMilliseconds());
+        return command.ExecuteNonQuery() == 1;
+    });
+
+    /// <summary>Removes the delete's row, so no row names the person afterwards.</summary>
+    private void Finish(string identityId) => control.Write((connection, transaction) =>
     {
         using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = "DELETE FROM faces_identity_deletions WHERE identity_id = $identity;";
         command.Parameters.AddWithValue("$identity", identityId);
-        return command.ExecuteNonQuery() == 1;
+        return command.ExecuteNonQuery();
     });
 }
 
 /// <summary>
-/// Finishes at start every person's delete a stop cut short (1h D11), in the host's start-up, before the tier-2 enqueuer queues new face
-/// jobs. A delete that fails again stays pending for the next start or a retry; the host starts all the same. Logs counts only.
+/// Finishes every person's delete that is still pending (1h D11): at start, in the host's start-up before the tier-2 enqueuer queues new
+/// face jobs, a delete a stop cut short; then every <see cref="Every"/>, off any request, a delete whose logs a reader kept busy (PR 486
+/// review), and a control log a finished delete could not empty. A delete that fails again stays pending for the next try; the host
+/// starts all the same. Logs counts only.
 /// </summary>
-public sealed class IdentityDeletionResume(IdentityDeletion deletion, ILoggerFactory loggers) : IHostedService
+/// <param name="time">The clock of the later tries; without it only the start's.</param>
+public sealed class IdentityDeletionResume(IdentityDeletion deletion, ILoggerFactory loggers, TimeProvider? time = null) : IHostedService, IDisposable
 {
+    /// <summary>How often a pending delete is tried again: soon enough that its end row follows within minutes. Not a setting.</summary>
+    public static readonly TimeSpan Every = TimeSpan.FromMinutes(1);
+
     private readonly ILogger _logger = loggers.CreateLogger(ControlLog.AiCategory);
+    private ITimer? _timer;
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
+        Tick();
+        _timer = time?.CreateTimer(_ => Tick(), null, Every, Every);
+        return Task.CompletedTask;
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken)
+    {
+        _timer?.Dispose();
+        return Task.CompletedTask;
+    }
+
+    public void Dispose() => _timer?.Dispose();
+
+    /// <summary>One try of every pending delete, each failure logged by its type, never thrown (a timer thread must not throw).</summary>
+    internal void Tick()
+    {
         int finished = 0;
-        foreach (string identityId in deletion.Pending())
+        try
         {
-            try
+            foreach (string identityId in deletion.Pending())
             {
-                finished += deletion.Resume(identityId) ? 1 : 0;
-            }
+                try
+                {
+                    finished += deletion.Resume(identityId) ? 1 : 0;
+                }
 #pragma warning disable CA1031 // A delete that cannot finish now must not stop the host: it stays pending and is tried again.
-            catch (Exception error)
+                catch (Exception error)
 #pragma warning restore CA1031
-            {
-                ControlLog.IdentityDeleteNotResumed(_logger, error.GetType().Name);
+                {
+                    ControlLog.IdentityDeleteNotResumed(_logger, error.GetType().Name);
+                }
             }
+
+            deletion.CheckpointControl();
+        }
+#pragma warning disable CA1031 // Reading what is pending failed: the next try reads it again.
+        catch (Exception error)
+#pragma warning restore CA1031
+        {
+            ControlLog.IdentityDeleteNotResumed(_logger, error.GetType().Name);
         }
 
         if (finished > 0)
         {
             ControlLog.IdentityDeletesResumed(_logger, finished);
         }
-
-        return Task.CompletedTask;
     }
-
-    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }
+

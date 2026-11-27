@@ -89,13 +89,13 @@ public sealed class FaceIngest : ITier2Results
     private readonly FaceCalibrationStore _calibration;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
-    private readonly Lock _gate = new();
+    private readonly Lock _gate;
     private readonly Dictionary<string, CameraEventRecording> _recording = new(StringComparer.Ordinal);
 
     /// <param name="module">The faces module: its manifest declares tier-2 work of kind <c>face</c>.</param>
     public FaceIngest(ModuleManifest module, FaceSightingStore sightings, EnrichmentStore enrichments, EmbeddingStore embeddings, FaceCropStore crops,
         ObjectStore objects, EventStore events, OpenEvents open, SettingsStore settings, FaceIndex index, IdentityStore identities, ListStore lists,
-        FaceCalibrationStore calibration, TimeProvider time, ILoggerFactory loggers)
+        FaceCalibrationStore calibration, TimeProvider time, ILoggerFactory loggers, FaceDecisionGate? gate = null)
     {
         _module = module ?? throw new ArgumentNullException(nameof(module));
         _tier2 = module.Tier2 ?? throw new ArgumentException("The module declares no tier-2 work.", nameof(module));
@@ -113,6 +113,7 @@ public sealed class FaceIngest : ITier2Results
         _calibration = calibration ?? throw new ArgumentNullException(nameof(calibration));
         _time = time ?? throw new ArgumentNullException(nameof(time));
         _logger = (loggers ?? throw new ArgumentNullException(nameof(loggers))).CreateLogger(ControlLog.AiCategory);
+        _gate = (gate ?? new FaceDecisionGate()).Lock;
     }
 
     public string ModuleId => _module.Id;
@@ -226,6 +227,14 @@ public sealed class FaceIngest : ITier2Results
             FaceCrop[] crops = [.. faces.Select(face => CropOf(face.Id, ValueOf(face.Value), vectors[face.Id].Vector, vectors[face.Id].Model, vectors[face.Id].ModelVersion))];
             double threshold = _settings.Resolve(row.CameraId).Settings.FaceMatchThreshold;
             FaceDecision decision = MiddleTier.Decide(crops, gallery, threshold);
+
+            // The gallery was read when the job started: a person deleted since is no one (PR 486 review). Under the gate the delete
+            // shares, so a delete either finds this name in its last pass or this decision finds the person gone.
+            if (decision.IdentityId is { } who && !IsPerson(who))
+            {
+                decision = FaceDecision.Unknown;
+            }
+
             bool named = decision.Outcome == FaceOutcome.Named;
             _sightings.SetNamed(row.Id, named ? decision.IdentityId : null, named ? decision.Crops : []);
 
@@ -330,6 +339,9 @@ public sealed class FaceIngest : ITier2Results
             _open.Revise(held, made with { EndUtc = held.EndUtc is { } heldEnd && heldEnd > end ? heldEnd : end }, quiet: correction);
         }
     }
+
+    /// <summary>Whether the id is a person of this module now: one deleted, or another module's identity, is not.</summary>
+    private bool IsPerson(string identityId) => _identities.Get(identityId) is { Kind: "person" } person && person.Module == _module.Id;
 
     /// <summary>Whether the held event says what this decision says, on the keys this ingest writes only: a key another part adds is left out.</summary>
     private static bool Same(IReadOnlyDictionary<string, string> held, Dictionary<string, string> data) =>

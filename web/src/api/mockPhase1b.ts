@@ -979,6 +979,30 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
   );
   addAudit(
     119,
+    'list_changed',
+    'user',
+    'Admin',
+    null,
+    'Admin put "Person C" on the list Staff of Face recognition.',
+  );
+  addAudit(
+    119,
+    'reindex_cancelled',
+    'user',
+    'Admin',
+    'gate',
+    'Admin cancelled re-analysing the footage of this camera for Licence plates; what it had done stays.',
+  );
+  addAudit(
+    119,
+    'identity_changed',
+    'user',
+    'Admin',
+    null,
+    'Admin renamed a person of Face recognition "Person C".',
+  );
+  addAudit(
+    119,
     'identity_delete_started',
     'user',
     'Admin',

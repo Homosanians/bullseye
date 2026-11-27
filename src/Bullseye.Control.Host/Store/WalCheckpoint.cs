@@ -11,6 +11,33 @@ public static class WalCheckpoint
 {
     private const int Attempts = 5;
 
+    /// <summary>
+    /// One try that never waits (no busy timeout, no sleep), for a request's thread: true when the log was emptied, false when a reader
+    /// or a writer kept it busy (the caller tries again later, off the request).
+    /// </summary>
+    public static bool TryOnce(Func<SqliteConnection> connect)
+    {
+        ArgumentNullException.ThrowIfNull(connect);
+        try
+        {
+            using SqliteConnection connection = connect();
+            using (SqliteCommand patience = connection.CreateCommand())
+            {
+                patience.CommandText = "PRAGMA busy_timeout = 0;";
+                patience.ExecuteNonQuery();
+            }
+
+            using SqliteCommand command = connection.CreateCommand();
+            command.CommandText = "PRAGMA wal_checkpoint(TRUNCATE);";
+            using SqliteDataReader reader = command.ExecuteReader();
+            return reader.Read() && reader.GetInt64(0) == 0;
+        }
+        catch (SqliteException error) when (error.SqliteErrorCode is 5 or 6)
+        {
+            return false;
+        }
+    }
+
     /// <summary>True when the log was emptied; false when readers kept it busy every time.</summary>
     public static bool Truncate(Func<SqliteConnection> connect)
     {

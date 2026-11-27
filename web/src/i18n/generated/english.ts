@@ -1605,7 +1605,7 @@ export const english = {
         'A face that named no one, a suggestion too. Each reader of the filter finds faces only on the cameras whose recordings they may watch.',
       conditionUnknownNote: 'Any face Bullseye could not name.',
       conditionHidden:
-        '{count, plural, one {# person you are not shown is kept} other {# people you are not shown are kept}}',
+        '{count, plural, one {# person you are not shown, or a deleted person, is kept} other {# people you are not shown, or deleted people, are kept}}. A deleted person matches nothing.',
       conditionNoPeople: 'No people you are shown yet',
       addToList: 'Add to list',
       howSure: 'How sure',

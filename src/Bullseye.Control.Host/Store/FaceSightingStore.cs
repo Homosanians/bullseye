@@ -495,7 +495,8 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
 
     /// <summary>
     /// As <see cref="DeleteObjects(IReadOnlyCollection{string})"/>, only the face rows and vectors of <paramref name="module"/> (a person's
-    /// delete, 1h Task 16): another module's rows on the same objects stay, whatever their kind.
+    /// delete, 1h Task 16): another module's rows on the same objects stay, whatever their kind. With a module the log is not emptied
+    /// here: the person's delete empties it once at its end (<see cref="Checkpoint"/>).
     /// </summary>
     public int DeleteObjects(IReadOnlyCollection<string> objectIds, string? module)
     {
@@ -511,7 +512,7 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
             files.Clear();
             return DeleteFaceRows(connection, transaction, [.. objectIds.Distinct(StringComparer.Ordinal)], files, module);
         });
-        Finish(rows, files, FaceHolds.None);
+        Finish(rows, files, FaceHolds.None, checkpoint: module is null);
         return rows;
     }
 
@@ -629,7 +630,8 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
     /// Only files <see cref="MayDelete"/> allows go; the log is emptied even when a file delete throws. A file left behind is named by no
     /// row any more, so the crop sweep takes it.
     /// </remarks>
-    private void Finish(int rows, List<string> files, FaceHolds holds)
+    /// <param name="checkpoint">False for a person's delete, which empties the log once at its end, off a request when a reader holds it.</param>
+    private void Finish(int rows, List<string> files, FaceHolds holds, bool checkpoint = true)
     {
         try
         {
@@ -641,7 +643,7 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
         }
         finally
         {
-            if (rows > 0)
+            if (rows > 0 && checkpoint)
             {
                 WalCheckpoint.Truncate(database.Connect);
             }
@@ -649,7 +651,9 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
     }
 
     /// <summary>Empties the log, so no page a delete freed or an update replaced keeps face data there (a person's delete, 1h Task 16).</summary>
-    public void Checkpoint() => WalCheckpoint.Truncate(database.Connect);
+    /// <param name="patient">Tried a few times with short waits (off a request); otherwise once, never waiting.</param>
+    /// <returns>True when the log was emptied.</returns>
+    public bool Checkpoint(bool patient) => patient ? WalCheckpoint.Truncate(database.Connect) : WalCheckpoint.TryOnce(database.Connect);
 
     private static List<string> ReadIds(SqliteCommand command)
     {

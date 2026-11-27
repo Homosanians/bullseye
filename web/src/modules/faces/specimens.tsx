@@ -422,7 +422,11 @@ function PersonConditionSpecimen({ broken }: { broken: boolean }) {
         label="Person"
         labelFor="group"
         wide
-        note={broken ? undefined : '1 person you are not shown is kept'}
+        note={
+          broken
+            ? undefined
+            : '1 person you are not shown, or a deleted person, is kept. A deleted person matches nothing.'
+        }
       >
         {() =>
           broken ? (

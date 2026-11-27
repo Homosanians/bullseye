@@ -1199,11 +1199,11 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "Face retention did not finish on {Failed} cameras ({ErrorType}); the next sweep tries again")]
     public static partial void FaceRetentionFailed(ILogger logger, int failed, string errorType);
 
-    // A person's delete finished at start (1h Task 16) logs counts only: never the person, their id or a crop.
-    [LoggerMessage(Level = LogLevel.Information, Message = "Finished {Count} deletes of people that a stop had cut short")]
+    // A pending delete of a person finished later (1h Task 16) logs counts only: never the person, their id or a crop.
+    [LoggerMessage(Level = LogLevel.Information, Message = "Finished {Count} pending deletes of people")]
     public static partial void IdentityDeletesResumed(ILogger logger, int count);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "A delete of a person a stop had cut short did not finish at start ({ErrorType}); the next start tries again")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A pending delete of a person did not finish ({ErrorType}); it is tried again")]
     public static partial void IdentityDeleteNotResumed(ILogger logger, string errorType);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Face retention skipped this sweep: the wall clock moved ahead of the time that passed; the next sweep goes by the clock as it is then")]

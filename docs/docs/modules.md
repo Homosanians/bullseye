@@ -171,7 +171,14 @@ person with an uploaded sample needs every camera. Anyone else is told they may 
 
 **A delete that is cut short finishes by itself.** If Bullseye stops in the middle (a restart,
 a power cut), it finishes the delete as it starts again, and the audit log shows it finished by
-Bullseye. Asking again finishes it too.
+Bullseye. Asking again finishes it too. If the database is busy right then (someone reading it), the
+person is already gone and Bullseye finishes the rest by itself within minutes; the audit log's
+end row comes then.
+
+**Saved filters keep a deleted person.** A filter that asked for them keeps the person, so it is
+never widened to anyone, and finds nothing from then on. The filter editor counts them with the
+people you are not shown: "1 person you are not shown, or a deleted person, is kept. A deleted
+person matches nothing."
 
 **Backups made before the delete still hold the person.** Bullseye cannot reach into a copy
 taken earlier.
