@@ -426,6 +426,88 @@ public sealed class IdentityDeletionTests : IDisposable
         Assert.Empty(_deletion.Pending());
     }
 
+    private int Logged(string words) => _logs.Logs.Lines.Count(line => line.Message.Contains(words, StringComparison.Ordinal));
+
+    [Fact]
+    public void A_delete_that_keeps_failing_is_logged_once_as_it_fails_and_once_as_it_clears()
+    {
+        // PR 486 re-review: the minute's try does not log the same failure every minute.
+        RunControl("CREATE TRIGGER injected BEFORE DELETE ON faces_samples BEGIN SELECT RAISE(ABORT, 'injected'); END;");
+        Assert.ThrowsAny<SqliteException>(() => _deletion.Delete(_a.Id, ByAdmin));
+        var resume = new IdentityDeletionResume(NewDeletion(), _logs.Loggers);
+
+        resume.Tick();
+        resume.Tick();
+        resume.Tick();
+        Assert.Equal(1, Logged("did not finish"));
+
+        RunControl("DROP TRIGGER injected;");
+        resume.Tick();
+        resume.Tick();
+
+        Assert.Equal(1, Logged("did not finish"));
+        Assert.Equal(1, Logged("has finished after failing"));
+        Assert.Empty(NewDeletion().Pending());
+    }
+
+    [Fact]
+    public void A_delete_whose_log_stays_busy_warns_once_after_ten_tries()
+    {
+        // PR 486 re-review: a delete left pending by a busy log (each try answers false) is said once, past ten tries, never every minute.
+        using SqliteConnection reader = _logs.Database.Connect();
+        using SqliteTransaction snapshot = reader.BeginTransaction(deferred: true);
+        using (SqliteCommand read = reader.CreateCommand())
+        {
+            read.Transaction = snapshot;
+            read.CommandText = "SELECT count(*) FROM events;";
+            read.ExecuteScalar();
+        }
+
+        Delete();
+        var resume = new IdentityDeletionResume(NewDeletion(), _logs.Loggers);
+        for (int tries = 0; tries < 10; tries++)
+        {
+            resume.Tick();
+        }
+
+        Assert.Equal(0, Logged("still pending"));
+        resume.Tick();
+        resume.Tick();
+        resume.Tick();
+
+        Assert.Equal(1, Logged("still pending"));
+        Assert.Equal([_a.Id], NewDeletion().Pending());
+    }
+
+    [Fact]
+    public void A_try_that_never_waits_leaves_the_connections_busy_timeout_as_it_was()
+    {
+        // PR 486 re-review: the pooled connection goes back to the pool with the wait it came with.
+        string path = Path.Combine(_logs.Directory.Path, "pool.sqlite");
+        string text = $"Data Source={path};Pooling=True";
+        SqliteConnection Connect()
+        {
+            var connection = new SqliteConnection(text);
+            connection.Open();
+            return connection;
+        }
+
+        using (SqliteConnection first = Connect())
+        using (SqliteCommand setup = first.CreateCommand())
+        {
+            setup.CommandText = "PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 1234; CREATE TABLE t (x); INSERT INTO t VALUES (1);";
+            setup.ExecuteNonQuery();
+        }
+
+        Assert.True(Bullseye.Control.Host.Store.WalCheckpoint.TryOnce(Connect));
+
+        using SqliteConnection after = Connect();
+        using SqliteCommand read = after.CreateCommand();
+        read.CommandText = "PRAGMA busy_timeout;";
+        Assert.Equal(1234L, Convert.ToInt64(read.ExecuteScalar(), CultureInfo.InvariantCulture));
+        SqliteConnection.ClearPool(after);
+    }
+
     [Fact]
     public void A_log_a_reader_holds_leaves_the_delete_pending_until_it_can_be_emptied()
     {
