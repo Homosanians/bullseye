@@ -292,7 +292,7 @@ public class ModuleManifestTests
     }
 
     [Fact]
-    public void A_newly_adopted_camera_has_face_recognition_off()
+    public void A_newly_adopted_camera_takes_face_recognition_from_the_global_setting_when_off()
     {
         // Faces on for one camera: a camera adopted after it, with no layer of its own, resolves off.
         var globalLayer = new SettingsLayer();
@@ -305,6 +305,20 @@ public class ModuleManifestTests
         ModuleManifest faces = ModuleRegistry.Builtin().Find("faces")!;
         var view = new View(BuiltInDefaults.Settings, new Dictionary<string, EffectiveSettings> { ["drive"] = onCamera, ["new"] = adopted });
         Assert.Equal(["drive"], ModuleState.OnCameras(faces, view, ["drive", "new"]));
+    }
+
+    [Fact]
+    public void A_newly_adopted_camera_takes_face_recognition_from_the_global_setting_when_on()
+    {
+        // Faces on for all cameras: a camera adopted after it, with no layer of its own, inherits on.
+        var globalLayer = new SettingsLayer { FaceRecognition = true };
+        EffectiveSettings global = SettingsResolver.Resolve(BuiltInDefaults.Settings, globalLayer, null, null).Settings;
+        EffectiveSettings adopted = SettingsResolver.Resolve(BuiltInDefaults.Settings, globalLayer, new SettingsLayer(), null).Settings;
+
+        Assert.True(adopted.FaceRecognition);
+        ModuleManifest faces = ModuleRegistry.Builtin().Find("faces")!;
+        var view = new View(global, new Dictionary<string, EffectiveSettings> { ["new"] = adopted });
+        Assert.Equal(["new"], ModuleState.OnCameras(faces, view, ["new"]));
     }
 
     [Fact]
