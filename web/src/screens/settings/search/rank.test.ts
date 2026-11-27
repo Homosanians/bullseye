@@ -213,4 +213,33 @@ describe('ranking', () => {
     expect(hits).toHaveLength(1);
     expect(hits[0]?.rows).toEqual(['a', 'b']);
   });
+
+  test('a label typed whole beats a card of rows that only have its words, also while its last small word is typed', () => {
+    // The age limit's tip says "keeps" and "event": one more row of the retention card with both
+    // words tied that card with "Keep events for" in System, Logs, and the earlier card won.
+    const rows = [
+      row('days', 'retention', { label: 'Keep event footage longer' }),
+      row('hq', 'retention', { label: 'High quality event days', help: 'kept' }),
+      row('lq', 'retention', { label: 'Low quality event days', help: 'kept' }),
+      row('quality', 'retention', { label: 'Event quality', option: 'Keep both' }),
+      row('cap', 'retention', { label: 'Age limit', option: 'Never keep footage', help: 'event' }),
+      row('more', 'retention', { label: 'Event footage', help: 'keeps it' }),
+      row('logs', 'logs', { label: 'Keep events for' }),
+    ];
+    for (const typed of ['Keep events for', 'Keep events for ', 'keep events']) {
+      expect(rankCards(rows, parseQuery(typed))[0]?.card).toBe('logs');
+    }
+  });
+
+  test('a small word being typed after the label is no whole label of it', () => {
+    const logs = row('logs', 'logs', { label: 'Keep events for' });
+    expect(scoreRow(logs, parseQuery('Keep events the')).score).toBeLessThan(
+      scoreRow(logs, parseQuery('Keep events for')).score,
+    );
+  });
+});
+
+test('the real index: "Keep events for" finds System, Logs first', () => {
+  expect(find('Keep events for')[0]?.card).toBe('system.logs');
+  expect(find('Keep events for')[0]?.rows).toContain('logs.event_days');
 });
