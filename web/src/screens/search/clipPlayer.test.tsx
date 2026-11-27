@@ -871,6 +871,8 @@ test('the position beside the bar never runs past the length, however far the re
   });
   expect(screen.getByText('1:00 / 1:00')).toBeInTheDocument();
   expect(screen.queryByText('1:23 / 1:00')).toBeNull();
+  // The slider says the same: never a value past its maximum.
+  expect(slider()).toHaveAttribute('aria-valuenow', String(TO));
 });
 
 test("playback stops at the clip's end: the picture pauses there", async () => {
@@ -887,14 +889,30 @@ test("playback stops at the clip's end: the picture pauses there", async () => {
   expect(pause).toHaveBeenCalledTimes(1);
 });
 
-test("Play at the clip's end plays the clip again from its start", async () => {
+test("Play at the clip's end plays the clip again from its start, and the end's stop lets it play", async () => {
+  const pause = vi.spyOn(RecordedPlayer.prototype, 'pause');
   await playerUp();
   act(() => {
     stateOf(0)('playing');
     timeOf(0)(TO + 200);
+  });
+  expect(pause).toHaveBeenCalledTimes(1);
+  act(() => {
     stateOf(0)('paused');
   });
-  seek.mockClear();
+  const before = seek.mock.calls.length;
   fireEvent.click(playButton());
   expect(seek).toHaveBeenLastCalledWith(FROM);
+  const run = seek.mock.calls.length - 1;
+  expect(run).toBeGreaterThanOrEqual(before);
+  // The new run plays before its first tick: nothing pauses it again at the old end.
+  act(() => {
+    stateOf(run)('playing');
+  });
+  expect(pause).toHaveBeenCalledTimes(1);
+  act(() => {
+    timeOf(run)(FROM);
+  });
+  expect(screen.getByText('0:00 / 1:00')).toBeInTheDocument();
+  expect(pause).toHaveBeenCalledTimes(1);
 });

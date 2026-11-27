@@ -784,7 +784,8 @@ function PlayerBody({
         <div className={styles.playerScrubRow}>
           <ScrubBar
             clip={clip}
-            valueMs={shownMs}
+            // Never past the clip's end, as the time beside it: the slider's value and its words too.
+            valueMs={Math.min(shownMs, clip.toMs)}
             // Holes only where the coverage was asked: what the window grew by since is being recorded.
             holes={holesIn(
               { fromMs: clip.fromMs, toMs: Math.min(clip.toMs, coverageToMs) },
