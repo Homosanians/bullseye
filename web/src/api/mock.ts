@@ -15,7 +15,6 @@ import { createMockPhase1b, forbidden } from './mockPhase1b';
 import { createMockPhase1j } from './mockPhase1j';
 import { createMockModes } from './mockModes';
 import { createMockPhase1f } from './mockPhase1f';
-import { MOCK_PRIVACY_PRESETS } from '../modules/faces/mockPrivacy';
 import { modelTasksOf } from './mockModels';
 import { createMockReplay } from './mockReplay';
 import { createMockPhase1c } from './mockPhase1c';
@@ -82,7 +81,21 @@ import {
   type StreamTestResult,
   type FeatureLevel,
   type ModuleInfo,
+  type PrivacyPreset,
+  type PrivacyPresets,
 } from './types';
+
+/**
+ * The jurisdiction presets a module's folder gives the mock (`mockPrivacy.ts`, `MOCK_PRIVACY_PRESETS`),
+ * found by file so the core names no module; none when no module gives them.
+ */
+const MOCK_PRIVACY_PRESETS: PrivacyPreset[] = Object.entries(
+  import.meta.glob<{ MOCK_PRIVACY_PRESETS?: PrivacyPresets }>('../modules/*/mockPrivacy.ts', {
+    eager: true,
+  }),
+)
+  .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+  .flatMap(([, module]) => module.MOCK_PRIVACY_PRESETS?.presets ?? []);
 
 /** How long a camera just adopted shows as connecting in the mock. */
 const CONNECTING_MS = 3000;
@@ -702,7 +715,7 @@ export function createMockControlPlane(
     (cameraId) => phase1b.cameraKinds(cameraId),
     // A module's switch while it is not available yet, read when a change is saved.
     (path, value) => unavailableSwitch(path, value),
-    MOCK_PRIVACY_PRESETS.presets,
+    MOCK_PRIVACY_PRESETS,
   );
   let nextAdoption = 1;
   let signedIn = true;

@@ -618,8 +618,8 @@ public static class FacesApi
         return named.Contains(identityId) && readers.IsPerson(identityId);
     }
 
-    /// <summary>The request's item that keeps who is named on its user's readable cameras, per module.</summary>
-    private const string NamedOnReadableKey = "faces.namedOnReadable.";
+    /// <summary>The request's item that keeps who is named on its user's readable cameras, per module (its id is appended).</summary>
+    private const string NamedOnReadableKey = "namedOnReadable.";
 
     /// <summary>Which of a person's pictures the signed-in user may see (<see cref="FaceReaders.MayReadSample"/>).</summary>
     private static Func<FaceSample, bool> Shows(HttpContext context, ModuleManifest module)
