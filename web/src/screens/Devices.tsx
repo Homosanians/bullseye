@@ -263,7 +263,7 @@ export function Devices({
   const address = useMemo(() => parseDevicesPath(path), [path]);
   const openId = address.openId;
 
-  // The filter column folds by itself to make room for the docked panel below 1486 px (when the
+  // The filter column folds by itself to make room for the docked panel below 1586 px (when the
   // panel opens there, or the window narrows to it with the panel open), and unfolds when that
   // need goes (the panel closes, or the window widens or narrows past the docked widths), unless
   // the person folded or unfolded it meanwhile. Only a camera that is in the list opens a panel

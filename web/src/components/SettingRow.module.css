@@ -244,12 +244,12 @@
 }
 
 /*
- * A phone (below 600 px; `.phone`, set from `PHONE_QUERY` or `PhoneRows`): what is compact keeps the right end of the label's line at its own
+ * The phone's rules (`.phone`: a row under 420 px, `NARROW_ROW_PX`, or `PhoneRows`): what is compact keeps the right end of the label's line at its own
  * width; a choice is a "label … value ›" row (`.sheet`) whose value opens a sheet; a slider goes
  * under its label at the full width, its value at the right of the label's line (`.below`).
  */
 .row.phone:not(.block) {
-  /* The control at its own width, up to 60 % of the row: a long summary ends in an ellipsis. */
+  /* The control at its own width, up to 60 % of the row: a long summary wraps inside it. */
   grid-template-columns: minmax(0, 1fr) fit-content(60%);
 }
 
@@ -315,10 +315,11 @@
   color: var(--color-text-danger);
 }
 
+/* A long value wraps to a second line rather than end in an ellipsis (PR 478 re-review). */
 .summaryValue {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: right;
 }
 
 /* The sheet's control at the sheet's width, and Done under it. */

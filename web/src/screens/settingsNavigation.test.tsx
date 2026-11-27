@@ -1,9 +1,10 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { render, screen, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { createApiClient } from '../api/client';
 import { ApiContext } from '../api/context';
 import { createMockControlPlane } from '../api/mock';
-import layoutCss from '../components/SettingsLayout.module.css?raw';
 import { stubViewportWidth } from '../test/viewport';
 import { Settings } from './Settings';
 
@@ -34,6 +35,10 @@ test('from 800 px the settings open on their first section beside the menu', asy
 });
 
 test('the list-then-page layout of the settings holds below 800 px, not only on a phone', () => {
+  const layoutCss = readFileSync(
+    join(__dirname, '../components/SettingsLayout.module.css'),
+    'utf8',
+  );
   expect(layoutCss).toMatch(/@media \(max-width: 799px\)/);
   expect(layoutCss).not.toMatch(/@media \(max-width: 599px\)/);
 });

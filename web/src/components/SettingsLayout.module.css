@@ -143,8 +143,12 @@
   text-decoration: none;
 }
 
-/* ---------- Phone width: the menu is a page of its own ---------- */
-@media (max-width: 599px) {
+/*
+ * ---------- Below 800 px: the menu is a page of its own ----------
+ * A phone's list-then-page navigation up to 799 px (`SETTINGS_MENU_PAGE_QUERY`): beside the
+ * 248 px menu a 640 px window left a section 332 px, its rows 202 px (PR 478 re-review).
+ */
+@media (max-width: 799px) {
   .layout {
     grid-template-columns: minmax(0, 1fr);
   }

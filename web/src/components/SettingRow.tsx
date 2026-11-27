@@ -2,6 +2,7 @@ import { ChevronRight, RotateCcw, type LucideIcon } from 'lucide-react';
 import {
   createContext,
   useContext,
+  useEffect,
   useId,
   useLayoutEffect,
   useRef,
@@ -16,7 +17,6 @@ import { cx } from './cx';
 import { Icon } from './Icon';
 import { InfoTip } from './InfoTip';
 import styles from './SettingRow.module.css';
-import { TABLET_QUERY } from '../breakpoints';
 import { SAVE_FAILED_CLASS, saveFailureProps, type SaveFailure } from './saveFailure';
 import { PHONE_QUERY, useMediaQuery } from './useMediaQuery';
 
@@ -218,11 +218,49 @@ function overflows(element: HTMLElement): boolean {
 }
 
 /**
- * Between 600 and 1023 px, whether a choice fits its right column: the row measures the control
+ * A row narrower than this follows the phone's rules (a choice is a sheet row, a slider goes under
+ * its label), whatever the window: a narrow panel or column is a phone's width (owner, PR 478
+ * re-review: "decided by the row's own width, not the window's").
+ */
+export const NARROW_ROW_PX = 420;
+
+/**
+ * The row's own width, kept up to date (ResizeObserver); null until it is known, or where nothing
+ * lays the row out (a test's DOM), and the window's width decides instead.
+ */
+function useRowWidth(row: RefObject<HTMLDivElement | null>): number | null {
+  const [width, setWidth] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const box = row.current;
+    if (!box) return;
+    const read = () => {
+      const next = box.clientWidth;
+      setWidth(next > 0 ? next : null);
+    };
+    read();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(read);
+    observer.observe(box);
+    return () => {
+      observer.disconnect();
+    };
+  }, [row]);
+  return width;
+}
+
+/**
+ * Whether a choice fits its right column (a row of 420 px or more): the row measures the control
  * where it lies, and when the row or any part of the control is cut, remembers the width the
- * control needs and returns it (the row then opens a sheet instead). It returns null again once
- * the window has grown since and 60 % of the row holds that width, so a row never flips back and
- * forth at one width. Off (`enabled` false) it is always null.
+ * control needs and returns it (the row then opens a sheet instead). Off (`enabled` false) it is
+ * always null.
+ *
+ * Hysteresis: a row only comes back from a sheet when the window gets wider (and 60 % of the row
+ * then holds the width it needs). Its own width is not enough: a row's width can change with what
+ * it holds (a sheet row's summary is narrower than its control), and a row that came back on that
+ * would be cut again at once, flipping between the two at one width.
+ *
+ * A row measured before the web font has loaded is measured again once it has
+ * (`document.fonts.ready`): the fallback font's wider words must not leave it a sheet for good.
  */
 function useNeededWidth(
   row: RefObject<HTMLDivElement | null>,
@@ -259,6 +297,18 @@ function useNeededWidth(
   useLayoutEffect(() => {
     measure.current();
   });
+  // Measured before the web font loaded: once it has, the row is measured afresh.
+  useEffect(() => {
+    if (!enabled || typeof document === 'undefined' || !('fonts' in document)) return;
+    if (document.fonts.status === 'loaded') return;
+    let live = true;
+    void document.fonts.ready.then(() => {
+      if (live) setNeeds(null);
+    });
+    return () => {
+      live = false;
+    };
+  }, [enabled]);
   useLayoutEffect(() => {
     const box = row.current;
     if (!enabled || !box || typeof ResizeObserver === 'undefined') return;
@@ -312,14 +362,15 @@ export function SettingRow({
   const stack = useContext(CompactRows);
   const highlight = useContext(RowHighlightContext);
   const phoneWindow = useMediaQuery(PHONE_QUERY);
-  const tabletWindow = useMediaQuery(TABLET_QUERY);
   const forced = useContext(PhoneRows);
-  const phone = forced ?? phoneWindow;
   const [sheetOpen, setSheetOpen] = useState(false);
   const rowRef = useRef<HTMLDivElement>(null);
   const lineRef = useRef<HTMLDivElement>(null);
-  // Between 600 and 1023 px a choice is measured: the width it needs when it did not fit, else null.
-  const measured = kind === 'choice' && forced === null && !phone && tabletWindow;
+  // The phone's rules by the row's own width (under 420 px); the window's until it is known.
+  const rowWidth = useRowWidth(rowRef);
+  const phone = forced ?? (rowWidth === null ? phoneWindow : rowWidth < NARROW_ROW_PX);
+  // A choice in the right column is measured: the width it needs when it did not fit, else null.
+  const measured = kind === 'choice' && forced === null && !phone;
   const needs = useNeededWidth(rowRef, lineRef, measured);
   const placement = measured && needs !== null ? 'sheet' : placementOf(kind, phone);
   const lit = highlight?.rows.has(path ?? `label:${label}`) ?? false;

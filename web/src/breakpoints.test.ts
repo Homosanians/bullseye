@@ -13,6 +13,7 @@ import {
   THUMBS_BOTTOM_QUERY,
   WIDE_MIN_PX,
   XWIDE_MIN_PX,
+  SETTINGS_MENU_PAGE_MAX_PX,
 } from './breakpoints';
 
 function styleSheets(dir: string): string[] {
@@ -73,6 +74,8 @@ test('every media query on width in the style sheets uses a breakpoint, or one o
     // The Live grid's wide classes (Task L7): TypeScript uses them; a sheet may, if a task needs it.
     WIDE_MIN_PX,
     XWIDE_MIN_PX,
+    // The settings' list-then-page navigation (SettingsLayout.module.css).
+    SETTINGS_MENU_PAGE_MAX_PX,
     ...panelWidths,
   ]);
   const stray: string[] = [];

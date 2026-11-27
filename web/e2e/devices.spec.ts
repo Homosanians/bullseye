@@ -150,6 +150,8 @@ test('search and sort work together', async ({ page }) => {
 });
 
 test('the filters, the sort and the open camera survive a reload', async ({ page }) => {
+  // Wide enough for the camera's panel to dock with the filters open (from 1586 px).
+  await page.setViewportSize({ width: 1600, height: 900 });
   const table = await openDevices(page);
   const filters = page.getByRole('region', { name: 'Device filters' });
 
