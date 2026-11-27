@@ -55,9 +55,15 @@ public sealed class IdentityStore(ControlDatabase database, TimeProvider time)
         return identity;
     }
 
+    /// <summary>How many times the identities were read from the database by id. A test hook.</summary>
+    internal long Lookups => Interlocked.Read(ref _lookups);
+
+    private long _lookups;
+
     public Identity? Get(string id)
     {
         ArgumentNullException.ThrowIfNull(id);
+        Interlocked.Increment(ref _lookups);
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = $"SELECT {IdentityColumns} FROM identities WHERE id = $id;";

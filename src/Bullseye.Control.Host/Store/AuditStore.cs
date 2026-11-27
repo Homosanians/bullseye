@@ -171,11 +171,22 @@ public sealed class AuditStore(LogDatabase database)
         return rows;
     }
 
+    /// <summary>A test hook, called between two of the purge's writes.</summary>
+    internal Action? BetweenPurgeBatches { get; set; }
+
+    /// <summary>How many writes the purge made. A test hook.</summary>
+    internal long PurgeWrites => Interlocked.Read(ref _purgeWrites);
+
+    private long _purgeWrites;
+
+    internal int Purge(DateTimeOffset olderThan, int keepAtMost, int batch) => Purge(olderThan, keepAtMost);
+
     /// <summary>Removes rows older than <paramref name="olderThan"/>, then the oldest beyond <paramref name="keepAtMost"/> rows in all.</summary>
     /// <returns>How many rows went.</returns>
     public int Purge(DateTimeOffset olderThan, int keepAtMost)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(keepAtMost);
+        Interlocked.Increment(ref _purgeWrites);
         return database.Write((connection, transaction) =>
         {
             int removed;
