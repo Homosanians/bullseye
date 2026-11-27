@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="design-system/brand/logo-dark.svg">
+    <img src="design-system/brand/logo.svg" alt="Bullseye" width="300">
+  </picture>
+</p>
+
 # Bullseye
 
 **A self-hosted network video recorder for ONVIF and RTSP cameras of any vendor.**
