@@ -73,7 +73,10 @@ public sealed class AuditPersonReferenceTests
         Assert.DoesNotContain(page, text => text.Contains(person, StringComparison.Ordinal));
         Assert.Contains(page, text => text.Contains("enrolled a deleted person of", StringComparison.Ordinal));
         Assert.Contains(page, text => text.Contains("put a deleted person on the list Staff", StringComparison.Ordinal));
-        Assert.Equal(2, page.Count(text => text.Contains("deleting a deleted person", StringComparison.Ordinal) || text.Contains("deleted a deleted person", StringComparison.Ordinal)));
+        // The delete's own rows say "a person", never "deleted a deleted person".
+        Assert.Contains(page, text => text.EndsWith("started deleting a person of Face recognition: their samples, their lists' entries, their reviews and the faces of every sighting that named or suggested them.", StringComparison.Ordinal));
+        Assert.Contains(page, text => text.Contains("deleted a person of Face recognition, with their samples", StringComparison.Ordinal));
+        Assert.DoesNotContain(page, text => text.Contains("deleting a deleted person", StringComparison.Ordinal) || text.Contains("deleted a deleted person", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -143,12 +146,63 @@ public sealed class AuditPersonReferenceTests
     [InlineData("identity:not an id")]
     [InlineData("identity:abc…")]
     [InlineData("camera:gate")]
-    public async Task A_row_whose_target_is_no_person_reference_never_shows_the_placeholder(string? target)
+    public async Task A_row_whose_target_is_no_person_reference_keeps_its_words(string? target)
+    {
+        // Only a row that refers to a person is read for one: any other keeps its words as typed, so a list named "x {target}" is never garbled.
+        await using ControlHostFixture host = await StartAsync();
+        StoredAudit row = Row(1, host.Time.GetUtcNow(), target, $"admin made the list x {AuditTargets.Placeholder} of Face recognition.");
+        Assert.Equal(row.Description,
+            Assert.Single(host.Services.GetRequiredService<AuditRenderer>().Page([row], new Principal(User.Admin("admin")))).Description);
+    }
+
+    [Fact]
+    public async Task A_list_named_with_the_placeholder_reads_as_typed_and_never_stands_for_the_person()
     {
         await using ControlHostFixture host = await StartAsync();
-        StoredAudit row = Row(1, host.Time.GetUtcNow(), target, $"admin enrolled {AuditTargets.Placeholder} of Face recognition.");
-        Assert.Equal("admin enrolled a person of Face recognition.",
-            Assert.Single(host.Services.GetRequiredService<AuditRenderer>().Page([row], new Principal(User.Admin("admin")))).Description);
+        string person = await EnrolAsync(host, "Person Kl");
+        await PutOnListAsync(host, person, "x {target}");
+        IReadOnlyList<StoredAudit> stored = await AuditHooksTests.FlushAuditAsync(host);
+
+        string[] page = await PageAsync(host);
+
+        Assert.Contains(page, text => text.EndsWith("made the list x (target) of Face recognition.", StringComparison.Ordinal));
+        Assert.Contains(page, text => text.EndsWith("put \"Person Kl\" on the list x (target) of Face recognition.", StringComparison.Ordinal));
+        Assert.Equal(stored.Count, page.Length);
+    }
+
+    [Fact]
+    public async Task Deleting_a_persons_samples_takes_their_name_out_of_the_cache()
+    {
+        // FaceSampleStore.DeleteIdentity deletes the identity row itself: whoever calls it, a warm page never shows the name after.
+        await using ControlHostFixture host = await StartAsync();
+        string person = await EnrolAsync(host, "Person Mn");
+        await AuditHooksTests.FlushAuditAsync(host);
+        Assert.Contains(await PageAsync(host), text => text.Contains("enrolled \"Person Mn\" of", StringComparison.Ordinal));
+
+        Assert.True(host.Services.GetRequiredService<FaceSampleStore>().DeleteIdentity(person));
+
+        string[] page = await PageAsync(host);
+        Assert.DoesNotContain(page, text => text.Contains("Person Mn", StringComparison.Ordinal));
+        Assert.Contains(page, text => text.Contains("enrolled a deleted person of", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_module_data_delete_takes_its_names_out_of_the_cache()
+    {
+        // Faces is off on every camera, so its data may be deleted; its identities go with it.
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(services => services.AddSingleton(FacesApiTests.FacesAvailable()));
+        await host.SignInAsync();
+        Identity person = host.Services.GetRequiredService<IdentityStore>().Create("faces", "person", "Person Op", "admin");
+        host.Services.GetRequiredService<AuditStore>().Append(
+            [new AuditEntry(AuditActions.IdentityChanged, "done", "user", "u1", "admin", null, AuditTargets.Identity(person.Id),
+                $"admin changed {AuditTargets.Placeholder} of Face recognition.", null)],
+            host.Time.GetUtcNow());
+        Assert.Contains("admin changed \"Person Op\" of Face recognition.", await PageAsync(host, "logs/audit?action=identity_changed"));
+
+        using HttpResponseMessage deleted = await host.Client.DeleteAsync("api/v1/modules/faces/data?confirm=faces");
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+
+        Assert.Contains("admin changed a deleted person of Face recognition.", await PageAsync(host, "logs/audit?action=identity_changed"));
     }
 
     [Fact]
@@ -257,10 +311,11 @@ public sealed class AuditPersonReferenceTests
         AuditEntry Entry(string text, DateTimeOffset at) => new(AuditActions.LiveViewed, "done", "user", "u1", "Ann", "gate", null, text, null) { At = at };
         harness.Audit.Append([.. Enumerable.Range(0, 25).Select(n => Entry($"Old {n}.", now.AddDays(-40).AddSeconds(n)))], now);
         harness.Audit.Append([Entry("At the cut.", now.AddDays(-30)), .. Enumerable.Range(0, 12).Select(n => Entry($"New {n}.", now.AddSeconds(n)))], now);
-        int batches = 0;
+        var oldLeft = new List<int>();
         harness.Audit.BetweenPurgeBatches = () =>
         {
-            if (batches++ == 0)
+            oldLeft.Add(Texts(harness).Count(text => text.StartsWith("Old", StringComparison.Ordinal)));
+            if (oldLeft.Count == 1)
             {
                 harness.Audit.Append([Entry("Meanwhile.", now.AddSeconds(30))], now);
             }
@@ -270,20 +325,147 @@ public sealed class AuditPersonReferenceTests
         int removed = harness.Audit.Purge(now.AddDays(-30), keepAtMost: 10, batch: 10);
 
         Assert.Equal(25 + 4, removed);
-        Assert.True(harness.Audit.PurgeWrites - writes >= 4);
-        string[] left = [.. harness.Audit.List(new AuditQuery(null, null, null, null, null, null, null, 100)).Select(row => row.Description)];
+
+        // Each write removes at most a batch: 25 old rows go 10, 10 and 5. Then one write of the notice log (nothing old) and one of the cap.
+        Assert.Equal([15, 5], oldLeft);
+        Assert.Equal(3 + 1 + 1, harness.Audit.PurgeWrites - writes);
+        string[] left = Texts(harness);
         Assert.Equal(10, left.Length);
         Assert.Equal("Meanwhile.", left[0]);
         Assert.DoesNotContain(left, text => text.StartsWith("Old", StringComparison.Ordinal));
     }
 
     [Fact]
-    public void The_audit_has_an_index_by_target_and_time()
+    public void A_row_exactly_at_the_cut_and_every_newer_row_stay()
     {
         using var harness = new LogsHarness();
+        DateTimeOffset now = harness.Time.GetUtcNow();
+        Seed(harness, now, newRows: 12);
+
+        int removed = harness.Audit.Purge(now.AddDays(-30), keepAtMost: 1_000, batch: 10);
+
+        Assert.Equal(25, removed);
+        Assert.Equal([.. Enumerable.Range(0, 12).Reverse().Select(n => $"New {n}."), "At the cut."], Texts(harness));
+    }
+
+    [Fact]
+    public void The_notice_log_loses_its_old_rows_in_batches_and_keeps_the_rest()
+    {
+        using var harness = new LogsHarness();
+        DateTimeOffset now = harness.Time.GetUtcNow();
+        for (int n = 0; n < 25; n++)
+        {
+            Notice(harness, $"old-{n}", now.AddDays(-40).AddSeconds(n));
+        }
+
+        Notice(harness, "at-the-cut", now.AddDays(-30));
+        Notice(harness, "new-1", now.AddDays(-1));
+        Notice(harness, "new-2", now);
+        int calls = 0;
+        harness.Audit.BetweenPurgeBatches = () => calls++;
+        long writes = harness.Audit.PurgeWrites;
+
+        int removed = harness.Audit.Purge(now.AddDays(-30), keepAtMost: 1_000, batch: 10);
+
+        // Notice rows are not counted with the audit's; they go 10, 10 and 5, one write each.
+        Assert.Equal(0, removed);
+        Assert.Equal(2, calls);
+        Assert.Equal(1 + 3 + 1, harness.Audit.PurgeWrites - writes);
+        Assert.Equal(["at-the-cut", "new-1", "new-2"], NoticeEvents(harness));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void A_purge_stopped_between_writes_ends_where_a_whole_one_does_when_run_again(int stopAt)
+    {
+        // Call 1 is between the first two writes by age; call 3 between the first two of the cap.
+        using var clean = new LogsHarness();
+        using var stopped = new LogsHarness();
+        DateTimeOffset now = clean.Time.GetUtcNow();
+        Seed(clean, now, newRows: 30);
+        Seed(stopped, now, newRows: 30);
+        Assert.Equal(25 + 21, clean.Audit.Purge(now.AddDays(-30), keepAtMost: 10, batch: 10));
+        int calls = 0;
+        stopped.Audit.BetweenPurgeBatches = () =>
+        {
+            if (++calls == stopAt)
+            {
+                throw new InvalidOperationException("Stopped.");
+            }
+        };
+
+        Assert.Throws<InvalidOperationException>(() => stopped.Audit.Purge(now.AddDays(-30), keepAtMost: 10, batch: 10));
+        stopped.Audit.BetweenPurgeBatches = null;
+        stopped.Audit.Purge(now.AddDays(-30), keepAtMost: 10, batch: 10);
+
+        Assert.Equal(Texts(clean), Texts(stopped));
+        Assert.Equal([.. Enumerable.Range(20, 10).Reverse().Select(n => $"New {n}.")], Texts(clean));
+        Assert.Equal(0, clean.Audit.Purge(now.AddDays(-30), keepAtMost: 10, batch: 10));
+        Assert.Equal(0, stopped.Audit.Purge(now.AddDays(-30), keepAtMost: 10, batch: 10));
+    }
+
+    [Fact]
+    public void A_row_added_between_two_writes_of_the_cap_counts_toward_it()
+    {
+        using var harness = new LogsHarness();
+        DateTimeOffset now = harness.Time.GetUtcNow();
+        harness.Audit.Append([.. Enumerable.Range(0, 30).Select(n => Plain($"New {n}.", now.AddSeconds(n)))], now);
+        int calls = 0;
+        harness.Audit.BetweenPurgeBatches = () =>
+        {
+            if (calls++ == 0)
+            {
+                harness.Audit.Append([Plain("Meanwhile.", now.AddSeconds(60))], now);
+            }
+        };
+
+        int removed = harness.Audit.Purge(now.AddDays(-30), keepAtMost: 10, batch: 5);
+
+        // 31 rows, 10 kept: 21 go, 5 at a time, the cut found again at each write.
+        Assert.Equal(21, removed);
+        Assert.Equal(["Meanwhile.", .. Enumerable.Range(21, 9).Reverse().Select(n => $"New {n}.")], Texts(harness));
+    }
+
+    private static AuditEntry Plain(string text, DateTimeOffset at) =>
+        new(AuditActions.LiveViewed, "done", "user", "u1", "Ann", "gate", null, text, null) { At = at };
+
+    /// <summary>25 rows 40 days old, one exactly 30 days old, and <paramref name="newRows"/> from now on, in that order of ids.</summary>
+    private static void Seed(LogsHarness harness, DateTimeOffset now, int newRows)
+    {
+        harness.Audit.Append([.. Enumerable.Range(0, 25).Select(n => Plain($"Old {n}.", now.AddDays(-40).AddSeconds(n)))], now);
+        harness.Audit.Append([Plain("At the cut.", now.AddDays(-30)), .. Enumerable.Range(0, newRows).Select(n => Plain($"New {n}.", now.AddSeconds(n)))], now);
+    }
+
+    /// <summary>Every audit row's words, newest first.</summary>
+    private static string[] Texts(LogsHarness harness) =>
+        [.. harness.Audit.List(new AuditQuery(null, null, null, null, null, null, null, 1_000)).Select(row => row.Description)];
+
+    private static void Notice(LogsHarness harness, string eventId, DateTimeOffset at) => harness.Database.Write((connection, transaction) =>
+    {
+        using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            INSERT INTO notice_log (at_ms, user_id, subscription_id, filter_id, filter_revision, event_id, phase, trigger, channel, level, result, updated_ms)
+            VALUES ($at, 'u1', 's1', 'f1', 1, $event, 'start', 'match', 'push', 'normal', 'sent', $at);
+            """;
+        command.Parameters.AddWithValue("$at", at.ToUnixTimeMilliseconds());
+        command.Parameters.AddWithValue("$event", eventId);
+        return command.ExecuteNonQuery();
+    });
+
+    private static string[] NoticeEvents(LogsHarness harness)
+    {
         using Microsoft.Data.Sqlite.SqliteConnection connection = harness.Database.Connect();
         using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
-        command.CommandText = "SELECT group_concat(name, ',') FROM pragma_index_info('audit_by_target');";
-        Assert.Equal("target,at_ms", command.ExecuteScalar());
+        command.CommandText = "SELECT event_id FROM notice_log ORDER BY at_ms, event_id;";
+        using Microsoft.Data.Sqlite.SqliteDataReader reader = command.ExecuteReader();
+        var ids = new List<string>();
+        while (reader.Read())
+        {
+            ids.Add(reader.GetString(0));
+        }
+
+        return [.. ids];
     }
 }
