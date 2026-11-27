@@ -431,6 +431,8 @@ export function createMockPhase1d(env: Phase1dEnv): {
   modelsPresent: (tasks: readonly string[]) => boolean;
   /** Whether the model catalogue has a model of every task, present or not. */
   modelsCatalogued: (tasks: readonly string[]) => boolean;
+  /** The tasks no installed model does, with the family each is listed under. */
+  modelsMissing: (tasks: readonly string[]) => { task: string; family: string }[];
 } {
   const rules = makeRules();
   const mutes = new Map<string, Map<string, number>>();
@@ -1184,5 +1186,6 @@ export function createMockPhase1d(env: Phase1dEnv): {
     },
     modelsPresent: models.present,
     modelsCatalogued: models.catalogued,
+    modelsMissing: models.missing,
   };
 }

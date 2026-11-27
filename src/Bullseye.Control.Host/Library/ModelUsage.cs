@@ -157,6 +157,29 @@ public static class ModelUsage
     }
 
     /// <summary>
+    /// The tasks of the module that no present model does, each with the family the catalogue lists its models under (that of its first
+    /// entry that is not optional), in the manifest's order: what a module that needs models lacks, and where the model library lists it.
+    /// A task the manifest marks optional is never missing. Empty when every task has a present model (a module can still not be
+    /// <see cref="Ready"/>: two sets each half present), and for a task the catalogue has no model of, which has no family to name.
+    /// </summary>
+    public static IReadOnlyList<(string Task, string Family)> Missing(IReadOnlyList<LibraryEntry> entries, ModuleManifest module)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        ArgumentNullException.ThrowIfNull(module);
+        var missing = new List<(string, string)>();
+        foreach (string task in module.Models.Where(task => !module.OptionalModels.Contains(task, StringComparer.Ordinal)))
+        {
+            LibraryEntry[] own = [.. entries.Where(entry => entry.Model.Task == task && !entry.Model.Optional)];
+            if (own.Length > 0 && !own.Any(entry => entry.Present))
+            {
+                missing.Add((task, own[0].Model.Family));
+            }
+        }
+
+        return missing;
+    }
+
+    /// <summary>
     /// The sets of a module with a model choice: its models grouped by the manifest's field. A set is complete when it has a present model of
     /// every task and they are of one version; the one named, if complete, else the first complete, is used.
     /// </summary>

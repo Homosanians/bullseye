@@ -71,7 +71,13 @@ test('a parked car is one scene, and scenes join only for a sentence', async () 
 test('with the worker away, a sentence is answered as not read, and a too long one is refused', async () => {
   const api = await on({ smartSearchWorkerAway: true });
   const away = await api.smartSearch({ text: 'red jacket' });
-  expect(away).toEqual({ items: [], notSearched: [], textNotRead: 'worker_away', chips: [] });
+  expect(away).toEqual({
+    items: [],
+    notSearched: [],
+    textNotRead: 'worker_away',
+    chips: [],
+    missingFamily: null,
+  });
 
   // As the box: past 200 characters the sentence is a field error, not a sentence not read.
   const refused = await problemOf(api.smartSearch({ text: 'x'.repeat(201) }));

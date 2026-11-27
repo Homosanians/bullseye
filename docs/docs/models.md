@@ -22,6 +22,11 @@ you switch, and why some models cannot be removed.
 | SigLIP 2 B/16 (image and text) | Describes pictures; reads sentences | Smart search |
 | MobileCLIP2-S0 (image and text) | Describes pictures; reads sentences | Smart search, when chosen |
 
+A module switched on without its models shows **Needs models** at its switch, names what it lacks,
+and links to this page at the group that lists it (`#/settings/intelligence/models/<family>`, for
+example `embed-text` for Smart search's text model). Nothing is downloaded until an administrator
+installs it; see [First run: install the text model](./smart-search.md#first-run-install-the-text-model).
+
 An administrator can also add a detector model of their own with **Add a custom model**: an ONNX
 file in a YOLO or DETR output format, tried once on a picture from one of your cameras before it is
 added to the library.

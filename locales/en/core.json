@@ -846,7 +846,8 @@
     "modules": {
       "resources": "Resources",
       "keyframeGap": "{camera} ({seconds} s)",
-      "downloadModels": "Download its models on Intelligence",
+      "missingModels": "{count, plural, one {It needs a model that is not installed.} other {It needs # models that are not installed.}}",
+      "installModels": "{count, plural, one {Install it in the model library} other {Install them in the model library}}",
       "memory": "Memory",
       "cpu": "CPU",
       "gpu": "GPU time",

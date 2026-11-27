@@ -5,8 +5,11 @@ import { ApiError } from '../../api/client';
 import { useApi } from '../../api/context';
 import type { ApiClient } from '../../api/client';
 import type { SmartSearchAnswer, SmartSearchChip, SmartSearchRequest } from '../../api/types';
+import { ActionLinks } from '../../components/ActionLinks';
 import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
+import { modelLibraryHref } from '../../screens/settings/intelligenceTabs';
+import settingsStyles from '../../screens/settings/settings.module.css';
 import { activeReindex, reindexPercent, useReindexState } from '../reindexProgress';
 import { Chip } from '../../components/Chip';
 import { Collapsible } from '../../components/Collapsible';
@@ -259,10 +262,28 @@ export function RankedResults({
           ))}
         </ul>
       )}
-      {answer.textNotRead !== null && (
+      {answer.textNotRead === 'model_missing' ? (
+        // Its fix is ours to offer: one warning, the way to the model library at the family missing.
         <div role="status">
-          <Callout tone="warning">{t('search.notRead', { why: answer.textNotRead })}</Callout>
+          <Callout
+            tone="warning"
+            action={
+              <ActionLinks divided={false}>
+                <a href={modelLibraryHref(answer.missingFamily)} className={settingsStyles.link}>
+                  {t('search.installTextModel')}
+                </a>
+              </ActionLinks>
+            }
+          >
+            {t('search.textModelMissing')}
+          </Callout>
         </div>
+      ) : (
+        answer.textNotRead !== null && (
+          <div role="status">
+            <Callout tone="warning">{t('search.notRead', { why: answer.textNotRead })}</Callout>
+          </div>
+        )
       )}
       {reindexing.length > 0 ? (
         <Callout tone="info">

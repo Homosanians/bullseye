@@ -54,6 +54,32 @@ are less reliable.
 Describing the footage is analysis of recorded footage: it shares Bullseye's
 [analysis budget](./modules.md#the-analysis-budget) with the other modules.
 
+## First run: install the text model
+
+A fresh install has no Smart search models. Bullseye never downloads them by itself: an
+administrator installs them. You can switch Smart search on before they are installed, and
+Bullseye says what is missing:
+
+- **The switch** on the **Smart search** tab shows **Needs models**, with a sentence naming what is
+  missing ("Smart search needs its text model.", or how many models when more than one is missing)
+  and **Install it in the model library**. The link opens the **Models** tab at the Smart search
+  group, where a set's row has **Install both**, or **Install the missing part** when its image
+  model is already there. Plates work the same way: every module names the models it lacks and
+  links to them.
+- **Search** with a sentence shows "Smart search needs its text model, so these results match your
+  other filters only." with the same link. Your other filters still apply, newest first.
+
+The text model is the one that reads the sentences you search with. Without it nothing can be
+compared with what the cameras saw, even when the image model has already described hours of
+footage. Once it is installed, the next search reads your sentence; nothing has to be re-analysed.
+
+This is not the same as **"the AI worker that reads it is away"**. That message means the AI host
+could not be reached at all (it is restarting, or it stopped), and it goes away by itself once the
+host is back. A missing model never goes away by itself, so Bullseye names it instead.
+
+A filter saved with a **Described as** condition still says "This sentence has not been read" when
+no text model is installed: install the text model first, then save it.
+
 ## Searching with a sentence
 
 On **Search**, the **Description** group has the field **Describe what you are looking for**. Type a

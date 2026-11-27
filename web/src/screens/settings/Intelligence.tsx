@@ -896,6 +896,7 @@ function NothingRuns() {
  */
 export function IntelligenceSection({
   tab,
+  family = null,
   idBase,
   scope,
   names,
@@ -908,6 +909,8 @@ export function IntelligenceSection({
 }: {
   /** The tab shown: `detection`, `budget`, `models`, or a module's id. */
   tab: IntelligenceTabId;
+  /** On the Models tab, the model family to land on (`#/settings/intelligence/models/<family>`). */
+  family?: string | null;
   /** The tabs' id base: the panel is labelled by its tab. */
   idBase: string;
   scope: SettingsScope;
@@ -1002,7 +1005,9 @@ export function IntelligenceSection({
         {tab === 'models' && !showModels && <NothingRuns />}
         {(showDetection || showBudget || showModels) && (
           <SectionForm scope={scope} name="Intelligence">
-            {showModels && <ModelLibrarySection scope={scope} detector={detecting} />}
+            {showModels && (
+              <ModelLibrarySection scope={scope} detector={detecting} family={family} />
+            )}
             {showDetection && <DetectionCard scope={scope} />}
             {showDetection && admin && <ReplaySettingsCard scope={scope} />}
             {showBudget && <BudgetCard scope={scope} backlog={backlog} readAt={readAt} />}

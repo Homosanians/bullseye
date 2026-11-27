@@ -108,10 +108,14 @@ export interface Phase1fEnv {
    * `unavailable` and its switch is refused, as the box says. Absent: every task is catalogued.
    */
   modelsCatalogued?: (tasks: readonly string[]) => boolean;
+  /** The tasks no installed model does, with their families, named while a module needs models. Absent: none named. */
+  modelsMissing?: (tasks: readonly string[]) => { task: string; family: string }[];
   /** Modules a test adds, answered as they are given. */
   extraModules?: readonly ModuleInfo[];
   /** Whether the worker that reads a Smart search sentence is away (1g). Absent: it is there. */
   smartSearchWorkerAway?: () => boolean;
+  /** Whether no text model reads a Smart search sentence (a fresh install). Absent: one does. */
+  smartSearchModelMissing?: () => boolean;
   /**
    * The filter a new list is born with (1f Task 14): made public and named as the list, its id
    * returned; `drop` deletes it with its list. Without it a list has no filter (`ruleId` null).
@@ -314,17 +318,19 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
     const cameras = env.cameraIds();
     const onCameras = cameras.filter((camera) => isOn(env.cameraValue(camera, base.switch)));
     const on = isOn(env.globalValue(base.switch)) || onCameras.length > 0;
+    const state: ModuleInfo['state'] = !catalogued(base)
+      ? 'unavailable'
+      : on && base.licensed
+        ? (env.modelsPresent?.(base.models) ?? true)
+          ? 'on'
+          : 'needs_models'
+        : 'off';
     return {
       ...base,
       on,
       onCameras: onCameras.filter((camera) => env.mayPlayBack(camera)),
-      state: !catalogued(base)
-        ? 'unavailable'
-        : on && base.licensed
-          ? (env.modelsPresent?.(base.models) ?? true)
-            ? 'on'
-            : 'needs_models'
-          : 'off',
+      state,
+      missingModels: state === 'needs_models' ? (env.modelsMissing?.(base.models) ?? []) : [],
     };
   }
   const catalogued = (base: { models: readonly string[] }) =>
@@ -387,6 +393,7 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
       moduleOf(SMART_SEARCH_MODULE).state === 'on' &&
       isOn(env.cameraValue(camera, SMART_SEARCH_MODULE.switch)),
     workerAway: () => env.smartSearchWorkerAway?.() ?? false,
+    modelMissing: () => env.smartSearchModelMissing?.() ?? false,
   });
 
   /** The signed-in user's level of the plates feature, as the box decides it. */

@@ -503,6 +503,31 @@ public sealed class SmartSearchApiTests
     }
 
     [Fact]
+    public async Task A_refusal_reads_model_missing_only_while_the_library_has_no_text_model()
+    {
+        (ControlHostFixture host, Worker worker) = await StartAsync("gate");
+        await using (host)
+        {
+            Track(host, "gate", At(host, 30), crops: [Near(0, 0.5)]);
+            SentenceReader Reader(bool present) => new(
+                Module, host.Services.GetRequiredService<TextVectorCache>(), host.Services.GetRequiredService<IReadOnlyList<VectorSearch>>()[0],
+                () => [(Model, Version)], () => worker, () => new TextModelState("embed-text", present));
+            worker.Refuse = "module_off";
+
+            SentenceRead installed = await Reader(present: true).ReadForSearchAsync("a bus that was never asked about", CancellationToken.None);
+            SentenceRead missing = await Reader(present: false).ReadForSearchAsync("a van that was never asked about", CancellationToken.None);
+            worker.Refuse = "no_model";
+            SentenceRead notSent = await Reader(present: true).ReadForSearchAsync("a car that was never asked about", CancellationToken.None);
+
+            // Installed, a refusal is the worker's: it is away for this sentence, and there is nothing to install.
+            Assert.Equal((TextNotRead.WorkerAway, (string?)null), (installed.NotRead, installed.MissingFamily));
+            Assert.Equal((TextNotRead.ModelMissing, "embed-text"), (missing.NotRead, missing.MissingFamily));
+            // Installed yet not sent to the AI host: its own no_model is the same reason.
+            Assert.Equal((TextNotRead.ModelMissing, "embed-text"), (notSent.NotRead, notSent.MissingFamily));
+        }
+    }
+
+    [Fact]
     public async Task Hours_on_an_older_model_version_are_named_not_searched()
     {
         (ControlHostFixture host, Worker _) = await StartAsync("gate");

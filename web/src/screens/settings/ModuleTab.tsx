@@ -33,12 +33,13 @@ import { Switch } from '../../components/Switch';
 import { keyframeHintOf } from '../../modules/cameraHints';
 import { contributionsAt, drawnRows } from '../../modules/contributions';
 import { ModuleSettings } from '../../modules/ModuleSettings';
+import { useModuleWords } from '../../modules/moduleWords';
 import { isModuleOn, MODULES_CHANGED, useModules } from '../../modules/useModules';
 import { describeError } from '../errors';
 import { ownAtCamera, useCameraScopes } from './cameraScopes';
 import { CamerasThatDiffer } from './CamerasThatDiffer';
 import { current } from './fields';
-import { intelligenceTabHref } from './intelligenceTabs';
+import { intelligenceTabHref, modelLibraryHref } from './intelligenceTabs';
 import { SectionForm } from './SectionForm';
 import styles from './settings.module.css';
 import { spanWords } from './spanWords';
@@ -73,6 +74,24 @@ export const stateWords = (
   no_worker: { text: t('modulePlacement.noWorker'), tone: 'warning' },
   unavailable: { text: t('moduleAvailability.comingLater'), tone: 'neutral' },
 });
+
+/**
+ * What a module that needs models lacks, in one sentence: one task missing in the module's own
+ * words (`models.missing.<task>`, "Smart search needs its text model."), else the core's count. A
+ * box that names none (an older one, or two half sets) is said as one model.
+ */
+export function missingWords(
+  t: TFunction,
+  own: (module: string, key: string) => string | null,
+  module: ModuleInfo,
+): string {
+  const missing = module.missingModels ?? [];
+  const one = missing.length === 1 ? missing[0] : undefined;
+  return (
+    (one === undefined ? null : own(module.id, `models.missing.${one.task}`)) ??
+    t('tier2.modules.missingModels', { count: Math.max(missing.length, 1) })
+  );
+}
 
 /** A permission's words, by its name; a name this app does not know reads as it is. */
 const PERMISSION_WORDS: Readonly<Record<string, string>> = {
@@ -283,6 +302,8 @@ export function ModuleSwitch({
 }) {
   const { t, i18n } = useTranslation('core');
   const cameras = useCameraScopes();
+  // What it lacks, in its own words where it has them ("Smart search needs its text model.").
+  const own = useModuleWords([module.id]);
   const path = module.switch;
   const perCamera = module.switchScopes.includes('camera');
   const shown = perCamera ? (devices ?? []) : [];
@@ -309,6 +330,7 @@ export function ModuleSwitch({
         })
       : null);
   const state = stateWords(t)[module.state];
+  const missing = module.missingModels ?? [];
 
   function set(next: boolean) {
     global.setDraft(path, { wire: next, complete: true });
@@ -352,8 +374,9 @@ export function ModuleSwitch({
       {/* At the card's width: the switch's column is too narrow for a sentence. */}
       {why === null && module.state === 'needs_models' && (
         <SettingNote>
-          <a href={intelligenceTabHref('models')} className={styles.link}>
-            {t('tier2.modules.downloadModels')}
+          {missingWords(t, own, module)}{' '}
+          <a href={modelLibraryHref(missing[0]?.family)} className={styles.link}>
+            {t('tier2.modules.installModels', { count: Math.max(missing.length, 1) })}
           </a>
         </SettingNote>
       )}

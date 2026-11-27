@@ -2570,7 +2570,12 @@ function isModuleInfo(value: unknown): value is ModuleInfo {
         typeof table.shared === 'boolean',
     ) &&
     isTexts(value.problems) &&
-    isTexts(value.unmet)
+    isTexts(value.unmet) &&
+    (value.missingModels === undefined ||
+      (Array.isArray(value.missingModels) &&
+        value.missingModels.every(
+          (need) => isRecord(need) && isString(need.task) && isString(need.family),
+        )))
   );
 }
 
@@ -3376,6 +3381,9 @@ export const isSmartSearchAnswer = (value: unknown): value is SmartSearchAnswer 
       isOneOf(SMART_SEARCH_NOT_SEARCHED, one.why),
   ) &&
   (value.textNotRead === null || isOneOf(SMART_SEARCH_TEXT_NOT_READ, value.textNotRead)) &&
+  (value.missingFamily === undefined ||
+    value.missingFamily === null ||
+    isString(value.missingFamily)) &&
   (value.similar === undefined || isSmartSearchSimilar(value.similar)) &&
   (value.chips === undefined ||
     (Array.isArray(value.chips) &&

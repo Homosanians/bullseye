@@ -792,7 +792,9 @@ public static class ControlApp
                     searched,
                     // 2026-11-16: only the text model in use is asked; the other set's hours read not_indexed until re-indexed.
                     () => TextModelsInUse(services.GetRequiredService<Library.ModelLibrary>(), services.GetRequiredService<ModuleRegistry>(), services.GetRequiredService<SettingsStore>()),
-                    () => services.GetService<ITier2Runner>() ?? services.GetRequiredService<IAiHost>() as ITier2Runner)]
+                    () => services.GetService<ITier2Runner>() ?? services.GetRequiredService<IAiHost>() as ITier2Runner,
+                    // A fresh install has no text model: a search says so and where to install it, never that the worker is away.
+                    () => TextModelOf(services.GetRequiredService<Library.ModelLibrary>()))]
                 : []);
         builder.Services.AddSingleton(services => new AnalysisConfigurationPusher(
             services.GetRequiredService<IAiHost>(),
@@ -2019,6 +2021,16 @@ public static class ControlApp
         // Ready when every task has a model the module can use (2026-11-16): a set of a model choice counts only when complete, whichever is chosen.
         IReadOnlyList<Library.LibraryEntry> entries = library.List();
         return Library.ModelUsage.Ready(Library.ModelUsage.Of(entries, [module], null, _ => null), entries, module);
+    }
+
+    /// <summary>
+    /// The text model as the library holds it (1g D11): the family of the catalogue's text task (<see cref="Domain.Modules.ModuleContributions.TextModelTask"/>)
+    /// and whether a model of it is installed; null when the catalogue has none.
+    /// </summary>
+    internal static TextModelState? TextModelOf(Library.ModelLibrary library)
+    {
+        Library.LibraryEntry[] text = [.. library.List().Where(entry => entry.Model.Task == Domain.Modules.ModuleContributions.TextModelTask && !entry.Model.Optional)];
+        return text.Length == 0 ? null : new TextModelState(text[0].Model.Family, text.Any(entry => entry.Present));
     }
 
     /// <summary>
