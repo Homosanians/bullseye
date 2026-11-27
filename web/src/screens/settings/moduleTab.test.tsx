@@ -305,6 +305,27 @@ test('a module the catalogue has no models for is coming later: its switch canno
   expect(within(panel).queryByRole('link', { name: /Download its models/ })).toBeNull();
 });
 
+test('Smart search on without its text model says so at its switch and links to that family, downloading nothing', async () => {
+  // A fresh install: its image model there, its text model not; the server names the one missing.
+  const textMissing: ModuleChange = (module) =>
+    module.id === 'smart_search'
+      ? {
+          ...module,
+          on: true,
+          onCameras: ['gate'],
+          state: 'needs_models',
+          missingModels: [{ task: 'text_embed', family: 'embed-text' }],
+        }
+      : module;
+  await renderApp('#/settings/intelligence/smart_search', undefined, textMissing);
+  const panel = await tab('Smart search');
+  expect(await within(panel).findByText('Smart search needs its text model.')).toBeInTheDocument();
+  expect(within(panel).getByText('Needs models')).toBeInTheDocument();
+  expect(
+    within(panel).getByRole('link', { name: 'Install it in the model library' }),
+  ).toHaveAttribute('href', '#/settings/intelligence/models/embed-text');
+});
+
 test('a module its manifest marks coming later says Coming later, never no models, with its switch disabled', async () => {
   // Faces' pipeline is not wired yet (manifest comingLater), so the server reads it
   // unavailable even with every model present. No model is missing, so none is named.
@@ -450,9 +471,11 @@ test('plates show needs models until both are present', async () => {
   // Neither plate model: "Needs models" beside the switch, with the way to them.
   let panel = await renderWithModels();
   expect(await within(panel).findByText('Needs models')).toBeInTheDocument();
+  // What is missing in words, and the way to the first one's family in the model library.
+  expect(within(panel).getByText(/It needs 2 models that are not installed\./)).toBeInTheDocument();
   expect(
-    within(panel).getByRole('link', { name: 'Download its models on Intelligence' }),
-  ).toHaveAttribute('href', '#/settings/intelligence/models');
+    within(panel).getByRole('link', { name: 'Install them in the model library' }),
+  ).toHaveAttribute('href', '#/settings/intelligence/models/plate-yolo-e2e');
   // Its switch is not blocked: the models are downloaded while it is on.
   await platesSwitch(panel);
   cleanup();

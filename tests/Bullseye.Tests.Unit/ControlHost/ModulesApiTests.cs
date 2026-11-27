@@ -171,6 +171,30 @@ public class ModulesApiTests
     }
 
     [Fact]
+    public async Task A_module_on_without_its_models_names_each_missing_task_and_its_family()
+    {
+        // A fresh install: plates and Smart search switched on, the model library empty.
+        await using ControlHostFixture host = await Start();
+        MediaLinkTests.AddCamera(host, "gate");
+        Assert.True(host.Services.GetRequiredService<SettingsStore>().SaveGlobal(new SettingsLayer { Plates = true, SmartSearch = true }).IsSaved);
+        await host.SignInAsync();
+
+        JsonElement modules = await host.Client.GetFromJsonAsync<JsonElement>("api/v1/modules");
+        JsonElement Of(string id) => modules.EnumerateArray().Single(module => module.GetProperty("id").GetString() == id);
+        static (string, string)[] Missing(JsonElement module) =>
+            [.. module.GetProperty("missingModels").EnumerateArray().Select(need => (need.GetProperty("task").GetString()!, need.GetProperty("family").GetString()!))];
+
+        // The same reason for every module, in its manifest's order, each task with the family the model library lists it under.
+        Assert.Equal("needs_models", Of("plates").GetProperty("state").GetString());
+        Assert.Equal([("plate_detect", "plate-yolo-e2e"), ("plate_ocr", "plate-ocr-slots")], Missing(Of("plates")));
+        Assert.Equal("needs_models", Of("smart_search").GetProperty("state").GetString());
+        Assert.Equal([("image_embed", "embed-image"), ("text_embed", "embed-text")], Missing(Of("smart_search")));
+        // A module that is not on, or not available yet (faces), needs nothing installed now.
+        Assert.All(modules.EnumerateArray().Where(module => module.GetProperty("state").GetString() != "needs_models"),
+            module => Assert.Empty(Missing(module)));
+    }
+
+    [Fact]
     public async Task The_modules_list_says_where_each_modules_settings_are_drawn_and_what_the_modules_page_shows()
     {
         await using ControlHostFixture host = await Start();

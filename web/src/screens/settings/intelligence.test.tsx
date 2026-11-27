@@ -542,6 +542,25 @@ test('the model library is a compact list: a row per model with its name, use, s
   expect(within(library).queryByText('oim-v9t-384')).toBeNull();
 });
 
+test('the model library opened at a family lands on the group that lists it', async () => {
+  // Where Search and a module's switch send a missing text model: the library, at Smart search's group.
+  const box = createMockControlPlane(Date.now());
+  await createApiClient({ fetch: box.fetch }).updateSettings({
+    values: { 'analysis.smart_search': true },
+  });
+  window.location.hash = '#/settings/intelligence/models/embed-text';
+  renderPage(undefined, undefined, undefined, box);
+  const library = await screen.findByRole('region', { name: 'Models' });
+  await within(library).findByText('siglip2-b16-224-text');
+  await waitFor(() => {
+    expect(document.activeElement).toHaveTextContent('Smart search');
+  });
+  expect(document.activeElement?.closest('[data-model-families]')).toHaveAttribute(
+    'data-model-families',
+    expect.stringContaining('embed-text') as string,
+  );
+});
+
 test("a model's details say what it does, its licence and its speed, and hold its Remove", async () => {
   window.location.hash = '#/settings/intelligence/models';
   // The tests' class names are not scoped: another sheet's `.chevron` takes the pointer away.
