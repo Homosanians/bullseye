@@ -704,7 +704,7 @@ public static class FacesApi
             return Problems.Invalid(new FieldError("name", "A list of that name is there already."));
         }
 
-        context.Record(AuditActions.ListChanged, $"{Typed(User(context))} made the list {Typed(name)} of {Typed(module.Name)}.");
+        context.Record(AuditActions.ListChanged, $"{User(context)} made the list {name} of {module.Name}.");
         return Results.Created((string?)null, ListModel(context, module, lists, samples, list));
     }
 
@@ -736,7 +736,7 @@ public static class FacesApi
 
         if (name != list.Name)
         {
-            context.Record(AuditActions.ListChanged, $"{Typed(User(context))} renamed the list {Typed(list.Name)} of {Typed(module.Name)} to {Typed(name)}.");
+            context.Record(AuditActions.ListChanged, $"{User(context)} renamed the list {list.Name} of {module.Name} to {name}.");
         }
 
         return Results.Ok(ListModel(context, module, lists, samples, lists.Get(id)!));
@@ -772,7 +772,7 @@ public static class FacesApi
         if (cooldown != list.Cooldown)
         {
             context.Record(AuditActions.ListChanged,
-                $"{Typed(User(context))} changed the break of the list {Typed(list.Name)} of {Typed(module.Name)} from {BreakWords(list.Cooldown)} to {BreakWords(cooldown)}.");
+                $"{User(context)} changed the break of the list {list.Name} of {module.Name} from {BreakWords(list.Cooldown)} to {BreakWords(cooldown)}.");
         }
 
         return Results.Ok(ListModel(context, module, lists, samples, lists.Get(id)!));
@@ -856,7 +856,7 @@ public static class FacesApi
         }
 
         context.Record(AuditActions.ListChanged,
-            string.Create(CultureInfo.InvariantCulture, $"{Typed(User(context))} deleted the list {Typed(list.Name)} of {Typed(module.Name)}, with its {members} people on it; the people stay."));
+            string.Create(CultureInfo.InvariantCulture, $"{User(context)} deleted the list {list.Name} of {module.Name}, with its {members} people on it; the people stay."));
         return Results.NoContent();
     }
 

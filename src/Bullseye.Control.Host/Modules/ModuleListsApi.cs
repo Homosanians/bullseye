@@ -184,7 +184,7 @@ public static class ModuleListsApi
                     return Problems.Missing("The member");
                 }
 
-                context.Record(AuditActions.ListChanged, $"{Typed(User(context))} took {Shown(people, identityId)} off the list {Typed(list.Name)} of {Typed(module.Name)}.");
+                context.Record(AuditActions.ListChanged, $"{User(context)} took {Shown(people, identityId)} off the list {list.Name} of {module.Name}.");
                 return Results.NoContent();
             })
             .WithName($"Remove{name}ListMember").Changing(feature)
@@ -216,7 +216,7 @@ public static class ModuleListsApi
                     return Problems.Missing("The identity");
                 }
 
-                context.Record(AuditActions.IdentityChanged, $"{Typed(User(context))} deleted {shown} of {Typed(module.Name)}, with its lists' entries.");
+                context.Record(AuditActions.IdentityChanged, $"{User(context)} deleted {shown} of {module.Name}, with its lists' entries.");
                 return Results.NoContent();
             })
             .WithName($"Delete{name}{noun}").Changing(feature)
@@ -282,11 +282,8 @@ public static class ModuleListsApi
     private static IReadOnlyList<string> Texts(IdentityStore people, string identityId) => [.. people.Members(identityId).Select(member => member.Value)];
 
     /// <summary>An identity as an audit row names it: its name, or its first text redacted.</summary>
-    /// <summary>A typed text in an audit row's words, never with <see cref="AuditTargets.Placeholder"/> (<see cref="AuditTargets.Plain"/>).</summary>
-    private static string Typed(string? text) => AuditTargets.Plain(text);
-
     private static string Shown(IdentityStore people, string identityId) =>
-        people.Get(identityId)?.Name is { Length: > 0 } named ? $"\"{Typed(named)}\""
+        people.Get(identityId)?.Name is { Length: > 0 } named ? $"\"{named}\""
         : people.Members(identityId) is { Count: > 0 } members ? EnrichmentText.Redact(members[0].Value)
         : "an identity";
 
@@ -342,7 +339,7 @@ public static class ModuleListsApi
             return Problems.Invalid(new FieldError("name", "A list of that name is there already."));
         }
 
-        context.Record(AuditActions.ListChanged, $"{Typed(User(context))} made the list {Typed(name)} of {Typed(module.Name)}.");
+        context.Record(AuditActions.ListChanged, $"{User(context)} made the list {name} of {module.Name}.");
         return Results.Created((string?)null, ListModel(lists, list));
     }
 
@@ -375,7 +372,7 @@ public static class ModuleListsApi
 
         if (name != list.Name)
         {
-            context.Record(AuditActions.ListChanged, $"{Typed(User(context))} renamed the list {Typed(list.Name)} of {Typed(module.Name)} to {Typed(name)}.");
+            context.Record(AuditActions.ListChanged, $"{User(context)} renamed the list {list.Name} of {module.Name} to {name}.");
         }
 
         return Results.Ok(ListModel(lists, lists.Get(id)!));
@@ -396,7 +393,7 @@ public static class ModuleListsApi
         }
 
         context.Record(AuditActions.ListChanged,
-            string.Create(CultureInfo.InvariantCulture, $"{Typed(User(context))} deleted the list {Typed(list.Name)} of {Typed(module.Name)}, with its {members} entries; the identities stay."));
+            string.Create(CultureInfo.InvariantCulture, $"{User(context)} deleted the list {list.Name} of {module.Name}, with its {members} entries; the identities stay."));
         return Results.NoContent();
     }
 
@@ -457,7 +454,7 @@ public static class ModuleListsApi
             return Problems.Missing("The list");
         }
 
-        context.Record(AuditActions.ListChanged, $"{Typed(user)} put {Shown(people, identity.Id)} on the list {Typed(list.Name)} of {Typed(module.Name)}.");
+        context.Record(AuditActions.ListChanged, $"{user} put {Shown(people, identity.Id)} on the list {list.Name} of {module.Name}.");
         Identity now = people.Get(identity.Id) ?? identity;
         return Results.Created((string?)null, new ModuleListMemberModel(now.Id, now.Name, Texts(people, now.Id)));
     }
@@ -526,10 +523,10 @@ public static class ModuleListsApi
         }
 
         context.Record(AuditActions.IdentityChanged, held is null
-            ? string.Create(CultureInfo.InvariantCulture, $"{Typed(user)} made \"{Typed(name)}\" of {Typed(module.Name)}, known by {wanted.Length} texts.")
+            ? string.Create(CultureInfo.InvariantCulture, $"{user} made \"{name}\" of {module.Name}, known by {wanted.Length} texts.")
             : held.Name == name
-                ? string.Create(CultureInfo.InvariantCulture, $"{Typed(user)} changed the texts of \"{Typed(name)}\" of {Typed(module.Name)}: {wanted.Length} now.")
-                : string.Create(CultureInfo.InvariantCulture, $"{Typed(user)} named {(held.Name is { Length: > 0 } old ? $"\"{Typed(old)}\"" : "an identity")} of {Typed(module.Name)} \"{Typed(name)}\", known by {wanted.Length} texts."));
+                ? string.Create(CultureInfo.InvariantCulture, $"{user} changed the texts of \"{name}\" of {module.Name}: {wanted.Length} now.")
+                : string.Create(CultureInfo.InvariantCulture, $"{user} named {(held.Name is { Length: > 0 } old ? $"\"{old}\"" : "an identity")} of {module.Name} \"{name}\", known by {wanted.Length} texts."));
         Identity saved = people.Get(identity.Id)!;
         ModuleIdentityModel model = IdentityModel(people, lists, saved);
         return held is null ? Results.Created((string?)null, model) : Results.Ok(model);

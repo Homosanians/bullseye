@@ -165,7 +165,9 @@ public sealed class AuditPersonReferenceTests
 
         string[] page = await PageAsync(host);
 
-        Assert.Contains(page, text => text.EndsWith("made the list x (target) of Face recognition.", StringComparison.Ordinal));
+        // A row that refers to no person keeps the name exactly as typed, stored and shown; a person row cannot let it stand for the person.
+        Assert.Contains(stored, row => row.Target is null && row.Description.EndsWith("made the list x {target} of Face recognition.", StringComparison.Ordinal));
+        Assert.Contains(page, text => text.EndsWith("made the list x {target} of Face recognition.", StringComparison.Ordinal));
         Assert.Contains(page, text => text.EndsWith("put \"Person Kl\" on the list x (target) of Face recognition.", StringComparison.Ordinal));
         Assert.Equal(stored.Count, page.Length);
     }
