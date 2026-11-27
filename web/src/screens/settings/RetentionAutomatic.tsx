@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
 import type { DeletedCamera, Health, StreamEstimate } from '../../api/types';
 import { NumberField } from '../../components/NumberField';
@@ -7,8 +8,9 @@ import { SplitControl } from '../../components/SplitControl';
 import { Switch } from '../../components/Switch';
 import type { CameraSharing, QualitySplit } from '../../api/retentionShare';
 import { caption, ChoiceSetting, current, parseNumber, type Layer } from './fields';
-import { AGE_LIMIT_INFO, BALANCE_INFO, SHARING_INFO, SPLIT_INFO } from './retentionText';
+import { BALANCE_INFO, SHARING_INFO, SPLIT_INFO } from './retentionText';
 import {
+  ageLimitEffect,
   DEFAULT_SHARE,
   formatHistory,
   previewHistory,
@@ -183,8 +185,21 @@ function BalanceSetting({
   );
 }
 
-/** "Never keep footage longer than N days": off, or a number of days; the disk decides the rest. */
-function AgeLimit({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
+/**
+ * "Never keep footage longer than N days": off, or a number of days; the disk decides the rest. On a
+ * camera, the line under it says how long the camera keeps now and whether the limit cuts that.
+ */
+function AgeLimit({
+  scope,
+  layer,
+  streams,
+}: {
+  scope: SettingsScope;
+  layer: Layer;
+  /** On a camera's layer: its own streams, for the line under the row. */
+  streams: readonly StreamEstimate[] | null;
+}) {
+  const { t } = useTranslation();
   const stored = scope.stored(MAX_DAYS_PATH);
   if (!stored) return null;
   const value = current(scope, MAX_DAYS_PATH);
@@ -192,11 +207,35 @@ function AgeLimit({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
   // As the event days are: an edit decides by its kind (an emptied field stays a field), else what is stored.
   const on = edit && !edit.inherit ? edit.text !== undefined : value !== null;
   const text = edit?.text ?? (typeof value === 'number' ? String(value) : '');
+  const cap = on ? parseNumber(text) : null;
+  // One camera's streams share its own space, so the sharing between cameras changes nothing here.
+  const share = current(scope, SHARE_PATH);
+  const effect =
+    layer === 'camera' && streams
+      ? ageLimitEffect(
+          previewHistory(streams, {
+            share: typeof share === 'number' ? share : DEFAULT_SHARE,
+            sharing: 'equal_time',
+            split: splitOf(scope),
+          }),
+          cap,
+        )
+      : null;
+  const note =
+    effect === null || cap === null
+      ? undefined
+      : effect.capped
+        ? t('retentionAgeLimit.capped', {
+            days: formatHistory(effect.days),
+            cap: formatHistory(cap),
+          })
+        : t('retentionAgeLimit.under', { days: formatHistory(effect.days) });
   return (
     <SettingRow
       label="Age limit"
       labelFor="group"
-      info={AGE_LIMIT_INFO}
+      info={layer === 'camera' ? t('retentionAgeLimit.cameraInfo') : t('retentionAgeLimit.info')}
+      note={note}
       path={MAX_DAYS_PATH}
       error={scope.errors[MAX_DAYS_PATH]}
       {...caption(scope, layer, MAX_DAYS_PATH, 'Age limit', (shown) =>
@@ -381,7 +420,7 @@ export function AutomaticRetentionRows({
         shareOf={(cameraId) => shares.get(cameraId)}
         ownSplitOf={(cameraId) => splits.get(cameraId)}
       />
-      <AgeLimit scope={scope} layer={layer} />
+      <AgeLimit scope={scope} layer={layer} streams={layer === 'camera' ? ownStreams : null} />
       <EventFootageRows
         scope={scope}
         layer={layer}
