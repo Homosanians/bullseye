@@ -1,6 +1,7 @@
 import { ChevronRight, RotateCcw, type LucideIcon } from 'lucide-react';
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useId,
@@ -11,13 +12,16 @@ import {
   type RefObject,
 } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useDismiss } from '../screens/useDismiss';
 import { BottomSheet } from './BottomSheet';
 import { Button } from './Button';
 import { cx } from './cx';
 import { Icon } from './Icon';
+import { Popover } from './Popover';
 import { InfoTip } from './InfoTip';
 import styles from './SettingRow.module.css';
 import { SAVE_FAILED_CLASS, saveFailureProps, type SaveFailure } from './saveFailure';
+import { DESKTOP_QUERY } from '../breakpoints';
 import { PHONE_QUERY, useMediaQuery } from './useMediaQuery';
 
 /** The ids a row hands its control, so the label, the note and the error belong to the control. */
@@ -362,6 +366,9 @@ export function SettingRow({
   const stack = useContext(CompactRows);
   const highlight = useContext(RowHighlightContext);
   const phoneWindow = useMediaQuery(PHONE_QUERY);
+  // A "value ›" row opens a bottom sheet below 1024 px, and a popover by the row on a desktop
+  // window (a narrow row in a 400 px panel: never a phone's sheet on a desktop, PR 478 review).
+  const desktopWindow = useMediaQuery(DESKTOP_QUERY);
   const forced = useContext(PhoneRows);
   const [sheetOpen, setSheetOpen] = useState(false);
   const rowRef = useRef<HTMLDivElement>(null);
@@ -379,9 +386,31 @@ export function SettingRow({
   const noteId = `${base}-note`;
   const errorId = `${base}-error`;
   const sheet = placement === 'sheet';
-  const closeSheet = () => {
+  const inPopover = sheet && desktopWindow && forced === null;
+  const [summaryButton, setSummaryButton] = useState<HTMLButtonElement | null>(null);
+  const popoverId = `${base}-popover`;
+  const popoverBody = useRef<HTMLDivElement>(null);
+  const closeSheet = useCallback(() => {
     setSheetOpen(false);
-  };
+  }, []);
+  const closePopover = useCallback(
+    (byKeyboard: boolean) => {
+      setSheetOpen(false);
+      if (byKeyboard) summaryButton?.focus();
+    },
+    [summaryButton],
+  );
+  useDismiss(inPopover && sheetOpen, rowRef, closePopover);
+  useEffect(() => {
+    if (!inPopover || !sheetOpen) return;
+    const body = popoverBody.current;
+    if (!body) return;
+    // The focus goes in, to the control's first stop (the checked radio of a group), else the box.
+    const first =
+      body.querySelector<HTMLElement>('input:checked') ??
+      body.querySelector<HTMLElement>('input, select, button, textarea, [tabindex="0"]');
+    (first ?? body).focus();
+  }, [inPopover, sheetOpen]);
   const ids: SettingRowIds = {
     closeSheet: sheet ? closeSheet : undefined,
     controlId: `${base}-control`,
@@ -453,6 +482,7 @@ export function SettingRow({
         <div ref={lineRef} className={styles.line}>
           {sheet ? (
             <button
+              ref={setSummaryButton}
               type="button"
               {...failureMark}
               className={cx(styles.summary, failed && SAVE_FAILED_CLASS)}
@@ -463,9 +493,10 @@ export function SettingRow({
               data-invalid={ids.invalid || failed ? '' : undefined}
               aria-haspopup="dialog"
               aria-expanded={sheetOpen}
+              aria-controls={inPopover && sheetOpen ? popoverId : undefined}
               data-setting-summary=""
               onClick={() => {
-                setSheetOpen(true);
+                setSheetOpen((was) => (inPopover ? !was : true));
               }}
             >
               <span id={summaryId} className={styles.summaryValue}>
@@ -505,7 +536,31 @@ export function SettingRow({
           </div>
         )}
       </div>
-      {sheet && sheetOpen && (
+      {inPopover && sheetOpen && (
+        // On a desktop window: the same control in a popover by the row; Escape, a press outside or
+        // Tab past its last control closes it, and a save that succeeds at once does too.
+        <Popover
+          anchor={summaryButton}
+          id={popoverId}
+          placement="bottom-end"
+          role="dialog"
+          aria-label={label}
+          className={styles.choicePopover}
+          onTabOut={() => {
+            closePopover(true);
+          }}
+        >
+          <div ref={popoverBody} tabIndex={-1} className={styles.sheetControl}>
+            {labelFor === 'field' && (
+              <label className="sr-only" htmlFor={ids.controlId}>
+                {label}
+              </label>
+            )}
+            {control}
+          </div>
+        </Popover>
+      )}
+      {sheet && !inPopover && sheetOpen && (
         // The same control as the row's, so a change is kept as the row keeps it (the page's draft
         // and its save bar); the sheet saves nothing itself, and Done or Escape closes it.
         <BottomSheet title={label} onClose={closeSheet}>

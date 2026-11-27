@@ -52,11 +52,11 @@ export const DEVICES_CAMERA_UNDOCKED_QUERY = `(max-width: ${String(DEVICES_CAMER
 export const SETTINGS_CAMERA_UNDOCKED_QUERY = `(max-width: ${String(SETTINGS_CAMERA_DOCK_MIN_PX - 1)}px)`;
 
 /**
- * Below 800 px the settings use the phone's list-then-page navigation: the section list is a page
+ * Below 820 px the settings use the phone's list-then-page navigation: the section list is a page
  * of its own and a section takes the whole width (owner, PR 478 re-review: beside the 248 px menu
  * a 640 px window left the rows 202 px). A style sheet may use it (`SettingsLayout.module.css`).
  */
-export const SETTINGS_MENU_PAGE_MAX_PX = 799;
+export const SETTINGS_MENU_PAGE_MAX_PX = 819;
 export const SETTINGS_MENU_PAGE_QUERY = `(max-width: ${String(SETTINGS_MENU_PAGE_MAX_PX)}px)`;
 
 export const PHONE_QUERY = `(max-width: ${String(PHONE_MAX_PX)}px)`;

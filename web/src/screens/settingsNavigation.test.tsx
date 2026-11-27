@@ -73,7 +73,8 @@ test('on the list-then-page view a chosen section takes the focus on its heading
   expect(heading).toHaveFocus();
 
   // "All settings": back on the list, the section's link has the focus.
-  await user.click(screen.getByRole('link', { name: 'All settings' }));
+  // Shown by a media query, which jsdom does not apply: found by its words.
+  await user.click(screen.getByText('All settings').closest('a') as HTMLElement);
   expect(within(menu).getByRole('link', { name: 'Recording' })).toHaveFocus();
 
   // The browser's Back does the same.

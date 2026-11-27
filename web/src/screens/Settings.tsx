@@ -148,10 +148,26 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
   /** Intelligence's cameras are all known: its tabs are drawn under a layer per camera. */
   const [intelligenceCameras, setIntelligenceCameras] = useState(false);
   const [leaving, setLeaving] = useState<Leaving | null>(null);
-  // The section list is a page of its own below 800 px (`SETTINGS_MENU_PAGE_QUERY`).
+  // The section list is a page of its own below 820 px (`SETTINGS_MENU_PAGE_QUERY`).
   const phone = useMediaQuery(SETTINGS_MENU_PAGE_QUERY);
   // A camera's panel docks only where the page keeps 600 px beside it (breakpoints.ts).
   const docks = !useMediaQuery(SETTINGS_CAMERA_UNDOCKED_QUERY);
+  // On the list-then-page view the focus follows the move (PR 478 review): a chosen section's
+  // heading takes it, and back on the list (All settings, the browser's Back) the section's link.
+  const shownSection = useRef(sectionId);
+  useEffect(() => {
+    const was = shownSection.current;
+    shownSection.current = sectionId;
+    if (!phone || was === sectionId) return;
+    if (was === '') {
+      document.querySelector<HTMLElement>('[data-settings-title]')?.focus();
+    } else if (sectionId === '') {
+      const href = sectionHref(was);
+      Array.from(document.querySelectorAll<HTMLElement>('nav[aria-label="Settings"] a'))
+        .find((link) => link.getAttribute('href') === href)
+        ?.focus();
+    }
+  }, [sectionId, phone]);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
