@@ -128,7 +128,7 @@ Each row runs 3 times for 10 minutes, after a 3-minute wait. Change this with `-
 What it changes, and what it never does:
 
 - It only changes `analysis.face_recognition` on the cameras you name, and only switches it off. It never switches face recognition on, because that would start storing faces.
-- It shows the cameras it will switch and asks you to type `yes`. With no terminal to ask, it refuses unless you add `--yes`.
+- It shows the cameras it will switch and asks you to type `yes`. With no terminal to ask, it refuses unless you add `--yes`. `--rows as-set` alone changes nothing, so it asks nothing.
 - It refuses `--cameras all`, and a camera whose setting comes from a mode.
 - It changes nothing while Bullseye says face recognition is not available (coming later, or no models), because Bullseye would then refuse to switch it back on.
 - Switched off, a camera keeps the faces it stored. The face retentions do not depend on the switch.

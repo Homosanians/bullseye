@@ -57,7 +57,7 @@ def main():
         "SELECT o.camera_id, json_extract(e.value, '$.size_px'), coalesce(json_extract(e.value, '$.middle_tier'), 0),"
         " json_extract(e.value, '$.body_linked'), json_extract(e.value, '$.job'), e.created_ms, e.object_id, o.start_ms"
         " FROM enrichments e JOIN objects o ON o.id = e.object_id"
-        " WHERE e.module = 'faces' AND e.kind = 'face' AND e.created_ms >= ? AND e.created_ms < ?",
+        " WHERE e.module = 'faces' AND e.kind = 'face' AND json_valid(e.value) AND e.created_ms >= ? AND e.created_ms < ?",
         (start, end)).fetchall()
     outcomes = db.execute(
         "SELECT camera_id, json_extract(data, '$.identityId') IS NOT NULL, json_extract(data, '$.method'), json_extract(data, '$.word'),"

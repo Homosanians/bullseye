@@ -12,7 +12,7 @@
 #   quality  read-only. The labelled set is the matches a manager marked right or wrong (GET faces/calibration): the false-name rate with
 #            its one-sided 95 % Clopper-Pearson upper bound (as Calibration.WrongUpperBound), how many of the 30 reviews a calibrated
 #            threshold needs, whether it is calibrated, and the threshold now and proposed. Needs no Docker.
-#   rows     CHANGES A SETTING, so it asks first (or takes --yes). Timed rows on the cameras the owner names (--cameras a,b; never all):
+#   rows     CHANGES A SETTING, so it asks first (or takes --yes); --rows as-set alone changes nothing and asks nothing. Timed rows on the cameras the owner names (--cameras a,b; never all):
 #              as-set  face recognition as the owner set it, nothing changed
 #              off     analysis.face_recognition off on those of the named cameras where it is on
 #            --runs times (3) of --seconds (600) each, after --settle seconds (180, longer than the AI host keeps idle tier-2 models,
@@ -81,8 +81,11 @@ if [ "$mode" = rows ]; then
   if [ "$cameras" = all ]; then
     echo "$me: rows never takes all: the global switch would reach cameras the owner did not name; name the cameras" >&2; exit 2
   fi
+  # Only the off row changes anything: as-set alone asks nothing and needs no availability check.
+  changes=0
+  case ",$rows," in *,off,*) changes=1 ;; esac
   # Asked before anything is read: with no one to ask, only --yes lets it change a setting.
-  if [ "$yes" = 0 ] && [ ! -t 0 ]; then
+  if [ "$changes" = 1 ] && [ "$yes" = 0 ] && [ ! -t 0 ]; then
     echo "$me: rows changes a setting (face recognition off on the named cameras, put back at the end); give --yes to run it with no one to ask" >&2
     exit 2
   fi
@@ -158,11 +161,12 @@ gate_init
 done_message=""
 finish() {
   local code=$?
-  trap '' INT TERM
+  trap '' INT TERM HUP
   gate_finish "$code" "$done_message"
 }
 trap finish EXIT
 trap 'exit 130' INT TERM
+trap 'exit 129' HUP
 
 sign_in
 
@@ -220,11 +224,13 @@ mapfile -t every < <(grep -oE '\{"id":"[A-Za-z0-9_-]+","kind":"camera"' <<<"$dev
 if [ "$mode" = rows ]; then
   # Bullseye refuses to switch a module on while it is not available (coming later in its manifest, or no models for it): putting the
   # switch back would fail, so nothing is changed unless GET modules says faces is available. An answer that cannot be read is refused too.
-  state="$(api GET modules | { grep -o "\"id\":\"$module\"[^{]*\"state\":\"[a-z_]*\"" || true; } | head -n 1 | sed 's/.*"state":"//; s/"$//')"
-  case "$state" in
-    on | off | needs_models | no_worker | failed) ;;
-    *) echo "$me: face recognition is ${state:-not listed} on this server: Bullseye would refuse to switch it back on, so rows change nothing" >&2; exit 2 ;;
-  esac
+  if [ "$changes" = 1 ]; then
+    state="$(api GET modules | { grep -o "\"id\":\"$module\"[^{]*\"state\":\"[a-z_]*\"" || true; } | head -n 1 | sed 's/.*"state":"//; s/"$//')"
+    case "$state" in
+      on | off | needs_models | no_worker | failed) ;;
+      *) echo "$me: face recognition is ${state:-not listed} on this server: Bullseye would refuse to switch it back on, so rows change nothing" >&2; exit 2 ;;
+    esac
+  fi
   IFS=, read -r -a named <<<"$cameras"
   on=()
   for camera in "${named[@]}"; do
@@ -243,7 +249,7 @@ if [ "$mode" = rows ]; then
     fi
   done
   [ "${#on[@]}" -gt 0 ] || { echo "$me: face recognition is off on every named camera: nothing to measure" >&2; exit 2; }
-  if [ "$yes" = 0 ]; then
+  if [ "$changes" = 1 ] && [ "$yes" = 0 ]; then
     printf '%s: the off row switches face recognition off on %s and puts it back at the end. Type yes to go on: ' "$me" "${on[*]}" >&2
     read -r answer || answer=""
     [ "$answer" = yes ] || { echo "$me: nothing changed" >&2; exit 2; }
@@ -316,7 +322,11 @@ if [ "$mode" = rows ]; then
         for camera in "${on[@]}"; do change "$camera" analysis.face_recognition false; done
         sleep "$settle"
         for n in $(seq 1 "$runs"); do run off "$n"; done
-        put_back || exit 3 ;;
+        # Never cut short: a signal while put_back rewrites the restore list could lose what is left to put back.
+        trap '' INT TERM HUP
+        put_back || exit 3
+        trap 'exit 130' INT TERM
+        trap 'exit 129' HUP ;;
       *) echo "$me: no row $row (as-set, off)" >&2; exit 2 ;;
     esac
   done
