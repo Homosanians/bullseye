@@ -422,10 +422,14 @@ public sealed class AuditPersonReferenceTests
             }
         };
 
+        long writes = harness.Audit.PurgeWrites;
+
         int removed = harness.Audit.Purge(now.AddDays(-30), keepAtMost: 10, batch: 5);
 
-        // 31 rows, 10 kept: 21 go, 5 at a time, the cut found again at each write.
+        // 31 rows, 10 kept: 21 go, 5 at a time, the cut found again at each write. One write by age and one of the notice log (nothing old),
+        // then the cap's 5, 5, 5, 5 and 1; a cap in one statement would make 4.
         Assert.Equal(21, removed);
+        Assert.Equal(1 + 1 + 5, harness.Audit.PurgeWrites - writes);
         Assert.Equal(["Meanwhile.", .. Enumerable.Range(21, 9).Reverse().Select(n => $"New {n}.")], Texts(harness));
     }
 
