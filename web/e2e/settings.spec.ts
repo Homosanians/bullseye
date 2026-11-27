@@ -261,9 +261,9 @@ test('a camera gets its own total age in the docked panel, beside the table, and
   await panel.getByRole('button', { name: 'Save' }).click();
   await expect(panel.getByRole('button', { name: 'Save' })).toBeDisabled();
   await expect(form.getByText(/Set for this camera/)).toBeVisible();
-  // The save bar's status; a ranked list's announcer (empty) is a status too.
-  const status = panel.getByRole('status').filter({ hasText: /\S/ });
-  await expect(status).toHaveText(/^Saved for this camera at /);
+  // The save bar's status; a row's save-failure announcer is another, empty, status in the panel.
+  const status = panel.getByRole('status').filter({ hasText: /^Saved for this camera at / });
+  await expect(status).toHaveCount(1);
 
   await form.getByRole('spinbutton', { name: DAYS }).focus();
   await page.keyboard.press('Escape');

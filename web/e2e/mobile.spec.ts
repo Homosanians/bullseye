@@ -487,9 +487,14 @@ test.describe('on the smallest phone, 360 x 740', () => {
     await fontsReady(page);
     const picture = await settledBox(page.locator('figure[data-device="gate"]'));
     await settledBox(bar);
+    // The phone bar is one row that scrolls sideways (2026-11-20): a control past its right edge is
+    // brought into view by the row, then it must lie inside the picture.
     for (const button of await bar.getByRole('button').all()) {
+      await button.evaluate((element) => {
+        element.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      });
       const box = await button.boundingBox();
-      if (!box) continue;
+      if (!box || box.width === 0) continue;
       expect(box.x).toBeGreaterThanOrEqual(picture.x);
       expect(box.x + box.width).toBeLessThanOrEqual(picture.x + picture.width + 0.5);
       expect(box.y + box.height).toBeLessThanOrEqual(picture.y + picture.height + 0.5);

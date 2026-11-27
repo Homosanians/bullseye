@@ -56,6 +56,9 @@ const ALLOWED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     'No filter checks the mode yet':
       "Settings › Modes' EmptyState words (modes.filtersNone, ModeFiltersCard)",
     'No token yet': "Settings › Modes' EmptyState words (modes.tokensNone, ModeTokensCard)",
+    'No faces seen yet': "Recent sightings' EmptyState words (faces.noSightings, FaceSightings)",
+    'No people you are shown yet':
+      "the Person condition's EmptyState words (faces.conditionNoPeople, PersonCard)",
   },
   'screens/Logs.tsx': {
     'No events yet': "the Logs EmptyState's words (emptyText)",

@@ -285,9 +285,9 @@ export function FilterRules({
         ? t('urgency.label')
         : rule.kind === 'ptz_autotrack'
           ? t('filterFollow.label')
-          : 'Keep footage';
+          : t('filterRules.keepFootage');
     return (
-      <SettingGroup title="For everyone" info={RULES_INFO}>
+      <SettingGroup title={t('filterRules.forEveryone')} info={RULES_INFO}>
         <SettingNote>{FACE_RULES_WORDS}</SettingNote>
         {rules.map((rule) => (
           <SettingRow key={rule.id} label={ruleName(rule)}>
@@ -295,7 +295,7 @@ export function FilterRules({
               {rule.on && (
                 <Button
                   variant="link"
-                  aria-label={`Turn off ${ruleName(rule)}`}
+                  aria-label={t('filterRules.turnOffNamed', { rule: ruleName(rule) })}
                   disabled={busy}
                   saveFailure={refusals.of(`off-${rule.id}`)}
                   onClick={() => {
@@ -309,19 +309,19 @@ export function FilterRules({
                     });
                   }}
                 >
-                  Turn off
+                  {t('filterRules.turnOff')}
                 </Button>
               )}
               <Button
                 variant="link"
-                aria-label={`Remove ${ruleName(rule)}`}
+                aria-label={t('filterRules.removeNamed', { rule: ruleName(rule) })}
                 disabled={busy}
                 saveFailure={refusals.of(`remove-${rule.id}`)}
                 onClick={() => {
                   void run(`remove-${rule.id}`, ruleName(rule), remove(rule));
                 }}
               >
-                Remove
+                {t('filterRules.remove')}
               </Button>
             </div>
           </SettingRow>
@@ -332,7 +332,7 @@ export function FilterRules({
   }
 
   return (
-    <SettingGroup title="For everyone" info={RULES_INFO}>
+    <SettingGroup title={t('filterRules.forEveryone')} info={RULES_INFO}>
       <SettingRow
         kind="choice"
         summary={levelName(t, urgency)}
@@ -371,8 +371,8 @@ export function FilterRules({
             disabled={busy}
             saveFailure={refusals.of('keep')}
             onChange={(on) => {
-              if (on) void run('keep', 'Keep footage', addKeep);
-              else if (keep) void run('keep', 'Keep footage', remove(keep));
+              if (on) void run('keep', t('filterRules.keepFootage'), addKeep);
+              else if (keep) void run('keep', t('filterRules.keepFootage'), remove(keep));
             }}
           />
         )}

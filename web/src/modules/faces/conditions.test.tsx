@@ -35,9 +35,12 @@ async function renderEditor({
   on = true,
   me = ADMIN_ME,
   saved,
+  noPeople = false,
 }: {
   on?: boolean;
   me?: Me;
+  /** Bullseye shows the user no people at all. */
+  noPeople?: boolean;
   saved?: Parameters<ReturnType<typeof createApiClient>['createFilter']>[0];
 } = {}) {
   const box = createMockControlPlane(Date.now(), { catalogued: manifest.models });
@@ -51,6 +54,8 @@ async function renderEditor({
     : newFilterDraft(me);
   const posted: FilterCondition[][] = [];
   const fetch: Fetch = (input, init) => {
+    if (noPeople && (init?.method ?? 'GET') === 'GET' && /faces\/identities$/.test(input))
+      return Promise.resolve(Response.json({ items: [] }));
     if (
       (init?.method ?? 'GET') === 'POST' &&
       /filters$/.test(input) &&
@@ -99,6 +104,18 @@ test('a person and an unknown face are added in the editor and saved by id', asy
   expect(all).toContainEqual({ kind: 'unknown_face' });
   // A name is never written into the filter: renaming the person keeps it.
   expect(JSON.stringify(all)).not.toContain('Person A');
+});
+
+test('with no people to show, the person picker is an empty state', async () => {
+  const { user } = await renderEditor({ noPeople: true });
+  await user.click(await screen.findByRole('button', { name: 'Add condition' }));
+  await user.click(await screen.findByRole('menuitem', { name: 'Person' }));
+  const card = await screen.findByRole('region', { name: 'Person' });
+  // An empty list is an EmptyState: one line, no full stop (patterns/feedback.md, Empty).
+  expect(await within(card).findByRole('status')).toHaveTextContent(
+    /^No people you are shown yet$/,
+  );
+  expect(within(card).queryByRole('checkbox')).toBeNull();
 });
 
 test('neither is offered while faces are off or to a user who does not view faces', async () => {

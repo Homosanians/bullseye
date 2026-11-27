@@ -671,6 +671,13 @@ export const english = {
         },
       },
     },
+    retentionAgeLimit: {
+      info: 'Footage older than this is deleted even when there is room for it: high quality, low quality and event footage alike, even event footage that has its own days. Without a limit, automatic retention keeps as much as the space holds. With one, a camera that would keep longer is cut to this age, and the space it frees goes to the other cameras. A camera that keeps less than this anyway is not changed. Use it for privacy rules that limit how long recordings may be kept, or set it on a camera of its own so that a static or less important camera takes less space. Off, only the space decides.',
+      cameraInfo:
+        "This camera's footage older than this is deleted even when there is room for it: high quality, low quality and event footage alike, even event footage that has its own days. The space it frees goes to the other cameras. If the camera keeps less than this anyway, the limit has no effect; the line under the row says how many days its space has room for, and whether the limit cuts that. Useful for a static or less important camera that should take less space, or for privacy rules that limit how long recordings may be kept.",
+      capped: 'Room for about {days}, capped at {cap}',
+      under: 'Room for about {days}, less than the limit',
+    },
     retentionEvents: {
       cost: {
         regular: {
@@ -1197,6 +1204,25 @@ export const english = {
       info: "A PTZ camera follows what this filter matches on it, by itself, with nobody at Live. One filter per camera; the camera's Autotrack settings show the same choice.",
       off: 'Off',
     },
+    filterRules: {
+      forEveryone: 'For everyone',
+      keepFootage: 'Keep footage',
+      turnOff: 'Turn off',
+      turnOffNamed: 'Turn off {rule}',
+      remove: 'Remove',
+      removeNamed: 'Remove {rule}',
+    },
+    jurisdiction: {
+      label: 'Jurisdiction preset',
+      info: 'A preset suggests starting values for the privacy settings where your cameras are. No preset has been checked by a qualified person yet. A preset only suggests: going beyond one asks you first and is written to the audit log.',
+      none: 'No preset',
+      unverified: 'Unverified',
+      change: '{setting}: {from} to {to}',
+      beyond:
+        'This keeps more than the jurisdiction preset suggests. Nothing has been saved yet; saving anyway is written to the audit log.',
+      saveBeyond: 'Save beyond the preset',
+      keepEditing: 'Keep editing',
+    },
     ptzSteps: {
       clickToMoveApprox: 'Click to move, approximate',
       clickToMoveApproxHint:
@@ -1591,7 +1617,7 @@ export const english = {
       conditionUnknownNote: 'Any face Bullseye could not name.',
       conditionHidden:
         '{count, plural, one {# person you are not shown is kept} other {# people you are not shown are kept}}',
-      conditionNoPeople: 'No people you are shown yet.',
+      conditionNoPeople: 'No people you are shown yet',
       addToList: 'Add to list',
       howSure: 'How sure',
       suggestionLabel: 'Suggestion',
