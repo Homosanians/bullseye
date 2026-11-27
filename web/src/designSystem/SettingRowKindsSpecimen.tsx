@@ -102,7 +102,7 @@ export function SettingRowKindsSpecimen() {
             </div>
           </div>
         ),
-        why: 'in the 560 px panel every control ends on one right edge, in the one 240 px column; on a phone the switch and the two-way choice stay right, a choice of three and a duration are “label … value ›” rows that open a sheet, and the slider goes under its label with its value on the label’s line.',
+        why: 'in the 560 px panel every control ends on one right edge, in the one 240 px column; on a phone the switch and the two-way choice stay right, a choice of three and a duration are value rows, the label then the value and a chevron, that open a sheet, and the slider goes under its label with its value on the label’s line.',
       }}
       bad={{
         example: (
