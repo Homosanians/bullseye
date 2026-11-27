@@ -379,6 +379,36 @@ public sealed class FaceAccessTests
         Assert.Single(host.Services.GetRequiredService<ListStore>().Members(staff));
     }
 
+    [Fact]
+    public async Task A_manager_who_cannot_watch_every_camera_of_a_persons_data_cannot_delete_them()
+    {
+        // 1h Task 16: deleting a person takes their faces on every camera they were seen on, so it needs manage and every one of those
+        // cameras. Max manages faces on the gate only: he is shown the person (their gate picture) but is refused, before anything goes.
+        await using ControlHostFixture host = await StartAsync();
+        await AuditHooksTests.StartAuditAsync(host);
+        string a = await MadeAsync(await host.Client.PostAsJsonAsync(People,
+            new { name = "Person A", sightingId = FacesApiTests.Sighting(host, "gate", new FacesApiTests.Face(120, 0.8, Seed: 4)) }));
+        using (HttpResponseMessage added = await host.Client.PostAsJsonAsync($"{People}/{a}/samples",
+            new { sightingId = FacesApiTests.Sighting(host, "yard", new FacesApiTests.Face(130, 0.9, Seed: 6)) }))
+        {
+            Assert.Equal(HttpStatusCode.Created, added.StatusCode);
+        }
+
+        HttpClient max = await UserAsync(host, ScopedUser.ViewOnly("max", "gate") with { Features = Manages }, 95);
+        Assert.Equal(HttpStatusCode.OK, (await max.GetAsync($"{People}/{a}")).StatusCode);
+
+        using HttpResponseMessage refused = await max.DeleteAsync($"{People}/{a}?confirm={a}");
+
+        Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+        Assert.Equal(2, host.Services.GetRequiredService<FaceSampleStore>().Samples(a).Count);
+        Assert.NotNull(host.Services.GetRequiredService<IdentityStore>().Get(a));
+        IReadOnlyList<StoredAudit> audit = await AuditHooksTests.FlushAuditAsync(host);
+        Assert.DoesNotContain(audit, entry => entry.Action is "identity_delete_started" or "identity_deleted");
+
+        using HttpResponseMessage deleted = await host.Client.DeleteAsync($"{People}/{a}?confirm={a}");
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+    }
+
     /// <summary>A problem's body less its trace id, which differs per request.</summary>
     private static async Task<string> ProblemAsync(HttpResponseMessage response)
     {
