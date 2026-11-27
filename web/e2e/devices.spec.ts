@@ -352,10 +352,11 @@ test('the filter column folds, and the table takes the room', async ({ page }) =
   expect((await table.boundingBox())?.width ?? 0).toBeGreaterThan(before + 150);
 });
 
-test('at 1280 px nothing scrolls sideways, and the panel docks with the filters folded for it', async ({
+test('at 1440 px nothing scrolls sideways, and the panel docks with the filters folded for it', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
+  // The camera's panel (560 px) docks from 1390 px, where the docked table keeps its 700 px.
+  await page.setViewportSize({ width: 1440, height: 800 });
   const table = await openDevices(page);
   const fits = () =>
     table.evaluate((element) => {

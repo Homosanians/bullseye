@@ -11,7 +11,7 @@ test('open a camera, change the frame rate, apply, and see what the camera holds
 }) => {
   await page.goto('./#/settings/cameras');
   await page.getByRole('table', { name: 'Cameras' }).getByRole('button', { name: 'Yard' }).click();
-  const panel = page.getByRole('complementary', { name: 'Yard' });
+  const panel = page.getByRole('dialog', { name: 'Yard' });
   await panel.getByRole('tab', { name: 'Streams' }).click();
 
   const main = panel.getByRole('region', { name: 'Main stream', exact: true });
@@ -50,7 +50,7 @@ test('a stream with G.711 audio is switched to AAC in one click, under its video
 }) => {
   await page.goto('./#/settings/cameras');
   await page.getByRole('table', { name: 'Cameras' }).getByRole('button', { name: 'Yard' }).click();
-  const panel = page.getByRole('complementary', { name: 'Yard' });
+  const panel = page.getByRole('dialog', { name: 'Yard' });
   await panel.getByRole('tab', { name: 'Streams' }).click();
 
   const audio = panel.getByRole('region', { name: 'Main stream audio' });

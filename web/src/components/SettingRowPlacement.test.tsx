@@ -235,7 +235,7 @@ test('a control that saves at once closes its sheet on success, and only in a sh
 });
 
 /** Gives the elements of a test their box widths (jsdom lays nothing out): `data-test-width`, `data-test-room`. */
-function stubWidths() {
+function stubWidths(rowWidth = 700) {
   const width = (element: HTMLElement) => Number(element.dataset.testWidth ?? 0);
   const room = (element: HTMLElement) =>
     Number(element.dataset.testRoom ?? element.dataset.testWidth ?? 0);
@@ -247,7 +247,7 @@ function stubWidths() {
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (
     this: HTMLElement,
   ) {
-    return this.hasAttribute('data-setting-row') ? 700 : room(this);
+    return this.hasAttribute('data-setting-row') ? rowWidth : room(this);
   });
 }
 
@@ -291,4 +291,23 @@ test('a refused save of a sheet row marks its value, with the reason in its desc
   const summary = screen.getByRole('button', { name: 'Pause until Not paused' });
   expect(summary).toHaveAttribute('data-invalid');
   expect(summary).toHaveAccessibleDescription(/Bullseye could not be reached\./);
+});
+
+test('a row narrower than 420 px follows the phone rules, whatever the window: a choice is a sheet row, a slider goes under', () => {
+  stubViewportWidth(DESKTOP);
+  stubWidths(380);
+  render(<Rows />);
+  expect(row('Record audio')).toHaveAttribute('data-placement', 'right');
+  expect(row('Recording')).toHaveAttribute('data-placement', 'sheet');
+  expect(row('Sensitivity')).toHaveAttribute('data-placement', 'below');
+  vi.restoreAllMocks();
+});
+
+test('a row 420 px or wider keeps the right column, even in a phone-wide window', () => {
+  stubViewportWidth(PHONE);
+  stubWidths(480);
+  render(<Rows />);
+  expect(row('Recording')).toHaveAttribute('data-placement', 'right');
+  expect(row('Sensitivity')).toHaveAttribute('data-placement', 'right');
+  vi.restoreAllMocks();
 });

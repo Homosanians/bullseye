@@ -59,7 +59,7 @@ test('Calibrate click to move, from the camera’s PTZ settings to the result in
 }) => {
   await page.goto('./#/settings/cameras');
   await page.getByRole('table', { name: 'Cameras' }).getByRole('button', { name: 'Yard' }).click();
-  const camera = page.getByRole('complementary', { name: 'Yard' });
+  const camera = page.getByRole('dialog', { name: 'Yard' });
   await camera.getByRole('tab', { name: 'Settings' }).click();
   await camera.getByRole('button', { name: 'Calibrate click to move…' }).click();
 
