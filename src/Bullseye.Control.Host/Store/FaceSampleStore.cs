@@ -37,8 +37,9 @@ public sealed record FaceSample(
 /// </para>
 /// </summary>
 /// <param name="module">The module whose people these are: the one that owns <see cref="Table"/> (<see cref="ModuleOf"/>).</param>
+/// <param name="identities">The identities, whose name cache (<see cref="IdentityStore.Cached"/>) forgets a person <see cref="DeleteIdentity"/> deletes.</param>
 public sealed class FaceSampleStore(ControlDatabase database, string module, TimeProvider time, IEnrichmentCrops? crops = null,
-    LogDatabase? sightings = null)
+    LogDatabase? sightings = null, IdentityStore? identities = null)
 {
     /// <summary>The table of the galleries, the module's own.</summary>
     public const string Table = "faces_samples";
@@ -320,6 +321,9 @@ public sealed class FaceSampleStore(ControlDatabase database, string module, Tim
             identity.Parameters.AddWithValue("$module", module);
             return identity.ExecuteNonQuery() == 1;
         });
+
+        // The identity row went with this write: its name leaves the audit's cache at once, whoever called.
+        identities?.Forget(identityId);
         DeleteFiles(files);
 
         // The person's gallery folder is named by their id. A stop after the rows committed and before their files went left files no

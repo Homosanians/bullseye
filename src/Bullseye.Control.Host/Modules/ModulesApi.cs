@@ -188,6 +188,9 @@ public static class ModulesApi
         // Other modules' rows that hang from its data go only when the confirmation said how many (nothing removed silently). They are
         // counted again inside the deletion's transaction: a count that changed since stops it before anything goes.
         ModuleDataDeletion deletion = data.Delete(module, dependents ?? 0);
+
+        // Its identities may be gone: the audit reads their names again (IdentityStore.Cached).
+        context.RequestServices.GetService<IdentityStore>()?.ForgetAll();
         if (deletion.Refused)
         {
             IReadOnlyList<ModuleDataDependentModel> now = Named(registry, deletion.Dependents);

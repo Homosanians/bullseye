@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Faces;
 using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Faces;
 using Bullseye.Control.Host.Modules;
 using Bullseye.Control.Host.Store;
@@ -134,8 +135,10 @@ public sealed class FacesApiTests
         Assert.Equal(["Staff"], listed.GetProperty("lists").EnumerateArray().Select(list => list.GetProperty("name").GetString()));
 
         IReadOnlyList<StoredAudit> audit = await AuditHooksTests.FlushAuditAsync(host);
-        Assert.Contains(audit, entry => entry.Action == "identity_changed" && entry.Description.Contains("enrolled \"Person A\"", StringComparison.Ordinal));
-        Assert.Contains(audit, entry => entry.Action == "list_changed" && entry.Description.Contains("put \"Person A\" on the list Staff", StringComparison.Ordinal));
+        Assert.Contains(audit, entry => entry.Action == "identity_changed" && entry.Target == AuditTargets.Identity(id) && entry.Description.Contains($"enrolled {AuditTargets.Placeholder}", StringComparison.Ordinal));
+        Assert.Contains(audit, entry => entry.Action == "list_changed" && entry.Target == AuditTargets.Identity(id) && entry.Description.Contains($"put {AuditTargets.Placeholder} on the list Staff", StringComparison.Ordinal));
+        // Nor does any audit row: it refers to them.
+        Assert.DoesNotContain(audit, entry => entry.Description.Contains("Person A", StringComparison.Ordinal));
         // No log line names the person.
         Assert.DoesNotContain("Person A", host.Logs.Text, StringComparison.Ordinal);
     }
@@ -302,8 +305,10 @@ public sealed class FacesApiTests
         Assert.Equal(events, LogRows(host, "events"));
         IReadOnlyList<StoredAudit> audit = await AuditHooksTests.FlushAuditAsync(host);
         // 1h D11: a start row and an end row, each once, and no other row for the delete.
-        Assert.Single(audit, entry => entry.Action == "identity_delete_started" && entry.Description.Contains("\"Person A\"", StringComparison.Ordinal));
-        Assert.Single(audit, entry => entry.Action == "identity_deleted" && entry.Description.Contains("\"Person A\"", StringComparison.Ordinal));
+        // Both refer to the person by their id, never by name: the name is read when a row is shown.
+        Assert.Single(audit, entry => entry.Action == "identity_delete_started" && entry.Target == AuditTargets.Identity(a));
+        Assert.Single(audit, entry => entry.Action == "identity_deleted" && entry.Target == AuditTargets.Identity(a));
+        Assert.DoesNotContain(audit, entry => entry.Description.Contains("Person A", StringComparison.Ordinal));
         Assert.DoesNotContain(audit, entry => entry.Action == "identity_changed" && entry.Description.Contains("deleted", StringComparison.Ordinal));
     }
 

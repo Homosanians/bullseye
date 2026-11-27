@@ -10,6 +10,7 @@ using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Faces;
 using Bullseye.Control.Domain.Modules;
 using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Faces;
 using Bullseye.Control.Host.Modules;
@@ -358,7 +359,7 @@ public sealed class FaceSightingsApiTests
         Assert.Empty(Items(await host.Client.GetFromJsonAsync<JsonElement>(Groups)));
 
         IReadOnlyList<StoredAudit> audit = await AuditHooksTests.FlushAuditAsync(host);
-        Assert.Contains(audit, entry => entry.Action == "identity_changed" && entry.Description.Contains("named a group of unknown faces \"Person C\"", StringComparison.Ordinal));
+        Assert.Contains(audit, entry => entry.Action == "identity_changed" && entry.Target == AuditTargets.Identity(id) && entry.Description.Contains($"named a group of unknown faces {AuditTargets.Placeholder}", StringComparison.Ordinal));
         Assert.DoesNotContain("Person C", host.Logs.Text, StringComparison.Ordinal);
     }
 

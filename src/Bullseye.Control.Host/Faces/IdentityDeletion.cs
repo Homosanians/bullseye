@@ -121,15 +121,14 @@ public sealed class IdentityDeletion(string module, string moduleName, (string S
                 return false;
             }
 
-            string shown = Shown(identityId);
             if (Begin(identityId))
             {
                 audit.Write(entry(AuditActions.IdentityDeleteStarted, string.Create(CultureInfo.InvariantCulture,
-                    $"started deleting {shown} of {moduleName}: their samples, their lists' entries, their reviews and the faces of every sighting that named or suggested them.")));
+                    $"started deleting {AuditTargets.Placeholder} of {AuditTargets.Plain(moduleName)}: their samples, their lists' entries, their reviews and the faces of every sighting that named or suggested them.")) with { Target = AuditTargets.Identity(identityId) });
             }
 
             // On the request's thread the logs are tried once, never waited on: a busy log leaves the end to the background finish.
-            Run(identityId, shown, entry, patient: false);
+            Run(identityId, entry, patient: false);
             return true;
         }
     }
@@ -161,7 +160,7 @@ public sealed class IdentityDeletion(string module, string moduleName, (string S
                 return false;
             }
 
-            return Run(identityId, Shown(identityId), System, patient: true);
+            return Run(identityId, System, patient: true);
         }
     }
 
@@ -186,7 +185,7 @@ public sealed class IdentityDeletion(string module, string moduleName, (string S
         new(action, "done", "system", null, SystemActor, null, null, $"{SystemActor} {description}", null);
 
     /// <returns>True when the delete finished; false when a log was busy, so it stays pending for the background finish.</returns>
-    private bool Run(string identityId, string shown, Func<string, string, AuditEntry> entry, bool patient)
+    private bool Run(string identityId, Func<string, string, AuditEntry> entry, bool patient)
     {
         // Found before anything goes: the sample-source tracks are read from the samples, which go in the last step.
         IReadOnlyList<FaceSightingStore.ClaimRow> claims = Claims(identityId);
@@ -218,7 +217,7 @@ public sealed class IdentityDeletion(string module, string moduleName, (string S
         if (Done(identityId))
         {
             audit.Write(entry(AuditActions.IdentityDeleted, string.Create(CultureInfo.InvariantCulture,
-                $"deleted {shown} of {moduleName}, with their samples, their lists' entries, their reviews and the faces of every sighting that named or suggested them; the events stay, as a deleted person's.")));
+                $"deleted {AuditTargets.Placeholder} of {AuditTargets.Plain(moduleName)}, with their samples, their lists' entries, their reviews and the faces of every sighting that named or suggested them; the events stay, as a deleted person's.")) with { Target = AuditTargets.Identity(identityId) });
         }
 
         Finish(identityId);
@@ -298,9 +297,6 @@ public sealed class IdentityDeletion(string module, string moduleName, (string S
     }
 
     private bool IsPerson(Store.Identity identity) => identity.Module == module && identity.Kind == "person";
-
-    /// <summary>A person as an audit row names them.</summary>
-    private string Shown(string identityId) => identities.Get(identityId)?.Name is { Length: > 0 } named ? $"\"{named}\"" : "a person";
 
     /// <summary>Records the delete as begun; true when it was not already pending (so the start is audited once).</summary>
     private bool Begin(string identityId) => control.Write((connection, transaction) =>

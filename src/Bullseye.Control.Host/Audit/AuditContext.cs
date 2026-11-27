@@ -10,7 +10,8 @@ namespace Bullseye.Control.Host.Audit;
 /// <param name="ActorId">The user's id; null for a system actor, and for someone who was not signed in.</param>
 /// <param name="ActorName">The user's name as it was then; a name typed at a failed sign-in is never put here.</param>
 /// <param name="CameraId">The camera it concerns, if one.</param>
-/// <param name="Target">What it was done to, if that is not a camera: a user's name, a case's title (at most 200 characters).</param>
+/// <param name="Target">What it was done to, if that is not a camera: a user's name, a case's title, or a person by reference (<see cref="AuditTargets.Identity"/>, read back by
+/// <see cref="AuditRenderer"/>) (at most 200 characters).</param>
 /// <param name="Description">One plain sentence naming who and what (at most 300 characters). It holds no secret.</param>
 /// <param name="SourceAddress">The client's address.</param>
 public sealed record AuditEntry(

@@ -1,6 +1,7 @@
 using System.Globalization;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Host.Audit;
+using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Store;
 
 namespace Bullseye.Control.Host.Api;
@@ -8,6 +9,7 @@ namespace Bullseye.Control.Host.Api;
 /// <summary>
 /// One row of the audit log as the API gives it. <paramref name="Id"/> is the row's id as text, and what <c>before</c> pages by.
 /// <paramref name="ActorName"/> is the name the actor had then. <paramref name="Count"/> is above 1 for refusals folded within a minute.
+/// <paramref name="Description"/> names a person as they are when it is read, "a deleted person" once deleted (<see cref="AuditRenderer"/>).
 /// </summary>
 public sealed record AuditEntryModel(string Id, DateTimeOffset At, string ActorKind, string? ActorName, string Action, string Outcome, string? CameraId, string Description, int Count);
 
@@ -33,7 +35,7 @@ public static class LogsApi
     internal static AuditEntryModel Model(StoredAudit row) =>
         new(row.Id.ToString(CultureInfo.InvariantCulture), row.At, row.ActorKind, row.ActorName, row.Action, row.Outcome, row.CameraId, row.Description, row.Count);
 
-    private static IResult ListAudit(AuditStore store, string? from, string? to, string? actor, string? action, string? outcome, string? camera, string? before, string? limit)
+    private static IResult ListAudit(HttpContext context, AuditStore store, AuditRenderer renderer, string? from, string? to, string? actor, string? action, string? outcome, string? camera, string? before, string? limit)
     {
         List<FieldError> errors = [];
         DateTimeOffset? start = Time(from, "from", errors);
@@ -84,7 +86,8 @@ public static class LogsApi
 
         string? who = string.IsNullOrWhiteSpace(actor) ? null : actor;
         IReadOnlyList<StoredAudit> rows = store.List(new AuditQuery(start, end, who, action, outcome, camera, beforeId, count));
-        return Results.Ok(new ListModel<AuditEntryModel>([.. rows.Select(Model)]));
+        // A row about a person names them as they are now, as this reader may see them (AuditRenderer): one identities query per page at most.
+        return Results.Ok(new ListModel<AuditEntryModel>([.. renderer.Page(rows, context.Principal())]));
     }
 
     private static DateTimeOffset? Time(string? value, string field, List<FieldError> errors)

@@ -4,6 +4,7 @@ using System.Text.Json;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Filters;
 using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Faces;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Host.Tier2;
@@ -476,8 +477,8 @@ public sealed class FaceSearchTests
         Assert.Single(host.Services.GetRequiredService<FaceSampleStore>().Samples(id));
 
         IReadOnlyList<StoredAudit> audit = await AuditHooksTests.FlushAuditAsync(host);
-        Assert.Single(audit, entry => entry.Action == "identity_changed" && entry.Description.Contains("\"Person C\"", StringComparison.Ordinal));
-        Assert.Single(audit, entry => entry.Action == "list_changed" && entry.Description.Contains("put \"Person C\" on the list Staff", StringComparison.Ordinal));
+        Assert.Single(audit, entry => entry.Action == "identity_changed" && entry.Target == AuditTargets.Identity(id));
+        Assert.Single(audit, entry => entry.Action == "list_changed" && entry.Target == AuditTargets.Identity(id) && entry.Description.Contains($"put {AuditTargets.Placeholder} on the list Staff", StringComparison.Ordinal));
         Assert.DoesNotContain("Person C", host.Logs.Text, StringComparison.Ordinal);
     }
 
@@ -616,6 +617,6 @@ public sealed class FaceSearchTests
         JsonElement made = await Json(await AddToList(max, face, new { name = "Person D", listIds = new[] { staff }, resolve = "newPerson" }), HttpStatusCode.Created);
         Assert.NotEqual(id, made.GetProperty("id").GetString());
         IReadOnlyList<StoredAudit> audit = await AuditHooksTests.FlushAuditAsync(host);
-        Assert.Single(audit, entry => entry.Action == "identity_changed" && entry.Description.Contains("max enrolled \"Person D\"", StringComparison.Ordinal));
+        Assert.Single(audit, entry => entry.Action == "identity_changed" && entry.Target == AuditTargets.Identity(made.GetProperty("id").GetString()!) && entry.Description.Contains($"max enrolled {AuditTargets.Placeholder}", StringComparison.Ordinal));
     }
 }
