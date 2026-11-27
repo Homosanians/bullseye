@@ -150,6 +150,7 @@ import { InfoBesideSpecimen } from './InfoBesideSpecimen';
 import { LiveGridFillSpecimen } from './LiveGridFillSpecimen';
 import { LiveStepSpecimen } from './LiveStepSpecimen';
 import { CameraPickerSpecimen } from './CameraPickerSpecimen';
+import { TopBarOrderSpecimen } from './TopBarOrderSpecimen';
 import { DeletedCamerasSpecimen } from './DeletedCamerasSpecimen';
 import { CameraSwipeSpecimen } from './CameraSwipeSpecimen';
 import { StreamFallbackSpecimen } from './StreamFallbackSpecimen';
@@ -867,6 +868,7 @@ export function DesignSystemPage() {
         <HealthStripPattern />
         <UpdatesPattern />
         <JurisdictionPattern />
+        <TopBarOrderPattern />
         <ModeButtonPattern />
         <ModeSchedulePattern />
         <ModeAutotrackPattern />
@@ -3800,6 +3802,18 @@ function HealthStripPattern() {
       rule="The camera panel's Health (recording health, 2026-11-23; patterns/devices.md, Overview): a SegmentedControl of 24 hours, 7 days and 30 days, one bar of spans after the pressure strip's pattern, each as wide as its share of the range: recording in the accent, low quality only in the accent made softer, down in danger, keeps dropping in warning, no footage left empty. Each span tells its words, its times and how long in a ChartTooltip on hover, a tap or Tab. Under it a KeyValueList: availability with a muted line saying it is judged by the current recording setting (Not recorded for a camera set to record nothing), stream drops and footage lost. At most 120 spans: spans narrower than 1/59 of the range fold together; a fold of several states is Several states, its tooltip listing each state's exact time. Don't: a TimeChart for the strip, availability without saying how it is judged, a tab stop for every short drop, or a middle dot."
     >
       <HealthStripSpecimen />
+    </Block>
+  );
+}
+
+function TopBarOrderPattern() {
+  return (
+    <Block
+      id="top-bar-order"
+      title="The top bar's right end"
+      rule="On a tablet or a desktop the top bar's right end reads, left to right: the mode (Home mode), the health (the camera warning), the theme, what the screen puts in its end slot (Live's View options, then Full screen), and the account last, at the far right end, as macOS puts it (components.md, TopBar). TopBar's account prop holds the user menu after the end slot, so a screen's controls never land after it. On a phone the theme and the account are in More, so the bar ends with the screen's controls. Don't: the avatar in the middle, before View options and Full screen."
+    >
+      <TopBarOrderSpecimen />
     </Block>
   );
 }

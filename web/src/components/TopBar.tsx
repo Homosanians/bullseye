@@ -9,9 +9,14 @@ export interface TopBarProps {
   siteName: string;
   /** The signed-in user; shown as the round avatar with the name for assistive technology. */
   userName?: string;
-  /** Extra content of the right group, before the avatar. */
+  /** Extra content of the right group (the mode, the health, the theme), before the screen's end slot. */
   children?: ReactNode;
-  /** Where the current screen puts its controls: after the site name, and after everything else (after the health dot). */
+  /**
+   * The account (the shell's user menu): the bar's far right end, after the screen's end slot, as
+   * macOS puts it. `userName`'s plain avatar stands in the same place.
+   */
+  account?: ReactNode;
+  /** Where the current screen puts its controls: after the site name, and after the bar's own children, before the account. */
   startSlotRef?: Ref<HTMLDivElement>;
   endSlotRef?: Ref<HTMLDivElement>;
   /** On a phone the start slot takes the place of the title (the site name). */
@@ -23,6 +28,7 @@ export function TopBar({
   siteName,
   userName,
   children,
+  account,
   startSlotRef,
   endSlotRef,
   replaceTitle = false,
@@ -37,13 +43,15 @@ export function TopBar({
       <div ref={startSlotRef} className={styles.startSlot} />
       <div className={styles.end}>
         {children}
+        <div ref={endSlotRef} className={styles.endSlot} />
+        {/* The account is the far right end, after what the screen puts in its end slot. */}
+        {account}
         {userName && (
           <span className={styles.avatar}>
             <Avatar name={userName} size="sm" />
             <span className="sr-only">Signed in as {userName}</span>
           </span>
         )}
-        <div ref={endSlotRef} className={styles.endSlot} />
       </div>
     </header>
   );
