@@ -87,6 +87,28 @@ export function previewHistory(
   };
 }
 
+/** What an age limit does to a camera: the history it keeps now, and whether the limit cuts it. */
+export interface AgeLimitEffect {
+  days: number;
+  capped: boolean;
+}
+
+/**
+ * The age limit against a camera's estimate (`retention.max_days` under the automatic retention): the
+ * limit is the only age that strategy knows, for every stream, so it cuts the camera's longest history
+ * when that is longer. Null with no limit or no estimate yet.
+ */
+export function ageLimitEffect(
+  preview: HistoryPreview | null,
+  cap: number | null,
+): AgeLimitEffect | null {
+  if (preview === null || cap === null) return null;
+  const known = [preview.high, preview.low].filter((days): days is number => days !== null);
+  if (known.length === 0) return null;
+  const days = Math.max(...known);
+  return { days, capped: days > cap };
+}
+
 /**
  * About how many bytes the fixed days would delete at once: for each stream, the footage older than its days, at the rate the
  * stream writes (what the recorder measured), no more than the stream holds. Streams with no rate are left out, so it is a

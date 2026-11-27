@@ -70,12 +70,12 @@ test('the effect is the longest history against the limit, and nothing without a
   expect(ageLimitEffect({ high: 4, low: 12 }, null)).toBeNull();
 });
 
-test("on a camera, the line under the age limit says how long it keeps now and what the limit cuts it to", async () => {
+test('on a camera, the line under the age limit says how long it keeps now and what the limit cuts it to', async () => {
   const user = userEvent.setup();
   renderSettings();
   const form = await openGate(user);
   const estimate = await within(form).findByText(/^High quality ≈ .*, low quality ≈ /);
-  const low = /low quality ≈ (.+)$/.exec(estimate.textContent ?? '')?.[1];
+  const low = /low quality ≈ (.+)$/.exec(estimate.textContent)?.[1];
   expect(low).toBeTruthy();
   // Off: no line.
   expect(within(form).queryByText(/ now, /)).toBeNull();

@@ -3,6 +3,8 @@
  * which finds a row by them, and the rows that draw them cannot say different things.
  */
 
+import { english } from '../../i18n/generated/english';
+
 export const STRATEGY_INFO =
   'Automatic keeps as much as the space limit holds, shared between the cameras by how much each records, and you choose between longer history and higher quality. Fixed days keeps footage for the number of days you set, and the oldest goes first if the space fills before that.';
 
@@ -23,8 +25,11 @@ export const BALANCE_INFO =
 
 export const AUDIO_RETENTION_INFO = 'Removes the sound from older footage and keeps its picture.';
 
-export const AGE_LIMIT_INFO =
-  'Footage older than this is deleted even when there is room for it. For privacy rules that limit how long recordings may be kept. Off, only the space decides.';
+/** The age limit's tip, on the global page and in the settings search (`retentionAgeLimit.info`). */
+export const AGE_LIMIT_INFO: string = english.core.retentionAgeLimit.info;
+
+/** The same on a camera, whose row says under it what the limit does to that camera. */
+export const AGE_LIMIT_CAMERA_INFO: string = english.core.retentionAgeLimit.cameraInfo;
 
 export const EVENT_FOOTAGE_INFO =
   'Footage around counted events, alerts included, with its pre-roll and post-roll. By default it ages like any other footage; you can give it its own number of days, or a share of the space.';
