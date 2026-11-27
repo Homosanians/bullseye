@@ -397,14 +397,14 @@ public sealed class IdentityMergeTests : IDisposable
         Assert.Empty(_audit.Entries);
     }
 
-    /// <summary>Each step of the merge, made to fail by a trigger on the first write of the step after it.</summary>
+    /// <summary>Each step of the merge, made to fail by a trigger on its first write: so each run stops after the steps before it.</summary>
     public static TheoryData<string, string, string> Steps => new()
     {
-        { "samples", "control", "BEFORE UPDATE ON faces_samples" },
         { "lists", "control", "BEFORE UPDATE ON list_members" },
         { "filters", "control", "BEFORE UPDATE ON filters" },
         { "faces", "logs", "BEFORE UPDATE ON enrichments" },
         { "events", "logs", "BEFORE UPDATE ON events" },
+        { "samples", "control", "BEFORE UPDATE ON faces_samples" },
         { "person", "control", "BEFORE DELETE ON identities" },
     };
 
@@ -424,6 +424,9 @@ public sealed class IdentityMergeTests : IDisposable
 
         Assert.ThrowsAny<SqliteException>(() => NewMerge().Merge(_a.Id, _b.Id, ByAdmin));
         Assert.True(_identities.Get(_b.Id) is not null, step);
+
+        // B keeps their pictures until the last write, so whoever was shown B through them can run the merge again.
+        Assert.Equal(2, _samples.Samples(_b.Id).Count);
         Assert.Empty(_audit.Entries);
         if (database == "control")
         {
@@ -492,22 +495,41 @@ public sealed class IdentityMergeTests : IDisposable
     [Fact]
     public async Task A_face_decision_waits_for_the_merge_and_then_finds_B_gone()
     {
-        // FaceIngest decides under the gate the merge holds: a decision that starts while the merge runs waits for its end, so it never
-        // names B after B's faces were moved (it finds B no person, as after a delete).
+        // FaceIngest decides under the gate the merge holds: a decision that starts while the merge runs (here, as its first crop is
+        // copied) waits for its end, so it never names B after B's faces were moved; it finds B no person, as after a delete.
         Task<bool>? decision = null;
-        _samples.Changed += () => decision ??= Task.Run(() =>
+        var hooked = new HookedCrops(_crops, () => decision ??= Task.Run(() =>
         {
             lock (_gate.Lock)
             {
                 return _identities.Get(_b.Id) is null;
             }
-        });
+        }));
+        var samples = new FaceSampleStore(_control, Module, _logs.Time, hooked, _logs.Database, _identities);
+        var merge = new IdentityMerge(Module, "Face recognition", (Source, Kind), _control, _identities, samples, _sightings, _logs.Events, _logs.Bus,
+            _audit, _logs.Time, _gate);
 
-        Merge();
+        Assert.Equal(IdentityMergeOutcome.Merged, merge.Merge(_a.Id, _b.Id, ByAdmin));
 
         Assert.NotNull(decision);
         bool gone = await decision!.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.True(gone, "A decision ran while B was still there.");
+    }
+
+    /// <summary>The crop store, telling when a crop is copied.</summary>
+    private sealed class HookedCrops(EnrichmentCropStore inner, Action copied) : IEnrichmentCrops
+    {
+        public void Delete(IReadOnlyList<string> cropRefs) => inner.Delete(cropRefs);
+
+        public void DeleteEmptyFolders(string folder, string owner) => inner.DeleteEmptyFolders(folder, owner);
+
+        public IReadOnlyList<string> CropsOf(string folder, string owner) => inner.CropsOf(folder, owner);
+
+        public string? CopyTo(string reference, string owner)
+        {
+            copied();
+            return inner.CopyTo(reference, owner);
+        }
     }
 
     [Fact]

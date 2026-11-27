@@ -181,7 +181,7 @@ function MergeSpecimen({ broken }: { broken: boolean }) {
       <p style={{ margin: 0, color: 'var(--color-text-secondary)' }}>
         {broken
           ? 'Are you sure?'
-          : 'Person A with no samples goes into Person A with 12 samples, who keeps their own name. Person A gets the samples of both, the best 20 kept and the others dropped, a place on every list either was on, and the sightings, reviews and saved filters of Person A. This cannot be undone.'}
+          : 'Person A with 9 samples goes into Person A with 12 samples, who keeps their own name. Person A gets the samples of both, a place on every list either was on, and the sightings, reviews and saved filters of Person A. A person keeps at most 20 samples, so the 1 of the lowest quality is dropped. This cannot be undone.'}
       </p>
       <span style={{ display: 'flex', gap: 'var(--space-3)' }}>
         <Button block>Cancel</Button>
@@ -650,7 +650,7 @@ export const SPECIMENS: readonly Specimen[] = [
   {
     id: 'face-merge',
     title: 'Face recognition: merging two people',
-    rule: "1h Task 16b: a person's card has Merge into… (a link beside Rename and Delete) for a faces manager. It opens a compact Modal: a Select of the other people the manager is shown, each with their samples so two of the same name are told apart, then a muted line that names both people and says what happens: the person merged in goes, the one kept keeps their name, gets the samples of both (the best 20 kept, the others dropped), every list either was on, and the sightings, reviews and saved filters of the one merged in; it cannot be undone. Merge is destructive, busy on itself while Bullseye answers, closes the dialog on success and marks a refusal on itself (a manager who may not watch every camera of either person's data is refused).",
+    rule: "1h Task 16b: a person's card has Merge into… (a link beside Rename and Delete) for a faces manager. It opens a compact Modal: a Select of the other people the manager is shown, each with their samples so two of the same name are told apart, then a muted line that names both people with their samples and says what happens: the person merged in goes, the one kept keeps their name and gets the samples of both, every list either was on, and the sightings, reviews and saved filters of the one merged in; how many samples are dropped, only when the two together hold more than 20; and that it cannot be undone. Merge is destructive, busy on itself while Bullseye answers, closes the dialog on success and marks a refusal on itself (a manager who may not watch every camera of either person's data is refused).",
     draw: () => (
       <DoDont
         good={{

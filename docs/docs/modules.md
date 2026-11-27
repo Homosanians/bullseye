@@ -194,8 +194,8 @@ taken earlier.
 The same person is sometimes enrolled twice: a manager who sees only the gate camera uses **Add
 to list** on a face and makes a second "Person A". **Merge into…** on a person's card in the People
 tab puts that person into another one you pick, and the person merged in goes. The dialog lists the
-other people you are shown with their samples, so two people of one name can be told apart, and
-names both before you merge.
+other people you are shown with their samples, so two people of one name can be told apart. Before
+you merge it names both, and says how many samples will be dropped when the two hold more than 20.
 
 **The person kept** keeps their id, their name and when they were enrolled. They get:
 
@@ -216,7 +216,7 @@ names both before you merge.
   made by a newer version of Bullseye, which this one cannot read, is left as it is.
 
 **Nothing else changes:** other people, the recordings, the events (none is added or removed),
-case clips and other modules' data stay as they were.
+case clips, other modules' data, and the log of notices already sent stay as they were.
 
 **The audit log** gets one row, about the kept person: "admin merged a merged person into "Person
 A" of Face recognition…". The merged person is not named, by name or by id, because they are gone.

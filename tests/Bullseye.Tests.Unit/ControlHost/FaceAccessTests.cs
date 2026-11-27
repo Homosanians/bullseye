@@ -482,6 +482,44 @@ public sealed class FaceAccessTests
     }
 
     [Fact]
+    public async Task A_manager_of_some_cameras_finishes_a_merge_cut_short_at_its_last_step_by_merging_again()
+    {
+        // 1h Task 16b: B keeps their pictures until the merge's last write, so a manager who is shown B only through them (max, the gate)
+        // still finds B after a stop and can run the merge again.
+        await using ControlHostFixture host = await StartAsync();
+        (string a, string b) = await TwoPeopleAsync(host, "gate");
+        HttpClient max = await UserAsync(host, ScopedUser.ViewOnly("max", "gate") with { Features = Manages }, 101);
+        ControlDatabase control = host.Services.GetRequiredService<ControlDatabase>();
+        void Run(string sql) => control.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = sql;
+            return command.ExecuteNonQuery();
+        });
+
+        Run("CREATE TRIGGER injected BEFORE DELETE ON identities BEGIN SELECT RAISE(ABORT, 'injected'); END;");
+        try
+        {
+            using HttpResponseMessage cut = await max.PostAsJsonAsync($"{People}/{a}/merge", new { from = b, confirm = "Person B" });
+            Assert.Equal(HttpStatusCode.InternalServerError, cut.StatusCode);
+        }
+        catch (SqliteException)
+        {
+            // The test host may hand the failure to the caller as it is.
+        }
+
+        Run("DROP TRIGGER injected;");
+        Assert.Equal(HttpStatusCode.OK, (await max.GetAsync($"{People}/{b}")).StatusCode);
+
+        using HttpResponseMessage merged = await max.PostAsJsonAsync($"{People}/{a}/merge", new { from = b, confirm = "Person B" });
+
+        Assert.Equal(HttpStatusCode.OK, merged.StatusCode);
+        Assert.Null(host.Services.GetRequiredService<IdentityStore>().Get(b));
+        Assert.Equal(3, host.Services.GetRequiredService<FaceSampleStore>().Samples(a).Count);
+    }
+
+    [Fact]
     public async Task A_merge_is_confirmed_with_the_merged_persons_name_audited_once_and_idempotent()
     {
         await using ControlHostFixture host = await StartAsync();

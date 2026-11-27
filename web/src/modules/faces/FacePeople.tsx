@@ -92,8 +92,13 @@ function MergeDialog({
                   fromCount: person.sampleCount,
                   into: into.name,
                   intoCount: into.sampleCount,
-                  most: MOST_SAMPLES,
-                })}
+                })}{' '}
+                {person.sampleCount + into.sampleCount > MOST_SAMPLES &&
+                  `${t('faces.mergeDropped', {
+                    most: MOST_SAMPLES,
+                    count: person.sampleCount + into.sampleCount - MOST_SAMPLES,
+                  })} `}
+                {t('faces.mergeUndo')}
               </p>
             )}
           </>
@@ -190,7 +195,6 @@ function PersonCard({
             </Button>
             <Button
               variant="link"
-              aria-label={t('faces.mergeIntoNamed', { name: person.name })}
               onClick={() => {
                 setMerging(true);
               }}

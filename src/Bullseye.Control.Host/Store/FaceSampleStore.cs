@@ -329,12 +329,7 @@ public sealed class FaceSampleStore(ControlDatabase database, string module, Tim
         // The person's gallery folder is named by their id. A stop after the rows committed and before their files went left files no
         // row names: they are found by the id's folder and go (none another sample names), then the folder once empty, also when this
         // call found no person (a retry after that stop, 1h Task 16, PR 486 review).
-        string gallery = module + Faces.FaceCropStore.GallerySuffix;
-        if (crops is not null)
-        {
-            DeleteFiles([.. crops.CropsOf(gallery, identityId)]);
-            crops.DeleteEmptyFolders(gallery, identityId);
-        }
+        SweepGallery(identityId);
 
         if (deleted)
         {
@@ -348,21 +343,20 @@ public sealed class FaceSampleStore(ControlDatabase database, string module, Tim
     }
 
     /// <summary>
-    /// Makes every sample of <paramref name="fromId"/> one of <paramref name="intoId"/>'s (a merge of two people, 1h Task 16b), both people
-    /// of this module. Each crop is copied into the kept person's gallery folder first (a second run copies over the first), then the rows
-    /// move in one transaction, by sample id, and the person keeps at most <see cref="MostPerIdentity"/>: the lowest quality go, as in
-    /// <see cref="Add"/>'s replace. Then the files no row names any more go: the crops left in the merged person's folder and the dropped
-    /// samples' crops (never one a sample or a sighting still names). How many samples moved; none when either is no such person.
+    /// The last step of a merge of two people (1h Task 16b), both people of this module: every sample of <paramref name="fromId"/> becomes
+    /// one of <paramref name="intoId"/>'s and the person merged in goes. Each crop is copied into the kept person's gallery folder first (a
+    /// second run copies over the first); then, in one transaction, the rows move by sample id, the kept person keeps at most
+    /// <see cref="MostPerIdentity"/> (the lowest quality go, as in <see cref="Add"/>'s replace) and the merged person's identity row goes, with
+    /// what is left of theirs (ON DELETE CASCADE). Then the files no row names any more go: the dropped samples' crops and what is left in
+    /// the merged person's folder, never through a link, never one a sample or a sighting still names. The merged person keeps their
+    /// pictures until this write, so a manager who is shown them through those pictures can run the merge again after a stop. True for the
+    /// write that removed the person; false when either is no such person, and nothing is written then.
     /// </summary>
-    public int MergeInto(string fromId, string intoId)
+    public bool MergeInto(string fromId, string intoId)
     {
         ArgumentNullException.ThrowIfNull(fromId);
         ArgumentNullException.ThrowIfNull(intoId);
         IReadOnlyList<FaceSample> moving = Samples(fromId);
-        if (moving.Count == 0)
-        {
-            return 0;
-        }
 
         // The copies first: a stop after them leaves the rows as they were and files the next run writes again (or the orphan sweep takes).
         var refs = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -373,7 +367,7 @@ public sealed class FaceSampleStore(ControlDatabase database, string module, Tim
         }
 
         var files = new List<string>();
-        int moved = database.Write((connection, transaction) =>
+        bool removed = database.Write((connection, transaction) =>
         {
             files.Clear();
             using (SqliteCommand people = connection.CreateCommand())
@@ -385,11 +379,10 @@ public sealed class FaceSampleStore(ControlDatabase database, string module, Tim
                 people.Parameters.AddWithValue("$module", module);
                 if (Convert.ToInt64(people.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) != 2)
                 {
-                    return 0;
+                    return false;
                 }
             }
 
-            int count = 0;
             foreach (FaceSample sample in moving)
             {
                 using SqliteCommand update = connection.CreateCommand();
@@ -401,7 +394,6 @@ public sealed class FaceSampleStore(ControlDatabase database, string module, Tim
                 update.Parameters.AddWithValue("$from", fromId);
                 if (update.ExecuteNonQuery() == 1)
                 {
-                    count++;
                     files.Add(sample.CropRef);
                 }
             }
@@ -430,16 +422,28 @@ public sealed class FaceSampleStore(ControlDatabase database, string module, Tim
                 ReadFiles(lowest, files);
             }
 
-            return count;
+            // A sample added to the merged person since the read above still names their row: the delete fails, nothing is written, and
+            // the merge can be run again.
+            using SqliteCommand identity = connection.CreateCommand();
+            identity.Transaction = transaction;
+            identity.CommandText = "DELETE FROM identities WHERE id = $from AND module = $module;";
+            identity.Parameters.AddWithValue("$from", fromId);
+            identity.Parameters.AddWithValue("$module", module);
+            return identity.ExecuteNonQuery() == 1;
         });
 
-        DeleteFiles(files);
-        if (moved > 0)
+        if (!removed)
         {
-            Changed?.Invoke();
+            return false;
         }
 
-        return moved;
+        identities?.Forget(fromId);
+        identities?.Forget(intoId);
+        DeleteFiles(files);
+        SweepGallery(fromId);
+        WalCheckpoint.TryOnce(database.Connect);
+        Changed?.Invoke();
+        return true;
     }
 
     /// <summary>The ref a crop has in another owner's folder of the same top folder; null for a ref of another shape.</summary>
@@ -458,6 +462,17 @@ public sealed class FaceSampleStore(ControlDatabase database, string module, Tim
         command.Parameters.AddWithValue("$crop", crop);
         command.Parameters.AddWithValue("$id", sampleId);
         return command.ExecuteScalar() is not null;
+    }
+
+    /// <summary>The files left in a person's gallery folder (named by their id) that no row names, then the folder once empty; never through a link.</summary>
+    private void SweepGallery(string identityId)
+    {
+        string gallery = module + Faces.FaceCropStore.GallerySuffix;
+        if (crops is not null)
+        {
+            DeleteFiles([.. crops.CropsOf(gallery, identityId)]);
+            crops.DeleteEmptyFolders(gallery, identityId);
+        }
     }
 
     private static void ReadFiles(SqliteCommand command, List<string> files)

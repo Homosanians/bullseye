@@ -107,9 +107,7 @@ test('merging a person names both, says what happens and closes on success', asy
   const user = renderFaces(api);
   const card = await cardOf('Person B');
 
-  await user.click(
-    within(card).getByRole('button', { name: 'Merge Person B into another person' }),
-  );
+  await user.click(within(card).getByRole('button', { name: 'Merge into…' }));
   const dialog = await screen.findByRole('dialog', { name: 'Merge Person B into…' });
 
   // The other people, told apart by their samples; then both named and what happens.
@@ -123,7 +121,8 @@ test('merging a person names both, says what happens and closes on success', asy
   expect(dialog).toHaveTextContent(
     /Person B with 1 sample goes into Person A with 1 sample, who keeps their own name/,
   );
-  expect(dialog).toHaveTextContent(/the best 20 kept and the others dropped/);
+  // Two samples together drop none, so the dialog says nothing of dropping.
+  expect(dialog).not.toHaveTextContent(/dropped/);
   expect(dialog).toHaveTextContent(/This cannot be undone/);
   await user.click(within(dialog).getByRole('button', { name: 'Merge' }));
 
@@ -154,9 +153,7 @@ test('a refused merge stays open with the refusal on Merge', async () => {
   const user = renderFaces(refusing);
   const card = await cardOf('Person B');
 
-  await user.click(
-    within(card).getByRole('button', { name: 'Merge Person B into another person' }),
-  );
+  await user.click(within(card).getByRole('button', { name: 'Merge into…' }));
   const dialog = await screen.findByRole('dialog', { name: 'Merge Person B into…' });
   await user.click(within(dialog).getByRole('button', { name: 'Merge' }));
 

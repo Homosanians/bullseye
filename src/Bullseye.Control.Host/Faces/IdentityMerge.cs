@@ -31,9 +31,6 @@ public enum IdentityMergeOutcome
 /// only the gate makes a second "Person A" with Add to list. The person merged in (B) goes; the one kept (A) keeps its id, name and
 /// enrolment, and everything held for B becomes A's, in steps, each idempotent and found by B's id exactly (never by a pattern):
 /// <list type="number">
-/// <item><b>Samples</b>: B's samples become A's, each crop copied into A's gallery folder first, so no file stays under B's id. A person
-/// holds at most <see cref="FaceSampleStore.MostPerIdentity"/>: past it the lowest quality go, as when a better sample replaces one
-/// (<see cref="FaceSampleStore.MergeInto"/>), with their crops.</item>
 /// <item><b>Person rows</b> (one transaction): A is on every list either was on, one row each; a cooldown on both keeps the later push, so A
 /// is not pushed again too soon; B's reviewed matches become A's, A's own kept where both reviewed one sighting; B's members become A's.</item>
 /// <item><b>Saved filters</b> that name B name A instead, once, so a "Person B" filter keeps finding them. A filter this release cannot
@@ -41,12 +38,15 @@ public enum IdentityMergeOutcome
 /// <item><b>Faces</b> (<c>logs.sqlite</c>): faces that named B name A.</item>
 /// <item><b>Events</b>: face events that name or suggest B name or suggest A, with A's name, quietly (nothing notifies). Their lists, word
 /// and confidence stay as recorded.</item>
-/// <item><b>Person</b>: B goes (<see cref="FaceSampleStore.DeleteIdentity"/>, which also takes what is left in B's gallery folder, never
-/// through a link), and the one audit row is written, once: by the run whose write removed B.</item>
+/// <item><b>Samples and person</b>, in one write (<see cref="FaceSampleStore.MergeInto"/>): B's samples become A's, each crop copied into
+/// A's gallery folder first, so no file stays under B's id; A holds at most <see cref="FaceSampleStore.MostPerIdentity"/>, past it the
+/// lowest quality go with their crops, as when a better sample replaces one; and B goes. What is left in B's gallery folder goes after,
+/// never through a link. The one audit row is written, once: by the run whose write removed B.</item>
 /// </list>
 /// The whole run holds the gate face decisions share (<see cref="FaceDecisionGate"/>): no face is named B while B's faces move, and a
-/// decision after the merge finds B gone and names no one. B is removed last, so a stop at any step leaves B there, and running the merge
-/// again finishes it and changes nothing a whole run would not. Never changed: another person's rows (an id that only starts with B's
+/// decision after the merge finds B gone and names no one. B and B's samples go last, so a stop at any step leaves B there, still shown
+/// through their pictures to whoever was allowed to merge them, and running the merge again finishes it and changes nothing a whole run
+/// would not. Never changed: another person's rows (an id that only starts with B's
 /// too), footage and events (none is added or removed), case clips, another module's rows, and the audit log (rows about B from before stay
 /// as written, and read "a deleted person" once B is gone).
 /// </summary>
@@ -87,7 +87,6 @@ public sealed class IdentityMerge(string module, string moduleName, (string Sour
                 return IdentityMergeOutcome.Pending;
             }
 
-            samples.MergeInto(fromId, intoId);
             MovePersonRows(fromId, intoId);
             long now = time.GetUtcNow().ToUnixTimeMilliseconds();
             control.Write((connection, transaction) => FilterStore.RepointPerson(connection, transaction, fromId, intoId, now));
@@ -97,12 +96,15 @@ public sealed class IdentityMerge(string module, string moduleName, (string Sour
                 Rewrite(face, fromId, into);
             }
 
-            bool removed = samples.DeleteIdentity(fromId);
-            identities.Forget(intoId);
-            if (!removed)
+            // Last, in one write: B's samples move (the best kept) and B goes; only the run whose write removed B audits.
+            if (!samples.MergeInto(fromId, intoId))
             {
                 return IdentityMergeOutcome.NotFound;
             }
+
+            // Both names leave the audit's cache: B is gone, and A's rows read again.
+            identities.Forget(fromId);
+            identities.Forget(intoId);
 
             audit.Write(entry(AuditActions.IdentityMerged, string.Create(CultureInfo.InvariantCulture,
                 $"merged {Merged} into {AuditTargets.Placeholder} of {AuditTargets.Plain(moduleName)}: that person's samples (the best {FaceSampleStore.MostPerIdentity} kept), lists, reviews and sightings are theirs now, and filters of that person find them.")) with { Target = AuditTargets.Identity(intoId) });
