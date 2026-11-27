@@ -200,7 +200,12 @@ export function NetworkFactsView({
         <Fact label="Certificate addresses" info={CERT_ADDRESSES_INFO}>
           {facts ? list(facts.certificateAddresses, 'None listed') : wait}
         </Fact>
-        <SettingRow label="Certificate for phones" info={PHONE_CERTIFICATE_INFO} labelFor="group">
+        <SettingRow
+          label="Certificate for phones"
+          info={PHONE_CERTIFICATE_INFO}
+          labelFor="group"
+          kind="block"
+        >
           {facts ? <PhoneCertificate facts={facts} /> : <span className={styles.fact}>{wait}</span>}
         </SettingRow>
       </SettingGroup>

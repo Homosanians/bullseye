@@ -336,6 +336,7 @@ export function FilterRules({
       <SettingRow
         kind="choice"
         summary={levelName(t, urgency)}
+        saveFailure={refusals.of('urgency')}
         label={t('urgency.label')}
         labelFor="group"
         info={t('urgency.info')}
@@ -382,6 +383,7 @@ export function FilterRules({
           summary={
             followOptions.find((option) => option.value === (followCamera ?? ''))?.label ?? ''
           }
+          saveFailure={refusals.of('follow')}
           label={t('filterFollow.label')}
           info={t('filterFollow.info')}
         >
@@ -413,6 +415,7 @@ export function FilterRules({
         <SettingRow
           kind="choice"
           summary={offOptions.find((option) => option.value === offValue)?.label ?? ''}
+          saveFailure={refusals.of('off')}
           label="Rules"
         >
           {(ids) => (

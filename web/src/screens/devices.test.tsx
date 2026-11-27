@@ -343,8 +343,8 @@ test('the Resolution header is short on screen and says its full name', async ()
   ).toHaveTextContent('–');
 });
 
-test('at 1280 px the panel docks: the filters fold for it and come back when it closes', async () => {
-  viewportWidth(1280);
+test('at 1440 px the panel docks: the filters fold for it and come back when it closes', async () => {
+  viewportWidth(1440);
   const user = userEvent.setup();
   renderDevices();
   await user.click(within(await table()).getByRole('button', { name: 'Gate' }));
@@ -370,7 +370,7 @@ test('at 1280 px the panel docks: the filters fold for it and come back when it 
 });
 
 test('a fold the person chose while the panel was open is kept when it closes', async () => {
-  viewportWidth(1280);
+  viewportWidth(1440);
   const user = userEvent.setup();
   renderDevices();
   await user.click(within(await table()).getByRole('button', { name: 'Gate' }));
@@ -390,7 +390,7 @@ test('a fold the person chose while the panel was open is kept when it closes', 
   expect(screen.getByRole('button', { name: 'Show filters' })).toBeInTheDocument();
 });
 
-test('at 1600 px the filters stay open beside the docked panel; where the list would keep under 600 px it is modal', async () => {
+test('at 1600 px the filters stay open beside the docked panel; where the docked table would not fit beside it it is modal', async () => {
   viewportWidth(1600);
   const user = userEvent.setup();
   const { unmount } = renderDevices();
@@ -399,8 +399,8 @@ test('at 1600 px the filters stay open beside the docked panel; where the list w
   expect(screen.getByRole('button', { name: 'Hide filters' })).toBeInTheDocument();
   unmount();
 
-  // 1280: rail, folded filters and padding 130 + the 560 px panel leave the list 590 px, under 600.
-  viewportWidth(1280);
+  // 1366: rail, folded filters and padding 130 + the 560 px panel leave the table 676 px, under its 700.
+  viewportWidth(1366);
   window.history.replaceState(null, '', '#/devices');
   renderDevices();
   await user.click(within(await table()).getByRole('button', { name: 'Gate' }));
@@ -423,7 +423,7 @@ test('a deep link to an unknown camera does not fold the filters', async () => {
 });
 
 test('a deep link to a camera folds the filters for its docked panel', async () => {
-  viewportWidth(1366);
+  viewportWidth(1440);
   window.history.replaceState(null, '', '#/devices/gate');
   renderDevices();
 
@@ -465,7 +465,7 @@ test('narrowing the window with the panel open folds the filters', async () => {
   await screen.findByRole('complementary', { name: 'Gate' });
   expect(screen.getByRole('button', { name: 'Hide filters' })).toBeInTheDocument();
 
-  resize(1366);
+  resize(1440);
   expect(screen.getByRole('complementary', { name: 'Gate' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Show filters' })).toHaveAttribute(
     'aria-expanded',

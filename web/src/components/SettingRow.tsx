@@ -1,5 +1,14 @@
 import { ChevronRight, RotateCcw, type LucideIcon } from 'lucide-react';
-import { createContext, useContext, useId, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { BottomSheet } from './BottomSheet';
 import { Button } from './Button';
@@ -7,6 +16,8 @@ import { cx } from './cx';
 import { Icon } from './Icon';
 import { InfoTip } from './InfoTip';
 import styles from './SettingRow.module.css';
+import { TABLET_QUERY } from '../breakpoints';
+import { SAVE_FAILED_CLASS, saveFailureProps, type SaveFailure } from './saveFailure';
 import { PHONE_QUERY, useMediaQuery } from './useMediaQuery';
 
 /** The ids a row hands its control, so the label, the note and the error belong to the control. */
@@ -148,6 +159,12 @@ interface SettingRowBase {
   path?: string;
   /** The control, or a function given the ids to wire it with. */
   children: ReactNode | ((ids: SettingRowIds) => ReactNode);
+  /**
+   * A control that saves at once: its refused save (`useSaveFailures().of`). The control marks
+   * itself; in a sheet row, whose control is in the sheet, the row's value is marked too, with the
+   * reason in its description, so the refusal shows once the sheet has closed.
+   */
+  saveFailure?: SaveFailure | null;
   className?: string;
 }
 
@@ -193,6 +210,69 @@ export function segmentedKind(
   return { kind: 'choice', summary: typeof label === 'string' ? label : value };
 }
 
+/** A descendant that is cut: its content is wider than its box (an inline box, 0 wide, never counts). */
+function overflows(element: HTMLElement): boolean {
+  // A field scrolls its own text (an input's scroll width is its text's): never a cut control.
+  if (element.matches('input, select, textarea')) return false;
+  return element.clientWidth > 1 && element.scrollWidth > element.clientWidth + 1;
+}
+
+/**
+ * Between 600 and 1023 px, whether a choice fits its right column: the row measures the control
+ * where it lies, and when the row or any part of the control is cut, remembers the width the
+ * control needs and returns it (the row then opens a sheet instead). It returns null again once
+ * the window has grown since and 60 % of the row holds that width, so a row never flips back and
+ * forth at one width. Off (`enabled` false) it is always null.
+ */
+function useNeededWidth(
+  row: RefObject<HTMLDivElement | null>,
+  line: RefObject<HTMLDivElement | null>,
+  enabled: boolean,
+): number | null {
+  // The width the control needs, and the window's width when it did not fit.
+  const [needs, setNeeds] = useState<{ width: number; window: number } | null>(null);
+  const measure = useRef<() => void>(() => undefined);
+  if (!enabled && needs !== null) setNeeds(null);
+  useLayoutEffect(() => {
+    measure.current = () => {
+      const box = row.current;
+      if (!enabled || !box) return;
+      if (needs !== null) {
+        // Only a wider window brings it back: at one width the row never flips back and forth.
+        if (window.innerWidth > needs.window && box.clientWidth * 0.6 >= needs.width) {
+          setNeeds(null);
+        }
+        return;
+      }
+      const control = line.current;
+      if (!control) return;
+      const parts = [control, ...control.querySelectorAll<HTMLElement>('*')];
+      if (overflows(box) || parts.some(overflows)) {
+        setNeeds({
+          width: Math.max(...parts.map((part) => part.scrollWidth)),
+          window: window.innerWidth,
+        });
+      }
+    };
+  });
+  // After every render (the control may have grown), and when the row's width changes.
+  useLayoutEffect(() => {
+    measure.current();
+  });
+  useLayoutEffect(() => {
+    const box = row.current;
+    if (!enabled || !box || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      measure.current();
+    });
+    observer.observe(box);
+    return () => {
+      observer.disconnect();
+    };
+  }, [row, enabled]);
+  return enabled && needs !== null ? needs.width : null;
+}
+
 /** Where a kind of control is drawn: the one rule (`SettingRowKind`). */
 export function placementOf(kind: SettingRowKind, phone: boolean): SettingPlacement {
   if (kind === 'block') return 'block';
@@ -203,8 +283,10 @@ export function placementOf(kind: SettingRowKind, phone: boolean): SettingPlacem
 /**
  * One setting: its label and its control. On a wide page a label column of fixed width and the
  * control column; compact (inside `CompactRows`, and any row below 1024 px) the label on the left
- * and one fixed right column where every control sits, on one right edge. Where the control goes
- * is decided by its `kind` alone (`placementOf`), never by measuring. The note and the error go
+ * and one right column (at least `--size-setting-control`, growing to its control up to 60 % of
+ * the row) where every control sits, on one right edge. Where the control goes is decided by its
+ * `kind` (`placementOf`); only between 600 and 1023 px is a `choice` measured, and one that does
+ * not fit its column opens a sheet as on a phone (owner, PR 478 review). The note and the error go
  * under it. The row draws no card; a `SettingGroup` around rows does, when the page wants one.
  */
 export function SettingRow({
@@ -222,6 +304,7 @@ export function SettingRow({
   children,
   kind = 'compact',
   summary,
+  saveFailure,
   className,
 }: SettingRowProps) {
   const { t } = useTranslation('core');
@@ -229,9 +312,16 @@ export function SettingRow({
   const stack = useContext(CompactRows);
   const highlight = useContext(RowHighlightContext);
   const phoneWindow = useMediaQuery(PHONE_QUERY);
-  const phone = useContext(PhoneRows) ?? phoneWindow;
+  const tabletWindow = useMediaQuery(TABLET_QUERY);
+  const forced = useContext(PhoneRows);
+  const phone = forced ?? phoneWindow;
   const [sheetOpen, setSheetOpen] = useState(false);
-  const placement = placementOf(kind, phone);
+  const rowRef = useRef<HTMLDivElement>(null);
+  const lineRef = useRef<HTMLDivElement>(null);
+  // Between 600 and 1023 px a choice is measured: the width it needs when it did not fit, else null.
+  const measured = kind === 'choice' && forced === null && !phone && tabletWindow;
+  const needs = useNeededWidth(rowRef, lineRef, measured);
+  const placement = measured && needs !== null ? 'sheet' : placementOf(kind, phone);
   const lit = highlight?.rows.has(path ?? `label:${label}`) ?? false;
   const labelText = lit && highlight ? highlight.mark(label) : label;
   const hasNote = (note !== undefined && note !== null && note !== false) || Boolean(description);
@@ -256,9 +346,17 @@ export function SettingRow({
   // In a sheet row the control is not in the row, so nothing there for a `<label for>` to name.
   const labelIsFor = labelFor === 'field' && !sheet;
   const summaryId = `${base}-summary`;
+  const failureId = `${base}-failure`;
+  const failed = sheet && Boolean(saveFailure);
+  // The reason is said through the row's own description, not a second `aria-description`.
+  const failureMark = {
+    ...saveFailureProps(sheet ? saveFailure : null),
+    'aria-description': undefined,
+  };
 
   return (
     <div
+      ref={rowRef}
       className={cx(
         styles.row,
         stack && styles.compact,
@@ -301,14 +399,17 @@ export function SettingRow({
         </span>
       )}
       <div className={styles.control}>
-        <div className={styles.line}>
+        <div ref={lineRef} className={styles.line}>
           {sheet ? (
             <button
               type="button"
-              className={styles.summary}
+              {...failureMark}
+              className={cx(styles.summary, failed && SAVE_FAILED_CLASS)}
               aria-labelledby={`${ids.labelId} ${summaryId}`}
-              aria-describedby={ids.describedBy}
-              data-invalid={ids.invalid ? '' : undefined}
+              aria-describedby={
+                [ids.describedBy, failed ? failureId : null].filter(Boolean).join(' ') || undefined
+              }
+              data-invalid={ids.invalid || failed ? '' : undefined}
               aria-haspopup="dialog"
               aria-expanded={sheetOpen}
               data-setting-summary=""
@@ -320,6 +421,11 @@ export function SettingRow({
                 {summary}
               </span>
               <Icon icon={ChevronRight} size="sm" />
+              {failed && (
+                <span id={failureId} className="sr-only">
+                  {saveFailure?.reason}
+                </span>
+              )}
             </button>
           ) : (
             control

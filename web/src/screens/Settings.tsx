@@ -4,7 +4,8 @@ import { usePermissions } from '../api/permissions';
 import { SERVER_MOTION_PATH, eventRecordDefault } from '../api/eventRecordPaths';
 import { settingDefault } from '../api/settingDefaults';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import { PHONE_QUERY, useMediaQuery, usePanelDocks } from '../components/useMediaQuery';
+import { SETTINGS_CAMERA_UNDOCKED_QUERY } from '../breakpoints';
+import { PHONE_QUERY, useMediaQuery } from '../components/useMediaQuery';
 import { navigate, replaceAddress, setNavigationGuard, type NavigationGuard } from '../navigation';
 import type { Device, Health } from '../api/types';
 import { SearchField } from '../components/SearchField';
@@ -148,7 +149,8 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
   const [intelligenceCameras, setIntelligenceCameras] = useState(false);
   const [leaving, setLeaving] = useState<Leaving | null>(null);
   const phone = useMediaQuery(PHONE_QUERY);
-  const docks = usePanelDocks();
+  // A camera's panel docks only where the page keeps 600 px beside it (breakpoints.ts).
+  const docks = !useMediaQuery(SETTINGS_CAMERA_UNDOCKED_QUERY);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -564,7 +566,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
         <div
           data-scope="global"
           // With a camera's panel docked, the bar and its notice leave the panel's width free too.
-          className={openCamera !== null && docks ? styles.dockedRoom : undefined}
+          className={openCamera !== null && docks ? styles.dockedRoomCamera : undefined}
         >
           {content()}
           {/* Intelligence draws its own bar: it saves its camera layers too. */}

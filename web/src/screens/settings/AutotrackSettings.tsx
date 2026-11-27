@@ -527,6 +527,7 @@ function AutoStartRow({ deviceId, scope }: { deviceId: string; scope: SettingsSc
       }
       label={label}
       labelFor="group"
+      saveFailure={refusals.of('autoStart')}
       info={t('autotrackSettings.autoStartInfo')}
       note={note}
     >

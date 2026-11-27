@@ -160,13 +160,16 @@
 
 /*
  * Compact (a side panel such as a camera's settings, and any row below 1024 px): the label on the
- * left and one fixed right column, `--size-setting-control` wide (half the row at most), where
- * every control sits on one right edge (controls "align to one right edge").
- * The note and the error run the full width under both. Where a control goes is its kind's rule
- * (`placementOf` in SettingRow.tsx), never a measured wrap.
+ * left and one right column where every control sits on one right edge (
+ * controls "align to one right edge"). The column is at least `--size-setting-control` (half the
+ * row at most) and grows to its control, up to 60 % of the row; the label wraps beside it (owner,
+ * PR 478 review: "the right column grows to its control"). A choice still too wide for it is a
+ * sheet row (`useNeededWidth` in SettingRow.tsx). The note and the error run the full width under
+ * both.
  */
 .compact {
-  grid-template-columns: minmax(0, 1fr) min(var(--size-setting-control), 50%);
+  container-type: inline-size;
+  grid-template-columns: minmax(0, 1fr) fit-content(60%);
   column-gap: var(--space-4);
   row-gap: var(--space-1);
 }
@@ -178,6 +181,7 @@
 .compact .line {
   grid-column: 2;
   align-items: flex-end;
+  min-width: min(var(--size-setting-control), 50cqw);
 }
 
 .compact .error,
@@ -187,7 +191,8 @@
 
 @media (max-width: 1023px) {
   .row {
-    grid-template-columns: minmax(0, 1fr) min(var(--size-setting-control), 50%);
+    container-type: inline-size;
+    grid-template-columns: minmax(0, 1fr) fit-content(60%);
     column-gap: var(--space-4);
     row-gap: var(--space-1);
   }
@@ -199,6 +204,7 @@
   .line {
     grid-column: 2;
     align-items: flex-end;
+    min-width: min(var(--size-setting-control), 50cqw);
   }
 
   .error,
@@ -234,6 +240,7 @@
 .block .line {
   grid-column: 1;
   align-items: stretch;
+  min-width: 0;
 }
 
 /*
@@ -253,6 +260,7 @@
 .phone:not(.block) .line {
   grid-column: 2;
   align-items: flex-end;
+  min-width: 0;
 }
 
 .phone:not(.block) .error,

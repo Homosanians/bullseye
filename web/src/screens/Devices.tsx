@@ -1,4 +1,4 @@
-import { PANEL_UNDOCKED_QUERY } from '../breakpoints';
+import { DEVICES_CAMERA_UNDOCKED_QUERY } from '../breakpoints';
 import { onPrivacyMasksChanged } from '../video/privacyMasks';
 import { KeyRound, LayoutGrid, List, ListFilter, Plus } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -80,17 +80,15 @@ const SORT_OPTIONS = [
 ] as const;
 
 /**
- * Too narrow for the camera panel to dock beside the table, even with the filters folded: every
- * side panel's dock width (`PANEL_DOCK_MIN_PX`, 1230 px). The camera panel is 560 px
- * (`--size-camera-panel`), so at 1230 the docked columns keep 540 px.
+ * Too narrow for the camera panel to dock beside the table, even with the filters folded: the
+ * docked table (700 px) would not fit beside it (`DEVICES_CAMERA_DOCK_MIN_PX`, 1390 px).
  */
-export const UNDOCKED_QUERY = PANEL_UNDOCKED_QUERY;
+export const UNDOCKED_QUERY = DEVICES_CAMERA_UNDOCKED_QUERY;
 /**
- * Too narrow to dock with the filters open (rail 50 + filters 244 + 32 + 400 + 700 = 1426 px, the
- * width of the other side panels; beside the 560 px camera panel the columns keep 540 px there):
+ * Too narrow to dock with the filters open (rail 50 + filters 244 + 32 + panel 560 + 700 = 1586 px):
  * opening the panel here folds the filter column, and closing it unfolds the column again.
  */
-export const FOLD_TO_DOCK_QUERY = '(max-width: 1425px)';
+export const FOLD_TO_DOCK_QUERY = '(max-width: 1585px)';
 
 /** The list of cameras and health are read again this often while the tab shows, and on focus. */
 export const DEVICES_REFRESH_MS = 10_000;
@@ -245,8 +243,8 @@ export function Devices({
   const { t } = useTranslation('core');
   const phone = useMediaQuery(PHONE_QUERY);
   const tablet = useMediaQuery(TABLET_QUERY);
-  // The panel docks where the docked table still fits beside it (from 1230 px, with the filters
-  // folded below 1426 px). Narrower, it opens over the page, as on a phone.
+  // The panel docks where the docked table still fits beside it (from 1390 px, with the filters
+  // folded below 1586 px). Narrower, it opens over the page, as on a phone.
   const dockable = !useMediaQuery(UNDOCKED_QUERY);
   const foldToDock = useMediaQuery(FOLD_TO_DOCK_QUERY);
   const [load, setLoad] = useState<Load>({ status: 'loading' });
@@ -265,7 +263,7 @@ export function Devices({
   const address = useMemo(() => parseDevicesPath(path), [path]);
   const openId = address.openId;
 
-  // The filter column folds by itself to make room for the docked panel below 1426 px (when the
+  // The filter column folds by itself to make room for the docked panel below 1486 px (when the
   // panel opens there, or the window narrows to it with the panel open), and unfolds when that
   // need goes (the panel closes, or the window widens or narrows past the docked widths), unless
   // the person folded or unfolded it meanwhile. Only a camera that is in the list opens a panel

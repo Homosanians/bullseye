@@ -270,6 +270,7 @@ function QuietHoursCard({ value, failureOf, onChange, closeOnSave }: CardProps) 
             )?.label ?? ''
           }
           label="Clock"
+          saveFailure={failureOf('quietHours.zone')}
         >
           {(ids) => (
             <Select
@@ -333,6 +334,7 @@ function PauseCard({
           ''
         }
         label="Pause until"
+        saveFailure={failureOf('pause')}
       >
         {(ids) => (
           <Select

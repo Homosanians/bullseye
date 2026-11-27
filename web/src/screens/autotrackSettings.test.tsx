@@ -6,7 +6,7 @@ import { createApiClient, type ApiClient } from '../api/client';
 import { ApiContext } from '../api/context';
 import { createMockControlPlane } from '../api/mock';
 import type { PtzResponse } from '../api/types';
-import { PANEL_UNDOCKED_QUERY } from '../breakpoints';
+import { PANEL_UNDOCKED_QUERY, SETTINGS_CAMERA_UNDOCKED_QUERY } from '../breakpoints';
 import { PHONE_QUERY } from '../components/useMediaQuery';
 import { autotrackModeChoices } from './settings/autotrackModes';
 import { cameraPeopleHref } from './events/eventsAddress';
@@ -47,7 +47,11 @@ function viewport(width: 375 | 1440) {
   vi.stubGlobal('innerWidth', width);
   vi.stubGlobal('matchMedia', (query: string) => ({
     // Below 1230 px the camera's panel opens over the page (`usePanelDocks`), as on a phone.
-    matches: width === 375 && (query === PHONE_QUERY || query === PANEL_UNDOCKED_QUERY),
+    matches:
+      width === 375 &&
+      (query === PHONE_QUERY ||
+        query === PANEL_UNDOCKED_QUERY ||
+        query === SETTINGS_CAMERA_UNDOCKED_QUERY),
     media: query,
     addEventListener: () => undefined,
     removeEventListener: () => undefined,
