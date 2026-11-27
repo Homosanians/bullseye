@@ -1,0 +1,180 @@
+# Contributing to Bullseye
+
+Thank you for helping. This page says how to report a bug, how to ask for a feature, how to build and test Bullseye, and
+what a pull request must follow.
+
+The documentation is at https://homosanians.github.io/bullseye/. Read it before you open an issue: many questions are
+answered under Troubleshooting.
+
+A security problem is not a bug report. Do not open an issue for it. Follow [SECURITY.md](SECURITY.md) instead.
+
+## Report a bug
+
+Search the open and closed issues first. If your problem is there, add what is new to that issue.
+
+Then open an issue with:
+
+- **The version.** Run this in the directory of the compose file:
+
+  ```bash
+  docker compose exec bullseye dotnet /app/control/Bullseye.Control.Host.dll --version
+  ```
+
+  It prints `X.Y.Z+<commit>`. Images built from `main` say `0.0.0-edge`.
+- **How you installed it:** the install script, or the compose file by hand. Say if you run it behind a reverse proxy.
+- **The hardware:** the CPU, the memory, the disk the recordings go to, and the operating system.
+- **The cameras involved:** the vendor and the model. Say if they connect over ONVIF or plain RTSP.
+- **What you did, what you expected, and what happened.** Steps that make it happen again help most.
+- **The log.** Get it with `docker compose logs bullseye`. Copy the lines around the problem, not the whole log.
+
+Clean the log before you post it:
+
+- Remove every IP address, host name and camera address.
+- Remove every user name, password, token and stream URL.
+- Remove anything else that names your home, your network or your cameras' serial numbers.
+
+Bullseye masks secrets in its log, but the masking is not a guarantee. It also keeps your cameras' addresses. Read every
+line you paste. [Logging](docs/docs/troubleshooting/logging.md) says what the log holds.
+
+## Ask for a feature
+
+Open an issue that says:
+
+- what you want to do, in your own words;
+- why the current behaviour does not do it;
+- how you do it today, if you have a workaround.
+
+Describe the problem before the solution. A feature that is planned may already be on the
+[roadmap](docs/docs/roadmap.md).
+
+## Set up a development environment
+
+You need:
+
+- the .NET SDK named in `global.json`;
+- Docker with Compose, for the simulated cameras, the image and the end-to-end test;
+- Node 24, for the web app and the documentation site;
+- `ffprobe`, for some component tests only.
+
+[Building and testing](docs/docs/development/index.md) has the full guide. The short form follows.
+
+### The server
+
+Run these in the repository root:
+
+```bash
+dotnet build Bullseye.slnx
+dotnet test Bullseye.slnx
+dotnet format Bullseye.slnx --verify-no-changes
+```
+
+The build treats warnings as errors. The last command checks the formatting, as CI does.
+
+The component tests need the simulated cameras. Without them they skip themselves and say why. To start them:
+
+```bash
+docker compose -f tools/CameraSim/compose.yaml up --detach --wait
+```
+
+Stop them with `docker compose -f tools/CameraSim/compose.yaml down --volumes`.
+
+### The web app
+
+Run these in `web/`:
+
+```bash
+npm ci
+npm run dev
+npm run lint
+npm test
+npm run build
+```
+
+`npm run dev` starts the app with a mocked API and the component gallery. No server is needed for it.
+[Web app](docs/docs/development/web-app.md) lists the other commands, among them the browser tests.
+
+### The whole app
+
+To build this checkout and run it on your machine:
+
+```bash
+BULLSEYE_VERSION=0.0.0-dev docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.dev.yml up --build --detach
+```
+
+Then open `https://localhost:8443` and accept Bullseye's own certificate once. It runs as its own Compose project,
+`bullseye-dev`, and never touches an installed Bullseye. Stop it with `down` and the same two `-f` options.
+
+### The end-to-end test
+
+```bash
+docker buildx build --load --tag bullseye:dev .
+bash deploy/e2e.sh bullseye:dev
+```
+
+It starts the simulated cameras and the image, and tests them through the public API.
+
+### The documentation site
+
+Run these in `docs/`:
+
+```bash
+npm ci
+npm start
+npm run build
+```
+
+A broken link fails the build.
+
+## Pull requests
+
+### Before you start
+
+For anything larger than a small fix, open an issue first and say what you plan. That saves you work on a change that
+does not fit.
+
+### The rules
+
+- **Tests first.** Write a test that fails without your change. Commit it, then commit the change that makes it pass.
+  A bug fix comes with the test that would have caught it.
+- **Small pull requests.** One change per pull request. Do not mix a fix with a refactor or a formatting pass.
+- **Keep CI green.** Run the checks for the parts you touched before you push: the server's build, tests and format
+  check, or the web app's lint, tests and build.
+- **Mark it ready when it is ready.** A draft pull request gets no CI run. CI starts when you mark it ready for review.
+- **Update the documentation.** A change in behaviour updates its page in `docs/docs/` in the same pull request.
+- **No secrets and no real addresses.** Never commit a password, token, key, real IP address, host name or camera serial
+  number. This holds for code, tests, fixtures, logs, screenshots and commit messages. Use the simulated cameras, and
+  the address ranges reserved for documentation (RFC 5737) where an example needs one.
+
+### Changes to the UI
+
+The design system is the one source for how the app looks. Read
+[design-system/README.md](design-system/README.md) first, then only the file your change needs.
+
+- Use a component from `web/src/components` before you write markup. Never restyle one from outside; extend it with a
+  prop.
+- Use a component only for what its row in [design-system/components.md](design-system/components.md) says under
+  "Use for". If none fits, propose a new one in the pull request.
+- Use tokens from `design-system/tokens.css` for every colour, size, space, radius and duration. A value with no token
+  gets a token first. Then run `npm run tokens:sync` in `web/`.
+- A UI fix updates its rule in the design system and adds the wrong version as a "Don't" beside the right one.
+- Check both themes, and at least a phone, a laptop and a wide screen.
+- Run `npx vitest run src/styles` in `web/`, and the tests of the components you touched. After a change to a token or a
+  component, run `npm run ds:build` and look at `design-system/index.html`.
+
+### Text and translations
+
+Every word on screen comes from a catalog in `locales/`. English, in `locales/en/`, is the source.
+
+- Add new text to `locales/en/core.json`, or to the namespace of the screen or module, under a key named
+  `<screen>.<thing>`.
+- Write whole sentences. Put values in as ICU arguments and plurals as ICU plurals. Never join pieces of text in code.
+- Run `npm run i18n:sync` in `web/` after a change to `locales/en/`.
+- Never write English text straight into a component.
+- Follow [design-system/writing.md](design-system/writing.md) for the words themselves.
+
+[Web app](docs/docs/development/web-app.md#ui-text-and-translations) has the details.
+
+### Review
+
+A maintainer reviews every pull request. Expect questions and requests for changes. Answer them in new commits on the same
+branch; do not force-push over a review.
