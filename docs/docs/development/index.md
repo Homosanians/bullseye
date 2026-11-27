@@ -139,7 +139,7 @@ Every pull request runs the checks below on GitHub Actions. They are defined in 
 | A push to `main` (`publish.yml`) | The self-hosted runner | The same reasons. The `edge` image is built there. |
 | A version tag, a release (`publish.yml`) | GitHub-hosted runners: `ubuntu-24.04`, and `ubuntu-24.04-arm` for the arm64 smoke | A release is built, signed and drafted on a clean machine that holds nothing of the self-hosted one. |
 
-A pull request from a fork gets no run. Every job of `pull_request.yml` and `docs.yml` checks that the pull request's branch is in this repository, so the self-hosted runner never runs a fork's code. No workflow uses `pull_request_target`.
+A pull request from a fork gets no run. Every job of `pull_request.yml` and `docs.yml` checks that the pull request's branch is in this repository, so the self-hosted runner never runs a fork's code. No workflow uses `pull_request_target`. A fork can change the workflow files in its own pull request, so the check is backed by the repository's setting that holds every outside contributor's run for a maintainer's approval; a maintainer approves only after reading the pull request's changes under `.github/`. A skipped job shows as passed: a fork's green checks mean nothing ran.
 
 The release jobs read nothing that only the self-hosted runner has. The image build cache is GitHub's (`type=gha`) on both runners.
 
