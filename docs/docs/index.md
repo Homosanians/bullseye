@@ -5,33 +5,58 @@ title: Introduction
 
 # Introduction
 
-Bullseye is a self-hosted network video recorder (NVR) for ONVIF and RTSP cameras of any vendor. Its source will be opened under a licence that is not decided yet. The aim is a recorder that runs on a small Intel mini PC with 4 GB of memory, and that adds analysis and search on stronger hardware without becoming a different product.
+Bullseye is a self-hosted network video recorder (NVR) for ONVIF and RTSP cameras of any vendor. It
+records your cameras on your own server and plays them back in the browser, on a computer or a phone.
+Recording is planned to need no more than a small Intel mini PC with 4 GB of memory, because it never
+decodes the video; analysis and search are modules you switch on when the hardware can carry them,
+in the same image. Its licence is being decided before the repository opens.
 
 :::warning Pre-release
 
-Bullseye is pre-release software, not yet relied on to guard anything. There is no release yet; a container image with the recorder, the control plane and the web app is built from every change, and [Installation](./installation.md) says how to run it. Parts of this page describe an earlier state and are rewritten at the end of Phase 1.
+Bullseye is pre-release software, not yet relied on to guard anything. There is no stable version
+yet: settings, the API and stored data can still change between versions. It has had no independent
+security review and has run on few camera models. Do not rely on it as your only recorder, and do
+not expose it directly to the internet.
 
 :::
 
 ## What works today
 
-- **A recorder process.** It reads a JSON configuration file, pulls the main and sub stream of each configured camera over RTSP, and writes H.264 and H.265 video to fragmented MP4 segment files. It reconnects on its own when a camera goes away. See [Configuration](./configuration/index.md) and [Recording and storage](./recording/index.md).
-- **The gap checker.** A command-line tool that scans a recordings folder and reports gaps, overlaps, stalls and damaged files. See [Checking recordings](./recording/gapcheck.md).
-- **The camera simulator.** Simulated cameras in Docker, with H.264 and H.265 streams and a protected stream, for tests without real hardware. See [Camera simulator](./development/camera-simulator.md).
-- **The camera probe.** A command-line tool that finds ONVIF cameras on the local network, logs in, and reports what each stream carries and what its encoder can be set to. See [ONVIF discovery and the probe](./cameras/discovery.md).
-- **A web shell.** The app frame, the Devices table and the camera adoption dialog. It runs against an in-memory mock of the API, not against a server. See [Web app](./development/web-app.md).
+- **One container image** with the recorder, the control plane, the AI host and the web app. See
+  [Installation](./installation.md), [Install methods](./install-methods.md) and
+  [Updating](./updating.md).
+- **Cameras added in the web app.** The adoption wizard finds ONVIF cameras, logs in and reads their
+  streams; a camera can also be added by its address. See [Cameras](./cameras/index.md).
+- **Recording** of each camera's main and sub streams to standard fragmented MP4 files, always, on
+  events only, or not at all. See [Recording and storage](./recording/index.md).
+- **Retention** by age, by space, or automatically by space with an age limit, with event footage
+  kept longer. See [How old footage is removed](./recording/index.md#how-old-footage-is-removed).
+- **Live view and playback** in the browser: the live grid, one camera with its timeline and
+  events, and the camera's [sound](./sound.md), with talk-back where the camera supports it.
+- **Events** from the cameras themselves and from [object detection](./detection.md) on the server,
+  with [zones and masks](./zones.md), in the [event log](./logs.md).
+- **Filters, notifications and modes:** push and e-mail [notifications](./notifications.md) chosen
+  by each user, and [Home and Away](./modes.md) modes.
+- **PTZ** controls, presets and click to move, and [autotrack](./autotrack.md). See [PTZ](./ptz.md).
+- **Modules** for [licence plates](./plates.md), face recognition and [smart search](./smart-search.md),
+  each switched on in Settings. See [Modules](./modules.md).
+- **Cases** that collect clips about one incident. See [Cases](./cases.md).
+- **Users** with levels, permissions and camera scopes, and an audit log. See [Users](./users.md).
+- **Health:** every stream is watched, and Bullseye tells you when a camera stops recording what it
+  should. See [Health](./health.md).
 
 ## What does not work yet
 
-- **The image and the web app are now connected,** which the lines below do not yet say: see [Installation](./installation.md).
-- **No live view and no playback.** Recordings are plain MP4 files; you open them with a media player or ffmpeg.
-- **No retention.** The recorder never deletes anything. The disk fills up unless you remove old files yourself. The retention rules are designed and listed under [Planned settings](./configuration/planned-settings.md).
-- **Sound is off in recordings unless you switch it on.** See [Sound](./sound.md).
-- **No camera setup in the product.** Cameras are added by writing their stream addresses into the configuration file. ONVIF discovery exists in the probe tool only.
-- **No events, alerts, rules, users, analysis or search.** They are on the [Roadmap](./roadmap.md).
+- **Images that use a GPU.** Detection runs on the CPU; images for Intel and NVIDIA GPUs come later.
+  See [Hardware](./hardware.md).
+- **Analysis and search on a separate machine.** Today a tier is one machine.
+- **Measured hardware tiers.** The tiers on [Hardware](./hardware.md) are planned targets, not
+  measurements.
+- **Testing on ARM hardware.** The ARM image is built and started under emulation only.
 
 ## Where to go next
 
-- To try the recorder against the simulator, start with [Development](./development/index.md).
-- To see what a camera has to send for the recorder to take it, read [Streams, codecs and audio](./cameras/index.md).
-- To see the order in which the rest is planned, read the [Roadmap](./roadmap.md).
+- To install Bullseye, read [Installation](./installation.md); on Proxmox, [Proxmox](./proxmox.md).
+- To see what a camera has to send for Bullseye to take it, read
+  [Streams, codecs and audio](./cameras/index.md).
+- To see the order of the planned work, read the [Roadmap](./roadmap.md).
