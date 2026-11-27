@@ -11,8 +11,9 @@ public static class TextNotRead
     public const string WorkerAway = "worker_away";
 
     /// <summary>
-    /// The worker answered, but no text model reads it: none is installed in the model library, or none was sent to the AI host (its
-    /// <c>no_model</c>). Installing one is the fix, so it is never said as <see cref="WorkerAway"/>.
+    /// The worker answered, but no text model reads it because none is installed in the model library (or the catalogue has none, and the
+    /// AI host said <c>no_model</c>). Installing one is the fix, so it is never said as <see cref="WorkerAway"/>. With one installed, the AI
+    /// host's <c>no_model</c> (not sent yet, a failed load, a worker not synced) is <see cref="WorkerAway"/>.
     /// </summary>
     public const string ModelMissing = "model_missing";
 
@@ -155,13 +156,16 @@ public sealed class SentenceReader(
         // Asked only once the worker answered without a vector: a worker that cannot be reached is away, whatever the library holds.
         TextModelState? library = answered ? textModel?.Invoke() : null;
         bool notInstalled = library is { Present: false };
+        // The AI host's no_model names a missing model only while none is installed (or the catalogue has none): with one installed it
+        // is the worker's state (not sent yet after a restart, a load that failed, a worker not synced), so the worker is away.
+        bool noModelIsMissing = library is not { Present: true };
         var unread = new List<(string, string, string)>();
         foreach ((string model, string version) in held)
         {
             if (!kept.Any(row => row.Model == model && row.ModelVersion == version))
             {
                 unread.Add((model, version, !readable.Contains((model, version)) ? SentenceRead.NotIndexed
-                    : noModel.Contains(model) || notInstalled ? TextNotRead.ModelMissing
+                    : (noModelIsMissing && noModel.Contains(model)) || notInstalled ? TextNotRead.ModelMissing
                     : TextNotRead.WorkerAway));
             }
         }
@@ -171,8 +175,8 @@ public sealed class SentenceReader(
             : [.. kept.Where(row => held.Contains((row.Model, row.ModelVersion)))];
         string? notRead = vectors.Count > 0 ? null
             : refused ? TextNotRead.Refused
-            : noModel.Count > 0 || notInstalled ? TextNotRead.ModelMissing
+            : (noModelIsMissing && noModel.Count > 0) || notInstalled ? TextNotRead.ModelMissing
             : TextNotRead.WorkerAway;
-        return new SentenceRead(vectors, unread, notRead, notRead == TextNotRead.ModelMissing ? (library ?? textModel?.Invoke())?.Family : null);
+        return new SentenceRead(vectors, unread, notRead, notRead == TextNotRead.ModelMissing ? library?.Family : null);
     }
 }

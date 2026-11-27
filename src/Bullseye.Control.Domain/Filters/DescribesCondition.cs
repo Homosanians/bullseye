@@ -17,8 +17,9 @@ public sealed record TextVector(string Module, string Model, string ModelVersion
 /// <para>
 /// Stateless: the text's vectors come from the box's cache (<see cref="FilterContext.TextVectors"/>), and the in-memory form reads the
 /// object's vectors through <see cref="FilterContext.BestCosine"/>. The query form asks the same of <c>embeddings</c> through
-/// <see cref="FilterSqlWriter.CosineFunction"/>. A text with no kept vector (the worker away when it was asked) passes nothing in either
-/// form, and <see cref="FilterConditions.Check(FilterConditions, Func{string, bool}?)"/> reports it.
+/// <see cref="FilterSqlWriter.CosineFunction"/>. A text with no kept vector (the worker away when it was asked, or no text model
+/// installed) passes nothing in either form, and <see cref="FilterConditions.Check(FilterConditions, Func{string, bool}?, bool)"/> reports
+/// it, naming the text model when none is installed and the worker otherwise.
 /// </para>
 /// </summary>
 public sealed record DescribesCondition(string Text, string Strength) : EventCondition
