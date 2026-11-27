@@ -23,6 +23,8 @@ namespace Bullseye.Control.Host.Faces;
 /// <item><b>Person</b> (<c>control.sqlite</c>): their samples with their files and gallery folder, then the identity with its members,
 /// list rows, cooldowns and reviewed matches (<see cref="FaceSampleStore.DeleteIdentity"/>). The person goes last, so they stay findable
 /// by id until the end.</item>
+/// <item>One more pass over what still names or claims them (a face job decided against the gallery just before it forgot them), then
+/// both logs are emptied, so no replaced page keeps a name, a vector or the delete's row.</item>
 /// <item>The row goes and <c>identity_deleted</c> is audited, once.</item>
 /// </list>
 /// Everything is found by the person's id, exactly: never by a pattern, a path or a time. Never deleted: another person's samples, faces,
@@ -78,9 +80,10 @@ public sealed class IdentityDeletion(string module, string moduleName, (string S
     public IReadOnlyList<string?> Cameras(string identityId)
     {
         ArgumentNullException.ThrowIfNull(identityId);
+        IReadOnlyList<FaceSightingStore.ClaimRow> claims = Claims(identityId);
         var cameras = new List<string?>();
         foreach (string? camera in samples.Samples(identityId).Select(sample => sample.CameraId)
-            .Concat(sightings.CamerasOf(Sightings(identityId))).Concat(Claims(identityId).Select(claim => claim.CameraId)))
+            .Concat(sightings.CamerasOf(Sightings(identityId, claims))).Concat(claims.Select(claim => claim.CameraId)))
         {
             if (!cameras.Contains(camera))
             {
@@ -166,29 +169,44 @@ public sealed class IdentityDeletion(string module, string moduleName, (string S
     private void Run(string identityId, string shown, Func<string, string, AuditEntry> entry)
     {
         // Found before anything goes: the sample-source tracks are read from the samples, which go in the last step.
-        IReadOnlyCollection<string> tracks = Sightings(identityId);
+        IReadOnlyList<FaceSightingStore.ClaimRow> claims = Claims(identityId);
+        IReadOnlyCollection<string> tracks = Sightings(identityId, claims);
         sightings.DeleteObjects(tracks, module);
         Step(identityId, EventsStep);
-
-        foreach (BoxEvent face in FaceEvents(identityId, tracks))
-        {
-            Rewrite(face);
-        }
-
+        RewriteAll(FaceEvents(claims, tracks));
         Step(identityId, PersonStep);
         samples.DeleteIdentity(identityId);
+
+        // A face job decided against the gallery before the person went may have named them again meanwhile (the gallery forgets them
+        // only now): one more pass over what still names or claims them, both steps idempotent.
+        IReadOnlyList<FaceSightingStore.ClaimRow> late = Claims(identityId);
+        HashSet<string> again = [.. sightings.NamingObjects(identityId, module), .. late.Select(claim => claim.ObjectId).OfType<string>()];
+        sightings.DeleteObjects(again, module);
+        RewriteAll(FaceEvents(late, again));
+
+        // The old pages of the rewritten events and of the delete's row leave the logs too (secure_delete zeroes freed pages).
+        sightings.Checkpoint();
         if (Finish(identityId))
         {
+            WalCheckpoint.Truncate(control.Connect);
             audit.Write(entry(AuditActions.IdentityDeleted, string.Create(CultureInfo.InvariantCulture,
                 $"deleted {shown} of {moduleName}, with their samples, their lists' entries, their reviews and the faces of every sighting that named or suggested them; the events stay, as a deleted person's.")));
         }
     }
 
+    private void RewriteAll(List<BoxEvent> faces)
+    {
+        foreach (BoxEvent face in faces)
+        {
+            Rewrite(face);
+        }
+    }
+
     /// <summary>The tracks whose faces go: named by the person, claimed by a face event, or a sample's source that named no one.</summary>
-    private HashSet<string> Sightings(string identityId)
+    private HashSet<string> Sightings(string identityId, IReadOnlyList<FaceSightingStore.ClaimRow> claims)
     {
         var tracks = new HashSet<string>(sightings.NamingObjects(identityId, module), StringComparer.Ordinal);
-        tracks.UnionWith(Claims(identityId).Select(claim => claim.ObjectId).OfType<string>());
+        tracks.UnionWith(claims.Select(claim => claim.ObjectId).OfType<string>());
         foreach (string source in samples.Samples(identityId).Select(sample => sample.SourceObjectId).OfType<string>().Distinct(StringComparer.Ordinal))
         {
             // A track that named someone, or whose event names or suggests someone, is that person's sighting: it stays.
@@ -205,10 +223,10 @@ public sealed class IdentityDeletion(string module, string moduleName, (string S
     }
 
     /// <summary>The face events to rewrite: those claiming the person, and those of their tracks (only this module's kind).</summary>
-    private List<BoxEvent> FaceEvents(string identityId, IReadOnlyCollection<string> tracks)
+    private List<BoxEvent> FaceEvents(IReadOnlyList<FaceSightingStore.ClaimRow> claims, IReadOnlyCollection<string> tracks)
     {
         var found = new Dictionary<string, BoxEvent>(StringComparer.Ordinal);
-        foreach (string id in Claims(identityId).Select(claim => claim.EventId).Concat(tracks.Select(track => EnrichmentIngest.EventIdOf(module, track))))
+        foreach (string id in claims.Select(claim => claim.EventId).Concat(tracks.Select(track => EnrichmentIngest.EventIdOf(module, track))))
         {
             if (!found.ContainsKey(id) && events.Find(id) is { } face && face.Source == eventParts.Source && face.Kind == eventParts.Kind)
             {
@@ -285,8 +303,8 @@ public sealed class IdentityDeletion(string module, string moduleName, (string S
 }
 
 /// <summary>
-/// Finishes at start every person's delete a stop cut short (1h D11), before face jobs are taken, so a person half deleted is neither
-/// matched nor shown. A delete that fails again stays pending for the next start or a retry; the host starts all the same. Logs counts only.
+/// Finishes at start every person's delete a stop cut short (1h D11), in the host's start-up, before the tier-2 enqueuer queues new face
+/// jobs. A delete that fails again stays pending for the next start or a retry; the host starts all the same. Logs counts only.
 /// </summary>
 public sealed class IdentityDeletionResume(IdentityDeletion deletion, ILoggerFactory loggers) : IHostedService
 {

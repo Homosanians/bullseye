@@ -648,6 +648,9 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
         }
     }
 
+    /// <summary>Empties the log, so no page a delete freed or an update replaced keeps face data there (a person's delete, 1h Task 16).</summary>
+    public void Checkpoint() => WalCheckpoint.Truncate(database.Connect);
+
     private static List<string> ReadIds(SqliteCommand command)
     {
         var ids = new List<string>();

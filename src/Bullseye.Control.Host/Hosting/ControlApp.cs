@@ -996,7 +996,7 @@ public static class ControlApp
         builder.Services.AddSingleton(services => new Faces.FacePeople(FaceSampleStore.ModuleOf(services.GetRequiredService<ModuleRegistry>()),
             services.GetRequiredService<IdentityStore>(), services.GetRequiredService<FaceSampleStore>()));
         // 1h Task 16 (D11): a person's delete across both databases, and its finish at start when a stop cut it short. The finish runs
-        // before the tier-2 dispatcher starts taking face jobs (registered below), so a half-deleted person is never matched; nothing runs
+        // as the host starts, in its own start-up step, before the tier-2 enqueuer below queues new face jobs; nothing runs
         // when no module owns the galleries (its manifest failed).
         builder.Services.AddSingleton(services =>
         {
