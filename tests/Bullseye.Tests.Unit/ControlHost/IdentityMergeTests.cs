@@ -540,6 +540,25 @@ public sealed class IdentityMergeTests : IDisposable
         Assert.All(_samples.Samples(_a.Id), sample => Assert.NotNull(_crops.PathOf(sample.CropRef)));
     }
 
+    [Fact]
+    public void A_sweep_of_a_case_variant_of_Bs_id_leaves_Bs_files()
+    {
+        // PR 511 re-review: on a disk that ignores case (Windows, macOS) "ABC…" opens B's real folder; a sweep by such an id finds no row
+        // naming the files it would build refs for, so it must not reach the folder at all.
+        string upper = _b.Id.ToUpperInvariant();
+        string[] files = [.. _samples.Samples(_b.Id).Select(sample => _crops.PathOf(sample.CropRef)!)];
+        Assert.Equal(2, files.Length);
+
+        Assert.Empty(_crops.CropsOf(Module + FaceCropStore.GallerySuffix, upper));
+        _samples.FinishMerge(upper, []);
+        Assert.False(_samples.DeleteIdentity(upper));
+        Assert.Equal(IdentityMergeOutcome.NotFound, NewMerge().Merge(_a.Id, upper, ByAdmin));
+
+        Assert.All(files, file => Assert.True(File.Exists(file), file));
+        Assert.True(Directory.Exists(Gallery(_b.Id)));
+        Assert.Equal(2, _samples.Samples(_b.Id).Count);
+    }
+
     /// <summary>The crop store, telling when a crop is copied, and failing its deletes when asked.</summary>
     private sealed class HookedCrops(EnrichmentCropStore inner, Action copied, Action? deleting = null) : IEnrichmentCrops
     {

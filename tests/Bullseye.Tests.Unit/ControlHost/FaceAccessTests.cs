@@ -590,6 +590,29 @@ public sealed class FaceAccessTests
         Assert.Equal(a, host.Services.GetRequiredService<EventStore>().Find(eventId)!.Data[FaceIngest.IdentityData]);
     }
 
+    [Theory]
+    [InlineData("from")]
+    [InlineData("into")]
+    public async Task A_merge_with_an_id_that_is_not_canonical_is_answered_as_no_such_person_and_touches_no_file(string which)
+    {
+        // PR 511 re-review: an upper-cased id is no person, and on a disk that ignores case it would name B's real folder; it is refused
+        // before any lookup or sweep, so B's crops and samples all stay.
+        await using ControlHostFixture host = await StartAsync();
+        (string a, string b) = await TwoPeopleAsync(host, "yard");
+        FaceSampleStore samples = host.Services.GetRequiredService<FaceSampleStore>();
+        EnrichmentCropStore crops = host.Services.GetRequiredService<EnrichmentCropStore>();
+        string[] files = [.. samples.Samples(b).Concat(samples.Samples(a)).Select(sample => crops.PathOf(sample.CropRef)!)];
+
+        using HttpResponseMessage refused = which == "from"
+            ? await host.Client.PostAsJsonAsync($"{People}/{a}/merge", new { from = b.ToUpperInvariant(), confirm = "Person B" })
+            : await host.Client.PostAsJsonAsync($"{People}/{b.ToUpperInvariant()}/merge", new { from = a, confirm = "Person A" });
+
+        Assert.Equal(HttpStatusCode.NotFound, refused.StatusCode);
+        Assert.All(files, file => Assert.True(File.Exists(file), file));
+        Assert.Equal(2, samples.Samples(b).Count);
+        Assert.Single(samples.Samples(a));
+    }
+
     [Fact]
     public async Task A_merge_is_confirmed_with_the_merged_persons_name_audited_once_and_idempotent()
     {
