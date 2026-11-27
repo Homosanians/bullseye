@@ -166,7 +166,7 @@ The player of an event (in Events, in a search and in a case) plays its clip: fr
 
 - **The time beside the bar is the clip's**: how far into the clip the picture is, then the clip's length. It never shows more than the length.
 - **Playback stops at the clip's end.** The recording goes on past it, but the clip does not: the picture pauses on its last moment. **Play** there plays the clip again from where it began. To watch on, use **Open in timeline**.
-- **An event that has just ended** is still in its post-roll: its clip runs to now and grows each second until the post-roll is over, so it reaches its whole length while you watch. An event still going on grows the same way, and has no end to stop at until it ends.
+- **An event that has just ended** is still in its post-roll: its clip runs to now and grows each second until the post-roll is over, so it reaches its whole length while you watch. Once it is whole, the bar marks any gap in the footage of the part it grew by, such as the camera dropping during the post-roll. An event still going on grows the same way, and has no end to stop at until it ends.
 
 ## Mouse and keyboard
 
