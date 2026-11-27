@@ -39,6 +39,7 @@ The projects under `src/`:
 - Docker, for the simulated cameras and the component tests.
 - Node 24, for the web app and this site.
 - `ffprobe`, only for some component tests.
+- To build the image: the GitHub CLI (`gh`) signed in, or a GitHub token in `GH_TOKEN`. The detector model files are assets of a release that is private for now, and `bash deploy/fetch-models.sh` downloads them into `models/` with that sign-in. Every image build needs them there first.
 
 ## Build and test the server
 
@@ -65,6 +66,7 @@ Without the simulator, the component tests that need it skip themselves and say 
 ## The end-to-end test
 
 ```bash
+bash deploy/fetch-models.sh
 docker buildx build --load --tag bullseye:dev .
 bash deploy/e2e.sh bullseye:dev
 ```
@@ -76,6 +78,7 @@ The script starts the simulator (Compose project `bullseye-sim`; one that is alr
 All of Bullseye built from this checkout, for trying a change by hand:
 
 ```bash
+bash deploy/fetch-models.sh
 BULLSEYE_VERSION=0.0.0-dev docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.dev.yml up --build --detach
 ```
 

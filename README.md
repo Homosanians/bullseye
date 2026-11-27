@@ -209,9 +209,9 @@ In `web/`: `npm ci`, `npm run lint`, `npm test`, `npm run build`.
 ## Community
 
 - Bugs and ideas: open an issue. For anything larger than a small fix, open an issue before a pull
-  request.
+  request. [CONTRIBUTING.md](CONTRIBUTING.md) says what to include and how to build and test.
 - Report a vulnerability privately, through GitHub's private vulnerability reporting: the
-  repository's **Security** tab, **Report a vulnerability**. Never in a public issue.
+  repository's **Security** tab, **Report a vulnerability**. Never in a public issue. See [SECURITY.md](SECURITY.md).
 
 ## Licence
 

@@ -54,7 +54,9 @@ You need:
 - the .NET SDK named in `global.json`;
 - Docker with Compose, for the simulated cameras, the image and the end-to-end test;
 - Node 24, for the web app and the documentation site;
-- `ffprobe`, for some component tests only.
+- `ffprobe`, for some component tests only;
+- to build the image: the GitHub CLI (`gh`) signed in, or a GitHub token in `GH_TOKEN`. The detector model files are
+  assets of a release that is private for now, and `deploy/fetch-models.sh` downloads them with that sign-in.
 
 [Building and testing](docs/docs/development/index.md) has the full guide. The short form follows.
 
@@ -64,11 +66,12 @@ Run these in the repository root:
 
 ```bash
 dotnet build Bullseye.slnx
-dotnet test Bullseye.slnx
+dotnet test Bullseye.slnx --filter "Category!=Measurement"
 dotnet format Bullseye.slnx --verify-no-changes
 ```
 
-The build treats warnings as errors. The last command checks the formatting, as CI does.
+The build treats warnings as errors. The filter leaves out the tests that time the machine, as CI does. The last command
+checks the formatting, as CI does.
 
 The component tests need the simulated cameras. Without them they skip themselves and say why. To start them:
 
@@ -95,9 +98,10 @@ npm run build
 
 ### The whole app
 
-To build this checkout and run it on your machine:
+To build this checkout and run it on your machine, fetch the detector model files first, then build and start it:
 
 ```bash
+bash deploy/fetch-models.sh
 BULLSEYE_VERSION=0.0.0-dev docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.dev.yml up --build --detach
 ```
 
@@ -107,6 +111,7 @@ Then open `https://localhost:8443` and accept Bullseye's own certificate once. I
 ### The end-to-end test
 
 ```bash
+bash deploy/fetch-models.sh
 docker buildx build --load --tag bullseye:dev .
 bash deploy/e2e.sh bullseye:dev
 ```
@@ -137,9 +142,11 @@ does not fit.
 - **Tests first.** Write a test that fails without your change. Commit it, then commit the change that makes it pass.
   A bug fix comes with the test that would have caught it.
 - **Small pull requests.** One change per pull request. Do not mix a fix with a refactor or a formatting pass.
-- **Run the checks yourself.** Pull requests from forks do not run on the project's CI runner. Before you push, run the
-  checks for the parts you touched: the server's build, tests and format check, or the web app's lint, tests and build.
-  List in the pull request which ones you ran.
+- **Run the checks yourself.** A pull request from a fork never runs on the project's own CI runner. It gets light
+  checks on GitHub's hosted runners instead: the server's format check, build and unit tests, the web app's lint, tests
+  and build, and the documentation build. They run once the pull request is ready for review, after a maintainer
+  approves the run. The simulated cameras, the image and the end-to-end test do not run for a fork, so run what your
+  change needs on your own machine, and list in the pull request which checks you ran.
 - **Update the documentation.** A change in behaviour updates its page in `docs/docs/` in the same pull request.
 - **No secrets and no real addresses.** Never commit a password, token, key, real IP address, host name or camera serial
   number. This holds for code, tests, fixtures, logs, screenshots and commit messages. Use the simulated cameras, and
