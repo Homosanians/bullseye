@@ -390,9 +390,12 @@ export function SettingRow({
   const [summaryButton, setSummaryButton] = useState<HTMLButtonElement | null>(null);
   const popoverId = `${base}-popover`;
   const popoverBody = useRef<HTMLDivElement>(null);
+  // Done, or a save that succeeds at once (`ids.closeSheet`). The bottom sheet gives the focus back
+  // itself (its focus trap); the popover has none, so the row's value takes it here, as Escape does.
   const closeSheet = useCallback(() => {
     setSheetOpen(false);
-  }, []);
+    if (inPopover) summaryButton?.focus();
+  }, [inPopover, summaryButton]);
   const closePopover = useCallback(
     (byKeyboard: boolean) => {
       setSheetOpen(false);
