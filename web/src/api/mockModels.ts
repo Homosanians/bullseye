@@ -466,5 +466,17 @@ export function createMockModels(env: MockModelsEnv) {
   /** Whether the catalogue has a model of every task, present or not: `unavailable` without one. */
   const catalogued = (tasks: readonly string[]) =>
     tasks.every((task) => models.some((model) => model.task === task));
-  return { handlers, present, catalogued };
+  /**
+   * The tasks no installed model does, each with the family of its first catalogued model that is
+   * not optional, as `GET modules` names them while a module needs models.
+   */
+  const missing = (tasks: readonly string[]) =>
+    tasks.flatMap((task) => {
+      const own = models.filter(
+        (model) => model.task === task && ENTRY_FIELDS[model.name]?.optional !== true,
+      );
+      const first = own[0];
+      return first === undefined || own.some(isPresent) ? [] : [{ task, family: first.family }];
+    });
+  return { handlers, present, catalogued, missing };
 }

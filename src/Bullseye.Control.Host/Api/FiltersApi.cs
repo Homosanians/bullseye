@@ -617,8 +617,8 @@ public static class FiltersApi
         }
 
         Principal viewer = context.Principal()!;
-        await ReadSentencesAsync(context, body.Value!).ConfigureAwait(false);
-        (string? name, FilterVisibility? visibility, FilterConditions? conditions, List<FieldError> errors) = Draft(body.Value!, FilterVisibility.Private, TextReadOf(context));
+        bool textModelMissing = await ReadSentencesAsync(context, body.Value!).ConfigureAwait(false);
+        (string? name, FilterVisibility? visibility, FilterConditions? conditions, List<FieldError> errors) = Draft(body.Value!, FilterVisibility.Private, TextReadOf(context), textModelMissing);
         // A module's conditions need its feature at view (permissions layer 1).
         if (errors.Count == 0 && Modules.ModuleGate.ConditionsFeatureRefusal(context, conditions) is { } notViewed)
         {
@@ -703,8 +703,8 @@ public static class FiltersApi
             return owned;
         }
 
-        await ReadSentencesAsync(context, body.Value!).ConfigureAwait(false);
-        (string? name, FilterVisibility? visibility, FilterConditions? conditions, List<FieldError> errors) = Draft(body.Value!, stored.Visibility, TextReadOf(context));
+        bool textModelMissing = await ReadSentencesAsync(context, body.Value!).ConfigureAwait(false);
+        (string? name, FilterVisibility? visibility, FilterConditions? conditions, List<FieldError> errors) = Draft(body.Value!, stored.Visibility, TextReadOf(context), textModelMissing);
         // Conditions left out keep the stored ones (E2 review, add-only): a rename never turns a filter into every event.
         bool keepConditions = body.Value!.Conditions is not { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) };
         if (keepConditions)
@@ -1494,15 +1494,16 @@ public static class FiltersApi
     /// <summary>
     /// Reads every <c>describes</c> sentence of the conditions sent (1g D11), so a filter is refused only when the worker truly cannot read
     /// it: kept sentences are not read again, and a worker that is away leaves the check to refuse. Conditions that cannot be read are left
-    /// to <see cref="Draft"/>.
+    /// to <see cref="Draft"/>. True when a sentence was not read because no text model is installed (<see cref="SmartSearch.TextNotRead.ModelMissing"/>):
+    /// the check then names the model, never the worker.
     /// </summary>
-    private static async Task ReadSentencesAsync(HttpContext context, FilterRequest request)
+    private static async Task<bool> ReadSentencesAsync(HttpContext context, FilterRequest request)
     {
         if (request.Conditions is not { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } sent
             || SmartSearch.SentenceReader.From(context.RequestServices) is not { } reader
             || FilterConditions.FromJson(sent.GetRawText()) is not { } conditions)
         {
-            return;
+            return false;
         }
 
         // Only for a user who may use the conditions while their module is on: no one else makes the worker read, or pushes kept sentences out.
@@ -1510,7 +1511,7 @@ public static class FiltersApi
             || Modules.ModuleGate.FeatureNotViewed(context.Principal(), conditions, registry, context.RequestServices.GetService<Store.ListStore>()) is not null
             || Modules.ModuleGate.ConditionsRefusal(context.RequestServices, conditions) is not null)
         {
-            return;
+            return false;
         }
 
         // One deadline for the whole save, and the first sentence the worker cannot read ends the reading: the check then refuses it.
@@ -1520,9 +1521,9 @@ public static class FiltersApi
         {
             foreach (string text in Sentences(conditions.All).Distinct(StringComparer.Ordinal))
             {
-                if ((await reader.ReadAsync(text, deadline.Token).ConfigureAwait(false)).NotRead is not null)
+                if ((await reader.ReadAsync(text, deadline.Token).ConfigureAwait(false)).NotRead is { } notRead)
                 {
-                    return;
+                    return notRead == SmartSearch.TextNotRead.ModelMissing;
                 }
             }
         }
@@ -1530,6 +1531,8 @@ public static class FiltersApi
         {
             // The worker took too long: what was read is kept, and the check refuses the rest.
         }
+
+        return false;
     }
 
     /// <summary>
@@ -1549,7 +1552,7 @@ public static class FiltersApi
 
     /// <summary>The filter as sent: its name, visibility (left out: <paramref name="visibility"/>) and conditions, with every problem at its field.</summary>
     private static (string? Name, FilterVisibility? Visibility, FilterConditions? Conditions, List<FieldError> Errors) Draft(FilterRequest request, FilterVisibility visibility,
-        Func<string, bool>? textRead = null)
+        Func<string, bool>? textRead = null, bool textModelMissing = false)
     {
         var errors = new List<FieldError>();
         string? name = request.Name;
@@ -1580,7 +1583,7 @@ public static class FiltersApi
             }
             else
             {
-                errors.AddRange(FilterConditions.Check(conditions, textRead).Select(found => new FieldError(
+                errors.AddRange(FilterConditions.Check(conditions, textRead, textModelMissing).Select(found => new FieldError(
                     found.Path.StartsWith("conditions[", StringComparison.Ordinal) ? "conditions.all" + found.Path["conditions".Length..] : found.Path, found.Message)));
             }
         }

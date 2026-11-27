@@ -32218,6 +32218,21 @@
           }
         }
       },
+      "ModuleMissingModel": {
+        "required": [
+          "task",
+          "family"
+        ],
+        "type": "object",
+        "properties": {
+          "task": {
+            "type": "string"
+          },
+          "family": {
+            "type": "string"
+          }
+        }
+      },
       "ModuleModel": {
         "required": [
           "id",
@@ -32374,6 +32389,12 @@
             "type": "array",
             "items": {
               "type": "string"
+            }
+          },
+          "missingModels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModuleMissingModel"
             }
           }
         }
@@ -35157,6 +35178,12 @@
           "reindexing": {
             "type": "boolean",
             "default": false
+          },
+          "missingFamily": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

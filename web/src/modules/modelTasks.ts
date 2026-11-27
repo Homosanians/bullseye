@@ -8,6 +8,8 @@
 interface ModelTasksModule {
   MODEL_TASKS?: Readonly<Record<string, string>>;
   MODEL_TASK_KEYS?: Readonly<Record<string, string>>;
+  /** What the module's switch says while no model of a task is installed, as keys of its catalog. */
+  MISSING_TASK_KEYS?: Readonly<Record<string, string>>;
 }
 
 const FILES = import.meta.glob<ModelTasksModule>('./*/models.ts', { eager: true });
@@ -27,6 +29,25 @@ const KEYS: ReadonlyMap<string, { module: string; key: string }> = new Map(
         );
   }),
 );
+
+const MISSING: ReadonlyMap<string, { module: string; key: string }> = new Map(
+  Object.entries(FILES).flatMap(([file, module]) => {
+    const folder = /^\.\/([^/]+)\//.exec(file)?.[1];
+    return folder === undefined
+      ? []
+      : Object.entries(module.MISSING_TASK_KEYS ?? {}).map(
+          ([task, key]) => [`${folder}:${task}`, { module: folder, key }] as const,
+        );
+  }),
+);
+
+/** Where a module keeps what it says while no model of this task is installed; null when it says nothing of its own. */
+export function moduleMissingKey(
+  module: string,
+  task: string,
+): { module: string; key: string } | null {
+  return MISSING.get(`${module}:${task}`) ?? null;
+}
 
 /** What a module's model of this task does; null when no module says. */
 export function moduleTaskWords(task: string): string | null {

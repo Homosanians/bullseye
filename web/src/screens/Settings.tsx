@@ -495,6 +495,9 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
         return (
           <IntelligenceSection
             tab={intelligenceTab?.value ?? 'models'}
+            family={
+              intelligenceTab?.value === 'models' && third !== '' ? decodeURIComponent(third) : null
+            }
             idBase={tabsId}
             scope={global}
             names={names}

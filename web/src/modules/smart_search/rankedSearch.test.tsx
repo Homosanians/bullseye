@@ -41,10 +41,11 @@ afterEach(() => {
 });
 
 /** The mock box, Smart search on unless `off`, every ranked search noted. */
-async function box({ off = false, workerAway = false } = {}) {
+async function box({ off = false, workerAway = false, modelMissing = false } = {}) {
   const mock = createMockControlPlane(NOW, {
     modelsFor: ['smart_search'],
     smartSearchWorkerAway: workerAway,
+    smartSearchModelMissing: modelMissing,
   });
   const ranked: SmartSearchRequest[] = [];
   const fetch: Fetch = async (input, init) => {
@@ -253,6 +254,19 @@ describe.each([
       expect(one).toHaveTextContent('Not ranked: matches your other filters');
       expect(one.textContent).not.toMatch(/\b0\.00\b/);
     }
+  });
+
+  test('with its text model not installed the callout says so and links to the model library at its family', async () => {
+    const { api } = await box({ modelMissing: true });
+    renderEvents(api, `?show=all&describe=${encodeURIComponent('red jacket')}`);
+
+    const callout = await screen.findByText(/Smart search needs its text model/);
+    // Never the worker: a fresh install has nothing away, only a model to install.
+    expect(screen.queryByText(/the AI worker that reads it is away/)).toBeNull();
+    const link = within(callout.closest('[role="status"]') as HTMLElement).getByRole('link', {
+      name: 'Install it in the model library',
+    });
+    expect(link).toHaveAttribute('href', '#/settings/intelligence/models/embed-text');
   });
 
   test('no reason line contains a middle dot or a bare percentage', async () => {

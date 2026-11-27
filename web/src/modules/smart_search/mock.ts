@@ -56,7 +56,12 @@ export interface SmartSearchMockEnv {
   isOnFor(cameraId: string): boolean;
   /** Whether the worker that reads a sentence is away. */
   workerAway(): boolean;
+  /** Whether no text model reads a sentence (a fresh install): answered `model_missing`. Absent: one does. */
+  modelMissing?(): boolean;
 }
+
+/** The family the model library lists the text models under, as the box names it beside `model_missing`. */
+const TEXT_FAMILY = 'embed-text';
 
 export interface SmartSearchMock {
   handlers: SmartSearchHandlers;
@@ -492,7 +497,10 @@ export function createSmartSearchMock(env: SmartSearchMockEnv): SmartSearchMock 
 
     let textNotRead: SmartSearchTextNotRead | null = null;
     if (rest !== '') {
+      // An unreachable worker is away; one that answers without a text model names the model.
       if (!kept.has(sentenceKey(rest)) && env.workerAway()) textNotRead = 'worker_away';
+      else if (!kept.has(sentenceKey(rest)) && env.modelMissing?.() === true)
+        textNotRead = 'model_missing';
       else kept.add(sentenceKey(rest));
     }
     const read = rest !== '' && textNotRead === null;
@@ -594,7 +602,13 @@ export function createSmartSearchMock(env: SmartSearchMockEnv): SmartSearchMock 
         : [...objectItems, ...sceneItems]
             .sort((a, b) => (b.score ?? 0) - (a.score ?? 0) || b.from.localeCompare(a.from))
             .slice(0, limit);
-    return ok({ items, notSearched, textNotRead, chips });
+    return ok({
+      items,
+      notSearched,
+      textNotRead,
+      chips,
+      missingFamily: textNotRead === 'model_missing' ? TEXT_FAMILY : null,
+    });
   };
 
   const handlers: SmartSearchHandlers = {
@@ -664,6 +678,14 @@ export function createSmartSearchMock(env: SmartSearchMockEnv): SmartSearchMock 
             path: 'text',
             message:
               'This sentence has not been read: the AI worker is away. Try again once it is back.',
+          },
+        ];
+      if (!kept.has(sentenceKey(text)) && env.modelMissing?.() === true)
+        return [
+          {
+            path: 'text',
+            message:
+              'This sentence has not been read: its text model is not installed. Install it in the model library, then save again.',
           },
         ];
       kept.add(sentenceKey(text));

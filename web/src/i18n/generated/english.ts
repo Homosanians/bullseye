@@ -905,7 +905,10 @@ export const english = {
       modules: {
         resources: 'Resources',
         keyframeGap: '{camera} ({seconds} s)',
-        downloadModels: 'Download its models on Intelligence',
+        missingModels:
+          '{count, plural, one {It needs a model that is not installed.} other {It needs # models that are not installed.}}',
+        installModels:
+          '{count, plural, one {Install it in the model library} other {Install them in the model library}}',
         memory: 'Memory',
         cpu: 'CPU',
         gpu: 'GPU time',
@@ -1906,6 +1909,10 @@ export const english = {
       imageEmbed: 'Describes people, vehicles and whole pictures for Smart search',
       textEmbed: 'Reads the sentences Smart search is asked',
       reindexing: 'Older footage is searchable by sentence only after reindexing',
+      missing: {
+        image_embed: 'Smart search needs its image model.',
+        text_embed: 'Smart search needs its text model.',
+      },
       chooseBody:
         "The image and text models switch together: a picture described by one model cannot be found with the other's words. Older hours are found by a sentence once they are re-indexed with the new model. The re-index of the older footage starts when you switch and runs in the background, after the cameras' own work.",
     },
@@ -2012,6 +2019,8 @@ export const english = {
         'A sentence such as: a man in a red jacket at the gate yesterday. Camera, zone and day words become filters you can remove, and the rest is matched against what the cameras saw. Up to 200 characters.',
       chips: 'Taken from your description',
       chipCamera: 'Camera {name}',
+      textModelMissing: 'Smart search needs its text model.',
+      installTextModel: 'Install it in the model library',
       bestFirst: 'Best matches first',
       newestFirst: 'Newest first',
       notRead:
@@ -2033,7 +2042,7 @@ export const english = {
       notSearchedTitle: 'Not searched',
       notSearchedMore: '{count, plural, one {# more} other {# more}}',
       notSearched:
-        '{camera}, {from} to {to}: {why, select, module_off {Smart search is off for this camera} not_indexed {not described yet, or being described again} worker_away {the AI worker that reads it is away} too_many {too many matches, so only the newer ones were ranked} other {not searched}}',
+        '{camera}, {from} to {to}: {why, select, module_off {Smart search is off for this camera} not_indexed {not described yet, or being described again} worker_away {the AI worker that reads it is away} model_missing {Smart search needs its text model} too_many {too many matches, so only the newer ones were ranked} other {not searched}}',
       sceneWhat: 'Scene, {from} to {to}',
     },
     similar: {

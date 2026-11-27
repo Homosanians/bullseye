@@ -503,6 +503,37 @@ public sealed class SmartSearchApiTests
     }
 
     [Fact]
+    public async Task A_refusal_reads_model_missing_only_while_the_library_has_no_text_model()
+    {
+        (ControlHostFixture host, Worker worker) = await StartAsync("gate");
+        await using (host)
+        {
+            Track(host, "gate", At(host, 30), crops: [Near(0, 0.5)]);
+            SentenceReader Reader(bool present) => new(
+                Module, host.Services.GetRequiredService<TextVectorCache>(), host.Services.GetRequiredService<IReadOnlyList<VectorSearch>>()[0],
+                () => [(Model, Version)], () => worker, () => new TextModelState("embed-text", present));
+            worker.Refuse = "module_off";
+
+            SentenceRead installed = await Reader(present: true).ReadForSearchAsync("a bus that was never asked about", CancellationToken.None);
+            SentenceRead missing = await Reader(present: false).ReadForSearchAsync("a van that was never asked about", CancellationToken.None);
+            worker.Refuse = "no_model";
+            SentenceRead notSent = await Reader(present: true).ReadForSearchAsync("a car that was never asked about", CancellationToken.None);
+            // A Described as save reads its sentence the same way.
+            SentenceRead notSentOnSave = await Reader(present: true).ReadAsync("a truck that was never asked about", CancellationToken.None);
+            SentenceRead noModelAtAll = await Reader(present: false).ReadAsync("a bike that was never asked about", CancellationToken.None);
+
+            // Installed, a refusal is the worker's: it is away for this sentence, and there is nothing to install.
+            Assert.Equal((TextNotRead.WorkerAway, (string?)null), (installed.NotRead, installed.MissingFamily));
+            Assert.Equal((TextNotRead.ModelMissing, "embed-text"), (missing.NotRead, missing.MissingFamily));
+            // Installed, the AI host's no_model is the worker's state (not sent yet after a restart, a load that failed, a worker not
+            // synced): nothing to install, so the worker is away.
+            Assert.Equal((TextNotRead.WorkerAway, (string?)null), (notSent.NotRead, notSent.MissingFamily));
+            Assert.Equal((TextNotRead.WorkerAway, (string?)null), (notSentOnSave.NotRead, notSentOnSave.MissingFamily));
+            Assert.Equal((TextNotRead.ModelMissing, "embed-text"), (noModelAtAll.NotRead, noModelAtAll.MissingFamily));
+        }
+    }
+
+    [Fact]
     public async Task Hours_on_an_older_model_version_are_named_not_searched()
     {
         (ControlHostFixture host, Worker _) = await StartAsync("gate");
@@ -552,6 +583,36 @@ public sealed class SmartSearchApiTests
             Assert.Equal(("worker_away", 0), (alone.GetProperty("textNotRead").GetString(), alone.GetProperty("items").GetArrayLength()));
             Assert.Equal(JsonValueKind.Null, kept.GetProperty("textNotRead").ValueKind);
             Assert.Equal(2, kept.GetProperty("items").GetArrayLength());
+            // A worker that is away is no missing model: nothing to install.
+            Assert.Equal(JsonValueKind.Null, answer.GetProperty("missingFamily").ValueKind);
+        }
+    }
+
+    [Fact]
+    public async Task A_text_model_not_installed_is_named_model_missing_with_its_family_never_worker_away()
+    {
+        // A fresh install: Smart search on, no text model in the library (the fixture's library is empty), the worker reachable.
+        (ControlHostFixture host, Worker worker) = await StartAsync("gate");
+        await using (host)
+        {
+            Track(host, "gate", At(host, 30), crops: [Near(0, 0.5)]);
+            await host.SignInAsync();
+
+            // The AI host's own word: no text model of that name was sent to it.
+            worker.Refuse = "no_model";
+            JsonElement noModel = await SearchAsync(host.Client, new { text = "a person who was never asked about" });
+            // Refused before anything loads (its module on for no camera there), while the library has no text model either.
+            worker.Refuse = "module_off";
+            JsonElement off = await SearchAsync(host.Client, new { text = "a dog that was never asked about" });
+            // Unreachable: the worker is away, whatever the library holds.
+            worker.Refuse = null;
+            worker.Away = true;
+            JsonElement away = await SearchAsync(host.Client, new { text = "a cat that was never asked about" });
+
+            Assert.Equal(("model_missing", "embed-text"), (noModel.GetProperty("textNotRead").GetString(), noModel.GetProperty("missingFamily").GetString()));
+            Assert.Equal(("model_missing", "embed-text"), (off.GetProperty("textNotRead").GetString(), off.GetProperty("missingFamily").GetString()));
+            Assert.Equal("worker_away", away.GetProperty("textNotRead").GetString());
+            Assert.Equal(JsonValueKind.Null, away.GetProperty("missingFamily").ValueKind);
         }
     }
 
@@ -617,6 +678,29 @@ public sealed class SmartSearchApiTests
             Assert.Equal(HttpStatusCode.UnprocessableEntity, away.StatusCode);
             Assert.Equal(HttpStatusCode.Created, kept.StatusCode);
             Assert.Single(host.Services.GetRequiredService<TextVectorCache>().Kept("a man with a dog"));
+        }
+    }
+
+    [Fact]
+    public async Task A_describes_filter_without_a_text_model_is_refused_for_the_model_never_the_worker()
+    {
+        // A fresh install: the worker answers, but no text model is installed or sent to it.
+        (ControlHostFixture host, Worker worker) = await StartAsync("gate");
+        await using (host)
+        {
+            await host.SignInAsync();
+            worker.Refuse = "no_model";
+            using HttpResponseMessage missing = await SaveFilterAsync(host.Client, new DescribesCondition("a woman with a pram", StrengthWords.Good));
+            worker.Refuse = null;
+            worker.Away = true;
+            using HttpResponseMessage away = await SaveFilterAsync(host.Client, new DescribesCondition("a man with a dog", StrengthWords.Good));
+
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, missing.StatusCode);
+            string said = await missing.Content.ReadAsStringAsync();
+            Assert.Contains("its text model is not installed", said, StringComparison.Ordinal);
+            Assert.DoesNotContain("worker is away", said, StringComparison.Ordinal);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, away.StatusCode);
+            Assert.Contains("the AI worker is away", await away.Content.ReadAsStringAsync(), StringComparison.Ordinal);
         }
     }
 
@@ -803,6 +887,9 @@ public sealed class SmartSearchApiTests
 
         public bool Away { get; set; }
 
+        /// <summary>The worker's refusal of every sentence (<c>no_model</c>, <c>module_off</c>, <c>unavailable</c>); null to read them.</summary>
+        public string? Refuse { get; set; }
+
         public int Calls { get; private set; }
 
         public Task<Tier2Reply> RunTier2Async(Tier2Job job, CancellationToken cancellation) => throw new AiHostUnavailableException();
@@ -813,6 +900,11 @@ public sealed class SmartSearchApiTests
             if (Away)
             {
                 throw new AiHostUnavailableException();
+            }
+
+            if (Refuse is not null)
+            {
+                return Task.FromResult(new TextEmbedReply { Refused = Refuse });
             }
 
             if (request.Model != Model)

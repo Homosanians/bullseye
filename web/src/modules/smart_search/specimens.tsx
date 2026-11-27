@@ -1,4 +1,6 @@
 import { useState, type ReactNode } from 'react';
+import { ActionLinks } from '../../components/ActionLinks';
+import { Callout } from '../../components/Callout';
 import { NumberField } from '../../components/NumberField';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { SettingGroup, SettingRow } from '../../components/SettingRow';
@@ -278,4 +280,41 @@ export const SPECIMENS: readonly Specimen[] = [
     rule: "An event's details offer Find similar in their actions (a module's EVENT_ACTION slot, apart from what it read) while its object has a picture vector of the model in use, and never otherwise. It opens the ranked results by that object: one removable chip says what it was, its camera and when, and the address keeps it (similar=). Results keep the object's label; the All kinds chip beside it widens them (anyLabel=1). The object itself is never a result. Each result says Looks similar with a word and a score from the model's image bands, which are not a sentence's. An object that cannot be compared says why in a warning Callout; one that is gone or hidden says it is no longer available.",
     draw: () => <SimilarSpecimen />,
   },
+  {
+    id: 'text-model-missing',
+    title: 'Its text model not installed',
+    rule: '2026-11-27 (design-system/patterns/feedback.md › Error): on a fresh install no text model reads a sentence. Bullseye names it (textNotRead model_missing, with the family to install) and keeps "away" for an AI host it could not reach. The results show one warning Callout, "Smart search needs its text model.", with "Install it in the model library" as its action, which opens the Models tab at that family. The module\'s switch says the same under Needs models. Nothing downloads on its own.',
+    draw: () => <MissingModelSpecimen />,
+  },
 ];
+
+function MissingModelSpecimen() {
+  return (
+    <DoDont
+      good={{
+        example: (
+          <Callout
+            tone="warning"
+            action={
+              <ActionLinks divided={false}>
+                <a href="#text-model-missing">Install it in the model library</a>
+              </ActionLinks>
+            }
+          >
+            Smart search needs its text model.
+          </Callout>
+        ),
+        why: 'what is missing, in words, and the one way to it: the model library at that family.',
+      }}
+      bad={{
+        example: (
+          <Callout tone="warning">
+            Your description could not be read: the AI worker that reads it is away. These results
+            match your other filters only.
+          </Callout>
+        ),
+        why: '"worker away" while the worker answered and only a model is not installed: it blames something that is fine, will not go away by itself, and gives no way on.',
+      }}
+    />
+  );
+}

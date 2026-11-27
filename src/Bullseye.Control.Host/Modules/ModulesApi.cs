@@ -79,7 +79,18 @@ public sealed record ModuleModel(
     IReadOnlyList<ModulePermissionModel> Permissions,
     IReadOnlyList<ModuleTableModel> Tables,
     IReadOnlyList<string> Problems,
-    IReadOnlyList<string> Unmet);
+    IReadOnlyList<string> Unmet)
+{
+    /// <summary>
+    /// While it is <c>needs_models</c>: each task of its manifest no present model does, with the family the model library lists its
+    /// models under, in the manifest's order (the web app links to the library at that family). Empty in every other state, and when
+    /// each task has a model but no complete set is in use.
+    /// </summary>
+    public IReadOnlyList<ModuleMissingModel> MissingModels { get; init; } = [];
+}
+
+/// <summary>A task a module needs that no installed model does, and the model family the model library lists its models under.</summary>
+public sealed record ModuleMissingModel(string Task, string Family);
 
 /// <summary>
 /// <c>GET /api/v1/modules</c>: every module and whether it is on, for every signed-in user, since the UI of a module exists only while
@@ -105,7 +116,8 @@ public static class ModulesApi
             string[] all = [.. cameras.List().Select(camera => camera.Id)];
             var view = new StoredSettingsView(settings.Snapshot());
             return Results.Ok(Build(registry, view, all, id => AccessControl.Decide(viewer, AccessAction.ViewRecordings, id).Allowed, delivery.FailedModules,
-                workers.Current(), data.TablesOf, module => ControlApp.ModelsPresentFor(library, module), module => Available(library, module)));
+                workers.Current(), data.TablesOf, module => ControlApp.ModelsPresentFor(library, module), module => Available(library, module),
+                module => Library.ModelUsage.Missing(library.List(), module)));
         })
         .WithName("GetModules").WithTags("Modules")
         .RequireAccess(AccessAction.UseApp)
@@ -230,10 +242,12 @@ public static class ModulesApi
     /// <param name="tablesOf">The tables a module's data is in (<see cref="ModuleData.TablesOf"/>); null for its manifest's alone.</param>
     /// <param name="modelsPresent">Whether the model library has every model a module needs; null: all present.</param>
     /// <param name="modelsCatalogued">Whether a module is available (<see cref="Available(Library.ModelLibrary, ModuleManifest)"/>): not coming later, and the model catalogue has a model of every task it needs; null: all.</param>
+    /// <param name="missingModels">The tasks a module lacks a present model of, with their families (<see cref="Library.ModelUsage.Missing"/>); asked only while it needs models; null: none named.</param>
     internal static IReadOnlyList<ModuleModel> Build(
         ModuleRegistry registry, ISettingsView settings, IReadOnlyList<string> cameras, Func<string, bool> sees, IReadOnlySet<string>? failed = null,
         IReadOnlyList<ModuleWorker>? workers = null, Func<ModuleManifest, IReadOnlyList<ModuleTable>>? tablesOf = null,
-        Func<ModuleManifest, bool>? modelsPresent = null, Func<ModuleManifest, bool>? modelsCatalogued = null) =>
+        Func<ModuleManifest, bool>? modelsPresent = null, Func<ModuleManifest, bool>? modelsCatalogued = null,
+        Func<ModuleManifest, IReadOnlyList<(string Task, string Family)>>? missingModels = null) =>
     [
         .. registry.All.Select(module =>
         {
@@ -252,6 +266,9 @@ public static class ModulesApi
                     Worker = place.Worker == ModuleWorker.LocalId ? null : place.Worker,
                     Unmet = place.Unmet,
                     Tables = [.. (tablesOf?.Invoke(module) ?? module.Tables).Select(table => new ModuleTableModel(table.Database, table.Table, table.Shared))],
+                    MissingModels = state == StateNeedsModels
+                        ? [.. (missingModels?.Invoke(module) ?? []).Select(need => new ModuleMissingModel(need.Task, need.Family))]
+                        : [],
                 };
         }),
         // A failed module owns nothing the web app draws: no switch, no contributions (another module may hold the same paths).

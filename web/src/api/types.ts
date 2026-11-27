@@ -5163,6 +5163,17 @@ export interface ModuleInfo {
   problems: string[];
   /** The hardware its manifest requires that no worker has (`cpu`, `intel_gpu`, `nvidia`); empty when placed. */
   unmet: string[];
+  /**
+   * While `needs_models`: each task no installed model does, with the family the model library
+   * lists it under, in the manifest's order; empty otherwise (add-only: absent from an older box).
+   */
+  missingModels?: ModuleMissingModel[];
+}
+
+/** A task a module needs that no installed model does, and the family its models are listed under. */
+export interface ModuleMissingModel {
+  task: string;
+  family: string;
 }
 
 export type ModuleLicenceKind = 'free' | 'paid' | 'trial';
@@ -6027,21 +6038,25 @@ export const SMART_SEARCH_REASON_KINDS = ['attribute', 'describes', 'similar'] a
 export type SmartSearchReasonKind = (typeof SMART_SEARCH_REASON_KINDS)[number];
 /**
  * Why a camera's span was not searched: Smart search is off there, the worker that reads it is
- * away, the span is not indexed yet (a re-index is running or footage was never read), or more
- * objects passed the other conditions than one search ranks (its older hours, `too_many`).
+ * away, its text model is not installed, the span is not indexed yet (a re-index is running or
+ * footage was never read), or more objects passed the other conditions than one search ranks (its
+ * older hours, `too_many`).
  */
 export const SMART_SEARCH_NOT_SEARCHED = [
   'module_off',
   'worker_away',
+  'model_missing',
   'not_indexed',
   'too_many',
 ] as const;
 export type SmartSearchNotSearchedWhy = (typeof SMART_SEARCH_NOT_SEARCHED)[number];
 /**
  * Why the sentence could not be read (D11): the worker that encodes it is away and the box has
- * no vector of it kept, or the encoder refused it (empty after the place and day words, or too long).
+ * no vector of it kept, no text model is installed (or sent to the AI host: `model_missing`, with
+ * the answer's `missingFamily`), or the encoder refused it (empty after the place and day words,
+ * or too long).
  */
-export const SMART_SEARCH_TEXT_NOT_READ = ['worker_away', 'refused'] as const;
+export const SMART_SEARCH_TEXT_NOT_READ = ['worker_away', 'model_missing', 'refused'] as const;
 export type SmartSearchTextNotRead = (typeof SMART_SEARCH_TEXT_NOT_READ)[number];
 /**
  * Why an object cannot be searched by: it has no image vector at all, only vectors of a model no
@@ -6156,6 +6171,11 @@ export interface SmartSearchAnswer {
   similar?: SmartSearchSimilar;
   /** Older hours are being read again with the model in use, so some may be missing; for every user (add-only). */
   reindexing?: boolean;
+  /**
+   * With `textNotRead` `model_missing`: the family of the text model to install, as the model
+   * library lists it (`embed-text`); null otherwise (add-only).
+   */
+  missingFamily?: string | null;
 }
 
 export interface SmartSearchAttribute {

@@ -655,6 +655,8 @@ export interface MockOptions {
   modelsFor?: readonly string[];
   /** The worker that reads a Smart search sentence is away (1g): a sentence it never read is answered with `textNotRead`. */
   smartSearchWorkerAway?: boolean;
+  /** No text model reads a Smart search sentence (a fresh install): a sentence it never read is answered `model_missing`. */
+  smartSearchModelMissing?: boolean;
   /** Modules beyond the built-in ones (plates, faces, detection), answered by `GET modules` as given. */
   modules?: readonly ModuleInfo[];
   /**
@@ -1385,6 +1387,9 @@ export function createMockControlPlane(
           demoTasks.includes(task),
       ),
     smartSearchWorkerAway: () => options.smartSearchWorkerAway === true,
+    smartSearchModelMissing: () => options.smartSearchModelMissing === true,
+    modelsMissing: (tasks) =>
+      phase1d.modelsMissing(tasks).filter((need) => !demoTasks.includes(need.task)),
     ...(options.modules ? { extraModules: options.modules } : {}),
     // A list is born with its filter (1f Task 14): public, named as the list. Its list_match
     // condition is the box's; the mock's filter holds the plate reads.

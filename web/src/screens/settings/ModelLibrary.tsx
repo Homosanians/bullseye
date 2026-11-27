@@ -1421,11 +1421,42 @@ function CustomModelDialog({
  * (`detection.model`), after one confirmation. "Add a custom model" uploads one, tests it on a
  * picture, then adds it.
  */
+/** A group's model families, space-separated, as `data-model-families` holds them for a link to land on. */
+const familiesOf = (models: readonly ModelCard[]) =>
+  [...new Set(models.map((model) => model.family))].join(' ');
+
+/**
+ * Once the library is read (`ready`): scrolls to the group listing a model of `family`
+ * (`data-model-families`) and focuses its heading, as a camera panel lands on a module's block.
+ * Once per family asked: later renders leave the scroll alone. A family no group lists (its module
+ * is off) leaves the page at its top.
+ */
+function useLandOnFamily(family: string | null, ready: boolean) {
+  const landed = useRef<string | null>(null);
+  useEffect(() => {
+    if (family === null || !ready || landed.current === family) return;
+    const group = document.querySelector(`[data-model-families~="${CSS.escape(family)}"]`);
+    const heading = group?.querySelector('h3');
+    if (!heading) return;
+    landed.current = family;
+    if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
+    // jsdom has no scrollIntoView.
+    if (typeof heading.scrollIntoView === 'function') heading.scrollIntoView({ block: 'start' });
+    heading.focus({ preventScroll: true });
+  });
+}
+
 export function ModelLibrarySection({
   scope,
   detector = true,
+  family = null,
 }: {
   scope: SettingsScope;
+  /**
+   * The model family to land on (`#/settings/intelligence/models/<family>`, where a missing model
+   * sends): once its group is drawn, it is scrolled to and its heading takes the focus.
+   */
+  family?: string | null;
   /**
    * The detector's row (its models, "Add a custom model"): drawn while detection is on. Off, only
    * the modules' models show, so a module that needs models can get them (1f Q7, Task 19).
@@ -1569,6 +1600,7 @@ export function ModelLibrarySection({
     }))
     .filter((group) => group.models.length > 0);
   const own = useModuleWords(byModule.map((group) => group.module.id));
+  useLandOnFamily(family, library !== null);
   const ask = useCallback((model: ModelCard) => {
     setAsking(
       model.task !== 'detect' && model.choice !== null
@@ -1699,7 +1731,7 @@ export function ModelLibrarySection({
         <div ref={measureRoom} className={styles.lists}>
           {/* Grouped by what the models are for: Detection, then each module under its own name. */}
           {detector && (
-            <div className={styles.group}>
+            <div className={styles.group} data-model-families={familiesOf(detectors)}>
               {/* One title: the heading is `detection.model`'s, with its mark and reset (the list is its control). */}
               <SettingSubheading
                 path={MODEL_PATH}
@@ -1739,7 +1771,11 @@ export function ModelLibrarySection({
               reindexes(module.id) &&
               staleHours(reindex.stale, module.id) > 0;
             return (
-              <div key={module.id} className={styles.group}>
+              <div
+                key={module.id}
+                className={styles.group}
+                data-model-families={familiesOf(listed)}
+              >
                 <SettingSubheading>{module.name}</SettingSubheading>
                 {runs.length > 0 && (
                   // Until its older footage is read again with the set in use: what is not found yet, and how far it has gone.

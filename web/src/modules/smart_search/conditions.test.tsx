@@ -30,12 +30,14 @@ interface Write {
 async function renderEditor({
   on = true,
   workerAway = false,
+  modelMissing = false,
   filter = newFilterDraft(ADMIN_ME),
   saved,
   me = ADMIN_ME,
 }: {
   on?: boolean;
   workerAway?: boolean;
+  modelMissing?: boolean;
   filter?: SavedFilter;
   /** A filter made on the box first, through the API, and opened. */
   saved?: Parameters<ApiClient['createFilter']>[0];
@@ -44,6 +46,7 @@ async function renderEditor({
   const box = createMockControlPlane(Date.now(), {
     modelsFor: ['smart_search'],
     smartSearchWorkerAway: workerAway,
+    smartSearchModelMissing: modelMissing,
   });
   if (on) {
     await createApiClient({ fetch: box.fetch }).updateSettings({
@@ -175,6 +178,20 @@ test('a sentence the box could not read is said at its field, and Save carries t
     expect(words).toHaveAttribute('aria-invalid', 'true');
   });
   expect(within(card).getByText(/This sentence has not been read/)).toBeInTheDocument();
+  expect(onSavedAs).not.toHaveBeenCalled();
+});
+
+test('a sentence saved without a text model installed names the model, never the worker', async () => {
+  const { user, onSavedAs } = await renderEditor({ modelMissing: true });
+  const card = await addCondition(user, 'Described as');
+  const words = within(card).getByRole('textbox', { name: 'Words' });
+  await user.type(words, 'a white van');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(words).toHaveAttribute('aria-invalid', 'true');
+  });
+  expect(within(card).getByText(/its text model is not installed/)).toBeInTheDocument();
+  expect(within(card).queryByText(/worker is away/)).toBeNull();
   expect(onSavedAs).not.toHaveBeenCalled();
 });
 

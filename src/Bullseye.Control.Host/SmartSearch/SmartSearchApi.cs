@@ -52,7 +52,7 @@ public sealed record SmartSearchItemModel(
     string? Type = null,
     string? ObjectId = null);
 
-/// <summary>A camera's span that was not searched, and why: <c>module_off</c>, <c>worker_away</c> or <c>not_indexed</c>.</summary>
+/// <summary>A camera's span that was not searched, and why: <c>module_off</c>, <c>worker_away</c>, <c>model_missing</c>, <c>not_indexed</c> or <c>too_many</c>.</summary>
 public sealed record SmartSearchNotSearchedModel(string CameraId, DateTimeOffset From, DateTimeOffset To, string Why);
 
 /// <summary>A word lifted out of the sentence (D16): a camera or zone by its id, or a day as its span; <paramref name="Phrase"/> as written.</summary>
@@ -63,6 +63,8 @@ public sealed record SmartSearchChipModel(string Kind, string Phrase, string? Id
 /// the other conditions' alone, newest first. <paramref name="Chips"/> are the words lifted out of the sentence (add-only, Task 10).
 /// <paramref name="Similar"/> is the object searched by, when one was asked (add-only). <paramref name="Reindexing"/>: older hours are being
 /// read again with the model in use (a set switch's reindex), so some may be missing; for every user, with no admin route (add-only).
+/// <paramref name="MissingFamily"/>: with <c>textNotRead</c> <c>model_missing</c>, the family of the text model to install, as the model library
+/// lists it (<c>embed-text</c>); null otherwise (add-only).
 /// </summary>
 public sealed record SmartSearchAnswerModel(
     IReadOnlyList<SmartSearchItemModel> Items,
@@ -70,7 +72,8 @@ public sealed record SmartSearchAnswerModel(
     string? TextNotRead,
     IReadOnlyList<SmartSearchChipModel> Chips,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] SmartSearchSimilarModel? Similar = null,
-    bool Reindexing = false);
+    bool Reindexing = false,
+    string? MissingFamily = null);
 
 /// <summary>An object's attribute value: its probability, its word (null below the camera's least confidence, so it passes nothing) and its model.</summary>
 public sealed record SmartSearchAttributeModel(string Attribute, string Value, double Confidence, string? Word, string Model, string ModelVersion);
@@ -478,6 +481,7 @@ public static partial class SmartSearchApi
 
         List<SmartSearchItemModel> items;
         string? notRead = null;
+        string? missingFamily = null;
         if (example is not null)
         {
             items = to < from ? [] : search.Similar(example, limit, request.AnyLabel == true);
@@ -494,6 +498,7 @@ public static partial class SmartSearchApi
                 ? new SentenceRead([], [], null)
                 : await reader.ReadForSearchAsync(split.Rest, context.RequestAborted).ConfigureAwait(false);
             notRead = read.NotRead;
+            missingFamily = read.MissingFamily;
             bool fallback = others || askedCameras.Length > 0 || !string.IsNullOrEmpty(request.Filter) || split.Chips.Count > 0;
             items = to < from ? []
                 : split.Rest.Length > 0 && notRead is null ? search.Ranked(read, split.Rest, limit, scenes: !others)
@@ -512,11 +517,11 @@ public static partial class SmartSearchApi
             }
         }
 
-        return Answer(context, module, time, started, items, notSearched, notRead, split, example?.Model);
+        return Answer(context, module, time, started, items, notSearched, notRead, split, example?.Model, missingFamily);
     }
 
     private static IResult Answer(HttpContext context, ModuleManifest module, TimeProvider time, long started, List<SmartSearchItemModel> items,
-        List<SmartSearchNotSearchedModel> notSearched, string? notRead, QuerySplit split, SmartSearchSimilarModel? similar = null)
+        List<SmartSearchNotSearchedModel> notSearched, string? notRead, QuerySplit split, SmartSearchSimilarModel? similar = null, string? missingFamily = null)
     {
         IServiceProvider services = context.RequestServices;
         double took = time.GetElapsedTime(started).TotalMilliseconds;
@@ -532,7 +537,8 @@ public static partial class SmartSearchApi
             notRead,
             [.. split.Chips.Select(chip => new SmartSearchChipModel(chip.Kind, chip.Phrase, chip.Id, chip.From, chip.To))],
             similar,
-            services.GetService<Tier2.ReindexJobs>()?.Going(module.Id) == true));
+            services.GetService<Tier2.ReindexJobs>()?.Going(module.Id) == true,
+            missingFamily));
     }
 
     private static DateTimeOffset Max(DateTimeOffset a, DateTimeOffset b) => a > b ? a : b;
