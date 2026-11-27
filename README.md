@@ -9,7 +9,10 @@
 
 **A self-hosted network video recorder for ONVIF and RTSP cameras of any vendor.**
 
-<!-- screenshot: 1 -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/static/img/screenshots/live-dark.png">
+  <img src="docs/static/img/screenshots/live-light.png" alt="Live: seven cameras in the grid, with the timeline of today's detections">
+</picture>
 
 Bullseye records your cameras on your own server and plays them back in the browser, on a computer or
 a phone. Recording is planned to need no more than a small Intel mini PC with 4 GB of memory, because
@@ -32,8 +35,14 @@ search are modules, which you switch on in the same image when the hardware can 
   can be kept longer.
 - Watches every stream and tells you when a camera stops recording what it should.
 
-<!-- screenshot: 2 -->
-<!-- screenshot: 3 -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/static/img/screenshots/storage-dark.png">
+  <img src="docs/static/img/screenshots/storage-light.png" alt="Settings, Storage and Retention: the space used by quality and the space limit">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/static/img/screenshots/camera-settings-dark.png">
+  <img src="docs/static/img/screenshots/camera-settings-light.png" alt="One camera's settings beside its live picture: retention and recording">
+</picture>
 
 ### Live and playback
 
@@ -53,8 +62,14 @@ search are modules, which you switch on in the same image when the hardware can 
 - Push notifications to browsers and phones, and e-mail, chosen by each user.
 - **Cases**: clips about one incident collected with notes, downloaded as one file or shared by link.
 
-<!-- screenshot: 4 -->
-<!-- screenshot: 11 -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/static/img/screenshots/camera-dark.png">
+  <img src="docs/static/img/screenshots/camera-light.png" alt="One camera large, with the timeline and its detections">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/static/img/screenshots/events-dark.png">
+  <img src="docs/static/img/screenshots/events-light.png" alt="Events: detections of people, vehicles and animals, with one playing">
+</picture>
 
 ### Smart search
 
@@ -71,17 +86,20 @@ search are modules, which you switch on in the same image when the hardware can 
   list is seen.
 - **Licence plates**: plates read from the recording, listed with their crop, camera and time.
 
-<!-- screenshot: 6 -->
-<!-- screenshot: 7 -->
-
 ### Phone
 
 - The web app works in a phone's browser: Live, playback, events and settings.
 - Push notifications reach a phone once it trusts the server's certificate; Bullseye makes its own
   certificate authority for that.
 
-<!-- screenshot: 8 -->
-<!-- screenshot: 9 -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/static/img/screenshots/phone-live-dark.png">
+  <img src="docs/static/img/screenshots/phone-live-light.png" alt="Live on a phone" width="300">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/static/img/screenshots/phone-events-dark.png">
+  <img src="docs/static/img/screenshots/phone-events-light.png" alt="Events on a phone" width="300">
+</picture>
 
 ### Privacy and access
 
