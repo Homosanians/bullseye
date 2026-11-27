@@ -87,26 +87,32 @@ export function previewHistory(
   };
 }
 
-/** What an age limit does to a camera: the history it keeps now, and whether the limit cuts it. */
+/** What an age limit does to a camera: the days its space has room for, and whether the limit cuts them. */
 export interface AgeLimitEffect {
   days: number;
   capped: boolean;
 }
 
+/** The most days `retention.max_days` takes (`RetentionLimits.MaxCapDays`). */
+export const AGE_LIMIT_MAX_DAYS = 3650;
+
 /**
  * The age limit against a camera's estimate (`retention.max_days` under the automatic retention): the
  * limit is the only age that strategy knows, for every stream, so it cuts the camera's longest history
- * when that is longer. Null with no limit or no estimate yet.
+ * when that is longer. The estimate is the room the camera's space has (the budgets know no limit),
+ * compared as it is shown, so "about 7 days" is never "capped at 7 days". Null with no limit, a limit
+ * the server would refuse, or no estimate yet.
  */
 export function ageLimitEffect(
   preview: HistoryPreview | null,
   cap: number | null,
 ): AgeLimitEffect | null {
   if (preview === null || cap === null) return null;
+  if (!Number.isInteger(cap) || cap < 1 || cap > AGE_LIMIT_MAX_DAYS) return null;
   const known = [preview.high, preview.low].filter((days): days is number => days !== null);
   if (known.length === 0) return null;
   const days = Math.max(...known);
-  return { days, capped: days > cap };
+  return { days, capped: shownDays(days) > cap };
 }
 
 /**
@@ -136,6 +142,11 @@ export function formatHistory(days: number): string {
     const hours = Math.max(1, Math.round(days * 24));
     return `${hours} ${hours === 1 ? 'hour' : 'hours'}`;
   }
-  const value = days >= 10 ? Math.round(days) : Math.round(days * 10) / 10;
+  const value = shownDays(days);
   return `${value} ${value === 1 ? 'day' : 'days'}`;
+}
+
+/** Days of one day or more as `formatHistory` shows them: whole from 10 on, else to a tenth. */
+function shownDays(days: number): number {
+  return days >= 10 ? Math.round(days) : Math.round(days * 10) / 10;
 }

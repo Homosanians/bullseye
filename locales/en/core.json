@@ -611,9 +611,9 @@
   },
   "retentionAgeLimit": {
     "info": "Footage older than this is deleted even when there is room for it: high quality, low quality and event footage alike, even event footage that has its own days. Without a limit, automatic retention keeps as much as the space holds. With one, a camera that would keep longer is cut to this age, and the space it frees goes to the other cameras. A camera that keeps less than this anyway is not changed. Use it for privacy rules that limit how long recordings may be kept, or set it on a camera of its own so that a static or less important camera takes less space. Off, only the space decides.",
-    "cameraInfo": "This camera's footage older than this is deleted even when there is room for it: high quality, low quality and event footage alike, even event footage that has its own days. The space it frees goes to the other cameras. If the camera keeps less than this anyway, the limit has no effect; the line under the row says how long it keeps now. Useful for a static or less important camera that should take less space, or for privacy rules that limit how long recordings may be kept.",
-    "capped": "About {days} now, capped at {cap}",
-    "under": "About {days} now, less than the limit"
+    "cameraInfo": "This camera's footage older than this is deleted even when there is room for it: high quality, low quality and event footage alike, even event footage that has its own days. The space it frees goes to the other cameras. If the camera keeps less than this anyway, the limit has no effect; the line under the row says how many days its space has room for, and whether the limit cuts that. Useful for a static or less important camera that should take less space, or for privacy rules that limit how long recordings may be kept.",
+    "capped": "Room for about {days}, capped at {cap}",
+    "under": "Room for about {days}, less than the limit"
   },
   "retentionEvents": {
     "cost": {
