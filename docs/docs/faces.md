@@ -61,9 +61,9 @@ placed for them does far better.
   picture to be compared (`faces.min_size`, 80 pixels by default, 16 to 400). A face to be
   enrolled must be at least 80 pixels high whatever the setting. A smaller face never names or
   suggests anyone; on a camera with the middle tier it can only tie a track together.
-- **Sharp and lit.** Bullseye looks at a person track when it is confirmed, and again when it ends
-  if no face has named anyone yet, then at up to 5 moments where the person was largest in the
-  picture. Each time it compares the best 3 faces by size, sharpness and how frontal they are. Give
+- **Sharp and lit.** Bullseye looks at a person track when it is confirmed, and again when the
+  track ends if none of its faces has yet scored at or above the match threshold, then at up to 5
+  moments where the person was largest and wholly in the picture. Each time it compares the best 3 faces by size, sharpness and how frontal they are. Give
   the camera light at night and a short enough shutter that a walking face does not smear.
 
 ## Setting it up
@@ -369,7 +369,8 @@ Accepting the proposal sets **Match threshold** for all cameras and makes it cal
 with its own threshold keeps it, as with every setting a camera can override, and stays listed in
 **Cameras that differ**; the audit row says so. The audit log records who accepted it, the setting, the old and
 the new value, and how many matches it came from. Changing the threshold by hand afterwards keeps
-it calibrated. Deleting face recognition's data deletes the reviews and the calibration, and the
+the calibration record, so matches can still be called **high**, and the row's note says **Set by
+hand** until a proposal is accepted again. Deleting face recognition's data deletes the reviews and the calibration, and the
 threshold is uncalibrated again (its value stays). Deleting a person deletes the reviews of their
 matches.
 
