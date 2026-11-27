@@ -430,9 +430,11 @@ function PlayerBody({
     wantedRecordedRole(cameraId ?? '', roles.length === 0 ? ['main', 'sub'] : roles),
   );
 
-  // The coverage of the window, for the holes on the bar and the choice of stream. Asked once:
-  // an ongoing event's last part is being recorded, not missing.
-  const [coverageToMs] = useState(clip.toMs);
+  // The coverage of the window, for the holes on the bar and the choice of stream. Asked as the
+  // item opens, and again once a growing window is whole: while it grows its last part is being
+  // recorded, not missing; once whole, a gap there (the camera dropped in the post-roll) is drawn.
+  const [openedToMs] = useState(clip.toMs);
+  const coverageToMs = grows ? openedToMs : clip.toMs;
   const [coverage, setCoverage] = useState<Coverage | null>(null);
   const loaded = useRef<LoadedCoverage | null>(null);
   useEffect(() => {
@@ -601,15 +603,22 @@ function PlayerBody({
           : (STATE_WORDS[state] ?? '');
   const shownMs = dragMs ?? timeMs;
 
+  // A replay from the clip's end, until it is seen playing: the seek puts the time at its start,
+  // and the first time past that start inside the clip is the replay's own. Until then a late
+  // time from the old end is not the replay reaching the end.
+  const [replayFrom, setReplayFrom] = useState<number | null>(null);
+  if (replayFrom !== null && timeMs > replayFrom && timeMs < clip.toMs) setReplayFrom(null);
+
   const seek = (ms: number) => {
     setDragMs(null);
+    setReplayFrom(null);
     view.seek(ms);
   };
   // The clip's end, as another recorder's event player: the recording goes on past it, the clip does not.
   // Playing, the picture pauses there (a tick past it at most; the readout never shows more than
   // the length); Play there plays the clip again from where it began. A window still growing
   // (an event going on, or inside its post-roll) has no end yet.
-  const atEnd = controls && !grows && dragMs === null && timeMs >= clip.toMs;
+  const atEnd = controls && !grows && dragMs === null && replayFrom === null && timeMs >= clip.toMs;
   const stopAtEnd = useEffectEvent(() => {
     view.pause();
   });
@@ -617,8 +626,11 @@ function PlayerBody({
     if (atEnd && !paused) stopAtEnd();
   }, [atEnd, paused]);
   const playOrPause = () => {
-    if (atEnd && paused) view.jump(clip.startMs ?? clip.fromMs);
-    else view.togglePause();
+    if (atEnd && paused) {
+      const startMs = clip.startMs ?? clip.fromMs;
+      setReplayFrom(startMs);
+      view.jump(startMs);
+    } else view.togglePause();
   };
   const stepFrame = (direction: -1 | 1) => {
     if (!controls) return;
