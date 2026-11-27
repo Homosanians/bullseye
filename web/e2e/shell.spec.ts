@@ -65,22 +65,25 @@ test('the rail works from the keyboard, and the browser history follows', async 
   await page.goto('./');
   await expect(page.getByRole('list', { name: 'Cameras' })).toBeVisible();
 
-  // The skip link comes first, then the top bar: the health indicator, the theme, the account
-  // menu, and the Live screen's View options and Full screen (48c2dfcc moved them into the bar).
+  // The skip link comes first, then the top bar: the mode, the health indicator, the theme, the Live
+  // screen's View options and Full screen (48c2dfcc moved them into the bar), and the account
+  // menu last, at the bar's far right end.
   // Armed was removed.
   await page.keyboard.press('Tab');
   await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();
   await expect(page.getByRole('switch', { name: 'Armed' })).toHaveCount(0);
   await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: /^Mode: / })).toBeFocused();
+  await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: /System health/ })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: 'Dark theme' })).toBeFocused();
   await page.keyboard.press('Tab');
-  await expect(page.getByRole('button', { name: 'Signed in as Admin' })).toBeFocused();
-  await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: 'View options' })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: 'Full screen' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'Signed in as Admin' })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('link', { name: 'Live' })).toBeFocused();
   // Live, Events, Recordings, then Devices.
