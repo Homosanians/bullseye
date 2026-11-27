@@ -71,6 +71,23 @@ export function clipWindowOf(
   return { fromMs, toMs, eventStartMs, eventEndMs };
 }
 
+/**
+ * Whether the clip window of a result is still to reach its whole length: an event still going
+ * on, or one that ended less than its post-roll ago (the post-roll is cut at now until then).
+ */
+export function clipGrows(hit: Pick<EventHit, 'event' | 'postRollMs'>, nowMs: number): boolean {
+  if (hit.event.end === null) return true;
+  return nowMs < Date.parse(hit.event.end) + postRollOf(hit);
+}
+
+/**
+ * The player's position in a clip: from the window's start, never below nought nor past the
+ * window's length. The recording plays on past the clip; the readout is the clip's.
+ */
+export function clipPositionMs(window: Pick<ClipWindow, 'fromMs' | 'toMs'>, ms: number): number {
+  return Math.min(window.toMs - window.fromMs, Math.max(0, ms - window.fromMs));
+}
+
 /** Where `ms` is along the window, 0 to 1. */
 export function fractionOf(window: Pick<ClipWindow, 'fromMs' | 'toMs'>, ms: number): number {
   const length = window.toMs - window.fromMs;

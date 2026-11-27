@@ -96,13 +96,19 @@ function RightControls() {
   );
 }
 
-/** The controls before 2026-11-06: five looks in one row, the clock on its own line, the way on mixed in. */
+/**
+ * The controls before 2026-11-06: five looks in one row, the clock on its own line, the way on
+ * mixed in; and before 2026-11-27, the recording played on past the clip, its time past the length.
+ */
 function WrongControls() {
   return (
     <div className={player.player}>
       <h3 className={player.playerPaneTitle}>Gantry</h3>
       <div className={player.playerVideo} />
-      <Bar />
+      <div className={player.playerScrubRow}>
+        <Bar />
+        <span className={player.playerTime}>0:23 / 0:12</span>
+      </div>
       <p className={player.playerTime}>9:55:26 PM</p>
       <div className={styles.row}>
         <Button variant="primary" icon aria-label="Pause" title="Pause">
@@ -152,11 +158,11 @@ export function PlayerControlsSpecimen() {
     <DoDont
       good={{
         example: <RightControls />,
-        why: 'one look and one size, one playback row, the time beside the bar, the way on in the header; with a mouse, the wheel over a control changes that control.',
+        why: "one look and one size, one playback row, the time beside the bar, the clip's and never past its length (playback stops at the clip's end), the way on in the header; with a mouse, the wheel over a control changes that control.",
       }}
       bad={{
         example: <WrongControls />,
-        why: 'filled, boxed, bare, a dropdown and a segmented track in one row read as five kinds of control; the clock sits on its own line and the way on is mixed into playing; the wheel scrolls the page while over a control.',
+        why: 'filled, boxed, bare, a dropdown and a segmented track in one row read as five kinds of control; the recording plays on past the clip, so the time runs past its length ("0:23 / 0:12"); the clock sits on its own line and the way on is mixed into playing; the wheel scrolls the page while over a control.',
       }}
     />
   );
