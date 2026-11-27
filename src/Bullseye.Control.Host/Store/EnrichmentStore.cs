@@ -46,6 +46,12 @@ public interface IEnrichmentCrops
     /// files a stop left after their rows went can be found by the owner. A store without folders has none.
     /// </summary>
     IReadOnlyList<string> CropsOf(string folder, string owner) => [];
+
+    /// <summary>
+    /// Copies one crop into another owner's folder under the same top folder (a merged person's sample into the person who absorbs them,
+    /// 1h Task 16b) and returns the copy's ref; null when the crop is not there. A store without folders keeps the ref as it is.
+    /// </summary>
+    string? CopyTo(string reference, string owner) => reference;
 }
 
 /// <summary>

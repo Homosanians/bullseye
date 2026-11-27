@@ -109,6 +109,24 @@ public static class FaceScope
         return filter.Conditions is { } conditions && Holds(conditions.All) ? filter with { Conditions = Within(conditions, cameras) } : filter;
     }
 
+    /// <summary>
+    /// The conditions with the person <paramref name="fromId"/> named as <paramref name="intoId"/>, each person once, in an any-of too (a merge
+    /// of two people, 1h Task 16b): a filter of the person merged in keeps finding them. Every other condition stays as it is.
+    /// </summary>
+    public static FilterConditions Repoint(FilterConditions conditions, string fromId, string intoId)
+    {
+        ArgumentNullException.ThrowIfNull(conditions);
+        return conditions with { All = [.. conditions.All.Select(condition => Repoint(condition, fromId, intoId))] };
+    }
+
+    private static FilterCondition Repoint(FilterCondition condition, string fromId, string intoId) => condition switch
+    {
+        IdentityMatchCondition named when named.Identities.Contains(fromId, StringComparer.Ordinal) =>
+            named with { Identities = [.. named.Identities.Select(id => id == fromId ? intoId : id).Distinct(StringComparer.Ordinal)] },
+        AnyOfCondition anyOf => anyOf with { Groups = [.. anyOf.Groups.Select(group => (IReadOnlyList<FilterCondition>)[.. group.Select(one => Repoint(one, fromId, intoId))])] },
+        _ => condition,
+    };
+
     private static FilterCondition Within(FilterCondition condition, IReadOnlySet<string> cameras) => condition switch
     {
         IdentityMatchCondition named => named with { Cameras = cameras },

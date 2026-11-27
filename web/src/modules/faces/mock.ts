@@ -647,6 +647,36 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       return noContent;
     },
 
+    'POST faces/identities/{id}/merge': (request, id) => {
+      const refused = refuseWrite();
+      if (refused) return refused;
+      const into = identities.get(id);
+      const from = identities.get(request.from);
+      if (!into || !from) return notFound('The person was not found');
+      if (into.id === from.id) {
+        return invalid([{ path: 'from', message: 'A person cannot be merged into themselves.' }]);
+      }
+      if (request.confirm !== (from.name || from.id)) {
+        return invalid([
+          { path: 'confirm', message: 'Confirm with the name of the person merged in.' },
+        ]);
+      }
+      // 1h Task 16b: the best 20 samples of both, the lists of both, and every sighting that named or
+      // suggested the one merged in names or suggests the one kept.
+      into.samples = [...into.samples, ...from.samples]
+        .sort((one, other) => other.quality - one.quality)
+        .slice(0, 20);
+      for (const list of lists.values()) {
+        list.members = [...new Set(list.members.map((one) => (one === from.id ? into.id : one)))];
+      }
+      for (const sighting of sightings) {
+        if (sighting.identityId === from.id) sighting.identityId = into.id;
+        if (sighting.suggestion?.identityId === from.id) sighting.suggestion.identityId = into.id;
+      }
+      identities.delete(from.id);
+      return ok(200, asIdentity(into));
+    },
+
     'POST faces/identities/{id}/samples': (request, id) => {
       const refused = refuseWrite();
       if (refused) return refused;

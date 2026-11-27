@@ -124,6 +124,38 @@ public sealed partial class EnrichmentCropStore : IEnrichmentCrops
         return reference;
     }
 
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The copy keeps the ref's top folder, day and name under <paramref name="owner"/>, written through a file beside it that is moved over
+    /// it, so a second copy of the same crop overwrites the first and leaves nothing behind. Never through a link on either side.
+    /// </remarks>
+    public string? CopyTo(string reference, string owner)
+    {
+        if (!IsCrop(reference) || !SegmentShape().IsMatch(owner ?? string.Empty))
+        {
+            return null;
+        }
+
+        string[] parts = reference.Split('/');
+        string copy = string.Join('/', parts[0], owner, parts[2], parts[3]);
+        if (copy == reference)
+        {
+            return reference;
+        }
+
+        lock (_gate)
+        {
+            if (PathOf(reference) is not { } from || Resolve(copy) is not { } to)
+            {
+                return null;
+            }
+
+            WriteFile(to, File.ReadAllBytes(from));
+        }
+
+        return copy;
+    }
+
     /// <summary>The full path of a ref's file; null when the ref is not one this store makes, passes through a link, or its file is gone.</summary>
     public string? PathOf(string reference)
     {
@@ -211,7 +243,27 @@ public sealed partial class EnrichmentCropStore : IEnrichmentCrops
         }
 
         string root = Path.Combine(Folder, folder!, owner!);
-        return Directory.Exists(root) && !HasLink(root) ? root : null;
+        return Directory.Exists(root) && !HasLink(root) && NamedExactly(root, folder!, owner!) ? root : null;
+    }
+
+    /// <summary>
+    /// Whether the top folder and the owner's folder are named on the disk exactly as asked, byte for byte (PR 511 re-review): on a disk
+    /// that ignores case, "ABC" would open the folder "abc", whose files no row names under "ABC", so a sweep would take another owner's.
+    /// </summary>
+    private bool NamedExactly(string root, string folder, string owner)
+    {
+        try
+        {
+            // The names are letters, digits, '-' and '_' (SegmentShape), so each is its own search pattern; the match is then compared exactly.
+            string top = Path.Combine(Folder, folder);
+            return new DirectoryInfo(Folder).EnumerateDirectories(folder).Any(entry => string.Equals(entry.Name, folder, StringComparison.Ordinal))
+                && new DirectoryInfo(top).EnumerateDirectories(owner).Any(entry => string.Equals(entry.Name, owner, StringComparison.Ordinal))
+                && Directory.Exists(root);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     private static void DeleteIfEmpty(string folder)

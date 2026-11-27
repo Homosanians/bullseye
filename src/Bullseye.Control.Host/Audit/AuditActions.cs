@@ -82,6 +82,9 @@ public static class AuditActions
     /// <summary>A person's delete finished (1h D11), by who asked or, after a stop, by the system at start; written once.</summary>
     public const string IdentityDeleted = "identity_deleted";
 
+    /// <summary>A manager merged one person into another (1h Task 16b): written once, about the person kept; the one merged in is gone.</summary>
+    public const string IdentityMerged = "identity_merged";
+
     /// <summary>An admin cancelled a re-index run (1f Task 15): what it had done stays, the rest of its work leaves the queue.</summary>
     public const string ReindexCancelled = "reindex_cancelled";
 
@@ -111,7 +114,7 @@ public static class AuditActions
         DeviceAdded, DeviceChanged, DeviceDeleted, MediaReplaced, MailSettingsChanged, AccessRefused, TalkSession, TalkRefused,
         AlertRuleChanged, ArmedChanged, FilterChanged, SubscriptionChanged, FilterRuleChanged, DeliveryChanged, NoticeTested,
         ModuleDataDeleted, ReadGrantIssued, ListChanged, IdentityChanged, IdentityDeleteStarted, IdentityDeleted,
-        ReindexCancelled, ModelChanged, PtzFollow,
+        IdentityMerged, ReindexCancelled, ModelChanged, PtzFollow,
         FootageDeleted, UpdateRequested, UpdateEnded,
     ];
 }

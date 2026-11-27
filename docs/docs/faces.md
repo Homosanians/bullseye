@@ -147,11 +147,11 @@ they see: seeing every camera alone shows no one.
   camera whose recordings you may watch, or when a face on such a camera named them: whoever may
   see a face may see who it named. You see only the pictures you may see, and a face list's count
   of people counts only the people you are shown. Users who may watch every camera see everyone.
-- **Manage:** also enrol, rename and delete people, add and remove samples, make, rename and delete
-  face lists and change their break, mark matches right or wrong, and read and accept the
-  calibrated threshold. A face from a camera the user may not watch cannot be enrolled or reviewed
-  by them, and a person they are not shown cannot be renamed, put on or taken off a list, given a
-  sample or deleted by them: Bullseye answers as if there were no such person.
+- **Manage:** also enrol, rename, merge and delete people, add and remove samples, make, rename
+  and delete face lists and change their break, mark matches right or wrong, and read and accept
+  the calibrated threshold. A face from a camera the user may not watch cannot be enrolled or
+  reviewed by them, and a person they are not shown cannot be renamed, put on or taken off a list,
+  given a sample, merged or deleted by them: Bullseye answers as if there were no such person.
 
 Bullseye decides all of this in one place, so the screen, the pictures, the notices and the
 calibration always agree.
@@ -494,6 +494,54 @@ taken earlier, so a deleted person stays in:
 - any copy of the `data` volume you made yourself.
 
 To be rid of a deleted person entirely, remove those copies by hand once you no longer need them.
+
+## Merging two people
+
+The same person is sometimes enrolled twice: a manager who sees only the gate camera uses **Add
+to list** on a face and makes a second "Person A". **Merge into…** on a person's card in the People
+tab puts that person into another one you pick, and the person merged in goes. The dialog lists the
+other people you are shown with their samples, so two people of one name can be told apart. Before
+you merge it names both, and says how many samples will be dropped when the two hold more than 20.
+
+**The person kept** keeps their id, their name and when they were enrolled. They get:
+
+- **The samples of both.** A person keeps at most 20 samples. When the two together have more, the
+  best ones by quality are kept and the others are dropped, with their pictures, the same way a
+  better sample replaces the weakest when one is added. The samples kept move into the kept
+  person's own picture folder, and the folder of the person merged in goes.
+- **A place on every face list either was on**, once each. Where both had a break running on the
+  same list and camera, the later one is kept, so the merge never brings a push sooner.
+- **The right or wrong marks** given to the merged person's matches. Where both were marked on the
+  same sighting, the kept person's own mark stays.
+- **The sightings.** Every face that named the merged person names the kept one, and every face
+  event that named or suggested them now names or suggests the kept person, with the kept person's
+  name. Lists, score and word stay as they were when the face was seen. This change is quiet: no
+  notice, e-mail or rule acts on it, and screens that are open show the new name.
+- **Saved filters.** A filter that asked for the merged person asks for the kept one, so a "Person
+  B" filter keeps finding them. A filter that asked for both asks for the kept person once. A filter
+  made by a newer version of Bullseye, which this one cannot read, is left as it is.
+
+**Nothing else changes:** other people, the recordings, the events (none is added or removed),
+case clips, other modules' data, and the log of notices already sent stay as they were.
+
+**The audit log** gets one row, about the kept person: "admin merged a merged person into "Person
+A" of Face recognition…". The merged person is not named, by name or by id, because they are gone.
+Older rows about the merged person stay as they were written and read "a deleted person" from then
+on, as for a deleted person. See [How a row names a person](./logs.md#the-audit-log).
+
+**Who may merge:** a user with Face recognition at Manage who may watch the recordings of every
+camera either person was seen on, since the merge moves their faces on all of them; a person with
+an uploaded sample needs every camera. This is the rule for deleting a person. Anyone else is told
+they may not, and nothing changes. A person cannot be merged into themselves, and a person whose
+delete has begun cannot be merged. A person with no sample and no face on any camera can be merged
+by anyone who may merge and is shown the person kept, even if they are not shown that empty person,
+as long as they give its id; saved filters that asked for it then ask for the person kept.
+
+**A merge that is cut short is finished by merging again.** The person merged in goes last, so if
+Bullseye stops in the middle (a restart, a power cut), they are still there: Merge into… the same
+person again finishes the job and changes nothing else. Whoever started the merge can finish it,
+also when the merged person is left with no picture or face on any camera. A merge that has
+finished finds no such person the second time.
 
 ## Jurisdiction presets
 

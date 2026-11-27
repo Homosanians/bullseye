@@ -150,6 +150,64 @@ function ThresholdSpecimen({ broken }: { broken: boolean }) {
   );
 }
 
+/**
+ * "Merge into…" as its dialog draws it (1h Task 16b), inline: the other people told apart by their
+ * samples, both named and what happens, and Merge carrying its own wait.
+ */
+function MergeSpecimen({ broken }: { broken: boolean }) {
+  const [picked, setPicked] = useState('a1');
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState(false);
+  const options = broken
+    ? [
+        { value: 'a1', label: 'Person A' },
+        { value: 'a2', label: 'Person A' },
+      ]
+    : [
+        { value: 'a1', label: 'Person A, 12 samples' },
+        { value: 'a2', label: 'Person B, 3 samples' },
+      ];
+  return (
+    <div style={{ display: 'grid', gap: 'var(--space-row)', maxWidth: '360px' }}>
+      <strong>Merge Person A into…</strong>
+      <Select
+        label="Person"
+        options={options}
+        value={picked}
+        onChange={(event) => {
+          setPicked(event.target.value);
+        }}
+      />
+      <p style={{ margin: 0, color: 'var(--color-text-secondary)' }}>
+        {broken
+          ? 'Are you sure?'
+          : 'Person A with 9 samples goes into Person A with 12 samples, who keeps their own name. Person A gets the samples of both, a place on every list either was on, and the sightings, reviews and saved filters of Person A. A person keeps at most 20 samples, so the 1 of the lowest quality is dropped. This cannot be undone.'}
+      </p>
+      <span style={{ display: 'flex', gap: 'var(--space-3)' }}>
+        <Button block>Cancel</Button>
+        <Button
+          block
+          variant="destructive"
+          busy={!broken && busy}
+          onClick={() => {
+            if (broken) {
+              setSaid(true);
+              return;
+            }
+            setBusy(true);
+            window.setTimeout(() => {
+              setBusy(false);
+            }, 1200);
+          }}
+        >
+          Merge
+        </Button>
+      </span>
+      {broken && said && <SettingNote>Merged.</SettingNote>}
+    </div>
+  );
+}
+
 /** A person's card as the People tab draws it: samples side by side, each with its own Remove. */
 function PersonSpecimen({ broken }: { broken: boolean }) {
   const [samples, setSamples] = useState(['s1', 's2', 's3']);
@@ -160,6 +218,7 @@ function PersonSpecimen({ broken }: { broken: boolean }) {
       action={
         <span style={{ display: 'inline-flex', gap: 'var(--space-3)' }}>
           <Button variant="link">Rename</Button>
+          <Button variant="link">Merge into…</Button>
           <Button variant="link">Delete</Button>
         </span>
       }
@@ -584,6 +643,23 @@ export const SPECIMENS: readonly Specimen[] = [
         bad={{
           example: <PersonSpecimen broken />,
           why: 'a status line under the card after a Remove (save state lives on the button), and nothing that says a delete also takes the sightings’ faces.',
+        }}
+      />
+    ),
+  },
+  {
+    id: 'face-merge',
+    title: 'Face recognition: merging two people',
+    rule: "1h Task 16b: a person's card has Merge into… (a link beside Rename and Delete) for a faces manager. It opens a compact Modal: a Select of the other people the manager is shown, each with their samples so two of the same name are told apart, then a muted line that names both people with their samples and says what happens: the person merged in goes, the one kept keeps their name and gets the samples of both, every list either was on, and the sightings, reviews and saved filters of the one merged in; how many samples are dropped, only when the two together hold more than 20; and that it cannot be undone. Merge is destructive, busy on itself while Bullseye answers, closes the dialog on success and marks a refusal on itself (a manager who may not watch every camera of either person's data is refused).",
+    draw: () => (
+      <DoDont
+        good={{
+          example: <MergeSpecimen broken={false} />,
+          why: 'people of one name told apart by their samples, both named and what happens said before Merge, and Merge carrying its own wait.',
+        }}
+        bad={{
+          example: <MergeSpecimen broken />,
+          why: 'two "Person A" options no one can tell apart, an "Are you sure?" that says nothing of what moves and what is dropped, and a status line after Merge (save state lives on the button).',
         }}
       />
     ),
