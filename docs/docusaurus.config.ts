@@ -8,10 +8,11 @@ const config: Config = {
   title: 'Bullseye',
   tagline: 'A self-hosted network video recorder',
 
-  // The site is not deployed yet and has no address. This is a placeholder on a reserved
-  // top-level domain; replace it when the site gets a home.
-  url: 'https://bullseye.invalid',
-  baseUrl: '/',
+  // GitHub Pages under the repository, until the project has a domain of its own.
+  url: 'https://homosanians.github.io',
+  baseUrl: '/bullseye/',
+  // GitHub Pages serves page/index.html at page/ and redirects page to it; links end with the slash.
+  trailingSlash: true,
   // The banner is an inline script that warns about a wrong baseUrl; the site ships no inline diagnostics.
   baseUrlIssueBanner: false,
 
