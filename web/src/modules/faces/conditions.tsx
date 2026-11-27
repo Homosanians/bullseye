@@ -64,9 +64,9 @@ function PersonCard({ condition, onChange, action, writable, error }: ConditionC
   return (
     <SettingGroup title={t('faces.person')} info={t('faces.conditionPersonInfo')} action={action}>
       <SettingRow
+        kind="block"
         label={t('faces.peopleTab')}
         labelFor="group"
-        wide
         error={error?.message}
         note={hidden.length > 0 ? t('faces.conditionHidden', { count: hidden.length }) : undefined}
       >

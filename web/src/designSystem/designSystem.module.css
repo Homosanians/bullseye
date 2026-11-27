@@ -457,6 +457,24 @@
   }
 }
 
+/* Setting rows by kind: a camera's 560 px panel beside a 390 px phone; side by side when there is room. */
+.rowKinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+  align-items: flex-start;
+}
+
+.rowKindsPanel {
+  width: 100%;
+  max-width: var(--size-camera-panel);
+}
+
+.rowKindsPhone {
+  width: 100%;
+  max-width: 390px;
+}
+
 /* The Feed list as it stands in a side panel: the panel width at most, its rows as drawn there. */
 .feedDemo {
   display: flex;

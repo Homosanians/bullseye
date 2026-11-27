@@ -170,7 +170,7 @@ log. The first-run page asks for it with the first account.
   to a code of its own. The log then says a preset code is in use and does not print it, and warns
   when it is shorter than 12 letters and digits. Leave it unset on a real installation.
 
-Then add your cameras under **Devices → Add camera**.
+Then add your cameras under **Devices › Add camera**.
 
 ## Where things are kept
 

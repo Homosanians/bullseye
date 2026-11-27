@@ -6,7 +6,7 @@ import { Button, useConfirmation } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { NumberField } from '../../components/NumberField';
 import { SegmentedControl } from '../../components/SegmentedControl';
-import { SettingGroup, SettingRow } from '../../components/SettingRow';
+import { SettingGroup, SettingRow, segmentedKind } from '../../components/SettingRow';
 import { Status } from '../../components/Status';
 import { TextInput } from '../../components/TextInput';
 import { describeError } from '../errors';
@@ -218,7 +218,12 @@ export function MailServerCard() {
             />
           )}
         </SettingRow>
-        <SettingRow label="Security" labelFor="group" error={refused.security}>
+        <SettingRow
+          {...segmentedKind(SECURITY_CHOICES, draft.security)}
+          label="Security"
+          labelFor="group"
+          error={refused.security}
+        >
           {(ids) => (
             <SegmentedControl
               label="Security"

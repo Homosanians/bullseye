@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Static tests of .github/workflows/publish.yml, with no Docker and no network: the tags each ref publishes, both
-# architectures, the keyless signature of every pushed digest, the draft release a version tag makes, and the actions pinned
-# by commit. The real run is CI's after a merge, and the release rehearsal's. Run: bash deploy/publish-workflow.test.sh
+# architectures, the keyless signature of every pushed digest, the draft release a version tag makes, the actions pinned
+# by commit, where each job runs (a release on GitHub-hosted runners), and that no pull request job runs a fork's code. The real run is CI's after a merge, and the release rehearsal's. Run: bash deploy/publish-workflow.test.sh
 set -uo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 # PUBLISH_WORKFLOW: another copy of the file to test, such as an earlier commit's.
@@ -83,7 +83,7 @@ check "the arm64 smoke follows the image job" grep -qx '    needs: image' <<<"$s
 check "the arm64 smoke can be switched off" grep -qxF "    if: vars.BULLSEYE_ARM64_SMOKE != 'off'" <<<"$smoke_job"
 check "QEMU is set up by a pinned action" grep -qE 'uses: docker/setup-qemu-action@[0-9a-f]{40}' <<<"$smoke_job"
 check "the privileged binfmt image is pinned by digest" grep -qE '^ +image: docker\.io/tonistiigi/binfmt:[^@ ]+@sha256:[0-9a-f]{64}$' <<<"$smoke_job"
-if grep -q 'setup-qemu-action@' <<<"$image_job$sign_job"; then fail "QEMU is set up only in the smoke job"; else pass "QEMU is set up only in the smoke job"; fi
+if grep -q 'setup-qemu-action@' <<<"$sign_job"; then fail "the sign job sets up no QEMU"; else pass "the sign job sets up no QEMU"; fi
 check "the smoke runs the arm64 image" grep -qF -- '--platform linux/arm64' <<<"$smoke_job"
 check "the smoke asks --version" grep -qF 'Bullseye.Control.Host.dll --version' <<<"$smoke_job"
 check "the smoke asks --health" grep -qF 'Bullseye.Control.Host.dll --health' <<<"$smoke_job"
@@ -95,6 +95,86 @@ else fail "the health wait fits the job's timeout" "budget '${budget}' s, timeou
 check "the health wait is a deadline" grep -qF 'deadline=$((SECONDS + HEALTH_BUDGET))' <<<"$smoke_job"
 check "the smoke cleans up after itself" has 'if: always()'
 if grep -qE 'prune' <<<"$code"; then fail "nothing is pruned"; else pass "nothing is pruned"; fi
+
+# Where each job runs. A release (a version tag) runs on GitHub-hosted runners only; a push to main stays on the self-hosted
+# runner. The jobs a tag and main share pick their runner by the ref; the jobs only a tag runs name the hosted runner outright.
+on_tag_hosted='    runs-on: ${{ github.ref_type == '"'tag'"' && '"'ubuntu-24.04'"' || '"'self-hosted'"' }}'
+on_tag_arm='    runs-on: ${{ github.ref_type == '"'tag'"' && '"'ubuntu-24.04-arm'"' || '"'self-hosted'"' }}'
+check "the image job runs a tag on a hosted runner, main on the self-hosted one" grep -qxF "$on_tag_hosted" <<<"$image_job"
+check "the sign job runs a tag on a hosted runner, main on the self-hosted one" grep -qxF "$on_tag_hosted" <<<"$sign_job"
+check "the arm64 smoke runs a tag on a native arm64 hosted runner" grep -qxF "$on_tag_arm" <<<"$smoke_job"
+for name in release-assets release-sign release promote; do
+  check "the $name job runs on a hosted runner" grep -qx '    runs-on: ubuntu-24.04' <<<"$(job "$name")"
+done
+# Every runs-on line is one of those three: no job takes the self-hosted runner for a tag.
+others="$(grep -E '^    runs-on:' <<<"$code" | grep -vxF -e "$on_tag_hosted" -e "$on_tag_arm" -e '    runs-on: ubuntu-24.04' || true)"
+if [ -z "$others" ]; then pass "no job runs a tag on the self-hosted runner"; else fail "no job runs a tag on the self-hosted runner" "$others"; fi
+# A native arm64 runner needs no emulation: the smoke's QEMU is for an amd64 runner alone (main's self-hosted one).
+# qemu_step <job>: the step of that job that uses setup-qemu-action, whole.
+qemu_step() { awk '/^      - / { if (s ~ /setup-qemu-action@/) { printf "%s", s; exit } s = "" } { s = s $0 "\n" } END { if (s ~ /setup-qemu-action@/) printf "%s", s }' <<<"$1"; }
+check "the smoke sets up QEMU only on an amd64 runner" grep -qF "if: runner.arch != 'ARM64'" <<<"$(qemu_step "$smoke_job")"
+# The updater image runs apk in its arm64 stage, so a hosted amd64 runner needs QEMU to build it; the self-hosted runner has it
+# registered already.
+check "the image job sets up QEMU on a hosted runner alone" grep -qF "if: runner.environment == 'github-hosted'" <<<"$(qemu_step "$image_job")"
+check "the image job's QEMU is a pinned action" grep -qE 'uses: docker/setup-qemu-action@[0-9a-f]{40}' <<<"$image_job"
+check "the image job's binfmt image is pinned by digest" grep -qE '^ +image: docker\.io/tonistiigi/binfmt:[^@ ]+@sha256:[0-9a-f]{64}$' <<<"$image_job"
+# A release is built from nothing cached: the GitHub cache main reads and writes is filled by the self-hosted runner, so a tag
+# neither reads nor writes it. Main keeps it.
+no_cache_tag='          no-cache: ${{ github.ref_type == '"'tag'"' }}'
+for build in build updater-build; do
+  step="$(awk -v k="^      - id: $build\$" '$0 ~ k { on = 1; print; next } on && /^      - / { exit } on' <<<"$image_job")"
+  check "$build: a tag builds with no cache" grep -qxF "$no_cache_tag" <<<"$step"
+  check "$build: a tag reads no cache" grep -qE "^          cache-from: \\$\\{\\{ github\\.ref_type == 'tag' && '' \\|\\| 'type=gha[^']*' \\}\\}$" <<<"$step"
+  check "$build: a tag writes no cache" grep -qE "^          cache-to: \\$\\{\\{ github\\.ref_type == 'tag' && '' \\|\\| 'type=gha,mode=max[^']*' \\}\\}$" <<<"$step"
+done
+# A hosted runner has none of the self-hosted runner's local folders: nothing in the file may lean on them.
+if grep -qE '\.superpowers|tool_cache|RUNNER_TOOL_CACHE|DOTNET_INSTALL_DIR' <<<"$code"; then fail "no job leans on the self-hosted runner's folders"
+else pass "no job leans on the self-hosted runner's folders"; fi
+
+# A fork's pull request never runs on the self-hosted runner: every job of the pull request workflows says so in its if, and no
+# workflow uses pull_request_target.
+for wf in pull_request.yml docs.yml; do
+  wf_code="$(grep -v '^[[:space:]]*#' "$root/.github/workflows/$wf")"
+  jobs_in="$(awk '/^jobs:$/ { on = 1; next } on && /^  [a-z][a-z0-9-]*:$/ { sub(/:$/, ""); sub(/^  /, ""); print }' <<<"$wf_code")"
+  [ -n "$jobs_in" ] || fail "$wf has jobs"
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    block="$(awk -v k="^  $name:\$" '$0 ~ k { on = 1; next } on && /^  [a-z]/ { exit } on' <<<"$wf_code")"
+    check "$wf: $name never runs a fork's pull request" \
+      grep -qF 'github.event.pull_request.head.repo.full_name == github.repository' <<<"$(grep -m1 '^    if:' <<<"$block")"
+  done <<<"$jobs_in"
+done
+if grep -rqE '^[[:space:]]*pull_request_target:' "$root/.github/workflows"; then fail "no workflow uses pull_request_target"
+else pass "no workflow uses pull_request_target"; fi
+
+# A fork's pull request gets the light checks of pull_request_fork.yml instead, on GitHub-hosted runners only: every job runs for
+# a fork's ready pull request alone, never on the self-hosted runner, with read-only rights and pinned actions.
+fork_wf="$root/.github/workflows/pull_request_fork.yml"
+if [ -s "$fork_wf" ]; then
+  pass "there is a fork workflow"
+  fork_code="$(grep -v '^[[:space:]]*#' "$fork_wf")"
+  check "the fork workflow runs on pull requests" grep -qx '  pull_request:' <<<"$fork_code"
+  check "the fork workflow is read-only" grep -qzE 'permissions:[[:space:]]+contents: read' <<<"$fork_code"
+  if grep -qE 'write' <<<"$(awk '/^ *permissions:$/ { on = 1; next } on && /^ +[a-z-]+: / { print; next } { on = 0 }' <<<"$fork_code")"; then
+    fail "the fork workflow writes nothing"; else pass "the fork workflow writes nothing"; fi
+  fork_jobs="$(awk '/^jobs:$/ { on = 1; next } on && /^  [a-z][a-z0-9-]*:$/ { sub(/:$/, ""); sub(/^  /, ""); print }' <<<"$fork_code")"
+  [ -n "$fork_jobs" ] || fail "the fork workflow has jobs"
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    block="$(awk -v k="^  $name:\$" '$0 ~ k { on = 1; next } on && /^  [a-z]/ { exit } on' <<<"$fork_code")"
+    check "fork: $name runs on a hosted runner" grep -qx '    runs-on: ubuntu-24.04' <<<"$block"
+    fork_if="$(grep -m1 '^    if:' <<<"$block")"
+    check "fork: $name runs for a fork's pull request alone" grep -qF 'github.event.pull_request.head.repo.full_name != github.repository' <<<"$fork_if"
+    check "fork: $name skips a draft" grep -qF 'github.event.pull_request.draft == false' <<<"$fork_if"
+  done <<<"$fork_jobs"
+  if grep -q 'self-hosted' <<<"$fork_code"; then fail "the fork workflow never names the self-hosted runner"; else pass "the fork workflow never names the self-hosted runner"; fi
+  unpinned="$(grep -E '^[[:space:]-]*uses:' <<<"$fork_code" | grep -vE '@[0-9a-f]{40}([[:space:]]|$)' || true)"
+  if [ -z "$unpinned" ]; then pass "the fork workflow's actions are pinned by commit"; else fail "the fork workflow's actions are pinned by commit" "$unpinned"; fi
+  check "the fork checkout keeps no token" grep -qx '          persist-credentials: false' <<<"$fork_code"
+  if grep -qE 'secrets\.|GH_TOKEN|github\.token' <<<"$fork_code"; then fail "the fork workflow uses no token"; else pass "the fork workflow uses no token"; fi
+else
+  fail "there is a fork workflow" "no $fork_wf"
+fi
 
 # GitHub's attestations wait for the public repository: present, commented.
 check "the provenance attestation is there, commented" grep -qE '^[[:space:]]*#.*actions/attest-build-provenance@[0-9a-f]{40}' "$workflow"

@@ -29,6 +29,7 @@ import {
   SettingMark,
   SettingResetButton,
   SettingRow,
+  shortSegments,
   type SettingReset,
 } from '../../components/SettingRow';
 import { Switch } from '../../components/Switch';
@@ -187,6 +188,9 @@ export function caption(
   };
 }
 
+/** A value in words as a phone's summary row shows it ("None", not "none"). */
+const asSummary = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
+
 export const parseNumber = (text: string) =>
   text.trim() !== '' && Number.isFinite(Number(text)) ? Number(text) : null;
 
@@ -317,6 +321,13 @@ export function ChoiceSetting({
     if (onChoose && !onChoose(next)) return;
     scope.setDraft(path, { wire: next, complete: true });
   };
+  const kind =
+    look === 'radios' || !shortSegments(choices)
+      ? {
+          kind: 'choice' as const,
+          summary: choices.find((choice) => choice.value === value)?.label ?? value,
+        }
+      : {};
   return (
     <>
       <SettingRow
@@ -326,7 +337,7 @@ export function ChoiceSetting({
         badge={badge}
         path={path}
         error={scope.errors[path]}
-        wide={look === 'radios'}
+        {...kind}
         note={note}
         {...caption(scope, layer, path, label)}
       >
@@ -562,6 +573,8 @@ export function ChecklistSetting({
         badge={badge}
         path={path}
         error={scope.errors[path]}
+        kind="choice"
+        summary={asSummary(format(value))}
         {...caption(scope, layer, path, label, format)}
       >
         {(ids) => (
@@ -744,7 +757,8 @@ export function AloneOrSomeSetting({
         badge={badge}
         path={path}
         error={scope.errors[path]}
-        wide
+        kind="choice"
+        summary={asSummary(format(current(scope, path)))}
         {...caption(scope, layer, path, label, format)}
       >
         {(ids) => (
@@ -894,6 +908,7 @@ export function RankedListSetting({
         badge={badge}
         path={path}
         error={scope.errors[path]}
+        kind="block"
         {...caption(scope, layer, path, label, format)}
       >
         {(ids) => (
@@ -1048,6 +1063,8 @@ export function DurationSetting({
         badge={badge}
         path={path}
         error={scope.errors[path]}
+        kind="choice"
+        summary={text === '' ? asSummary(format(shown ?? null)) : `${text} ${unit.label}`}
         {...caption(scope, layer, path, label, format)}
       >
         {(ids) => (

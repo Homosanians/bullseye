@@ -341,6 +341,7 @@ export function CameraPanel({
       dirty={unsaved > 0}
       onClose={onClose}
       scope="camera"
+      size="camera"
       tabs={[
         { value: 'overview', label: 'Overview', icon: Info },
         { value: 'settings', label: 'Settings', icon: SlidersHorizontal },

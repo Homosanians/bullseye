@@ -194,6 +194,7 @@ function AudioRetentionRow({
   layer: Layer;
   strategy: RetentionStrategy;
 }) {
+  const { t } = useTranslation('core');
   const stored = scope.stored(AUDIO_RETENTION_PATH);
   if (!stored) return null;
   const value = current(scope, AUDIO_RETENTION_PATH);
@@ -217,6 +218,8 @@ function AudioRetentionRow({
       label="Audio retention"
       labelFor="group"
       info={AUDIO_RETENTION_INFO}
+      kind="choice"
+      summary={on ? t('settingRow.days', { count: Number(text) }) : t('settingRow.sameAsVideo')}
       path={AUDIO_RETENTION_PATH}
       error={
         tooLong
@@ -714,6 +717,7 @@ const SPACE_BYTES = 'storage.space_limit_bytes';
  * the space, which is the share at 100 % with no size (finding 2: what the disk holds).
  */
 function SpaceLimit({ scope, health }: { scope: SettingsScope; health: Health | null }) {
+  const { t } = useTranslation('core');
   const percent = scope.stored(SPACE_PERCENT);
   const bytes = scope.stored(SPACE_BYTES);
   if (!percent) return null;
@@ -733,6 +737,9 @@ function SpaceLimit({ scope, health }: { scope: SettingsScope; health: Health | 
   const sizeText =
     (bytesEdit?.inherit ? undefined : bytesEdit?.text) ??
     (typeof bytes?.value === 'number' ? String(Math.round(bytes.value / 1e9)) : '');
+  const percentText =
+    scope.draft[SPACE_PERCENT]?.text ??
+    (typeof percent.value === 'number' ? String(percent.value) : '');
   const sizeValue = bytesEdit ? (bytesEdit.inherit ? null : bytesEdit.wire) : bytes?.value;
   const over = fixed ? overTheDisk(sizeValue, health?.storage?.filesystemBytes) : null;
   const takeAll = () => {
@@ -754,6 +761,14 @@ function SpaceLimit({ scope, health }: { scope: SettingsScope; health: Health | 
     <SettingRow
       label="Space limit"
       labelFor="group"
+      kind="choice"
+      summary={
+        all
+          ? t('settingRow.allTheSpace')
+          : fixed
+            ? t('settingRow.gigabytes', { size: sizeText })
+            : `${percentText} %`
+      }
       info="Recordings never use more than this. The real limit is the smaller of this and what the disk has; when it fills, the oldest footage goes first. All the space is what the disk holds beside its other data and the space kept free."
       path={fixed ? bytesPath : SPACE_PERCENT}
       error={scope.errors[fixed ? bytesPath : SPACE_PERCENT] ?? over ?? undefined}
@@ -812,10 +827,7 @@ function SpaceLimit({ scope, health }: { scope: SettingsScope; health: Health | 
               min={1}
               max={100}
               step="any"
-              value={
-                scope.draft['storage.space_limit_percent']?.text ??
-                (typeof percent.value === 'number' ? String(percent.value) : '')
-              }
+              value={percentText}
               invalid={ids.invalid}
               describedBy={ids.describedBy}
               onChange={(text) => {
@@ -845,6 +857,7 @@ const MIB = 1024 * 1024;
 const MIN_WRITE_QUEUE_MIB = 64;
 
 function WriteQueueBudget({ scope }: { scope: SettingsScope }) {
+  const { t } = useTranslation('core');
   const path = 'storage.write_queue_budget_bytes';
   const stored = scope.stored(path);
   if (!stored) return null;
@@ -857,7 +870,8 @@ function WriteQueueBudget({ scope }: { scope: SettingsScope }) {
         label="Write queue memory"
         labelFor="group"
         info="Memory shared by the queues that hold footage while the disk catches up. Automatic is 1/16 of the memory, at least 64 MiB."
-        wide
+        kind="choice"
+        summary={fixed ? t('settingRow.fixed') : t('settingRow.automatic')}
         path={path}
         error={fixed ? undefined : scope.errors[path]}
         {...caption(scope, 'global', path, 'Write queue memory', (bytes) =>
@@ -1179,7 +1193,13 @@ export function ThemeCard() {
   const { choice } = useTheme();
   return (
     <SettingGroup variant="plain">
-      <SettingRow label="Theme" labelFor="group" info={t('themeMenu.settingsInfo')}>
+      <SettingRow
+        label="Theme"
+        labelFor="group"
+        info={t('themeMenu.settingsInfo')}
+        kind="choice"
+        summary={THEMES.find((one) => one.value === choice)?.label ?? choice}
+      >
         <SegmentedControl
           label="Theme"
           options={THEMES}

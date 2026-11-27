@@ -19,10 +19,14 @@ concurrency:
 permissions:
   contents: read
 
+# Every job runs on the self-hosted runner, so none may run a fork's code: each job's if asks that the pull request's branch
+# lives in this repository, and a fork's pull request gets no run here. A fork could edit this file in its own pull request,
+# so the guard is backed by the repository's setting that holds every outside contributor's workflow run for a maintainer's
+# approval. Never pull_request_target with a checkout of the pull request's head.
 jobs:
   dotnet:
     name: .NET - Format, Build, Test
-    if: github.event.pull_request.draft == false
+    if: github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: self-hosted
     timeout-minutes: 30
     steps:
@@ -61,6 +65,7 @@ jobs:
     # Heavy jobs wait for the quick checks, so a broken change fails in minutes.
     needs: [dotnet]
     name: CameraSim - Smoke
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: self-hosted
     timeout-minutes: 45
     env:
@@ -112,6 +117,7 @@ jobs:
   image:
     needs: [dotnet, web-lint, web-test]
     name: Image - Build and smoke
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: self-hosted
     timeout-minutes: 45
     steps:
@@ -195,6 +201,7 @@ jobs:
     # After camerasim: both use the "bullseye-sim" Docker project, never at once.
     needs: [image, camerasim]
     name: E2E - Image with CameraSim
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: self-hosted
     # Two stacks one after the other (the API test, then the browser test with its 75 s of
     # recording): about 4 min each on a runner before Task 37. CI was off when this was set.
@@ -257,7 +264,7 @@ jobs:
 
   web-lint:
     name: Web - Lint
-    if: github.event.pull_request.draft == false
+    if: github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: self-hosted
     timeout-minutes: 10
     defaults:
@@ -280,7 +287,7 @@ jobs:
 
   web-test:
     name: Web - Test
-    if: github.event.pull_request.draft == false
+    if: github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: self-hosted
     timeout-minutes: 30
     defaults:
@@ -311,6 +318,7 @@ jobs:
   web-e2e:
     needs: [web-lint, web-test]
     name: Web - E2E Tests
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: self-hosted
     timeout-minutes: 30
     defaults:

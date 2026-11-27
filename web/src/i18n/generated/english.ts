@@ -31,6 +31,17 @@ export const english = {
       groupCountUnit: 'cameras',
       groupWindow: 'Cameras down together within',
     },
+    settingRow: {
+      done: 'Done',
+      off: 'Off',
+      days: '{count, plural, one {# day} other {# days}}',
+      fps: '{rate} fps',
+      sameAsVideo: 'Same as the video',
+      allTheSpace: 'All the space',
+      automatic: 'Automatic',
+      fixed: 'Fixed',
+      gigabytes: '{size} GB',
+    },
     cameraNotifications: {
       tab: 'Notifications',
       form: '{camera} notifications',

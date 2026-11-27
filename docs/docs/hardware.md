@@ -28,7 +28,7 @@ The plan is one build for every machine. Features switch on according to what th
 
 ## What you can use today
 
-Today only the recorder process exists. It does not decode video and uses no GPU. Its memory use has not been published; the recorder writes its own memory use into the log once a minute, so you can watch it on your machine (see [Logging](./troubleshooting/logging.md)).
+The image holds the recorder, the control plane and the AI host. The recorder copies the cameras' video into files and does not decode it. The AI host decodes the streams it analyses and runs detection on the CPU; no image uses a GPU yet. Memory use has not been published; the recorder writes its own memory use into the log once a minute, so you can watch it on your machine (see [Logging](./troubleshooting/logging.md)).
 
 ## Not decided or not tested
 

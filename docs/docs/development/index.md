@@ -39,6 +39,7 @@ The projects under `src/`:
 - Docker, for the simulated cameras and the component tests.
 - Node 24, for the web app and this site.
 - `ffprobe`, only for some component tests.
+- To build the image: the GitHub CLI (`gh`) signed in, or a GitHub token in `GH_TOKEN`. The detector model files are assets of a release that is private for now, and `bash deploy/fetch-models.sh` downloads them into `models/` with that sign-in. Every image build needs them there first.
 
 ## Build and test the server
 
@@ -65,6 +66,7 @@ Without the simulator, the component tests that need it skip themselves and say 
 ## The end-to-end test
 
 ```bash
+bash deploy/fetch-models.sh
 docker buildx build --load --tag bullseye:dev .
 bash deploy/e2e.sh bullseye:dev
 ```
@@ -76,6 +78,7 @@ The script starts the simulator (Compose project `bullseye-sim`; one that is alr
 All of Bullseye built from this checkout, for trying a change by hand:
 
 ```bash
+bash deploy/fetch-models.sh
 BULLSEYE_VERSION=0.0.0-dev docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.dev.yml up --build --detach
 ```
 
@@ -131,6 +134,23 @@ This runs the whole recording path on your machine without a real camera.
 
 Every pull request runs the checks below on GitHub Actions. They are defined in `.github/workflows/`.
 
+### Where the jobs run
+
+| What triggers it | Runner | Why |
+| --- | --- | --- |
+| A pull request from a branch of this repository (`pull_request.yml`, `docs.yml`) | The project's self-hosted runner | It has Docker, the simulated cameras and warm caches, and costs nothing per minute. |
+| A pull request from a fork (`pull_request_fork.yml`) | GitHub-hosted, `ubuntu-24.04` | A fork's code never runs on the self-hosted runner. |
+| A push to `main` (`publish.yml`) | The self-hosted runner | The same reasons. The `edge` image is built there. |
+| A version tag, a release (`publish.yml`) | GitHub-hosted runners: `ubuntu-24.04`, and `ubuntu-24.04-arm` for the arm64 smoke | A release is built, signed and drafted on a clean machine that holds nothing of the self-hosted one. |
+
+Every job of `pull_request.yml` and `docs.yml` checks that the pull request's branch is in this repository, so the self-hosted runner never runs a fork's code. A fork's pull request gets the light checks of `pull_request_fork.yml` instead. No workflow uses `pull_request_target`.
+
+A fork can change the workflow files in its own pull request, so the check is backed by a repository setting: under Settings, Actions, General, the approval for fork pull request workflows must be **Require approval for all external contributors**. GitHub's default holds only first-time contributors. A maintainer approves a run only after reading the pull request's changes under `.github/`.
+
+The release jobs read nothing that only the self-hosted runner has. A tag builds its images with no cache at all; main builds with GitHub's cache (`type=gha`), which the self-hosted runner fills.
+
+Before the first real release, push a throwaway prerelease tag (`vX.Y.Z-rc.N`) as a rehearsal: it runs every release job on the hosted runners and makes a draft prerelease, which is then deleted with its tag.
+
 ### `pull_request.yml`
 
 Runs for every pull request, except one that changes only `docs/`, `internal/` or Markdown files.
@@ -149,9 +169,36 @@ Runs for every pull request, except one that changes only `docs/`, `internal/` o
 
 Runs for pull requests that touch `docs/`. It installs the pinned dependencies and builds this site. A broken link fails the build. Nothing is deployed.
 
+### `pull_request_fork.yml`
+
+Runs for every ready pull request from a fork, on a GitHub-hosted runner, with read-only rights and no secrets. For a pull request from this repository its jobs are skipped.
+
+| Job | What it does |
+| --- | --- |
+| Fork - .NET format, build, unit tests | The formatting check, the Release build and the unit tests, as the .NET job of `pull_request.yml`. |
+| Fork - Web lint, test, build | ESLint and Prettier, the web unit tests and the production build. |
+| Fork - Docs build | Builds this site when the pull request touches `docs/`. |
+
+There is no simulator, image or end-to-end test for a fork. A maintainer who wants them pushes the change, once read, to a branch of this repository and opens a pull request from it.
+
+### `publish.yml`
+
+Runs for a push to `main` and for a version tag (`v1.2.3`, or `v1.2.3-rc.1` for a prerelease). [Updating](../updating.md) says which image tags each one publishes.
+
+| Job | Runs for | Runner | What it does |
+| --- | --- | --- | --- |
+| Image - Build and push | `main`, a tag | Self-hosted for `main`, `ubuntu-24.04` for a tag | Builds the image and the updater image for amd64 and arm64 and pushes them to GHCR. |
+| Image - Sign | `main`, a tag, once the repository is public | The same | Signs both pushed digests with cosign, keyless. |
+| Image - arm64 smoke | `main`, a tag | Self-hosted under QEMU for `main`, `ubuntu-24.04-arm` natively for a tag | Starts the arm64 image and checks `--version` and `--health`. |
+| Release - Assets | A tag | `ubuntu-24.04` | Makes `release.json`, the compose file, the environment template, `install.sh` and `SHA256SUMS`. |
+| Release - Sign the checksums | A tag, once the repository is public | `ubuntu-24.04` | Signs `SHA256SUMS` with cosign, keyless. |
+| Release - Draft | A tag | `ubuntu-24.04` | Drafts the GitHub release with the assets. A maintainer publishes it. |
+| Release - Move the version's tags | A tag | `ubuntu-24.04` | Points `latest`, `X.Y`, `X` or `beta` at the checked digest. |
+
 ### Rules the workflows follow
 
 - Every action is pinned by its commit, with the version in a comment.
-- Workflows get read-only access to the repository, and the checkout does not keep credentials.
+- Workflows get read-only access to the repository, and the checkout does not keep credentials. A job that pushes images, signs or drafts a release gets only that right, in that job.
+- The self-hosted runner never runs code from a fork's pull request.
 - A new push to a pull request cancels the run in progress.
 - Test results and browser reports are uploaded only when a job fails.

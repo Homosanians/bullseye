@@ -176,9 +176,11 @@ export function FilterRules({
         await write();
         setInUse(false);
         refusals.succeed(key);
+        return true;
       } catch (failure) {
         if (isFilterInUse(failure)) setInUse(true);
         else refusals.fail(key, label, words(failure));
+        return false;
       } finally {
         setBusy(false);
       }
@@ -225,6 +227,11 @@ export function FilterRules({
   }
   const urgency = urgencyOfRule(urgencyRule);
   const off = rulesOffWords(rules);
+  const offOptions =
+    off === null
+      ? OFF_FOR
+      : [{ value: 'now', label: off.replace(' for everyone', '') }, ...OFF_FOR];
+  const offValue = off === null ? 'on' : 'now';
   const replace = (kept: FilterRule) => {
     setRules((list) => (list ?? []).map((one) => (one.id === kept.id ? kept : one)));
     // A follow rule turned on or off: Live's auto-follow status of its camera reads it again (followRules.ts).
@@ -327,25 +334,32 @@ export function FilterRules({
   return (
     <SettingGroup title={t('filterRules.forEveryone')} info={RULES_INFO}>
       <SettingRow
+        kind="choice"
+        summary={levelName(t, urgency)}
+        saveFailure={refusals.of('urgency')}
         label={t('urgency.label')}
         labelFor="group"
         info={t('urgency.info')}
         note={levelLine(t, urgency, delivery)}
       >
-        <SegmentedControl<NoticeLevel>
-          label={t('urgency.label')}
-          // Off while a rule is written: one press, one rule (no second rule on a double press).
-          options={NOTICE_LEVELS.map((level) => ({
-            value: level,
-            label: levelName(t, level),
-            disabled: busy,
-          }))}
-          value={urgency}
-          saveFailure={refusals.of('urgency')}
-          onChange={(next) => {
-            void run('urgency', t('urgency.label'), setUrgency(next));
-          }}
-        />
+        {(ids) => (
+          <SegmentedControl<NoticeLevel>
+            label={t('urgency.label')}
+            // Off while a rule is written: one press, one rule (no second rule on a double press).
+            options={NOTICE_LEVELS.map((level) => ({
+              value: level,
+              label: levelName(t, level),
+              disabled: busy,
+            }))}
+            value={urgency}
+            saveFailure={refusals.of('urgency')}
+            onChange={(next) => {
+              void run('urgency', t('urgency.label'), setUrgency(next)).then((saved) => {
+                if (saved) ids.closeSheet?.();
+              });
+            }}
+          />
+        )}
       </SettingRow>
       <SettingRow label="Keep footage" info={KEEP_INFO}>
         {(ids) => (
@@ -364,7 +378,15 @@ export function FilterRules({
         )}
       </SettingRow>
       {(followCamera !== null || (ptzCameras?.length ?? 0) > 0) && (
-        <SettingRow label={t('filterFollow.label')} info={t('filterFollow.info')}>
+        <SettingRow
+          kind="choice"
+          summary={
+            followOptions.find((option) => option.value === (followCamera ?? ''))?.label ?? ''
+          }
+          saveFailure={refusals.of('follow')}
+          label={t('filterFollow.label')}
+          info={t('filterFollow.info')}
+        >
           {(ids) => (
             <Select
               id={ids.controlId}
@@ -381,14 +403,21 @@ export function FilterRules({
                   t('filterFollow.label'),
                   setFollow(next),
                   followRuleRefusalWords,
-                );
+                ).then((saved) => {
+                  if (saved) ids.closeSheet?.();
+                });
               }}
             />
           )}
         </SettingRow>
       )}
       {rules.length > 0 && (
-        <SettingRow label="Rules">
+        <SettingRow
+          kind="choice"
+          summary={offOptions.find((option) => option.value === offValue)?.label ?? ''}
+          saveFailure={refusals.of('off')}
+          label="Rules"
+        >
           {(ids) => (
             <Select
               id={ids.controlId}
@@ -396,12 +425,8 @@ export function FilterRules({
               hideLabel
               disabled={busy}
               saveFailure={refusals.of('off')}
-              options={
-                off === null
-                  ? OFF_FOR
-                  : [{ value: 'now', label: off.replace(' for everyone', '') }, ...OFF_FOR]
-              }
-              value={off === null ? 'on' : 'now'}
+              options={offOptions}
+              value={offValue}
               onChange={(event) => {
                 const choice = event.target.value;
                 if (choice === 'now') return;
@@ -416,7 +441,9 @@ export function FilterRules({
                           ? null
                           : new Date(Date.now() + Number(choice) * 3_600_000).toISOString(),
                       ),
-                );
+                ).then((saved) => {
+                  if (saved) ids.closeSheet?.();
+                });
               }}
             />
           )}

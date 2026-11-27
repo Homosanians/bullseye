@@ -18,6 +18,8 @@ permissions:
 jobs:
   docs-build:
     name: Docs - Build
+    # The self-hosted runner never runs a fork's code (see pull_request.yml).
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: self-hosted
     timeout-minutes: 10
     defaults:

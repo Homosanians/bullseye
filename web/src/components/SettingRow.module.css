@@ -16,10 +16,20 @@
   position: relative;
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: var(--space-1-5);
   min-height: var(--size-control);
   color: var(--color-text-secondary);
+}
+
+/*
+ * A long label wraps inside its words, its (i), reset and badge staying beside it on the label's
+ * line: never an (i) alone on a line under the words, where its 44 px touch box (a negative margin
+ * keeps it from adding height) would reach past the row and into the card's padding (PR 478
+ * review: 9 px from a Zones card's bottom at 360 px).
+ */
+.label > label,
+.label > span[id] {
+  min-width: 0;
 }
 
 .control {
@@ -160,22 +170,18 @@
 
 /*
  * Compact (a side panel such as a camera's settings, and any row below 1024 px): the label on the
- * left, the control at the right end of the same line, as in another recorder. The note and
- * the error run the full width under both. A control with no room beside its label (the row
- * measures it), or a wide one (`wide`: a slider, a table, a list of radios), goes under the label,
- * from the left: the `.wide` look.
+ * left and one right column where every control sits on one right edge (
+ * controls "align to one right edge"). The column is at least `--size-setting-control` (half the
+ * row at most) and grows to its control, up to 60 % of the row; the label wraps beside it (owner,
+ * PR 478 review: "the right column grows to its control"). A choice still too wide for it is a
+ * sheet row (`useNeededWidth` in SettingRow.tsx). The note and the error run the full width under
+ * both.
  */
 .compact {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
+  container-type: inline-size;
+  grid-template-columns: minmax(0, 1fr) fit-content(60%);
   column-gap: var(--space-4);
   row-gap: var(--space-1);
-}
-
-.compact .label {
-  flex: 1 0 auto;
-  max-width: 100%;
 }
 
 .compact .control {
@@ -183,39 +189,22 @@
 }
 
 .compact .line {
-  flex: 0 1 auto;
-  width: auto;
-  margin-left: auto;
+  grid-column: 2;
   align-items: flex-end;
+  min-width: min(var(--size-setting-control), 50cqw);
 }
 
 .compact .error,
 .compact .note {
-  flex-basis: 100%;
-}
-
-.compact.wide .label {
-  flex-basis: 100%;
-  min-height: 0;
-}
-
-.compact.wide .line {
-  flex-basis: 100%;
-  margin-left: 0;
-  align-items: flex-start;
+  grid-column: 1 / -1;
 }
 
 @media (max-width: 1023px) {
   .row {
-    display: flex;
-    flex-wrap: wrap;
+    container-type: inline-size;
+    grid-template-columns: minmax(0, 1fr) fit-content(60%);
     column-gap: var(--space-4);
     row-gap: var(--space-1);
-  }
-
-  .label {
-    flex: 1 0 auto;
-    max-width: 100%;
   }
 
   .control {
@@ -223,27 +212,163 @@
   }
 
   .line {
-    flex: 0 1 auto;
-    width: auto;
-    margin-left: auto;
+    grid-column: 2;
     align-items: flex-end;
+    min-width: min(var(--size-setting-control), 50cqw);
   }
 
   .error,
   .note {
-    flex-basis: 100%;
+    grid-column: 1 / -1;
   }
+}
 
-  .wide .label {
-    flex-basis: 100%;
-    min-height: 0;
-  }
+/* A slider fills the right column: its track is the column's width. */
+.slider .line {
+  align-items: stretch;
+}
 
-  .wide .line {
-    flex-basis: 100%;
-    margin-left: 0;
-    align-items: flex-start;
-  }
+/*
+ * A block (`kind="block"`: a table, a list, a tree, a schedule) is not a row: its label is a
+ * heading over the control, which takes the full width, at every width.
+ */
+.row.block {
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: var(--space-2);
+}
+
+.block .label {
+  min-height: 0;
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-bold);
+}
+
+.block .control {
+  display: flex;
+}
+
+.block .line {
+  grid-column: 1;
+  align-items: stretch;
+  min-width: 0;
+}
+
+/*
+ * The phone's rules (`.phone`: a row under 420 px, `NARROW_ROW_PX`, or `PhoneRows`): what is compact keeps the right end of the label's line at its own
+ * width; a choice is a "label … value ›" row (`.sheet`) whose value opens a sheet; a slider goes
+ * under its label at the full width, its value at the right of the label's line (`.below`).
+ */
+.row.phone:not(.block) {
+  /* The control at its own width, up to 60 % of the row: a long summary wraps inside it. */
+  grid-template-columns: minmax(0, 1fr) fit-content(60%);
+}
+
+.phone:not(.block) .control {
+  display: contents;
+}
+
+.phone:not(.block) .line {
+  grid-column: 2;
+  align-items: flex-end;
+  min-width: 0;
+}
+
+.phone:not(.block) .error,
+.phone:not(.block) .note {
+  grid-column: 1 / -1;
+}
+
+.phone.below .line {
+  grid-column: 1 / -1;
+}
+
+/* The value is on the label's line; the slider's own copy of it goes. */
+.below [data-slider-value] {
+  display: none;
+}
+
+.labelValue {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: var(--size-control);
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The value of a sheet row: its words then a chevron, the whole a touch target at the right end. */
+.summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 100%;
+  min-height: var(--size-control);
+  padding: 0 0 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--color-text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.summary svg {
+  flex: none;
+  color: var(--color-text-tertiary);
+}
+
+.summary:hover {
+  background: var(--color-surface-hover);
+}
+
+.summary[data-invalid] {
+  color: var(--color-text-danger);
+}
+
+/* A long value wraps to a second line rather than end in an ellipsis (PR 478 re-review). */
+.summaryValue {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+/* A narrow row's choice on a desktop window: the control in a popover by the row. */
+.choicePopover {
+  box-sizing: border-box;
+  max-width: calc(100vw - 2 * var(--space-2));
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-raised);
+  color: var(--color-text-primary);
+  box-shadow: var(--shadow-popover);
+}
+
+.choicePopover .sheetControl {
+  padding-top: 0;
+}
+
+.choicePopover .sheetControl:focus-visible {
+  outline: 0;
+}
+
+/* The sheet's control at the sheet's width, and Done under it. */
+.sheetControl {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+}
+
+.sheetControl > * {
+  max-width: 100%;
+}
+
+.sheetFoot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--space-4);
 }
 
 /* ---------- Group ---------- */

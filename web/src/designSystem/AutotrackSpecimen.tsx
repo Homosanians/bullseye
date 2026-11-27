@@ -79,7 +79,12 @@ function Specimen() {
               <SettingRow label="Response" labelFor="group">
                 <Button>Measure response</Button>
               </SettingRow>
-              <SettingRow label="Follow automatically" labelFor="group">
+              <SettingRow
+                kind="choice"
+                summary="Dune people"
+                label="Follow automatically"
+                labelFor="group"
+              >
                 <Select
                   label="Follow automatically"
                   hideLabel
@@ -97,7 +102,7 @@ function Specimen() {
               <SettingRow label="Auto zoom" labelFor="group">
                 <Switch label="Auto zoom" hideLabel checked onChange={() => undefined} />
               </SettingRow>
-              <SettingRow label="Move mode" labelFor="group" wide>
+              <SettingRow kind="choice" summary="Continuous" label="Move mode" labelFor="group">
                 <RadioGroup
                   label="Move mode"
                   value="continuous"

@@ -7,7 +7,7 @@ const sidebars: SidebarsConfig = {
       type: 'category',
       label: 'Bullseye',
       collapsible: false,
-      items: ['index', 'hardware', 'installation', 'updating'],
+      items: ['index', 'hardware', 'installation', 'install-methods', 'proxmox', 'updating'],
     },
     {
       type: 'category',

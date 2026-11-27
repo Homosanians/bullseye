@@ -258,6 +258,14 @@
   );
 }
 
+/* With a camera's panel docked (560 px, `--size-camera-panel`): the same, for the wider panel. */
+.dockedRoomCamera {
+  max-width: calc(
+    100vw - var(--size-rail) - var(--size-settings-menu) - var(--size-camera-panel) - 2 *
+      var(--space-6)
+  );
+}
+
 /* ---------- Search results (Task 48) ---------- */
 
 /* The section's page: no box of its own while shown; hidden while the search shows. */

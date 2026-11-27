@@ -56,7 +56,7 @@ test('turning Motion off for Gate stops its new motion marks and leaves its othe
   // Motion's Detect off for Gate, in its panel; it follows the global values until then.
   await go(page, '#/settings/cameras');
   await page.getByRole('table', { name: 'Cameras' }).getByRole('button', { name: 'Gate' }).click();
-  const panel = page.getByRole('complementary', { name: 'Gate' });
+  const panel = page.getByRole('dialog', { name: 'Gate' });
   await panel.getByRole('tab', { name: 'Settings' }).click();
   const kinds = panel.getByRole('region', { name: 'Events' });
   // Detect only (F8 item 7): no Alert column, its alerts are the filters' on the Events page.
@@ -94,7 +94,7 @@ test('an input signal makes no event until its Detect is ticked on for Gate', as
 
   await go(page, '#/settings/cameras');
   await page.getByRole('table', { name: 'Cameras' }).getByRole('button', { name: 'Gate' }).click();
-  const panel = page.getByRole('complementary', { name: 'Gate' });
+  const panel = page.getByRole('dialog', { name: 'Gate' });
   await panel.getByRole('tab', { name: 'Settings' }).click();
   const kinds = panel.getByRole('region', { name: 'Events' });
   const input = kinds.getByRole('checkbox', { name: 'Detect Input signal' });

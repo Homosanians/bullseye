@@ -59,7 +59,7 @@ export function ZonesSpecimen() {
       bad={{
         example: (
           <CompactRows value>
-            <SettingRow label="Kind" labelFor="group">
+            <SettingRow kind="choice" summary="Zone" label="Kind" labelFor="group">
               <SegmentedControl
                 label="Kind"
                 options={KINDS}
@@ -67,7 +67,14 @@ export function ZonesSpecimen() {
                 onChange={() => undefined}
               />
             </SettingRow>
-            <SettingRow label="Look for" labelFor="group">
+            <SettingRow
+              kind="choice"
+              summary={DETECTOR_LABEL_CHOICES.filter((c) => c.value === 'person')
+                .map((c) => c.label)
+                .join(', ')}
+              label="Look for"
+              labelFor="group"
+            >
               {(ids) => (
                 <Checklist
                   labelledBy={ids.labelId}

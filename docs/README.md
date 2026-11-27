@@ -17,7 +17,7 @@ Node 24. All commands run in `docs/`.
 | `npm run typecheck` | Type-check `docusaurus.config.ts` and `sidebars.ts`                        |
 | `npm run clear`     | Remove the build cache (`.docusaurus/`), when the dev server shows old text |
 
-The `docs.yml` workflow runs `npm ci --ignore-scripts` and `npm run build` for every pull request that touches `docs/`. Nothing deploys the site yet, and the `url` in `docusaurus.config.ts` is a placeholder.
+The `docs.yml` workflow runs `npm ci --ignore-scripts` and `npm run build` for every pull request that touches `docs/`. `docs-deploy.yml` publishes it on a push to main that touches `docs/`, or by hand, and is skipped while the repository is private. Its address is GitHub Pages under the repository, https://homosanians.github.io/bullseye/ (`url` and `baseUrl` in `docusaurus.config.ts`).
 
 ## Writing pages
 

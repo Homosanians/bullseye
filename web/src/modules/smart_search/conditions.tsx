@@ -2,9 +2,9 @@ import type { i18n } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { SMART_SEARCH_TEXT_MAX, type FilterCondition, type SmartSearchWord } from '../../api/types';
 import { Button } from '../../components/Button';
-import { SegmentedControl } from '../../components/SegmentedControl';
+import { SegmentedControl, type SegmentedOption } from '../../components/SegmentedControl';
 import { Select } from '../../components/Select';
-import { SettingGroup, SettingNote, SettingRow } from '../../components/SettingRow';
+import { SettingGroup, SettingNote, SettingRow, segmentedKind } from '../../components/SettingRow';
 import { Skeleton } from '../../components/Skeleton';
 import { TextInput } from '../../components/TextInput';
 import { ToggleChip } from '../../components/ToggleChip';
@@ -58,8 +58,14 @@ function StrengthRow({
   error?: string;
   onChange: (next: SmartSearchWord) => void;
 }) {
+  const options: SegmentedOption<Strength>[] = [
+    { value: 'good', label: t('conditions.good'), disabled: !writable },
+    { value: 'strong', label: t('conditions.strong'), disabled: !writable || !strongReady },
+    ...(value === KEPT && kept !== undefined ? [{ value: KEPT, label: kept, disabled: true }] : []),
+  ];
   return (
     <SettingRow
+      {...segmentedKind(options, value)}
       label={t('conditions.atLeast')}
       labelFor="group"
       info={t('conditions.atLeastInfo')}
@@ -70,13 +76,7 @@ function StrengthRow({
           label={t('conditions.atLeast')}
           invalid={ids.invalid}
           describedBy={ids.describedBy}
-          options={[
-            { value: 'good', label: t('conditions.good'), disabled: !writable },
-            { value: 'strong', label: t('conditions.strong'), disabled: !writable || !strongReady },
-            ...(value === KEPT && kept !== undefined
-              ? [{ value: KEPT, label: kept, disabled: true }]
-              : []),
-          ]}
+          options={options}
           value={value}
           onChange={(next) => {
             if (next !== KEPT) onChange(next);
@@ -125,7 +125,16 @@ function AppearanceCard({ condition, onChange, action, writable, error }: Condit
       info={t('conditions.appearanceInfo')}
       action={action}
     >
-      <SettingRow label={t('conditions.attribute')} error={errorAt('attribute')}>
+      <SettingRow
+        kind="choice"
+        summary={
+          options.find((option) => option.value === condition.attribute)?.label ??
+          attributeName(t, condition.attribute) ??
+          t('conditions.appearance')
+        }
+        label={t('conditions.attribute')}
+        error={errorAt('attribute')}
+      >
         {(ids) =>
           // While the box is read: the control's skeleton, no words (rule 24), never a code.
           loading ? (
@@ -151,9 +160,9 @@ function AppearanceCard({ condition, onChange, action, writable, error }: Condit
         }
       </SettingRow>
       <SettingRow
+        kind="block"
         label={t('conditions.values')}
         labelFor="group"
-        wide
         error={valuesError}
         note={condition.values.length === 0 && !loading ? t('conditions.anyValue') : undefined}
       >
@@ -231,9 +240,9 @@ function DescribesCard({ condition, onChange, action, writable, error }: Conditi
     >
       {/* The field names itself (its own hidden label), so the row's label is not a second name. */}
       <SettingRow
+        kind="block"
         label={t('conditions.sentence')}
         labelFor="group"
-        wide
         error={error !== undefined && error.field !== 'strength' ? error.message : undefined}
       >
         {(ids) => (

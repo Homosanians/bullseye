@@ -35,13 +35,13 @@ test('the date format is set on the Time page, and a camera shows its offset and
   const panel = page.getByRole('complementary', { name: 'Yard' });
   const clock = panel.getByRole('region', { name: 'Clock' });
   await expect(clock.getByText('12.4 s ahead of the server')).toBeVisible();
-  await expect(clock.getByText(/This camera.s clock is 12 s off/)).toBeVisible();
+  await expect(clock.getByText(/This camera.s clock is 12 seconds off/)).toBeVisible();
   // The measure time follows the new date format.
   await expect(clock.getByText(/\d{4}-\d\d-\d\d, /)).toBeVisible();
 
   await clock.getByRole('button', { name: 'Sync now' }).click();
   await expect(clock.getByText('In sync (+0.0 s)')).toBeVisible();
-  await expect(clock.getByText(/clock is 12 s off/)).toHaveCount(0);
+  await expect(clock.getByText(/clock is 12 seconds off/)).toHaveCount(0);
 });
 
 test.describe('on a phone', () => {
@@ -56,14 +56,19 @@ test.describe('on a phone', () => {
     await fontsReady(page);
     await noSidewaysScroll(page);
     // A control is 44 px on touch; a tick's row is a list row, 36 px, the whole row the target
-    // (layout.md).
-    for (const [control, least] of [
-      [form.getByRole('button', { name: /^Time zone/ }), 44],
-      [form.locator('label', { hasText: /^Sync from the server$/ }), 36],
-    ] as const) {
-      const box = await settledBox(control);
-      expect(box.height).toBeGreaterThanOrEqual(least - 1);
-    }
+    // (layout.md). On a phone the clock's choice is a "label … value ›" row whose
+    // sheet holds the radios (settings.md, setting rows by kind).
+    expect(
+      (await settledBox(form.getByRole('button', { name: /^Time zone/ }))).height,
+    ).toBeGreaterThanOrEqual(43);
+    const keep = form.getByRole('button', { name: /^Keep cameras on time / });
+    expect((await settledBox(keep)).height).toBeGreaterThanOrEqual(43);
+    await keep.click();
+    const sheet = page.getByRole('dialog', { name: 'Keep cameras on time' });
+    const tick = sheet.locator('label', { hasText: /^Sync from the server$/ });
+    expect((await settledBox(tick)).height).toBeGreaterThanOrEqual(35);
+    await sheet.getByRole('button', { name: 'Done' }).click();
+    await expect(sheet).toHaveCount(0);
     await form.getByRole('button', { name: /^Time zone/ }).click();
     const dialog = page.getByRole('dialog', { name: 'Time zone' });
     await expect(dialog).toBeVisible();

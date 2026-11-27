@@ -1,0 +1,107 @@
+name: On fork pull request
+
+# A pull request from a fork never runs on the self-hosted runner (pull_request.yml and docs.yml skip it). It gets these light
+# checks instead, on GitHub-hosted runners: the .NET format check, build and unit tests; the web app's lint, tests and build;
+# and the documentation build when docs/ changes. No CameraSim, no image, no end-to-end test. Read-only, no secret, no token.
+# No paths filter: a required check must always report. For a pull request from this repository every job is skipped, which
+# GitHub counts as passed.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  dotnet:
+    name: Fork - .NET format, build, unit tests
+    if: github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+      - name: Restore
+        run: dotnet restore Bullseye.slnx
+      - name: Check formatting
+        run: dotnet format Bullseye.slnx --verify-no-changes --no-restore
+      - name: Build
+        run: dotnet build Bullseye.slnx --no-restore --configuration Release
+      # The unit tests alone, as pull_request.yml's .NET job: the component and end-to-end tests need CameraSim and the image,
+      # and Category=Measurement times the machine.
+      - name: Unit tests
+        run: >-
+          dotnet test Bullseye.slnx --no-build --configuration Release
+          --filter "FullyQualifiedName!~Bullseye.Tests.Component&FullyQualifiedName!~Bullseye.Tests.E2E&Category!=Measurement"
+
+  web:
+    name: Fork - Web lint, test, build
+    if: github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install
+        run: npm ci --ignore-scripts
+      - name: Lint
+        run: npm run lint
+      - name: Unit tests
+        run: npm test -- --maxWorkers=3
+      - name: Build
+        run: npm run build
+
+  docs:
+    name: Fork - Docs build
+    if: github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      # The whole history, to tell whether the pull request touches docs/.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: changed
+        name: Does the pull request touch docs/
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if git diff --quiet "$BASE_SHA" HEAD -- docs/; then echo "docs=false" >>"$GITHUB_OUTPUT"; echo "docs/ unchanged: no build"
+          else echo "docs=true" >>"$GITHUB_OUTPUT"; fi
+      - if: steps.changed.outputs.docs == 'true'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: docs/package-lock.json
+      - if: steps.changed.outputs.docs == 'true'
+        name: Install
+        working-directory: docs
+        run: npm ci --ignore-scripts
+      - if: steps.changed.outputs.docs == 'true'
+        name: Type-check
+        working-directory: docs
+        run: npm run typecheck
+      # docusaurus.config.ts sets onBrokenLinks and onBrokenAnchors to 'throw'.
+      - if: steps.changed.outputs.docs == 'true'
+        name: Build
+        working-directory: docs
+        run: npm run build
