@@ -431,6 +431,85 @@ public sealed class FaceAccessTests
         Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
     }
 
+    /// <summary>Person A from a gate sighting, and person B from a gate sighting with a second sample from <paramref name="second"/>.</summary>
+    private static async Task<(string A, string B)> TwoPeopleAsync(ControlHostFixture host, string second)
+    {
+        string a = await MadeAsync(await host.Client.PostAsJsonAsync(People,
+            new { name = "Person A", sightingId = FacesApiTests.Sighting(host, "gate", new FacesApiTests.Face(120, 0.8, Seed: 4)) }));
+        string b = await MadeAsync(await host.Client.PostAsJsonAsync(People,
+            new { name = "Person B", sightingId = FacesApiTests.Sighting(host, "gate", new FacesApiTests.Face(125, 0.8, Seed: 5)) }));
+        if (second == "upload")
+        {
+            string crop = host.Services.GetRequiredService<EnrichmentCropStore>().Write("faces_gallery", b, DateTimeOffset.UtcNow, "u2", [0xFF, 0xD8, 7, 0xFF, 0xD9]);
+            Assert.NotNull(host.Services.GetRequiredService<FaceSampleStore>().Add(b, crop, "upload", null, 0.7, "arcface", "1",
+                [.. Enumerable.Range(0, 8).Select(n => (float)(n + 1))], "admin"));
+        }
+        else
+        {
+            using HttpResponseMessage added = await host.Client.PostAsJsonAsync($"{People}/{b}/samples",
+                new { sightingId = FacesApiTests.Sighting(host, second, new FacesApiTests.Face(130, 0.9, Seed: 6)) });
+            Assert.Equal(HttpStatusCode.Created, added.StatusCode);
+        }
+
+        return (a, b);
+    }
+
+    [Theory]
+    [InlineData("yard")]
+    [InlineData("upload")]
+    public async Task A_manager_who_cannot_watch_every_camera_of_either_persons_data_cannot_merge_them(string second)
+    {
+        // 1h Task 16b: a merge moves B's faces on every camera B was seen on, so, like a delete, it needs manage and every camera of either
+        // person's data (an upload: every camera). Max manages faces on the gate only: he is shown both, and is refused before anything changes.
+        await using ControlHostFixture host = await StartAsync();
+        await AuditHooksTests.StartAuditAsync(host);
+        (string a, string b) = await TwoPeopleAsync(host, second);
+        HttpClient max = await UserAsync(host, ScopedUser.ViewOnly("max", "gate") with { Features = Manages }, 98);
+        Assert.Equal(HttpStatusCode.OK, (await max.GetAsync($"{People}/{b}")).StatusCode);
+
+        using HttpResponseMessage refused = await max.PostAsJsonAsync($"{People}/{a}/merge", new { from = b, confirm = "Person B" });
+
+        Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+        Assert.Equal(2, host.Services.GetRequiredService<FaceSampleStore>().Samples(b).Count);
+        Assert.Single(host.Services.GetRequiredService<FaceSampleStore>().Samples(a));
+        Assert.NotNull(host.Services.GetRequiredService<IdentityStore>().Get(b));
+        IReadOnlyList<StoredAudit> audit = await AuditHooksTests.FlushAuditAsync(host);
+        Assert.DoesNotContain(audit, entry => entry.Action == "identity_merged");
+
+        HttpClient vic = await UserAsync(host, ScopedUser.ViewOnly("vic", "gate", "yard") with { Features = Manages }, 99);
+        using HttpResponseMessage merged = await vic.PostAsJsonAsync($"{People}/{a}/merge", new { from = b, confirm = "Person B" });
+        Assert.Equal(HttpStatusCode.OK, merged.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_merge_is_confirmed_with_the_merged_persons_name_audited_once_and_idempotent()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        await AuditHooksTests.StartAuditAsync(host);
+        (string a, string b) = await TwoPeopleAsync(host, "yard");
+        HttpClient viewer = await UserAsync(host, ScopedUser.ViewOnly("val", "gate", "yard") with { Features = Views }, 100);
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PostAsJsonAsync($"{People}/{a}/merge", new { from = b, confirm = "Person B" })).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await host.Client.PostAsJsonAsync($"{People}/{a}/merge", new { from = b, confirm = b })).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await host.Client.PostAsJsonAsync($"{People}/{a}/merge", new { from = a, confirm = "Person A" })).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await host.Client.PostAsJsonAsync($"{People}/{a}/merge", new { confirm = "Person B" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.PostAsJsonAsync($"{People}/{a}/merge", new { from = "nobody", confirm = "Person B" })).StatusCode);
+        Assert.Equal(2, host.Services.GetRequiredService<FaceSampleStore>().Samples(b).Count);
+
+        using HttpResponseMessage merged = await host.Client.PostAsJsonAsync($"{People}/{a}/merge", new { from = b, confirm = "Person B" });
+
+        Assert.Equal(HttpStatusCode.OK, merged.StatusCode);
+        JsonElement person = await merged.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal((a, "Person A", 3), (person.GetProperty("id").GetString(), person.GetProperty("name").GetString(), person.GetProperty("samples").GetArrayLength()));
+        Assert.Null(host.Services.GetRequiredService<IdentityStore>().Get(b));
+        using HttpResponseMessage again = await host.Client.PostAsJsonAsync($"{People}/{a}/merge", new { from = b, confirm = "Person B" });
+        Assert.Equal(HttpStatusCode.NotFound, again.StatusCode);
+        IReadOnlyList<StoredAudit> audit = await AuditHooksTests.FlushAuditAsync(host);
+        StoredAudit row = Assert.Single(audit, entry => entry.Action == "identity_merged");
+        Assert.Equal($"identity:{a}", row.Target);
+        Assert.DoesNotContain("Person B", row.Description, StringComparison.Ordinal);
+    }
+
     /// <summary>A problem's body less its trace id, which differs per request.</summary>
     private static async Task<string> ProblemAsync(HttpResponseMessage response)
     {

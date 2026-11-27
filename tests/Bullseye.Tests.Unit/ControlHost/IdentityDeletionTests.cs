@@ -610,7 +610,7 @@ public sealed class IdentityDeletionTests : IDisposable
     }
 
     /// <summary>A link at <paramref name="path"/> to the folder <paramref name="target"/>: a junction on Windows, a symbolic link elsewhere.</summary>
-    private static void Link(string path, string target)
+    internal static void Link(string path, string target)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         if (OperatingSystem.IsWindows())
