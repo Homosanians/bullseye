@@ -382,38 +382,130 @@ public sealed class IdentityDeletionResume(IdentityDeletion deletion, ILoggerFac
 
     public void Dispose() => _timer?.Dispose();
 
-    /// <summary>One try of every pending delete, each failure logged by its type, never thrown (a timer thread must not throw).</summary>
+    /// <summary>How many tries a delete may stay pending on a busy log before it is said once (PR 486 re-review). Not a setting.</summary>
+    public const int QuietTries = 10;
+
+    /// <summary>What has been said of one pending delete: that it fails, and that its log stayed busy past <see cref="QuietTries"/>.</summary>
+    private sealed class Said
+    {
+        public bool Failing { get; set; }
+
+        public int Busy { get; set; }
+
+        public bool Warned { get; set; }
+    }
+
+    private readonly Lock _ticking = new();
+    private readonly Dictionary<string, Said> _said = new(StringComparer.Ordinal);
+    private bool _readFailing;
+    private bool _controlFailing;
+
+    /// <summary>
+    /// One try of every pending delete, never thrown (a timer thread must not throw). Each trouble is said once as it starts and once as it
+    /// clears, never every minute: a failure by its type, a log busy past <see cref="QuietTries"/> tries as a warning. Counts only.
+    /// </summary>
     internal void Tick()
     {
-        int finished = 0;
-        try
+        lock (_ticking)
         {
-            foreach (string identityId in deletion.Pending())
+            IReadOnlyList<string> pending;
+            try
             {
+                pending = deletion.Pending();
+            }
+#pragma warning disable CA1031 // Reading what is pending failed: said once, and the next try reads it again.
+            catch (Exception error)
+#pragma warning restore CA1031
+            {
+                if (!_readFailing)
+                {
+                    _readFailing = true;
+                    ControlLog.IdentityDeleteNotResumed(_logger, error.GetType().Name);
+                }
+
+                return;
+            }
+
+            if (_readFailing)
+            {
+                _readFailing = false;
+                ControlLog.IdentityDeleteRecovered(_logger);
+            }
+
+            int finished = 0;
+            foreach (string identityId in pending)
+            {
+                if (!_said.TryGetValue(identityId, out Said? said))
+                {
+                    said = new Said();
+                    _said[identityId] = said;
+                }
+
                 try
                 {
-                    finished += deletion.Resume(identityId) ? 1 : 0;
+                    if (deletion.Resume(identityId))
+                    {
+                        finished++;
+                        Clear(identityId, said);
+                    }
+                    else if (++said.Busy > QuietTries && !said.Warned)
+                    {
+                        said.Warned = true;
+                        ControlLog.IdentityDeleteStillPending(_logger, said.Busy);
+                    }
                 }
 #pragma warning disable CA1031 // A delete that cannot finish now must not stop the host: it stays pending and is tried again.
                 catch (Exception error)
 #pragma warning restore CA1031
                 {
-                    ControlLog.IdentityDeleteNotResumed(_logger, error.GetType().Name);
+                    if (!said.Failing)
+                    {
+                        said.Failing = true;
+                        ControlLog.IdentityDeleteNotResumed(_logger, error.GetType().Name);
+                    }
                 }
             }
 
-            deletion.CheckpointControl();
+            // A delete finished elsewhere (asked again) is no longer pending: what was said of it clears too.
+            foreach (string gone in _said.Keys.Except(pending, StringComparer.Ordinal).ToList())
+            {
+                Clear(gone, _said[gone]);
+            }
+
+            CheckpointControl();
+            if (finished > 0)
+            {
+                ControlLog.IdentityDeletesResumed(_logger, finished);
+            }
         }
-#pragma warning disable CA1031 // Reading what is pending failed: the next try reads it again.
+    }
+
+    private void Clear(string identityId, Said said)
+    {
+        if (said.Failing)
+        {
+            ControlLog.IdentityDeleteRecovered(_logger);
+        }
+
+        _said.Remove(identityId);
+    }
+
+    private void CheckpointControl()
+    {
+        try
+        {
+            deletion.CheckpointControl();
+            _controlFailing = false;
+        }
+#pragma warning disable CA1031 // Emptying the control log failed: said once, tried again at the next tick.
         catch (Exception error)
 #pragma warning restore CA1031
         {
-            ControlLog.IdentityDeleteNotResumed(_logger, error.GetType().Name);
-        }
-
-        if (finished > 0)
-        {
-            ControlLog.IdentityDeletesResumed(_logger, finished);
+            if (!_controlFailing)
+            {
+                _controlFailing = true;
+                ControlLog.IdentityDeleteNotResumed(_logger, error.GetType().Name);
+            }
         }
     }
 }

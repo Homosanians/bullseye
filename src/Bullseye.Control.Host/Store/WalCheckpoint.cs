@@ -21,21 +21,41 @@ public static class WalCheckpoint
         try
         {
             using SqliteConnection connection = connect();
-            using (SqliteCommand patience = connection.CreateCommand())
+
+            // The connection goes back to the pool with the wait it came with (PR 486 re-review).
+            long before;
+            using (SqliteCommand read = connection.CreateCommand())
             {
-                patience.CommandText = "PRAGMA busy_timeout = 0;";
-                patience.ExecuteNonQuery();
+                read.CommandText = "PRAGMA busy_timeout;";
+                before = Convert.ToInt64(read.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
             }
 
-            using SqliteCommand command = connection.CreateCommand();
-            command.CommandText = "PRAGMA wal_checkpoint(TRUNCATE);";
-            using SqliteDataReader reader = command.ExecuteReader();
-            return reader.Read() && reader.GetInt64(0) == 0;
+            Patience(connection, 0);
+            try
+            {
+                using SqliteCommand command = connection.CreateCommand();
+                command.CommandText = "PRAGMA wal_checkpoint(TRUNCATE);";
+                using SqliteDataReader reader = command.ExecuteReader();
+                return reader.Read() && reader.GetInt64(0) == 0;
+            }
+            finally
+            {
+                Patience(connection, before);
+            }
         }
         catch (SqliteException error) when (error.SqliteErrorCode is 5 or 6)
         {
             return false;
         }
+    }
+
+    private static void Patience(SqliteConnection connection, long milliseconds)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+#pragma warning disable CA2100 // Only a number read from the connection itself is put into the statement.
+        command.CommandText = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"PRAGMA busy_timeout = {milliseconds};");
+#pragma warning restore CA2100
+        command.ExecuteNonQuery();
     }
 
     /// <summary>True when the log was emptied; false when readers kept it busy every time.</summary>

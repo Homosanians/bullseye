@@ -1206,6 +1206,12 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "A pending delete of a person did not finish ({ErrorType}); it is tried again")]
     public static partial void IdentityDeleteNotResumed(ILogger logger, string errorType);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "A pending delete of a person has finished after failing")]
+    public static partial void IdentityDeleteRecovered(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A delete of a person is still pending after {Tries} tries: a reader keeps its database log busy; it is tried again every minute")]
+    public static partial void IdentityDeleteStillPending(ILogger logger, int tries);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Face retention skipped this sweep: the wall clock moved ahead of the time that passed; the next sweep goes by the clock as it is then")]
     public static partial void FaceRetentionClockJumped(ILogger logger);
 
