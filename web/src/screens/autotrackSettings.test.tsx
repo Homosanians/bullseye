@@ -6,7 +6,7 @@ import { createApiClient, type ApiClient } from '../api/client';
 import { ApiContext } from '../api/context';
 import { createMockControlPlane } from '../api/mock';
 import type { PtzResponse } from '../api/types';
-import { PANEL_UNDOCKED_QUERY } from '../breakpoints';
+import { PANEL_UNDOCKED_QUERY, SETTINGS_CAMERA_UNDOCKED_QUERY } from '../breakpoints';
 import { PHONE_QUERY } from '../components/useMediaQuery';
 import { autotrackModeChoices } from './settings/autotrackModes';
 import { cameraPeopleHref } from './events/eventsAddress';
@@ -47,13 +47,59 @@ function viewport(width: 375 | 1440) {
   vi.stubGlobal('innerWidth', width);
   vi.stubGlobal('matchMedia', (query: string) => ({
     // Below 1230 px the camera's panel opens over the page (`usePanelDocks`), as on a phone.
-    matches: width === 375 && (query === PHONE_QUERY || query === PANEL_UNDOCKED_QUERY),
+    matches:
+      width === 375 &&
+      (query === PHONE_QUERY ||
+        query === PANEL_UNDOCKED_QUERY ||
+        query === SETTINGS_CAMERA_UNDOCKED_QUERY),
     media: query,
     addEventListener: () => undefined,
     removeEventListener: () => undefined,
     addListener: () => undefined,
     removeListener: () => undefined,
   }));
+}
+
+/**
+ * Where a choice row's control is: in the row on a wide window; on a phone in the row's sheet,
+ * opened from its "label … value ›" button (`SettingRow` `kind="choice"`).
+ */
+async function choiceControl(
+  user: ReturnType<typeof userEvent.setup>,
+  group: HTMLElement,
+  label: string,
+): Promise<HTMLElement> {
+  // By the DOM, not by role and name: naming every button of a whole panel is slow in jsdom.
+  const summary = Array.from(
+    group.querySelectorAll<HTMLElement>('[data-placement="sheet"] [data-setting-summary]'),
+  ).find(
+    (button) =>
+      button.closest('[data-setting-row]')?.querySelector('[id$="-label"]')?.textContent === label,
+  );
+  if (!summary) return group;
+  await user.click(summary);
+  return screen.getByRole('dialog', { name: label });
+}
+
+/**
+ * What a choice row shows: on a phone the value on its summary button (its sheet closed), else the
+ * control's own text.
+ */
+function shownChoice(group: HTMLElement, label: string): string {
+  const row = Array.from(group.querySelectorAll<HTMLElement>('[data-setting-row]')).find(
+    (one) => one.querySelector('[id$="-label"]')?.textContent === label,
+  );
+  const summary = row?.querySelector('[data-setting-summary]');
+  if (summary) return summary.textContent;
+  return within(row ?? group).getByRole('combobox', { name: label }).textContent;
+}
+
+/** Closes a phone's choice sheet, if one is open. */
+async function closeChoice(user: ReturnType<typeof userEvent.setup>) {
+  const done = screen
+    .queryAllByRole('dialog')
+    .flatMap((dialog) => within(dialog).queryAllByRole('button', { name: 'Done' }));
+  for (const button of done) await user.click(button);
 }
 
 /** Opens a camera's Settings tab straight from its address, as a link would. */
@@ -215,9 +261,12 @@ describe.each([1440, 375] as const)('at %i px', (px) => {
       await api.updateCameraSettings('yard', { values: { 'autotrack.move_mode': 'auto' } });
     });
     const group = await within(form).findByRole('region', { name: 'Autotrack' });
-    const modes = within(group).getByRole('radiogroup', { name: 'How it moves' });
+    const modes = within(await choiceControl(user, group, 'How it moves')).getByRole('radiogroup', {
+      name: 'How it moves',
+    });
     await user.click(within(modes).getByRole('radio', { name: 'Steps' }));
     await user.click(within(modes).getByRole('radio', { name: 'Auto' }));
+    await closeChoice(user);
     expect(
       within(group).getByText('Follows the global setting again when saved.'),
     ).toBeInTheDocument();
@@ -240,8 +289,9 @@ describe.each([1440, 375] as const)('at %i px', (px) => {
     viewport(px);
     const { user, form } = await openCamera('yard', 'Yard', autotrackOn);
     const group = await within(form).findByRole('region', { name: 'Autotrack' });
-    const field = within(group).getByRole('spinbutton', { name: 'Longest follow' });
-    const unit = within(group).getByRole('combobox', { name: 'Longest follow unit' });
+    const longest = await choiceControl(user, group, 'Longest follow');
+    const field = within(longest).getByRole('spinbutton', { name: 'Longest follow' });
+    const unit = within(longest).getByRole('combobox', { name: 'Longest follow unit' });
     await user.click(unit);
     await user.click(screen.getByRole('option', { name: 'sec' }));
     await user.clear(field);
@@ -269,7 +319,9 @@ describe.each([1440, 375] as const)('at %i px', (px) => {
       });
     });
     const group = await within(form).findByRole('region', { name: 'Autotrack' });
-    const modes = within(group).getByRole('radiogroup', { name: 'How it moves' });
+    const modes = within(await choiceControl(user, group, 'How it moves')).getByRole('radiogroup', {
+      name: 'How it moves',
+    });
     expect(
       within(modes)
         .getAllByRole('radio')
@@ -280,7 +332,13 @@ describe.each([1440, 375] as const)('at %i px', (px) => {
     await user.click(within(group).getByRole('button', { name: 'Measure response' }));
     await user.click(await screen.findByRole('button', { name: 'Start' }));
     await within(group).findByText('Step time');
-    expect(within(modes).getByRole('radio', { name: 'Continuous' })).toBeEnabled();
+    // Three ways now: on a phone the choice is a row of its own whose sheet holds them.
+    const measured = within(await choiceControl(user, group, 'How it moves')).getByRole(
+      'radiogroup',
+      { name: 'How it moves' },
+    );
+    expect(within(measured).getByRole('radio', { name: 'Continuous' })).toBeEnabled();
+    await closeChoice(user);
     expect(within(group).getByRole('button', { name: 'Measure again' })).toBeInTheDocument();
     // Measured: that need is met.
     expect(within(group).queryByRole('button', { name: 'Measure the response' })).toBeNull();
@@ -354,7 +412,9 @@ describe.each([1440, 375] as const)('at %i px', (px) => {
       await api.updateSettings({ values: { 'autotrack.aim': 'centre' } });
     });
     const group = await within(form).findByRole('region', { name: 'Autotrack' });
-    const aim = within(group).getByRole('radiogroup', { name: 'Aim at' });
+    const aim = within(await choiceControl(user, group, 'Aim at')).getByRole('radiogroup', {
+      name: 'Aim at',
+    });
     expect(
       within(aim)
         .getAllByRole('radio')
@@ -372,6 +432,7 @@ describe.each([1440, 375] as const)('at %i px', (px) => {
         'Moves only when the box nears the edge of the picture, and just enough to keep it in.',
       ),
     ).toBeInTheDocument();
+    await closeChoice(user);
     const save = screen
       .getAllByRole('button', { name: 'Save' })
       .find((button) => !(button as HTMLButtonElement).disabled);
@@ -433,26 +494,34 @@ describe.each([1440, 375] as const)('follow automatically at %i px', (px) => {
       await yardPeople(box);
     });
     const group = await within(form).findByRole('region', { name: 'Autotrack' });
-    const picker = await within(group).findByRole('combobox', { name: 'Follow automatically' });
-    expect(picker).toHaveTextContent('Off');
+    await waitFor(() => {
+      expect(group.querySelector('[data-setting-row="label:Follow automatically"]')).not.toBeNull();
+    });
+    const pickerIn = async () =>
+      within(await choiceControl(user, group, 'Follow automatically')).getByRole('combobox', {
+        name: 'Follow automatically',
+      });
+    expect(shownChoice(group, 'Follow automatically')).toBe('Off');
     const before = await client.getCameraFollowRule('yard');
     const mine = before.filters.find((choice) => choice.name === 'Yard people');
     expect(mine).toBeDefined();
     // A built-in is never offered: its rules card is not drawn, so the rule could not be seen on it.
     expect(before.filters.map((choice) => choice.name)).not.toContain('Detections');
 
-    await user.click(picker);
+    await user.click(await pickerIn());
     await user.click(await screen.findByRole('option', { name: 'Yard people' }));
     await waitFor(() => {
-      expect(picker).toHaveTextContent('Yard people');
+      expect(shownChoice(group, 'Follow automatically')).toBe('Yard people');
     });
+    // Saved at once, so a phone's sheet closes on its success.
+    expect(screen.queryByRole('dialog', { name: 'Follow automatically' })).toBeNull();
     // One source of truth: the same rule, on the filter.
     const [rule] = await client.listFilterRules(mine?.filterId ?? '');
     expect(rule).toMatchObject({ kind: 'ptz_autotrack', params: { camera_id: 'yard' } });
     // Saved at once: the settings' Save bar has nothing to save.
     expect(within(form).queryByRole('button', { name: 'Discard' })).toBeNull();
 
-    await user.click(picker);
+    await user.click(await pickerIn());
     await user.click(await screen.findByRole('option', { name: 'Off' }));
     await waitFor(async () => {
       expect(await client.listFilterRules(mine?.filterId ?? '')).toEqual([]);
@@ -472,7 +541,14 @@ describe.each([1440, 375] as const)('follow automatically at %i px', (px) => {
       await box.setCameraFollowRule('yard', { filterId: yard?.filterId ?? null });
     });
     const group = await within(form).findByRole('region', { name: 'Autotrack' });
-    const picker = await within(group).findByRole('combobox', { name: 'Follow automatically' });
+    await waitFor(() => {
+      expect(group.querySelector('[data-setting-row="label:Follow automatically"]')).not.toBeNull();
+    });
+    const pickerIn = async () =>
+      within(await choiceControl(user, group, 'Follow automatically')).getByRole('combobox', {
+        name: 'Follow automatically',
+      });
+    let picker = await pickerIn();
     await waitFor(() => {
       expect(picker).toHaveTextContent('Yard people');
     });
@@ -491,14 +567,21 @@ describe.each([1440, 375] as const)('follow automatically at %i px', (px) => {
       within(groups[1] as HTMLElement).getByRole('option', { name: 'Yard people' }),
     ).toBeInTheDocument();
     await user.keyboard('{Escape}');
+    // Escape closes the list only; the sheet around it (a phone's) stays.
+    expect(picker).toBeInTheDocument();
+    await closeChoice(user);
 
     // A row of the card edited first, then Everything chosen: saved at once, the filter's rule gone, the edit kept.
-    const modes = within(group).getByRole('radiogroup', { name: 'How it moves' });
+    const modes = within(await choiceControl(user, group, 'How it moves')).getByRole('radiogroup', {
+      name: 'How it moves',
+    });
     await user.click(within(modes).getByRole('radio', { name: 'Steps' }));
+    await closeChoice(user);
+    picker = await pickerIn();
     await user.click(picker);
     await user.click(await screen.findByRole('option', { name: 'Everything' }));
     await waitFor(() => {
-      expect(picker).toHaveTextContent('Everything');
+      expect(shownChoice(group, 'Follow automatically')).toBe('Everything');
     });
     expect((await client.getCameraFollowRule('yard')).everything).toBe(true);
     // What was saved is what Live's auto-follow status says, beside the picture this panel opens over.
@@ -507,7 +590,15 @@ describe.each([1440, 375] as const)('follow automatically at %i px', (px) => {
       (choice) => choice.name === 'Yard people',
     );
     expect(await client.listFilterRules(yard?.filterId ?? '')).toEqual([]);
-    expect(within(modes).getByRole('radio', { name: 'Steps' })).toBeChecked();
+    await closeChoice(user);
+    expect(
+      within(
+        within(await choiceControl(user, group, 'How it moves')).getByRole('radiogroup', {
+          name: 'How it moves',
+        }),
+      ).getByRole('radio', { name: 'Steps' }),
+    ).toBeChecked();
+    await closeChoice(user);
 
     // The card's own Save goes on from the camera settings' new revision: no "changed meanwhile".
     const save = screen

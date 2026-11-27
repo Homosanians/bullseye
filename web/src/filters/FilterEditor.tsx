@@ -19,7 +19,7 @@ import { Button } from '../components/Button';
 import { Callout } from '../components/Callout';
 import { CheckboxTree } from '../components/CheckboxTree';
 import { ConfirmAction, ConfirmDialog } from '../components/ConfirmDialog';
-import { DurationField } from '../components/DurationField';
+import { DurationField, formatDuration } from '../components/DurationField';
 import { EmptyState } from '../components/EmptyState';
 import { Groups, Section } from '../components/Grouping';
 import { Icon } from '../components/Icon';
@@ -103,6 +103,12 @@ const DWELL_MAX_S = RULE_STAYS_MAX_SECONDS;
 const FIRST_STEP_INFO = 'The first step a track is confirmed on, in any zone.';
 const DIRECTION_INFO = 'A crossing whose direction the camera does not say matches no direction.';
 
+/** A line's direction, as its Select offers it (and its row's summary says it). */
+const DIRECTION_OPTIONS = [
+  { value: '', label: 'Either way' },
+  { value: 'a_to_b', label: 'A to B' },
+  { value: 'b_to_a', label: 'B to A' },
+];
 /** "+ New filter"'s draft: not on the box until Save. */
 export const NEW_FILTER_ID = '';
 
@@ -448,7 +454,7 @@ export function FilterEditor({
   ) => {
     const chosen = new Set(condition.zones.map((zone) => zone.name ?? zone.id ?? ''));
     return (
-      <SettingRow label="Zones" labelFor="group" wide>
+      <SettingRow kind="block" label="Zones" labelFor="group">
         {zoneNames.length === 0 ? (
           <EmptyState compact icon={Shapes}>
             No zones drawn
@@ -495,7 +501,12 @@ export function FilterEditor({
         {condition.kind === 'dwell' && (
           <>
             {zonePicker(condition, put)}
-            <SettingRow label="Stays at least" labelFor="group">
+            <SettingRow
+              kind="choice"
+              summary={formatDuration(condition.seconds)}
+              label="Stays at least"
+              labelFor="group"
+            >
               <DurationField
                 label="Stays at least"
                 hideLabel
@@ -554,17 +565,21 @@ export function FilterEditor({
                 />
               )}
             </SettingRow>
-            <SettingRow label="Direction" info={DIRECTION_INFO}>
+            <SettingRow
+              kind="choice"
+              summary={
+                DIRECTION_OPTIONS.find((option) => option.value === (condition.direction ?? ''))
+                  ?.label ?? ''
+              }
+              label="Direction"
+              info={DIRECTION_INFO}
+            >
               {(ids) => (
                 <Select
                   id={ids.controlId}
                   label="Direction"
                   hideLabel
-                  options={[
-                    { value: '', label: 'Either way' },
-                    { value: 'a_to_b', label: 'A to B' },
-                    { value: 'b_to_a', label: 'B to A' },
-                  ]}
+                  options={DIRECTION_OPTIONS}
                   value={condition.direction ?? ''}
                   onChange={(event) => {
                     const next = { ...condition };

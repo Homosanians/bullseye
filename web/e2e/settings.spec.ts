@@ -80,7 +80,7 @@ test('the longest event is set in minutes on Recording and a camera follows it u
     window.location.hash = '#/settings/cameras';
   });
   await page.getByRole('table', { name: 'Cameras' }).getByRole('button', { name: 'Gate' }).click();
-  const panel = page.getByRole('complementary', { name: 'Gate' });
+  const panel = page.getByRole('dialog', { name: 'Gate' });
   await panel.getByRole('tab', { name: 'Settings' }).click();
   const own = panel
     .getByRole('form', { name: 'Gate settings' })
@@ -237,7 +237,8 @@ test('leaving the settings with unsaved changes asks first', async ({ page }) =>
 test('a camera gets its own total age in the docked panel, beside the table, and the focus returns to its row', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
+  // The camera's panel (560 px) docks from 1506 px, where the page keeps 600 px beside it.
+  await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('./?retention=days#/settings/cameras');
   const table = page.getByRole('table', { name: 'Cameras' });
   const row = table.getByRole('button', { name: 'Yard' });
@@ -276,7 +277,8 @@ for (const width of [768, 1024]) {
     page,
   }) => {
     // Docked beside the menu and the page, the panel left the content 22 px wide at 768 px: one
-    // letter a line (2026-11-15). Below 1230 px it is modal (`usePanelDocks`).
+    // letter a line (2026-11-15). Below 1506 px the camera's panel is modal: it docks only where
+    // the page keeps 600 px beside it (`SETTINGS_CAMERA_DOCK_MIN_PX`).
     await page.setViewportSize({ width, height: 900 });
     await page.goto('./#/settings/cameras');
     const content = page.locator('[data-scope="global"]');

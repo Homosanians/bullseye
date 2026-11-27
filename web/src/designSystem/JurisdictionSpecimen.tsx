@@ -33,7 +33,8 @@ function GoodPicker() {
       <SettingRow
         label="Jurisdiction preset"
         labelFor="group"
-        wide
+        kind="choice"
+        summary={PRESETS.find((preset) => preset.value === chosen)?.label ?? chosen}
         note={
           chosen === 'none' ? undefined : (
             <>

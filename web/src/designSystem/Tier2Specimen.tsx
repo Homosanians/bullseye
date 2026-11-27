@@ -168,7 +168,7 @@ function Specimens() {
           example: (
             <SettingGroup>
               <CompactRows value>
-                <SettingRow label="Night starts">
+                <SettingRow kind="choice" summary="01:00" label="Night starts">
                   <Select
                     label="Night starts"
                     hideLabel

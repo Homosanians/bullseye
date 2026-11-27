@@ -8,7 +8,8 @@ import { SettingNote } from '../../components/SettingRow';
 import { KeyValueList } from '../../components/SidePanel';
 import { StatusDot } from '../../components/StatusDot';
 import { Table, type TableColumn } from '../../components/Table';
-import { PHONE_QUERY, useMediaQuery, usePanelDocks } from '../../components/useMediaQuery';
+import { SETTINGS_CAMERA_UNDOCKED_QUERY } from '../../breakpoints';
+import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
 import { navigate } from '../../navigation';
 import { areaHref } from '../areas';
 import { DEVICE_KIND, statusDot, statusWord } from '../deviceLook';
@@ -121,7 +122,8 @@ export interface CamerasSectionProps {
 
 /**
  * The cameras, as a dense table; a row opens the camera's panel with its overrides, docked
- * beside the table (which narrows) from 1230 px, or over the page below it (`usePanelDocks`).
+ * beside the table (which narrows) from 1506 px, where the page keeps 600 px beside it, or over the
+ * page below it (`SETTINGS_CAMERA_DOCK_MIN_PX`).
  * Another row swaps the panel (the page asks first when it holds unsaved changes); when it
  * closes, the focus returns to the camera's row.
  */
@@ -137,7 +139,8 @@ export function CamerasSection({
 }: CamerasSectionProps) {
   const open = devices?.find((device) => device.id === openId) ?? null;
   const phone = useMediaQuery(PHONE_QUERY);
-  const docks = usePanelDocks();
+  // The camera's panel docks only where the page keeps 600 px beside it (breakpoints.ts).
+  const docks = !useMediaQuery(SETTINGS_CAMERA_UNDOCKED_QUERY);
   const tableArea = useRef<HTMLDivElement>(null);
   const lastOpen = useRef<Device | null>(null);
 
@@ -171,7 +174,7 @@ export function CamerasSection({
     );
 
   return (
-    <div className={open && docks ? styles.dockedRoom : undefined}>
+    <div className={open && docks ? styles.dockedRoomCamera : undefined}>
       <div className={styles.stack}>
         {global.settings !== null && (
           <SectionForm scope={global} name="Cameras">

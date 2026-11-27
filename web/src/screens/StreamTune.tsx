@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ApiError } from '../api/client';
 import { useApi } from '../api/context';
@@ -19,7 +20,13 @@ import { Modal } from '../components/Modal';
 import { NumberField } from '../components/NumberField';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Select } from '../components/Select';
-import { CompactRows, SettingGroup, SettingNote, SettingRow } from '../components/SettingRow';
+import {
+  CompactRows,
+  SettingGroup,
+  SettingNote,
+  SettingRow,
+  segmentedKind,
+} from '../components/SettingRow';
 import { Status } from '../components/Status';
 import { formatClock } from '../time/boxTime';
 import { canPlay, codecWords } from '../video/codecs';
@@ -532,6 +539,7 @@ interface CardProps {
 
 /** One stream's card. */
 export function StreamTuneCard({ tuner, measured, buttons, wanted }: CardProps) {
+  const { t } = useTranslation('core');
   const { load, draft, set, problems, serverProblems, result } = tuner;
   const title = ROLE_TITLE[tuner.role];
   if (load.status === 'absent') return null;
@@ -667,6 +675,10 @@ export function StreamTuneCard({ tuner, measured, buttons, wanted }: CardProps) 
         </SettingNote>
       )}
       <SettingRow
+        kind="choice"
+        summary={
+          encodings.find((option) => option.value === draft.encoding)?.label ?? draft.encoding
+        }
         label="Codec"
         labelFor="group"
         info="The codec is your choice. A browser that cannot play it gets the stream transcoded by the server, which costs processor time."
@@ -698,6 +710,8 @@ export function StreamTuneCard({ tuner, measured, buttons, wanted }: CardProps) 
       </SettingRow>
 
       <SettingRow
+        kind="choice"
+        summary={sizes.find((option) => option.value === draft.size)?.label ?? draft.size}
         label="Resolution"
         labelFor="group"
         error={fieldProblem('size')}
@@ -718,6 +732,12 @@ export function StreamTuneCard({ tuner, measured, buttons, wanted }: CardProps) 
       </SettingRow>
 
       <SettingRow
+        kind="choice"
+        summary={
+          rates
+            ? (rates.find((option) => option.value === draft.frameRate)?.label ?? draft.frameRate)
+            : t('settingRow.fps', { rate: draft.frameRate })
+        }
         label="Frame rate"
         labelFor="group"
         error={fieldProblem('frameRate')}
@@ -799,6 +819,10 @@ export function StreamTuneCard({ tuner, measured, buttons, wanted }: CardProps) 
 
       {modes.length > 1 && (
         <SettingRow
+          {...segmentedKind(
+            modes.map((mode) => ({ value: mode, label: mode.toUpperCase() })),
+            draft.rateControl || modes[0] || '',
+          )}
           label="Rate control"
           labelFor="group"
           info="VBR lets the bitrate follow the scene and keeps the quality even; CBR holds the bitrate steady."
@@ -838,7 +862,15 @@ export function StreamTuneCard({ tuner, measured, buttons, wanted }: CardProps) 
       )}
 
       {profiles && (
-        <SettingRow label="Profile" labelFor="group" note={differ('profile')}>
+        <SettingRow
+          kind="choice"
+          summary={
+            profiles.find((option) => option.value === draft.profile)?.label ?? draft.profile
+          }
+          label="Profile"
+          labelFor="group"
+          note={differ('profile')}
+        >
           <Select
             label={`${title} profile`}
             hideLabel

@@ -85,7 +85,7 @@ export function ModeCaptionSpecimen() {
         bad={{
           example: (
             <SettingGroup title="Autotrack">
-              <SettingRow label="Autotrack" labelFor="group">
+              <SettingRow label="Autotrack" labelFor="group" kind="choice" summary="Away: on">
                 <SegmentedControl
                   label="Autotrack by mode"
                   options={[

@@ -105,7 +105,7 @@ test('the self-test from Settings, then save, rename and delete a preset, with t
   // The self-test, from the camera's Settings.
   await page.goto('./#/settings/cameras');
   await page.getByRole('table', { name: 'Cameras' }).getByRole('button', { name: 'Yard' }).click();
-  const camera = page.getByRole('complementary', { name: 'Yard' });
+  const camera = page.getByRole('dialog', { name: 'Yard' });
   await camera.getByRole('tab', { name: 'Settings' }).click();
   await camera.getByRole('button', { name: 'Run PTZ self-test…' }).click();
   const consent = page.getByRole('dialog', { name: 'Run PTZ self-test' });

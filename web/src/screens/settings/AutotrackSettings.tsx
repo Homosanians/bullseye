@@ -393,6 +393,8 @@ function ReturnPresetSetting({
       : undefined;
   return (
     <SettingRow
+      kind="choice"
+      summary={options.find((option) => option.value === value)?.label ?? ''}
       label={label}
       labelFor="group"
       info={t('autotrackSettings.returnInfo')}
@@ -517,8 +519,15 @@ function AutoStartRow({ deviceId, scope }: { deviceId: string; scope: SettingsSc
     );
   return (
     <SettingRow
+      kind="choice"
+      summary={
+        options.find(
+          (option) => option.value === (rule.everything ? EVERYTHING : (rule.filterId ?? '')),
+        )?.label ?? ''
+      }
       label={label}
       labelFor="group"
+      saveFailure={refusals.of('autoStart')}
       info={t('autotrackSettings.autoStartInfo')}
       note={note}
     >
@@ -545,6 +554,7 @@ function AutoStartRow({ deviceId, scope }: { deviceId: string; scope: SettingsSc
                   setBusy(false);
                   setRule(saved);
                   refusals.succeed('autoStart');
+                  ids.closeSheet?.();
                   // Everything is a camera setting: its layer has a new revision, read without losing the card's edits.
                   if (touchesSettings) scope.refresh();
                 },

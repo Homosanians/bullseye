@@ -319,12 +319,12 @@ export function OwnFormatsRow({
   return (
     <>
       <SettingRow
+        kind="block"
         label={label}
         labelFor="group"
         info={stored.description}
         path={path}
         error={scope.errors[path]}
-        wide
         {...caption(scope, layer, path, label, (value) =>
           ownFormatsOf(value)
             .map((format) => format.name)

@@ -18,6 +18,11 @@
   box-shadow: var(--shadow-panel);
 }
 
+/* A camera's panel: its settings rows want a label beside the 240 px control column. */
+.camera {
+  width: var(--size-camera-panel);
+}
+
 .panel:focus-visible {
   outline: 0;
 }

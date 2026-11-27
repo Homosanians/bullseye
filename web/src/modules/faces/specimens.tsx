@@ -56,7 +56,11 @@ function ChoiceSpecimen() {
       good={{
         example: (
           <SettingGroup title="Settings">
-            <SettingRow label="Middle tier">
+            <SettingRow
+              kind="choice"
+              summary={TIERS.find((option) => option.value === tier)?.label ?? ''}
+              label="Middle tier"
+            >
               <SegmentedControl
                 label="Middle tier"
                 options={TIERS}
@@ -72,7 +76,11 @@ function ChoiceSpecimen() {
       bad={{
         example: (
           <SettingGroup title="Settings">
-            <SettingRow label="Middle tier">
+            <SettingRow
+              kind="choice"
+              summary={TIERS.find((option) => option.value === picked)?.label ?? ''}
+              label="Middle tier"
+            >
               <Select
                 label="Middle tier"
                 hideLabel
@@ -419,9 +427,9 @@ function PersonConditionSpecimen({ broken }: { broken: boolean }) {
   return (
     <SettingGroup title="Person" info="A face that named any of the people ticked.">
       <SettingRow
+        kind="block"
         label="Person"
         labelFor="group"
-        wide
         note={broken ? undefined : '1 person you are not shown is kept'}
       >
         {() =>

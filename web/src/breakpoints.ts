@@ -38,6 +38,27 @@ export const THUMBS_BOTTOM_MAX_PX = 1300;
  */
 export const PANEL_DOCK_MIN_PX = 1230;
 
+/**
+ * A camera's panel (560 px, `--size-camera-panel`) docks only where the page column beside it keeps
+ * at least 600 px; narrower, it opens over the page (owner, PR 478 review: at 1230 px Settings ›
+ * Cameras kept 484 px and its table scrolled inside). Devices: rail 50 + folded filters 48 +
+ * padding 32 + 560 + the docked table's own 700 = 1390 px (with 600 the docked table, 700 wide,
+ * scrolled inside at 1366). Settings › Cameras: rail 50 + menu 248 + padding 48 + 560 +
+ * 600 = 1506 px. Used in TypeScript only.
+ */
+export const DEVICES_CAMERA_DOCK_MIN_PX = 1390;
+export const SETTINGS_CAMERA_DOCK_MIN_PX = 1506;
+export const DEVICES_CAMERA_UNDOCKED_QUERY = `(max-width: ${String(DEVICES_CAMERA_DOCK_MIN_PX - 1)}px)`;
+export const SETTINGS_CAMERA_UNDOCKED_QUERY = `(max-width: ${String(SETTINGS_CAMERA_DOCK_MIN_PX - 1)}px)`;
+
+/**
+ * Below 820 px the settings use the phone's list-then-page navigation: the section list is a page
+ * of its own and a section takes the whole width (owner, PR 478 re-review: beside the 248 px menu
+ * a 640 px window left the rows 202 px). A style sheet may use it (`SettingsLayout.module.css`).
+ */
+export const SETTINGS_MENU_PAGE_MAX_PX = 819;
+export const SETTINGS_MENU_PAGE_QUERY = `(max-width: ${String(SETTINGS_MENU_PAGE_MAX_PX)}px)`;
+
 export const PHONE_QUERY = `(max-width: ${String(PHONE_MAX_PX)}px)`;
 /** Too narrow for a side panel to dock beside its page: it opens over the page instead. */
 export const PANEL_UNDOCKED_QUERY = `(max-width: ${String(PANEL_DOCK_MIN_PX - 1)}px)`;

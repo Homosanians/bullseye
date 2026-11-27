@@ -65,7 +65,7 @@ export function Slider({
         {...rest}
       />
       {layout === 'inline' && (
-        <span aria-hidden="true" className={styles.inlineValue}>
+        <span aria-hidden="true" className={styles.inlineValue} data-slider-value="">
           {text}
         </span>
       )}

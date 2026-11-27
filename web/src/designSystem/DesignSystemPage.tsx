@@ -94,7 +94,7 @@ import { DoDont } from './DoDont';
 import { PushUnavailable } from '../screens/settings/NotificationsSection';
 import notificationStyles from '../screens/settings/notifications.module.css';
 import { SortableList } from '../components/SortableList';
-import { DurationField, LONG_DURATION_UNITS } from '../components/DurationField';
+import { DurationField, formatDuration, LONG_DURATION_UNITS } from '../components/DurationField';
 import { KindGlyphSlot } from '../events/EventGlyph';
 import { filterLists, type FilterLists } from '../filters/useFilters';
 import { SubscriptionForm } from '../filters/SubscriptionForm';
@@ -157,6 +157,7 @@ import { CameraSwipeSpecimen } from './CameraSwipeSpecimen';
 import { StreamFallbackSpecimen } from './StreamFallbackSpecimen';
 import { TrickPlaySpecimen } from './TrickPlaySpecimen';
 import { Tier2Specimen } from './Tier2Specimen';
+import { SettingRowKindsSpecimen } from './SettingRowKindsSpecimen';
 import { AiLoadSpecimen } from './AiLoadSpecimen';
 import { HealthProblemsSpecimen } from './HealthProblemsSpecimen';
 import { ModeButtonSpecimen, ModeScheduleSpecimen } from './ModeButtonSpecimen';
@@ -857,6 +858,7 @@ export function DesignSystemPage() {
         <Molecules />
         <Organisms />
         <SettingsPattern />
+        <SettingRowKindsPattern />
         <SettingsTablePattern />
         <SectionTabsPattern />
         <EventTypesPattern />
@@ -2620,7 +2622,7 @@ function ModelChoice({ explained }: { explained: boolean }) {
   const reason = 'The file does not match its pinned SHA-256.';
   return (
     <SettingGroup title="Model">
-      <SettingRow label="Detector model" labelFor="group" wide>
+      <SettingRow kind="choice" summary={model} label="Detector model" labelFor="group">
         {() => (
           <RadioGroup
             label="Detector model"
@@ -2684,6 +2686,18 @@ function ClockModes({ stacked }: { stacked: boolean }) {
   );
 }
 
+function SettingRowKindsPattern() {
+  return (
+    <Block
+      id="setting-row-kinds"
+      title="Settings rows by kind"
+      rule="Where a setting's control sits is its kind's rule alone, never a measured wrap (patterns/settings.md). Compact (a side panel, and below 1024 px) the label left and one right column, at least 240 px (--size-setting-control) and growing to its control up to 60 % of the row, where every control ends on one right edge; a camera's panel is 560 px (--size-camera-panel), docked only where the page keeps 600 px beside it. A choice that still does not fit becomes a value row. A row under 420 px follows the phone's rules: a switch, a short number and two short segments stay right; segments that are three or more or two over 16 characters, a select, radios, a duration or a switch with a number are a value row, the label then the value and a chevron, whose value opens the control in a BottomSheet with Done below 1024 px of window and in a Popover by the row from 1024 px, the change kept as the row keeps it, a control that saves at once closing it on success; a slider goes under its label at the full width, its value on the label's line. Tables and lists are blocks of their own, the label a heading over them. Don't: the same kind beside its label in one row and under it in the next."
+    >
+      <SettingRowKindsSpecimen />
+    </Block>
+  );
+}
+
 function SettingsPattern() {
   const { shape: wakeShape } = useWake();
   const [labels, setLabels] = useState<readonly string[]>(['person', 'vehicle']);
@@ -2732,6 +2746,12 @@ function SettingsPattern() {
           <Switch label="Record audio" hideLabel checked={audio} onChange={setAudio} />
         </SettingRow>
         <SettingRow
+          kind="choice"
+          summary={
+            labels.length > 0
+              ? labels.map((l) => l.charAt(0).toUpperCase() + l.slice(1)).join(', ')
+              : 'None'
+          }
           label="Look for"
           labelFor="group"
           info="Some of a few: a checkbox per choice on the control's line."
@@ -2752,10 +2772,10 @@ function SettingsPattern() {
           )}
         </SettingRow>
         <SettingRow
+          kind="block"
           label="Woken by"
           labelFor="group"
           info="One choice alone or a set of the others (AloneOrSomeSetting): Always or When woken by, the sources ticked under it and enabled only then; at least one stays ticked."
-          wide
         >
           {(ids) => (
             <div role="group" aria-labelledby={ids.labelId}>
@@ -2769,6 +2789,7 @@ function SettingsPattern() {
           )}
         </SettingRow>
         <SettingRow
+          kind="block"
           label="Video codecs"
           labelFor="group"
           info="An ordered preference, most wanted first (RankedListSetting): add from the field, move up or down, remove. Empty is a value of its own."
@@ -2948,7 +2969,7 @@ function ModulesPattern() {
       <DoDont
         good={{
           example: (
-            <SettingRow label="Plate formats" labelFor="group">
+            <SettingRow kind="block" label="Plate formats" labelFor="group">
               {(ids) => (
                 <RankedList
                   label="Plate formats"
@@ -2984,7 +3005,7 @@ function ModulesPattern() {
         good={{
           example: (
             <>
-              <SettingRow label="Plate formats" labelFor="group">
+              <SettingRow kind="block" label="Plate formats" labelFor="group">
                 {(ids) => (
                   <RankedList
                     label="Plate formats"
@@ -3004,7 +3025,7 @@ function ModulesPattern() {
                   />
                 )}
               </SettingRow>
-              <SettingRow label="Own plate formats" labelFor="group" wide>
+              <SettingRow kind="block" label="Own plate formats" labelFor="group">
                 <div className={styles.dsOwnFormats}>
                   <span className={styles.dsOwnFormat}>
                     <span>
@@ -4826,7 +4847,12 @@ function FiltersDoDontPattern() {
         title="A duration in a row"
         why="The field's own label over it repeats the row's label beside it; an empty field's meaning cut short."
         good={
-          <SettingRow label="Stays at least" labelFor="group">
+          <SettingRow
+            kind="choice"
+            summary={formatDuration(30)}
+            label="Stays at least"
+            labelFor="group"
+          >
             <DurationField
               label="Stays at least"
               hideLabel
@@ -4843,7 +4869,12 @@ function FiltersDoDontPattern() {
         title="A module's length of time"
         why="A module's field spec drew a length of time as a number with a fixed unit: 300 s where the core's own rows say 5 min, and an hour typed as 3600."
         good={
-          <SettingRow label="Describe the whole picture every" labelFor="group">
+          <SettingRow
+            kind="choice"
+            summary={formatDuration(300)}
+            label="Describe the whole picture every"
+            labelFor="group"
+          >
             <DurationField
               label="Describe the whole picture every"
               hideLabel
@@ -4860,7 +4891,12 @@ function FiltersDoDontPattern() {
         title="A length counted in days"
         why="How long a sign-in lasts is weeks, so sec, min and hours made 30 days read as 720 hours. A length counted in days offers hours and days (units={LONG_DURATION_UNITS}); every other length keeps sec, min and hours."
         good={
-          <SettingRow label="Sign out after inactivity" labelFor="group">
+          <SettingRow
+            kind="choice"
+            summary={formatDuration(2_592_000, LONG_DURATION_UNITS)}
+            label="Sign out after inactivity"
+            labelFor="group"
+          >
             <DurationField
               label="Sign out after inactivity"
               hideLabel
