@@ -118,6 +118,15 @@ check "the smoke sets up QEMU only on an amd64 runner" grep -qF "if: runner.arch
 check "the image job sets up QEMU on a hosted runner alone" grep -qF "if: runner.environment == 'github-hosted'" <<<"$(qemu_step "$image_job")"
 check "the image job's QEMU is a pinned action" grep -qE 'uses: docker/setup-qemu-action@[0-9a-f]{40}' <<<"$image_job"
 check "the image job's binfmt image is pinned by digest" grep -qE '^ +image: docker\.io/tonistiigi/binfmt:[^@ ]+@sha256:[0-9a-f]{64}$' <<<"$image_job"
+# A release is built from nothing cached: the GitHub cache main reads and writes is filled by the self-hosted runner, so a tag
+# neither reads nor writes it. Main keeps it.
+no_cache_tag='          no-cache: ${{ github.ref_type == '"'tag'"' }}'
+for build in build updater-build; do
+  step="$(awk -v k="^      - id: $build\$" '$0 ~ k { on = 1; print; next } on && /^      - / { exit } on' <<<"$image_job")"
+  check "$build: a tag builds with no cache" grep -qxF "$no_cache_tag" <<<"$step"
+  check "$build: a tag reads no cache" grep -qE "^          cache-from: \\$\\{\\{ github\\.ref_type == 'tag' && '' \\|\\| 'type=gha[^']*' \\}\\}$" <<<"$step"
+  check "$build: a tag writes no cache" grep -qE "^          cache-to: \\$\\{\\{ github\\.ref_type == 'tag' && '' \\|\\| 'type=gha,mode=max[^']*' \\}\\}$" <<<"$step"
+done
 # A hosted runner has none of the self-hosted runner's local folders: nothing in the file may lean on them.
 if grep -qE '\.superpowers|tool_cache|RUNNER_TOOL_CACHE|DOTNET_INSTALL_DIR' <<<"$code"; then fail "no job leans on the self-hosted runner's folders"
 else pass "no job leans on the self-hosted runner's folders"; fi
@@ -137,6 +146,35 @@ for wf in pull_request.yml docs.yml; do
 done
 if grep -rqE '^[[:space:]]*pull_request_target:' "$root/.github/workflows"; then fail "no workflow uses pull_request_target"
 else pass "no workflow uses pull_request_target"; fi
+
+# A fork's pull request gets the light checks of pull_request_fork.yml instead, on GitHub-hosted runners only: every job runs for
+# a fork's ready pull request alone, never on the self-hosted runner, with read-only rights and pinned actions.
+fork_wf="$root/.github/workflows/pull_request_fork.yml"
+if [ -s "$fork_wf" ]; then
+  pass "there is a fork workflow"
+  fork_code="$(grep -v '^[[:space:]]*#' "$fork_wf")"
+  check "the fork workflow runs on pull requests" grep -qx '  pull_request:' <<<"$fork_code"
+  check "the fork workflow is read-only" grep -qzE 'permissions:[[:space:]]+contents: read' <<<"$fork_code"
+  if grep -qE 'write' <<<"$(awk '/^ *permissions:$/ { on = 1; next } on && /^ +[a-z-]+: / { print; next } { on = 0 }' <<<"$fork_code")"; then
+    fail "the fork workflow writes nothing"; else pass "the fork workflow writes nothing"; fi
+  fork_jobs="$(awk '/^jobs:$/ { on = 1; next } on && /^  [a-z][a-z0-9-]*:$/ { sub(/:$/, ""); sub(/^  /, ""); print }' <<<"$fork_code")"
+  [ -n "$fork_jobs" ] || fail "the fork workflow has jobs"
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    block="$(awk -v k="^  $name:\$" '$0 ~ k { on = 1; next } on && /^  [a-z]/ { exit } on' <<<"$fork_code")"
+    check "fork: $name runs on a hosted runner" grep -qx '    runs-on: ubuntu-24.04' <<<"$block"
+    fork_if="$(grep -m1 '^    if:' <<<"$block")"
+    check "fork: $name runs for a fork's pull request alone" grep -qF 'github.event.pull_request.head.repo.full_name != github.repository' <<<"$fork_if"
+    check "fork: $name skips a draft" grep -qF 'github.event.pull_request.draft == false' <<<"$fork_if"
+  done <<<"$fork_jobs"
+  if grep -q 'self-hosted' <<<"$fork_code"; then fail "the fork workflow never names the self-hosted runner"; else pass "the fork workflow never names the self-hosted runner"; fi
+  unpinned="$(grep -E '^[[:space:]-]*uses:' <<<"$fork_code" | grep -vE '@[0-9a-f]{40}([[:space:]]|$)' || true)"
+  if [ -z "$unpinned" ]; then pass "the fork workflow's actions are pinned by commit"; else fail "the fork workflow's actions are pinned by commit" "$unpinned"; fi
+  check "the fork checkout keeps no token" grep -qx '          persist-credentials: false' <<<"$fork_code"
+  if grep -qE 'secrets\.|GH_TOKEN|github\.token' <<<"$fork_code"; then fail "the fork workflow uses no token"; else pass "the fork workflow uses no token"; fi
+else
+  fail "there is a fork workflow" "no $fork_wf"
+fi
 
 # GitHub's attestations wait for the public repository: present, commented.
 check "the provenance attestation is there, commented" grep -qE '^[[:space:]]*#.*actions/attest-build-provenance@[0-9a-f]{40}' "$workflow"
