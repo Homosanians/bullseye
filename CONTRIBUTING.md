@@ -137,9 +137,9 @@ does not fit.
 - **Tests first.** Write a test that fails without your change. Commit it, then commit the change that makes it pass.
   A bug fix comes with the test that would have caught it.
 - **Small pull requests.** One change per pull request. Do not mix a fix with a refactor or a formatting pass.
-- **Keep CI green.** Run the checks for the parts you touched before you push: the server's build, tests and format
-  check, or the web app's lint, tests and build.
-- **Mark it ready when it is ready.** A draft pull request gets no CI run. CI starts when you mark it ready for review.
+- **Run the checks yourself.** Pull requests from forks do not run on the project's CI runner. Before you push, run the
+  checks for the parts you touched: the server's build, tests and format check, or the web app's lint, tests and build.
+  List in the pull request which ones you ran.
 - **Update the documentation.** A change in behaviour updates its page in `docs/docs/` in the same pull request.
 - **No secrets and no real addresses.** Never commit a password, token, key, real IP address, host name or camera serial
   number. This holds for code, tests, fixtures, logs, screenshots and commit messages. Use the simulated cameras, and
