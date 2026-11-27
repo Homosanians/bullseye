@@ -1554,6 +1554,14 @@ export const english = {
       deleteNamed: 'Delete {name}',
       deletePerson:
         'Deletes {name}, {count, plural, =0 {who has no samples} one {their # sample} other {their # samples}}, their place on every list, and the face pictures and face data of every sighting that named or suggested them. The recordings and the events stay, with no name or face picture. This cannot be undone.',
+      mergeInto: 'Merge into…',
+      mergeIntoNamed: 'Merge {name} into another person',
+      mergeTitle: 'Merge {name} into…',
+      mergeOption: '{name}, {count, plural, =0 {no samples} one {# sample} other {# samples}}',
+      mergeWhat:
+        '{from} {fromCount, plural, =0 {with no samples} one {with # sample} other {with # samples}} goes into {into} {intoCount, plural, =0 {with no samples} one {with # sample} other {with # samples}}, who keeps their own name. {into} gets the samples of both, the best {most} kept and the others dropped, a place on every list either was on, and the sightings, reviews and saved filters of {from}. This cannot be undone.',
+      merge: 'Merge',
+      noOneToMerge: 'There is no one else to merge into.',
       name: 'Name',
       nameHint: 'Such as Person A',
       nameIt: 'Give it a name.',

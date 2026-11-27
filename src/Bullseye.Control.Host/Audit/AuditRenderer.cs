@@ -30,6 +30,7 @@ public sealed class AuditRenderer(IdentityStore identities, ListReaders readers)
     private static readonly HashSet<string> PersonActions = new(StringComparer.Ordinal)
     {
         AuditActions.IdentityChanged, AuditActions.ListChanged, AuditActions.IdentityDeleteStarted, AuditActions.IdentityDeleted,
+        AuditActions.IdentityMerged,
     };
 
     /// <summary>The page as the API gives it, for <paramref name="who"/>.</summary>

@@ -347,6 +347,119 @@ public sealed class FaceSampleStore(ControlDatabase database, string module, Tim
         return deleted;
     }
 
+    /// <summary>
+    /// Makes every sample of <paramref name="fromId"/> one of <paramref name="intoId"/>'s (a merge of two people, 1h Task 16b), both people
+    /// of this module. Each crop is copied into the kept person's gallery folder first (a second run copies over the first), then the rows
+    /// move in one transaction, by sample id, and the person keeps at most <see cref="MostPerIdentity"/>: the lowest quality go, as in
+    /// <see cref="Add"/>'s replace. Then the files no row names any more go: the crops left in the merged person's folder and the dropped
+    /// samples' crops (never one a sample or a sighting still names). How many samples moved; none when either is no such person.
+    /// </summary>
+    public int MergeInto(string fromId, string intoId)
+    {
+        ArgumentNullException.ThrowIfNull(fromId);
+        ArgumentNullException.ThrowIfNull(intoId);
+        IReadOnlyList<FaceSample> moving = Samples(fromId);
+        if (moving.Count == 0)
+        {
+            return 0;
+        }
+
+        // The copies first: a stop after them leaves the rows as they were and files the next run writes again (or the orphan sweep takes).
+        var refs = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (FaceSample sample in moving)
+        {
+            refs[sample.Id] = Moved(sample.CropRef, intoId) is { } target && !NamedByOther(target, sample.Id)
+                && crops?.CopyTo(sample.CropRef, intoId) is { } copy ? copy : sample.CropRef;
+        }
+
+        var files = new List<string>();
+        int moved = database.Write((connection, transaction) =>
+        {
+            files.Clear();
+            using (SqliteCommand people = connection.CreateCommand())
+            {
+                people.Transaction = transaction;
+                people.CommandText = "SELECT count(*) FROM identities WHERE id IN ($from, $into) AND module = $module AND kind = 'person';";
+                people.Parameters.AddWithValue("$from", fromId);
+                people.Parameters.AddWithValue("$into", intoId);
+                people.Parameters.AddWithValue("$module", module);
+                if (Convert.ToInt64(people.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) != 2)
+                {
+                    return 0;
+                }
+            }
+
+            int count = 0;
+            foreach (FaceSample sample in moving)
+            {
+                using SqliteCommand update = connection.CreateCommand();
+                update.Transaction = transaction;
+                update.CommandText = "UPDATE faces_samples SET identity_id = $into, crop_ref = $crop WHERE id = $id AND identity_id = $from;";
+                update.Parameters.AddWithValue("$into", intoId);
+                update.Parameters.AddWithValue("$crop", refs[sample.Id]);
+                update.Parameters.AddWithValue("$id", sample.Id);
+                update.Parameters.AddWithValue("$from", fromId);
+                if (update.ExecuteNonQuery() == 1)
+                {
+                    count++;
+                    files.Add(sample.CropRef);
+                }
+            }
+
+            long held;
+            using (SqliteCommand total = connection.CreateCommand())
+            {
+                total.Transaction = transaction;
+                total.CommandText = "SELECT count(*) FROM faces_samples WHERE identity_id = $into;";
+                total.Parameters.AddWithValue("$into", intoId);
+                held = Convert.ToInt64(total.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
+            }
+
+            // Only past the most: a LIMIT below zero would be no limit at all.
+            if (held > MostPerIdentity)
+            {
+                using SqliteCommand lowest = connection.CreateCommand();
+                lowest.Transaction = transaction;
+                lowest.CommandText = """
+                    DELETE FROM faces_samples WHERE id IN (
+                        SELECT id FROM faces_samples WHERE identity_id = $into ORDER BY quality, added_ms, id LIMIT $over)
+                    RETURNING crop_ref;
+                    """;
+                lowest.Parameters.AddWithValue("$into", intoId);
+                lowest.Parameters.AddWithValue("$over", held - MostPerIdentity);
+                ReadFiles(lowest, files);
+            }
+
+            return count;
+        });
+
+        DeleteFiles(files);
+        if (moved > 0)
+        {
+            Changed?.Invoke();
+        }
+
+        return moved;
+    }
+
+    /// <summary>The ref a crop has in another owner's folder of the same top folder; null for a ref of another shape.</summary>
+    private static string? Moved(string cropRef, string owner)
+    {
+        string[] parts = cropRef.Split('/');
+        return parts.Length == 4 ? string.Join('/', parts[0], owner, parts[2], parts[3]) : null;
+    }
+
+    /// <summary>Whether a sample other than <paramref name="sampleId"/> names the crop (a copy over it would change that sample's picture).</summary>
+    private bool NamedByOther(string crop, string sampleId)
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT 1 FROM faces_samples WHERE crop_ref = $crop AND id <> $id LIMIT 1;";
+        command.Parameters.AddWithValue("$crop", crop);
+        command.Parameters.AddWithValue("$id", sampleId);
+        return command.ExecuteScalar() is not null;
+    }
+
     private static void ReadFiles(SqliteCommand command, List<string> files)
     {
         using SqliteDataReader reader = command.ExecuteReader();

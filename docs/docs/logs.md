@@ -58,7 +58,7 @@ What is recorded:
 | Settings and cameras | Changed settings, Added a camera, Changed a camera, Removed a camera, Replaced recorder settings, Changed the mail server |
 | Access | Access refused (also a Home Assistant mode token sent anywhere but the mode, or one that is wrong or revoked) |
 | Modes | Switched the mode (to Home or Away, or back to the schedule; by a user or a mode token, by its name), Changed settings (a mode token made or revoked) |
-| People (Face recognition) | Enrolled, Renamed, Added or removed a sample, Put on or taken off a list, Named a group of unknown faces, Started deleting, Deleted |
+| People (Face recognition) | Enrolled, Renamed, Added or removed a sample, Put on or taken off a list, Named a group of unknown faces, Merged two people, Started deleting, Deleted |
 
 No row holds a password, a camera login, an invite, a share link's token or a mode token.
 
@@ -69,6 +69,9 @@ It keeps a reference to the person, and the name is looked up each time the row 
   own rows read "a person" ("admin deleted a person of Face recognition"). The rows stay, as many
   as before: the log still shows who did what and when, but no longer who it was done to. Their
   id is not shown either.
+- **After two people are merged**, the merge's row names the person kept and says "a merged
+  person" for the one merged in. Older rows about the person merged in read "a deleted person",
+  since that person is gone (see [Merging two people](./modules.md#merging-two-people)).
 - **After a rename**, older rows show the new name too. The rename's own row says that the name
   was changed, without the old or the new one.
 - **A reader who is not shown the person** (see [Who sees named people](./modules.md#who-sees-named-people))

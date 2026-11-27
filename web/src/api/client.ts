@@ -242,6 +242,7 @@ import type {
   FaceSightingsPage,
   FaceSightingsQuery,
   FaceVerdict,
+  MergeFaceIdentityRequest,
   NameFaceGroupRequest,
   SaveFaceIdentityRequest,
   SaveFaceListRequest,
@@ -942,6 +943,8 @@ export interface ApiClient {
   saveFaceIdentity(identityId: string, request: SaveFaceIdentityRequest): Promise<FaceIdentity>;
   /** Admin, audited: everything for one person goes (1h D11). */
   deleteFaceIdentity(identityId: string): Promise<void>;
+  /** Faces manage on every camera of both, audited: `request.from` is merged into `identityId` and goes (1h Task 16b). */
+  mergeFaceIdentity(identityId: string, request: MergeFaceIdentityRequest): Promise<FaceIdentity>;
   addFaceSample(identityId: string, request: AddFaceSampleRequest): Promise<FaceSample>;
   removeFaceSample(identityId: string, sampleId: string): Promise<void>;
   /** The groups, and whether Bullseye's bounds cut them short (only the newest faces grouped). */
@@ -1273,6 +1276,7 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'GET faces/identities/{id}': isFaceIdentity,
   'PUT faces/identities/{id}': isFaceIdentity,
   'DELETE faces/identities/{id}': null,
+  'POST faces/identities/{id}/merge': isFaceIdentity,
   'POST faces/identities/{id}/samples': isFaceSample,
   'DELETE faces/identities/{id}/samples/{sampleId}': null,
   'GET faces/unknown-groups': isUnknownFaceGroupsResponse,
@@ -2443,6 +2447,9 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     deleteFaceIdentity(identityId) {
       return call('DELETE faces/identities/{id}', identityId, undefined, { confirm: identityId });
+    },
+    mergeFaceIdentity(identityId, request) {
+      return call('POST faces/identities/{id}/merge', identityId, request);
     },
     addFaceSample(identityId, request) {
       return call('POST faces/identities/{id}/samples', identityId, request);

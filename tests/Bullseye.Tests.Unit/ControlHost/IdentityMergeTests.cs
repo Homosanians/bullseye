@@ -336,12 +336,11 @@ public sealed class IdentityMergeTests : IDisposable
         [
             "SELECT * FROM objects ORDER BY id",
             "SELECT count(*) FROM events",
-            "SELECT * FROM events WHERE id NOT IN ('faces:namedB', 'faces:suggestB') ORDER BY id",
-            $"SELECT * FROM enrichments WHERE NOT (module = 'faces' AND search_key = '{_b.Id}') ORDER BY id",
+            $"SELECT * FROM events WHERE id NOT IN ('{EnrichmentIngest.EventIdOf(Module, "namedB")}', '{EnrichmentIngest.EventIdOf(Module, "suggestB")}') ORDER BY id",
+            "SELECT * FROM enrichments WHERE NOT (module = 'faces' AND object_id = 'namedB') ORDER BY id",
             "SELECT * FROM embeddings ORDER BY id",
             "SELECT * FROM audit ORDER BY id",
         ];
-        Assert.Equal("faces:namedB", EnrichmentIngest.EventIdOf(Module, "namedB"));
         List<string> controlBefore = Dump(ControlConnect, control), logsBefore = Dump(_logs.Database.Connect, logs);
         string[] files = [.. Directory.EnumerateFiles(_crops.Folder, "*", SearchOption.AllDirectories).Where(file => !file.Contains(_a.Id, StringComparison.Ordinal)
             && !file.Contains(Path.DirectorySeparatorChar + _b.Id + Path.DirectorySeparatorChar, StringComparison.Ordinal)).Order(StringComparer.Ordinal)];

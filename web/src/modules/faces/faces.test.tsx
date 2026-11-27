@@ -101,6 +101,78 @@ test('deleting a person asks for confirmation and names what goes', async () => 
   });
 });
 
+test('merging a person names both, says what happens and closes on success', async () => {
+  // 1h Task 16b: Person B (one sample, on no list) is merged into Person A and goes.
+  const api = await box();
+  const user = renderFaces(api);
+  const card = await cardOf('Person B');
+
+  await user.click(
+    within(card).getByRole('button', { name: 'Merge Person B into another person' }),
+  );
+  const dialog = await screen.findByRole('dialog', { name: 'Merge Person B into…' });
+
+  // The other people, told apart by their samples; then both named and what happens.
+  const picker = within(dialog).getByRole('combobox', { name: 'Person' });
+  expect(picker).toHaveTextContent('Person A, 1 sample');
+  await user.click(picker);
+  expect(screen.getAllByRole('option').map((one) => one.textContent)).toEqual([
+    'Person A, 1 sample',
+  ]);
+  await user.click(screen.getByRole('option', { name: 'Person A, 1 sample' }));
+  expect(dialog).toHaveTextContent(
+    /Person B with 1 sample goes into Person A with 1 sample, who keeps their own name/,
+  );
+  expect(dialog).toHaveTextContent(/the best 20 kept and the others dropped/);
+  expect(dialog).toHaveTextContent(/This cannot be undone/);
+  await user.click(within(dialog).getByRole('button', { name: 'Merge' }));
+
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+  await waitFor(async () => {
+    expect((await api.listFaceIdentities()).map((one) => one.name)).toEqual(['Person A']);
+  });
+  await waitFor(() => {
+    expect(screen.queryByRole('heading', { name: 'Person B' })).toBeNull();
+  });
+});
+
+test('a refused merge stays open with the refusal on Merge', async () => {
+  const api = await box();
+  const refusing: ApiClient = {
+    ...api,
+    mergeFaceIdentity: () =>
+      Promise.reject(
+        new ApiError({
+          type: 'urn:bullseye:problem:forbidden',
+          title: 'You may not merge them',
+          status: 403,
+        }),
+      ),
+  };
+  const user = renderFaces(refusing);
+  const card = await cardOf('Person B');
+
+  await user.click(
+    within(card).getByRole('button', { name: 'Merge Person B into another person' }),
+  );
+  const dialog = await screen.findByRole('dialog', { name: 'Merge Person B into…' });
+  await user.click(within(dialog).getByRole('button', { name: 'Merge' }));
+
+  await waitFor(() => {
+    expect(within(dialog).getByRole('button', { name: 'Merge' })).toHaveAttribute(
+      'title',
+      'You may not merge them',
+    );
+  });
+  expect(within(dialog).getByRole('button', { name: 'Merge' })).toHaveAccessibleDescription(
+    /You may not merge them/,
+  );
+  expect(screen.getByRole('dialog', { name: 'Merge Person B into…' })).toBeInTheDocument();
+  expect((await api.listFaceIdentities()).map((one) => one.name)).toEqual(['Person A', 'Person B']);
+});
+
 test('a new person is made by name and the dialog closes on success', async () => {
   const api = await box();
   const user = renderFaces(api);

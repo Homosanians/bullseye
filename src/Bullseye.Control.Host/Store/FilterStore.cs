@@ -422,6 +422,36 @@ public sealed class FilterStore(ControlDatabase database, TimeProvider time)
         return command.ExecuteScalar() as string;
     }
 
+    /// <summary>
+    /// Every filter whose conditions name the person <paramref name="fromId"/> names <paramref name="intoId"/> instead, once (a merge of two
+    /// people, 1h Task 16b), inside a caller's transaction; each by its id, with its revision raised as for any change of its conditions. A
+    /// filter this release cannot read is left as stored. How many changed; none the second time.
+    /// </summary>
+    public static int RepointPerson(SqliteConnection connection, SqliteTransaction transaction, string fromId, string intoId, long nowMs)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(fromId);
+        ArgumentNullException.ThrowIfNull(intoId);
+        int changed = 0;
+        foreach (Filter filter in All(connection, transaction))
+        {
+            if (filter.Conditions is not { } conditions || !FaceScope.People(conditions.All).Contains(fromId, StringComparer.Ordinal))
+            {
+                continue;
+            }
+
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "UPDATE filters SET conditions = $conditions, revision = revision + 1, updated_ms = $now WHERE id = $id;";
+            command.Parameters.AddWithValue("$conditions", FaceScope.Repoint(conditions, fromId, intoId).ToJson());
+            command.Parameters.AddWithValue("$now", nowMs);
+            command.Parameters.AddWithValue("$id", filter.Id);
+            changed += command.ExecuteNonQuery();
+        }
+
+        return changed;
+    }
+
     /// <summary>Deletes a filter inside a caller's transaction (its places, subscriptions and rules cascade).</summary>
     public static void Delete(SqliteConnection connection, SqliteTransaction transaction, string id)
     {

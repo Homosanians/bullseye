@@ -124,6 +124,38 @@ public sealed partial class EnrichmentCropStore : IEnrichmentCrops
         return reference;
     }
 
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The copy keeps the ref's top folder, day and name under <paramref name="owner"/>, written through a file beside it that is moved over
+    /// it, so a second copy of the same crop overwrites the first and leaves nothing behind. Never through a link on either side.
+    /// </remarks>
+    public string? CopyTo(string reference, string owner)
+    {
+        if (!IsCrop(reference) || !SegmentShape().IsMatch(owner ?? string.Empty))
+        {
+            return null;
+        }
+
+        string[] parts = reference.Split('/');
+        string copy = string.Join('/', parts[0], owner, parts[2], parts[3]);
+        if (copy == reference)
+        {
+            return reference;
+        }
+
+        lock (_gate)
+        {
+            if (PathOf(reference) is not { } from || Resolve(copy) is not { } to)
+            {
+                return null;
+            }
+
+            WriteFile(to, File.ReadAllBytes(from));
+        }
+
+        return copy;
+    }
+
     /// <summary>The full path of a ref's file; null when the ref is not one this store makes, passes through a link, or its file is gone.</summary>
     public string? PathOf(string reference)
     {

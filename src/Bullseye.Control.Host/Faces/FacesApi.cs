@@ -59,6 +59,9 @@ public sealed record CreateFaceIdentityRequest(string? Name, string? SightingId)
 /// <summary>A person's name.</summary>
 public sealed record SaveFaceIdentityRequest(string? Name);
 
+/// <summary>Merges the person <paramref name="From"/> into the one in the path, confirmed with <paramref name="From"/>'s name (1h Task 16b).</summary>
+public sealed record MergeFaceIdentityRequest(string? From, string? Confirm);
+
 /// <summary>Adds a sighting's face to a person.</summary>
 public sealed record AddFaceSampleRequest(string? SightingId);
 
@@ -80,7 +83,8 @@ public sealed record AddFaceToListRequest(string? Name, IReadOnlyList<string>? L
 /// <item><c>reads/{id}/crop</c>: one face's picture, the one a face list's push carries, for a faces viewer who may see the recordings of
 /// its camera.</item>
 /// <item><c>identities</c>: enrolment with an optional first sample from a sighting, renaming, deleting (<see cref="IdentityDeletion"/>, by a
-/// manager of every camera of the person's data, with <c>confirm</c> set to the person's id), and the samples: added from a sighting
+/// manager of every camera of the person's data, with <c>confirm</c> set to the person's id), merging one person into another
+/// (<see cref="IdentityMerge"/>, by a manager of every camera of both people's data, confirmed with the merged person's name), and the samples: added from a sighting
 /// (<see cref="FaceGallery"/>), removed, and their pictures.</item>
 /// </list>
 /// </summary>
@@ -195,6 +199,12 @@ public static class FacesApi
             .AnswersWhileModuleOff()
             .Produces(StatusCodes.Status204NoContent).ProducesProblem(StatusCodes.Status403Forbidden).ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapPost("identities/{id}/merge", (string id, HttpContext context, IdentityStore identities, ListStore lists, FaceSampleStore samples,
+                IdentityDeletion deletion, IdentityMerge merge) => MergeAsync(context, module, identities, lists, samples, deletion, merge, id))
+            .WithName($"Merge{name}Identity").ManagesFaces(module).TakesJson<MergeFaceIdentityRequest>()
+            .Produces<FaceIdentityModel>().ProducesProblem(StatusCodes.Status403Forbidden).ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity).Writes();
 
         group.MapPost("identities/{id}/samples", (string id, HttpContext context, IdentityStore identities, FaceSampleStore samples, FaceGallery gallery,
                 FacePeople people) => AddSample(context, module, identities, samples, gallery, people, id))
@@ -1002,6 +1012,58 @@ public static class FacesApi
         return deletion.Delete(id, (action, description) => context.Audit(action, $"{Typed(user)} {description}"))
             ? Results.NoContent()
             : Problems.Missing("The person");
+    }
+
+    /// <summary>
+    /// Merges the person <c>from</c> into the person <paramref name="id"/> (<see cref="IdentityMerge"/>, 1h Task 16b), confirmed with the
+    /// merged person's name (their id when they have none). Either one the manager is not shown is answered as no such person; data of either
+    /// on a camera whose faces the manager may not read is refused, since the merge moves the faces there (the delete's rule, an upload
+    /// needing every camera); a person merged into themselves is refused; all before anything is changed or audited. A merge done before
+    /// finds no such person and changes nothing, as does a person whose delete has begun.
+    /// </summary>
+    private static async Task<IResult> MergeAsync(HttpContext context, ModuleManifest module, IdentityStore identities, ListStore lists, FaceSampleStore samples,
+        IdentityDeletion deletion, IdentityMerge merge, string id)
+    {
+        JsonBody.Read<MergeFaceIdentityRequest> body = await JsonBody.ReadAsync<MergeFaceIdentityRequest>(context, MaxBodyBytes).ConfigureAwait(false);
+        if (body.Problem is not null)
+        {
+            return body.Problem;
+        }
+
+        if (body.Value!.From is not { Length: > 0 } from)
+        {
+            return Problems.Invalid(new FieldError("from", "Give the person to merge in."));
+        }
+
+        if (!Readers(context, module).IsPerson(id) || !Visible(context, module, samples, id)
+            || !Readers(context, module).IsPerson(from) || !Visible(context, module, samples, from))
+        {
+            return Problems.Missing("The person");
+        }
+
+        if (string.Equals(id, from, StringComparison.Ordinal))
+        {
+            return Problems.Invalid(new FieldError("from", "A person cannot be merged into themselves."));
+        }
+
+        if (!Readers(context, module).MayDeletePerson(context.Principal(), deletion.Cameras(id).Concat(deletion.Cameras(from))))
+        {
+            return Problems.Of(StatusCodes.Status403Forbidden, Problems.Forbidden,
+                "One of these people was seen on cameras whose recordings you may not watch, so you may not merge them");
+        }
+
+        if (!string.Equals(body.Value.Confirm, identities.Get(from)?.Name ?? from, StringComparison.Ordinal))
+        {
+            return Problems.Invalid(new FieldError("confirm", "Confirm with the name of the person merged in."));
+        }
+
+        string user = User(context);
+        return merge.Merge(id, from, (action, description) => context.Audit(action, $"{Typed(user)} {description}")) switch
+        {
+            IdentityMergeOutcome.Merged => Results.Ok(IdentityModel(module, lists, samples, identities.Get(id)!, Shows(context, module))),
+            IdentityMergeOutcome.Same => Problems.Invalid(new FieldError("from", "A person cannot be merged into themselves.")),
+            _ => Problems.Missing("The person"),
+        };
     }
 
     private static async Task<IResult> AddSample(HttpContext context, ModuleManifest module, IdentityStore identities, FaceSampleStore samples, FaceGallery gallery,
