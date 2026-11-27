@@ -3,8 +3,10 @@ import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
 import type { FaceIdentitySummary } from '../../api/types';
 import { CheckboxTree, type CheckboxTreeItem } from '../../components/CheckboxTree';
+import { EmptyState } from '../../components/EmptyState';
 import { SettingGroup, SettingNote, SettingRow } from '../../components/SettingRow';
 import { Truncate } from '../../components/Truncate';
+import { KIND_ICONS } from '../../events/EventGlyph';
 import type { ConditionCardProps, ConditionSpec, ConditionWords } from '../conditions';
 import { useFacesAccess } from './access';
 
@@ -70,7 +72,9 @@ function PersonCard({ condition, onChange, action, writable, error }: ConditionC
       >
         {() =>
           loaded && items.length === 0 ? (
-            <SettingNote>{t('faces.conditionNoPeople')}</SettingNote>
+            <EmptyState icon={KIND_ICONS.face} compact>
+              {t('faces.conditionNoPeople')}
+            </EmptyState>
           ) : (
             <CheckboxTree
               label={t('faces.peopleTab')}

@@ -1186,6 +1186,25 @@ export const english = {
       info: "A PTZ camera follows what this filter matches on it, by itself, with nobody at Live. One filter per camera; the camera's Autotrack settings show the same choice.",
       off: 'Off',
     },
+    filterRules: {
+      forEveryone: 'For everyone',
+      keepFootage: 'Keep footage',
+      turnOff: 'Turn off',
+      turnOffNamed: 'Turn off {rule}',
+      remove: 'Remove',
+      removeNamed: 'Remove {rule}',
+    },
+    jurisdiction: {
+      label: 'Jurisdiction preset',
+      info: 'A preset suggests starting values for the privacy settings where your cameras are. No preset has been checked by a qualified person yet. A preset only suggests: going beyond one asks you first and is written to the audit log.',
+      none: 'No preset',
+      unverified: 'Unverified',
+      change: '{setting}: {from} to {to}',
+      beyond:
+        'This keeps more than the jurisdiction preset suggests. Nothing has been saved yet; saving anyway is written to the audit log.',
+      saveBeyond: 'Save beyond the preset',
+      keepEditing: 'Keep editing',
+    },
     ptzSteps: {
       clickToMoveApprox: 'Click to move, approximate',
       clickToMoveApproxHint:
@@ -1580,7 +1599,7 @@ export const english = {
       conditionUnknownNote: 'Any face Bullseye could not name.',
       conditionHidden:
         '{count, plural, one {# person you are not shown is kept} other {# people you are not shown are kept}}',
-      conditionNoPeople: 'No people you are shown yet.',
+      conditionNoPeople: 'No people you are shown yet',
       addToList: 'Add to list',
       howSure: 'How sure',
       suggestionLabel: 'Suggestion',
