@@ -15,6 +15,12 @@ public interface IFaceDetector : IDisposable
 
     string Device { get; }
 
+    /// <summary>
+    /// Whether it takes a canvas of any size (the insightface packs), so an uploaded photo's faces can be counted again on a larger one
+    /// (<see cref="Detect(DecodedFrame, PixelRect, int, CancellationToken)"/>); a model exported at one size takes that size only.
+    /// </summary>
+    bool TakesAnySize => true;
+
     /// <summary>The faces in <paramref name="region"/> of the frame, in the frame's pixels, best first.</summary>
     IReadOnlyList<FaceBox> Detect(DecodedFrame frame, PixelRect region, CancellationToken cancellation);
 

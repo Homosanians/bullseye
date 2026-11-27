@@ -38,6 +38,11 @@ public static class FaceModelFiles
         }
     }
 
+    /// <summary>Says once, at the detector's load, when the uploaded photo's recount on a larger canvas is off. Not built yet.</summary>
+    public static void NoteFixedSize(IFaceDetector detector, Microsoft.Extensions.Logging.ILogger? logger)
+    {
+    }
+
     private static IBodyEmbedder LoadBody(IReadOnlyList<ModelEntry> entries, string directory, DetectorOptions options, CancellationToken cancellation)
     {
         (ModelEntry entry, string path) = PlateModelFiles.Pick(entries, directory, BodyReid.Task, ReidFamily.Name);

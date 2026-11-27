@@ -6,6 +6,7 @@ using Bullseye.Ai.Testing;
 using Bullseye.Contracts.Ai;
 using Bullseye.Tests.Unit.Media;
 using Google.Protobuf;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Bullseye.Tests.Unit.AiHost;
@@ -103,6 +104,38 @@ public sealed class FacePhotoTests : IDisposable
         Assert.Equal(0, FaceModule.PhotoCountInput % FaceCanvas.Multiple);
         Assert.Equal(2, reply.Faces);
         Assert.Empty(reply.Vector);
+    }
+
+    [Fact]
+    public void A_detector_of_one_fixed_size_says_at_load_that_the_photo_recount_is_off()
+    {
+        using var logs = new ControlHost.CapturedLogs();
+        ILogger logger = logs.CreateLogger("Bullseye.Ai.Faces");
+
+        Bullseye.Ai.Inference.Faces.FaceModelFiles.NoteFixedSize(new SizedDetector(anySize: true), logger);
+        Assert.Empty(logs.Lines);
+        Bullseye.Ai.Inference.Faces.FaceModelFiles.NoteFixedSize(new SizedDetector(anySize: false), logger);
+
+        ControlHost.CapturedLogs.Line line = Assert.Single(logs.Lines);
+        Assert.Equal(LogLevel.Warning, line.Level);
+        Assert.Contains("fixed-size", line.Message, StringComparison.Ordinal);
+    }
+
+    private sealed class SizedDetector(bool anySize) : IFaceDetector
+    {
+        public string Model => "fixed-scrfd";
+
+        public string ModelVersion => "1";
+
+        public string Device => "fake";
+
+        public bool TakesAnySize => anySize;
+
+        public IReadOnlyList<FaceBox> Detect(Bullseye.Ai.Domain.Decode.DecodedFrame frame, PixelRect region, CancellationToken cancellation) => [];
+
+        public void Dispose()
+        {
+        }
     }
 
     [Fact]

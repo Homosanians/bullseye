@@ -302,6 +302,12 @@ public sealed class FacePhotoHolds : IDisposable
         _sweeper = time.CreateTimer(_ => SweepNow(), null, SweepEvery, SweepEvery);
     }
 
+    /// <summary>How long a check waits for the one before it; then Bullseye answers busy. Tests shorten it.</summary>
+    public TimeSpan WaitFor { get; set; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>How long a photo's form may take to arrive. Tests shorten it.</summary>
+    public TimeSpan ReadFor { get; set; } = TimeSpan.FromSeconds(30);
+
     /// <summary>One photo's check at a time: the next waits its turn.</summary>
     public SemaphoreSlim ReadAlone { get; } = new(1, 1);
 
