@@ -6,8 +6,8 @@
 
 Bullseye records your cameras on your own server and plays them back in the browser, on a computer or
 a phone. Recording is planned to need no more than a small Intel mini PC with 4 GB of memory, because
-it never decodes the video. Detection, face recognition, licence plates and smart search are modules
-you switch on when the hardware can carry them, in the same image.
+it never decodes the video. Object detection is built in. Licence plates, face recognition and smart
+search are modules, which you switch on in the same image when the hardware can carry them.
 
 > **Pre-release.** There is no stable version yet. Settings, the API and stored data can still change
 > between versions, Bullseye has had no independent security review, and it has run on few camera
@@ -52,7 +52,8 @@ you switch on when the hardware can carry them, in the same image.
 ### Smart search
 
 - Find people and vehicles by their colours and the way they went, or by a sentence such as "a man in a
-  red jacket at the gate yesterday", and whole scenes such as a gate left open.
+  red jacket at the gate yesterday".
+- Find whole scenes too, such as a gate left open or a car parked for the night.
 - Sentences are read in English and Russian.
 
 <!-- screenshot: 5 -->
@@ -87,8 +88,10 @@ you switch on when the hardware can carry them, in the same image.
 
 ## Quick start
 
-On a Linux server with Docker and Compose 2.17 or newer, the install script checks the server,
-downloads the release's files, checks their signature and starts Bullseye:
+You need a Linux server with Docker, Compose 2.17 or newer, and
+[cosign](https://docs.sigstore.dev/cosign/system_config/installation/), which checks the signature of
+every signed release. The install script checks the server, downloads the release's files, checks
+their signature and starts Bullseye:
 
 ```bash
 curl -fsSL https://github.com/Homosanians/bullseye/releases/latest/download/install.sh | sudo bash
@@ -125,8 +128,7 @@ when an admin chooses to.
   Bullseye records again, and rolls back on its own when it does not. It holds the Docker socket, so it
   is off unless you turn it on; Bullseye itself never gets the socket.
 - **Automatic updates:** **Off**, **Notify** (the default: admins see a new release, nothing is
-  installed) or **Install** (the updater installs it at night, once the release has been out a few days: 3 unless you change
-  it).
+  installed) or **Install** (the updater installs it at night, once it has been out 3 days; you can change this).
   A release that needs steps by hand is never installed by itself.
 
 [Updating](https://homosanians.github.io/bullseye/updating/) explains each, and what the daily version
@@ -187,8 +189,10 @@ dotnet build Bullseye.slnx
 dotnet test Bullseye.slnx
 ```
 
-In `web/`: `npm ci`, `npm run lint`, `npm test`, `npm run build`. The component tests record from
-`tools/CameraSim`, which needs Docker; without it they skip themselves.
+The component tests record from `tools/CameraSim`, which needs Docker; without it they skip
+themselves.
+
+In `web/`: `npm ci`, `npm run lint`, `npm test`, `npm run build`.
 `web/README.md` lists the other commands, among them the dev server and the browser tests.
 
 | Folder | What |
@@ -206,9 +210,10 @@ In `web/`: `npm ci`, `npm run lint`, `npm test`, `npm run build`. The component 
 
 - Bugs and ideas: open an issue. For anything larger than a small fix, open an issue before a pull
   request.
-- Never report a vulnerability in a public issue.
+- Report a vulnerability privately, through GitHub's private vulnerability reporting: the
+  repository's **Security** tab, **Report a vulnerability**. Never in a public issue.
 
 ## Licence
 
-Bullseye's own licence is being decided before the repository opens. The third-party
+Bullseye's licence file is added before the repository opens. The third-party
 components in the image keep their own licences; their texts are in `/app/licenses` inside the image.

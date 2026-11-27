@@ -8,8 +8,8 @@ title: Introduction
 Bullseye is a self-hosted network video recorder (NVR) for ONVIF and RTSP cameras of any vendor. It
 records your cameras on your own server and plays them back in the browser, on a computer or a phone.
 Recording is planned to need no more than a small Intel mini PC with 4 GB of memory, because it never
-decodes the video; analysis and search are modules you switch on when the hardware can carry them,
-in the same image. Its licence is being decided before the repository opens.
+decodes the video. Object detection is built in; licence plates, face recognition and smart search
+are modules you switch on, in the same image, when the hardware can carry them.
 
 :::warning Pre-release
 

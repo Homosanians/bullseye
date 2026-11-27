@@ -17,7 +17,7 @@ lists the ways that exist, the ways that are planned, and why each one is where 
 | **Unraid Community Applications template** | Later | One template file, once the image is public: host networking for camera discovery, the recordings on a share. |
 | **TrueNAS SCALE app, CasaOS app** | Later | Pull requests to their app catalogues, reviewed on their schedule. Both run compose, so they reuse the compose file. |
 | **Home Assistant app (add-on)** | Maybe | Decided after the first public release. |
-| **Packages for a system without Docker (deb and others)** | Not planned | Bullseye is three processes and a supervisor, with its own build of FFmpeg, ONNX Runtime and ICU. A package would be a second runtime to support and a second way to update. Reconsidered only if many people ask. |
+| **Packages for a system without Docker (deb and others)** | Not planned | Bullseye is three processes and a supervisor, with a pinned FFmpeg build, ONNX Runtime and ICU. A package would be a second runtime to support and a second way to update. Reconsidered only if many people ask. |
 
 ## What every method shares
 

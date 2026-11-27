@@ -8,8 +8,8 @@ On Proxmox VE, Bullseye runs in Docker inside a virtual machine (recommended) or
 container. Either way the rest is the ordinary install: the [install script](./installation.md#install-with-the-script)
 or [the compose file](./installation.md#start-it).
 
-Proxmox's documentation calls nesting containers inside a QEMU VM a recommended practice where the
-most isolation is wanted ([Linux Container](https://pve.proxmox.com/wiki/Linux_Container)). A VM has
+Proxmox's documentation calls nesting containers inside a QEMU VM a recommended practice
+([Linux Container](https://pve.proxmox.com/wiki/Linux_Container)). A VM has
 its own kernel, so a Proxmox upgrade does not change what Docker runs on. An LXC container uses less memory and disk, and
 shares the host's kernel.
 
