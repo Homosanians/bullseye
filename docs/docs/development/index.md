@@ -131,6 +131,18 @@ This runs the whole recording path on your machine without a real camera.
 
 Every pull request runs the checks below on GitHub Actions. They are defined in `.github/workflows/`.
 
+### Where the jobs run
+
+| What triggers it | Runner | Why |
+| --- | --- | --- |
+| A pull request (`pull_request.yml`, `docs.yml`) | The project's self-hosted runner | It has Docker, the simulated cameras and warm caches, and costs nothing per minute. |
+| A push to `main` (`publish.yml`) | The self-hosted runner | The same reasons. The `edge` image is built there. |
+| A version tag, a release (`publish.yml`) | GitHub-hosted runners: `ubuntu-24.04`, and `ubuntu-24.04-arm` for the arm64 smoke | A release is built, signed and drafted on a clean machine that holds nothing of the self-hosted one. |
+
+A pull request from a fork gets no run. Every job of `pull_request.yml` and `docs.yml` checks that the pull request's branch is in this repository, so the self-hosted runner never runs a fork's code. No workflow uses `pull_request_target`.
+
+The release jobs read nothing that only the self-hosted runner has. The image build cache is GitHub's (`type=gha`) on both runners.
+
 ### `pull_request.yml`
 
 Runs for every pull request, except one that changes only `docs/`, `internal/` or Markdown files.
@@ -149,9 +161,24 @@ Runs for every pull request, except one that changes only `docs/`, `internal/` o
 
 Runs for pull requests that touch `docs/`. It installs the pinned dependencies and builds this site. A broken link fails the build. Nothing is deployed.
 
+### `publish.yml`
+
+Runs for a push to `main` and for a version tag (`v1.2.3`, or `v1.2.3-rc.1` for a prerelease). [Updating](../updating.md) says which image tags each one publishes.
+
+| Job | Runs for | Runner | What it does |
+| --- | --- | --- | --- |
+| Image - Build and push | `main`, a tag | Self-hosted for `main`, `ubuntu-24.04` for a tag | Builds the image and the updater image for amd64 and arm64 and pushes them to GHCR. |
+| Image - Sign | `main`, a tag, once the repository is public | The same | Signs both pushed digests with cosign, keyless. |
+| Image - arm64 smoke | `main`, a tag | Self-hosted under QEMU for `main`, `ubuntu-24.04-arm` natively for a tag | Starts the arm64 image and checks `--version` and `--health`. |
+| Release - Assets | A tag | `ubuntu-24.04` | Makes `release.json`, the compose file, the environment template, `install.sh` and `SHA256SUMS`. |
+| Release - Sign the checksums | A tag, once the repository is public | `ubuntu-24.04` | Signs `SHA256SUMS` with cosign, keyless. |
+| Release - Draft | A tag | `ubuntu-24.04` | Drafts the GitHub release with the assets. A maintainer publishes it. |
+| Release - Move the version's tags | A tag | `ubuntu-24.04` | Points `latest`, `X.Y`, `X` or `beta` at the checked digest. |
+
 ### Rules the workflows follow
 
 - Every action is pinned by its commit, with the version in a comment.
-- Workflows get read-only access to the repository, and the checkout does not keep credentials.
+- Workflows get read-only access to the repository, and the checkout does not keep credentials. A job that pushes images, signs or drafts a release gets only that right, in that job.
+- The self-hosted runner never runs code from a fork's pull request.
 - A new push to a pull request cancels the run in progress.
 - Test results and browser reports are uploaded only when a job fails.

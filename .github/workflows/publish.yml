@@ -9,9 +9,15 @@ name: Publish image
 # Other "v*" tags do not trigger a build. The repository is private, so the package is private
 # until the owner changes its visibility on GitHub.
 #
-# Both linux/amd64 and linux/arm64 are built. The build stages cross-publish from the runner's
-# architecture, so arm64 needs no emulation to build; the runner is amd64, so the arm64 image is
-# only started under QEMU (--version and --health, no end-to-end test) and is not tested on hardware.
+# Where the jobs run: a version tag (a release) runs every job on a GitHub-hosted runner, so a release is built, signed and
+# drafted on a clean machine that holds nothing of the homelab; a push to main keeps the self-hosted runner. The jobs both run
+# (image, sign, arm64-smoke) choose by github.ref_type; the jobs only a tag runs name ubuntu-24.04. Nothing here reads a
+# folder only the self-hosted runner has: the build cache is GitHub's (type=gha) on both.
+#
+# Both linux/amd64 and linux/arm64 are built. The .NET and web stages cross-publish from the runner's
+# architecture; the updater image runs apk in its arm64 stage, which needs QEMU on an amd64 runner (registered once on the
+# self-hosted runner; set up by the image job on a hosted one). The arm64 smoke (--version and --health, no end-to-end test)
+# runs a tag's image natively on a hosted arm64 runner, and main's under QEMU on the self-hosted amd64 runner.
 #
 # The same job builds the updater sidecar (deploy/updater) as $IMAGE-updater, under the same tags, and the sign job signs both
 # digests; release.json names the updater's (updaterDigest).
@@ -52,7 +58,7 @@ env:
 jobs:
   image:
     name: Image - Build and push
-    runs-on: self-hosted
+    runs-on: ${{ github.ref_type == 'tag' && 'ubuntu-24.04' || 'self-hosted' }}
     # Two architectures.
     timeout-minutes: 45
     # A job's permissions replace the workflow's.
@@ -75,6 +81,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash deploy/fetch-models.sh
+      # The updater image's arm64 stage runs apk, so an amd64 runner builds it under QEMU. The self-hosted runner has QEMU
+      # registered already; a hosted runner starts without it. The same pinned binfmt image as the arm64 smoke's.
+      - if: runner.environment == 'github-hosted'
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+          image: docker.io/tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
         with:
@@ -166,7 +179,7 @@ jobs:
     name: Image - Sign
     needs: image
     if: github.event.repository.private == false
-    runs-on: self-hosted
+    runs-on: ${{ github.ref_type == 'tag' && 'ubuntu-24.04' || 'self-hosted' }}
     timeout-minutes: 10
     permissions:
       contents: read
@@ -196,16 +209,17 @@ jobs:
       #     subject-digest: ${{ env.DIGEST }}
       #     push-to-registry: true
 
-  # The arm64 image under emulation: it starts, says the version it was built as, and its control plane answers. Built, not
-  # tested on hardware; no end-to-end test. A job of its own, after the push, so that it can be switched off alone:
-  # setup-qemu-action registers QEMU on the runner through a privileged container (allowed by the owner). To switch it off, set the
-  # repository variable BULLSEYE_ARM64_SMOKE to "off" (Settings, Secrets and variables, Actions, Variables); no commit needed.
-  # The container and the image are removed by name, never pruned.
+  # The arm64 image started: it says the version it was built as, and its control plane answers. No end-to-end test. A release
+  # tag runs it natively on a GitHub-hosted arm64 runner (ubuntu-24.04-arm), with no emulation; main runs it on the self-hosted
+  # amd64 runner under QEMU, which setup-qemu-action registers through a privileged container (allowed by the owner). A job of
+  # its own, after the push, so that it can be switched off alone: set the repository variable BULLSEYE_ARM64_SMOKE to "off"
+  # (Settings, Secrets and variables, Actions, Variables); no commit needed. The container and the image are removed by name,
+  # never pruned.
   arm64-smoke:
-    name: Image - arm64 smoke under QEMU
+    name: Image - arm64 smoke
     needs: image
     if: vars.BULLSEYE_ARM64_SMOKE != 'off'
-    runs-on: self-hosted
+    runs-on: ${{ github.ref_type == 'tag' && 'ubuntu-24.04-arm' || 'self-hosted' }}
     # The pull and --version take a few minutes under emulation; --health then gets up to 10 (HEALTH_BUDGET); 20 holds both.
     timeout-minutes: 20
     permissions:
@@ -222,12 +236,14 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      # An arm64 runner runs the image as it is; only an amd64 one needs the emulator.
+      - if: runner.arch != 'ARM64'
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
         with:
           platforms: arm64
           # The binfmt image runs privileged on the runner: pinned by digest, not the action's default "latest".
           image: docker.io/tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
-      - name: Smoke-test the arm64 image under QEMU
+      - name: Smoke-test the arm64 image
         run: |
           ref="$IMAGE@$DIGEST"
           docker pull --quiet --platform linux/arm64 "$ref" >/dev/null
@@ -237,7 +253,7 @@ jobs:
           [ "$printed" = "$VERSION+$GITHUB_SHA" ] || { echo "::error::--version printed '$printed', not '$VERSION+$GITHUB_SHA'"; exit 1; }
           echo "arm64: version $printed"
           docker run --detach --platform linux/arm64 --name "$NAME" "$ref" >/dev/null
-          # Emulated .NET starts slowly: HEALTH_BUDGET seconds in all for the control plane to answer, each try bounded too.
+          # .NET starts slowly under emulation: HEALTH_BUDGET seconds in all for the control plane to answer, each try bounded too.
           deadline=$((SECONDS + HEALTH_BUDGET))
           while [ "$SECONDS" -lt "$deadline" ]; do
             if timeout 60 docker exec "$NAME" dotnet /app/control/Bullseye.Control.Host.dll --health >/dev/null 2>&1; then
@@ -272,7 +288,7 @@ jobs:
     name: Release - Assets
     needs: [image, arm64-smoke]
     if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && github.event.repository.fork == false && needs.image.result == 'success' && (needs.arm64-smoke.result == 'success' || needs.arm64-smoke.result == 'skipped') }}
-    runs-on: self-hosted
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -348,7 +364,7 @@ jobs:
     name: Release - Sign the checksums
     needs: release-assets
     if: github.event.repository.private == false
-    runs-on: self-hosted
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -380,7 +396,7 @@ jobs:
     name: Release - Draft
     needs: [release-assets, release-sign]
     if: ${{ !cancelled() && needs.release-assets.result == 'success' && (needs.release-sign.result == 'success' || (needs.release-sign.result == 'skipped' && github.event.repository.private == true)) }}
-    runs-on: self-hosted
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write
@@ -405,7 +421,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          command -v gh >/dev/null || { echo "::error::Install the GitHub CLI (gh) on the self-hosted runner"; exit 1; }
+          command -v gh >/dev/null || { echo "::error::The runner has no GitHub CLI (gh)"; exit 1; }
           assets="$GITHUB_WORKSPACE/release-assets"
           flags=()
           if [[ "$TAG" == *-* ]]; then flags+=(--prerelease); fi
@@ -427,7 +443,7 @@ jobs:
     name: Release - Move the version's tags
     needs: [image, release, sign]
     if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && github.event.repository.fork == false && needs.release.result == 'success' && (needs.sign.result == 'success' || (needs.sign.result == 'skipped' && github.event.repository.private == true)) }}
-    runs-on: self-hosted
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency:
       group: publish-promote

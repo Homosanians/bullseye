@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Static tests of .github/workflows/publish.yml, with no Docker and no network: the tags each ref publishes, both
-# architectures, the keyless signature of every pushed digest, the draft release a version tag makes, and the actions pinned
-# by commit. The real run is CI's after a merge, and the release rehearsal's. Run: bash deploy/publish-workflow.test.sh
+# architectures, the keyless signature of every pushed digest, the draft release a version tag makes, the actions pinned
+# by commit, where each job runs (a release on GitHub-hosted runners), and that no pull request job runs a fork's code. The real run is CI's after a merge, and the release rehearsal's. Run: bash deploy/publish-workflow.test.sh
 set -uo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 # PUBLISH_WORKFLOW: another copy of the file to test, such as an earlier commit's.
