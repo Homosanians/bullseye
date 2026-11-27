@@ -11,8 +11,8 @@ pass() { echo "PASS $1"; }
 fail() { echo "FAIL $1: $2"; failed=1; }
 
 mkdir -p "$work/bin"
-# dotnet: logs its arguments; a build exits $BUILD_EXIT; a test fails when its filter holds a word of $STUB/fail, matches nothing when it
-# holds one of $STUB/none, and else passes two tests.
+# dotnet: logs its arguments; a build exits $BUILD_EXIT; a test fails when its filter holds a word of $STUB/fail; as dotnet does, a filter
+# of terms joined by | matches nothing only when every term holds a word of $STUB/none, and else passes two tests.
 cat >"$work/bin/dotnet" <<'EOF'
 #!/usr/bin/env bash
 echo "$*" >>"$STUB/log"
@@ -24,7 +24,7 @@ case "$1" in
     if [ -f "$STUB/fail" ] && grep -qF -f "$STUB/fail" <<<"$filter"; then
       echo "Failed!  - Failed:     1, Passed:     1, Skipped:     0, Total:     2"; exit 1
     fi
-    if [ -f "$STUB/none" ] && grep -qF -f "$STUB/none" <<<"$filter"; then
+    if [ -f "$STUB/none" ] && ! tr '|' '\n' <<<"$filter" | grep -qvF -f "$STUB/none"; then
       echo "No test matches the given testcase filter \`$filter\`"; exit 0
     fi
     echo "Passed!  - Failed:     0, Passed:     2, Skipped:     0, Total:     2"; exit 0 ;;
@@ -44,7 +44,9 @@ BULLSEYE_FACES_MANIFEST="$STUB/faces.json" check
 code=$?
 builds="$(grep -c '^build ' "$STUB/log")"
 tests="$(grep -c '^test .*--no-build' "$STUB/log")"
-if [ "$code" = 0 ] && [ "$builds" = 1 ] && [ "$tests" = 4 ] \
+joined="$(grep -c '^test .*|' "$STUB/log")"
+if [ "$code" = 0 ] && [ "$builds" = 1 ] && [ "$tests" -gt 4 ] && [ "$joined" = 0 ] \
+  && grep -q 'from_the_global_setting_when_on' "$STUB/log" && grep -q 'from_the_global_setting_when_off' "$STUB/log" \
   && row 1 | grep -q '| PASS |' && row 2 | grep -q '| PASS |' && row 3 | grep -q '| PASS |' && row 4 | grep -q '| PASS |' \
   && row 5 | grep -q "| OWNER |"; then
   pass All_lines_pass_and_the_budget_waits_for_the_owner
@@ -66,6 +68,15 @@ check
 code=$?
 if [ "$code" = 1 ] && row 3 | grep -q '| FAIL |' && grep -q 'no test' "$STUB/output"; then pass A_filter_that_matches_no_test_fails_its_line
 else fail A_filter_that_matches_no_test_fails_its_line "exit $code; $(cat "$STUB/output")"; fi
+
+# One_renamed_test_among_a_line_s_tests_fails_the_line
+stub renamed
+echo 'FaceFamilyTests' >"$STUB/none"
+check
+code=$?
+if [ "$code" = 1 ] && row 1 | grep -q '| FAIL |' && row 1 | grep -q 'FaceFamilyTests' && row 2 | grep -q '| PASS |'; then
+  pass One_renamed_test_among_a_line_s_tests_fails_the_line
+else fail One_renamed_test_among_a_line_s_tests_fails_the_line "exit $code; $(cat "$STUB/output")"; fi
 
 # A_measured_budget_passes_its_line
 stub measured

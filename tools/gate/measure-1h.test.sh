@@ -75,7 +75,7 @@ box() {
   rm -rf "$STUB"
   mkdir -p "$STUB/out"
   : >"$STUB/log"
-  echo '{"items":[{"id":"gate","kind":"camera","name":"198.51.100.20","address":"rtsp://u:p@203.0.113.3:554/x"},{"id":"door","kind":"camera","name":"Door"}]}' >"$STUB/devices.json"
+  echo '{"items":[{"id":"gate","kind":"camera","name":"192.0.2.20","address":"rtsp://u:p@192.0.2.30:554/x"},{"id":"door","kind":"camera","name":"Door"}]}' >"$STUB/devices.json"
   camera_settings false default 32 default auto >"$STUB/settings.json"
   camera_settings true camera 32 default auto >"$STUB/devices_gate_settings.json"
   camera_settings false default 40 camera off >"$STUB/devices_door_settings.json"
@@ -100,14 +100,19 @@ results() { cat "$STUB/output"; find "$STUB/out" -type f -exec cat {} + 2>/dev/n
 
 python="$(command -v python3 || command -v python || true)"
 if [ -z "$python" ] || ! "$python" -I -c 'import sqlite3, sys; sys.exit(not hasattr(sqlite3.connect(":memory:"), "deserialize"))'; then
-  echo "SKIP the day read: no Python 3.11 or later here." >&2
-  echo "SKIP !!! THE DAY READ (face sizes, outcomes, jobs, budget) IS NOT TESTED ON THIS MACHINE: install Python 3.11 or later to test it. !!!"
+  # In CI the day read must be covered: no Python 3.11 there is a failure, not a skip.
+  if [ -n "${CI:-}" ] || [ -n "${GITHUB_ACTIONS:-}" ]; then
+    fail The_day_read_is_tested "no Python 3.11 or later on this CI runner: install it, the day read must be tested"
+  else
+    echo "SKIP the day read: no Python 3.11 or later here." >&2
+    echo "SKIP !!! THE DAY READ (face sizes, outcomes, jobs, budget) IS NOT TESTED ON THIS MACHINE: install Python 3.11 or later to test it. !!!"
+  fi
   python=""
 fi
 
 # day_box <name>: box plus a day's faces series and a logs database: gate has 3 face crops of 30, 50 and 90 px in two jobs of one hour,
-# all checked by body, 2 linked; door one crop of 40 px, no middle tier. One crop is older than the window. The events name
-# "Testperson Zed" (id idzed0000000000000000000000000).
+# all checked by body, 2 linked, and one crop whose value is not JSON (left out); door one crop of 40 px, no middle tier. One crop is
+# older than the window. The events name "Testperson Zed" (id idzed0000000000000000000000000).
 day_box() {
   box "$1"
   echo '{"series":[{"key":"faces.cpu","startUnixMs":0,"stepMs":60000,"values":[6,18,null]},{"key":"faces.accelerator","startUnixMs":0,"stepMs":60000,"values":[0,0]},{"key":"faces.memory","startUnixMs":0,"stepMs":60000,"values":[524288000,0]},{"key":"faces.p50","startUnixMs":0,"stepMs":60000,"values":[100,140]},{"key":"faces.p95","startUnixMs":0,"stepMs":60000,"values":[300,500]},{"key":"faces.rate","startUnixMs":0,"stepMs":60000,"values":[0.5,0]}]}' \
@@ -124,6 +129,7 @@ INSERT INTO enrichments VALUES
  ('e3','o2','faces','face','{\"size_px\":90,\"middle_tier\":true,\"body_linked\":false,\"job\":\"j2\"}',0.4,NULL,$((hour + 104000))),
  ('e4','o3','faces','face','{\"size_px\":40,\"job\":\"j3\"}',0.9,'$who',$((hour + 6000))),
  ('e0','o0','faces','face','{\"size_px\":10,\"job\":\"j0\"}',0.1,NULL,$((now - 89000000))),
+ ('e5','o2','faces','face','{\"size_px\":70,broken',0.4,NULL,$((hour + 105000))),
  ('p1','o3','plates','plate','{\"size_px\":12}',0.9,NULL,$((hour + 6000)));
 INSERT INTO events VALUES
  ('v1','server_analytics','face','gate',$hour,'{\"objectId\":\"o1\",\"identityId\":\"$who\",\"name\":\"$name\",\"method\":\"face crops + body\",\"confidence\":\"0.810\",\"word\":\"likely\",\"lists\":\"[]\"}'),
@@ -168,7 +174,7 @@ missing: $line"
   else fail The_day_reads_sizes_outcomes_jobs_and_latency_by_camera_and_writes_the_budget "exit $code;$missing; budget [$budget]; writes [$(writes)]; $(results)"; fi
 
   # A_person_s_name_and_id_never_reach_the_output_or_the_results
-  leaks="$(results | grep -E 'Testperson|idzed|198\.51\.100\.20|203\.0\.113\.3|rtsp://|u:p@|gateadmin|not-a-real-one' || true)"
+  leaks="$(results | grep -E 'Testperson|idzed|192\.0\.2\.20|192\.0\.2\.30|rtsp://|u:p@|gateadmin|not-a-real-one' || true)"
   if [ "$code" = 0 ] && [ -z "$leaks" ]; then pass A_person_s_name_and_id_never_reach_the_output_or_the_results
   else fail A_person_s_name_and_id_never_reach_the_output_or_the_results "$leaks"; fi
 
@@ -241,6 +247,14 @@ code=$?
 if [ "$code" = 2 ] && [ -z "$(patches)" ] && grep -q 'would refuse to switch it back on' "$STUB/output"; then
   pass The_rows_refuse_while_face_recognition_cannot_be_switched_back_on
 else fail The_rows_refuse_while_face_recognition_cannot_be_switched_back_on "exit $code; $(results); $(patches)"; fi
+
+# The_as_set_row_alone_changes_nothing_so_asks_nothing
+box asset
+measure rows --cameras gate --rows as-set --runs 1 --seconds 1 --settle 0
+code=$?
+if [ "$code" = 0 ] && [ -z "$(writes)" ] && ! grep -q '^GET modules' "$STUB/log" && grep -q '^| as set | 1 |' "$STUB/out"/*/rows.md; then
+  pass The_as_set_row_alone_changes_nothing_so_asks_nothing
+else fail The_as_set_row_alone_changes_nothing_so_asks_nothing "exit $code; $(results); $(writes)"; fi
 
 # The_rows_refuse_all_cameras
 box all
