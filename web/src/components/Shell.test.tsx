@@ -75,6 +75,68 @@ test('top bar: is the page banner with the site and the signed-in user', () => {
   expect(within(bar).getByRole('button', { name: 'Theme' })).toBeInTheDocument();
 });
 
+test('top bar: the account is its far right end, after the screen’s end slot (as another recorder and macOS)', () => {
+  function Screen() {
+    return (
+      <TopBarSlot at="end">
+        <button type="button">View options</button>
+        <button type="button">Full screen</button>
+      </TopBarSlot>
+    );
+  }
+  function Bar() {
+    const slots = useTopBarSlotTargets();
+    return (
+      <>
+        <TopBar
+          siteName="Home"
+          account={<button type="button">Signed in as Admin</button>}
+          {...slots}
+        >
+          <button type="button">Theme</button>
+        </TopBar>
+        <Screen />
+      </>
+    );
+  }
+  render(
+    <TopBarSlotsProvider>
+      <Bar />
+    </TopBarSlotsProvider>,
+  );
+
+  const names = within(screen.getByRole('banner'))
+    .getAllByRole('button')
+    .map((button) => button.textContent);
+  expect(names).toEqual(['Theme', 'View options', 'Full screen', 'Signed in as Admin']);
+});
+
+test('top bar: the built-in avatar is last too, after the end slot', () => {
+  function Bar() {
+    const slots = useTopBarSlotTargets();
+    return (
+      <>
+        <TopBar siteName="Home" userName="Admin" {...slots} />
+        <TopBarSlot at="end">
+          <button type="button">Full screen</button>
+        </TopBarSlot>
+      </>
+    );
+  }
+  render(
+    <TopBarSlotsProvider>
+      <Bar />
+    </TopBarSlotsProvider>,
+  );
+
+  const bar = screen.getByRole('banner');
+  const fullScreen = within(bar).getByRole('button', { name: 'Full screen' });
+  const avatar = within(bar).getByText('Signed in as Admin');
+  expect(
+    fullScreen.compareDocumentPosition(avatar) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+});
+
 test('top bar: shows no avatar without a user', () => {
   render(<TopBar siteName="Home" />);
 

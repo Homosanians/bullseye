@@ -114,12 +114,17 @@ function ShellTopBar({
 }) {
   const slots = useTopBarSlotTargets();
   return (
-    <TopBar siteName={siteName} className={styles.topbar} {...slots}>
+    <TopBar
+      siteName={siteName}
+      className={styles.topbar}
+      // The account is the bar's far right end, after the screen's View options and Full screen.
+      account={!phone && <UserMenu userName={userName} onSignOut={onSignOut} />}
+      {...slots}
+    >
       {/* Home or Away, before the health: a mode, never drawn as a status. */}
       <ModeButton />
       <HealthIndicator />
       {!phone && <ThemeToggle />}
-      {!phone && <UserMenu userName={userName} onSignOut={onSignOut} />}
     </TopBar>
   );
 }

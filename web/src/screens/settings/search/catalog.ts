@@ -446,7 +446,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     key: 'label:Theme',
     card: 'general.theme',
     label: 'Theme',
-    help: 'Kept in this browser only. The switch at the top right flips between light and dark.',
+    help: 'Kept in this browser only. The theme button in the top bar (in More on a phone) offers the same three: System, Light and Dark.',
     options: ['System', 'Light', 'Dark'],
     keywords: ['dark mode', 'light mode', 'night mode', 'appearance', 'colours', 'colors', 'look'],
   },

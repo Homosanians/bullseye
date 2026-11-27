@@ -38,7 +38,7 @@ test('the bottom bar is at the bottom, clear of the content, and every target is
   }
   // The rail is not drawn, and the bar's names are visible text.
   await expect(bar(page).getByText('Recordings')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Dark theme' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Theme: / })).toHaveCount(0);
 });
 
 test('every item of the bottom bar goes where it says, and More holds the rest', async ({
@@ -114,7 +114,9 @@ test('More has the account: the theme, and Sign out', async ({ page }) => {
 
   await expect(sheet.getByText('Signed in as Admin')).toBeVisible();
   const before = await page.evaluate(() => document.documentElement.dataset.theme ?? '');
-  await sheet.getByRole('button', { name: 'Dark theme' }).tap();
+  // The theme is a menu of System, Light and Dark: open it, then pick the one not in force.
+  await sheet.getByRole('button', { name: /^Theme: / }).tap();
+  await page.getByRole('menuitemradio', { name: before === 'dark' ? 'Light' : 'Dark' }).tap();
   await expect
     .poll(() => page.evaluate(() => document.documentElement.dataset.theme ?? ''))
     .not.toBe(before);
