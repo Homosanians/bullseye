@@ -1,4 +1,4 @@
-import { Contrast, House, Maximize, SlidersHorizontal, TriangleAlert } from 'lucide-react';
+import { House, Maximize, Monitor, SlidersHorizontal, TriangleAlert } from 'lucide-react';
 import { Avatar } from '../components/Avatar';
 import { Button } from '../components/Button';
 import { Icon } from '../components/Icon';
@@ -20,7 +20,7 @@ function Own() {
     <>
       <BarButton label="Home mode" icon={House} />
       <BarButton label="1 camera needs attention" icon={TriangleAlert} />
-      <BarButton label="Theme" icon={Contrast} />
+      <BarButton label="Theme: System" icon={Monitor} />
     </>
   );
 }

@@ -281,7 +281,10 @@ for (const width of [768, 1024]) {
     const content = page.locator('[data-scope="global"]');
     await expect(content).toBeVisible();
     const before = await content.boundingBox();
-    await page.getByRole('table', { name: 'Cameras' }).getByRole('button', { name: 'Yard' }).click();
+    await page
+      .getByRole('table', { name: 'Cameras' })
+      .getByRole('button', { name: 'Yard' })
+      .click();
 
     await expect(page.getByRole('dialog', { name: 'Yard' })).toBeVisible();
     await expect(page.getByRole('complementary', { name: 'Yard' })).toHaveCount(0);
@@ -343,14 +346,15 @@ test('at phone width a camera is opened from its card, in a panel over the page'
   await expect(panel).toBeHidden();
 });
 
-test('the theme switch in the top bar turns the page dark, and the choice is remembered', async ({
+test('the theme menu in the top bar turns the page dark, and the choice is remembered', async ({
   page,
 }) => {
   await page.goto('./#/settings/general');
   const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   const light = await background();
 
-  await page.getByRole('button', { name: 'Dark theme' }).click();
+  await page.getByRole('button', { name: 'Theme: System' }).click();
+  await page.getByRole('menuitemradio', { name: 'Dark' }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   expect(await background()).not.toBe(light);
   await page.reload();

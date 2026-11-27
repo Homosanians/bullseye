@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import { ThemeToggle } from './components/ThemeToggle';
@@ -31,18 +31,73 @@ test('storage that refuses reads as system and does not stop the theme from appl
   expect(document.documentElement).toHaveAttribute('data-theme', 'light');
 });
 
-test('the top bar toggle is a pressed-state button that flips the theme', async () => {
+/** The theme button's icon: the lucide glyph it draws. */
+function glyphOf(button: HTMLElement): string | undefined {
+  const svg = button.querySelector('svg');
+  return [...(svg?.classList ?? [])].find((name) => name.startsWith('lucide-'));
+}
+
+test('the top bar theme button opens System, Light and Dark, the current one checked', async () => {
   const user = userEvent.setup();
   applyThemeChoice('light');
   render(<ThemeToggle />);
-  const toggle = screen.getByRole('button', { name: 'Dark theme' });
-  expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  const button = screen.getByRole('button', { name: 'Theme: Light' });
+  expect(button).toHaveAttribute('aria-haspopup', 'menu');
+  expect(glyphOf(button)).toBe('lucide-sun');
 
-  await user.click(toggle);
+  await user.click(button);
+  const menu = screen.getByRole('menu', { name: 'Theme' });
+  const items = within(menu).getAllByRole('menuitemradio');
+  expect(items.map((item) => item.textContent)).toEqual(['System', 'Light', 'Dark']);
+  expect(within(menu).getByRole('menuitemradio', { name: 'Light' })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+  expect(within(menu).getByRole('menuitemradio', { name: 'System' })).toHaveAttribute(
+    'aria-checked',
+    'false',
+  );
+
+  await user.click(within(menu).getByRole('menuitemradio', { name: 'Dark' }));
   expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
-  expect(toggle).toHaveAttribute('aria-pressed', 'true');
-  await user.click(toggle);
-  expect(document.documentElement).toHaveAttribute('data-theme', 'light');
+  expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Theme: Dark' })).toBe(button);
+  expect(glyphOf(button)).toBe('lucide-moon');
+});
+
+test('System can be chosen from the top bar, not only from Settings: one press never drops it', async () => {
+  const user = userEvent.setup();
+  applyThemeChoice('dark');
+  render(<ThemeToggle />);
+
+  await user.click(screen.getByRole('button', { name: 'Theme: Dark' }));
+  await user.click(screen.getByRole('menuitemradio', { name: 'System' }));
+  expect(document.documentElement).not.toHaveAttribute('data-theme');
+  expect(readThemeChoice()).toBe('system');
+  const button = screen.getByRole('button', { name: 'Theme: System' });
+  expect(glyphOf(button)).toBe('lucide-monitor');
+});
+
+test('the theme menu works from the keyboard: the focus starts on the choice, Escape gives it back', async () => {
+  const user = userEvent.setup();
+  applyThemeChoice('light');
+  render(<ThemeToggle />);
+  const button = screen.getByRole('button', { name: 'Theme: Light' });
+
+  await user.tab();
+  expect(button).toHaveFocus();
+  await user.keyboard('{Enter}');
+  expect(screen.getByRole('menuitemradio', { name: 'Light' })).toHaveFocus();
+  await user.keyboard('{ArrowDown}{Enter}');
+  expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
+  expect(button).toHaveFocus();
+
+  await user.keyboard('{Enter}');
+  expect(screen.getByRole('menuitemradio', { name: 'Dark' })).toHaveFocus();
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  expect(button).toHaveFocus();
+  expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
 });
 
 test('the status bar takes the top bar colour of the theme chosen now', () => {

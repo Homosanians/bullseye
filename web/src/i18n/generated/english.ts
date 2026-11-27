@@ -1846,6 +1846,15 @@ export const english = {
       editConditions:
         '{count, plural, =0 {Edit conditions} one {Edit conditions, # set} other {Edit conditions, # set}}',
     },
+    themeMenu: {
+      button: 'Theme: {choice}',
+      menu: 'Theme',
+      system: 'System',
+      light: 'Light',
+      dark: 'Dark',
+      settingsInfo:
+        'Kept in this browser only. The theme button in the top bar (in More on a phone) offers the same three: System, Light and Dark.',
+    },
   },
   smart_search: {
     metrics: {

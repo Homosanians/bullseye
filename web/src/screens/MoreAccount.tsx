@@ -12,8 +12,8 @@ export interface MoreAccountProps {
 }
 
 /**
- * The account part of the phone's More sheet: who is signed in, the light and dark switch, Change
- * password and Sign out (the account menu's). Armed was removed.
+ * The account part of the phone's More sheet: who is signed in, the theme menu (System, Light,
+ * Dark), Change password and Sign out (the account menu's). Armed was removed.
  */
 export function MoreAccount({ userName, onSignOut }: MoreAccountProps) {
   const [changing, setChanging] = useState(false);

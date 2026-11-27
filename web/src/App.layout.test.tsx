@@ -66,7 +66,7 @@ test('events is second in the rail and on the phone bar', async () => {
   // One navigation only, and the top bar keeps to the title and the health indicator.
   expect(screen.getAllByRole('navigation')).toHaveLength(1);
   expect(within(screen.getByRole('banner')).getByText('Events')).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Dark theme' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Theme: System' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Signed in as Admin' })).not.toBeInTheDocument();
   expect(await screen.findByRole('button', { name: /System health/ })).toBeInTheDocument();
 });
@@ -86,7 +86,7 @@ test('on a phone More lists Cases, Settings, Logs and System, the account and Si
       .map((link) => link.textContent),
   ).toEqual(['Cases', 'Settings', 'Logs', 'System']);
   expect(within(sheet).getByText('Signed in as Admin')).toBeInTheDocument();
-  expect(within(sheet).getByRole('button', { name: 'Dark theme' })).toBeInTheDocument();
+  expect(within(sheet).getByRole('button', { name: 'Theme: System' })).toBeInTheDocument();
   // Armed was removed; filters and their rules do its job.
   expect(within(sheet).queryByRole('switch', { name: 'Armed' })).toBeNull();
   await user.click(within(sheet).getByRole('button', { name: 'Sign out' }));
@@ -130,7 +130,7 @@ test('at 1024 px and up the navigation is the icon rail, with the theme and acco
   const rail = screen.getByRole('navigation', { name: 'Main' });
   expect(within(rail).getAllByRole('link')).toHaveLength(8);
   expect(within(rail).queryByRole('button', { name: 'More' })).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Dark theme' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Theme: System' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Signed in as Admin' })).toBeInTheDocument();
   expect(within(screen.getByRole('banner')).getByText('Home')).toBeInTheDocument();
   // Armed was removed.
