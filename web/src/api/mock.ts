@@ -678,6 +678,12 @@ export interface MockOptions {
    * resolutions, to try a narrow list and a sort by resolution. The seed's ten stay as they are.
    */
   varied?: boolean;
+  /**
+   * Retention as a box that has run a while (`?retention=demo`): events kept in a share of the space, and Gate's
+   * regular high quality capped at 12 h, so the Retention page shows footage at its limit, events not yet full and
+   * one capped cell.
+   */
+  retentionDemo?: boolean;
 }
 
 /** The cameras `varied` adds after the seed's ten. */

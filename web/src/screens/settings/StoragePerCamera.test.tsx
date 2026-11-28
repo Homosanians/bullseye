@@ -117,6 +117,37 @@ test('each camera has its sizes with how long they last, and its oldest footage;
   expect(cells(/^Yard/).slice(1, 3)).toEqual(['20.0 GB, not recording', '–']);
 });
 
+test('HQ, LQ, Events HQ and Events LQ say "now / fits" as the Retention rows do, one number at the limit, never "≈"', async () => {
+  // Look C (retention grid plan, Task 7): the age of the oldest footage of the stream and kind, then what fits.
+  const user = userEvent.setup();
+  renderSection({
+    ...STORAGE,
+    streams: [
+      stream('gate', 'main', 30, {
+        eventUsedBytes: 8.2 * GB,
+        eventOldest: new Date(NOW - 3.4 * DAY_MS).toISOString(),
+      }),
+      // At its limit: as old as its space holds.
+      stream('gate', 'sub', 10, { oldest: new Date(NOW - 100 * DAY_MS).toISOString() }),
+    ],
+    deletedCameras: [],
+  });
+  await user.click(toggle());
+  await within(table()).findByRole('cell', { name: /^Gate/ });
+
+  expect(
+    within(table())
+      .getAllByRole('columnheader')
+      .map((header) => header.textContent.replace(/The event footage.*$/, '')),
+  ).toEqual(['Camera', 'HQ', 'LQ', 'Events HQ', 'Events LQ', 'Oldest footage']);
+  // 100 GB at 1 GB a day holds 100 days; the oldest high quality footage is 5 days old.
+  expect(lines(/^Gate/, 1)).toEqual(['30.0 GB', '5 / 100 d']);
+  expect(lines(/^Gate/, 2)).toEqual(['10.0 GB', '100 d']);
+  expect(lines(/^Gate/, 3)).toEqual(['8.20 GB', '3 / 100 d']);
+  expect(cells(/^Gate/)[4]).toBe('–');
+  expect(table().textContent).not.toMatch(/≈/);
+});
+
 /** A cell's visible lines: the size first, then its second fact. */
 function lines(name: RegExp, column: number): string[] {
   const row = within(table()).getByRole('cell', { name }).closest('tr');
