@@ -192,6 +192,40 @@ internal static class PlanFixtures
         return (snapshot, policy);
     }
 
+    /// <summary>
+    /// <see cref="Generate"/>'s snapshot for the seed under the days strategy, with a policy drawn from its own random sequence (so
+    /// <see cref="Generate"/> and <see cref="GenerateSpace"/> stay as they were): every event mode, quality and share, the share's own split,
+    /// and on some cameras Events only with its hold and the time it began. The global retention never holds, as the wire never sends a
+    /// hold there. It never sets a cell cap.
+    /// </summary>
+    internal static (RetentionSnapshot Snapshot, RetentionPolicy Policy) GenerateDaysShare(int seed)
+    {
+        (RetentionSnapshot snapshot, RetentionPolicy days) = Generate(seed);
+        var random = new Random(unchecked((seed * 6007) + 7_368_787));
+        var policy = days with
+        {
+            Global = RandomDaysCamera(random) with { EventsOnlyHold = null, EventsOnlySince = null },
+            Cameras = CameraIds.Where(_ => random.Next(2) == 0).ToDictionary(c => c, _ => RandomDaysCamera(random), StringComparer.Ordinal),
+        };
+        return (snapshot, policy);
+    }
+
+    private static CameraRetention RandomDaysCamera(Random random)
+    {
+        CameraRetention camera = RandomCamera(random);
+        bool eventsOnly = random.Next(3) == 0;
+        return camera with
+        {
+            EventMode = (EventFootageMode)random.Next(3),
+            EventQuality = (EventFootageQuality)random.Next(3),
+            EventSpacePercent = random.Next(1, 91),
+            EventQualityOwn = random.Next(2) == 0,
+            EventHighQualityShare = random.Next(10, 91),
+            EventsOnlyHold = eventsOnly ? TimeSpan.FromHours(random.Next(1, 72)) : null,
+            EventsOnlySince = eventsOnly ? Footage.Now.AddHours(-random.Next(0, 24 * 30)) : null,
+        };
+    }
+
     private static CameraRetention RandomSpaceCamera(Random random)
     {
         CameraRetention camera = RandomCamera(random);

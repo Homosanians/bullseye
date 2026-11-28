@@ -1232,8 +1232,9 @@ public sealed partial class RetentionExecutor : IDisposable
 
         /// <summary>
         /// Reads what one plan of the space strategy is shown. The planner is given the figures of every stream, and the
-        /// segments that can matter: what is past the cap on age; the oldest footage of every stream over its budget, as much
-        /// as it holds over it; and the oldest footage across all streams, as many bytes as must be freed. Whatever else is on
+        /// segments that can matter: what is past its regular cell (the stream's days or the age limit, cut by its regular cap);
+        /// the oldest footage of every stream over its budget, as much as it holds over it; and the oldest footage across all
+        /// streams, as many bytes as must be freed. Whatever else is on
         /// the volume is counted as kept and left outside. A deletion for the limit alone, the last resort, is carried out only
         /// when it ends before the end of what was read across the streams, so that nothing older is unseen.
         /// </summary>
@@ -1251,12 +1252,13 @@ public sealed partial class RetentionExecutor : IDisposable
             long? frontierSub = null;
             _mainsRead = false;
 
-            // Past the cap on age (retention.max_days), or the hold window of Events only: the planner decides which has really aged out.
+            // Past the stream's regular cell (its days, or the age limit retention.max_days, either cut by its regular cap), or the hold
+            // window of Events only: the planner decides which has really aged out, event footage by its longer event cell.
             foreach (StreamFigure stream in figures)
             {
                 foreach (IndexedSegment segment in AgedReads(stream.CameraId, stream.Stream))
                 {
-                    // In Events only the read reaches back to the hold window: event footage younger than the cap is not in it.
+                    // In Events only the read reaches back to the hold window: event footage younger than its regular cell is not in it.
                     Mark mark = _marks.Classify(segment);
                     if (_excluded.Contains(segment.Id) || owner.Waiting(segment.Id, now) || mark is Mark.Locked or Mark.Held || !AgedOut(segment, mark))
                     {
@@ -1841,19 +1843,14 @@ public sealed partial class RetentionExecutor : IDisposable
         private bool AnyShare() =>
             policy.Global.EventMode == EventFootageMode.Share || policy.Cameras.Values.Any(camera => camera.EventMode == EventFootageMode.Share);
 
-        /// <summary>How long regular footage of the stream is kept, in ticks, rounded as the planner rounds it.</summary>
-        private long RegularTarget(string camera, StreamRole stream)
-        {
-            CameraRetention retention = RetentionOf(camera);
-            if (policy.Strategy == RetentionStrategy.Space)
-            {
-                // The only age under the space strategy is the cap; without one there is no age at all.
-                return retention.MaxDays is { } cap ? (long)Math.Round(cap * TimeSpan.TicksPerDay) : long.MaxValue;
-            }
-
-            double days = stream == StreamRole.Main && retention.Tiered && retention.HighQualityDays is { } high ? high : retention.TotalDays;
-            return (long)Math.Round(days * TimeSpan.TicksPerDay);
-        }
+        /// <summary>
+        /// How long regular footage of the stream is kept, in ticks: its regular cell, the very target the planner decides by
+        /// (<see cref="EventFootageRules.RegularTarget"/>). Under the days strategy the stream's days, under the space strategy the age
+        /// limit or no age at all, either shortened by the stream's regular cap (<c>retention.cap_regular_hq</c>, <c>cap_regular_lq</c>),
+        /// which is read under both strategies.
+        /// </summary>
+        private long RegularTarget(string camera, StreamRole stream) =>
+            EventFootageRules.RegularTarget(RetentionOf(camera), stream, policy.Strategy);
 
         /// <summary>
         /// How long footage of the stream that no kept event overlaps, starting at <paramref name="startTicks"/>, is kept, in ticks: its

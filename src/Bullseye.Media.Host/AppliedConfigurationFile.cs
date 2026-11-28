@@ -319,7 +319,11 @@ public sealed class AppliedConfigurationFile
         bool? EventQualityOwn = null,
         int? EventHqShare = null,
         long? EventsOnlyHoldTicks = null,
-        long? EventsOnlySinceMs = null)
+        long? EventsOnlySinceMs = null,
+        long? CapRegularHqTicks = null,
+        long? CapRegularLqTicks = null,
+        long? CapEventHqTicks = null,
+        long? CapEventLqTicks = null)
     {
         public static RetentionModel Of(CameraRetention retention) => new(
             retention.TotalDays,
@@ -338,7 +342,11 @@ public sealed class AppliedConfigurationFile
             retention.EventQualityOwn,
             retention.EventHighQualityShare,
             retention.EventsOnlyHold?.Ticks,
-            retention.EventsOnlySince?.ToUnixTimeMilliseconds());
+            retention.EventsOnlySince?.ToUnixTimeMilliseconds(),
+            retention.RegularHighQualityCap?.Ticks,
+            retention.RegularLowQualityCap?.Ticks,
+            retention.EventHighQualityCap?.Ticks,
+            retention.EventLowQualityCap?.Ticks);
 
         public CameraRetention ToRetention()
         {
@@ -362,7 +370,15 @@ public sealed class AppliedConfigurationFile
                 EventHighQualityShare = EventHqShare ?? RetentionLimits.DefaultHighQualityShare,
                 EventsOnlyHold = EventsOnlyHoldTicks is { } hold ? TimeSpan.FromTicks(hold) : null,
                 EventsOnlySince = EventsOnlySinceMs is { } since ? DateTimeOffset.FromUnixTimeMilliseconds(since) : null,
+
+                // Saved before the cell caps: no cap, which is what that build kept by.
+                RegularHighQualityCap = Cap(CapRegularHqTicks),
+                RegularLowQualityCap = Cap(CapRegularLqTicks),
+                EventHighQualityCap = Cap(CapEventHqTicks),
+                EventLowQualityCap = Cap(CapEventLqTicks),
             };
+
+            static TimeSpan? Cap(long? ticks) => ticks is { } t ? TimeSpan.FromTicks(t) : null;
         }
     }
 

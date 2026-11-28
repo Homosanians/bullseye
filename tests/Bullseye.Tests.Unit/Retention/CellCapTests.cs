@@ -349,4 +349,67 @@ public class CellCapTests
         Enumerable.Range(1, 30).Select(hours => Footage.Aged("gate", StreamRole.Main, TimeSpan.FromHours(hours)));
 
     private static TimeSpan Age(RecordedSegment segment) => Footage.Now - (segment.Id.StartUtc + segment.Duration);
+
+    [Fact]
+    public void An_event_target_alert_asks_for_the_capped_event_cell_and_names_the_cap()
+    {
+        // Event footage kept 30 days in days mode, HQ capped at 7 d: the 5 d old event footage is protected, and goes last for space.
+        RecordedSegment eventful = Footage.AgedDays("gate", StreamRole.Main, 5);
+        RecordedSegment regular = Footage.AgedDays("gate", StreamRole.Main, 2);
+        RecordedSegment newer = Footage.AgedDays("yard", StreamRole.Sub, 1);
+        RecordedSegment locked = Footage.AgedDays("yard", StreamRole.Main, 0.5);
+        RetentionSnapshot snapshot = Footage.Snapshot([eventful, regular, newer, locked], [Footage.EventInside(eventful)], [Footage.LockOn(locked)]);
+        CameraRetention camera = Footage.KeepingEvents(Footage.Camera, 30) with { EventHighQualityCap = TimeSpan.FromDays(7) };
+
+        RetentionPlan plan = Footage.Plan(snapshot, Footage.Policy(camera, Footage.Stored(snapshot) - 300));
+
+        RetentionAlert alert = Assert.Single(plan.Alerts, alert => alert.Kind == RetentionAlertKind.EventTargetNotMet);
+        Assert.Equal(StreamRole.Main, alert.Stream);
+        Assert.Equal(7, alert.MinimumDays);
+        Assert.Equal("retention.cap_event_hq", alert.Field);
+        Assert.Equal(5, alert.EventReachDays!.Value, 6);
+    }
+
+    [Fact]
+    public void An_event_cap_longer_than_the_event_days_leaves_the_alert_as_it_was()
+    {
+        RecordedSegment eventful = Footage.AgedDays("gate", StreamRole.Sub, 5);
+        RecordedSegment regular = Footage.AgedDays("gate", StreamRole.Sub, 2);
+        RecordedSegment newer = Footage.AgedDays("yard", StreamRole.Sub, 1);
+        RecordedSegment locked = Footage.AgedDays("yard", StreamRole.Main, 0.5);
+        RetentionSnapshot snapshot = Footage.Snapshot([eventful, regular, newer, locked], [Footage.EventInside(eventful)], [Footage.LockOn(locked)]);
+        CameraRetention camera = Footage.KeepingEvents(Footage.Camera, 10) with { EventLowQualityCap = TimeSpan.FromDays(20) };
+
+        RetentionPlan plan = Footage.Plan(snapshot, Footage.Policy(camera, Footage.Stored(snapshot) - 300));
+
+        RetentionAlert alert = Assert.Single(plan.Alerts, alert => alert.Kind == RetentionAlertKind.EventTargetNotMet);
+        Assert.Equal(10, alert.MinimumDays);
+        Assert.Equal("retention.event_lq_days", alert.Field);
+    }
+
+    [Theory]
+    [InlineData(StreamRole.Main)]
+    [InlineData(StreamRole.Sub)]
+    public void The_reach_of_a_capped_stream_is_no_longer_than_its_cap(StreamRole capped)
+    {
+        // Twenty days of both streams, two days of one of them by its regular cap; space pressure cuts the other at about ten days.
+        StreamRole other = capped == StreamRole.Main ? StreamRole.Sub : StreamRole.Main;
+        TimeSpan hour = TimeSpan.FromHours(1);
+        RetentionSnapshot snapshot = Footage.Snapshot(
+        [
+            .. Footage.Recording("gate", capped, 20, hour, 10),
+            .. Footage.Recording("gate", other, 20, hour, 100),
+        ]);
+        CameraRetention camera = capped == StreamRole.Main
+            ? Footage.Camera with { RegularHighQualityCap = TimeSpan.FromDays(2) }
+            : Footage.Camera with { RegularLowQualityCap = TimeSpan.FromDays(2) };
+
+        RetentionPlan plan = Footage.Plan(snapshot, Footage.Policy(camera, (20 * 24 * 100 / 2) + (2 * 24 * 10)));
+
+        Assert.InRange(plan.Summary.CutoffAgeDays!.Value, 9, 11);
+        CameraReach reach = Assert.Single(plan.Summary.Cameras);
+        (double? cappedDays, double? otherDays) = capped == StreamRole.Main ? (reach.MainDays, reach.SubDays) : (reach.SubDays, reach.MainDays);
+        Assert.Equal(2, cappedDays!.Value, 6);
+        Assert.InRange(otherDays!.Value, 9, 11);
+    }
 }

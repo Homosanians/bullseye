@@ -641,12 +641,20 @@ public static partial class RetentionPlanner
         {
             CameraRetention settings = policy.Cameras.TryGetValue(camera, out CameraRetention? own) ? own : policy.Global;
             bool days = settings.EventMode == EventFootageMode.Days;
-            string field = !days ? "retention.event_space_percent" : stream == StreamRole.Main ? "retention.event_hq_days" : "retention.event_lq_days";
+            bool main = stream == StreamRole.Main;
+            double eventDays = main ? settings.EventHighQualityDays : settings.EventLowQualityDays;
+
+            // Days protects event footage within its event cell: the event days, or the event cap when that is shorter, and then the
+            // alert asks for the cap and names it, the setting to change.
+            bool capped = days && (main ? settings.EventHighQualityCap : settings.EventLowQualityCap) is { } cap && cap.Ticks < EventFootageRules.Ticks(eventDays);
+            string field = !days ? "retention.event_space_percent"
+                : capped ? (main ? "retention.cap_event_hq" : "retention.cap_event_lq")
+                : main ? "retention.event_hq_days" : "retention.event_lq_days";
             alerts.Add(new RetentionAlert(RetentionAlertKind.EventTargetNotMet, field)
             {
                 CameraId = camera,
                 Stream = stream,
-                MinimumDays = days ? (stream == StreamRole.Main ? settings.EventHighQualityDays : settings.EventLowQualityDays) : null,
+                MinimumDays = !days ? null : capped ? (main ? settings.EventHighQualityCap : settings.EventLowQualityCap)!.Value.TotalDays : eventDays,
                 EventReachDays = Math.Max(0, (double)age / TimeSpan.TicksPerDay),
             });
         }
@@ -1060,10 +1068,15 @@ public static partial class RetentionPlanner
             CameraRetention camera = overrides.GetValueOrDefault(id, global);
             double? sub = cutoff is { } a ? Math.Clamp(a, 0, camera.TotalDays) : null;
             double? main = camera is { Tiered: true, HighQualityDays: { } high } ? sub * (high / camera.TotalDays) : sub;
-            reach[next++] = new CameraReach(id, sub, main);
+
+            // A stream's regular cap ends its regular footage sooner, whatever the pressure: main from the uncapped reach first, then
+            // each stream no longer than its own cap.
+            reach[next++] = new CameraReach(id, Capped(sub, camera.RegularLowQualityCap), Capped(main, camera.RegularHighQualityCap));
         }
 
         return reach;
+
+        static double? Capped(double? days, TimeSpan? cap) => days is { } d && cap is { } c ? Math.Min(d, c.TotalDays) : days;
     }
 
     private static long AddCapped(long value, long nonNegative) =>

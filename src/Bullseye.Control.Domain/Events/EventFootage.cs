@@ -69,7 +69,10 @@ public static class EventFootage
     /// How long after its end a counted event's footage can still be protected by the camera's event mode, so how long
     /// the event log must keep its row: off, not at all (zero); in days mode the event days of the streams it keeps; a share under the
     /// days strategy no longer than the total days, and under the space strategy as long as the age limit, or with no bound (null)
-    /// without one. A camera in Events only keeps the row as long as its footage can be there (<see cref="Horizon"/>), whatever the mode.
+    /// without one. A camera in Events only keeps the row as long as its footage can be there (<see cref="Horizon"/>), whatever the mode,
+    /// and so does a camera in days mode under the space strategy with a regular cap (<c>retention.cap_regular_hq</c>,
+    /// <c>cap_regular_lq</c>): there the media core's event cell is the age limit or no age, so without its row the footage would be
+    /// regular footage, which the cap deletes sooner.
     /// </summary>
     public static TimeSpan? Protection(EffectiveSettings settings)
     {
@@ -83,6 +86,10 @@ public static class EventFootage
 
         return settings.RetentionEventMode switch
         {
+            // Under the space strategy the event cell is the age limit, not the event days: past them, a regular cap would delete
+            // footage the row no longer marks as an event's.
+            RetentionEventMode.Days when settings.RetentionStrategy == RetentionStrategy.Space
+                && (settings.RetentionCapRegularHq is not null || settings.RetentionCapRegularLq is not null) => Horizon(settings),
             RetentionEventMode.Days => TimeSpan.FromDays(settings.EventProtectionDays ?? 0),
 
             // A share keeps nothing past the days, and under the space strategy only the age limit, when there is one, bounds it.

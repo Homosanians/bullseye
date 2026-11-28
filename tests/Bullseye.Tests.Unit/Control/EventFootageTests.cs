@@ -383,4 +383,31 @@ public sealed class EventFootageTests
         Assert.Equal(TimeSpan.FromDays(400), EventFootage.Protection(settings with { RetentionStrategy = RetentionStrategy.Space }));
         Assert.Null(EventFootage.Protection(settings with { RetentionStrategy = RetentionStrategy.Space, RetentionMaxDays = null }));
     }
+
+    [Fact]
+    public void Under_automatic_retention_a_regular_cap_keeps_a_days_mode_events_row_as_long_as_its_footage_can_be_there()
+    {
+        // No age limit, event days 7, regular HQ up to 12 h. The core's event cell has no age under automatic retention, so the event's
+        // footage lives on; dropping its row at 7 days would make that footage regular, which the 12 h cap would then delete.
+        EffectiveSettings settings = Plain with
+        {
+            RetentionStrategy = RetentionStrategy.Space,
+            RetentionMaxDays = null,
+            RetentionEventMode = RetentionEventMode.Days,
+            RetentionEventHqDays = 7,
+            RetentionEventLqDays = 7,
+            RetentionCapRegularHq = 12,
+        };
+
+        Assert.Null(EventFootage.Protection(settings));
+        Assert.Null(EventFootage.Protection(settings with { RetentionCapRegularHq = null, RetentionCapRegularLq = 12 }));
+        Assert.Equal(TimeSpan.FromDays(400), EventFootage.Protection(settings with { RetentionMaxDays = 400 }));
+        Assert.Equal(DateTimeOffset.MinValue, Bullseye.Control.Host.Events.EventLogPurge.KeptSince(settings, Now, oldestFootage: null));
+
+        // Without a regular cap nothing ages that footage, so the row keeps its event days, as before.
+        Assert.Equal(TimeSpan.FromDays(7), EventFootage.Protection(settings with { RetentionCapRegularHq = null }));
+
+        // Under fixed days the event footage's life is the longer of its two cells, which the event days already bound.
+        Assert.Equal(TimeSpan.FromDays(7), EventFootage.Protection(settings with { RetentionStrategy = RetentionStrategy.Days }));
+    }
 }

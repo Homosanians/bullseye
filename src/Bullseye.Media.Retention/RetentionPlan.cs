@@ -109,8 +109,9 @@ public sealed record RetentionAlert(RetentionAlertKind Kind, string Field)
     public StreamRole? Stream { get; init; }
 
     /// <summary>
-    /// For <see cref="RetentionAlertKind.EventTargetNotMet"/> in days mode: the stream's event days. Null in share mode, whose target
-    /// is a share of the space, not an age.
+    /// For <see cref="RetentionAlertKind.EventTargetNotMet"/> in days mode: the stream's event days, or its event cap
+    /// (<c>retention.cap_event_hq</c>, <c>cap_event_lq</c>) in days when that is shorter, which the alert's field then names. Null in
+    /// share mode, whose target is a share of the space, not an age.
     /// </summary>
     public double? MinimumDays { get; init; }
 
@@ -124,7 +125,8 @@ public sealed record RetentionAlert(RetentionAlertKind Kind, string Field)
 /// <summary>
 /// How far back the regular footage of one camera reaches after space pressure, in days: sub is the smaller
 /// of the system-wide cutoff and <c>total_days</c>, main the same shrunk by <c>high_quality_days / total_days</c>
-/// when tiered. Both are null when pressure deleted nothing; then the policy alone decides.
+/// when tiered, and each no longer than its stream's regular cap (<c>retention.cap_regular_lq</c>,
+/// <c>cap_regular_hq</c>) when one is set. Both are null when pressure deleted nothing; then the policy alone decides.
 /// </summary>
 public readonly record struct CameraReach(string CameraId, double? SubDays, double? MainDays);
 

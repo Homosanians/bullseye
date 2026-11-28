@@ -361,4 +361,44 @@ public sealed class AppliedConfigurationFileTests : IDisposable
         Assert.Equal(14, file.Load()!.Version);
         Assert.Equal([FilePath], Directory.GetFiles(Path.GetDirectoryName(FilePath)!));
     }
+
+    private static CameraRetention Capped => CoreConfiguration.DefaultRetention with
+    {
+        RegularHighQualityCap = TimeSpan.FromHours(12),
+        RegularLowQualityCap = TimeSpan.FromHours(48),
+        EventHighQualityCap = TimeSpan.FromHours(168),
+        EventLowQualityCap = TimeSpan.FromHours(87_600),
+    };
+
+    [Fact]
+    public void The_caps_survive_a_save_and_a_load()
+    {
+        File().Save(Sample() with { GlobalRetention = Capped });
+
+        CameraRetention loaded = File().Load(out _)!.GlobalRetention;
+
+        Assert.Equal(Capped, loaded);
+    }
+
+    [Fact]
+    public void A_file_saved_before_the_caps_loads_with_no_cap()
+    {
+        // Saved by a build before the caps: the same file without the four members.
+        var box = new SecretBox(Key, SecretPurposes.AppliedConfiguration);
+        File().Save(Sample() with { GlobalRetention = Capped });
+        string json = Encoding.UTF8.GetString(box.Open(System.IO.File.ReadAllBytes(FilePath), []));
+        Assert.Contains("CapRegularHqTicks", json, StringComparison.Ordinal);
+        string old = System.Text.RegularExpressions.Regex.Replace(json, ",\"Cap(Regular|Event)(Hq|Lq)Ticks\":[^,}\\]]*", string.Empty);
+        Assert.DoesNotMatch("Cap(Regular|Event)", old);
+        System.IO.File.WriteAllBytes(FilePath, box.Seal(Encoding.UTF8.GetBytes(old), []));
+
+        CoreConfiguration? loaded = File().Load(out bool unreadable);
+
+        Assert.False(unreadable);
+        Assert.NotNull(loaded);
+        foreach (CameraRetention retention in loaded.Cameras.Select(camera => camera.Retention).Append(loaded.GlobalRetention))
+        {
+            Assert.Equal<TimeSpan?[]>([null, null, null, null], [retention.RegularHighQualityCap, retention.RegularLowQualityCap, retention.EventHighQualityCap, retention.EventLowQualityCap]);
+        }
+    }
 }
