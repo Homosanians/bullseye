@@ -127,20 +127,25 @@
     margin: calc((var(--size-icon) - var(--size-control)) / 2) 0;
   }
 
+  /* The glyph alone: its 44 px target is its width in the line, beside the words, never over them. */
+  .badgeCompact {
+    width: var(--size-control);
+  }
+
   /*
-   * The glyph alone keeps the (i)'s 20 px place, as the (i) does: its 44 px target is laid over
-   * the space around it (a 44 px column pushed every phone row's name right).
+   * `keepPlace` (the Devices phone rows only): the glyph keeps the (i)'s 20 px place, its 44 px
+   * target laid 12 px over every side. Only where the host leaves 12 px free on each side (a
+   * row's padding and gap: a 44 px column pushed every row's name right).
    * The tint stays the glyph's 20 px box, drawn under the glyph.
    */
-  .badgeCompact {
+  .badgeKeepsPlace {
     position: relative;
-    width: var(--size-control);
     min-width: var(--size-control);
     margin: calc((var(--size-icon) - var(--size-control)) / 2);
     background: none;
   }
 
-  .badgeCompact::before {
+  .badgeKeepsPlace::before {
     content: '';
     position: absolute;
     inset: calc((var(--size-control) - var(--size-icon)) / 2);
@@ -148,7 +153,7 @@
     background: var(--color-surface-warning);
   }
 
-  .badgeCompact > svg {
+  .badgeKeepsPlace > svg {
     position: relative;
   }
 

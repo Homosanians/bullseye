@@ -673,6 +673,30 @@ export interface MockOptions {
   growing?: boolean;
   /** How the demo's updates start (`?updates=<state>`, `mockUpdates.ts`): not checked yet when absent. */
   updates?: UpdatesDemoState;
+  /**
+   * Three cameras more (`?varied=1`), as real ones are: long names, long ONVIF models and other
+   * resolutions, to try a narrow list and a sort by resolution. The seed's ten stay as they are.
+   */
+  varied?: boolean;
+}
+
+/** The cameras `varied` adds after the seed's ten. */
+function variedDevices(): Device[] {
+  const streams = (width: number, height: number) => [
+    stream('main', 'hvc1.1.6.L150.90', width, height, 20, 2, 4000),
+    stream('sub', 'avc1.64001E', 640, 360, 15, 2, 500),
+  ];
+  return [
+    device('front-garden', 'Front garden by the old gate', 'DS-2CD2387G2P-LSU/SL', '192.0.2.31', {
+      streams: streams(2560, 1440),
+    }),
+    device('dock', 'Dock', 'IPC-HDW5842TM-ASE-0280B', '192.0.2.32', {
+      streams: streams(1920, 1080),
+    }),
+    device('shed-roof', 'Shed roof', 'RLC-811A', '192.0.2.33', {
+      streams: [stream('main', 'avc1.64001E', 640, 480, 15, 2, 500)],
+    }),
+  ];
 }
 
 export function createMockControlPlane(
@@ -680,6 +704,7 @@ export function createMockControlPlane(
   options: MockOptions = {},
 ): MockControlPlane {
   const devices = seedDevices();
+  if (options.varied) devices.push(...variedDevices());
   // A browser test of a small grid keeps the seed's first cameras; their events stay in the log.
   if (options.cameras !== undefined && options.cameras > 0) devices.splice(options.cameras);
   // A browser test of a long grid asks for more cameras than the seed has.

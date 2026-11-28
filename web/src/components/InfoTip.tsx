@@ -27,7 +27,16 @@ export interface InfoTipProps {
    * A visible mark instead of the (i): a glyph and a few words (`Alert`), in the warning colour.
    * The button's name is then `buttonLabel`, which must start with those words.
    */
-  badge?: { icon: LucideIcon; text: string; compact?: boolean };
+  badge?: {
+    icon: LucideIcon;
+    text: string;
+    compact?: boolean;
+    /**
+     * With `compact`, on touch: the glyph keeps its 20 px place and its 44 px target lies 12 px over
+     * each side. Only where the host leaves those 12 px free (the Devices phone rows).
+     */
+    keepPlace?: boolean;
+  };
   /**
    * Words instead of the (i), in the surrounding text's colour and size (a band's label on the
    * time scroller, whose details it opens). The button's name is then `buttonLabel`, which must
@@ -165,6 +174,7 @@ export function InfoTip({
           styles.button,
           badge && styles.badge,
           badge?.compact && styles.badgeCompact,
+          badge?.compact && badge.keepPlace && styles.badgeKeepsPlace,
           text !== undefined && styles.text,
           area && styles.area,
         )}

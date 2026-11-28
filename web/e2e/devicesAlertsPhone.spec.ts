@@ -113,7 +113,7 @@ test('at 360 px long models and an Unreachable status never squeeze the names: e
     }),
   );
   for (const row of rows) {
-    expect(row.width, `${String(row.name)} is ${String(row.width)} px`).toBeGreaterThanOrEqual(
+    expect(row.width, `${row.name} is ${String(row.width)} px`).toBeGreaterThanOrEqual(
       row.eight - 0.5,
     );
   }

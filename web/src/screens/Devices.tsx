@@ -292,10 +292,14 @@ export function Devices({
     view: address.view,
     sort: address.sort,
   }));
+  /** The phone row's detail chosen in the sheet's Show; none follows the sort, and a new sort clears it. */
+  const [chosenDetail, setChosenDetail] = useState<DetailColumn | null>(null);
   const [seenPath, setSeenPath] = useState(path);
   if (path !== seenPath) {
     setSeenPath(path);
     setShown({ filters: address.filters, view: address.view, sort: address.sort });
+    // A sort that comes with the address (back, forward, a link) shows its own column again too.
+    if (!same(address.sort, shown.sort)) setChosenDetail(null);
   }
   const show = (next: Partial<Shown>) => {
     const merged = { ...shown, ...next };
@@ -548,8 +552,6 @@ export function Devices({
   };
   const empty = load.status === 'ready' && devices.length === 0;
   const [sorting, setSorting] = useState(false);
-  /** The phone row's detail chosen in the sheet's Show; none follows the sort, and a new sort clears it. */
-  const [chosenDetail, setChosenDetail] = useState<DetailColumn | null>(null);
   const detail = phoneDetail(sort.key, chosenDetail);
 
   /** The filters: a column beside the list, or (on a phone) the content of the "Sort & filter" sheet. */
@@ -920,15 +922,20 @@ export function Devices({
                 show({ sort: { key: sort.key, direction } });
               }}
             />
-            <Select
-              label="Show"
-              options={DETAIL_COLUMNS}
-              value={detail}
-              onChange={(event) => {
-                const picked = DETAIL_COLUMNS.find((column) => column.value === event.target.value);
-                if (picked) setChosenDetail(picked.value);
-              }}
-            />
+            {/* What a list row ends with; the grid's tiles end with nothing. */}
+            {shown.view === 'list' && (
+              <Select
+                label="Show"
+                options={DETAIL_COLUMNS}
+                value={detail}
+                onChange={(event) => {
+                  const picked = DETAIL_COLUMNS.find(
+                    (column) => column.value === event.target.value,
+                  );
+                  if (picked) setChosenDetail(picked.value);
+                }}
+              />
+            )}
             {filterColumn(true)}
           </div>
           <ModalActions>

@@ -109,6 +109,7 @@ export function DeviceRows({
                 name={device.name}
                 alerts={alerts.get(device.id)}
                 compact
+                keepPlace
                 className={styles.rowAlert}
               />
             ) : (

@@ -114,6 +114,10 @@ async function start() {
         ? { growing: true }
         : {}),
       ...(isUpdatesDemoState(updatesState) ? { updates: updatesState } : {}),
+      // ?varied=1 adds three cameras with long names, long models and other resolutions.
+      ...(new URLSearchParams(window.location.search).get('varied') === '1'
+        ? { varied: true }
+        : {}),
       // ?detection=off starts with detection off on every camera: its screens are not drawn.
       ...(new URLSearchParams(window.location.search).get('detection') === 'off'
         ? { detection: false }

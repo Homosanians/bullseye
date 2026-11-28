@@ -229,7 +229,13 @@
  */
 .rows {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto minmax(0, auto);
+  /* The name never under 8 characters; the detail, capped, is what gives way first. */
+  grid-template-columns: auto minmax(8ch, 1fr) auto minmax(0, max-content);
+  /*
+   * As wide as the warning glyph's target overflows its 20 px, so the target ends at the name. On
+   * the list, not the rows: a subgrid's own gap would take its difference out of every cell.
+   */
+  column-gap: var(--space-3);
   margin: 0;
   padding: 0;
   border: var(--border-width) solid var(--color-border);
@@ -243,8 +249,6 @@
   grid-column: 1 / -1;
   grid-template-columns: subgrid;
   align-items: center;
-  /* As wide as the warning glyph's target overflows its 20 px, so the target ends at the name. */
-  column-gap: var(--space-3);
   min-height: var(--size-row);
   padding: 0 var(--space-3);
 }
@@ -292,6 +296,7 @@
 /* The name is the row's button: it is stretched over the whole row. */
 .rowName {
   overflow: hidden;
+  justify-self: stretch;
   min-width: 0;
   padding: 0;
   border: 0;
@@ -330,7 +335,7 @@
 /* The detail: one line at the row's end, never wrapped; a long model or address ends in an ellipsis. */
 .rowDetail {
   overflow: hidden;
-  max-width: 16ch;
+  max-width: 11ch;
   color: var(--color-text-secondary);
   text-align: right;
   text-overflow: ellipsis;

@@ -42,7 +42,7 @@
 
 /* A row stacked in the list's one column, where five columns have no room: the name and its use,
    a muted line, then the action. The stacked `Table` (components.md), a pattern of its own: the
-   Cameras page's phone view is cards, not this. */
+   Cameras page's phone view is one dense row a camera (DeviceRows), not this. */
 .stackedCell {
   display: flex;
   flex-direction: column;

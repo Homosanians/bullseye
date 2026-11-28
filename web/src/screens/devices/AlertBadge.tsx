@@ -11,6 +11,11 @@ export interface AlertBadgeProps {
   alerts: readonly HealthAlert[] | undefined;
   /** The glyph alone, where the room is short; the words stay in the button's name. */
   compact?: boolean;
+  /**
+   * With `compact`: on touch the glyph keeps its 20 px place, its 44 px target 12 px over each side,
+   * for a host that leaves those 12 px free (the phone rows, `DeviceRows`). Not in a table cell.
+   */
+  keepPlace?: boolean;
   className?: string;
 }
 
@@ -20,13 +25,19 @@ export interface AlertBadgeProps {
  * neighbour, not part of it: the status dot and word keep saying the connection, and nothing here
  * changes them. A button, so the keyboard reaches it and a tap opens the tip.
  */
-export function AlertBadge({ name, alerts, compact = false, className }: AlertBadgeProps) {
+export function AlertBadge({
+  name,
+  alerts,
+  compact = false,
+  keepPlace = false,
+  className,
+}: AlertBadgeProps) {
   if (!alerts || alerts.length === 0) return null;
   const text = alerts.length === 1 ? 'Warning' : `${alerts.length} warnings`;
   return (
     <InfoTip
       about={`the ${text.toLowerCase()} on ${name}`}
-      badge={{ icon: TriangleAlert, text, compact }}
+      badge={{ icon: TriangleAlert, text, compact, keepPlace }}
       buttonLabel={`${text} on ${name}`}
       placement="bottom"
       align="start"
