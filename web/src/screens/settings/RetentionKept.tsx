@@ -11,6 +11,7 @@ import {
   cellEstimates,
   cellName,
   cellProblem,
+  draftsFor,
   gridOf,
   resetCell,
   type CellKey,
@@ -145,20 +146,18 @@ export function KeptFootage({
   };
 
   /**
-   * Clears the grid's paths in the scope, all but `keep`. `recording.mode` is the Recording rows' too: its draft goes only
-   * when it says another Kept than the grid now does (a `never` from Recording stays).
+   * Clears the grid's paths in the scope, all but `keep`. `recording.mode` is the Recording rows' too: its draft (a value or
+   * a reset to the inherited mode) goes only when it says another Kept than the grid now does (a `never` from Recording
+   * stays).
    */
   const clear = (grid: GridState, keep: ReadonlySet<string>) => {
     for (const path of OWNED) {
       if (!keep.has(path) && scope.draft[path] !== undefined) scope.forget(path);
     }
+    // A reset of it from the Recording rows says the inherited mode: it goes too when that disagrees.
     const mode = scope.draft[MODE];
-    if (
-      !keep.has(MODE) &&
-      mode !== undefined &&
-      !mode.inherit &&
-      (mode.wire === 'events_only') !== !grid.regularKept
-    ) {
+    const says = mode?.inherit ? scope.inherited(MODE) : mode?.wire;
+    if (!keep.has(MODE) && mode !== undefined && (says === 'events_only') !== !grid.regularKept) {
       scope.forget(MODE);
     }
   };
@@ -219,21 +218,32 @@ export function KeptFootage({
   useEffect(() => {
     if (blocked && !holding) discard();
   }, [blocked, holding, discard]);
+  // A grid held under the other strategy (switched since) is not on screen: its problem must not keep Save off.
+  const stale = held !== null && held.strategy !== strategy;
+  const { forget } = scope;
+  useEffect(() => {
+    if (stale) {
+      forget(GRID_HOLD_PATH);
+      discard();
+    }
+  }, [stale, forget, discard]);
 
   /**
    * A reset is an edit of the cell to its inherited rule (PR 530 review). Its paths are read as the inherited grid has
    * them (the global tiered, not the camera's), and each goes back to inheriting, but for what the other cell of the row
    * still needs (the event mode and quality). When that leaves the row refused (a mixed Fixed-days event row, high
-   * quality past low quality), or an event row at the global rule anyway, the whole row inherits.
+   * quality past low quality), or an event row at the global rule anyway, the whole row inherits. A reset never changes
+   * the other cell: when inheriting a shared path would, the row is written as the reset grid says instead.
    */
   const onReset = (key: CellKey) => {
     const inheritedTiered = scope.inherited(TIERED) === true;
     const row = rowOf(key);
     const rowPaths = [
       ...new Set(
+        // Tiered or not: the reset may write the high-quality days of a row that has none yet.
         row.flatMap((each) => [
-          ...pathsOf(each, strategy, inheritedTiered),
-          ...pathsOf(each, strategy, tiered),
+          ...pathsOf(each, strategy, true),
+          ...pathsOf(each, strategy, false),
         ]),
       ),
     ];
@@ -260,6 +270,16 @@ export function KeptFootage({
       isEvent(key) && row.every((each) => sameRule(result.cells[each], inherited.cells[each]));
     if (refused || global) {
       for (const path of rowPaths) targets.set(path, scope.inherited(path) ?? null);
+    } else if (
+      row.some((each) => each !== key && !sameRule(result.cells[each], next.cells[each]))
+    ) {
+      // Inheriting a shared path (the total days of an untiered layer) would change the other cell: a reset never does.
+      // The row is written as the reset grid says it, from what is saved (high quality apart, low quality as it was).
+      for (const path of rowPaths) if (scope.draft[path] !== undefined) scope.forget(path);
+      targets.clear();
+      for (const [path, wire] of draftsFor(next, saved)) {
+        if (rowPaths.includes(path)) targets.set(path, wire);
+      }
     }
     scope.forget(GRID_HOLD_PATH);
     discard();

@@ -433,57 +433,54 @@ export function SaveBar({
       </div>
       {status !== undefined && <Status className="sr-only">{status}</Status>}
       {shown && (
-        <div className={styles.saveRow}>
+        <div className={styles.saveRow} data-save-row="">
           {dirty && (
             <span id={countId} className="sr-only">
               {changesText(count)}
             </span>
           )}
-          {dirty && why !== undefined && (
-            <span id={whyId} className="sr-only">
-              {why}
-            </span>
-          )}
           {/* Save keeps its place when Discard comes: Discard after it in a page's left-aligned
               row, before it in a panel's right-aligned foot. */}
           {variant === 'panel' && discard}
-          {/* Off with something unsaved that cannot be saved yet: the reason on its tooltip and in its
-              description, as a ConfirmAction's (never a status line). */}
-          <span className={styles.saveWhy} title={why}>
-            <Button
-              variant="primary"
-              disabled={!pending && (!dirty || !complete)}
-              busy={pending}
-              aria-describedby={
-                dirty ? (why !== undefined ? `${countId} ${whyId}` : countId) : undefined
-              }
-              data-save-bar=""
-              onClick={() => {
-                refocus.current = firstChanged();
-                const saveLayers = () => {
-                  for (const layer of latestLayers.current) {
-                    if (layer.changed().length > 0) layer.save();
-                  }
-                };
-                if (edited.length === 0) {
-                  saveLayers();
-                  return;
+          <Button
+            variant="primary"
+            disabled={!pending && (!dirty || !complete)}
+            busy={pending}
+            aria-describedby={
+              dirty ? (why !== undefined ? `${countId} ${whyId}` : countId) : undefined
+            }
+            data-save-bar=""
+            onClick={() => {
+              refocus.current = firstChanged();
+              const saveLayers = () => {
+                for (const layer of latestLayers.current) {
+                  if (layer.changed().length > 0) layer.save();
                 }
-                // The staged edits first: a refused one keeps the layers' edits staged with it.
-                void Promise.all(edited.map((edit) => edit.save())).then((kept) => {
-                  if (kept.every(Boolean)) {
-                    saveLayers();
-                  } else {
-                    refocus.current = null;
-                    setEditRefusals((was) => was + 1);
-                  }
-                });
-              }}
-            >
-              Save
-            </Button>
-          </span>
+              };
+              if (edited.length === 0) {
+                saveLayers();
+                return;
+              }
+              // The staged edits first: a refused one keeps the layers' edits staged with it.
+              void Promise.all(edited.map((edit) => edit.save())).then((kept) => {
+                if (kept.every(Boolean)) {
+                  saveLayers();
+                } else {
+                  refocus.current = null;
+                  setEditRefusals((was) => was + 1);
+                }
+              });
+            }}
+          >
+            Save
+          </Button>
           {variant === 'page' && discard}
+          {/* Off with something unsaved that cannot be saved yet: why, beside Save and in its description. */}
+          {dirty && why !== undefined && (
+            <span id={whyId} className={styles.saveReason}>
+              {why}
+            </span>
+          )}
         </div>
       )}
     </div>

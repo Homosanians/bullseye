@@ -701,6 +701,7 @@ export const english = {
       notKept: 'Not kept (events only)',
       sameAsRegular: 'Same as regular',
       room: 'Room for about {days}',
+      roomShort: 'Room for about {days}, so space runs out first',
       about: '≈ {days}',
       cap: {
         hours: '{hours} h',

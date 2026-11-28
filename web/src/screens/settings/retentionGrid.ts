@@ -419,6 +419,16 @@ export function cellEstimates(
   const regular = (rule: CellRule, roomDays: number | null): CellEstimate => {
     if (!grid.regularKept) return { rule: getI18n().t('retentionGrid.notKept'), detail: null };
     if (roomDays === null) return { rule: ruleText(rule), detail: null };
+    if (rule.kind === 'upTo' && grid.strategy === 'days') {
+      // Under Fixed days the cell is the age: the room is said only when space runs out first.
+      return {
+        rule: ruleText(rule),
+        detail:
+          roomDays < rule.hours / 24
+            ? getI18n().t('retentionGrid.roomShort', { days: formatHistory(roomDays) })
+            : null,
+      };
+    }
     if (rule.kind === 'upTo') {
       return {
         rule: ruleText(rule),
