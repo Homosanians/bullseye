@@ -16,6 +16,7 @@ import { CheckboxTree } from '../../components/CheckboxTree';
 import { Modal, ModalActions } from '../../components/Modal';
 import { useSaveFailures, type SaveFailure } from '../../components/saveFailure';
 import { SettingGroup } from '../../components/SettingRow';
+import { LoadFailure } from '../../components/LoadFailure';
 import { KeyValueList } from '../../components/SidePanel';
 import { Select } from '../../components/Select';
 import { Table, type TableColumn } from '../../components/Table';
@@ -95,7 +96,8 @@ function useRuns(onDone: () => void) {
   /** The `before` of the next page; undefined once the oldest run is shown. */
   const [next, setNext] = useState<string | undefined>(undefined);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [moreFailed, setMoreFailed] = useState(false);
+  /** Why the last Load more failed; null when it did not. */
+  const [moreError, setMoreError] = useState<unknown>(null);
   /** Whether Load more was pressed: the first page's `next` then no longer says where to go on. */
   const loadedMore = useRef(false);
   const changed = useRef(0);
@@ -137,7 +139,7 @@ function useRuns(onDone: () => void) {
   const more = () => {
     if (next === undefined) return;
     setLoadingMore(true);
-    setMoreFailed(false);
+    setMoreError(null);
     api.listReindexPage({ limit: RUNS_PAGE, before: next }).then(
       (page) => {
         if (!mounted.current) return;
@@ -152,9 +154,9 @@ function useRuns(onDone: () => void) {
         setNext(page.next);
         setLoadingMore(false);
       },
-      () => {
+      (error: unknown) => {
         if (!mounted.current) return;
-        setMoreFailed(true);
+        setMoreError(error);
         setLoadingMore(false);
       },
     );
@@ -179,7 +181,7 @@ function useRuns(onDone: () => void) {
     if (ended) done.current();
     setRuns((was) => (was ?? []).map((one) => (one.id === run.id ? run : one)));
   };
-  return { runs, refresh, replace, more, hasMore: next !== undefined, loadingMore, moreFailed };
+  return { runs, refresh, replace, more, hasMore: next !== undefined, loadingMore, moreError };
 }
 
 /**
@@ -203,7 +205,7 @@ export function ReindexCard({
   const { t } = useTranslation('core');
   const api = useApi();
   const zone = useBoxFormat()?.zone ?? searchZone();
-  const { runs, refresh, replace, more, hasMore, loadingMore, moreFailed } = useRuns(onRunDone);
+  const { runs, refresh, replace, more, hasMore, loadingMore, moreError } = useRuns(onRunDone);
   const [open, setOpen] = useState(false);
   const [cancelling, setCancelling] = useState<ReadonlySet<string>>(new Set());
   const failures = useSaveFailures();
@@ -331,8 +333,15 @@ export function ReindexCard({
         ))}
       {runs !== null && runs.length > 0 && hasMore && (
         <div className={styles.runsMore}>
+          {moreError !== null && (
+            <LoadFailure quiet error={moreError} onRetry={more}>
+              <p role="alert" className={styles.moreError}>
+                {t('reindex.moreFailed', { reason: describeError(moreError).title })}
+              </p>
+            </LoadFailure>
+          )}
           <Button onClick={more} waiting={loadingMore}>
-            {moreFailed ? t('reindex.moreAgain') : t('reindex.loadMore')}
+            {moreError !== null ? t('reindex.moreAgain') : t('reindex.loadMore')}
           </Button>
         </div>
       )}
