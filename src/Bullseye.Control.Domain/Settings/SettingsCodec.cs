@@ -13,7 +13,7 @@ namespace Bullseye.Control.Domain.Settings;
 /// <para>
 /// A layer is a flat object: <c>{ "retention.total_days": 14, "storage.space_limit_bytes": null }</c>.
 /// A setting the layer leaves out is inherited. A setting with a value is written as that value.
-/// Some settings can also have no value at all (<c>retention.max_days</c>,
+/// Some settings can also have no value at all (<c>retention.max_days</c>, the four <c>retention.cap_*</c>,
 /// <c>storage.space_limit_bytes</c>, <c>storage.write_queue_budget_bytes</c>); a layer that says so
 /// writes <c>null</c>, which is different from leaving the key out: "unset here" is a statement that
 /// returns a camera to "no value" when the global layer gives a number.
