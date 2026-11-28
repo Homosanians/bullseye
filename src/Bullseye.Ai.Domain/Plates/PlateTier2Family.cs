@@ -309,26 +309,28 @@ public sealed class PlateTier2Family : ITier2Family
                 voted = group.MaxBy(each => each.Read.Value.Read.Confidence).Read.Value.Read;
             }
 
-            // Each frame passed the junk guard, yet their vote need not: frames of the camera's clock, each with one letter misread at a
-            // different place, vote to digits alone. Such a vote would become the event's read and a Plates row, so the job concludes
-            // nothing.
-            if (format is null && !Plausible(voted.Text, group[0].Read.Slot.Formats))
-            {
-                return [];
-            }
-
             // The picture is the one of the read that agrees with the vote and is surest; failing that, the surest read's.
             string text = voted.Text;
             (int index, Decoded chosen) = group
                 .OrderByDescending(each => each.Read.Value.Read.Text == text)
                 .ThenByDescending(each => each.Read.Value.Read.Confidence)
                 .First();
-            var raw = new Tier2Conclusion(index, ValueJson(text, format, chosen.Decider), voted.Confidence);
+            Tier2Conclusion? consensus = chosen.Decider is null ? Consensus(reads, index) : null;
+
+            // Each frame passed the junk guard, yet their vote need not: frames of the camera's clock, each with one letter misread at a
+            // different place, vote to digits alone. Such a vote is dropped on its own, so it never becomes the event's read or a Plates
+            // row. The consensus is put to its own test (a format, else the junk guard): pooled, the same frames may fit a format, and that
+            // plate is kept, alone (the ingest leads with a consensus whenever one is sent). Only when both are junk does the job conclude
+            // nothing.
+            if (format is null && !Plausible(text, group[0].Read.Slot.Formats))
+            {
+                return consensus is null ? [] : [consensus];
+            }
 
             // No consensus (a CTC reader's vote, or a pooled read that is junk): the job answers with its vote alone, as before the consensus,
-            // and the ingest takes the vote. The vote has passed the junk guard above, so a vote of digits only never stands in for a dropped
-            // consensus.
-            return chosen.Decider is null && Consensus(reads, index) is { } consensus ? [raw, consensus] : [raw];
+            // and the ingest takes the vote, which has passed the junk guard above.
+            var raw = new Tier2Conclusion(index, ValueJson(text, format, chosen.Decider), voted.Confidence);
+            return consensus is null ? [raw] : [raw, consensus];
         }
 
         /// <summary>
