@@ -218,6 +218,53 @@ public sealed class PlateFamilyTests
     }
 
     [Fact]
+    public void An_approaching_car_s_plate_at_its_box_s_bottom_is_kept_between_records()
+    {
+        // A measured camera: records 200 ms apart (the path's least), the car coming down the picture 100 px per record. The frame is
+        // 45 ms after a record, so the slack holds that record alone; the main picture already shows the car lower. Its plate straddles
+        // the box's bottom edge (700), its centre 5 px below the 5 % margin (715): only the next record's box brackets it.
+        (int, Bullseye.Ai.Domain.Detection.Box)[] path = [.. Enumerable.Range(0, 4).Select(k => (200 * k, Fraction(new PixelRect(600, 300 + (100 * k), 400, 300))))];
+        DateTimeOffset moment = T0.AddMilliseconds(245);
+        TimeSpan slack = new Bullseye.Ai.Host.Tier2.Tier2Limits().ReachSlack;
+        PixelRect target = Pixels(CutOut.At(path, T0, moment)!.Value);
+        PixelRect reach = Pixels(CutOut.Reach(path, T0, moment, slack)!.Value);
+        var plate = new PlateBox(new PixelRect(740, 705, 120, 30), 0.8);
+
+        Assert.Equal(new PixelRect(600, 400, 400, 300), target);
+        Assert.Equal(plate, PlateTier2Family.Pick([plate], target, reach));
+    }
+
+    [Fact]
+    public void The_clock_beside_a_parked_car_stays_refused_between_far_records()
+    {
+        // A parked car: records about a second apart, its box all but still. The clock beside it, centred 50 px past its right edge.
+        (int, Bullseye.Ai.Domain.Detection.Box)[] path =
+        [
+            (0, Fraction(new PixelRect(100, 100, 400, 200))),
+            (1000, Fraction(new PixelRect(101, 100, 400, 200))),
+            (2000, Fraction(new PixelRect(100, 101, 400, 200))),
+        ];
+        DateTimeOffset moment = T0.AddMilliseconds(1045);
+        TimeSpan slack = new Bullseye.Ai.Host.Tier2.Tier2Limits().ReachSlack;
+        PixelRect target = Pixels(CutOut.At(path, T0, moment)!.Value);
+        PixelRect reach = Pixels(CutOut.Reach(path, T0, moment, slack)!.Value);
+        var clock = new PlateBox(new PixelRect(520, 250, 60, 20), 0.95);
+
+        Assert.Null(PlateTier2Family.Pick([clock], target, reach));
+    }
+
+    private const int PictureWidth = 1920, PictureHeight = 1080;
+
+    private static Bullseye.Ai.Domain.Detection.Box Fraction(PixelRect rect) =>
+        new((float)rect.X / PictureWidth, (float)rect.Y / PictureHeight, (float)rect.Right / PictureWidth, (float)rect.Bottom / PictureHeight);
+
+    private static PixelRect Pixels(Bullseye.Ai.Domain.Detection.Box box)
+    {
+        int x1 = (int)MathF.Round(box.X1 * PictureWidth), y1 = (int)MathF.Round(box.Y1 * PictureHeight);
+        return new PixelRect(x1, y1, (int)MathF.Round(box.X2 * PictureWidth) - x1, (int)MathF.Round(box.Y2 * PictureHeight) - y1);
+    }
+
+    [Fact]
     public void A_real_plate_on_the_car_beats_an_osd_box_beside_it()
     {
         var car = new PixelRect(100, 100, 400, 200);

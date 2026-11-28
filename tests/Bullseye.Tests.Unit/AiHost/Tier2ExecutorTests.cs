@@ -164,16 +164,17 @@ public sealed class Tier2ExecutorTests : IDisposable
     [Fact]
     public async Task A_measured_job_s_reach_uses_the_least_slack()
     {
-        // Records every 100 ms from 1.8 s; the measured job's frame at 2.0 s reaches 150 ms either side: 1.9, 2.0 and 2.1 s.
+        // Records every 100 ms from 1.7 to 2.3 s; the measured job's frame at 2.0 s reaches 150 ms either side (1.9, 2.0 and 2.1 s) and the records
+        // bracketing that window (1.8 and 2.2 s), never 1.7 or 2.3 s.
         Tier2Job job = Job(moments: [2000]);
-        job.BoxPath = ByteString.CopyFrom(Bullseye.Ai.Domain.Paths.PathCodec.WriteBoxes(MovingPath(first: 1800, every: 100, count: 5, shift: 1)));
+        job.BoxPath = ByteString.CopyFrom(Bullseye.Ai.Domain.Paths.PathCodec.WriteBoxes(MovingPath(first: 1700, every: 100, count: 7)));
         PixelRect? reach = null;
         _plates.OnRun = frame => reach = frame.Reach;
 
         await _executor.RunAsync(job, default);
 
         Assert.Equal(TimeSpan.FromMilliseconds(150), new Tier2Limits().ReachSlack);
-        Assert.Equal(new PixelRect(480, 405, 720, 270), reach);
+        Assert.Equal(new PixelRect(240, 405, 1200, 270), reach);
     }
 
     /// <summary>A box an eighth of the picture wide, a quarter high, moving an eighth to the right at each record (exact after the path's quantising).</summary>
