@@ -171,4 +171,57 @@ public sealed class FaceGroupEnrolTests
         Assert.All(two, track => Assert.Contains(track, SampleTracks(host, personG)));
         Assert.DoesNotContain(SampleTracks(host, personG), track => one.Contains(track));
     }
+
+    [Fact]
+    public async Task The_faces_left_out_of_a_naming_are_never_added_to_that_person_afterwards()
+    {
+        // PR 532 review: name the mixed group Person F (person 1's faces); the four left out come back as a group that looks like Person F
+        // through the face between (0.41 to a sample). Add to Person F, from the naming dialog or Add to person, must not make person 2's
+        // faces, or the face between that is theirs, Person F's samples: refused on "id", nothing added.
+        await using ControlHostFixture host = await StartAsync();
+        (string[] one, _, _) = MixedGroup(host);
+        string personF = (await Json(await host.Client.PostAsJsonAsync($"{Groups}/{await OnlyGroupAsync(host)}/name",
+            new { name = "Person F", listIds = Array.Empty<string>() }), HttpStatusCode.Created)).GetProperty("id").GetString()!;
+        string leftover = await OnlyGroupAsync(host);
+        // The group says whom it looks like, so its card can say so (no status line after the naming).
+        JsonElement shown = Assert.Single(Items(await host.Client.GetFromJsonAsync<JsonElement>(Groups)));
+        Assert.Equal(personF, shown.GetProperty("linkedPerson").GetProperty("id").GetString());
+
+        JsonElement asked = await Json(await host.Client.PostAsJsonAsync($"{Groups}/{leftover}/name", new { name = "Person H", listIds = Array.Empty<string>() }),
+            HttpStatusCode.Conflict);
+        Assert.Equal(personF, asked.GetProperty("linkedPerson").GetProperty("id").GetString());
+        JsonElement named = await Json(await host.Client.PostAsJsonAsync($"{Groups}/{leftover}/name",
+            new { name = "Person H", listIds = Array.Empty<string>(), resolve = "addToExisting", identityId = personF }), HttpStatusCode.UnprocessableEntity);
+        JsonElement chosen = await Json(await host.Client.PostAsJsonAsync($"{Groups}/{leftover}/samples", new { identityId = personF }),
+            HttpStatusCode.UnprocessableEntity);
+
+        Assert.Equal("id", FieldOf(named));
+        Assert.Equal("id", FieldOf(chosen));
+        Assert.Equal(one.Order(StringComparer.Ordinal), SampleTracks(host, personF).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_group_whose_link_moved_to_someone_else_asks_again_and_never_adds_to_them()
+    {
+        // PR 532 review: the manager was asked about Person C and pressed Add to Person C; meanwhile a newer face of Person B links the
+        // group to Person B. The request names Person C, so Bullseye asks again about Person B, never adding the faces to them silently.
+        await using ControlHostFixture host = await StartAsync();
+        string personC = await PersonCAsync(host);
+        Track(host, "gate", FaceOf(1, 0.9), quality: 0.9);
+        Track(host, "gate", FaceOf(1, 0.95), quality: 0.85);
+        string group = await OnlyGroupAsync(host);
+        JsonElement first = await Json(await host.Client.PostAsJsonAsync($"{Groups}/{group}/name", new { name = "Person D", listIds = Array.Empty<string>() }),
+            HttpStatusCode.Conflict);
+        Assert.Equal(personC, first.GetProperty("linkedPerson").GetProperty("id").GetString());
+
+        string personB = (await Json(await host.Client.PostAsJsonAsync(People,
+            new { name = "Person B", sightingId = Track(host, "gate", FaceOf(1, 1.6), quality: 0.9, ago: TimeSpan.FromMinutes(1)) }),
+            HttpStatusCode.Created)).GetProperty("id").GetString()!;
+        JsonElement again = await Json(await host.Client.PostAsJsonAsync($"{Groups}/{group}/name",
+            new { name = "Person D", listIds = Array.Empty<string>(), resolve = "addToExisting", identityId = personC }), HttpStatusCode.Conflict);
+
+        Assert.Equal(personB, again.GetProperty("linkedPerson").GetProperty("id").GetString());
+        Assert.Single(SampleTracks(host, personB));
+        Assert.Equal(5, SampleTracks(host, personC).Length);
+    }
 }

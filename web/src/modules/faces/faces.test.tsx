@@ -351,10 +351,12 @@ test('naming a group that looks like someone asks to add to them or make a new p
   // the dialog says so and the manager chooses, never silently.
   const api = await box();
   const asked: (string | undefined)[] = [];
+  const confirmed: (string | undefined)[] = [];
   const linking: ApiClient = {
     ...api,
     nameFaceGroup: async (groupId, request) => {
       asked.push(request.resolve);
+      if (request.resolve !== undefined) confirmed.push(request.identityId);
       if (request.resolve === undefined) {
         throw new ApiError({
           type: PROBLEM_FACE_GROUP_LINKED,
@@ -383,6 +385,8 @@ test('naming a group that looks like someone asks to add to them or make a new p
     expect(screen.queryByRole('dialog')).toBeNull();
   });
   expect(asked).toEqual([undefined, 'addToExisting']);
+  // PR 532 review: the person confirmed goes with the answer, so a link that moved meanwhile asks again.
+  expect(confirmed).toEqual(['person-a']);
 });
 
 test('adding a group to the person it looks like says why Bullseye refused, in its words', async () => {
@@ -424,6 +428,28 @@ test('adding a group to the person it looks like says why Bullseye refused, in i
   expect(
     await within(dialog).findByText(/No face of this group is at least 80 pixels/),
   ).toBeInTheDocument();
+});
+
+test('a group that looks like someone says so on its card', async () => {
+  // PR 532 review: the faces a naming left out come back as a group that looks like the person; the
+  // card says so for as long as it is shown, never a status line after the naming.
+  const api = await box();
+  const linked: ApiClient = {
+    ...api,
+    listUnknownFaceGroups: async () => {
+      const found = await api.listUnknownFaceGroups();
+      return {
+        ...found,
+        items: found.items.map((group) => ({
+          ...group,
+          linkedPerson: { id: 'person-a', name: 'Person A' },
+        })),
+      };
+    },
+  };
+  renderFaces(linked, 'unknown');
+  const groups = await screen.findByRole('list', { name: 'Unknown faces' });
+  expect(within(groups).getByText('Looks like Person A')).toBeInTheDocument();
 });
 
 test('unknown faces cut short say they are the newest, and a whole list says nothing', async () => {

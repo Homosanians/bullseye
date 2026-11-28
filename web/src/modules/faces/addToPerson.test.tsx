@@ -286,6 +286,10 @@ test('a group of unknown faces is made a new person from Add to person', async (
   const dialog = await screen.findByRole('dialog', { name: 'Add to person' });
   expect(within(dialog).queryByRole('textbox', { name: 'Name' })).toBeNull();
   await pick(user, dialog, 'New person');
+  // The name is asked next: the focus moves to it.
+  await waitFor(() => {
+    expect(within(dialog).getByRole('textbox', { name: 'Name' })).toHaveFocus();
+  });
   await user.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'Person C');
   await user.click(within(dialog).getByRole('button', { name: 'Add' }));
 
