@@ -110,8 +110,11 @@ The [Licence plates](plates.md) module needs two models, and can use a third:
 ## The face models
 
 [Face recognition](faces.md) is coming later. When it is available, it needs two models and can use
-a third. None of them has a download: an administrator uploads each file on its card, and Bullseye
-checks it against the file it expects before installing it.
+a third. The face finder and the two embedders download from the catalogue like the other models: an
+administrator presses Download on the card, and Bullseye checks the file against the one it expects
+before installing it. They are insightface's own files, mirrored unchanged at a pinned revision
+because insightface publishes them only inside zips. The body re-ID file (`osnet-x0-25`) has no
+download yet: an administrator uploads it on its card.
 
 - **`scrfd-500m` finds the faces** and their landmarks inside a person's box, from the recorded main
   stream.

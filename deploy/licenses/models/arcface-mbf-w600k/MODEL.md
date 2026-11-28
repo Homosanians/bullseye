@@ -8,8 +8,10 @@ cosine at a false-match rate of 1 in 10,000 on LFW as 0.284: `faces.match_thresh
 - **File:** `w600k_mbf.onnx`, 13,616,099 bytes, SHA-256 `9cc6e4a75f0e2bf0b1aed94578f144d15175f357bdc05e815e5c4a02b319eb4f`.
 - **Source:** `w600k_mbf.onnx` inside `buffalo_sc.zip` of the deepinsight/insightface release `v0.7`
   (`https://github.com/deepinsight/insightface/releases/download/v0.7/buffalo_sc.zip`, SHA-256 of the zip
-  `57d31b56b6ffa911c8a73cfc1707c73cab76efe7f13b675a05223bf42de47c72`), unchanged. The release publishes only the zip, so the catalogue
-  has no `source` for the file yet: it is uploaded until it is mirrored at a pinned revision.
+  `57d31b56b6ffa911c8a73cfc1707c73cab76efe7f13b675a05223bf42de47c72`), unchanged. The release publishes only the zip, so the file is mirrored:
+  an unchanged copy of the insightface v0.7 zip's file, at
+  `https://huggingface.co/Homosanians/bullseye-models/resolve/3c010de4a4f60d92d6ec54f027c585f7126f10cc/w600k_mbf.onnx`
+  (revision `3c010de4a4f60d92d6ec54f027c585f7126f10cc`), which is the catalogue's `source`.
 - **Input and output:** `[1,3,112,112]` float RGB, `(x - 127.5) / 127.5`, a face aligned to ArcFace's five-point template; one
   512-value vector.
 - **Training data:** WebFace600K, a subset of WebFace260M, per insightface. WebFace260M's faces were downloaded from the Internet
