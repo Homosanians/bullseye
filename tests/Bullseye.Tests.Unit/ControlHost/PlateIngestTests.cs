@@ -1160,7 +1160,8 @@ public sealed class PlateIngestTests : IDisposable
 
         Assert.Empty(_places.Places("plates", Camera));
         Assert.Equal(reads, _harness.Rows("enrichments").Count);
-        Assert.Equal(crops, [.. Directory.EnumerateFiles(_crops.Folder, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal)]);
+        string[] after = [.. Directory.EnumerateFiles(_crops.Folder, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal)];
+        Assert.Equal(crops, after);
     }
 
     private sealed class ReplyRunner(Func<Tier2Job, Tier2Reply> reply) : ITier2Runner

@@ -206,7 +206,7 @@ public class ModulesApiTests
         Assert.Equal(["global", "camera"], plates.GetProperty("switchScopes").EnumerateArray().Select(scope => scope.GetString()!));
         Assert.Equal("free", plates.GetProperty("licenceKind").GetString());
         Assert.Equal("sensitive", plates.GetProperty("permissions")[0].GetProperty("level").GetString());
-        Assert.Equal(9, plates.GetProperty("tables").GetArrayLength());
+        Assert.Equal(11, plates.GetProperty("tables").GetArrayLength());
     }
 
     [Fact]

@@ -1,0 +1,125 @@
+namespace Bullseye.Control.Domain.Tier2;
+
+/// <summary>
+/// A place on a camera's main picture where a module's reads keep landing in many tracks (plates: the camera's clock or a sign read as a
+/// plate), in fractions of the picture: x, y, width and height. <paramref name="FirstSeen"/> is its earliest sighting,
+/// <paramref name="LastSeen"/> its latest sighting, hit or fitted read; <paramref name="Learned"/> when it was learned, null while it is a
+/// candidate or once a fitted read blocked it (<see cref="Blocked"/>).
+/// </summary>
+public sealed record StaticPlace(string Id, string Module, string CameraId, double X, double Y, double Width, double Height,
+    DateTimeOffset FirstSeen, DateTimeOffset LastSeen, DateTimeOffset? Learned)
+{
+    /// <summary>When a read that fitted a format last landed on it: a real plate is seen there, so it is never learned again; null for none.</summary>
+    public DateTimeOffset? Blocked { get; init; }
+}
+
+/// <summary>What one read of a job teaches the static places (<see cref="StaticPlaces.Of"/>).</summary>
+public enum StaticLesson
+{
+    /// <summary>Nothing: a read of the sub stream, or one without a box.</summary>
+    None,
+
+    /// <summary>A read that fitted no format, on the main stream: one sighting of its place.</summary>
+    Sight,
+
+    /// <summary>A read that fitted a format, on the main stream: its place is a real plate's and is never learned.</summary>
+    Block,
+}
+
+/// <summary>
+/// The rules of a module's static places (plates precision, stage 1; a module declares <c>tier2.staticPlaces</c>). The control host learns
+/// a place from each job's chosen box (its <c>crop_window</c>) when the read fits no format, sends the learned places of the camera with
+/// each job, and the module's family drops a finding on one before choosing among the rest. Pure.
+/// <list type="bullet">
+/// <item>Two boxes are one place at an intersection over union of <see cref="SameIoU"/> or more.</item>
+/// <item>A place is learned once <see cref="MinTracks"/> different tracks were sighted on it over at least <see cref="MinSpan"/>.</item>
+/// <item>A read that fits a format on a place blocks it for good: the owner's car parked in one spot shows its plate at one box in many
+/// tracks, and a dirty plate reads unfitted now and then. A learned place a fitted read lands on is un-learned.</item>
+/// <item>Only main-stream reads teach: a sub-stream picture may have another aspect, so its fractions are of another picture.</item>
+/// <item>A candidate not sighted for <see cref="CandidateAge"/> is dropped; a learned or blocked place not seen for <see cref="LearnedAge"/>
+/// is forgotten. Nothing else is ever deleted: reads and crops stay as they are.</item>
+/// </list>
+/// </summary>
+public static class StaticPlaces
+{
+    /// <summary>The least intersection over union of two boxes for them to be one place (the AI host's drop uses the same, IgnoredIoU).</summary>
+    public const double SameIoU = 0.8;
+
+    /// <summary>The least number of different tracks sighted on a place for it to be learned.</summary>
+    public const int MinTracks = 5;
+
+    /// <summary>The least time between a place's first and last sighting for it to be learned: a parked car's one stay is not enough.</summary>
+    public static readonly TimeSpan MinSpan = TimeSpan.FromHours(2);
+
+    /// <summary>A candidate (neither learned nor blocked) not sighted for this long is dropped.</summary>
+    public static readonly TimeSpan CandidateAge = TimeSpan.FromDays(2);
+
+    /// <summary>A learned or blocked place not seen for this long is forgotten.</summary>
+    public static readonly TimeSpan LearnedAge = TimeSpan.FromDays(30);
+
+    /// <summary>The intersection over union of two boxes (x, y, width, height), 0 to 1.</summary>
+    public static double IoU((double X, double Y, double W, double H) a, (double X, double Y, double W, double H) b)
+    {
+        double w = Math.Max(0, Math.Min(a.X + a.W, b.X + b.W) - Math.Max(a.X, b.X));
+        double h = Math.Max(0, Math.Min(a.Y + a.H, b.Y + b.H) - Math.Max(a.Y, b.Y));
+        double both = w * h;
+        double union = (a.W * a.H) + (b.W * b.H) - both;
+        return union <= 0 ? 0 : both / union;
+    }
+
+    /// <summary>The place <paramref name="box"/> is on: of those at <see cref="SameIoU"/> or more, the one it overlaps most; null for none.</summary>
+    public static StaticPlace? Match(IReadOnlyList<StaticPlace> places, (double X, double Y, double W, double H) box)
+    {
+        ArgumentNullException.ThrowIfNull(places);
+        StaticPlace? best = null;
+        double most = 0;
+        foreach (StaticPlace place in places)
+        {
+            double iou = IoU((place.X, place.Y, place.Width, place.Height), box);
+            if (iou >= SameIoU && iou > most)
+            {
+                best = place;
+                most = iou;
+            }
+        }
+
+        return best;
+    }
+
+    /// <summary>Whether <paramref name="tracks"/> tracks sighted between <paramref name="first"/> and <paramref name="last"/> learn a place.</summary>
+    public static bool IsLearned(int tracks, DateTimeOffset first, DateTimeOffset last) => tracks >= MinTracks && last - first >= MinSpan;
+
+    /// <summary>Whether a place is learned: <see cref="IsLearned"/>, and no fitted read ever landed on it.</summary>
+    public static bool Learns(int tracks, DateTimeOffset first, DateTimeOffset last, bool blocked) => !blocked && IsLearned(tracks, first, last);
+
+    /// <summary>
+    /// What a read teaches: <see cref="StaticLesson.Sight"/> when it fitted no format, <see cref="StaticLesson.Block"/> when it fitted one,
+    /// and <see cref="StaticLesson.None"/> when it was read from the sub stream (<paramref name="streamRead"/> "sub"; empty is the main
+    /// stream, as from an AI host before streams were named) or its <paramref name="window"/> is no box.
+    /// </summary>
+    public static StaticLesson Of(bool fitted, string? streamRead, IReadOnlyList<float> window)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        return streamRead == Tier2ReadWindows.Sub || Box(window) is null ? StaticLesson.None : fitted ? StaticLesson.Block : StaticLesson.Sight;
+    }
+
+    /// <summary>A crop window (x, y, width and height in fractions of the frame) as a box; null when it is not four finite values of some size.</summary>
+    public static (double X, double Y, double W, double H)? Box(IReadOnlyList<float> window)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        if (window.Count != 4 || window.Any(value => !float.IsFinite(value)) || !(window[2] > 0) || !(window[3] > 0))
+        {
+            return null;
+        }
+
+        return (window[0], window[1], window[2], window[3]);
+    }
+
+    /// <summary>Whether a place is forgotten at <paramref name="now"/>: a candidate after <see cref="CandidateAge"/>, a learned or blocked one after <see cref="LearnedAge"/>.</summary>
+    public static bool IsStale(StaticPlace place, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(place);
+        TimeSpan age = place.Learned is not null || place.Blocked is not null ? LearnedAge : CandidateAge;
+        return now - place.LastSeen > age;
+    }
+}

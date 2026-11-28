@@ -83,6 +83,13 @@ public sealed class EnrichmentIngest : ITier2Results
     /// <summary>The module's lists a read is matched against (1f Task 14); null: no read is on a list.</summary>
     public ListStore? Lists { get; init; }
 
+    /// <summary>
+    /// The static places a module with <see cref="ModuleTier2.StaticPlaces"/> learns from its reads (plates precision, stage 1); null: none
+    /// are learned. Each read of a done job read from the main stream teaches its crop window: one that fitted a format blocks its place for
+    /// good, and the job's chosen read, when it fitted none, is a sighting of its track there.
+    /// </summary>
+    public StaticPlaceStore? Places { get; init; }
+
     /// <summary>The event's message: a read's text is in its data, never in a message.</summary>
     public string Message => $"{_module.Name}: read";
 
@@ -186,6 +193,15 @@ public sealed class EnrichmentIngest : ITier2Results
             return;
         }
 
+        try
+        {
+            Learn(row.CameraId, objectId, reply.StreamRead, reads.Select(read => read.Wire).ToList(), best);
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException error)
+        {
+            // The reads are stored: a place not learned from this job is learned from the next ones.
+            ControlLog.Tier2PassFailed(_logger, error.GetType().Name);
+        }
         Enrichment chosen = rows[best];
         bool low = reads[best].Low;
         if (_logger.IsEnabled(LogLevel.Information))
@@ -203,6 +219,36 @@ public sealed class EnrichmentIngest : ITier2Results
         bool lateKept = LateKept.Of(track?.Data);
         Event(row, chosen, reads[best].Text, low, reindex: Tier2Classes.IsBackfill(job.Klass), Uncalibrated(reads[best].Value), frames[best], foundLater, lateKept);
     }
+
+    /// <summary>
+    /// What a job's reads teach the camera's static places (<see cref="StaticPlaces"/>): every read that fitted a format blocks the place
+    /// of its crop window first, then the chosen read (<paramref name="best"/>), when it fitted none, is the track's sighting of its place.
+    /// A read of the sub stream teaches nothing: its fractions are of another picture.
+    /// </summary>
+    private void Learn(string camera, string objectId, string streamRead, List<Wire.Enrichment> reads, int best)
+    {
+        if (Places is null || !_tier2.StaticPlaces)
+        {
+            return;
+        }
+
+        foreach (Wire.Enrichment read in reads)
+        {
+            if (StaticPlaces.Of(!_tier2.Unfitted(read.ValueJson), streamRead, read.CropWindow) == StaticLesson.Block)
+            {
+                Places.Blocked(_module.Id, camera, StaticPlaces.Box(read.CropWindow)!.Value, MomentOf(read));
+            }
+        }
+
+        Wire.Enrichment chosen = reads[best];
+        if (StaticPlaces.Of(!_tier2.Unfitted(chosen.ValueJson), streamRead, chosen.CropWindow) == StaticLesson.Sight)
+        {
+            Places.Sighted(_module.Id, camera, StaticPlaces.Box(chosen.CropWindow)!.Value, objectId, MomentOf(chosen));
+        }
+    }
+
+    /// <summary>A read's moment, or now for a read without one.</summary>
+    private DateTimeOffset MomentOf(Wire.Enrichment read) => read.AtUnixMs > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(read.AtUnixMs) : _time.GetUtcNow();
 
     /// <summary>Whether two reads of a job show one picture: the same moment and the same crop.</summary>
     private static bool SamePicture(Wire.Enrichment one, Wire.Enrichment other) =>

@@ -151,7 +151,7 @@ public sealed class StaticPlaceStoreTests : IDisposable
         Assert.Equal(("plates", "gate"), (gate.Module, gate.CameraId));
         Assert.Equal(2, _places.AllLearned("plates").Count);
         Assert.Single(_places.AllLearned("faces"));
-        Assert.Empty(_places.Learned("faces", "gate").Where(place => place.X == Clock.X));
+        Assert.DoesNotContain(_places.Learned("faces", "gate"), place => place.X == Clock.X);
     }
 
     [Fact]
