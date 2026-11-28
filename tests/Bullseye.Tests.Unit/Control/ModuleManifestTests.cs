@@ -261,6 +261,19 @@ public class ModuleManifestTests
     }
 
     [Fact]
+    public void Plates_declares_static_places_and_its_tables()
+    {
+        ModuleManifest plates = PlatesManifest();
+
+        Assert.True(plates.Tier2!.StaticPlaces);
+        Assert.Contains(plates.Tables, table => table is { Database: "control", Table: "tier2_static_places", Shared: true });
+        Assert.Contains(plates.Tables, table => table is { Database: "control", Table: "tier2_static_sightings", Shared: true });
+
+        // A module that does not declare it learns no places.
+        Assert.False(ModuleRegistry.Builtin().Find("faces")!.Tier2!.StaticPlaces);
+    }
+
+    [Fact]
     public void The_faces_manifest_is_the_plans_contract()
     {
         ModuleManifest faces = ModuleRegistry.Builtin().Find("faces")!;
