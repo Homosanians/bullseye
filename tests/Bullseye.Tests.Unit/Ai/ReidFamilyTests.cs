@@ -98,6 +98,27 @@ public sealed class ReidFamilyTests
     }
 
     [Fact]
+    public void The_shipped_faces_module_with_its_models_catalogued_is_available_and_its_switch_is_accepted()
+    {
+        ModuleManifest faces = ModuleRegistry.Builtin().Find("faces")!;
+        Assert.False(faces.ComingLater);
+        Assert.True(ModulesApi.Available(ModelCatalogue.Builtin(), faces));
+        string directory = Path.Combine(Path.GetTempPath(), "bullseye-reid-library-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            using var library = new ModelLibrary(directory, ModelCatalogue.Builtin());
+            Assert.Null(ModulesApi.UnavailableSwitch(SwitchOn(faces), ModuleRegistry.Builtin(), library));
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
     public void With_the_reid_entry_the_faces_module_is_catalogued_but_coming_later_with_no_files()
     {
         ModuleManifest faces = ModuleRegistry.Builtin().Find("faces")!;
