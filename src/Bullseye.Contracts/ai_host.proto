@@ -320,7 +320,13 @@ message Tier2Job {
   // A recheck job's camera, as the control host would configure it now: the job needs nothing applied on this AI host.
   CameraAnalysis recheck_camera = 21;
   bool recheck_away = 22;             // the span was skipped while the PTZ camera was away: run it as away frames, zones paused (D26)
+  // Learned places on the camera's picture where a module's finding is known not to be one (on-screen text such as the camera's clock):
+  // the module's family drops a finding on one before choosing among the rest, and the reply names the places that dropped one
+  // (Tier2Reply.ignored_hits). None from a control host before them; an older AI host ignores them.
+  repeated IgnoredRegion ignored_regions = 23;
 }
+// A learned place a module's family drops findings on (Tier2Job.ignored_regions): its id, and its box in fractions of the whole picture.
+message IgnoredRegion { string id = 1; FrameBox box = 2; }
 // A privacy mask: x0, y0, x1, y1, ... in fractions of the picture; fewer than three points is none.
 message MaskPolygon { repeated float xy = 1; }
 message Tier2Reply {
@@ -365,6 +371,9 @@ message Tier2Reply {
   // job from its start when it goes on from a part done on another model, so no job's tracks mix two models.
   string model = 17;
   string model_version = 18;
+  // The ids of the job's ignored_regions that dropped a finding in this job, each once: those places are still in use. Sent on every
+  // answer whose frames ran, done or not. Empty from an AI host before them.
+  repeated string ignored_hits = 19;
 }
 message ModuleFigure { string id = 1; double value = 2; }
 // The sub-to-main offset measured over one window: main = sub + offset_ms, searched within 3 s either way (the main stream is read

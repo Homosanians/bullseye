@@ -69,6 +69,12 @@ public sealed class PlateTier2Family : ITier2Family
     /// </summary>
     public const double MinOverlapShare = 0.6;
 
+    /// <summary>
+    /// The least intersection over union of a detector box with a learned place (<see cref="Tier2Frame.Ignored"/>) for the box to be dropped
+    /// before <see cref="Pick"/>: the camera's clock sits at the same pixels each time, while a real plate only partly over the place is kept.
+    /// </summary>
+    public const double IgnoredIoU = 0.8;
+
     /// <summary>The fewest characters an unknown-format read must have to be kept (<see cref="Plausible"/>).</summary>
     public const int MinCharacters = 4;
 

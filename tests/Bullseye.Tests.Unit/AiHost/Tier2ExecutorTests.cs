@@ -177,6 +177,39 @@ public sealed class Tier2ExecutorTests : IDisposable
         Assert.Equal(new PixelRect(240, 405, 1200, 270), reach);
     }
 
+    [Fact]
+    public async Task Ignored_regions_reach_the_family_in_pixels()
+    {
+        Tier2Job job = Job(moments: [2000]);
+        job.IgnoredRegions.Add(new IgnoredRegion { Id = "p1", Box = new FrameBox { X1 = 0.75f, Y1 = 0f, X2 = 0.95f, Y2 = 0.05f } });
+        IReadOnlyList<Tier2Ignored>? seen = null;
+        _plates.OnRun = frame => seen = frame.Ignored;
+
+        await _executor.RunAsync(job, default);
+
+        // A 1920 x 1080 frame.
+        Assert.Equal([new Tier2Ignored("p1", new PixelRect(1440, 0, 384, 54))], seen);
+    }
+
+    [Fact]
+    public async Task Hits_go_back_on_the_reply_once_each()
+    {
+        Tier2Job job = Job(moments: [1000, 2000]);
+        job.IgnoredRegions.Add(new IgnoredRegion { Id = "p1", Box = new FrameBox { X1 = 0.75f, Y1 = 0f, X2 = 0.95f, Y2 = 0.05f } });
+        job.IgnoredRegions.Add(new IgnoredRegion { Id = "p2", Box = new FrameBox { X1 = 0f, Y1 = 0.9f, X2 = 0.2f, Y2 = 0.95f } });
+        int frames = 0;
+        _plates.OnRun = frame =>
+        {
+            frames++;
+            frame.IgnoredHit?.Invoke("p1");
+        };
+
+        Tier2Reply reply = await _executor.RunAsync(job, default);
+
+        Assert.Equal(2, frames);
+        Assert.Equal(["p1"], reply.IgnoredHits);
+    }
+
     /// <summary>A box an eighth of the picture wide, a quarter high, moving an eighth to the right at each record (exact after the path's quantising).</summary>
     private static List<(int Ms, Bullseye.Ai.Domain.Detection.Box Box)> MovingPath(int first, int every, int count, int shift = 0) =>
         [.. Enumerable.Range(0, count).Select(k => (first + (k * every), new Bullseye.Ai.Domain.Detection.Box(0.125f * (k + shift), 0.375f, 0.125f * (k + shift + 1), 0.625f)))];
