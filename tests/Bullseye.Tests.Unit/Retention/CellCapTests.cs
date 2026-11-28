@@ -316,6 +316,34 @@ public class CellCapTests
         Assert.All(plan.Deletions, d => Assert.Equal(DeletionReason.Expired, d.Reason));
     }
 
+    [Fact]
+    public void A_regular_cap_never_cuts_share_event_footage_under_fixed_days()
+    {
+        RecordedSegment kept = Footage.Aged("gate", StreamRole.Sub, TimeSpan.FromHours(37));
+        RecordedSegment past = Footage.Aged("gate", StreamRole.Sub, TimeSpan.FromHours(49));
+        RecordedSegment regular = Footage.Aged("gate", StreamRole.Sub, TimeSpan.FromHours(37) + TimeSpan.FromMinutes(5));
+        CameraRetention camera = Footage.Camera with { TotalDays = 2, EventMode = EventFootageMode.Share, RegularLowQualityCap = TimeSpan.FromHours(36) };
+
+        RetentionPlan plan = Footage.Plan(Footage.Snapshot([kept, past, regular], [Footage.EventInside(kept), Footage.EventInside(past)]), Footage.Policy(camera));
+
+        // The event footage lives its regular days, 48 h, uncut by the 36 h cap; the regular footage beside it goes at the cap.
+        AssertDeleted([past, regular], plan);
+    }
+
+    [Fact]
+    public void Days_event_footage_past_its_capped_event_cell_goes_for_space_as_regular_footage()
+    {
+        RecordedSegment evented = Footage.AgedDays("gate", StreamRole.Main, 2);
+        RecordedSegment regular = Footage.AgedDays("gate", StreamRole.Main, 1.5);
+        CameraRetention camera = Footage.KeepingEvents(Footage.Camera, 10) with { EventHighQualityCap = Day };
+        RetentionSnapshot snapshot = Footage.Snapshot([evented, regular], [Footage.EventInside(evented)]);
+
+        // Room for one segment: the event footage, no longer protected past its 1 d cell, is the older regular footage and goes first.
+        RetentionPlan plan = Footage.Plan(snapshot, Footage.Policy(camera, Footage.Stored(snapshot) - 100));
+
+        Assert.Equal([new Deletion(evented.Id, evented.SizeBytes, FootageClass.Regular, DeletionReason.SpacePressure)], plan.Deletions);
+    }
+
     /// <summary>One main segment ending each whole hour from 1 to 30 hours ago, no event on any.</summary>
     private static IEnumerable<RecordedSegment> HourlyMain() =>
         Enumerable.Range(1, 30).Select(hours => Footage.Aged("gate", StreamRole.Main, TimeSpan.FromHours(hours)));
