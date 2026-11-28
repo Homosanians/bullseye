@@ -638,6 +638,8 @@ export interface MockOptions {
   features?: Readonly<Record<string, FeatureLevel>>;
   /** How many events the demo holds over its 30 days (1200 unless asked), to try a busy box. */
   events?: number;
+  /** Licence plate re-analysis runs the demo starts with, to try paging them (none unless asked). */
+  reindexRuns?: number;
   /**
    * Built-in time settings that differ from the server's, for the demo and the browser tests: the
    * box then shows times the way the browser does until the Time page changes them.
@@ -1391,6 +1393,7 @@ export function createMockControlPlane(
     modelsMissing: (tasks) =>
       phase1d.modelsMissing(tasks).filter((need) => !demoTasks.includes(need.task)),
     ...(options.modules ? { extraModules: options.modules } : {}),
+    ...(options.reindexRuns ? { reindexRuns: options.reindexRuns } : {}),
     // A list is born with its filter (1f Task 14): public, named as the list. Its list_match
     // condition is the box's; the mock's filter holds the plate reads.
     listFilter: {

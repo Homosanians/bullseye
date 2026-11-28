@@ -1028,6 +1028,9 @@ export const english = {
       progress: '{done} of {total} tracks',
       nothing: 'No tracks in this time',
       runs: 'Re-analysis runs',
+      loadMore: 'Load more',
+      moreAgain: 'Try again',
+      moreFailed: 'Older runs could not be loaded. {reason}.',
       runTitle: '{module} on {camera}',
       staleLine:
         '{module}: {count, plural, one {# hour holds} other {# hours hold}} results of an older model.',

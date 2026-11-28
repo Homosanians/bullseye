@@ -58,6 +58,15 @@
   margin: 0;
 }
 
+/* Load more under the runs, centred as the logs' is (the runs need paging). */
+.runsMore {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+}
+
 /* The runs on a phone: a row each in a bordered list with hairlines, never a wide table. */
 .runs {
   margin: 0;

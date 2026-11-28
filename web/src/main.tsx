@@ -100,6 +100,15 @@ async function start() {
       // screen, fewer for a small grid.
       ...(cameraCount > 0 ? { cameras: cameraCount } : {}),
       ...(eventCount > 0 ? { events: eventCount } : {}),
+      // ?reindexRuns=<n> starts with n re-analysis runs (up to 200), to try their Load more.
+      ...(Number(new URLSearchParams(window.location.search).get('reindexRuns')) > 0
+        ? {
+            reindexRuns: Math.min(
+              200,
+              Number(new URLSearchParams(window.location.search).get('reindexRuns')),
+            ),
+          }
+        : {}),
       // ?growing=1 has the segment being written grow with the clock, as a recording camera's does.
       ...(new URLSearchParams(window.location.search).get('growing') === '1'
         ? { growing: true }

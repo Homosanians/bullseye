@@ -218,6 +218,7 @@ import {
   type PlateReadPart,
   type PlateReadsPage,
   type ReindexJob,
+  type ReindexJobsPage,
   type ReindexJobsResponse,
   type ReindexStale,
   type ReindexStaleResponse,
@@ -2761,6 +2762,14 @@ export function isReindexJob(value: unknown): value is ReindexJob {
 
 export function isReindexJobsResponse(value: unknown): value is ReindexJobsResponse {
   return isRecord(value) && Array.isArray(value.items) && value.items.every(isReindexJob);
+}
+
+export function isReindexJobsPage(value: unknown): value is ReindexJobsPage {
+  return (
+    isRecord(value) &&
+    (value.next === undefined || isString(value.next)) &&
+    isReindexJobsResponse(value)
+  );
 }
 
 function isReindexStale(value: unknown): value is ReindexStale {

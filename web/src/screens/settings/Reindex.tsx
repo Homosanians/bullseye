@@ -16,6 +16,7 @@ import { CheckboxTree } from '../../components/CheckboxTree';
 import { Modal, ModalActions } from '../../components/Modal';
 import { useSaveFailures, type SaveFailure } from '../../components/saveFailure';
 import { SettingGroup } from '../../components/SettingRow';
+import { LoadFailure } from '../../components/LoadFailure';
 import { KeyValueList } from '../../components/SidePanel';
 import { Select } from '../../components/Select';
 import { Table, type TableColumn } from '../../components/Table';
@@ -28,11 +29,13 @@ import { rangeOf, type EventRange } from '../search/searchAddress';
 import { searchZone } from '../search/searchZone';
 import { rangeWords, TimeMenu } from '../search/TimeMenu';
 import { TIER2_POLL_MS } from './ModulesBudget';
+import screenStyles from '../screens.module.css';
 import styles from './intelligence.module.css';
 
 /*
  * Re-analyse footage (1f D15): an administrator picks a module, its cameras and a span of time, reads what will
- * happen, and starts it. The runs are listed with their progress and state; a running one can be
+ * happen, and starts it. The runs are listed with their progress and state, those still going
+ * first, then the finished newest first a page at a time with Load more; a running one can be
  * cancelled. The box takes one camera or all of them per run: some cameras start a run each.
  */
 
@@ -49,6 +52,10 @@ export const reindexModules = (modules: readonly ModuleInfo[]) =>
   modules.filter((module) => module.id !== DETECTION && isModuleOn(modules, module.id));
 
 const running = (run: ReindexJob) => run.state === 'queued' || run.state === 'running';
+
+/** Each run once, the first time it is listed: an answer may hold one twice. */
+const once = (runs: readonly ReindexJob[]) =>
+  runs.filter((run, index) => runs.findIndex((one) => one.id === run.id) === index);
 
 const STATE_TONE: Readonly<Record<ReindexJob['state'], 'accent' | 'neutral'>> = {
   queued: 'neutral',
@@ -77,16 +84,30 @@ function progressText(t: T, run: ReindexJob): string | null {
   return t('reindex.progress', { done: Math.min(done, run.objectsTotal), total: run.objectsTotal });
 }
 
+/** The finished runs a page shows (the list needs paging). */
+export const RUNS_PAGE = 10;
+
 /**
- * The runs, read now and every few seconds while one is waiting or running. A read that was asked
- * before a run was changed here (a cancel) is dropped: it would put the old state back. A run seen
- * going and then done or cancelled (here or elsewhere) calls `onDone`: some of its hours were read
- * again.
+ * The runs, a page at a time: the first page read now and every few seconds while one is waiting
+ * or running, each Load more adding the next page of older finished ones under it. Every run still
+ * going is on the first page, so its progress keeps moving; a finished run never changes, so the
+ * older ones loaded stay as they are. A read that was asked before a run was changed here (a
+ * cancel) is dropped: it would put the old state back. A run seen going and then done or cancelled
+ * (here or elsewhere) calls `onDone`: some of its hours were read again.
  */
 function useRuns(onDone: () => void) {
   const api = useApi();
   const [runs, setRuns] = useState<ReindexJob[] | null>(null);
+  /** The `before` of the next page; undefined once the oldest run is shown. */
+  const [next, setNext] = useState<string | undefined>(undefined);
+  const [loadingMore, setLoadingMore] = useState(false);
+  /** Why the last Load more failed; null when it did not. */
+  const [moreError, setMoreError] = useState<unknown>(null);
+  /** Whether Load more was pressed: the first page's `next` then no longer says where to go on. */
+  const loadedMore = useRef(false);
   const changed = useRef(0);
+  /** Runs seen going that ended off the first page, read alone for their new state. */
+  const ending = useRef(new Set<string>());
   const seen = useRef<readonly ReindexJob[]>([]);
   const done = useRef(onDone);
   useEffect(() => {
@@ -99,21 +120,83 @@ function useRuns(onDone: () => void) {
       mounted.current = false;
     };
   }, []);
+  /** A run that ended off the first page, read alone: shown in its place with its new state. */
+  const settle = useCallback(
+    (id: string) => {
+      const put = (run: ReindexJob | null) => {
+        ending.current.delete(id);
+        if (!mounted.current) return;
+        seen.current =
+          run === null
+            ? seen.current.filter((one) => one.id !== id)
+            : seen.current.map((one) => (one.id === id ? run : one));
+        setRuns([...seen.current]);
+      };
+      api.getReindex(id).then(put, () => {
+        put(null);
+      });
+    },
+    [api],
+  );
   const refresh = useCallback(() => {
     const asked = changed.current;
-    api.listReindex().then(
-      (next) => {
+    api.listReindexPage({ limit: RUNS_PAGE }).then(
+      (page) => {
         if (!mounted.current || asked !== changed.current) return;
-        const finished = next.some(
-          (run) => !running(run) && seen.current.some((was) => was.id === run.id && running(was)),
+        const items = once(page.items);
+        const ids = new Set(items.map((run) => run.id));
+        // Every run still going is on this page: one seen going that is not going here has ended.
+        const ended = seen.current.filter(
+          (was) =>
+            running(was) &&
+            !ending.current.has(was.id) &&
+            !items.some((run) => run.id === was.id && running(run)),
         );
-        seen.current = next;
-        setRuns(next);
-        if (finished) done.current();
+        // One that ended off this page (older than its finished runs) stays where it was, read
+        // alone for its new state.
+        const gone = ended.filter((run) => !ids.has(run.id));
+        for (const run of gone) ending.current.add(run.id);
+        // The finished runs shown that this page no longer holds are older than all of its own.
+        const shown = [
+          ...items,
+          ...seen.current.filter(
+            (run) => !ids.has(run.id) && (!running(run) || ending.current.has(run.id)),
+          ),
+        ];
+        seen.current = shown;
+        setRuns(shown);
+        if (!loadedMore.current) setNext(page.next);
+        if (ended.length > 0) done.current();
+        for (const run of gone) settle(run.id);
       },
       () => undefined,
     );
-  }, [api]);
+  }, [api, settle]);
+  const more = () => {
+    if (next === undefined) return;
+    setLoadingMore(true);
+    setMoreError(null);
+    api.listReindexPage({ limit: RUNS_PAGE, before: next }).then(
+      (page) => {
+        if (!mounted.current) return;
+        const ids = new Set(seen.current.map((run) => run.id));
+        const shown = [
+          ...seen.current,
+          ...once(page.items).filter((run) => !running(run) && !ids.has(run.id)),
+        ];
+        seen.current = shown;
+        setRuns(shown);
+        loadedMore.current = true;
+        setNext(page.next);
+        setLoadingMore(false);
+      },
+      (error: unknown) => {
+        if (!mounted.current) return;
+        setMoreError(error);
+        setLoadingMore(false);
+      },
+    );
+  };
   const going = runs?.some(running) === true;
   useEffect(() => {
     refresh();
@@ -134,7 +217,7 @@ function useRuns(onDone: () => void) {
     if (ended) done.current();
     setRuns((was) => (was ?? []).map((one) => (one.id === run.id ? run : one)));
   };
-  return { runs, refresh, replace };
+  return { runs, refresh, replace, more, hasMore: next !== undefined, loadingMore, moreError };
 }
 
 /**
@@ -158,7 +241,7 @@ export function ReindexCard({
   const { t } = useTranslation('core');
   const api = useApi();
   const zone = useBoxFormat()?.zone ?? searchZone();
-  const { runs, refresh, replace } = useRuns(onRunDone);
+  const { runs, refresh, replace, more, hasMore, loadingMore, moreError } = useRuns(onRunDone);
   const [open, setOpen] = useState(false);
   const [cancelling, setCancelling] = useState<ReadonlySet<string>>(new Set());
   const failures = useSaveFailures();
@@ -284,6 +367,20 @@ export function ReindexCard({
         ) : (
           <Table label={t('reindex.runs')} columns={columns} rows={runs} rowKey={(run) => run.id} />
         ))}
+      {runs !== null && runs.length > 0 && hasMore && (
+        <div className={styles.runsMore}>
+          {moreError !== null && (
+            <LoadFailure quiet error={moreError} onRetry={more}>
+              <p role="alert" className={`${screenStyles.message} ${screenStyles.messageError}`}>
+                {t('reindex.moreFailed', { reason: describeError(moreError).title })}
+              </p>
+            </LoadFailure>
+          )}
+          <Button onClick={more} waiting={loadingMore}>
+            {moreError !== null ? t('reindex.moreAgain') : t('reindex.loadMore')}
+          </Button>
+        </div>
+      )}
       {failures.announcer}
       {open && (
         <ReindexDialog

@@ -2,10 +2,10 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useSyncExternalStore } from 'react';
 import { expect, test } from 'vitest';
-import { createApiClient, type Fetch } from '../../api/client';
+import { createApiClient, type ApiClient, type Fetch } from '../../api/client';
 import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
-import type { Tier2Backlog } from '../../api/types';
+import type { ReindexJobsPage, Tier2Backlog } from '../../api/types';
 import { AsAdmin } from '../../test/asAdmin';
 import i18n from 'i18next';
 import { formatClock } from '../../time/boxTime';
@@ -44,12 +44,15 @@ async function renderPage({
   read,
   tab = 'budget',
   faces,
+  seed,
 }: {
   cameras?: readonly string[];
   read?: (target: string, body: unknown) => unknown;
   tab?: string;
   /** Cameras face recognition is on for, its models catalogued (1h Task 14). */
   faces?: readonly string[];
+  /** Done on the mock before the page is drawn, such as starting runs. */
+  seed?: (api: ApiClient) => Promise<void>;
 } = {}) {
   const box = createMockControlPlane(
     Date.now(),
@@ -66,6 +69,7 @@ async function renderPage({
       await api.updateCameraSettings(camera, { values: { 'analysis.plates': true } });
     }
   }
+  await seed?.(api);
   const writes: string[] = [];
   const fetch: Fetch = async (input, init) => {
     const method = init?.method ?? 'GET';
@@ -273,6 +277,92 @@ test('a running run can be cancelled, and the hours of older versions are read a
   await waitFor(() => {
     expect(staleRead).toBe(2);
   });
+});
+
+const HOUR_SPAN = () => ({
+  module: 'plates',
+  allCameras: true,
+  from: new Date(Date.now() - 3_600_000).toISOString(),
+  to: new Date().toISOString(),
+});
+
+test('a run listed twice in one answer is shown once', async () => {
+  await renderPage({
+    seed: async (api) => {
+      for (let index = 0; index < 2; index++) {
+        await api.cancelReindex((await api.startReindex(HOUR_SPAN())).id);
+      }
+    },
+    read: (target, body) => {
+      if (target !== 'reindex') return undefined;
+      const page = body as ReindexJobsPage;
+      return { ...page, items: [...page.items, ...page.items.slice(0, 1)] };
+    },
+  });
+  const card = await screen.findByRole('region', { name: 'Re-analyse footage' });
+  const runs = await within(card).findByRole('table', { name: 'Re-analysis runs' });
+  expect(within(runs).getAllByText('Cancelled')).toHaveLength(2);
+});
+
+test('a running run that ends off the first page stays in the list with its new state', async () => {
+  let long = '';
+  const { api } = await renderPage({
+    seed: async (box) => {
+      long = (await box.startReindex(HOUR_SPAN())).id;
+    },
+  });
+  const card = await screen.findByRole('region', { name: 'Re-analyse footage' });
+  const runs = await within(card).findByRole('table', { name: 'Re-analysis runs' });
+  await within(runs).findByText(/Running|Waiting/);
+  // Ten newer runs end while the long one goes on, then it ends too: it is older than the first page.
+  for (let index = 0; index < 10; index++) {
+    await api.cancelReindex((await api.startReindex(HOUR_SPAN())).id);
+  }
+  await api.cancelReindex(long);
+  await waitFor(
+    () => {
+      expect(within(runs).getAllByText('Cancelled')).toHaveLength(11);
+    },
+    { timeout: 15_000 },
+  );
+  expect(within(runs).queryByText('Running')).toBeNull();
+}, 20_000);
+
+test('the runs show the newest first, Load more adds older ones and goes at the end', async () => {
+  const span = {
+    module: 'plates',
+    allCameras: true,
+    from: new Date(Date.now() - 3_600_000).toISOString(),
+    to: new Date().toISOString(),
+  };
+  await renderPage({
+    seed: async (api) => {
+      // Twelve finished runs, then one still going: the newest, on top of every page.
+      for (let index = 0; index < 12; index++) {
+        const run = await api.startReindex(span);
+        await api.cancelReindex(run.id);
+      }
+      await api.startReindex(span);
+    },
+  });
+  const user = userEvent.setup();
+  const card = await screen.findByRole('region', { name: 'Re-analyse footage' });
+  const runs = await within(card).findByRole('table', { name: 'Re-analysis runs' });
+  const bodyRows = () => within(runs).getAllByRole('row').slice(1);
+  // The first page: the run going, then the ten newest finished.
+  await waitFor(() => {
+    expect(bodyRows()).toHaveLength(11);
+  });
+  expect(bodyRows()[0]).not.toHaveTextContent('Cancelled');
+  expect(within(runs).getAllByText('Cancelled')).toHaveLength(10);
+
+  await user.click(within(card).getByRole('button', { name: 'Load more' }));
+
+  await waitFor(() => {
+    expect(within(runs).getAllByText('Cancelled')).toHaveLength(12);
+  });
+  expect(bodyRows()).toHaveLength(13);
+  expect(within(card).queryByRole('button', { name: 'Load more' })).toBeNull();
 });
 
 test("a camera's panel has its own hourly budget only while a module of footage is on for it", async () => {
