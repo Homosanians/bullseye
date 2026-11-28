@@ -65,6 +65,89 @@ public sealed class ReindexApiTests
         Assert.Contains(goingId, entry.Description, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// The runs page newest first (the list needs paging): a page holds <c>limit</c> finished runs and a <c>next</c>
+    /// cursor while older ones remain, and every page starts with the runs still waiting or running, however old.
+    /// </summary>
+    [Fact]
+    public async Task The_runs_page_newest_first_with_a_cursor_and_runs_still_going_on_every_page()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(services => services.AddHostedService<Bullseye.Control.Host.Events.LogServices>());
+        MediaLinkTests.AddCamera(host, "gate");
+        MediaLinkTests.AddCamera(host, "yard");
+        SettingsStore settings = host.Services.GetRequiredService<SettingsStore>();
+        settings.SaveCamera("gate", new SettingsLayer { Plates = true });
+        settings.SaveCamera("yard", new SettingsLayer { Plates = true });
+        await host.SignInAsync();
+
+        // One run still going (gate has a track to read), the oldest of all.
+        LogDatabase logs = host.Services.GetRequiredService<LogDatabase>();
+        logs.Write((connection, transaction) =>
+        {
+            using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = $"""
+                INSERT INTO objects (id, camera_id, source, label, start_ms, updated_ms)
+                VALUES ('0000000000000000000000000000car1', 'gate', 'server_analytics', 'vehicle', {From.AddMinutes(10).ToUnixTimeMilliseconds()}, 1);
+                """;
+            return command.ExecuteNonQuery();
+        });
+        string going = (await (await host.Client.PostAsJsonAsync("api/v1/reindex", new { module = "plates", camera = "gate", from = From, to = From.AddHours(1) }))
+            .Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+
+        // Five finished runs (yard has nothing to read, so each is done at once), two of them asked in the same millisecond.
+        var done = new List<string>();
+        for (int index = 0; index < 5; index++)
+        {
+            JsonElement run = await (await host.Client.PostAsJsonAsync("api/v1/reindex", new { module = "plates", camera = "yard", from = From, to = From.AddHours(1) }))
+                .Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("done", run.GetProperty("state").GetString());
+            done.Add(run.GetProperty("id").GetString()!);
+        }
+
+        long at = From.AddDays(1).ToUnixTimeMilliseconds();
+        Execute(host, $"UPDATE reindex_runs SET requested_ms = {at} WHERE id = '{going}';");
+        long[] asked = [at + 5, at + 4, at + 4, at + 2, at + 1];
+        for (int index = 0; index < done.Count; index++)
+        {
+            Execute(host, $"UPDATE reindex_runs SET requested_ms = {asked[index]} WHERE id = '{done[index]}';");
+        }
+
+        string[] newestFirst = [done[0], .. new[] { done[1], done[2] }.OrderByDescending(id => id, StringComparer.Ordinal), done[3], done[4]];
+
+        JsonElement first = await host.Client.GetFromJsonAsync<JsonElement>("api/v1/reindex?limit=2");
+        Assert.Equal([going, newestFirst[0], newestFirst[1]], Ids(first));
+        string next = first.GetProperty("next").GetString()!;
+
+        JsonElement second = await host.Client.GetFromJsonAsync<JsonElement>($"api/v1/reindex?limit=2&before={Uri.EscapeDataString(next)}");
+        Assert.Equal([going, newestFirst[2], newestFirst[3]], Ids(second));
+        next = second.GetProperty("next").GetString()!;
+
+        JsonElement last = await host.Client.GetFromJsonAsync<JsonElement>($"api/v1/reindex?limit=2&before={Uri.EscapeDataString(next)}");
+        Assert.Equal([going, newestFirst[4]], Ids(last));
+        Assert.False(last.TryGetProperty("next", out _));
+
+        // Without a limit, one page of up to 50 holds them all.
+        JsonElement whole = await host.Client.GetFromJsonAsync<JsonElement>("api/v1/reindex");
+        Assert.Equal([going, .. newestFirst], Ids(whole));
+        Assert.False(whole.TryGetProperty("next", out _));
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await host.Client.GetAsync("api/v1/reindex?limit=0")).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await host.Client.GetAsync("api/v1/reindex?limit=201")).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await host.Client.GetAsync("api/v1/reindex?before=nonsense")).StatusCode);
+    }
+
+    private static string[] Ids(JsonElement page) => [.. page.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("id").GetString()!)];
+
+    private static void Execute(ControlHostFixture host, string sql) =>
+        host.Services.GetRequiredService<ControlDatabase>().Write((connection, transaction) =>
+        {
+            using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = sql;
+            return command.ExecuteNonQuery();
+        });
+
     [Fact]
     public async Task A_user_who_is_not_an_admin_may_not_start_a_run()
     {
