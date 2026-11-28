@@ -23,10 +23,16 @@ namespace Bullseye.Media.Retention;
 /// </para>
 /// <para>
 /// Expiry. Age runs from the segment's end, and a segment whose age is exactly its target is expired.
-/// The target of regular sub footage is <c>total_days</c>; of regular main footage <c>high_quality_days</c>
-/// when <c>tiered</c>, else <c>total_days</c>. In days mode the target of event footage is its stream's event
-/// days (<c>event_hq_days</c>, <c>event_lq_days</c>), but never less than the target the same segment would
-/// have as regular footage: an event never shortens a segment's life. Days become ticks by rounding.
+/// The target of regular footage is its regular cell: under the days strategy <c>total_days</c> for the sub
+/// stream, and for the main stream <c>high_quality_days</c> when <c>tiered</c>, else <c>total_days</c>; under
+/// the space strategy <c>max_days</c>, or no age when it is unset. The stream's regular cap
+/// (<c>cap_regular_hq</c>, <c>cap_regular_lq</c>) shortens it, under both strategies. The target of covered
+/// event footage is the longer of its regular cell and its event cell: under the days strategy its stream's
+/// event days in days mode (<c>event_hq_days</c>, <c>event_lq_days</c>) or its regular days with no regular cap
+/// in share mode, and <c>max_days</c> under the space strategy, shortened by its stream's event cap (<c>cap_event_hq</c>, <c>cap_event_lq</c>). So an event never
+/// goes before the regular footage of its stream, a regular cap never cuts event footage, and <c>max_days</c>
+/// bounds every cell (<see cref="EventFootageRules.RegularTarget"/>, <see cref="EventFootageRules.Target"/>).
+/// With every cap unset the targets are those of before the caps. Days become ticks by rounding.
 /// A camera in Events only (<see cref="CameraRetention.EventsOnlyHold"/>) cuts footage that no counted event's
 /// range overlaps, and that starts at or after it became Events only, at the hold window, under both strategies,
 /// when that comes before its target.
@@ -778,6 +784,12 @@ public static partial class RetentionPlanner
             return "events.hold_window";
         }
 
+        // Read under both strategies, so checked under both.
+        if (InvalidCapField(camera) is { } capField)
+        {
+            return capField;
+        }
+
         // Read under the space strategy only, as high_quality_days is read when tiered: otherwise a stale value is harmless.
         if (strategy == RetentionStrategy.Space)
         {
@@ -837,6 +849,17 @@ public static partial class RetentionPlanner
 
     /// <summary>False for NaN too, which fails every comparison.</summary>
     private static bool IsDays(double days) => days >= 1 && days <= MaxDays;
+
+    /// <summary>The first cell cap that is set and outside one hour to 3650 days; an unset cap is no cap and is fine.</summary>
+    private static string? InvalidCapField(CameraRetention camera) =>
+        !IsCap(camera.RegularHighQualityCap) ? "retention.cap_regular_hq"
+        : !IsCap(camera.RegularLowQualityCap) ? "retention.cap_regular_lq"
+        : !IsCap(camera.EventHighQualityCap) ? "retention.cap_event_hq"
+        : !IsCap(camera.EventLowQualityCap) ? "retention.cap_event_lq"
+        : null;
+
+    private static bool IsCap(TimeSpan? cap) =>
+        cap is not { } c || (c >= TimeSpan.FromHours(RetentionLimits.MinCapHours) && c <= TimeSpan.FromHours(RetentionLimits.MaxCapHours));
 
     private static string? InvalidField(in RecordedEvent e) =>
         e.CameraId is null ? "events.camera_id"
@@ -1067,19 +1090,22 @@ public static partial class RetentionPlanner
     {
         public static Targets Of(CameraRetention camera, RetentionStrategy strategy)
         {
+            // The regular cells, caps included; a covered event's target is worked out per segment from these.
+            long sub = EventFootageRules.RegularTarget(camera, StreamRole.Sub, strategy);
+            long main = EventFootageRules.RegularTarget(camera, StreamRole.Main, strategy);
             if (strategy == RetentionStrategy.Space)
             {
-                // The only age that matters is the cap, for every stream and every class; none is no age at all.
-                long cap = camera.MaxDays is { } capDays ? Ticks(capDays) : long.MaxValue;
-                return new Targets(cap, cap, 1, 1);
+                // Pressure under the space strategy goes by budgets, not by this scale.
+                return new Targets(sub, main, 1, 1);
             }
 
+            // The pressure scale stays that of the uncapped days: a cap is an age pass only.
             long total = Ticks(camera.TotalDays);
             long? high = camera.Tiered && camera.HighQualityDays is { } days ? Ticks(days) : null;
             long divisor = high is { } h ? Gcd(total, h) : 1;
             return new Targets(
-                total,
-                high ?? total,
+                sub,
+                main,
                 high is null ? 1 : total / divisor,
                 high is null ? 1 : high.Value / divisor);
         }

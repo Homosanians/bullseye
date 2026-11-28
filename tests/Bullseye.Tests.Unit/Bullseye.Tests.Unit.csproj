@@ -23,6 +23,8 @@
     <None Include="Recording\Fixtures\*.mp4" CopyToOutputDirectory="PreserveNewest" />
     <!-- The camera runner's output captured before its glue moved to CameraPipelineDriver; RunnerBaselineTests says how to capture it again. -->
     <None Include="AiHost\Fixtures\*.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The retention plans recorded before the cell caps; GoldenPlanTests says how to record them again. -->
+    <None Update="Retention\Golden\*.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Bullseye.Ai.Domain\Bullseye.Ai.Domain.csproj" />
