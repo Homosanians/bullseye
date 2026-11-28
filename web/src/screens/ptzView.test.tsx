@@ -2190,7 +2190,7 @@ test('the presets menu has the menu sizing of the design system', async () => {
   const block = /\.menuGroup \.presetMenu\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
   expect(block).toMatch(/min-width:\s*max\(100%, var\(--size-menu-min\)\)/);
   expect(block).toMatch(/background:\s*var\(--color-surface-menu\)/);
-  const row = /\.presetMenu > li\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+  const row = /\.presetMenu > li\[role\^='menuitem'\]\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
   expect(row).toMatch(/min-height:\s*var\(--size-menu-item\)/);
   expect(row).toMatch(/padding:\s*0 calc\(var\(--space-3\) - var\(--border-width\)\)/);
 });

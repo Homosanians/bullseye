@@ -47,7 +47,7 @@ test('the device table renders every column and device', async ({ page }) => {
     'Gate',
     'Online',
     'Bullet 4K',
-    '192.168.1.21',
+    '192.0.2.21',
     '–',
     'Always',
     '8MP',
@@ -104,7 +104,7 @@ test('sorting by a header orders the rows and flips on the second click', async 
     'descending',
   );
   await expect(nameHeader).toHaveAttribute('aria-sort', 'none');
-  expect((await columnTexts(table, ADDRESS)).slice(0, 2)).toEqual(['192.168.1.30', '192.168.1.29']);
+  expect((await columnTexts(table, ADDRESS)).slice(0, 2)).toEqual(['192.0.2.30', '192.0.2.29']);
 });
 
 test('sorting by recording mode puts the devices that never record last, and flips', async ({
@@ -130,7 +130,7 @@ test('searching filters by name, model and address', async ({ page }) => {
   await search.fill('TURRET');
   expect(await names(table)).toEqual(['Cellar', 'Hall']);
 
-  await search.fill('1.30');
+  await search.fill('2.30');
   expect(await names(table)).toEqual(['Orchard']);
 
   await search.fill('no such camera');
@@ -439,7 +439,7 @@ test('cell text can be selected and copied without selecting the row', async ({ 
     box.x + box.width / 2,
     box.y + box.height / 2,
   ] as const);
-  expect(onTop).toBe('192.168.1.21');
+  expect(onTop).toBe('192.0.2.21');
 
   // Drag across the text, as someone copying the address would.
   await page.mouse.move(box.x + 4, box.y + box.height / 2);
@@ -447,6 +447,6 @@ test('cell text can be selected and copied without selecting the row', async ({ 
   await page.mouse.move(box.x + box.width - 4, box.y + box.height / 2, { steps: 5 });
   await page.mouse.up();
 
-  expect(await page.evaluate(() => window.getSelection()?.toString().trim())).toBe('192.168.1.21');
+  expect(await page.evaluate(() => window.getSelection()?.toString().trim())).toBe('192.0.2.21');
   await expect(table.locator('button[aria-pressed="true"]')).toHaveCount(0);
 });
