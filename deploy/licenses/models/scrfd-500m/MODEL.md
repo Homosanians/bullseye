@@ -6,8 +6,10 @@ As recorded by Phase 1h Task 1 (the 1h spike, "Candidates and licences") and the
 - **File:** `det_500m.onnx`, 2,524,817 bytes, SHA-256 `5e4447f50245bbd7966bd6c0fa52938c61474a04ec7def48753668a9d8b4ea3a`.
 - **Source:** `det_500m.onnx` inside `buffalo_sc.zip` of the deepinsight/insightface release `v0.7`
   (`https://github.com/deepinsight/insightface/releases/download/v0.7/buffalo_sc.zip`, SHA-256 of the zip
-  `57d31b56b6ffa911c8a73cfc1707c73cab76efe7f13b675a05223bf42de47c72`), unchanged. The release publishes only the zip, so the catalogue
-  has no `source` for the file yet: it is uploaded until it is mirrored at a pinned revision.
+  `57d31b56b6ffa911c8a73cfc1707c73cab76efe7f13b675a05223bf42de47c72`), unchanged. The release publishes only the zip, so the file is mirrored:
+  an unchanged copy of the insightface v0.7 zip's file, at
+  `https://huggingface.co/Homosanians/bullseye-models/resolve/3c010de4a4f60d92d6ec54f027c585f7126f10cc/det_500m.onnx`
+  (revision `3c010de4a4f60d92d6ec54f027c585f7126f10cc`), which is the catalogue's `source`.
 - **Input and output:** `[1,3,S,S]` float RGB, `(x - 127.5) / 128`, S any multiple of 32 (Bullseye uses at most 320); nine outputs,
   per stride 8, 16 and 32 a score, four distances and ten landmark offsets for each of two anchors per cell.
 - **Training data:** WIDER FACE, per insightface. Its images were selected from the WIDER dataset, which was gathered from web

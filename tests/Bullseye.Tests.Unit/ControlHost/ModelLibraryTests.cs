@@ -705,13 +705,14 @@ public sealed class ModelLibraryTests : IDisposable
             ["yolo26n", "yolo26s", "yolo11n", "dfine-n", "oim-v9t-384", "fpo-cct-xs-v2", "easyocr-cyrillic-g2", "siglip2-b16-224-image", "siglip2-b16-224-text", "mobileclip2-s0-image", "mobileclip2-s0-text", "scrfd-500m", "arcface-mbf-w600k", "arcface-r50-w600k", "osnet-x0-25"],
             catalogue.Models.Select(model => model.Name));
 
-        // 1h Task 4: the face models are insightface's files, uploaded (its release ships only zips); MobileFaceNet comes before
-        // ResNet-50, so it is the embedder in use when both are present.
+        // 1h Task 4: the face models are insightface's files, mirrored unchanged on Hugging Face (its release ships only zips), so they
+        // download; MobileFaceNet comes before ResNet-50, so it is the embedder in use when both are present. Body re-ID has no mirror.
+        Assert.Null(catalogue.Find("osnet-x0-25")!.Source);
         Assert.Equal("face_detect", catalogue.Find("scrfd-500m")!.Task);
         Assert.Equal(["arcface-mbf-w600k", "arcface-r50-w600k"], catalogue.Models.Where(model => model.Task == "face_embed").Select(model => model.Name));
         Assert.All(catalogue.Models.Where(model => model.Task.StartsWith("face_", StringComparison.Ordinal)), model =>
         {
-            Assert.Null(model.Source);
+            Assert.Equal("huggingface.co", model.Source!.Host);
             Assert.False(model.BuiltIn);
             Assert.Contains("non-commercial", model.Licence, StringComparison.Ordinal);
         });

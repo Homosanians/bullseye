@@ -24,7 +24,8 @@
 //   its manifest's "models", and the detector's registry passes over every entry that is not "detect";
 // - "size": the file's bytes; "source": its public address (the maker's release, or a public mirror), null when it has none and
 //   comes only as an admin's upload; "builtIn": true for the one model the image ships.
-//   yolo11n, yolo26s and dfine-n are our own exports, mirrored on Hugging Face (Homosanians/bullseye-yolo, bullseye-dfine-n) at a pinned revision.
+//   yolo11n, yolo26s and dfine-n are our own exports, mirrored on Hugging Face (Homosanians/bullseye-yolo, bullseye-dfine-n) at a pinned revision;
+//   the face models are insightface's own files, mirrored unchanged (Homosanians/bullseye-models), since the maker ships them only in zips.
 // Every other file is downloaded from its "source" or uploaded, by an admin's action only, checked against "sha256" before it is
 // kept, and sent to the AI host over its link. Nothing is downloaded at start, on a setting change or on a schedule.
 // Preprocessing and output conventions: the same document, "Each family's convention".
@@ -402,9 +403,9 @@
     },
     // The faces module's models (1h Task 1's picks, the 1h spike notes; their families since 1h Task 4:
     // src/Bullseye.Ai.Inference/Faces, read from the AI host's cache of the sent models). The files are insightface's own, unchanged: the
-    // detector and MobileFaceNet from its v0.7 release's buffalo_sc.zip, ResNet-50 from buffalo_l.zip. The release ships only the zips, so
-    // no file has a public address of its own yet ("source": null): an admin uploads it, checked against its SHA-256, until the files are
-    // mirrored at a pinned revision. Licences and sources: deploy/licenses/models/<name>/MODEL.md. Face quality has no model: the spike's
+    // detector and MobileFaceNet from its v0.7 release's buffalo_sc.zip, ResNet-50 from buffalo_l.zip. insightface publishes them only inside
+    // those zips, so the three files are mirrored unchanged on Hugging Face (Homosanians/bullseye-models) at a pinned revision and
+    // download from their "source" like the other mirrored models. Licences and sources: deploy/licenses/models/<name>/MODEL.md. Face quality has no model: the spike's
     // landmark, sharpness and size rules (Bullseye.Ai.Domain.Faces.FaceQuality). Body re-ID (osnet-x0-25) is the last entry.
     //
     // SCRFD-500M with five landmarks, at a canvas of at most 320 px (21 ms on the server's CPU, one thread; at 32 px and
@@ -418,7 +419,7 @@
       "file": "det_500m.onnx",
       "sha256": "5e4447f50245bbd7966bd6c0fa52938c61474a04ec7def48753668a9d8b4ea3a",
       "size": 2524817,
-      "source": null,
+      "source": "https://huggingface.co/Homosanians/bullseye-models/resolve/3c010de4a4f60d92d6ec54f027c585f7126f10cc/det_500m.onnx",
       "inputWidth": 320,
       "inputHeight": 320,
       "resize": "pad",
@@ -448,7 +449,7 @@
       "file": "w600k_mbf.onnx",
       "sha256": "9cc6e4a75f0e2bf0b1aed94578f144d15175f357bdc05e815e5c4a02b319eb4f",
       "size": 13616099,
-      "source": null,
+      "source": "https://huggingface.co/Homosanians/bullseye-models/resolve/3c010de4a4f60d92d6ec54f027c585f7126f10cc/w600k_mbf.onnx",
       "inputWidth": 112,
       "inputHeight": 112,
       "resize": "stretch",
@@ -473,7 +474,7 @@
       "file": "w600k_r50.onnx",
       "sha256": "4c06341c33c2ca1f86781dab0e829f88ad5b64be9fba56e56bc9ebdefc619e43",
       "size": 174383860,
-      "source": null,
+      "source": "https://huggingface.co/Homosanians/bullseye-models/resolve/3c010de4a4f60d92d6ec54f027c585f7126f10cc/w600k_r50.onnx",
       "inputWidth": 112,
       "inputHeight": 112,
       "resize": "stretch",

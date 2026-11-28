@@ -34,7 +34,7 @@ Results are saved under `.superpowers/gate/1h/<time>-<step>/` in your checkout, 
 - The .NET SDK, for the dry check and the bench.
 - An admin account on your server. The `quality` step needs a user who manages faces; admins do.
 - A way to reach the server's Docker from your machine, for `day` and `rows`. This can be `docker` itself, or `ssh` to the server.
-- Face recognition running on your server. The faces module is no longer marked `comingLater`, so it can be switched on. Its model files must be uploaded first in **Settings › Intelligence › Model library** (they have no public address); until then Bullseye reports it as **Needs models** once switched on, and runs no face job.
+- Face recognition running on your server. The faces module is no longer marked `comingLater`, so it can be switched on. Its face model files must be downloaded first from the catalogue in **Settings › Intelligence › Model library** (no upload is needed; body re-ID stays an upload and is optional); until then Bullseye reports it as **Needs models** once switched on, and runs no face job.
 
 Set these in the shell first. The address and names are examples.
 

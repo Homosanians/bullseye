@@ -6,9 +6,9 @@ title: Face recognition
 
 :::note Model files first
 
-Face recognition can be switched on, but it runs only once its model files are installed. They
-have no public address for now, so an administrator uploads each file in **Settings › Intelligence ›
-Model library**. While it is off its tab says **Off**; switched on without the files it says
+Face recognition can be switched on, but it runs only once its model files are installed. An
+administrator downloads them in **Settings › Intelligence › Model library**; no upload is needed. The
+optional body re-identification file is the one that is still uploaded. While it is off its tab says **Off**; switched on without the files it says
 **Needs models**, and no face job runs. See
 [The face models](models.md#the-face-models).
 
@@ -90,8 +90,8 @@ Face recognition needs two models and can use a third. They are on the **Models*
   (`arcface-mbf-w600k`) or **ResNet-50** (`arcface-r50-w600k`);
 - **`osnet-x0-25`**, the body re-identification model, is optional: only the middle tier uses it.
 
-None of them has a download: upload each model's file on its card, and Bullseye checks it before
-it is installed. What each model does, and what switching the embedder means for the people you
+The face finder and the embedders download from their cards, and the optional body re-identification
+model is uploaded on its card; Bullseye checks each file before it is installed. What each model does, and what switching the embedder means for the people you
 enrolled, is on [Model library](./models.md#the-face-models).
 
 ### Its settings
