@@ -183,7 +183,7 @@ test('the live grid is one column on a phone', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'More Live options' })).toBeVisible();
 });
 
-test('the Devices list is cards, and Sort & filter is a sheet', async ({ page }) => {
+test('the Devices list is one row a camera, and Sort & filter is a sheet', async ({ page }) => {
   await page.goto('./#/devices');
   const cards = page.getByRole('list', { name: 'Devices' });
   await expect(cards.getByRole('listitem')).toHaveCount(10);
@@ -203,7 +203,7 @@ test('the Devices list is cards, and Sort & filter is a sheet', async ({ page })
   await expect(page.getByRole('dialog')).toBeVisible();
 });
 
-test('the cameras of Settings are cards too', async ({ page }) => {
+test('the cameras of Settings are the same rows', async ({ page }) => {
   await page.goto('./#/settings/cameras');
   const cards = page.getByRole('list', { name: 'Cameras' });
   await expect(cards.getByRole('listitem').first()).toBeVisible();

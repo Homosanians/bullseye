@@ -401,7 +401,7 @@ test('too narrow for the docked table, a camera opens over the page', async ({ p
   await noSidewaysScroll(page);
 });
 
-test('on a phone the cameras are cards, sort and filter is a sheet, and a camera opens over the page', async ({
+test('on a phone the cameras are rows, sort and filter is a sheet, and a camera opens over the page', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 375, height: 812 });

@@ -1157,3 +1157,156 @@ test('health that cannot be read again keeps the needs-login marks, and says not
       .some((region) => region.textContent.startsWith('Workshop needs its login')),
   ).toBe(false);
 });
+
+// ---------- Phone: one dense row per camera (variant A) ----------
+
+/** The phone list's row of a camera: the list item around its name's button. */
+function phoneRow(name: string): HTMLElement {
+  const list = screen.getByRole('list', { name: 'Devices' });
+  const row = within(list).getByRole('button', { name }).closest('li');
+  if (!row) throw new Error(`no row for ${name}`);
+  return row;
+}
+
+/** The value at the end of a phone row, and which column it is. */
+function detailOf(row: HTMLElement) {
+  const detail = row.querySelector<HTMLElement>('[data-detail]');
+  if (!detail) throw new Error('no detail');
+  return { column: detail.dataset.detail, text: detail.textContent };
+}
+
+test('on a phone each camera is one row whose detail is the sorted column, the model when sorted by name or status', async () => {
+  viewportWidth(390);
+  window.history.replaceState(null, '', '#/devices?sort=address');
+  const first = renderDevices();
+  await screen.findByRole('list', { name: 'Devices' });
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  expect(detailOf(phoneRow('Gate'))).toEqual({
+    column: 'address',
+    text: 'Address: 192.0.2.21',
+  });
+  first.unmount();
+
+  window.history.replaceState(null, '', '#/devices?sort=resolution');
+  const second = renderDevices();
+  await screen.findByRole('list', { name: 'Devices' });
+  expect(detailOf(phoneRow('Gate'))).toMatchObject({ column: 'resolution' });
+  expect(detailOf(phoneRow('Gate')).text).toMatch(/^Recording resolution: (\d+(\.\d)?MP|–)$/);
+  second.unmount();
+
+  for (const sort of ['', '?sort=status']) {
+    window.history.replaceState(null, '', `#/devices${sort}`);
+    const view = renderDevices();
+    await screen.findByRole('list', { name: 'Devices' });
+    expect(detailOf(phoneRow('Gate'))).toEqual({ column: 'model', text: 'Model: Bullet 4K' });
+    view.unmount();
+  }
+});
+
+test('on a phone the sheet’s Show picks another detail without changing the sort, and a new sort follows again', async () => {
+  viewportWidth(390);
+  const user = userEvent.setup();
+  renderDevices();
+  await screen.findByRole('list', { name: 'Devices' });
+
+  await user.click(screen.getByRole('button', { name: /Sort & filter/ }));
+  const sheet = screen.getByRole('dialog', { name: 'Sort & filter' });
+  await user.click(within(sheet).getByRole('combobox', { name: 'Show' }));
+  await user.click(screen.getByRole('option', { name: 'Address' }));
+  expect(window.location.hash).toBe('#/devices');
+  expect(detailOf(phoneRow('Gate'))).toEqual({
+    column: 'address',
+    text: 'Address: 192.0.2.21',
+  });
+
+  // Sorting by another column shows that column again.
+  await user.click(within(sheet).getByRole('combobox', { name: 'Sort by' }));
+  await user.click(screen.getByRole('option', { name: 'Recording mode' }));
+  expect(detailOf(phoneRow('Gate'))).toMatchObject({ column: 'recordingMode' });
+});
+
+test('on a phone a sort that comes back with the address (back or forward) clears the Show choice too', async () => {
+  viewportWidth(390);
+  const user = userEvent.setup();
+  renderDevices();
+  await screen.findByRole('list', { name: 'Devices' });
+
+  await user.click(screen.getByRole('button', { name: /Sort & filter/ }));
+  const sheet = screen.getByRole('dialog', { name: 'Sort & filter' });
+  await user.click(within(sheet).getByRole('combobox', { name: 'Show' }));
+  await user.click(screen.getByRole('option', { name: 'Address' }));
+  await user.click(within(sheet).getByRole('button', { name: /^Show \d+ cameras$/ }));
+  expect(detailOf(phoneRow('Gate'))).toMatchObject({ column: 'address' });
+
+  act(() => {
+    window.location.hash = '#/devices?sort=lastEvent';
+  });
+  await waitFor(() => {
+    expect(detailOf(phoneRow('Gate'))).toMatchObject({ column: 'lastEvent' });
+  });
+});
+
+test('on a phone the sheet has no Show in the grid, where rows end with nothing', async () => {
+  viewportWidth(390);
+  const user = userEvent.setup();
+  window.history.replaceState(null, '', '#/devices?view=grid');
+  renderDevices();
+  await screen.findByRole('list', { name: 'Cameras' });
+
+  await user.click(screen.getByRole('button', { name: /Sort & filter/ }));
+  const sheet = screen.getByRole('dialog', { name: 'Sort & filter' });
+  expect(within(sheet).getByRole('combobox', { name: 'Sort by' })).toBeInTheDocument();
+  expect(within(sheet).queryByRole('combobox', { name: 'Show' })).not.toBeInTheDocument();
+});
+
+test('on a phone the warning badge sits by the dot, never over the status', async () => {
+  viewportWidth(390);
+  const box = createMockControlPlane(Date.now(), { retentionStrategy: 'days' });
+  box.raiseCameraAlert('workshop', 'camera-needs-login');
+  renderDevices({ box });
+  await screen.findByRole('list', { name: 'Devices' });
+
+  const badge = await screen.findByRole('button', { name: 'Warning on Workshop' });
+  const row = phoneRow('Workshop');
+  const name = within(row).getByRole('button', { name: 'Workshop' });
+  const status = row.querySelector<HTMLElement>('[data-status]');
+  expect(row.contains(badge)).toBe(true);
+  expect(status).toHaveTextContent('Unreachable');
+  // Not in the status's box nor the name's, and before both in the row's order.
+  expect(status?.contains(badge)).toBe(false);
+  expect(name.contains(badge)).toBe(false);
+  expect(badge.compareDocumentPosition(name) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(
+    badge.compareDocumentPosition(status as Node) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  // The glyph alone: its words are in its name, not on the row.
+  expect(badge).not.toHaveTextContent('Warning');
+});
+
+test('on a phone the warning glyph takes the dot’s place, so every row’s lead holds one mark and the names line up', async () => {
+  viewportWidth(390);
+  const box = createMockControlPlane(Date.now(), { retentionStrategy: 'days' });
+  box.raiseCameraAlert('workshop', 'camera-needs-login');
+  renderDevices({ box });
+  const badge = await screen.findByRole('button', { name: 'Warning on Workshop' });
+
+  const leads = Array.from(
+    screen.getByRole('list', { name: 'Devices' }).querySelectorAll<HTMLElement>('[data-lead]'),
+  );
+  expect(leads).toHaveLength(10);
+  for (const lead of leads) expect(lead.children).toHaveLength(1);
+  const workshop = phoneRow('Workshop').querySelector('[data-lead]');
+  expect(workshop?.contains(badge)).toBe(true);
+  expect(phoneRow('Gate').querySelector('[data-lead]')?.textContent).toBe('');
+});
+
+test('on a phone a tap on a row opens the camera’s panel', async () => {
+  viewportWidth(390);
+  const user = userEvent.setup();
+  renderDevices();
+  await screen.findByRole('list', { name: 'Devices' });
+
+  await user.click(within(phoneRow('Yard')).getByRole('button', { name: 'Yard' }));
+  expect(await screen.findByRole('dialog', { name: 'Yard' })).toBeInTheDocument();
+  expect(phoneRow('Yard')).toHaveAttribute('data-selected');
+});

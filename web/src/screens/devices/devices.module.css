@@ -192,7 +192,7 @@
   }
 }
 
-/* ---------- Phone: the cameras as cards, sort and filter in a sheet (Task 60) ---------- */
+/* ---------- Phone: the cameras as rows, sort and filter in a sheet (Task 60; rows 2026-11-28) ---------- */
 
 .phoneTools {
   display: flex;
@@ -222,122 +222,124 @@
   margin-top: var(--space-4);
 }
 
-.cards {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+/*
+ * The cameras on a phone (variant A): one dense row each in a bordered list,
+ * hairlines between, as the other phone lists. The rows share the list's columns (subgrid), so
+ * every name, status and detail starts where the one above does.
+ */
+.rows {
+  display: grid;
+  /* The name never under 8 characters; the detail, capped, is what gives way first. */
+  grid-template-columns: auto minmax(8ch, 1fr) auto minmax(0, max-content);
+  /*
+   * As wide as the warning glyph's target overflows its 20 px, so the target ends at the name. On
+   * the list, not the rows: a subgrid's own gap would take its difference out of every cell.
+   */
+  column-gap: var(--space-3);
   margin: 0;
   padding: 0;
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-card);
   list-style: none;
 }
 
-.card {
+.row {
   position: relative;
-  display: flex;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
-  gap: var(--space-3);
-  min-height: 64px;
-  padding: var(--space-3);
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-card);
-  background: var(--color-surface-raised);
+  min-height: var(--size-row);
+  padding: 0 var(--space-3);
 }
 
-.card[data-selected] {
-  border-color: var(--color-accent);
+.row + .row {
+  border-top: var(--border-width) solid var(--color-border);
 }
 
-.cardKind {
+.row:hover {
+  background: var(--color-surface-hover);
+}
+
+.row[data-selected] {
+  background: var(--color-surface-selected);
+}
+
+.row:first-child {
+  border-top-left-radius: inherit;
+  border-top-right-radius: inherit;
+}
+
+.row:last-child {
+  border-bottom-right-radius: inherit;
+  border-bottom-left-radius: inherit;
+}
+
+/*
+ * The state dot, or a warning's glyph in its place: one narrow column, the mark's 20 px. The
+ * glyph's 44 px touch target is laid over the row's padding and the gap (the 12 px each side
+ * that InfoTip's compact badge overflows by), so it moves nothing and covers no words.
+ */
+.rowLead {
   display: inline-flex;
-  flex: none;
-  color: var(--color-text-tertiary);
-}
-
-.cardBody {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: var(--space-0-5);
-  min-width: 0;
-}
-
-/* The name and, after it, the alert badge. */
-.cardTitle {
-  display: flex;
   align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
+  justify-content: center;
+  width: var(--size-icon);
 }
 
-/* The name fills the row, and gives way to the badge, down to six letters. */
-.cardTitle .cardName {
-  flex: 1 1 auto;
-  min-width: 6ch;
-}
-
-/* With a badge the name is only as wide as its text, so the badge sits right after it. */
-.cardTitle .cardNameBeside {
-  flex: 0 1 auto;
-}
-
-/* The badge is a control of its own: lifted over the card's stretched name button. */
-.cardAlert {
-  flex: none;
-}
-
-.cardAlert button {
+/* The badge is a control of its own: lifted over the row's stretched name button. */
+.rowAlert button {
   position: relative;
   z-index: 1;
 }
 
-/* The name is the card's button: it is stretched over the whole card. */
-.cardName {
+/* The name is the row's button: it is stretched over the whole row. */
+.rowName {
   overflow: hidden;
+  justify-self: stretch;
+  min-width: 0;
   padding: 0;
   border: 0;
   background: none;
   color: var(--color-text-primary);
   font: inherit;
-  font-weight: var(--font-weight-bold);
   text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
   cursor: pointer;
 }
 
-.cardName::after {
+.rowName::after {
   content: '';
   position: absolute;
   inset: 0;
 }
 
-.cardName:focus-visible {
+.rowName:focus-visible {
   outline: 0;
 }
 
-.cardName:focus-visible::after {
-  border-radius: var(--radius-card);
+.rowName:focus-visible::after {
+  border-radius: inherit;
   outline: 2px solid var(--color-focus-ring);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
-.cardStatus {
+.rowStatus {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1-5);
-}
-
-.cardModel {
-  overflow: hidden;
-  color: var(--color-text-tertiary-small);
-  font-size: var(--font-size-sm);
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.cardChevron {
-  flex: none;
-  color: var(--color-text-tertiary);
+/* The detail: one line at the row's end, never wrapped; a long model or address ends in an ellipsis. */
+.rowDetail {
+  overflow: hidden;
+  max-width: 11ch;
+  color: var(--color-text-secondary);
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* The removal question: its sentences and the footage choice, apart. */

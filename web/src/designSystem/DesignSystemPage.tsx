@@ -168,6 +168,7 @@ import {
 } from './ModeFiltersSpecimen';
 import { ModeAutotrackSpecimen, ModeCaptionSpecimen } from './ModeAutotrackSpecimen';
 import { ModeTokensSpecimen } from './ModeTokensSpecimen';
+import { DevicePhoneRowsSpecimen } from './DevicePhoneRowsSpecimen';
 import { HealthStripSpecimen } from './HealthStripSpecimen';
 import { UpdatesSpecimen } from './UpdatesSpecimen';
 import { BeyondPresetSpecimen, JurisdictionSpecimen } from './JurisdictionSpecimen';
@@ -1624,6 +1625,8 @@ function Organisms() {
         <div className={styles.panel}>
           <SizeTable />
         </div>
+        {/* patterns/devices.md, The screen: the cameras on a phone, one dense row each (2026-11-28). */}
+        <DevicePhoneRowsSpecimen />
         <ChartCrosshair>
           <div className={styles.grid}>
             <Card title="CPU">
@@ -2817,7 +2820,7 @@ function SettingsPattern() {
       <DoDont
         good={{
           example: <ModelRows />,
-          why: "a compact list, like the Cameras page's table: a table row per model, grouped by what it is for under its module's own name; the name whole, never cut, and its use as a Badge, its state and size, and its action as a Button, a download's figure on its disabled button with Stop beside it (Installing said once, in its state); what it does, its version, its licence and its speed behind the row's chevron. Drawn here in the stacked Table, as a box narrower than 672 px draws it (its own pattern: the Cameras phone view is cards); with room the same facts are columns, the version and output format on the name's muted second line, and the details leave them out.",
+          why: "a compact list, like the Cameras page's table: a table row per model, grouped by what it is for under its module's own name; the name whole, never cut, and its use as a Badge, its state and size, and its action as a Button, a download's figure on its disabled button with Stop beside it (Installing said once, in its state); what it does, its version, its licence and its speed behind the row's chevron. Drawn here in the stacked Table, as a box narrower than 672 px draws it (its own pattern: the Cameras phone view is one dense row a camera); with room the same facts are columns, the version and output format on the name's muted second line, and the details leave them out.",
         }}
         bad={{
           example: <ModelCards />,
