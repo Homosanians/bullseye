@@ -24,6 +24,8 @@ export interface Draft {
   complete: boolean;
   /** Return the setting to inheriting when saved (it leaves this layer), instead of `wire`. */
   inherit?: boolean;
+  /** Why it is not complete, for the Save bar to say on its disabled Save (a held retention grid's problem). */
+  reason?: string;
 }
 
 /** What the alert region says. Never holds a value the user typed. */
@@ -53,7 +55,7 @@ export interface SettingsScope {
   setDraft: (path: string, draft: Draft) => void;
   /** Drops the edits of these paths (all when omitted). */
   discard: (paths?: readonly string[]) => void;
-  /** Drops the edit of one setting and nothing else: the layer's refusals and notice stay. */
+  /** Drops the edit of one setting; the layer's refusals and notice stay, but a question about that edit goes. */
   forget: (path: string) => void;
   /** The refusal at each field of this scope, by the setting's path (a list's entries folded in). */
   errors: Readonly<Record<string, string>>;
@@ -360,6 +362,8 @@ export function useSettingsScope({
     },
     forget: (path) => {
       setDraftState((was) => Object.fromEntries(Object.entries(was).filter(([p]) => p !== path)));
+      // A question about the dropped value is moot: confirming it would send what is no longer asked.
+      dropQuestionAbout(path);
     },
     discard: (paths) => {
       setDraftState((was) =>

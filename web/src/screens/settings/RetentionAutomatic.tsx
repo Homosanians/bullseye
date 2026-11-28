@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
 import type { DeletedCamera, Health, StreamEstimate } from '../../api/types';
@@ -16,7 +16,16 @@ import {
   previewHistory,
   type HistoryPreview,
 } from './retentionPreview';
-import { EventFootageRows } from './RetentionEvents';
+import { Collapsible } from '../../components/Collapsible';
+import { RowHighlightContext } from '../../components/SettingRow';
+import {
+  EVENT_HQ_SHARE_PATH,
+  EVENT_MODE_PATH,
+  EVENT_OWN_PATH,
+  EVENT_SPACE_PATH,
+  EventShareRows,
+} from './RetentionEvents';
+import { KeptFootage } from './RetentionKept';
 import styles from './settings.module.css';
 import type { SettingsScope } from './useSettingsScope';
 
@@ -397,39 +406,104 @@ export function AutomaticRetentionRows({
   const { shares, splits } = useCameraOverrides(layer === 'global' ? ids : []);
   return (
     <>
-      {layer === 'global' && (
-        <ChoiceSetting
-          scope={scope}
-          layer={layer}
-          path={SHARING_PATH}
-          label="Cameras get"
-          info={SHARING_INFO}
-          choices={SHARING_CHOICES}
-        />
-      )}
-      <ChoiceSetting
-        scope={scope}
-        layer={layer}
-        path={SPLIT_PATH}
-        label="The quality split"
-        info={SPLIT_INFO}
-        choices={SPLIT_CHOICES}
-      />
-      <BalanceSetting
-        scope={scope}
-        layer={layer}
-        streams={streams}
-        shareOf={(cameraId) => shares.get(cameraId)}
-        ownSplitOf={(cameraId) => splits.get(cameraId)}
-      />
-      <AgeLimit scope={scope} layer={layer} streams={layer === 'camera' ? ownStreams : null} />
-      <EventFootageRows
+      <KeptFootage
         scope={scope}
         layer={layer}
         strategy="space"
         health={layer === 'global' ? health : undefined}
         cameraId={cameraId}
       />
+      <SpaceSplit scope={scope} layer={layer} strategy="space">
+        {layer === 'global' && (
+          <ChoiceSetting
+            scope={scope}
+            layer={layer}
+            path={SHARING_PATH}
+            label="Cameras get"
+            info={SHARING_INFO}
+            choices={SHARING_CHOICES}
+          />
+        )}
+        <ChoiceSetting
+          scope={scope}
+          layer={layer}
+          path={SPLIT_PATH}
+          label="The quality split"
+          info={SPLIT_INFO}
+          choices={SPLIT_CHOICES}
+        />
+        <BalanceSetting
+          scope={scope}
+          layer={layer}
+          streams={streams}
+          shareOf={(cameraId) => shares.get(cameraId)}
+          ownSplitOf={(cameraId) => splits.get(cameraId)}
+        />
+      </SpaceSplit>
+      {/* The global cap for every camera; on a camera only while it has its own (an override that deletes stays in sight). */}
+      {(layer === 'global' || scope.stored(MAX_DAYS_PATH)?.source === 'camera') && (
+        <AgeLimit scope={scope} layer={layer} streams={layer === 'camera' ? ownStreams : null} />
+      )}
     </>
+  );
+}
+
+/** The paths under Space split: a search or a refusal of one of them opens it. */
+const SPACE_SPLIT_PATHS = [
+  SHARING_PATH,
+  SPLIT_PATH,
+  SHARE_PATH,
+  EVENT_SPACE_PATH,
+  EVENT_OWN_PATH,
+  EVENT_HQ_SHARE_PATH,
+];
+
+/**
+ * "Space split" (retention grid plan, Task 6): how the room is divided, under the grid, collapsed with its summary
+ * ("HQ/LQ by time 30 %, events 25 %"). Under Automatic the split between the qualities and the cameras, then the event
+ * share; under Fixed days the event share alone, while the grid keeps event footage As space allows.
+ */
+export function SpaceSplit({
+  scope,
+  layer,
+  strategy,
+  children,
+}: {
+  scope: SettingsScope;
+  layer: Layer;
+  strategy: 'space' | 'days';
+  /** The split rows of Automatic, before the event share. */
+  children?: ReactNode;
+}) {
+  const { t } = useTranslation('core');
+  const highlight = useContext(RowHighlightContext);
+  const share = current(scope, SHARE_PATH);
+  const percent = current(scope, EVENT_SPACE_PATH);
+  const eventShare = current(scope, EVENT_MODE_PATH) === 'share';
+  if (strategy === 'days' && !eventShare) return null;
+  const values = {
+    split: splitOf(scope),
+    share: typeof share === 'number' ? share : DEFAULT_SHARE,
+    percent: typeof percent === 'number' ? percent : 20,
+  };
+  const summary =
+    strategy === 'days'
+      ? t('retentionGrid.spaceSplit.summaryEvents', values)
+      : eventShare
+        ? t('retentionGrid.spaceSplit.summaryWithEvents', values)
+        : t('retentionGrid.spaceSplit.summary', values);
+  const asked =
+    SPACE_SPLIT_PATHS.some((path) => highlight?.rows.has(path)) ||
+    SPACE_SPLIT_PATHS.some((path) => scope.errors[path] !== undefined) ||
+    (scope.focusRequest !== null && SPACE_SPLIT_PATHS.includes(scope.focusRequest));
+  return (
+    <Collapsible
+      title={t('retentionGrid.spaceSplit.title')}
+      description={summary}
+      forceOpen={asked}
+    >
+      {children}
+      <EventShareRows scope={scope} layer={layer} strategy={strategy} />
+    </Collapsible>
   );
 }

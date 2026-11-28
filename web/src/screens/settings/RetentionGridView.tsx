@@ -27,7 +27,7 @@ import { Switch } from '../../components/Switch';
 import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
 import { useDismiss } from '../useDismiss';
 import {
-  MAX_CAP_HOURS,
+  maxHours,
   cellName,
   cellProblem,
   presetGrid,
@@ -69,6 +69,11 @@ export interface RetentionGridProps {
   onChange: (next: GridState) => void;
   /** The camera layer only: the cell's paths go back to inheriting. */
   onReset?: (key: CellKey) => void;
+  /**
+   * The settings each cell writes (`data-setting-paths`), so a refusal or a link to one of them (such as a retention
+   * alert's `retention.cap_event_hq`) finds and focuses its cell.
+   */
+  cellPaths?: Partial<Record<CellKey, readonly string[]>>;
 }
 
 type RuleKind = CellRule['kind'];
@@ -109,6 +114,7 @@ export function RetentionGrid({
   presets,
   onChange,
   onReset,
+  cellPaths,
 }: RetentionGridProps) {
   const { t } = useTranslation('core');
   const base = useId();
@@ -207,8 +213,13 @@ export function RetentionGrid({
     const off = !grid.regularKept && !isEvent(key);
     const expanded = open === key;
     return (
-      <div key={key} className={styles.cell} data-cell={key}>
-        <div className={styles.cellLine}>
+      <div
+        key={key}
+        className={styles.cell}
+        data-cell={key}
+        data-setting-paths={cellPaths?.[key]?.join(' ')}
+      >
+        <div className={styles.cellLine} data-reset={overridden && onReset ? '' : undefined}>
           <button
             type="button"
             className={label === null ? styles.cellButton : styles.rowButton}
@@ -234,6 +245,8 @@ export function RetentionGrid({
             </span>
             {label !== null && !off && <Icon icon={ChevronRight} size="sm" />}
           </button>
+          {/* In the grid it sits in the cell's top right corner, over the room the cell keeps for it, so a reset never
+              narrows one cell of a row; in the stack, after the row, centred on it. */}
           {overridden && onReset && (
             <SettingResetButton
               reset={{
@@ -410,7 +423,7 @@ export function RetentionCellEditor({
             hideLabel
             seconds={rule.hours * 3600}
             min={3600}
-            max={MAX_CAP_HOURS * 3600}
+            max={maxHours(grid, cellKey) * 3600}
             units={LONG_DURATION_UNITS}
             invalid={error !== null}
             describedBy={error !== null ? problemId : undefined}

@@ -4,9 +4,10 @@ import { useSyncExternalStore } from 'react';
 import { beforeEach, expect, test } from 'vitest';
 import { createApiClient } from '../api/client';
 import { ApiContext } from '../api/context';
-import { createMockControlPlane } from '../api/mock';
+import { createMockControlPlane, type MockControlPlane } from '../api/mock';
 import { ageLimitEffect } from './settings/retentionPreview';
 import { AGE_LIMIT_CAMERA_INFO, AGE_LIMIT_INFO } from './settings/retentionText';
+import { openSpaceSplit } from '../test/spaceSplit';
 import { Settings } from './Settings';
 
 /*
@@ -31,9 +32,9 @@ beforeEach(() => {
   window.location.hash = '#/settings/storage/retention';
 });
 
-function renderSettings() {
+function renderSettings(box: MockControlPlane = createMockControlPlane()) {
   render(
-    <ApiContext value={createApiClient({ fetch: createMockControlPlane().fetch })}>
+    <ApiContext value={createApiClient({ fetch: box.fetch })}>
       <Routed />
     </ApiContext>,
   );
@@ -45,7 +46,7 @@ async function openGate(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await within(table).findByRole('button', { name: 'Gate' }));
   const panel = await screen.findByRole('complementary', { name: 'Gate' });
   await user.click(within(panel).getByRole('tab', { name: 'Settings' }));
-  return within(panel).findByRole('form', { name: 'Gate settings' });
+  return within(panel).findByRole('form', { name: 'Gate settings' }).then(openSpaceSplit);
 }
 
 test('the tip says the limit takes every quality and event footage, frees space for the others, and does nothing below it', () => {
@@ -83,17 +84,20 @@ test('the camera tip speaks of room for footage, not of what the camera keeps no
   expect(AGE_LIMIT_CAMERA_INFO).not.toMatch(/keeps now/);
 });
 
-test('on a camera, the line under the age limit says how many days its space has room for and what the limit cuts it to', async () => {
+test('on a camera with its own age limit, the line under it says how many days its space has room for and what the limit cuts it to', async () => {
   const user = userEvent.setup();
-  renderSettings();
+  const box = createMockControlPlane();
+  // The row is there only while the camera has its own limit (retention grid plan, Task 6).
+  await createApiClient({ fetch: box.fetch }).updateCameraSettings('gate', {
+    values: { 'retention.max_days': 3650 },
+  });
+  renderSettings(box);
   const form = await openGate(user);
   const estimate = await within(form).findByText(/^High quality ≈ .*, low quality ≈ /);
   const low = /low quality ≈ (.+)$/.exec(estimate.textContent)?.[1];
   expect(low).toBeTruthy();
-  // Off: no line.
-  expect(within(form).queryByText(/^Room for /)).toBeNull();
+  expect(await within(form).findByText(`Room for about ${low}, less than the limit`)).toBeVisible();
 
-  await user.click(within(form).getByRole('switch', { name: 'Never keep footage longer than' }));
   const days = within(form).getByRole('spinbutton', { name: 'Age limit in days' });
   await user.clear(days);
   await user.type(days, '1');
@@ -118,7 +122,7 @@ test('on a camera, the line under the age limit says how many days its space has
 test('the global page draws no such line: the cameras each keep their own history', async () => {
   const user = userEvent.setup();
   renderSettings();
-  const form = await screen.findByRole('form', { name: 'Retention' });
+  const form = openSpaceSplit(await screen.findByRole('form', { name: 'Retention' }));
   await user.click(within(form).getByRole('switch', { name: 'Never keep footage longer than' }));
   expect(within(form).queryByText(/^Room for /)).toBeNull();
 });

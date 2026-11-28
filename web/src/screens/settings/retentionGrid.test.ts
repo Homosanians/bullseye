@@ -333,7 +333,7 @@ describe('validation', () => {
     const grid = gridOf(reader(), 'space');
     expect(cellProblem(withCell(grid, 'regularLow', upTo(87_600)), 'regularLow')).toBeNull();
     expect(cellProblem(withCell(grid, 'regularLow', upTo(87_601)), 'regularLow')).toBe(
-      i18next.t('retentionGrid.problem.tooLong'),
+      i18next.t('retentionGrid.problem.tooLong', { days: 3650 }),
     );
   });
 
@@ -553,5 +553,31 @@ describe('PR 524 review', () => {
     const grid = gridOf(reader({ 'retention.event_mode': 'share' }), 'days');
     const shown = cellEstimates(grid, { high: 40, low: 40 }, { high: 90, low: 90 }, null);
     expect(shown.eventHigh).toEqual({ rule: 'As space allows', detail: '≈ 30 days' });
+  });
+});
+
+describe('PR 527 controller notes', () => {
+  it("a Share event cell under Fixed days lives its stream's days without the regular cap", () => {
+    // Share under Fixed days keeps event footage the stream's own days; the regular cap shortens regular footage only.
+    const grid = gridOf(
+      reader({ 'retention.event_mode': 'share', 'retention.cap_regular_hq': 12 }),
+      'days',
+    );
+    expect(grid.cells.regularHigh).toEqual(upTo(12));
+    const shown = cellEstimates(grid, { high: null, low: null }, { high: null, low: null }, null);
+    expect(shown.eventHigh).toEqual({ rule: 'As space allows', detail: '≈ 30 days' });
+  });
+});
+
+describe('PR 530 re-review', () => {
+  it('under Fixed days a regular cell shows its room only when space runs out first', () => {
+    const grid = gridOf(reader(), 'days');
+    const short = cellEstimates(grid, { high: 5.1, low: 5.1 }, { high: null, low: null }, null);
+    expect(short.regularLow).toEqual({
+      rule: 'Up to 30 days',
+      detail: 'Room for about 5.1 days, so space runs out first',
+    });
+    const roomy = cellEstimates(grid, { high: 40, low: 40 }, { high: null, low: null }, null);
+    expect(roomy.regularLow).toEqual({ rule: 'Up to 30 days', detail: null });
   });
 });

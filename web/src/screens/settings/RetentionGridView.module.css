@@ -21,6 +21,11 @@
   color: var(--color-text-secondary);
 }
 
+/* Custom is never a choice to press: unselected it reads as disabled (components.md, the retention grid's presets). */
+.presets label:has(input:disabled):not(:has(input:checked)) {
+  opacity: 0.55;
+}
+
 /* ---------- The 2×2 grid ---------- */
 
 .grid {
@@ -60,10 +65,43 @@
 }
 
 .cellLine {
+  position: relative;
   display: flex;
   align-items: flex-start;
   gap: var(--space-1);
   min-width: 0;
+}
+
+/* Both cells of a row are as tall as the taller: a reset or a second line in one never leaves the other short. */
+.grid > .cell,
+.grid > .cell > .cellLine,
+.grid .cellButton {
+  flex: 1;
+}
+
+.grid > .cell {
+  align-self: stretch;
+}
+
+.grid .cellLine {
+  align-items: stretch;
+}
+
+/* A camera's own cell: the reset in the cell's top right corner, the rule kept clear of it. */
+.grid .cellLine[data-reset] .cellButton {
+  padding-right: calc(var(--space-2) + var(--size-icon) + var(--space-1));
+}
+
+.grid .cellLine[data-reset] > :last-child {
+  position: absolute;
+  /* The reset's own negative block margin pulls it up by --space-1: it lands on the rule's line. */
+  top: calc(var(--space-1-5) + var(--space-1));
+  right: var(--space-2);
+}
+
+/* In the stack the reset follows the row, centred on it. */
+.group .cellLine {
+  align-items: center;
 }
 
 /* A cell in the grid: its rule, and the estimate as a muted second line. */

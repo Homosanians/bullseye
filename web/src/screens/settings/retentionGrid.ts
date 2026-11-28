@@ -91,6 +91,19 @@ export const GRID_PATHS: readonly string[] = [
 /** The longest cap, 3650 days in hours (`RetentionLimits.MaxCapDays`). */
 export const MAX_CAP_HOURS = 3650 * 24;
 
+/** The longest regular day setting under Fixed days, 100000 days in hours (`RetentionLimits.MaxDays`, the total days). */
+export const MAX_DAYS_HOURS = 100_000 * 24;
+
+/**
+ * The longest a cell may say, in hours. Under Fixed days a regular cell is the total or high-quality days, which take up to
+ * 100000 days; every other cell is a cap or the event days, 3650 days at most.
+ */
+export function maxHours(grid: GridState, key: CellKey): number {
+  return grid.strategy === 'days' && (key === 'regularHigh' || key === 'regularLow')
+    ? MAX_DAYS_HOURS
+    : MAX_CAP_HOURS;
+}
+
 const SPACE: CellRule = { kind: 'space' };
 const APART: CellRule = { kind: 'apart' };
 const upTo = (hours: number): CellRule => ({ kind: 'upTo', hours });
@@ -296,7 +309,14 @@ export function cellProblem(grid: GridState, key: CellKey): string | null {
   if (rule.kind === 'upTo') {
     if (rule.hours < 1) return getI18n().t('retentionGrid.problem.zero');
     if (!Number.isInteger(rule.hours)) return getI18n().t('retentionGrid.problem.wholeHours');
-    if (rule.hours > MAX_CAP_HOURS) return getI18n().t('retentionGrid.problem.tooLong');
+    const most = maxHours(grid, key);
+    if (rule.hours > most) {
+      return getI18n().t('retentionGrid.problem.tooLong', { days: most / 24 });
+    }
+    // Past 3650 days only whole days: the hours would need a cap, and a cap is 3650 days at most.
+    if (rule.hours > MAX_CAP_HOURS && rule.hours % 24 !== 0) {
+      return getI18n().t('retentionGrid.problem.wholeDays');
+    }
   }
   if (grid.strategy !== 'days') return null;
   if (key === 'regularHigh' || key === 'regularLow') {
@@ -399,6 +419,16 @@ export function cellEstimates(
   const regular = (rule: CellRule, roomDays: number | null): CellEstimate => {
     if (!grid.regularKept) return { rule: getI18n().t('retentionGrid.notKept'), detail: null };
     if (roomDays === null) return { rule: ruleText(rule), detail: null };
+    if (rule.kind === 'upTo' && grid.strategy === 'days') {
+      // Under Fixed days the cell is the age: the room is said only when space runs out first.
+      return {
+        rule: ruleText(rule),
+        detail:
+          roomDays < rule.hours / 24
+            ? getI18n().t('retentionGrid.roomShort', { days: formatHistory(roomDays) })
+            : null,
+      };
+    }
     if (rule.kind === 'upTo') {
       return {
         rule: ruleText(rule),
@@ -408,16 +438,31 @@ export function cellEstimates(
     return { rule: ruleText(rule), detail: about(roomDays) };
   };
 
-  const event = (rule: CellRule, own: CellRule, roomDays: number | null, reach: number | null) => {
+  /** Fixed days: the stream's own days, before its regular cap; null when the grid was not read from settings. */
+  const streamDays = (stream: 'high' | 'low'): number | null => {
+    const read = grid.read;
+    if (read === undefined) return null;
+    const total = numberOr(read[TOTAL_DAYS], 30);
+    return stream === 'high' && read[TIERED] === true ? numberOr(read[HQ_DAYS], total) : total;
+  };
+
+  const event = (
+    rule: CellRule,
+    own: CellRule,
+    roomDays: number | null,
+    reach: number | null,
+    stream: 'high' | 'low',
+  ) => {
     if (rule.kind === 'apart') {
       return { rule: ruleText(rule), detail: getI18n().t('retentionGrid.sameAsRegular') };
     }
-    // Share under Fixed days keeps event footage as long as the stream's days, so the regular cell says it.
+    // Share under Fixed days keeps event footage the stream's own days, uncapped by its regular cap
+    // (EventFootageRules); the regular cell's life still bounds it from below.
     const kept =
       rule.kind === 'upTo'
         ? Math.min(rule.hours / 24, reach ?? rule.hours / 24)
         : grid.strategy === 'days'
-          ? null
+          ? streamDays(stream)
           : reach;
     const lives = [kept, regularLife(own, roomDays)].filter(
       (days): days is number => days !== null,
@@ -429,7 +474,7 @@ export function cellEstimates(
   return {
     regularHigh: regular(regularHigh, room.high),
     regularLow: regular(regularLow, room.low),
-    eventHigh: event(eventHigh, regularHigh, room.high, events.high),
-    eventLow: event(eventLow, regularLow, room.low, events.low),
+    eventHigh: event(eventHigh, regularHigh, room.high, events.high, 'high'),
+    eventLow: event(eventLow, regularLow, room.low, events.low, 'low'),
   };
 }

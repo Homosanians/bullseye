@@ -667,9 +667,10 @@ test('the open camera keeps the filters in its address, and closing keeps them',
   expect(await rowNames()).toEqual(['Workshop', 'Yard']);
 });
 
-async function editRetention(user: ReturnType<typeof userEvent.setup>, panel: HTMLElement) {
+/** A number a camera overrides from its Settings tab: its talk volume. */
+async function editTalkVolume(user: ReturnType<typeof userEvent.setup>, panel: HTMLElement) {
   await user.click(within(panel).getByRole('tab', { name: 'Settings' }));
-  const days = await within(panel).findByRole('spinbutton', { name: 'Total days' });
+  const days = await within(panel).findByRole('spinbutton', { name: 'Talk volume' });
   await user.clear(days);
   await user.type(days, '12');
   return days;
@@ -680,7 +681,7 @@ test('the Settings tab is the camera settings of Settings, and unsaved edits gua
   renderDevices();
   await user.click(within(await table()).getByRole('button', { name: 'Gate' }));
   const panel = await screen.findByRole('complementary', { name: 'Gate' });
-  await editRetention(user, panel);
+  await editTalkVolume(user, panel);
   expect(within(panel).getByText('1 unsaved change')).toBeInTheDocument();
 
   await user.click(within(await table()).getByRole('button', { name: 'Yard' }));
@@ -688,7 +689,7 @@ test('the Settings tab is the camera settings of Settings, and unsaved edits gua
   expect(within(ask).getByRole('button', { name: 'Cancel' })).toHaveFocus();
   await user.click(within(ask).getByRole('button', { name: 'Cancel' }));
   expect(screen.getByRole('complementary', { name: 'Gate' })).toBeInTheDocument();
-  expect(within(panel).getByRole('spinbutton', { name: 'Total days' })).toHaveValue(12);
+  expect(within(panel).getByRole('spinbutton', { name: 'Talk volume' })).toHaveValue(12);
   expect(window.location.hash).toBe('#/devices/gate');
 
   await user.click(within(await table()).getByRole('button', { name: 'Yard' }));
@@ -708,7 +709,7 @@ test('a camera setting saved from Devices is the camera override Settings shows'
   const { box } = renderDevices();
   await user.click(within(await table()).getByRole('button', { name: 'Gate' }));
   const panel = await screen.findByRole('complementary', { name: 'Gate' });
-  await editRetention(user, panel);
+  await editTalkVolume(user, panel);
 
   await user.click(within(panel).getByRole('button', { name: 'Save' }));
 
@@ -718,7 +719,7 @@ test('a camera setting saved from Devices is the camera override Settings shows'
   expect(screen.queryByText('Settings saved')).toBeNull();
   const client = createApiClient({ fetch: box.fetch });
   const gate = await client.getCameraSettings('gate');
-  expect(gate.values.find((value) => value.path === 'retention.total_days')).toMatchObject({
+  expect(gate.values.find((value) => value.path === 'audio.talk_volume')).toMatchObject({
     value: 12,
     source: 'camera',
   });
@@ -1095,14 +1096,14 @@ test('a refresh keeps the edits of the open camera settings', async () => {
   renderDevices({ box, refreshMs: 40 });
   await user.click(within(await table()).getByRole('button', { name: 'Gate' }));
   const panel = await screen.findByRole('complementary', { name: 'Gate' });
-  await editRetention(user, panel);
+  await editTalkVolume(user, panel);
   const client = createApiClient({ fetch: box.fetch });
   await client.renameDevice('yard', { name: 'Back yard' });
 
   expect(
     await within(await table()).findByRole('button', { name: 'Back yard' }),
   ).toBeInTheDocument();
-  expect(within(panel).getByRole('spinbutton', { name: 'Total days' })).toHaveValue(12);
+  expect(within(panel).getByRole('spinbutton', { name: 'Talk volume' })).toHaveValue(12);
   expect(within(panel).getByText('1 unsaved change')).toBeInTheDocument();
 });
 

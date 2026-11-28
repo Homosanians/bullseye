@@ -1,7 +1,7 @@
 import { JurisdictionSetting } from './JurisdictionSetting';
 import { Info } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useApi } from '../../api/context';
 import inputStyles from '../../components/TextInput.module.css';
 import type { Health, HealthAlert, RetentionStrategy } from '../../api/types';
@@ -14,12 +14,7 @@ import { NumberField } from '../../components/NumberField';
 import { areaHref } from '../areas';
 import { RadioGroup } from '../../components/Radio';
 import { SegmentedControl } from '../../components/SegmentedControl';
-import {
-  RowHighlightContext,
-  SettingGroup,
-  SettingNote,
-  SettingRow,
-} from '../../components/SettingRow';
+import { SettingGroup, SettingNote, SettingRow } from '../../components/SettingRow';
 import { Severity } from '../../components/Severity';
 import { Switch } from '../../components/Switch';
 import { Table, type TableColumn } from '../../components/Table';
@@ -33,8 +28,10 @@ import {
   EventTypeSettings,
   MOTION_EVENT_SENSITIVITY_LABEL,
 } from './EventKindSettings';
-import { AutomaticRetentionRows } from './RetentionAutomatic';
-import { EVENT_FOOTAGE_PATHS, EventFootageRows } from './RetentionEvents';
+import { AutomaticRetentionRows, SpaceSplit } from './RetentionAutomatic';
+import { EVENT_FOOTAGE_PATHS } from './RetentionEvents';
+import { KeptFootage } from './RetentionKept';
+import { CAP_PATHS, CELL_KEYS, strategyText } from './retentionGrid';
 import { StorageOverview } from './StorageOverview';
 import { StoragePerCamera } from './StoragePerCamera';
 import { formatBytes as formatSize } from '../dashboardFacts';
@@ -490,9 +487,13 @@ export const FIXED_DAYS_PATHS = [
   'retention.high_quality_days',
 ] as const;
 
-/** What a camera overrides of the automatic retention (the strategy itself is the box's), and its event footage under either. */
+/**
+ * What a camera overrides of its retention (the strategy itself is global), under either strategy: the grid's day
+ * settings and caps, the split, its own age limit, and its event footage.
+ */
 export const CAMERA_RETENTION_PATHS = [
   ...FIXED_DAYS_PATHS,
+  ...CELL_KEYS.map((key) => CAP_PATHS[key]),
   'retention.high_quality_share',
   'retention.quality_split',
   'retention.max_days',
@@ -514,8 +515,8 @@ export const STORAGE_PATHS = [
 ] as const;
 
 /**
- * Retention rows shared by the global page and a camera's panel. Under the automatic strategy a
- * camera has its slider and its age limit; under the fixed days, the days.
+ * Retention rows of a camera's panel: the strategy as text (it is global only, Q8), then the rows that apply under it.
+ * Under the automatic strategy the grid, its Space split and the camera's own age limit; under the fixed days the grid.
  */
 export function RetentionRows({
   scope,
@@ -528,81 +529,41 @@ export function RetentionRows({
   strategy?: RetentionStrategy;
   cameraId?: string;
 }) {
-  if (strategy === 'space') {
-    return (
-      <>
-        <AutomaticRetentionRows scope={scope} layer={layer} cameraId={cameraId} />
-        {layer === 'camera' && <FixedDaysDisclosure scope={scope} layer={layer} />}
-      </>
-    );
-  }
-  return <FixedDaysRows scope={scope} layer={layer} />;
-}
-
-/**
- * The fixed-day rows while the retention is automatic: collapsed, greyed and not editable, the same on the
- * global page and in a camera's panel.
- */
-function FixedDaysDisclosure({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
-  // A search that found a fixed-days row opens the disclosure that holds it.
-  const highlight = useContext(RowHighlightContext);
-  const searched = FIXED_DAYS_PATHS.some((path) => highlight?.rows.has(path));
   return (
-    <Collapsible title="Show fixed-day settings (kept, not in use)" forceOpen={searched}>
-      <fieldset disabled className={styles.notApplied}>
-        <legend className="sr-only">Fixed days, not used while the retention is automatic</legend>
-        {/* Event footage has its own group under automatic retention: it is left out here. */}
-        <FixedDaysRows scope={scope} layer={layer} events={false} />
-      </fieldset>
-    </Collapsible>
+    <>
+      {layer === 'camera' && <SettingNote>{strategyText(strategy)}</SettingNote>}
+      {strategy === 'space' ? (
+        <AutomaticRetentionRows scope={scope} layer={layer} cameraId={cameraId} />
+      ) : (
+        <FixedDaysRows scope={scope} layer={layer} cameraId={cameraId} />
+      )}
+    </>
   );
 }
 
-/** The fixed days: today's rows. Without `events`, the event footage rows are left out. */
+/** The fixed days: the grid holds the days (Q7), and the event share has its Space split while events use it. */
 function FixedDaysRows({
   scope,
   layer,
-  events = true,
   health,
+  cameraId,
 }: {
   scope: SettingsScope;
   layer: Layer;
-  events?: boolean;
-  /** The global page's health, for the event footage cost line; read by the rows otherwise. */
+  /** The global page's health, for the estimates; read by the grid otherwise. */
   health?: Health | null;
+  cameraId?: string;
 }) {
-  const total = current(scope, 'retention.total_days');
   return (
     <>
-      <NumberSetting
+      <KeptFootage
         scope={scope}
         layer={layer}
-        path="retention.total_days"
-        label="Total days"
-        info="How long anything recorded is kept. When the space limit fills first, the oldest footage goes first, across all cameras."
-        unit="days"
-        min={1}
+        strategy="days"
+        health={layer === 'global' ? health : undefined}
+        cameraId={cameraId}
       />
-      <OnOffSetting
-        scope={scope}
-        layer={layer}
-        path="retention.tiered"
-        label="High quality for fewer days"
-        info="Keeps the main stream for fewer days than the sub stream: the newest days in full quality, older ones in low quality only."
-      >
-        <NumberSetting
-          scope={scope}
-          layer={layer}
-          path="retention.high_quality_days"
-          label="High-quality days"
-          info="How long the main stream is kept. At most the total days."
-          unit="days"
-          min={1}
-          max={typeof total === 'number' ? total : undefined}
-        />
-      </OnOffSetting>
-      {/* Event footage, in its own group: its mode applies under fixed days too. */}
-      {events && <EventFootageRows scope={scope} layer={layer} strategy="days" health={health} />}
+      <SpaceSplit scope={scope} layer={layer} strategy="days" />
     </>
   );
 }
@@ -1076,7 +1037,6 @@ export function RetentionCard({ scope, health = null }: SectionProps & { health?
               Settings › Cameras
             </a>
           </SettingNote>
-          <FixedDaysDisclosure scope={scope} layer="global" />
         </>
       ) : (
         <FixedDaysRows scope={scope} layer="global" health={health} />
@@ -1792,14 +1752,20 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'retention.camera_sharing': { label: 'Cameras get', ...RETENTION_WHERE },
   'retention.quality_split': { label: 'The quality split', ...RETENTION_WHERE },
   'retention.max_days': { label: 'Age limit', ...RETENTION_WHERE },
-  'retention.total_days': { label: 'Total days', ...RETENTION_WHERE },
-  'retention.tiered': { label: 'High quality for fewer days', ...RETENTION_WHERE },
-  'retention.high_quality_days': { label: 'High-quality days', ...RETENTION_WHERE },
-  'retention.event_mode': { label: 'Event footage mode', ...RETENTION_WHERE },
-  'retention.event_hq_days': { label: 'High-quality event days', ...RETENTION_WHERE },
-  'retention.event_lq_days': { label: 'Low-quality event days', ...RETENTION_WHERE },
+  // The grid's settings: one place, Kept footage, whose cell each refusal or link then focuses.
+  ...Object.fromEntries(
+    [
+      'retention.total_days',
+      'retention.tiered',
+      'retention.high_quality_days',
+      'retention.event_mode',
+      'retention.event_hq_days',
+      'retention.event_lq_days',
+      'retention.event_quality',
+      ...CELL_KEYS.map((key) => CAP_PATHS[key]),
+    ].map((path) => [path, { label: english.core.retentionGrid.label, ...RETENTION_WHERE }]),
+  ),
   'retention.event_space_percent': { label: 'Share of the space', ...RETENTION_WHERE },
-  'retention.event_quality': { label: 'Event quality', ...RETENTION_WHERE },
   'retention.event_quality_own': { label: 'Quality split', ...RETENTION_WHERE },
   'retention.event_hq_share': { label: 'High-quality part', ...RETENTION_WHERE },
   'storage.space_limit_percent': { label: 'Space limit', ...STORAGE_WHERE },

@@ -1,10 +1,10 @@
 import { render, screen, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { useSyncExternalStore } from 'react';
 import { beforeEach, expect, test } from 'vitest';
 import { createApiClient, type Fetch } from '../api/client';
 import { ApiContext } from '../api/context';
 import { createMockControlPlane } from '../api/mock';
+import { openSpaceSplit } from '../test/spaceSplit';
 import { Settings } from './Settings';
 
 /* The Retention tab's layout (Task 64): the storage bar, the split with its estimates, the age limit. */
@@ -25,7 +25,8 @@ beforeEach(() => {
   window.location.hash = '#/settings/storage/retention';
 });
 
-const retention = () => screen.findByRole('form', { name: 'Retention' });
+const retention = async () =>
+  openSpaceSplit(await screen.findByRole('form', { name: 'Retention' }));
 
 function renderSettings(fetchOf: (inner: Fetch) => Fetch = (inner) => inner) {
   const box = createMockControlPlane();
@@ -78,14 +79,13 @@ test('the card shows the storage bar, the split, the estimates and the age limit
   expect(within(form).queryByRole('spinbutton', { name: 'High-quality days' })).toBeNull();
 });
 
-test('the fixed-day settings are in a disclosure while the retention is automatic', async () => {
-  const user = userEvent.setup();
+test('under the automatic retention the grid holds the kept footage: no fixed-day rows, greyed or not', async () => {
   renderSettings();
   const form = await retention();
 
-  await user.click(
-    within(form).getByRole('button', { name: 'Show fixed-day settings (kept, not in use)' }),
-  );
-
-  expect(within(form).getByRole('spinbutton', { name: 'Total days' })).toBeDisabled();
+  expect(within(form).getByRole('group', { name: 'Kept footage' })).toBeVisible();
+  expect(
+    within(form).queryByRole('button', { name: 'Show fixed-day settings (kept, not in use)' }),
+  ).toBeNull();
+  expect(within(form).queryByRole('spinbutton', { name: 'Total days' })).toBeNull();
 });

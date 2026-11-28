@@ -52,6 +52,18 @@ function focusControl(target: HTMLElement | null) {
   target.focus();
 }
 
+/**
+ * The row of a setting in one layer: the row that has its path, else a part of a row that writes it among others (a
+ * retention grid cell's `data-setting-paths`).
+ */
+function rowOf(root: Element, path: string): HTMLElement | undefined {
+  const quoted = CSS.escape(path);
+  return (
+    inLayer(root, `[data-setting-path="${quoted}"]`)[0] ??
+    inLayer(root, `[data-setting-paths~="${quoted}"]`)[0]
+  );
+}
+
 /** The elements of one layer under its root: a camera panel inside the page is another layer. */
 function inLayer(root: Element, selector: string): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>(selector)).filter(
@@ -263,6 +275,7 @@ export function SaveBar({
   rows = true,
 }: SaveBarProps) {
   const countId = useId();
+  const whyId = useId();
   const bar = useRef<HTMLDivElement>(null);
   const alert = useRef<HTMLDivElement>(null);
   // Save and Discard go away with the edits; the focus then goes to the first field they were
@@ -281,6 +294,12 @@ export function SaveBar({
   const dirty = count > 0;
   const pending = layers.some((layer) => layer.pending) || edits.some((edit) => edit.pending);
   const complete = layers.every((layer) => layer.complete());
+  // Why Save is off with something unsaved: the first incomplete edit that says why.
+  const why = complete
+    ? undefined
+    : layers
+        .flatMap((layer) => Object.values(layer.draft))
+        .find((draft) => !draft.complete && draft.reason !== undefined)?.reason;
   // A layer that could not be read is said where its rows are (its cells), not here: the bar
   // speaks of what Save did.
   const loaded = alsoSaves.filter((layer) => layer.scope.settings !== null);
@@ -321,7 +340,7 @@ export function SaveBar({
     const path = refocus.current;
     refocus.current = null;
     const layer = root();
-    const row = layer ? inLayer(layer, `[data-setting-path="${CSS.escape(path)}"]`)[0] : undefined;
+    const row = layer ? rowOf(layer, path) : undefined;
     if (row) {
       focusRow(row);
       return;
@@ -356,9 +375,7 @@ export function SaveBar({
   useEffect(() => {
     if (!scope.focusRequest) return;
     const layer = root();
-    const row = layer
-      ? inLayer(layer, `[data-setting-path="${CSS.escape(scope.focusRequest)}"]`)[0]
-      : undefined;
+    const row = layer ? rowOf(layer, scope.focusRequest) : undefined;
     if (row) {
       focusRow(row);
       scope.requestFocus(null);
@@ -416,7 +433,7 @@ export function SaveBar({
       </div>
       {status !== undefined && <Status className="sr-only">{status}</Status>}
       {shown && (
-        <div className={styles.saveRow}>
+        <div className={styles.saveRow} data-save-row="">
           {dirty && (
             <span id={countId} className="sr-only">
               {changesText(count)}
@@ -429,7 +446,9 @@ export function SaveBar({
             variant="primary"
             disabled={!pending && (!dirty || !complete)}
             busy={pending}
-            aria-describedby={dirty ? countId : undefined}
+            aria-describedby={
+              dirty ? (why !== undefined ? `${countId} ${whyId}` : countId) : undefined
+            }
             data-save-bar=""
             onClick={() => {
               refocus.current = firstChanged();
@@ -456,6 +475,13 @@ export function SaveBar({
             Save
           </Button>
           {variant === 'page' && discard}
+          {/* Off with something unsaved that cannot be saved yet: why, in Save's description only. Save's state is on
+              the button, never a status line (the problem itself stands at its field). */}
+          {dirty && why !== undefined && (
+            <span id={whyId} className="sr-only">
+              {why}
+            </span>
+          )}
         </div>
       )}
     </div>

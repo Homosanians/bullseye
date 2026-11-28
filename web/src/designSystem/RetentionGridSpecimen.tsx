@@ -1,7 +1,16 @@
 import { useState } from 'react';
+import { Collapsible } from '../components/Collapsible';
 import { NumberField } from '../components/NumberField';
 import { SegmentedControl } from '../components/SegmentedControl';
-import { CompactRows, PhoneRows, SettingGroup, SettingRow } from '../components/SettingRow';
+import {
+  CompactRows,
+  PhoneRows,
+  SettingGroup,
+  SettingNote,
+  SettingRow,
+  SettingSubheading,
+} from '../components/SettingRow';
+import { SplitControl } from '../components/SplitControl';
 import { Switch } from '../components/Switch';
 import { RetentionCellEditor, RetentionGrid } from '../screens/settings/RetentionGridView';
 import { cellEstimates, presetGrid, type GridState } from '../screens/settings/retentionGrid';
@@ -139,5 +148,81 @@ export function RetentionGridProblemSpecimen() {
         <Demo start={zero} />
       </PhoneRows>
     </div>
+  );
+}
+
+/**
+ * The grid on its screens (retention grid plan, Task 6), as a camera's Retention panel draws it: the strategy as text
+ * (global only), the grid under its Kept footage heading, then Space split collapsed with its summary. The Don't: the
+ * split's rows left open beside the grid.
+ */
+export function RetentionScreenSpecimen() {
+  return (
+    <DoDont
+      stacked
+      good={{
+        example: (
+          <div className={styles.rowKindsPanel}>
+            <PhoneRows value={false}>
+              <SettingGroup title="Retention">
+                <SettingNote>Automatic, set on the Retention page</SettingNote>
+                <SettingSubheading info="How long each of the four kinds of footage is kept.">
+                  Kept footage
+                </SettingSubheading>
+                <Demo start={SAVER} />
+                <Collapsible title="Space split" description="HQ/LQ by time 30 %, events 20 %">
+                  <SettingRow label="The quality split" labelFor="group">
+                    <SegmentedControl
+                      label="The quality split"
+                      options={[
+                        { value: 'time', label: 'By time' },
+                        { value: 'space', label: 'By space' },
+                      ]}
+                      value="time"
+                      onChange={noop}
+                    />
+                  </SettingRow>
+                </Collapsible>
+              </SettingGroup>
+            </PhoneRows>
+          </div>
+        ),
+        why: 'the grid is what is kept; how the room is divided (the quality split, the slider, the event share) waits under Space split, its summary saying the split at a glance; the strategy is global, so a camera says it as text; a camera shows the age limit row only while it has its own.',
+      }}
+      bad={{
+        example: (
+          <div className={styles.rowKindsPanel}>
+            <PhoneRows value={false}>
+              <SettingGroup title="Retention">
+                <SettingRow label="Keep footage" labelFor="group">
+                  <SegmentedControl
+                    label="Keep footage"
+                    options={[
+                      { value: 'space', label: 'Automatic' },
+                      { value: 'days', label: 'Fixed days' },
+                    ]}
+                    value="space"
+                    onChange={noop}
+                  />
+                </SettingRow>
+                <Demo start={SAVER} />
+                <SettingRow label="History or quality" labelFor="group" kind="block">
+                  <SplitControl
+                    label="History or quality"
+                    value={30}
+                    compact
+                    firstLabel="High quality"
+                    secondLabel="Low quality"
+                    valueText="30% high quality"
+                    onChange={noop}
+                  />
+                </SettingRow>
+              </SettingGroup>
+            </PhoneRows>
+          </div>
+        ),
+        why: 'the strategy as a toggle on a camera, which follows the global one anyway, and the split slider open beside the grid: three knobs before the one picture that says what is kept.',
+      }}
+    />
   );
 }
