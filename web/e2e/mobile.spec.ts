@@ -380,28 +380,15 @@ test('a settings section opens as its own screen with a back arrow', async ({ pa
   await expect(menu).toBeHidden();
   await expect(page.getByRole('heading', { name: 'Recording' })).toBeVisible();
   await expectNoSidewaysScroll(page, 'a settings section');
-  // Label left, control right: the Pre-roll field fits beside its label.
-  const rows = await page.evaluate(() => {
-    const label = [...document.querySelectorAll('label')].find((one) =>
-      one.textContent.trim().startsWith('Pre-roll'),
-    );
-    const field = label?.htmlFor ? document.getElementById(label.htmlFor) : null;
-    const a = label?.getBoundingClientRect();
-    const b = field?.getBoundingClientRect();
-    return a && b
-      ? {
-          labelRight: a.right,
-          fieldLeft: b.left,
-          labelMiddle: (a.top + a.bottom) / 2,
-          fieldTop: b.top,
-          fieldBottom: b.bottom,
-        }
-      : null;
-  });
-  expect(rows).not.toBeNull();
-  expect(rows?.fieldLeft).toBeGreaterThanOrEqual(rows?.labelRight ?? Infinity);
-  expect(rows?.labelMiddle).toBeGreaterThan(rows?.fieldTop ?? Infinity);
-  expect(rows?.labelMiddle).toBeLessThan(rows?.fieldBottom ?? -Infinity);
+  // Label left, control right: Pre-roll's value sits beside its label. A duration
+  // on a phone is a "label … value ›" row: the value opens a sheet with the field.
+  const preRoll = page.locator('[data-setting-path="events.pre_roll"]');
+  const label = await boxOf(preRoll.getByText('Pre-roll', { exact: true }));
+  const value = await boxOf(preRoll.locator('[data-setting-summary]'));
+  const labelMiddle = label.y + label.height / 2;
+  expect(value.x).toBeGreaterThanOrEqual(label.x + label.width);
+  expect(labelMiddle).toBeGreaterThan(value.y);
+  expect(labelMiddle).toBeLessThan(value.y + value.height);
 
   await page.getByRole('link', { name: 'All settings' }).tap();
   await expect(menu).toBeVisible();
@@ -416,7 +403,12 @@ test('the reset of a setting stays on the label line, takes no height, and is a 
   await fontsReady(page);
   const before = await settledBox(row);
 
-  await row.getByRole('spinbutton', { name: 'Pre-roll' }).fill('8');
+  // A duration on a phone is set in its sheet; the reset stays on the row.
+  await row.locator('[data-setting-summary]').tap();
+  const sheet = page.getByRole('dialog', { name: 'Pre-roll' });
+  await sheet.getByRole('spinbutton', { name: 'Pre-roll' }).fill('8');
+  await sheet.getByRole('button', { name: 'Done' }).tap();
+  await expect(sheet).toHaveCount(0);
   const reset = row.getByRole('button', { name: /^Reset Pre-roll to default: / });
   await expect(reset).toBeVisible();
   await expectBoxKept(row, before, 'row box');
