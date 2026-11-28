@@ -8,11 +8,13 @@ import {
   type FaceSampleResolve,
 } from '../../api/types';
 import { Button } from '../../components/Button';
+import { EmptyState } from '../../components/EmptyState';
 import { LoadFailure } from '../../components/LoadFailure';
 import { Modal, ModalActions } from '../../components/Modal';
 import { useSaveFailures } from '../../components/saveFailure';
 import { Select } from '../../components/Select';
 import { Skeleton, SkeletonGroup } from '../../components/Skeleton';
+import { KIND_ICONS } from '../../events/EventGlyph';
 import { ErrorAlert } from '../../screens/ErrorAlert';
 import { describeError } from '../../screens/errors';
 import { fieldRefusal, reasonOf } from './parts';
@@ -130,7 +132,9 @@ export function AddToPersonDialog({
               <Skeleton width="60%" />
             </SkeletonGroup>
           ) : people.length === 0 ? (
-            <p className={styles.hint}>{t('faces.noOneToAddTo')}</p>
+            <EmptyState icon={KIND_ICONS.face} compact>
+              {t('faces.noOneToAddTo')}
+            </EmptyState>
           ) : (
             <Select
               label={t('faces.person')}
