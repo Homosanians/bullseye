@@ -56,6 +56,32 @@ test.describe('at the narrowest tablet, 600 px', () => {
     expect(fit.inside).toBe(true);
     expect(fit.words).toEqual([true, true, true]);
   });
+
+  // ("the icon, as on the phone"): the bar's end did not fit, and its words are
+  // never cut to "A c…": the health status is the phone's icon, its name and details on a tap.
+  test("Live's top bar fits, its health status the phone's icon with its name", async ({ page }) => {
+    await page.goto('./#/live');
+    const health = page.getByRole('button', { name: /^System health: .+/ });
+    await expect(health).toBeVisible();
+    await expectNoSidewaysScroll(page, 'Live at 600 px');
+    await expect(health.locator('[class*="healthIcon"] svg')).toBeVisible();
+    await expect(health.locator('[class*="healthReason"]')).toBeHidden();
+    // The mode button and View options keep their words.
+    await expect(page.getByRole('button', { name: /^Mode: / })).toContainText('mode');
+    await expect(page.getByRole('button', { name: 'View options' })).toContainText('View options');
+
+    await health.tap();
+    await expect(page.getByRole('region', { name: 'System health' })).toBeVisible();
+  });
+});
+
+test('at 768 px the health status keeps its words, whole', async ({ page }) => {
+  await page.goto('./#/live');
+  const health = page.getByRole('button', { name: /^System health: .+/ });
+  const reason = health.locator('[class*="healthReason"]');
+  await expect(reason).toBeVisible();
+  await expect(health.locator('[class*="healthIcon"]')).toBeHidden();
+  expect(await reason.evaluate((words) => words.scrollWidth <= words.clientWidth)).toBe(true);
 });
 
 test('held upright the one-camera view stacks: the picture, the standing scroller, the other cameras', async ({
