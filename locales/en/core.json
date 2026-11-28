@@ -640,6 +640,53 @@
       "modeOff": "{days} with the mode off"
     }
   },
+  "retentionGrid": {
+    "row": {
+      "regular": "Regular",
+      "events": "Events"
+    },
+    "quality": {
+      "high": "High quality",
+      "low": "Low quality"
+    },
+    "cell": {
+      "regularHigh": "Regular, high quality",
+      "regularLow": "Regular, low quality",
+      "eventHigh": "Events, high quality",
+      "eventLow": "Events, low quality"
+    },
+    "rule": {
+      "space": "As space allows",
+      "upTo": "Up to {cap}",
+      "apart": "Not kept apart"
+    },
+    "notKept": "Not kept (events only)",
+    "sameAsRegular": "Same as regular",
+    "room": "Room for about {days}",
+    "about": "≈ {days}",
+    "cap": {
+      "hours": "{hours} h",
+      "days": "{days, plural, one {# day} other {# days}}"
+    },
+    "preset": {
+      "standard": "Standard",
+      "eventsOnly": "Events only",
+      "saver": "Saver",
+      "custom": "Custom"
+    },
+    "strategy": {
+      "space": "Automatic, set on the Retention page",
+      "days": "Fixed days, set on the Retention page"
+    },
+    "problem": {
+      "zero": "Up to 0 h is not a cap; choose As space allows",
+      "tooLong": "Up to 3650 days at most",
+      "wholeHours": "Use whole hours",
+      "needsTime": "Fixed days keeps regular footage for a set time; choose Up to",
+      "hqOverLq": "Under Fixed days, high quality cannot be kept longer than low quality",
+      "eventMix": "Under Fixed days, keep both qualities of events Up to a time, or both As space allows"
+    }
+  },
   "caseQuality": {
     "clipOnlyStandard": "Only standard quality is kept for this clip.",
     "clipOnlyHigh": "Only high quality is kept for this clip.",
