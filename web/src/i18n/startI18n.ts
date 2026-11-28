@@ -1,5 +1,6 @@
 import i18next, { type i18n } from 'i18next';
 import ICU from 'i18next-icu';
+import { setI18n } from 'react-i18next';
 import type { Fetch } from '../api/client';
 import { catalogBackend } from './backend';
 import { english } from './generated/english';
@@ -38,6 +39,9 @@ export interface StartedI18n {
  */
 export function startI18n({ fetch, locale }: { fetch: Fetch; locale: string }): StartedI18n {
   const instance = i18next.createInstance();
+  // The instance words are worked out with outside a component too (`getI18n()`, the retention
+  // grid's model): the app's, never the default one nothing initialises.
+  setI18n(instance);
   // The language the page is in: the one the server answered `locale` with, else English.
   let pageLanguage: string = SOURCE_LOCALE;
   const served = (asked: string, answered: string) => {

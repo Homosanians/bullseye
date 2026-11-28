@@ -58,6 +58,8 @@ export interface DurationFieldProps {
   emptyMeans?: string;
   disabled?: boolean;
   invalid?: boolean;
+  /** The id of the text that describes the number (its problem, under it). */
+  describedBy?: string;
   /** The label is read out only: a settings row's label names the field. */
   hideLabel?: boolean;
   /** The units offered, smallest first: sec, min and hours unless the length is counted in days. */
@@ -78,6 +80,7 @@ export function DurationField({
   emptyMeans,
   disabled,
   invalid,
+  describedBy,
   hideLabel = false,
   units = DURATION_UNITS,
 }: DurationFieldProps) {
@@ -106,6 +109,7 @@ export function DurationField({
         value={text}
         disabled={disabled}
         invalid={invalid}
+        describedBy={describedBy}
         hideLabel={hideLabel}
         placeholder={emptyMeans}
         onChange={(next) => {

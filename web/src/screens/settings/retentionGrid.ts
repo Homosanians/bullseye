@@ -1,4 +1,4 @@
-import i18next from 'i18next';
+import { getI18n } from 'react-i18next';
 import { SETTING_DEFAULTS } from '../../api/settingDefaults';
 import type { SettingData } from '../../api/types';
 import { formatHistory } from './retentionPreview';
@@ -294,22 +294,22 @@ export function presetOf(grid: GridState): PresetName {
 export function cellProblem(grid: GridState, key: CellKey): string | null {
   const rule = grid.cells[key];
   if (rule.kind === 'upTo') {
-    if (rule.hours < 1) return i18next.t('retentionGrid.problem.zero');
-    if (!Number.isInteger(rule.hours)) return i18next.t('retentionGrid.problem.wholeHours');
-    if (rule.hours > MAX_CAP_HOURS) return i18next.t('retentionGrid.problem.tooLong');
+    if (rule.hours < 1) return getI18n().t('retentionGrid.problem.zero');
+    if (!Number.isInteger(rule.hours)) return getI18n().t('retentionGrid.problem.wholeHours');
+    if (rule.hours > MAX_CAP_HOURS) return getI18n().t('retentionGrid.problem.tooLong');
   }
   if (grid.strategy !== 'days') return null;
   if (key === 'regularHigh' || key === 'regularLow') {
-    if (rule.kind !== 'upTo') return i18next.t('retentionGrid.problem.needsTime');
+    if (rule.kind !== 'upTo') return getI18n().t('retentionGrid.problem.needsTime');
     const low = grid.cells.regularLow;
     if (key === 'regularHigh' && low.kind === 'upTo' && rule.hours > low.hours) {
-      return i18next.t('retentionGrid.problem.hqOverLq');
+      return getI18n().t('retentionGrid.problem.hqOverLq');
     }
     return null;
   }
   const kinds = new Set([grid.cells.eventHigh.kind, grid.cells.eventLow.kind]);
   if (rule.kind !== 'apart' && kinds.has('space') && kinds.has('upTo')) {
-    return i18next.t('retentionGrid.problem.eventMix');
+    return getI18n().t('retentionGrid.problem.eventMix');
   }
   return null;
 }
@@ -317,8 +317,8 @@ export function cellProblem(grid: GridState, key: CellKey): string | null {
 /** A cap as a person reads it: hours under 48, whole days from 48, hours again when the days are not whole. */
 export function formatCap(hours: number): string {
   if (hours >= 48 && hours % 24 === 0)
-    return i18next.t('retentionGrid.cap.days', { days: hours / 24 });
-  return i18next.t('retentionGrid.cap.hours', { hours });
+    return getI18n().t('retentionGrid.cap.days', { days: hours / 24 });
+  return getI18n().t('retentionGrid.cap.hours', { hours });
 }
 
 /** The cell set back to what it inherits; the other cells keep their rules. */
@@ -328,38 +328,38 @@ export function resetCell(grid: GridState, inherited: GridState, key: CellKey): 
 
 /** A cell's name, "Regular, high quality", for its button and the problem under it. */
 export function cellName(key: CellKey): string {
-  if (key === 'regularHigh') return i18next.t('retentionGrid.cell.regularHigh');
-  if (key === 'regularLow') return i18next.t('retentionGrid.cell.regularLow');
-  if (key === 'eventHigh') return i18next.t('retentionGrid.cell.eventHigh');
-  return i18next.t('retentionGrid.cell.eventLow');
+  if (key === 'regularHigh') return getI18n().t('retentionGrid.cell.regularHigh');
+  if (key === 'regularLow') return getI18n().t('retentionGrid.cell.regularLow');
+  if (key === 'eventHigh') return getI18n().t('retentionGrid.cell.eventHigh');
+  return getI18n().t('retentionGrid.cell.eventLow');
 }
 
 /** The grid's row and column heads: Regular, Events; High quality, Low quality. */
 export function rowName(row: 'regular' | 'events'): string {
   return row === 'regular'
-    ? i18next.t('retentionGrid.row.regular')
-    : i18next.t('retentionGrid.row.events');
+    ? getI18n().t('retentionGrid.row.regular')
+    : getI18n().t('retentionGrid.row.events');
 }
 
 export function qualityName(quality: 'high' | 'low'): string {
   return quality === 'high'
-    ? i18next.t('retentionGrid.quality.high')
-    : i18next.t('retentionGrid.quality.low');
+    ? getI18n().t('retentionGrid.quality.high')
+    : getI18n().t('retentionGrid.quality.low');
 }
 
 /** A preset's name: Standard, Events only, Saver, Custom. */
 export function presetName(name: PresetName): string {
-  if (name === 'standard') return i18next.t('retentionGrid.preset.standard');
-  if (name === 'eventsOnly') return i18next.t('retentionGrid.preset.eventsOnly');
-  if (name === 'saver') return i18next.t('retentionGrid.preset.saver');
-  return i18next.t('retentionGrid.preset.custom');
+  if (name === 'standard') return getI18n().t('retentionGrid.preset.standard');
+  if (name === 'eventsOnly') return getI18n().t('retentionGrid.preset.eventsOnly');
+  if (name === 'saver') return getI18n().t('retentionGrid.preset.saver');
+  return getI18n().t('retentionGrid.preset.custom');
 }
 
 /** The strategy as the camera panel says it: global only, so text, not a toggle. */
 export function strategyText(strategy: GridStrategy): string {
   return strategy === 'space'
-    ? i18next.t('retentionGrid.strategy.space')
-    : i18next.t('retentionGrid.strategy.days');
+    ? getI18n().t('retentionGrid.strategy.space')
+    : getI18n().t('retentionGrid.strategy.days');
 }
 
 /** What a cell shows: its rule, and the estimate under it (null while there is none). */
@@ -382,11 +382,11 @@ export function cellEstimates(
 ): Record<CellKey, CellEstimate> {
   const bound = (days: number) => (maxDays === null ? days : Math.min(days, maxDays));
   const about = (days: number) =>
-    i18next.t('retentionGrid.about', { days: formatHistory(bound(days)) });
+    getI18n().t('retentionGrid.about', { days: formatHistory(bound(days)) });
   const ruleText = (rule: CellRule) => {
-    if (rule.kind === 'space') return i18next.t('retentionGrid.rule.space');
-    if (rule.kind === 'apart') return i18next.t('retentionGrid.rule.apart');
-    return i18next.t('retentionGrid.rule.upTo', { cap: formatCap(rule.hours) });
+    if (rule.kind === 'space') return getI18n().t('retentionGrid.rule.space');
+    if (rule.kind === 'apart') return getI18n().t('retentionGrid.rule.apart');
+    return getI18n().t('retentionGrid.rule.upTo', { cap: formatCap(rule.hours) });
   };
 
   /** How long the stream's regular footage lives, in days; null while unknown or when it is not kept. */
@@ -397,12 +397,12 @@ export function cellEstimates(
   };
 
   const regular = (rule: CellRule, roomDays: number | null): CellEstimate => {
-    if (!grid.regularKept) return { rule: i18next.t('retentionGrid.notKept'), detail: null };
+    if (!grid.regularKept) return { rule: getI18n().t('retentionGrid.notKept'), detail: null };
     if (roomDays === null) return { rule: ruleText(rule), detail: null };
     if (rule.kind === 'upTo') {
       return {
         rule: ruleText(rule),
-        detail: i18next.t('retentionGrid.room', { days: formatHistory(bound(roomDays)) }),
+        detail: getI18n().t('retentionGrid.room', { days: formatHistory(bound(roomDays)) }),
       };
     }
     return { rule: ruleText(rule), detail: about(roomDays) };
@@ -410,7 +410,7 @@ export function cellEstimates(
 
   const event = (rule: CellRule, own: CellRule, roomDays: number | null, reach: number | null) => {
     if (rule.kind === 'apart') {
-      return { rule: ruleText(rule), detail: i18next.t('retentionGrid.sameAsRegular') };
+      return { rule: ruleText(rule), detail: getI18n().t('retentionGrid.sameAsRegular') };
     }
     // Share under Fixed days keeps event footage as long as the stream's days, so the regular cell says it.
     const kept =

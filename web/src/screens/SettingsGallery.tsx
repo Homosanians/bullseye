@@ -37,12 +37,77 @@ import { TabPanel, Tabs } from '../components/Tabs';
 import { UsageBar } from '../components/UsageBar';
 import { areaHref } from './areas';
 import { formatBytes } from './settings/sections';
+import { RetentionGrid } from './settings/RetentionGridView';
+import { cellEstimates, presetGrid, presetName, type GridState } from './settings/retentionGrid';
+import { useRetentionGridEdit } from './settings/retentionGridEdit';
 import styles from './screens.module.css';
 
 const ENCODINGS = [
   { value: 'h264', label: 'H.264' },
   { value: 'h265', label: 'H.265' },
 ] as const;
+const CUSTOM_GRID: GridState = {
+  strategy: 'space',
+  regularKept: true,
+  cells: {
+    regularHigh: { kind: 'upTo', hours: 24 },
+    regularLow: { kind: 'upTo', hours: 336 },
+    eventHigh: { kind: 'upTo', hours: 720 },
+    eventLow: { kind: 'space' },
+  },
+};
+
+const ZERO_GRID: GridState = {
+  ...CUSTOM_GRID,
+  cells: { ...CUSTOM_GRID.cells, regularHigh: { kind: 'upTo', hours: 0 } },
+};
+
+/** One retention grid driven as a screen drives it: a valid edit is its draft, a refused one is held. */
+function RetentionGridDemo({ start }: { start: GridState }) {
+  const [drafted, setDrafted] = useState(start);
+  const edit = useRetentionGridEdit({
+    saved: start,
+    drafted,
+    onEdit: (report) => {
+      if (!report.blocked) setDrafted(report.grid);
+    },
+  });
+  return (
+    <RetentionGrid
+      grid={edit.grid}
+      estimates={cellEstimates(edit.grid, { high: 4, low: 14 }, { high: 7, low: 9 }, null)}
+      presets
+      onChange={edit.change}
+    />
+  );
+}
+
+/** The retention grid (retention grid plan, Task 5): the three presets, Custom, and a cell in error. */
+function RetentionGrids() {
+  return (
+    <section
+      id="retention-grid"
+      style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-group)' }}
+    >
+      <SettingGroup title={presetName('standard')}>
+        <RetentionGridDemo start={presetGrid('standard')} />
+      </SettingGroup>
+      <SettingGroup title={presetName('eventsOnly')}>
+        <RetentionGridDemo start={presetGrid('eventsOnly')} />
+      </SettingGroup>
+      <SettingGroup title={presetName('saver')}>
+        <RetentionGridDemo start={presetGrid('saver')} />
+      </SettingGroup>
+      <SettingGroup title={presetName('custom')}>
+        <RetentionGridDemo start={CUSTOM_GRID} />
+      </SettingGroup>
+      <SettingGroup>
+        <RetentionGridDemo start={ZERO_GRID} />
+      </SettingGroup>
+    </section>
+  );
+}
+
 /**
  * The settings-area components (Task 42) and the list and panel parts of Devices (Task 43) on one page, at `#/gallery/settings`: a development
  * page next to design-system/index.html. It is apart from `#/gallery`, whose names the e2e
@@ -69,6 +134,7 @@ export function SettingsGallery() {
         <a href={areaHref('gallery')}>Base components</a>
       </p>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+        <RetentionGrids />
         <Tabs
           label="Example sections"
           idBase="gallery-tabs"
