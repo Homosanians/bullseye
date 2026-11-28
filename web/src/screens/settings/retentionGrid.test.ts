@@ -494,3 +494,64 @@ describe('edits write only what changed', () => {
     expect(draftsFor({ ...before, regularKept: !before.regularKept }, before)).toEqual([]);
   });
 });
+
+describe('PR 524 review', () => {
+  /** Saver applied under Automatic, then the strategy switched to Fixed days. */
+  const saverValues: Values = {
+    'retention.total_days': 30,
+    'retention.cap_regular_hq': 12,
+    'retention.event_mode': 'share',
+    'retention.event_quality': 'hq',
+    'retention.cap_event_hq': 168,
+  };
+
+  it('reads Share with an event cap under Fixed days as Up to the shorter of the days and the cap', () => {
+    const grid = gridOf(reader(saverValues), 'days');
+    expect(grid.cells.eventHigh).toEqual(upTo(168));
+    expect(grid.cells.eventLow).toEqual(APART);
+    // Without a cap, Share is still As space allows.
+    const uncapped = gridOf(reader({ 'retention.event_mode': 'share' }), 'days');
+    expect(uncapped.cells.eventHigh).toEqual(SPACE);
+  });
+
+  it('an Event LQ edit under Fixed days clears the stale event cap it no longer needs', () => {
+    const before = gridOf(reader(saverValues), 'days');
+    const drafts = Object.fromEntries(draftsFor(withCell(before, 'eventLow', upTo(720)), before));
+    expect(drafts).toEqual({
+      'retention.event_mode': 'days',
+      'retention.event_quality': 'split',
+      'retention.event_hq_days': 7,
+      'retention.cap_event_hq': null,
+    });
+  });
+
+  it('writing the event row as Share under Fixed days clears both event caps', () => {
+    const before = gridOf(reader(saverValues), 'days');
+    const next = withCell(withCell(before, 'eventHigh', SPACE), 'eventLow', SPACE);
+    expect(Object.fromEntries(draftsFor(next, before))).toEqual({
+      'retention.event_quality': 'split',
+      'retention.cap_event_hq': null,
+    });
+  });
+
+  it('writes nothing for a grid the validation refuses', () => {
+    const before = gridOf(reader(), 'days');
+    const hqOverLq = withCell(before, 'regularHigh', upTo(31 * 24));
+    expect(cellProblem(hqOverLq, 'regularHigh')).not.toBeNull();
+    expect(draftsFor(hqOverLq, before)).toEqual([]);
+    const zero = withCell(gridOf(reader(), 'space'), 'regularLow', upTo(0));
+    expect(draftsFor(zero, gridOf(reader(), 'space'))).toEqual([]);
+  });
+
+  it('writes nothing for a preset applied under Fixed days', () => {
+    const before = gridOf(reader(), 'days');
+    expect(draftsFor(presetGrid('saver'), before)).toEqual([]);
+    expect(draftsFor(presetGrid('eventsOnly'), before)).toEqual([]);
+  });
+
+  it('shows a Share event cell under Fixed days as long as its regular days', () => {
+    const grid = gridOf(reader({ 'retention.event_mode': 'share' }), 'days');
+    const shown = cellEstimates(grid, { high: 40, low: 40 }, { high: 90, low: 90 }, null);
+    expect(shown.eventHigh).toEqual({ rule: 'As space allows', detail: '≈ 30 days' });
+  });
+});
