@@ -147,6 +147,16 @@
   min-height: var(--size-control);
 }
 
+/* Kept and its switch: under Regular in the grid, at the head's right end in the stack. */
+.kept {
+  display: inline-flex;
+  margin-left: auto;
+}
+
+.rowHead .kept {
+  margin-left: 0;
+}
+
 .groupTitle {
   font-weight: var(--font-weight-bold);
 }

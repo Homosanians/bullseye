@@ -164,7 +164,7 @@ export function RetentionGrid({
 
   const keptLabelId = `${base}-kept`;
   const kept = (
-    <>
+    <span className={styles.kept}>
       <span id={keptLabelId} className="sr-only">
         {t('retentionGrid.keptName')}
       </span>
@@ -177,7 +177,7 @@ export function RetentionGrid({
           onChange({ ...grid, regularKept: on });
         }}
       />
-    </>
+    </span>
   );
 
   const cellView = (key: CellKey, label: string | null) => {
