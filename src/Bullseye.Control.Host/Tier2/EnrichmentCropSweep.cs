@@ -80,7 +80,7 @@ public sealed class EnrichmentCropSweep(EnrichmentCropStore crops, LogDatabase l
         }
         catch (SqliteException error)
         {
-            ControlLog.CropsNotSwept(_logger, error.GetType().Name);
+            ControlLog.StaticPlacesNotAged(_logger, error.GetType().Name);
             return 0;
         }
     }

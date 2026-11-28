@@ -13,15 +13,17 @@ namespace Bullseye.Control.Host.Store;
 /// </summary>
 public sealed class StaticPlaceStore(ControlDatabase database, TimeProvider time)
 {
-    private const string Columns = "id, module, camera_id, x, y, width, height, first_ms, last_ms, learned_ms, blocked_ms";
+    private const string Columns = "id, module, camera_id, x, y, width, height, first_ms, last_ms, learned_ms, blocked_ms, "
+        + "(SELECT COUNT(*) FROM tier2_static_sightings WHERE tier2_static_sightings.place_id = tier2_static_places.id)";
 
     private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
 
     /// <summary>
     /// One track's read that fitted no format at <paramref name="box"/> on the camera's main picture: the place it is on (made when none
     /// is) gets the track's sighting, once per track, and its first and last moments widen to <paramref name="at"/>. It is learned when
-    /// <see cref="StaticPlaces.Learns"/> first holds.
+    /// <see cref="StaticPlaces.Learns"/> first holds and the sightings' vehicles stood in varied positions (<see cref="StaticPlaces.Varied"/>).
     /// </summary>
+    /// <param name="vehicle">The vehicle's box at the read's moment (x1, y1, x2, y2), from its path; null when not known, which never counts as a position.</param>
     public void Sighted(string module, string camera, (double X, double Y, double W, double H) box, string objectId, DateTimeOffset at,
         (double X1, double Y1, double X2, double Y2)? vehicle = null)
     {
@@ -36,7 +38,8 @@ public sealed class StaticPlaceStore(ControlDatabase database, TimeProvider time
             {
                 insert.Transaction = transaction;
                 insert.CommandText = """
-                    INSERT INTO tier2_static_sightings (place_id, module, object_id, at_ms) VALUES ($place, $module, $object, $at)
+                    INSERT INTO tier2_static_sightings (place_id, module, object_id, at_ms, vx1, vy1, vx2, vy2)
+                    VALUES ($place, $module, $object, $at, $vx1, $vy1, $vx2, $vy2)
                     ON CONFLICT (place_id, object_id) DO NOTHING;
                     UPDATE tier2_static_places SET first_ms = MIN(first_ms, $at), last_ms = MAX(last_ms, $at) WHERE id = $place;
                     """;
@@ -44,6 +47,10 @@ public sealed class StaticPlaceStore(ControlDatabase database, TimeProvider time
                 insert.Parameters.AddWithValue("$module", module);
                 insert.Parameters.AddWithValue("$object", objectId);
                 insert.Parameters.AddWithValue("$at", ms);
+                insert.Parameters.AddWithValue("$vx1", vehicle is { } v1 ? v1.X1 : DBNull.Value);
+                insert.Parameters.AddWithValue("$vy1", vehicle is { } v2 ? v2.Y1 : DBNull.Value);
+                insert.Parameters.AddWithValue("$vx2", vehicle is { } v3 ? v3.X2 : DBNull.Value);
+                insert.Parameters.AddWithValue("$vy2", vehicle is { } v4 ? v4.Y2 : DBNull.Value);
                 insert.ExecuteNonQuery();
             }
 
@@ -53,7 +60,8 @@ public sealed class StaticPlaceStore(ControlDatabase database, TimeProvider time
             }
 
             (long tracks, long first, long last) = Sightings(connection, transaction, place.Id);
-            if (StaticPlaces.Learns((int)tracks, DateTimeOffset.FromUnixTimeMilliseconds(first), DateTimeOffset.FromUnixTimeMilliseconds(last), blocked: false))
+            if (StaticPlaces.Learns((int)tracks, DateTimeOffset.FromUnixTimeMilliseconds(first), DateTimeOffset.FromUnixTimeMilliseconds(last), blocked: false)
+                && StaticPlaces.Varied(Vehicles(connection, transaction, place.Id)))
             {
                 using SqliteCommand learn = connection.CreateCommand();
                 learn.Transaction = transaction;
@@ -82,7 +90,7 @@ public sealed class StaticPlaceStore(ControlDatabase database, TimeProvider time
         database.Write((connection, transaction) =>
         {
             StaticPlace place = MatchOrAdd(connection, transaction, module, camera, box, ms, blocked: true);
-            IEnumerable<string> near = PlacesOf(connection, transaction, module, camera)
+            IEnumerable<string> near = PlacesOf(connection, transaction, module, camera, box)
                 .Where(other => StaticPlaces.IoU((other.X, other.Y, other.Width, other.Height), box) >= StaticPlaces.BlockIoU)
                 .Select(other => other.Id)
                 .Append(place.Id)
@@ -211,7 +219,7 @@ public sealed class StaticPlaceStore(ControlDatabase database, TimeProvider time
     private StaticPlace MatchOrAdd(SqliteConnection connection, SqliteTransaction transaction, string module, string camera,
         (double X, double Y, double W, double H) box, long at, bool blocked)
     {
-        IReadOnlyList<StaticPlace> places = PlacesOf(connection, transaction, module, camera);
+        IReadOnlyList<StaticPlace> places = PlacesOf(connection, transaction, module, camera, box);
         if (StaticPlaces.Match(places, box) is { } found)
         {
             return found;
@@ -243,8 +251,31 @@ public sealed class StaticPlaceStore(ControlDatabase database, TimeProvider time
         return place;
     }
 
-    private static List<StaticPlace> PlacesOf(SqliteConnection connection, SqliteTransaction transaction, string module, string camera) =>
-        Read(connection, transaction, $"SELECT {Columns} FROM tier2_static_places WHERE module = $module AND camera_id = $camera;", ("$module", module), ("$camera", camera));
+    /// <summary>The places of the module on the camera that overlap <paramref name="box"/> at all: the database narrows them before any IoU is worked out.</summary>
+    private static List<StaticPlace> PlacesOf(SqliteConnection connection, SqliteTransaction transaction, string module, string camera,
+        (double X, double Y, double W, double H) box) =>
+        Read(connection, transaction, $"""
+            SELECT {Columns} FROM tier2_static_places
+            WHERE module = $module AND camera_id = $camera AND x < $right AND x + width > $left AND y < $bottom AND y + height > $top;
+            """,
+            ("$module", module), ("$camera", camera), ("$left", box.X), ("$right", box.X + box.W), ("$top", box.Y), ("$bottom", box.Y + box.H));
+
+    /// <summary>The vehicles' boxes of a place's sightings that know one, in the order they were sighted.</summary>
+    private static List<(double X1, double Y1, double X2, double Y2)> Vehicles(SqliteConnection connection, SqliteTransaction transaction, string placeId)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT vx1, vy1, vx2, vy2 FROM tier2_static_sightings WHERE place_id = $place AND vx1 IS NOT NULL ORDER BY at_ms, object_id;";
+        command.Parameters.AddWithValue("$place", placeId);
+        using SqliteDataReader reader = command.ExecuteReader();
+        var vehicles = new List<(double, double, double, double)>();
+        while (reader.Read())
+        {
+            vehicles.Add((reader.GetDouble(0), reader.GetDouble(1), reader.GetDouble(2), reader.GetDouble(3)));
+        }
+
+        return vehicles;
+    }
 
     /// <summary>How many tracks were sighted on a place, and its earliest and latest sighting.</summary>
     private static (long Tracks, long First, long Last) Sightings(SqliteConnection connection, SqliteTransaction transaction, string placeId)
@@ -279,6 +310,7 @@ public sealed class StaticPlaceStore(ControlDatabase database, TimeProvider time
                 reader.IsDBNull(9) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(9)))
             {
                 Blocked = reader.IsDBNull(10) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(10)),
+                Tracks = reader.GetInt32(11),
             });
         }
 

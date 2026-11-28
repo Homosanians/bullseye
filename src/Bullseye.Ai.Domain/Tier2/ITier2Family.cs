@@ -126,7 +126,8 @@ public sealed record Tier2Frame(DecodedFrame Frame, CutOutArea Area, DateTimeOff
 
     /// <summary>
     /// Learned places in the frame's pixels where the module's finding is known not to be one (on-screen text such as the camera's clock),
-    /// as the job sent them: the family drops a finding on one before choosing among the rest. Empty when the job sent none.
+    /// as the job sent them: the family drops a finding on one, and chooses among the rest, unless the finding proves itself (a plate read
+    /// that fits an enabled format is kept, so the control host un-learns the place). Empty when the job sent none.
     /// </summary>
     public IReadOnlyList<Tier2Ignored> Ignored { get; init; } = [];
 

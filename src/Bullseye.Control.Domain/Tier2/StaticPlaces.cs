@@ -35,11 +35,11 @@ public enum StaticLesson
 /// each job, and the module's family drops a finding on one before choosing among the rest. Pure.
 /// <list type="bullet">
 /// <item>Two boxes are one place at an intersection over union of <see cref="SameIoU"/> or more.</item>
-/// <item>A place is learned once <see cref="MinTracks"/> different tracks were sighted on it over at least <see cref="MinSpan"/>.</item>
+/// <item>A place is learned once <see cref="MinTracks"/> different tracks were sighted on it over at least <see cref="MinSpan"/>, with the vehicles at <see cref="MinPositions"/> positions apart (<see cref="Varied"/>).</item>
 /// <item>A read that fits a format on or near a place (<see cref="BlockIoU"/>) blocks it for good: the owner's car parked in one spot shows its plate at one box in many
 /// tracks, and a dirty plate reads unfitted now and then. A learned place a fitted read lands on is un-learned.</item>
 /// <item>Only main-stream reads teach: a sub-stream picture may have another aspect, so its fractions are of another picture.</item>
-/// <item>A candidate not sighted for <see cref="CandidateAge"/> is dropped; a learned or blocked place not seen for <see cref="LearnedAge"/>
+/// <item>A candidate not sighted for <see cref="CandidateAge"/> is dropped; a learned place, or a blocked one with sightings, not seen for <see cref="LearnedAge"/>
 /// is forgotten. Nothing else is ever deleted: reads and crops stay as they are.</item>
 /// </list>
 /// </summary>
@@ -125,20 +125,67 @@ public static class StaticPlaces
         return (window[0], window[1], window[2], window[3]);
     }
 
-    /// <summary>The least number of vehicle positions apart from each other a place's sightings must come from.</summary>
+    /// <summary>
+    /// The least number of vehicle positions, apart from each other (<see cref="DifferentPosition"/>), a place's sightings must come from
+    /// for it to be learned: on-screen text stays put while the vehicles under it move, whereas a car parked in one spot, however many
+    /// tracks its stay splits into, is one position.
+    /// </summary>
     public const int MinPositions = 3;
 
-    /// <summary>Stub.</summary>
-    public static bool Varied(IReadOnlyList<(double X1, double Y1, double X2, double Y2)> vehicles) => true;
+    /// <summary>Two vehicle boxes are different positions below this intersection over union.</summary>
+    public const double DifferentPosition = 0.5;
 
-    /// <summary>Stub.</summary>
-    public static (double X1, double Y1, double X2, double Y2)? ObjectBoxAt(byte[]? boxPath, DateTimeOffset start, DateTimeOffset at) => null;
+    /// <summary>
+    /// Whether the vehicles' boxes at their sightings (x1, y1, x2, y2) hold <see cref="MinPositions"/> positions apart from each other,
+    /// each below <see cref="DifferentPosition"/> with every other. Taken greedily in order, so it may miss a set but never finds one that
+    /// is not there: a place may be learned later, never wrongly.
+    /// </summary>
+    public static bool Varied(IReadOnlyList<(double X1, double Y1, double X2, double Y2)> vehicles)
+    {
+        ArgumentNullException.ThrowIfNull(vehicles);
+        var apart = new List<(double X, double Y, double W, double H)>(MinPositions);
+        foreach ((double x1, double y1, double x2, double y2) in vehicles)
+        {
+            (double X, double Y, double W, double H) box = (x1, y1, x2 - x1, y2 - y1);
+            if (box.W > 0 && box.H > 0 && apart.TrueForAll(other => IoU(other, box) < DifferentPosition))
+            {
+                apart.Add(box);
+                if (apart.Count >= MinPositions)
+                {
+                    return true;
+                }
+            }
+        }
 
-    /// <summary>Whether a place is forgotten at <paramref name="now"/>: a candidate after <see cref="CandidateAge"/>, a learned or blocked one after <see cref="LearnedAge"/>.</summary>
+        return false;
+    }
+
+    /// <summary>
+    /// A track's box (x1, y1, x2, y2 in fractions of the picture) at <paramref name="at"/>: its record nearest in time, the path's
+    /// milliseconds counted from <paramref name="start"/>. Null without a path.
+    /// </summary>
+    public static (double X1, double Y1, double X2, double Y2)? ObjectBoxAt(byte[]? boxPath, DateTimeOffset start, DateTimeOffset at)
+    {
+        IReadOnlyList<(int Ms, float X1, float Y1, float X2, float Y2)> boxes = Tier2Moments.Boxes(boxPath);
+        if (boxes.Count == 0)
+        {
+            return null;
+        }
+
+        double ms = (at - start).TotalMilliseconds;
+        (int _, float x1, float y1, float x2, float y2) = boxes.MinBy(box => Math.Abs(box.Ms - ms));
+        return (x1, y1, x2, y2);
+    }
+
+    /// <summary>
+    /// Whether a place is forgotten at <paramref name="now"/>: a candidate after <see cref="CandidateAge"/>, a learned one after
+    /// <see cref="LearnedAge"/>, and a blocked one after <see cref="LearnedAge"/> when unfitted reads were sighted on it (a parked car's
+    /// dirty plate), else after <see cref="CandidateAge"/> (a passing car's fitted read that blocked nothing), so those stay few.
+    /// </summary>
     public static bool IsStale(StaticPlace place, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(place);
-        TimeSpan age = place.Learned is not null || place.Blocked is not null ? LearnedAge : CandidateAge;
+        TimeSpan age = place.Learned is not null || (place.Blocked is not null && place.Tracks > 0) ? LearnedAge : CandidateAge;
         return now - place.LastSeen > age;
     }
 }

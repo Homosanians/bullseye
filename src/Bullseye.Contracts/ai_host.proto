@@ -321,7 +321,8 @@ message Tier2Job {
   CameraAnalysis recheck_camera = 21;
   bool recheck_away = 22;             // the span was skipped while the PTZ camera was away: run it as away frames, zones paused (D26)
   // Learned places on the camera's picture where a module's finding is known not to be one (on-screen text such as the camera's clock):
-  // the module's family drops a finding on one before choosing among the rest, and the reply names the places that dropped one
+  // the module's family drops a finding on one and chooses among the rest (the plates read the box first and keep a read that fits an
+  // enabled format, which the control host then un-learns the place for), and the reply names the places that dropped one
   // (Tier2Reply.ignored_hits). None from a control host before them; an older AI host ignores them.
   repeated IgnoredRegion ignored_regions = 23;
 }

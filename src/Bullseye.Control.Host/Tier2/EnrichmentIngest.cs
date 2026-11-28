@@ -195,12 +195,12 @@ public sealed class EnrichmentIngest : ITier2Results
 
         try
         {
-            Learn(row.CameraId, objectId, reply.StreamRead, reads.Select(read => read.Wire).ToList(), best);
+            Learn(row, objectId, reply.StreamRead, reads.Select(read => read.Wire).ToList(), best);
         }
         catch (Microsoft.Data.Sqlite.SqliteException error)
         {
             // The reads are stored: a place not learned from this job is learned from the next ones.
-            ControlLog.Tier2PassFailed(_logger, error.GetType().Name);
+            ControlLog.StaticPlacesNotLearned(_logger, error.GetType().Name);
         }
         Enrichment chosen = rows[best];
         bool low = reads[best].Low;
@@ -223,9 +223,10 @@ public sealed class EnrichmentIngest : ITier2Results
     /// <summary>
     /// What a job's reads teach the camera's static places (<see cref="StaticPlaces"/>): every read that fitted a format blocks the place
     /// of its crop window first, then the chosen read (<paramref name="best"/>), when it fitted none, is the track's sighting of its place.
-    /// A read of the sub stream teaches nothing: its fractions are of another picture.
+    /// A read of the sub stream teaches nothing: its fractions are of another picture. A sighting carries the vehicle's box at its moment, so a
+    /// car parked in one spot never teaches a place however many tracks its stay splits into.
     /// </summary>
-    private void Learn(string camera, string objectId, string streamRead, List<Wire.Enrichment> reads, int best)
+    private void Learn(ObjectRow row, string objectId, string streamRead, List<Wire.Enrichment> reads, int best)
     {
         if (Places is null || !_tier2.StaticPlaces)
         {
@@ -236,14 +237,15 @@ public sealed class EnrichmentIngest : ITier2Results
         {
             if (StaticPlaces.Of(!_tier2.Unfitted(read.ValueJson), streamRead, read.CropWindow) == StaticLesson.Block)
             {
-                Places.Blocked(_module.Id, camera, StaticPlaces.Box(read.CropWindow)!.Value, MomentOf(read));
+                Places.Blocked(_module.Id, row.CameraId, StaticPlaces.Box(read.CropWindow)!.Value, MomentOf(read));
             }
         }
 
         Wire.Enrichment chosen = reads[best];
         if (StaticPlaces.Of(!_tier2.Unfitted(chosen.ValueJson), streamRead, chosen.CropWindow) == StaticLesson.Sight)
         {
-            Places.Sighted(_module.Id, camera, StaticPlaces.Box(chosen.CropWindow)!.Value, objectId, MomentOf(chosen));
+            DateTimeOffset at = MomentOf(chosen);
+            Places.Sighted(_module.Id, row.CameraId, StaticPlaces.Box(chosen.CropWindow)!.Value, objectId, at, StaticPlaces.ObjectBoxAt(row.BoxPath, row.Start, at));
         }
     }
 

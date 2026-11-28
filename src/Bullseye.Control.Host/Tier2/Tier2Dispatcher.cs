@@ -572,7 +572,7 @@ public sealed class Tier2Dispatcher : BackgroundService
             wire.MaskRevision = set.Revision;
         }
 
-        if (StaticPlaces is { } places && job.Klass != Tier2Classes.Offset && stream != Tier2ReadWindows.Sub)
+        if (StaticPlaces is { } places && job.Klass is not (Tier2Classes.Offset or Tier2Classes.Recheck) && stream != Tier2ReadWindows.Sub)
         {
             foreach (StaticPlace place in places(job.CameraId, job.Module))
             {
@@ -709,7 +709,7 @@ public sealed class Tier2Dispatcher : BackgroundService
                 catch (Microsoft.Data.Sqlite.SqliteException error)
                 {
                     // A place not refreshed now is refreshed by the next hit; the job is settled as ever.
-                    ControlLog.Tier2PassFailed(_logger, error.GetType().Name);
+                    ControlLog.StaticPlacesNotRefreshed(_logger, error.GetType().Name);
                 }
             }
 

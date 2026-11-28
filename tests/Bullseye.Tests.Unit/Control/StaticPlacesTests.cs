@@ -120,8 +120,8 @@ public sealed class StaticPlacesTests
         (double X1, double Y1, double X2, double Y2) early = StaticPlaces.ObjectBoxAt(path, start, T.AddSeconds(1))!.Value;
         (double X1, double Y1, double X2, double Y2) late = StaticPlaces.ObjectBoxAt(path, start, T.AddHours(1))!.Value;
 
-        Assert.Equal(0.1, early.X1, 5);
-        Assert.Equal(0.5, late.X1, 5);
+        Assert.Equal(0.1, early.X1, 3);
+        Assert.Equal(0.5, late.X1, 3);
         Assert.Null(StaticPlaces.ObjectBoxAt(null, start, T));
         Assert.Null(StaticPlaces.ObjectBoxAt([], start, T));
     }

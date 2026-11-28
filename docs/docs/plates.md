@@ -216,7 +216,7 @@ A plate counts only when it lies on the vehicle. The camera's clock and other on
 
 The vehicle's box comes from the detection stream, which is noted a few times a second, while the plate is read from the main stream's frame, which can lie a little later or earlier, and up to half a second away on a camera whose offset between its two streams is not yet measured. So Bullseye takes the vehicle to be anywhere its box was over that time, from the box noted just before to the box noted just after. A moving car's plate, ahead of where the box was last noted, still counts as its own. A parked car's box stays put, so text beside it is refused.
 
-On-screen text that lies on the vehicle's box, such as the clock over a car parked under it, is handled by place. The camera's job can carry places on its picture known to hold on-screen text. A plate box lying almost exactly on one (an intersection over union of 0.8 or more) is set aside before the vehicle's plate is chosen. A real plate in the same frame therefore still counts, and a plate only partly over such a place is read as usual. Each answer names the places that set a box aside, so places still in use are known.
+On-screen text that lies on the vehicle's box, such as the clock over a car parked under it, is handled by place. The camera's job can carry places on its picture known to hold on-screen text. A plate box lying almost exactly on one (an intersection over union of 0.8 or more) is read first. When its read fits an enabled format, it is a real plate there and is kept, as any plate is. When it fits none, it is set aside and the vehicle's plate is chosen among the rest. A real plate in the same frame therefore still counts, and a plate only partly over such a place is read as usual. Each answer names the places that set a box aside, so places still in use are known.
 
 ### How places are learned
 
@@ -224,12 +224,13 @@ Bullseye learns these places on its own, for each camera:
 
 - Each time a vehicle's plate is read, Bullseye notes where on the picture the chosen plate box was.
 - A read that fits no plate format is one sighting of that spot.
-- A spot sighted in 5 different tracks, with at least 2 hours between the first and the last, is learned as on-screen text. From then on, a plate box on it is set aside.
+- A spot sighted in 5 different tracks, with at least 2 hours between the first and the last, is learned as on-screen text. From then on, a plate box on it is set aside unless its read fits a format.
+- The vehicles of those sightings must have stood in at least 3 places apart from each other (their boxes overlapping less than half). On-screen text stays put while the vehicles under it move. A car parked in one spot is one place however many tracks its stay splits into, so its plate is never learned, even when its format is not enabled (a trailer, a foreign car).
 - Two boxes are one spot when they overlap almost exactly (an intersection over union of 0.8 or more).
 
 Some reads never teach a spot:
 
-- **A read that fits a plate format.** It counts on its own spot and on any spot it half overlaps (an intersection over union of 0.5 or more). Bullseye never learns such a spot, and a learned one stops being set aside at once and is never learned again. Your own car parked in one place shows its plate at the same spot in many tracks, and a dirty plate there may read as no format now and then. Its reads that do fit a format keep the spot from being learned.
+- **A read that fits a plate format.** It counts on its own spot and on any spot it half overlaps (an intersection over union of 0.5 or more). Bullseye never learns such a spot. A learned one is un-learned: it stops being set aside at once and is never learned again. Your own car parked in one place shows its plate at the same spot in many tracks, and a dirty plate there may read as no format now and then. Its reads that do fit a format keep the spot from being learned, and un-learn it if it was. Because a box on a learned place is read before it is set aside, such a read always reaches Bullseye.
 - **A read from the sub stream,** which is used when the main stream is gone. That picture may be shaped differently, so its spots are not the main picture's. A job that reads the sub stream carries no places either.
 
 Learning a place changes only what comes next: new plate boxes on it are set aside. Reads, crops and events already stored stay as they are, and nothing is deleted from them.
@@ -239,6 +240,6 @@ Learning a place changes only what comes next: new plate boxes on it are set asi
 - A learned place stays while it is in use. Each time it sets a box aside, it counts as used.
 - A learned place not used for 30 days is forgotten.
 - A spot not yet learned is dropped after 2 days with no new sighting.
-- A spot kept from being learned by a fitted read is kept for 30 days after it was last seen, so a car that comes back often never turns into a place.
+- A spot kept from being learned by a fitted read stays unlearnable until it is forgotten: by age, or by Forget, which clears a place and its sightings at once. It is kept for 30 days after it was last seen when reads that fit no format were also sighted there (a car that comes back often never turns into a place), and for 2 days when not (a passing car's plate).
 
 Forgetting a place deletes only the place and its sightings, never a read, crop or event.
