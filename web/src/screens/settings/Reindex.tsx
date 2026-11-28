@@ -29,6 +29,7 @@ import { rangeOf, type EventRange } from '../search/searchAddress';
 import { searchZone } from '../search/searchZone';
 import { rangeWords, TimeMenu } from '../search/TimeMenu';
 import { TIER2_POLL_MS } from './ModulesBudget';
+import screenStyles from '../screens.module.css';
 import styles from './intelligence.module.css';
 
 /*
@@ -51,6 +52,10 @@ export const reindexModules = (modules: readonly ModuleInfo[]) =>
   modules.filter((module) => module.id !== DETECTION && isModuleOn(modules, module.id));
 
 const running = (run: ReindexJob) => run.state === 'queued' || run.state === 'running';
+
+/** Each run once, the first time it is listed: an answer may hold one twice. */
+const once = (runs: readonly ReindexJob[]) =>
+  runs.filter((run, index) => runs.findIndex((one) => one.id === run.id) === index);
 
 const STATE_TONE: Readonly<Record<ReindexJob['state'], 'accent' | 'neutral'>> = {
   queued: 'neutral',
@@ -101,6 +106,8 @@ function useRuns(onDone: () => void) {
   /** Whether Load more was pressed: the first page's `next` then no longer says where to go on. */
   const loadedMore = useRef(false);
   const changed = useRef(0);
+  /** Runs seen going that ended off the first page, read alone for their new state. */
+  const ending = useRef(new Set<string>());
   const seen = useRef<readonly ReindexJob[]>([]);
   const done = useRef(onDone);
   useEffect(() => {
@@ -113,29 +120,58 @@ function useRuns(onDone: () => void) {
       mounted.current = false;
     };
   }, []);
+  /** A run that ended off the first page, read alone: shown in its place with its new state. */
+  const settle = useCallback(
+    (id: string) => {
+      const put = (run: ReindexJob | null) => {
+        ending.current.delete(id);
+        if (!mounted.current) return;
+        seen.current =
+          run === null
+            ? seen.current.filter((one) => one.id !== id)
+            : seen.current.map((one) => (one.id === id ? run : one));
+        setRuns([...seen.current]);
+      };
+      api.getReindex(id).then(put, () => {
+        put(null);
+      });
+    },
+    [api],
+  );
   const refresh = useCallback(() => {
     const asked = changed.current;
     api.listReindexPage({ limit: RUNS_PAGE }).then(
       (page) => {
         if (!mounted.current || asked !== changed.current) return;
+        const items = once(page.items);
+        const ids = new Set(items.map((run) => run.id));
         // Every run still going is on this page: one seen going that is not going here has ended.
-        const finished = seen.current.some(
-          (was) => running(was) && !page.items.some((run) => run.id === was.id && running(run)),
+        const ended = seen.current.filter(
+          (was) =>
+            running(was) &&
+            !ending.current.has(was.id) &&
+            !items.some((run) => run.id === was.id && running(run)),
         );
+        // One that ended off this page (older than its finished runs) stays where it was, read
+        // alone for its new state.
+        const gone = ended.filter((run) => !ids.has(run.id));
+        for (const run of gone) ending.current.add(run.id);
         // The finished runs shown that this page no longer holds are older than all of its own.
-        const ids = new Set(page.items.map((run) => run.id));
         const shown = [
-          ...page.items,
-          ...seen.current.filter((run) => !running(run) && !ids.has(run.id)),
+          ...items,
+          ...seen.current.filter(
+            (run) => !ids.has(run.id) && (!running(run) || ending.current.has(run.id)),
+          ),
         ];
         seen.current = shown;
         setRuns(shown);
         if (!loadedMore.current) setNext(page.next);
-        if (finished) done.current();
+        if (ended.length > 0) done.current();
+        for (const run of gone) settle(run.id);
       },
       () => undefined,
     );
-  }, [api]);
+  }, [api, settle]);
   const more = () => {
     if (next === undefined) return;
     setLoadingMore(true);
@@ -146,7 +182,7 @@ function useRuns(onDone: () => void) {
         const ids = new Set(seen.current.map((run) => run.id));
         const shown = [
           ...seen.current,
-          ...page.items.filter((run) => !running(run) && !ids.has(run.id)),
+          ...once(page.items).filter((run) => !running(run) && !ids.has(run.id)),
         ];
         seen.current = shown;
         setRuns(shown);
@@ -335,7 +371,7 @@ export function ReindexCard({
         <div className={styles.runsMore}>
           {moreError !== null && (
             <LoadFailure quiet error={moreError} onRetry={more}>
-              <p role="alert" className={styles.moreError}>
+              <p role="alert" className={`${screenStyles.message} ${screenStyles.messageError}`}>
                 {t('reindex.moreFailed', { reason: describeError(moreError).title })}
               </p>
             </LoadFailure>

@@ -67,12 +67,6 @@
   padding-top: var(--space-3);
 }
 
-/* Why the older runs did not come, above Try again. */
-.moreError {
-  margin: 0;
-  color: var(--color-status-danger);
-}
-
 /* The runs on a phone: a row each in a bordered list with hairlines, never a wide table. */
 .runs {
   margin: 0;

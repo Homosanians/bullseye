@@ -268,6 +268,9 @@ public sealed class ReindexJobs
                 "WHERE state IN ('done', 'cancelled') AND (requested_ms < $ms OR (requested_ms = $ms AND id < $id)) ORDER BY requested_ms DESC, id DESC LIMIT $limit",
                 ("$ms", cursor.RequestedMs), ("$id", cursor.Id), ("$limit", limit + 1))
             : Read("WHERE state IN ('done', 'cancelled') ORDER BY requested_ms DESC, id DESC LIMIT $limit", ("$limit", limit + 1));
+        // A run that settled between the two reads is in both: it stays listed once, among those going (the next read moves it).
+        HashSet<string> goingIds = [.. going.Select(run => run.Id)];
+        finished.RemoveAll(run => goingIds.Contains(run.Id));
         bool more = finished.Count > limit;
         return (going, more ? finished[..limit] : finished, more);
     }
