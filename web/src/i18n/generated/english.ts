@@ -1619,7 +1619,7 @@ export const english = {
       addToPerson: 'Add to person',
       addToAnyway: 'Add to {name} anyway',
       addSampleToPerson: 'Add a sample of {name} to another person',
-      noOneToAddTo: 'No one else is enrolled yet.',
+      noOneToAddTo: 'No one else is enrolled yet',
       removeSample: 'Remove',
       removeSampleNamed: 'Remove a sample of {name}',
       rename: 'Rename',

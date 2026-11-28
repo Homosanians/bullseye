@@ -336,10 +336,16 @@
   position: relative;
 }
 
+/* The one part of the bar's end that gives way when the bar is short: its words truncate. */
+.health {
+  min-width: 0;
+}
+
 .healthButton {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
+  max-width: 100%;
   height: var(--size-control);
   padding: 0 var(--space-2);
   border: 0;
@@ -356,6 +362,7 @@
 }
 
 .healthReason {
+  min-width: 0;
   max-width: 240px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -389,6 +396,33 @@
 
   .healthIcon {
     display: inline-flex;
+  }
+}
+
+/*
+ * A narrow tablet (600 to 767 px): the bar's end does not hold the words beside the mode, the theme,
+ * View options and Full screen, so the status is the phone's dot and icon, its name and details on
+ * a tap. The words are never cut ("A c…"); from 768 px they are whole.
+ */
+@media (min-width: 600px) and (max-width: 767px) {
+  .healthButton {
+    min-width: var(--size-control);
+    justify-content: center;
+  }
+
+  .healthReason {
+    display: none;
+  }
+
+  .healthIcon {
+    display: inline-flex;
+  }
+
+  /* The details open under the bar's right end, as wide as they were, never past the left edge. */
+  .health .popup {
+    position: fixed;
+    top: calc(var(--shell-top) + var(--space-1));
+    right: var(--space-2);
   }
 }
 
@@ -2268,21 +2302,23 @@ a.cardStorage:hover {
  * A control-bar menu that lists named items (Presets) has the menu sizing of the design system (owner,
  * 2026-10-28: the presets menu was too compact): rows of --size-menu-item with --space-3 at the sides,
  * at least --size-menu-min wide, on the menu surface. A finger keeps its taller row. The list menu's own
- * cap (20 rem) still holds. The speed and step menus keep the list menu's own rows.
+ * cap (20 rem) still holds. The speed and step menus keep the list menu's own rows. The row rules name
+ * the item's role so they outweigh the list menu's `.menu .option` (two classes), which took the rows
+ * back to 28 px.
  */
 .menuGroup .presetMenu {
   min-width: max(100%, var(--size-menu-min));
   background: var(--color-surface-menu);
 }
 
-.presetMenu > li {
+.presetMenu > li[role^='menuitem'] {
   gap: var(--space-3);
   min-height: var(--size-menu-item);
   padding: 0 calc(var(--space-3) - var(--border-width));
 }
 
 @media (pointer: coarse) {
-  .presetMenu > li {
+  .presetMenu > li[role^='menuitem'] {
     min-height: calc(var(--size-control) + var(--space-1));
   }
 }
