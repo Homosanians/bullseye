@@ -402,4 +402,15 @@ public class WireMappingTests
 
         Assert.Equal(TimeSpan.FromHours(hours), core.Cameras[0].Retention.RegularHighQualityCap);
     }
+
+    [Theory]
+    [InlineData(int.MaxValue)]
+    [InlineData(int.MinValue)]
+    public void A_cap_beyond_what_a_time_span_holds_maps_and_is_still_outside_the_caps(int hours)
+    {
+        CoreConfiguration core = Map(Desired(desired => desired.Cameras[0].Retention.CapEventLqHours = hours), out _, out _);
+
+        TimeSpan cap = core.Cameras[0].Retention.EventLowQualityCap!.Value;
+        Assert.True(cap > TimeSpan.FromHours(RetentionLimits.MaxCapHours) || cap < TimeSpan.FromHours(RetentionLimits.MinCapHours), cap.ToString());
+    }
 }

@@ -327,7 +327,21 @@ public static class WireMapping
 
             // Unspecified, or one this build does not know: by space, as a sender that predates the field meant.
             QualitySplit = retention.QualitySplit == Wire.QualitySplit.Time ? QualitySplit.Time : QualitySplit.Space,
+
+            // Absent is no cap, as a sender that predates the fields meant. A cap that makes no sense is sent on as it is, never
+            // clamped or dropped: the planner refuses it, deletes nothing and names it.
+            RegularHighQualityCap = retention.HasCapRegularHqHours ? CapHours(retention.CapRegularHqHours) : null,
+            RegularLowQualityCap = retention.HasCapRegularLqHours ? CapHours(retention.CapRegularLqHours) : null,
+            EventHighQualityCap = retention.HasCapEventHqHours ? CapHours(retention.CapEventHqHours) : null,
+            EventLowQualityCap = retention.HasCapEventLqHours ? CapHours(retention.CapEventLqHours) : null,
         };
+
+    /// <summary>
+    /// A cap's hours as a time span. Hours beyond what a time span holds become its bound, still far outside the caps the planner takes,
+    /// so the policy is refused rather than the whole configuration failing to map.
+    /// </summary>
+    private static TimeSpan CapHours(int hours) =>
+        Math.Abs((long)hours) > (long)TimeSpan.MaxValue.TotalHours ? (hours < 0 ? TimeSpan.MinValue : TimeSpan.MaxValue) : TimeSpan.FromHours(hours);
 
     /// <summary>
     /// The event mode. Unspecified, or one this build does not know, is a sender that predates it: its event days are the days mode,
