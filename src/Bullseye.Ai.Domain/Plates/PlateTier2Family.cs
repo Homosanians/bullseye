@@ -309,6 +309,14 @@ public sealed class PlateTier2Family : ITier2Family
                 voted = group.MaxBy(each => each.Read.Value.Read.Confidence).Read.Value.Read;
             }
 
+            // Each frame passed the junk guard, yet their vote need not: frames of the camera's clock, each with one letter misread at a
+            // different place, vote to digits alone. Such a vote would become the event's read and a Plates row, so the job concludes
+            // nothing.
+            if (format is null && !Plausible(voted.Text, group[0].Read.Slot.Formats))
+            {
+                return [];
+            }
+
             // The picture is the one of the read that agrees with the vote and is surest; failing that, the surest read's.
             string text = voted.Text;
             (int index, Decoded chosen) = group
@@ -318,7 +326,8 @@ public sealed class PlateTier2Family : ITier2Family
             var raw = new Tier2Conclusion(index, ValueJson(text, format, chosen.Decider), voted.Confidence);
 
             // No consensus (a CTC reader's vote, or a pooled read that is junk): the job answers with its vote alone, as before the consensus,
-            // and the ingest falls back to its surest read.
+            // and the ingest takes the vote. The vote has passed the junk guard above, so a vote of digits only never stands in for a dropped
+            // consensus.
             return chosen.Decider is null && Consensus(reads, index) is { } consensus ? [raw, consensus] : [raw];
         }
 
