@@ -72,10 +72,13 @@ test.describe('at the narrowest tablet, 600 px', () => {
     await expect(page.getByRole('button', { name: /^Mode: / })).toContainText('mode');
     const options = page.getByRole('button', { name: 'View options' });
     await expect(options).toContainText('View options');
-    const words = await options
-      .locator('[class*="optionsButtonText"]')
-      .evaluate((span) => span.getClientRects().length);
-    expect(words, 'View options on one line').toBe(1);
+    // The lines of the words themselves: the span is a flex item, a block, one box however it wraps.
+    const lines = await options.locator('[class*="optionsButtonText"]').evaluate((span) => {
+      const range = document.createRange();
+      range.selectNodeContents(span);
+      return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+    });
+    expect(lines, 'View options on one line').toBe(1);
 
     await health.tap();
     const details = page.getByRole('region', { name: 'System health' });
