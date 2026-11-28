@@ -11,7 +11,8 @@ namespace Bullseye.Ai.Domain.Plates;
 /// never the camera's clock beside it) of those at least <c>plates.min_height</c> high is read by the fixed-slot OCR and decoded into the best-fitting of
 /// the formats <c>plates.formats</c> enables (<see cref="PlateDecoder"/>); a read that fits none of them is read again by the CTC reader
 /// of an enabled format of another script, when one is loaded (<see cref="PlateReaders"/>). A read that fits none is kept as unknown format, unless it is
-/// junk (<see cref="Plausible"/>), at its own confidence: its value's <c>"unfitted": true</c> has the ingest mark it low, so it is
+/// junk (<see cref="Plausible"/>: too short, one character over and over, or digits alone, the camera's date and clock, when no
+/// enabled format allows a plate of digits only), at its own confidence: its value's <c>"unfitted": true</c> has the ingest mark it low, so it is
 /// stored and searchable but never alerts. Once the job's frames are run its reads are voted per character (<see cref="PlateVote"/>)
 /// within one format into the read kept as the job's raw record, carrying the picture of the frame that read it best; and the frames of
 /// the fixed-slot reader are pooled and decoded once (<see cref="PlateConsensus"/>) into the consensus read, marked with how many frames
@@ -128,14 +129,20 @@ public sealed class PlateTier2Family : ITier2Family
     }
 
     /// <summary>
-    /// The junk guard of a read that fits no format: at least <see cref="MinCharacters"/> characters, and no one character more than
-    /// <see cref="MaxRepeatedShare"/> of them. A read that fails is dropped before the vote and never stored. A read that fits a format
-    /// is never put to it: the format is the far better test of a plate.
+    /// The junk guard of a read that fits no format: at least <see cref="MinCharacters"/> characters, no one character more than
+    /// <see cref="MaxRepeatedShare"/> of them, and a letter in it unless a format of <paramref name="enabled"/> allows a plate of digits
+    /// only (<see cref="PlateFormat.AllowsDigitsOnly"/>): the camera's date and clock beside a car read as digits alone. A read that fails
+    /// is dropped before the vote and never stored. A read that fits a format is never put to it: the format is the far better test of a
+    /// plate.
     /// </summary>
-    public static bool Plausible(string text)
+    /// <param name="enabled">The formats the job enables.</param>
+    public static bool Plausible(string text, IReadOnlyList<PlateFormat> enabled)
     {
         ArgumentNullException.ThrowIfNull(text);
-        return text.Length >= MinCharacters && text.GroupBy(character => character).Max(group => group.Count()) <= text.Length * MaxRepeatedShare;
+        ArgumentNullException.ThrowIfNull(enabled);
+        return text.Length >= MinCharacters
+            && text.GroupBy(character => character).Max(group => group.Count()) <= text.Length * MaxRepeatedShare
+            && (text.Any(char.IsLetter) || enabled.Any(format => format.AllowsDigitsOnly));
     }
 
     private static PixelRect Widened(PixelRect box, double margin)
@@ -252,7 +259,7 @@ public sealed class PlateTier2Family : ITier2Family
             }
 
             string text = decoded.Read.Text;
-            if (decoded.Format is null && !Plausible(text))
+            if (decoded.Format is null && !Plausible(text, enabled))
             {
                 return [];
             }
@@ -328,9 +335,10 @@ public sealed class PlateTier2Family : ITier2Family
             }
 
             // The formats of the job's settings, which every frame carries alike.
-            PlateDecoded decoded = PlateDecoder.Decode(pooled.Output, reads[^1].Read.Slot.Formats);
+            IReadOnlyList<PlateFormat> enabled = reads[^1].Read.Slot.Formats;
+            PlateDecoded decoded = PlateDecoder.Decode(pooled.Output, enabled);
             string text = decoded.Read.Text;
-            if (text.Length == 0 || (decoded.Format is null && !Plausible(text)))
+            if (text.Length == 0 || (decoded.Format is null && !Plausible(text, enabled)))
             {
                 return null;
             }
