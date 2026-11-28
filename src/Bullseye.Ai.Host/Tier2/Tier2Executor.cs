@@ -235,6 +235,7 @@ public sealed class Tier2Executor
         lease.Finished(outcome.State, wall, outcome.InModels, run.Progress.Waited);
         Tier2Reply reply = Answer(job, outcome.State, outcome.Reason);
         reply.Enrichments.AddRange(outcome.Enrichments);
+        reply.IgnoredHits.AddRange(run.IgnoredHits());
         if (outcome.Reason != Tier2Reasons.Timeout)
         {
             // A job that ran out of time may still be inside its models: they are not asked for anything more.
@@ -698,6 +699,65 @@ public sealed class Tier2Executor
         private TimeSpan _inModels;
         private int _frames;
         private int _decoded;
+
+        // The job's ignored regions in pixels, mapped once per frame size, and the ids of those a family dropped a finding on, in the order
+        // first hit. The hits are read under the lock: a job that ran out of time may still be inside its models when it is answered.
+        private (int Width, int Height, IReadOnlyList<Tier2Ignored> Regions) _ignored = (0, 0, []);
+        private readonly List<string> _hits = [];
+        private readonly HashSet<string> _hitIds = new(StringComparer.Ordinal);
+        private readonly Lock _hitLock = new();
+        private Action<string>? _onHit;
+
+        /// <summary>The ids of the job's ignored regions a family dropped a finding on so far, each once, in the order first hit.</summary>
+        public IReadOnlyList<string> IgnoredHits()
+        {
+            lock (_hitLock)
+            {
+                return [.. _hits];
+            }
+        }
+
+        private void Hit(string id)
+        {
+            lock (_hitLock)
+            {
+                if (_hitIds.Add(id))
+                {
+                    _hits.Add(id);
+                }
+            }
+        }
+
+        /// <summary>The job's ignored regions in a frame's pixels; a region without a box or with no area is left out.</summary>
+        private IReadOnlyList<Tier2Ignored> Ignored(int width, int height)
+        {
+            if (job.IgnoredRegions.Count == 0)
+            {
+                return [];
+            }
+
+            if (_ignored.Width != width || _ignored.Height != height)
+            {
+                List<Tier2Ignored> regions = [];
+                foreach (IgnoredRegion region in job.IgnoredRegions)
+                {
+                    if (region.Box is not { } box)
+                    {
+                        continue;
+                    }
+
+                    PixelRect rect = Pixels(new Box(box.X1, box.Y1, box.X2, box.Y2), width, height);
+                    if (rect.Width > 0 && rect.Height > 0)
+                    {
+                        regions.Add(new Tier2Ignored(region.Id, rect));
+                    }
+                }
+
+                _ignored = (width, height, regions);
+            }
+
+            return _ignored.Regions;
+        }
         private string _readReason = string.Empty;
         private Tier2JobThread? _thread;
         private readonly TaskCompletionSource _loaded = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1092,7 +1152,18 @@ public sealed class Tier2Executor
             long started = owner._time.GetTimestamp();
             try
             {
-                findings = _models!.Run(new Tier2Frame(frame, area, subMoment) { Settings = _settings, Target = target, Reach = reach, Label = job.Label, Scene = IsScene(job) }, cancellation);
+                IReadOnlyList<Tier2Ignored> ignored = Ignored(frame.Width, frame.Height);
+                var input = new Tier2Frame(frame, area, subMoment)
+                {
+                    Settings = _settings,
+                    Target = target,
+                    Reach = reach,
+                    Label = job.Label,
+                    Scene = IsScene(job),
+                    Ignored = ignored,
+                    IgnoredHit = ignored.Count == 0 ? null : _onHit ??= Hit,
+                };
+                findings = _models!.Run(input, cancellation);
                 lease.ModelRan(owner._time.GetElapsedTime(started));
             }
             catch (OperationCanceledException)
