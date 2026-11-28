@@ -742,7 +742,7 @@ export const english = {
       label: 'Kept footage',
       presetLabel: 'Preset',
       kept: 'Kept',
-      keptName: 'Keep regular footage',
+      keptName: 'Kept, regular footage',
       ruleLabel: 'Rule',
       upToChoice: 'Up to',
       upToField: 'Up to',

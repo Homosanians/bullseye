@@ -38,14 +38,8 @@ import { UsageBar } from '../components/UsageBar';
 import { areaHref } from './areas';
 import { formatBytes } from './settings/sections';
 import { RetentionGrid } from './settings/RetentionGridView';
-import {
-  cellEstimates,
-  cellProblem,
-  presetGrid,
-  presetName,
-  type CellKey,
-  type GridState,
-} from './settings/retentionGrid';
+import { cellEstimates, presetGrid, presetName, type GridState } from './settings/retentionGrid';
+import { useRetentionGridEdit } from './settings/retentionGridEdit';
 import styles from './screens.module.css';
 
 const ENCODINGS = [
@@ -68,21 +62,22 @@ const ZERO_GRID: GridState = {
   cells: { ...CUSTOM_GRID.cells, regularHigh: { kind: 'upTo', hours: 0 } },
 };
 
-/** One retention grid with its own state, its problems from the grid's validation. */
+/** One retention grid driven as a screen drives it: a valid edit is its draft, a refused one is held. */
 function RetentionGridDemo({ start }: { start: GridState }) {
-  const [grid, setGrid] = useState(start);
-  const marks: Partial<Record<CellKey, { error?: string; overridden?: boolean }>> = {};
-  for (const key of ['regularHigh', 'regularLow', 'eventHigh', 'eventLow'] as const) {
-    const error = cellProblem(grid, key);
-    if (error !== null) marks[key] = { error };
-  }
+  const [drafted, setDrafted] = useState(start);
+  const edit = useRetentionGridEdit({
+    saved: start,
+    drafted,
+    onEdit: (report) => {
+      if (!report.blocked) setDrafted(report.grid);
+    },
+  });
   return (
     <RetentionGrid
-      grid={grid}
-      estimates={cellEstimates(grid, { high: 4, low: 14 }, { high: 7, low: 9 }, null)}
-      marks={marks}
+      grid={edit.grid}
+      estimates={cellEstimates(edit.grid, { high: 4, low: 14 }, { high: 7, low: 9 }, null)}
       presets
-      onChange={setGrid}
+      onChange={edit.change}
     />
   );
 }

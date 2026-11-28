@@ -25,7 +25,10 @@
 
 .grid {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr) minmax(0, 1fr);
+  /* A cell is at most one and a half setting controls wide: a short rule never stretches across a wide page. */
+  grid-template-columns:
+    max-content minmax(0, calc(var(--size-setting-control) * 1.5))
+    minmax(0, calc(var(--size-setting-control) * 1.5));
   column-gap: var(--space-3);
   row-gap: var(--space-2);
   align-items: start;
@@ -37,13 +40,12 @@
   line-height: var(--line-height-sm);
 }
 
+/* A row's head on the line of its cells' rule: Regular and Kept with its switch side by side. */
 .rowHead {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-1);
+  align-items: center;
+  gap: var(--space-3);
   min-height: var(--size-control);
-  justify-content: center;
 }
 
 .rowTitle {
@@ -147,7 +149,7 @@
   min-height: var(--size-control);
 }
 
-/* Kept and its switch: under Regular in the grid, at the head's right end in the stack. */
+/* Kept and its switch: beside Regular in the grid, at the head's right end in the stack. */
 .kept {
   display: inline-flex;
   margin-left: auto;

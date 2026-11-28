@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import i18next from 'i18next';
 import { getI18n, I18nextProvider, setI18n } from 'react-i18next';
-import { describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { mockCatalogResponse } from '../api/mockI18n';
 import { ApiContext } from '../api/context';
 import type { ApiClient, Fetch } from '../api/client';
@@ -22,6 +22,11 @@ function renderSignIn(i18n: ReturnType<typeof startI18n>['i18n']) {
 }
 
 describe('startI18n', () => {
+  // Each start makes its instance react-i18next's current one: the next test starts from the tests' own.
+  afterEach(() => {
+    setI18n(i18next);
+  });
+
   test('switches to the language over the API; English is bundled and never asked for', async () => {
     const { fetch, asked } = catalogFetch();
     const { i18n, switched } = startI18n({ fetch, locale: 'de' });

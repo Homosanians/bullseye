@@ -46,17 +46,26 @@ import styles from './RetentionGridView.module.css';
 /*
  * The retention grid (retention grid plan, Task 5; design-system/components.md, "Added for the
  * retention grid"): the four keep rules of footage, regular and event footage in high and low
- * quality, as one picture. It draws a `GridState` and hands back the next one; the screen turns
- * that into settings (`draftsFor`) and saves it with its Save bar. It saves nothing itself.
+ * quality, as one picture. It draws a `GridState` and hands back the next one; it keeps no state
+ * and saves nothing itself.
  */
 
+/**
+ * The contract: a screen drives the grid through `useRetentionGridEdit` (`retentionGridEdit.ts`),
+ * never `draftsFor` alone. `grid` is the hook's grid, `onChange` its `change`. While a cell has a
+ * problem the hook holds the grid the person made (so the cells show it, problems and all), reports
+ * no drafts and `blocked`, and the screen keeps Save off; a refused grid is never saved, and no
+ * draft from before it stays.
+ */
 export interface RetentionGridProps {
+  /** The grid to draw: `useRetentionGridEdit`'s `grid`. */
   grid: GridState;
   estimates: Record<CellKey, CellEstimate>;
   /** Per cell: overridden on this camera (shows the reset), error text. */
   marks?: Partial<Record<CellKey, { overridden?: boolean; error?: string }>>;
   /** False under Fixed days (Q7): presets fill Automatic cells only. */
   presets: boolean;
+  /** Every edit, valid or not: `useRetentionGridEdit`'s `change`. */
   onChange: (next: GridState) => void;
   /** The camera layer only: the cell's paths go back to inheriting. */
   onReset?: (key: CellKey) => void;
@@ -404,6 +413,7 @@ export function RetentionCellEditor({
             max={MAX_CAP_HOURS * 3600}
             units={LONG_DURATION_UNITS}
             invalid={error !== null}
+            describedBy={error !== null ? problemId : undefined}
             onChange={(seconds) => {
               onRule({ kind: 'upTo', hours: seconds === null ? 0 : seconds / 3600 });
             }}

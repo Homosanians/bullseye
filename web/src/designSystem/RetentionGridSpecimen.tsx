@@ -4,13 +4,8 @@ import { SegmentedControl } from '../components/SegmentedControl';
 import { CompactRows, PhoneRows, SettingGroup, SettingRow } from '../components/SettingRow';
 import { Switch } from '../components/Switch';
 import { RetentionCellEditor, RetentionGrid } from '../screens/settings/RetentionGridView';
-import {
-  cellEstimates,
-  cellProblem,
-  presetGrid,
-  type CellKey,
-  type GridState,
-} from '../screens/settings/retentionGrid';
+import { cellEstimates, presetGrid, type GridState } from '../screens/settings/retentionGrid';
+import { useRetentionGridEdit } from '../screens/settings/retentionGridEdit';
 import { DoDont } from './DoDont';
 import styles from './designSystem.module.css';
 
@@ -26,25 +21,22 @@ const SAVER = presetGrid('saver');
 const estimatesOf = (grid: GridState) =>
   cellEstimates(grid, { high: 4, low: 14 }, { high: 7, low: null }, null);
 
-function errorsOf(grid: GridState) {
-  const marks: Partial<Record<CellKey, { error?: string }>> = {};
-  for (const key of ['regularHigh', 'regularLow', 'eventHigh', 'eventLow'] as const) {
-    const error = cellProblem(grid, key);
-    if (error !== null) marks[key] = { error };
-  }
-  return marks;
-}
-
-/** A grid with its own state, as a screen holds its draft. */
+/** A grid driven as a screen drives it (`useRetentionGridEdit`): a refused edit is held, never drafted. */
 function Demo({ start, presets = true }: { start: GridState; presets?: boolean }) {
-  const [grid, setGrid] = useState(start);
+  const [drafted, setDrafted] = useState(start);
+  const edit = useRetentionGridEdit({
+    saved: start,
+    drafted,
+    onEdit: (report) => {
+      if (!report.blocked) setDrafted(report.grid);
+    },
+  });
   return (
     <RetentionGrid
-      grid={grid}
-      estimates={estimatesOf(grid)}
-      marks={errorsOf(grid)}
+      grid={edit.grid}
+      estimates={estimatesOf(edit.grid)}
       presets={presets}
-      onChange={setGrid}
+      onChange={edit.change}
     />
   );
 }
