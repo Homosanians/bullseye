@@ -21,8 +21,9 @@ import { formatHistory } from './retentionPreview';
  * Fixed days:
  * - Regular high quality is Up to min(main days × 24, its cap), the main days being `high_quality_days` when tiered and
  *   `total_days` when not; regular low quality is Up to min(`total_days` × 24, its cap). Never As space allows.
- * - Event cells: the days mode reads Up to min(event days × 24, the cap); share reads As space allows; off or a stream
- *   the quality leaves out reads Not kept apart.
+ * - Event cells: the days mode reads Up to min(event days × 24, the cap); share reads As space allows, or Up to
+ *   min(the stream's days × 24, the cap) when an event cap is set; off or a stream the quality leaves out reads Not
+ *   kept apart. Writing the row as share clears both event caps.
  * - Writes: the day settings are whole days, so a cell of h hours writes ceil(h / 24) days, and a cap of h unless the days
  *   say h exactly. Tiered is on when high quality is shorter than low quality and off when they are equal, which leaves
  *   `high_quality_days` as it is.
@@ -33,6 +34,7 @@ import { formatHistory } from './retentionPreview';
  *   mode written by the grid, and `events.hold_window` is never written.
  * - Only what changed is written: the paths of the cells whose rule changed, and of those only the values that differ
  *   from what was read. An edit to one cell never pins the other cells' paths as a camera's own values.
+ * - A grid the validation refuses, or one of the other strategy (a preset under Fixed days), writes nothing.
  */
 
 export type CellKey = 'regularHigh' | 'regularLow' | 'eventHigh' | 'eventLow';
@@ -130,8 +132,12 @@ export function gridOf(
     cells.regularLow = upTo(bounded(total, 'regularLow'));
     for (const key of ['eventHigh', 'eventLow'] as const) {
       if (!covers(key)) cells[key] = APART;
-      else if (mode === 'share') cells[key] = SPACE;
-      else cells[key] = upTo(bounded(numberOr(values[EVENT_DAYS[key]], 30), key));
+      else if (mode === 'share') {
+        // Share under Fixed days keeps event footage the stream's own days, uncapped by its regular cap but
+        // shortened by the event cap (EventFootageRules).
+        cells[key] =
+          cap(key) === null ? SPACE : upTo(bounded(key === 'eventHigh' ? main : total, key));
+      } else cells[key] = upTo(bounded(numberOr(values[EVENT_DAYS[key]], 30), key));
     }
   }
   return { strategy, regularKept: values[MODE] !== 'events_only', cells, read: values };
@@ -162,10 +168,12 @@ export function draftsFor(
   next: GridState,
   before: GridState,
 ): ReadonlyArray<readonly [path: string, wire: SettingData | null]> {
+  // A grid of the other strategy (a preset under Fixed days) or one the validation refuses writes nothing.
+  if (next.strategy !== before.strategy) return [];
+  if (CELL_KEYS.some((key) => cellProblem(next, key) !== null)) return [];
   const read = before.read;
   const wanted = new Map<string, SettingData | null>();
-  const changed = (key: CellKey) =>
-    next.strategy !== before.strategy || !sameRule(next.cells[key], before.cells[key]);
+  const changed = (key: CellKey) => !sameRule(next.cells[key], before.cells[key]);
 
   if (next.regularKept !== before.regularKept && read?.[MODE] !== 'never') {
     if (!next.regularKept) wanted.set(MODE, 'events_only');
@@ -199,7 +207,7 @@ export function draftsFor(
         wanted.set(TOTAL_DAYS, total);
         wanted.set(CAP_PATHS.regularLow, capWith(total, low));
       }
-      const tiered = high !== low;
+      const tiered = high < low;
       const wasTiered = read?.[TIERED] === true;
       wanted.set(TIERED, tiered);
       if (tiered) {
@@ -216,16 +224,21 @@ export function draftsFor(
     const kinds = new Set([eventHigh.kind, eventLow.kind]);
     if (eventsChanged && !(kinds.has('space') && kinds.has('upTo'))) {
       const quality = qualityOf(eventHigh, eventLow);
-      wanted.set(EVENT_MODE, quality === null ? 'off' : kinds.has('upTo') ? 'days' : 'share');
+      const mode = quality === null ? 'off' : kinds.has('upTo') ? 'days' : 'share';
+      const modeChanged = read === undefined || read[EVENT_MODE] !== mode;
+      wanted.set(EVENT_MODE, mode);
       if (quality !== null) wanted.set(EVENT_QUALITY, quality);
       for (const key of ['eventHigh', 'eventLow'] as const) {
-        if (!changed(key)) continue;
         const rule = next.cells[key];
-        if (rule.kind === 'upTo') {
+        if (mode === 'share') {
+          // As space allows under Fixed days is Share with no event cap: a cap left behind would still delete.
+          wanted.set(CAP_PATHS[key], null);
+        } else if (rule.kind === 'upTo' && (changed(key) || modeChanged)) {
+          // A cell read from Share and a cap keeps its hours once the row turns to days.
           const days = daysFor(rule.hours);
           wanted.set(EVENT_DAYS[key], days);
           wanted.set(CAP_PATHS[key], capWith(days, rule.hours));
-        } else {
+        } else if (changed(key)) {
           wanted.set(CAP_PATHS[key], null);
         }
       }
@@ -399,7 +412,13 @@ export function cellEstimates(
     if (rule.kind === 'apart') {
       return { rule: ruleText(rule), detail: i18next.t('retentionGrid.sameAsRegular') };
     }
-    const kept = rule.kind === 'upTo' ? Math.min(rule.hours / 24, reach ?? rule.hours / 24) : reach;
+    // Share under Fixed days keeps event footage as long as the stream's days, so the regular cell says it.
+    const kept =
+      rule.kind === 'upTo'
+        ? Math.min(rule.hours / 24, reach ?? rule.hours / 24)
+        : grid.strategy === 'days'
+          ? null
+          : reach;
     const lives = [kept, regularLife(own, roomDays)].filter(
       (days): days is number => days !== null,
     );
