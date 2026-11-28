@@ -85,6 +85,36 @@ public class DesiredConfigurationBuilderTests
     }
 
     [Fact]
+    public void The_caps_are_sent_in_hours_and_an_unset_cap_is_absent()
+    {
+        var global = new SettingsLayer { RetentionCapRegularHq = 12, RetentionCapEventLq = 168 };
+        var layers = new Dictionary<string, SettingsLayer>
+        {
+            ["gate"] = new() { RetentionCapRegularHq = OptionalValue.Unset<int>(), RetentionCapRegularLq = 36, RetentionCapEventHq = 336 },
+        };
+
+        Wire.DesiredConfiguration plain = Build(cameras: "gate");
+        Wire.DesiredConfiguration set = Build(global, layers, cameras: ["gate", "yard"]);
+
+        // Nothing set: no field, so a media core reads no cap, as before the caps existed.
+        Wire.RetentionSettings none = plain.GlobalRetention;
+        Assert.Equal((false, false, false, false), (none.HasCapRegularHqHours, none.HasCapRegularLqHours, none.HasCapEventHqHours, none.HasCapEventLqHours));
+        Wire.RetentionSettings plainGate = plain.Cameras[0].Retention;
+        Assert.Equal((false, false, false, false), (plainGate.HasCapRegularHqHours, plainGate.HasCapRegularLqHours, plainGate.HasCapEventHqHours, plainGate.HasCapEventLqHours));
+
+        Assert.Equal((12, 168), (set.GlobalRetention.CapRegularHqHours, set.GlobalRetention.CapEventLqHours));
+        Assert.Equal((false, false), (set.GlobalRetention.HasCapRegularLqHours, set.GlobalRetention.HasCapEventHqHours));
+
+        // The gate unsets the global HQ cap and sets its own others; the yard follows the global ones.
+        Wire.RetentionSettings gate = set.Cameras[0].Retention;
+        Assert.False(gate.HasCapRegularHqHours);
+        Assert.Equal((36, 336, 168), (gate.CapRegularLqHours, gate.CapEventHqHours, gate.CapEventLqHours));
+        Wire.RetentionSettings yard = set.Cameras[1].Retention;
+        Assert.Equal((12, 168), (yard.CapRegularHqHours, yard.CapEventLqHours));
+        Assert.Equal((false, false), (yard.HasCapRegularLqHours, yard.HasCapEventHqHours));
+    }
+
+    [Fact]
     public void The_event_footage_values_are_always_sent_with_a_cameras_own_beating_the_global_ones_and_no_old_field()
     {
         var global = new SettingsLayer

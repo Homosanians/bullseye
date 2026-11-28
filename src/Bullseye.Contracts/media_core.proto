@@ -16,7 +16,7 @@
 // *_unix_ms. Integers are compared and subtracted without a library, they need no well-known
 // type on either side, and the millisecond is the precision segments are named and addressed
 // with; the media core's 90 kHz timeline stays inside the media core. A duration names its
-// unit (*_seconds, *_ms, *_days), a size is in bytes (*_bytes), a rate names what it is per
+// unit (*_seconds, *_ms, *_hours, *_days), a size is in bytes (*_bytes), a rate names what it is per
 // (*_per_second). Width and height are in pixels. The analysis feed alone stamps its packets in
 // microseconds since the Unix epoch, in UTC (*unix_us): a frame of a 25 fps stream lasts 40 ms,
 // and its decoder and tracker want the frames' own spacing, not one rounded to the millisecond.
@@ -232,6 +232,22 @@ message RetentionSettings {
   // which is what a media core that predates the field does with it, keeping more, never less. 0 or more;
   // below 0 is an invalid policy.
   optional int32 hold_seconds = 18;
+  // retention.cap_regular_hq: regular footage of the main stream (footage no range of CameraEventFootage
+  // overlaps) is kept no longer than this many hours, even while there is room. Read under both strategies;
+  // it only shortens the stream's regular target and never the target of event footage. Absent: no cap,
+  // which is what a media core that predates the field does. Outside 1 to 87600 is an invalid policy.
+  optional int32 cap_regular_hq_hours = 19;
+  // retention.cap_regular_lq: the same for the sub stream. Read under both strategies; absent: no cap;
+  // outside 1 to 87600 is an invalid policy.
+  optional int32 cap_regular_lq_hours = 20;
+  // retention.cap_event_hq: the event cell of the main stream's covered event footage is shortened to this many
+  // hours, even while there is room. That footage's target stays the longer of its regular target and its event
+  // cell, so it never goes before the regular footage around it. Read under both strategies; absent: no cap;
+  // outside 1 to 87600 is an invalid policy.
+  optional int32 cap_event_hq_hours = 21;
+  // retention.cap_event_lq: the same for the sub stream. Read under both strategies; absent: no cap; outside
+  // 1 to 87600 is an invalid policy.
+  optional int32 cap_event_lq_hours = 22;
 }
 
 // How event footage is kept (retention.event_mode).

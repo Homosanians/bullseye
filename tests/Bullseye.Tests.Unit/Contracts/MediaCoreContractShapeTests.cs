@@ -128,6 +128,10 @@ public partial class MediaCoreContractShapeTests
           16 event_quality_own bool
           17 event_hq_percent optional int32
           18 hold_seconds optional int32
+          19 cap_regular_hq_hours optional int32
+          20 cap_regular_lq_hours optional int32
+          21 cap_event_hq_hours optional int32
+          22 cap_event_lq_hours optional int32
         message StreamSettings
           1 role StreamRole
           2 address string
@@ -517,7 +521,7 @@ public partial class MediaCoreContractShapeTests
         ];
         // The analysis feed's packet times are microseconds (the file's UNITS rule): "unix_us" and "*_unix_us".
         // A sample rate is always in hertz, the one unit it has (Phase 1e names it audio_sample_rate in every message).
-        string[] units = ["_unix_ms", "_ms", "_seconds", "_days", "_bytes", "_percent", "_per_second", "unix_us", "_sample_rate"];
+        string[] units = ["_unix_ms", "_ms", "_seconds", "_hours", "_days", "_bytes", "_percent", "_per_second", "unix_us", "_sample_rate"];
 
         string[] unclear =
         [

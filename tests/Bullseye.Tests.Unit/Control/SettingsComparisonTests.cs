@@ -37,6 +37,10 @@ public class SettingsComparisonTests
         [SettingPaths.RetentionStrategy] = s => s with { RetentionStrategy = RetentionStrategy.Days },
         [SettingPaths.RetentionHighQualityShare] = s => s with { RetentionHighQualityShare = 60 },
         [SettingPaths.RetentionMaxDays] = s => s with { RetentionMaxDays = 365 },
+        [SettingPaths.RetentionCapRegularHq] = s => s with { RetentionCapRegularHq = 12 },
+        [SettingPaths.RetentionCapRegularLq] = s => s with { RetentionCapRegularLq = 336 },
+        [SettingPaths.RetentionCapEventHq] = s => s with { RetentionCapEventHq = 168 },
+        [SettingPaths.RetentionCapEventLq] = s => s with { RetentionCapEventLq = 168 },
         [SettingPaths.RetentionEventMode] = s => s with { RetentionEventMode = RetentionEventMode.Days },
         [SettingPaths.RetentionEventHqDays] = s => s with { RetentionEventHqDays = 60 },
         [SettingPaths.RetentionEventLqDays] = s => s with { RetentionEventLqDays = 14 },
@@ -195,6 +199,22 @@ public class SettingsComparisonTests
 
         Assert.Equal(paths, SettingsComparison.Compare(unset, set).Select(change => change.Path).Order(StringComparer.Ordinal));
         Assert.Equal(paths, SettingsComparison.Compare(set, unset).Select(change => change.Path).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void A_cap_set_changed_or_unset_is_a_live_change_of_that_cap()
+    {
+        EffectiveSettings unset = Base with { RetentionCapRegularHq = null, RetentionCapRegularLq = null, RetentionCapEventHq = null, RetentionCapEventLq = null };
+        EffectiveSettings set = Base with { RetentionCapRegularHq = 12, RetentionCapRegularLq = 24, RetentionCapEventHq = 168, RetentionCapEventLq = 336 };
+        EffectiveSettings changed = Base with { RetentionCapRegularHq = 13, RetentionCapRegularLq = 25, RetentionCapEventHq = 169, RetentionCapEventLq = 337 };
+        string[] paths = [SettingPaths.RetentionCapEventHq, SettingPaths.RetentionCapEventLq, SettingPaths.RetentionCapRegularHq, SettingPaths.RetentionCapRegularLq];
+
+        foreach ((EffectiveSettings before, EffectiveSettings after) in new[] { (unset, set), (set, changed), (changed, unset) })
+        {
+            IReadOnlyList<SettingChange> changes = SettingsComparison.Compare(before, after);
+            Assert.Equal(paths, changes.Select(change => change.Path).Order(StringComparer.Ordinal));
+            Assert.All(changes, change => Assert.Equal(ChangeImpact.Live, change.Impact));
+        }
     }
 
     [Fact]
