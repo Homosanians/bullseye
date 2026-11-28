@@ -249,7 +249,7 @@ Forgetting a place deletes only the place and its sightings, never a read, crop 
 The learned places are listed on **Settings › Intelligence › Licence plates**, under **On-screen text**, for administrators. Nothing is shown there while no place is learned, or while Licence plates is off.
 
 - Each camera with learned places has a line such as "Ignored as on-screen text: 2 places, Dune".
-- Under it, the camera's latest picture is shown small, with an outline over each place. A camera with no recording yet has no picture; the places are then listed in words only.
+- Under it, the camera's latest picture is shown small, with an outline over each place. A camera with no recording yet has no picture; the places are then listed in words only. The picture is the camera's snapshot, taken from the detection stream, while places are learned on the main stream's picture. On a camera whose two streams frame the scene differently, an outline can sit a little beside its text; the words under it are exact.
 - Each place is a row that says where it lies on the picture, by thirds, and how wide it is ("Top right, about 20% wide"), with the last time it set a box aside.
 
 **Forget** clears one place at once, with every sighting that taught it:
