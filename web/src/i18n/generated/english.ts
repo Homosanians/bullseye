@@ -739,6 +739,18 @@ export const english = {
         eventMix:
           'Under Fixed days, keep both qualities of events Up to a time, or both As space allows',
       },
+      label: 'Kept footage',
+      presetLabel: 'Preset',
+      kept: 'Kept',
+      keptName: 'Keep regular footage',
+      ruleLabel: 'Rule',
+      upToChoice: 'Up to',
+      upToField: 'Up to',
+      says: '{cell}: {rule}',
+      saysWithDetail: '{cell}: {rule}, {detail}',
+      problemOf: '{cell}: {problem}',
+      reset: 'Use the global value',
+      resetName: 'Use the global value for {cell}',
     },
     caseQuality: {
       clipOnlyStandard: 'Only standard quality is kept for this clip.',

@@ -229,8 +229,8 @@ test('names the cell in its error', async () => {
   expect(cell(/^Events, low quality/)).toHaveAccessibleDescription(
     'Events, low quality: Bullseye refused this value',
   );
-  expect(cell(/^Events, low quality/)).toHaveAttribute('aria-invalid', 'true');
-  expect(cell(/^Regular, high quality/)).not.toHaveAttribute('aria-invalid');
+  expect(cell(/^Events, low quality/)).toHaveAttribute('data-invalid');
+  expect(cell(/^Regular, high quality/)).not.toHaveAttribute('data-invalid');
 
   // The grid's own validation names the cell too, under the cell and in its popover.
   await user.click(cell(/^Regular, high quality/));
@@ -288,7 +288,7 @@ test('has no "·" and no "the box" in its text', async () => {
     />,
   );
   await user.click(cell(/^Events, high quality/));
-  const words = `${container.textContent ?? ''} ${document.body.textContent ?? ''}`;
+  const words = `${container.textContent} ${document.body.textContent}`;
   expect(words).not.toMatch(/·|the box/i);
   const strings = JSON.stringify(english.core.retentionGrid);
   expect(strings).not.toMatch(/·|the box/i);

@@ -158,6 +158,7 @@ import { StreamFallbackSpecimen } from './StreamFallbackSpecimen';
 import { TrickPlaySpecimen } from './TrickPlaySpecimen';
 import { Tier2Specimen } from './Tier2Specimen';
 import { SettingRowKindsSpecimen } from './SettingRowKindsSpecimen';
+import { RetentionGridProblemSpecimen, RetentionGridSpecimen } from './RetentionGridSpecimen';
 import { AiLoadSpecimen } from './AiLoadSpecimen';
 import { HealthProblemsSpecimen } from './HealthProblemsSpecimen';
 import { ModeButtonSpecimen, ModeScheduleSpecimen } from './ModeButtonSpecimen';
@@ -860,6 +861,7 @@ export function DesignSystemPage() {
         <Organisms />
         <SettingsPattern />
         <SettingRowKindsPattern />
+        <RetentionGridPattern />
         <SettingsTablePattern />
         <SectionTabsPattern />
         <EventTypesPattern />
@@ -2698,6 +2700,27 @@ function SettingRowKindsPattern() {
     >
       <SettingRowKindsSpecimen />
     </Block>
+  );
+}
+
+function RetentionGridPattern() {
+  return (
+    <>
+      <Block
+        id="retention-grid"
+        title="Retention grid"
+        rule="The four keep rules of footage and nothing else (retention grid, 2026-11-28; components.md, Added for the retention grid): regular and event footage, each in high and low quality, as one 2×2 grid (RetentionGrid) on the Retention page and a camera's Retention panel. Presets above it under Automatic only (Standard, Events only, Saver; Custom shown when the grid matches none, never pressed). Each cell is a button: its rule (As space allows, Up to 12 h, Not kept apart) and, muted under it, how long it really keeps. A cell opens its rule in a Popover by it on a desktop window and in a BottomSheet with Done below 1024 px: a SegmentedControl of its rules (Not kept apart on event cells only; no As space allows on a regular cell under Fixed days), Up to with a DurationField in hours or days, the problem under it. The Regular head carries Kept: off, its cells read Not kept (events only). Under 420 px of its own width, two stacked groups, Regular and Events, of value rows. It saves nothing itself: the Save bar does. Don't: the age limit and the event mode left as rows beside it."
+      >
+        <RetentionGridSpecimen />
+      </Block>
+      <Block
+        id="retention-grid-problem"
+        title="Retention grid: a problem names its cell"
+        rule="A cell the grid refuses is edged in the danger colour and its problem is the line under it, the cell's name first (Regular, high quality: Up to 0 h is not a cap; choose As space allows); the same problem stands under the length in its popover. Never a status line under the grid; Save stays off while a problem stands."
+      >
+        <RetentionGridProblemSpecimen />
+      </Block>
+    </>
   );
 }
 
