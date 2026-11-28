@@ -15,7 +15,7 @@ import { Table } from '../components/Table';
 import { ClockSetting } from '../screens/settings/fields';
 import { BacklogCard, BudgetCard, HourlyBudgetSetting } from '../screens/settings/ModulesBudget';
 import { ModuleResources, ModuleSwitch } from '../screens/settings/ModuleTab';
-import { ReindexCard, ReindexConfirm } from '../screens/settings/Reindex';
+import { ReindexCard, ReindexConfirm, RUNS_PAGE } from '../screens/settings/Reindex';
 import { BUDGET_PATHS } from '../screens/settings/sections';
 import { useSettingsScope, type SettingsScope } from '../screens/settings/useSettingsScope';
 import { DoDont } from './DoDont';
@@ -59,17 +59,22 @@ const DEMO: ModuleInfo = {
 
 /**
  * The mock box of the specimens, made when the page draws them: its modules list the demo module,
- * whose switch (`detection.enabled`) is on, and a run of it is going.
+ * whose switch (`detection.enabled`) is on, more finished runs of it than a page shows (so Load
+ * more is there), and the newest run going.
  */
 async function demoBox() {
   const api = createApiClient({ fetch: createMockControlPlane(NOW, { modules: [DEMO] }).fetch });
   await api.updateSettings({ values: { [DEMO.switch]: true } });
-  await api.startReindex({
+  const span = {
     module: DEMO.id,
     allCameras: true,
     from: new Date(NOW - 24 * HOUR_MS).toISOString(),
     to: new Date(NOW).toISOString(),
-  });
+  };
+  for (let index = 0; index <= RUNS_PAGE; index++) {
+    await api.cancelReindex((await api.startReindex(span)).id);
+  }
+  await api.startReindex(span);
   return api;
 }
 
@@ -278,7 +283,7 @@ function Specimens() {
               onRunDone={() => undefined}
             />
           ),
-          why: 'the older hours in the card’s description, the action as its button, each run’s progress and state, and Cancel as a live link.',
+          why: 'the older hours in the card’s description, the action as its button, the runs still going first and the finished newest first, ten at a time with Load more under them, each run’s progress and state, and Cancel as a live link.',
         }}
         bad={{
           example: (

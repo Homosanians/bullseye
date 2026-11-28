@@ -3197,7 +3197,7 @@ export interface ApiRoutes {
    */
   'POST reindex': Route<StartReindexRequest, ReindexJob>;
   'GET reindex/{id}': Route<undefined, ReindexJob>;
-  'GET reindex': Route<undefined, ReindexJobsResponse>;
+  'GET reindex': Route<undefined, ReindexJobsPage>;
   /** Admin. Its queued work leaves; tracks already read stay replaced. A finished job is answered as it is. */
   'POST reindex/{id}/cancel': Route<undefined, ReindexJob>;
   /** Admin. Per module, the hours holding reads of an older model version (the Intelligence page). */
@@ -5517,6 +5517,15 @@ export interface ReindexJob {
 
 export interface ReindexJobsResponse {
   items: ReindexJob[];
+}
+
+/**
+ * The answer to `GET reindex`: the runs still waiting or running first, on every page, then up to
+ * `limit` finished runs newest first. `next`, while older finished runs remain, is the `before` that
+ * asks for them.
+ */
+export interface ReindexJobsPage extends ReindexJobsResponse {
+  next?: string;
 }
 
 /** One camera's hours holding reads of an older model, and its tracks in them. */

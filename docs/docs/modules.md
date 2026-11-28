@@ -158,6 +158,11 @@ such as after a model update. It is on the **Analysis budget** tab of **Settings
 - **Runs** are listed with their progress ("12 of 40 tracks") and state: Waiting, Running, Done
   or Cancelled. **Cancel** stops one: what was read again stays replaced, the rest keep their
   results.
+- **The runs list shows the newest first,** ten at a time: **Load more** under it shows the next
+  ten older runs, and goes once the oldest is shown. Runs still waiting or running always stay at
+  the top, however long ago they were started, and their progress keeps moving.
 - Above the runs, a line per module says how many hours still hold results of an older model.
 
-The same is available to administrators through the API, under `/api/v1/reindex`.
+The same is available to administrators through the API, under `/api/v1/reindex`: its list comes
+a page at a time, with `limit` (50 unless asked, at most 200 finished runs) and the `next` of a page
+passed as `before` for the one after it.

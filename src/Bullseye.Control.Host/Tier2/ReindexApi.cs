@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text.Json.Serialization;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Audit;
@@ -39,20 +41,32 @@ public sealed record ReindexJobModel(
     string RequestedBy,
     DateTimeOffset RequestedAt);
 
-/// <summary><c>GET reindex</c>: the runs kept, newest first.</summary>
+/// <summary><c>POST reindex/stale</c>: the runs it started.</summary>
 public sealed record ReindexJobsModel(IReadOnlyList<ReindexJobModel> Items);
+
+/// <summary>
+/// <c>GET reindex</c>: the runs still waiting or running first, on every page, then the finished ones newest first; <paramref name="Next"/>,
+/// while older finished runs remain, is the <c>before</c> that asks for them.
+/// </summary>
+public sealed record ReindexJobsPageModel(
+    IReadOnlyList<ReindexJobModel> Items,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Next);
 
 /// <summary><c>GET reindex/stale</c>: per module with tier-2 work.</summary>
 public sealed record ReindexStaleResponse(IReadOnlyList<ReindexStaleModel> Items);
 
 /// <summary>
 /// The re-index job's API (1f Task 15, D15). Admins only: a run reads recorded footage over hours, so it goes with a wide read grant
-/// that is audited. <c>POST reindex</c> starts one (202: the work is queued); <c>GET reindex</c> lists them, newest first; <c>GET reindex/{id}</c> is one;
+/// that is audited. <c>POST reindex</c> starts one (202: the work is queued); <c>GET reindex</c> lists them a page at a time, those still going first, then the finished newest first; <c>GET reindex/{id}</c> is one;
 /// <c>POST reindex/{id}/cancel</c> cancels it (objects already read stay replaced, the rest keep their rows); <c>GET reindex/stale</c>
 /// counts, per module, the hours holding reads of an older model version (the Intelligence page). That page's Re-analyse footage card starts, lists and cancels runs through these routes.
 /// </summary>
 public static class ReindexApi
 {
+    /// <summary>The finished runs a page holds unless asked otherwise, and the most it holds: the notice log's page sizes.</summary>
+    public const int DefaultLimit = 50;
+    public const int MaxLimit = 200;
+
     public static void Map(RouteGroupBuilder api)
     {
         ArgumentNullException.ThrowIfNull(api);
@@ -82,10 +96,11 @@ public static class ReindexApi
             .Produces<ReindexJobsModel>(StatusCodes.Status202Accepted)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
-        api.MapGet("reindex", (ReindexJobs runs) => Results.Ok(new ReindexJobsModel([.. runs.List().Select(run => Model(run, runs))])))
+        api.MapGet("reindex", List)
             .WithName("ListReindex").WithTags("Analysis")
             .RequireAccess(AccessAction.ChangeSystemSettings)
-            .Produces<ReindexJobsModel>();
+            .Produces<ReindexJobsPageModel>()
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         api.MapGet("reindex/stale", (ReindexJobs runs) => Results.Ok(new ReindexStaleResponse(runs.Stale())))
             .WithName("GetReindexStale").WithTags("Analysis")
@@ -111,6 +126,46 @@ public static class ReindexApi
         ArgumentNullException.ThrowIfNull(runs);
         return new ReindexJobModel(run.Id, run.CameraId == Bullseye.Security.ReadGrant.AnyCamera ? null : run.CameraId, run.Module, run.From, run.To,
             run.State, run.Done, run.Total, run.Gone, run.Failed, run.Unchanged, run.ModelVersion, runs.RequesterName(run), run.Requested);
+    }
+
+    /// <summary>
+    /// <c>GET reindex</c>: the runs still waiting or running, then up to <c>limit</c> finished runs (<see cref="DefaultLimit"/> unless
+    /// said, at most <see cref="MaxLimit"/>) newest first; <c>next</c>, while older ones remain, is the <c>before</c> of the next page.
+    /// </summary>
+    private static IResult List(ReindexJobs runs, string? before, string? limit)
+    {
+        var errors = new List<FieldError>();
+        int count = DefaultLimit;
+        if (limit is not null && (!int.TryParse(limit, NumberStyles.None, CultureInfo.InvariantCulture, out count) || count is < 1 or > MaxLimit))
+        {
+            errors.Add(new FieldError("limit", $"Must be a whole number from 1 to {MaxLimit.ToString(CultureInfo.InvariantCulture)}."));
+        }
+
+        (long, string)? cursor = null;
+        if (before is not null)
+        {
+            int colon = before.IndexOf(':', StringComparison.Ordinal);
+            if (colon > 0 && colon < before.Length - 1
+                && long.TryParse(before.AsSpan(0, colon), NumberStyles.None, CultureInfo.InvariantCulture, out long ms))
+            {
+                cursor = (ms, before[(colon + 1)..]);
+            }
+            else
+            {
+                errors.Add(new FieldError("before", "Must be the next of a page before."));
+            }
+        }
+
+        if (errors.Count > 0)
+        {
+            return Problems.Invalid([.. errors]);
+        }
+
+        (IReadOnlyList<ReindexRun> going, IReadOnlyList<ReindexRun> finished, bool more) = runs.Page(cursor, count);
+        string? next = more && finished.Count > 0
+            ? $"{finished[^1].Requested.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture)}:{finished[^1].Id}"
+            : null;
+        return Results.Ok(new ReindexJobsPageModel([.. going.Concat(finished).Select(run => Model(run, runs))], next));
     }
 
     /// <summary>Cancels a run; a run that was still going is audited (one entry), a finished one is answered as it is.</summary>

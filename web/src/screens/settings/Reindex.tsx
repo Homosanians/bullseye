@@ -32,7 +32,8 @@ import styles from './intelligence.module.css';
 
 /*
  * Re-analyse footage (1f D15): an administrator picks a module, its cameras and a span of time, reads what will
- * happen, and starts it. The runs are listed with their progress and state; a running one can be
+ * happen, and starts it. The runs are listed with their progress and state, those still going
+ * first, then the finished newest first a page at a time with Load more; a running one can be
  * cancelled. The box takes one camera or all of them per run: some cameras start a run each.
  */
 
@@ -77,15 +78,26 @@ function progressText(t: T, run: ReindexJob): string | null {
   return t('reindex.progress', { done: Math.min(done, run.objectsTotal), total: run.objectsTotal });
 }
 
+/** The finished runs a page shows (the list needs paging). */
+export const RUNS_PAGE = 10;
+
 /**
- * The runs, read now and every few seconds while one is waiting or running. A read that was asked
- * before a run was changed here (a cancel) is dropped: it would put the old state back. A run seen
- * going and then done or cancelled (here or elsewhere) calls `onDone`: some of its hours were read
- * again.
+ * The runs, a page at a time: the first page read now and every few seconds while one is waiting
+ * or running, each Load more adding the next page of older finished ones under it. Every run still
+ * going is on the first page, so its progress keeps moving; a finished run never changes, so the
+ * older ones loaded stay as they are. A read that was asked before a run was changed here (a
+ * cancel) is dropped: it would put the old state back. A run seen going and then done or cancelled
+ * (here or elsewhere) calls `onDone`: some of its hours were read again.
  */
 function useRuns(onDone: () => void) {
   const api = useApi();
   const [runs, setRuns] = useState<ReindexJob[] | null>(null);
+  /** The `before` of the next page; undefined once the oldest run is shown. */
+  const [next, setNext] = useState<string | undefined>(undefined);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreFailed, setMoreFailed] = useState(false);
+  /** Whether Load more was pressed: the first page's `next` then no longer says where to go on. */
+  const loadedMore = useRef(false);
   const changed = useRef(0);
   const seen = useRef<readonly ReindexJob[]>([]);
   const done = useRef(onDone);
@@ -101,19 +113,52 @@ function useRuns(onDone: () => void) {
   }, []);
   const refresh = useCallback(() => {
     const asked = changed.current;
-    api.listReindex().then(
-      (next) => {
+    api.listReindexPage({ limit: RUNS_PAGE }).then(
+      (page) => {
         if (!mounted.current || asked !== changed.current) return;
-        const finished = next.some(
-          (run) => !running(run) && seen.current.some((was) => was.id === run.id && running(was)),
+        // Every run still going is on this page: one seen going that is not going here has ended.
+        const finished = seen.current.some(
+          (was) => running(was) && !page.items.some((run) => run.id === was.id && running(run)),
         );
-        seen.current = next;
-        setRuns(next);
+        // The finished runs shown that this page no longer holds are older than all of its own.
+        const ids = new Set(page.items.map((run) => run.id));
+        const shown = [
+          ...page.items,
+          ...seen.current.filter((run) => !running(run) && !ids.has(run.id)),
+        ];
+        seen.current = shown;
+        setRuns(shown);
+        if (!loadedMore.current) setNext(page.next);
         if (finished) done.current();
       },
       () => undefined,
     );
   }, [api]);
+  const more = () => {
+    if (next === undefined) return;
+    setLoadingMore(true);
+    setMoreFailed(false);
+    api.listReindexPage({ limit: RUNS_PAGE, before: next }).then(
+      (page) => {
+        if (!mounted.current) return;
+        const ids = new Set(seen.current.map((run) => run.id));
+        const shown = [
+          ...seen.current,
+          ...page.items.filter((run) => !running(run) && !ids.has(run.id)),
+        ];
+        seen.current = shown;
+        setRuns(shown);
+        loadedMore.current = true;
+        setNext(page.next);
+        setLoadingMore(false);
+      },
+      () => {
+        if (!mounted.current) return;
+        setMoreFailed(true);
+        setLoadingMore(false);
+      },
+    );
+  };
   const going = runs?.some(running) === true;
   useEffect(() => {
     refresh();
@@ -134,7 +179,7 @@ function useRuns(onDone: () => void) {
     if (ended) done.current();
     setRuns((was) => (was ?? []).map((one) => (one.id === run.id ? run : one)));
   };
-  return { runs, refresh, replace };
+  return { runs, refresh, replace, more, hasMore: next !== undefined, loadingMore, moreFailed };
 }
 
 /**
@@ -158,7 +203,7 @@ export function ReindexCard({
   const { t } = useTranslation('core');
   const api = useApi();
   const zone = useBoxFormat()?.zone ?? searchZone();
-  const { runs, refresh, replace } = useRuns(onRunDone);
+  const { runs, refresh, replace, more, hasMore, loadingMore, moreFailed } = useRuns(onRunDone);
   const [open, setOpen] = useState(false);
   const [cancelling, setCancelling] = useState<ReadonlySet<string>>(new Set());
   const failures = useSaveFailures();
@@ -284,6 +329,13 @@ export function ReindexCard({
         ) : (
           <Table label={t('reindex.runs')} columns={columns} rows={runs} rowKey={(run) => run.id} />
         ))}
+      {runs !== null && runs.length > 0 && hasMore && (
+        <div className={styles.runsMore}>
+          <Button onClick={more} waiting={loadingMore}>
+            {moreFailed ? t('reindex.moreAgain') : t('reindex.loadMore')}
+          </Button>
+        </div>
+      )}
       {failures.announcer}
       {open && (
         <ReindexDialog

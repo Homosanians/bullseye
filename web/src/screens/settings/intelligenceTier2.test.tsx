@@ -304,7 +304,7 @@ test('the runs show the newest first, Load more adds older ones and goes at the 
   await waitFor(() => {
     expect(bodyRows()).toHaveLength(11);
   });
-  expect(within(bodyRows()[0]!).queryByText('Cancelled')).toBeNull();
+  expect(bodyRows()[0]).not.toHaveTextContent('Cancelled');
   expect(within(runs).getAllByText('Cancelled')).toHaveLength(10);
 
   await user.click(within(card).getByRole('button', { name: 'Load more' }));

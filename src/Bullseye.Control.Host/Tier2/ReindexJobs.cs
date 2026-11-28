@@ -249,6 +249,26 @@ public sealed class ReindexJobs
     public IReadOnlyList<ReindexRun> List() => [.. Read("ORDER BY requested_ms DESC, id DESC").Select(Refresh)];
 
     /// <summary>
+    /// A page of the runs (the list needs paging): every run still waiting or running, however old, then up to
+    /// <paramref name="limit"/> finished runs newest first, those asked before <paramref name="before"/> (the time and id of the last
+    /// finished run of the page before) when one is given. <c>More</c> is true while older finished runs remain.
+    /// </summary>
+    public (IReadOnlyList<ReindexRun> Going, IReadOnlyList<ReindexRun> Finished, bool More) Page((long RequestedMs, string Id)? before, int limit)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
+
+        // Brought up to date first, so a run that has just finished is listed among the finished below, not here.
+        ReindexRun[] going = [.. Read("WHERE state IN ('queued', 'running') ORDER BY requested_ms DESC, id DESC").Select(Refresh).Where(run => run.State is Queued or Running)];
+        List<ReindexRun> finished = before is { } cursor
+            ? Read(
+                "WHERE state IN ('done', 'cancelled') AND (requested_ms < $ms OR (requested_ms = $ms AND id < $id)) ORDER BY requested_ms DESC, id DESC LIMIT $limit",
+                ("$ms", cursor.RequestedMs), ("$id", cursor.Id), ("$limit", limit + 1))
+            : Read("WHERE state IN ('done', 'cancelled') ORDER BY requested_ms DESC, id DESC LIMIT $limit", ("$limit", limit + 1));
+        bool more = finished.Count > limit;
+        return (going, more ? finished[..limit] : finished, more);
+    }
+
+    /// <summary>
     /// Cancels a run: its jobs leave the queue, the running one too, whose answer is then let go. Objects already read stay replaced, the
     /// rest keep their rows, and the scene moments not read keep their scenes. A finished run is returned as it is; null when there is none.
     /// </summary>

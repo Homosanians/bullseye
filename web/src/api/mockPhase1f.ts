@@ -112,6 +112,8 @@ export interface Phase1fEnv {
   modelsMissing?: (tasks: readonly string[]) => { task: string; family: string }[];
   /** Modules a test adds, answered as they are given. */
   extraModules?: readonly ModuleInfo[];
+  /** Licence plate re-analysis runs the demo starts with, one a day back, the newest running (`?reindexRuns=`). */
+  reindexRuns?: number;
   /** Whether the worker that reads a Smart search sentence is away (1g). Absent: it is there. */
   smartSearchWorkerAway?: () => boolean;
   /** Whether no text model reads a Smart search sentence (a fresh install). Absent: one does. */
@@ -301,6 +303,28 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
         : { format: read.format, country: read.country ?? null, script: read.script ?? null }),
     }));
   const jobs = new Map<string, ReindexJob>();
+  // The demo's older runs, oldest first so the newest is listed first: every third one cancelled.
+  for (let back = (env.reindexRuns ?? 0) - 1; back >= 0; back--) {
+    const id = newId('reindex');
+    const to = env.now - back * 86_400_000;
+    const cancelled = back > 0 && back % 3 === 0;
+    jobs.set(id, {
+      id,
+      camera: env.cameraIds()[back % Math.max(1, env.cameraIds().length)] ?? null,
+      module: 'plates',
+      from: new Date(to - 6 * 3_600_000).toISOString(),
+      to: new Date(to).toISOString(),
+      state: back === 0 ? 'running' : cancelled ? 'cancelled' : 'done',
+      objectsDone: back === 0 ? 10 : cancelled ? 12 : 40,
+      objectsTotal: 40,
+      footageGone: 0,
+      objectsFailed: 0,
+      objectsUnchanged: 0,
+      modelVersion: '',
+      requestedBy: env.userName(),
+      requestedAt: new Date(to).toISOString(),
+    });
+  }
 
   /** Upper case, letters and digits only: how plate texts are compared (1f Q4, simplified). */
   const fold = (text: string) => folded(text).replace(/[?*]/g, '');
@@ -880,11 +904,24 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
       return job ? ok(200, job) : notFound('The job was not found');
     },
 
-    'GET reindex': () => {
+    'GET reindex': (_request, _id, query) => {
       if (!env.isAdmin()) return forbidden();
-      const items = [...jobs.values()].reverse();
-      items.forEach(advance);
-      return ok(200, { items });
+      // Newest first: every mock run is asked at the same instant, so the order is the order made,
+      // and `next` is the id of a page's last finished run.
+      const all = [...jobs.values()].reverse();
+      all.forEach(advance);
+      const limit = Number(query.get('limit') ?? 50);
+      const going = all.filter((job) => job.state === 'queued' || job.state === 'running');
+      const finished = all.filter((job) => job.state === 'done' || job.state === 'cancelled');
+      const before = query.get('before');
+      const from = before === null ? 0 : finished.findIndex((job) => job.id === before) + 1;
+      const page = finished.slice(from, from + limit);
+      const more = from + limit < finished.length;
+      const last = page.at(-1);
+      return ok(200, {
+        items: [...going, ...page],
+        ...(more && last ? { next: last.id } : {}),
+      });
     },
 
     'POST reindex/{id}/cancel': (_request, id) => {

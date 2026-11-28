@@ -90,6 +90,7 @@ import {
   isPlateListsResponse,
   isPlateReadsPage,
   isReindexJob,
+  isReindexJobsPage,
   isReindexJobsResponse,
   isReindexStaleResponse,
   isTier2Backlog,
@@ -219,6 +220,7 @@ import type {
   PlateReadsPage,
   PlateReadsQuery,
   ReindexJob,
+  ReindexJobsPage,
   ReindexStale,
   SavePlateListRequest,
   SaveVehicleRequest,
@@ -924,7 +926,10 @@ export interface ApiClient {
   deleteVehicle(vehicleId: string): Promise<void>;
   startReindex(request: StartReindexRequest): Promise<ReindexJob>;
   getReindex(jobId: string): Promise<ReindexJob>;
+  /** The first page's runs: every run still waiting or running is on it. */
   listReindex(): Promise<ReindexJob[]>;
+  /** A page of the runs: those still going first, then up to `limit` finished ones newest first, older than `before`. */
+  listReindexPage(query?: { before?: string; limit?: number }): Promise<ReindexJobsPage>;
   cancelReindex(jobId: string): Promise<ReindexJob>;
   getReindexStale(): Promise<ReindexStale[]>;
   /** A run per camera over that camera's stale hours of the module: what a set switch asks for. */
@@ -1272,7 +1277,7 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'DELETE plates/vehicles/{id}': null,
   'POST reindex': isReindexJob,
   'GET reindex/{id}': isReindexJob,
-  'GET reindex': isReindexJobsResponse,
+  'GET reindex': isReindexJobsPage,
   'POST reindex/{id}/cancel': isReindexJob,
   'GET reindex/stale': isReindexStaleResponse,
   'POST reindex/stale': isReindexJobsResponse,
@@ -2406,6 +2411,9 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     async listReindex() {
       return (await call('GET reindex', null, undefined)).items;
+    },
+    listReindexPage(query = {}) {
+      return call('GET reindex', null, undefined, queryOf(query));
     },
     cancelReindex(jobId) {
       return call('POST reindex/{id}/cancel', jobId, undefined);
