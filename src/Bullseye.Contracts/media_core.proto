@@ -234,8 +234,11 @@ message RetentionSettings {
   optional int32 hold_seconds = 18;
   // retention.cap_regular_hq: the main stream's regular target is shortened to this many hours, even while
   // there is room. It applies to every main stream segment event_mode and event_quality do not cover, footage a
-  // range of CameraEventFootage overlaps included while the mode is OFF or keeps only the sub stream; it never
-  // shortens the target of covered event footage. Read under both strategies. Absent: no cap, which is what a
+  // range of CameraEventFootage overlaps included while the mode is OFF or keeps only the sub stream. Covered
+  // event footage's target is the longer of the regular target and its event cell, so this cap can shorten it,
+  // but never below its event cell: under the days strategy event_hq_days in DAYS or the stream's days without
+  // this cap in SHARE, under the space strategy max_days or none; the event cell is shortened by
+  // cap_event_hq_hours only. Read under both strategies. Absent: no cap, which is what a
   // media core that predates the field does. Outside 1 to 87600 is an invalid policy.
   optional int32 cap_regular_hq_hours = 19;
   // retention.cap_regular_lq: the same for the sub stream. Read under both strategies; absent: no cap;

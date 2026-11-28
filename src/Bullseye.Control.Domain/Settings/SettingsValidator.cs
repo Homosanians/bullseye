@@ -876,14 +876,17 @@ public static class SettingsValidator
     /// <summary>
     /// Under the days strategy, the main stream's regular footage must not be kept longer than the sub stream's once the regular caps
     /// apply: the main stream keeps <c>min(its days × 24, retention.cap_regular_hq)</c> hours and the sub stream
-    /// <c>min(retention.total_days × 24, retention.cap_regular_lq)</c>. Checked only while a regular cap is set: without one the main
-    /// stream's days are at most the total days, which <c>retention.high_quality_days</c>' own rule holds. Reported at
+    /// <c>min(retention.total_days × 24, retention.cap_regular_lq)</c>. Checked only while a regular cap bounds one of the two: otherwise
+    /// the comparison is the days alone, which <c>retention.high_quality_days</c>' own rule holds, and a second problem would repeat it.
+    /// Checked only for a camera that records both streams: with one stream there is nothing to compare. Reported at
     /// <c>retention.cap_regular_hq</c>, naming where each stream's hours came from. Under the space strategy the space decides each
     /// stream's life, so nothing is compared.
     /// </summary>
     private static void RegularCaps(ResolvedSettings resolved, EffectiveSettings settings, List<SettingProblem> problems)
     {
-        if (settings.RetentionStrategy != RetentionStrategy.Days || (settings.RetentionCapRegularHq is null && settings.RetentionCapRegularLq is null))
+        if (settings.RetentionStrategy != RetentionStrategy.Days
+            || settings.Streams != RecordedStreams.Both
+            || (settings.RetentionCapRegularHq is null && settings.RetentionCapRegularLq is null))
         {
             return;
         }
@@ -891,7 +894,7 @@ public static class SettingsValidator
         string mainDaysPath = settings.RetentionTiered ? SettingPaths.RetentionHighQualityDays : SettingPaths.RetentionTotalDays;
         (long high, string highPath) = Bounded(settings.MainRetentionDays, mainDaysPath, settings.RetentionCapRegularHq, SettingPaths.RetentionCapRegularHq);
         (long low, string lowPath) = Bounded(settings.RetentionTotalDays, SettingPaths.RetentionTotalDays, settings.RetentionCapRegularLq, SettingPaths.RetentionCapRegularLq);
-        if (high <= low)
+        if (high <= low || (highPath != SettingPaths.RetentionCapRegularHq && lowPath != SettingPaths.RetentionCapRegularLq))
         {
             return;
         }
