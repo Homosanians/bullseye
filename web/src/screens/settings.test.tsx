@@ -929,13 +929,27 @@ test('no warning is shown when the space limit holds exactly the days asked for'
   expect(screen.queryByText(/fewer than/)).not.toBeInTheDocument();
 });
 
-test('the space limit takes a fraction', async () => {
+test('the space limit takes a fraction and the days have no invented ceiling', async () => {
+  // The phone's sheet of a grid cell comes in with a transition that jsdom never ends.
+  const user = userEvent.setup({ pointerEventsCheck: 0 });
   window.location.hash = '#/settings/storage';
   renderSettings();
 
   const percent = within(await storage()).getByRole('spinbutton', { name: PERCENT });
   expect(percent).toHaveAttribute('step', 'any');
   expect(percent).toHaveAttribute('inputmode', 'decimal');
+  // Under Fixed days the low quality cell is the total days: past 3650, up to the 100000 the server takes.
+  go('#/settings/storage/retention');
+  const form = await retention();
+  await user.click(
+    within(form).getByRole('button', { name: /^Regular, low quality: Up to 30 days/ }),
+  );
+  const field = within(screen.getByRole('dialog')).getByRole('spinbutton', { name: 'Up to' });
+  await user.clear(field);
+  await user.type(field, '5000');
+  await user.keyboard('{Escape}');
+  expect(within(form).queryByText(/at most/)).toBeNull();
+  expect(saveButton()).toBeEnabled();
 });
 
 test('stored settings that cannot be read are warned about before any edit', async () => {

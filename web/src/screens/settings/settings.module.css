@@ -62,6 +62,11 @@
   gap: var(--space-2) var(--space-4);
 }
 
+/* Holds Save's reason (its title) without a box of its own: Save keeps its place in the row. */
+.saveWhy {
+  display: contents;
+}
+
 .saveBarPanel .saveRow {
   justify-content: flex-end;
 }

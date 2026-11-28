@@ -718,7 +718,8 @@ export const english = {
       },
       problem: {
         zero: 'Up to 0 h is not a cap; choose As space allows',
-        tooLong: 'Up to 3650 days at most',
+        tooLong: 'Up to {days, number} days at most',
+        wholeDays: 'Past 3650 days, use whole days',
         wholeHours: 'Use whole hours',
         needsTime: 'Fixed days keeps regular footage for a set time; choose Up to',
         hqOverLq: 'Under Fixed days, high quality cannot be kept longer than low quality',

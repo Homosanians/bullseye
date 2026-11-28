@@ -91,6 +91,19 @@ export const GRID_PATHS: readonly string[] = [
 /** The longest cap, 3650 days in hours (`RetentionLimits.MaxCapDays`). */
 export const MAX_CAP_HOURS = 3650 * 24;
 
+/** The longest regular day setting under Fixed days, 100000 days in hours (`RetentionLimits.MaxDays`, the total days). */
+export const MAX_DAYS_HOURS = 100_000 * 24;
+
+/**
+ * The longest a cell may say, in hours. Under Fixed days a regular cell is the total or high-quality days, which take up to
+ * 100000 days; every other cell is a cap or the event days, 3650 days at most.
+ */
+export function maxHours(grid: GridState, key: CellKey): number {
+  return grid.strategy === 'days' && (key === 'regularHigh' || key === 'regularLow')
+    ? MAX_DAYS_HOURS
+    : MAX_CAP_HOURS;
+}
+
 const SPACE: CellRule = { kind: 'space' };
 const APART: CellRule = { kind: 'apart' };
 const upTo = (hours: number): CellRule => ({ kind: 'upTo', hours });
@@ -296,7 +309,14 @@ export function cellProblem(grid: GridState, key: CellKey): string | null {
   if (rule.kind === 'upTo') {
     if (rule.hours < 1) return getI18n().t('retentionGrid.problem.zero');
     if (!Number.isInteger(rule.hours)) return getI18n().t('retentionGrid.problem.wholeHours');
-    if (rule.hours > MAX_CAP_HOURS) return getI18n().t('retentionGrid.problem.tooLong');
+    const most = maxHours(grid, key);
+    if (rule.hours > most) {
+      return getI18n().t('retentionGrid.problem.tooLong', { days: most / 24 });
+    }
+    // Past 3650 days only whole days: the hours would need a cap, and a cap is 3650 days at most.
+    if (rule.hours > MAX_CAP_HOURS && rule.hours % 24 !== 0) {
+      return getI18n().t('retentionGrid.problem.wholeDays');
+    }
   }
   if (grid.strategy !== 'days') return null;
   if (key === 'regularHigh' || key === 'regularLow') {

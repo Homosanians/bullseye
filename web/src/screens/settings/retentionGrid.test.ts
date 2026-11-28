@@ -333,7 +333,7 @@ describe('validation', () => {
     const grid = gridOf(reader(), 'space');
     expect(cellProblem(withCell(grid, 'regularLow', upTo(87_600)), 'regularLow')).toBeNull();
     expect(cellProblem(withCell(grid, 'regularLow', upTo(87_601)), 'regularLow')).toBe(
-      i18next.t('retentionGrid.problem.tooLong'),
+      i18next.t('retentionGrid.problem.tooLong', { days: 3650 }),
     );
   });
 

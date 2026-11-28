@@ -275,6 +275,7 @@ export function SaveBar({
   rows = true,
 }: SaveBarProps) {
   const countId = useId();
+  const whyId = useId();
   const bar = useRef<HTMLDivElement>(null);
   const alert = useRef<HTMLDivElement>(null);
   // Save and Discard go away with the edits; the focus then goes to the first field they were
@@ -293,6 +294,12 @@ export function SaveBar({
   const dirty = count > 0;
   const pending = layers.some((layer) => layer.pending) || edits.some((edit) => edit.pending);
   const complete = layers.every((layer) => layer.complete());
+  // Why Save is off with something unsaved: the first incomplete edit that says why.
+  const why = complete
+    ? undefined
+    : layers
+        .flatMap((layer) => Object.values(layer.draft))
+        .find((draft) => !draft.complete && draft.reason !== undefined)?.reason;
   // A layer that could not be read is said where its rows are (its cells), not here: the bar
   // speaks of what Save did.
   const loaded = alsoSaves.filter((layer) => layer.scope.settings !== null);
@@ -432,39 +439,50 @@ export function SaveBar({
               {changesText(count)}
             </span>
           )}
+          {dirty && why !== undefined && (
+            <span id={whyId} className="sr-only">
+              {why}
+            </span>
+          )}
           {/* Save keeps its place when Discard comes: Discard after it in a page's left-aligned
               row, before it in a panel's right-aligned foot. */}
           {variant === 'panel' && discard}
-          <Button
-            variant="primary"
-            disabled={!pending && (!dirty || !complete)}
-            busy={pending}
-            aria-describedby={dirty ? countId : undefined}
-            data-save-bar=""
-            onClick={() => {
-              refocus.current = firstChanged();
-              const saveLayers = () => {
-                for (const layer of latestLayers.current) {
-                  if (layer.changed().length > 0) layer.save();
-                }
-              };
-              if (edited.length === 0) {
-                saveLayers();
-                return;
+          {/* Off with something unsaved that cannot be saved yet: the reason on its tooltip and in its
+              description, as a ConfirmAction's (never a status line). */}
+          <span className={styles.saveWhy} title={why}>
+            <Button
+              variant="primary"
+              disabled={!pending && (!dirty || !complete)}
+              busy={pending}
+              aria-describedby={
+                dirty ? (why !== undefined ? `${countId} ${whyId}` : countId) : undefined
               }
-              // The staged edits first: a refused one keeps the layers' edits staged with it.
-              void Promise.all(edited.map((edit) => edit.save())).then((kept) => {
-                if (kept.every(Boolean)) {
+              data-save-bar=""
+              onClick={() => {
+                refocus.current = firstChanged();
+                const saveLayers = () => {
+                  for (const layer of latestLayers.current) {
+                    if (layer.changed().length > 0) layer.save();
+                  }
+                };
+                if (edited.length === 0) {
                   saveLayers();
-                } else {
-                  refocus.current = null;
-                  setEditRefusals((was) => was + 1);
+                  return;
                 }
-              });
-            }}
-          >
-            Save
-          </Button>
+                // The staged edits first: a refused one keeps the layers' edits staged with it.
+                void Promise.all(edited.map((edit) => edit.save())).then((kept) => {
+                  if (kept.every(Boolean)) {
+                    saveLayers();
+                  } else {
+                    refocus.current = null;
+                    setEditRefusals((was) => was + 1);
+                  }
+                });
+              }}
+            >
+              Save
+            </Button>
+          </span>
           {variant === 'page' && discard}
         </div>
       )}

@@ -507,7 +507,12 @@ test('Fixed days: the days have no invented ceiling, up to the 100000 days the s
   await waitFor(() => {
     expect(patches).toHaveLength(1);
   });
-  expect(patches[0]?.body.values).toEqual({ 'retention.total_days': 5000 });
+  // Low quality past high quality keeps high quality its 30 days apart: tiered.
+  expect(patches[0]?.body.values).toEqual({
+    'retention.total_days': 5000,
+    'retention.tiered': true,
+    'retention.high_quality_days': 30,
+  });
 });
 
 test('Fixed days: resetting one event cell into a mixed row resets the whole event row to the global rule', async () => {
