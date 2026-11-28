@@ -555,3 +555,16 @@ describe('PR 524 review', () => {
     expect(shown.eventHigh).toEqual({ rule: 'As space allows', detail: '≈ 30 days' });
   });
 });
+
+describe('PR 527 controller notes', () => {
+  it("a Share event cell under Fixed days lives its stream's days without the regular cap", () => {
+    // Share under Fixed days keeps event footage the stream's own days; the regular cap shortens regular footage only.
+    const grid = gridOf(
+      reader({ 'retention.event_mode': 'share', 'retention.cap_regular_hq': 12 }),
+      'days',
+    );
+    expect(grid.cells.regularHigh).toEqual(upTo(12));
+    const shown = cellEstimates(grid, { high: null, low: null }, { high: null, low: null }, null);
+    expect(shown.eventHigh).toEqual({ rule: 'As space allows', detail: '≈ 30 days' });
+  });
+});

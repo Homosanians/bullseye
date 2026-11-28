@@ -1,0 +1,269 @@
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useSyncExternalStore } from 'react';
+import { beforeEach, expect, test } from 'vitest';
+import { createApiClient, type Fetch } from '../api/client';
+import { ApiContext } from '../api/context';
+import { createMockControlPlane, type MockControlPlane } from '../api/mock';
+import { Settings } from './Settings';
+
+/*
+ * The retention grid on its screens (retention grid plan, Task 6): the global Retention page and a
+ * camera's Retention panel draw the grid in place of the day rows, the age limit per camera and the
+ * event mode; the split moves under Space split. The screens hold the grid's drafts
+ * (`useRetentionGridEdit`): Save sends exactly them, stays off while a cell has a problem, and
+ * Discard drops a held grid. A cell's reset returns its paths to inheriting (`scope.reset`).
+ */
+
+function subscribe(onChange: () => void) {
+  window.addEventListener('hashchange', onChange);
+  return () => {
+    window.removeEventListener('hashchange', onChange);
+  };
+}
+
+function Routed() {
+  const hash = useSyncExternalStore(subscribe, () => window.location.hash);
+  return <Settings path={hash.replace(/^#\/settings\/?/, '')} />;
+}
+
+beforeEach(() => {
+  window.location.hash = '#/settings/storage/retention';
+});
+
+interface Patch {
+  url: string;
+  body: { values?: Record<string, unknown>; inherit?: string[] };
+}
+
+function renderSettings(box: MockControlPlane = createMockControlPlane()) {
+  const patches: Patch[] = [];
+  const fetch: Fetch = (input, init) => {
+    if (init?.method === 'PATCH' && typeof init.body === 'string') {
+      patches.push({ url: input, body: JSON.parse(init.body) as Patch['body'] });
+    }
+    return box.fetch(input, init);
+  };
+  render(
+    <ApiContext value={createApiClient({ fetch })}>
+      <Routed />
+    </ApiContext>,
+  );
+  return { patches, box };
+}
+
+const retention = () => screen.findByRole('form', { name: 'Retention' });
+const grid = (within_: HTMLElement) => within(within_).getByRole('group', { name: 'Kept footage' });
+const cell = (container: HTMLElement, name: RegExp) =>
+  within(container).getByRole('button', { name });
+
+async function openGate(user: ReturnType<typeof userEvent.setup>) {
+  window.location.hash = '#/settings/cameras';
+  const table = await screen.findByRole('table', { name: 'Cameras' });
+  await user.click(await within(table).findByRole('button', { name: 'Gate' }));
+  const panel = await screen.findByRole('complementary', { name: 'Gate' });
+  await user.click(within(panel).getByRole('tab', { name: 'Settings' }));
+  const form = await within(panel).findByRole('form', { name: 'Gate settings' });
+  return { panel, form };
+}
+
+/** Opens a cell's popover and turns it to Up to, in hours. */
+async function upToHours(
+  user: ReturnType<typeof userEvent.setup>,
+  container: HTMLElement,
+  name: RegExp,
+  hours: string,
+) {
+  await user.click(cell(container, name));
+  const dialog = screen.getByRole('dialog');
+  const rules = within(dialog).queryByRole('radiogroup', { name: 'Rule' });
+  if (rules) await user.click(within(rules).getByRole('radio', { name: 'Up to' }));
+  await user.click(within(dialog).getByRole('combobox', { name: 'Up to unit' }));
+  await user.click(within(dialog).getByRole('option', { name: 'hours' }));
+  const field = within(dialog).getByRole('spinbutton', { name: 'Up to' });
+  await user.clear(field);
+  await user.type(field, hours);
+  await user.keyboard('{Escape}');
+}
+
+const cameraPatches = (patches: Patch[]) =>
+  patches.filter((patch) => patch.url.includes('devices/gate/settings'));
+
+test('the global Retention page shows the grid with presets under Automatic and without them under Fixed days', async () => {
+  renderSettings();
+  const form = await retention();
+  const kept = grid(form);
+  expect(within(kept).getByRole('radiogroup', { name: 'Preset' })).toBeInTheDocument();
+  cleanup();
+
+  renderSettings(createMockControlPlane(Date.now(), { retentionStrategy: 'days' }));
+  const days = await retention();
+  expect(within(grid(days)).queryByRole('radiogroup', { name: 'Preset' })).toBeNull();
+  // The day rows are the grid's cells now.
+  expect(within(days).queryByRole('spinbutton', { name: 'Total days' })).toBeNull();
+  expect(within(days).queryByRole('radiogroup', { name: 'Event footage mode' })).toBeNull();
+});
+
+test('saving Saver on a camera sends exactly its drafts: cap_regular_hq 12, cap_event_hq 168 and the event share for high quality', async () => {
+  const user = userEvent.setup();
+  const { patches } = renderSettings();
+  const { panel, form } = await openGate(user);
+  await user.click(within(grid(form)).getByRole('radio', { name: 'Saver' }));
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(cameraPatches(patches)).toHaveLength(1);
+  });
+  expect(cameraPatches(patches)[0]?.body.values).toEqual({
+    'retention.cap_regular_hq': 12,
+    'retention.cap_event_hq': 168,
+    'retention.event_mode': 'share',
+    'retention.event_quality': 'hq',
+  });
+  expect(cameraPatches(patches)[0]?.body.inherit).toBeUndefined();
+});
+
+test('the Events only preset saves recording.mode from the Retention page', async () => {
+  const user = userEvent.setup();
+  const { patches } = renderSettings();
+  const form = await retention();
+  await user.click(within(grid(form)).getByRole('radio', { name: 'Events only' }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(patches).toHaveLength(1);
+  });
+  expect(patches[0]?.body.values).toMatchObject({ 'recording.mode': 'events_only' });
+});
+
+test("editing one cell on a camera saves only that cell's paths", async () => {
+  const user = userEvent.setup();
+  const { patches } = renderSettings();
+  const { panel, form } = await openGate(user);
+  await upToHours(user, grid(form), /^Regular, high quality/, '12');
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(cameraPatches(patches)).toHaveLength(1);
+  });
+  expect(cameraPatches(patches)[0]?.body).toEqual({
+    values: { 'retention.cap_regular_hq': 12 },
+    revision: expect.anything() as unknown,
+  });
+});
+
+test('Save is off while a cell has a problem, and Discard drops the held grid', async () => {
+  const user = userEvent.setup();
+  const { patches } = renderSettings();
+  const form = await retention();
+  await upToHours(user, grid(form), /^Regular, high quality/, '0');
+  expect(
+    within(grid(form)).getByText(/Up to 0 h is not a cap; choose As space allows/),
+  ).toBeVisible();
+  const save = screen.getByRole('button', { name: 'Save' });
+  expect(save).toBeDisabled();
+  await user.click(save);
+  expect(patches).toHaveLength(0);
+
+  await user.click(screen.getByRole('button', { name: 'Discard' }));
+  expect(cell(grid(form), /^Regular, high quality: As space allows/)).toBeInTheDocument();
+  expect(within(grid(form)).queryByText(/is not a cap/)).toBeNull();
+});
+
+test("a camera's own cell shows the reset icon, and the reset returns its paths to inheriting, not to Unset", async () => {
+  const user = userEvent.setup();
+  const box = createMockControlPlane();
+  await createApiClient({ fetch: box.fetch }).updateCameraSettings('gate', {
+    values: { 'retention.cap_regular_hq': 12 },
+  });
+  const { patches } = renderSettings(box);
+  const { panel, form } = await openGate(user);
+  const kept = grid(form);
+  expect(cell(kept, /^Regular, high quality: Up to 12 h/)).toBeInTheDocument();
+  // Only the camera's own cell offers the reset.
+  expect(
+    within(kept).queryByRole('button', { name: 'Use the global value for Regular, low quality' }),
+  ).toBeNull();
+  await user.click(
+    within(kept).getByRole('button', { name: 'Use the global value for Regular, high quality' }),
+  );
+  expect(cell(kept, /^Regular, high quality: As space allows/)).toBeInTheDocument();
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(cameraPatches(patches)).toHaveLength(1);
+  });
+  expect(cameraPatches(patches)[0]?.body.inherit).toEqual(['retention.cap_regular_hq']);
+  expect(cameraPatches(patches)[0]?.body.values).toBeUndefined();
+});
+
+test("a camera's own age limit stays visible with its reset", async () => {
+  const user = userEvent.setup();
+  const box = createMockControlPlane();
+  await createApiClient({ fetch: box.fetch }).updateCameraSettings('gate', {
+    values: { 'retention.max_days': 14 },
+  });
+  renderSettings(box);
+  const { form } = await openGate(user);
+  expect(within(form).getByRole('switch', { name: 'Never keep footage longer than' })).toBeChecked();
+  expect(
+    within(form).getByRole('button', { name: /^Reset Age limit|Use the global value/ }),
+  ).toBeInTheDocument();
+});
+
+test('a camera without its own age limit shows no age limit row', async () => {
+  const user = userEvent.setup();
+  renderSettings();
+  const { form } = await openGate(user);
+  expect(within(form).queryByRole('switch', { name: 'Never keep footage longer than' })).toBeNull();
+  // The global page keeps it, under Automatic.
+  window.location.hash = '#/settings/storage/retention';
+  expect(
+    within(await retention()).getByRole('switch', { name: 'Never keep footage longer than' }),
+  ).toBeInTheDocument();
+});
+
+test('the camera panel shows the strategy as text, not a toggle', async () => {
+  const user = userEvent.setup();
+  renderSettings();
+  const { form } = await openGate(user);
+  expect(within(form).getByText('Automatic, set on the Retention page')).toBeInTheDocument();
+  expect(within(form).queryByRole('radiogroup', { name: 'Keep footage' })).toBeNull();
+});
+
+test('the Space split block holds the split, the slider and the event share', async () => {
+  const user = userEvent.setup();
+  const box = createMockControlPlane();
+  await createApiClient({ fetch: box.fetch }).updateSettings({
+    values: { 'retention.event_mode': 'share' },
+  });
+  renderSettings(box);
+  const form = await retention();
+  const toggle = within(form).getByRole('button', { name: 'Space split' });
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  expect(within(form).queryByRole('slider', { name: 'History or quality' })).toBeNull();
+  await user.click(toggle);
+  const block = toggle.closest<HTMLElement>('[class]')?.parentElement ?? form;
+  expect(within(block).getByRole('radiogroup', { name: 'Cameras get' })).toBeVisible();
+  expect(within(block).getByRole('radiogroup', { name: 'The quality split' })).toBeVisible();
+  expect(within(block).getByRole('slider', { name: 'History or quality' })).toBeVisible();
+  expect(within(block).getByRole('spinbutton', { name: 'Share of the space' })).toBeVisible();
+});
+
+test('there is no fixed-day disclosure under Automatic', async () => {
+  renderSettings();
+  const form = await retention();
+  expect(within(form).queryByText('Show fixed-day settings (kept, not in use)')).toBeNull();
+  const user = userEvent.setup();
+  const { form: camera } = await openGate(user);
+  expect(within(camera).queryByText('Show fixed-day settings (kept, not in use)')).toBeNull();
+});
+
+test('the settings search finds "event days" and lands on the grid', async () => {
+  window.location.hash = '#/settings?q=event%20days';
+  renderSettings();
+  const found = await screen.findByRole('list', { name: 'Settings found' });
+  const lit = await waitFor(() => {
+    const hit = found.querySelector('[data-search-hit]');
+    expect(hit).not.toBeNull();
+    return hit as HTMLElement;
+  });
+  expect(within(lit).getByText('Kept footage')).toBeInTheDocument();
+  expect(within(found).getByRole('group', { name: 'Kept footage' })).toBeInTheDocument();
+});
