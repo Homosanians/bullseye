@@ -1,0 +1,484 @@
+import i18next from 'i18next';
+import { describe, expect, it } from 'vitest';
+import { SETTING_DEFAULTS } from '../../api/settingDefaults';
+import type { SettingData } from '../../api/types';
+import {
+  CAP_PATHS,
+  GRID_PATHS,
+  cellEstimates,
+  cellProblem,
+  draftsFor,
+  formatCap,
+  gridOf,
+  presetGrid,
+  presetOf,
+  resetCell,
+  type CellKey,
+  type CellRule,
+  type GridState,
+} from './retentionGrid';
+
+type Values = Record<string, SettingData | null>;
+
+/** A reader over the built-in defaults with some paths changed, as the settings answer gives them. */
+const reader =
+  (changes: Values = {}) =>
+  (path: string): SettingData | null =>
+    path in changes ? (changes[path] ?? null) : (SETTING_DEFAULTS[path] ?? null);
+
+const SPACE: CellRule = { kind: 'space' };
+const APART: CellRule = { kind: 'apart' };
+const upTo = (hours: number): CellRule => ({ kind: 'upTo', hours });
+
+const withCell = (grid: GridState, key: CellKey, rule: CellRule): GridState => ({
+  ...grid,
+  cells: { ...grid.cells, [key]: rule },
+});
+
+const t = (key: string) => i18next.t(key as never);
+
+describe('presets', () => {
+  it('reads the built-in defaults (event mode off) as both event cells Not kept apart, preset Standard', () => {
+    const grid = gridOf(reader(), 'space');
+    expect(grid.regularKept).toBe(true);
+    expect(grid.cells).toEqual({
+      regularHigh: SPACE,
+      regularLow: SPACE,
+      eventHigh: APART,
+      eventLow: APART,
+    });
+    expect(presetOf(grid)).toBe('standard');
+  });
+
+  it('writes Standard as event mode off, four unset caps and recording.mode always', () => {
+    const before = gridOf(
+      reader({
+        'recording.mode': 'events_only',
+        'retention.event_mode': 'share',
+        'retention.cap_regular_hq': 12,
+        'retention.cap_regular_lq': 48,
+        'retention.cap_event_hq': 168,
+        'retention.cap_event_lq': 24,
+      }),
+      'space',
+    );
+    expect(Object.fromEntries(draftsFor(presetGrid('standard'), before))).toEqual({
+      'recording.mode': 'always',
+      'retention.event_mode': 'off',
+      'retention.cap_regular_hq': null,
+      'retention.cap_regular_lq': null,
+      'retention.cap_event_hq': null,
+      'retention.cap_event_lq': null,
+    });
+  });
+
+  it('writes Saver as regular HQ 12 h and event HQ 168 h, with event LQ not kept apart', () => {
+    const before = gridOf(reader(), 'space');
+    expect(Object.fromEntries(draftsFor(presetGrid('saver'), before))).toEqual({
+      'retention.cap_regular_hq': 12,
+      'retention.event_mode': 'share',
+      'retention.event_quality': 'hq',
+      'retention.cap_event_hq': 168,
+    });
+    expect(presetOf(presetGrid('saver'))).toBe('saver');
+  });
+
+  it('names an edited grid Custom', () => {
+    expect(presetOf(withCell(presetGrid('saver'), 'regularHigh', upTo(13)))).toBe('custom');
+    expect(presetOf(withCell(presetGrid('standard'), 'eventLow', SPACE))).toBe('custom');
+  });
+
+  it('names every grid under Fixed days Custom', () => {
+    expect(presetOf(gridOf(reader(), 'days'))).toBe('custom');
+  });
+
+  it('reads and writes Events only through recording.mode', () => {
+    const eventsOnly = gridOf(
+      reader({ 'recording.mode': 'events_only', 'retention.event_mode': 'share' }),
+      'space',
+    );
+    expect(eventsOnly.regularKept).toBe(false);
+    expect(presetOf(eventsOnly)).toBe('eventsOnly');
+
+    const before = gridOf(reader({ 'retention.event_mode': 'share' }), 'space');
+    expect(draftsFor(presetGrid('eventsOnly'), before)).toEqual([
+      ['recording.mode', 'events_only'],
+    ]);
+    expect(draftsFor(before, eventsOnly)).toEqual([['recording.mode', 'always']]);
+  });
+
+  it('lists every path it reads or writes, the four caps among them', () => {
+    expect(Object.values(CAP_PATHS)).toEqual([
+      'retention.cap_regular_hq',
+      'retention.cap_regular_lq',
+      'retention.cap_event_hq',
+      'retention.cap_event_lq',
+    ]);
+    for (const path of [
+      ...Object.values(CAP_PATHS),
+      'recording.mode',
+      'events.hold_window',
+      'retention.event_mode',
+      'retention.event_quality',
+      'retention.tiered',
+      'retention.high_quality_days',
+      'retention.total_days',
+      'retention.event_hq_days',
+      'retention.event_lq_days',
+    ]) {
+      expect(GRID_PATHS).toContain(path);
+    }
+  });
+});
+
+describe('the mapping under Automatic', () => {
+  it('maps both event cells Not kept apart to event mode off, and one to the quality of the other', () => {
+    const before = gridOf(reader({ 'retention.event_mode': 'share' }), 'space');
+    expect(before.cells.eventHigh).toEqual(SPACE);
+    expect(before.cells.eventLow).toEqual(SPACE);
+
+    const both = withCell(withCell(before, 'eventHigh', APART), 'eventLow', APART);
+    expect(draftsFor(both, before)).toEqual([['retention.event_mode', 'off']]);
+
+    expect(draftsFor(withCell(before, 'eventHigh', APART), before)).toEqual([
+      ['retention.event_quality', 'lq'],
+    ]);
+    expect(draftsFor(withCell(before, 'eventLow', APART), before)).toEqual([
+      ['retention.event_quality', 'hq'],
+    ]);
+
+    const lowOnly = gridOf(
+      reader({ 'retention.event_mode': 'share', 'retention.event_quality': 'lq' }),
+      'space',
+    );
+    expect(lowOnly.cells.eventHigh).toEqual(APART);
+    expect(lowOnly.cells.eventLow).toEqual(SPACE);
+  });
+
+  it('reads a capped cell as Up to its hours', () => {
+    const grid = gridOf(
+      reader({
+        'retention.event_mode': 'share',
+        'retention.cap_regular_lq': 36,
+        'retention.cap_event_hq': 168,
+      }),
+      'space',
+    );
+    expect(grid.cells).toEqual({
+      regularHigh: SPACE,
+      regularLow: upTo(36),
+      eventHigh: upTo(168),
+      eventLow: SPACE,
+    });
+  });
+
+  it('reads a stored days mode under Automatic as As space allows and writes it back as share', () => {
+    const before = gridOf(reader({ 'retention.event_mode': 'days' }), 'space');
+    expect(before.cells.eventHigh).toEqual(SPACE);
+    expect(before.cells.eventLow).toEqual(SPACE);
+    // Only an edit to an event cell converts it.
+    expect(draftsFor(before, before)).toEqual([]);
+    expect(draftsFor(withCell(before, 'regularHigh', upTo(12)), before)).toEqual([
+      ['retention.cap_regular_hq', 12],
+    ]);
+    expect(Object.fromEntries(draftsFor(withCell(before, 'eventHigh', upTo(24)), before))).toEqual({
+      'retention.event_mode': 'share',
+      'retention.cap_event_hq': 24,
+    });
+  });
+});
+
+describe('the mapping under Fixed days', () => {
+  it('reads the day settings as hours, shortened by the caps', () => {
+    const grid = gridOf(
+      reader({
+        'retention.tiered': true,
+        'retention.high_quality_days': 14,
+        'retention.total_days': 30,
+        'retention.cap_regular_lq': 36,
+        'retention.event_mode': 'days',
+        'retention.event_hq_days': 30,
+        'retention.event_lq_days': 40,
+        'retention.cap_event_lq': 100,
+      }),
+      'days',
+    );
+    expect(grid.cells).toEqual({
+      regularHigh: upTo(14 * 24),
+      regularLow: upTo(36),
+      eventHigh: upTo(30 * 24),
+      eventLow: upTo(100),
+    });
+    // Untiered, the main stream keeps the total days.
+    expect(gridOf(reader(), 'days').cells.regularHigh).toEqual(upTo(30 * 24));
+    // Share is As space allows; off is Not kept apart.
+    const share = gridOf(reader({ 'retention.event_mode': 'share' }), 'days');
+    expect(share.cells.eventHigh).toEqual(SPACE);
+    expect(gridOf(reader(), 'days').cells.eventLow).toEqual(APART);
+  });
+
+  it('writes a 12 h Fixed-days cell as one day and a 12 h cap, and 48 h as two days and no cap', () => {
+    const before = gridOf(reader({ 'retention.tiered': true }), 'days');
+    expect(
+      Object.fromEntries(draftsFor(withCell(before, 'regularHigh', upTo(12)), before)),
+    ).toEqual({
+      'retention.high_quality_days': 1,
+      'retention.cap_regular_hq': 12,
+    });
+    expect(draftsFor(withCell(before, 'regularHigh', upTo(48)), before)).toEqual([
+      ['retention.high_quality_days', 2],
+    ]);
+  });
+
+  it('clears a stale cap when the days alone now say the hours', () => {
+    const before = gridOf(
+      reader({
+        'retention.tiered': true,
+        'retention.high_quality_days': 1,
+        'retention.cap_regular_hq': 50,
+      }),
+      'days',
+    );
+    expect(before.cells.regularHigh).toEqual(upTo(24));
+    expect(
+      Object.fromEntries(draftsFor(withCell(before, 'regularHigh', upTo(72)), before)),
+    ).toEqual({
+      'retention.high_quality_days': 3,
+      'retention.cap_regular_hq': null,
+    });
+  });
+
+  it('turns tiered on when regular HQ is shorter than LQ and off when equal', () => {
+    const untiered = gridOf(reader({ 'retention.high_quality_days': 14 }), 'days');
+    expect(
+      Object.fromEntries(draftsFor(withCell(untiered, 'regularHigh', upTo(240)), untiered)),
+    ).toEqual({
+      'retention.tiered': true,
+      'retention.high_quality_days': 10,
+    });
+
+    // Lengthening the low quality turns tiered on and keeps the main stream where it was.
+    expect(
+      Object.fromEntries(draftsFor(withCell(untiered, 'regularLow', upTo(40 * 24)), untiered)),
+    ).toEqual({
+      'retention.tiered': true,
+      'retention.total_days': 40,
+      'retention.high_quality_days': 30,
+    });
+
+    const tiered = gridOf(
+      reader({ 'retention.tiered': true, 'retention.high_quality_days': 14 }),
+      'days',
+    );
+    // Equal: tiered off, high_quality_days left as it is.
+    expect(draftsFor(withCell(tiered, 'regularHigh', upTo(30 * 24)), tiered)).toEqual([
+      ['retention.tiered', false],
+    ]);
+  });
+
+  it('writes event days and turns the mode to days', () => {
+    const before = gridOf(reader(), 'days');
+    expect(Object.fromEntries(draftsFor(withCell(before, 'eventHigh', upTo(36)), before))).toEqual({
+      'retention.event_mode': 'days',
+      'retention.event_quality': 'hq',
+      'retention.event_hq_days': 2,
+      'retention.cap_event_hq': 36,
+    });
+  });
+});
+
+describe('validation', () => {
+  it('refuses regular HQ longer than LQ under Fixed days, naming the cell', () => {
+    const grid = withCell(gridOf(reader(), 'days'), 'regularHigh', upTo(31 * 24));
+    expect(cellProblem(grid, 'regularHigh')).toBe(t('retentionGrid.problem.hqOverLq'));
+    expect(cellProblem(grid, 'regularLow')).toBeNull();
+    // Automatic has no such rule.
+    const automatic = withCell(
+      withCell(gridOf(reader(), 'space'), 'regularLow', upTo(12)),
+      'regularHigh',
+      upTo(48),
+    );
+    expect(cellProblem(automatic, 'regularHigh')).toBeNull();
+  });
+
+  it('refuses mixing Up to and As space allows in the event row under Fixed days', () => {
+    const grid = withCell(
+      withCell(gridOf(reader(), 'days'), 'eventHigh', upTo(48)),
+      'eventLow',
+      SPACE,
+    );
+    expect(cellProblem(grid, 'eventLow')).toBe(t('retentionGrid.problem.eventMix'));
+    expect(cellProblem(grid, 'eventHigh')).toBe(t('retentionGrid.problem.eventMix'));
+    // Not kept apart mixes with either.
+    expect(cellProblem(withCell(grid, 'eventLow', APART), 'eventHigh')).toBeNull();
+    // Automatic allows the mix.
+    const automatic = withCell(
+      withCell(gridOf(reader(), 'space'), 'eventHigh', upTo(48)),
+      'eventLow',
+      SPACE,
+    );
+    expect(cellProblem(automatic, 'eventLow')).toBeNull();
+  });
+
+  it('refuses Up to 0 h with the spec text', () => {
+    const grid = withCell(gridOf(reader(), 'space'), 'eventLow', upTo(0));
+    expect(cellProblem(grid, 'eventLow')).toBe('Up to 0 h is not a cap; choose As space allows');
+    expect(cellProblem(grid, 'eventHigh')).toBeNull();
+  });
+
+  it('refuses more than 3650 days', () => {
+    const grid = gridOf(reader(), 'space');
+    expect(cellProblem(withCell(grid, 'regularLow', upTo(87_600)), 'regularLow')).toBeNull();
+    expect(cellProblem(withCell(grid, 'regularLow', upTo(87_601)), 'regularLow')).toBe(
+      t('retentionGrid.problem.tooLong'),
+    );
+  });
+
+  it('refuses a part of an hour', () => {
+    const grid = withCell(gridOf(reader(), 'space'), 'regularHigh', upTo(1.5));
+    expect(cellProblem(grid, 'regularHigh')).toBe(t('retentionGrid.problem.wholeHours'));
+  });
+});
+
+describe('what a cell shows', () => {
+  it('formats hours under 48 and whole days from 48', () => {
+    expect(formatCap(12)).toBe('12 h');
+    expect(formatCap(47)).toBe('47 h');
+    expect(formatCap(48)).toBe('2 days');
+    expect(formatCap(168)).toBe('7 days');
+    expect(formatCap(50)).toBe('50 h');
+  });
+
+  it('shows a capped cell as Up to with its room', () => {
+    const grid = withCell(gridOf(reader(), 'space'), 'regularHigh', upTo(12));
+    const shown = cellEstimates(grid, { high: 4, low: 14 }, { high: null, low: null }, null);
+    expect(shown.regularHigh).toEqual({ rule: 'Up to 12 h', detail: 'Room for about 4 days' });
+    expect(shown.regularLow).toEqual({ rule: 'As space allows', detail: '≈ 14 days' });
+    expect(shown.eventHigh).toEqual({ rule: 'Not kept apart', detail: 'Same as regular' });
+  });
+
+  it('shows an event cell at least as long as its regular cell', () => {
+    const grid = withCell(gridOf(reader(), 'space'), 'eventLow', upTo(168));
+    const shown = cellEstimates(grid, { high: 4, low: 14 }, { high: null, low: 7 }, null);
+    expect(shown.eventLow).toEqual({ rule: 'Up to 7 days', detail: '≈ 14 days' });
+    // Longer than the regular footage, the event cell shows its own reach.
+    const longer = withCell(grid, 'eventHigh', SPACE);
+    expect(
+      cellEstimates(longer, { high: 4, low: 14 }, { high: 9, low: 7 }, null).eventHigh,
+    ).toEqual({ rule: 'As space allows', detail: '≈ 9 days' });
+  });
+
+  it('shows the regular row as Not kept in Events only', () => {
+    const shown = cellEstimates(
+      presetGrid('eventsOnly'),
+      { high: 4, low: 14 },
+      { high: 9, low: 20 },
+      null,
+    );
+    expect(shown.regularHigh).toEqual({ rule: 'Not kept (events only)', detail: null });
+    expect(shown.eventLow).toEqual({ rule: 'As space allows', detail: '≈ 20 days' });
+  });
+
+  it('bounds every estimate by max_days', () => {
+    const grid = withCell(
+      withCell(gridOf(reader(), 'space'), 'regularHigh', upTo(12)),
+      'eventLow',
+      SPACE,
+    );
+    const shown = cellEstimates(grid, { high: 4, low: 14 }, { high: null, low: 20 }, 3);
+    expect(shown.regularHigh.detail).toBe('Room for about 3 days');
+    expect(shown.regularLow.detail).toBe('≈ 3 days');
+    expect(shown.eventLow.detail).toBe('≈ 3 days');
+  });
+
+  it('says nothing while there is no estimate', () => {
+    const shown = cellEstimates(
+      gridOf(reader(), 'space'),
+      { high: null, low: null },
+      { high: null, low: null },
+      null,
+    );
+    expect(shown.regularHigh).toEqual({ rule: 'As space allows', detail: null });
+  });
+});
+
+describe('edits write only what changed', () => {
+  it("resetting one event cell keeps the other cell's rule", () => {
+    const inherited = gridOf(reader({ 'retention.event_mode': 'share' }), 'space');
+    const own = gridOf(
+      reader({
+        'retention.event_mode': 'share',
+        'retention.cap_event_hq': 24,
+        'retention.cap_event_lq': 168,
+      }),
+      'space',
+    );
+    const reset = resetCell(own, inherited, 'eventHigh');
+    expect(reset.cells.eventHigh).toEqual(SPACE);
+    expect(reset.cells.eventLow).toEqual(upTo(168));
+    expect(draftsFor(reset, own)).toEqual([['retention.cap_event_hq', null]]);
+
+    const quality = gridOf(
+      reader({ 'retention.event_mode': 'share', 'retention.event_quality': 'hq' }),
+      'space',
+    );
+    const resetLow = resetCell(quality, inherited, 'eventLow');
+    expect(resetLow.cells.eventHigh).toEqual(SPACE);
+    expect(resetLow.cells.eventLow).toEqual(SPACE);
+    expect(draftsFor(resetLow, quality)).toEqual([['retention.event_quality', 'split']]);
+  });
+
+  it('writes nothing for a grid read and written back unchanged', () => {
+    const fixtures: [Values, 'space' | 'days'][] = [
+      [{}, 'space'],
+      [{ 'retention.event_mode': 'days' }, 'space'],
+      [
+        {
+          'retention.event_mode': 'share',
+          'retention.event_quality': 'lq',
+          'retention.cap_regular_hq': 12,
+        },
+        'space',
+      ],
+      [
+        {
+          'retention.tiered': true,
+          'retention.high_quality_days': 1,
+          'retention.cap_regular_hq': 12,
+          'retention.event_mode': 'days',
+        },
+        'days',
+      ],
+      [{ 'recording.mode': 'never' }, 'space'],
+    ];
+    for (const [values, strategy] of fixtures) {
+      const grid = gridOf(reader(values), strategy);
+      expect(draftsFor(grid, grid)).toEqual([]);
+      expect(draftsFor({ ...grid, cells: { ...grid.cells } }, grid)).toEqual([]);
+    }
+  });
+
+  it("writes only the edited cell's paths", () => {
+    const before = gridOf(reader(), 'space');
+    expect(draftsFor(withCell(before, 'regularHigh', upTo(12)), before)).toEqual([
+      ['retention.cap_regular_hq', 12],
+    ]);
+  });
+
+  it('never writes events.hold_window', () => {
+    const before = gridOf(reader({ 'retention.event_mode': 'share' }), 'space');
+    const paths = draftsFor(presetGrid('eventsOnly'), before).map(([path]) => path);
+    expect(paths).not.toContain('events.hold_window');
+  });
+
+  it('a grid edit on a never camera does not write recording.mode', () => {
+    const before = gridOf(reader({ 'recording.mode': 'never' }), 'space');
+    expect(draftsFor(withCell(before, 'regularHigh', upTo(12)), before)).toEqual([
+      ['retention.cap_regular_hq', 12],
+    ]);
+    // Not even a preset that would set it.
+    const paths = draftsFor(presetGrid('eventsOnly'), before).map(([path]) => path);
+    expect(paths).not.toContain('recording.mode');
+    expect(draftsFor({ ...before, regularKept: !before.regularKept }, before)).toEqual([]);
+  });
+});
