@@ -200,7 +200,8 @@ test('the Kept switch turns regular footage off and on', async () => {
   const user = userEvent.setup();
   const onChange = vi.fn();
   render(<Harness start={CUSTOM} onChange={onChange} />);
-  const kept = screen.getByRole('switch', { name: 'Keep regular footage' });
+  // Its name starts with the word on screen (WCAG 2.5.3), then says what is kept.
+  const kept = screen.getByRole('switch', { name: 'Kept, regular footage' });
   expect(kept).toBeChecked();
   await user.click(kept);
   expect(lastGrid(onChange).regularKept).toBe(false);
@@ -208,6 +209,34 @@ test('the Kept switch turns regular footage off and on', async () => {
   await user.click(kept);
   expect(lastGrid(onChange).regularKept).toBe(true);
   expect(lastGrid(onChange).cells.regularHigh).toEqual({ kind: 'upTo', hours: 12 });
+});
+
+test('with Kept off, a regular cell that has a problem still says it as text', () => {
+  const off: GridState = {
+    ...CUSTOM,
+    regularKept: false,
+    cells: { ...CUSTOM.cells, regularHigh: { kind: 'upTo', hours: 0 } },
+  };
+  render(<Harness start={off} />);
+  expect(
+    screen.getByText('Regular, high quality: Up to 0 h is not a cap; choose As space allows'),
+  ).toBeVisible();
+  // The cell is not pressed while regular footage is not kept, but it is still described by its problem.
+  expect(cell(/^Regular, high quality/)).toHaveAccessibleDescription(
+    'Regular, high quality: Up to 0 h is not a cap; choose As space allows',
+  );
+});
+
+test('the problem in the editor describes its field', async () => {
+  stubViewportWidth(1440);
+  const user = userEvent.setup();
+  render(<Harness start={CUSTOM} />);
+  await user.click(cell(/^Regular, high quality/));
+  const dialog = screen.getByRole('dialog', { name: 'Regular, high quality' });
+  const field = within(dialog).getByRole('spinbutton', { name: 'Up to' });
+  await user.clear(field);
+  await user.type(field, '0');
+  expect(field).toHaveAccessibleDescription('Up to 0 h is not a cap; choose As space allows');
 });
 
 test('shows the reset on an overridden cell and calls onReset', async () => {
@@ -260,7 +289,9 @@ test('stacks into Regular and Events groups in a narrow container', () => {
   expect(
     within(regular).getByRole('button', { name: /^Regular, low quality/ }),
   ).toBeInTheDocument();
-  expect(within(regular).getByRole('switch', { name: 'Keep regular footage' })).toBeInTheDocument();
+  expect(
+    within(regular).getByRole('switch', { name: 'Kept, regular footage' }),
+  ).toBeInTheDocument();
   expect(within(events).getAllByRole('button')).toHaveLength(2);
   expect(document.querySelector('[data-retention-grid]')).toHaveAttribute('data-layout', 'stack');
 });
