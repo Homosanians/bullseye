@@ -369,4 +369,37 @@ public class WireMappingTests
         Assert.Empty(holds);
         Assert.Null(Assert.Single(core.Cameras).Talk);
     }
+
+    [Fact]
+    public void The_caps_map_from_hours_and_an_absent_cap_is_null()
+    {
+        CoreConfiguration plain = Map(Desired(), out _, out _);
+        CoreConfiguration set = Map(Desired(desired =>
+        {
+            desired.GlobalRetention.CapRegularHqHours = 12;
+            desired.GlobalRetention.CapRegularLqHours = 48;
+            desired.Cameras[0].Retention.CapEventHqHours = 168;
+            desired.Cameras[0].Retention.CapEventLqHours = 87_600;
+        }), out _, out _);
+
+        CameraRetention none = plain.Cameras[0].Retention;
+        Assert.Equal<TimeSpan?[]>([null, null, null, null], [none.RegularHighQualityCap, none.RegularLowQualityCap, none.EventHighQualityCap, none.EventLowQualityCap]);
+        Assert.Equal((TimeSpan.FromHours(12), TimeSpan.FromHours(48)), (set.GlobalRetention.RegularHighQualityCap, set.GlobalRetention.RegularLowQualityCap));
+        Assert.Equal((null, null), (set.GlobalRetention.EventHighQualityCap, set.GlobalRetention.EventLowQualityCap));
+        CameraRetention camera = set.Cameras[0].Retention;
+        Assert.Equal((TimeSpan.FromHours(168), TimeSpan.FromHours(87_600)), (camera.EventHighQualityCap, camera.EventLowQualityCap));
+        Assert.Equal((null, null), (camera.RegularHighQualityCap, camera.RegularLowQualityCap));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-5)]
+    [InlineData(87_601)]
+    public void A_cap_that_makes_no_sense_is_sent_on_as_it_is_for_the_planner_to_refuse(int hours)
+    {
+        // Never clamped and never dropped: a cap read as no cap would delete by the old rules while the setting says something else.
+        CoreConfiguration core = Map(Desired(desired => desired.Cameras[0].Retention.CapRegularHqHours = hours), out _, out _);
+
+        Assert.Equal(TimeSpan.FromHours(hours), core.Cameras[0].Retention.RegularHighQualityCap);
+    }
 }

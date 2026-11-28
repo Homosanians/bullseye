@@ -1152,4 +1152,56 @@ public sealed partial class RetentionExecutorTests : IDisposable
         Assert.Equal(10, report.Deleted);
         Assert.Equal([.. evented, .. regular[10..]], OnDisk);
     }
+
+    [Fact]
+    public async Task A_file_the_row_calls_past_a_cap_is_refused_while_the_file_says_it_is_younger_and_goes_once_it_is_not()
+    {
+        // Regular LQ is kept up to 12 h. The row says a segment of no length, 13 h old; the file holds two hours of footage, so it ends 11 h ago.
+        _configuration = _configuration with { GlobalRetention = CoreConfiguration.DefaultRetention with { RegularLowQualityCap = TimeSpan.FromHours(12) } };
+        SegmentId id = Id(13 / 24.0);
+        byte[] file = Mp4Builder.Concat(Mp4Builder.Moov(1, 90_000), Mp4Builder.Fragment(0, 1, sampleDuration: 2 * 3_600 * 90_000));
+        using (ISegmentWriter writer = _store.Inner.Begin(id, file))
+        {
+            writer.Complete();
+        }
+
+        Row(id, 1, TimeSpan.Zero);
+        RetentionExecutor executor = Executor();
+
+        RetentionReport first = await executor.RunOnceAsync(CancellationToken.None);
+        Assert.Equal((0, 1), (first.Deleted, first.DeleteFailures));
+        Assert.Equal([id], OnDisk);
+        Assert.Contains(_log.At(LogLevel.Warning), line => line.Message.Contains("disagrees", StringComparison.Ordinal));
+
+        _time.Advance(TimeSpan.FromHours(1.5));
+        RetentionReport second = await executor.RunOnceAsync(CancellationToken.None);
+        Assert.Equal(1, second.Deleted);
+        Assert.Empty(OnDisk);
+    }
+
+    [Theory]
+    [InlineData("retention.cap_regular_hq")]
+    [InlineData("retention.cap_regular_lq")]
+    [InlineData("retention.cap_event_hq")]
+    [InlineData("retention.cap_event_lq")]
+    public async Task A_cap_that_makes_no_sense_deletes_nothing_and_raises_the_alert(string field)
+    {
+        CameraRetention retention = field switch
+        {
+            "retention.cap_regular_hq" => CoreConfiguration.DefaultRetention with { RegularHighQualityCap = TimeSpan.Zero },
+            "retention.cap_regular_lq" => CoreConfiguration.DefaultRetention with { RegularLowQualityCap = TimeSpan.Zero },
+            "retention.cap_event_hq" => CoreConfiguration.DefaultRetention with { EventHighQualityCap = TimeSpan.Zero },
+            _ => CoreConfiguration.DefaultRetention with { EventLowQualityCap = TimeSpan.Zero },
+        };
+        _configuration = _configuration with { GlobalRetention = retention, SpaceLimitBytes = 1 * U };
+        Recorded(400);
+        Recorded(1);
+
+        RetentionReport report = await Executor().RunOnceAsync(CancellationToken.None);
+
+        Assert.Equal(0, report.Deleted);
+        Assert.Equal(2, OnDisk.Count());
+        Assert.Contains(report.Alerts, alert => alert.Kind == RetentionAlertKind.PolicyInvalid && alert.Field == field);
+        Assert.DoesNotContain("delete", _store.Operations);
+    }
 }

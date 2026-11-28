@@ -517,4 +517,159 @@ public sealed class RetentionExecutorSpaceTests : IDisposable
         Assert.Equal([gate[10], gate[^1]], Remaining("gate", StreamRole.Sub));
         Assert.Equal(yard, Remaining("yard", StreamRole.Sub));
     }
+
+    /// <summary>The segments whose end is younger than <paramref name="age"/>: what a cap of that age keeps (the planner's expiry is at the cap, inclusive).</summary>
+    private static IEnumerable<SegmentId> YoungerThan(IEnumerable<SegmentId> ids, TimeSpan age) => ids.Where(id => Now - (id.StartUtc + Ten) < age);
+
+    [Fact]
+    public async Task A_regular_hq_cap_deletes_through_the_executor_without_max_days()
+    {
+        // The gate keeps regular HQ up to 12 h, with no age limit: under the space strategy nothing else would ever expire.
+        CameraRetention gate = SpaceSplit with { RegularHighQualityCap = TimeSpan.FromHours(12) };
+        SegmentId[] main = Record("gate", StreamRole.Main, 2, 5);
+        SegmentId[] sub = Record("gate", StreamRole.Sub, 2, 1);
+        SegmentId[] yard = Record("yard", StreamRole.Main, 2, 5);
+
+        // A case clip over a 20 h old gate main segment.
+        SegmentId clip = main.Single(id => Now - (id.StartUtc + Ten) == TimeSpan.FromHours(20));
+        _marks = new RetentionMarks([], [new LockedRange("gate", clip.StartUtc.AddSeconds(1), clip.StartUtc.AddSeconds(2))]);
+        _configuration = _configuration with { SpaceLimitBytes = 100_000 * U, Cameras = [Camera("gate", retention: gate), Camera("yard")] };
+        RetentionExecutor executor = Executor();
+
+        RetentionReport report = await executor.RunOnceAsync(CancellationToken.None);
+
+        SegmentId[] kept = [.. YoungerThan(main, TimeSpan.FromHours(12)).Append(clip).OrderBy(id => id.StartUtc)];
+        Assert.Equal(kept, Remaining("gate", StreamRole.Main));
+        Assert.Equal(main.Length - kept.Length, report.Deleted);
+        Assert.Equal(sub, Remaining("gate", StreamRole.Sub));
+        Assert.Equal(yard, Remaining("yard", StreamRole.Main));
+        Assert.Equal(
+            _index.AllClosed().Select(s => s.Id).OrderBy(id => id.ToString(), StringComparer.Ordinal),
+            _store.Inner.Segments.Select(s => s.Id).OrderBy(id => id.ToString(), StringComparer.Ordinal));
+
+        // Again at once: nothing more has aged out, so nothing more goes.
+        Assert.Equal(0, (await executor.RunOnceAsync(CancellationToken.None)).Deleted);
+        Assert.Equal(kept, Remaining("gate", StreamRole.Main));
+    }
+
+    [Fact]
+    public async Task Event_hq_footage_outlives_a_regular_hq_cap_in_the_executor()
+    {
+        CameraRetention gate = SpaceSplit with { RegularHighQualityCap = TimeSpan.FromHours(12), EventMode = EventFootageMode.Share };
+        SegmentId[] main = Record("gate", StreamRole.Main, 2, 5);
+        SegmentId[] sub = Record("gate", StreamRole.Sub, 2, 1);
+        SegmentId evented = main.Single(id => Now - (id.StartUtc + Ten) == TimeSpan.FromHours(20));
+        _marks = new RetentionMarks([new RecordedEvent("gate", evented.StartUtc.AddMinutes(1), evented.StartUtc.AddMinutes(2), Counted: true, TimeSpan.Zero, TimeSpan.Zero)], []);
+        _configuration = _configuration with { SpaceLimitBytes = 100_000 * U, Cameras = [Camera("gate", retention: gate), Camera("yard")] };
+
+        RetentionReport report = await Executor().RunOnceAsync(CancellationToken.None);
+
+        // The event's segment lives its event cell (no age under the space strategy); the regular HQ around it goes at 12 h.
+        SegmentId[] kept = [.. YoungerThan(main, TimeSpan.FromHours(12)).Append(evented).OrderBy(id => id.StartUtc)];
+        Assert.Equal(kept, Remaining("gate", StreamRole.Main));
+        Assert.Equal(main.Length - kept.Length, report.Deleted);
+        Assert.Equal(sub, Remaining("gate", StreamRole.Sub));
+    }
+
+    [Fact]
+    public async Task A_segment_being_written_survives_a_cap()
+    {
+        // As RetentionExecutorTests.A_segment_that_is_being_written_is_not_deleted_and_keeps_its_row: the store still writes the
+        // file, and its row says it is 30 h old, past every cap of 1 h.
+        TimeSpan hour = TimeSpan.FromHours(1);
+        CameraRetention gate = SpaceSplit with { RegularHighQualityCap = hour, RegularLowQualityCap = hour, EventHighQualityCap = hour, EventLowQualityCap = hour };
+        _configuration = _configuration with { SpaceLimitBytes = 100_000 * U, Cameras = [Camera("gate", retention: gate)] };
+        var id = new SegmentId("gate", StreamRole.Main, DateTimeOffset.FromUnixTimeMilliseconds((Now - TimeSpan.FromHours(30)).ToUnixTimeMilliseconds()));
+        using ISegmentWriter writer = _store.Inner.Begin(id, new byte[10 * U]);
+        _index.Opened(id, 10 * U);
+        _index.Grown(id, 10 * U, (long)(60 * MediaTime.ClockRate), new KeyframeEntry(0, 1));
+        _index.Closed(id);
+
+        RetentionReport report = await Executor().RunOnceAsync(CancellationToken.None);
+
+        Assert.Equal((0, 1), (report.Deleted, report.DeleteFailures));
+        Assert.Equal([id], _store.Inner.Segments.Select(s => s.Id));
+        Assert.Equal([id], _index.AllClosed().Select(s => s.Id));
+        Assert.DoesNotContain("delete", _store.Operations);
+    }
+
+    [Fact]
+    public async Task A_regular_lq_cap_under_fixed_days_deletes_through_the_executor()
+    {
+        // Deviation 1: the caps are read under the days strategy too, so a day of footage can be cut to 12 h.
+        CameraRetention gate = SpaceSplit with { TotalDays = 1, RegularLowQualityCap = TimeSpan.FromHours(12) };
+        SegmentId[] sub = Record("gate", StreamRole.Sub, 20 / 24.0, 1);
+        SegmentId[] main = Record("gate", StreamRole.Main, 20 / 24.0, 5);
+        _configuration = _configuration with { RetentionStrategy = RetentionStrategy.Days, SpaceLimitBytes = 100_000 * U, GlobalRetention = gate, Cameras = [Camera("gate", retention: gate)] };
+
+        RetentionReport report = await Executor().RunOnceAsync(CancellationToken.None);
+
+        SegmentId[] kept = [.. YoungerThan(sub, TimeSpan.FromHours(12))];
+        Assert.Equal(kept, Remaining("gate", StreamRole.Sub));
+        Assert.Equal(main, Remaining("gate", StreamRole.Main));
+        Assert.Equal(sub.Length - kept.Length, report.Deleted);
+    }
+
+    [Theory]
+    [InlineData(RetentionStrategy.Space)]
+    [InlineData(RetentionStrategy.Days)]
+    public async Task The_executor_deletes_by_caps_exactly_what_the_planner_plans_on_the_whole_footage(RetentionStrategy strategy)
+    {
+        // Every cap, events in share mode on both streams, a case clip, and another camera with none: with room for everything, the
+        // executor's windows must delete what one plan of all the footage expires, and nothing it keeps.
+        CameraRetention gate = SpaceSplit with
+        {
+            TotalDays = 2,
+            EventMode = EventFootageMode.Share,
+            RegularHighQualityCap = TimeSpan.FromHours(6),
+            RegularLowQualityCap = TimeSpan.FromHours(30),
+            EventHighQualityCap = TimeSpan.FromHours(20),
+            EventLowQualityCap = TimeSpan.FromHours(40),
+        };
+        CameraRetention yard = SpaceSplit with { TotalDays = 2 };
+        SegmentId[] main = Record("gate", StreamRole.Main, 3, 5);
+        Record("gate", StreamRole.Sub, 3, 1);
+        Record("yard", StreamRole.Main, 3, 5);
+        Record("yard", StreamRole.Sub, 3, 1);
+        RecordedEvent[] events =
+        [
+            new("gate", main[100].StartUtc, main[110].StartUtc, Counted: true, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10)),
+            new("gate", main[300].StartUtc, main[320].StartUtc, Counted: true, TimeSpan.Zero, TimeSpan.Zero),
+            new("yard", main[200].StartUtc, main[205].StartUtc, Counted: true, TimeSpan.Zero, TimeSpan.Zero),
+        ];
+        LockedRange[] locks = [new("gate", main[50].StartUtc, main[52].StartUtc)];
+        _marks = new RetentionMarks(events, locks);
+        _configuration = _configuration with
+        {
+            RetentionStrategy = strategy,
+            SpaceLimitBytes = 100_000 * U,
+            GlobalRetention = yard,
+            Cameras = [Camera("gate", retention: gate), Camera("yard", retention: yard)],
+        };
+        IndexedSegment[] before = [.. _index.AllClosed()];
+        RetentionPlan plan = RetentionPlanner.Plan(
+            new RetentionSnapshot
+            {
+                Segments = [.. before.Select(s => new Bullseye.Media.Retention.RecordedSegment(s.Id, TimeSpan.FromTicks(s.DurationTicks * 1000 / 9), s.SizeBytes))],
+                Events = events,
+                Locked = locks,
+                FilesystemCapacityBytes = null,
+            },
+            new RetentionPolicy
+            {
+                Global = yard,
+                Cameras = new Dictionary<string, CameraRetention>(StringComparer.Ordinal) { ["gate"] = gate, ["yard"] = yard },
+                SpaceLimitBytes = long.MaxValue,
+                Strategy = strategy,
+            },
+            Now);
+        Assert.All(plan.Deletions, d => Assert.Equal(DeletionReason.Expired, d.Reason));
+        Assert.NotEmpty(plan.Deletions);
+
+        RetentionReport report = await Executor().RunOnceAsync(CancellationToken.None);
+
+        SegmentId[] gone = [.. before.Select(s => s.Id).Except(_index.AllClosed().Select(s => s.Id)).OrderBy(id => id.ToString(), StringComparer.Ordinal)];
+        Assert.Equal(plan.Deletions.Select(d => d.Segment).OrderBy(id => id.ToString(), StringComparer.Ordinal), gone);
+        Assert.Equal(gone.Length, report.Deleted);
+    }
 }
