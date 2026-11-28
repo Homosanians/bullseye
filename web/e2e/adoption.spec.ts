@@ -19,7 +19,7 @@ test('adopts a camera through the modal, after a wrong password', async ({ page 
   await find.getByRole('button', { name: /Barn/ }).click();
   const login = page.getByRole('dialog', { name: 'New camera found' });
   await expect(login).toContainText('Barn');
-  await expect(login).toContainText('Bullet 4K at 192.168.1.61');
+  await expect(login).toContainText('Bullet 4K at 192.0.2.61');
   await expect(login).toContainText('Enter the ONVIF credential of the camera');
   const proceed = login.getByRole('button', { name: 'Proceed' });
   await expect(login.getByLabel('Username')).toBeFocused();
@@ -130,7 +130,7 @@ test('adopts a camera through the modal, after a wrong password', async ({ page 
     'Barn',
     'Connecting',
     'Bullet 4K',
-    '192.168.1.61',
+    '192.0.2.61',
     '–',
     'Always',
     '8MP',
