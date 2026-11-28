@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react';
-import { I18nextProvider } from 'react-i18next';
+import i18next from 'i18next';
+import { getI18n, I18nextProvider, setI18n } from 'react-i18next';
 import { describe, expect, test, vi } from 'vitest';
 import { mockCatalogResponse } from '../api/mockI18n';
 import { ApiContext } from '../api/context';
@@ -7,6 +8,7 @@ import type { ApiClient, Fetch } from '../api/client';
 import { SignIn } from '../screens/SignIn';
 import { catalogUrl } from './backend';
 import { chooseLocale, PSEUDO_LOCALE } from './locale';
+import { presetName } from '../screens/settings/retentionGrid';
 import { startI18n } from './startI18n';
 
 function renderSignIn(i18n: ReturnType<typeof startI18n>['i18n']) {
@@ -88,6 +90,21 @@ describe('startI18n', () => {
     );
     await switched;
     expect(await screen.findByRole('heading', { name: 'Entrar' })).toBeInTheDocument();
+  });
+
+  test('words worked out outside a component come from the app instance, not an empty default', () => {
+    // The app's instance is made with createInstance; a module that translates outside React (the
+    // retention grid's model) reads react-i18next's current instance, which must be the app's.
+    const { fetch } = catalogFetch();
+    const { i18n } = startI18n({ fetch, locale: 'en' });
+    try {
+      expect(getI18n()).toBe(i18n);
+      // A word only the app instance has reaches the model's words.
+      i18n.addResource('en', 'core', 'retentionGrid.preset.standard', 'App instance');
+      expect(presetName('standard')).toBe('App instance');
+    } finally {
+      setI18n(i18next);
+    }
   });
 });
 
