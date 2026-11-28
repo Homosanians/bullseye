@@ -32,6 +32,7 @@ const DONTS: Readonly<Record<string, readonly string[]>> = {
   'designSystem/LowQualitySpecimen.tsx': ['Low quality only · main lost'],
   'designSystem/UpdatesSpecimen.tsx': ['Rolled back · yesterday'],
   'modules/faces/specimens.tsx': ['face crops + body · 47%'],
+  'modules/plates/specimens.tsx': ['Dune · x 0.76, y 0.02, w 0.20, h 0.05'],
 };
 
 /** Files not scanned: none since the delivery settings rewrote Settings › Notifications' device rows. */
