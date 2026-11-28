@@ -8,8 +8,13 @@ using Bullseye.Control.Host.Store;
 
 namespace Bullseye.Control.Host.Faces;
 
-/// <summary>A group of unknown faces as the screen shows it (1h D9): how many tracks, first and last seen, the cameras and its best face.</summary>
-public sealed record UnknownFaceGroupModel(string Id, int Count, DateTimeOffset FirstAt, DateTimeOffset LastAt, IReadOnlyList<string> Cameras, string CropUrl);
+/// <summary>
+/// A group of unknown faces as the screen shows it (1h D9): how many tracks, first and last seen, the cameras and its best face, and
+/// <paramref name="LinkedPerson"/>, the person it looks like when the manager is shown them (PR 532 review: the faces a naming left out
+/// say so on their card, never in a status line); null for none.
+/// </summary>
+public sealed record UnknownFaceGroupModel(string Id, int Count, DateTimeOffset FirstAt, DateTimeOffset LastAt, IReadOnlyList<string> Cameras, string CropUrl,
+    Modules.ModuleNamedRef? LinkedPerson = null);
 
 /// <summary>
 /// The groups, the most recently seen first. <paramref name="Truncated"/> is true when the bounds cut them short (the newest faces only
@@ -32,9 +37,10 @@ public sealed record UnknownGroups(IReadOnlyList<UnknownGroup> Groups, bool Trun
 
 /// <summary>
 /// What a group would give one person: the tracks to enrol (they agree with each other), the tracks with a usable face that did not agree
-/// and stay unknown (never decided again with the group), and how many had a usable face at all.
+/// and stay unknown (never decided again with the group), how many had a usable face at all, and how many usable faces were left aside
+/// because they are already that person's samples.
 /// </summary>
-public sealed record GroupEnrolment(IReadOnlyList<string> Tracks, IReadOnlyList<string> LeftOutTracks, int Usable)
+public sealed record GroupEnrolment(IReadOnlyList<string> Tracks, IReadOnlyList<string> LeftOutTracks, int Usable, int Theirs = 0)
 {
     /// <summary>How many usable faces were left out.</summary>
     public int LeftOut => LeftOutTracks.Count;
@@ -60,7 +66,7 @@ public sealed record FaceGroupEnrolledModel(string Id, string Name, IReadOnlyLis
 /// person already enrolled (409 <c>face-group-linked</c>): <see cref="AddToExisting"/> adds its faces to that person, <see cref="NewPerson"/>
 /// makes a new one anyway; left out, a link is asked about first.
 /// </summary>
-public sealed record NameFaceGroupRequest(string? Name, IReadOnlyList<string>? ListIds, string? Resolve = null)
+public sealed record NameFaceGroupRequest(string? Name, IReadOnlyList<string>? ListIds, string? Resolve = null, string? IdentityId = null)
 {
     /// <summary>Add the group's faces to the person it is linked to.</summary>
     public const string AddToExisting = "addToExisting";
@@ -152,12 +158,12 @@ public sealed class UnknownFaceGroups(ModuleManifest module, FaceSightingStore s
     }
 
     /// <summary>A group as the screen shows it.</summary>
-    public UnknownFaceGroupModel Model(UnknownGroup group)
+    public UnknownFaceGroupModel Model(UnknownGroup group, Modules.ModuleNamedRef? linked = null)
     {
         ArgumentNullException.ThrowIfNull(group);
         return new UnknownFaceGroupModel(group.Id, group.Tracks, group.Faces.Min(face => face.At), group.Faces.Max(face => face.At),
             [.. group.Faces.Select(face => face.CameraId).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
-            $"{module.ApiPrefix.TrimStart('/')}/unknown-groups/{Uri.EscapeDataString(group.Id)}/crop");
+            $"{module.ApiPrefix.TrimStart('/')}/unknown-groups/{Uri.EscapeDataString(group.Id)}/crop", linked);
     }
 
     /// <summary>The tracks whose faces would be enrolled, best face first: each track once.</summary>
@@ -171,7 +177,7 @@ public sealed class UnknownFaceGroups(ModuleManifest module, FaceSightingStore s
     /// <summary>
     /// The tracks of <paramref name="group"/> to enrol into one person: of its tracks the manager may read and that have
     /// a face fit to enrol, those that agree with each other (<see cref="FaceAgreement"/>) at the global match threshold plus
-    /// <c>faces.high_margin</c>, anchored on <paramref name="person"/>'s samples when adding to someone, at most
+    /// <c>faces.high_margin</c>, and, adding to someone, each with <paramref name="person"/>'s samples at that bar too, at most
     /// <see cref="SamplesFromGroup"/>. <see cref="GroupEnrolment.Usable"/> is how many tracks had a face fit to enrol at all.
     /// </summary>
     public GroupEnrolment Enrolment(UnknownGroup group, FaceGallery gallery, Func<string, bool> mayRead, IReadOnlyList<FaceSample>? person = null,
@@ -180,14 +186,15 @@ public sealed class UnknownFaceGroups(ModuleManifest module, FaceSightingStore s
         ArgumentNullException.ThrowIfNull(group);
         ArgumentNullException.ThrowIfNull(gallery);
         ArgumentNullException.ThrowIfNull(mayRead);
-        AgreeingCandidate[] usable = [.. TracksByBestFace(group)
-            .Where(track => skip?.Contains(track) != true && mayRead(track))
+        AgreeingCandidate[] all = [.. TracksByBestFace(group)
+            .Where(mayRead)
             .Select(gallery.Enrolable)
             .OfType<AgreeingCandidate>()];
+        AgreeingCandidate[] usable = [.. all.Where(face => skip?.Contains(face.Track) != true)];
         Domain.Settings.EffectiveSettings global = settings.ResolveGlobal().Settings;
         GalleryFace[] theirs = [.. (person ?? []).Select(sample => new GalleryFace(sample.IdentityId, sample.Model, sample.ModelVersion, sample.Vector))];
         Agreement agreed = FaceAgreement.Agree(usable, global.FaceMatchThreshold + global.FaceHighMargin, SamplesFromGroup, theirs);
-        return new GroupEnrolment(agreed.Tracks, agreed.LeftOut, usable.Length);
+        return new GroupEnrolment(agreed.Tracks, agreed.LeftOut, usable.Length, all.Length - usable.Length);
     }
 
     private static JsonObject ValueOf(string? json)

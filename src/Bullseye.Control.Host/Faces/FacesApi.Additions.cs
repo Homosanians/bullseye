@@ -119,7 +119,7 @@ public static partial class FacesApi
             GroupEnrolment plan = groups.Enrolment(chosen, gallery, track => readers.MayReadSighting(who, track), samples.Samples(identityId), theirs);
             if (plan.Usable == 0)
             {
-                return Problems.Invalid(NoGroupFace("add"));
+                return Problems.Invalid(plan.Theirs > 0 ? AlreadyTheirs() : NoGroupFace("add"));
             }
 
             if (chosen.NamedAs is { } link && link != identityId && identities.Get(link) is { } linked && Visible(context, module, samples, linked.Id)
@@ -128,6 +128,11 @@ public static partial class FacesApi
                 return Problems.Of(StatusCodes.Status409Conflict, Problems.FaceGroupLinked, "This group looks like someone already enrolled",
                     $"Add its faces to {linked.Name} or to the person chosen anyway.",
                     extensions: new Dictionary<string, object?> { ["linkedPerson"] = new ModuleNamedRef(linked.Id, linked.Name ?? string.Empty) });
+            }
+
+            if (plan.Tracks.Count == 0)
+            {
+                return Problems.Invalid(NotAlike());
             }
 
             string[] tracks = [.. chosen.Faces.Select(face => face.ObjectId).Distinct(StringComparer.Ordinal)];

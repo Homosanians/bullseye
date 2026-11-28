@@ -392,6 +392,7 @@ function UnknownGroupSpecimen({ broken }: { broken: boolean }) {
           <span className={styles.who}>{broken ? 'Unknown 1' : 'Seen 3 times'}</span>
           <span className={styles.meta}>First 11/24/2026, last 11/26/2026</span>
           <span className={styles.meta}>Gate</span>
+          {!broken && <span className={styles.meta}>Looks like Person A</span>}
         </span>
         <Button
           variant="link"
@@ -401,7 +402,7 @@ function UnknownGroupSpecimen({ broken }: { broken: boolean }) {
         >
           Name this person
         </Button>
-        {broken && named && <p className={styles.meta}>Named. Saved.</p>}
+        {broken && named && <p className={styles.meta}>Named. Saved. 4 faces were left out.</p>}
       </li>
     </ul>
   );
@@ -754,7 +755,7 @@ export const SPECIMENS: readonly Specimen[] = [
   {
     id: 'face-unknown-group',
     title: 'Face recognition: a group of unknown faces',
-    rule: "1h Task 12: unknown faces grouped by likeness are tiles in a grid (one column on a phone), not Cards: a list that grows. A tile shows the group's best face, how many times it was seen, from when to when, and the cameras; it is never a person and has no name. A manager's Name this person (a link button) opens the name dialog with the face lists as a CheckboxTree under the name; Name is busy on itself, the dialog closes on success, and the group goes: it is named once. A viewer sees the tiles with no button.",
+    rule: "1h Task 12: unknown faces grouped by likeness are tiles in a grid (one column on a phone), not Cards: a list that grows. A tile shows the group's best face, how many times it was seen, from when to when, and the cameras, and a muted 'Looks like Person A' when it looks like someone the user is shown (the faces a naming left out say so on their own card, PR 532 review); it is never a person and has no name. A manager's Name this person (a link button) opens the name dialog with the face lists as a CheckboxTree under the name; Name is busy on itself, the dialog closes on success, and the group goes: it is named once. A viewer sees the tiles with no button.",
     draw: () => (
       <DoDont
         good={{
@@ -763,7 +764,7 @@ export const SPECIMENS: readonly Specimen[] = [
         }}
         bad={{
           example: <UnknownGroupSpecimen broken />,
-          why: 'a made-up name for a group ("Unknown 1") draws it as a person, and a status line after naming with the group left in place (save state lives on the button).',
+          why: 'a made-up name for a group ("Unknown 1") draws it as a person, and a status line after naming, the faces left out counted there, with the group left in place (save state lives on the button).',
         }}
       />
     ),

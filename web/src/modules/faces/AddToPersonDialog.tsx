@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiError } from '../../api/client';
 import { useApi } from '../../api/context';
@@ -60,6 +60,7 @@ export function AddToPersonDialog({
   const [name, setName] = useState('');
   const [nameError, setNameError] = useState<string | null>(null);
   const offersNew = create !== undefined;
+  const nameField = useRef<HTMLInputElement>(null);
   const failures = useSaveFailures();
   const title = t('faces.addToPerson');
 
@@ -138,6 +139,11 @@ export function AddToPersonDialog({
   }
 
   const making = picked === NEW_PERSON;
+  // New person asks a name next: the focus moves to it once it shows.
+  const [named, setNamed] = useState(false);
+  useEffect(() => {
+    if (making && named) nameField.current?.focus();
+  }, [making, named]);
   const options = [
     ...(offersNew ? [{ value: NEW_PERSON, label: t('faces.newPerson'), group: 'new' }] : []),
     ...(people ?? []).map((one) => ({ value: one.id, label: one.name, group: 'people' })),
@@ -185,12 +191,14 @@ export function AddToPersonDialog({
               disabled={linked !== null}
               onChange={(event) => {
                 setPicked(event.target.value);
+                setNamed(event.target.value === NEW_PERSON);
                 setNameError(null);
               }}
             />
           ))}
         {failure === null && making && (
           <TextInput
+            ref={nameField}
             label={t('faces.name')}
             value={name}
             maxLength={64}

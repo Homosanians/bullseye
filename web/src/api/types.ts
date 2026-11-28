@@ -5824,6 +5824,8 @@ export interface UnknownFaceGroup {
   lastAt: string;
   cameras: string[];
   cropUrl: string;
+  /** The person the group looks like, when the user is shown them (PR 532 review); absent or null for none. */
+  linkedPerson?: FaceListRef | null;
 }
 
 export interface UnknownFaceGroupsResponse {
@@ -5848,6 +5850,8 @@ export interface NameFaceGroupRequest {
   name: string;
   listIds: string[];
   resolve?: FaceGroupResolve;
+  /** With `addToExisting`: the person the manager confirmed; another link now asks again (409). */
+  identityId?: string;
 }
 
 /** "Add to list" on one face (1h Task 13): `name` is not asked when adding to the linked person. */
@@ -5855,6 +5859,8 @@ export interface AddFaceToListRequest {
   name?: string;
   listIds: string[];
   resolve?: FaceGroupResolve;
+  /** With `addToExisting`: the person the manager confirmed; another link now asks again (409). */
+  identityId?: string;
 }
 
 /** An admin's review of a face match (1h D10). */

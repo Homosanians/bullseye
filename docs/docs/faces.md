@@ -201,7 +201,7 @@ with **New person**: pick it, give a name, and **Add** makes that person from th
 as **Add to list** and **Name this person** do (a new person even when the face looks like someone).
 
 - **Which face.** From a sighting, its best face that is fit to be a sample (at least 80 pixels
-  high, or the camera's minimum face size, and sharp and frontal enough). From a group of unknown
+  high, or the camera's minimum face size if that is larger, and sharp and frontal enough). From a group of unknown
   faces, the faces of up to five of its tracks that look alike to the person picked and to each
   other, as **Name this person** takes them (see [Which faces of a group are enrolled](#which-faces-of-a-group-are-enrolled)).
   Each sample keeps the camera it was seen on. A face too small or unclear is refused with the
@@ -333,16 +333,25 @@ A group is made by chaining: two faces alike are in one group, and so is every f
 Two people can end up in one group through a face alike to both (a turned head, a blurred frame).
 So a group never gives all its faces to one person:
 
-- Bullseye starts from one face: the face most like the person's samples when adding to someone,
-  or the group's best face when naming a new person.
-- It then takes, best first, each face that is at least as alike as the **Match threshold** plus
-  `faces.high_margin` to **every** face already taken, up to five.
-- The faces that do not agree stay unknown. They are not enrolled, and they show again as a group
-  of their own once the taken faces name the person. The answer, and the audit log, say how many
-  were left out.
-- Only a face fit to be a sample (at least 80 pixels high, or the camera's minimum face size, and
-  sharp and frontal enough) is considered. A group can be shown and still have none: its faces are
-  large but blurred or turned. Naming it, or adding it to someone, is refused with that reason.
+- The bar is the **Match threshold** plus `faces.high_margin`.
+- Adding to someone: only a face at least as alike as the bar to one of that person's samples can
+  be added, and Bullseye starts from the one most like them. When none is, nothing is added and
+  Bullseye says the group does not look enough like them. A face alike to the person only through
+  another face of the chain is never added.
+- Naming a new person: Bullseye starts from the group's best face.
+- It then takes, best first, each face at least as alike as the bar to **every** face already
+  taken, up to five. A face taken that is more like a face left out than like the person (or,
+  naming, the first face) is left out too: a face between two people goes with the nearer one.
+- The faces that do not agree stay unknown. They are not enrolled and not matched again with the
+  group, and they show again as a group of their own. Its card says whom it looks like ("Looks like
+  Person A") for as long as it is shown. The audit log says how many faces were left out.
+- When **Add to Person A** is pressed, the dialog sends Person A with it. If the group has come to
+  look like someone else meanwhile (a newer face of them joined the chain), Bullseye asks again
+  about that person rather than adding the faces to them.
+- Only a face fit to be a sample (at least 80 pixels high, or the camera's minimum face size if
+  that is larger, and sharp and frontal enough) is considered. A group can be shown and still have
+  none: its faces are large but blurred or turned. Naming it, or adding it to someone, is refused
+  with that reason. A group whose usable faces are all already that person's samples says so.
 
 ## Faces in Events, Search and the feed
 

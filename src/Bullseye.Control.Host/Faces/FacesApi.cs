@@ -77,7 +77,7 @@ public sealed record AddFaceSampleRequest(string? SightingId, string? Resolve = 
 /// "Add to list" on one face (1h Task 13): the new person's <paramref name="Name"/> (not asked when adding to the person it is linked to),
 /// the face lists to put them on, and <paramref name="Resolve"/>, the answer to a face linked to someone (<see cref="NameFaceGroupRequest"/>'s).
 /// </summary>
-public sealed record AddFaceToListRequest(string? Name, IReadOnlyList<string>? ListIds, string? Resolve = null);
+public sealed record AddFaceToListRequest(string? Name, IReadOnlyList<string>? ListIds, string? Resolve = null, string? IdentityId = null);
 
 /// <summary>
 /// The faces module's people, lists and samples (1h Task 7), under its API prefix. A sighting is a person track, named by the track's
@@ -283,7 +283,11 @@ public static partial class FacesApi
             {
                 var groups = new UnknownFaceGroups(module, sightings, settings, time, context.RequestServices.GetService<UnknownFaceGroupLimits>(), samples);
                 UnknownGroups found = groups.Groups(context.Principal(), Readers(context, module));
-                return Results.Ok(new UnknownFaceGroupsResponse([.. found.Groups.Select(groups.Model)], found.Truncated));
+                IdentityStore identities = context.RequestServices.GetRequiredService<IdentityStore>();
+                // Whom a group looks like, only when this manager is shown them: a link to someone they may not see is never told.
+                return Results.Ok(new UnknownFaceGroupsResponse([.. found.Groups.Select(each => groups.Model(each,
+                    each.NamedAs is { } link && identities.Get(link) is { } person && Visible(context, module, samples, person.Id)
+                        ? new ModuleNamedRef(person.Id, person.Name ?? string.Empty) : null))], found.Truncated));
             })
             .WithName($"Get{name}UnknownGroups").ReadsFaces(module)
             .Produces<UnknownFaceGroupsResponse>();
@@ -361,7 +365,7 @@ public static partial class FacesApi
         // The same request again (a double submit) is known by everything it asks.
         // The same request again by the same manager (a double submit); another manager's is their own, with its own answer and audit.
         string requestKey = string.Join('\u001f', "group", context.SignedInUser()?.Id ?? string.Empty, id, name, string.Join(',', listIds),
-            request.Resolve ?? string.Empty);
+            request.Resolve ?? string.Empty, request.IdentityId ?? string.Empty);
 
         return await naming.AloneAsync(() =>
         {
@@ -389,7 +393,10 @@ public static partial class FacesApi
 
             string[] tracks = [.. chosen.Faces.Select(face => face.ObjectId).Distinct(StringComparer.Ordinal)];
             Identity? linked = chosen.NamedAs is { } link && identities.Get(link) is { } found && Visible(context, module, samples, found.Id) ? found : null;
-            if (linked is not null && request.Resolve is null)
+            // Asked first; asked again when the person the manager confirmed is no longer the one the group looks like (PR 532 review:
+            // a chained group's link can move while the dialog is open, and the faces never go to someone the manager did not confirm).
+            if (linked is not null && (request.Resolve is null
+                || (request.Resolve == NameFaceGroupRequest.AddToExisting && request.IdentityId is { } confirmed && confirmed != linked.Id)))
             {
                 return Problems.Of(StatusCodes.Status409Conflict, Problems.FaceGroupLinked, "This group looks like someone already enrolled",
                     $"Add its faces to {linked.Name} or make a new person.",
@@ -405,6 +412,11 @@ public static partial class FacesApi
             // Only faces that agree with each other are enrolled, anchored on the person added to: a chained group never gives one person
             // another's faces. The rest stay unknown and are counted.
             GroupEnrolment plan = adding ? groups.Enrolment(chosen, gallery, track => readers.MayReadSighting(who, track), samples.Samples(linked!.Id)) : plain;
+            if (plan.Tracks.Count == 0)
+            {
+                return Problems.Invalid(NotAlike());
+            }
+
             Identity identity = adding ? linked! : identities.Create(module.Id, Person, name, user);
             int added = plan.Tracks.Count(track => gallery.AddFromSighting(identity.Id, track, user).Outcome == EnrolOutcome.Added);
             if (added == 0)
@@ -519,7 +531,8 @@ public static partial class FacesApi
             }
 
             Identity? linked = LinkedPerson(context, module, identities, samples, events, id);
-            if (linked is not null && request.Resolve is null)
+            // Asked again when the person the manager confirmed is no longer the one the face looks like (PR 532 review).
+            if (linked is not null && (request.Resolve is null || (adding && request.IdentityId is { } confirmed && confirmed != linked.Id)))
             {
                 return Problems.Of(StatusCodes.Status409Conflict, Problems.FaceGroupLinked, "This face looks like someone already enrolled",
                     $"Add it to {linked.Name} or make a new person.",
@@ -703,6 +716,11 @@ public static partial class FacesApi
 
     private static FieldError NoGroupFace(string verb) => new("id", string.Create(CultureInfo.InvariantCulture,
         $"No face of this group is at least {Domain.Faces.FaceEnrolment.LeastSizePx} pixels high and sharp and frontal enough to {verb}."));
+
+    private static FieldError NotAlike() => new("id",
+        "No face of this group looks enough like this person to add. Its faces stay unknown; name them as a new person if they are someone else.");
+
+    private static FieldError AlreadyTheirs() => new("id", "Every face of this group that is fit to add is already this person's sample.");
 
     private static FieldError UnusableSighting(string path, int least) => new(path, string.Create(CultureInfo.InvariantCulture,
         $"This sighting has no face of at least {least} pixels that is sharp and frontal enough to enrol."));

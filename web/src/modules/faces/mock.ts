@@ -342,7 +342,9 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
   });
   const asGroup = (group: StoredGroup): UnknownFaceGroup => {
     const times = group.sightings.map((one) => one.at).toSorted();
+    const linked = group.linkedTo === undefined ? undefined : identities.get(group.linkedTo);
     return {
+      linkedPerson: linked === undefined ? null : { id: linked.id, name: linked.name },
       id: group.id,
       count: group.sightings.length,
       firstAt: times[0] ?? iso(0),

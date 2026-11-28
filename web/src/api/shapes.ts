@@ -2958,7 +2958,12 @@ function isUnknownFaceGroup(value: unknown): value is UnknownFaceGroup {
     isIso(value.firstAt) &&
     isIso(value.lastAt) &&
     isTexts(value.cameras) &&
-    isString(value.cropUrl)
+    isString(value.cropUrl) &&
+    (value.linkedPerson === undefined ||
+      value.linkedPerson === null ||
+      (isRecord(value.linkedPerson) &&
+        isString(value.linkedPerson.id) &&
+        isString(value.linkedPerson.name)))
   );
 }
 

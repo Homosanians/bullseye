@@ -25621,6 +25621,12 @@
                       "null",
                       "string"
                     ]
+                  },
+                  "identityId": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
                   }
                 }
               }
@@ -25885,6 +25891,12 @@
                     }
                   },
                   "resolve": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
+                  "identityId": {
                     "type": [
                       "null",
                       "string"
@@ -38102,6 +38114,16 @@
           },
           "cropUrl": {
             "type": "string"
+          },
+          "linkedPerson": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ModuleNamedRef"
+              }
+            ]
           }
         }
       },
