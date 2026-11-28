@@ -95,6 +95,7 @@ public sealed class PlateConsensusFamilyTests
 
         Assert.Contains("\"format\":\"unknown\"", finding.ValueJson, StringComparison.Ordinal);
         Assert.Equal(0.9, finding.Confidence, 4);
+        Assert.Equal(2, concluded.Count);
         Assert.All(concluded, conclusion => Assert.Equal(0.9, conclusion.Confidence, 2));
     }
 
@@ -102,16 +103,30 @@ public sealed class PlateConsensusFamilyTests
     public void A_consensus_of_digits_only_is_junk()
     {
         // Each frame holds one letter, at a different place, so each is kept; pooled, the digits outvote every letter, and a read of digits
-        // only is a clock under formats that allow no plate of digits only. The vote stays; no consensus row.
+        // only is a clock under formats that allow no plate of digits only. The vote is put to the same test, so the job concludes nothing:
+        // neither row could become the event's read or a Plates row.
         const string Digits = "2026112";
         PlateOutput Lettered(int at) => PlateConsensusTests.Output([.. Digits.Select((character, i) => (i == at ? 'K' : character, 0.9))]);
         using ITier2Models models = Family([Lettered(0), Lettered(1), Lettered(2)]).Load(default);
         List<Tier2Finding> found = Run(models, 3);
         Assert.Equal(3, found.Count);
 
-        Tier2Conclusion vote = Assert.Single(models.Conclude(found));
+        Assert.Empty(models.Conclude(found));
+    }
 
-        Assert.DoesNotContain($"\"{PlateModule.ConsensusKey}\"", vote.ValueJson, StringComparison.Ordinal);
+    [Fact]
+    public void An_unfitted_vote_of_a_lettered_read_is_kept()
+    {
+        // The same frames, but the letter at one place in all of them: the vote and the pool hold it, so both rows stay.
+        PlateOutput lettered = PlateConsensusTests.Output([.. "2026K12".Select(character => (character, 0.9))]);
+        using ITier2Models models = Family([lettered, lettered, lettered]).Load(default);
+        List<Tier2Finding> found = Run(models, 3);
+
+        IReadOnlyList<Tier2Conclusion> concluded = models.Conclude(found);
+
+        Assert.Equal(2, concluded.Count);
+        Assert.Contains("\"text\":\"2026K12\",\"format\":\"unknown\"", concluded[0].ValueJson, StringComparison.Ordinal);
+        Assert.Equal(3, Consensus(concluded[1]));
     }
 
     [Fact]
