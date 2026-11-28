@@ -895,6 +895,26 @@
       "name": "Licence plates",
       "view": "See the plates read on their cameras, the lists and the known vehicles.",
       "manage": "Also add, change and remove lists and known vehicles."
+    },
+    "staticPlaces": {
+      "title": "On-screen text",
+      "info": "Bullseye learns the places on a camera's picture where text that is not a plate keeps being read, such as the camera's clock, and sets new plate boxes there aside unless their read fits a plate format. Forget clears a place and what Bullseye learned about it: plates there are read as before, and the place is learned again if the text is still there. Nothing already stored is deleted.",
+      "camera": "Ignored as on-screen text: {count, plural, one {# place} other {# places}}, {camera}",
+      "where": "{where}, about {width}% wide",
+      "lastUsed": "Last used {time}",
+      "forget": "Forget",
+      "picture": "The places on {camera}'s picture",
+      "at": {
+        "topLeft": "Top left",
+        "top": "Top centre",
+        "topRight": "Top right",
+        "left": "Middle left",
+        "centre": "Centre",
+        "right": "Middle right",
+        "bottomLeft": "Bottom left",
+        "bottom": "Bottom centre",
+        "bottomRight": "Bottom right"
+      }
     }
   },
   "tier2": {

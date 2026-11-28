@@ -226,6 +226,8 @@ import {
   type Tier2BacklogRow,
   type Vehicle,
   type VehiclesResponse,
+  type StaticPlace,
+  type StaticPlacesResponse,
   FACE_CONFIDENCE_WORDS,
   FACE_METHODS,
   FACE_SAMPLE_SOURCES,
@@ -2738,6 +2740,33 @@ export function isVehicle(value: unknown): value is Vehicle {
 
 export function isVehiclesResponse(value: unknown): value is VehiclesResponse {
   return isRecord(value) && Array.isArray(value.items) && value.items.every(isVehicle);
+}
+
+const STATIC_PLACE_STATES: readonly string[] = ['candidate', 'learned', 'blocked'];
+
+export function isStaticPlace(value: unknown): value is StaticPlace {
+  return (
+    isRecord(value) &&
+    isString(value.id) &&
+    isString(value.camera) &&
+    isString(value.cameraName) &&
+    isString(value.state) &&
+    STATIC_PLACE_STATES.includes(value.state) &&
+    isRecord(value.box) &&
+    isNumber(value.box.x) &&
+    isNumber(value.box.y) &&
+    isNumber(value.box.width) &&
+    isNumber(value.box.height) &&
+    isString(value.firstSeenAt) &&
+    isString(value.lastSeenAt) &&
+    isNullable(isString)(value.learnedAt) &&
+    isNullable(isString)(value.blockedAt) &&
+    isNumber(value.tracks)
+  );
+}
+
+export function isStaticPlacesResponse(value: unknown): value is StaticPlacesResponse {
+  return isRecord(value) && Array.isArray(value.items) && value.items.every(isStaticPlace);
 }
 
 export function isReindexJob(value: unknown): value is ReindexJob {

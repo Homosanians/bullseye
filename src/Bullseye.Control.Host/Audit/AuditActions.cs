@@ -106,6 +106,12 @@ public static class AuditActions
     /// <summary>An update automatic updates asked for ended: installed, rolled back or failed (Task 10), by the system: the versions and the request.</summary>
     public const string UpdateEnded = "update_ended";
 
+    /// <summary>
+    /// An admin forgot a module's static place (plates precision, Task 5): who, the camera and the module. Never a read's text: a place
+    /// holds none.
+    /// </summary>
+    public const string StaticPlaceForgotten = "static_place_forgotten";
+
     /// <summary>Every name above, in the contract's order.</summary>
     public static IReadOnlyList<string> All { get; } =
     [
@@ -115,6 +121,6 @@ public static class AuditActions
         AlertRuleChanged, ArmedChanged, FilterChanged, SubscriptionChanged, FilterRuleChanged, DeliveryChanged, NoticeTested,
         ModuleDataDeleted, ReadGrantIssued, ListChanged, IdentityChanged, IdentityDeleteStarted, IdentityDeleted,
         IdentityMerged, ReindexCancelled, ModelChanged, PtzFollow,
-        FootageDeleted, UpdateRequested, UpdateEnded,
+        FootageDeleted, UpdateRequested, UpdateEnded, StaticPlaceForgotten,
     ];
 }

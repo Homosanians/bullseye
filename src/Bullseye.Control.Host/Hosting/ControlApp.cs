@@ -1807,6 +1807,7 @@ public static class ControlApp
         ModuleListsApi.Map(api, app.Services.GetRequiredService<ModuleRegistry>());
         Faces.FacesApi.Map(api, app.Services.GetRequiredService<ModuleRegistry>());
         Tier2.Tier2Api.Map(api);
+        Tier2.StaticPlacesApi.Map(api, app.Services.GetRequiredService<ModuleRegistry>());
         Tier2.ReindexApi.Map(api);
         SmartSearchApi.Map(api, app.Services);
         ReplayApi.Map(api);

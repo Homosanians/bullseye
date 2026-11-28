@@ -27,7 +27,7 @@ async function box(options: { empty?: boolean; hold?: Promise<void> } = {}) {
   const mock = createMockControlPlane(NOW);
   const fetch: Fetch = async (input, init) => {
     const method = init?.method ?? 'GET';
-    const url = String(input);
+    const url = input;
     if (options.empty && method === 'GET' && url.includes('plates/static-places')) {
       return Response.json({ items: [] });
     }
@@ -78,7 +78,7 @@ test('The_plates_tab_lists_places_by_camera_with_Forget', async () => {
 });
 
 test('Forget_shows_a_busy_button_then_drops_the_row', async () => {
-  let release = () => undefined as void;
+  let release: () => void = () => undefined;
   const hold = new Promise<void>((resolve) => {
     release = resolve;
   });
@@ -127,7 +127,7 @@ test('No text holds a middle dot or "the box"', async () => {
   expect(within(group).getAllByRole('button', { name: /^Forget/ })).toHaveLength(2);
   const words = JSON.stringify(i18next.getResource('en', 'core', 'plates.staticPlaces'));
   expect(words.length).toBeGreaterThan(10);
-  for (const text of [view.container.textContent ?? '', words]) {
+  for (const text of [view.container.textContent, words]) {
     expect(text).not.toContain('·');
     expect(text.toLowerCase()).not.toContain('the box');
   }

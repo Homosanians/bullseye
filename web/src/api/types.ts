@@ -2137,6 +2137,7 @@ export const AUDIT_ACTIONS = [
   'switched_mode',
   'update_requested',
   'update_ended',
+  'static_place_forgotten',
 ] as const;
 /** `description` is one plain sentence naming who and what; `count` is above 1 for refusals folded within a minute. */
 export interface AuditEntryModel {
@@ -3190,6 +3191,16 @@ export interface ApiRoutes {
   'PUT plates/vehicles/{id}': Route<SaveVehicleRequest, Vehicle>;
   /** Admin, audited. */
   'DELETE plates/vehicles/{id}': Route<undefined, undefined>;
+  /**
+   * Admin. Every static place of the module (candidates, learned and blocked), on the camera of
+   * query `camera` or on every camera (plates precision, Task 5).
+   */
+  'GET plates/static-places': Route<undefined, StaticPlacesResponse>;
+  /**
+   * Admin. Forgets one place and its sightings by its id; 204 whether or not it was there, audited
+   * once when it went; 409 `PROBLEM_MODULE_OFF` while plates are off.
+   */
+  'DELETE plates/static-places/{id}': Route<undefined, undefined>;
   /**
    * Admin. 202 with the job; 404 for a module or camera that is not there; 409 `PROBLEM_MODULE_OFF`
    * for a camera the module is off on; 422 `PROBLEM_VALIDATION` for an empty range, or for naming
@@ -4438,6 +4449,8 @@ export const PHASE_1F_ROUTES = [
   'POST plates/vehicles',
   'PUT plates/vehicles/{id}',
   'DELETE plates/vehicles/{id}',
+  'GET plates/static-places',
+  'DELETE plates/static-places/{id}',
   'POST reindex',
   'GET reindex/{id}',
   'GET reindex',
@@ -5441,6 +5454,32 @@ export interface SavePlateListRequest {
 
 export interface PlateListsResponse {
   items: PlateList[];
+}
+
+/** A static place's state: being sighted, learned (its boxes set aside), or blocked by a fitted read. */
+export type StaticPlaceState = 'candidate' | 'learned' | 'blocked';
+
+/**
+ * A module's static place (plates precision, Task 5): where on a camera's main picture reads that
+ * fit no format keep landing, such as the camera's clock. `box` is in fractions of the picture;
+ * `cameraName` is the camera's id when the camera is gone; `learnedAt` and `blockedAt` are null
+ * when it is not so; `tracks` the tracks sighted on it.
+ */
+export interface StaticPlace {
+  id: string;
+  camera: string;
+  cameraName: string;
+  state: StaticPlaceState;
+  box: { x: number; y: number; width: number; height: number };
+  firstSeenAt: string;
+  lastSeenAt: string;
+  learnedAt: string | null;
+  blockedAt: string | null;
+  tracks: number;
+}
+
+export interface StaticPlacesResponse {
+  items: StaticPlace[];
 }
 
 /** A member of a list: a known vehicle and its plate texts. */
