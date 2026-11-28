@@ -568,3 +568,16 @@ describe('PR 527 controller notes', () => {
     expect(shown.eventHigh).toEqual({ rule: 'As space allows', detail: '≈ 30 days' });
   });
 });
+
+describe('PR 530 re-review', () => {
+  it('under Fixed days a regular cell shows its room only when space runs out first', () => {
+    const grid = gridOf(reader(), 'days');
+    const short = cellEstimates(grid, { high: 5.1, low: 5.1 }, { high: null, low: null }, null);
+    expect(short.regularLow).toEqual({
+      rule: 'Up to 30 days',
+      detail: 'Room for about 5.1 days, so space runs out first',
+    });
+    const roomy = cellEstimates(grid, { high: 40, low: 40 }, { high: null, low: null }, null);
+    expect(roomy.regularLow).toEqual({ rule: 'Up to 30 days', detail: null });
+  });
+});

@@ -6,6 +6,7 @@ import { createApiClient, type Fetch } from '../api/client';
 import { ApiContext } from '../api/context';
 import { createMockControlPlane, type MockControlPlane } from '../api/mock';
 import { PROBLEM_VALIDATION } from '../api/types';
+import { getResetButton } from '../test/settingReset';
 import { Settings } from './Settings';
 
 /*
@@ -382,13 +383,15 @@ test('Fixed days: resetting Regular HQ of a camera with its own total days retur
   expect(cell(kept, /^Regular, high quality: Up to 60 days/)).toBeInTheDocument();
   await user.click(resetOf(kept, 'Regular, high quality'));
   expect(cell(kept, /^Regular, high quality: Up to 30 days/)).toBeInTheDocument();
+  // A reset never changes the other cell: low quality keeps the camera's 60 days.
+  expect(cell(kept, /^Regular, low quality: Up to 60 days/)).toBeInTheDocument();
   await user.click(within(panel).getByRole('button', { name: 'Save' }));
   await waitFor(() => {
     expect(cameraPatches(patches)).toHaveLength(1);
   });
   const body = cameraPatches(patches)[0]?.body;
-  expect(body?.values ?? {}).not.toHaveProperty('retention.tiered');
-  expect(body?.inherit).toContain('retention.total_days');
+  expect(body?.inherit ?? []).not.toContain('retention.total_days');
+  expect(body?.values).toEqual({ 'retention.tiered': true, 'retention.high_quality_days': 30 });
 });
 
 test('Fixed days: resetting Regular HQ of an untiered camera under a tiered global layer keeps it the global 7 days', async () => {
@@ -565,4 +568,53 @@ test('a beyond-preset question raised before a held edit goes with the drafts th
 
   await upToHours(user, grid(await retention()), /^Regular, high quality/, '0');
   expect(screen.queryByRole('button', { name: 'Save beyond the preset' })).toBeNull();
+});
+
+test('an inherited recording mode that disagrees with a grid edit goes with the edit: Saver keeps the camera recording', async () => {
+  const user = sheetUser();
+  const box = createMockControlPlane();
+  const client = createApiClient({ fetch: box.fetch });
+  await client.updateSettings({ values: { 'recording.mode': 'events_only' } });
+  await client.updateCameraSettings('gate', { values: { 'recording.mode': 'always' } });
+  const { patches } = renderSettings(box);
+  const { panel, form } = await openGate(user);
+  await user.click(
+    getResetButton(form, 'Recording mode', /^Use the global value for Recording mode/),
+  );
+  await user.click(within(grid(form)).getByRole('radio', { name: 'Saver' }));
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(cameraPatches(patches)).toHaveLength(1);
+  });
+  const body = cameraPatches(patches)[0]?.body;
+  expect(body?.inherit ?? []).not.toContain('recording.mode');
+  expect(body?.values ?? {}).not.toHaveProperty('recording.mode');
+});
+
+test('a grid held under the other strategy is dropped when the strategy changes: Save is not stuck', async () => {
+  const user = sheetUser();
+  renderSettings();
+  const form = await retention();
+  await upToHours(user, grid(form), /^Regular, high quality/, '0');
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  await user.click(
+    within(within(form).getByRole('radiogroup', { name: 'Keep footage' })).getByRole('radio', {
+      name: 'Fixed days',
+    }),
+  );
+  expect(within(grid(form)).queryByText(/is not a cap/)).toBeNull();
+  expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+});
+
+test('the reason Save is off is shown beside it, not only on a tooltip', async () => {
+  const user = sheetUser();
+  renderSettings();
+  await upToHours(user, grid(await retention()), /^Regular, high quality/, '0');
+  const save = screen.getByRole('button', { name: 'Save' });
+  const row = save.closest('[data-save-row]') ?? save.parentElement;
+  expect(
+    within(row as HTMLElement).getByText(
+      'Regular, high quality: Up to 0 h is not a cap; choose As space allows',
+    ),
+  ).toBeVisible();
 });
