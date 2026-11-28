@@ -74,8 +74,8 @@ shows.
 - **Clips stay camera-scoped.** A clip of a camera the user may not play back is not listed, changed
   or removed; downloading still needs Playback download on the case's cameras.
 - **Licence plates and Face recognition are offered only while their module is on.** A module brings
-  its feature in its manifest (`userAccess`); the core names none. Face recognition is coming later,
-  so its row shows once it is available and switched on.
+  its feature in its manifest (`userAccess`); the core names none. Face recognition's
+  row shows once it is switched on.
 - **Only users with Face recognition see named people.** At View a user sees the people and the
   face lists, and a face, its picture and the person it names only on a camera whose recordings they
   may watch. A person is shown only through a picture of theirs from such a camera, or a face on

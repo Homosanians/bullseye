@@ -40,7 +40,8 @@ A module's tab, from the top:
   - **Needs models:** it is on, but its models are not installed yet. The link under the switch
     leads to the **Models** tab of **Settings › Intelligence**. See
     [Installing the models](./plates.md#installing-the-models).
-  - **Coming later:** there are no models for it to run yet; the switch stays off.
+  - **Coming later:** a module marked as not ready yet. Its switch stays off; no module is marked
+    this way at present.
   - **No worker can run this:** no machine of this installation has the hardware it needs; the note says
     which.
   - **Failed:** its manifest did not pass Bullseye's checks; the tab says why.
@@ -75,7 +76,8 @@ kept for when the module is switched on again.
 
 ### Face recognition
 
-Face recognition is coming later. Its tab, its settings, who sees named people, the Faces screen,
+Face recognition can be switched on once its model files are uploaded in the **Model library**
+(they have no public address). Its tab, its settings, who sees named people, the Faces screen,
 calibration, face lists, how long face data is kept, deleting a person and the jurisdiction
 presets are on [Face recognition](./faces.md).
 

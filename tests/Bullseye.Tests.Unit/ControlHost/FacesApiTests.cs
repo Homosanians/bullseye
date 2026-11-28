@@ -17,8 +17,8 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// 1h Task 7: the faces module's people, lists and samples on a real host. The module is still "Coming later" in the shipped manifest,
-/// so these tests run it from a copy marked available. Faces are synthetic: placeholder JPEG bytes and made-up vectors; no real face or
+/// 1h Task 7: the faces module's people, lists and samples on a real host. The module is available in the shipped manifest;
+/// these tests still run it from a copy with the flag forced off. Faces are synthetic: placeholder JPEG bytes and made-up vectors; no real face or
 /// name.
 /// </summary>
 public sealed class FacesApiTests
@@ -28,7 +28,10 @@ public sealed class FacesApiTests
     private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
 
     /// <summary>The built-in modules with faces available, as it will ship once Tasks 8 and 11 land.</summary>
-    internal static ModuleRegistry FacesAvailable() => new(
+    internal static ModuleRegistry FacesAvailable() => FacesFlag(comingLater: false);
+
+    /// <summary>The built-in modules with faces' coming-later flag forced to a value; true is a fixture, since the shipped manifest no longer sets it.</summary>
+    private static ModuleRegistry FacesFlag(bool comingLater) => new(
         [.. ModuleRegistry.BuiltinTexts().Select(each =>
         {
             if (each.Name != "faces.json")
@@ -37,7 +40,7 @@ public sealed class FacesApiTests
             }
 
             JsonObject manifest = JsonNode.Parse(each.Json)!.AsObject();
-            manifest["comingLater"] = false;
+            manifest["comingLater"] = comingLater;
             return (each.Name, manifest.ToJsonString());
         })],
         ManifestSchema.Builtin());
@@ -458,10 +461,10 @@ public sealed class FacesApiTests
     }
 
     [Fact]
-    public async Task With_the_shipped_manifest_writes_are_refused_reads_are_empty_and_a_delete_finds_nobody()
+    public async Task With_a_manifest_marked_coming_later_writes_are_refused_reads_are_empty_and_a_delete_finds_nobody()
     {
-        // The manifest as it ships: faces are "Coming later", whatever the camera's switch says.
-        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        // A fixture manifest marking faces "Coming later", whatever the camera's switch says.
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(services => services.AddSingleton(FacesFlag(comingLater: true)));
         MediaLinkTests.AddCamera(host, "gate");
         host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { FaceRecognition = true });
         await host.SignInAsync();

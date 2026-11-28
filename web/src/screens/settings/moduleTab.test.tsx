@@ -1,14 +1,18 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { createApiClient, type ApiClient } from '../../api/client';
 import { ApiContext } from '../../api/context';
 import type { Device, ModuleInfo } from '../../api/types';
 import { createMockControlPlane } from '../../api/mock';
 import { App } from '../../App';
-import { COMING_LATER } from '../../modules/comingLater';
 import { LiveSocketContext } from '../../video/context';
 import { createMockLiveSocket } from '../../video/mockLive';
+
+// No shipped manifest marks a module coming later now (faces' flag was lifted, 2026-11-28), so the
+// test of that state stands in a fixture set: the mechanism stays, and a module can use it again.
+const comingLater = vi.hoisted(() => new Set<string>());
+vi.mock('../../modules/comingLater', () => ({ COMING_LATER: comingLater }));
 
 /*
  * A module's tab on Settings › Intelligence (module settings tabs, Task 2): its one home. Its switch
@@ -18,6 +22,7 @@ import { createMockLiveSocket } from '../../video/mockLive';
  */
 
 afterEach(() => {
+  comingLater.clear();
   cleanup();
   window.location.hash = '';
 });
@@ -327,9 +332,9 @@ test('Smart search on without its text model says so at its switch and links to 
 });
 
 test('a module its manifest marks coming later says Coming later, never no models, with its switch disabled', async () => {
-  // Faces' pipeline is not wired yet (manifest comingLater), so the server reads it
-  // unavailable even with every model present. No model is missing, so none is named.
-  expect(COMING_LATER.has('faces')).toBe(true);
+  // A module whose manifest says comingLater is read unavailable by the server even
+  // with every model present (a fixture marks faces here). No model is missing, so none is named.
+  comingLater.add('faces');
   await renderApp('#/settings/intelligence/faces');
   const panel = await tab('Face recognition');
   expect(await within(panel).findByRole('switch', { name: 'Face recognition' })).toBeDisabled();

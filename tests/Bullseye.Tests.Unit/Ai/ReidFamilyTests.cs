@@ -119,13 +119,14 @@ public sealed class ReidFamilyTests
     }
 
     [Fact]
-    public void With_the_reid_entry_the_faces_module_is_catalogued_but_coming_later_with_no_files()
+    public void A_module_marked_coming_later_is_catalogued_but_unavailable_with_no_files()
     {
-        ModuleManifest faces = ModuleRegistry.Builtin().Find("faces")!;
+        ModuleRegistry registry = FacesComingLater();
+        ModuleManifest faces = registry.Find("faces")!;
         Assert.Contains(BodyReid.Task, faces.Models);
         Assert.True(ModulesApi.ModelsCatalogued(ModelCatalogue.Builtin(), faces));
 
-        // Its pipeline is not wired yet: unavailable, not needs_models, though the catalogue has every task.
+        // A fixture manifest marked coming later: unavailable, not needs_models, though the catalogue has every task.
         Assert.True(faces.ComingLater);
         Assert.False(ModulesApi.Available(ModelCatalogue.Builtin(), faces));
         string directory = Path.Combine(Path.GetTempPath(), "bullseye-reid-library-" + Guid.NewGuid().ToString("N"));
@@ -133,8 +134,8 @@ public sealed class ReidFamilyTests
         {
             using var library = new ModelLibrary(directory, ModelCatalogue.Builtin());
             Assert.False(ControlApp.ModelsPresentFor(library, faces));
-            Assert.Equal(ModulesApi.StateUnavailable, FacesState(library));
-            Assert.NotNull(ModulesApi.UnavailableSwitch(SwitchOn(faces), ModuleRegistry.Builtin(), library));
+            Assert.Equal(ModulesApi.StateUnavailable, FacesState(library, registry));
+            Assert.NotNull(ModulesApi.UnavailableSwitch(SwitchOn(faces), registry, library));
         }
         finally
         {
@@ -146,7 +147,7 @@ public sealed class ReidFamilyTests
     }
 
     [Fact]
-    public void The_faces_module_stays_unavailable_with_every_file_present_until_its_manifest_drops_coming_later()
+    public void A_module_marked_coming_later_stays_unavailable_with_every_file_present_until_its_manifest_drops_the_flag()
     {
         byte[] detector = [1, 2, 3], embedder = [4, 5, 6], reid = [7, 8, 9];
         string json = $$"""
@@ -156,7 +157,8 @@ public sealed class ReidFamilyTests
               { "name": "osnet-x0-25", "version": "1", "task": "reid", "family": "osnet", "file": "reid.onnx", "sha256": "{{Sha(reid)}}", "size": 3 }
             ] }
             """;
-        ModuleManifest faces = ModuleRegistry.Builtin().Find("faces")!;
+        ModuleRegistry registry = FacesComingLater();
+        ModuleManifest faces = registry.Find("faces")!;
         string directory = Path.Combine(Path.GetTempPath(), "bullseye-reid-library-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         try
@@ -185,13 +187,13 @@ public sealed class ReidFamilyTests
                 // Every model present: ready as far as files go, yet still Coming later, its switch refused and nothing started.
                 Assert.True(ControlApp.ModelsPresentFor(library, faces));
                 Assert.False(ModulesApi.Available(library, faces));
-                Assert.Equal(ModulesApi.StateUnavailable, FacesState(library));
-                Assert.NotNull(ModulesApi.UnavailableSwitch(SwitchOn(faces), ModuleRegistry.Builtin(), library));
+                Assert.Equal(ModulesApi.StateUnavailable, FacesState(library, registry));
+                Assert.NotNull(ModulesApi.UnavailableSwitch(SwitchOn(faces), registry, library));
                 Assert.DoesNotContain(
-                    Bullseye.Control.Host.Analysis.AnalysisConfigurationPusher.Working(ModuleRegistry.Builtin(), library.Catalogue),
+                    Bullseye.Control.Host.Analysis.AnalysisConfigurationPusher.Working(registry, library.Catalogue),
                     module => module.Id == "faces");
 
-                // The task that wires the pipeline drops the flag: then the same library makes it available.
+                // Dropping the flag: then the same library makes it available.
                 Assert.True(ModulesApi.Available(library, faces with { ComingLater = false }));
             }
         }
@@ -201,12 +203,27 @@ public sealed class ReidFamilyTests
         }
     }
 
-    private static string FacesState(ModelLibrary library)
+    /// <summary>The built-in modules with faces marked coming later: the shipped faces manifest no longer is, so this fixture keeps proving the refusal.</summary>
+    private static ModuleRegistry FacesComingLater() => new(
+        [.. ModuleRegistry.BuiltinTexts().Select(each =>
+        {
+            if (each.Name != "faces.json")
+            {
+                return each;
+            }
+
+            System.Text.Json.Nodes.JsonObject manifest = System.Text.Json.Nodes.JsonNode.Parse(each.Json)!.AsObject();
+            manifest["comingLater"] = true;
+            return (each.Name, manifest.ToJsonString());
+        })],
+        ManifestSchema.Builtin());
+
+    private static string FacesState(ModelLibrary library, ModuleRegistry registry)
     {
         var on = new StoredSettingsView(new StoredSettings(
             new SettingsLayer { FaceRecognition = true }, new Dictionary<string, SettingsLayer>(), [], new Dictionary<string, long>()));
         return Assert.Single(
-            ModulesApi.Build(ModuleRegistry.Builtin(), on, ["gate"], _ => true,
+            ModulesApi.Build(registry, on, ["gate"], _ => true,
                 modelsPresent: module => ControlApp.ModelsPresentFor(library, module),
                 modelsCatalogued: module => ModulesApi.Available(library, module)),
             module => module.Id == "faces").State;

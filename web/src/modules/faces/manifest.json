@@ -37,7 +37,6 @@
   ],
   "models": ["face_detect", "face_embed", "reid"],
   "optionalModels": ["reid"],
-  "comingLater": true,
   "tier2": {
     "kind": "face",
     "labels": ["person"],

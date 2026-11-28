@@ -109,8 +109,7 @@ The [Licence plates](plates.md) module needs two models, and can use a third:
 
 ## The face models
 
-[Face recognition](faces.md) is coming later. When it is available, it needs two models and can use
-a third. None of them has a download: an administrator uploads each file on its card, and Bullseye
+[Face recognition](faces.md) needs two models and can use a third. None of them has a download: an administrator uploads each file on its card, and Bullseye
 checks it against the file it expects before installing it.
 
 - **`scrfd-500m` finds the faces** and their landmarks inside a person's box, from the recorded main

@@ -4,7 +4,7 @@ title: Measuring faces on your cameras
 
 # Measuring faces on your cameras
 
-[Face recognition](../faces.md) has a gate: a list of things that must hold on real cameras before it leaves "coming later". Two scripts under `tools/gate/` measure them:
+[Face recognition](../faces.md) has a gate: a list of things that must hold on real cameras before it is called ready. Two scripts under `tools/gate/` measure them:
 
 - `check-1h.sh` runs every gate line that needs no camera on your own machine, and says PASS or FAIL for each.
 - `measure-1h.sh` reads the figures from your server: face sizes, how people were named, the cost of a face job, the queue's delay, and the false-name rate.
@@ -34,7 +34,7 @@ Results are saved under `.superpowers/gate/1h/<time>-<step>/` in your checkout, 
 - The .NET SDK, for the dry check and the bench.
 - An admin account on your server. The `quality` step needs a user who manages faces; admins do.
 - A way to reach the server's Docker from your machine, for `day` and `rows`. This can be `docker` itself, or `ssh` to the server.
-- Face recognition running on your server. While the faces module is marked `comingLater` in `src/Bullseye.Control.Host/Modules/manifests/faces.json`, Bullseye refuses to switch it on and runs no face job. Measure on a build with `comingLater` set to `false`.
+- Face recognition running on your server. The faces module is no longer marked `comingLater`, so it can be switched on. Its model files must be uploaded first in **Settings › Intelligence › Model library** (they have no public address); until then Bullseye reports it as needing models and runs no face job.
 
 Set these in the shell first. The address and names are examples.
 
@@ -130,7 +130,7 @@ What it changes, and what it never does:
 - It only changes `analysis.face_recognition` on the cameras you name, and only switches it off. It never switches face recognition on, because that would start storing faces.
 - It shows the cameras it will switch and asks you to type `yes`. With no terminal to ask, it refuses unless you add `--yes`. `--rows as-set` alone changes nothing, so it asks nothing.
 - It refuses `--cameras all`, and a camera whose setting comes from a mode.
-- It changes nothing while Bullseye says face recognition is not available (coming later, or no models), because Bullseye would then refuse to switch it back on.
+- It changes nothing while Bullseye says face recognition is not available (its models are missing, or a build marks it coming later), because Bullseye would then refuse to switch it back on.
 - Switched off, a camera keeps the faces it stored. The face retentions do not depend on the switch.
 - Switching face recognition off drops the face jobs waiting in the queue. So it refuses to start while any are waiting, unless you add `--drop-backlog`.
 - It puts the setting back at the end of the off row, on an error, and on Ctrl+C. A value the camera held is written back; one it inherited is inherited again. If a setting cannot be put back, the script names it, keeps the list in its results folder, and exits with code 3. Set those settings by hand.
