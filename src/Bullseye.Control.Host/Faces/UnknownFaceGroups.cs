@@ -31,10 +31,14 @@ public sealed record UnknownFaceGroupLimits(int Scan, int MostFaces)
 public sealed record UnknownGroups(IReadOnlyList<UnknownGroup> Groups, bool Truncated);
 
 /// <summary>
-/// What a group would give one person: the tracks to enrol (they agree with each other), how many tracks with a usable face did not agree
-/// and stay unknown, and how many had a usable face at all.
+/// What a group would give one person: the tracks to enrol (they agree with each other), the tracks with a usable face that did not agree
+/// and stay unknown (never decided again with the group), and how many had a usable face at all.
 /// </summary>
-public sealed record GroupEnrolment(IReadOnlyList<string> Tracks, int LeftOut, int Usable);
+public sealed record GroupEnrolment(IReadOnlyList<string> Tracks, IReadOnlyList<string> LeftOutTracks, int Usable)
+{
+    /// <summary>How many usable faces were left out.</summary>
+    public int LeftOut => LeftOutTracks.Count;
+}
 
 /// <summary>
 /// The person a group of unknown faces was named as or added to, with <paramref name="Enrolled"/>, how many of its faces became their

@@ -433,7 +433,8 @@ public static partial class FacesApi
             if (context.RequestServices.GetService<IReadOnlyList<Tier2.ITier2Results>>()?.OfType<FaceIngest>().FirstOrDefault(ingest => ingest.ModuleId == module.Id)
                 is { } decider)
             {
-                foreach (string track in tracks)
+                // The faces left out stay unknown: never decided again here, so the person they did not agree with never names them.
+                foreach (string track in tracks.Except(plan.LeftOutTracks, StringComparer.Ordinal))
                 {
                     decider.Redecide(track);
                 }

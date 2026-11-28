@@ -138,7 +138,8 @@ public static partial class FacesApi
             }
 
             RecordPerson(context, AuditActions.IdentityChanged, identityId, FaceGroupNaming.AddedWords(Typed(user), Typed(module.Name), added, plan.LeftOut));
-            Redecide(context, module, tracks);
+            // The faces left out stay unknown: never decided again here, so the person chosen never names them.
+            Redecide(context, module, tracks.Except(plan.LeftOutTracks, StringComparer.Ordinal));
             naming.Remember(requestKey, identityId, created: false, now, added, plan.LeftOut);
             return Results.Ok(FaceGroupEnrolledModel.Of(IdentityModel(module, lists, samples, identities.Get(identityId)!, Shows(context, module)), added, plan.LeftOut));
         }, context.RequestAborted).ConfigureAwait(false);

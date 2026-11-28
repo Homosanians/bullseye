@@ -3,8 +3,8 @@ namespace Bullseye.Control.Domain.Faces;
 /// <summary>One track's face that would be enrolled from a group: the track, the face's vector with its model, and its quality.</summary>
 public sealed record AgreeingCandidate(string Track, IReadOnlyList<float> Vector, string Model, string ModelVersion, double Quality);
 
-/// <summary>The tracks to enrol, best first, and how many tracks with a usable face were left out because they did not agree.</summary>
-public sealed record Agreement(IReadOnlyList<string> Tracks, int LeftOut);
+/// <summary>The tracks to enrol, best first, and the tracks with a usable face left out because they did not agree.</summary>
+public sealed record Agreement(IReadOnlyList<string> Tracks, IReadOnlyList<string> LeftOut);
 
 /// <summary>
 /// Which faces of a group of unknown faces may become one person's samples (a named group enrolled another person's
@@ -23,7 +23,7 @@ public static class FaceAgreement
         AgreeingCandidate[] ordered = [.. candidates.OrderByDescending(face => face.Quality).ThenBy(face => face.Track, StringComparer.Ordinal)];
         if (ordered.Length == 0 || most <= 0)
         {
-            return new Agreement([], 0);
+            return new Agreement([], []);
         }
 
         AgreeingCandidate anchor = ordered[0];
@@ -42,12 +42,12 @@ public static class FaceAgreement
         }
 
         var kept = new List<AgreeingCandidate> { anchor };
-        int leftOut = 0;
+        var leftOut = new List<string>();
         foreach (AgreeingCandidate face in ordered.Where(face => !ReferenceEquals(face, anchor)))
         {
             if (!kept.All(other => Alike(face, other, bar)))
             {
-                leftOut++;
+                leftOut.Add(face.Track);
             }
             else if (kept.Count < most)
             {
