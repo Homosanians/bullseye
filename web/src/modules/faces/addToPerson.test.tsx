@@ -239,3 +239,90 @@ test('a photo Bullseye refuses says why on the button that chose it, and nothing
   expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled();
   expect(enrolling).not.toHaveBeenCalled();
 });
+
+test("a group with no face fit to enrol says so on the button, in Bullseye's words", async () => {
+  // The refusal was only "The request cannot be used as it is".
+  const api = await box();
+  const refusing: ApiClient = {
+    ...api,
+    addFaceGroupToPerson: () =>
+      Promise.reject(
+        new ApiError({
+          type: PROBLEM_VALIDATION,
+          title: 'The request cannot be used as it is',
+          status: 422,
+          errors: [
+            {
+              path: 'id',
+              message:
+                'No face of this group is at least 80 pixels high and sharp and frontal enough to add.',
+            },
+          ],
+        }),
+      ),
+  };
+  const user = renderFaces(refusing, 'unknown');
+  const groups = await screen.findByRole('list', { name: 'Unknown faces' });
+  await user.click(within(groups).getByRole('button', { name: 'Add to person' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Add to person' });
+  await pick(user, dialog, 'Person B');
+  await user.click(within(dialog).getByRole('button', { name: 'Add' }));
+
+  expect(
+    await within(dialog).findByText(/No face of this group is at least 80 pixels/),
+  ).toBeInTheDocument();
+});
+
+test('a group of unknown faces is made a new person from Add to person', async () => {
+  // Add to person could only pick someone enrolled. New person asks a name and
+  // names the group through the naming endpoint, as a new person even when it looks like someone.
+  const api = await box();
+  const naming = vi.spyOn(api, 'nameFaceGroup');
+  const adding = vi.spyOn(api, 'addFaceGroupToPerson');
+  const user = renderFaces(api, 'unknown');
+  const groups = await screen.findByRole('list', { name: 'Unknown faces' });
+
+  await user.click(within(groups).getByRole('button', { name: 'Add to person' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Add to person' });
+  expect(within(dialog).queryByRole('textbox', { name: 'Name' })).toBeNull();
+  await pick(user, dialog, 'New person');
+  await user.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'Person C');
+  await user.click(within(dialog).getByRole('button', { name: 'Add' }));
+
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+  expect(adding).not.toHaveBeenCalled();
+  expect(naming).toHaveBeenCalledWith('group-1', {
+    name: 'Person C',
+    listIds: [],
+    resolve: 'newPerson',
+  });
+  expect((await api.listFaceIdentities()).map((one) => one.name)).toContain('Person C');
+});
+
+test('a sighting is made a new person from Add to person, and a name is asked first', async () => {
+  const api = await box();
+  const naming = vi.spyOn(api, 'addFaceToList');
+  const user = renderFaces(api, 'sightings');
+  const row = await screen.findByTestId('sighting-face-3');
+
+  await user.click(within(row).getByRole('button', { name: 'Add to person' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Add to person' });
+  await pick(user, dialog, 'New person');
+  await user.click(within(dialog).getByRole('button', { name: 'Add' }));
+  expect(within(dialog).getByText('Give it a name.')).toBeInTheDocument();
+  expect(naming).not.toHaveBeenCalled();
+
+  await user.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'Person C');
+  await user.click(within(dialog).getByRole('button', { name: 'Add' }));
+
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+  expect(naming).toHaveBeenCalledWith('face-3', {
+    name: 'Person C',
+    listIds: [],
+    resolve: 'newPerson',
+  });
+});

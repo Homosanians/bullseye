@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ApiError, createApiClient, type ApiClient } from '../../api/client';
 import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
-import { PROBLEM_FACE_GROUP_LINKED } from '../../api/types';
+import { PROBLEM_FACE_GROUP_LINKED, PROBLEM_VALIDATION } from '../../api/types';
 import { leadInOf, playFromMs } from '../../events/playFrom';
 import { AREAS, type Area } from '../../screens/areas';
 import { liveHref } from '../../screens/liveAddress';
@@ -381,6 +381,46 @@ test('naming a group that looks like someone asks to add to them or make a new p
     expect(screen.queryByRole('dialog')).toBeNull();
   });
   expect(asked).toEqual([undefined, 'addToExisting']);
+});
+
+test('adding a group to the person it looks like says why Bullseye refused, in its words', async () => {
+  // Add to Person A failed with only "The request cannot be used as it is".
+  const api = await box();
+  const refusing: ApiClient = {
+    ...api,
+    nameFaceGroup: async (_groupId, request) => {
+      if (request.resolve === undefined) {
+        throw new ApiError({
+          type: PROBLEM_FACE_GROUP_LINKED,
+          title: 'This group looks like someone already enrolled',
+          status: 409,
+          linkedPerson: { id: 'person-a', name: 'Person A' },
+        });
+      }
+      throw new ApiError({
+        type: PROBLEM_VALIDATION,
+        title: 'The request cannot be used as it is',
+        status: 422,
+        errors: [
+          {
+            path: 'id',
+            message:
+              'No face of this group is at least 80 pixels high and sharp and frontal enough to enrol.',
+          },
+        ],
+      });
+    },
+  };
+  const user = renderFaces(refusing, 'unknown');
+  await user.click(await screen.findByRole('button', { name: 'Name this person' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Name this person' });
+  await user.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'Person C');
+  await user.click(within(dialog).getByRole('button', { name: 'Name' }));
+  await user.click(await within(dialog).findByRole('button', { name: 'Add to Person A' }));
+
+  expect(
+    await within(dialog).findByText(/No face of this group is at least 80 pixels/),
+  ).toBeInTheDocument();
 });
 
 test('unknown faces cut short say they are the newest, and a whole list says nothing', async () => {
