@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Bullseye.Ai.Domain.Detection;
 using Bullseye.Ai.Domain.Faces;
 using Bullseye.Ai.Inference;
@@ -56,6 +57,23 @@ public sealed class FaceModelFilesTests : IDisposable
             FaceModelFiles.Load(_cache, new DetectorOptions { DeviceOrder = [InferenceRuntimes.Cpu] }, default));
 
         Assert.Contains(FaceModule.DetectTask, error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_face_models_download_from_the_pinned_mirror_and_body_reid_is_still_an_upload()
+    {
+        const string Revision = "3c010de4a4f60d92d6ec54f027c585f7126f10cc";
+        using JsonDocument catalogue = JsonDocument.Parse(
+            File.ReadAllText(Path.Combine(_cache, "models.json")),
+            new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+        Dictionary<string, string?> sources = catalogue.RootElement.GetProperty("models").EnumerateArray().ToDictionary(
+            model => model.GetProperty("name").GetString()!,
+            model => model.GetProperty("source").GetString());
+
+        Assert.Equal($"https://huggingface.co/Homosanians/bullseye-models/resolve/{Revision}/det_500m.onnx", sources["scrfd-500m"]);
+        Assert.Equal($"https://huggingface.co/Homosanians/bullseye-models/resolve/{Revision}/w600k_mbf.onnx", sources["arcface-mbf-w600k"]);
+        Assert.Equal($"https://huggingface.co/Homosanians/bullseye-models/resolve/{Revision}/w600k_r50.onnx", sources["arcface-r50-w600k"]);
+        Assert.Null(sources["osnet-x0-25"]);
     }
 
     private static double Normalised(ModelEntry entry, byte value) => ((value * entry.Scale) - entry.Mean![0]) / entry.Std![0];
