@@ -392,6 +392,33 @@
   }
 }
 
+/*
+ * A narrow tablet (600 to 767 px): the bar's end does not hold the words beside the mode, the theme,
+ * View options and Full screen, so the status is the phone's dot and icon, its name and details on
+ * a tap. The words are never cut ("A c…"); from 768 px they are whole.
+ */
+@media (min-width: 600px) and (max-width: 767px) {
+  .healthButton {
+    min-width: var(--size-control);
+    justify-content: center;
+  }
+
+  .healthReason {
+    display: none;
+  }
+
+  .healthIcon {
+    display: inline-flex;
+  }
+
+  /* The details open under the bar's right end, as wide as they were, never past the left edge. */
+  .health .popup {
+    position: fixed;
+    top: calc(var(--shell-top) + var(--space-1));
+    right: var(--space-2);
+  }
+}
+
 .healthReason[data-tone='warning'] {
   color: var(--color-text-warning);
 }
