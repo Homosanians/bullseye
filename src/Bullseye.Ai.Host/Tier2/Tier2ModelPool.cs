@@ -44,6 +44,12 @@ public sealed record Tier2Limits
 
     /// <summary>A window without moments is run on frames this far apart (decoding still takes every frame).</summary>
     public TimeSpan ScanStep { get; init; } = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>
+    /// The least time slack of a frame's reach (<see cref="Tier2Frame.Reach"/>), when the job is not widened by more: about a frame at
+    /// 12.5 fps plus the measured offset's resolution.
+    /// </summary>
+    public TimeSpan ReachSlack { get; init; } = TimeSpan.FromMilliseconds(150);
 }
 
 /// <summary>

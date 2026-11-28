@@ -110,6 +110,33 @@ public static class CutOut
         return best.Box;
     }
 
+    /// <summary>
+    /// Where a path's box may be at a moment known only within <paramref name="slack"/>: the union of every record within
+    /// <c>[moment - slack, moment + slack]</c> and the nearest record (<see cref="At"/>), so a still track's reach is its box. Null for
+    /// an empty path.
+    /// </summary>
+    /// <param name="path">The records, milliseconds from <paramref name="pathStart"/>, in order.</param>
+    public static Box? Reach(IReadOnlyList<(int Ms, Box Box)> path, DateTimeOffset pathStart, DateTimeOffset moment, TimeSpan slack)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        if (At(path, pathStart, moment) is not { } nearest)
+        {
+            return null;
+        }
+
+        double ms = (moment - pathStart).TotalMilliseconds, within = Math.Abs(slack.TotalMilliseconds);
+        Box reach = nearest;
+        foreach ((int Ms, Box Box) record in path)
+        {
+            if (Math.Abs(record.Ms - ms) <= within)
+            {
+                reach = new Box(MathF.Min(reach.X1, record.Box.X1), MathF.Min(reach.Y1, record.Box.Y1), MathF.Max(reach.X2, record.Box.X2), MathF.Max(reach.Y2, record.Box.Y2));
+            }
+        }
+
+        return reach;
+    }
+
     private static float Centre(float fraction, float share) => 0.5f + ((fraction - 0.5f) * share);
 
     private static Box Clamp(Box box) => new(Math.Clamp(box.X1, 0f, 1f), Math.Clamp(box.Y1, 0f, 1f), Math.Clamp(box.X2, 0f, 1f), Math.Clamp(box.Y2, 0f, 1f));

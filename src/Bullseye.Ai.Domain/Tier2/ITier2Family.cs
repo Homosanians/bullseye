@@ -104,6 +104,13 @@ public sealed record Tier2Frame(DecodedFrame Frame, CutOutArea Area, DateTimeOff
     /// </summary>
     public PixelRect? Target { get; init; }
 
+    /// <summary>
+    /// Where the track may be in the frame's pixels: the union of its boxes over the frame's time slack (the offset's widening while the
+    /// camera's offset is unmeasured, else about a frame), so a fast car's plate the sub-stream box lags behind still lies in it. It
+    /// always holds <see cref="Target"/>'s record, and for a still track it is the target. Null when the job has no box path.
+    /// </summary>
+    public PixelRect? Reach { get; init; }
+
     /// <summary>The track's label (<c>person</c>, <c>vehicle</c>, ...) as the job names it; empty for a scene or from an older control host.</summary>
     public string Label { get; init; } = string.Empty;
 
