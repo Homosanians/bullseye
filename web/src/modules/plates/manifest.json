@@ -27,8 +27,8 @@
     { "database": "control", "table": "lists", "shared": true },
     { "database": "control", "table": "identities", "shared": true },
     { "database": "control", "table": "reindex_runs", "shared": true },
-    { "database": "control", "table": "tier2_static_places", "shared": true },
-    { "database": "control", "table": "tier2_static_sightings", "shared": true }
+    { "database": "control", "table": "tier2_static_sightings", "shared": true },
+    { "database": "control", "table": "tier2_static_places", "shared": true }
   ],
   "models": ["plate_detect", "plate_ocr"],
   "budget": { "memoryMiB": 0, "cpuShare": 0, "gpuSecondsPerHour": 0, "measured": false },

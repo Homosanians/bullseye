@@ -229,7 +229,7 @@ Bullseye learns these places on its own, for each camera:
 
 Some reads never teach a spot:
 
-- **A read that fits a plate format.** Bullseye never learns that spot, and a learned spot is forgotten at once. Your own car parked in one place shows its plate at the same spot in many tracks. A dirty plate there may read as no format now and then. Its reads that do fit a format keep the spot from being learned.
+- **A read that fits a plate format.** It counts on its own spot and on any spot it half overlaps (an intersection over union of 0.5 or more). Bullseye never learns such a spot, and a learned one stops being set aside at once and is never learned again. Your own car parked in one place shows its plate at the same spot in many tracks, and a dirty plate there may read as no format now and then. Its reads that do fit a format keep the spot from being learned.
 - **A read from the sub stream,** which is used when the main stream is gone. That picture may be shaped differently, so its spots are not the main picture's. A job that reads the sub stream carries no places either.
 
 Learning a place changes only what comes next: new plate boxes on it are set aside. Reads, crops and events already stored stay as they are, and nothing is deleted from them.
@@ -238,7 +238,7 @@ Learning a place changes only what comes next: new plate boxes on it are set asi
 
 - A learned place stays while it is in use. Each time it sets a box aside, it counts as used.
 - A learned place not used for 30 days is forgotten.
-- A spot sighted fewer than 5 times is dropped after 2 days with no new sighting.
+- A spot not yet learned is dropped after 2 days with no new sighting.
 - A spot kept from being learned by a fitted read is kept for 30 days after it was last seen, so a car that comes back often never turns into a place.
 
 Forgetting a place deletes only the place and its sightings, never a read, crop or event.

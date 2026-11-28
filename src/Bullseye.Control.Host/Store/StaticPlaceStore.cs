@@ -67,8 +67,11 @@ public sealed class StaticPlaceStore(ControlDatabase database, TimeProvider time
     }
 
     /// <summary>
-    /// A read that fitted a format at <paramref name="box"/> on the camera's main picture: the place it is on, made when none is, is blocked
-    /// for good (un-learned when it was learned), so a real plate seen there in many tracks never becomes a place.
+    /// A read that fitted a format at <paramref name="box"/> on the camera's main picture: every place of the module on the camera it overlaps
+    /// at <see cref="StaticPlaces.BlockIoU"/> or more is blocked for good (un-learned when it was learned), and the box itself is kept as a
+    /// blocked place when no place is on it, so a real plate seen there in many tracks never becomes a place. The overlap is looser than
+    /// <see cref="StaticPlaces.SameIoU"/>: once a place is learned, the AI host sets aside every box on it, so a fitted read near it only
+    /// comes back when it overlaps less.
     /// </summary>
     public void Blocked(string module, string camera, (double X, double Y, double W, double H) box, DateTimeOffset at)
     {
@@ -78,16 +81,27 @@ public sealed class StaticPlaceStore(ControlDatabase database, TimeProvider time
         database.Write((connection, transaction) =>
         {
             StaticPlace place = MatchOrAdd(connection, transaction, module, camera, box, ms, blocked: true);
-            using SqliteCommand block = connection.CreateCommand();
-            block.Transaction = transaction;
-            block.CommandText = """
-                UPDATE tier2_static_places SET learned_ms = NULL, blocked_ms = MAX(COALESCE(blocked_ms, $at), $at),
-                    first_ms = MIN(first_ms, $at), last_ms = MAX(last_ms, $at)
-                WHERE id = $place;
-                """;
-            block.Parameters.AddWithValue("$place", place.Id);
-            block.Parameters.AddWithValue("$at", ms);
-            return block.ExecuteNonQuery();
+            IEnumerable<string> near = PlacesOf(connection, transaction, module, camera)
+                .Where(other => StaticPlaces.IoU((other.X, other.Y, other.Width, other.Height), box) >= StaticPlaces.BlockIoU)
+                .Select(other => other.Id)
+                .Append(place.Id)
+                .Distinct(StringComparer.Ordinal);
+            int blocked = 0;
+            foreach (string id in near)
+            {
+                using SqliteCommand block = connection.CreateCommand();
+                block.Transaction = transaction;
+                block.CommandText = """
+                    UPDATE tier2_static_places SET learned_ms = NULL, blocked_ms = MAX(COALESCE(blocked_ms, $at), $at),
+                        first_ms = MIN(first_ms, $at), last_ms = MAX(last_ms, $at)
+                    WHERE id = $place;
+                    """;
+                block.Parameters.AddWithValue("$place", id);
+                block.Parameters.AddWithValue("$at", ms);
+                blocked += block.ExecuteNonQuery();
+            }
+
+            return blocked;
         });
     }
 
@@ -196,13 +210,14 @@ public sealed class StaticPlaceStore(ControlDatabase database, TimeProvider time
     private StaticPlace MatchOrAdd(SqliteConnection connection, SqliteTransaction transaction, string module, string camera,
         (double X, double Y, double W, double H) box, long at, bool blocked)
     {
-        IReadOnlyList<StaticPlace> places = Read(connection, transaction, $"SELECT {Columns} FROM tier2_static_places WHERE module = $module AND camera_id = $camera;",
-            ("$module", module), ("$camera", camera));
+        IReadOnlyList<StaticPlace> places = PlacesOf(connection, transaction, module, camera);
         if (StaticPlaces.Match(places, box) is { } found)
         {
             return found;
         }
 
+        // A new spot near one a fitted read was seen on is blocked from the start: the same plate, a little apart.
+        blocked |= places.Any(other => other.Blocked is not null && StaticPlaces.IoU((other.X, other.Y, other.Width, other.Height), box) >= StaticPlaces.BlockIoU);
         DateTimeOffset moment = DateTimeOffset.FromUnixTimeMilliseconds(at);
         var place = new StaticPlace(GlobalIds.New(time.GetUtcNow(), Random), module, camera, box.X, box.Y, box.W, box.H, moment, moment, null)
         {
@@ -226,6 +241,9 @@ public sealed class StaticPlaceStore(ControlDatabase database, TimeProvider time
         insert.ExecuteNonQuery();
         return place;
     }
+
+    private static List<StaticPlace> PlacesOf(SqliteConnection connection, SqliteTransaction transaction, string module, string camera) =>
+        Read(connection, transaction, $"SELECT {Columns} FROM tier2_static_places WHERE module = $module AND camera_id = $camera;", ("$module", module), ("$camera", camera));
 
     /// <summary>How many tracks were sighted on a place, and its earliest and latest sighting.</summary>
     private static (long Tracks, long First, long Last) Sightings(SqliteConnection connection, SqliteTransaction transaction, string placeId)
