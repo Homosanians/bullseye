@@ -127,7 +127,7 @@
   /* ---------- Radii ---------- */
   --radius-control: 4px;                  /* inputs, buttons, checkboxes, tiles, cards, modal, thumbnails */
   --radius-round: 999px;                  /* radio, status dot, slider thumb, map cluster */
-  --radius-card: 8px;                     /* setting group card, capsule tab track, side panel sections, callout */
+  --radius-card: 8px;                     /* setting group card, side panel sections, callout */
 
   /* ---------- Motion ---------- */
   /* The general scale: pick by what moves. Every transition and animation uses a token. */
