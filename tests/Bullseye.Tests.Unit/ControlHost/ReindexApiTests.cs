@@ -4,6 +4,7 @@ using System.Text.Json;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Store;
+using Bullseye.Control.Host.Tier2;
 using Bullseye.Tests.Unit.Media;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -160,6 +161,38 @@ public sealed class ReindexApiTests
         using HttpResponseMessage refused = await viewer.PostAsJsonAsync("api/v1/reindex", new { module = "plates", camera = "gate", from = From, to = From.AddHours(1) });
 
         Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+    }
+
+    /// <summary>A run that settles between the read of the runs going and the read of the finished ones is listed once, as finished.</summary>
+    [Fact]
+    public async Task A_run_that_settles_while_a_page_is_read_is_listed_once()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(services => services.AddHostedService<Bullseye.Control.Host.Events.LogServices>());
+        MediaLinkTests.AddCamera(host, "gate");
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { Plates = true });
+        await host.SignInAsync();
+        host.Services.GetRequiredService<LogDatabase>().Write((connection, transaction) =>
+        {
+            using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = $"""
+                INSERT INTO objects (id, camera_id, source, label, start_ms, updated_ms)
+                VALUES ('0000000000000000000000000000car1', 'gate', 'server_analytics', 'vehicle', {From.AddMinutes(10).ToUnixTimeMilliseconds()}, 1);
+                """;
+            return command.ExecuteNonQuery();
+        });
+        string going = (await (await host.Client.PostAsJsonAsync("api/v1/reindex", new { module = "plates", camera = "gate", from = From, to = From.AddHours(1) }))
+            .Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+        ReindexJobs runs = host.Services.GetRequiredService<ReindexJobs>();
+        runs.BetweenPageReads = () =>
+        {
+            runs.BetweenPageReads = null;
+            runs.Cancel(going);
+        };
+
+        JsonElement page = await host.Client.GetFromJsonAsync<JsonElement>("api/v1/reindex");
+
+        Assert.Equal([going], Ids(page));
     }
 
     private static string? Scalar(ControlHostFixture host, string sql)

@@ -5,7 +5,7 @@ import { expect, test } from 'vitest';
 import { createApiClient, type ApiClient, type Fetch } from '../../api/client';
 import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
-import type { Tier2Backlog } from '../../api/types';
+import type { ReindexJobsPage, Tier2Backlog } from '../../api/types';
 import { AsAdmin } from '../../test/asAdmin';
 import i18n from 'i18next';
 import { formatClock } from '../../time/boxTime';
@@ -278,6 +278,55 @@ test('a running run can be cancelled, and the hours of older versions are read a
     expect(staleRead).toBe(2);
   });
 });
+
+const HOUR_SPAN = () => ({
+  module: 'plates',
+  allCameras: true,
+  from: new Date(Date.now() - 3_600_000).toISOString(),
+  to: new Date().toISOString(),
+});
+
+test('a run listed twice in one answer is shown once', async () => {
+  await renderPage({
+    seed: async (api) => {
+      for (let index = 0; index < 2; index++) {
+        await api.cancelReindex((await api.startReindex(HOUR_SPAN())).id);
+      }
+    },
+    read: (target, body) => {
+      if (target !== 'reindex') return undefined;
+      const page = body as ReindexJobsPage;
+      return { ...page, items: [...page.items, ...page.items.slice(0, 1)] };
+    },
+  });
+  const card = await screen.findByRole('region', { name: 'Re-analyse footage' });
+  const runs = await within(card).findByRole('table', { name: 'Re-analysis runs' });
+  expect(within(runs).getAllByText('Cancelled')).toHaveLength(2);
+});
+
+test('a running run that ends off the first page stays in the list with its new state', async () => {
+  let long = '';
+  const { api } = await renderPage({
+    seed: async (box) => {
+      long = (await box.startReindex(HOUR_SPAN())).id;
+    },
+  });
+  const card = await screen.findByRole('region', { name: 'Re-analyse footage' });
+  const runs = await within(card).findByRole('table', { name: 'Re-analysis runs' });
+  await within(runs).findByText(/Running|Waiting/);
+  // Ten newer runs end while the long one goes on, then it ends too: it is older than the first page.
+  for (let index = 0; index < 10; index++) {
+    await api.cancelReindex((await api.startReindex(HOUR_SPAN())).id);
+  }
+  await api.cancelReindex(long);
+  await waitFor(
+    () => {
+      expect(within(runs).getAllByText('Cancelled')).toHaveLength(11);
+    },
+    { timeout: 15_000 },
+  );
+  expect(within(runs).queryByText('Running')).toBeNull();
+}, 20_000);
 
 test('the runs show the newest first, Load more adds older ones and goes at the end', async () => {
   const span = {
