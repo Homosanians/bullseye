@@ -129,6 +129,42 @@ public sealed class StaticPlaceStoreTests : IDisposable
     }
 
     [Fact]
+    public void A_fitted_read_beside_a_learned_place_un_learns_it()
+    {
+        // Once learned, the AI host sets aside every box at IoU 0.8 or more with it, so the parked car's fitted reads that still come back
+        // overlap it less: here about 0.74.
+        Learn(Clock);
+        Assert.True(StaticPlaces.IoU(Clock, (0.78, 0.0, 0.2, 0.05)) is < StaticPlaces.SameIoU and >= StaticPlaces.BlockIoU);
+
+        _places.Blocked("plates", "gate", (0.78, 0.0, 0.2, 0.05), T + TimeSpan.FromHours(4));
+
+        Assert.Empty(_places.Learned("plates", "gate"));
+        Assert.All(_places.Places("plates", "gate"), place => Assert.NotNull(place.Blocked));
+    }
+
+    [Fact]
+    public void A_fitted_read_beside_a_spot_first_keeps_it_from_ever_being_learned()
+    {
+        _places.Blocked("plates", "gate", (0.78, 0.0, 0.2, 0.05), T - TimeSpan.FromMinutes(1));
+
+        Learn(Clock);
+        _places.Sighted("plates", "gate", Clock, "o9", T + TimeSpan.FromHours(3));
+
+        Assert.Empty(_places.Learned("plates", "gate"));
+    }
+
+    [Fact]
+    public void A_fitted_read_well_apart_leaves_a_learned_place_learned()
+    {
+        Learn(Clock);
+        Assert.True(StaticPlaces.IoU(Clock, (0.85, 0.0, 0.2, 0.05)) < StaticPlaces.BlockIoU);
+
+        _places.Blocked("plates", "gate", (0.85, 0.0, 0.2, 0.05), T + TimeSpan.FromHours(4));
+
+        Assert.Single(_places.Learned("plates", "gate"));
+    }
+
+    [Fact]
     public void A_fitted_read_elsewhere_leaves_a_learned_place_alone()
     {
         Learn(Clock);

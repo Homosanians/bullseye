@@ -1065,6 +1065,29 @@ public sealed class PlateIngestTests : IDisposable
     }
 
     [Fact]
+    public void A_fitted_read_beside_a_learned_place_takes_it_off_the_jobs()
+    {
+        LearnThroughTheIngest();
+        Tier2QueuedJob job = CarOfTrack(9);
+        Tier2Reply reply = At(Reply(job, ("K456MP99", 0.95)), B + TimeSpan.FromHours(4));
+
+        // A box the AI host keeps (IoU about 0.74 with the place): the parked car's plate, a little apart.
+        reply.Enrichments[0].CropWindow.Clear();
+        reply.Enrichments[0].CropWindow.AddRange([0.515f, 0.6f, 0.1f, 0.05f]);
+        _plates.Accept(job, reply);
+
+        Assert.Empty(_places.Learned("plates", Camera));
+        string keys = Path.Combine(_harness.Directory.Path, "keys");
+        Directory.CreateDirectory(keys);
+        using var dispatcher = new Tier2Dispatcher(_jobs, new ReplyRunner(wire => new Tier2Reply { JobId = wire.JobId, State = "done" }),
+            new ReadGrants(keys, _harness.Time, new NoAudit(), _meter), _settings, _harness.Time, NullLogger<Tier2Dispatcher>.Instance)
+        {
+            StaticPlaces = (camera, module) => _places.Learned(module, camera),
+        };
+        Assert.Empty(dispatcher.ToWire(job).IgnoredRegions);
+    }
+
+    [Fact]
     public void A_job_with_a_fitted_and_an_unfitted_read_at_one_box_blocks_it()
     {
         Tier2QueuedJob job = ConfirmedCar();

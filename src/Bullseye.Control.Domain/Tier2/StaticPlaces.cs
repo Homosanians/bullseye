@@ -33,7 +33,7 @@ public enum StaticLesson
 /// <list type="bullet">
 /// <item>Two boxes are one place at an intersection over union of <see cref="SameIoU"/> or more.</item>
 /// <item>A place is learned once <see cref="MinTracks"/> different tracks were sighted on it over at least <see cref="MinSpan"/>.</item>
-/// <item>A read that fits a format on a place blocks it for good: the owner's car parked in one spot shows its plate at one box in many
+/// <item>A read that fits a format on or near a place (<see cref="BlockIoU"/>) blocks it for good: the owner's car parked in one spot shows its plate at one box in many
 /// tracks, and a dirty plate reads unfitted now and then. A learned place a fitted read lands on is un-learned.</item>
 /// <item>Only main-stream reads teach: a sub-stream picture may have another aspect, so its fractions are of another picture.</item>
 /// <item>A candidate not sighted for <see cref="CandidateAge"/> is dropped; a learned or blocked place not seen for <see cref="LearnedAge"/>
@@ -44,6 +44,13 @@ public static class StaticPlaces
 {
     /// <summary>The least intersection over union of two boxes for them to be one place (the AI host's drop uses the same, IgnoredIoU).</summary>
     public const double SameIoU = 0.8;
+
+    /// <summary>
+    /// The least intersection over union of a read that fitted a format with a place for it to block the place. Looser than
+    /// <see cref="SameIoU"/>: a learned place has the AI host set aside every box on it, so the fitted reads of a car parked there only come
+    /// back when they overlap it less; and a plate a little apart from where its dirty reads gathered is the same plate.
+    /// </summary>
+    public const double BlockIoU = 0.5;
 
     /// <summary>The least number of different tracks sighted on a place for it to be learned.</summary>
     public const int MinTracks = 5;
