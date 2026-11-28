@@ -1081,6 +1081,10 @@ public sealed class Tier2Executor
             Box box = tracked ?? new Box(0f, 0f, 1f, 1f);
             Box mapped = CutOut.Map(box, job.SubWidth, job.SubHeight, frame.Width, frame.Height);
             PixelRect? target = tracked is null ? null : Pixels(mapped, frame.Width, frame.Height);
+            TimeSpan slack = TimeSpan.FromMilliseconds(Math.Max(Math.Max(0, job.WidenMs), owner._limits.ReachSlack.TotalMilliseconds));
+            PixelRect? reach = CutOut.Reach(_path, _pathStart, subMoment, slack) is { } reached
+                ? Pixels(CutOut.Map(reached, job.SubWidth, job.SubHeight, frame.Width, frame.Height), frame.Width, frame.Height)
+                : null;
             CutOutArea area = IsScene(job)
                 ? new CutOutArea(new PixelRect(0, 0, frame.Width, frame.Height), MathF.Min(1f, (float)family.InputSize / Math.Max(frame.Width, frame.Height)))
                 : CutOut.Around(mapped, frame.Width, frame.Height, family.InputSize, family.MaxCutOutSide);
@@ -1088,7 +1092,7 @@ public sealed class Tier2Executor
             long started = owner._time.GetTimestamp();
             try
             {
-                findings = _models!.Run(new Tier2Frame(frame, area, subMoment) { Settings = _settings, Target = target, Label = job.Label, Scene = IsScene(job) }, cancellation);
+                findings = _models!.Run(new Tier2Frame(frame, area, subMoment) { Settings = _settings, Target = target, Reach = reach, Label = job.Label, Scene = IsScene(job) }, cancellation);
                 lease.ModelRan(owner._time.GetElapsedTime(started));
             }
             catch (OperationCanceledException)

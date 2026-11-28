@@ -33,6 +33,9 @@ better.
   read from. On a camera whose main stream has keyframes further apart, plates are read late, and
   the **Licence plates** tab of **Settings › Intelligence** says so: for plates, set keyframes to 1–2 s and turn
   off the smart codec.
+- **Keep the camera's clock off the road.** Move the date and time the camera draws on its picture
+  to a corner away from where vehicles pass, or switch it off. Text beside a car can be taken for
+  its plate (see [On-screen text](#on-screen-text)).
 
 ## Setting it up
 
@@ -197,3 +200,12 @@ A read that no listed format fits, even after the least push, is kept as **Unkno
 A foreign or custom plate is real information, so it is kept rather than dropped. Only an unknown-format read that looks like noise is dropped: fewer than 4 characters, or one character making up more than 70 % of it (gravel and car paint read as one digit over and over). A read that fits a format is never put to this test: the format is the far better test of a plate.
 
 With no format listed, every read is of unknown format.
+
+## On-screen text
+
+A plate counts only when it lies on the vehicle. The camera's clock and other on-screen text often sit right beside a car, and the plate detector can take them for a plate, so a plate is the vehicle's only when:
+
+- its centre lies on the vehicle, give or take a twentieth of the vehicle's size;
+- at least 60 % of it lies on the vehicle widened by a quarter of its size on each side.
+
+The vehicle's box comes from the detection stream, which is noted a few times a second, while the plate is read from the main stream's frame, which can lie a little later or earlier, and up to half a second away on a camera whose offset between its two streams is not yet measured. So Bullseye takes the vehicle to be anywhere its box was over that time, from the box noted just before to the box noted just after. A moving car's plate, ahead of where the box was last noted, still counts as its own. A parked car's box stays put, so text beside it is refused.

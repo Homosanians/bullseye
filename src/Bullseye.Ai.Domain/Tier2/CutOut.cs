@@ -110,6 +110,51 @@ public static class CutOut
         return best.Box;
     }
 
+    /// <summary>
+    /// Where a path's box may be at a moment known only within <paramref name="slack"/>: the union of every record within
+    /// <c>[moment - slack, moment + slack]</c>, the last record at or before its start and the first at or after its end, and the
+    /// nearest record (<see cref="At"/>). A path keeps at most one record per 200 ms (a halved long track fewer) and nothing
+    /// interpolates between them, so the bracketing records stand for where the box went between two of them. A still track's reach is
+    /// its box. Null for an empty path.
+    /// </summary>
+    /// <param name="path">The records, milliseconds from <paramref name="pathStart"/>, in order.</param>
+    public static Box? Reach(IReadOnlyList<(int Ms, Box Box)> path, DateTimeOffset pathStart, DateTimeOffset moment, TimeSpan slack)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        if (At(path, pathStart, moment) is not { } nearest)
+        {
+            return null;
+        }
+
+        double ms = (moment - pathStart).TotalMilliseconds, within = Math.Abs(slack.TotalMilliseconds);
+        double from = ms - within, to = ms + within;
+        int first = 0, last = path.Count - 1;
+        for (int i = 0; i < path.Count; i++)
+        {
+            if (path[i].Ms <= from)
+            {
+                first = i;
+            }
+        }
+
+        for (int i = path.Count - 1; i >= 0; i--)
+        {
+            if (path[i].Ms >= to)
+            {
+                last = i;
+            }
+        }
+
+        Box reach = nearest;
+        for (int i = first; i <= last; i++)
+        {
+            Box record = path[i].Box;
+            reach = new Box(MathF.Min(reach.X1, record.X1), MathF.Min(reach.Y1, record.Y1), MathF.Max(reach.X2, record.X2), MathF.Max(reach.Y2, record.Y2));
+        }
+
+        return reach;
+    }
+
     private static float Centre(float fraction, float share) => 0.5f + ((fraction - 0.5f) * share);
 
     private static Box Clamp(Box box) => new(Math.Clamp(box.X1, 0f, 1f), Math.Clamp(box.Y1, 0f, 1f), Math.Clamp(box.X2, 0f, 1f), Math.Clamp(box.Y2, 0f, 1f));

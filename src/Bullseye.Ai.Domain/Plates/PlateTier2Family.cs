@@ -7,7 +7,8 @@ namespace Bullseye.Ai.Domain.Plates;
 
 /// <summary>
 /// The licence-plate module's tier-2 family (1f Task 11): in each frame's cut-out the plate detector finds the plates, the track's own
-/// (<see cref="Pick"/>) of those at least <c>plates.min_height</c> high is read by the fixed-slot OCR and decoded into the best-fitting of
+/// (<see cref="Pick"/>: one lying on the car, its centre in the track's reach over the frame's time slack and most of it on the box,
+/// never the camera's clock beside it) of those at least <c>plates.min_height</c> high is read by the fixed-slot OCR and decoded into the best-fitting of
 /// the formats <c>plates.formats</c> enables (<see cref="PlateDecoder"/>); a read that fits none of them is read again by the CTC reader
 /// of an enabled format of another script, when one is loaded (<see cref="PlateReaders"/>). A read that fits none is kept as unknown format, unless it is
 /// junk (<see cref="Plausible"/>), at its own confidence: its value's <c>"unfitted": true</c> has the ingest mark it low, so it is
@@ -55,6 +56,18 @@ public sealed class PlateTier2Family : ITier2Family
     /// </summary>
     public const double TargetMargin = 0.25;
 
+    /// <summary>
+    /// How much the track's reach is widened on each side, as a share of its size, for a plate's centre to count as lying on the car
+    /// (<see cref="Pick"/>): small, so the camera's clock beside a still car is refused, while the reach itself covers a moving car.
+    /// </summary>
+    public const double CentreMargin = 0.05;
+
+    /// <summary>
+    /// The least share of a plate's area that must lie on the track's reach widened by <see cref="TargetMargin"/> (<see cref="Pick"/>):
+    /// a large box centred just inside the edge but mostly beside the car is not its plate.
+    /// </summary>
+    public const double MinOverlapShare = 0.6;
+
     /// <summary>The fewest characters an unknown-format read must have to be kept (<see cref="Plausible"/>).</summary>
     public const int MinCharacters = 4;
 
@@ -78,12 +91,18 @@ public sealed class PlateTier2Family : ITier2Family
     }
 
     /// <summary>
-    /// The plate of the track among those found: the cut-out is twice the track's box, so it may show a neighbour's plate, or gravel or
-    /// paint the detector takes for one. Only a plate centred in the track's box or overlapping the box widened by
-    /// <see cref="TargetMargin"/> on each side can be the track's; of those, one centred inside comes first, then the one overlapping
-    /// the box most, the highest score within each. None when no plate lies there. Without a box, the highest score.
+    /// The plate of the track among those found: the cut-out is twice the track's box, so it may show a neighbour's plate, the camera's
+    /// clock beside the car, or gravel or paint the detector takes for one. A plate can be the track's only when it lies on the car: its
+    /// centre inside the track's reach (<paramref name="reach"/>, else the target) widened by <see cref="CentreMargin"/>, and at least
+    /// <see cref="MinOverlapShare"/> of it on the reach widened by <see cref="TargetMargin"/>. Of those, one centred in the target comes
+    /// first, then the one overlapping the target most, the highest score within each. None when no plate lies there. Without a target,
+    /// the highest score.
     /// </summary>
-    public static PlateBox? Pick(IReadOnlyList<PlateBox> plates, PixelRect? target)
+    /// <param name="reach">
+    /// Where the track may be over the frame's time slack (<see cref="Tier2Frame.Reach"/>): a fast car's plate lies ahead of the sub-stream
+    /// box. It always holds the target, so for a still car it is the target. Null: the target alone.
+    /// </param>
+    public static PlateBox? Pick(IReadOnlyList<PlateBox> plates, PixelRect? target, PixelRect? reach = null)
     {
         ArgumentNullException.ThrowIfNull(plates);
         if (plates.Count == 0)
@@ -96,8 +115,9 @@ public sealed class PlateTier2Family : ITier2Family
             return plates.MaxBy(plate => plate.Score);
         }
 
-        PixelRect wide = Widened(box);
-        PlateBox[] near = [.. plates.Where(plate => Inside(plate.Rect, box) || Overlap(plate.Rect, wide) > 0)];
+        PixelRect on = reach ?? box;
+        PixelRect centre = Widened(on, CentreMargin), wide = Widened(on, TargetMargin);
+        PlateBox[] near = [.. plates.Where(plate => Inside(plate.Rect, centre) && Share(plate.Rect, wide) >= MinOverlapShare)];
         return near.Length == 0
             ? null
             : near
@@ -118,9 +138,9 @@ public sealed class PlateTier2Family : ITier2Family
         return text.Length >= MinCharacters && text.GroupBy(character => character).Max(group => group.Count()) <= text.Length * MaxRepeatedShare;
     }
 
-    private static PixelRect Widened(PixelRect box)
+    private static PixelRect Widened(PixelRect box, double margin)
     {
-        int x = (int)Math.Round(box.Width * TargetMargin), y = (int)Math.Round(box.Height * TargetMargin);
+        int x = (int)Math.Round(box.Width * margin), y = (int)Math.Round(box.Height * margin);
         return new PixelRect(box.X - x, box.Y - y, box.Width + (2 * x), box.Height + (2 * y));
     }
 
@@ -138,6 +158,12 @@ public sealed class PlateTier2Family : ITier2Family
             return 1;
         }
 
+        return Share(plate, box);
+    }
+
+    /// <summary>The share of the plate's area that lies in the box, 0 to 1, wherever its centre is.</summary>
+    private static double Share(PixelRect plate, PixelRect box)
+    {
         long w = Math.Max(0, Math.Min(plate.Right, box.Right) - Math.Max(plate.X, box.X));
         long h = Math.Max(0, Math.Min(plate.Bottom, box.Bottom) - Math.Max(plate.Y, box.Y));
         long area = (long)plate.Width * plate.Height;
@@ -209,7 +235,7 @@ public sealed class PlateTier2Family : ITier2Family
         {
             ArgumentNullException.ThrowIfNull(frame);
             int least = MinHeight(frame.Settings);
-            if (Pick([.. stages.Finder.Find(frame.Frame, frame.Area, cancellation).Where(box => box.Rect.Height >= least && box.Rect.Width > 0)], frame.Target) is not { } plate)
+            if (Pick([.. stages.Finder.Find(frame.Frame, frame.Area, cancellation).Where(box => box.Rect.Height >= least && box.Rect.Width > 0)], frame.Target, frame.Reach) is not { } plate)
             {
                 return [];
             }
