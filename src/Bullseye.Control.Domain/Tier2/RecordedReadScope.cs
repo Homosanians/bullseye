@@ -61,7 +61,7 @@ public static class RecordedReadScope
         return [.. modules.Where(module => module.Tier2 is not null).Select(module => module.Switch.Setting).Concat(CoreKinds.SelectMany(kind => kind.Settings)).Distinct(StringComparer.Ordinal)];
     }
 
-    /// <summary>A tier-2 module switched on: one still coming later (faces) queues nothing, so a switch stored on for it opens nothing.</summary>
+    /// <summary>A tier-2 module switched on: one marked coming later queues nothing, so a switch stored on for it opens nothing.</summary>
     private static bool AnyModuleOn(EffectiveSettings settings, IReadOnlyList<ModuleManifest> modules) =>
         modules.Any(module => module.Tier2 is not null && !module.ComingLater && ModuleState.IsOnIn(module, settings));
 }

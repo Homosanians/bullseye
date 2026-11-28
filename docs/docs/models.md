@@ -109,7 +109,7 @@ The [Licence plates](plates.md) module needs two models, and can use a third:
 
 ## The face models
 
-[Face recognition](faces.md) is coming later. When it is available, it needs two models and can use
+[Face recognition](faces.md) needs two models and can use
 a third. The face finder and the two embedders download from the catalogue like the other models: an
 administrator presses Download on the card, and Bullseye checks the file against the one it expects
 before installing it. They are insightface's own files, mirrored unchanged at a pinned revision

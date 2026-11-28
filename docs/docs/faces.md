@@ -4,12 +4,13 @@ title: Face recognition
 
 # Face recognition
 
-:::note Coming later
+:::note Model files first
 
-Face recognition is not available yet. Its tab on **Settings › Intelligence** says **Coming
-later**, and the Faces screen and its filters are not shown. The
-[jurisdiction picker](#jurisdiction-presets) is there already. This page describes how face
-recognition works once it is available, so that you can decide before switching it on.
+Face recognition can be switched on, but it runs only once its model files are installed. An
+administrator downloads them in **Settings › Intelligence › Model library**; no upload is needed. The
+optional body re-identification file is the one that is still uploaded. While it is off its tab says **Off**; switched on without the files it says
+**Needs models**, and no face job runs. See
+[The face models](models.md#the-face-models).
 
 :::
 
@@ -89,8 +90,8 @@ Face recognition needs two models and can use a third. They are on the **Models*
   (`arcface-mbf-w600k`) or **ResNet-50** (`arcface-r50-w600k`);
 - **`osnet-x0-25`**, the body re-identification model, is optional: only the middle tier uses it.
 
-None of them has a download: upload each model's file on its card, and Bullseye checks it before
-it is installed. What each model does, and what switching the embedder means for the people you
+The face finder and the embedders download from their cards, and the optional body re-identification
+model is uploaded on its card; Bullseye checks each file before it is installed. What each model does, and what switching the embedder means for the people you
 enrolled, is on [Model library](./models.md#the-face-models).
 
 ### Its settings
@@ -614,9 +615,9 @@ A jurisdiction preset (`privacy.jurisdiction`, global, `none` by default) sugges
 for how long face data of unknown people is kept and whether sound is recorded. It is chosen on
 **Settings › General**, administrators only: **No preset**, then each preset on its own line,
 each marked **Unverified** and with an (i) saying what it suggests and why. The presets' notice
-(not legal advice, your responsibility) is under the picker. The picker is there while face
-recognition is still coming later, because a preset also keeps sound off; its face values wait,
-unused, until face recognition runs.
+(not legal advice, your responsibility) is under the picker. The picker is there whether or not
+face recognition is on, because a preset also keeps sound off; its face values wait, unused,
+until face recognition runs.
 
 Choosing another preset says under the picker what **Save** will change, one line per value, such
 as "Keep faces of unknown people for: 14 days to 3 days". Only values still at their starting
