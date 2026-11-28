@@ -81,7 +81,8 @@ public sealed record CameraRetention
 
     /// <summary>
     /// <c>retention.cap_regular_hq</c>, read under both strategies: regular main-stream footage older than this goes, whatever the space.
-    /// From 1 hour to 3650 days; null is no cap.
+    /// It never cuts event footage the mode covers below its event cell (<see cref="EventFootageRules.Target"/>). From 1 hour to 3650 days;
+    /// null is no cap.
     /// </summary>
     public TimeSpan? RegularHighQualityCap { get; init; }
 
@@ -89,8 +90,9 @@ public sealed record CameraRetention
     public TimeSpan? RegularLowQualityCap { get; init; }
 
     /// <summary>
-    /// <c>retention.cap_event_hq</c>, read under both strategies: how long main-stream event footage is kept at most, never shorter than
-    /// the same footage would be kept as regular footage. From 1 hour to 3650 days; null is no cap.
+    /// <c>retention.cap_event_hq</c>, read under both strategies: it shortens the event cell of main-stream event footage the mode covers
+    /// (<see cref="EventFootageRules.Target"/>). That footage is kept the longer of its event cell and its regular cell, so this cap never
+    /// makes it go before the regular footage of its stream. From 1 hour to 3650 days; null is no cap.
     /// </summary>
     public TimeSpan? EventHighQualityCap { get; init; }
 

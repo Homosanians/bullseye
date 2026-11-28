@@ -16,10 +16,11 @@ namespace Bullseye.Media.Retention;
 /// Targets, by cell: the age at which a segment has aged out. A segment's <b>regular cell</b> is, under the days strategy, its stream's
 /// days (<c>high_quality_days</c> for the main stream when tiered, else <c>total_days</c>), and under the space strategy the age limit
 /// (<c>max_days</c>, none when unset); its stream's regular cap (<c>cap_regular_hq</c>, <c>cap_regular_lq</c>) shortens it. Covered event
-/// footage has an <b>event cell</b> too: under the days strategy its stream's event days in <see cref="EventFootageMode.Days"/> (none in
-/// any other mode), under the space strategy the age limit; either is shortened by its stream's event cap (<c>cap_event_hq</c>,
-/// <c>cap_event_lq</c>). Its target is the longer of the two cells: an event never goes before the regular footage of its stream, a
-/// regular cap never cuts it, and an event cap only says how much longer than its regular footage it stays. A cap is read under both
+/// footage has an <b>event cell</b> too: under the days strategy its stream's event days in <see cref="EventFootageMode.Days"/>, and in
+/// <see cref="EventFootageMode.Share"/> its stream's regular days with no regular cap; under the space strategy the age limit. The
+/// stream's event cap (<c>cap_event_hq</c>, <c>cap_event_lq</c>) shortens the event cell, never a regular cap. Its target is the longer of
+/// the two cells: an event never goes before the regular footage of its stream, and a regular cap never cuts it below its event cell.
+/// <see cref="EventFootageMode.Days"/> protects it for space while it is younger than that capped event cell. A cap is read under both
 /// strategies, and unset is no cap, so a camera that sets none keeps exactly what it kept before the caps.
 /// </para>
 /// <para>
@@ -52,15 +53,15 @@ public static class EventFootageRules
     {
         long cell = strategy == RetentionStrategy.Space
             ? camera.MaxDays is { } limit ? Ticks(limit) : long.MaxValue
-            : Ticks(stream == StreamRole.Main && camera.Tiered && camera.HighQualityDays is { } high ? high : camera.TotalDays);
+            : Ticks(Days(camera, stream));
         return Capped(cell, stream == StreamRole.Main ? camera.RegularHighQualityCap : camera.RegularLowQualityCap);
     }
 
     /// <summary>
     /// The age at which a segment of event footage has aged out, given its regular target (<see cref="RegularTarget"/>): the longer of that
     /// and its event cell when the mode covers the stream, otherwise the regular target. The event cell is, under the days strategy, the
-    /// stream's event days in <see cref="EventFootageMode.Days"/> (zero in any other mode), and under the space strategy the age limit or
-    /// none; either is shortened by the stream's event cap.
+    /// stream's event days in <see cref="EventFootageMode.Days"/> or its uncapped regular days in <see cref="EventFootageMode.Share"/>, and
+    /// under the space strategy the age limit or none; either is shortened by the stream's event cap, never by a regular cap.
     /// </summary>
     public static long Target(CameraRetention camera, StreamRole stream, long regularTarget, RetentionStrategy strategy)
     {
@@ -69,12 +70,25 @@ public static class EventFootageRules
             return regularTarget;
         }
 
-        TimeSpan? cap = stream == StreamRole.Main ? camera.EventHighQualityCap : camera.EventLowQualityCap;
-        long cell = strategy == RetentionStrategy.Space
-            ? Capped(camera.MaxDays is { } limit ? Ticks(limit) : long.MaxValue, cap)
-            : Capped(DaysTicks(camera, stream), cap);
-        return Math.Max(regularTarget, cell);
+        return Math.Max(regularTarget, EventCell(camera, stream, strategy));
     }
+
+    /// <summary>
+    /// The event cell of a covered stream, in ticks: under the space strategy the age limit or none; under the days strategy the stream's
+    /// event days in <see cref="EventFootageMode.Days"/>, and in <see cref="EventFootageMode.Share"/> the stream's regular days uncapped, so
+    /// that a regular cap never cuts event footage. Either is shortened by the stream's event cap.
+    /// </summary>
+    private static long EventCell(CameraRetention camera, StreamRole stream, RetentionStrategy strategy)
+    {
+        long cell = strategy == RetentionStrategy.Space
+            ? camera.MaxDays is { } limit ? Ticks(limit) : long.MaxValue
+            : camera.EventMode == EventFootageMode.Share ? Ticks(Days(camera, stream)) : DaysTicks(camera, stream);
+        return Capped(cell, stream == StreamRole.Main ? camera.EventHighQualityCap : camera.EventLowQualityCap);
+    }
+
+    /// <summary>The stream's days under the days strategy: <c>high_quality_days</c> for the main stream when tiered, else <c>total_days</c>.</summary>
+    private static double Days(CameraRetention camera, StreamRole stream) =>
+        stream == StreamRole.Main && camera.Tiered && camera.HighQualityDays is { } high ? high : camera.TotalDays;
 
     /// <summary>
     /// The retention of a camera the policy does not list, a removed or refused one: the global one, never in Events only. Its kept events
@@ -97,11 +111,13 @@ public static class EventFootageRules
 
     /// <summary>
     /// Whether event footage of the stream, <paramref name="ageTicks"/> old from its end, is protected before any share cap: in
-    /// <see cref="EventFootageMode.Days"/> while younger than its days, in <see cref="EventFootageMode.Share"/> whenever covered.
+    /// <see cref="EventFootageMode.Days"/> while younger than its days shortened by its event cap (its event cell under the days
+    /// strategy), in <see cref="EventFootageMode.Share"/> whenever covered.
     /// </summary>
     public static bool Protects(CameraRetention camera, StreamRole stream, long ageTicks) => camera.EventMode switch
     {
-        EventFootageMode.Days => Covers(camera, stream) && ageTicks < DaysTicks(camera, stream),
+        EventFootageMode.Days => Covers(camera, stream)
+            && ageTicks < Capped(DaysTicks(camera, stream), stream == StreamRole.Main ? camera.EventHighQualityCap : camera.EventLowQualityCap),
         EventFootageMode.Share => Covers(camera, stream),
         _ => false,
     };

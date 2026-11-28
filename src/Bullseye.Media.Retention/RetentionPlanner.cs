@@ -27,9 +27,9 @@ namespace Bullseye.Media.Retention;
 /// stream, and for the main stream <c>high_quality_days</c> when <c>tiered</c>, else <c>total_days</c>; under
 /// the space strategy <c>max_days</c>, or no age when it is unset. The stream's regular cap
 /// (<c>cap_regular_hq</c>, <c>cap_regular_lq</c>) shortens it, under both strategies. The target of covered
-/// event footage is the longer of its regular cell and its event cell: its stream's event days in days mode
-/// under the days strategy (<c>event_hq_days</c>, <c>event_lq_days</c>), or <c>max_days</c> under the space
-/// strategy, shortened by its stream's event cap (<c>cap_event_hq</c>, <c>cap_event_lq</c>). So an event never
+/// event footage is the longer of its regular cell and its event cell: under the days strategy its stream's
+/// event days in days mode (<c>event_hq_days</c>, <c>event_lq_days</c>) or its regular days with no regular cap
+/// in share mode, and <c>max_days</c> under the space strategy, shortened by its stream's event cap (<c>cap_event_hq</c>, <c>cap_event_lq</c>). So an event never
 /// goes before the regular footage of its stream, a regular cap never cuts event footage, and <c>max_days</c>
 /// bounds every cell (<see cref="EventFootageRules.RegularTarget"/>, <see cref="EventFootageRules.Target"/>).
 /// With every cap unset the targets are those of before the caps. Days become ticks by rounding.
