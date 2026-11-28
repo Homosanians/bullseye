@@ -625,6 +625,28 @@ public class SettingsValidatorTests
     }
 
     [Fact]
+    public void Under_fixed_days_a_cap_that_bounds_neither_stream_adds_no_second_problem_to_the_high_quality_days_one()
+    {
+        // Tiered with high_quality_days above total_days: the existing rule names it; the LQ cap of 87600 h bounds nothing.
+        var global = new SettingsLayer { RetentionStrategy = RetentionStrategy.Days, RetentionTiered = true, RetentionHighQualityDays = 10, RetentionTotalDays = 7 };
+        var camera = new SettingsLayer { RetentionCapRegularLq = 87_600 };
+
+        SettingProblem problem = Assert.Single(SettingsValidator.ValidateResolved(SettingsResolver.Resolve(Defaults, global, camera)));
+
+        Assert.Equal(SettingPaths.RetentionHighQualityDays, problem.Path);
+    }
+
+    [Fact]
+    public void Under_fixed_days_a_camera_that_records_one_stream_has_its_regular_caps_not_compared()
+    {
+        // Main only: there is no sub footage, so a low LQ cap cannot leave high quality kept longer than low quality.
+        var global = new SettingsLayer { RetentionStrategy = RetentionStrategy.Days, RetentionTotalDays = 1 };
+
+        Assert.Empty(SettingsValidator.ValidateResolved(SettingsResolver.Resolve(Defaults, global, new SettingsLayer { Streams = RecordedStreams.Main, RetentionCapRegularLq = 12 })));
+        Assert.Empty(SettingsValidator.ValidateResolved(SettingsResolver.Resolve(Defaults, global, new SettingsLayer { Streams = RecordedStreams.Sub, RetentionCapRegularLq = 12 })));
+    }
+
+    [Fact]
     public void Under_automatic_retention_the_regular_caps_are_not_compared()
     {
         // Automatic: the space decides how long each stream lives, so a regular HQ cap above the LQ one blocks nothing.
