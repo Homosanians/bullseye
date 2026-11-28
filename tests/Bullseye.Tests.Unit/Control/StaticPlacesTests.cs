@@ -10,8 +10,8 @@ public sealed class StaticPlacesTests
 {
     private static readonly DateTimeOffset T = new(2026, 11, 28, 8, 0, 0, TimeSpan.Zero);
 
-    private static StaticPlace Place(string id, double x, double y, double w, double h, DateTimeOffset? learned = null, DateTimeOffset? blocked = null, DateTimeOffset? last = null) =>
-        new(id, "plates", "gate", x, y, w, h, T, last ?? T, learned) { Blocked = blocked };
+    private static StaticPlace Place(string id, double x, double y, double w, double h, DateTimeOffset? learned = null, DateTimeOffset? blocked = null, DateTimeOffset? last = null, int tracks = 1) =>
+        new(id, "plates", "gate", x, y, w, h, T, last ?? T, learned) { Blocked = blocked, Tracks = tracks };
 
     [Fact]
     public void A_place_is_learned_after_five_tracks_over_two_hours()
@@ -89,6 +89,44 @@ public sealed class StaticPlacesTests
     }
 
     [Fact]
+    public void A_car_parked_in_one_spot_is_never_varied_enough_to_learn()
+    {
+        // One long stay split into five tracks: the vehicle's box barely moves.
+        (double, double, double, double)[] parked = [(0.40, 0.50, 0.60, 0.80), (0.401, 0.50, 0.60, 0.80), (0.40, 0.502, 0.60, 0.80), (0.40, 0.50, 0.603, 0.80), (0.40, 0.50, 0.60, 0.80)];
+
+        Assert.False(StaticPlaces.Varied(parked));
+    }
+
+    [Fact]
+    public void Three_vehicle_positions_apart_from_each_other_are_varied()
+    {
+        (double, double, double, double)[] two = [(0.05, 0.5, 0.25, 0.7), (0.40, 0.5, 0.60, 0.7), (0.05, 0.5, 0.25, 0.7), (0.06, 0.5, 0.26, 0.7)];
+        (double, double, double, double)[] three = [.. two, (0.70, 0.5, 0.90, 0.7)];
+
+        Assert.Equal(3, StaticPlaces.MinPositions);
+        Assert.False(StaticPlaces.Varied(two));
+        Assert.True(StaticPlaces.Varied(three));
+
+        // Half overlapping is one position.
+        Assert.False(StaticPlaces.Varied([(0.0, 0.5, 0.2, 0.7), (0.05, 0.5, 0.25, 0.7), (0.1, 0.5, 0.3, 0.7)]));
+    }
+
+    [Fact]
+    public void A_vehicle_s_box_at_the_read_moment_is_its_nearest_record()
+    {
+        DateTimeOffset start = T;
+        byte[] path = Bullseye.Ai.Domain.Paths.PathCodec.WriteBoxes([(0, new Bullseye.Ai.Domain.Detection.Box(0.1f, 0.1f, 0.2f, 0.2f)), (4000, new Bullseye.Ai.Domain.Detection.Box(0.5f, 0.5f, 0.7f, 0.7f))]);
+
+        (double X1, double Y1, double X2, double Y2) early = StaticPlaces.ObjectBoxAt(path, start, T.AddSeconds(1))!.Value;
+        (double X1, double Y1, double X2, double Y2) late = StaticPlaces.ObjectBoxAt(path, start, T.AddHours(1))!.Value;
+
+        Assert.Equal(0.1, early.X1, 5);
+        Assert.Equal(0.5, late.X1, 5);
+        Assert.Null(StaticPlaces.ObjectBoxAt(null, start, T));
+        Assert.Null(StaticPlaces.ObjectBoxAt([], start, T));
+    }
+
+    [Fact]
     public void A_candidate_goes_after_two_days_and_a_learned_or_blocked_place_after_thirty()
     {
         DateTimeOffset now = T + TimeSpan.FromDays(40);
@@ -99,5 +137,9 @@ public sealed class StaticPlacesTests
         Assert.True(StaticPlaces.IsStale(Place("l", 0, 0, 0.1, 0.1, learned: T, last: now - TimeSpan.FromDays(31)), now));
         Assert.False(StaticPlaces.IsStale(Place("b", 0, 0, 0.1, 0.1, blocked: T, last: now - TimeSpan.FromDays(10)), now));
         Assert.True(StaticPlaces.IsStale(Place("b", 0, 0, 0.1, 0.1, blocked: T, last: now - TimeSpan.FromDays(31)), now));
+
+        // A passing car's fitted read that blocked nothing and was never sighted unfitted is kept as a candidate is: two days.
+        Assert.False(StaticPlaces.IsStale(Place("p", 0, 0, 0.1, 0.1, blocked: T, last: now - TimeSpan.FromDays(1), tracks: 0), now));
+        Assert.True(StaticPlaces.IsStale(Place("p", 0, 0, 0.1, 0.1, blocked: T, last: now - TimeSpan.FromDays(3), tracks: 0), now));
     }
 }

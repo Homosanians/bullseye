@@ -37,9 +37,12 @@ public sealed class StaticPlaceStoreTests : IDisposable
     {
         for (int track = 0; track < StaticPlaces.MinTracks; track++)
         {
-            _places.Sighted(module, camera, box, $"{prefix}{track}", T + TimeSpan.FromMinutes(track * 31.25));
+            _places.Sighted(module, camera, box, $"{prefix}{track}", T + TimeSpan.FromMinutes(track * 31.25), Vehicle(track));
         }
     }
+
+    /// <summary>A vehicle's box at the read moment, each track at its own place along the road, none half on another.</summary>
+    private static (double X1, double Y1, double X2, double Y2) Vehicle(int track) => (0.02 + (track * 0.19), 0.5, 0.17 + (track * 0.19), 0.75);
 
     [Fact]
     public void The_migration_adds_the_two_tables_to_an_existing_database()
@@ -72,18 +75,64 @@ public sealed class StaticPlaceStoreTests : IDisposable
     {
         for (int track = 0; track < 4; track++)
         {
-            _places.Sighted("plates", "gate", Clock, $"o{track}", T + TimeSpan.FromMinutes(track * 40));
+            _places.Sighted("plates", "gate", Clock, $"o{track}", T + TimeSpan.FromMinutes(track * 40), Vehicle(track));
         }
 
         Assert.Empty(_places.Learned("plates", "gate"));
 
         // Nearly the same box, the fifth track, 2 h 5 min after the first.
-        _places.Sighted("plates", "gate", (0.751, 0.001, 0.2, 0.05), "o4", T + TimeSpan.FromMinutes(125));
+        _places.Sighted("plates", "gate", (0.751, 0.001, 0.2, 0.05), "o4", T + TimeSpan.FromMinutes(125), Vehicle(4));
 
         StaticPlace place = Assert.Single(_places.Learned("plates", "gate"));
         Assert.Equal(T + TimeSpan.FromMinutes(125), place.Learned);
         Assert.Equal(T, place.FirstSeen);
         Assert.Equal((0.75, 0.0, 0.2, 0.05), (place.X, place.Y, place.Width, place.Height));
+    }
+
+    [Fact]
+    public void A_car_parked_in_one_spot_for_five_tracks_learns_nothing()
+    {
+        // A trailer whose format is not enabled, parked for hours: its long stay split into tracks, its plate unfitted at one box.
+        (double X1, double Y1, double X2, double Y2) parked = (0.40, 0.50, 0.60, 0.80);
+        for (int track = 0; track < 6; track++)
+        {
+            _places.Sighted("plates", "gate", Clock, $"stay{track}", T + TimeSpan.FromMinutes(track * 40), parked);
+        }
+
+        Assert.Empty(_places.Learned("plates", "gate"));
+        Assert.Equal(6, Assert.Single(_places.Places("plates", "gate")).Tracks);
+    }
+
+    [Fact]
+    public void A_sighting_without_a_vehicle_box_never_counts_as_a_position()
+    {
+        for (int track = 0; track < 6; track++)
+        {
+            _places.Sighted("plates", "gate", Clock, $"o{track}", T + TimeSpan.FromMinutes(track * 40));
+        }
+
+        Assert.Empty(_places.Learned("plates", "gate"));
+    }
+
+    [Fact]
+    public void A_passing_car_s_fitted_read_that_blocks_nothing_is_kept_two_days_only()
+    {
+        Learn(Clock);
+        _places.Blocked("plates", "gate", Sign, T);
+
+        StaticPlace passing = _places.Places("plates", "gate").Single(place => place.X == Sign.X);
+        Assert.Equal(0, passing.Tracks);
+        Assert.Equal(1, _places.AgeOut(T + TimeSpan.FromDays(3)));
+        Assert.DoesNotContain(_places.Places("plates", "gate"), place => place.Id == passing.Id);
+    }
+
+    [Fact]
+    public void The_migration_indexes_learned_places_apart()
+    {
+        using Microsoft.Data.Sqlite.SqliteConnection connection = _control.Connect();
+        using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'tier2_static_places_learned';";
+        Assert.Contains("WHERE", command.ExecuteScalar() as string ?? string.Empty, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -227,6 +276,7 @@ public sealed class StaticPlaceStoreTests : IDisposable
         _places.Seen("plates", "gate", [kept.Id], now - TimeSpan.FromDays(10));
 
         // A blocked place seen 10 days ago stays: a parked car's spot is not forgotten while it comes back.
+        _places.Sighted("plates", "gate", (0.5, 0.5, 0.1, 0.05), "parked", now - TimeSpan.FromDays(10));
         _places.Blocked("plates", "gate", (0.5, 0.5, 0.1, 0.05), now - TimeSpan.FromDays(10));
 
         // Another camera's and another module's learned places, refreshed, stay.

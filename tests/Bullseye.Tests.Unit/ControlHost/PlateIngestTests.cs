@@ -954,10 +954,19 @@ public sealed class PlateIngestTests : IDisposable
     }
 
     /// <summary>A confirmed car of its own track, its first job claimed.</summary>
-    private Tier2QueuedJob CarOfTrack(int track)
+    private Tier2QueuedJob CarOfTrack(int track, Bullseye.Ai.Domain.Detection.Box? at = null)
     {
-        Apply(Car("confirmed", track: track));
+        TrackChange change = Car("confirmed", track: track);
+        change.BoxPath = ByteString.CopyFrom(Bullseye.Ai.Domain.Paths.PathCodec.WriteBoxes([(0, at ?? VehicleOf(track))]));
+        Apply(change);
         return Assert.Single(Jobs());
+    }
+
+    /// <summary>A passing vehicle's box: each track at its own place along the road, none half on the next.</summary>
+    private static Bullseye.Ai.Domain.Detection.Box VehicleOf(int track)
+    {
+        float x = 0.02f + (((track - 1) % 5) * 0.19f);
+        return new Bullseye.Ai.Domain.Detection.Box(x, 0.5f, x + 0.15f, 0.75f);
     }
 
     /// <summary>The reply's reads marked as fitting no format (the camera's clock read as a plate), at <paramref name="at"/>.</summary>
@@ -1135,6 +1144,121 @@ public sealed class PlateIngestTests : IDisposable
 
         Assert.False(_jobs.Any());
         Assert.Equal(_harness.Time.GetUtcNow(), Assert.Single(_places.Learned("plates", Camera)).LastSeen);
+    }
+
+    [Fact]
+    public void Five_unfitted_tracks_of_a_car_parked_in_one_spot_learn_nothing()
+    {
+        // A trailer whose plate format is not enabled, parked for over three hours: one long stay split into tracks, its box barely moving.
+        var parked = new Bullseye.Ai.Domain.Detection.Box(0.40f, 0.50f, 0.60f, 0.80f);
+        for (int track = 1; track <= 6; track++)
+        {
+            Tier2QueuedJob job = CarOfTrack(track, track == 6 ? new Bullseye.Ai.Domain.Detection.Box(0.401f, 0.501f, 0.601f, 0.80f) : parked);
+            _plates.Accept(job, Unfitted(Reply(job, ("Z77Q", 0.9)), B + TimeSpan.FromMinutes((track - 1) * 40)));
+            _jobs.Complete(job.Id);
+        }
+
+        Assert.Empty(_places.Learned("plates", Camera));
+        Assert.Equal(6, Assert.Single(_places.Places("plates", Camera)).Tracks);
+    }
+
+    [Fact]
+    public async Task Ignored_hits_of_a_failed_job_refresh_their_places()
+    {
+        StaticPlace learned = LearnThroughTheIngest();
+        Apply(Car("confirmed", track: 9));
+        _harness.Time.Advance(TimeSpan.FromDays(20));
+        string keys = Path.Combine(_harness.Directory.Path, "keys");
+        Directory.CreateDirectory(keys);
+        var runner = new ReplyRunner(wire => new Tier2Reply { JobId = wire.JobId, State = "failed", Reason = "model", WallSeconds = 1, IgnoredHits = { learned.Id } });
+        using var dispatcher = new Tier2Dispatcher(_jobs, runner, new ReadGrants(keys, _harness.Time, new NoAudit(), _meter), _settings, _harness.Time,
+            NullLogger<Tier2Dispatcher>.Instance)
+        {
+            Results = [_plates],
+            IgnoredHits = (camera, module, ids) => _places.Seen(module, camera, ids, _harness.Time.GetUtcNow()),
+        };
+
+        await dispatcher.PassAsync(CancellationToken.None);
+        await dispatcher.IdleAsync();
+
+        Assert.Equal(_harness.Time.GetUtcNow(), Assert.Single(_places.Learned("plates", Camera)).LastSeen);
+    }
+
+    [Fact]
+    public async Task A_fitted_plate_on_a_learned_place_is_read_by_the_AI_host_and_un_learns_it()
+    {
+        // A learned place, then a car parked on it whose plate fits an enabled format: the AI host reads the box on the place before it
+        // drops anything, keeps the fitted read, and the control host un-learns the place.
+        StaticPlace learned = LearnThroughTheIngest();
+        Tier2QueuedJob job = CarOfTrack(9);
+        string keys = Path.Combine(_harness.Directory.Path, "keys");
+        Directory.CreateDirectory(keys);
+        using var dispatcher = new Tier2Dispatcher(_jobs, new ReplyRunner(wire => new Tier2Reply { JobId = wire.JobId, State = "done" }),
+            new ReadGrants(keys, _harness.Time, new NoAudit(), _meter), _settings, _harness.Time, NullLogger<Tier2Dispatcher>.Instance)
+        {
+            StaticPlaces = (camera, module) => _places.Learned(module, camera),
+            ModuleSettings = (_, _) => new Dictionary<string, string>(StringComparer.Ordinal) { [SettingPaths.PlateFormats] = """["zz-car"]""" },
+        };
+        Tier2Job wire = dispatcher.ToWire(job);
+        Assert.Equal(learned.Id, Assert.Single(wire.IgnoredRegions).Id);
+
+        IReadOnlyList<Bullseye.Ai.Domain.Plates.PlateFormat> invented = Bullseye.Ai.Domain.Plates.PlateFormats.Parse(Ai.PlateFormatTests.Formats(Ai.PlateFormatTests.Format("zz-car")));
+        var stages = new Bullseye.Ai.Domain.Plates.PlateStages(new OnThePlace(learned), new ReadsQ12W());
+        var plates = new Bullseye.Ai.Domain.Plates.PlateTier2Family(_ => stages, invented);
+        using var pool = new Bullseye.Ai.Host.Tier2.Tier2ModelPool([plates], new Bullseye.Ai.Host.Tier2.Tier2Limits(), _harness.Time, NullLogger.Instance, residentBytes: () => 0);
+        var configuration = new Bullseye.Contracts.Ai.AnalysisConfiguration
+        {
+            HwDecode = "software",
+            Cameras = { new Bullseye.Contracts.Ai.CameraAnalysis { CameraId = wire.CameraId, Modules = { "plates" } } },
+        };
+        var executor = new Bullseye.Ai.Host.Tier2.Tier2Executor(pool, new AiHost.Tier2ExecutorTests.FakeRecording(B), _ => new Ai.FakeDecoder(),
+            new AiHost.Tier2ExecutorTests.FakeJpeg(), () => configuration, new Bullseye.Ai.Host.Tier2.Tier2Limits(), _harness.Time, NullLogger.Instance);
+
+        Tier2Reply reply = await executor.RunAsync(wire, CancellationToken.None);
+
+        Assert.Equal("done", reply.State);
+        Assert.NotEmpty(reply.Enrichments);
+        Assert.Empty(reply.IgnoredHits);
+        _plates.Accept(job, reply);
+        Assert.Empty(_places.Learned("plates", Camera));
+        Assert.NotNull(_places.Places("plates", Camera).Single(place => place.Id == learned.Id).Blocked);
+    }
+
+    /// <summary>Finds one plate box exactly on a learned place, in the frame's own pixels.</summary>
+    private sealed class OnThePlace(StaticPlace place) : Bullseye.Ai.Domain.Plates.IPlateFinder
+    {
+        public string Model => "on-the-place";
+
+        public string ModelVersion => "1";
+
+        public string Device => "fake";
+
+        public IReadOnlyList<Bullseye.Ai.Domain.Plates.PlateBox> Find(Bullseye.Ai.Domain.Decode.DecodedFrame frame, Bullseye.Ai.Domain.Tier2.CutOutArea area, CancellationToken cancellation) =>
+        [
+            new(new Bullseye.Ai.Domain.Tier2.PixelRect((int)Math.Round(place.X * frame.Width), (int)Math.Round(place.Y * frame.Height),
+                (int)Math.Round(place.Width * frame.Width), (int)Math.Round(place.Height * frame.Height)), 0.9),
+        ];
+
+        public void Dispose()
+        {
+        }
+    }
+
+    /// <summary>Reads any plate as a made-up text that fits the invented format zz-car.</summary>
+    private sealed class ReadsQ12W : Bullseye.Ai.Domain.Plates.IPlateReader
+    {
+        public string Model => "q12w";
+
+        public string ModelVersion => "1";
+
+        public string Device => "fake";
+
+        public Bullseye.Ai.Domain.Plates.PlateOutput Read(Bullseye.Ai.Domain.Decode.DecodedFrame frame, Bullseye.Ai.Domain.Tier2.PixelRect plate, CancellationToken cancellation) =>
+            Bullseye.Ai.Testing.FakePlateFamily.Output("Q12W", 0.9, 10);
+
+        public void Dispose()
+        {
+        }
     }
 
     [Fact]

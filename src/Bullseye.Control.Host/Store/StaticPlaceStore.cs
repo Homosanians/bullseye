@@ -22,7 +22,8 @@ public sealed class StaticPlaceStore(ControlDatabase database, TimeProvider time
     /// is) gets the track's sighting, once per track, and its first and last moments widen to <paramref name="at"/>. It is learned when
     /// <see cref="StaticPlaces.Learns"/> first holds.
     /// </summary>
-    public void Sighted(string module, string camera, (double X, double Y, double W, double H) box, string objectId, DateTimeOffset at)
+    public void Sighted(string module, string camera, (double X, double Y, double W, double H) box, string objectId, DateTimeOffset at,
+        (double X1, double Y1, double X2, double Y2)? vehicle = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(module);
         ArgumentException.ThrowIfNullOrEmpty(camera);

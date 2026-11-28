@@ -11,6 +11,9 @@ public sealed record StaticPlace(string Id, string Module, string CameraId, doub
 {
     /// <summary>When a read that fitted a format last landed on it: a real plate is seen there, so it is never learned again; null for none.</summary>
     public DateTimeOffset? Blocked { get; init; }
+
+    /// <summary>How many tracks were sighted on it with a read that fitted no format.</summary>
+    public int Tracks { get; init; }
 }
 
 /// <summary>What one read of a job teaches the static places (<see cref="StaticPlaces.Of"/>).</summary>
@@ -121,6 +124,15 @@ public static class StaticPlaces
 
         return (window[0], window[1], window[2], window[3]);
     }
+
+    /// <summary>The least number of vehicle positions apart from each other a place's sightings must come from.</summary>
+    public const int MinPositions = 3;
+
+    /// <summary>Stub.</summary>
+    public static bool Varied(IReadOnlyList<(double X1, double Y1, double X2, double Y2)> vehicles) => true;
+
+    /// <summary>Stub.</summary>
+    public static (double X1, double Y1, double X2, double Y2)? ObjectBoxAt(byte[]? boxPath, DateTimeOffset start, DateTimeOffset at) => null;
 
     /// <summary>Whether a place is forgotten at <paramref name="now"/>: a candidate after <see cref="CandidateAge"/>, a learned or blocked one after <see cref="LearnedAge"/>.</summary>
     public static bool IsStale(StaticPlace place, DateTimeOffset now)
