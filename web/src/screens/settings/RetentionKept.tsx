@@ -145,6 +145,13 @@ export function KeptFootage({
     });
   };
 
+  /** What the recording mode's draft says: its value, or the inherited one for a reset; undefined with no draft. */
+  const modeDrafted = () => {
+    const mode = scope.draft[MODE];
+    if (mode === undefined) return undefined;
+    return mode.inherit ? scope.inherited(MODE) : mode.wire;
+  };
+
   /**
    * Clears the grid's paths in the scope, all but `keep`. `recording.mode` is the Recording rows' too: its draft (a value or
    * a reset to the inherited mode) goes only when it says another Kept than the grid now does (a `never` from Recording
@@ -154,10 +161,16 @@ export function KeptFootage({
     for (const path of OWNED) {
       if (!keep.has(path) && scope.draft[path] !== undefined) scope.forget(path);
     }
-    // A reset of it from the Recording rows says the inherited mode: it goes too when that disagrees.
+    // A reset of it from the Recording rows says the inherited mode: it goes too when that disagrees. A `never` is the
+    // Recording rows' and always stays.
     const mode = scope.draft[MODE];
-    const says = mode?.inherit ? scope.inherited(MODE) : mode?.wire;
-    if (!keep.has(MODE) && mode !== undefined && (says === 'events_only') !== !grid.regularKept) {
+    const says = modeDrafted();
+    if (
+      !keep.has(MODE) &&
+      mode !== undefined &&
+      says !== 'never' &&
+      (says === 'events_only') !== !grid.regularKept
+    ) {
       scope.forget(MODE);
     }
   };
@@ -207,7 +220,11 @@ export function KeptFootage({
       return;
     }
     scope.forget(GRID_HOLD_PATH);
-    for (const [path, wire] of report.drafts) write(path, wire);
+    for (const [path, wire] of report.drafts) {
+      // A camera that does not record, as drafted or as inherited by a reset, is never made to by the grid.
+      if (path === MODE && modeDrafted() === 'never') continue;
+      write(path, wire);
+    }
   };
 
   const edit = useRetentionGridEdit({ saved, drafted, onEdit });
@@ -265,9 +282,10 @@ export function KeptFootage({
     const refused = row.some(
       (each) => cellProblem(next, each) !== null || cellProblem(result, each) !== null,
     );
-    // An event row back at the global rule shares nothing of its own: its mode and quality inherit too.
+    // An event row the reset leaves at the global rule (read before any shared path is inherited) shares nothing of
+    // its own: its mode and quality inherit too.
     const global =
-      isEvent(key) && row.every((each) => sameRule(result.cells[each], inherited.cells[each]));
+      isEvent(key) && row.every((each) => sameRule(next.cells[each], inherited.cells[each]));
     if (refused || global) {
       for (const path of rowPaths) targets.set(path, scope.inherited(path) ?? null);
     } else if (

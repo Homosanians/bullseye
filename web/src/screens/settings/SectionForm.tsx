@@ -475,9 +475,10 @@ export function SaveBar({
             Save
           </Button>
           {variant === 'page' && discard}
-          {/* Off with something unsaved that cannot be saved yet: why, beside Save and in its description. */}
+          {/* Off with something unsaved that cannot be saved yet: why, in Save's description only. Save's state is on
+              the button, never a status line (the problem itself stands at its field). */}
           {dirty && why !== undefined && (
-            <span id={whyId} className={styles.saveReason}>
+            <span id={whyId} className="sr-only">
               {why}
             </span>
           )}
