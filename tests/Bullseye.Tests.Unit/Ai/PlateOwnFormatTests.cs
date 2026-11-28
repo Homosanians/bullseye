@@ -1,4 +1,7 @@
+using Bullseye.Ai.Domain.Decode;
+using Bullseye.Ai.Domain.Frames;
 using Bullseye.Ai.Domain.Plates;
+using Bullseye.Ai.Domain.Tier2;
 using Bullseye.Ai.Testing;
 
 namespace Bullseye.Tests.Unit.Ai;
@@ -112,6 +115,30 @@ public sealed class PlateOwnFormatTests
         // An own format the list does not name is not tried; nor one listed but no longer defined.
         settings[PlateModule.FormatsSetting] = """["zz-car"]""";
         Assert.Equal(["zz-car"], PlateTier2Family.Enabled(catalogue, settings).Select(format => format.Id));
+    }
+
+    [Fact]
+    public void A_digits_only_read_is_kept_when_an_enabled_format_allows_digits_only()
+    {
+        // An own format of six digits beside Russia's car format: a read of five digits fits neither, yet a plate of digits only is one
+        // the admin expects, so it is kept as unknown format rather than dropped as a clock.
+        var settings = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [PlateModule.OwnFormatsSetting] = """[{"id": "own-digits", "name": "Digits", "script": "latin", "mask": "999999", "sets": []}]""",
+            [PlateModule.FormatsSetting] = """["ru-car", "own-digits"]""",
+        };
+        IReadOnlyList<PlateFormat> enabled = PlateTier2Family.Enabled(PlateFormats.Builtin, settings);
+        Assert.True(enabled.Single(format => format.Id == "own-digits").AllowsDigitsOnly);
+        Assert.True(PlateTier2Family.Plausible("20261", enabled));
+
+        var family = new FakePlateFamily { Reads = [("20261", 0.9)] };
+        using ITier2Models models = family.Load(default);
+        const int Width = 1920, Height = 1080;
+        var frame = new DecodedFrame(DateTimeOffset.UnixEpoch, Width, Height, new byte[Width * Height * 3], new GreyPlane(160, 90, new byte[160 * 90]));
+
+        Tier2Finding kept = Assert.Single(models.Run(new Tier2Frame(frame, new CutOutArea(new PixelRect(500, 200, 800, 800), 0.48f), DateTimeOffset.UnixEpoch) { Settings = settings }, default));
+
+        Assert.Equal("""{"text":"20261","format":"unknown","unfitted":true}""", kept.ValueJson);
     }
 
     [Fact]

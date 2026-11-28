@@ -75,7 +75,7 @@ public sealed class PlateFamilyTests
         var family = new FakePlateFamily { Formats = digits, Reads = [("1111", 0.9)] };
         using ITier2Models models = family.Load(default);
 
-        Assert.False(PlateTier2Family.Plausible("1111"));
+        Assert.False(PlateTier2Family.Plausible("1111", []));
         Assert.Empty(models.Run(Frame(minHeight: "24", formats: "[]"), default));
         Assert.Single(models.Run(Frame(minHeight: "24", formats: """["zz-car"]"""), default));
     }
@@ -286,9 +286,28 @@ public sealed class PlateFamilyTests
     [InlineData("1Q1Z11K11", true)]
     [InlineData("Q1111111", false)]
     [InlineData("", false)]
+    // No letter at all: a camera's date or clock, and Russia's car format allows no plate of digits only.
+    [InlineData("20261128", false)]
+    [InlineData("1230", false)]
     public void An_unknown_format_read_must_not_look_like_junk(string text, bool plausible)
     {
-        Assert.Equal(plausible, PlateTier2Family.Plausible(text));
+        Assert.Equal(plausible, PlateTier2Family.Plausible(text, RuCar));
+    }
+
+    [Fact]
+    public void A_digits_only_unknown_read_is_dropped()
+    {
+        var family = new FakePlateFamily { Reads = [("2026112", 0.9)] };
+        using ITier2Models models = family.Load(default);
+
+        Assert.Empty(models.Run(Frame(minHeight: "24", formats: """["ru-car"]"""), default));
+        Assert.Equal(1, family.ReadCount);
+    }
+
+    [Fact]
+    public void Russia_s_car_format_does_not_allow_digits_only()
+    {
+        Assert.False(Assert.Single(RuCar).AllowsDigitsOnly);
     }
 
     [Fact]
@@ -393,6 +412,9 @@ public sealed class PlateFamilyTests
 
         return new Tier2Frame(frame, new CutOutArea(new PixelRect(500, 200, 800, 800), 0.48f), T0) { Settings = settings };
     }
+
+    /// <summary>The shipped Russian car format alone.</summary>
+    private static readonly IReadOnlyList<PlateFormat> RuCar = [.. PlateFormats.Builtin.Where(format => format.Id == "ru-car")];
 
     /// <summary>Two invented formats: ZZ's letter, digit, digit, letter, and ZY's digit, digit, letter, letter (none of them on by default).</summary>
     private static readonly IReadOnlyList<PlateFormat> Invented = PlateFormats.Parse(PlateFormatTests.Formats(
