@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useSyncExternalStore } from 'react';
 import { beforeEach, expect, test } from 'vitest';
@@ -140,7 +140,10 @@ test('the Events only preset saves recording.mode from the Retention page', asyn
   await waitFor(() => {
     expect(patches).toHaveLength(1);
   });
-  expect(patches[0]?.body.values).toMatchObject({ 'recording.mode': 'events_only' });
+  expect(patches[0]?.body.values).toEqual({
+    'recording.mode': 'events_only',
+    'retention.event_mode': 'share',
+  });
 });
 
 test("editing one cell on a camera saves only that cell's paths", async () => {
@@ -331,4 +334,230 @@ test("a refusal of an event cap on another page links to the grid's cell and foc
   await waitFor(() => {
     expect(cell(kept, /^Events, high quality/)).toHaveFocus();
   });
+});
+
+// ---------- PR 530 review: the scope's drafts are the grid's one record ----------
+
+const go = (hash: string) => {
+  act(() => {
+    window.location.hash = hash;
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  });
+};
+
+/** Opens a cell's editor and picks its rule; with Up to, a length in the unit given. */
+async function setRule(
+  user: ReturnType<typeof userEvent.setup>,
+  container: HTMLElement,
+  name: RegExp,
+  rule: 'As space allows' | 'Up to' | 'Not kept apart',
+  length?: { value: string; unit: 'hours' | 'days' },
+) {
+  await user.click(cell(container, name));
+  const dialog = screen.getByRole('dialog');
+  const rules = within(dialog).queryByRole('radiogroup', { name: 'Rule' });
+  if (rules) await user.click(within(rules).getByRole('radio', { name: rule }));
+  if (length) {
+    await user.click(within(dialog).getByRole('combobox', { name: 'Up to unit' }));
+    await user.click(within(dialog).getByRole('option', { name: length.unit }));
+    const field = within(dialog).getByRole('spinbutton', { name: 'Up to' });
+    await user.clear(field);
+    await user.type(field, length.value);
+  }
+  await user.keyboard('{Escape}');
+}
+
+const resetOf = (container: HTMLElement, name: string) =>
+  within(container).getByRole('button', { name: `Use the global value for ${name}` });
+
+test('Fixed days: resetting Regular HQ of a camera with its own total days returns the cell to the global rule, pinning no tiered', async () => {
+  const user = sheetUser();
+  const box = createMockControlPlane(Date.now(), { retentionStrategy: 'days' });
+  await createApiClient({ fetch: box.fetch }).updateCameraSettings('gate', {
+    values: { 'retention.total_days': 60 },
+  });
+  const { patches } = renderSettings(box);
+  const { panel, form } = await openGate(user);
+  const kept = grid(form);
+  expect(cell(kept, /^Regular, high quality: Up to 60 days/)).toBeInTheDocument();
+  await user.click(resetOf(kept, 'Regular, high quality'));
+  expect(cell(kept, /^Regular, high quality: Up to 30 days/)).toBeInTheDocument();
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(cameraPatches(patches)).toHaveLength(1);
+  });
+  const body = cameraPatches(patches)[0]?.body;
+  expect(body?.values ?? {}).not.toHaveProperty('retention.tiered');
+  expect(body?.inherit).toContain('retention.total_days');
+});
+
+test('Fixed days: resetting Regular HQ of an untiered camera under a tiered global layer keeps it the global 7 days', async () => {
+  const user = sheetUser();
+  const box = createMockControlPlane(Date.now(), { retentionStrategy: 'days' });
+  const client = createApiClient({ fetch: box.fetch });
+  await client.updateSettings({
+    values: { 'retention.tiered': true, 'retention.high_quality_days': 7 },
+  });
+  await client.updateCameraSettings('gate', {
+    values: { 'retention.tiered': false, 'retention.high_quality_days': 3 },
+  });
+  const { patches } = renderSettings(box);
+  const { panel, form } = await openGate(user);
+  const kept = grid(form);
+  await user.click(resetOf(kept, 'Regular, high quality'));
+  expect(cell(kept, /^Regular, high quality: Up to 7 days/)).toBeInTheDocument();
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(cameraPatches(patches)).toHaveLength(1);
+  });
+  const body = cameraPatches(patches)[0]?.body;
+  expect(body?.values).toBeUndefined();
+  expect(body?.inherit).toEqual(
+    expect.arrayContaining(['retention.tiered', 'retention.high_quality_days']),
+  );
+});
+
+test('a reset and then the camera rule again sends nothing', async () => {
+  const user = sheetUser();
+  const box = createMockControlPlane();
+  const client = createApiClient({ fetch: box.fetch });
+  await client.updateSettings({ values: { 'retention.cap_regular_hq': 6 } });
+  // The camera's own Unset: As space allows over the global 6 h.
+  await client.updateCameraSettings('gate', { values: { 'retention.cap_regular_hq': null } });
+  const { patches } = renderSettings(box);
+  const { panel, form } = await openGate(user);
+  const kept = grid(form);
+  expect(cell(kept, /^Regular, high quality: As space allows/)).toBeInTheDocument();
+  await user.click(resetOf(kept, 'Regular, high quality'));
+  expect(cell(kept, /^Regular, high quality: Up to 6 h/)).toBeInTheDocument();
+  await setRule(user, kept, /^Regular, high quality/, 'As space allows');
+  expect(cell(kept, /^Regular, high quality: As space allows/)).toBeInTheDocument();
+  expect(within(panel).getByRole('button', { name: 'Save' })).toBeDisabled();
+  expect(cameraPatches(patches)).toEqual([]);
+});
+
+test('Saver, a visit to Recording, then Events only: the save holds the Events only drafts and nothing of Saver', async () => {
+  const user = userEvent.setup();
+  const { patches } = renderSettings();
+  await user.click(within(grid(await retention())).getByRole('radio', { name: 'Saver' }));
+  go('#/settings/recording');
+  await screen.findByRole('form', { name: 'Recording' });
+  go('#/settings/storage/retention');
+  await user.click(within(grid(await retention())).getByRole('radio', { name: 'Events only' }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(patches).toHaveLength(1);
+  });
+  expect(patches[0]?.body.values).toEqual({
+    'recording.mode': 'events_only',
+    'retention.event_mode': 'share',
+  });
+});
+
+test("Saver on a camera, its tab left and opened again, then Events only: the camera's save holds the Events only drafts", async () => {
+  const user = userEvent.setup();
+  const { patches } = renderSettings();
+  const { panel, form } = await openGate(user);
+  await user.click(within(grid(form)).getByRole('radio', { name: 'Saver' }));
+  await user.click(within(panel).getByRole('tab', { name: 'Overview' }));
+  await user.click(within(panel).getByRole('tab', { name: 'Settings' }));
+  const again = await within(panel).findByRole('form', { name: 'Gate settings' });
+  await user.click(within(grid(again)).getByRole('radio', { name: 'Events only' }));
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(cameraPatches(patches)).toHaveLength(1);
+  });
+  expect(cameraPatches(patches)[0]?.body.values).toEqual({
+    'recording.mode': 'events_only',
+    'retention.event_mode': 'share',
+  });
+});
+
+test('a held problem outlives a visit to Recording: it shows again, Save says why, and Discard still drops it', async () => {
+  const user = sheetUser();
+  renderSettings();
+  await upToHours(user, grid(await retention()), /^Regular, high quality/, '0');
+  go('#/settings/recording');
+  const recording = await screen.findByRole('form', { name: 'Recording' });
+  const preRoll = within(recording).getByRole('spinbutton', { name: 'Pre-roll' });
+  await user.clear(preRoll);
+  await user.type(preRoll, '8');
+  go('#/settings/storage/retention');
+  const kept = grid(await retention());
+  const problem = 'Regular, high quality: Up to 0 h is not a cap; choose As space allows';
+  expect(within(kept).getByText(problem)).toBeVisible();
+  const save = screen.getByRole('button', { name: 'Save' });
+  expect(save).toBeDisabled();
+  expect(save).toHaveAccessibleDescription(expect.stringContaining(problem));
+
+  await user.click(screen.getByRole('button', { name: 'Discard' }));
+  expect(within(grid(await retention())).queryByText(problem)).toBeNull();
+  expect(cell(grid(await retention()), /^Regular, high quality: As space allows/)).toBeVisible();
+});
+
+test('Fixed days: the days have no invented ceiling, up to the 100000 days the server takes', async () => {
+  const user = sheetUser();
+  const { patches } = renderSettings(
+    createMockControlPlane(Date.now(), { retentionStrategy: 'days' }),
+  );
+  const kept = grid(await retention());
+  await setRule(user, kept, /^Regular, low quality/, 'Up to', { value: '5000', unit: 'days' });
+  expect(within(kept).queryByText(/at most/)).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(patches).toHaveLength(1);
+  });
+  expect(patches[0]?.body.values).toEqual({ 'retention.total_days': 5000 });
+});
+
+test('Fixed days: resetting one event cell into a mixed row resets the whole event row to the global rule', async () => {
+  const user = sheetUser();
+  const box = createMockControlPlane(Date.now(), { retentionStrategy: 'days' });
+  const client = createApiClient({ fetch: box.fetch });
+  await client.updateSettings({ values: { 'retention.event_mode': 'share' } });
+  await client.updateCameraSettings('gate', {
+    values: {
+      'retention.event_mode': 'days',
+      'retention.event_hq_days': 10,
+      'retention.event_lq_days': 10,
+    },
+  });
+  const { patches } = renderSettings(box);
+  const { panel, form } = await openGate(user);
+  const kept = grid(form);
+  await user.click(resetOf(kept, 'Events, high quality'));
+  expect(cell(kept, /^Events, high quality: As space allows/)).toBeInTheDocument();
+  expect(cell(kept, /^Events, low quality: As space allows/)).toBeInTheDocument();
+  expect(within(kept).queryByText(/Under Fixed days, keep both qualities/)).toBeNull();
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(cameraPatches(patches)).toHaveLength(1);
+  });
+  expect(cameraPatches(patches)[0]?.body.values).toBeUndefined();
+  expect(cameraPatches(patches)[0]?.body.inherit).toEqual(
+    expect.arrayContaining([
+      'retention.event_mode',
+      'retention.event_hq_days',
+      'retention.event_lq_days',
+    ]),
+  );
+});
+
+test('a beyond-preset question raised before a held edit goes with the drafts the hold drops', async () => {
+  const user = sheetUser();
+  const box = createMockControlPlane();
+  await createApiClient({ fetch: box.fetch }).updateSettings({
+    values: { 'privacy.jurisdiction': 'eu-gdpr' },
+  });
+  renderSettings(box);
+  go('#/settings/recording');
+  const recording = await screen.findByRole('form', { name: 'Recording' });
+  await user.click(within(recording).getByRole('switch', { name: 'Record audio' }));
+  go('#/settings/storage/retention');
+  await user.click(within(grid(await retention())).getByRole('radio', { name: 'Saver' }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await screen.findByRole('button', { name: 'Save beyond the preset' });
+
+  await upToHours(user, grid(await retention()), /^Regular, high quality/, '0');
+  expect(screen.queryByRole('button', { name: 'Save beyond the preset' })).toBeNull();
 });
