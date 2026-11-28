@@ -42,7 +42,6 @@ import { DEVICE_KIND, isUnreachable, statusDot, statusWord } from './deviceLook'
 import {
   DEFAULT_SORT,
   EMPTY_FILTERS,
-  resolutionLabel,
   alertsByCamera,
   applyFilters,
   cameraHealth,
@@ -51,19 +50,23 @@ import {
   needingLogin,
   parseDevicesPath,
   reconcile,
-  resolutionClass,
   sortDevices,
   statusChange,
   type DeviceFilters,
   type DevicesAddress,
 } from './devices/deviceFilters';
 import { AlertBadge } from './devices/AlertBadge';
-import { DeviceCards } from './devices/DeviceCards';
+import {
+  DETAIL_COLUMNS,
+  DeviceDetail,
+  DeviceRows,
+  phoneDetail,
+  type DetailColumn,
+} from './devices/DeviceRows';
 import { DeviceOverview } from './devices/DeviceOverview';
 import styles from './devices/devices.module.css';
-import { RelativeTime } from './devices/RelativeTime';
 import { describeError } from './errors';
-import { RECORDING_MODE_LABEL, statusLabel } from './format';
+import { statusLabel } from './format';
 import { LiveTile } from './LiveTile';
 import { CameraPanel } from './settings/CameraPanel';
 import { useSettingsScope } from './settings/useSettingsScope';
@@ -173,28 +176,29 @@ function buildColumns(
       header: 'Model',
       width: 112,
       sortable: true,
-      render: (device) => <Truncate>{device.model}</Truncate>,
+      // The phone row's detail draws the same five cells (`DeviceDetail`).
+      render: (device) => <DeviceDetail device={device} column="model" />,
     },
     {
       key: 'address',
       header: 'Address',
       width: 120,
       sortable: true,
-      render: (device) => <Truncate>{device.address}</Truncate>,
+      render: (device) => <DeviceDetail device={device} column="address" />,
     },
     {
       key: 'lastEvent',
       header: 'Last event',
       width: 120,
       sortable: true,
-      render: (device) => <RelativeTime at={device.lastEventAt} />,
+      render: (device) => <DeviceDetail device={device} column="lastEvent" />,
     },
     {
       key: 'recordingMode',
       header: 'Recording mode',
       width: 136,
       sortable: true,
-      render: (device) => RECORDING_MODE_LABEL[device.recordingMode],
+      render: (device) => <DeviceDetail device={device} column="recordingMode" />,
     },
     {
       key: 'resolution',
@@ -202,14 +206,7 @@ function buildColumns(
       fullHeader: 'Recording resolution',
       width: 104,
       sortable: true,
-      render: (device) => {
-        const size = resolutionClass(device);
-        return size === 'unknown' ? (
-          <span aria-label="Not measured yet">–</span>
-        ) : (
-          resolutionLabel(size)
-        );
-      },
+      render: (device) => <DeviceDetail device={device} column="resolution" />,
     },
   ];
   // Beside a docked panel the times and sizes give way (the panel shows them); on a phone the
@@ -551,6 +548,9 @@ export function Devices({
   };
   const empty = load.status === 'ready' && devices.length === 0;
   const [sorting, setSorting] = useState(false);
+  /** The phone row's detail chosen in the sheet's Show; none follows the sort, and a new sort clears it. */
+  const [chosenDetail, setChosenDetail] = useState<DetailColumn | null>(null);
+  const detail = phoneDetail(sort.key, chosenDetail);
 
   /** The filters: a column beside the list, or (on a phone) the content of the "Sort & filter" sheet. */
   const filterColumn = (sheet: boolean) => (
@@ -734,8 +734,9 @@ export function Devices({
                 </Button>
               </span>
             ) : (
-              <DeviceCards
+              <DeviceRows
                 devices={rows}
+                endColumn={detail}
                 selectedId={openId}
                 needsLogin={needsLogin}
                 alerts={alerts}
@@ -902,6 +903,8 @@ export function Devices({
               options={SORT_OPTIONS}
               value={sort.key}
               onChange={(event) => {
+                // A new sort shows its own column again at each row's end.
+                setChosenDetail(null);
                 show({ sort: { key: event.target.value, direction: sort.direction } });
               }}
             />
@@ -915,6 +918,15 @@ export function Devices({
               value={sort.direction}
               onChange={(direction) => {
                 show({ sort: { key: sort.key, direction } });
+              }}
+            />
+            <Select
+              label="Show"
+              options={DETAIL_COLUMNS}
+              value={detail}
+              onChange={(event) => {
+                const picked = DETAIL_COLUMNS.find((column) => column.value === event.target.value);
+                if (picked) setChosenDetail(picked.value);
               }}
             />
             {filterColumn(true)}

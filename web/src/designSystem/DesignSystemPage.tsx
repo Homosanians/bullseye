@@ -168,6 +168,7 @@ import {
 } from './ModeFiltersSpecimen';
 import { ModeAutotrackSpecimen, ModeCaptionSpecimen } from './ModeAutotrackSpecimen';
 import { ModeTokensSpecimen } from './ModeTokensSpecimen';
+import { DevicePhoneRowsSpecimen } from './DevicePhoneRowsSpecimen';
 import { HealthStripSpecimen } from './HealthStripSpecimen';
 import { UpdatesSpecimen } from './UpdatesSpecimen';
 import { BeyondPresetSpecimen, JurisdictionSpecimen } from './JurisdictionSpecimen';
@@ -1624,6 +1625,8 @@ function Organisms() {
         <div className={styles.panel}>
           <SizeTable />
         </div>
+        {/* patterns/devices.md, The screen: the cameras on a phone, one dense row each (2026-11-28). */}
+        <DevicePhoneRowsSpecimen />
         <ChartCrosshair>
           <div className={styles.grid}>
             <Card title="CPU">

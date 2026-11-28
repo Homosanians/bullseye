@@ -13,7 +13,7 @@ import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
 import { navigate } from '../../navigation';
 import { areaHref } from '../areas';
 import { DEVICE_KIND, statusDot, statusWord } from '../deviceLook';
-import { DeviceCards } from '../devices/DeviceCards';
+import { DeviceRows } from '../devices/DeviceRows';
 import { RECORDING_MODE_LABEL, statusLabel } from '../format';
 import { CameraPanel, type CameraPanelTab } from './CameraPanel';
 import { SectionForm } from './SectionForm';
@@ -195,8 +195,9 @@ export function CamerasSection({
             (devices ?? []).length === 0 ? (
               noCameras
             ) : (
-              <DeviceCards
+              <DeviceRows
                 label="Cameras"
+                endColumn="model"
                 devices={devices ?? []}
                 selectedId={open?.id ?? null}
                 needsLogin={NO_LOGINS}
