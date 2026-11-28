@@ -74,6 +74,10 @@ in the top bar lists the problems that hold now. Other things the health indicat
 the recorder has nothing of, a camera clock that drifts, a refused setting) are kept as server
 events too, from when they appear until they are gone.
 
+On a phone, and on a narrow tablet from 600 to 767 px wide, the health indicator is a dot and a
+warning icon without words; a tap on it shows the details. From 768 px it says the problem in
+words beside the dot.
+
 ## System › Health
 
 Admins see the problems at the top of the **System** page, in two parts.

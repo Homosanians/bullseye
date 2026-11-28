@@ -133,8 +133,12 @@ async function start() {
       );
     }
     // The demo box has one camera whose login cannot be opened, as after a key file was replaced,
-    // so the Devices screen and the health indicator show that case.
-    box.raiseCameraAlert('workshop', 'camera-needs-login');
+    // so the Devices screen and the health indicator show that case. ?reconnecting=<camera id>
+    // has that camera reconnecting instead, the one problem, to see its name in the top bar
+    // (?varied=1&reconnecting=front-garden: a long one).
+    const reconnecting = new URLSearchParams(window.location.search).get('reconnecting');
+    if (reconnecting) box.raiseCameraAlert(reconnecting, 'camera-reconnecting', 'Reconnecting.');
+    else box.raiseCameraAlert('workshop', 'camera-needs-login');
     // ?autotrack=on starts with autotrack on for every camera (and detection), so Live offers Follow on the PTZ cameras (1k).
     if (new URLSearchParams(window.location.search).get('autotrack') === 'on') {
       await box.fetch('api/v1/settings', {
