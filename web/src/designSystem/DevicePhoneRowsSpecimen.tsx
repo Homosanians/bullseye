@@ -7,7 +7,7 @@ import { DoDont } from './DoDont';
 
 /*
  * The cameras on a phone (variant A; patterns/devices.md, The screen): one dense row each, the
- * sorted column's value at its end, a warning's glyph by the dot. Beside the card it replaced,
+ * sorted column's value at its end, a warning's glyph in the dot's place. Beside the card it replaced,
  * whose Warning pill lay over the status word. Drawn at a phone's width, 360 px.
  */
 
@@ -111,11 +111,11 @@ export function DevicePhoneRowsSpecimen() {
             />
           </div>
         ),
-        why: 'one row a camera: the dot (a warning’s glyph beside it), the name cut short, the status, and the sorted column’s value at the end; Show picks another.',
+        why: 'one row a camera: the dot, or a warning’s glyph in its place (its 44 px target laid over the padding and the gap), so every name starts at the same x, the name cut short, the status, and the sorted column’s value at the end; Show picks another.',
       }}
       bad={{
         example: <OverlappingCard />,
-        why: 'a card a quarter of the screen tall, no resolution, and the Warning pill laid over "Unreachable".',
+        why: 'a card a quarter of the screen tall, no resolution, and the Warning pill laid over "Unreachable"; nor a glyph in a 44 px column of its own that pushes every row’s name right.',
       }}
     />
   );

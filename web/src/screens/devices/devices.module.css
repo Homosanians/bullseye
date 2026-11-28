@@ -243,7 +243,8 @@
   grid-column: 1 / -1;
   grid-template-columns: subgrid;
   align-items: center;
-  column-gap: var(--space-2);
+  /* As wide as the warning glyph's target overflows its 20 px, so the target ends at the name. */
+  column-gap: var(--space-3);
   min-height: var(--size-row);
   padding: 0 var(--space-3);
 }
@@ -270,11 +271,16 @@
   border-bottom-left-radius: inherit;
 }
 
-/* The state dot and, beside it, a warning's glyph: a column of its own, never over the words. */
+/*
+ * The state dot, or a warning's glyph in its place: one narrow column, the mark's 20 px. The
+ * glyph's 44 px touch target is laid over the row's padding and the gap (the 12 px each side
+ * that InfoTip's compact badge overflows by), so it moves nothing and covers no words.
+ */
 .rowLead {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
+  justify-content: center;
+  width: var(--size-icon);
 }
 
 /* The badge is a control of its own: lifted over the row's stretched name button. */

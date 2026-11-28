@@ -69,7 +69,7 @@ export interface DeviceRowsProps {
   selectedId: string | null;
   /** Cameras that need their login entered again. */
   needsLogin: ReadonlySet<string>;
-  /** The health alerts by camera id; a camera with one gets the warning glyph by its dot. */
+  /** The health alerts by camera id; a camera with one gets the warning glyph in its dot's place. */
   alerts?: ReadonlyMap<string, HealthAlert[]>;
   onSelect: (id: string) => void;
   /** Names the list; "Devices" unless another screen says otherwise. */
@@ -78,8 +78,9 @@ export interface DeviceRowsProps {
 
 /**
  * The cameras on a phone, where the table has no room (variant A): one dense
- * row each, hairlines between. The state dot (and, for a camera with a warning, the glyph beside
- * it, never over the words), the name, the status word, and at the end one detail: the sorted
+ * row each, hairlines between. The state dot (for a camera with a warning, the warning glyph in
+ * its place, its 44 px touch target laid over the padding and the gap, never over the words), the
+ * name, the status word, and at the end one detail: the sorted
  * column's value, or the one chosen in Show. The whole row is the target: the name's button is
  * stretched over it.
  */
@@ -101,14 +102,18 @@ export function DeviceRows({
           className={styles.row}
           data-selected={device.id === selectedId ? '' : undefined}
         >
-          <span className={styles.rowLead}>
-            <StatusDot tone={statusDot(device.status)} />
-            <AlertBadge
-              name={device.name}
-              alerts={alerts.get(device.id)}
-              compact
-              className={styles.rowAlert}
-            />
+          <span className={styles.rowLead} data-lead="">
+            {alerts.get(device.id)?.length ? (
+              // The warning takes the dot's place; the status word still says the state.
+              <AlertBadge
+                name={device.name}
+                alerts={alerts.get(device.id)}
+                compact
+                className={styles.rowAlert}
+              />
+            ) : (
+              <StatusDot tone={statusDot(device.status)} />
+            )}
           </span>
           <button
             type="button"

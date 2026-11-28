@@ -58,7 +58,8 @@ test('on a phone the warning glyph takes the dot’s place: every name starts at
   // Right after the dot's narrow column: the row's padding, the 20 px mark and one gap, no more.
   const listBox = await list.boundingBox();
   if (!listBox) throw new Error('no list box');
-  expect(starts[0] - listBox.x).toBeLessThanOrEqual(12 + 20 + 12 + 1);
+  const [first = Number.NaN] = starts;
+  expect(first - listBox.x).toBeLessThanOrEqual(12 + 20 + 12 + 1);
 
   const badge = list.getByRole('button', { name: 'Warning on Workshop' });
   const row = list

@@ -127,8 +127,29 @@
     margin: calc((var(--size-icon) - var(--size-control)) / 2) 0;
   }
 
+  /*
+   * The glyph alone keeps the (i)'s 20 px place, as the (i) does: its 44 px target is laid over
+   * the space around it (a 44 px column pushed every phone row's name right).
+   * The tint stays the glyph's 20 px box, drawn under the glyph.
+   */
   .badgeCompact {
+    position: relative;
     width: var(--size-control);
+    min-width: var(--size-control);
+    margin: calc((var(--size-icon) - var(--size-control)) / 2);
+    background: none;
+  }
+
+  .badgeCompact::before {
+    content: '';
+    position: absolute;
+    inset: calc((var(--size-control) - var(--size-icon)) / 2);
+    border-radius: var(--radius-control);
+    background: var(--color-surface-warning);
+  }
+
+  .badgeCompact > svg {
+    position: relative;
   }
 
   /* The words keep their line; the target grows to 44 px over the lines around them. */
