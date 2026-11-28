@@ -71,6 +71,13 @@ public sealed record PlateFormat(
     /// <summary>Every whole plate the format allows, as its positions' character sets in order, shortest first.</summary>
     public IReadOnlyList<IReadOnlyList<string>> Templates { get; } = Expand(Fields);
 
+    /// <summary>
+    /// Whether some whole plate of the format can be digits only: every position of one of its <see cref="Templates"/> allows a digit. A
+    /// read with no letter is junk unless an enabled format allows this (<see cref="PlateTier2Family.Plausible"/>); Russia's car format
+    /// does not.
+    /// </summary>
+    public bool AllowsDigitsOnly => Templates.Any(template => template.All(set => set.Any(char.IsAsciiDigit)));
+
     /// <summary>The character a reader's <paramref name="character"/> stands for in this format: its fold, else itself.</summary>
     public char Folded(char character) => Fold.TryGetValue(character, out char to) ? to : character;
 

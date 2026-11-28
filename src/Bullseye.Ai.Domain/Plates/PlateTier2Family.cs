@@ -11,7 +11,8 @@ namespace Bullseye.Ai.Domain.Plates;
 /// never the camera's clock beside it) of those at least <c>plates.min_height</c> high is read by the fixed-slot OCR and decoded into the best-fitting of
 /// the formats <c>plates.formats</c> enables (<see cref="PlateDecoder"/>); a read that fits none of them is read again by the CTC reader
 /// of an enabled format of another script, when one is loaded (<see cref="PlateReaders"/>). A read that fits none is kept as unknown format, unless it is
-/// junk (<see cref="Plausible"/>), at its own confidence: its value's <c>"unfitted": true</c> has the ingest mark it low, so it is
+/// junk (<see cref="Plausible"/>: too short, one character over and over, or digits alone, the camera's date and clock, when no
+/// enabled format allows a plate of digits only), at its own confidence: its value's <c>"unfitted": true</c> has the ingest mark it low, so it is
 /// stored and searchable but never alerts. Once the job's frames are run its reads are voted per character (<see cref="PlateVote"/>)
 /// within one format into the read kept as the job's raw record, carrying the picture of the frame that read it best; and the frames of
 /// the fixed-slot reader are pooled and decoded once (<see cref="PlateConsensus"/>) into the consensus read, marked with how many frames
@@ -128,14 +129,20 @@ public sealed class PlateTier2Family : ITier2Family
     }
 
     /// <summary>
-    /// The junk guard of a read that fits no format: at least <see cref="MinCharacters"/> characters, and no one character more than
-    /// <see cref="MaxRepeatedShare"/> of them. A read that fails is dropped before the vote and never stored. A read that fits a format
-    /// is never put to it: the format is the far better test of a plate.
+    /// The junk guard of a read that fits no format: at least <see cref="MinCharacters"/> characters, no one character more than
+    /// <see cref="MaxRepeatedShare"/> of them, and a letter in it unless a format of <paramref name="enabled"/> allows a plate of digits
+    /// only (<see cref="PlateFormat.AllowsDigitsOnly"/>): the camera's date and clock beside a car read as digits alone. A read that fails
+    /// is dropped before the vote and never stored. A read that fits a format is never put to it: the format is the far better test of a
+    /// plate.
     /// </summary>
-    public static bool Plausible(string text)
+    /// <param name="enabled">The formats the job enables.</param>
+    public static bool Plausible(string text, IReadOnlyList<PlateFormat> enabled)
     {
         ArgumentNullException.ThrowIfNull(text);
-        return text.Length >= MinCharacters && text.GroupBy(character => character).Max(group => group.Count()) <= text.Length * MaxRepeatedShare;
+        ArgumentNullException.ThrowIfNull(enabled);
+        return text.Length >= MinCharacters
+            && text.GroupBy(character => character).Max(group => group.Count()) <= text.Length * MaxRepeatedShare
+            && (text.Any(char.IsLetter) || enabled.Any(format => format.AllowsDigitsOnly));
     }
 
     private static PixelRect Widened(PixelRect box, double margin)
@@ -252,7 +259,7 @@ public sealed class PlateTier2Family : ITier2Family
             }
 
             string text = decoded.Read.Text;
-            if (decoded.Format is null && !Plausible(text))
+            if (decoded.Format is null && !Plausible(text, enabled))
             {
                 return [];
             }
@@ -308,11 +315,22 @@ public sealed class PlateTier2Family : ITier2Family
                 .OrderByDescending(each => each.Read.Value.Read.Text == text)
                 .ThenByDescending(each => each.Read.Value.Read.Confidence)
                 .First();
-            var raw = new Tier2Conclusion(index, ValueJson(text, format, chosen.Decider), voted.Confidence);
+            Tier2Conclusion? consensus = chosen.Decider is null ? Consensus(reads, index) : null;
+
+            // Each frame passed the junk guard, yet their vote need not: frames of the camera's clock, each with one letter misread at a
+            // different place, vote to digits alone. Such a vote is dropped on its own, so it never becomes the event's read or a Plates
+            // row. The consensus is put to its own test (a format, else the junk guard): pooled, the same frames may fit a format, and that
+            // plate is kept, alone (the ingest leads with a consensus whenever one is sent). Only when both are junk does the job conclude
+            // nothing.
+            if (format is null && !Plausible(text, group[0].Read.Slot.Formats))
+            {
+                return consensus is null ? [] : [consensus];
+            }
 
             // No consensus (a CTC reader's vote, or a pooled read that is junk): the job answers with its vote alone, as before the consensus,
-            // and the ingest falls back to its surest read.
-            return chosen.Decider is null && Consensus(reads, index) is { } consensus ? [raw, consensus] : [raw];
+            // and the ingest takes the vote, which has passed the junk guard above.
+            var raw = new Tier2Conclusion(index, ValueJson(text, format, chosen.Decider), voted.Confidence);
+            return consensus is null ? [raw] : [raw, consensus];
         }
 
         /// <summary>
@@ -328,9 +346,10 @@ public sealed class PlateTier2Family : ITier2Family
             }
 
             // The formats of the job's settings, which every frame carries alike.
-            PlateDecoded decoded = PlateDecoder.Decode(pooled.Output, reads[^1].Read.Slot.Formats);
+            IReadOnlyList<PlateFormat> enabled = reads[^1].Read.Slot.Formats;
+            PlateDecoded decoded = PlateDecoder.Decode(pooled.Output, enabled);
             string text = decoded.Read.Text;
-            if (text.Length == 0 || (decoded.Format is null && !Plausible(text)))
+            if (text.Length == 0 || (decoded.Format is null && !Plausible(text, enabled)))
             {
                 return null;
             }

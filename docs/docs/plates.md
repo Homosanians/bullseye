@@ -197,7 +197,13 @@ A read that no listed format fits, even after the least push, is kept as **Unkno
 - it is always marked **Unsure**, so it never alerts, whatever the confidence setting;
 - it is shown and found by a search like any other read.
 
-A foreign or custom plate is real information, so it is kept rather than dropped. Only an unknown-format read that looks like noise is dropped: fewer than 4 characters, or one character making up more than 70 % of it (gravel and car paint read as one digit over and over). A read that fits a format is never put to this test: the format is the far better test of a plate.
+A foreign or custom plate is real information, so it is kept rather than dropped. Only an unknown-format read that looks like noise is dropped:
+
+- fewer than 4 characters;
+- one character making up more than 70 % of it (gravel and car paint read as one digit over and over);
+- no letter at all, unless a listed format allows a plate of digits only. A camera's date and clock printed beside a car read as digits alone, such as `20261128`. Russia's car format always has letters, so with it alone every digits-only read is dropped. If your plates can be all digits, add an [own format](#own-formats) that allows that (for example the mask `999999`) and list it, and digits-only reads are kept again.
+
+A read that fits a format is never put to this test: the format is the far better test of a plate.
 
 With no format listed, every read is of unknown format.
 
