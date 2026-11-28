@@ -606,15 +606,93 @@ test('a grid held under the other strategy is dropped when the strategy changes:
   expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
 });
 
-test('the reason Save is off is shown beside it, not only on a tooltip', async () => {
+test('the reason Save is off is in its description, never a status line beside it', async () => {
   const user = sheetUser();
   renderSettings();
   await upToHours(user, grid(await retention()), /^Regular, high quality/, '0');
+  const problem = 'Regular, high quality: Up to 0 h is not a cap; choose As space allows';
   const save = screen.getByRole('button', { name: 'Save' });
-  const row = save.closest('[data-save-row]') ?? save.parentElement;
-  expect(
-    within(row as HTMLElement).getByText(
-      'Regular, high quality: Up to 0 h is not a cap; choose As space allows',
+  expect(save).toHaveAccessibleDescription(expect.stringContaining(problem));
+  // Save's state is on the button (owner): the bar draws no line of text beside it.
+  const row = save.closest('[data-save-row]') as HTMLElement;
+  for (const text of within(row).queryAllByText(problem)) expect(text).toHaveClass('sr-only');
+});
+
+test('Fixed days: resetting Events HQ keeps Events LQ at its own Up to 100 h', async () => {
+  const user = sheetUser();
+  const box = createMockControlPlane(Date.now(), { retentionStrategy: 'days' });
+  const client = createApiClient({ fetch: box.fetch });
+  await client.updateSettings({
+    values: {
+      'retention.event_mode': 'days',
+      'retention.event_quality': 'split',
+      'retention.event_hq_days': 2,
+      'retention.event_lq_days': 3,
+    },
+  });
+  await client.updateCameraSettings('gate', {
+    values: {
+      'retention.event_mode': 'share',
+      'retention.event_quality': 'split',
+      'retention.cap_event_hq': 100,
+      'retention.cap_event_lq': 100,
+    },
+  });
+  const { patches } = renderSettings(box);
+  const { panel, form } = await openGate(user);
+  const kept = grid(form);
+  expect(cell(kept, /^Events, low quality: Up to 100 h/)).toBeInTheDocument();
+  await user.click(resetOf(kept, 'Events, high quality'));
+  expect(cell(kept, /^Events, high quality: Up to 2 days/)).toBeInTheDocument();
+  expect(cell(kept, /^Events, low quality: Up to 100 h/)).toBeInTheDocument();
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(cameraPatches(patches)).toHaveLength(1);
+  });
+  const body = cameraPatches(patches)[0]?.body;
+  expect(body?.values).toEqual({ 'retention.event_lq_days': 5 });
+  expect(body?.inherit).toEqual(
+    expect.arrayContaining(['retention.event_mode', 'retention.cap_event_hq']),
+  );
+});
+
+test('a never drafted in the Recording rows is not overwritten by the Events only preset', async () => {
+  const user = userEvent.setup();
+  const { patches } = renderSettings();
+  go('#/settings/recording');
+  const recording = await screen.findByRole('form', { name: 'Recording' });
+  await user.click(
+    within(within(recording).getByRole('radiogroup', { name: 'Recording mode' })).getByRole(
+      'radio',
+      { name: 'Never' },
     ),
-  ).toBeVisible();
+  );
+  go('#/settings/storage/retention');
+  await user.click(within(grid(await retention())).getByRole('radio', { name: 'Events only' }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(patches).toHaveLength(1);
+  });
+  expect(patches[0]?.body.values?.['recording.mode']).toBe('never');
+});
+
+test("a camera's recording mode reset to a global never is not overwritten by the Events only preset", async () => {
+  const user = sheetUser();
+  const box = createMockControlPlane();
+  const client = createApiClient({ fetch: box.fetch });
+  await client.updateSettings({ values: { 'recording.mode': 'never' } });
+  await client.updateCameraSettings('gate', { values: { 'recording.mode': 'always' } });
+  const { patches } = renderSettings(box);
+  const { panel, form } = await openGate(user);
+  await user.click(
+    getResetButton(form, 'Recording mode', /^Use the global value for Recording mode/),
+  );
+  await user.click(within(grid(form)).getByRole('radio', { name: 'Events only' }));
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(cameraPatches(patches)).toHaveLength(1);
+  });
+  const body = cameraPatches(patches)[0]?.body;
+  expect(body?.values ?? {}).not.toHaveProperty('recording.mode');
+  expect(body?.inherit).toContain('recording.mode');
 });
