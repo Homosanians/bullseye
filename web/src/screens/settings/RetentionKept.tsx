@@ -123,17 +123,27 @@ export function KeptFootage({
     drafts.current.set(path, wire);
   };
 
+  // The paths a cell's reset returned to inheriting. A reset stays until an edit writes its path: a camera's own
+  // value equal to the global one is no change of the grid, so no report carries it, and dropping the reset with the
+  // grid's other drafts would leave the camera pinned.
+  const resets = useRef(new Set<string>());
+
   const onEdit = (report: RetentionGridEditReport) => {
     if (report.blocked) {
       // Nothing the grid drafted before a problem may be saved; the hold keeps Save off.
-      for (const path of [...drafts.current.keys()]) forgetOwn(path);
+      for (const path of [...drafts.current.keys()]) if (!resets.current.has(path)) forgetOwn(path);
       scope.setDraft(GRID_HOLD_PATH, { wire: 'held', complete: false });
       return;
     }
     scope.forget(GRID_HOLD_PATH);
     const next = new Map(report.drafts);
-    for (const path of [...drafts.current.keys()]) if (!next.has(path)) forgetOwn(path);
-    for (const [path, wire] of report.drafts) write(path, wire);
+    for (const path of [...drafts.current.keys()]) {
+      if (!next.has(path) && !resets.current.has(path)) forgetOwn(path);
+    }
+    for (const [path, wire] of report.drafts) {
+      resets.current.delete(path);
+      write(path, wire);
+    }
   };
 
   const edit = useRetentionGridEdit({ saved, drafted, onEdit });
@@ -155,13 +165,20 @@ export function KeptFootage({
     for (const path of ownPaths(key, strategy, tiered)) {
       scope.reset(path);
       drafts.current.set(path, scope.inherited(path) ?? null);
+      resets.current.add(path);
     }
     const shared = sharedPaths(key, strategy, tiered);
     const wanted = new Map(draftsFor(next, saved).filter(([path]) => shared.includes(path)));
     for (const path of shared) {
       const wire = wanted.get(path);
+      const stored = scope.stored(path);
       if (wire !== undefined) write(path, wire);
-      else if (scope.stored(path)?.source === 'camera') {
+      else if (stored?.source === 'camera' && same(stored.value, scope.inherited(path))) {
+        // The camera's own value is the global one: the row follows it again.
+        scope.reset(path);
+        drafts.current.set(path, scope.inherited(path) ?? null);
+        resets.current.add(path);
+      } else if (stored?.source === 'camera') {
         // The saved value already says the other cell's rule: no edit of it is left.
         forgetOwn(path);
       }

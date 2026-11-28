@@ -202,6 +202,28 @@ test("a camera's own cell shows the reset icon, and the reset returns its paths 
   expect(cameraPatches(patches)[0]?.body.values).toBeUndefined();
 });
 
+test("a cell's reset holds through an edit of another cell when the camera's own value is the global one", async () => {
+  const user = userEvent.setup({ pointerEventsCheck: 0 });
+  const box = createMockControlPlane();
+  const client = createApiClient({ fetch: box.fetch });
+  await client.updateSettings({ values: { 'retention.cap_regular_hq': 12 } });
+  await client.updateCameraSettings('gate', { values: { 'retention.cap_regular_hq': 12 } });
+  const { patches } = renderSettings(box);
+  const { panel, form } = await openGate(user);
+  const kept = grid(form);
+  // Equal to the global value, the camera's own still pins it: the reset is offered.
+  await user.click(
+    within(kept).getByRole('button', { name: 'Use the global value for Regular, high quality' }),
+  );
+  await upToHours(user, kept, /^Regular, low quality/, '48');
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(cameraPatches(patches)).toHaveLength(1);
+  });
+  expect(cameraPatches(patches)[0]?.body.inherit).toEqual(['retention.cap_regular_hq']);
+  expect(cameraPatches(patches)[0]?.body.values).toEqual({ 'retention.cap_regular_lq': 48 });
+});
+
 test("a camera's own age limit stays visible with its reset", async () => {
   const user = userEvent.setup();
   const box = createMockControlPlane();
@@ -214,7 +236,7 @@ test("a camera's own age limit stays visible with its reset", async () => {
     within(form).getByRole('switch', { name: 'Never keep footage longer than' }),
   ).toBeChecked();
   expect(
-    within(form).getByRole('button', { name: /^Reset Age limit|Use the global value/ }),
+    within(form).getByRole('button', { name: /^Use the global value for Age limit/ }),
   ).toBeInTheDocument();
 });
 
