@@ -151,9 +151,9 @@ public static partial class FacesApi
 
     /// <summary>
     /// The preview of an uploaded photo (1h Q6): its pixels (<see cref="FacePhotos.ReadAsync"/>) through the AI host's faces detector and
-    /// embedder. Refused unless the photo holds exactly one face, at least <c>faces.min_size</c> high (and the 80 px floor) and sharp and
-    /// frontal enough (<see cref="FaceEnrolment"/>), with the reason in words. The face is held in memory for its save
-    /// (<see cref="FacePhotoHolds"/>); nothing is written or audited here. Faces manage on every camera (<see cref="FaceReaders.MayUpload"/>),
+    /// embedder. Refused unless the photo holds exactly one face, at least the global <see cref="Domain.Settings.SettingPaths.FaceMinSize"/>
+    /// high (and the 80 px floor) and sharp and frontal enough (<see cref="FaceEnrolment"/>), with the reason in words. The face is held
+    /// in memory for its save (<see cref="FacePhotoHolds"/>); nothing is written or audited here. Faces manage on every camera (<see cref="FaceReaders.MayUpload"/>),
     /// checked before the form is read.
     /// </summary>
     private static async Task<IResult> CheckPhotoAsync(HttpContext context, ModuleManifest module, SettingsStore settings, FacePhotoHolds holds)
