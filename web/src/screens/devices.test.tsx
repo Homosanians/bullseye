@@ -1249,6 +1249,23 @@ test('on a phone the warning badge sits by the dot, never over the status', asyn
   expect(badge).not.toHaveTextContent('Warning');
 });
 
+test('on a phone the warning glyph takes the dot’s place, so every row’s lead holds one mark and the names line up', async () => {
+  viewportWidth(390);
+  const box = createMockControlPlane(Date.now(), { retentionStrategy: 'days' });
+  box.raiseCameraAlert('workshop', 'camera-needs-login');
+  renderDevices({ box });
+  const badge = await screen.findByRole('button', { name: 'Warning on Workshop' });
+
+  const leads = Array.from(
+    screen.getByRole('list', { name: 'Devices' }).querySelectorAll<HTMLElement>('[data-lead]'),
+  );
+  expect(leads).toHaveLength(10);
+  for (const lead of leads) expect(lead.children).toHaveLength(1);
+  const workshop = phoneRow('Workshop').querySelector('[data-lead]');
+  expect(workshop?.contains(badge)).toBe(true);
+  expect(phoneRow('Gate').querySelector('[data-lead]')?.textContent).toBe('');
+});
+
 test('on a phone a tap on a row opens the camera’s panel', async () => {
   viewportWidth(390);
   const user = userEvent.setup();

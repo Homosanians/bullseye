@@ -43,3 +43,36 @@ test('on a 360 px phone the card carries the badge, the tap opens its tip, and n
   ).toHaveCount(1);
   await expectNoSidewaysScroll(page, 'Devices');
 });
+
+test('on a phone the warning glyph takes the dot’s place: every name starts at the same x, and its 44 px target covers neither the name nor the status', async ({
+  page,
+}) => {
+  await page.goto('./#/devices');
+  const list = page.getByRole('list', { name: 'Devices' });
+  const names = list.locator('button[data-row-select]');
+  await expect(names).toHaveCount(10);
+  const starts = await names.evaluateAll((buttons) =>
+    buttons.map((button) => Math.round(button.getBoundingClientRect().left)),
+  );
+  expect(new Set(starts).size, `name starts: ${starts.join(', ')}`).toBe(1);
+  // Right after the dot's narrow column: the row's padding, the 20 px mark and one gap, no more.
+  const listBox = await list.boundingBox();
+  if (!listBox) throw new Error('no list box');
+  expect(starts[0] - listBox.x).toBeLessThanOrEqual(12 + 20 + 12 + 1);
+
+  const badge = list.getByRole('button', { name: 'Warning on Workshop' });
+  const row = list
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('button', { name: 'Warning on Workshop' }) });
+  const target = await badge.boundingBox();
+  const name = await row.locator('button[data-row-select]').boundingBox();
+  const status = await row.locator('[data-status]').boundingBox();
+  if (!target || !name || !status) throw new Error('no boxes');
+  // A finger's target, laid over the row without moving anything.
+  expect(target.width).toBeGreaterThanOrEqual(44);
+  expect(target.height).toBeGreaterThanOrEqual(44);
+  expect(target.x + target.width).toBeLessThanOrEqual(name.x + 0.5);
+  expect(target.x + target.width).toBeLessThanOrEqual(status.x);
+  // Its row draws no dot: the glyph is the state's mark there.
+  await expect(row.locator('[data-lead] > *')).toHaveCount(1);
+});
