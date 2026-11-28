@@ -139,8 +139,7 @@ export function HealthIndicator({ pollMs = 15_000 }: { pollMs?: number }) {
             <span className={styles.healthIcon} data-tone={tone}>
               <Icon icon={TriangleAlert} size="sm" />
             </span>
-            {/* The words truncate when the bar is short: the whole reason is the tooltip. */}
-            <span className={styles.healthReason} data-tone={tone} title={reason}>
+            <span className={styles.healthReason} data-tone={tone}>
               {reason}
             </span>
           </>
