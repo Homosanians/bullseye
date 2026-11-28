@@ -80,6 +80,24 @@ public sealed record CameraRetention
     public double? MaxDays { get; init; }
 
     /// <summary>
+    /// <c>retention.cap_regular_hq</c>, read under both strategies: regular main-stream footage older than this goes, whatever the space.
+    /// From 1 hour to 3650 days; null is no cap.
+    /// </summary>
+    public TimeSpan? RegularHighQualityCap { get; init; }
+
+    /// <summary><c>retention.cap_regular_lq</c>: as <see cref="RegularHighQualityCap"/>, for regular sub-stream footage.</summary>
+    public TimeSpan? RegularLowQualityCap { get; init; }
+
+    /// <summary>
+    /// <c>retention.cap_event_hq</c>, read under both strategies: how long main-stream event footage is kept at most, never shorter than
+    /// the same footage would be kept as regular footage. From 1 hour to 3650 days; null is no cap.
+    /// </summary>
+    public TimeSpan? EventHighQualityCap { get; init; }
+
+    /// <summary><c>retention.cap_event_lq</c>: as <see cref="EventHighQualityCap"/>, for sub-stream event footage.</summary>
+    public TimeSpan? EventLowQualityCap { get; init; }
+
+    /// <summary>
     /// <c>events.hold_window</c> of a camera whose <c>recording.mode</c> is Events only; null for Always and Never. Regular footage, footage
     /// no kept event's padded range overlaps, is kept this long from its end and no longer (<see cref="EventFootageRules.Held"/>); event
     /// footage is kept as the rest of the retention says. Not required: a sender that predates Events only is read as Always.
