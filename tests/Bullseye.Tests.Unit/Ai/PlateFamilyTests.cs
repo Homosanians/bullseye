@@ -167,15 +167,65 @@ public sealed class PlateFamilyTests
         var box = new PixelRect(100, 100, 400, 200);
         var gravel = new PlateBox(new PixelRect(700, 450, 60, 20), 0.9);
         var justOutside = new PlateBox(new PixelRect(520, 250, 60, 20), 0.4);
+        var onTheEdge = new PlateBox(new PixelRect(490, 250, 40, 20), 0.4);
 
         Assert.Null(PlateTier2Family.Pick([gravel], box));
 
-        // The box is widened by a quarter of its size on each side (100 px here): a plate just past its edge still counts.
-        Assert.Equal(justOutside, PlateTier2Family.Pick([gravel, justOutside], box));
+        // Centred 50 px past the box's right edge: once the track's plate, now refused. That is the camera's clock beside a still car.
+        Assert.Null(PlateTier2Family.Pick([gravel, justOutside], box));
+
+        // The centre may lie past the edge by a twentieth of the box's size (20 px here), and 60 % of the plate on the box widened by a quarter.
+        Assert.Equal(onTheEdge, PlateTier2Family.Pick([gravel, onTheEdge], box));
         Assert.Equal(0.25, PlateTier2Family.TargetMargin);
+        Assert.Equal(0.05, PlateTier2Family.CentreMargin);
+        Assert.Equal(0.6, PlateTier2Family.MinOverlapShare);
 
         // Without a box, as before: the highest score.
         Assert.Equal(gravel, PlateTier2Family.Pick([gravel, justOutside], null));
+    }
+
+    [Fact]
+    public void A_plate_centred_beside_a_still_car_is_refused()
+    {
+        // The camera's clock beside a parked car: its centre 50 px past the box's right edge.
+        var car = new PixelRect(100, 100, 400, 200);
+        var clock = new PlateBox(new PixelRect(520, 250, 60, 20), 0.9);
+
+        Assert.Null(PlateTier2Family.Pick([clock], car));
+    }
+
+    [Fact]
+    public void A_plate_mostly_off_the_widened_box_is_refused()
+    {
+        // A large box isolates the overlap rule from the centre rule: its centre (515, 300) lies inside the box widened by 5 %
+        // (x 80-520, y 90-310), but only 53 % of it on the box widened by 25 % (x 0-600, y 50-350).
+        var car = new PixelRect(100, 100, 400, 200);
+        var large = new PlateBox(new PixelRect(315, 200, 400, 200), 0.9);
+
+        Assert.Null(PlateTier2Family.Pick([large], car));
+    }
+
+    [Fact]
+    public void A_fast_car_s_plate_inside_its_reach_is_kept()
+    {
+        // The sub-stream box says the car is at the target; within the frame's time slack it moved 240 px right (the reach).
+        var target = new PixelRect(600, 450, 400, 330);
+        var reach = new PixelRect(600, 450, 640, 330);
+        var plate = new PlateBox(new PixelRect(1040, 700, 120, 30), 0.8);
+
+        Assert.Equal(plate, PlateTier2Family.Pick([plate], target, reach));
+        Assert.Null(PlateTier2Family.Pick([plate], target, reach: null));
+    }
+
+    [Fact]
+    public void A_real_plate_on_the_car_beats_an_osd_box_beside_it()
+    {
+        var car = new PixelRect(100, 100, 400, 200);
+        var clock = new PlateBox(new PixelRect(520, 250, 60, 20), 0.95);
+        var plate = new PlateBox(new PixelRect(250, 250, 100, 30), 0.5);
+
+        Assert.Equal(plate, PlateTier2Family.Pick([clock, plate], car));
+        Assert.Equal(plate, PlateTier2Family.Pick([clock, plate], car, car));
     }
 
     [Theory]
