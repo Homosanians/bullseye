@@ -123,7 +123,24 @@ public sealed record Tier2Frame(DecodedFrame Frame, CutOutArea Area, DateTimeOff
     /// refuses one outright (1h: never match on an enhanced or upscaled face).
     /// </summary>
     public bool Enhanced { get; init; }
+
+    /// <summary>
+    /// Learned places in the frame's pixels where the module's finding is known not to be one (on-screen text such as the camera's clock),
+    /// as the job sent them: the family drops a finding on one before choosing among the rest. Empty when the job sent none.
+    /// </summary>
+    public IReadOnlyList<Tier2Ignored> Ignored { get; init; } = [];
+
+    /// <summary>
+    /// What the family calls with a place's id (<see cref="Ignored"/>) when it drops a finding on it, so the control host knows the place is
+    /// still in use. Null when nothing listens.
+    /// </summary>
+    public Action<string>? IgnoredHit { get; init; }
 }
+
+/// <summary>A learned place a family drops findings on (<see cref="Tier2Frame.Ignored"/>).</summary>
+/// <param name="Id">The control host's id of the place.</param>
+/// <param name="Rect">Where it is, in the frame's pixels.</param>
+public sealed record Tier2Ignored(string Id, PixelRect Rect);
 
 /// <summary>One thing a family found.</summary>
 /// <param name="Kind">The enrichment's kind: <c>plate</c>, <c>face</c>.</param>

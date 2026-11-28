@@ -275,6 +275,60 @@ public sealed class PlateFamilyTests
         Assert.Equal(plate, PlateTier2Family.Pick([clock, plate], car, car));
     }
 
+    [Fact]
+    public void A_plate_box_on_an_ignored_region_is_dropped_and_reported()
+    {
+        // The camera's clock at the top of the picture, learned as a place: the detector's box lies on it (IoU 0.88), so nothing is read.
+        var clock = new PixelRect(1500, 40, 300, 40);
+        var stages = new PlateStages(new TwoPlates([new PlateBox(clock, 0.9)]), new ReadsWhere());
+        using ITier2Models models = new PlateTier2Family(_ => stages).Load(default);
+        List<string> hits = [];
+
+        IReadOnlyList<Tier2Finding> found = models.Run(Frame(minHeight: "24") with { Ignored = [new Tier2Ignored("p1", new PixelRect(1505, 42, 300, 40))], IgnoredHit = hits.Add }, default);
+
+        Assert.Empty(found);
+        Assert.Equal(["p1"], hits);
+        Assert.Equal(0.8, PlateTier2Family.IgnoredIoU);
+    }
+
+    [Fact]
+    public void A_real_plate_wins_when_the_osd_box_is_ignored()
+    {
+        // A car under the camera's clock: both boxes are centred on the car, and the clock scores higher, so without the place it is read.
+        var car = new PixelRect(1400, 0, 500, 300);
+        var clock = new PixelRect(1500, 40, 300, 40);
+        var plate = new PixelRect(1550, 220, 120, 30);
+        var stages = new PlateStages(new TwoPlates([new PlateBox(clock, 0.95), new PlateBox(plate, 0.6)]), new ReadsWhere());
+        using ITier2Models models = new PlateTier2Family(_ => stages).Load(default);
+        List<string> hits = [];
+
+        Tier2Finding unfiltered = Assert.Single(models.Run(Frame(minHeight: "24") with { Target = car, Reach = car }, default));
+        Tier2Finding read = Assert.Single(models.Run(
+            Frame(minHeight: "24") with { Target = car, Reach = car, Ignored = [new Tier2Ignored("p1", clock)], IgnoredHit = hits.Add },
+            default));
+
+        Assert.Equal(clock, unfiltered.Crop);
+        Assert.Equal(plate, read.Crop);
+        Assert.Equal(["p1"], hits);
+    }
+
+    [Fact]
+    public void A_plate_only_partly_on_an_ignored_region_is_kept()
+    {
+        // A real plate overlapping a learned place by an IoU of 0.3 is still read, and the place is not reported as used.
+        var plate = new PixelRect(1500, 40, 300, 40);
+        var stages = new PlateStages(new TwoPlates([new PlateBox(plate, 0.9)]), new ReadsWhere());
+        using ITier2Models models = new PlateTier2Family(_ => stages).Load(default);
+        List<string> hits = [];
+
+        Tier2Finding read = Assert.Single(models.Run(
+            Frame(minHeight: "24") with { Ignored = [new Tier2Ignored("p1", new PixelRect(1662, 40, 300, 40))], IgnoredHit = hits.Add },
+            default));
+
+        Assert.Equal(plate, read.Crop);
+        Assert.Empty(hits);
+    }
+
     [Theory]
     [InlineData("ZZ42QQB", true)]
     [InlineData("QX7K", true)]

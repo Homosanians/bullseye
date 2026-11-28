@@ -69,6 +69,12 @@ public sealed class PlateTier2Family : ITier2Family
     /// </summary>
     public const double MinOverlapShare = 0.6;
 
+    /// <summary>
+    /// The least intersection over union of a detector box with a learned place (<see cref="Tier2Frame.Ignored"/>) for the box to be dropped
+    /// before <see cref="Pick"/>: the camera's clock sits at the same pixels each time, while a real plate only partly over the place is kept.
+    /// </summary>
+    public const double IgnoredIoU = 0.8;
+
     /// <summary>The fewest characters an unknown-format read must have to be kept (<see cref="Plausible"/>).</summary>
     public const int MinCharacters = 4;
 
@@ -143,6 +149,46 @@ public sealed class PlateTier2Family : ITier2Family
         return text.Length >= MinCharacters
             && text.GroupBy(character => character).Max(group => group.Count()) <= text.Length * MaxRepeatedShare
             && (text.Any(char.IsLetter) || enabled.Any(format => format.AllowsDigitsOnly));
+    }
+
+    /// <summary>
+    /// The boxes that lie on no learned place (<see cref="Tier2Frame.Ignored"/>, an intersection over union of at least
+    /// <see cref="IgnoredIoU"/>), before <see cref="Pick"/> chooses among them, so a real plate in the same frame as the camera's clock still
+    /// wins. Each place that dropped a box is reported once (<see cref="Tier2Frame.IgnoredHit"/>).
+    /// </summary>
+    private static IReadOnlyList<PlateBox> Unignored(IReadOnlyList<PlateBox> boxes, Tier2Frame frame)
+    {
+        if (frame.Ignored.Count == 0 || boxes.Count == 0)
+        {
+            return boxes;
+        }
+
+        var kept = new List<PlateBox>(boxes.Count);
+        HashSet<string> hit = new(StringComparer.Ordinal);
+        foreach (PlateBox box in boxes)
+        {
+            Tier2Ignored? place = frame.Ignored.FirstOrDefault(region => IoU(box.Rect, region.Rect) >= IgnoredIoU);
+            if (place is null)
+            {
+                kept.Add(box);
+            }
+            else if (hit.Add(place.Id))
+            {
+                frame.IgnoredHit?.Invoke(place.Id);
+            }
+        }
+
+        return kept;
+    }
+
+    /// <summary>The intersection over union of two boxes, 0 to 1.</summary>
+    private static double IoU(PixelRect a, PixelRect b)
+    {
+        long w = Math.Max(0, Math.Min(a.Right, b.Right) - Math.Max(a.X, b.X));
+        long h = Math.Max(0, Math.Min(a.Bottom, b.Bottom) - Math.Max(a.Y, b.Y));
+        long both = w * h;
+        long union = ((long)a.Width * a.Height) + ((long)b.Width * b.Height) - both;
+        return union <= 0 ? 0 : (double)both / union;
     }
 
     private static PixelRect Widened(PixelRect box, double margin)
@@ -242,7 +288,8 @@ public sealed class PlateTier2Family : ITier2Family
         {
             ArgumentNullException.ThrowIfNull(frame);
             int least = MinHeight(frame.Settings);
-            if (Pick([.. stages.Finder.Find(frame.Frame, frame.Area, cancellation).Where(box => box.Rect.Height >= least && box.Rect.Width > 0)], frame.Target, frame.Reach) is not { } plate)
+            PlateBox[] found = [.. stages.Finder.Find(frame.Frame, frame.Area, cancellation).Where(box => box.Rect.Height >= least && box.Rect.Width > 0)];
+            if (Pick(Unignored(found, frame), frame.Target, frame.Reach) is not { } plate)
             {
                 return [];
             }
