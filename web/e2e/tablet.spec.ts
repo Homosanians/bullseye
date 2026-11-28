@@ -98,6 +98,19 @@ test('at 768 px the health status keeps its words, whole', async ({ page }) => {
   expect(await reason.evaluate((words) => words.scrollWidth <= words.clientWidth)).toBe(true);
 });
 
+test('at 768 px a long camera name in the health status stays whole, the site cell giving way', async ({
+  page,
+}) => {
+  await page.goto('./?varied=1&reconnecting=front-garden#/live');
+  const health = page.getByRole('button', {
+    name: 'System health: Front garden by the old gate: reconnecting',
+  });
+  const reason = health.locator('[class*="healthReason"]');
+  await expect(reason).toHaveText('Front garden by the old gate: reconnecting');
+  expect(await reason.evaluate((words) => words.scrollWidth <= words.clientWidth)).toBe(true);
+  await expectNoSidewaysScroll(page, 'Live at 768 px with a long health reason');
+});
+
 test('held upright the one-camera view stacks: the picture, the standing scroller, the other cameras', async ({
   page,
 }) => {
