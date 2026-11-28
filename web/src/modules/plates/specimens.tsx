@@ -2,15 +2,23 @@ import { HitMark } from '../../components/HitMark';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MOCK_PLATE_READS } from '../../api/mockPhase1f';
-import type { PlateRead } from '../../api/types';
+import type { PlateRead, StaticPlace } from '../../api/types';
 import { Badge } from '../../components/Badge';
 import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
 import { CheckboxTree } from '../../components/CheckboxTree';
 import { Collapsible } from '../../components/Collapsible';
-import { SettingGroup, SettingNote } from '../../components/SettingRow';
+import {
+  SettingGroup,
+  SettingNote,
+  SettingRow,
+  SettingSubheading,
+} from '../../components/SettingRow';
 import { DoDont } from '../../designSystem/DoDont';
+import { formatDateTime } from '../../time/boxTime';
 import { keyframeHintOf } from '../cameraHints';
+import { PlacesPicture } from './PlacesPicture';
+import { placeWords } from './placeWords';
 import { PlateReadRow } from './PlateReadRow';
 import { SEARCH_FILTERS } from './searchFilters';
 import styles from './plates.module.css';
@@ -290,6 +298,76 @@ function SearchSpecimen() {
   );
 }
 
+/** A made-up camera picture for the places specimen: a dusk dune, a light strip where a clock would be. */
+const PLACES_PICTURE = `data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a4a5c"/><stop offset="1" stop-color="#1c2229"/></linearGradient></defs><rect width="320" height="180" fill="url(#g)"/><path d="M0 180 L130 95 L190 95 L320 180 Z" fill="#2b3036"/><rect x="246" y="5" width="60" height="7" fill="#d8dde3"/><rect x="15" y="156" width="34" height="9" fill="#9aa4ae"/></svg>',
+)}`;
+
+/** The on-screen text places of one camera (plates precision, Task 5), as the Licence plates tab draws them. */
+function PlacesSpecimen() {
+  const { t } = useTranslation('core');
+  const at = new Date(NOW - 3_600_000).toISOString();
+  const place = (id: string, box: StaticPlace['box']): StaticPlace => ({
+    id,
+    camera: 'dune',
+    cameraName: 'Dune',
+    state: 'learned',
+    box,
+    firstSeenAt: at,
+    lastSeenAt: at,
+    learnedAt: at,
+    blockedAt: null,
+    tracks: 7,
+  });
+  const places = [
+    place('clock', { x: 0.76, y: 0.02, width: 0.2, height: 0.05 }),
+    place('sign', { x: 0.04, y: 0.86, width: 0.12, height: 0.06 }),
+  ];
+  return (
+    <DoDont
+      good={{
+        example: (
+          <SettingGroup title={t('plates.staticPlaces.title')} info={t('plates.staticPlaces.info')}>
+            <SettingSubheading>
+              {t('plates.staticPlaces.camera', { count: 2, camera: 'Dune' })}
+            </SettingSubheading>
+            <PlacesPicture
+              src={PLACES_PICTURE}
+              label={t('plates.staticPlaces.picture', { camera: 'Dune' })}
+              places={places}
+            />
+            {places.map((one, index) => (
+              <SettingRow
+                key={one.id}
+                label={placeWords(t, one.box)}
+                labelFor="group"
+                note={t('plates.staticPlaces.lastUsed', { time: formatDateTime(at) })}
+              >
+                <Button variant="secondary" busy={index === 1} disabled={index === 1}>
+                  {t('plates.staticPlaces.forget')}
+                </Button>
+              </SettingRow>
+            ))}
+          </SettingGroup>
+        ),
+        why: 'each place where it is in words and outlined on the camera’s picture; the second Forget is running, busy on its own button.',
+      }}
+      bad={{
+        example: (
+          <SettingGroup title="On-screen text">
+            <SettingRow label="Dune · x 0.76, y 0.02, w 0.20, h 0.05" labelFor="group">
+              <span>
+                <Button variant="secondary">Forget</Button> Forgetting…
+              </span>
+            </SettingRow>
+          </SettingGroup>
+        ),
+        why: 'raw fractions nobody can place, a middle dot, and a status line beside the button instead of its busy state.',
+      }}
+    />
+  );
+}
+
 export const SPECIMENS: readonly Specimen[] = [
   {
     id: 'plate-reads',
@@ -308,6 +386,12 @@ export const SPECIMENS: readonly Specimen[] = [
     title: 'Add to list',
     rule: 'Anything a module reads (a plate now, a face in 1h) goes on a list through one dialog (AddToListDialog, web/src/components): the lists there are, or a new one by name. Add is busy until Bullseye answers and the dialog closes on success; a refused name is said under its field, any other refusal marked on Add.',
     draw: () => <AddToListSpecimen />,
+  },
+  {
+    id: 'on-screen-text-places',
+    title: 'On-screen text places',
+    rule: "Settings › Intelligence › Licence plates, after its settings (plates precision, Task 5): the module's own panel (modulePanel.tsx, found by the core through ModulePanelSlot), for administrators, while plates are on, and nothing at all while no place is learned. One sub-heading per camera, Ignored as on-screen text: 2 places, Dune; the camera's snapshot small with an outline over each place (PlacesPicture), left out when there is no picture; then each place a SettingRow whose label says where it lies in words (Top right, about 20% wide) and whose control is a secondary Forget. Forget is busy on its button and the row leaves on success; a refusal marks the button. What Forget does is in the card's (i).",
+    draw: () => <PlacesSpecimen />,
   },
   {
     id: 'keyframe-hint',

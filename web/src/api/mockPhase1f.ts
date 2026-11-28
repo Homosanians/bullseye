@@ -44,6 +44,7 @@ import {
   type ReindexJob,
   type ReindexStale,
   type Tier2Backlog,
+  type StaticPlace,
   type Vehicle,
 } from './types';
 
@@ -289,6 +290,33 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
   const vehicles = new Map<string, { id: string; name: string; texts: string[] }>([
     ['vehicle-van', { id: 'vehicle-van', name: 'Grey van', texts: ['ZZ1001'] }],
   ]);
+  /**
+   * The plates' static places (plates precision, Task 5): Dune's clock at the top right and a
+   * sign at the bottom left, both learned, and a spot on Gate a real plate blocked.
+   */
+  const place = (
+    id: string,
+    camera: string,
+    state: StaticPlace['state'],
+    box: StaticPlace['box'],
+    hoursAgo: number,
+  ): StaticPlace => ({
+    id,
+    camera,
+    cameraName: env.cameraName?.(camera) ?? camera,
+    state,
+    box,
+    firstSeenAt: iso(-(hoursAgo + 50) * 3_600_000),
+    lastSeenAt: iso(-hoursAgo * 3_600_000),
+    learnedAt: state === 'learned' ? iso(-(hoursAgo + 40) * 3_600_000) : null,
+    blockedAt: state === 'blocked' ? iso(-hoursAgo * 3_600_000) : null,
+    tracks: state === 'blocked' ? 2 : 7,
+  });
+  const staticPlaces: StaticPlace[] = [
+    place('place-clock', 'dune', 'learned', { x: 0.76, y: 0.02, width: 0.2, height: 0.05 }, 1),
+    place('place-sign', 'dune', 'learned', { x: 0.04, y: 0.86, width: 0.12, height: 0.06 }, 6),
+    place('place-parked', 'gate', 'blocked', { x: 0.42, y: 0.6, width: 0.1, height: 0.05 }, 3),
+  ];
   const reads: Omit<PlateRead, 'lists' | 'vehicle' | 'cropUrl' | 'contextUrl' | 'match'>[] =
     MOCK_PLATE_READS.map((read) => ({
       id: read.id,
@@ -815,6 +843,28 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
       if (refused) return refused;
       if (!vehicles.delete(id)) return notFound('The vehicle was not found');
       for (const list of lists.values()) list.members = list.members.filter((one) => one !== id);
+      return noContent;
+    },
+
+    'GET plates/static-places': (_request, _id, query) => {
+      if (!env.isAdmin()) return forbidden();
+      const camera = query.get('camera');
+      return ok(200, {
+        items: staticPlaces.filter((one) => camera === null || one.camera === camera),
+      });
+    },
+
+    'DELETE plates/static-places/{id}': (_request, id) => {
+      if (!env.isAdmin()) return forbidden();
+      if (!platesOn()) {
+        return problem(409, 'Licence plates is off', {
+          type: PROBLEM_MODULE_OFF,
+          detail: 'Switch Licence plates on for a camera to change its data.',
+        });
+      }
+      // Gone or never there: 204 all the same.
+      const at = staticPlaces.findIndex((one) => one.id === id);
+      if (at >= 0) staticPlaces.splice(at, 1);
       return noContent;
     },
 

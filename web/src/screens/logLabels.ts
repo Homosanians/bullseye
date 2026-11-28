@@ -56,6 +56,7 @@ export const AUDIT_ACTION_LABEL: Record<(typeof AUDIT_ACTIONS)[number], string> 
   switched_mode: 'Switched the mode',
   update_requested: 'Asked for an update',
   update_ended: 'Automatic update ended',
+  static_place_forgotten: 'Forgot an on-screen text place',
 };
 
 export const SEVERITY_LABEL: Record<EventSeverity, string> = {

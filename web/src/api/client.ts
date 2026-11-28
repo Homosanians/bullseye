@@ -96,6 +96,7 @@ import {
   isTier2Backlog,
   isVehicle,
   isVehiclesResponse,
+  isStaticPlacesResponse,
   isFaceCalibration,
   isPrivacyPresets,
   isSmartSearchAnswer,
@@ -227,6 +228,7 @@ import type {
   StartReindexRequest,
   Tier2Backlog,
   Vehicle,
+  StaticPlace,
   AddFaceListMemberRequest,
   AddFaceGroupToPersonRequest,
   AddFaceSampleRequest,
@@ -924,6 +926,10 @@ export interface ApiClient {
   createVehicle(request: SaveVehicleRequest): Promise<Vehicle>;
   saveVehicle(vehicleId: string, request: SaveVehicleRequest): Promise<Vehicle>;
   deleteVehicle(vehicleId: string): Promise<void>;
+  /** Admin: the plates' static places in every state, on one camera or on every camera. */
+  listStaticPlaces(camera?: string): Promise<StaticPlace[]>;
+  /** Admin: forgets one static place and its sightings; resolves whether or not it was there. */
+  forgetStaticPlace(placeId: string): Promise<void>;
   startReindex(request: StartReindexRequest): Promise<ReindexJob>;
   getReindex(jobId: string): Promise<ReindexJob>;
   /** The first page's runs: every run still waiting or running is on it. */
@@ -1275,6 +1281,8 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'POST plates/vehicles': isVehicle,
   'PUT plates/vehicles/{id}': isVehicle,
   'DELETE plates/vehicles/{id}': null,
+  'GET plates/static-places': isStaticPlacesResponse,
+  'DELETE plates/static-places/{id}': null,
   'POST reindex': isReindexJob,
   'GET reindex/{id}': isReindexJob,
   'GET reindex': isReindexJobsPage,
@@ -2402,6 +2410,13 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     deleteVehicle(vehicleId) {
       return call('DELETE plates/vehicles/{id}', vehicleId, undefined);
+    },
+    async listStaticPlaces(camera) {
+      const asked = new URLSearchParams(camera === undefined ? {} : { camera });
+      return (await call('GET plates/static-places', null, undefined, asked)).items;
+    },
+    forgetStaticPlace(placeId) {
+      return call('DELETE plates/static-places/{id}', placeId, undefined);
     },
     startReindex(request) {
       return call('POST reindex', null, request);

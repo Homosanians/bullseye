@@ -34,6 +34,7 @@ import { keyframeHintOf } from '../../modules/cameraHints';
 import { contributionsAt, drawnRows } from '../../modules/contributions';
 import { ModuleSettings } from '../../modules/ModuleSettings';
 import { moduleMissingKey } from '../../modules/modelTasks';
+import { ModulePanelSlot } from '../../modules/modulePanels';
 import { useModuleWords } from '../../modules/moduleWords';
 import { isModuleOn, MODULES_CHANGED, useModules } from '../../modules/useModules';
 import { describeError } from '../errors';
@@ -653,6 +654,8 @@ export function ModuleTab({
           </SettingGroup>
         )}
       </SectionForm>
+      {/* What the module adds of its own after its settings (its folder's modulePanel.tsx). */}
+      {on && <ModulePanelSlot module={module} />}
       {on && <CamerasThatDiffer module={module} names={names} />}
       {on && <SharedCard module={module} />}
       <SettingGroup title="About">

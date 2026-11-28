@@ -243,3 +243,22 @@ Learning a place changes only what comes next: new plate boxes on it are set asi
 - A spot kept from being learned by a fitted read stays unlearnable until it is forgotten: by age, or by Forget, which clears a place and its sightings at once. It is kept for 30 days after it was last seen when reads that fit no format were also sighted there (a car that comes back often never turns into a place), and for 2 days when not (a passing car's plate).
 
 Forgetting a place deletes only the place and its sightings, never a read, crop or event.
+
+### Seeing and forgetting places
+
+The learned places are listed on **Settings › Intelligence › Licence plates**, under **On-screen text**, for administrators. Nothing is shown there while no place is learned, or while Licence plates is off.
+
+- Each camera with learned places has a line such as "Ignored as on-screen text: 2 places, Dune".
+- Under it, the camera's latest picture is shown small, with an outline over each place. A camera with no recording yet has no picture; the places are then listed in words only. The picture is the camera's snapshot, taken from the detection stream, while places are learned on the main stream's picture. On a camera whose two streams frame the scene differently, an outline can sit a little beside its text; the words under it are exact.
+- Each place is a row that says where it lies on the picture, by thirds, and how wide it is ("Top right, about 20% wide"), with the last time it set a box aside.
+
+**Forget** clears one place at once, with every sighting that taught it:
+
+- The camera's next plate jobs no longer carry it, so plate boxes there are read and chosen as anywhere else.
+- If the text is still on the picture, the place is learned again from scratch: 5 new tracks over at least 2 hours, with the vehicles in 3 places apart. Forget is for a place that should never have been learned, or for text that has moved; the camera's clock left where it is comes back.
+- A spot that a fitted read blocked can be forgotten the same way through the API. Its block goes with it, so it becomes learnable again like any new spot. It is blocked again by the next read there that fits a format.
+- Forget deletes nothing else: no read, crop or event, and no other place, on this camera or another.
+
+While it runs, the **Forget** button shows that it is busy; the row leaves the list once Bullseye has forgotten the place. If Bullseye refuses, the button says why on its tooltip, and the place stays. Each place forgotten is written to the audit log ("forgot an on-screen text place on Dune of Licence plates"); forgetting a place that was already gone changes nothing and writes nothing.
+
+The API lists every place, not just the learned ones: `GET /api/v1/plates/static-places`, optionally with `?camera=` for one camera, gives each place's state (`candidate`, `learned` or `blocked`), its camera, its box in fractions of the picture, when it was first and last seen, and how many tracks were sighted on it. `DELETE /api/v1/plates/static-places/{id}` forgets one place, whatever its state, and answers 204 whether or not it was there. Both are for administrators only.

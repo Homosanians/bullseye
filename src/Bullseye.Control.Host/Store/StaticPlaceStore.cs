@@ -124,6 +124,24 @@ public sealed class StaticPlaceStore(ControlDatabase database, TimeProvider time
             ("$module", module), ("$camera", camera));
     }
 
+    /// <summary>Every place of the module on every camera: candidates, learned and blocked, by camera.</summary>
+    public IReadOnlyList<StaticPlace> All(string module)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(module);
+        using SqliteConnection connection = database.Connect();
+        return Read(connection, null, $"SELECT {Columns} FROM tier2_static_places WHERE module = $module ORDER BY camera_id, first_ms, id;", ("$module", module));
+    }
+
+    /// <summary>One place of the module by its id; null when the module has none by that id.</summary>
+    public StaticPlace? Get(string module, string id)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(module);
+        ArgumentException.ThrowIfNullOrEmpty(id);
+        using SqliteConnection connection = database.Connect();
+        return Read(connection, null, $"SELECT {Columns} FROM tier2_static_places WHERE id = $id AND module = $module;", ("$id", id), ("$module", module))
+            .SingleOrDefault();
+    }
+
     /// <summary>The learned places of the module on the camera: what its jobs carry as ignored regions.</summary>
     public IReadOnlyList<StaticPlace> Learned(string module, string camera)
     {

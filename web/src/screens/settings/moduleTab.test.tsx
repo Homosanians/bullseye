@@ -119,6 +119,8 @@ test('draws switch, cameras, settings, about, permissions, data in order', async
     // No subheading repeats the module's name inside its own card.
     expect(within(settings).queryByText('Licence plates')).toBeNull();
   });
+  // The module's own panel (plates: its learned on-screen text places) comes after its settings.
+  await within(panel).findByRole('region', { name: 'On-screen text' });
   const order = within(panel)
     .getAllByRole('region')
     .map((region) => region.getAttribute('aria-labelledby'))
@@ -127,6 +129,7 @@ test('draws switch, cameras, settings, about, permissions, data in order', async
   expect(order).toEqual([
     'Cameras',
     'Settings',
+    'On-screen text',
     'Shared',
     'About',
     'Resources',
