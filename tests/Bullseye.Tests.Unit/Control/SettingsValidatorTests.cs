@@ -508,6 +508,153 @@ public class SettingsValidatorTests
         Assert.Contains("camera", problem.Message, StringComparison.Ordinal);
     }
 
+    private static readonly string[] CapPaths =
+        [SettingPaths.RetentionCapRegularHq, SettingPaths.RetentionCapRegularLq, SettingPaths.RetentionCapEventHq, SettingPaths.RetentionCapEventLq];
+
+    private static SettingsLayer WithCap(string path, OptionalValue<int> hours) => path switch
+    {
+        SettingPaths.RetentionCapRegularHq => new SettingsLayer { RetentionCapRegularHq = hours },
+        SettingPaths.RetentionCapRegularLq => new SettingsLayer { RetentionCapRegularLq = hours },
+        SettingPaths.RetentionCapEventHq => new SettingsLayer { RetentionCapEventHq = hours },
+        SettingPaths.RetentionCapEventLq => new SettingsLayer { RetentionCapEventLq = hours },
+        _ => throw new ArgumentOutOfRangeException(nameof(path)),
+    };
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(87_601)]
+    public void A_cap_outside_1_to_87600_hours_is_refused(int hours)
+    {
+        foreach (string path in CapPaths)
+        {
+            foreach (SettingLayer level in new[] { SettingLayer.Global, SettingLayer.Camera })
+            {
+                SettingProblem problem = Assert.Single(SettingsValidator.Validate(WithCap(path, hours), level));
+                Assert.Equal((path, "Must be between 1 and 87600 hours."), (problem.Path, problem.Message));
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(12)]
+    [InlineData(87_600)]
+    public void A_cap_from_1_to_87600_hours_is_taken_on_the_global_layer_and_on_a_camera_but_not_by_a_mode(int hours)
+    {
+        foreach (string path in CapPaths)
+        {
+            Assert.Empty(SettingsValidator.Validate(WithCap(path, hours), SettingLayer.Global));
+            Assert.Empty(SettingsValidator.Validate(WithCap(path, hours), SettingLayer.Camera));
+            Assert.Empty(SettingsValidator.Validate(WithCap(path, OptionalValue.Unset<int>()), SettingLayer.Camera));
+            AssertProblems(WithCap(path, hours), SettingLayer.Mode, path);
+        }
+    }
+
+    [Fact]
+    public void Every_cap_unset_raises_no_problem_and_an_old_layer_loads()
+    {
+        // A layer stored before the caps existed has none of their paths: all four resolve to no cap, and nothing is wrong.
+        SettingsLayer old = SettingsCodec.FromJson("""{"retention.total_days":14,"retention.max_days":30}""");
+        ResolvedSettings resolved = SettingsResolver.Resolve(Defaults, old, SettingsCodec.FromJson("{}"));
+        EffectiveSettings settings = resolved.Settings;
+
+        Assert.Equal<int?[]>([null, null, null, null], [settings.RetentionCapRegularHq, settings.RetentionCapRegularLq, settings.RetentionCapEventHq, settings.RetentionCapEventLq]);
+        Assert.Empty(SettingsValidator.Validate(old, SettingLayer.Global));
+        Assert.Empty(SettingsValidator.ValidateResolved(resolved));
+
+        var unset = new SettingsLayer
+        {
+            RetentionStrategy = RetentionStrategy.Days,
+            RetentionCapRegularHq = OptionalValue.Unset<int>(),
+            RetentionCapRegularLq = OptionalValue.Unset<int>(),
+            RetentionCapEventHq = OptionalValue.Unset<int>(),
+            RetentionCapEventLq = OptionalValue.Unset<int>(),
+        };
+        Assert.Empty(SettingsValidator.Validate(unset, SettingLayer.Global));
+        Assert.Empty(SettingsValidator.ValidateResolved(SettingsResolver.Resolve(Defaults, unset)));
+    }
+
+    [Fact]
+    public void Under_fixed_days_a_regular_hq_kept_longer_than_regular_lq_is_refused()
+    {
+        // The main stream keeps its total day (24 h) while the sub stream is capped at 12 h: high quality above low quality.
+        var global = new SettingsLayer { RetentionStrategy = RetentionStrategy.Days, RetentionTotalDays = 1 };
+        var camera = new SettingsLayer { RetentionCapRegularLq = 12 };
+
+        SettingProblem problem = Assert.Single(SettingsValidator.ValidateResolved(SettingsResolver.Resolve(Defaults, global, camera)));
+
+        Assert.Equal(SettingPaths.RetentionCapRegularHq, problem.Path);
+        Assert.Equal(
+            [
+                new SettingSource(SettingLayer.Global, SettingPaths.RetentionTotalDays),
+                new SettingSource(SettingLayer.Camera, SettingPaths.RetentionCapRegularLq),
+            ],
+            problem.Sources);
+        Assert.Contains(SettingPaths.RetentionTotalDays, problem.Message, StringComparison.Ordinal);
+        Assert.Contains(SettingPaths.RetentionCapRegularLq, problem.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("12", problem.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Under_fixed_days_a_regular_hq_cap_that_brings_high_quality_down_to_low_quality_or_below_is_valid()
+    {
+        var days = new SettingsLayer { RetentionStrategy = RetentionStrategy.Days, RetentionTotalDays = 1 };
+
+        Assert.Empty(SettingsValidator.ValidateResolved(SettingsResolver.Resolve(Defaults, days, new SettingsLayer { RetentionCapRegularHq = 12, RetentionCapRegularLq = 12 })));
+        Assert.Empty(SettingsValidator.ValidateResolved(SettingsResolver.Resolve(Defaults, days, new SettingsLayer { RetentionCapRegularHq = 6, RetentionCapRegularLq = 12 })));
+        Assert.Empty(SettingsValidator.ValidateResolved(SettingsResolver.Resolve(Defaults, days, new SettingsLayer { RetentionCapRegularLq = 24 })));
+    }
+
+    [Fact]
+    public void Under_fixed_days_the_regular_hq_cap_is_named_when_it_keeps_high_quality_above_low_quality()
+    {
+        // Tiered: the main stream keeps 3 days but its cap of 30 h does not bring it under the sub stream's cap of 24 h.
+        var global = new SettingsLayer { RetentionStrategy = RetentionStrategy.Days, RetentionTotalDays = 7, RetentionTiered = true, RetentionHighQualityDays = 3 };
+        var camera = new SettingsLayer { RetentionCapRegularHq = 30, RetentionCapRegularLq = 24 };
+
+        SettingProblem problem = Assert.Single(SettingsValidator.ValidateResolved(SettingsResolver.Resolve(Defaults, global, camera)));
+
+        Assert.Equal(SettingPaths.RetentionCapRegularHq, problem.Path);
+        Assert.Equal(
+            [
+                new SettingSource(SettingLayer.Camera, SettingPaths.RetentionCapRegularHq),
+                new SettingSource(SettingLayer.Camera, SettingPaths.RetentionCapRegularLq),
+            ],
+            problem.Sources);
+    }
+
+    [Fact]
+    public void Under_fixed_days_a_cap_that_bounds_neither_stream_adds_no_second_problem_to_the_high_quality_days_one()
+    {
+        // Tiered with high_quality_days above total_days: the existing rule names it; the LQ cap of 87600 h bounds nothing.
+        var global = new SettingsLayer { RetentionStrategy = RetentionStrategy.Days, RetentionTiered = true, RetentionHighQualityDays = 10, RetentionTotalDays = 7 };
+        var camera = new SettingsLayer { RetentionCapRegularLq = 87_600 };
+
+        SettingProblem problem = Assert.Single(SettingsValidator.ValidateResolved(SettingsResolver.Resolve(Defaults, global, camera)));
+
+        Assert.Equal(SettingPaths.RetentionHighQualityDays, problem.Path);
+    }
+
+    [Fact]
+    public void Under_fixed_days_a_camera_that_records_one_stream_has_its_regular_caps_not_compared()
+    {
+        // Main only: there is no sub footage, so a low LQ cap cannot leave high quality kept longer than low quality.
+        var global = new SettingsLayer { RetentionStrategy = RetentionStrategy.Days, RetentionTotalDays = 1 };
+
+        Assert.Empty(SettingsValidator.ValidateResolved(SettingsResolver.Resolve(Defaults, global, new SettingsLayer { Streams = RecordedStreams.Main, RetentionCapRegularLq = 12 })));
+        Assert.Empty(SettingsValidator.ValidateResolved(SettingsResolver.Resolve(Defaults, global, new SettingsLayer { Streams = RecordedStreams.Sub, RetentionCapRegularLq = 12 })));
+    }
+
+    [Fact]
+    public void Under_automatic_retention_the_regular_caps_are_not_compared()
+    {
+        // Automatic: the space decides how long each stream lives, so a regular HQ cap above the LQ one blocks nothing.
+        var camera = new SettingsLayer { RetentionCapRegularHq = 48, RetentionCapRegularLq = 12 };
+
+        Assert.Empty(SettingsValidator.ValidateResolved(SettingsResolver.Resolve(Defaults, SettingsLayer.Empty, camera)));
+    }
+
     [Fact]
     public void With_tiering_off_the_high_quality_days_are_unused_and_do_not_block_a_lower_total()
     {

@@ -116,6 +116,21 @@ public sealed record SettingsLayer
     /// </summary>
     public OptionalValue<int>? RetentionMaxDays { get; init; }
 
+    /// <summary>
+    /// <c>retention.cap_regular_hq</c>, in hours: regular footage of the main stream is kept no longer, under both strategies. Three states
+    /// at a layer, like <see cref="RetentionMaxDays"/>.
+    /// </summary>
+    public OptionalValue<int>? RetentionCapRegularHq { get; init; }
+
+    /// <summary><c>retention.cap_regular_lq</c>, in hours: the same for the sub stream.</summary>
+    public OptionalValue<int>? RetentionCapRegularLq { get; init; }
+
+    /// <summary><c>retention.cap_event_hq</c>, in hours: event footage of the main stream is kept no longer, under both strategies.</summary>
+    public OptionalValue<int>? RetentionCapEventHq { get; init; }
+
+    /// <summary><c>retention.cap_event_lq</c>, in hours: the same for the sub stream.</summary>
+    public OptionalValue<int>? RetentionCapEventLq { get; init; }
+
     /// <summary><c>retention.event_mode</c>: how event footage is kept, under both strategies.</summary>
     public RetentionEventMode? RetentionEventMode { get; init; }
 
@@ -516,6 +531,18 @@ public sealed record EffectiveSettings
     /// <summary>Used under the space strategy: null is no cap on age.</summary>
     public int? RetentionMaxDays { get; init; }
 
+    /// <summary>Under both strategies: regular footage of the main stream is kept no longer than this many hours; null is no cap.</summary>
+    public int? RetentionCapRegularHq { get; init; }
+
+    /// <summary>Under both strategies: regular footage of the sub stream is kept no longer than this many hours; null is no cap.</summary>
+    public int? RetentionCapRegularLq { get; init; }
+
+    /// <summary>Under both strategies: event footage of the main stream is kept no longer than this many hours; null is no cap.</summary>
+    public int? RetentionCapEventHq { get; init; }
+
+    /// <summary>Under both strategies: event footage of the sub stream is kept no longer than this many hours; null is no cap.</summary>
+    public int? RetentionCapEventLq { get; init; }
+
     /// <summary>Under both strategies: how event footage is kept. Off by default: it ages like any other footage.</summary>
     public required RetentionEventMode RetentionEventMode { get; init; }
 
@@ -848,6 +875,10 @@ public sealed record EffectiveSettings
         RetentionStrategy = RetentionStrategy,
         RetentionHighQualityShare = RetentionHighQualityShare,
         RetentionMaxDays = OptionalValue.From(RetentionMaxDays),
+        RetentionCapRegularHq = OptionalValue.From(RetentionCapRegularHq),
+        RetentionCapRegularLq = OptionalValue.From(RetentionCapRegularLq),
+        RetentionCapEventHq = OptionalValue.From(RetentionCapEventHq),
+        RetentionCapEventLq = OptionalValue.From(RetentionCapEventLq),
         RetentionEventMode = RetentionEventMode,
         RetentionEventHqDays = RetentionEventHqDays,
         RetentionEventLqDays = RetentionEventLqDays,

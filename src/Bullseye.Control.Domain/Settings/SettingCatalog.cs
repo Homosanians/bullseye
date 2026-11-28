@@ -52,6 +52,10 @@ public static class SettingPaths
     public const string RetentionStrategy = "retention.strategy";
     public const string RetentionHighQualityShare = "retention.high_quality_share";
     public const string RetentionMaxDays = "retention.max_days";
+    public const string RetentionCapRegularHq = "retention.cap_regular_hq";
+    public const string RetentionCapRegularLq = "retention.cap_regular_lq";
+    public const string RetentionCapEventHq = "retention.cap_event_hq";
+    public const string RetentionCapEventLq = "retention.cap_event_lq";
     public const string RetentionEventMode = "retention.event_mode";
     public const string RetentionEventHqDays = "retention.event_hq_days";
     public const string RetentionEventLqDays = "retention.event_lq_days";
@@ -347,6 +351,18 @@ public static class SettingCatalog
 
     public static SettingInfo RetentionMaxDays { get; } = new(
         SettingPaths.RetentionMaxDays, GlobalAndCamera, "days", "Automatic retention: never keep footage longer than this, whatever the space; 1 to 3650, unset means no cap.");
+
+    public static SettingInfo RetentionCapRegularHq { get; } = new(
+        SettingPaths.RetentionCapRegularHq, GlobalAndCamera, "hours", "Regular footage of the main stream is removed once it is older than this, even while there is room. Regular footage is every main stream segment the event footage mode does not keep apart: with the mode off, or keeping only the sub stream's events, that includes footage a kept event overlaps. Read under either strategy: it only shortens what the age limit or the main stream's days keep. It can shorten event footage the mode keeps, but never below that footage's own rule: its event days in days mode, its stream's days without this cap in share mode, or the age limit under automatic retention, each shortened only by the event cap. 1 to 87600 hours (3650 days); unset means no cap.");
+
+    public static SettingInfo RetentionCapRegularLq { get; } = new(
+        SettingPaths.RetentionCapRegularLq, GlobalAndCamera, "hours", "Regular footage of the sub stream is removed once it is older than this, even while there is room. Regular footage is every sub stream segment the event footage mode does not keep apart: with the mode off, or keeping only the main stream's events, that includes footage a kept event overlaps. Read under either strategy: it only shortens what the age limit or the total days keep. It can shorten event footage the mode keeps, but never below that footage's own rule: its event days in days mode, its stream's days without this cap in share mode, or the age limit under automatic retention, each shortened only by the event cap. 1 to 87600 hours (3650 days); unset means no cap.");
+
+    public static SettingInfo RetentionCapEventHq { get; } = new(
+        SettingPaths.RetentionCapEventHq, GlobalAndCamera, "hours", "Event footage of the main stream is removed once it is older than this, even while there is room. Read under either strategy, and only while the event footage mode keeps the main stream's events. Event footage always lives at least as long as the main stream's regular footage, so this shortens only how much longer events are kept. 1 to 87600 hours (3650 days); unset means no cap.");
+
+    public static SettingInfo RetentionCapEventLq { get; } = new(
+        SettingPaths.RetentionCapEventLq, GlobalAndCamera, "hours", "Event footage of the sub stream is removed once it is older than this, even while there is room. Read under either strategy, and only while the event footage mode keeps the sub stream's events. Event footage always lives at least as long as the sub stream's regular footage, so this shortens only how much longer events are kept. 1 to 87600 hours (3650 days); unset means no cap.");
 
     public static SettingInfo RetentionEventMode { get; } = new(
         SettingPaths.RetentionEventMode, GlobalAndCamera, "mode", "How event footage is kept, under either strategy: off (it ages like any other footage), days (each stream's event footage is kept for its own number of days, and goes for space after the regular footage) or share (event footage may take at most a share of the space for recordings, and within it goes for space after the regular footage).");
@@ -678,6 +694,10 @@ public static class SettingCatalog
         RetentionStrategy,
         RetentionHighQualityShare,
         RetentionMaxDays,
+        RetentionCapRegularHq,
+        RetentionCapRegularLq,
+        RetentionCapEventHq,
+        RetentionCapEventLq,
         RetentionEventMode,
         RetentionEventHqDays,
         RetentionEventLqDays,

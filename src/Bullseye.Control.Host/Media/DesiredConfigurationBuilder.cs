@@ -286,6 +286,27 @@ public static class DesiredConfigurationBuilder
             retention.MaxDays = cap;
         }
 
+        // The retention grid's cell caps, in hours, under both strategies: an unset cap leaves its field out, which reads as no cap.
+        if (settings.RetentionCapRegularHq is { } regularHq)
+        {
+            retention.CapRegularHqHours = regularHq;
+        }
+
+        if (settings.RetentionCapRegularLq is { } regularLq)
+        {
+            retention.CapRegularLqHours = regularLq;
+        }
+
+        if (settings.RetentionCapEventHq is { } eventHq)
+        {
+            retention.CapEventHqHours = eventHq;
+        }
+
+        if (settings.RetentionCapEventLq is { } eventLq)
+        {
+            retention.CapEventLqHours = eventLq;
+        }
+
         // Every event footage value is sent, whatever the mode, and the media core reads what the mode needs.
         retention.EventMode = settings.RetentionEventMode switch
         {

@@ -46,6 +46,10 @@ public class SettingsCodecTests
         [SettingPaths.RetentionStrategy] = "\"days\"",
         [SettingPaths.RetentionHighQualityShare] = "40",
         [SettingPaths.RetentionMaxDays] = "365",
+        [SettingPaths.RetentionCapRegularHq] = "12",
+        [SettingPaths.RetentionCapRegularLq] = "336",
+        [SettingPaths.RetentionCapEventHq] = "168",
+        [SettingPaths.RetentionCapEventLq] = "87600",
         [SettingPaths.RetentionEventMode] = "\"share\"",
         [SettingPaths.RetentionEventHqDays] = "60",
         [SettingPaths.RetentionEventLqDays] = "14",
@@ -151,7 +155,7 @@ public class SettingsCodecTests
         [SettingPaths.UpdatesWindow] = "\"04:30\"",
     };
 
-    private static readonly string[] OptionalPaths = [SettingPaths.AudioRetentionDays, SettingPaths.RetentionMaxDays, SettingPaths.SpaceLimitBytes, SettingPaths.WriteQueueBudgetBytes];
+    private static readonly string[] OptionalPaths = [SettingPaths.AudioRetentionDays, SettingPaths.RetentionMaxDays, SettingPaths.RetentionCapRegularHq, SettingPaths.RetentionCapRegularLq, SettingPaths.RetentionCapEventHq, SettingPaths.RetentionCapEventLq, SettingPaths.SpaceLimitBytes, SettingPaths.WriteQueueBudgetBytes];
 
     public static TheoryData<string, SettingLayer> EverySettingAtEveryLevelItIsAllowedAt()
     {
@@ -275,6 +279,10 @@ public class SettingsCodecTests
 
     [Theory]
     [InlineData(SettingPaths.RetentionMaxDays, "90")]
+    [InlineData(SettingPaths.RetentionCapRegularHq, "12")]
+    [InlineData(SettingPaths.RetentionCapRegularLq, "36")]
+    [InlineData(SettingPaths.RetentionCapEventHq, "168")]
+    [InlineData(SettingPaths.RetentionCapEventLq, "1")]
     [InlineData(SettingPaths.SpaceLimitBytes, "2000000000000")]
     [InlineData(SettingPaths.WriteQueueBudgetBytes, "134217728")]
     public void An_optional_value_has_three_states_which_stay_apart_in_json_and_in_the_layer(string path, string sample)

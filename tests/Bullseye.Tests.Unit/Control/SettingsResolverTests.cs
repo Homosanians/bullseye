@@ -84,6 +84,10 @@ public class SettingsResolverTests
         new(SettingCatalog.RetentionStrategy, (l, n) => l with { RetentionStrategy = Strategies[n - 1] }, s => s.RetentionStrategy, n => Strategies[n - 1]),
         new(SettingCatalog.RetentionHighQualityShare, (l, n) => l with { RetentionHighQualityShare = 20 + n }, s => s.RetentionHighQualityShare, n => 20 + n),
         new(SettingCatalog.RetentionMaxDays, (l, n) => l with { RetentionMaxDays = 400 + n }, s => s.RetentionMaxDays, n => 400 + n),
+        new(SettingCatalog.RetentionCapRegularHq, (l, n) => l with { RetentionCapRegularHq = 10 + n }, s => s.RetentionCapRegularHq, n => 10 + n),
+        new(SettingCatalog.RetentionCapRegularLq, (l, n) => l with { RetentionCapRegularLq = 20 + n }, s => s.RetentionCapRegularLq, n => 20 + n),
+        new(SettingCatalog.RetentionCapEventHq, (l, n) => l with { RetentionCapEventHq = 160 + n }, s => s.RetentionCapEventHq, n => 160 + n),
+        new(SettingCatalog.RetentionCapEventLq, (l, n) => l with { RetentionCapEventLq = 170 + n }, s => s.RetentionCapEventLq, n => 170 + n),
         new(SettingCatalog.RetentionEventMode, (l, n) => l with { RetentionEventMode = EventModes[n - 1] }, s => s.RetentionEventMode, n => EventModes[n - 1]),
         new(SettingCatalog.RetentionEventHqDays, (l, n) => l with { RetentionEventHqDays = 60 + n }, s => s.RetentionEventHqDays, n => 60 + n),
         new(SettingCatalog.RetentionEventLqDays, (l, n) => l with { RetentionEventLqDays = 10 + n }, s => s.RetentionEventLqDays, n => 10 + n),
@@ -260,6 +264,9 @@ public class SettingsResolverTests
         Assert.Equal((30, 30, 20), (d.RetentionEventHqDays, d.RetentionEventLqDays, d.RetentionEventSpacePercent));
         Assert.Equal((RetentionEventQuality.Split, false, 30), (d.RetentionEventQuality, d.RetentionEventQualityOwn, d.RetentionEventHqShare));
         Assert.Equal(0, d.EventProtectionDays);
+
+        // The retention grid's four caps: none, so every camera keeps what it kept before them.
+        Assert.Equal<int?[]>([null, null, null, null], [d.RetentionCapRegularHq, d.RetentionCapRegularLq, d.RetentionCapEventHq, d.RetentionCapEventLq]);
         Assert.Equal(Seconds(5), d.PreRoll);
         Assert.Equal(Seconds(10), d.PostRoll);
         Assert.False(d.Audio);

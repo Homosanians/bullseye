@@ -78,6 +78,10 @@ public static class SettingsComparison
         Live(SettingPaths.RetentionStrategy, before.RetentionStrategy == after.RetentionStrategy);
         Live(SettingPaths.RetentionHighQualityShare, before.RetentionHighQualityShare == after.RetentionHighQualityShare);
         Live(SettingPaths.RetentionMaxDays, before.RetentionMaxDays == after.RetentionMaxDays);
+        Live(SettingPaths.RetentionCapRegularHq, before.RetentionCapRegularHq == after.RetentionCapRegularHq);
+        Live(SettingPaths.RetentionCapRegularLq, before.RetentionCapRegularLq == after.RetentionCapRegularLq);
+        Live(SettingPaths.RetentionCapEventHq, before.RetentionCapEventHq == after.RetentionCapEventHq);
+        Live(SettingPaths.RetentionCapEventLq, before.RetentionCapEventLq == after.RetentionCapEventLq);
         Live(SettingPaths.RetentionEventMode, before.RetentionEventMode == after.RetentionEventMode);
         Live(SettingPaths.RetentionEventHqDays, before.RetentionEventHqDays == after.RetentionEventHqDays);
         Live(SettingPaths.RetentionEventLqDays, before.RetentionEventLqDays == after.RetentionEventLqDays);
