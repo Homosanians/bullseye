@@ -29,8 +29,10 @@
   white-space: nowrap;
 }
 
+/* The end keeps its size: on a short bar the site cell gives way first, down to its globe and name. */
 .end {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   gap: var(--space-4);
   margin-left: auto;
