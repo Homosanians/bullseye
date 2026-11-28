@@ -69,6 +69,12 @@ const days = (value: SettingData) =>
     ? null
     : `Must be between 1 and ${MAX_DAYS} days.`;
 
+/** A retention cap in whole hours, 1 to 3650 days (`retention.cap_*`). */
+const capHours = (value: SettingData) =>
+  isInteger(value) && value >= 1 && value <= MAX_CAP_DAYS * 24
+    ? null
+    : `Must be between 1 and ${MAX_CAP_DAYS * 24} hours.`;
+
 const seconds = (min: number, max: number) => (value: SettingData) =>
   typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max
     ? null
@@ -588,6 +594,46 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
       isInteger(value) && value >= 1 && value <= MAX_CAP_DAYS
         ? null
         : `Must be between 1 and ${MAX_CAP_DAYS} days.`,
+  },
+  {
+    path: 'retention.cap_regular_hq',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['retention.cap_regular_hq'] ?? null,
+    optional: true,
+    unit: 'hours',
+    description:
+      "Regular footage of the main stream is removed once it is older than this, even while there is room. Regular footage is every main stream segment the event footage mode does not keep apart: with the mode off, or keeping only the sub stream's events, that includes footage a kept event overlaps. Read under either strategy: it only shortens what the age limit or the main stream's days keep. It can shorten event footage the mode keeps, but never below that footage's own rule: its event days in days mode, its stream's days without this cap in share mode, or the age limit under automatic retention, each shortened only by the event cap. 1 to 87600 hours (3650 days); unset means no cap.",
+    check: capHours,
+  },
+  {
+    path: 'retention.cap_regular_lq',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['retention.cap_regular_lq'] ?? null,
+    optional: true,
+    unit: 'hours',
+    description:
+      "Regular footage of the sub stream is removed once it is older than this, even while there is room. Regular footage is every sub stream segment the event footage mode does not keep apart: with the mode off, or keeping only the main stream's events, that includes footage a kept event overlaps. Read under either strategy: it only shortens what the age limit or the total days keep. It can shorten event footage the mode keeps, but never below that footage's own rule: its event days in days mode, its stream's days without this cap in share mode, or the age limit under automatic retention, each shortened only by the event cap. 1 to 87600 hours (3650 days); unset means no cap.",
+    check: capHours,
+  },
+  {
+    path: 'retention.cap_event_hq',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['retention.cap_event_hq'] ?? null,
+    optional: true,
+    unit: 'hours',
+    description:
+      "Event footage of the main stream is removed once it is older than this, even while there is room. Read under either strategy, and only while the event footage mode keeps the main stream's events. Event footage always lives at least as long as the main stream's regular footage, so this shortens only how much longer events are kept. 1 to 87600 hours (3650 days); unset means no cap.",
+    check: capHours,
+  },
+  {
+    path: 'retention.cap_event_lq',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['retention.cap_event_lq'] ?? null,
+    optional: true,
+    unit: 'hours',
+    description:
+      "Event footage of the sub stream is removed once it is older than this, even while there is room. Read under either strategy, and only while the event footage mode keeps the sub stream's events. Event footage always lives at least as long as the sub stream's regular footage, so this shortens only how much longer events are kept. 1 to 87600 hours (3650 days); unset means no cap.",
+    check: capHours,
   },
   {
     path: 'retention.event_mode',

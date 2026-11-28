@@ -6,13 +6,18 @@ import {
   CAP_PATHS,
   GRID_PATHS,
   cellEstimates,
+  cellName,
   cellProblem,
   draftsFor,
   formatCap,
   gridOf,
   presetGrid,
+  presetName,
   presetOf,
+  qualityName,
   resetCell,
+  rowName,
+  strategyText,
   type CellKey,
   type CellRule,
   type GridState,
@@ -34,8 +39,6 @@ const withCell = (grid: GridState, key: CellKey, rule: CellRule): GridState => (
   ...grid,
   cells: { ...grid.cells, [key]: rule },
 });
-
-const t = (key: string) => i18next.t(key as never);
 
 describe('presets', () => {
   it('reads the built-in defaults (event mode off) as both event cells Not kept apart, preset Standard', () => {
@@ -290,7 +293,7 @@ describe('the mapping under Fixed days', () => {
 describe('validation', () => {
   it('refuses regular HQ longer than LQ under Fixed days, naming the cell', () => {
     const grid = withCell(gridOf(reader(), 'days'), 'regularHigh', upTo(31 * 24));
-    expect(cellProblem(grid, 'regularHigh')).toBe(t('retentionGrid.problem.hqOverLq'));
+    expect(cellProblem(grid, 'regularHigh')).toBe(i18next.t('retentionGrid.problem.hqOverLq'));
     expect(cellProblem(grid, 'regularLow')).toBeNull();
     // Automatic has no such rule.
     const automatic = withCell(
@@ -307,8 +310,8 @@ describe('validation', () => {
       'eventLow',
       SPACE,
     );
-    expect(cellProblem(grid, 'eventLow')).toBe(t('retentionGrid.problem.eventMix'));
-    expect(cellProblem(grid, 'eventHigh')).toBe(t('retentionGrid.problem.eventMix'));
+    expect(cellProblem(grid, 'eventLow')).toBe(i18next.t('retentionGrid.problem.eventMix'));
+    expect(cellProblem(grid, 'eventHigh')).toBe(i18next.t('retentionGrid.problem.eventMix'));
     // Not kept apart mixes with either.
     expect(cellProblem(withCell(grid, 'eventLow', APART), 'eventHigh')).toBeNull();
     // Automatic allows the mix.
@@ -330,17 +333,26 @@ describe('validation', () => {
     const grid = gridOf(reader(), 'space');
     expect(cellProblem(withCell(grid, 'regularLow', upTo(87_600)), 'regularLow')).toBeNull();
     expect(cellProblem(withCell(grid, 'regularLow', upTo(87_601)), 'regularLow')).toBe(
-      t('retentionGrid.problem.tooLong'),
+      i18next.t('retentionGrid.problem.tooLong'),
     );
   });
 
   it('refuses a part of an hour', () => {
     const grid = withCell(gridOf(reader(), 'space'), 'regularHigh', upTo(1.5));
-    expect(cellProblem(grid, 'regularHigh')).toBe(t('retentionGrid.problem.wholeHours'));
+    expect(cellProblem(grid, 'regularHigh')).toBe(i18next.t('retentionGrid.problem.wholeHours'));
   });
 });
 
 describe('what a cell shows', () => {
+  it('names the cells, the rows, the presets and the strategy', () => {
+    expect(cellName('eventLow')).toBe('Events, low quality');
+    expect(rowName('regular')).toBe('Regular');
+    expect(qualityName('high')).toBe('High quality');
+    expect(presetName('standard')).toBe('Standard');
+    expect(presetName('custom')).toBe('Custom');
+    expect(strategyText('days')).toBe('Fixed days, set on the Retention page');
+  });
+
   it('formats hours under 48 and whole days from 48', () => {
     expect(formatCap(12)).toBe('12 h');
     expect(formatCap(47)).toBe('47 h');
