@@ -331,7 +331,7 @@ test('at phone width the menu is a page of its own, a field sits right of its la
   await expect(menu).toBeVisible();
 });
 
-test('at phone width a camera is opened from its card, in a panel over the page', async ({
+test('at phone width a camera is opened from its row, in a panel over the page', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 375, height: 812 });

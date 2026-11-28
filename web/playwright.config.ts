@@ -32,6 +32,7 @@ export default defineConfig({
         '**/gridZoomTouch.spec.ts',
         '**/logsPhone.spec.ts',
         '**/devicesAlertsPhone.spec.ts',
+        '**/devicesTableTouch.spec.ts',
         '**/gridTimelinePhone.spec.ts',
         '**/offlineBandsPhone.spec.ts',
         '**/intelligencePhone.spec.ts',
@@ -71,7 +72,12 @@ export default defineConfig({
     // A tablet held upright: the same screens, still no sideways scroll.
     {
       name: 'tablet',
-      testMatch: ['**/tablet.spec.ts', '**/scrollerTouch.spec.ts', '**/gridZoomTouch.spec.ts'],
+      testMatch: [
+        '**/tablet.spec.ts',
+        '**/scrollerTouch.spec.ts',
+        '**/gridZoomTouch.spec.ts',
+        '**/devicesTableTouch.spec.ts',
+      ],
       use: { viewport: { width: 768, height: 1024 }, hasTouch: true, isMobile: true },
     },
   ],

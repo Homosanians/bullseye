@@ -1225,6 +1225,40 @@ test('on a phone the sheet’s Show picks another detail without changing the so
   expect(detailOf(phoneRow('Gate'))).toMatchObject({ column: 'recordingMode' });
 });
 
+test('on a phone a sort that comes back with the address (back or forward) clears the Show choice too', async () => {
+  viewportWidth(390);
+  const user = userEvent.setup();
+  renderDevices();
+  await screen.findByRole('list', { name: 'Devices' });
+
+  await user.click(screen.getByRole('button', { name: /Sort & filter/ }));
+  const sheet = screen.getByRole('dialog', { name: 'Sort & filter' });
+  await user.click(within(sheet).getByRole('combobox', { name: 'Show' }));
+  await user.click(screen.getByRole('option', { name: 'Address' }));
+  await user.click(within(sheet).getByRole('button', { name: /^Show \d+ cameras$/ }));
+  expect(detailOf(phoneRow('Gate'))).toMatchObject({ column: 'address' });
+
+  act(() => {
+    window.location.hash = '#/devices?sort=lastEvent';
+  });
+  await waitFor(() => {
+    expect(detailOf(phoneRow('Gate'))).toMatchObject({ column: 'lastEvent' });
+  });
+});
+
+test('on a phone the sheet has no Show in the grid, where rows end with nothing', async () => {
+  viewportWidth(390);
+  const user = userEvent.setup();
+  window.history.replaceState(null, '', '#/devices?view=grid');
+  renderDevices();
+  await screen.findByRole('list', { name: 'Cameras' });
+
+  await user.click(screen.getByRole('button', { name: /Sort & filter/ }));
+  const sheet = screen.getByRole('dialog', { name: 'Sort & filter' });
+  expect(within(sheet).getByRole('combobox', { name: 'Sort by' })).toBeInTheDocument();
+  expect(within(sheet).queryByRole('combobox', { name: 'Show' })).not.toBeInTheDocument();
+});
+
 test('on a phone the warning badge sits by the dot, never over the status', async () => {
   viewportWidth(390);
   const box = createMockControlPlane(Date.now(), { retentionStrategy: 'days' });
