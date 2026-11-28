@@ -686,12 +686,49 @@
     "problemOf": "{cell}: {problem}",
     "reset": "Use the global value",
     "resetName": "Use the global value for {cell}",
-    "info": "How long each of the four kinds of footage is kept: regular footage and event footage, each in high quality (the main stream) and low quality (the sub stream). As space allows keeps it as long as the space holds. Up to removes it once it is older than that, even when there is room, and the room it frees goes to the other cameras. Event footage is never removed before the regular footage around it: it lives as long as the longer of its two cells. Not kept apart: that quality's event footage ages as regular footage does. Turn Kept off to record events only.",
+    "info": "How long each of the four kinds of footage is kept: regular footage and event footage, each in high quality (the main stream) and low quality (the sub stream). As space allows keeps it as long as the space holds. Up to removes it once it is older than that, even when there is room, and the room it frees goes to the other cameras. Event footage is never removed before the regular footage around it: it lives as long as the longer of its two cells. Not kept apart: that quality's event footage ages as regular footage does. Turn Kept off to record events only. The numbers read now / fits: now is the age of the oldest footage of that kind, fits is how long the space holds it, the event share counted. One number: the footage has reached its limit. Up to: a cap, the cell's own or the age limit, is shorter than what fits.",
     "spaceSplit": {
       "title": "Space split",
       "summary": "HQ/LQ {split, select, space {by space} other {by time}} {share} %",
       "summaryWithEvents": "HQ/LQ {split, select, space {by space} other {by time}} {share} %, events {percent} %",
       "summaryEvents": "Events {percent} %"
+    }
+  },
+  "retentionTimeline": {
+    "label": "Kept footage over time. {cells}",
+    "cell": "{cell}: {says}.",
+    "lane": {
+      "high": "HQ",
+      "low": "LQ"
+    },
+    "legend": {
+      "regular": "Regular",
+      "events": "Events",
+      "now": "Kept now",
+      "more": "More fits",
+      "cap": "Cap"
+    },
+    "measuring": "Not estimated yet: measuring what the cameras record takes about an hour.",
+    "unit": {
+      "hours": "h",
+      "days": "d"
+    },
+    "upTo": "up to {value}",
+    "notKept": "Not kept",
+    "notEstimated": "Not estimated yet",
+    "spoken": {
+      "hours": "{count, plural, one {# hour} other {# hours}}",
+      "days": "{count, plural, one {# day} other {# days}}",
+      "of": "{now} kept of {fits} that fit",
+      "full": "{limit} kept, all that fits",
+      "upTo": "{now} kept, up to {cap}",
+      "atCap": "{cap} kept, its cap",
+      "fitsOnly": "{fits} fit",
+      "capOnly": "up to {cap}",
+      "nowOnly": "{now} kept",
+      "notKept": "not kept",
+      "notEstimated": "not estimated yet",
+      "sameAsRegular": "same as regular, {rest}"
     }
   },
   "caseQuality": {

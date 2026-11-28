@@ -17,6 +17,8 @@ import {
  */
 
 const H = 1 / 24;
+/** A bar's length as its style says it: to a hundredth of a percent. */
+const percent = (value: number) => `${Number(value.toFixed(2))}%`;
 
 const NUMBERS: CellNumbers = {
   regularHigh: { now: 8 * H, fits: 30, cap: 0.5 },
@@ -116,20 +118,20 @@ test('the axis ticks and the legend', () => {
 test('the bars are as long as the numbers, on the log axis', () => {
   const { container } = render(<RetentionTimeline numbers={NUMBERS} />);
   const bar = (name: string) => container.querySelector<HTMLElement>(`[data-bar="${name}"]`);
-  const pct = (days: number) => `${timelineX(days, 150).toFixed(2)}%`;
+  const pct = (days: number) => percent(timelineX(days, 150));
 
   // Regular low quality: 27 days now, more fits up to 144 days, no cap.
   expect(bar('regularLow-now')?.style.width).toBe(pct(27));
   expect(bar('regularLow-more')?.style.left).toBe(pct(27));
   expect(bar('regularLow-more')?.style.width).toBe(
-    `${(timelineX(144, 150) - timelineX(27, 150)).toFixed(2)}%`,
+    percent(timelineX(144, 150) - timelineX(27, 150)),
   );
   expect(bar('regularLow-cap')).toBeNull();
 
   // Regular high quality: 8 h now, up to its 12 h cap, marked there.
   expect(bar('regularHigh-now')?.style.width).toBe(pct(8 * H));
   expect(bar('regularHigh-more')?.style.width).toBe(
-    `${(timelineX(0.5, 150) - timelineX(8 * H, 150)).toFixed(2)}%`,
+    percent(timelineX(0.5, 150) - timelineX(8 * H, 150)),
   );
   expect(bar('regularHigh-cap')?.style.left).toBe(pct(0.5));
 
@@ -144,7 +146,7 @@ test('footage at its limit is one solid bar with no extension', () => {
   const full: CellNumbers = { ...NUMBERS, regularLow: kept(144, 144) };
   const { container } = render(<RetentionTimeline numbers={full} />);
   expect(container.querySelector<HTMLElement>('[data-bar="regularLow-now"]')?.style.width).toBe(
-    `${timelineX(144, 150).toFixed(2)}%`,
+    percent(timelineX(144, 150)),
   );
   expect(container.querySelector('[data-bar="regularLow-more"]')).toBeNull();
 });

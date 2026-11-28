@@ -1,0 +1,170 @@
+/*
+ * The retention timeline: a lane per quality (HQ, LQ), in each a regular bar and an event bar over a log axis; the
+ * axis's ticks under the lanes; a one-line legend. Colours are the chart series tokens, so light and dark both hold.
+ */
+.root {
+  --timeline-regular: var(--color-series-1);
+  --timeline-events: var(--color-series-2);
+  --timeline-label: 2.5rem;
+
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: calc(var(--size-settings-label) + var(--size-setting-control) * 2);
+}
+
+.plot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.lane,
+.axis {
+  display: grid;
+  grid-template-columns: var(--timeline-label) minmax(0, 1fr);
+  align-items: center;
+}
+
+.laneLabel {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+.track {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-1-5) 0;
+}
+
+.gridline {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: var(--border-width);
+  background: var(--color-chart-grid);
+}
+
+.bar {
+  position: relative;
+  height: 0.5rem;
+}
+
+.now,
+.more {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+}
+
+.now {
+  border-radius: var(--radius-round) 0 0 var(--radius-round);
+}
+
+.more {
+  border-radius: 0 var(--radius-round) var(--radius-round) 0;
+}
+
+.bar[data-kind='regular'] .now,
+.swatch[data-kind='regular'] {
+  background: var(--timeline-regular);
+}
+
+.bar[data-kind='events'] .now,
+.swatch[data-kind='events'] {
+  background: var(--timeline-events);
+}
+
+.bar[data-kind='regular'] .more {
+  background: color-mix(in srgb, var(--timeline-regular) 28%, transparent);
+}
+
+.bar[data-kind='events'] .more {
+  background: color-mix(in srgb, var(--timeline-events) 28%, transparent);
+}
+
+/* A cap that binds: a mark across the bar, taller than it. */
+.cap {
+  position: absolute;
+  top: calc(-1 * var(--space-1));
+  bottom: calc(-1 * var(--space-1));
+  width: 2px;
+  margin-left: -1px;
+  background: var(--color-text-primary);
+  border-radius: 1px;
+}
+
+.ticks {
+  position: relative;
+  height: var(--line-height-sm);
+}
+
+.tick {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  color: var(--color-chart-axis-text);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  white-space: nowrap;
+}
+
+.tick[data-edge='start'] {
+  transform: none;
+}
+
+.tick[data-edge='end'] {
+  transform: translateX(-100%);
+}
+
+.measuring {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-4);
+  row-gap: var(--space-1);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+.key {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+}
+
+.swatch {
+  display: inline-block;
+  width: 0.75rem;
+  height: 0.5rem;
+  border-radius: var(--radius-round);
+}
+
+/* Kept now and More fits in a neutral hue: the shade is the meaning, the hue says the kind. */
+.swatch[data-shade='now'] {
+  background: var(--color-text-secondary);
+}
+
+.swatch[data-shade='more'] {
+  background: color-mix(in srgb, var(--color-text-secondary) 28%, transparent);
+}
+
+.capKey {
+  display: inline-block;
+  width: 2px;
+  height: 0.875rem;
+  background: var(--color-text-primary);
+  border-radius: 1px;
+}

@@ -75,9 +75,14 @@ test("shows each cell's rule and estimate", () => {
   expect(cell(/^Events, low quality/)).toHaveAccessibleName(
     'Events, low quality: Not kept apart, Same as regular',
   );
-  // The heads name the columns and rows.
-  for (const head of ['High quality', 'Low quality', 'Regular', 'Events']) {
-    expect(screen.getAllByText(head).length).toBeGreaterThan(0);
+  // Each row names its cell (look C: rows, no column heads).
+  for (const name of [
+    'Regular, high quality',
+    'Regular, low quality',
+    'Events, high quality',
+    'Events, low quality',
+  ]) {
+    expect(screen.getByText(name)).toBeVisible();
   }
 });
 
@@ -274,38 +279,21 @@ test('names the cell in its error', async () => {
   );
 });
 
-test('stacks into Regular and Events groups in a narrow container', () => {
-  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (
-    this: HTMLElement,
-  ) {
-    return this.hasAttribute('data-retention-grid') ? 360 : 0;
-  });
-  render(<Harness start={CUSTOM} />);
-  const regular = screen.getByRole('group', { name: 'Regular' });
-  const events = screen.getByRole('group', { name: 'Events' });
-  expect(within(regular).getByRole('button', { name: /^Regular, high quality/ })).toHaveTextContent(
-    'High quality',
-  );
-  expect(
-    within(regular).getByRole('button', { name: /^Regular, low quality/ }),
-  ).toBeInTheDocument();
-  expect(
-    within(regular).getByRole('switch', { name: 'Kept, regular footage' }),
-  ).toBeInTheDocument();
-  expect(within(events).getAllByRole('button')).toHaveLength(2);
-  expect(document.querySelector('[data-retention-grid]')).toHaveAttribute('data-layout', 'stack');
-});
-
-test('keeps the 2×2 grid in a wide container', () => {
+test('is rows at every width: Regular with Kept, then the four cells, never a 2×2 grid', () => {
+  // Look C (Task 7): the outlined 2×2 grid is gone; a wide container draws the same rows.
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (
     this: HTMLElement,
   ) {
     return this.hasAttribute('data-retention-grid') ? 560 : 0;
   });
   render(<Harness start={CUSTOM} />);
-  expect(document.querySelector('[data-retention-grid]')).toHaveAttribute('data-layout', 'grid');
-  expect(screen.queryByRole('group', { name: 'Events' })).not.toBeInTheDocument();
-  expect(screen.getByRole('group', { name: 'Kept footage' })).toBeInTheDocument();
+  const kept = screen.getByRole('group', { name: 'Kept footage' });
+  expect(kept).toHaveAttribute('data-layout', 'rows');
+  expect(within(kept).getByRole('switch', { name: 'Kept, regular footage' })).toBeInTheDocument();
+  expect(within(kept).getAllByRole('button', { name: /quality:/ })).toHaveLength(4);
+  expect(within(kept).getByRole('button', { name: /^Regular, high quality/ })).toHaveTextContent(
+    'Regular, high quality',
+  );
 });
 
 test('has no "·" and no "the box" in its text', async () => {

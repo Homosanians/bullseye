@@ -3,7 +3,13 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
-import type { DeletedCameraFootage, StorageHealth, StreamEstimate } from '../../api/types';
+import { SETTING_DEFAULTS } from '../../api/settingDefaults';
+import type {
+  DeletedCameraFootage,
+  SettingData,
+  StorageHealth,
+  StreamEstimate,
+} from '../../api/types';
 import { CellStack } from '../../components/CellStack';
 import { Collapsible } from '../../components/Collapsible';
 import { ConfirmAction } from '../../components/ConfirmDialog';
@@ -17,7 +23,15 @@ import { formatBytes } from '../dashboardFacts';
 import { describeError } from '../errors';
 import { formatLastEvent } from '../format';
 import { setPerCameraOpen, takeGoTo, usePerCameraOpen, openPerCameraAndGo } from './perCameraOpen';
-import { formatHistory } from './retentionPreview';
+import { gridOf, type CellKey } from './retentionGrid';
+import {
+  cameraCost,
+  cellNumbers,
+  footageAges,
+  formatKept,
+  type CellNumbers,
+  type KeptNumbers,
+} from './retentionNumbers';
 import { useCameraOverrides } from './RetentionAutomatic';
 import { cameraFootage, type CameraFootageRow } from './storageSegments';
 import { useCameraNames } from './useCameraNames';
@@ -34,10 +48,11 @@ export const DELETED_ESTIMATE = 'goes first for space';
 /** The deleted camera row's action, the dialog's title verb and its confirm button. */
 export const DELETE_FOOTAGE = 'Delete footage';
 
-const DAY_MS = 86_400_000;
+const NO_SHARES: ReadonlyMap<string, number> = new Map();
+const NO_SPLITS: ReadonlyMap<string, string> = new Map();
 
 const EVENTS_COLUMN_INFO =
-  'The event footage the event mode keeps of this quality, and how far back it reaches. A dash: the mode keeps none of it.';
+  'The event footage kept apart in this quality: its size, then now / fits, the age of the oldest of it and how long it can be kept. A dash: none of it is kept apart.';
 
 /**
  * Opens the section and goes to it: on this page it scrolls into view; elsewhere (the Storage
@@ -59,53 +74,29 @@ function scrollToSection(section: HTMLElement | null): void {
   if (section !== null && 'scrollIntoView' in section) section.scrollIntoView({ block: 'start' });
 }
 
-/** The days since a start, from the time the table was drawn. */
-function age(start: string | null | undefined, now: number): number | null {
-  return typeof start === 'string' ? Math.max(0, now - Date.parse(start)) / DAY_MS : null;
-}
-
 /**
- * A quality's cell: its size and how long it lasts. Under the automatic retention that is the
- * recorder's estimate ("30.0 GB, ≈ 10 days", or estimating, not recording, goes first for space);
- * under fixed days, how far back the footage reaches. A dash for a stream it does not have.
+ * A quality's cell: its size, then its numbers as the camera's Retention rows say them (look C, Task 7): "5 / 100 d",
+ * "100 d" at its limit, "up to 12 h" under a cap. A deleted camera's footage goes first for space; a stream that
+ * stopped is not recording; a dash for a stream it does not have.
  */
 function qualityText(
   stream: StreamEstimate | undefined,
-  options: { deleted: boolean; strategy: StorageHealth['strategy']; now: number },
+  numbers: KeptNumbers | null,
+  deleted: boolean,
 ): ReactNode {
   if (stream === undefined) return '–';
   const size = formatBytes(stream.usedBytes);
-  if (options.deleted) return <CellStack value={size} detail={DELETED_ESTIMATE} />;
+  if (deleted) return <CellStack value={size} detail={DELETED_ESTIMATE} />;
   if (stream.settled) return <CellStack value={size} detail="not recording" />;
-  if (options.strategy === 'days') {
-    const days = age(stream.oldest, options.now);
-    return <CellStack value={size} detail={days === null ? null : `≈ ${formatHistory(days)}`} />;
-  }
-  return (
-    <CellStack
-      value={size}
-      detail={
-        stream.estimatedDays === null
-          ? 'not estimated yet'
-          : `≈ ${formatHistory(stream.estimatedDays)}`
-      }
-    />
-  );
+  return <CellStack value={size} detail={numbers === null ? null : formatKept(numbers)} />;
 }
 
-/**
- * The event footage a stream keeps under its mode and how far back it reaches:
- * "8.20 GB, ≈ 3.4 days"; a dash when the mode keeps none of the stream's.
- */
-function eventText(stream: StreamEstimate | undefined, now: number): ReactNode {
+/** The event footage a stream keeps apart: its size and numbers; a dash when none is kept apart. */
+function eventText(stream: StreamEstimate | undefined, numbers: KeptNumbers | null): ReactNode {
   const kept = stream?.eventUsedBytes;
   if (typeof kept !== 'number') return '–';
-  const days = age(stream?.eventOldest, now);
   return (
-    <CellStack
-      value={formatBytes(kept)}
-      detail={days === null ? null : `≈ ${formatHistory(days)}`}
-    />
+    <CellStack value={formatBytes(kept)} detail={numbers === null ? null : formatKept(numbers)} />
   );
 }
 
@@ -188,18 +179,45 @@ export function StoragePerCamera({ storage, now: at }: { storage: StorageHealth;
         failures.fail(row.id, DELETE_FOOTAGE, describeError(error).title);
       },
     );
-  // A deleted camera has no settings left to have an override in; under fixed days no share applies.
+  // A deleted camera has no settings left to have an override in, nor numbers to work out.
   const ids = useMemo(
     () =>
-      open && storage.strategy === 'space'
+      open
         ? all
             .filter((row) => !row.deleted)
             .map((row) => row.id)
             .sort()
         : [],
-    [all, open, storage.strategy],
+    [all, open],
   );
-  const { shares, splits } = useCameraOverrides(ids);
+  const overrides = useCameraOverrides(ids);
+  // Under fixed days no share applies: no camera has its own.
+  const shares = storage.strategy === 'space' ? overrides.shares : NO_SHARES;
+  const splits = storage.strategy === 'space' ? overrides.splits : NO_SPLITS;
+  /** Each camera's numbers, from its own streams and settings, as its Retention panel works them out (Task 7). */
+  const numbers = useMemo(() => {
+    const result = new Map<string, CellNumbers>();
+    if (!overrides.answered) return result;
+    for (const row of all) {
+      if (row.deleted) continue;
+      const own = overrides.values.get(row.id);
+      const read = (path: string): SettingData | null =>
+        own?.has(path) === true ? (own.get(path) ?? null) : (SETTING_DEFAULTS[path] ?? null);
+      const streams = storage.streams.filter((stream) => stream.cameraId === row.id);
+      const cost = cameraCost(streams, storage.streams, read, storage.strategy, storage.limitBytes);
+      const maxDays = read('retention.max_days');
+      result.set(
+        row.id,
+        cellNumbers(
+          gridOf(read, storage.strategy),
+          cost,
+          footageAges(streams, now),
+          storage.strategy === 'space' && typeof maxDays === 'number' ? maxDays : null,
+        ),
+      );
+    }
+    return result;
+  }, [all, overrides, storage, now]);
   const keepsEvents = storage.streams.some((stream) => typeof stream.eventUsedBytes === 'number');
   const needle = filter.trim().toLocaleLowerCase();
   const rows = useMemo(
@@ -212,8 +230,7 @@ export function StoragePerCamera({ storage, now: at }: { storage: StorageHealth;
   );
 
   const columns = useMemo<TableColumn<CameraFootageRow>[]>(() => {
-    const quality = (row: CameraFootageRow, stream: StreamEstimate | undefined) =>
-      qualityText(stream, { deleted: row.deleted, strategy: storage.strategy, now });
+    const of = (row: CameraFootageRow, key: CellKey) => numbers.get(row.id)?.[key] ?? null;
     return [
       {
         key: 'camera',
@@ -249,17 +266,17 @@ export function StoragePerCamera({ storage, now: at }: { storage: StorageHealth;
       },
       {
         key: 'high',
-        header: 'High quality',
+        header: 'HQ',
         sortable: true,
         width: 140,
-        render: (row) => quality(row, row.mainStream),
+        render: (row) => qualityText(row.mainStream, of(row, 'regularHigh'), row.deleted),
       },
       {
         key: 'low',
-        header: 'Low quality',
+        header: 'LQ',
         sortable: true,
         width: 140,
-        render: (row) => quality(row, row.subStream),
+        render: (row) => qualityText(row.subStream, of(row, 'regularLow'), row.deleted),
       },
       ...(keepsEvents
         ? [
@@ -269,7 +286,7 @@ export function StoragePerCamera({ storage, now: at }: { storage: StorageHealth;
               info: EVENTS_COLUMN_INFO,
               sortable: true,
               width: 130,
-              render: (row: CameraFootageRow) => eventText(row.mainStream, now),
+              render: (row: CameraFootageRow) => eventText(row.mainStream, of(row, 'eventHigh')),
             },
             {
               key: 'events-low',
@@ -277,7 +294,7 @@ export function StoragePerCamera({ storage, now: at }: { storage: StorageHealth;
               info: EVENTS_COLUMN_INFO,
               sortable: true,
               width: 130,
-              render: (row: CameraFootageRow) => eventText(row.subStream, now),
+              render: (row: CameraFootageRow) => eventText(row.subStream, of(row, 'eventLow')),
             },
           ]
         : []),
@@ -294,7 +311,7 @@ export function StoragePerCamera({ storage, now: at }: { storage: StorageHealth;
       },
     ];
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the failures and the deletion are read as the cells draw
-  }, [keepsEvents, now, shares, splits, storage.strategy, deletes, failures.of]);
+  }, [keepsEvents, now, shares, splits, numbers, deletes, failures.of]);
 
   return (
     <Collapsible

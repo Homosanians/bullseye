@@ -38,8 +38,10 @@ import { UsageBar } from '../components/UsageBar';
 import { areaHref } from './areas';
 import { formatBytes } from './settings/sections';
 import { RetentionGrid } from './settings/RetentionGridView';
-import { cellEstimates, presetGrid, presetName, type GridState } from './settings/retentionGrid';
+import { presetGrid, presetName, type GridState } from './settings/retentionGrid';
 import { useRetentionGridEdit } from './settings/retentionGridEdit';
+import { cellNumbers, keptEstimates } from './settings/retentionNumbers';
+import { RetentionTimeline } from './settings/RetentionTimeline';
 import styles from './screens.module.css';
 
 const ENCODINGS = [
@@ -72,13 +74,27 @@ function RetentionGridDemo({ start }: { start: GridState }) {
       if (!report.blocked) setDrafted(report.grid);
     },
   });
+  // The one source of the numbers (look C, Task 7): 4 days of HQ and 14 of LQ fit, events reach 7 and 9 days.
+  const numbers = cellNumbers(
+    edit.grid,
+    {
+      mode: 'share',
+      main: { regular: 4, regularOff: 5, events: 7 },
+      sub: { regular: 14, regularOff: 15, events: 9 },
+    },
+    { regular: { high: 4, low: 6 }, events: { high: 2, low: 3 } },
+    null,
+  );
   return (
-    <RetentionGrid
-      grid={edit.grid}
-      estimates={cellEstimates(edit.grid, { high: 4, low: 14 }, { high: 7, low: 9 }, null)}
-      presets
-      onChange={edit.change}
-    />
+    <>
+      <RetentionTimeline numbers={numbers} />
+      <RetentionGrid
+        grid={edit.grid}
+        estimates={keptEstimates(edit.grid, numbers)}
+        presets
+        onChange={edit.change}
+      />
+    </>
   );
 }
 

@@ -107,7 +107,16 @@ test('choosing Fixed days asks nothing when no footage is older than the days', 
 test('a camera that has its own share keeps it in the estimate the slider gives', async () => {
   const box = createMockControlPlane();
   renderSettings(box);
-  const before = (await within(await retention()).findAllByText(/^About /))[0]?.textContent;
+  // The global timeline is the estimate (look C, Task 7).
+  const timeline = (form: HTMLElement) =>
+    within(form)
+      .getByRole('img', { name: /^Kept footage over time/ })
+      .getAttribute('aria-label');
+  const first = await retention();
+  await waitFor(() => {
+    expect(timeline(first)).not.toMatch(/not estimated yet/);
+  });
+  const before = timeline(first);
   cleanup();
 
   await createApiClient({ fetch: box.fetch }).updateCameraSettings('gate', {
@@ -117,7 +126,7 @@ test('a camera that has its own share keeps it in the estimate the slider gives'
   const again = await retention();
 
   await waitFor(() => {
-    expect(within(again).getAllByText(/^About /)[0]?.textContent).not.toBe(before);
+    expect(timeline(again)).not.toBe(before);
   });
 });
 

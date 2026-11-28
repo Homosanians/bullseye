@@ -803,6 +803,13 @@ export function createMockControlPlane(
       return auto === 'off' || auto === 'install' ? auto : 'notify';
     },
   });
+  // ?retention=demo (saved once the event log it reads exists).
+  if (options.retentionDemo) {
+    settingsStore.updateGlobal({
+      values: { 'retention.event_mode': 'share', 'retention.event_quality': 'split' },
+    });
+    settingsStore.updateCamera('gate', { values: { 'retention.cap_regular_hq': 12 } });
+  }
 
   /** The Phase 1c routes: event search and footage days. Their visibility is the 1b mock's own. */
   /** The box's zone, as its settings say. */
@@ -1177,6 +1184,15 @@ export function createMockControlPlane(
    * split between its streams by its high quality share (of the history, or of the space), and the days
    * that holds at the stream's bitrate.
    */
+  /** A stream's regular cap in days (`retention.cap_regular_hq`, `cap_regular_lq`), or no cap. */
+  const regularCap = (cameraId: string, role: string): number => {
+    const cap = settingsStore.cameraValue(
+      cameraId,
+      role === 'main' ? 'retention.cap_regular_hq' : 'retention.cap_regular_lq',
+    );
+    return typeof cap === 'number' ? cap / 24 : Number.POSITIVE_INFINITY;
+  };
+
   const streamEstimates = (): StreamEstimate[] => {
     const perDay = (kbps: number | null) => ((kbps ?? 0) * 1000 * 86_400) / 8;
     const rated = devices
@@ -1228,7 +1244,10 @@ export function createMockControlPlane(
             usedBytes: used,
             bytesPerDay: Math.round(rate),
             estimatedDays: Math.round(days * 100) / 100,
-            oldest: new Date(now - Math.min(days, 12) * 86_400_000).toISOString(),
+            // Twelve days of footage at most, and no older than a regular cap lets it be.
+            oldest: new Date(
+              now - Math.min(days, 12, regularCap(camera.id, stream.role)) * 86_400_000,
+            ).toISOString(),
             settled: false,
             // A tenth of what each stream records is event footage.
             eventBytesPerDay: Math.round(rate / 10),

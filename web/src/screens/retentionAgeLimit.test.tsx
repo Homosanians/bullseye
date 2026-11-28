@@ -93,10 +93,11 @@ test('on a camera with its own age limit, the line under it says how many days i
   });
   renderSettings(box);
   const form = await openGate(user);
-  const estimate = await within(form).findByText(/^High quality ≈ .*, low quality ≈ /);
-  const low = /low quality ≈ (.+)$/.exec(estimate.textContent)?.[1];
+  // The camera's split estimate line is gone (look C, Task 7): the room is read off the line itself.
+  const line = await within(form).findByText(/^Room for about .+, less than the limit$/);
+  const low = /Room for about (.+?), less than the limit/.exec(line.textContent)?.[1];
   expect(low).toBeTruthy();
-  expect(await within(form).findByText(`Room for about ${low}, less than the limit`)).toBeVisible();
+  expect(line).toBeVisible();
 
   const days = within(form).getByRole('spinbutton', { name: 'Age limit in days' });
   await user.clear(days);

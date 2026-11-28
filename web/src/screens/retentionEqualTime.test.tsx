@@ -116,10 +116,15 @@ test('under the same history with a split by time every camera shows the same lo
   renderSettings();
   const form = await retention();
 
-  // The days after each size: the sizes differ, the days do not.
+  // What fits after each size ("12 / 38 d", or "38 d" at the limit): the sizes differ, the days do not.
   const low = (await lowColumn(form))
-    .filter((text) => text.includes('≈'))
-    .map((text) => text.split(', ')[1]);
+    .filter((text) => /, .*\d+ [hd]$/.test(text))
+    .map((text) =>
+      (text.split(', ')[1] ?? '')
+        .split(' / ')
+        .at(-1)
+        ?.replace(/^(\d+)$/, '$1 d'),
+    );
 
   expect(low.length).toBeGreaterThan(1);
   expect(new Set(low).size).toBe(1);
@@ -196,7 +201,7 @@ test('with the event mode off everywhere the history table has no event columns'
   const { headers } = await historyTable(await retention());
 
   // An admin deletes the deleted camera's footage from its name's cell (Bakery, in the mock): no Actions column.
-  expect(headers).toEqual(['Camera', 'High quality', 'Low quality', 'Oldest footage']);
+  expect(headers).toEqual(['Camera', 'HQ', 'LQ', 'Oldest footage']);
 });
 
 test('the history table gives the event footage each camera keeps of each quality and how far back it reaches, and a dash for none kept', async () => {
@@ -213,16 +218,9 @@ test('the history table gives the event footage each camera keeps of each qualit
 
   const { headers, row } = await historyTable(await retention());
 
-  expect(headers).toEqual([
-    'Camera',
-    'High quality',
-    'Low quality',
-    'Events HQ',
-    'Events LQ',
-    'Oldest footage',
-  ]);
+  expect(headers).toEqual(['Camera', 'HQ', 'LQ', 'Events HQ', 'Events LQ', 'Oldest footage']);
   const gate = row(/^Gate/);
-  expect(gate[3]).toMatch(/^\d[\d.]* [KMGT]?B, ≈ \d[\d.]* (days?|hours?)$/);
+  expect(gate[3]).toMatch(/^\d[\d.]* [KMGT]?B, (\S+ \/ )?(up to )?\d+ [hd]$/);
   // High quality only: the low quality events are not kept.
   expect(gate[4]).toBe('–');
   // A deleted camera's event footage is kept by no mode.

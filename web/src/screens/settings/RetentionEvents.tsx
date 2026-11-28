@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useApi } from '../../api/context';
-import type { Health, SettingData } from '../../api/types';
+import type { Health, SettingData, StreamEstimate } from '../../api/types';
 import { Checkbox } from '../../components/Checkbox';
 import { SettingRow } from '../../components/SettingRow';
 import { caption, current, NumberSetting, type Layer } from './fields';
@@ -184,6 +184,10 @@ function SameAsCamera({
 export interface EventFootageCost {
   cost: EventCost | null;
   short: string | null;
+  /** The streams of this layer as health reports them (a camera's own, or all of them); empty while unread. */
+  streams: readonly StreamEstimate[];
+  /** The deleted cameras, whose footage is no camera's history. */
+  deleted: ReadonlySet<string>;
 }
 
 /**
@@ -196,6 +200,7 @@ export function useEventFootageCost({
   strategy,
   health,
   cameraId,
+  adjust,
 }: {
   scope: SettingsScope;
   layer: Layer;
@@ -203,6 +208,8 @@ export function useEventFootageCost({
   /** The global page's health; otherwise read here. */
   health?: Health | null;
   cameraId?: string;
+  /** The streams' budgets as a drafted split divides them (Space split's preview); the reported ones otherwise. */
+  adjust?: (streams: readonly StreamEstimate[]) => readonly StreamEstimate[];
 }): EventFootageCost {
   const read = useHealth(health);
   const own = layer === 'camera' ? cameraId : undefined;
@@ -223,7 +230,7 @@ export function useEventFootageCost({
   const maxDays = current(scope, 'retention.max_days');
   const cost =
     storage && storage.strategy === strategy
-      ? eventCost(streams, choice, {
+      ? eventCost(adjust ? adjust(streams) : streams, choice, {
           strategy,
           mainDays:
             current(scope, 'retention.tiered') === true
@@ -234,7 +241,8 @@ export function useEventFootageCost({
           maxDays: typeof maxDays === 'number' ? maxDays : null,
         })
       : null;
-  return { cost, short: eventShortfall(read, own) };
+  const deleted = new Set((storage?.deletedCameras ?? []).map((camera) => camera.cameraId));
+  return { cost, short: eventShortfall(read, own), streams, deleted };
 }
 
 /**

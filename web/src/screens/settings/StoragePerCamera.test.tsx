@@ -108,11 +108,11 @@ test('each camera has its sizes with how long they last, and its oldest footage;
     within(table())
       .getAllByRole('columnheader')
       .map((header) => header.textContent),
-  ).toEqual(['Camera', 'High quality', 'Low quality', 'Oldest footage']);
+  ).toEqual(['Camera', 'HQ', 'LQ', 'Oldest footage']);
   await within(table()).findByRole('cell', { name: /^Gate/ });
   const gate = cells(/^Gate/);
-  expect(gate[1]).toBe('30.0 GB, ≈ 10 days');
-  expect(gate[2]).toBe('10.0 GB, not estimated yet');
+  expect(gate[1]).toBe('30.0 GB, 5 / 100 d');
+  expect(gate[2]).toBe('10.0 GB, 5 / 100 d');
   expect(gate[3]).toMatch(/2026/);
   expect(cells(/^Yard/).slice(1, 3)).toEqual(['20.0 GB, not recording', '–']);
 });
@@ -163,8 +163,8 @@ test('a size cell is two lines: the size, then how long it lasts or its state', 
   await user.click(toggle());
   await within(table()).findByRole('cell', { name: /^Gate/ });
 
-  expect(lines(/^Gate/, 1)).toEqual(['30.0 GB', '≈ 10 days']);
-  expect(lines(/^Gate/, 2)).toEqual(['10.0 GB', 'not estimated yet']);
+  expect(lines(/^Gate/, 1)).toEqual(['30.0 GB', '5 / 100 d']);
+  expect(lines(/^Gate/, 2)).toEqual(['10.0 GB', '5 / 100 d']);
   expect(lines(/^Yard/, 1)).toEqual(['20.0 GB', 'not recording']);
   expect(lines(/^Bakery/, 1)).toEqual(['7.00 GB', 'goes first for space']);
 });
@@ -191,14 +191,14 @@ test('every column sorts, the sizes by size', async () => {
   await within(table()).findByRole('cell', { name: /^Gate/ });
   expect(names().slice(0, 2)).toEqual(['Gate', 'Yard']);
 
-  await user.click(within(table()).getByRole('button', { name: /^High quality/ }));
+  await user.click(within(table()).getByRole('button', { name: /^HQ/ }));
   expect(names().slice(0, 2)).toEqual(['Yard', 'Gate']);
-  expect(within(table()).getByRole('columnheader', { name: /^High quality/ })).toHaveAttribute(
+  expect(within(table()).getByRole('columnheader', { name: /^HQ/ })).toHaveAttribute(
     'aria-sort',
     'ascending',
   );
 
-  await user.click(within(table()).getByRole('button', { name: /^High quality/ }));
+  await user.click(within(table()).getByRole('button', { name: /^HQ/ }));
   expect(names().slice(0, 2)).toEqual(['Gate', 'Yard']);
 });
 
@@ -221,10 +221,10 @@ test('the event columns show only when some camera keeps event footage', async (
     within(table())
       .getAllByRole('columnheader')
       .map((header) => header.textContent.replace(/The event footage.*$/, '')),
-  ).toEqual(['Camera', 'High quality', 'Low quality', 'Events HQ', 'Events LQ', 'Oldest footage']);
+  ).toEqual(['Camera', 'HQ', 'LQ', 'Events HQ', 'Events LQ', 'Oldest footage']);
   await within(table()).findByRole('cell', { name: /^Gate/ });
-  expect(cells(/^Gate/).slice(3, 5)).toEqual(['8.20 GB, ≈ 3.4 days', '–']);
-  expect(lines(/^Gate/, 3)).toEqual(['8.20 GB', '≈ 3.4 days']);
+  expect(cells(/^Gate/).slice(3, 5)).toEqual(['8.20 GB, 3 / 100 d', '–']);
+  expect(lines(/^Gate/, 3)).toEqual(['8.20 GB', '3 / 100 d']);
 });
 
 test('under fixed days the sizes go with how far back the footage reaches', async () => {
@@ -241,7 +241,10 @@ test('under fixed days the sizes go with how far back the footage reaches', asyn
   await user.click(toggle());
   await within(table()).findByRole('cell', { name: /^Gate/ });
 
-  expect(cells(/^Gate/).slice(1, 3)).toEqual(['30.0 GB, ≈ 5 days', '10.0 GB']);
+  expect(cells(/^Gate/).slice(1, 3)).toEqual([
+    '30.0 GB, 5 d / up to 30 d',
+    '10.0 GB, – / up to 30 d',
+  ]);
 });
 
 test('past ten cameras a filter by name narrows the rows', async () => {
@@ -346,7 +349,7 @@ test("a deleted camera's whole name and its Delete footage share the first cell,
     within(table())
       .getAllByRole('columnheader')
       .map((header) => header.textContent),
-  ).toEqual(['Camera', 'High quality', 'Low quality', 'Oldest footage']);
+  ).toEqual(['Camera', 'HQ', 'LQ', 'Oldest footage']);
   const bakery = within(table()).getByRole('cell', { name: /^Bakery/ });
   const row = bakery.closest('tr') as HTMLElement;
   // The name's cell is the row's first, the one that never scrolls out of view.

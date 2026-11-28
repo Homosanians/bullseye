@@ -1,7 +1,7 @@
 import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
-import type { DeletedCamera, Health, StreamEstimate } from '../../api/types';
+import type { DeletedCamera, Health, SettingData, StreamEstimate } from '../../api/types';
 import { NumberField } from '../../components/NumberField';
 import { SettingRow } from '../../components/SettingRow';
 import { SplitControl } from '../../components/SplitControl';
@@ -9,13 +9,7 @@ import { Switch } from '../../components/Switch';
 import type { CameraSharing, QualitySplit } from '../../api/retentionShare';
 import { caption, ChoiceSetting, current, parseNumber, type Layer } from './fields';
 import { BALANCE_INFO, SHARING_INFO, SPLIT_INFO } from './retentionText';
-import {
-  ageLimitEffect,
-  DEFAULT_SHARE,
-  formatHistory,
-  previewHistory,
-  type HistoryPreview,
-} from './retentionPreview';
+import { ageLimitEffect, DEFAULT_SHARE, formatHistory, previewHistory } from './retentionPreview';
 import { Collapsible } from '../../components/Collapsible';
 import { RowHighlightContext } from '../../components/SettingRow';
 import {
@@ -26,6 +20,7 @@ import {
   EventShareRows,
 } from './RetentionEvents';
 import { KeptFootage } from './RetentionKept';
+import { reallocate } from './retentionNumbers';
 import styles from './settings.module.css';
 import type { SettingsScope } from './useSettingsScope';
 
@@ -72,83 +67,25 @@ function splitOf(scope: SettingsScope): QualitySplit {
 }
 const MAX_DAYS_PATH = 'retention.max_days';
 
-/** "30% high quality, about 4 days; low quality about 38 days": the handle's value, read out. */
-export function shareText(share: number, preview: HistoryPreview | null): string {
-  if (preview === null || preview.high === null || preview.low === null) {
-    return `${share}% high quality`;
-  }
-  return `${share}% high quality, about ${formatHistory(preview.high)}; low quality about ${formatHistory(preview.low)}`;
-}
-
-/** The two estimate cards under the bar, side by side: high quality on the left, low quality on the right. */
-function Estimates({ preview }: { preview: HistoryPreview | null }) {
-  const ready = preview !== null && preview.high !== null && preview.low !== null;
-  const cards = [
-    { key: 'high', name: 'High quality', days: preview?.high },
-    { key: 'low', name: 'Low quality', days: preview?.low },
-  ];
-  return (
-    <div className={styles.estimates}>
-      <div className={styles.cards}>
-        {cards.map((entry) => (
-          <div key={entry.key} className={styles.estimate}>
-            <span className={styles.estimateName}>{entry.name}</span>
-            {ready && entry.days != null ? (
-              <>
-                <span className={styles.estimateValue}>About {formatHistory(entry.days)}</span>
-                {entry.key === 'high' && (
-                  <span className={styles.estimateHint}>Min 10%, max 90%</span>
-                )}
-              </>
-            ) : (
-              <>
-                <span className={styles.estimateValue}>Not estimated yet</span>
-                <span className={styles.estimateHint}>
-                  Measuring what the cameras record (about 1 h)
-                </span>
-              </>
-            )}
-          </div>
-        ))}
-      </div>
-    </div>
-  );
+/**
+ * "30% high quality": the handle's value, read out. What that keeps is the timeline's above it, previewed from the
+ * draft (look C, Task 7): one estimate on the page, never a second one without the event share.
+ */
+export function shareText(share: number): string {
+  return `${share}% high quality`;
 }
 
 /**
- * The split between high and low quality: a bar with a handle, and (for the whole box) the
- * estimates beside it. While the handle moves, the estimates are worked out again from what the
- * cameras write (the totals across cameras, every camera taken at the share asked). A camera's own
- * setting is the compact form: a horizontal bar and no estimates.
+ * The split between high and low quality: a bar with a handle. While the handle moves, the timeline
+ * above (`RetentionTimeline`) is worked out again from the draft, so it is the one estimate. A
+ * camera's own setting is the compact form: a horizontal bar.
  */
-function BalanceSetting({
-  scope,
-  layer,
-  streams,
-  shareOf,
-  ownSplitOf,
-}: {
-  scope: SettingsScope;
-  layer: Layer;
-  streams: readonly StreamEstimate[] | null;
-  shareOf?: (cameraId: string) => number | undefined;
-  ownSplitOf?: (cameraId: string) => QualitySplit | undefined;
-}) {
-  const sharing = useGlobalSharing(scope, layer);
+function BalanceSetting({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
   const stored = scope.stored(SHARE_PATH);
   if (!stored) return null;
   const value = current(scope, SHARE_PATH);
   const share = typeof value === 'number' ? value : DEFAULT_SHARE;
   const split = splitOf(scope);
-  const preview = streams
-    ? previewHistory(streams, {
-        share,
-        sharing,
-        split,
-        shareOf,
-        splitOf: ownSplitOf,
-      })
-    : null;
   const global = layer === 'global';
   return (
     <SettingRow
@@ -173,21 +110,13 @@ function BalanceSetting({
             compact={!global}
             firstLabel="High quality"
             secondLabel="Low quality"
-            valueText={shareText(share, preview)}
+            valueText={shareText(share)}
             describedBy={ids.describedBy}
             invalid={ids.invalid}
             onChange={(next) => {
               scope.setDraft(SHARE_PATH, { text: String(next), wire: next, complete: true });
             }}
           />
-          {global && <Estimates preview={preview} />}
-          {!global && preview !== null && (
-            <p className={styles.estimateLine}>
-              {preview.high !== null && preview.low !== null
-                ? `High quality ≈ ${formatHistory(preview.high)}, low quality ≈ ${formatHistory(preview.low)}`
-                : 'Not estimated yet'}
-            </p>
-          )}
         </div>
       )}
     </SettingRow>
@@ -293,13 +222,27 @@ function AgeLimit({
 interface CameraOverrides {
   shares: ReadonlyMap<string, number>;
   splits: ReadonlyMap<string, QualitySplit>;
+  /**
+   * Each camera's settings as they apply to it (its own, else the global, else the default), by camera id: the
+   * per-camera table works out its numbers from them as the camera's panel does. Absent for a camera that could not
+   * be asked.
+   */
+  values: ReadonlyMap<string, ReadonlyMap<string, SettingData | null>>;
+  /** The cameras have answered (or failed to): until then there is nothing to work out. */
+  answered: boolean;
 }
 
-const NO_OVERRIDES: CameraOverrides = { shares: new Map(), splits: new Map() };
+const NO_OVERRIDES: CameraOverrides = {
+  shares: new Map(),
+  splits: new Map(),
+  values: new Map(),
+  answered: false,
+};
 
 /**
  * The shares and splits cameras set for themselves, by camera id: the slider and the split are the box's, and a camera
- * that has its own is not moved by them. Asked of each camera once the estimates are there.
+ * that has its own is not moved by them. Asked of each camera once the estimates are there; with them each camera's
+ * settings as they apply, for its numbers.
  */
 export function useCameraOverrides(cameraIds: readonly string[]): CameraOverrides {
   const api = useApi();
@@ -324,6 +267,7 @@ export function useCameraOverrides(cameraIds: readonly string[]): CameraOverride
               id,
               share: typeof share === 'number' ? share : undefined,
               split,
+              values: new Map(settings.values.map((value) => [value.path, value.value])),
             };
           },
           () => null,
@@ -333,11 +277,13 @@ export function useCameraOverrides(cameraIds: readonly string[]): CameraOverride
       if (!alive) return;
       const shares = new Map<string, number>();
       const splits = new Map<string, QualitySplit>();
+      const values = new Map<string, ReadonlyMap<string, SettingData | null>>();
       for (const entry of found) {
         if (entry?.share !== undefined) shares.set(entry.id, entry.share);
         if (entry?.split !== undefined) splits.set(entry.id, entry.split);
+        if (entry) values.set(entry.id, entry.values);
       }
-      setOverrides({ shares, splits });
+      setOverrides({ shares, splits, values, answered: true });
     });
     return () => {
       alive = false;
@@ -404,6 +350,27 @@ export function AutomaticRetentionRows({
     [streams, deleted],
   );
   const { shares, splits } = useCameraOverrides(layer === 'global' ? ids : []);
+  const sharing = useGlobalSharing(scope, layer);
+  // A drafted split moves the budgets before it is saved: the timeline previews it (Task 7). Saved, the budgets the
+  // recorder reports are the ones, so the rows and the per-camera table say the same.
+  const drafted = [SHARE_PATH, SPLIT_PATH, SHARING_PATH].some(
+    (path) => scope.draft[path] !== undefined,
+  );
+  const shareValue = current(scope, SHARE_PATH);
+  const options = {
+    share: typeof shareValue === 'number' ? shareValue : DEFAULT_SHARE,
+    sharing: layer === 'global' ? sharing : ('equal_time' as const),
+    split: splitOf(scope),
+    ...(layer === 'global'
+      ? {
+          shareOf: (id: string) => shares.get(id),
+          splitOf: (id: string) => splits.get(id),
+        }
+      : {}),
+  };
+  const adjust = drafted
+    ? (given: readonly StreamEstimate[]) => reallocate(given, options)
+    : undefined;
   return (
     <>
       <KeptFootage
@@ -412,6 +379,7 @@ export function AutomaticRetentionRows({
         strategy="space"
         health={layer === 'global' ? health : undefined}
         cameraId={cameraId}
+        {...(adjust ? { adjust } : {})}
       />
       <SpaceSplit scope={scope} layer={layer} strategy="space">
         {layer === 'global' && (
@@ -432,13 +400,7 @@ export function AutomaticRetentionRows({
           info={SPLIT_INFO}
           choices={SPLIT_CHOICES}
         />
-        <BalanceSetting
-          scope={scope}
-          layer={layer}
-          streams={streams}
-          shareOf={(cameraId) => shares.get(cameraId)}
-          ownSplitOf={(cameraId) => splits.get(cameraId)}
-        />
+        <BalanceSetting scope={scope} layer={layer} />
       </SpaceSplit>
       {/* The global cap for every camera; on a camera only while it has its own (an override that deletes stays in sight). */}
       {(layer === 'global' || scope.stored(MAX_DAYS_PATH)?.source === 'camera') && (

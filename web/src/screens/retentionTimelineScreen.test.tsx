@@ -143,7 +143,7 @@ test('moving the Space split slider previews the timeline from the draft', async
   const low = fits();
   const handle = within(form).getByRole('slider', { name: 'History or quality' });
   for (let i = 0; i < 4; i++) fireEvent.keyDown(handle, { key: 'ArrowRight' });
-  expect(handle).toHaveAttribute('aria-valuenow', '70');
+  expect(handle).toHaveAttribute('aria-valuenow', '50');
   // By time, more for high quality leaves low quality a shorter history.
   expect(fits()).toBeLessThan(low);
   expect(timeline(form).getAttribute('aria-label')).not.toBe(before);

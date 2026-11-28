@@ -1,14 +1,13 @@
 import { TriangleAlert } from 'lucide-react';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { Health, SettingData } from '../../api/types';
+import type { Health, SettingData, StreamEstimate } from '../../api/types';
 import { SettingNote, SettingSubheading } from '../../components/SettingRow';
 import { current, type Layer } from './fields';
 import {
   CAP_PATHS,
   CELL_KEYS,
   GRID_PATHS,
-  cellEstimates,
   cellName,
   cellProblem,
   draftsFor,
@@ -21,6 +20,8 @@ import {
 } from './retentionGrid';
 import { useRetentionGridEdit, type RetentionGridEditReport } from './retentionGridEdit';
 import { RetentionGrid } from './RetentionGridView';
+import { cellNumbers, footageAges, keptEstimates } from './retentionNumbers';
+import { RetentionTimeline } from './RetentionTimeline';
 import { useEventFootageCost } from './RetentionEvents';
 import type { SettingsScope } from './useSettingsScope';
 
@@ -115,6 +116,7 @@ export function KeptFootage({
   strategy,
   health,
   cameraId,
+  adjust,
 }: {
   scope: SettingsScope;
   layer: Layer;
@@ -122,8 +124,11 @@ export function KeptFootage({
   /** The global page's health, for the estimates; read here otherwise. */
   health?: Health | null;
   cameraId?: string;
+  /** Under Automatic, the streams' budgets as the drafted split divides them: the timeline previews it. */
+  adjust?: (streams: readonly StreamEstimate[]) => readonly StreamEstimate[];
 }) {
   const { t } = useTranslation('core');
+  const [drawn] = useState(() => Date.now());
   const saved = gridOf((path) => scope.stored(path)?.value ?? null, strategy);
   const drafted = gridOf((path) => current(scope, path), strategy);
   const inherited = gridOf((path) => scope.inherited(path) ?? null, strategy);
@@ -339,20 +344,23 @@ export function KeptFootage({
     CELL_KEYS.map((key) => [key, pathsOf(key, strategy, tiered)]),
   ) as Record<CellKey, string[]>;
 
-  const { cost, short } = useEventFootageCost({
+  const { cost, short, streams, deleted } = useEventFootageCost({
     scope,
     layer,
     strategy,
     health,
     cameraId,
+    ...(adjust ? { adjust } : {}),
   });
   const maxDays = current(scope, 'retention.max_days');
-  const estimates = cellEstimates(
+  // Look C (Task 7): one source for the timeline and the rows, "now / fits".
+  const numbers = cellNumbers(
     shown,
-    { high: cost?.main?.regular ?? null, low: cost?.sub?.regular ?? null },
-    { high: cost?.main?.events ?? null, low: cost?.sub?.events ?? null },
+    cost,
+    footageAges(streams, drawn, deleted),
     strategy === 'space' && typeof maxDays === 'number' ? maxDays : null,
   );
+  const estimates = keptEstimates(shown, numbers);
 
   // The heading's mark: any cell set on this camera; the resets are the cells'.
   const marked = layer === 'camera' && CELL_KEYS.some((key) => marks[key].overridden);
@@ -361,6 +369,7 @@ export function KeptFootage({
       <SettingSubheading path={KEPT_FOOTAGE_PATH} info={t('retentionGrid.info')} marked={marked}>
         {t('retentionGrid.label')}
       </SettingSubheading>
+      <RetentionTimeline numbers={numbers} />
       <RetentionGrid
         grid={shown}
         estimates={estimates}
