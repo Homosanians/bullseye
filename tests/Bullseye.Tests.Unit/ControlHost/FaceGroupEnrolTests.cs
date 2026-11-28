@@ -118,9 +118,10 @@ public sealed class FaceGroupEnrolTests
         Assert.Equal(3, named.GetProperty("enrolled").GetInt32());
         Assert.Equal(4, named.GetProperty("leftOut").GetInt32());
 
-        // The faces left out are still unknown: person 2's three and the face between, a group of their own.
+        // Person 2's faces are still unknown, a group of their own. (The face between scores 0.41 to a sample, over the match threshold,
+        // so deciding it again names it: matching is the threshold's, enrolling is the agreement's.)
         JsonElement left = Assert.Single(Items(await host.Client.GetFromJsonAsync<JsonElement>(Groups)));
-        Assert.Equal(4, left.GetProperty("count").GetInt32());
+        Assert.Equal(3, left.GetProperty("count").GetInt32());
         Assert.DoesNotContain(two, track => SampleTracks(host, person).Contains(track));
     }
 

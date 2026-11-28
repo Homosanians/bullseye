@@ -8,6 +8,7 @@ import { SegmentedControl } from '../../components/SegmentedControl';
 import { Select } from '../../components/Select';
 import { CheckboxTree } from '../../components/CheckboxTree';
 import { SettingGroup, SettingNote, SettingRow } from '../../components/SettingRow';
+import { TextInput } from '../../components/TextInput';
 import { DoDont } from '../../designSystem/DoDont';
 import styles from './faces.module.css';
 
@@ -460,6 +461,42 @@ function AddToPersonSpecimen({ broken }: { broken: boolean }) {
   );
 }
 
+/**
+ * New person in Add to person: the first choice of the same Select, a hairline
+ * before the people, a Name field under it once picked (Do); or a list of people only, the manager
+ * sent to the People tab to make the person first and the faces lost on the way (Don't).
+ */
+function AddToNewPersonSpecimen({ broken }: { broken: boolean }) {
+  const [picked, setPicked] = useState(broken ? 'person-a' : 'new');
+  return (
+    <Card title="Add to person">
+      <div className={styles.form}>
+        <Select
+          label="Person"
+          options={[
+            ...(broken ? [] : [{ value: 'new', label: 'New person', group: 'new' }]),
+            { value: 'person-a', label: 'Person A', group: 'people' },
+            { value: 'person-b', label: 'Person B', group: 'people' },
+          ]}
+          value={picked}
+          onChange={(event) => {
+            setPicked(event.target.value);
+          }}
+        />
+        {broken ? (
+          <p className={styles.meta}>Not listed? Make the person on the People tab first.</p>
+        ) : (
+          picked === 'new' && <TextInput label="Name" defaultValue="Person C" maxLength={64} />
+        )}
+        <p style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', margin: 0 }}>
+          <Button>Cancel</Button>
+          <Button variant="primary">Add</Button>
+        </p>
+      </div>
+    </Card>
+  );
+}
+
 /** Upload a photo: the face found shown before Save (Do); or Save straight after picking, the photo itself shown (Don't). */
 function PhotoSpecimen({ broken }: { broken: boolean }) {
   return (
@@ -659,6 +696,23 @@ export const SPECIMENS: readonly Specimen[] = [
         bad={{
           example: <AddToPersonSpecimen broken />,
           why: "a face that names Person A silently made Person B's sample, then a status line saying so (save state lives on the button).",
+        }}
+      />
+    ),
+  },
+  {
+    id: 'face-add-to-new-person',
+    title: 'Face recognition: Add to person, New person',
+    rule: "Add to person on a sighting, a face in the event's details or a group of unknown faces also makes a new person. AddToPersonDialog's create: New person is the first option of the same Select, a group of its own with a hairline before the people (a built-in choice before the owner's own), picked at once when no one is enrolled; picked, a Name field shows under the Select and Add makes that person from the face or group through the naming endpoints (Add to list, Name this person) as a new person even when the faces look like someone. An empty name says \"Give it a name.\" under the field; a refusal is on Add. No ellipsis on New person (writing.md: one is only for something still happening), and no second dialog.",
+    draw: () => (
+      <DoDont
+        good={{
+          example: <AddToNewPersonSpecimen broken={false} />,
+          why: 'the faces become a new person in the same dialog, named where they were picked.',
+        }}
+        bad={{
+          example: <AddToNewPersonSpecimen broken />,
+          why: 'only people already enrolled: the manager leaves for the People tab and the faces are lost on the way.',
         }}
       />
     ),

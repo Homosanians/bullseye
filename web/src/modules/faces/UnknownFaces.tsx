@@ -199,6 +199,9 @@ export function UnknownFaces() {
               ...(resolve === undefined ? {} : { resolve }),
             })
           }
+          create={(name) =>
+            api.nameFaceGroup(adding.id, { name, listIds: [], resolve: 'newPerson' })
+          }
           onDone={() => {
             setAdding(null);
             changed();

@@ -189,6 +189,9 @@ export function FaceSightings() {
               ...(resolve === undefined ? {} : { resolve }),
             })
           }
+          create={(name) =>
+            api.addFaceToList(adding.id, { name, listIds: [], resolve: 'newPerson' })
+          }
           onDone={() => {
             setAdding(null);
             setRound((count) => count + 1);

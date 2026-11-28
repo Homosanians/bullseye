@@ -298,7 +298,7 @@ public static partial class FacesApi
                 NameGroupAsync(context, module, identities, lists, samples, gallery,
                     new UnknownFaceGroups(module, sightings, settings, time, context.RequestServices.GetService<UnknownFaceGroupLimits>(), samples), naming, time, id))
             .WithName($"Name{name}UnknownGroup").ManagesFaces(module).TakesJson<NameFaceGroupRequest>()
-            .Produces<FaceIdentityModel>(StatusCodes.Status201Created).ProducesProblem(StatusCodes.Status404NotFound).Writes();
+            .Produces<FaceGroupEnrolledModel>().Produces<FaceGroupEnrolledModel>(StatusCodes.Status201Created).ProducesProblem(StatusCodes.Status404NotFound).Writes();
 
         // 1h Task 9: the reviews of face matches and the calibrated threshold.
         CalibrationApi.Map(group, module, name);
@@ -308,10 +308,12 @@ public static partial class FacesApi
     }
 
     /// <summary>
-    /// Names a group of unknown faces once (1h D9): the group's best faces (at most <see cref="UnknownFaceGroups.SamplesFromGroup"/>, each
-    /// the best usable face of its track) enrolled through the gallery so each keeps its camera, the person put on the lists, and the
-    /// group's tracks decided again so their faces name them from then on. One naming at a time. A group the manager is not shown is
-    /// answered as no such group.
+    /// Names a group of unknown faces once (1h D9): the group's faces that agree with each other (<see cref="UnknownFaceGroups.Enrolment"/>,
+    /// at most <see cref="UnknownFaceGroups.SamplesFromGroup"/>, each the best usable face of its track) enrolled through the gallery so
+    /// each keeps its camera, the person put on the lists, and the group's tracks decided again so their faces name them from then on. The
+    /// answer counts the faces enrolled and those left out (a chained group gave one person another's faces). A group
+    /// with no face fit to enrol is refused on <c>id</c> before any link is asked about. One naming at a time. A group the manager is not
+    /// shown is answered as no such group.
     /// <list type="bullet">
     /// <item>A group linked to a person already enrolled whom the manager is shown (<see cref="UnknownGroup.NamedAs"/>, read from the
     /// data) is never answered silently with them: without <c>resolve</c> it is a 409 <see cref="Problems.FaceGroupLinked"/> naming them;
@@ -367,14 +369,22 @@ public static partial class FacesApi
             if (naming.NamedAs(requestKey, now) is { } held && identities.Get(held.IdentityId) is { } before)
             {
                 // Answered again only while that person is shown to this manager, else as if there were no such group.
+                FaceGroupEnrolledModel again = FaceGroupEnrolledModel.Of(IdentityModel(module, lists, samples, before, Shows(context, module)), held.Enrolled, held.LeftOut);
                 return !Visible(context, module, samples, before.Id) ? Problems.Missing("The group")
-                    : held.Created ? Results.Created((string?)null, IdentityModel(module, lists, samples, before, Shows(context, module)))
-                    : Results.Ok(IdentityModel(module, lists, samples, before, Shows(context, module)));
+                    : held.Created ? Results.Created((string?)null, again)
+                    : Results.Ok(again);
             }
 
             if (groups.Groups(who, readers).Groups.FirstOrDefault(group => group.Id == id) is not { } chosen)
             {
                 return Problems.Missing("The group");
+            }
+
+            // A group with no face fit to enrol is refused at once, before anyone is asked about a link.
+            GroupEnrolment plain = groups.Enrolment(chosen, gallery, track => readers.MayReadSighting(who, track));
+            if (plain.Usable == 0)
+            {
+                return Problems.Invalid(NoGroupFace("enrol"));
             }
 
             string[] tracks = [.. chosen.Faces.Select(face => face.ObjectId).Distinct(StringComparer.Ordinal)];
@@ -392,31 +402,20 @@ public static partial class FacesApi
             }
 
             bool adding = request.Resolve == NameFaceGroupRequest.AddToExisting;
+            // Only faces that agree with each other are enrolled, anchored on the person added to: a chained group never gives one person
+            // another's faces. The rest stay unknown and are counted.
+            GroupEnrolment plan = adding ? groups.Enrolment(chosen, gallery, track => readers.MayReadSighting(who, track), samples.Samples(linked!.Id)) : plain;
             Identity identity = adding ? linked! : identities.Create(module.Id, Person, name, user);
-            int added = 0;
-            foreach (string track in UnknownFaceGroups.TracksByBestFace(chosen))
-            {
-                if (added == UnknownFaceGroups.SamplesFromGroup)
-                {
-                    break;
-                }
-
-                if (readers.MayReadSighting(who, track) && gallery.AddFromSighting(identity.Id, track, user).Outcome == EnrolOutcome.Added)
-                {
-                    added++;
-                }
-            }
-
+            int added = plan.Tracks.Count(track => gallery.AddFromSighting(identity.Id, track, user).Outcome == EnrolOutcome.Added);
             if (added == 0)
             {
-                // No face of the group is fit to enrol: nobody new is kept, and the person added to is as they were.
+                // The faces went between the check and the copy (retention, a purge): nobody new is kept, and the person added to is as they were.
                 if (!adding)
                 {
                     identities.Delete(identity.Id);
                 }
 
-                return Problems.Invalid(new FieldError("id", string.Create(CultureInfo.InvariantCulture,
-                    $"No face of this group is at least {Domain.Faces.FaceEnrolment.LeastSizePx} pixels high and sharp and frontal enough to enrol.")));
+                return Problems.Invalid(NoGroupFace("enrol"));
             }
 
             foreach (string listId in listIds)
@@ -428,8 +427,8 @@ public static partial class FacesApi
             }
 
             RecordPerson(context, AuditActions.IdentityChanged, identity.Id, adding
-                ? FaceGroupNaming.AddedWords(Typed(user), Typed(module.Name), added)
-                : FaceGroupNaming.AuditWords(Typed(user), Typed(module.Name), added));
+                ? FaceGroupNaming.AddedWords(Typed(user), Typed(module.Name), added, plan.LeftOut)
+                : FaceGroupNaming.AuditWords(Typed(user), Typed(module.Name), added, plan.LeftOut));
             // From now on the group's faces name the person: decided again quietly, so the group is gone and no list pushes for old sightings.
             if (context.RequestServices.GetService<IReadOnlyList<Tier2.ITier2Results>>()?.OfType<FaceIngest>().FirstOrDefault(ingest => ingest.ModuleId == module.Id)
                 is { } decider)
@@ -440,8 +439,9 @@ public static partial class FacesApi
                 }
             }
 
-            naming.Remember(requestKey, identity.Id, created: !adding, now);
-            FaceIdentityModel model = IdentityModel(module, lists, samples, identities.Get(identity.Id)!, Shows(context, module));
+            naming.Remember(requestKey, identity.Id, created: !adding, now, added, plan.LeftOut);
+            FaceGroupEnrolledModel model = FaceGroupEnrolledModel.Of(IdentityModel(module, lists, samples, identities.Get(identity.Id)!, Shows(context, module)),
+                added, plan.LeftOut);
             return adding ? Results.Ok(model) : Results.Created((string?)null, model);
         }, context.RequestAborted).ConfigureAwait(false);
     }
@@ -699,6 +699,9 @@ public static partial class FacesApi
         name is null || name.Trim().Length == 0 || name.Trim().Length > MaxNameLength || name.Any(char.IsControl)
             ? new FieldError("name", string.Create(CultureInfo.InvariantCulture, $"Give it a name of 1 to {MaxNameLength} characters."))
             : null;
+
+    private static FieldError NoGroupFace(string verb) => new("id", string.Create(CultureInfo.InvariantCulture,
+        $"No face of this group is at least {Domain.Faces.FaceEnrolment.LeastSizePx} pixels high and sharp and frontal enough to {verb}."));
 
     private static FieldError UnusableSighting(string path, int least) => new(path, string.Create(CultureInfo.InvariantCulture,
         $"This sighting has no face of at least {least} pixels that is sharp and frontal enough to enrol."));

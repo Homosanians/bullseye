@@ -363,7 +363,9 @@ test('naming a group that looks like someone asks to add to them or make a new p
           linkedPerson: { id: 'person-a', name: 'Person A' },
         });
       }
-      if (request.resolve === 'addToExisting') return api.getFaceIdentity('person-a');
+      if (request.resolve === 'addToExisting') {
+        return { ...(await api.getFaceIdentity('person-a')), enrolled: 3, leftOut: 0 };
+      }
       return api.nameFaceGroup(groupId, request);
     },
   };
@@ -389,6 +391,7 @@ test('adding a group to the person it looks like says why Bullseye refused, in i
   const refusing: ApiClient = {
     ...api,
     nameFaceGroup: async (_groupId, request) => {
+      await Promise.resolve();
       if (request.resolve === undefined) {
         throw new ApiError({
           type: PROBLEM_FACE_GROUP_LINKED,

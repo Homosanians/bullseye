@@ -14,6 +14,7 @@ import { Modal, ModalActions } from '../../components/Modal';
 import { useSaveFailures } from '../../components/saveFailure';
 import { Select } from '../../components/Select';
 import { Skeleton, SkeletonGroup } from '../../components/Skeleton';
+import { TextInput } from '../../components/TextInput';
 import { KIND_ICONS } from '../../events/EventGlyph';
 import { ErrorAlert } from '../../screens/ErrorAlert';
 import { describeError } from '../../screens/errors';
@@ -27,11 +28,15 @@ import styles from './faces.module.css';
  * Add is busy on itself and the dialog closes on success; a refusal is marked on it. When Bullseye
  * answers that the face names someone else (409, `linkedPerson`), the dialog says so in a muted line
  * and asks: Add to them (primary) or Add to the person picked anyway, each busy and refused on
- * itself; never added silently.
+ * itself; never added silently. With `create`, New person is the first choice (its own group, a
+ * hairline before the people): picked, a Name field shows and Add makes that person from the faces
+ * through the naming endpoint, as a new person even when they look like someone (owner,
+ * 2026-11-29); with no one enrolled it is picked at once.
  */
 export function AddToPersonDialog({
   exclude,
   submit,
+  create,
   onDone,
   onClose,
 }: {
@@ -39,6 +44,8 @@ export function AddToPersonDialog({
   exclude?: string;
   /** Adds to the person; `resolve` answers a face linked to someone else. */
   submit: (identityId: string, resolve?: FaceSampleResolve) => Promise<unknown>;
+  /** Makes a new person named so from the faces; offered as New person when given. */
+  create?: (name: string) => Promise<unknown>;
   onDone: () => void;
   onClose: () => void;
 }) {
@@ -50,6 +57,9 @@ export function AddToPersonDialog({
   const [picked, setPicked] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [linked, setLinked] = useState<{ id: string; name: string } | null>(null);
+  const [name, setName] = useState('');
+  const [nameError, setNameError] = useState<string | null>(null);
+  const offersNew = create !== undefined;
   const failures = useSaveFailures();
   const title = t('faces.addToPerson');
 
@@ -60,7 +70,11 @@ export function AddToPersonDialog({
         if (!alive) return;
         const offered = found.filter((one) => one.id !== exclude);
         setPeople(offered);
-        setPicked((was) => (offered.some((one) => one.id === was) ? was : (offered[0]?.id ?? '')));
+        setPicked((was) =>
+          offered.some((one) => one.id === was) || (offersNew && was === NEW_PERSON)
+            ? was
+            : (offered[0]?.id ?? (offersNew ? NEW_PERSON : '')),
+        );
         setFailure(null);
       },
       (error: unknown) => {
@@ -70,7 +84,7 @@ export function AddToPersonDialog({
     return () => {
       alive = false;
     };
-  }, [api, exclude, round]);
+  }, [api, exclude, round, offersNew]);
 
   const pickedName = people?.find((one) => one.id === picked)?.name ?? '';
 
@@ -102,6 +116,32 @@ export function AddToPersonDialog({
     }
   }
 
+  /** New person: a name first, then the faces made that person; a refused name is said under it. */
+  async function makeNew() {
+    if (busy !== null || create === undefined) return;
+    if (name.trim() === '') {
+      setNameError(t('faces.nameIt'));
+      return;
+    }
+    setNameError(null);
+    failures.succeed('add');
+    setBusy('add');
+    try {
+      await create(name.trim());
+      onDone();
+    } catch (refused) {
+      setBusy(null);
+      const field = fieldRefusal(refused, 'name');
+      if (field !== null) setNameError(field);
+      else failures.fail('add', t('faces.add'), reasonOf(refused));
+    }
+  }
+
+  const making = picked === NEW_PERSON;
+  const options = [
+    ...(offersNew ? [{ value: NEW_PERSON, label: t('faces.newPerson'), group: 'new' }] : []),
+    ...(people ?? []).map((one) => ({ value: one.id, label: one.name, group: 'people' })),
+  ];
   const addToLinked = linked === null ? '' : t('faces.addTo', { name: linked.name });
   const addAnyway = t('faces.addToAnyway', { name: pickedName });
   return (
@@ -111,7 +151,9 @@ export function AddToPersonDialog({
         aria-label={title}
         onSubmit={(event) => {
           event.preventDefault();
-          if (linked === null) void add('add', t('faces.add'), picked);
+          if (linked !== null) return;
+          if (making) void makeNew();
+          else void add('add', t('faces.add'), picked);
         }}
       >
         {failure !== null && (
@@ -131,21 +173,34 @@ export function AddToPersonDialog({
             <SkeletonGroup label={t('faces.person')}>
               <Skeleton width="60%" />
             </SkeletonGroup>
-          ) : people.length === 0 ? (
+          ) : options.length === 0 ? (
             <EmptyState icon={KIND_ICONS.face} compact>
               {t('faces.noOneToAddTo')}
             </EmptyState>
           ) : (
             <Select
               label={t('faces.person')}
-              options={people.map((one) => ({ value: one.id, label: one.name }))}
+              options={options}
               value={picked}
               disabled={linked !== null}
               onChange={(event) => {
                 setPicked(event.target.value);
+                setNameError(null);
               }}
             />
           ))}
+        {failure === null && making && (
+          <TextInput
+            label={t('faces.name')}
+            value={name}
+            maxLength={64}
+            placeholder={t('faces.nameHint')}
+            error={nameError ?? undefined}
+            onChange={(event) => {
+              setName(event.target.value);
+            }}
+          />
+        )}
         {linked !== null && (
           <p className={styles.hint}>{t('faces.looksLike', { name: linked.name })}</p>
         )}
@@ -193,3 +248,6 @@ export function AddToPersonDialog({
     </Modal>
   );
 }
+
+/** The Select's value for New person: never a person's id (ids are 32 hex characters). */
+const NEW_PERSON = 'new-person';

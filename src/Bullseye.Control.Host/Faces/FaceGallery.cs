@@ -65,6 +65,13 @@ public sealed class FaceGallery(string module, FacePeople people, FaceSampleStor
         return (picked, picked is null ? null : vectors[picked.Id], least, true);
     }
 
+    /// <summary>The face of the sighting that would be enrolled, as the group agreement compares it (<see cref="FaceAgreement"/>); null when none may be.</summary>
+    public AgreeingCandidate? Enrolable(string sightingId)
+    {
+        (Enrichment? face, Embedding? vector, _, _) = Pick(sightingId);
+        return face is null || vector is null ? null : new AgreeingCandidate(sightingId, vector.Vector, vector.Model, vector.ModelVersion, Quality(face));
+    }
+
     /// <summary>Adds the sighting's best usable face to the person.</summary>
     public EnrolResult AddFromSighting(string identityId, string sightingId, string addedBy)
     {

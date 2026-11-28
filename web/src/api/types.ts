@@ -3267,13 +3267,13 @@ export interface ApiRoutes {
    * The same request again a moment later answers the same (a double submit makes one). 404 for a
    * group the caller is not shown; 422 when no face of it is fit to enrol.
    */
-  'POST faces/unknown-groups/{id}/name': Route<NameFaceGroupRequest, FaceIdentity>;
+  'POST faces/unknown-groups/{id}/name': Route<NameFaceGroupRequest, FaceGroupEnrolled>;
   /**
    * Add to person on a group, faces at manage, audited: its best 5 faces added to the person
    * chosen; 200 with them. The same request again answers the same. A group linked to someone else
    * answers 409 `PROBLEM_FACE_GROUP_LINKED` with `linkedPerson` until `resolve: 'addAnyway'`.
    */
-  'POST faces/unknown-groups/{id}/samples': Route<AddFaceGroupToPersonRequest, FaceIdentity>;
+  'POST faces/unknown-groups/{id}/samples': Route<AddFaceGroupToPersonRequest, FaceGroupEnrolled>;
   /**
    * 1h Q6, faces at manage and every camera: the face in an uploaded photo, before it is saved. The
    * body is `multipart/form-data` with `width`, `height` and `pixels` (the picture's BGR rows,
@@ -5744,6 +5744,15 @@ export interface FaceIdentity {
   lists: FaceListRef[];
   samples: FaceSample[];
   createdAt: string;
+}
+
+/**
+ * The person a group of unknown faces was named as or added to: `enrolled` of its faces became
+ * their samples; `leftOut` usable faces did not look alike to those and stay unknown.
+ */
+export interface FaceGroupEnrolled extends FaceIdentity {
+  enrolled: number;
+  leftOut: number;
 }
 
 /** Enrols a person: a name, and the sighting whose face is their first sample, if any. */

@@ -74,8 +74,18 @@ export function fieldRefusal(error: unknown, path: string): string | null {
   return error.problem.errors?.find((one) => one.path === path)?.message ?? null;
 }
 
-/** Why Bullseye refused, in its words: marked on the button that asked (README rule 23). */
-export const reasonOf = (error: unknown): string => describeError(error).title;
+/**
+ * Why Bullseye refused, in its words: marked on the button that asked (README rule 23). A 422's
+ * field messages say why ("No face of this group is at least 80 pixels high..."); its title alone
+ * ("The request cannot be used as it is") says nothing.
+ */
+export const reasonOf = (error: unknown): string => {
+  const said =
+    error instanceof ApiError
+      ? (error.problem.errors ?? []).map((one) => one.message).filter((one) => one !== '')
+      : [];
+  return said.length > 0 ? said.join(' ') : describeError(error).title;
+};
 
 /**
  * A face's aligned picture: a cut-out of a frame, square, in a `StillImage` slot with no time chip

@@ -104,6 +104,7 @@ import {
   isSmartSearchScene,
   isSmartSearchVocabulary,
   isFaceIdentitiesResponse,
+  isFaceGroupEnrolled,
   isFaceIdentity,
   isFaceList,
   isFaceListMember,
@@ -243,6 +244,7 @@ import type {
   SmartSearchRequest,
   SmartSearchScene,
   SmartSearchVocabulary,
+  FaceGroupEnrolled,
   FaceIdentity,
   FaceIdentitySummary,
   FaceList,
@@ -965,12 +967,13 @@ export interface ApiClient {
   removeFaceSample(identityId: string, sampleId: string): Promise<void>;
   /** The groups, and whether Bullseye's bounds cut them short (only the newest faces grouped). */
   listUnknownFaceGroups(): Promise<UnknownFaceGroupsResponse>;
-  nameFaceGroup(groupId: string, request: NameFaceGroupRequest): Promise<FaceIdentity>;
-  /** Add to person on a group: its best faces to the person chosen; 409 `PROBLEM_FACE_GROUP_LINKED` asks first. */
+  /** Names a group: only its faces that look alike are enrolled; the answer counts those left out. */
+  nameFaceGroup(groupId: string, request: NameFaceGroupRequest): Promise<FaceGroupEnrolled>;
+  /** Add to person on a group: its faces alike to the person chosen; 409 `PROBLEM_FACE_GROUP_LINKED` asks first. */
   addFaceGroupToPerson(
     groupId: string,
     request: AddFaceGroupToPersonRequest,
-  ): Promise<FaceIdentity>;
+  ): Promise<FaceGroupEnrolled>;
   /** 1h Q6: the face in a photo's pixels (decoded in the browser), held for `enrolFacePhoto`. */
   checkFacePhoto(photo: FacePhotoPixels): Promise<FacePhotoCheck>;
   /** 1h Q6: saves a checked photo's face to a person, or as a new person. */
@@ -1307,8 +1310,8 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'POST faces/identities/{id}/samples': isFaceSample,
   'DELETE faces/identities/{id}/samples/{sampleId}': null,
   'GET faces/unknown-groups': isUnknownFaceGroupsResponse,
-  'POST faces/unknown-groups/{id}/name': isFaceIdentity,
-  'POST faces/unknown-groups/{id}/samples': isFaceIdentity,
+  'POST faces/unknown-groups/{id}/name': isFaceGroupEnrolled,
+  'POST faces/unknown-groups/{id}/samples': isFaceGroupEnrolled,
   'POST faces/photos/check': isFacePhotoCheck,
   'POST faces/photos/enrol': isFaceIdentity,
   'POST faces/sightings/{id}/lists': isFaceIdentity,
