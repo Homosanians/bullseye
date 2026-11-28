@@ -363,6 +363,13 @@ public sealed record ModuleTier2(string Kind, IReadOnlyList<string> Labels, stri
     /// </summary>
     public bool PoolMoments { get; init; }
 
+    /// <summary>
+    /// The control host learns static places per camera from the module's unfitted reads (<see cref="Tier2.StaticPlaces"/>: the camera's
+    /// clock read as a plate), sends the learned ones with each job as ignored regions, and keeps those the AI host reports used. False: its
+    /// jobs carry none.
+    /// </summary>
+    public bool StaticPlaces { get; init; }
+
     /// <summary>Whether the second pass reads the moments near each other in one job: <see cref="PoolMoments"/> or a <see cref="ConsensusKey"/>.</summary>
     public bool Pooled => PoolMoments || ConsensusKey is not null;
 

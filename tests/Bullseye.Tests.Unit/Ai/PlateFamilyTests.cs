@@ -313,6 +313,44 @@ public sealed class PlateFamilyTests
     }
 
     [Fact]
+    public void A_fitted_read_on_an_ignored_region_is_kept_and_not_reported()
+    {
+        // A car parked on a learned place whose plate fits an enabled format: the box is read before it could be dropped, and kept, so the
+        // control host sees it and un-learns the place. The place is not reported as used.
+        var plate = new PixelRect(1500, 40, 300, 40);
+        var stages = new PlateStages(new TwoPlates([new PlateBox(plate, 0.9)]), new ReadsAs("Q12W"));
+        using ITier2Models models = new PlateTier2Family(_ => stages, Invented).Load(default);
+        List<string> hits = [];
+
+        Tier2Finding read = Assert.Single(models.Run(
+            Frame(minHeight: "24", formats: """["zz-car"]""") with { Ignored = [new Tier2Ignored("p1", new PixelRect(1505, 42, 300, 40))], IgnoredHit = hits.Add },
+            default));
+
+        Assert.Equal(plate, read.Crop);
+        Assert.Contains("\"format\":\"zz-car\"", read.ValueJson, StringComparison.Ordinal);
+        Assert.Empty(hits);
+    }
+
+    [Fact]
+    public void An_unfitted_read_on_an_ignored_region_is_dropped_after_it_is_read()
+    {
+        // The clock reads as no enabled format: dropped and reported, though it was read first.
+        var clock = new PixelRect(1500, 40, 300, 40);
+        var reader = new ReadsAs("Q12W");
+        var stages = new PlateStages(new TwoPlates([new PlateBox(clock, 0.9)]), reader);
+        using ITier2Models models = new PlateTier2Family(_ => stages, Invented).Load(default);
+        List<string> hits = [];
+
+        IReadOnlyList<Tier2Finding> found = models.Run(
+            Frame(minHeight: "24", formats: """["zy-car"]""") with { Ignored = [new Tier2Ignored("p1", new PixelRect(1505, 42, 300, 40))], IgnoredHit = hits.Add },
+            default);
+
+        Assert.Empty(found);
+        Assert.Equal(["p1"], hits);
+        Assert.Equal(1, reader.Reads);
+    }
+
+    [Fact]
     public void A_plate_only_partly_on_an_ignored_region_is_kept()
     {
         // A real plate overlapping a learned place by an IoU of 0.3 is still read, and the place is not reported as used.
@@ -485,6 +523,28 @@ public sealed class PlateFamilyTests
         public string Device => "fake";
 
         public IReadOnlyList<PlateBox> Find(DecodedFrame frame, CutOutArea area, CancellationToken cancellation) => plates;
+
+        public void Dispose()
+        {
+        }
+    }
+
+    /// <summary>Reads any plate as the made-up text it was given, and counts its reads.</summary>
+    private sealed class ReadsAs(string text) : IPlateReader
+    {
+        public int Reads { get; private set; }
+
+        public string Model => "as";
+
+        public string ModelVersion => "1";
+
+        public string Device => "fake";
+
+        public PlateOutput Read(DecodedFrame frame, PixelRect plate, CancellationToken cancellation)
+        {
+            Reads++;
+            return FakePlateFamily.Output(text, 0.9, 10);
+        }
 
         public void Dispose()
         {

@@ -41,6 +41,7 @@ public sealed class PlateIngestTests : IDisposable
     private readonly Tier2Enqueuer _enqueuer;
     private readonly ListStore _lists;
     private readonly IdentityStore _people;
+    private readonly StaticPlaceStore _places;
     private bool _rulesOn;
     private bool _modelsPresent = true;
 
@@ -62,9 +63,11 @@ public sealed class PlateIngestTests : IDisposable
         };
         _lists = new ListStore(_control, _harness.Time);
         _people = new IdentityStore(_control, _harness.Time);
+        _places = new StaticPlaceStore(_control, _harness.Time);
         _plates = new EnrichmentIngest(registry.Find("plates")!, _enrichments, _crops, _objects, _harness.Events, _harness.Open, _settings, _harness.Time, _harness.Loggers)
         {
             Lists = _lists,
+            Places = _places,
         };
     }
 
@@ -948,6 +951,364 @@ public sealed class PlateIngestTests : IDisposable
         Assert.NotNull(_crops.PathOf(EnrichmentCropStore.ContextOf(reads[0].CropRef!)));
         Assert.Single(Directory.EnumerateFiles(Path.Combine(_crops.Folder, "plates"), "*.jpg", SearchOption.AllDirectories),
             file => !file.EndsWith(EnrichmentCropStore.ContextSuffix, StringComparison.Ordinal));
+    }
+
+    /// <summary>A confirmed car of its own track, its first job claimed.</summary>
+    private Tier2QueuedJob CarOfTrack(int track, Bullseye.Ai.Domain.Detection.Box? at = null)
+    {
+        TrackChange change = Car("confirmed", track: track);
+        change.BoxPath = ByteString.CopyFrom(Bullseye.Ai.Domain.Paths.PathCodec.WriteBoxes([(0, at ?? VehicleOf(track))]));
+        Apply(change);
+        return Assert.Single(Jobs());
+    }
+
+    /// <summary>A passing vehicle's box: each track at its own place along the road, none half on the next.</summary>
+    private static Bullseye.Ai.Domain.Detection.Box VehicleOf(int track)
+    {
+        float x = 0.02f + (((track - 1) % 5) * 0.19f);
+        return new Bullseye.Ai.Domain.Detection.Box(x, 0.5f, x + 0.15f, 0.75f);
+    }
+
+    /// <summary>The reply's reads marked as fitting no format (the camera's clock read as a plate), at <paramref name="at"/>.</summary>
+    private static Tier2Reply Unfitted(Tier2Reply reply, DateTimeOffset at)
+    {
+        foreach (Bullseye.Contracts.Ai.Enrichment read in reply.Enrichments)
+        {
+            var value = System.Text.Json.Nodes.JsonNode.Parse(read.ValueJson)!.AsObject();
+            value["format"] = "unknown";
+            value["unfitted"] = true;
+            read.ValueJson = value.ToJsonString();
+            read.AtUnixMs = at.ToUnixTimeMilliseconds();
+        }
+
+        return reply;
+    }
+
+    private static Tier2Reply At(Tier2Reply reply, DateTimeOffset at)
+    {
+        foreach (Bullseye.Contracts.Ai.Enrichment read in reply.Enrichments)
+        {
+            read.AtUnixMs = at.ToUnixTimeMilliseconds();
+        }
+
+        return reply;
+    }
+
+    /// <summary>Five tracks over 2 h 5 min whose reads fit no format at the reply's crop window: a learned place.</summary>
+    private StaticPlace LearnThroughTheIngest()
+    {
+        for (int track = 1; track <= StaticPlaces.MinTracks; track++)
+        {
+            Tier2QueuedJob job = CarOfTrack(track);
+            _plates.Accept(job, Unfitted(Reply(job, ("A123", 0.9)), B + TimeSpan.FromMinutes((track - 1) * 31.25)));
+            _jobs.Complete(job.Id);
+        }
+
+        return Assert.Single(_places.Learned("plates", Camera));
+    }
+
+    [Fact]
+    public void An_unfitted_read_s_crop_window_is_sighted()
+    {
+        Tier2QueuedJob job = ConfirmedCar();
+
+        _plates.Accept(job, Unfitted(Reply(job, ("A123", 0.9)), B.AddSeconds(1)));
+
+        StaticPlace place = Assert.Single(_places.Places("plates", Camera));
+        Assert.Equal((0.5, 0.6, 0.1, 0.05), (Math.Round(place.X, 4), Math.Round(place.Y, 4), Math.Round(place.Width, 4), Math.Round(place.Height, 4)));
+        Assert.Null(place.Learned);
+        Assert.Null(place.Blocked);
+        Assert.Equal(B.AddSeconds(1), place.FirstSeen);
+    }
+
+    [Fact]
+    public void Five_unfitted_tracks_over_two_hours_learn_the_place()
+    {
+        StaticPlace place = LearnThroughTheIngest();
+
+        Assert.Equal(B + TimeSpan.FromMinutes(125), place.Learned);
+    }
+
+    [Fact]
+    public void A_fitted_read_is_never_sighted()
+    {
+        // The owner's car parked in one spot: six tracks over three hours, each read fitting a format at one box.
+        for (int track = 1; track <= 6; track++)
+        {
+            Tier2QueuedJob job = CarOfTrack(track);
+            _plates.Accept(job, At(Reply(job, ("A123BC77", 0.95)), B + TimeSpan.FromMinutes((track - 1) * 36)));
+            _jobs.Complete(job.Id);
+        }
+
+        Assert.Empty(_places.Learned("plates", Camera));
+        StaticPlace place = Assert.Single(_places.Places("plates", Camera));
+        Assert.NotNull(place.Blocked);
+    }
+
+    [Fact]
+    public void A_dirty_plate_read_once_fitted_is_never_learned_however_often_it_reads_unfitted()
+    {
+        Tier2QueuedJob first = CarOfTrack(1);
+        _plates.Accept(first, At(Reply(first, ("A123BC77", 0.95)), B));
+        _jobs.Complete(first.Id);
+        for (int track = 2; track <= 7; track++)
+        {
+            Tier2QueuedJob job = CarOfTrack(track);
+            _plates.Accept(job, Unfitted(Reply(job, ("A123BC7", 0.9)), B + TimeSpan.FromMinutes(track * 30)));
+            _jobs.Complete(job.Id);
+        }
+
+        Assert.Empty(_places.Learned("plates", Camera));
+    }
+
+    [Fact]
+    public void A_fitted_read_on_a_learned_place_un_learns_it()
+    {
+        StaticPlace learned = LearnThroughTheIngest();
+        Tier2QueuedJob job = CarOfTrack(9);
+
+        _plates.Accept(job, At(Reply(job, ("K456MP99", 0.95)), B + TimeSpan.FromHours(4)));
+
+        Assert.Empty(_places.Learned("plates", Camera));
+        Assert.Equal(learned.Id, Assert.Single(_places.Places("plates", Camera)).Id);
+    }
+
+    [Fact]
+    public void A_fitted_read_beside_a_learned_place_takes_it_off_the_jobs()
+    {
+        LearnThroughTheIngest();
+        Tier2QueuedJob job = CarOfTrack(9);
+        Tier2Reply reply = At(Reply(job, ("K456MP99", 0.95)), B + TimeSpan.FromHours(4));
+
+        // A box the AI host keeps (IoU about 0.74 with the place): the parked car's plate, a little apart.
+        reply.Enrichments[0].CropWindow.Clear();
+        reply.Enrichments[0].CropWindow.AddRange([0.515f, 0.6f, 0.1f, 0.05f]);
+        _plates.Accept(job, reply);
+
+        Assert.Empty(_places.Learned("plates", Camera));
+        string keys = Path.Combine(_harness.Directory.Path, "keys");
+        Directory.CreateDirectory(keys);
+        using var dispatcher = new Tier2Dispatcher(_jobs, new ReplyRunner(wire => new Tier2Reply { JobId = wire.JobId, State = "done" }),
+            new ReadGrants(keys, _harness.Time, new NoAudit(), _meter), _settings, _harness.Time, NullLogger<Tier2Dispatcher>.Instance)
+        {
+            StaticPlaces = (camera, module) => _places.Learned(module, camera),
+        };
+        Assert.Empty(dispatcher.ToWire(job).IgnoredRegions);
+    }
+
+    [Fact]
+    public void A_job_with_a_fitted_and_an_unfitted_read_at_one_box_blocks_it()
+    {
+        Tier2QueuedJob job = ConfirmedCar();
+        Tier2Reply reply = Pooled(job, ("A123BC77", 0.95, 0), ("A123BC7", 0.9, 3));
+        var unfitted = System.Text.Json.Nodes.JsonNode.Parse(reply.Enrichments[1].ValueJson)!.AsObject();
+        unfitted["unfitted"] = true;
+        reply.Enrichments[1].ValueJson = unfitted.ToJsonString();
+
+        _plates.Accept(job, reply);
+
+        Assert.NotNull(Assert.Single(_places.Places("plates", Camera)).Blocked);
+    }
+
+    [Fact]
+    public void A_sub_stream_read_is_never_sighted()
+    {
+        Tier2QueuedJob job = ConfirmedCar();
+        Tier2Reply reply = Unfitted(Reply(job, ("A123", 0.9)), B.AddSeconds(1));
+        reply.StreamRead = Tier2ReadWindows.Sub;
+
+        _plates.Accept(job, reply);
+
+        Assert.Empty(_places.Places("plates", Camera));
+        Assert.Single(_enrichments.ForObject(job.ObjectId!, "plates"));
+    }
+
+    [Fact]
+    public async Task Ignored_hits_refresh_their_places_even_when_the_job_read_nothing()
+    {
+        StaticPlace learned = LearnThroughTheIngest();
+        Apply(Car("confirmed", track: 9));
+        _harness.Time.Advance(TimeSpan.FromDays(20));
+        string keys = Path.Combine(_harness.Directory.Path, "keys");
+        Directory.CreateDirectory(keys);
+        var runner = new ReplyRunner(wire => new Tier2Reply { JobId = wire.JobId, State = "done", WallSeconds = 1, IgnoredHits = { learned.Id } });
+        using var dispatcher = new Tier2Dispatcher(_jobs, runner, new ReadGrants(keys, _harness.Time, new NoAudit(), _meter), _settings, _harness.Time,
+            NullLogger<Tier2Dispatcher>.Instance)
+        {
+            Results = [_plates],
+            IgnoredHits = (camera, module, ids) => _places.Seen(module, camera, ids, _harness.Time.GetUtcNow()),
+        };
+
+        await dispatcher.PassAsync(CancellationToken.None);
+        await dispatcher.IdleAsync();
+
+        Assert.False(_jobs.Any());
+        Assert.Equal(_harness.Time.GetUtcNow(), Assert.Single(_places.Learned("plates", Camera)).LastSeen);
+    }
+
+    [Fact]
+    public void Five_unfitted_tracks_of_a_car_parked_in_one_spot_learn_nothing()
+    {
+        // A trailer whose plate format is not enabled, parked for over three hours: one long stay split into tracks, its box barely moving.
+        var parked = new Bullseye.Ai.Domain.Detection.Box(0.40f, 0.50f, 0.60f, 0.80f);
+        for (int track = 1; track <= 6; track++)
+        {
+            Tier2QueuedJob job = CarOfTrack(track, track == 6 ? new Bullseye.Ai.Domain.Detection.Box(0.401f, 0.501f, 0.601f, 0.80f) : parked);
+            _plates.Accept(job, Unfitted(Reply(job, ("Z77Q", 0.9)), B + TimeSpan.FromMinutes((track - 1) * 40)));
+            _jobs.Complete(job.Id);
+        }
+
+        Assert.Empty(_places.Learned("plates", Camera));
+        Assert.Equal(6, Assert.Single(_places.Places("plates", Camera)).Tracks);
+    }
+
+    [Fact]
+    public async Task Ignored_hits_of_a_failed_job_refresh_their_places()
+    {
+        StaticPlace learned = LearnThroughTheIngest();
+        Apply(Car("confirmed", track: 9));
+        _harness.Time.Advance(TimeSpan.FromDays(20));
+        string keys = Path.Combine(_harness.Directory.Path, "keys");
+        Directory.CreateDirectory(keys);
+        var runner = new ReplyRunner(wire => new Tier2Reply { JobId = wire.JobId, State = "failed", Reason = "model", WallSeconds = 1, IgnoredHits = { learned.Id } });
+        using var dispatcher = new Tier2Dispatcher(_jobs, runner, new ReadGrants(keys, _harness.Time, new NoAudit(), _meter), _settings, _harness.Time,
+            NullLogger<Tier2Dispatcher>.Instance)
+        {
+            Results = [_plates],
+            IgnoredHits = (camera, module, ids) => _places.Seen(module, camera, ids, _harness.Time.GetUtcNow()),
+        };
+
+        await dispatcher.PassAsync(CancellationToken.None);
+        await dispatcher.IdleAsync();
+
+        Assert.Equal(_harness.Time.GetUtcNow(), Assert.Single(_places.Learned("plates", Camera)).LastSeen);
+    }
+
+    [Fact]
+    public async Task A_fitted_plate_on_a_learned_place_is_read_by_the_AI_host_and_un_learns_it()
+    {
+        // A learned place, then a car parked on it whose plate fits an enabled format: the AI host reads the box on the place before it
+        // drops anything, keeps the fitted read, and the control host un-learns the place.
+        StaticPlace learned = LearnThroughTheIngest();
+        Tier2QueuedJob job = CarOfTrack(9);
+        string keys = Path.Combine(_harness.Directory.Path, "keys");
+        Directory.CreateDirectory(keys);
+        using var dispatcher = new Tier2Dispatcher(_jobs, new ReplyRunner(wire => new Tier2Reply { JobId = wire.JobId, State = "done" }),
+            new ReadGrants(keys, _harness.Time, new NoAudit(), _meter), _settings, _harness.Time, NullLogger<Tier2Dispatcher>.Instance)
+        {
+            StaticPlaces = (camera, module) => _places.Learned(module, camera),
+            ModuleSettings = (_, _) => new Dictionary<string, string>(StringComparer.Ordinal) { [SettingPaths.PlateFormats] = """["zz-car"]""" },
+        };
+        Tier2Job wire = dispatcher.ToWire(job);
+        Assert.Equal(learned.Id, Assert.Single(wire.IgnoredRegions).Id);
+
+        IReadOnlyList<Bullseye.Ai.Domain.Plates.PlateFormat> invented = Bullseye.Ai.Domain.Plates.PlateFormats.Parse(Ai.PlateFormatTests.Formats(Ai.PlateFormatTests.Format("zz-car")));
+        var stages = new Bullseye.Ai.Domain.Plates.PlateStages(new OnThePlace(learned), new ReadsQ12W());
+        var plates = new Bullseye.Ai.Domain.Plates.PlateTier2Family(_ => stages, invented);
+        using var pool = new Bullseye.Ai.Host.Tier2.Tier2ModelPool([plates], new Bullseye.Ai.Host.Tier2.Tier2Limits(), _harness.Time, NullLogger.Instance, residentBytes: () => 0);
+        var configuration = new Bullseye.Contracts.Ai.AnalysisConfiguration
+        {
+            HwDecode = "software",
+            Cameras = { new Bullseye.Contracts.Ai.CameraAnalysis { CameraId = wire.CameraId, Modules = { "plates" } } },
+        };
+        var executor = new Bullseye.Ai.Host.Tier2.Tier2Executor(pool, new AiHost.Tier2ExecutorTests.FakeRecording(B), _ => new Ai.FakeDecoder(),
+            new AiHost.Tier2ExecutorTests.FakeJpeg(), () => configuration, new Bullseye.Ai.Host.Tier2.Tier2Limits(), _harness.Time, NullLogger.Instance);
+
+        Tier2Reply reply = await executor.RunAsync(wire, CancellationToken.None);
+
+        Assert.Equal("done", reply.State);
+        Assert.NotEmpty(reply.Enrichments);
+        Assert.Empty(reply.IgnoredHits);
+        _plates.Accept(job, reply);
+        Assert.Empty(_places.Learned("plates", Camera));
+        Assert.NotNull(_places.Places("plates", Camera).Single(place => place.Id == learned.Id).Blocked);
+    }
+
+    /// <summary>Finds one plate box exactly on a learned place, in the frame's own pixels.</summary>
+    private sealed class OnThePlace(StaticPlace place) : Bullseye.Ai.Domain.Plates.IPlateFinder
+    {
+        public string Model => "on-the-place";
+
+        public string ModelVersion => "1";
+
+        public string Device => "fake";
+
+        public IReadOnlyList<Bullseye.Ai.Domain.Plates.PlateBox> Find(Bullseye.Ai.Domain.Decode.DecodedFrame frame, Bullseye.Ai.Domain.Tier2.CutOutArea area, CancellationToken cancellation) =>
+        [
+            new(new Bullseye.Ai.Domain.Tier2.PixelRect((int)Math.Round(place.X * frame.Width), (int)Math.Round(place.Y * frame.Height),
+                (int)Math.Round(place.Width * frame.Width), (int)Math.Round(place.Height * frame.Height)), 0.9),
+        ];
+
+        public void Dispose()
+        {
+        }
+    }
+
+    /// <summary>Reads any plate as a made-up text that fits the invented format zz-car.</summary>
+    private sealed class ReadsQ12W : Bullseye.Ai.Domain.Plates.IPlateReader
+    {
+        public string Model => "q12w";
+
+        public string ModelVersion => "1";
+
+        public string Device => "fake";
+
+        public Bullseye.Ai.Domain.Plates.PlateOutput Read(Bullseye.Ai.Domain.Decode.DecodedFrame frame, Bullseye.Ai.Domain.Tier2.PixelRect plate, CancellationToken cancellation) =>
+            Bullseye.Ai.Testing.FakePlateFamily.Output("Q12W", 0.9, 10);
+
+        public void Dispose()
+        {
+        }
+    }
+
+    [Fact]
+    public void A_dispatched_job_carries_the_camera_s_learned_places()
+    {
+        StaticPlace learned = LearnThroughTheIngest();
+        Tier2QueuedJob job = CarOfTrack(9);
+        string keys = Path.Combine(_harness.Directory.Path, "keys");
+        Directory.CreateDirectory(keys);
+        using var dispatcher = new Tier2Dispatcher(_jobs, new ReplyRunner(wire => new Tier2Reply { JobId = wire.JobId, State = "done" }),
+            new ReadGrants(keys, _harness.Time, new NoAudit(), _meter), _settings, _harness.Time, NullLogger<Tier2Dispatcher>.Instance)
+        {
+            StaticPlaces = (camera, module) => _places.Learned(module, camera),
+        };
+
+        Tier2Job wire = dispatcher.ToWire(job);
+
+        IgnoredRegion region = Assert.Single(wire.IgnoredRegions);
+        Assert.Equal(learned.Id, region.Id);
+        Assert.Equal(0.5, region.Box.X1, 5);
+        Assert.Equal(0.6, region.Box.Y1, 5);
+        Assert.Equal(0.6, region.Box.X2, 5);
+        Assert.Equal(0.65, region.Box.Y2, 5);
+
+        // The core's offset and recheck jobs carry none, and a job read from the sub stream none either: its fractions are of another picture.
+        Assert.Empty(dispatcher.ToWire(job with { Klass = Tier2Classes.Offset, Module = "_core", ObjectId = null }).IgnoredRegions);
+        Assert.Empty(dispatcher.ToWire(job with { Klass = Tier2Classes.Recheck, Module = "_core", ObjectId = null }).IgnoredRegions);
+        Assert.Empty(dispatcher.ToWire(job, Tier2ReadWindows.Sub).IgnoredRegions);
+
+        // Another camera's job carries none of this camera's places.
+        Assert.Empty(dispatcher.ToWire(job with { CameraId = "drive" }).IgnoredRegions);
+    }
+
+    [Fact]
+    public void Age_out_never_touches_a_read_or_its_crop()
+    {
+        LearnThroughTheIngest();
+        int reads = _harness.Rows("enrichments").Count;
+        string[] crops = [.. Directory.EnumerateFiles(_crops.Folder, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal)];
+        Assert.True(reads >= StaticPlaces.MinTracks);
+        Assert.NotEmpty(crops);
+        DateTimeOffset now = B + TimeSpan.FromDays(31) + TimeSpan.FromHours(3);
+
+        Assert.Equal(1, _places.AgeOut(now));
+        Assert.Equal(0, _places.AgeOut(now));
+
+        Assert.Empty(_places.Places("plates", Camera));
+        Assert.Equal(reads, _harness.Rows("enrichments").Count);
+        string[] after = [.. Directory.EnumerateFiles(_crops.Folder, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal)];
+        Assert.Equal(crops, after);
     }
 
     private sealed class ReplyRunner(Func<Tier2Job, Tier2Reply> reply) : ITier2Runner

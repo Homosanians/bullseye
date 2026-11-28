@@ -9,7 +9,7 @@ namespace Bullseye.Control.Host.Tier2;
 /// between a file's write and its row. A file counts as named while <c>logs.enrichments.crop_ref</c> or
 /// <c>control.faces_samples.crop_ref</c> holds its ref; a file written within <see cref="Grace"/> is left alone, its row may be on its
 /// way. Then each capped module is held under its cap. Crops of rows follow their objects in the events purge (Q5), so this only
-/// tidies what a crash left.
+/// tidies what a crash left. Beside it, the static places no longer used are forgotten (<see cref="Places"/>); no crop or read goes with them.
 /// </summary>
 public sealed class EnrichmentCropSweep(EnrichmentCropStore crops, LogDatabase logs, ControlDatabase control, TimeProvider time, ILoggerFactory loggers) : BackgroundService
 {
@@ -24,6 +24,9 @@ public sealed class EnrichmentCropSweep(EnrichmentCropStore crops, LogDatabase l
     /// <summary>The clock the sweeps are paced by: the wall clock, so a test that counts the injected clock's timers is not thrown by it.</summary>
     public TimeProvider Pace { get; init; } = TimeProvider.System;
 
+    /// <summary>The modules' static places, aged out at every sweep (<see cref="StaticPlaceStore.AgeOut"/>); null: none are kept.</summary>
+    public StaticPlaceStore? Places { get; init; }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(Every, Pace);
@@ -32,6 +35,7 @@ public sealed class EnrichmentCropSweep(EnrichmentCropStore crops, LogDatabase l
             while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
             {
                 SweepOnce();
+                AgePlaces();
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -65,6 +69,20 @@ public sealed class EnrichmentCropSweep(EnrichmentCropStore crops, LogDatabase l
         }
 
         return deleted;
+    }
+
+    /// <summary>Forgets the static places no longer used; how many went. A database that cannot be written forgets none this hour.</summary>
+    public int AgePlaces()
+    {
+        try
+        {
+            return Places?.AgeOut(time.GetUtcNow()) ?? 0;
+        }
+        catch (SqliteException error)
+        {
+            ControlLog.StaticPlacesNotAged(_logger, error.GetType().Name);
+            return 0;
+        }
     }
 
     private HashSet<string> Named()

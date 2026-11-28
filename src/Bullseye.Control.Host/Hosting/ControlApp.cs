@@ -940,12 +940,17 @@ public static class ControlApp
                 .Where(module => module.Tier2 is { CropCapMiB: > 0 })
                 .ToDictionary(module => module.Id, module => (long)module.Tier2!.CropCapMiB << 20, StringComparer.Ordinal)));
         builder.Services.AddSingleton<IEnrichmentCrops>(services => services.GetRequiredService<EnrichmentCropStore>());
+        // Plates precision, stage 1: the static places of the modules that learn them (tier2.staticPlaces), aged out beside the crops' sweep.
+        builder.Services.AddSingleton(services => new StaticPlaceStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddHostedService(services => new Tier2.EnrichmentCropSweep(
             services.GetRequiredService<EnrichmentCropStore>(),
             services.GetRequiredService<LogDatabase>(),
             services.GetRequiredService<ControlDatabase>(),
             services.GetRequiredService<TimeProvider>(),
-            services.GetRequiredService<ILoggerFactory>()));
+            services.GetRequiredService<ILoggerFactory>())
+        {
+            Places = services.GetRequiredService<StaticPlaceStore>(),
+        });
         // 1f Task 10: the purge deletes the crops of the enrichments it removes through IEnrichmentCrops.
         builder.Services.AddSingleton(services => new EventStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>(), services.GetRequiredService<BestFrameStore>(),
             services.GetService<IEnrichmentCrops>()));
@@ -1144,6 +1149,7 @@ public static class ControlApp
             {
                 // 1f Task 14: a module with identities matches its reads against its lists.
                 Lists = module.Identities is not null ? services.GetRequiredService<ListStore>() : null,
+                Places = module.Tier2!.StaticPlaces ? services.GetRequiredService<StaticPlaceStore>() : null,
             }),
         ]);
         builder.Services.AddSingleton(services => new Tier2.Tier2Enqueuer(
@@ -1287,6 +1293,11 @@ public static class ControlApp
             Figures = (module, figures) => services.GetRequiredService<AiLoad.ModuleFigureIntake>().Take(module, figures),
             Objects = id => services.GetRequiredService<ObjectStore>().Find(id),
             Masks = camera => services.GetRequiredService<PrivacyMasks>().Set(camera),
+            StaticPlaces = (camera, module) => services.GetRequiredService<ModuleRegistry>().Find(module)?.Tier2?.StaticPlaces == true
+                ? services.GetRequiredService<StaticPlaceStore>().Learned(module, camera)
+                : [],
+            IgnoredHits = (camera, module, ids) => services.GetRequiredService<StaticPlaceStore>().Seen(module, camera, ids,
+                services.GetRequiredService<TimeProvider>().GetUtcNow()),
             SubSize = camera => services.GetRequiredService<MediaLink>().LastStatus?.Streams
                 .FirstOrDefault(stream => stream.CameraId == camera && stream.Role == Bullseye.Contracts.Media.StreamRole.Sub) is { Width: > 0, Height: > 0 } sub
                     ? (sub.Width, sub.Height)
@@ -1796,6 +1807,7 @@ public static class ControlApp
         ModuleListsApi.Map(api, app.Services.GetRequiredService<ModuleRegistry>());
         Faces.FacesApi.Map(api, app.Services.GetRequiredService<ModuleRegistry>());
         Tier2.Tier2Api.Map(api);
+        Tier2.StaticPlacesApi.Map(api, app.Services.GetRequiredService<ModuleRegistry>());
         Tier2.ReindexApi.Map(api);
         SmartSearchApi.Map(api, app.Services);
         ReplayApi.Map(api);

@@ -82,6 +82,19 @@ public sealed class Tier2Dispatcher : BackgroundService
     /// </summary>
     public Func<string, (int Width, int Height)?>? SubSize { get; init; }
 
+    /// <summary>
+    /// A module's learned static places on a camera (camera, module), in fractions of the main picture (plates precision, stage 1): sent
+    /// with each of its jobs read from the main stream as ignored regions, which its family drops findings on. Never on the core's offset or
+    /// recheck jobs, nor on a job read from the sub stream, whose picture may have another aspect. None: jobs carry no places.
+    /// </summary>
+    public Func<string, string, IReadOnlyList<StaticPlace>>? StaticPlaces { get; init; }
+
+    /// <summary>
+    /// The places of a job's ignored regions that dropped a finding (camera, module, ids; <c>Tier2Reply.ignored_hits</c>), from every
+    /// answer that names some, done or not and whether or not it read anything: those places are still in use. None: hits are let go.
+    /// </summary>
+    public Action<string, string, IReadOnlyList<string>>? IgnoredHits { get; init; }
+
     /// <summary>While the detector is busy, a live job of a module waits this many times the last job's length after it.</summary>
     public const double LiveSpacing = 1;
 
@@ -559,6 +572,18 @@ public sealed class Tier2Dispatcher : BackgroundService
             wire.MaskRevision = set.Revision;
         }
 
+        if (StaticPlaces is { } places && job.Klass is not (Tier2Classes.Offset or Tier2Classes.Recheck) && stream != Tier2ReadWindows.Sub)
+        {
+            foreach (StaticPlace place in places(job.CameraId, job.Module))
+            {
+                wire.IgnoredRegions.Add(new Wire.IgnoredRegion
+                {
+                    Id = place.Id,
+                    Box = new Wire.FrameBox { X1 = (float)place.X, Y1 = (float)place.Y, X2 = (float)(place.X + place.Width), Y2 = (float)(place.Y + place.Height) },
+                });
+            }
+        }
+
         if (_offsets is not null && job.Klass != Tier2Classes.Offset && stream != Tier2ReadWindows.Sub)
         {
             Tier2Window window = _offsets.Window(job.CameraId, job.From, job.To);
@@ -675,6 +700,19 @@ public sealed class Tier2Dispatcher : BackgroundService
             }
 
             Heard(job, reply);
+            if (reply.IgnoredHits.Count > 0 && job.Klass is not (Tier2Classes.Offset or Tier2Classes.Recheck))
+            {
+                try
+                {
+                    IgnoredHits?.Invoke(job.CameraId, job.Module, [.. reply.IgnoredHits]);
+                }
+                catch (Microsoft.Data.Sqlite.SqliteException error)
+                {
+                    // A place not refreshed now is refreshed by the next hit; the job is settled as ever.
+                    ControlLog.StaticPlacesNotRefreshed(_logger, error.GetType().Name);
+                }
+            }
+
             // A second look's wait for its pace is no cost: only the rest of its time counts against the hour.
             Charge(job, paidFrom, reply.AcceleratorSeconds, Math.Max(0, reply.WallSeconds - reply.PacedSeconds));
             if (reply.Figures.Count > 0)

@@ -254,6 +254,7 @@ public sealed partial class ModuleRegistry
                         ListCooldown = tier2.TryGetProperty("listCooldown", out JsonElement listCooldown) ? listCooldown.GetString() : null,
                         SubFallback = tier2.TryGetProperty("subFallback", out JsonElement subFallback) && subFallback.GetBoolean(),
                         PoolMoments = tier2.TryGetProperty("poolMoments", out JsonElement pool) && pool.GetBoolean(),
+                        StaticPlaces = tier2.TryGetProperty("staticPlaces", out JsonElement places) && places.GetBoolean(),
                     }
                     : null,
                 RetiredEventKinds = root.TryGetProperty("retiredEventKinds", out _) ? Texts(root, "retiredEventKinds") : [],

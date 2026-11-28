@@ -1,6 +1,7 @@
 import { Activity } from 'lucide-react';
 import { expect, test } from 'vitest';
 import { AREAS } from '../screens/areas';
+import { panelsFrom } from './modulePanels';
 import { moduleAreas, type ModuleScreen } from './screens';
 
 /*
@@ -53,4 +54,15 @@ test('every area, core or module, has an address of its own', () => {
   const ids = AREAS.map((area) => area.id);
   expect(new Set(ids).size).toBe(ids.length);
   expect(ids).toContain('plates');
+});
+
+test("a module's panel is its folder's modulePanel.tsx, found by the folder's name", () => {
+  const Panel = () => null;
+  const panels = panelsFrom({
+    './demo/modulePanel.tsx': { ModulePanel: Panel },
+    './other/modulePanel.tsx': {},
+    './deep/inner/modulePanel.tsx': { ModulePanel: Panel },
+  });
+  expect(Object.keys(panels)).toEqual(['demo']);
+  expect(panels.demo).toBe(Panel);
 });

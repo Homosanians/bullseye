@@ -345,3 +345,34 @@
 .ownItem .actions {
   margin-left: auto;
 }
+
+/* On-screen text places (plates precision, Task 5): design-system/components.md › On-screen text
+   places. The camera's snapshot, small, at its own shape, with an outline over each learned place;
+   hidden until it has loaded, and gone when there is none. */
+.placesPicture {
+  position: relative;
+  width: min(100%, 240px);
+  margin: 0 0 var(--space-2);
+  overflow: hidden;
+  border-radius: var(--radius-control);
+  background: var(--color-thumb-overlay);
+}
+
+.placesPicture[data-state='loading'] {
+  display: none;
+}
+
+.placesPictureImage {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.placeOutline {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid var(--color-accent);
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px var(--color-thumb-overlay);
+  pointer-events: none;
+}

@@ -1066,6 +1066,14 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     'The automatic update to Bullseye 0.2.0 was rolled back: 0.1.0 runs again, and 0.2.0 is not installed automatically again. (request 01JDA2B3C4D5E6F7G8H9JKMNPR)',
   );
   addAudit(
+    116,
+    'static_place_forgotten',
+    'user',
+    'Admin',
+    'dune',
+    'Admin forgot an on-screen text place on Dune of Licence plates.',
+  );
+  addAudit(
     119,
     'switched_mode',
     'user',
