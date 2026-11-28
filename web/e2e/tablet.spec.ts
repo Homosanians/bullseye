@@ -59,7 +59,9 @@ test.describe('at the narrowest tablet, 600 px', () => {
 
   // ("the icon, as on the phone"): the bar's end did not fit, and its words are
   // never cut to "A c…": the health status is the phone's icon, its name and details on a tap.
-  test("Live's top bar fits, its health status the phone's icon with its name", async ({ page }) => {
+  test("Live's top bar fits, its health status the phone's icon with its name", async ({
+    page,
+  }) => {
     await page.goto('./#/live');
     const health = page.getByRole('button', { name: /^System health: .+/ });
     await expect(health).toBeVisible();
@@ -68,10 +70,19 @@ test.describe('at the narrowest tablet, 600 px', () => {
     await expect(health.locator('[class*="healthReason"]')).toBeHidden();
     // The mode button and View options keep their words.
     await expect(page.getByRole('button', { name: /^Mode: / })).toContainText('mode');
-    await expect(page.getByRole('button', { name: 'View options' })).toContainText('View options');
+    const options = page.getByRole('button', { name: 'View options' });
+    await expect(options).toContainText('View options');
+    const words = await options
+      .locator('[class*="optionsButtonText"]')
+      .evaluate((span) => span.getClientRects().length);
+    expect(words, 'View options on one line').toBe(1);
 
     await health.tap();
-    await expect(page.getByRole('region', { name: 'System health' })).toBeVisible();
+    const details = page.getByRole('region', { name: 'System health' });
+    await expect(details).toBeVisible();
+    const box = await details.boundingBox();
+    expect(box?.x ?? -1, 'the details start on the screen').toBeGreaterThanOrEqual(0);
+    expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(600);
   });
 });
 
