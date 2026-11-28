@@ -11,6 +11,31 @@ async function openPerCamera(form: Locator): Promise<Locator> {
   return form.getByRole('table', { name: 'Storage per camera' });
 }
 
+/** "Space split" under the grid, opened when closed: the split, the slider and the event share are in it. */
+async function openSpaceSplit(form: Locator): Promise<void> {
+  const toggle = form.getByRole('button', { name: 'Space split' });
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+}
+
+/**
+ * Picks an event cell's rule in its editor: a popover by the cell on a desktop window, a sheet with
+ * Done below 1024 px.
+ */
+async function setEventRule(
+  page: import('@playwright/test').Page,
+  form: Locator,
+  quality: 'high' | 'low',
+  rule: 'As space allows' | 'Up to' | 'Not kept apart',
+) {
+  await form.getByRole('button', { name: new RegExp(`^Events, ${quality} quality`) }).click();
+  const editor = page.getByRole('dialog', { name: `Events, ${quality} quality` });
+  await editor.getByRole('radiogroup', { name: 'Rule' }).getByText(rule, { exact: true }).click();
+  const done = editor.getByRole('button', { name: 'Done' });
+  if (await done.isVisible()) await done.click();
+  else await page.keyboard.press('Escape');
+  await expect(editor).toBeHidden();
+}
+
 /** Neither the page nor its main area scrolls sideways. */
 async function noSidewaysScroll(page: import('@playwright/test').Page, width: number) {
   const { scrollWidth, clientWidth } = await page.evaluate(() => {
@@ -103,6 +128,7 @@ test('the handle is moved by keyboard in steps of five, Home and End, and the es
 }) => {
   await page.goto('./#/settings/storage/retention');
   const form = page.getByRole('form', { name: 'Retention' });
+  await openSpaceSplit(form);
   const handle = form.getByRole('slider', { name: 'History or quality' });
   await expect(handle).toHaveAttribute('aria-valuenow', '30');
   const estimate = form.getByText(/^About /).first();
@@ -134,6 +160,7 @@ for (const width of [1280, 768, 375]) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto('./#/settings/storage/retention');
     const form = page.getByRole('form', { name: 'Retention' });
+    await openSpaceSplit(form);
     const handle = form.getByRole('slider', { name: 'History or quality' });
     await handle.scrollIntoViewIfNeeded();
     const bar = handle.locator('..');
@@ -221,15 +248,13 @@ test('the same history with a split by time shows equal days in every row', asyn
   expect(lows.size).toBe(1);
 });
 
-test('choosing Fixed days takes the split away and brings the days, and Save keeps the choice', async ({
+test('choosing Fixed days takes the split away and shows the days in the grid, and Save keeps the choice', async ({
   page,
 }) => {
   await page.goto('./#/settings/storage/retention');
   const form = page.getByRole('form', { name: 'Retention' });
-  await expect(form.getByRole('spinbutton', { name: 'Total days' })).toHaveCount(0);
-  await expect(
-    form.getByRole('button', { name: 'Show fixed-day settings (kept, not in use)' }),
-  ).toBeVisible();
+  const grid = form.getByRole('group', { name: 'Kept footage' });
+  await expect(grid.getByRole('radiogroup', { name: 'Preset' })).toBeVisible();
 
   await form
     .getByRole('radiogroup', { name: 'Keep footage' })
@@ -237,7 +262,10 @@ test('choosing Fixed days takes the split away and brings the days, and Save kee
     .click();
 
   await expect(form.getByRole('slider')).toHaveCount(0);
-  await expect(form.getByRole('spinbutton', { name: 'Total days' })).toBeEnabled();
+  await expect(grid.getByRole('radiogroup', { name: 'Preset' })).toHaveCount(0);
+  await expect(
+    grid.getByRole('button', { name: /^Regular, low quality: Up to 30 days/ }),
+  ).toBeEnabled();
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
 });
@@ -246,6 +274,7 @@ for (const width of [375, 1280]) {
   test(`the retention page does not scroll sideways at ${width} px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
     await page.goto('./#/settings/storage/retention');
+    await openSpaceSplit(page.getByRole('form', { name: 'Retention' }));
     await expect(page.getByRole('slider', { name: 'History or quality' })).toBeVisible();
     await expect(await openPerCamera(page.getByRole('form', { name: 'Retention' }))).toBeVisible();
 
@@ -268,10 +297,8 @@ for (const width of [375, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto('./#/settings/storage/retention');
     const form = page.getByRole('form', { name: 'Retention' });
-    await form
-      .getByRole('radiogroup', { name: 'Event footage mode' })
-      .getByText('Fixed days', { exact: true })
-      .click();
+    await setEventRule(page, form, 'high', 'As space allows');
+    await setEventRule(page, form, 'low', 'As space allows');
     await page.getByRole('button', { name: 'Save' }).click();
     await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
 
@@ -301,29 +328,15 @@ for (const width of [375, 1280]) {
   });
 }
 
-/** Every option of a segmented control on one line: the options share one top. */
-async function onOneLine(group: Locator) {
-  const tops = await group
-    .getByRole('radio')
-    .evaluateAll((radios) =>
-      radios.map((radio) =>
-        Math.round((radio.closest('label') ?? radio).getBoundingClientRect().top),
-      ),
-    );
-  expect(new Set(tops).size, 'the options wrap').toBe(1);
-}
-
 for (const width of [360, 1280]) {
-  test(`the event footage mode and quality fit one line each at ${width} px, on the page and in a camera's panel`, async ({
+  test(`the grid and an event cell's editor do not scroll sideways at ${width} px, on the page and in a camera's panel`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 800 });
     await page.goto('./#/settings/storage/retention');
     const form = page.getByRole('form', { name: 'Retention' });
-    const mode = form.getByRole('radiogroup', { name: 'Event footage mode' });
-    await mode.getByText('Share of space', { exact: true }).click();
-    await onOneLine(mode);
-    await onOneLine(form.getByRole('radiogroup', { name: 'Event quality' }));
+    await expect(form.getByRole('group', { name: 'Kept footage' })).toBeVisible();
+    await setEventRule(page, form, 'high', 'As space allows');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       width,
     );
@@ -338,10 +351,9 @@ for (const width of [360, 1280]) {
       .getByRole('complementary', { name: 'Gate' })
       .or(page.getByRole('dialog', { name: 'Gate' }));
     await panel.getByRole('tab', { name: 'Settings' }).click();
-    const own = panel.getByRole('radiogroup', { name: 'Event footage mode' });
-    await own.getByText('Fixed days', { exact: true }).click();
-    await onOneLine(own);
-    await onOneLine(panel.getByRole('radiogroup', { name: 'Event quality' }));
+    const own = panel.getByRole('form', { name: 'Gate settings' });
+    await expect(own.getByRole('group', { name: 'Kept footage' })).toBeVisible();
+    await setEventRule(page, own, 'low', 'As space allows');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       width,
     );

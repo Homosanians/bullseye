@@ -1,30 +1,11 @@
-import { useTranslation } from 'react-i18next';
 import { useEffect, useState } from 'react';
 import { useApi } from '../../api/context';
 import type { Health, SettingData } from '../../api/types';
 import { Checkbox } from '../../components/Checkbox';
-import { SettingRow, SettingSubheading } from '../../components/SettingRow';
-import { caption, ChoiceSetting, current, NumberSetting, type Layer } from './fields';
-import {
-  covers,
-  eventCost,
-  eventCostCards,
-  eventCostText,
-  type EventChoice,
-  type EventCostCard,
-} from './eventCost';
-import { formatHistory } from './retentionPreview';
-import {
-  EVENT_FOOTAGE_INFO,
-  EVENT_HQ_DAYS_INFO,
-  EVENT_HQ_SHARE_INFO,
-  EVENT_LQ_DAYS_INFO,
-  EVENT_MODE_INFO,
-  EVENT_QUALITY_INFO,
-  EVENT_SPACE_INFO,
-  EVENT_SPLIT_INFO,
-} from './retentionText';
-import styles from './settings.module.css';
+import { SettingRow } from '../../components/SettingRow';
+import { caption, current, NumberSetting, type Layer } from './fields';
+import { eventCost, type EventChoice, type EventCost } from './eventCost';
+import { EVENT_HQ_SHARE_INFO, EVENT_SPACE_INFO, EVENT_SPLIT_INFO } from './retentionText';
 import type { SettingsScope } from './useSettingsScope';
 
 export const EVENT_MODE_PATH = 'retention.event_mode';
@@ -48,18 +29,6 @@ export const EVENT_FOOTAGE_PATHS = [
 
 /** The alert the media core raises when protected event footage had to go for space. */
 export const EVENT_TARGET_ALERT = 'retention-event-target-not-met';
-
-const MODE_CHOICES = [
-  { value: 'off', label: 'Off' },
-  { value: 'days', label: 'Fixed days' },
-  { value: 'share', label: 'Share of space' },
-];
-
-const QUALITY_CHOICES = [
-  { value: 'split', label: 'Both' },
-  { value: 'hq', label: 'High only' },
-  { value: 'lq', label: 'Low only' },
-];
 
 const SHARING_WORDS: Record<string, string> = {
   equal_time: 'the same history',
@@ -211,12 +180,17 @@ function SameAsCamera({
   );
 }
 
+/** What the event footage choice costs on this layer, and the media core's words when protected event footage went for space. */
+export interface EventFootageCost {
+  cost: EventCost | null;
+  short: string | null;
+}
+
 /**
- * The "Event footage" group, on the global page and in a camera's panel, under either strategy: the mode, the rows it
- * reveals, the quality, and under the mode the line that says what the choice costs, worked out from the measured figures for the
- * values on screen, saved or not.
+ * The cost of the event footage choice on screen, worked out from the measured figures for the values on
+ * screen, saved or not: the grid's estimates read it. On a camera its own streams, on the global page all of them.
  */
-export function EventFootageRows({
+export function useEventFootageCost({
   scope,
   layer,
   strategy,
@@ -229,10 +203,8 @@ export function EventFootageRows({
   /** The global page's health; otherwise read here. */
   health?: Health | null;
   cameraId?: string;
-}) {
+}): EventFootageCost {
   const read = useHealth(health);
-  const sharing = useSharing(scope);
-  if (!scope.stored(EVENT_MODE_PATH)) return null;
   const own = layer === 'camera' ? cameraId : undefined;
   const choice = choiceOf(scope);
   const storage = read?.storage ?? null;
@@ -262,78 +234,39 @@ export function EventFootageRows({
           maxDays: typeof maxDays === 'number' ? maxDays : null,
         })
       : null;
-  const short = eventShortfall(read, own);
-  const note = short ? (
-    <span className={styles.warning}>{short}</span>
-  ) : cost ? (
-    (() => {
-      const cards = eventCostCards(cost);
-      return cards === null ? eventCostText(cost) : <EventCostCards cards={cards} />;
-    })()
-  ) : undefined;
+  return { cost, short: eventShortfall(read, own) };
+}
+
+/**
+ * The event share's rows, under Space split: the share of the space and its quality split, while the grid
+ * keeps event footage As space allows (the share mode). The grid writes the mode, the event days and the quality.
+ */
+export function EventShareRows({
+  scope,
+  layer,
+  strategy,
+}: {
+  scope: SettingsScope;
+  layer: Layer;
+  strategy: 'space' | 'days';
+}) {
+  const sharing = useSharing(scope);
+  if (!scope.stored(EVENT_MODE_PATH)) return null;
+  const choice = choiceOf(scope);
+  if (choice.mode !== 'share') return null;
   return (
     <>
-      <SettingSubheading info={EVENT_FOOTAGE_INFO}>Event footage</SettingSubheading>
-      <ChoiceSetting
+      <NumberSetting
         scope={scope}
         layer={layer}
-        path={EVENT_MODE_PATH}
-        label="Event footage mode"
-        info={EVENT_MODE_INFO}
-        choices={MODE_CHOICES}
-        note={note}
+        path={EVENT_SPACE_PATH}
+        label="Share of the space"
+        info={EVENT_SPACE_INFO}
+        unit="%"
+        min={1}
+        max={90}
       />
-      {choice.mode === 'days' && (
-        <>
-          {covers(choice, 'main') && (
-            <NumberSetting
-              scope={scope}
-              layer={layer}
-              path={EVENT_HQ_DAYS_PATH}
-              label="High-quality event days"
-              info={EVENT_HQ_DAYS_INFO}
-              unit="days"
-              min={1}
-              max={3650}
-            />
-          )}
-          {covers(choice, 'sub') && (
-            <NumberSetting
-              scope={scope}
-              layer={layer}
-              path={EVENT_LQ_DAYS_PATH}
-              label="Low-quality event days"
-              info={EVENT_LQ_DAYS_INFO}
-              unit="days"
-              min={1}
-              max={3650}
-            />
-          )}
-        </>
-      )}
-      {choice.mode === 'share' && (
-        <NumberSetting
-          scope={scope}
-          layer={layer}
-          path={EVENT_SPACE_PATH}
-          label="Share of the space"
-          info={EVENT_SPACE_INFO}
-          unit="%"
-          min={1}
-          max={90}
-        />
-      )}
-      {choice.mode !== 'off' && (
-        <ChoiceSetting
-          scope={scope}
-          layer={layer}
-          path={EVENT_QUALITY_PATH}
-          label="Event quality"
-          info={EVENT_QUALITY_INFO}
-          choices={QUALITY_CHOICES}
-        />
-      )}
-      {choice.mode === 'share' && choice.quality === 'split' && (
+      {choice.quality === 'split' && (
         <SameAsCamera
           scope={scope}
           layer={layer}
@@ -341,48 +274,5 @@ export function EventFootageRows({
         />
       )}
     </>
-  );
-}
-
-/**
- * What the mode costs and buys, as the history cards above it look: one card
- * per kind of footage and quality, "About 3.9 days", and for regular footage how long it would be
- * kept with the mode off, when that differs.
- */
-function EventCostCards({ cards }: { cards: EventCostCard[] }) {
-  const { t } = useTranslation();
-  const tiles = cards.flatMap((card) =>
-    card.lines.map((line, index) => ({
-      key: `${card.key}-${line.role}`,
-      name:
-        card.key === 'regular'
-          ? line.role === 'main'
-            ? t('retentionEvents.cost.regular.main')
-            : t('retentionEvents.cost.regular.sub')
-          : line.role === 'main'
-            ? t('retentionEvents.cost.events.main')
-            : t('retentionEvents.cost.events.sub'),
-      days: line.days,
-      off: card.off?.[index]?.days ?? null,
-    })),
-  );
-  return (
-    <div className={styles.estimates}>
-      <div className={styles.cards}>
-        {tiles.map((tile) => (
-          <div key={tile.key} className={styles.estimate}>
-            <span className={styles.estimateName}>{tile.name}</span>
-            <span className={styles.estimateValue}>
-              {t('retentionEvents.cost.about', { days: formatHistory(tile.days) })}
-            </span>
-            {tile.off !== null && (
-              <span className={styles.estimateHint}>
-                {t('retentionEvents.cost.modeOff', { days: formatHistory(tile.off) })}
-              </span>
-            )}
-          </div>
-        ))}
-      </div>
-    </div>
   );
 }

@@ -408,16 +408,31 @@ export function cellEstimates(
     return { rule: ruleText(rule), detail: about(roomDays) };
   };
 
-  const event = (rule: CellRule, own: CellRule, roomDays: number | null, reach: number | null) => {
+  /** Fixed days: the stream's own days, before its regular cap; null when the grid was not read from settings. */
+  const streamDays = (stream: 'high' | 'low'): number | null => {
+    const read = grid.read;
+    if (read === undefined) return null;
+    const total = numberOr(read[TOTAL_DAYS], 30);
+    return stream === 'high' && read[TIERED] === true ? numberOr(read[HQ_DAYS], total) : total;
+  };
+
+  const event = (
+    rule: CellRule,
+    own: CellRule,
+    roomDays: number | null,
+    reach: number | null,
+    stream: 'high' | 'low',
+  ) => {
     if (rule.kind === 'apart') {
       return { rule: ruleText(rule), detail: getI18n().t('retentionGrid.sameAsRegular') };
     }
-    // Share under Fixed days keeps event footage as long as the stream's days, so the regular cell says it.
+    // Share under Fixed days keeps event footage the stream's own days, uncapped by its regular cap
+    // (EventFootageRules); the regular cell's life still bounds it from below.
     const kept =
       rule.kind === 'upTo'
         ? Math.min(rule.hours / 24, reach ?? rule.hours / 24)
         : grid.strategy === 'days'
-          ? null
+          ? streamDays(stream)
           : reach;
     const lives = [kept, regularLife(own, roomDays)].filter(
       (days): days is number => days !== null,
@@ -429,7 +444,7 @@ export function cellEstimates(
   return {
     regularHigh: regular(regularHigh, room.high),
     regularLow: regular(regularLow, room.low),
-    eventHigh: event(eventHigh, regularHigh, room.high, events.high),
-    eventLow: event(eventLow, regularLow, room.low, events.low),
+    eventHigh: event(eventHigh, regularHigh, room.high, events.high, 'high'),
+    eventLow: event(eventLow, regularLow, room.low, events.low, 'low'),
   };
 }

@@ -6,6 +6,7 @@ import { createApiClient, type Fetch } from '../api/client';
 import { ApiContext } from '../api/context';
 import { createMockControlPlane, type MockControlPlane } from '../api/mock';
 import { applyThemeChoice } from '../theme';
+import { openSpaceSplit } from '../test/spaceSplit';
 import { Settings } from './Settings';
 
 /*
@@ -49,7 +50,8 @@ function renderSettings(box: MockControlPlane = createMockControlPlane()) {
   return { calls, box };
 }
 
-const retention = () => screen.findByRole('form', { name: 'Retention' });
+const retention = async () =>
+  openSpaceSplit(await screen.findByRole('form', { name: 'Retention' }));
 
 /** "Storage per camera" under the storage bar, opened when closed (it remembers being open), and its table. */
 async function perCamera(form: HTMLElement): Promise<HTMLElement> {
@@ -64,7 +66,10 @@ async function openGate(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await within(table).findByRole('button', { name: 'Gate' }));
   const panel = await screen.findByRole('complementary', { name: 'Gate' });
   await user.click(within(panel).getByRole('tab', { name: 'Settings' }));
-  return { panel, form: await within(panel).findByRole('form', { name: 'Gate settings' }) };
+  return {
+    panel,
+    form: openSpaceSplit(await within(panel).findByRole('form', { name: 'Gate settings' })),
+  };
 }
 
 /** The Low quality column of the history table, one text per row, once the rows are there. */

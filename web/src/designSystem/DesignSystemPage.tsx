@@ -158,7 +158,11 @@ import { StreamFallbackSpecimen } from './StreamFallbackSpecimen';
 import { TrickPlaySpecimen } from './TrickPlaySpecimen';
 import { Tier2Specimen } from './Tier2Specimen';
 import { SettingRowKindsSpecimen } from './SettingRowKindsSpecimen';
-import { RetentionGridProblemSpecimen, RetentionGridSpecimen } from './RetentionGridSpecimen';
+import {
+  RetentionGridProblemSpecimen,
+  RetentionGridSpecimen,
+  RetentionScreenSpecimen,
+} from './RetentionGridSpecimen';
 import { AiLoadSpecimen } from './AiLoadSpecimen';
 import { HealthProblemsSpecimen } from './HealthProblemsSpecimen';
 import { ModeButtonSpecimen, ModeScheduleSpecimen } from './ModeButtonSpecimen';
@@ -2719,6 +2723,13 @@ function RetentionGridPattern() {
         rule="A cell the grid refuses is edged in the danger colour and its problem is the line under it, the cell's name first (Regular, high quality: Up to 0 h is not a cap; choose As space allows); the same problem stands under the length in its popover. Never a status line under the grid; Save stays off while a problem stands: useRetentionGridEdit holds the refused grid, reports no drafts and blocked, so nothing stale is saved and a change made cell by cell (the Fixed-days event row, high quality past low quality) ends valid."
       >
         <RetentionGridProblemSpecimen />
+      </Block>
+      <Block
+        id="retention-screens"
+        title="Retention grid on its screens"
+        rule="On the global Retention page and a camera's Retention panel (retention grid, Task 6) the grid stands in place of the day rows, the event footage mode, its days and quality, and a camera's age limit, under a Kept footage heading whose (i) says the four kinds and the longer-of rule; the settings search files all of them under that one heading, and a refusal or a link to one of its settings (a retention alert's retention.cap_event_hq) focuses the cell that writes it. Under it, Space split, collapsed, its summary the split at a glance (HQ/LQ by time 30 %, events 25 %): Cameras get (global), the quality split, the slider, then the event share while events are kept As space allows. The global age limit stays under it, under Automatic only. A camera says the strategy as text (Automatic, set on the Retention page) and shows the age limit row, with its reset, only while it has its own. Save carries the grid's drafts, recording.mode with them; while a cell has a problem a held draft keeps Save off and Discard drops the held grid. A camera's own cell has its reset, which returns its own paths to inheriting. Don't: the strategy as a toggle on a camera, or the split's rows open beside the grid."
+      >
+        <RetentionScreenSpecimen />
       </Block>
     </>
   );

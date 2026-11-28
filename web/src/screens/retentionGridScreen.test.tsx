@@ -5,6 +5,7 @@ import { beforeEach, expect, test } from 'vitest';
 import { createApiClient, type Fetch } from '../api/client';
 import { ApiContext } from '../api/context';
 import { createMockControlPlane, type MockControlPlane } from '../api/mock';
+import { PROBLEM_VALIDATION } from '../api/types';
 import { Settings } from './Settings';
 
 /*
@@ -36,13 +37,18 @@ interface Patch {
   body: { values?: Record<string, unknown>; inherit?: string[] };
 }
 
-function renderSettings(box: MockControlPlane = createMockControlPlane()) {
+function renderSettings(
+  box: MockControlPlane = createMockControlPlane(),
+  /** Answers a request itself (a refusal), else the mock does. */
+  reply?: (method: string, path: string) => Response | undefined,
+) {
   const patches: Patch[] = [];
   const fetch: Fetch = (input, init) => {
     if (init?.method === 'PATCH' && typeof init.body === 'string') {
       patches.push({ url: input, body: JSON.parse(init.body) as Patch['body'] });
     }
-    return box.fetch(input, init);
+    const answer = reply?.(init?.method ?? 'GET', input.replace(/^api\/v1\//, ''));
+    return answer ? Promise.resolve(answer) : box.fetch(input, init);
   };
   render(
     <ApiContext value={createApiClient({ fetch })}>
@@ -67,7 +73,10 @@ async function openGate(user: ReturnType<typeof userEvent.setup>) {
   return { panel, form };
 }
 
-/** Opens a cell's popover and turns it to Up to, in hours. */
+/** The phone's sheet comes in with a transition that jsdom never ends. */
+const sheetUser = () => userEvent.setup({ pointerEventsCheck: 0 });
+
+/** Opens a cell's editor (a sheet below 1024 px) and turns it to Up to, in hours. */
 async function upToHours(
   user: ReturnType<typeof userEvent.setup>,
   container: HTMLElement,
@@ -135,7 +144,7 @@ test('the Events only preset saves recording.mode from the Retention page', asyn
 });
 
 test("editing one cell on a camera saves only that cell's paths", async () => {
-  const user = userEvent.setup();
+  const user = sheetUser();
   const { patches } = renderSettings();
   const { panel, form } = await openGate(user);
   await upToHours(user, grid(form), /^Regular, high quality/, '12');
@@ -150,7 +159,7 @@ test("editing one cell on a camera saves only that cell's paths", async () => {
 });
 
 test('Save is off while a cell has a problem, and Discard drops the held grid', async () => {
-  const user = userEvent.setup();
+  const user = sheetUser();
   const { patches } = renderSettings();
   const form = await retention();
   await upToHours(user, grid(form), /^Regular, high quality/, '0');
@@ -201,7 +210,9 @@ test("a camera's own age limit stays visible with its reset", async () => {
   });
   renderSettings(box);
   const { form } = await openGate(user);
-  expect(within(form).getByRole('switch', { name: 'Never keep footage longer than' })).toBeChecked();
+  expect(
+    within(form).getByRole('switch', { name: 'Never keep footage longer than' }),
+  ).toBeChecked();
   expect(
     within(form).getByRole('button', { name: /^Reset Age limit|Use the global value/ }),
   ).toBeInTheDocument();
@@ -239,7 +250,7 @@ test('the Space split block holds the split, the slider and the event share', as
   expect(toggle).toHaveAttribute('aria-expanded', 'false');
   expect(within(form).queryByRole('slider', { name: 'History or quality' })).toBeNull();
   await user.click(toggle);
-  const block = toggle.closest<HTMLElement>('[class]')?.parentElement ?? form;
+  const block = document.getElementById(toggle.getAttribute('aria-controls') ?? '') ?? form;
   expect(within(block).getByRole('radiogroup', { name: 'Cameras get' })).toBeVisible();
   expect(within(block).getByRole('radiogroup', { name: 'The quality split' })).toBeVisible();
   expect(within(block).getByRole('slider', { name: 'History or quality' })).toBeVisible();
@@ -266,4 +277,36 @@ test('the settings search finds "event days" and lands on the grid', async () =>
   });
   expect(within(lit).getByText('Kept footage')).toBeInTheDocument();
   expect(within(found).getByRole('group', { name: 'Kept footage' })).toBeInTheDocument();
+});
+
+test("a refusal of an event cap on another page links to the grid's cell and focuses it", async () => {
+  const user = userEvent.setup();
+  window.location.hash = '#/settings/recording';
+  renderSettings(undefined, (method, path) =>
+    method === 'PATCH' && path === 'settings'
+      ? new Response(
+          JSON.stringify({
+            status: 422,
+            type: PROBLEM_VALIDATION,
+            title: 'A setting cannot be saved',
+            errors: [{ path: 'retention.cap_event_hq', message: 'Too long.', cameraId: null }],
+          }),
+          { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+        )
+      : undefined,
+  );
+  const form = await screen.findByRole('form', { name: 'Recording' });
+  const preRoll = within(form).getByRole('spinbutton', { name: 'Pre-roll' });
+  await user.clear(preRoll);
+  await user.type(preRoll, '8');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+
+  const link = await within(screen.getByRole('alert')).findByRole('link', {
+    name: 'Kept footage, in Retention',
+  });
+  await user.click(link);
+  const kept = grid(await retention());
+  await waitFor(() => {
+    expect(cell(kept, /^Events, high quality/)).toHaveFocus();
+  });
 });

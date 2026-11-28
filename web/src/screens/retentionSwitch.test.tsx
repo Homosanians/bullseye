@@ -6,6 +6,7 @@ import { createApiClient } from '../api/client';
 import { ApiContext } from '../api/context';
 import { createMockControlPlane, type MockControlPlane } from '../api/mock';
 import { applyThemeChoice } from '../theme';
+import { openSpaceSplit } from '../test/spaceSplit';
 import { Settings } from './Settings';
 
 /* Leaving the automatic retention, what a camera keeps of its own, and the estimate with a camera's own share. */
@@ -38,7 +39,8 @@ function renderSettings(box: MockControlPlane) {
   );
 }
 
-const retention = () => screen.findByRole('form', { name: 'Retention' });
+const retention = async () =>
+  openSpaceSplit(await screen.findByRole('form', { name: 'Retention' }));
 
 test('choosing Fixed days asks first when it would delete older footage, and says about how much', async () => {
   const user = userEvent.setup();
@@ -131,7 +133,7 @@ test('the camera panel counts what applies under the strategy, and offers to res
   await user.click(await within(table).findByRole('button', { name: 'Gate' }));
   const panel = await screen.findByRole('complementary', { name: 'Gate' });
   await user.click(within(panel).getByRole('tab', { name: 'Settings' }));
-  const form = await within(panel).findByRole('form', { name: 'Gate settings' });
+  const form = openSpaceSplit(await within(panel).findByRole('form', { name: 'Gate settings' }));
 
   expect(within(panel).getByText(/1 set for this camera/)).toBeInTheDocument();
   expect(within(panel).getByText(/1 fixed-days override not used now/)).toBeInTheDocument();

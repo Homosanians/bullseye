@@ -68,7 +68,7 @@ const REVEALING: Readonly<Record<string, SettingData>> = {
   'updates.auto': 'install',
 };
 
-/** The event footage rows the share hides: the event days, which only the days mode reveals. */
+/** The event footage in the days mode: the grid's event cells hold its days, and no share rows are drawn. */
 const REVEALING_DAYS: Readonly<Record<string, SettingData>> = {
   ...REVEALING,
   'retention.event_mode': 'days',
@@ -81,7 +81,6 @@ const REVEALING_DAYS: Readonly<Record<string, SettingData>> = {
 const PLATES_ON = { ...PLATES_MODULE, on: true, onCameras: [], state: 'on' } satisfies ModuleInfo;
 const MODULE_DRAWN = moduleEntries([PLATES_ON]);
 const DRAWN = [...CATALOG.filter((entry) => entry.module !== 'faces'), ...MODULE_DRAWN];
-const DAYS_ONLY = new Set(['retention.event_hq_days', 'retention.event_lq_days']);
 
 function renderSettings(
   values?: Readonly<Record<string, SettingData>>,
@@ -221,7 +220,7 @@ describe('opening the search', () => {
     const panel = await screen.findByRole('complementary', { name: 'Gate' });
     await user.click(within(panel).getByRole('tab', { name: 'Settings' }));
     const form = await within(panel).findByRole('form', { name: 'Gate settings' });
-    const days = within(form).getByRole('spinbutton', { name: 'Total days' });
+    const days = within(form).getByRole('spinbutton', { name: 'Talk volume' });
     await user.clear(days);
     await user.type(days, '7');
 
@@ -232,7 +231,7 @@ describe('opening the search', () => {
 
     expect(
       within(await screen.findByRole('complementary', { name: 'Gate' })).getByRole('spinbutton', {
-        name: 'Total days',
+        name: 'Talk volume',
       }),
     ).toHaveValue(7);
   });
@@ -319,11 +318,12 @@ describe('the results', () => {
 
   test('a card found by its value stays while the value is edited, and keeps the focus', async () => {
     const user = userEvent.setup();
-    window.location.hash = '#/settings?q=30';
-    renderSettings(undefined, undefined, 'days');
-    const [first] = await cards();
-    if (!first) throw new Error('no card');
-    const days = within(first).getByRole('spinbutton', { name: 'Total days' });
+    // The event log keeps 90 days by default: a value found in its row.
+    window.location.hash = '#/settings?q=90';
+    renderSettings();
+    const logs = (await cards()).find((card) => within(card).queryByText('System › Logs'));
+    if (!logs) throw new Error('no card');
+    const days = within(logs).getByRole('spinbutton', { name: 'Keep events for' });
     await user.clear(days);
     await user.type(days, '7');
     expect(days).toBeInTheDocument();
@@ -362,11 +362,11 @@ describe('the results', () => {
 
   test('a value-only search result stays after Save', async () => {
     const user = userEvent.setup();
-    window.location.hash = '#/settings?q=30';
-    const { calls } = renderSettings(undefined, undefined, 'days');
+    window.location.hash = '#/settings?q=90';
+    const { calls } = renderSettings();
     const patches = () => calls.filter((call) => call.startsWith('PATCH api/v1/settings')).length;
     const totalDays = async () =>
-      within(await results()).getByRole('spinbutton', { name: 'Total days' });
+      within(await results()).getByRole('spinbutton', { name: 'Keep events for' });
     const setTotalDays = async (days: number) => {
       const saved = patches();
       await user.clear(await totalDays());
@@ -380,7 +380,7 @@ describe('the results', () => {
     await setTotalDays(47);
     await user.clear(field());
     await user.type(field(), '47');
-    const place = 'Storage & Retention › Retention › How long footage is kept';
+    const place = 'System › Logs';
     const shown = async () =>
       (await cards()).map((card) => card.querySelector('[data-search-result]')?.textContent);
     await waitFor(async () => {
@@ -636,19 +636,21 @@ describe('moving through the results', () => {
 
   test('a jump to a row its choice hides focuses that choice, and nothing is left to jump later', async () => {
     const user = userEvent.setup();
-    window.location.hash = '#/settings?q=high-quality%20days';
-    renderSettings(undefined, undefined, 'days');
+    window.location.hash = '#/settings?q=ntp%20server';
+    renderSettings();
     await results();
     field().focus();
     await user.keyboard('{Enter}');
-    const tiered = await screen.findByRole('switch', { name: 'High quality for fewer days' });
+    const sync = await screen.findByRole('radiogroup', { name: 'Keep cameras on time' });
+    const checked = within(sync).getByRole('radio', { name: 'Sync from the server' });
     await waitFor(() => {
-      expect(tiered).toHaveFocus();
+      expect(checked).toHaveFocus();
     });
     // Revealing the row later does not take the focus to it.
-    await user.click(tiered);
-    expect(await screen.findByRole('spinbutton', { name: 'High-quality days' })).toBeVisible();
-    expect(tiered).toHaveFocus();
+    const ntp = within(sync).getByRole('radio', { name: 'Use NTP server' });
+    await user.click(ntp);
+    expect(await screen.findByRole('textbox', { name: 'NTP server' })).toBeVisible();
+    expect(ntp).toHaveFocus();
   });
 });
 
@@ -693,7 +695,11 @@ describe('the index covers every row', () => {
       } else {
         await screen.findByRole('heading', { level: 2 });
       }
-      for (const button of screen.queryAllByRole('button', { name: 'Advanced', expanded: false })) {
+      // Advanced, and the retention's Space split (retention grid plan, Task 6), opened.
+      for (const button of screen.queryAllByRole('button', {
+        name: /^(Advanced|Space split)$/,
+        expanded: false,
+      })) {
         await user.click(button);
       }
       // The delivery settings are read after the page's own: their last row first.
@@ -832,6 +838,12 @@ describe('the index covers every row', () => {
       await waitFor(() => {
         expect(document.querySelector('[data-setting-row]')).not.toBeNull();
       });
+      for (const button of screen.queryAllByRole('button', {
+        name: 'Space split',
+        expanded: false,
+      })) {
+        fireEvent.click(button);
+      }
       for (const row of document.querySelectorAll('[data-setting-row]')) {
         const key = row.getAttribute('data-setting-row') ?? '';
         drawn.add(entryOf(key)?.key ?? key);
@@ -845,7 +857,7 @@ describe('the index covers every row', () => {
     'searching "%s" shows its card with its row lit',
     async (label, entry) => {
       window.location.hash = `#/settings?q=${encodeURIComponent(label)}`;
-      renderSettings(DAYS_ONLY.has(entry.key) ? REVEALING_DAYS : REVEALING);
+      renderSettings(REVEALING);
       const [first] = await cards();
       if (!first) throw new Error('no card');
       expect(within(first).getAllByRole('link')[0]).toHaveTextContent(

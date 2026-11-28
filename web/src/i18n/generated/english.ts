@@ -678,20 +678,6 @@ export const english = {
       capped: 'Room for about {days}, capped at {cap}',
       under: 'Room for about {days}, less than the limit',
     },
-    retentionEvents: {
-      cost: {
-        regular: {
-          main: 'Regular, high quality',
-          sub: 'Regular, low quality',
-        },
-        events: {
-          main: 'Events, high quality',
-          sub: 'Events, low quality',
-        },
-        about: 'About {days}',
-        modeOff: '{days} with the mode off',
-      },
-    },
     retentionGrid: {
       row: {
         regular: 'Regular',
@@ -751,6 +737,14 @@ export const english = {
       problemOf: '{cell}: {problem}',
       reset: 'Use the global value',
       resetName: 'Use the global value for {cell}',
+      info: "How long each of the four kinds of footage is kept: regular footage and event footage, each in high quality (the main stream) and low quality (the sub stream). As space allows keeps it as long as the space holds. Up to removes it once it is older than that, even when there is room, and the room it frees goes to the other cameras. Event footage is never removed before the regular footage around it: it lives as long as the longer of its two cells. Not kept apart: that quality's event footage ages as regular footage does. Turn Kept off to record events only.",
+      spaceSplit: {
+        title: 'Space split',
+        summary: 'HQ/LQ {split, select, space {by space} other {by time}} {share} %',
+        summaryWithEvents:
+          'HQ/LQ {split, select, space {by space} other {by time}} {share} %, events {percent} %',
+        summaryEvents: 'Events {percent} %',
+      },
     },
     caseQuality: {
       clipOnlyStandard: 'Only standard quality is kept for this clip.',

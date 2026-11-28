@@ -7,6 +7,7 @@ import { ApiContext } from '../api/context';
 import { createMockControlPlane, type MockControlPlane } from '../api/mock';
 import type { Health, StreamEstimate } from '../api/types';
 import { applyThemeChoice } from '../theme';
+import { openSpaceSplit } from '../test/spaceSplit';
 import { Settings } from './Settings';
 import { EVENT_TARGET_ALERT, eventShortfall } from './settings/RetentionEvents';
 import {
@@ -19,8 +20,9 @@ import {
 
 /*
  * Event footage: off by default, fixed days per quality or a share of the space, with the
- * quality and its split, and under the mode the line that says what the choice costs, previewed before
- * it is saved, on the global page and in a camera's panel, under both strategies.
+ * quality and its split, on the global page and in a camera's panel, under both strategies. The grid's
+ * event cells write the mode, the days and the quality (retention grid plan, Task 6); the share's
+ * percent and split are under Space split; what a choice costs is worked out below.
  */
 
 function subscribe(onChange: () => void) {
@@ -59,64 +61,83 @@ function renderSettings(box: MockControlPlane = createMockControlPlane()) {
   return { calls };
 }
 
-const retention = () => screen.findByRole('form', { name: 'Retention' });
-const modeOf = (form: HTMLElement) =>
-  within(form).getByRole('radiogroup', { name: 'Event footage mode' });
-const qualityOf = (form: HTMLElement) =>
-  within(form).getByRole('radiogroup', { name: 'Event quality' });
+const retention = async () =>
+  openSpaceSplit(await screen.findByRole('form', { name: 'Retention' }));
+/** The grid's event cells write the mode, the event days and the quality (retention grid plan, Task 6). */
+const eventCell = (form: HTMLElement, quality: 'high' | 'low') =>
+  within(form).getByRole('button', { name: new RegExp(`^Events, ${quality} quality`) });
+/** The phone's sheet comes in with a transition that jsdom never ends. */
+const sheetUser = () => userEvent.setup({ pointerEventsCheck: 0 });
 
-test('event footage is off by default and the line says it ages with the rest', async () => {
+/** Opens an event cell's editor and picks its rule. */
+async function setEventRule(
+  user: ReturnType<typeof userEvent.setup>,
+  form: HTMLElement,
+  quality: 'high' | 'low',
+  rule: 'As space allows' | 'Up to' | 'Not kept apart',
+) {
+  await user.click(eventCell(form, quality));
+  const dialog = screen.getByRole('dialog');
+  await user.click(
+    within(within(dialog).getByRole('radiogroup', { name: 'Rule' })).getByRole('radio', {
+      name: rule,
+    }),
+  );
+  await user.keyboard('{Escape}');
+}
+
+/** The values a PATCH of these settings carried, read from the calls. */
+function patched(calls: string[], target: string): Record<string, unknown> | undefined {
+  const call = calls.find((each) => each.startsWith(`PATCH ${target} `));
+  if (!call) return undefined;
+  return (JSON.parse(call.slice(`PATCH ${target} `.length)) as { values?: Record<string, unknown> })
+    .values;
+}
+
+test('event footage is off by default: both event cells read Not kept apart, ageing as regular footage', async () => {
   renderSettings();
   const form = await retention();
 
-  expect(within(modeOf(form)).getByRole('radio', { name: 'Off' })).toBeChecked();
-  expect(
-    await within(form).findByText(
-      /^Event footage ages with the rest: high quality \d+\.\d days, low quality \d+\.\d days$/,
-    ),
-  ).toBeVisible();
+  expect(eventCell(form, 'high')).toHaveAccessibleName(
+    'Events, high quality: Not kept apart, Same as regular',
+  );
+  expect(eventCell(form, 'low')).toHaveAccessibleName(
+    'Events, low quality: Not kept apart, Same as regular',
+  );
+  // The mode, its days and its quality are the grid's now.
+  expect(within(form).queryByRole('radiogroup', { name: 'Event footage mode' })).toBeNull();
   expect(within(form).queryByRole('radiogroup', { name: 'Event quality' })).toBeNull();
   expect(within(form).queryByRole('spinbutton', { name: 'High-quality event days' })).toBeNull();
 });
 
-test('fixed days reveal each quality its days and the quality, preview the cost and save the mode', async () => {
-  const user = userEvent.setup();
-  const { calls } = renderSettings();
+test('under fixed days an event cell Up to writes the days mode, its quality and its days', async () => {
+  const user = sheetUser();
+  const { calls } = renderSettings(
+    createMockControlPlane(Date.now(), { retentionStrategy: 'days' }),
+  );
   const form = await retention();
-  await within(form).findByText(/^Event footage ages with the rest/);
 
-  await user.click(within(modeOf(form)).getByRole('radio', { name: 'Fixed days' }));
-
-  expect(within(form).getByRole('spinbutton', { name: 'High-quality event days' })).toHaveValue(30);
-  expect(within(form).getByRole('spinbutton', { name: 'Low-quality event days' })).toHaveValue(30);
-  expect(within(qualityOf(form)).getByRole('radio', { name: 'Both' })).toBeChecked();
-  // The cost is four cards: regular and event footage, each quality.
-  for (const name of [
-    'Regular, high quality',
-    'Regular, low quality',
-    'Events, high quality',
-    'Events, low quality',
-  ]) {
-    expect(within(form).getByText(name)).toBeVisible();
-  }
-  expect(within(form).getAllByText(/^About \d/).length).toBeGreaterThanOrEqual(4);
-
-  // Only the high quality kept: the low quality days have nothing to say.
-  await user.click(within(qualityOf(form)).getByRole('radio', { name: 'High only' }));
-  expect(within(form).queryByRole('spinbutton', { name: 'Low-quality event days' })).toBeNull();
+  // An event cell turns to Up to a week; the low quality stays Not kept apart.
+  await setEventRule(user, form, 'high', 'Up to');
+  expect(eventCell(form, 'high')).toHaveTextContent('Up to 7 days');
 
   await user.click(screen.getByRole('button', { name: 'Save' }));
-  expect(calls).toContain(
-    'PATCH api/v1/settings {"values":{"retention.event_mode":"days","retention.event_quality":"hq"},"revision":1}',
-  );
+  await within(form).findByRole('group', { name: 'Kept footage' });
+  expect(patched(calls, 'api/v1/settings')).toEqual({
+    'retention.event_mode': 'days',
+    'retention.event_quality': 'hq',
+    'retention.event_hq_days': 7,
+  });
 });
 
-test('a share reveals its percent and the split, same as the camera by default, naming the camera values', async () => {
-  const user = userEvent.setup();
+test('As space allows on both event cells is the share: its percent and its split are under Space split', async () => {
+  const user = sheetUser();
   const { calls } = renderSettings();
   const form = await retention();
 
-  await user.click(within(modeOf(form)).getByRole('radio', { name: 'Share of space' }));
+  await setEventRule(user, form, 'high', 'As space allows');
+  await setEventRule(user, form, 'low', 'As space allows');
+  openSpaceSplit(form);
 
   expect(within(form).getByRole('spinbutton', { name: 'Share of the space' })).toHaveValue(20);
   const same = within(form).getByRole('checkbox', { name: 'Same as the camera' });
@@ -131,17 +152,23 @@ test('a share reveals its percent and the split, same as the camera by default, 
   await user.clear(part);
   await user.type(part, '60');
   await user.click(screen.getByRole('button', { name: 'Save' }));
+  await within(form).findByRole('group', { name: 'Kept footage' });
 
-  expect(calls).toContain(
-    'PATCH api/v1/settings {"values":{"retention.event_mode":"share","retention.event_quality_own":true,"retention.event_hq_share":60},"revision":1}',
-  );
+  expect(patched(calls, 'api/v1/settings')).toEqual({
+    'retention.event_mode': 'share',
+    'retention.event_quality_own': true,
+    'retention.event_hq_share': 60,
+  });
 });
 
 test('a share out of range is refused at the field', async () => {
   const user = userEvent.setup();
-  renderSettings();
+  const box = createMockControlPlane();
+  await createApiClient({ fetch: box.fetch }).updateSettings({
+    values: { 'retention.event_mode': 'share' },
+  });
+  renderSettings(box);
   const form = await retention();
-  await user.click(within(modeOf(form)).getByRole('radio', { name: 'Share of space' }));
   const share = within(form).getByRole('spinbutton', { name: 'Share of the space' });
 
   await user.clear(share);
@@ -151,39 +178,34 @@ test('a share out of range is refused at the field', async () => {
   expect(await within(form).findByText('Must be between 1 and 90 percent.')).toBeInTheDocument();
 });
 
-test('a camera keeps its own event footage from its panel, with the cost of its own streams', async () => {
-  const user = userEvent.setup();
+test('a camera keeps its own event footage from its panel', async () => {
+  const user = sheetUser();
   const { calls } = renderSettings();
   window.location.hash = '#/settings/cameras';
   const table = await screen.findByRole('table', { name: 'Cameras' });
   await user.click(await within(table).findByRole('button', { name: 'Gate' }));
   const panel = await screen.findByRole('complementary', { name: 'Gate' });
   await user.click(within(panel).getByRole('tab', { name: 'Settings' }));
-  const form = await within(panel).findByRole('form', { name: 'Gate settings' });
+  const form = openSpaceSplit(await within(panel).findByRole('form', { name: 'Gate settings' }));
 
-  await user.click(
-    within(within(form).getByRole('radiogroup', { name: 'Event footage mode' })).getByRole(
-      'radio',
-      {
-        name: 'Fixed days',
-      },
-    ),
-  );
-  expect(await within(form).findByText('Events, high quality')).toBeVisible();
+  await setEventRule(user, form, 'high', 'As space allows');
+  expect(eventCell(form, 'high')).toHaveTextContent('As space allows');
   await user.click(within(panel).getByRole('button', { name: 'Save' }));
+  await within(form).findByRole('group', { name: 'Kept footage' });
 
-  expect(calls).toContain(
-    'PATCH api/v1/devices/gate/settings {"values":{"retention.event_mode":"days"},"revision":1}',
-  );
+  expect(patched(calls, 'api/v1/devices/gate/settings')).toEqual({
+    'retention.event_mode': 'share',
+    'retention.event_quality': 'hq',
+  });
 });
 
-test('under fixed days the same group is there, and its cost line comes from the rates the recorder reports', async () => {
+test('under fixed days the event cells are there too, Not kept apart while the mode is off', async () => {
   renderSettings(createMockControlPlane(Date.now(), { retentionStrategy: 'days' }));
   const form = await retention();
 
-  expect(within(modeOf(form)).getByRole('radio', { name: 'Off' })).toBeChecked();
-  expect(await within(form).findByText(/^Event footage ages with the rest: /)).toBeVisible();
-  expect(within(form).queryByRole('radiogroup', { name: 'Event footage' })).toBeNull();
+  expect(eventCell(form, 'high')).toHaveTextContent('Not kept apart');
+  expect(eventCell(form, 'low')).toHaveTextContent('Not kept apart');
+  expect(within(form).queryByRole('radiogroup', { name: 'Event footage mode' })).toBeNull();
 });
 
 // ---------- The cost, worked out ----------

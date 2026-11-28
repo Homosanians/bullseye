@@ -7,6 +7,7 @@ import { ApiContext } from '../api/context';
 import { createMockControlPlane, type MockControlPlane } from '../api/mock';
 import { getResetButton } from '../test/settingReset';
 import { applyThemeChoice } from '../theme';
+import { openSpaceSplit } from '../test/spaceSplit';
 import { Settings } from './Settings';
 
 /*
@@ -51,7 +52,8 @@ function renderSettings(box: MockControlPlane = createMockControlPlane()) {
   return { calls, box };
 }
 
-const retention = () => screen.findByRole('form', { name: 'Retention' });
+const retention = async () =>
+  openSpaceSplit(await screen.findByRole('form', { name: 'Retention' }));
 
 /** "Storage per camera" under the storage bar, opened when closed (it remembers being open), and its table. */
 async function perCamera(form: HTMLElement): Promise<HTMLElement> {
@@ -67,7 +69,7 @@ const value = (handle: HTMLElement) => handle.getAttribute('aria-valuenow');
 const slider = (form: HTMLElement) =>
   within(form).getByRole('slider', { name: 'History or quality' });
 
-test('the default is the automatic retention, with the slider at thirty percent and the fixed days greyed', async () => {
+test('the default is the automatic retention, with the slider at thirty percent and the grid in place of the days', async () => {
   renderSettings();
   const form = await retention();
 
@@ -79,11 +81,11 @@ test('the default is the automatic retention, with the slider at thirty percent 
   expect(share).toHaveAttribute('aria-valuemin', '10');
   expect(share).toHaveAttribute('aria-valuemax', '90');
 
-  // The days are not shown: a disclosure holds them, and its title says they are kept.
+  // The days are not shown: the grid's cells say what is kept (retention grid plan, Task 6).
   expect(within(form).queryByRole('spinbutton', { name: 'Total days' })).toBeNull();
   expect(
-    within(form).getByRole('button', { name: 'Show fixed-day settings (kept, not in use)' }),
-  ).toHaveAttribute('aria-expanded', 'false');
+    within(form).getByRole('button', { name: /^Regular, low quality: As space allows/ }),
+  ).toBeVisible();
   expect(within(form).getByText('Cameras with their own retention override these.')).toBeVisible();
 });
 
@@ -155,7 +157,7 @@ test("a deleted camera's footage says it goes first for space, not that it is es
   expect(cells[2]).toMatch(/, goes first for space$/);
 });
 
-test('choosing Fixed days shows the days as they were, working, and saves the strategy', async () => {
+test('choosing Fixed days shows the days as they were in the grid, and saves the strategy', async () => {
   const user = userEvent.setup();
   const { calls } = renderSettings();
   const form = await retention();
@@ -167,9 +169,12 @@ test('choosing Fixed days shows the days as they were, working, and saves the st
   );
 
   expect(within(form).queryByRole('slider')).toBeNull();
-  const days = within(form).getByRole('spinbutton', { name: 'Total days' });
-  expect(days).toBeEnabled();
-  expect(within(form).getByRole('switch', { name: 'High quality for fewer days' })).toBeEnabled();
+  const grid = within(form).getByRole('group', { name: 'Kept footage' });
+  expect(
+    within(grid).getByRole('button', { name: /^Regular, low quality: Up to 30 days/ }),
+  ).toBeEnabled();
+  // Presets fill Automatic cells only (Q7).
+  expect(within(grid).queryByRole('radiogroup', { name: 'Preset' })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Save' }));
   expect(calls).toContain(
     'PATCH api/v1/settings {"values":{"retention.strategy":"days"},"revision":1}',
@@ -246,7 +251,10 @@ async function openGate(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await within(table).findByRole('button', { name: 'Gate' }));
   const panel = await screen.findByRole('complementary', { name: 'Gate' });
   await user.click(within(panel).getByRole('tab', { name: 'Settings' }));
-  return { panel, form: await within(panel).findByRole('form', { name: 'Gate settings' }) };
+  return {
+    panel,
+    form: openSpaceSplit(await within(panel).findByRole('form', { name: 'Gate settings' })),
+  };
 }
 
 test('a camera overrides the share and the age limit, and the days it does not use are not shown', async () => {
@@ -279,22 +287,24 @@ test('a camera follows the box when it is on the fixed days: it shows the days, 
   window.location.hash = '#/settings/cameras';
   const { form } = await openGate(user);
 
-  expect(within(form).getByRole('spinbutton', { name: 'Total days' })).toBeEnabled();
+  expect(
+    within(form).getByRole('button', { name: /^Regular, low quality: Up to 30 days/ }),
+  ).toBeEnabled();
+  expect(within(form).getByText('Fixed days, set on the Retention page')).toBeInTheDocument();
   expect(within(form).queryByRole('slider')).toBeNull();
   expect(within(form).queryByRole('switch', { name: 'Never keep footage longer than' })).toBeNull();
 });
 
-test('a camera on the automatic retention keeps the fixed days in the same collapsed disclosure as the global page', async () => {
+test('a camera on the automatic retention shows the same grid as the global page, with no fixed-day disclosure', async () => {
   const user = userEvent.setup();
   renderSettings();
   const { form } = await openGate(user);
 
-  const toggle = within(form).getByRole('button', {
-    name: 'Show fixed-day settings (kept, not in use)',
-  });
-  expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  await user.click(toggle);
-  expect(within(form).getByRole('spinbutton', { name: 'Total days' })).toBeDisabled();
+  const grid = within(form).getByRole('group', { name: 'Kept footage' });
+  expect(within(grid).getByRole('radiogroup', { name: 'Preset' })).toBeInTheDocument();
+  expect(
+    within(form).queryByRole('button', { name: 'Show fixed-day settings (kept, not in use)' }),
+  ).toBeNull();
 });
 
 test("the strategy is the box's: the camera panel does not offer it", async () => {

@@ -69,6 +69,11 @@ export interface RetentionGridProps {
   onChange: (next: GridState) => void;
   /** The camera layer only: the cell's paths go back to inheriting. */
   onReset?: (key: CellKey) => void;
+  /**
+   * The settings each cell writes (`data-setting-paths`), so a refusal or a link to one of them (such as a retention
+   * alert's `retention.cap_event_hq`) finds and focuses its cell.
+   */
+  cellPaths?: Partial<Record<CellKey, readonly string[]>>;
 }
 
 type RuleKind = CellRule['kind'];
@@ -109,6 +114,7 @@ export function RetentionGrid({
   presets,
   onChange,
   onReset,
+  cellPaths,
 }: RetentionGridProps) {
   const { t } = useTranslation('core');
   const base = useId();
@@ -207,7 +213,12 @@ export function RetentionGrid({
     const off = !grid.regularKept && !isEvent(key);
     const expanded = open === key;
     return (
-      <div key={key} className={styles.cell} data-cell={key}>
+      <div
+        key={key}
+        className={styles.cell}
+        data-cell={key}
+        data-setting-paths={cellPaths?.[key]?.join(' ')}
+      >
         <div className={styles.cellLine}>
           <button
             type="button"

@@ -218,11 +218,12 @@ test('a row opens the docked panel beside the table, by pointer and keyboard', a
 });
 
 test('unsaved camera settings ask before another camera takes the panel', async ({ page }) => {
-  const table = await openDevices(page, '?retention=days');
+  const table = await openDevices(page);
   await table.getByRole('button', { name: 'Gate' }).click();
   const panel = page.getByRole('complementary', { name: 'Gate' });
   await panel.getByRole('tab', { name: 'Settings' }).click();
-  const days = panel.getByRole('spinbutton', { name: 'Total days' });
+  // A number the camera overrides: its talk volume.
+  const days = panel.getByRole('spinbutton', { name: 'Talk volume' });
   await days.fill('12');
   await expect(panel.getByRole('button', { name: 'Save' })).toHaveAccessibleDescription(
     '1 unsaved change',

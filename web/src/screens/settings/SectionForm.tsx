@@ -52,6 +52,18 @@ function focusControl(target: HTMLElement | null) {
   target.focus();
 }
 
+/**
+ * The row of a setting in one layer: the row that has its path, else a part of a row that writes it among others (a
+ * retention grid cell's `data-setting-paths`).
+ */
+function rowOf(root: Element, path: string): HTMLElement | undefined {
+  const quoted = CSS.escape(path);
+  return (
+    inLayer(root, `[data-setting-path="${quoted}"]`)[0] ??
+    inLayer(root, `[data-setting-paths~="${quoted}"]`)[0]
+  );
+}
+
 /** The elements of one layer under its root: a camera panel inside the page is another layer. */
 function inLayer(root: Element, selector: string): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>(selector)).filter(
@@ -321,7 +333,7 @@ export function SaveBar({
     const path = refocus.current;
     refocus.current = null;
     const layer = root();
-    const row = layer ? inLayer(layer, `[data-setting-path="${CSS.escape(path)}"]`)[0] : undefined;
+    const row = layer ? rowOf(layer, path) : undefined;
     if (row) {
       focusRow(row);
       return;
@@ -356,9 +368,7 @@ export function SaveBar({
   useEffect(() => {
     if (!scope.focusRequest) return;
     const layer = root();
-    const row = layer
-      ? inLayer(layer, `[data-setting-path="${CSS.escape(scope.focusRequest)}"]`)[0]
-      : undefined;
+    const row = layer ? rowOf(layer, scope.focusRequest) : undefined;
     if (row) {
       focusRow(row);
       scope.requestFocus(null);
