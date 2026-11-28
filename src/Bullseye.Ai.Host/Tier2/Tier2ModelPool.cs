@@ -47,7 +47,8 @@ public sealed record Tier2Limits
 
     /// <summary>
     /// The least time slack of a frame's reach (<see cref="Tier2Frame.Reach"/>), when the job is not widened by more: about a frame at
-    /// 12.5 fps plus the measured offset's resolution.
+    /// 12.5 fps plus the measured offset's resolution. The reach also takes the path's records bracketing the slack, so a frame between
+    /// two records, which lie 200 ms or more apart, spans both whatever this is.
     /// </summary>
     public TimeSpan ReachSlack { get; init; } = TimeSpan.FromMilliseconds(150);
 }

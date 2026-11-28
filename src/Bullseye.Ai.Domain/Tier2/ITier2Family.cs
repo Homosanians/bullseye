@@ -106,8 +106,9 @@ public sealed record Tier2Frame(DecodedFrame Frame, CutOutArea Area, DateTimeOff
 
     /// <summary>
     /// Where the track may be in the frame's pixels: the union of its boxes over the frame's time slack (the offset's widening while the
-    /// camera's offset is unmeasured, else about a frame), so a fast car's plate the sub-stream box lags behind still lies in it. It
-    /// always holds <see cref="Target"/>'s record, and for a still track it is the target. Null when the job has no box path.
+    /// camera's offset is unmeasured, else about a frame) and of the records bracketing it (<see cref="CutOut.Reach"/>), so what a fast
+    /// object carries, which the sub-stream box lags behind, still lies in it. It always holds <see cref="Target"/>'s record, and for a
+    /// still track it is the target. Null when the job has no box path.
     /// </summary>
     public PixelRect? Reach { get; init; }
 

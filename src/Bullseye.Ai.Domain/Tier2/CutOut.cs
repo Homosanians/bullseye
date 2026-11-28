@@ -112,8 +112,10 @@ public static class CutOut
 
     /// <summary>
     /// Where a path's box may be at a moment known only within <paramref name="slack"/>: the union of every record within
-    /// <c>[moment - slack, moment + slack]</c> and the nearest record (<see cref="At"/>), so a still track's reach is its box. Null for
-    /// an empty path.
+    /// <c>[moment - slack, moment + slack]</c>, the last record at or before its start and the first at or after its end, and the
+    /// nearest record (<see cref="At"/>). A path keeps at most one record per 200 ms (a halved long track fewer) and nothing
+    /// interpolates between them, so the bracketing records stand for where the box went between two of them. A still track's reach is
+    /// its box. Null for an empty path.
     /// </summary>
     /// <param name="path">The records, milliseconds from <paramref name="pathStart"/>, in order.</param>
     public static Box? Reach(IReadOnlyList<(int Ms, Box Box)> path, DateTimeOffset pathStart, DateTimeOffset moment, TimeSpan slack)
@@ -125,13 +127,29 @@ public static class CutOut
         }
 
         double ms = (moment - pathStart).TotalMilliseconds, within = Math.Abs(slack.TotalMilliseconds);
-        Box reach = nearest;
-        foreach ((int Ms, Box Box) record in path)
+        double from = ms - within, to = ms + within;
+        int first = 0, last = path.Count - 1;
+        for (int i = 0; i < path.Count; i++)
         {
-            if (Math.Abs(record.Ms - ms) <= within)
+            if (path[i].Ms <= from)
             {
-                reach = new Box(MathF.Min(reach.X1, record.Box.X1), MathF.Min(reach.Y1, record.Box.Y1), MathF.Max(reach.X2, record.Box.X2), MathF.Max(reach.Y2, record.Box.Y2));
+                first = i;
             }
+        }
+
+        for (int i = path.Count - 1; i >= 0; i--)
+        {
+            if (path[i].Ms >= to)
+            {
+                last = i;
+            }
+        }
+
+        Box reach = nearest;
+        for (int i = first; i <= last; i++)
+        {
+            Box record = path[i].Box;
+            reach = new Box(MathF.Min(reach.X1, record.X1), MathF.Min(reach.Y1, record.Y1), MathF.Max(reach.X2, record.X2), MathF.Max(reach.Y2, record.Y2));
         }
 
         return reach;
