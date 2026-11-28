@@ -27,7 +27,7 @@ public sealed class FacesApiTests
     private const string People = "api/v1/faces/identities";
     private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
 
-    /// <summary>The built-in modules with faces available, as it will ship once Tasks 8 and 11 land.</summary>
+    /// <summary>The built-in modules with faces available, as they ship.</summary>
     internal static ModuleRegistry FacesAvailable() => FacesFlag(comingLater: false);
 
     /// <summary>The built-in modules with faces' coming-later flag forced to a value; true is a fixture, since the shipped manifest no longer sets it.</summary>

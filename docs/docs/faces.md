@@ -7,8 +7,9 @@ title: Face recognition
 :::note Model files first
 
 Face recognition can be switched on, but it runs only once its model files are installed. They
-have no public address, so an administrator uploads each file in **Settings › Intelligence ›
-Model library**; until then its tab says **Needs models** and no face job runs. See
+have no public address for now, so an administrator uploads each file in **Settings › Intelligence ›
+Model library**. While it is off its tab says **Off**; switched on without the files it says
+**Needs models**, and no face job runs. See
 [The face models](models.md#the-face-models).
 
 :::

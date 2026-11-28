@@ -1,4 +1,6 @@
+using Bullseye.Control.Domain.Modules;
 using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Modules;
 using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Host.Talk;
@@ -446,13 +448,20 @@ public class DesiredConfigurationBuilderTests
     }
 
     [Fact]
-    public void A_camera_with_no_job_that_reads_recordings_on_keeps_its_recordings_closed()
+    public void A_camera_with_no_job_that_reads_recordings_on_keeps_its_recordings_closed_and_face_recognition_opens_them()
     {
         // An analysis replay reads under its own grant, which the media core takes without this list (ReplayReadScopeTests).
         Assert.False(Assert.Single(Build(NothingReads, cameras: "gate").Cameras).Tier2Reads);
 
-        // Face recognition is still coming later: it queues nothing, so its switch stored on opens nothing.
-        Assert.False(Assert.Single(Build(NothingReads with { FaceRecognition = true }, cameras: "gate").Cameras).Tier2Reads);
+        // Face recognition is no longer coming later: it queues jobs, so its switch on opens the recordings.
+        Assert.True(Assert.Single(Build(NothingReads with { FaceRecognition = true }, cameras: "gate").Cameras).Tier2Reads);
+
+        // A module marked coming later (a fixture: faces with the flag set) queues nothing, so its switch stored on opens nothing.
+        ModuleManifest later = ModuleRegistry.Builtin().Find("faces")! with { ComingLater = true };
+        var stored = new StoredSettings(NothingReads with { FaceRecognition = true }, new Dictionary<string, SettingsLayer>(), [], new Dictionary<string, long>());
+        Wire.DesiredConfiguration fixture = DesiredConfigurationBuilder.Build(
+            5, [new StoredCamera(Camera("gate"), Two("gate"))], stored, modules: [.. ModuleRegistry.Builtin().All.Where(module => module.Id != "faces"), later]);
+        Assert.False(Assert.Single(fixture.Cameras).Tier2Reads);
 
         // Live detection alone reads no recording, and the second look needs the detector on to queue anything.
         Assert.False(Assert.Single(Build(NothingReads with { DetectionEnabled = true }, cameras: "gate").Cameras).Tier2Reads);
