@@ -405,6 +405,18 @@ public static class SettingsValidator
         check.Level(SettingCatalog.RetentionMaxDays, layer.RetentionMaxDays is not null);
         check.MaxDays(layer.RetentionMaxDays?.Value);
 
+        check.Level(SettingCatalog.RetentionCapRegularHq, layer.RetentionCapRegularHq is not null);
+        check.CapHours(SettingPaths.RetentionCapRegularHq, layer.RetentionCapRegularHq?.Value);
+
+        check.Level(SettingCatalog.RetentionCapRegularLq, layer.RetentionCapRegularLq is not null);
+        check.CapHours(SettingPaths.RetentionCapRegularLq, layer.RetentionCapRegularLq?.Value);
+
+        check.Level(SettingCatalog.RetentionCapEventHq, layer.RetentionCapEventHq is not null);
+        check.CapHours(SettingPaths.RetentionCapEventHq, layer.RetentionCapEventHq?.Value);
+
+        check.Level(SettingCatalog.RetentionCapEventLq, layer.RetentionCapEventLq is not null);
+        check.CapHours(SettingPaths.RetentionCapEventLq, layer.RetentionCapEventLq?.Value);
+
         check.Level(SettingCatalog.RetentionEventMode, layer.RetentionEventMode is not null);
         check.Defined(SettingPaths.RetentionEventMode, layer.RetentionEventMode);
 
@@ -692,6 +704,7 @@ public static class SettingsValidator
 
         var problems = new List<SettingProblem>();
         AudioRetention(resolved, settings, problems);
+        RegularCaps(resolved, settings, problems);
         if (!settings.RetentionTiered)
         {
             return problems;
@@ -860,6 +873,40 @@ public static class SettingsValidator
         }
     }
 
+    /// <summary>
+    /// Under the days strategy, the main stream's regular footage must not be kept longer than the sub stream's once the regular caps
+    /// apply: the main stream keeps <c>min(its days × 24, retention.cap_regular_hq)</c> hours and the sub stream
+    /// <c>min(retention.total_days × 24, retention.cap_regular_lq)</c>. Checked only while a regular cap is set: without one the main
+    /// stream's days are at most the total days, which <c>retention.high_quality_days</c>' own rule holds. Reported at
+    /// <c>retention.cap_regular_hq</c>, naming where each stream's hours came from. Under the space strategy the space decides each
+    /// stream's life, so nothing is compared.
+    /// </summary>
+    private static void RegularCaps(ResolvedSettings resolved, EffectiveSettings settings, List<SettingProblem> problems)
+    {
+        if (settings.RetentionStrategy != RetentionStrategy.Days || (settings.RetentionCapRegularHq is null && settings.RetentionCapRegularLq is null))
+        {
+            return;
+        }
+
+        string mainDaysPath = settings.RetentionTiered ? SettingPaths.RetentionHighQualityDays : SettingPaths.RetentionTotalDays;
+        (long high, string highPath) = Bounded(settings.MainRetentionDays, mainDaysPath, settings.RetentionCapRegularHq, SettingPaths.RetentionCapRegularHq);
+        (long low, string lowPath) = Bounded(settings.RetentionTotalDays, SettingPaths.RetentionTotalDays, settings.RetentionCapRegularLq, SettingPaths.RetentionCapRegularLq);
+        if (high <= low)
+        {
+            return;
+        }
+
+        SettingSource highSource = SourceOf(resolved, highPath);
+        SettingSource lowSource = SourceOf(resolved, lowPath);
+        // Says where the two values came from but not what they are: a message never repeats a value a client sent.
+        string message =
+            $"High quality regular footage must not be kept longer than low quality: {highSource.Path} ({Describe(highSource.Layer)}) keeps the main stream longer than {lowSource.Path} ({Describe(lowSource.Layer)}) keeps the sub stream.";
+        problems.Add(new SettingProblem(SettingPaths.RetentionCapRegularHq, message, [highSource, lowSource]));
+
+        static (long Hours, string Path) Bounded(int days, string daysPath, int? cap, string capPath) =>
+            cap is int hours && hours < days * 24L ? (hours, capPath) : (days * 24L, daysPath);
+    }
+
     private static string Describe(SettingLayer layer) => layer switch
     {
         SettingLayer.Global => "set at the global level",
@@ -945,6 +992,20 @@ public static class SettingsValidator
                 Add(SettingPaths.RetentionMaxDays, string.Create(
                     CultureInfo.InvariantCulture,
                     $"Must be between {RetentionLimits.MinDays} and {RetentionLimits.MaxCapDays} days."));
+            }
+        }
+
+        /// <summary>
+        /// A cell cap (<c>retention.cap_regular_hq</c> and the three others): from 1 to 87600 hours, as the planner takes it. Checked
+        /// whatever the strategy, since the planner reads the caps under both.
+        /// </summary>
+        public void CapHours(string path, int? value)
+        {
+            if (value is int given && (given < RetentionLimits.MinCapHours || given > RetentionLimits.MaxCapHours))
+            {
+                Add(path, string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Must be between {RetentionLimits.MinCapHours} and {RetentionLimits.MaxCapHours} hours."));
             }
         }
 

@@ -72,6 +72,10 @@ public static class SettingsCodec
         new Plain<RetentionStrategy>(SettingPaths.RetentionStrategy, layer => layer.RetentionStrategy, (layer, value) => layer with { RetentionStrategy = value }, Kinds.Strategy, settings => settings.RetentionStrategy),
         new Plain<int>(SettingPaths.RetentionHighQualityShare, layer => layer.RetentionHighQualityShare, (layer, value) => layer with { RetentionHighQualityShare = value }, Kinds.Int, settings => settings.RetentionHighQualityShare),
         new Optional<int>(SettingPaths.RetentionMaxDays, layer => layer.RetentionMaxDays, (layer, value) => layer with { RetentionMaxDays = value }, Kinds.Int, settings => settings.RetentionMaxDays),
+        new Optional<int>(SettingPaths.RetentionCapRegularHq, layer => layer.RetentionCapRegularHq, (layer, value) => layer with { RetentionCapRegularHq = value }, Kinds.Int, settings => settings.RetentionCapRegularHq),
+        new Optional<int>(SettingPaths.RetentionCapRegularLq, layer => layer.RetentionCapRegularLq, (layer, value) => layer with { RetentionCapRegularLq = value }, Kinds.Int, settings => settings.RetentionCapRegularLq),
+        new Optional<int>(SettingPaths.RetentionCapEventHq, layer => layer.RetentionCapEventHq, (layer, value) => layer with { RetentionCapEventHq = value }, Kinds.Int, settings => settings.RetentionCapEventHq),
+        new Optional<int>(SettingPaths.RetentionCapEventLq, layer => layer.RetentionCapEventLq, (layer, value) => layer with { RetentionCapEventLq = value }, Kinds.Int, settings => settings.RetentionCapEventLq),
         new Plain<RetentionEventMode>(SettingPaths.RetentionEventMode, layer => layer.RetentionEventMode, (layer, value) => layer with { RetentionEventMode = value }, Kinds.EventMode, settings => settings.RetentionEventMode),
         new Plain<int>(SettingPaths.RetentionEventHqDays, layer => layer.RetentionEventHqDays, (layer, value) => layer with { RetentionEventHqDays = value }, Kinds.Int, settings => settings.RetentionEventHqDays),
         new Plain<int>(SettingPaths.RetentionEventLqDays, layer => layer.RetentionEventLqDays, (layer, value) => layer with { RetentionEventLqDays = value }, Kinds.Int, settings => settings.RetentionEventLqDays),
@@ -217,7 +221,7 @@ public static class SettingsCodec
     }
 
     /// <summary>
-    /// True for the settings that can have no value at all (<c>retention.max_days</c>,
+    /// True for the settings that can have no value at all (<c>retention.max_days</c>, the four <c>retention.cap_*</c>,
     /// <c>recording.audio_retention_days</c>,
     /// <c>storage.space_limit_bytes</c>, <c>storage.write_queue_budget_bytes</c>), so that a layer can
     /// say "unset here" with a JSON <c>null</c>. False for every other path, a path that is not a setting included.
