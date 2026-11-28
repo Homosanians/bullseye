@@ -538,7 +538,7 @@ public class ModulesApiTests
     [Fact]
     public async Task A_module_whose_model_tasks_the_catalogue_has_none_of_is_unavailable_not_off_while_its_switch_is_off()
     {
-        // Not available yet comes before off: a box that never switched faces on still says it is coming later (a catalogue without reid).
+        // Not available yet comes before off: a server that never switched faces on still says unavailable (a catalogue without reid).
         await using ControlHostFixture host = await StartWithoutReid();
         MediaLinkTests.AddCamera(host, "gate");
         await host.SignInAsync();

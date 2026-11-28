@@ -26,7 +26,7 @@ public partial class ModuleIsolationTests
         ["detection"] = "2026-11-09: 1d's detector, built into the core before modules (1f Task 4 fits it to a manifest)",
     };
 
-    /// <summary>The modules the scan looks for: every built-in manifest's but the core's own, and faces, which is coming (1h) and named in places already.</summary>
+    /// <summary>The modules the scan looks for: every built-in manifest's but the core's own, and faces, named in places already.</summary>
     private static readonly string[] ModuleIds =
         [.. ModuleRegistry.Builtin().All.Select(module => module.Id).Where(id => !CoreModules.ContainsKey(id)).Append("faces").Distinct()];
 

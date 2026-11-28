@@ -68,8 +68,10 @@ public class RecordedReadScopeTests
         {
             Assert.False(RecordedReadScope.JobsRead(With(), Modules), "Nothing on opens nothing.");
 
-            // A module still coming later queues nothing, so its switch stored on opens nothing (least privilege) until it ships.
-            Assert.Equal(!module.ComingLater, RecordedReadScope.JobsRead(With(module.Switch.Setting), Modules));
+            Assert.True(RecordedReadScope.JobsRead(With(module.Switch.Setting), Modules));
+
+            // A module marked coming later queues nothing, so its switch stored on opens nothing (least privilege) until it ships.
+            Assert.False(RecordedReadScope.JobsRead(With(module.Switch.Setting), [module with { ComingLater = true }]));
         });
     }
 
@@ -77,9 +79,10 @@ public class RecordedReadScopeTests
     public void A_module_that_ships_opens_reads_from_the_day_it_ships_with_no_code_here()
     {
         ModuleManifest faces = Assert.Single(Modules, module => module.Id == "faces");
-        ModuleManifest shipped = faces with { ComingLater = false };
+        ModuleManifest later = faces with { ComingLater = true };
 
-        Assert.True(RecordedReadScope.JobsRead(With(faces.Switch.Setting), [.. Modules.Where(module => module.Id != "faces"), shipped]));
+        Assert.False(RecordedReadScope.JobsRead(With(faces.Switch.Setting), [.. Modules.Where(module => module.Id != "faces"), later]));
+        Assert.True(RecordedReadScope.JobsRead(With(faces.Switch.Setting), [.. Modules.Where(module => module.Id != "faces"), later with { ComingLater = false }]));
     }
 
     [Fact]

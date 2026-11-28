@@ -18,8 +18,9 @@ import { SCREENS } from './screens';
 
 /*
  * 1h Task 7: the Faces screen's People and Lists tabs, at 375 px (a phone), against the mock,
- * whose people are made up ("Person A" on "Staff", "Person B"). The screen is built but, while the
- * manifest marks faces "Coming later", it is no area at all.
+ * whose people are made up ("Person A" on "Staff", "Person B"). The screen is an area now that the
+ * manifest no longer marks faces "Coming later" (lifted 2026-11-28; a project decision still hides a module
+ * that is).
  */
 
 const NOW = Date.now();
@@ -67,10 +68,10 @@ const cardOf = async (name: string) =>
     'section, article, div[class]',
   ) as HTMLElement;
 
-test('the faces screen is no area while face recognition is coming later', () => {
-  expect(COMING_LATER.has('faces')).toBe(true);
-  expect(SCREENS).toEqual({});
-  expect(AREAS.some((area) => area.id === 'faces')).toBe(false);
+test('the faces screen is an area now that face recognition is no longer coming later', () => {
+  expect(COMING_LATER.has('faces')).toBe(false);
+  expect(Object.keys(SCREENS)).toEqual(['faces']);
+  expect(AREAS.some((area) => area.id === 'faces')).toBe(true);
 });
 
 test('deleting a person asks for confirmation and names what goes', async () => {

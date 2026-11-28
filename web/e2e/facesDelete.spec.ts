@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { expect, test } from './fixtures';
 
 /*
@@ -7,16 +6,10 @@ import { expect, test } from './fixtures';
  * confirmation says what goes and what stays; afterwards the person is gone from the people, from
  * their list and from every sighting, named or suggested, and everyone else is still there.
  *
- * While the manifest marks faces "Coming later" the screen is not drawn at all, so the
- * spec waits for Tasks 8 and 11 to lift it. The server side of the same walk (every table and
+ * The Faces screen is drawn now that faces is no longer "Coming later" (2026-11-28). The server side
+ * of the same walk (every table and
  * folder searched for the person afterwards) is IdentityDeletionEndToEndTests.
  */
-
-const manifest = JSON.parse(
-  readFileSync(new URL('../src/modules/faces/manifest.json', import.meta.url), 'utf8'),
-) as { comingLater?: boolean };
-
-test.skip(manifest.comingLater === true, 'Faces is "Coming later": the Faces screen is not drawn');
 
 test('deleting a person says what goes and what stays, and leaves no trace of them on the screen', async ({
   page,
