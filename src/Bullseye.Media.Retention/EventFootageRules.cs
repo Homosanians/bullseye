@@ -13,8 +13,18 @@ namespace Bullseye.Media.Retention;
 /// is regular footage, whatever overlaps it.
 /// </para>
 /// <para>
-/// Only <see cref="EventFootageMode.Days"/> under the days strategy keeps footage longer than it would be kept as regular footage: up to
-/// its stream's days, never shorter than its regular target. The share keeps nothing past the days or the age limit; it only orders.
+/// Targets, by cell: the age at which a segment has aged out. A segment's <b>regular cell</b> is, under the days strategy, its stream's
+/// days (<c>high_quality_days</c> for the main stream when tiered, else <c>total_days</c>), and under the space strategy the age limit
+/// (<c>max_days</c>, none when unset); its stream's regular cap (<c>cap_regular_hq</c>, <c>cap_regular_lq</c>) shortens it. Covered event
+/// footage has an <b>event cell</b> too: under the days strategy its stream's event days in <see cref="EventFootageMode.Days"/> (none in
+/// any other mode), under the space strategy the age limit; either is shortened by its stream's event cap (<c>cap_event_hq</c>,
+/// <c>cap_event_lq</c>). Its target is the longer of the two cells: an event never goes before the regular footage of its stream, a
+/// regular cap never cuts it, and an event cap only says how much longer than its regular footage it stays. A cap is read under both
+/// strategies, and unset is no cap, so a camera that sets none keeps exactly what it kept before the caps.
+/// </para>
+/// <para>
+/// The share keeps nothing past its cells; it only orders. Expiry is decided before the share demotes the oldest event footage beyond
+/// it, so a regular cap never expires footage the share demotes: that footage goes for space, if at all.
 /// </para>
 /// </summary>
 public static class EventFootageRules
@@ -35,11 +45,36 @@ public static class EventFootageRules
             : 0;
 
     /// <summary>
-    /// The age at which a segment of event footage has aged out, given the target it has as regular footage: under the days strategy in
-    /// <see cref="EventFootageMode.Days"/> the larger of that and the stream's days; otherwise the regular target.
+    /// The regular cell of the stream, in ticks (<see cref="long.MaxValue"/> is no age): under the days strategy the stream's days, under
+    /// the space strategy the age limit or none, either shortened by the stream's regular cap.
     /// </summary>
-    public static long Target(CameraRetention camera, StreamRole stream, long regularTarget, RetentionStrategy strategy) =>
-        strategy == RetentionStrategy.Days ? Math.Max(regularTarget, DaysTicks(camera, stream)) : regularTarget;
+    public static long RegularTarget(CameraRetention camera, StreamRole stream, RetentionStrategy strategy)
+    {
+        long cell = strategy == RetentionStrategy.Space
+            ? camera.MaxDays is { } limit ? Ticks(limit) : long.MaxValue
+            : Ticks(stream == StreamRole.Main && camera.Tiered && camera.HighQualityDays is { } high ? high : camera.TotalDays);
+        return Capped(cell, stream == StreamRole.Main ? camera.RegularHighQualityCap : camera.RegularLowQualityCap);
+    }
+
+    /// <summary>
+    /// The age at which a segment of event footage has aged out, given its regular target (<see cref="RegularTarget"/>): the longer of that
+    /// and its event cell when the mode covers the stream, otherwise the regular target. The event cell is, under the days strategy, the
+    /// stream's event days in <see cref="EventFootageMode.Days"/> (zero in any other mode), and under the space strategy the age limit or
+    /// none; either is shortened by the stream's event cap.
+    /// </summary>
+    public static long Target(CameraRetention camera, StreamRole stream, long regularTarget, RetentionStrategy strategy)
+    {
+        if (!Covers(camera, stream))
+        {
+            return regularTarget;
+        }
+
+        TimeSpan? cap = stream == StreamRole.Main ? camera.EventHighQualityCap : camera.EventLowQualityCap;
+        long cell = strategy == RetentionStrategy.Space
+            ? Capped(camera.MaxDays is { } limit ? Ticks(limit) : long.MaxValue, cap)
+            : Capped(DaysTicks(camera, stream), cap);
+        return Math.Max(regularTarget, cell);
+    }
 
     /// <summary>
     /// The retention of a camera the policy does not list, a removed or refused one: the global one, never in Events only. Its kept events
@@ -106,6 +141,9 @@ public static class EventFootageRules
 
         static long Floor(decimal bytes) => (long)Math.Min(long.MaxValue, Math.Floor(bytes));
     }
+
+    /// <summary>The smaller of <paramref name="ticks"/> and the cap; no cap leaves it as it is.</summary>
+    private static long Capped(long ticks, TimeSpan? cap) => cap is { } c ? Math.Min(ticks, c.Ticks) : ticks;
 
     /// <summary>Days to ticks, rounded as the planner rounds every number of days.</summary>
     internal static long Ticks(double days) => (long)Math.Round(days * TimeSpan.TicksPerDay);
