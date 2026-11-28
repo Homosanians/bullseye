@@ -1192,6 +1192,15 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "The crop files were not swept ({ErrorType}); the next sweep tries again")]
     public static partial void CropsNotSwept(ILogger logger, string errorType);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A job's reads taught no static place ({ErrorType}); the reads are stored, and the next jobs teach it")]
+    public static partial void StaticPlacesNotLearned(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The static places a job used were not refreshed ({ErrorType}); the next hit refreshes them")]
+    public static partial void StaticPlacesNotRefreshed(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The static places were not aged out ({ErrorType}); the next sweep tries again")]
+    public static partial void StaticPlacesNotAged(ILogger logger, string errorType);
+
     // Face retention (1h Task 8) logs counts only: never a camera, an object, a person or a crop.
     [LoggerMessage(Level = LogLevel.Information, Message = "Face retention deleted {UnknownRows} rows of unknown faces and {Vectors} face vectors")]
     public static partial void FaceRetentionSwept(ILogger logger, int unknownRows, int vectors);

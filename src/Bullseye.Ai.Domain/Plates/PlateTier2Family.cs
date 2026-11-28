@@ -71,7 +71,8 @@ public sealed class PlateTier2Family : ITier2Family
 
     /// <summary>
     /// The least intersection over union of a detector box with a learned place (<see cref="Tier2Frame.Ignored"/>) for the box to be dropped
-    /// before <see cref="Pick"/>: the camera's clock sits at the same pixels each time, while a real plate only partly over the place is kept.
+    /// when its read fits no enabled format: the camera's clock sits at the same pixels each time, while a real plate only partly over the
+    /// place is kept, and one on it that fits a format is kept too (a car parked there), so the control host un-learns the place.
     /// </summary>
     public const double IgnoredIoU = 0.8;
 
@@ -152,34 +153,11 @@ public sealed class PlateTier2Family : ITier2Family
     }
 
     /// <summary>
-    /// The boxes that lie on no learned place (<see cref="Tier2Frame.Ignored"/>, an intersection over union of at least
-    /// <see cref="IgnoredIoU"/>), before <see cref="Pick"/> chooses among them, so a real plate in the same frame as the camera's clock still
-    /// wins. Each place that dropped a box is reported once (<see cref="Tier2Frame.IgnoredHit"/>).
+    /// The learned place a box lies on (<see cref="Tier2Frame.Ignored"/>, an intersection over union of at least <see cref="IgnoredIoU"/>);
+    /// null for none. The box is read before it is set aside: only a read that fits no enabled format is dropped on a place.
     /// </summary>
-    private static IReadOnlyList<PlateBox> Unignored(IReadOnlyList<PlateBox> boxes, Tier2Frame frame)
-    {
-        if (frame.Ignored.Count == 0 || boxes.Count == 0)
-        {
-            return boxes;
-        }
-
-        var kept = new List<PlateBox>(boxes.Count);
-        HashSet<string> hit = new(StringComparer.Ordinal);
-        foreach (PlateBox box in boxes)
-        {
-            Tier2Ignored? place = frame.Ignored.FirstOrDefault(region => IoU(box.Rect, region.Rect) >= IgnoredIoU);
-            if (place is null)
-            {
-                kept.Add(box);
-            }
-            else if (hit.Add(place.Id))
-            {
-                frame.IgnoredHit?.Invoke(place.Id);
-            }
-        }
-
-        return kept;
-    }
+    private static Tier2Ignored? IgnoredAt(PlateBox box, Tier2Frame frame) =>
+        frame.Ignored.Count == 0 ? null : frame.Ignored.FirstOrDefault(region => IoU(box.Rect, region.Rect) >= IgnoredIoU);
 
     /// <summary>The intersection over union of two boxes, 0 to 1.</summary>
     private static double IoU(PixelRect a, PixelRect b)
@@ -289,20 +267,41 @@ public sealed class PlateTier2Family : ITier2Family
             ArgumentNullException.ThrowIfNull(frame);
             int least = MinHeight(frame.Settings);
             PlateBox[] found = [.. stages.Finder.Find(frame.Frame, frame.Area, cancellation).Where(box => box.Rect.Height >= least && box.Rect.Width > 0)];
-            if (Pick(Unignored(found, frame), frame.Target, frame.Reach) is not { } plate)
-            {
-                return [];
-            }
-
-            cancellation.ThrowIfCancellationRequested();
             IReadOnlyList<PlateFormat> enabled = Enabled(formats, frame.Settings);
-            PlateOutput output = stages.Reader.Read(frame.Frame, plate.Rect, cancellation);
-            PlateDecoded decoded = PlateDecoder.Decode(output, enabled);
-            var slot = new SlotRead(output, decoded.Gap, enabled);
-            PlateDecider? decider = null;
-            if (decoded.Format is null && stages.SequenceReaders.Count > 0 && Sequenced(frame, plate.Rect, enabled, output.Alphabet, cancellation) is { } other)
+            List<PlateBox> left = [.. found];
+            PlateBox plate;
+            PlateDecoded decoded;
+            SlotRead slot;
+            PlateDecider? decider;
+            while (true)
             {
-                (decoded, decider) = other;
+                if (Pick(left, frame.Target, frame.Reach) is not { } picked)
+                {
+                    return [];
+                }
+
+                cancellation.ThrowIfCancellationRequested();
+                plate = picked;
+                PlateOutput output = stages.Reader.Read(frame.Frame, plate.Rect, cancellation);
+                decoded = PlateDecoder.Decode(output, enabled);
+                slot = new SlotRead(output, decoded.Gap, enabled);
+                decider = null;
+                if (decoded.Format is null && stages.SequenceReaders.Count > 0 && Sequenced(frame, plate.Rect, enabled, output.Alphabet, cancellation) is { } other)
+                {
+                    (decoded, decider) = other;
+                }
+
+                // A box on a learned place is read first: one that fits an enabled format is a real plate there (a car parked on the place),
+                // kept so the control host un-learns the place. One that fits none is the on-screen text: set aside, the place reported, and
+                // the rest chosen among again, so a real plate in the same frame still wins.
+                if (decoded.Format is null && IgnoredAt(plate, frame) is { } place)
+                {
+                    frame.IgnoredHit?.Invoke(place.Id);
+                    left.Remove(plate);
+                    continue;
+                }
+
+                break;
             }
 
             string text = decoded.Read.Text;

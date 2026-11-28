@@ -55,7 +55,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 36;
+    public const int SchemaVersion = 37;
 
     private const string SiteIdKey = "site_id";
     private const string SchemaVersionKey = "schema_version";
@@ -982,6 +982,42 @@ public sealed class ControlDatabase : IDisposable
         // picture is shown only to a user who sees every camera (FaceReaders).
         """
         ALTER TABLE faces_samples ADD COLUMN camera_id TEXT;
+        """,
+
+        // 37: Plates precision, stage 1: the static places a module learns per camera (the camera's clock read as a plate), in fractions of
+        // the main picture. first_ms and last_ms are the earliest and latest moments it was seen (a sighting, a hit or a fitted read),
+        // learned_ms when it was learned (null while a candidate), blocked_ms when a read fitting a format last landed on it (it is then never
+        // learned). A sighting is one track's read on it, one per track, with the vehicle's box then (vx1..vy2, null when its path did not
+        // say): a place is learned only from vehicles in varied positions. Learned places have an index of their own, as each job reads
+        // them. Only new tables: nothing stored before is touched. Both go with their module (the module column) and the sightings with
+        // their place.
+        """
+        CREATE TABLE tier2_static_places (
+            id TEXT PRIMARY KEY,
+            module TEXT NOT NULL,
+            camera_id TEXT NOT NULL,
+            x REAL NOT NULL,
+            y REAL NOT NULL,
+            width REAL NOT NULL,
+            height REAL NOT NULL,
+            first_ms INTEGER NOT NULL,
+            last_ms INTEGER NOT NULL,
+            learned_ms INTEGER,
+            blocked_ms INTEGER
+        ) WITHOUT ROWID;
+        CREATE INDEX tier2_static_places_by_camera ON tier2_static_places (module, camera_id);
+        CREATE INDEX tier2_static_places_learned ON tier2_static_places (module, camera_id) WHERE learned_ms IS NOT NULL AND blocked_ms IS NULL;
+        CREATE TABLE tier2_static_sightings (
+            place_id TEXT NOT NULL REFERENCES tier2_static_places (id) ON DELETE CASCADE,
+            module TEXT NOT NULL,
+            object_id TEXT NOT NULL,
+            at_ms INTEGER NOT NULL,
+            vx1 REAL,
+            vy1 REAL,
+            vx2 REAL,
+            vy2 REAL,
+            PRIMARY KEY (place_id, object_id)
+        ) WITHOUT ROWID;
         """,
     ];
 
