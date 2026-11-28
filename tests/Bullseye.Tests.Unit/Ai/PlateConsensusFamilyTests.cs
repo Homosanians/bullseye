@@ -115,6 +115,33 @@ public sealed class PlateConsensusFamilyTests
     }
 
     [Fact]
+    public void A_consensus_that_fits_a_format_is_kept_when_the_unfitted_vote_is_junk()
+    {
+        // An invented Russian-format plate, A123BC77, whose letter places each frame doubts: a decoy digit on top at 0.5, the letter at
+        // 0.4. Each frame also misreads one letter place, a different one, as a sure Q (no Russian letter), so no frame fits the format,
+        // each holds a letter, and their vote is digits only (41235677): junk. Pooled, the Q is outvoted and the letters lead, so the
+        // consensus fits Russia's car format and must be kept as the job's read; the vote row is dropped.
+        (char Top, double Sure, char Second, double AlsoSure)[] Doubted(int sure) =>
+        [
+            sure == 0 ? ('Q', 0.9, 'A', 0.01) : ('4', 0.5, 'A', 0.4),
+            ('1', 0.9, '_', 0), ('2', 0.9, '_', 0), ('3', 0.9, '_', 0),
+            sure == 4 ? ('Q', 0.9, 'B', 0.01) : ('5', 0.5, 'B', 0.4),
+            sure == 5 ? ('Q', 0.9, 'C', 0.01) : ('6', 0.5, 'C', 0.4),
+            ('7', 0.9, '_', 0), ('7', 0.9, '_', 0),
+        ];
+        PlateOutput[] frames = [Slots(Doubted(0)), Slots(Doubted(4)), Slots(Doubted(5))];
+        using ITier2Models models = new PlateTier2Family(_ => new PlateStages(new Finder(), new Reader(frames)), PlateFormats.Builtin).Load(default);
+        List<Tier2Finding> found = Run(models, 3, """["ru-car"]""");
+        Assert.Equal(3, found.Count);
+        Assert.All(found, finding => Assert.Contains("\"format\":\"unknown\"", finding.ValueJson, StringComparison.Ordinal));
+
+        Tier2Conclusion consensus = Assert.Single(models.Conclude(found));
+
+        Assert.Contains("\"text\":\"A123BC77\",\"format\":\"ru-car\"", consensus.ValueJson, StringComparison.Ordinal);
+        Assert.Equal(3, Consensus(consensus));
+    }
+
+    [Fact]
     public void An_unfitted_vote_of_a_lettered_read_is_kept()
     {
         // The same frames, but the letter at one place in all of them: the vote and the pool hold it, so both rows stay.
@@ -143,12 +170,35 @@ public sealed class PlateConsensusFamilyTests
         return value.RootElement.GetProperty(PlateModule.ConsensusKey).GetInt32();
     }
 
-    private static List<Tier2Finding> Run(ITier2Models models, int frames)
+    /// <summary>
+    /// A fixed-slot output of ten slots: each given slot its top character, and a second one when its probability is above 0, the rest
+    /// spread evenly; the slots after them the pad at 0.99.
+    /// </summary>
+    private static PlateOutput Slots((char Top, double Sure, char Second, double AlsoSure)[] slots)
+    {
+        const string Alphabet = Bullseye.Ai.Testing.FakePlateFamily.Alphabet;
+        const int Count = 10;
+        float[] probabilities = new float[Count * Alphabet.Length];
+        for (int s = 0; s < Count; s++)
+        {
+            (char top, double sure, char second, double alsoSure) = s < slots.Length ? slots[s] : ('_', 0.99, '_', 0);
+            int a = Alphabet.IndexOf(top, StringComparison.Ordinal), b = alsoSure > 0 ? Alphabet.IndexOf(second, StringComparison.Ordinal) : -1;
+            double rest = (1 - sure - alsoSure) / (Alphabet.Length - (b >= 0 ? 2 : 1));
+            for (int c = 0; c < Alphabet.Length; c++)
+            {
+                probabilities[(s * Alphabet.Length) + c] = (float)(c == a ? sure : c == b ? alsoSure : rest);
+            }
+        }
+
+        return new PlateOutput(Alphabet, Alphabet[^1], Count, probabilities);
+    }
+
+    private static List<Tier2Finding> Run(ITier2Models models, int frames, string formats = """["zz-car", "zc-car"]""")
     {
         List<Tier2Finding> found = [];
         for (int i = 0; i < frames; i++)
         {
-            found.AddRange(models.Run(Frame(), default));
+            found.AddRange(models.Run(Frame(formats), default));
         }
 
         return found;
@@ -157,11 +207,11 @@ public sealed class PlateConsensusFamilyTests
     private static PlateTier2Family Family(IReadOnlyList<PlateOutput> reads, IPlateSequenceReader? sequence = null) =>
         new(_ => new PlateStages(new Finder(), new Reader(reads)) { SequenceReaders = sequence is null ? [] : [sequence] }, Formats);
 
-    private static Tier2Frame Frame()
+    private static Tier2Frame Frame(string formats = """["zz-car", "zc-car"]""")
     {
         const int Width = 640, Height = 480;
         var frame = new DecodedFrame(T0, Width, Height, new byte[Width * Height * 3], new GreyPlane(160, 120, new byte[160 * 120]));
-        var settings = new Dictionary<string, string> { [SettingPaths.PlateFormats] = """["zz-car", "zc-car"]""" };
+        var settings = new Dictionary<string, string> { [SettingPaths.PlateFormats] = formats };
         return new Tier2Frame(frame, new CutOutArea(new PixelRect(0, 0, Width, Height), 0.6f), T0) { Settings = settings };
     }
 
