@@ -26,6 +26,8 @@ export interface PreviewOptions {
   shareOf?: (cameraId: string) => number | undefined;
   /** A camera's own split when it is set apart from the box's. */
   splitOf?: (cameraId: string) => QualitySplit | undefined;
+  /** Cameras whose footage takes no part in the sharing (deleted cameras). */
+  leaveOut?: ReadonlySet<string>;
 }
 
 /**

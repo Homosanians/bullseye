@@ -39,6 +39,8 @@ export interface KeptNumbers {
   cap: number | null;
   /** Regular footage not kept (events only), or event footage kept as regular footage is (Not kept apart). */
   state?: 'notKept' | 'sameAsRegular';
+  /** Fixed days: the space holds less than the row's days, so it, not the days, is the limit. */
+  spaceShort?: boolean;
 }
 export type CellNumbers = Record<CellKey, KeptNumbers>;
 
@@ -157,6 +159,11 @@ export function timelineEnd(numbers: CellNumbers): number {
 /** The ticks up to `end`. */
 export function timelineTicks(end: number): number[] {
   return [...BASE_TICKS, ...LONG_TICKS].filter((tick) => tick <= end);
+}
+
+/** Red stub (PR 533 review): the ticks a narrow axis has room for. */
+export function visibleTicks(end: number, _width: number | null): number[] {
+  return timelineTicks(end);
 }
 
 /** A length's place on the log axis, 0 to 100 (percent): log(1 + hours) over log(1 + the axis's hours). */

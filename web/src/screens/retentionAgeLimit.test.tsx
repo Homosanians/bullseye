@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useSyncExternalStore } from 'react';
 import { beforeEach, expect, test } from 'vitest';
@@ -93,20 +93,29 @@ test('on a camera with its own age limit, the line under it says how many days i
   });
   renderSettings(box);
   const form = await openGate(user);
-  // The camera's split estimate line is gone (look C, Task 7): the room is read off the line itself.
-  const line = await within(form).findByText(/^Room for about .+, less than the limit$/);
-  const low = /Room for about (.+?), less than the limit/.exec(line.textContent)?.[1];
-  expect(low).toBeTruthy();
-  expect(line).toBeVisible();
+  // One source (look C, PR 533 review): the room is the low quality row's "fits", in the same format.
+  const fitsOf = () => {
+    const name =
+      within(form)
+        .getByRole('button', { name: /^Regular, low quality/ })
+        .getAttribute('aria-label') ?? '';
+    const numbers = /, ([^,]+)$/.exec(name)?.[1] ?? '';
+    return numbers.includes(' / ') ? (numbers.split(' / ').at(-1) ?? '') : numbers;
+  };
+  await waitFor(() => {
+    expect(fitsOf()).toMatch(/^\d+ [hd]$/);
+  });
+  const low = fitsOf();
+  expect(await within(form).findByText(`Room for ${low}, less than the limit`)).toBeVisible();
 
   const days = within(form).getByRole('spinbutton', { name: 'Age limit in days' });
   await user.clear(days);
   await user.type(days, '1');
-  expect(await within(form).findByText(`Room for about ${low}, capped at 1 day`)).toBeVisible();
+  expect(await within(form).findByText(`Room for ${low}, capped at 1 d`)).toBeVisible();
 
   await user.clear(days);
   await user.type(days, '3650');
-  expect(await within(form).findByText(`Room for about ${low}, less than the limit`)).toBeVisible();
+  expect(await within(form).findByText(`Room for ${low}, less than the limit`)).toBeVisible();
 
   // A limit the field refuses is no limit to compare: no line.
   await user.clear(days);

@@ -120,6 +120,10 @@ test('the table gives each camera its high and low quality history and its oldes
 
   // Names, not ids; the rows arrive with the health, so wait for them.
   expect(await within(table).findByRole('cell', { name: /^Gate/ })).toBeInTheDocument();
+  // The figures follow once each camera's settings are read.
+  await waitFor(() => {
+    expect(within(table).getAllByRole('cell', { name: /\d \/ \d/ }).length).toBeGreaterThan(0);
+  });
   const rows = within(table).getAllByRole('row').slice(1);
   expect(rows.length).toBeGreaterThan(1);
   // No Actions column: an admin deletes a deleted camera's footage from its name's cell.
@@ -135,7 +139,7 @@ test('the table gives each camera its high and low quality history and its oldes
     // The size, and how long it lasts or the state the history table said.
     for (const cell of [cells[1], cells[2]]) {
       expect(cell).toMatch(
-        /^(\d[\d.]* [KMGT]?B(, (\S+ \/ \S+( [hd])?|\S+ [hd] \/ up to \d+ [hd]|\d+ [hd]|up to \d+ [hd]|not recording|goes first for space))?|–)$/,
+        /^(\d[\d.]* [KMGT]?B, (\d+ \/ \d+ [hd]|\d+ [hd] \/ (up to )?\d+ [hd]|(up to )?\d+ [hd]|not recording|goes first for space)|–)$/,
       );
     }
   }

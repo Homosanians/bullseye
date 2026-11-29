@@ -1,12 +1,23 @@
 import { render, screen } from '@testing-library/react';
 import { expect, test } from 'vitest';
+import type { StreamEstimate } from '../api/types';
+import { english } from '../i18n/generated/english';
+import type { EventCost } from './settings/eventCost';
+import type { GridState } from './settings/retentionGrid';
+import { previewHistory } from './settings/retentionPreview';
 import { RetentionTimeline } from './settings/RetentionTimeline';
 import {
+  cellNumbers,
+  footageAges,
   formatKept,
+  reallocate,
   spokenKept,
+  tickLabel,
   timelineEnd,
   timelineX,
+  visibleTicks,
   type CellNumbers,
+  type FootageAges,
   type KeptNumbers,
 } from './settings/retentionNumbers';
 
@@ -110,9 +121,11 @@ test('the axis ticks and the legend', () => {
   const ticks = [...container.querySelectorAll('[data-tick]')].map((tick) => tick.textContent);
   expect(ticks).toEqual(['0', '12 h', '2 d', '7 d', '30 d', '150 d']);
   const legend = container.querySelector('[data-legend]')?.textContent ?? '';
-  for (const word of ['Regular', 'Events', 'Kept now', 'More fits', 'Cap']) {
+  // Two kinds, one split key for the two shades, and the cap: no grey keys of their own.
+  for (const word of ['Regular', 'Events', 'Now / fits', 'Cap']) {
     expect(legend).toContain(word);
   }
+  expect(legend).not.toMatch(/Kept now|More fits/);
 });
 
 test('the bars are as long as the numbers, on the log axis', () => {
@@ -162,4 +175,164 @@ test('regular footage not kept draws no regular bars and says so', () => {
   expect(screen.getByRole('img').getAttribute('aria-label')).toContain(
     'Regular, high quality: not kept.',
   );
+});
+
+/* ---------- PR 533 review ---------- */
+
+const AGES: FootageAges = {
+  regular: { high: 2, low: 2 },
+  events: { high: 1, low: 1 },
+};
+const SPACE: GridState = {
+  strategy: 'space',
+  regularKept: true,
+  cells: {
+    regularHigh: { kind: 'space' },
+    regularLow: { kind: 'space' },
+    eventHigh: { kind: 'upTo', hours: 168 },
+    eventLow: { kind: 'space' },
+  },
+};
+const COST: EventCost = {
+  mode: 'share',
+  main: { regular: 30, regularOff: 32, events: 20 },
+  sub: { regular: 40, regularOff: 42, events: 50 },
+};
+
+test('an event cap that does not bind leaves events as long as their regular footage (the longer-of rule)', () => {
+  // Regular HQ about 30 d, Events HQ Up to 7 d, its share about 20 d: events live 30 d, as cellEstimates says.
+  const numbers = cellNumbers(SPACE, COST, AGES, null);
+  expect(numbers.eventHigh.cap).toBeNull();
+  expect(numbers.eventHigh.fits).toBe(30);
+});
+
+test('an event cap that binds holds events past their regular footage to the cap', () => {
+  const short: EventCost = { ...COST, main: { regular: 2, regularOff: 3, events: 20 } };
+  expect(cellNumbers(SPACE, short, AGES, null).eventHigh.cap).toBe(7);
+});
+
+function stream(cameraId: string, role: 'main' | 'sub', budget: number): StreamEstimate {
+  return {
+    cameraId,
+    stream: role,
+    budgetBytes: budget,
+    usedBytes: budget,
+    bytesPerDay: role === 'main' ? 10 : 2,
+    estimatedDays: null,
+    oldest: null,
+    settled: false,
+  };
+}
+
+test('the footage of a deleted camera takes no share when the split is moved', () => {
+  const streams = [
+    stream('gate', 'main', 300),
+    stream('gate', 'sub', 100),
+    stream('gone', 'main', 300),
+    stream('gone', 'sub', 100),
+  ];
+  const options = {
+    share: 30,
+    sharing: 'equal_time' as const,
+    split: 'time' as const,
+    leaveOut: new Set(['gone']),
+  };
+  const moved = reallocate(streams, options);
+  const gate = moved.filter((each) => each.cameraId === 'gate');
+  // Gate's space is the live cameras' pool: its own 400, nothing of the deleted camera's.
+  expect(gate.reduce((sum, each) => sum + each.budgetBytes, 0)).toBeCloseTo(400, 5);
+  // The deleted camera keeps what it reports.
+  expect(moved.filter((each) => each.cameraId === 'gone').map((each) => each.budgetBytes)).toEqual([
+    300, 100,
+  ]);
+  // One helper: the preview's days are the reallocated budgets over the rates.
+  const preview = previewHistory(streams, options);
+  expect(preview.high).toBeCloseTo((gate[0]?.budgetBytes ?? 0) / 10, 5);
+  expect(preview.low).toBeCloseTo((gate[1]?.budgetBytes ?? 0) / 2, 5);
+});
+
+test('regular "now" is never the event age: unknown while events are the oldest footage, unless at the limit', () => {
+  const at = Date.parse('2026-11-29T12:00:00Z');
+  const ago = (days: number) => new Date(at - days * 86_400_000).toISOString();
+  const streams: StreamEstimate[] = [
+    { ...stream('gate', 'main', 300), oldest: ago(9), eventOldest: ago(9) },
+    { ...stream('gate', 'sub', 100), oldest: ago(5), eventOldest: ago(3) },
+  ];
+  const ages = footageAges(streams, at);
+  const numbers = cellNumbers(SPACE, COST, ages, null);
+  // High quality: its oldest footage is an event, 9 days old, while 30 d fit: the regular age is not known.
+  expect(numbers.regularHigh.now).toBeNull();
+  // Low quality: its oldest footage is regular.
+  expect(numbers.regularLow.now).toBeCloseTo(5, 5);
+  // At the limit the oldest footage is as old as what fits, whatever it is.
+  const full = cellNumbers(
+    SPACE,
+    { ...COST, main: { regular: 9, regularOff: 9, events: 9 } },
+    ages,
+    null,
+  );
+  expect(full.regularHigh.now).toBeCloseTo(9, 5);
+});
+
+test('under Fixed days a row whose space runs out before its days says so', () => {
+  const days: GridState = {
+    strategy: 'days',
+    regularKept: true,
+    cells: {
+      regularHigh: { kind: 'upTo', hours: 720 },
+      regularLow: { kind: 'upTo', hours: 720 },
+      eventHigh: { kind: 'apart' },
+      eventLow: { kind: 'apart' },
+    },
+  };
+  const numbers = cellNumbers(
+    days,
+    {
+      mode: 'off',
+      main: { regular: 20, regularOff: 20, events: 20 },
+      sub: { regular: 30, regularOff: 30, events: 30 },
+    },
+    { regular: { high: 5, low: 5 }, events: { high: null, low: null } },
+    null,
+  );
+  expect(formatKept(numbers.regularHigh)).toBe('5 / 20 d, space runs out first');
+  expect(formatKept(numbers.regularLow)).toBe('5 d / up to 30 d');
+  expect(formatKept({ now: 5, fits: 20, cap: null, spaceShort: true })).toBe(
+    '5 / 20 d, space runs out first',
+  );
+});
+
+test('long ticks read in years, and a narrow axis drops ticks so no labels collide', () => {
+  expect(tickLabel(365)).toBe('1 y');
+  expect(tickLabel(1825)).toBe('5 y');
+  expect(tickLabel(3650)).toBe('10 y');
+  const width = 300;
+  const shown = visibleTicks(3650, width);
+  expect(shown[0]).toBe(0);
+  expect(shown.at(-1)).toBe(3650);
+  const places = shown.map((tick) => (timelineX(tick, 3650) / 100) * width);
+  for (let i = 1; i < places.length; i++) {
+    expect((places[i] ?? 0) - (places[i - 1] ?? 0)).toBeGreaterThanOrEqual(36);
+  }
+  // A wide axis keeps every tick.
+  expect(visibleTicks(150, 1000)).toEqual([0, 0.5, 2, 7, 30, 150]);
+});
+
+test('the legend and the measuring line are outside the image; the measuring line is announced politely', () => {
+  const none: KeptNumbers = { now: null, fits: null, cap: null };
+  const { container } = render(
+    <RetentionTimeline
+      numbers={{ regularHigh: none, regularLow: none, eventHigh: none, eventLow: none }}
+    />,
+  );
+  const image = screen.getByRole('img');
+  expect(image.querySelector('[data-legend]')).toBeNull();
+  expect(container.querySelector('[data-legend]')).not.toBeNull();
+  const measuring = screen.getByText(/^Not estimated yet/);
+  expect(image.contains(measuring)).toBe(false);
+  expect(measuring.closest('[aria-live="polite"]')).not.toBeNull();
+});
+
+test('no string of the app says "≈"', () => {
+  expect(JSON.stringify(english.core)).not.toMatch(/≈/);
 });
