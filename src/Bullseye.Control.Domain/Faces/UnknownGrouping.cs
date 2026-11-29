@@ -41,7 +41,8 @@ public sealed record UnknownGroup(IReadOnlyList<UnknownFace> Faces, IReadOnlyLis
 /// Unknown faces grouped by likeness (1h D9), so a person seen many times is named once: single link at the match threshold (two faces
 /// whose cosine is at or above it are in one group, and so is everything linked to either), and the crops of one track always together.
 /// Only vectors of one model and version are compared. Faces of named tracks (<see cref="UnknownFace.NamedAs"/>) are never grouped or shown: a
-/// group with a face alike to one is linked to that person (<see cref="UnknownGroup.NamedAs"/>), but they never join two groups. The callers give only large faces (a small face only links a track) of cameras the
+/// group with a face alike to one is linked to that person (<see cref="UnknownGroup.NamedAs"/>), but they never join two groups. Faces split
+/// apart (<see cref="UnknownFace.Split"/>, Split off) are never in one group, however alike: each split groups on its own. The callers give only large faces (a small face only links a track) of cameras the
 /// user may watch, so a face they may not see never joins two groups. Brute force over a bounded set. Pure.
 /// </summary>
 public static class UnknownGrouping
@@ -59,7 +60,10 @@ public static class UnknownGrouping
         {
             if (firstOfTrack.TryGetValue(unknown[i].ObjectId, out int first))
             {
-                Join(parent, i, first);
+                if (SameSide(unknown[i], unknown[first]))
+                {
+                    Join(parent, i, first);
+                }
             }
             else
             {
@@ -68,7 +72,7 @@ public static class UnknownGrouping
 
             for (int j = 0; j < i; j++)
             {
-                if (Alike(unknown[i], unknown[j], threshold))
+                if (SameSide(unknown[i], unknown[j]) && Alike(unknown[i], unknown[j], threshold))
                 {
                     Join(parent, i, j);
                 }
@@ -82,6 +86,9 @@ public static class UnknownGrouping
             .OrderByDescending(group => group.Faces.Max(face => face.At))
             .ThenBy(group => group.Id, StringComparer.Ordinal)];
     }
+
+    /// <summary>Whether two unknown faces may be in one group: never across a split (Split off), however alike.</summary>
+    private static bool SameSide(UnknownFace a, UnknownFace b) => string.Equals(a.Split, b.Split, StringComparison.Ordinal);
 
     private static bool Alike(UnknownFace a, UnknownFace b, double threshold) =>
         string.Equals(a.Model, b.Model, StringComparison.Ordinal) && string.Equals(a.ModelVersion, b.ModelVersion, StringComparison.Ordinal)

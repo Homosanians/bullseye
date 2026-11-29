@@ -333,6 +333,9 @@ public static partial class FacesApi
 
         // Add to person on a group, and enrolling from an uploaded photo (1h Q6).
         MapPeopleAdditions(group, module, name);
+
+        // A group of unknown faces opened: its sightings, and Split off.
+        MapGroupSightings(group, module, name);
     }
 
     /// <summary>

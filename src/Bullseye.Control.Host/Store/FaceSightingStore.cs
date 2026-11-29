@@ -169,6 +169,38 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
     }
 
     /// <summary>
+    /// Split off: marks every face of <paramref name="module"/> on the tracks <paramref name="objectIds"/> as split into
+    /// <paramref name="split"/> (<c>split</c> in the row's value), so the unknown face groups never join them with faces of another split.
+    /// Only those rows' values change, in one transaction: no face, vector, track or crop is deleted, and a face already in that split is
+    /// left as it is (the same split again changes nothing). Returns how many rows changed.
+    /// </summary>
+    public int SplitOff(string module, IReadOnlyCollection<string> objectIds, string split)
+    {
+        ArgumentNullException.ThrowIfNull(module);
+        ArgumentNullException.ThrowIfNull(objectIds);
+        ArgumentException.ThrowIfNullOrEmpty(split);
+        if (objectIds.Count == 0)
+        {
+            return 0;
+        }
+
+        return database.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                UPDATE enrichments SET value = json_set(value, '$.split', $split)
+                WHERE module = $module AND kind = 'face' AND object_id IN (SELECT value FROM json_each($objects))
+                AND json_valid(value) AND json_extract(value, '$.split') IS NOT $split;
+                """;
+            command.Parameters.AddWithValue("$module", module);
+            command.Parameters.AddWithValue("$split", split);
+            command.Parameters.AddWithValue("$objects", System.Text.Json.JsonSerializer.Serialize(objectIds));
+            return command.ExecuteNonQuery();
+        });
+    }
+
+    /// <summary>
     /// One face of a module's: the camera of its object and its crop file (null when it kept none); null when there is no such face
     /// (1h Task 11: the picture of a face list's push).
     /// </summary>

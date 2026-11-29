@@ -119,7 +119,7 @@ public sealed class FaceGroupSplitTests
         string gate = Track(host, "gate", FaceOf(1), quality: 0.6);
         string yard = Track(host, "yard", FaceOf(1, 0.1), quality: 0.9);
         string mixed = await GroupOf(host.Client, 2);
-        Assert.Equal([gate, yard], (await SightingsOf(host.Client, mixed)).Order(StringComparer.Ordinal));
+        Assert.Equal(new[] { gate, yard }.Order(StringComparer.Ordinal), (await SightingsOf(host.Client, mixed)).Order(StringComparer.Ordinal));
 
         // A viewer of the gate alone is shown the gate's face as a group of its own, and never the yard's.
         HttpClient gina = await UserAsync(host, ScopedUser.ViewOnly("gina", "gate") with { Features = FaceAccessTests.Views }, 111);
@@ -156,8 +156,8 @@ public sealed class FaceGroupSplitTests
         Assert.Equal([1, 2, 2], groups.Select(each => each.GetProperty("count").GetInt32()).Order());
         string kept = answer.GetProperty("groupId").GetString()!;
         string apart = answer.GetProperty("splitGroupId").GetString()!;
-        Assert.Equal([a, b], (await SightingsOf(host.Client, kept)).Order(StringComparer.Ordinal));
-        Assert.Equal([c, d], (await SightingsOf(host.Client, apart)).Order(StringComparer.Ordinal));
+        Assert.Equal(new[] { a, b }.Order(StringComparer.Ordinal), (await SightingsOf(host.Client, kept)).Order(StringComparer.Ordinal));
+        Assert.Equal(new[] { c, d }.Order(StringComparer.Ordinal), (await SightingsOf(host.Client, apart)).Order(StringComparer.Ordinal));
         Assert.Equal([other], await SightingsOf(host.Client, await GroupOf(host.Client, 1)));
     }
 
@@ -192,7 +192,7 @@ public sealed class FaceGroupSplitTests
         Assert.Equal(once.GetProperty("splitGroupId").GetString(), twice.GetProperty("splitGroupId").GetString());
         Assert.Equal(after, (await GroupsOf(host.Client)).Select(each => each.GetProperty("count").GetInt32()).Order());
         Assert.Equal(before, Counts(host));
-        Assert.Equal([a, b], (await SightingsOf(host.Client, once.GetProperty("groupId").GetString()!)).Order(StringComparer.Ordinal));
+        Assert.Equal(new[] { a, b }.Order(StringComparer.Ordinal), (await SightingsOf(host.Client, once.GetProperty("groupId").GetString()!)).Order(StringComparer.Ordinal));
     }
 
     [Fact]
@@ -206,10 +206,16 @@ public sealed class FaceGroupSplitTests
         (long Faces, long Vectors, long Tracks, int Samples) before = Counts(host);
 
         // A sighting of another group, none at all, or every sighting of the group (nothing would be left) is refused.
-        foreach (string[] asked in new[] { new[] { other }, Array.Empty<string>(), new[] { a, b }, new[] { "no-such-track" } })
+        foreach (string[] asked in new[] { new[] { other }, Array.Empty<string>(), new[] { a, b } })
         {
             using HttpResponseMessage refused = await SplitAsync(host.Client, group, asked);
             Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+        }
+
+        // A track that is no sighting at all is answered as one the user may not see: no such sighting.
+        using (HttpResponseMessage none = await SplitAsync(host.Client, group, "no-such-track"))
+        {
+            Assert.Equal(HttpStatusCode.NotFound, none.StatusCode);
         }
 
         Assert.Equal([1, 2], (await GroupsOf(host.Client)).Select(each => each.GetProperty("count").GetInt32()).Order());
