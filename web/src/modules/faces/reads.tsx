@@ -9,7 +9,7 @@ import { KeyValueList } from '../../components/SidePanel';
 import type { ReadProps, ReadsModule } from '../searchFilters';
 import { useFacesAccess } from './access';
 import manifest from './manifest.json';
-import { faceClaimWords, reasonOf } from './parts';
+import { faceClaimWords, reasonOf, sampleRefusalWords } from './parts';
 import { useSightingOf } from './sightingsOf';
 import { WhoIsThisButton } from './WhoIsThis';
 import styles from './faces.module.css';
@@ -104,6 +104,8 @@ function FaceOfObject({ objectId, label, source, kind, place }: ReadProps) {
   }
 
   const reviewable = words.claim !== null || words.suggestion !== null;
+  // Identify enrols the face: one Bullseye would refuse as a sample says why instead.
+  const refusal = sampleRefusalWords(sighting.sample, t);
   return (
     <div className={styles.detailsRead} data-testid="module-read">
       <KeyValueList
@@ -142,12 +144,16 @@ function FaceOfObject({ objectId, label, source, kind, place }: ReadProps) {
         <>
           {reviewable && <Review sighting={sighting} />}
           <span className={styles.rowActions}>
-            <WhoIsThisButton
-              className={styles.cardAction}
-              target={{ kind: 'sighting', id: sighting.id }}
-              looksLike={words.name === null ? null : sighting.identity}
-              onDone={reload}
-            />
+            {refusal === null ? (
+              <WhoIsThisButton
+                className={styles.cardAction}
+                target={{ kind: 'sighting', id: sighting.id }}
+                looksLike={words.name === null ? null : sighting.identity}
+                onDone={reload}
+              />
+            ) : (
+              <span className={styles.meta}>{refusal}</span>
+            )}
           </span>
         </>
       )}

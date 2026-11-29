@@ -64,7 +64,7 @@ test('a write while face recognition is off answers module-off, and its reads st
   const api = box();
   expect((await problemOf(api.createFaceList({ name: 'VIP' }))).type).toBe(PROBLEM_MODULE_OFF);
   expect(await api.listFaceLists()).toHaveLength(1);
-  expect((await api.listFaceSightings()).items).toHaveLength(3);
+  expect((await api.listFaceSightings()).items).toHaveLength(4);
 });
 
 test('every claim carries its method and confidence, and none is "high" before calibration', async () => {
@@ -77,7 +77,7 @@ test('every claim carries its method and confidence, and none is "high" before c
   expect(suggested).toMatchObject({ identity: null, method: 'face_crops_body', word: null });
   expect(items.every((one) => one.word !== 'high')).toBe(true);
   expect((await api.listFaceSightings({ unknown: true })).items).toHaveLength(2);
-  expect((await api.listFaceSightings({ list: 'face-list-staff' })).items).toHaveLength(1);
+  expect((await api.listFaceSightings({ list: 'face-list-staff' })).items).toHaveLength(2);
 });
 
 test("a camera's own match threshold decides its sightings' confidence word", async () => {
@@ -201,7 +201,7 @@ test('each person is counted as seen by the faces that named them, with the last
   const api = await on();
   const seen = await api.listFacesSeen();
   expect(seen).toEqual([
-    { identityId: 'person-a', count: 1, lastAt: new Date(NOW - 4 * 60_000).toISOString() },
+    { identityId: 'person-a', count: 2, lastAt: new Date(NOW - 4 * 60_000).toISOString() },
   ]);
 });
 

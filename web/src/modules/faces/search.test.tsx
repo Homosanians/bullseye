@@ -137,7 +137,10 @@ test('a filter saved from a search keeps its people and unknown faces, both aske
 test('searching by person finds the faces that named them, never a suggestion', async () => {
   const api = await box();
   const named = await api.searchEvents({ people: ['person-a'] });
-  expect(named.items.map((hit) => hit.details.objectId)).toEqual(['object-face-1']);
+  expect(named.items.map((hit) => hit.details.objectId)).toEqual([
+    'object-face-1',
+    'object-face-4',
+  ]);
   const unknown = await api.searchEvents({ unknownFaces: true });
   expect(unknown.items.map((hit) => hit.details.objectId)).toEqual([
     'object-face-2',

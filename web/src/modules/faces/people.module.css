@@ -357,6 +357,66 @@
   font-size: var(--font-size-sm);
 }
 
+/* A tile of Seen N times: the link, and a manager's Add as sample over its face, outside the link. */
+.tileItem {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+/* Over the face (a square as wide as the tile), at its foot; the face stays a link around the button. */
+.tileAction {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  aspect-ratio: 1 / 1;
+  padding: var(--space-1);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.tileAction > * {
+  pointer-events: auto;
+}
+
+.tileItem:hover .tileAction,
+.tileItem:focus-within .tileAction,
+.tileAction[data-shown] {
+  opacity: 1;
+}
+
+/* On touch the tile's "⋯" holds it, at the face's top corner. */
+.tileMenu {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1);
+  display: none;
+  border-radius: var(--radius-control);
+  background: var(--color-surface-raised);
+}
+
+@media (hover: none) {
+  .tileAction:not([data-shown]) {
+    display: none;
+  }
+
+  .tileMenu {
+    display: block;
+  }
+}
+
+/* Why the sighting may not be a sample, under its camera and time. */
+.tileReason {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
 .tileCamera {
   overflow: hidden;
   text-overflow: ellipsis;

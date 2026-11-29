@@ -447,6 +447,45 @@ function SightingsSpecimen({ broken }: { broken: boolean }) {
   );
 }
 
+/**
+ * Two tiles of Seen N times with a manager's Add as sample shown (as under the pointer): one face
+ * Bullseye may keep, one under the 80 px sample floor.
+ */
+function SeenSampleSpecimen({ broken }: { broken: boolean }) {
+  const tile = (time: string, reason: string | null, failure?: string) => (
+    <li className={people.tileItem}>
+      <a className={people.tile} href="#face-seen-sample">
+        <FaceSquare size={112} />
+        <span className={people.tileWords}>
+          <span className={people.tileCamera}>Gate</span>
+          <span className={people.muted}>{time}</span>
+        </span>
+      </a>
+      <span className={people.tileAction} data-shown="">
+        <Button
+          disabled={!broken && reason !== null}
+          {...(failure === undefined
+            ? {}
+            : { saveFailure: { reason: failure, onEnd: () => undefined } })}
+        >
+          Add as sample
+        </Button>
+      </span>
+      {!broken && reason !== null && <span className={people.tileReason}>{reason}</span>}
+    </li>
+  );
+  return (
+    <ul className={people.foundGrid} style={{ maxWidth: 260 }}>
+      {tile('14:05', null)}
+      {tile(
+        'Yesterday',
+        'Too small: 70 px, needs 80',
+        broken ? 'Some fields are not valid' : undefined,
+      )}
+    </ul>
+  );
+}
+
 /** A group of unknown faces and a manager's Who is this?: named once, the group goes. */
 function UnknownGroupSpecimen({ broken }: { broken: boolean }) {
   const [named, setNamed] = useState(false);
@@ -881,6 +920,23 @@ export const SPECIMENS: readonly Specimen[] = [
         bad={{
           example: <PersonSpecimen broken />,
           why: 'a row of links over a card of samples, Rename in a dialog of its own, and a status line under the card after a Remove (save state lives on the button).',
+        }}
+      />
+    ),
+  },
+  {
+    id: 'face-seen-sample',
+    title: 'Face recognition: a sighting as a sample',
+    rule: "A manager adds a face of Seen N times to the person's samples with Add as sample, over the face under the pointer or the keyboard and, on touch, in the tile's \"⋯\" (MenuButton rowAction); no confirm, it is the same person; busy on the button, and the samples read again on success. Bullseye says of every face it lists whether it may be a sample (sighting.sample, the add's own rule), so a face it would refuse has the action disabled and a muted line under the tile that says why: Too small: 70 px, needs 80 (the 80 px floor, or the camera's faces.min_size when higher; recognition may go lower), Not sharp or frontal, Marked too small, No face kept, or Already a sample. The same rule takes Identify away from such a face in Recent sightings and an event's details. A refusal in a race is said on the button in Bullseye's own words.",
+    draw: () => (
+      <DoDont
+        good={{
+          example: <SeenSampleSpecimen broken={false} />,
+          why: 'the face Bullseye would refuse says why before the press, and its add is off.',
+        }}
+        bad={{
+          example: <SeenSampleSpecimen broken />,
+          why: 'an add offered on every face, then refused with a general error once pressed (never offer what Bullseye refuses).',
         }}
       />
     ),

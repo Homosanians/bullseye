@@ -422,6 +422,10 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
           : env.cameraValue(camera, 'faces.match_threshold');
       return typeof value === 'number' ? value : 0.28;
     },
+    minSize: (camera) => {
+      const value = env.cameraValue(camera, 'faces.min_size');
+      return typeof value === 'number' ? value : 0;
+    },
     highMargin: () => {
       const value = env.globalValue('faces.high_margin');
       return typeof value === 'number' ? value : 0.05;

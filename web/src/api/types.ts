@@ -5643,6 +5643,26 @@ export interface FaceSighting {
   word: FaceConfidenceWord | null;
   suggestion: FaceSuggestion | null;
   cropUrl: string;
+  /** Whether its face may become a person's sample, by the add's own rule. */
+  sample: FaceSampleCheck;
+}
+
+/**
+ * Why a face may not become a sample: shorter than a sample's least height (80 px, or the camera's
+ * `faces.min_size` when higher; recognition may go lower), marked small by the AI host, not sharp
+ * or frontal enough, or no face of it kept with its picture and vector.
+ */
+export type FaceSampleBlock = 'too_small' | 'marked_small' | 'low_quality' | 'no_face';
+
+/**
+ * Whether a listed face may become a sample. `reason` is null when it may; `sizePx` is the height
+ * of the face the reason speaks of, `neededPx` the least a sample needs on its camera.
+ */
+export interface FaceSampleCheck {
+  eligible: boolean;
+  reason: FaceSampleBlock | null;
+  sizePx: number | null;
+  neededPx: number;
 }
 
 /** `GET faces/sightings`: newest first; only the cameras whose recordings the caller may see. */
