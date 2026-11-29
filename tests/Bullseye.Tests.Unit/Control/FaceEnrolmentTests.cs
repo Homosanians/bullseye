@@ -45,4 +45,33 @@ public sealed class FaceEnrolmentTests
 
         Assert.Equal("good", best?.Id);
     }
+
+    [Theory]
+    [InlineData(79, false, 0.9, false)]
+    [InlineData(80, false, 0.9, true)]
+    [InlineData(120, false, 0.29, false)]
+    [InlineData(120, false, 0.3, true)]
+    [InlineData(120, true, 0.9, false)]
+    public void A_verdict_is_eligible_exactly_when_the_face_may_be_a_sample(int size, bool small, double quality, bool eligible)
+    {
+        EnrolCandidate face = new("c", size, small, quality);
+
+        Assert.Equal(eligible, FaceEnrolment.Eligible(face, minSize: 64));
+        Assert.Equal(eligible, FaceEnrolment.Verdict([face], minSize: 64).Eligible);
+    }
+
+    [Fact]
+    public void A_verdict_says_the_reason_nearest_to_passing()
+    {
+        Assert.Equal(new EnrolVerdict(EnrolBlock.TooSmall, 79, 80),
+            FaceEnrolment.Verdict([new EnrolCandidate("c", 79, false, 0.9), new EnrolCandidate("d", 60, true, 0.9)], minSize: 64));
+        Assert.Equal(new EnrolVerdict(EnrolBlock.TooSmall, 90, 100), FaceEnrolment.Verdict([new EnrolCandidate("c", 90, false, 0.9)], minSize: 100));
+        Assert.Equal(new EnrolVerdict(EnrolBlock.MarkedSmall, 120, 80),
+            FaceEnrolment.Verdict([new EnrolCandidate("c", 120, true, 0.9), new EnrolCandidate("d", 70, false, 0.9)], minSize: 64));
+        Assert.Equal(new EnrolVerdict(EnrolBlock.LowQuality, 100, 80),
+            FaceEnrolment.Verdict([new EnrolCandidate("c", 120, true, 0.9), new EnrolCandidate("d", 100, false, 0.1)], minSize: 64));
+        Assert.Equal(new EnrolVerdict(EnrolBlock.NoFace, null, 80), FaceEnrolment.Verdict([], minSize: 64));
+        Assert.Equal(new EnrolVerdict(null, 110, 80),
+            FaceEnrolment.Verdict([new EnrolCandidate("c", 70, false, 0.9), new EnrolCandidate("d", 110, false, 0.5)], minSize: 64));
+    }
 }

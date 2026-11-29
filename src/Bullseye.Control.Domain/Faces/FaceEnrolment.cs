@@ -3,6 +3,33 @@ namespace Bullseye.Control.Domain.Faces;
 /// <summary>One face of a sighting as enrolment sees it: its height on the main stream's picture, the AI host's <c>small</c> mark and its quality.</summary>
 public sealed record EnrolCandidate(string Id, int SizePx, bool Small, double Quality);
 
+/// <summary>Why no face of a sighting may become a sample.</summary>
+public enum EnrolBlock
+{
+    /// <summary>No face of the sighting is kept with its picture and vector.</summary>
+    NoFace,
+
+    /// <summary>Its faces are all shorter than the least height of a sample.</summary>
+    TooSmall,
+
+    /// <summary>A face is high enough, but the AI host marked it small.</summary>
+    MarkedSmall,
+
+    /// <summary>A face is high enough and not marked small, but none is sharp and frontal enough.</summary>
+    LowQuality,
+}
+
+/// <summary>
+/// Whether a sighting's face may become a sample and, when none may, why: <paramref name="Block"/> null means it may. <paramref name="SizePx"/>
+/// is the height of the face the reason speaks of (null for <see cref="EnrolBlock.NoFace"/>); <paramref name="NeededPx"/> the least height a
+/// sample needs on its camera.
+/// </summary>
+public sealed record EnrolVerdict(EnrolBlock? Block, int? SizePx, int NeededPx)
+{
+    /// <summary>Whether a face of the sighting may be a sample.</summary>
+    public bool Eligible => Block is null;
+}
+
 /// <summary>
 /// Which face of a sighting may become a person's sample (1h Task 7). Only a face at least <see cref="LeastSizePx"/> high and at least the
 /// camera's <see cref="Settings.SettingPaths.FaceMinSize"/>, not marked small, whose quality is at least <see cref="LeastQuality"/>; of
@@ -36,4 +63,11 @@ public static class FaceEnrolment
         ArgumentNullException.ThrowIfNull(faces);
         return faces.Where(face => Eligible(face, minSize)).OrderByDescending(face => face.Quality).ThenBy(face => face.Id, StringComparer.Ordinal).FirstOrDefault();
     }
+
+    /// <summary>
+    /// Whether any of these faces may be a sample (exactly when <see cref="Best"/> finds one) and, when none may, the reason nearest to
+    /// passing: a face high enough and not marked small is only short of quality; a face high enough is only marked small; else the
+    /// highest face is too small.
+    /// </summary>
+    public static EnrolVerdict Verdict(IEnumerable<EnrolCandidate> faces, int minSize) => throw new NotImplementedException();
 }

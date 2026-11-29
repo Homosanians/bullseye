@@ -444,6 +444,56 @@ test('a sample from a sighting opens Who is this? for another person', async () 
   expect(await within(dialog).findByRole('option', { name: 'Person B' })).toBeInTheDocument();
 });
 
+/** The tiles of "Seen N times": the person's sightings, newest first. */
+async function seenTiles(name: string) {
+  const grid = await screen.findByRole('list', { name: `Sightings of ${name}` });
+  await waitFor(() => {
+    expect(within(grid).getAllByRole('listitem').length).toBeGreaterThan(1);
+  });
+  return within(grid).getAllByRole('listitem');
+}
+
+test('a sighting Bullseye may keep is added as a sample from Seen N times, busy on its button', async () => {
+  const api = await box();
+  const adding = vi.spyOn(api, 'addFaceSample');
+  const user = renderFaces(api);
+  const card = await open(user, 'Person A');
+  expect(await within(card).findByText('1 sample')).toBeInTheDocument();
+  // Person A's newest sighting (face-1, 120 px) may be a sample.
+  const [newest] = await seenTiles('Person A');
+  if (!newest) throw new Error('no sighting');
+  const add = within(newest).getByRole('button', { name: 'Add as sample' });
+  expect(add).toBeEnabled();
+
+  await user.click(add);
+
+  // Nothing to confirm: it is the same person. The samples grid shows it once Bullseye answers.
+  expect(adding).toHaveBeenCalledWith('person-a', { sightingId: 'face-1' });
+  expect(await within(card).findByText('2 samples')).toBeInTheDocument();
+  const samples = await within(card).findByRole('list', { name: 'Samples of Person A' });
+  await waitFor(() => {
+    expect(within(samples).getAllByRole('listitem')).toHaveLength(2);
+  });
+  // Now a sample, the sighting offers no add again.
+  const [again] = await seenTiles('Person A');
+  expect(within(again as HTMLElement).getByRole('button', { name: 'Add as sample' })).toBeDisabled();
+  expect(within(again as HTMLElement).getByText('Already a sample')).toBeInTheDocument();
+});
+
+test('a face under the 80 px sample floor says why, and its Add as sample is disabled', async () => {
+  const api = await box();
+  const adding = vi.spyOn(api, 'addFaceSample');
+  const user = renderFaces(api);
+  await open(user, 'Person A');
+  // face-4: 70 px, recognised on a camera lowered to 64 px, but under the sample floor.
+  const tiles = await seenTiles('Person A');
+  const small = tiles[1] as HTMLElement;
+
+  expect(within(small).getByRole('button', { name: 'Add as sample' })).toBeDisabled();
+  expect(within(small).getByText('Too small: 70 px, needs 80')).toBeInTheDocument();
+  expect(adding).not.toHaveBeenCalled();
+});
+
 test('faces at view shows the people without a change', async () => {
   // The faces feature at view reads; manage changes. Bullseye refuses the rest.
   const api = await box();

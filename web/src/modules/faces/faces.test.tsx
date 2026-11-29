@@ -154,6 +154,18 @@ test('a sighting opens playback at its moment', async () => {
   expect(within(row).getByText('Staff')).toBeInTheDocument();
 });
 
+test('a face that may not be a sample offers no add in Recent sightings, and says why', async () => {
+  const api = await box();
+  renderFaces(api, 'sightings');
+  // face-4: 70 px, under the 80 px sample floor; face-1: 120 px.
+  const small = await sightingOf('face-4');
+  const large = await sightingOf('face-1');
+
+  expect(within(small).queryByRole('button')).toBeNull();
+  expect(within(small).getByText('Too small: 70 px, needs 80')).toBeInTheDocument();
+  expect(within(large).getByRole('button')).toBeEnabled();
+});
+
 test('a suggestion is drawn as a suggestion, never as a name', async () => {
   const api = await box();
   renderFaces(api, 'sightings');
