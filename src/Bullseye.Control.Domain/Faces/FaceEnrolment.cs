@@ -69,5 +69,29 @@ public static class FaceEnrolment
     /// passing: a face high enough and not marked small is only short of quality; a face high enough is only marked small; else the
     /// highest face is too small.
     /// </summary>
-    public static EnrolVerdict Verdict(IEnumerable<EnrolCandidate> faces, int minSize) => throw new NotImplementedException();
+    public static EnrolVerdict Verdict(IEnumerable<EnrolCandidate> faces, int minSize)
+    {
+        ArgumentNullException.ThrowIfNull(faces);
+        EnrolCandidate[] all = [.. faces];
+        int least = LeastSize(minSize);
+        if (Best(all, minSize) is { } best)
+        {
+            return new EnrolVerdict(null, best.SizePx, least);
+        }
+
+        if (all.Length == 0)
+        {
+            return new EnrolVerdict(EnrolBlock.NoFace, null, least);
+        }
+
+        EnrolCandidate[] high = [.. all.Where(face => face.SizePx >= least).OrderByDescending(face => face.SizePx)];
+        if (high.FirstOrDefault(face => !face.Small) is { } unsharp)
+        {
+            return new EnrolVerdict(EnrolBlock.LowQuality, unsharp.SizePx, least);
+        }
+
+        return high.Length > 0
+            ? new EnrolVerdict(EnrolBlock.MarkedSmall, high[0].SizePx, least)
+            : new EnrolVerdict(EnrolBlock.TooSmall, all.Max(face => face.SizePx), least);
+    }
 }
