@@ -337,47 +337,55 @@ export function RetentionTimeline({
         {estimating ? t('retentionTimeline.measuring') : ''}
       </p>
       <div className={styles.legend} data-legend="">
-        {has.regular && (
-          <span className={styles.key} data-key="regular">
-            <Swatches kind="regular" />
-            {t('retentionTimeline.legend.regular')}
-          </span>
-        )}
-        {has.events && (
-          <span className={styles.key} data-key="events">
-            <Swatches kind="events" />
-            {t('retentionTimeline.legend.events')}
-          </span>
-        )}
-        {has.shades && (
-          <span className={styles.key} data-key="shades">
-            {t('retentionTimeline.legend.shades')}
-          </span>
-        )}
-        {has.cap && (
-          <span className={styles.key} data-key="cap">
-            <span className={styles.capKey} />
-            {t('retentionTimeline.legend.cap')}
-          </span>
-        )}
-        {has.target && (
-          <span className={styles.key} data-key="target">
-            <span className={styles.targetKey} />
-            {t('retentionTimeline.legend.target')}
-          </span>
-        )}
-        {has.compressed && (
-          <span className={styles.key} data-key="compressed">
-            <span className={styles.compressedKey} />
-            {t('retentionTimeline.legend.compressed')}
-          </span>
-        )}
-        {has.range && (
-          <span className={styles.key} data-key="range">
-            <span className={styles.rangeKey} />
-            {t('retentionTimeline.legend.range')}
-          </span>
-        )}
+        <span className={styles.group}>
+          {has.regular && (
+            <span className={styles.key} data-key="regular">
+              <Swatches kind="regular" />
+              {t('retentionTimeline.legend.regular')}
+            </span>
+          )}
+          {has.events && (
+            <span className={styles.key} data-key="events">
+              <Swatches kind="events" />
+              {t('retentionTimeline.legend.events')}
+            </span>
+          )}
+          {has.shades && (
+            <span className={styles.key} data-key="shades">
+              <span className={styles.pair} data-kind={has.regular ? 'regular' : 'events'}>
+                <span data-shade="fits" />
+              </span>
+              {t('retentionTimeline.legend.shades')}
+            </span>
+          )}
+        </span>
+        {/* The marks stay together: on a phone they wrap as one row, so none stands alone. */}
+        <span className={styles.group}>
+          {has.cap && (
+            <span className={styles.key} data-key="cap">
+              <span className={styles.capKey} />
+              {t('retentionTimeline.legend.cap')}
+            </span>
+          )}
+          {has.target && (
+            <span className={styles.key} data-key="target">
+              <span className={styles.targetKey} />
+              {t('retentionTimeline.legend.target')}
+            </span>
+          )}
+          {has.compressed && (
+            <span className={styles.key} data-key="compressed">
+              <span className={styles.compressedKey} />
+              {t('retentionTimeline.legend.compressed')}
+            </span>
+          )}
+          {has.range && (
+            <span className={styles.key} data-key="range">
+              <span className={styles.rangeKey} />
+              {t('retentionTimeline.legend.range')}
+            </span>
+          )}
+        </span>
       </div>
     </div>
   );

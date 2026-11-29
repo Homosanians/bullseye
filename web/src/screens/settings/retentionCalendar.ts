@@ -416,20 +416,28 @@ export function datedReach(numbers: KeptNumbers, today: number): string {
 export function laneNote(regular: KeptNumbers, events: KeptNumbers, today: number): string {
   const t = getI18n().t;
   if (regular.state === 'noStream') return t('retentionTimeline.lane.noStream');
-  if (shownRegular(regular) && regular.cap !== null) {
-    return t('retentionTimeline.lane.last', { cap: formatKeptLength(regular.cap) });
-  }
   // As far back as the row's number: footage older than what fits is not counted.
   const reach = (numbers: KeptNumbers) => {
     const limit = limitOf(numbers);
     return numbers.now === null || limit === null ? numbers.now : Math.min(numbers.now, limit);
   };
-  const nows = [
-    shownRegular(regular) ? reach(regular) : null,
-    shownEvents(events) ? reach(events) : null,
-  ].filter((days): days is number => days !== null);
+  const last = (days: number) => t('retentionTimeline.lane.last', { cap: formatKeptLength(days) });
+  const eventReach = shownEvents(events) ? reach(events) : null;
+  if (shownRegular(regular) && regular.cap !== null) {
+    // The cap holds the lane only while no event footage reaches past it.
+    const cap = regular.cap;
+    if (eventReach === null || eventReach <= cap) {
+      return last(Math.max(reach(regular) ?? cap, eventReach ?? 0));
+    }
+  }
+  const nows = [shownRegular(regular) ? reach(regular) : null, eventReach].filter(
+    (days): days is number => days !== null,
+  );
   if (nows.length === 0) return t('retentionTimeline.lane.unknown');
-  return t('retentionTimeline.lane.since', { date: dateBack(Math.max(...nows), today) });
+  const farthest = Math.max(...nows);
+  // Under a day back a date would be today's: say the hours instead.
+  if (farthest < 1) return last(farthest);
+  return t('retentionTimeline.lane.since', { date: dateBack(farthest, today) });
 }
 
 /** A global lane's line where cameras differ: "12 h to 4 d"; null where they are shown alike. */

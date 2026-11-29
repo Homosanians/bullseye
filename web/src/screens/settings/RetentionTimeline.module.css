@@ -283,6 +283,18 @@
   line-height: var(--line-height-sm);
 }
 
+/* The kinds, then the marks: each group wraps as a unit. */
+.group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-3);
+  row-gap: var(--space-1);
+}
+
+.group:empty {
+  display: none;
+}
+
 .key {
   display: inline-flex;
   align-items: center;

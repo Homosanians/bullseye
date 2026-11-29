@@ -262,18 +262,30 @@ const NO_OVERRIDES: CameraOverrides = {
  * Storage per camera): a request made in the last two seconds, for the same save, is shared.
  */
 const asked = new WeakMap<object, Map<string, { at: number; answer: Promise<Settings> }>>();
-function cameraSettingsOnce(api: ReturnType<typeof useApi>, id: string, refresh: number) {
+const ASKED_FOR_MS = 2000;
+export function cameraSettingsOnce(api: ReturnType<typeof useApi>, id: string, refresh: number) {
   let byCamera = asked.get(api);
   if (byCamera === undefined) {
     byCamera = new Map();
     asked.set(api, byCamera);
   }
-  const key = `${id}\n${String(refresh)}`;
+  const now = Date.now();
+  const suffix = `\n${String(refresh)}`;
+  // Only this refresh's fresh answers are kept: the map never grows past the cameras asked together.
+  for (const [key, was] of byCamera) {
+    if (!key.endsWith(suffix) || now - was.at >= ASKED_FOR_MS) byCamera.delete(key);
+  }
+  const key = `${id}${suffix}`;
   const was = byCamera.get(key);
-  if (was !== undefined && Date.now() - was.at < 2000) return was.answer;
+  if (was !== undefined) return was.answer;
   const answer = api.getCameraSettings(id);
-  byCamera.set(key, { at: Date.now(), answer });
+  byCamera.set(key, { at: now, answer });
   return answer;
+}
+
+/** How many answers the shared read holds for this api (for its test). */
+export function cameraSettingsAsked(api: ReturnType<typeof useApi>): number {
+  return asked.get(api)?.size ?? 0;
 }
 
 /**

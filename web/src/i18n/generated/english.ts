@@ -767,7 +767,7 @@ export const english = {
         cap: 'Cap',
         target: 'Set',
         compressed: 'Older',
-        range: 'Shortest',
+        range: 'Shortest camera',
       },
       measuring: 'Not estimated yet: measuring what the cameras record takes about an hour.',
       length: {
