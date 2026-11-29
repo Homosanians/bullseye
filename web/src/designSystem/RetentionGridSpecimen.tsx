@@ -337,7 +337,7 @@ export function RetentionTimelineSpecimen() {
             <div className={styles.rowKindsPhone}>
               <RetentionTimeline
                 numbers={cellNumbers(
-                  SAVER,
+                  presetGrid('standard'),
                   null,
                   { regular: { high: null, low: null }, events: { high: null, low: null } },
                   null,

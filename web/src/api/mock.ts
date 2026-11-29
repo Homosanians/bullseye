@@ -1256,7 +1256,8 @@ export function createMockControlPlane(
             eventOldest:
               kept === null || kept === 0
                 ? null
-                : new Date(now - (kept / (rate / 10)) * 86_400_000).toISOString(),
+                : // The demo box has run twelve days: its events are younger than its oldest regular footage.
+                  new Date(now - Math.min(kept / (rate / 10), 11.5) * 86_400_000).toISOString(),
           };
         }),
     );
