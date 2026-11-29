@@ -354,7 +354,7 @@ export function KeptFootage({
     ...(adjust ? { adjust } : {}),
   });
   const maxDays = current(scope, 'retention.max_days');
-  // Look C (Task 7): one source for the timeline and the rows, "now / fits".
+  // Look C (Task 7): one source for the timeline and the rows, "now of fits".
   const numbers = cellNumbers(
     shown,
     cost,

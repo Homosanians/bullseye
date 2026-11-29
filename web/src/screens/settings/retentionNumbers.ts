@@ -14,19 +14,21 @@ import { sharedBudgets, type PreviewOptions } from './retentionPreview';
 
 /*
  * The numbers of kept footage (retention grid plan, Task 7, look C): one source for the timeline,
- * the four rows and the per-camera table, in one format, "now / fits".
+ * the four rows and the per-camera table, in one format, "now of fits".
  *
- * - **Now** is the age of the oldest footage of that stream and kind: the stream's `oldest` for regular footage, its
- *   `eventOldest` for event footage (the storage figures the per-camera table reads). `oldest` is the stream's oldest
- *   footage of any kind, so where event footage outlives regular footage it is the event footage's age.
+ * - **Now** is the age of the oldest footage of that stream and kind: the stream's `eventOldest` for event footage, its
+ *   `oldest` for regular footage (the storage figures the per-camera table reads). `oldest` is the oldest footage of any
+ *   kind, so while a stream's oldest footage is event footage, the regular row shows "–" for now until it reaches its
+ *   limit. On the Retention page the stream with the oldest footage decides: one camera whose oldest footage is an event
+ *   makes that quality's regular now unknown.
  * - **Fits** is the projection the grid's estimates use: `eventCost` over the streams' budgets, the event share
  *   included, so regular footage gives up the room events take. Under Automatic a drafted split moves the budgets
  *   first (`reallocate`), so the slider previews the timeline.
  * - **A cap binds** when it is shorter than what fits: the cell's own Up to, or the age limit (`retention.max_days`).
  *   An event cell's cap binds only while it keeps events longer than their regular footage (the longer-of rule).
  *
- * "27 / 144 d"; one number once the footage has reached its limit ("144 d"); "8 h / up to 12 h" and "up to 12 h" when a
- * cap binds. Hours under 48 h, days from 48 h. Never "≈".
+ * "27 of 144 d"; one number once the footage has reached its limit ("144 d"); "8 h of up to 12 h" and "up to 12 h" when
+ * a cap binds. Hours under 48 h, days from 48 h. Never "≈".
  */
 
 export interface KeptNumbers {
@@ -61,14 +63,14 @@ function shown(days: number): { value: number; unit: 'hours' | 'days' } {
   return { value: Math.round(days), unit: 'days' };
 }
 
-/** The unit's short word: "h" or "d". */
-const unitWord = (unit: 'hours' | 'days') =>
+/** A count in the one format's unit: "12 h", "13 d" (`retentionTimeline.length.*`, ICU). */
+const lengthOf = (value: number, unit: 'hours' | 'days') =>
   unit === 'hours'
-    ? getI18n().t('retentionTimeline.unit.hours')
-    : getI18n().t('retentionTimeline.unit.days');
+    ? getI18n().t('retentionTimeline.length.hours', { count: value })
+    : getI18n().t('retentionTimeline.length.days', { count: value });
 const short = (days: number) => {
   const { value, unit } = shown(days);
-  return `${value} ${unitWord(unit)}`;
+  return lengthOf(value, unit);
 };
 const spoken = (days: number) => {
   const { value, unit } = shown(days);
@@ -77,9 +79,9 @@ const spoken = (days: number) => {
     : getI18n().t('retentionTimeline.spoken.days', { count: value });
 };
 /** A length in the one format: "6 h", "13 d". */
-export const formatSpan = short;
+export const formatKeptLength = short;
 /** Whole days as the one format writes them: "7 d". */
-export const formatWholeDays = (days: number) => `${days} ${unitWord('days')}`;
+export const formatWholeDays = (days: number) => lengthOf(days, 'days');
 const sameShown = (a: number, b: number) => short(a) === short(b);
 
 /** What the footage is held to: a binding cap, else what fits. */
@@ -92,24 +94,41 @@ function reached(numbers: KeptNumbers): boolean {
   return numbers.now >= limit || sameShown(numbers.now, limit);
 }
 
-/** "27 / 144 d", "144 d", "8 h / up to 12 h", "up to 12 h", "– / 144 d", "5 d / –". */
+/**
+ * The one format, built from ICU messages (`retentionTimeline.of`):
+ * "27 of 144 d", "20 h of 6 d", one number at the limit ("144 d"), "8 h of up to 12 h" and "up to 12 h" under a cap,
+ * "– of 144 d" with no age known, "5 d of –" with nothing estimated; Fixed days with the space short adds its reason,
+ * "4 of 5 d, space runs out first".
+ */
 export function formatKept(numbers: KeptNumbers): string {
   if (numbers.state === 'notKept') return getI18n().t('retentionTimeline.notKept');
   const { now, cap } = numbers;
   const limit = limitOf(numbers);
-  if (limit === null)
-    return now === null ? getI18n().t('retentionTimeline.notEstimated') : `${short(now)} / –`;
+  const t = getI18n().t;
+  const why = (text: string) =>
+    numbers.spaceShort === true ? t('retentionTimeline.spaceShort', { text }) : text;
+  if (limit === null) {
+    return now === null
+      ? t('retentionTimeline.notEstimated')
+      : t('retentionTimeline.of', { now: short(now), limit: t('retentionTimeline.unknown') });
+  }
   const limitText =
-    cap !== null ? getI18n().t('retentionTimeline.upTo', { value: short(cap) }) : short(limit);
-  if (now === null) return `– / ${limitText}`;
-  const why = numbers.spaceShort === true ? getI18n().t('retentionTimeline.spaceShort') : '';
-  if (reached(numbers)) return `${limitText}${why}`;
+    cap !== null ? t('retentionTimeline.upTo', { value: short(cap) }) : short(limit);
+  if (now === null) {
+    return why(
+      t('retentionTimeline.of', { now: t('retentionTimeline.unknown'), limit: limitText }),
+    );
+  }
+  if (reached(numbers)) return why(limitText);
   if (cap === null) {
     const a = shown(now);
     const b = shown(limit);
-    if (a.unit === b.unit) return `${a.value} / ${b.value} ${unitWord(b.unit)}${why}`;
+    // One unit, said once: "27 of 144 d".
+    if (a.unit === b.unit) {
+      return why(t('retentionTimeline.of', { now: String(a.value), limit: limitText }));
+    }
   }
-  return `${short(now)} / ${limitText}${why}`;
+  return why(t('retentionTimeline.of', { now: short(now), limit: limitText }));
 }
 
 /** The same in words, for the timeline's text alternative: "27 days kept of 144 days that fit". */
@@ -204,7 +223,7 @@ export function timelineX(days: number, end: number): number {
 export function tickLabel(days: number): string {
   if (days === 0) return '0';
   if (days >= 365) {
-    return `${Math.round(days / 365)} ${getI18n().t('retentionTimeline.unit.years')}`;
+    return getI18n().t('retentionTimeline.length.years', { count: Math.round(days / 365) });
   }
   return short(days);
 }
@@ -246,7 +265,7 @@ export function footageAges(
 }
 
 /**
- * The streams with their budgets divided again for the split asked (`sharedBudgets`, as `previewHistory` divides the
+ * The streams with their budgets divided again for the split asked (`sharedBudgets`, as the recorder divides the
  * space): the drafted share, split and sharing move what fits before they are saved. A stream that no longer records,
  * or a deleted camera's (`leaveOut`), keeps its own figures and takes no share.
  */
@@ -269,7 +288,7 @@ const known = (values: (number | null)[]) => values.filter((days): days is numbe
 
 /**
  * Each cell's numbers: the grid's rules over the projection (`cost`, from `eventCost`) and the footage's ages, the age
- * limit bounding every cell under Automatic. The rules are the grid estimates' (`cellEstimates`): a regular cell keeps
+ * limit bounding every cell under Automatic. The rules are the planner's (EventFootageRules): a regular cell keeps
  * what its room holds, no longer than its cap; an event lives the longer of its event cell and its regular cell.
  */
 export function cellNumbers(
@@ -292,8 +311,10 @@ export function cellNumbers(
   ): KeptNumbers => {
     if (!grid.regularKept) return { now: null, fits: null, cap: null, state: 'notKept' };
     const cap = bounded(capOf(rule));
-    const binds = cap !== null && (room === null || cap <= room);
-    const limit = binds ? cap : room;
+    // What fits, bounded by the age limit as every estimate is.
+    const fits = room === null ? null : maxDays === null ? room : Math.min(room, maxDays);
+    const binds = cap !== null && (fits === null || cap <= fits);
+    const limit = binds ? cap : fits;
     // The stream's oldest footage is an event: its age is the regular footage's only once that is at its limit.
     const now =
       eventsOldest &&
@@ -303,7 +324,7 @@ export function cellNumbers(
         : age;
     // Fixed days: the row is an age, and the space that holds less than it is the limit; it says why.
     const spaceShort = grid.strategy === 'days' && cap !== null && !binds;
-    return { now, fits: room, cap: binds ? cap : null, ...(spaceShort ? { spaceShort } : {}) };
+    return { now, fits, cap: binds ? cap : null, ...(spaceShort ? { spaceShort } : {}) };
   };
 
   /** Fixed days: the stream's own days, before its regular cap. */
@@ -377,7 +398,7 @@ function ruleText(grid: GridState, key: CellKey): string {
 }
 
 /**
- * What each row shows: its rule, and under it the cell's numbers ("27 / 144 d"). A cell at its own Up to says the cap
+ * What each row shows: its rule, and under it the cell's numbers ("27 of 144 d"). A cell at its own Up to says the cap
  * once, in its rule; footage not kept says so in its rule alone; an event cell not kept apart says Same as regular.
  */
 export function keptEstimates(
@@ -461,10 +482,20 @@ export function cameraCost(
   return eventCost(streams, choiceFromRead(read), contextFromRead(read, strategy, mine));
 }
 
-/** Red stub (Gate 4 review): the age limit against the room, in the one format. */
+/** The most days `retention.max_days` takes (`RetentionLimits.MaxCapDays`). */
+export const AGE_LIMIT_MAX_DAYS = 3650;
+
+/**
+ * The age limit against a camera's room (`retention.max_days` under automatic retention), decided in the one format so
+ * the line never contradicts itself: 7.4 d is shown "7 d", so a 7-day limit does not cut it. Null with no room, no
+ * limit, or a limit the server would refuse.
+ */
 export function ageLimitEffect(
-  _room: number | null,
-  _cap: number | null,
+  room: number | null,
+  cap: number | null,
 ): { days: number; capped: boolean } | null {
-  return null;
+  if (room === null || cap === null) return null;
+  if (!Number.isInteger(cap) || cap < 1 || cap > AGE_LIMIT_MAX_DAYS) return null;
+  const { value, unit } = shown(room);
+  return { days: room, capped: unit === 'hours' ? value > cap * 24 : value > cap };
 }

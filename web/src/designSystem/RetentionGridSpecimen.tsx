@@ -135,7 +135,7 @@ export function RetentionGridSpecimen() {
             </div>
           </div>
         ),
-        why: 'the timeline is the picture (now solid, what more fits light, a cap marked); under it the presets (Automatic only) and plain rows with hairlines, each its rule and, muted under it, now / fits in one format; a row opens its rule in a popover by it on a desktop window and in a sheet below 1024 px. The same rows on a phone.',
+        why: 'the timeline is the picture (now solid, what more fits light, a cap marked); under it the presets (Automatic only) and plain rows with hairlines, each its rule and, muted under it, now of fits in one format; a row opens its rule in a popover by it on a desktop window and in a sheet below 1024 px. The same rows on a phone.',
       }}
       bad={{
         example: (
@@ -355,7 +355,7 @@ export function RetentionTimelineSpecimen() {
             <RetentionTimeline numbers={numbersOf(SAVER)} />
           </div>
         ),
-        why: 'a second estimate beside the timeline, worked out without the event share and said with "≈": two numbers for one thing that disagree. The timeline and the rows say "now / fits" once.',
+        why: 'a second estimate beside the timeline, worked out without the event share and said with "≈": two numbers for one thing that disagree. The timeline and the rows say "now of fits" once.',
       }}
     />
   );

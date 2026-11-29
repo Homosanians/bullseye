@@ -111,13 +111,13 @@ test('each camera has its sizes with how long they last, and its oldest footage;
   ).toEqual(['Camera', 'HQ', 'LQ', 'Oldest footage']);
   await within(table()).findByRole('cell', { name: /^Gate/ });
   const gate = cells(/^Gate/);
-  expect(gate[1]).toBe('30.0 GB, 5 / 100 d');
-  expect(gate[2]).toBe('10.0 GB, 5 / 100 d');
+  expect(gate[1]).toBe('30.0 GB, 5 of 100 d');
+  expect(gate[2]).toBe('10.0 GB, 5 of 100 d');
   expect(gate[3]).toMatch(/2026/);
   expect(cells(/^Yard/).slice(1, 3)).toEqual(['20.0 GB, not recording', '–']);
 });
 
-test('HQ, LQ, Events HQ and Events LQ say "now / fits" as the Retention rows do, one number at the limit, never "≈"', async () => {
+test('HQ, LQ, Events HQ and Events LQ say "now of fits" as the Retention rows do, one number at the limit, never "≈"', async () => {
   // Look C (retention grid plan, Task 7): the age of the oldest footage of the stream and kind, then what fits.
   const user = userEvent.setup();
   renderSection({
@@ -141,9 +141,9 @@ test('HQ, LQ, Events HQ and Events LQ say "now / fits" as the Retention rows do,
       .map((header) => header.textContent.replace(/The event footage.*$/, '')),
   ).toEqual(['Camera', 'HQ', 'LQ', 'Events HQ', 'Events LQ', 'Oldest footage']);
   // 100 GB at 1 GB a day holds 100 days; the oldest high quality footage is 5 days old.
-  expect(lines(/^Gate/, 1)).toEqual(['30.0 GB', '5 / 100 d']);
+  expect(lines(/^Gate/, 1)).toEqual(['30.0 GB', '5 of 100 d']);
   expect(lines(/^Gate/, 2)).toEqual(['10.0 GB', '100 d']);
-  expect(lines(/^Gate/, 3)).toEqual(['8.20 GB', '3 / 100 d']);
+  expect(lines(/^Gate/, 3)).toEqual(['8.20 GB', '3 of 100 d']);
   expect(cells(/^Gate/)[4]).toBe('–');
   expect(table().textContent).not.toMatch(/≈/);
 });
@@ -163,8 +163,8 @@ test('a size cell is two lines: the size, then how long it lasts or its state', 
   await user.click(toggle());
   await within(table()).findByRole('cell', { name: /^Gate/ });
 
-  expect(lines(/^Gate/, 1)).toEqual(['30.0 GB', '5 / 100 d']);
-  expect(lines(/^Gate/, 2)).toEqual(['10.0 GB', '5 / 100 d']);
+  expect(lines(/^Gate/, 1)).toEqual(['30.0 GB', '5 of 100 d']);
+  expect(lines(/^Gate/, 2)).toEqual(['10.0 GB', '5 of 100 d']);
   expect(lines(/^Yard/, 1)).toEqual(['20.0 GB', 'not recording']);
   expect(lines(/^Bakery/, 1)).toEqual(['7.00 GB', 'goes first for space']);
 });
@@ -223,8 +223,8 @@ test('the event columns show only when some camera keeps event footage', async (
       .map((header) => header.textContent.replace(/The event footage.*$/, '')),
   ).toEqual(['Camera', 'HQ', 'LQ', 'Events HQ', 'Events LQ', 'Oldest footage']);
   await within(table()).findByRole('cell', { name: /^Gate/ });
-  expect(cells(/^Gate/).slice(3, 5)).toEqual(['8.20 GB, 3 / 100 d', '–']);
-  expect(lines(/^Gate/, 3)).toEqual(['8.20 GB', '3 / 100 d']);
+  expect(cells(/^Gate/).slice(3, 5)).toEqual(['8.20 GB, 3 of 100 d', '–']);
+  expect(lines(/^Gate/, 3)).toEqual(['8.20 GB', '3 of 100 d']);
 });
 
 test('under fixed days the sizes go with how far back the footage reaches', async () => {
@@ -242,8 +242,8 @@ test('under fixed days the sizes go with how far back the footage reaches', asyn
   await within(table()).findByRole('cell', { name: /^Gate/ });
 
   expect(cells(/^Gate/).slice(1, 3)).toEqual([
-    '30.0 GB, 5 d / up to 30 d',
-    '10.0 GB, – / up to 30 d',
+    '30.0 GB, 5 d of up to 30 d',
+    '10.0 GB, – of up to 30 d',
   ]);
 });
 

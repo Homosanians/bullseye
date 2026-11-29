@@ -97,7 +97,7 @@ test('on a camera with its own age limit, the line under it says how many days i
         .getByRole('button', { name: /^Regular, low quality/ })
         .getAttribute('aria-label') ?? '';
     const numbers = /, ([^,]+)$/.exec(name)?.[1] ?? '';
-    return numbers.includes(' / ') ? (numbers.split(' / ').at(-1) ?? '') : numbers;
+    return numbers.includes(' of ') ? (numbers.split(' of ').at(-1) ?? '') : numbers;
   };
   await waitFor(() => {
     expect(fitsOf()).toMatch(/^\d+ [hd]$/);

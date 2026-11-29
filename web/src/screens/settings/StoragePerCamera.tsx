@@ -52,7 +52,7 @@ const NO_SHARES: ReadonlyMap<string, number> = new Map();
 const NO_SPLITS: ReadonlyMap<string, string> = new Map();
 
 const EVENTS_COLUMN_INFO =
-  'The event footage kept apart in this quality: its size, then now / fits, the age of the oldest of it and how long it can be kept. A dash: none of it is kept apart.';
+  'The event footage kept apart in this quality: its size, then now of fits, the age of the oldest of it and how long it can be kept. A dash: none of it is kept apart.';
 
 /**
  * Opens the section and goes to it: on this page it scrolls into view; elsewhere (the Storage
@@ -75,7 +75,7 @@ function scrollToSection(section: HTMLElement | null): void {
 }
 
 /**
- * A quality's cell: its size, then its numbers as the camera's Retention rows say them (look C, Task 7): "5 / 100 d",
+ * A quality's cell: its size, then its numbers as the camera's Retention rows say them (look C, Task 7): "5 of 100 d",
  * "100 d" at its limit, "up to 12 h" under a cap. A deleted camera's footage goes first for space; a stream that
  * stopped is not recording; a dash for a stream it does not have.
  */

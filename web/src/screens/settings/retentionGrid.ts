@@ -381,15 +381,8 @@ export function strategyText(strategy: GridStrategy): string {
     : getI18n().t('retentionGrid.strategy.days');
 }
 
-/** What a cell shows: its rule, and the estimate under it (null while there is none). */
+/** What a row shows: its rule, and its numbers under it (`keptEstimates`; null for none). */
 export interface CellEstimate {
   rule: string;
   detail: string | null;
 }
-
-/**
- * What each cell shows. `room` is the days the space has for each stream (`previewHistory`), `events` how far each
- * stream's event footage reaches (`eventCost`), both null while estimating; `maxDays` is the age limit, which bounds every
- * estimate. A capped regular cell shows its room; an event cell lives at least as long as its regular cell (owner,
- * 2026-11-28: an event never goes before the regular footage around it), so it shows the longer of the two.
- */

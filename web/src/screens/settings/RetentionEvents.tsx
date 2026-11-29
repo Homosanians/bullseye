@@ -36,7 +36,7 @@ const SHARING_WORDS: Record<string, string> = {
 };
 
 /** The box's health, read once, for a camera's panel or the fixed days: the global automatic page passes its own. */
-function useHealth(given: Health | null | undefined): Health | null {
+export function useHealth(given: Health | null | undefined): Health | null {
   const api = useApi();
   const [health, setHealth] = useState<Health | null>(null);
   useEffect(() => {

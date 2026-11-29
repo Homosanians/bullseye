@@ -12,7 +12,7 @@ import { Settings } from './Settings';
 /*
  * Look C on its screens (retention grid plan, Task 7): the global Retention page and a camera's Retention panel draw
  * the timeline over the four rows; a row opens the cell's editor; the Space split's slider previews the timeline live;
- * every number reads "now / fits" with one source, the same in the rows and in the per-camera table, never "≈".
+ * every number reads "now of fits" with one source, the same in the rows and in the per-camera table, never "≈".
  */
 
 function subscribe(onChange: () => void) {
@@ -57,7 +57,7 @@ async function estimated(container: HTMLElement) {
 }
 const row = (container: HTMLElement, name: RegExp) =>
   within(container).getByRole('button', { name });
-/** The number a row or a table cell ends with: "…, 12 / 38 d". */
+/** The number a row or a table cell ends with: "…, 12 of 38 d". */
 const numberOf = (text: string | null) => /, ([^,]+)$/.exec(text ?? '')?.[1];
 
 async function openGate(user: ReturnType<typeof userEvent.setup>) {

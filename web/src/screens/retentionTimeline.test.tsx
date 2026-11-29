@@ -23,7 +23,7 @@ import {
 } from './settings/retentionNumbers';
 
 /*
- * Look C (retention grid plan, Task 7): one number format everywhere, "now / fits", and a read-only
+ * Look C (retention grid plan, Task 7): one number format everywhere, "now of fits", and a read-only
  * timeline over a log time axis, one lane per quality with regular and event footage in two hues. A solid bar is what
  * is kept now, a light extension what more fits, a mark a cap that binds.
  */
@@ -45,33 +45,33 @@ const kept = (now: number | null, fits: number | null, cap: number | null = null
   cap,
 });
 
-test('now / fits, the unit once when both share it', () => {
-  expect(formatKept(kept(27, 144))).toBe('27 / 144 d');
-  expect(formatKept(kept(20 * H, 6))).toBe('20 h / 6 d');
-  expect(formatKept(kept(5 * H, 30 * H))).toBe('5 / 30 h');
+test('now of fits, the unit once when both share it', () => {
+  expect(formatKept(kept(27, 144))).toBe('27 of 144 d');
+  expect(formatKept(kept(20 * H, 6))).toBe('20 h of 6 d');
+  expect(formatKept(kept(5 * H, 30 * H))).toBe('5 of 30 h');
 });
 
 test('one number once footage has reached its limit', () => {
   expect(formatKept(kept(144, 144))).toBe('144 d');
   expect(formatKept(kept(150.2, 144))).toBe('144 d');
-  // Shown the same, said once: never "144 / 144 d".
+  // Shown the same, said once: never "144 of 144 d".
   expect(formatKept(kept(143.8, 144))).toBe('144 d');
 });
 
 test('up to N when a cap binds, the age so far before it', () => {
-  expect(formatKept(kept(8 * H, 30, 0.5))).toBe('8 h / up to 12 h');
+  expect(formatKept(kept(8 * H, 30, 0.5))).toBe('8 h of up to 12 h');
   expect(formatKept(kept(0.5, 30, 0.5))).toBe('up to 12 h');
-  expect(formatKept(kept(3, 60, 7))).toBe('3 d / up to 7 d');
+  expect(formatKept(kept(3, 60, 7))).toBe('3 d of up to 7 d');
 });
 
 test('hours under 48 h, days from 48 h', () => {
   expect(formatKept(kept(47 * H, 47 * H))).toBe('47 h');
-  expect(formatKept(kept(1, 2))).toBe('24 h / 2 d');
+  expect(formatKept(kept(1, 2))).toBe('24 h of 2 d');
 });
 
 test('what is not known yet, and footage not kept', () => {
-  expect(formatKept(kept(null, 144))).toBe('– / 144 d');
-  expect(formatKept(kept(5, null))).toBe('5 d / –');
+  expect(formatKept(kept(null, 144))).toBe('– of 144 d');
+  expect(formatKept(kept(5, null))).toBe('5 d of –');
   expect(formatKept(kept(null, null))).toBe('Not estimated yet');
   expect(formatKept({ now: 2, fits: 9, cap: null, state: 'notKept' })).toBe('Not kept');
 });
@@ -294,10 +294,10 @@ test('under Fixed days a row whose space runs out before its days says so', () =
     { regular: { high: 5, low: 5 }, events: { high: null, low: null } },
     null,
   );
-  expect(formatKept(numbers.regularHigh)).toBe('5 / 20 d, space runs out first');
-  expect(formatKept(numbers.regularLow)).toBe('5 d / up to 30 d');
+  expect(formatKept(numbers.regularHigh)).toBe('5 of 20 d, space runs out first');
+  expect(formatKept(numbers.regularLow)).toBe('5 d of up to 30 d');
   expect(formatKept({ now: 5, fits: 20, cap: null, spaceShort: true })).toBe(
-    '5 / 20 d, space runs out first',
+    '5 of 20 d, space runs out first',
   );
 });
 

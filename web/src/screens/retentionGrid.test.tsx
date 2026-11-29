@@ -78,12 +78,12 @@ const lastGrid = (spy: ReturnType<typeof vi.fn>) => spy.mock.lastCall?.[0] as Gr
 test("shows each cell's rule and estimate", () => {
   render(<Harness start={CUSTOM} />);
   expect(cell(/^Regular, high quality/)).toHaveAccessibleName(
-    'Regular, high quality: Up to 12 h, 6 h / up to 12 h',
+    'Regular, high quality: Up to 12 h, 6 h of up to 12 h',
   );
   expect(cell(/^Regular, high quality/)).toHaveTextContent('Up to 12 h');
-  expect(cell(/^Regular, high quality/)).toHaveTextContent('6 h / up to 12 h');
+  expect(cell(/^Regular, high quality/)).toHaveTextContent('6 h of up to 12 h');
   expect(cell(/^Regular, low quality/)).toHaveAccessibleName(
-    'Regular, low quality: As space allows, 2 / 14 d',
+    'Regular, low quality: As space allows, 2 of 14 d',
   );
   expect(cell(/^Events, high quality/)).toHaveTextContent('Up to 7 days');
   expect(cell(/^Events, low quality/)).toHaveAccessibleName(

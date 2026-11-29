@@ -1807,7 +1807,7 @@ const SIZE_COLUMNS: readonly TableColumn<Camera>[] = [
     width: 140,
     render: (row: Camera) =>
       row.status === 'Online' ? (
-        <CellStack value="43.6 GB" detail="3 / 9 d" />
+        <CellStack value="43.6 GB" detail="3 of 9 d" />
       ) : (
         <CellStack value="52.6 MB" detail="goes first for space" />
       ),
@@ -1816,7 +1816,7 @@ const SIZE_COLUMNS: readonly TableColumn<Camera>[] = [
     key: 'low',
     header: 'Low quality',
     width: 140,
-    render: () => <CellStack value="8.20 GB" detail="9 / 12 d" />,
+    render: () => <CellStack value="8.20 GB" detail="9 of 12 d" />,
   },
 ];
 
@@ -2715,7 +2715,7 @@ function RetentionGridPattern() {
       <Block
         id="retention-grid"
         title="Retention grid"
-        rule="The four keep rules of footage and nothing else (retention grid, 2026-11-28; look C, 2026-11-29; components.md, Added for the retention grid): regular and event footage, each in high and low quality, as plain rows with hairlines between them and no boxes (RetentionGrid), under the RetentionTimeline, on the Retention page and a camera's Retention panel. Presets above the rows under Automatic only (Standard, Events only, Saver; Custom shown when the grid matches none, never pressed). A Regular row carries Kept: off, the regular rows read Not kept (events only). Each cell is a row button: its name left (Regular, high quality), its rule right (As space allows, Up to 12 h, Not kept apart) and, muted under it, now / fits (27 / 144 d; one number at the limit; up to N when a cap binds; Same as regular when not kept apart; never ≈), then a chevron. A row opens its rule in a Popover by it on a desktop window and in a BottomSheet with Done below 1024 px: a SegmentedControl of its rules (Not kept apart on event cells only; no As space allows on a regular cell under Fixed days), Up to with a DurationField in hours or days, the problem under it. It keeps no state and saves nothing itself: a screen drives it through useRetentionGridEdit, and the Save bar saves the drafts it reports. Don't: the outlined 2×2 boxes, each estimate repeated with other numbers."
+        rule="The four keep rules of footage and nothing else (retention grid, 2026-11-28; look C, 2026-11-29; components.md, Added for the retention grid): regular and event footage, each in high and low quality, as plain rows with hairlines between them and no boxes (RetentionGrid), under the RetentionTimeline, on the Retention page and a camera's Retention panel. Presets above the rows under Automatic only (Standard, Events only, Saver; Custom shown when the grid matches none, never pressed). A Regular row carries Kept: off, the regular rows read Not kept (events only). Each cell is a row button: its name left (Regular, high quality), its rule right (As space allows, Up to 12 h, Not kept apart) and, muted under it, now of fits (27 of 144 d; one number at the limit; up to N when a cap binds; Same as regular when not kept apart; never ≈), then a chevron. A row opens its rule in a Popover by it on a desktop window and in a BottomSheet with Done below 1024 px: a SegmentedControl of its rules (Not kept apart on event cells only; no As space allows on a regular cell under Fixed days), Up to with a DurationField in hours or days, the problem under it. It keeps no state and saves nothing itself: a screen drives it through useRetentionGridEdit, and the Save bar saves the drafts it reports. Don't: the outlined 2×2 boxes, each estimate repeated with other numbers."
       >
         <RetentionGridSpecimen />
       </Block>
@@ -2863,7 +2863,7 @@ function SettingsPattern() {
           )}
         </SettingRow>
         <SettingSubheading info="Rows most people never change.">Advanced</SettingSubheading>
-        <SettingRow label="Days kept" note="High quality 4 / 30 d">
+        <SettingRow label="Days kept" note="High quality 4 of 30 d">
           <NumberField label="Days kept" hideLabel value={days} onChange={setDays} unit="days" />
         </SettingRow>
       </SettingGroup>

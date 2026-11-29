@@ -212,7 +212,7 @@ export function NumberSetting({
   noteAction,
   children,
 }: FieldProps & {
-  /** A short live value or a warning under the field ("4 / 30 d"), never help text. */
+  /** A short live value or a warning under the field ("4 of 30 d"), never help text. */
   note?: ReactNode;
   /** An action on the note's line, never read out with the field (`SettingRow` `noteAction`). */
   noteAction?: ReactNode;

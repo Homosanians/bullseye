@@ -9,7 +9,7 @@ import { Switch } from '../../components/Switch';
 import type { CameraSharing, QualitySplit } from '../../api/retentionShare';
 import { caption, ChoiceSetting, current, parseNumber, type Layer } from './fields';
 import { BALANCE_INFO, SHARING_INFO, SPLIT_INFO } from './retentionText';
-import { ageLimitEffect, DEFAULT_SHARE } from './retentionPreview';
+import { DEFAULT_SHARE } from './retentionPreview';
 import { Collapsible } from '../../components/Collapsible';
 import { RowHighlightContext } from '../../components/SettingRow';
 import {
@@ -19,14 +19,16 @@ import {
   EVENT_SPACE_PATH,
   EventShareRows,
   useEventFootageCost,
+  useHealth,
 } from './RetentionEvents';
 import { KeptFootage } from './RetentionKept';
 import {
   cellNumbers,
   footageAges,
-  formatSpan,
+  formatKeptLength,
   formatWholeDays,
   reallocate,
+  ageLimitEffect,
 } from './retentionNumbers';
 import { gridOf } from './retentionGrid';
 import styles from './settings.module.css';
@@ -133,28 +135,31 @@ function BalanceSetting({ scope, layer }: { scope: SettingsScope; layer: Layer }
 
 /**
  * "Never keep footage longer than N days": off, or a number of days; the disk decides the rest. On a
- * camera, the line under it says how long the camera keeps now and whether the limit cuts that.
+ * camera, the line under it says how much room the camera's space has and whether the limit cuts that.
  */
 function AgeLimit({
   scope,
   layer,
+  health,
   cameraId,
   adjust,
 }: {
   scope: SettingsScope;
   layer: Layer;
-  /** On a camera's layer: the camera, whose low quality room the line under the row says. */
+  /** The health the rows above read (one request for the panel). */
+  health: Health | null;
+  /** On a camera's layer: the camera, whose room the line under the row says. */
   cameraId?: string;
   adjust?: (streams: readonly StreamEstimate[]) => readonly StreamEstimate[];
 }) {
   const { t } = useTranslation();
-  // The room is the low quality row's "fits" (PR 533 review: one source, one format), before the limit cuts it.
+  // The room is the low quality row's "fits" (one source, one format), before the limit cuts it.
   const { cost, streams, deleted } = useEventFootageCost({
     scope,
     layer,
     strategy: 'space',
-    // The global page draws no line: it asks for nothing.
-    health: layer === 'camera' ? undefined : null,
+    // The global page draws no line: it works out nothing.
+    health: layer === 'camera' ? health : null,
     cameraId,
     unbounded: true,
     ...(adjust ? { adjust } : {}),
@@ -177,14 +182,24 @@ function AgeLimit({
           null,
         )
       : null;
-  const room = numbers?.regularLow.fits ?? numbers?.regularHigh.fits ?? null;
-  const effect = room === null ? null : ageLimitEffect({ high: null, low: room }, cap);
+  // Low quality's room; with regular footage not kept (Events only), the room its events have, which the limit cuts
+  // as well.
+  const room =
+    numbers?.regularLow.fits ??
+    numbers?.regularHigh.fits ??
+    numbers?.eventLow.fits ??
+    numbers?.eventHigh.fits ??
+    null;
+  const effect = ageLimitEffect(room, cap);
   const note =
     effect === null || cap === null
       ? undefined
       : effect.capped
-        ? t('retentionAgeLimit.capped', { days: formatSpan(room ?? 0), cap: formatWholeDays(cap) })
-        : t('retentionAgeLimit.under', { days: formatSpan(room ?? 0) });
+        ? t('retentionAgeLimit.capped', {
+            days: formatKeptLength(effect.days),
+            cap: formatWholeDays(cap),
+          })
+        : t('retentionAgeLimit.under', { days: formatKeptLength(effect.days) });
   return (
     <SettingRow
       kind="choice"
@@ -311,28 +326,6 @@ export function useCameraOverrides(cameraIds: readonly string[]): CameraOverride
 
 const NO_DELETED: readonly DeletedCamera[] = [];
 
-/** A camera's streams from the box's health, read once: its estimate line is worked out from them. */
-function useOwnStreams(cameraId: string | undefined): readonly StreamEstimate[] | null {
-  const api = useApi();
-  const [streams, setStreams] = useState<readonly StreamEstimate[] | null>(null);
-  useEffect(() => {
-    if (cameraId === undefined) return;
-    let alive = true;
-    api.getHealth().then(
-      (health) => {
-        if (alive && health.storage?.strategy === 'space') {
-          setStreams(health.storage.streams.filter((stream) => stream.cameraId === cameraId));
-        }
-      },
-      () => undefined,
-    );
-    return () => {
-      alive = false;
-    };
-  }, [api, cameraId]);
-  return streams;
-}
-
 /**
  * The automatic retention's rows: the slider, under it for the whole box the
  * estimate, and the optional age limit. On a camera only its own overrides: the slider and the
@@ -350,13 +343,14 @@ export function AutomaticRetentionRows({
   /** On a camera's layer: the camera, whose own streams give its estimate line. */
   cameraId?: string;
 }) {
-  const ownStreams = useOwnStreams(layer === 'camera' ? cameraId : undefined);
+  // One read of the health for the panel: the rows, the timeline and the age limit's line share it.
+  const shared = useHealth(layer === 'global' ? health : undefined);
   const streams =
-    layer === 'global'
-      ? health?.storage?.strategy === 'space'
-        ? health.storage.streams
-        : null
-      : ownStreams;
+    shared?.storage?.strategy === 'space'
+      ? layer === 'global'
+        ? shared.storage.streams
+        : shared.storage.streams.filter((stream) => stream.cameraId === cameraId)
+      : null;
   const deleted = (layer === 'global' && health?.storage?.deletedCameras) || NO_DELETED;
   // A deleted camera has no settings left to have an override in.
   const ids = useMemo(
@@ -396,7 +390,7 @@ export function AutomaticRetentionRows({
         scope={scope}
         layer={layer}
         strategy="space"
-        health={layer === 'global' ? health : undefined}
+        health={shared}
         cameraId={cameraId}
         {...(adjust ? { adjust } : {})}
       />
@@ -423,7 +417,13 @@ export function AutomaticRetentionRows({
       </SpaceSplit>
       {/* The global cap for every camera; on a camera only while it has its own (an override that deletes stays in sight). */}
       {(layer === 'global' || scope.stored(MAX_DAYS_PATH)?.source === 'camera') && (
-        <AgeLimit scope={scope} layer={layer} cameraId={cameraId} {...(adjust ? { adjust } : {})} />
+        <AgeLimit
+          scope={scope}
+          layer={layer}
+          health={shared}
+          cameraId={cameraId}
+          {...(adjust ? { adjust } : {})}
+        />
       )}
     </>
   );
