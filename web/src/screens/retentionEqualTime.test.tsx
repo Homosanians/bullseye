@@ -1,12 +1,13 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useSyncExternalStore } from 'react';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createApiClient, type Fetch } from '../api/client';
 import { ApiContext } from '../api/context';
 import { createMockControlPlane, type MockControlPlane } from '../api/mock';
 import { applyThemeChoice } from '../theme';
 import { openSpaceSplit } from '../test/spaceSplit';
+import { stubViewportWidth } from '../test/viewport';
 import { Settings } from './Settings';
 
 /*
@@ -32,6 +33,7 @@ beforeEach(() => {
 
 afterEach(() => {
   applyThemeChoice('system');
+  vi.unstubAllGlobals();
 });
 
 function renderSettings(box: MockControlPlane = createMockControlPlane()) {
@@ -75,6 +77,21 @@ test('how cameras share the disk is a row of its own, in sight with Space split 
   expect(within(sharing).getByRole('radio', { name: 'Same space' })).not.toBeChecked();
   // Under the Kept footage grid, above Space split.
   expect(sharing.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test('on a wide window the Cameras row is one of the grid list: its control on the right edge, a hairline above, the same inset', async () => {
+  stubViewportWidth(1440);
+  renderSettings();
+  const form = await closedRetention();
+  await within(form).findByRole('radiogroup', { name: 'Cameras' });
+
+  const row = form.querySelector<HTMLElement>('[data-setting-row="retention.camera_sharing"]');
+  // A compact row: the label on the left, the control in one right column on the row's right edge.
+  expect(row?.classList.contains('compact')).toBe(true);
+  const item = getComputedStyle(row?.parentElement as HTMLElement);
+  expect(item.borderTopStyle).toBe('solid');
+  expect(item.paddingLeft).not.toBe('0px');
+  expect(item.paddingRight).toBe(item.paddingLeft);
 });
 
 test('the Cameras row explains both choices in its tip, one line each', async () => {
