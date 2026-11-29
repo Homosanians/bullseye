@@ -103,6 +103,10 @@ test('the list says how often each person was seen, and a person opens on their 
   // On a phone the card is its own view: the list goes, and the back arrow brings it again.
   expect(screen.queryByRole('list', { name: 'People' })).toBeNull();
   expect(within(card).getByText('Last 24 hours')).toBeInTheDocument();
+  // The last 24 hours are 24 hourly bars (owner's mockup), the count of each hour.
+  const day = await within(card).findByRole('img', { name: /^Last 24 hours: Seen once/ });
+  expect(day.querySelectorAll('[data-bar]')).toHaveLength(24);
+  expect(day.querySelectorAll('[data-bar]:not([data-zero])')).toHaveLength(1);
   expect(within(card).getByText('In lists: Staff')).toBeInTheDocument();
   expect(await screen.findByText('Seen once')).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'People' }));
