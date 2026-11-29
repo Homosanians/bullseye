@@ -298,6 +298,16 @@
   min-width: 0;
 }
 
+/* Every number one over another in one cell: the slot is as wide as the widest as drawn. */
+.probeDetails {
+  display: inline-grid;
+  justify-items: end;
+}
+
+.probeDetails > * {
+  grid-area: 1 / 1;
+}
+
 .probeReset {
   flex: none;
   width: calc(var(--size-icon) + var(--space-1));

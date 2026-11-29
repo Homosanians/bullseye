@@ -2,7 +2,6 @@ import {
   useCallback,
   useEffect,
   useId,
-  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -19,7 +18,7 @@ import { Popover } from '../../components/Popover';
 import { SegmentedControl, type SegmentedOption } from '../../components/SegmentedControl';
 import { SettingMark, SettingResetButton } from '../../components/SettingRow';
 import { Switch } from '../../components/Switch';
-import { useFits } from '../../components/useFits';
+import { useFits, useRemeasure } from '../../components/useFits';
 import { useMediaQuery } from '../../components/useMediaQuery';
 import { useDismiss } from '../useDismiss';
 import {
@@ -104,23 +103,45 @@ export function RetentionGrid({
   // 2026-11-29: "a choice of 1 of 3 would fit without opening on PC"), else it opens a popover by
   // it; below 1024 px a sheet with Done (as a row's choice). Decided for the whole grid, by measure.
   const inline = useFits(root, probe, desktop);
-  // The longest of the rows' numbers, for the probe.
-  const widestDetail = Object.values(estimates).reduce<string>(
-    (widest, one) => ((one.detail ?? '').length > widest.length ? (one.detail ?? '') : widest),
-    '',
-  );
+  // Every number the rows show, each drawn in the probe one over another, so the probe's slot is as
+  // wide as the widest as drawn (never the longest in letters: "1 d" is wider than "111").
+  const details = [
+    ...new Set(
+      Object.values(estimates).flatMap((one) => (one.detail === null ? [] : [one.detail])),
+    ),
+  ];
+  const detailSlot = useRef<HTMLSpanElement>(null);
   // The rows' numbers end in one column, so their choices line up at one right edge: as wide as
-  // the widest number, read off the probe.
+  // the widest number, read off the probe; again when the slot changes size, the web font's
+  // arrival included.
   const [detailWidth, setDetailWidth] = useState<number | null>(null);
-  useLayoutEffect(() => {
-    const width = probe.current
-      ?.querySelector('[data-probe-detail]')
-      ?.getBoundingClientRect().width;
-    setDetailWidth(inline && width !== undefined && width > 0 ? Math.ceil(width) : null);
-  }, [inline, widestDetail]);
+  useRemeasure({
+    enabled: inline,
+    measure: () => {
+      const width = detailSlot.current?.getBoundingClientRect().width ?? 0;
+      setDetailWidth(inline && width > 0 ? Math.ceil(width) : null);
+    },
+    observe: () => [detailSlot.current],
+  });
   const inPopover = desktop && !inline;
 
   const [open, setOpen] = useState<CellKey | null>(null);
+  // A popover (or a sheet) open when the rows turn inline, the window widening, closes: its rules
+  // are in the row now, which takes the focus (PR 538 review). A new object each time, so the same
+  // cell twice is focused twice.
+  const [focusRow, setFocusRow] = useState<{ key: CellKey } | null>(null);
+  if (inline && open !== null) {
+    setFocusRow({ key: open });
+    setOpen(null);
+  }
+  useEffect(() => {
+    if (focusRow === null) return;
+    const row = root.current?.querySelector(`[data-cell="${focusRow.key}"]`);
+    const first =
+      row?.querySelector<HTMLElement>('input:checked') ??
+      row?.querySelector<HTMLElement>('input, button');
+    first?.focus();
+  }, [focusRow]);
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const editorBody = useRef<HTMLDivElement>(null);
   const editorId = `${base}-editor`;
@@ -196,6 +217,7 @@ export function RetentionGrid({
     const estimate = estimates[key];
     const error = errorOf(key);
     const errorId = `${base}-${key}-error`;
+    const detailId = `${base}-${key}-detail`;
     const overridden = marks?.[key]?.overridden === true;
     const name = cellName(key);
     const says =
@@ -237,13 +259,18 @@ export function RetentionGrid({
                     error={error}
                     name={name}
                     describedBy={error !== null ? errorId : undefined}
+                    rulesDescribedBy={
+                      [estimate.detail === null ? null : detailId, error === null ? null : errorId]
+                        .filter(Boolean)
+                        .join(' ') || undefined
+                    }
                     onRule={(rule) => {
                       setRule(key, rule);
                     }}
                   />
                   {/* Always drawn, empty when there is no number: the column is held, so every
                       row's controls end at one x, an Up to row's amount too. */}
-                  <span className={styles.detail} data-detail="">
+                  <span id={detailId} className={styles.detail} data-detail="">
                     {estimate.detail}
                   </span>
                 </div>
@@ -359,9 +386,13 @@ export function RetentionGrid({
             name={cellName('eventHigh')}
             onRule={() => undefined}
           />
-          {widestDetail !== '' && (
-            <span className={styles.detail} data-probe-detail="">
-              {widestDetail}
+          {details.length > 0 && (
+            <span ref={detailSlot} className={styles.probeDetails} data-probe-detail="">
+              {details.map((one) => (
+                <span key={one} className={styles.detail}>
+                  {one}
+                </span>
+              ))}
             </span>
           )}
         </div>
@@ -460,6 +491,7 @@ export function RetentionCellEditor({
   error,
   name,
   describedBy,
+  rulesDescribedBy,
   onRule,
 }: {
   grid: GridState;
@@ -472,6 +504,11 @@ export function RetentionCellEditor({
    */
   name?: string;
   describedBy?: string;
+  /**
+   * In its row: what describes the rules, the row's number ("12 of 14 d") and its problem, so a
+   * screen reader hears the number the pressed row's name says (PR 538 review).
+   */
+  rulesDescribedBy?: string;
   onRule: (rule: CellRule) => void;
 }) {
   const { t } = useTranslation('core');
@@ -498,6 +535,7 @@ export function RetentionCellEditor({
         <SegmentedControl<RuleKind>
           label={inRow ? name : t('retentionGrid.ruleLabel')}
           options={options}
+          describedBy={inRow ? rulesDescribedBy : undefined}
           value={rule.kind}
           onChange={(kind) => {
             if (kind === 'upTo') onRule({ kind: 'upTo', hours: startHours(cellKey) });
