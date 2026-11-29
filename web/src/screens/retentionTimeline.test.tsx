@@ -777,3 +777,15 @@ test("each kind's legend swatch pairs its solid and its faint shade", () => {
     expect(shades).toEqual(['now', 'fits']);
   }
 });
+
+test("a lane's date stops where its row's number does: footage older than what fits is not counted", () => {
+  // The row says "5 d" (full), so the lane says 5 days back, not the 12 days of older footage still there.
+  expect(laneNote(kept(12, 5), kept(null, null), TODAY)).toBe(`since ${dayBack(5)}`);
+  expect(
+    laneNote(
+      { ...kept(12, 5), spaceShort: true },
+      { ...kept(12, 5), state: 'sameAsRegular' },
+      TODAY,
+    ),
+  ).toBe(`since ${dayBack(5)}`);
+});
