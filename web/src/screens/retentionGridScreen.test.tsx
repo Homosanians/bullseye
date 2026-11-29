@@ -264,7 +264,7 @@ test('the camera panel shows the strategy as text, not a toggle', async () => {
   expect(within(form).queryByRole('radiogroup', { name: 'Keep footage' })).toBeNull();
 });
 
-test('the Space split block holds the split, the slider and the event share', async () => {
+test('the Space split block holds the split, the slider and the event share, not the camera sharing', async () => {
   const user = userEvent.setup();
   const box = createMockControlPlane();
   await createApiClient({ fetch: box.fetch }).updateSettings({
@@ -277,7 +277,7 @@ test('the Space split block holds the split, the slider and the event share', as
   expect(within(form).queryByRole('slider', { name: 'History or quality' })).toBeNull();
   await user.click(toggle);
   const block = document.getElementById(toggle.getAttribute('aria-controls') ?? '') ?? form;
-  expect(within(block).getByRole('radiogroup', { name: 'Cameras get' })).toBeVisible();
+  expect(within(block).queryByRole('radiogroup', { name: 'Cameras' })).toBeNull();
   expect(within(block).getByRole('radiogroup', { name: 'The quality split' })).toBeVisible();
   expect(within(block).getByRole('slider', { name: 'History or quality' })).toBeVisible();
   expect(within(block).getByRole('spinbutton', { name: 'Share of the space' })).toBeVisible();
