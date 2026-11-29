@@ -41,12 +41,14 @@ const MIN_RUN_PX = 6;
 const pct = (value: number) => `${Number(value.toFixed(2))}%`;
 
 /** A run where it is drawn: its right edge and width in percent, pushed left past a run widened before it. */
-interface Placed extends Run {
+export interface Placed extends Run {
   right: number;
   width: number;
 }
 
-function place(runs: readonly Run[], span: number, minPct: number): Placed[] {
+/** Red stub signature (round 3): the runs placed on an axis `width` pixels wide. */
+export function placeRuns(runs: readonly Run[], span: number, width: number | null): Placed[] {
+  const minPct = width === null ? 0 : (MIN_RUN_PX / width) * 100;
   let cursor = 100;
   return runs.map((run) => {
     const right = Math.min(calendarX(run.near, span), cursor);
@@ -61,7 +63,7 @@ function Lane({
   regular,
   events,
   span,
-  minPct,
+  width,
   ticks,
   range,
 }: {
@@ -69,11 +71,11 @@ function Lane({
   regular: KeptNumbers;
   events: KeptNumbers;
   span: number;
-  minPct: number;
+  width: number | null;
   ticks: readonly number[];
   range: Range | null;
 }) {
-  const placed = place(laneSegments(regular, events), span, minPct);
+  const placed = placeRuns(laneSegments(regular, events), span, width);
   const { caps, target } = laneMarks(regular, events);
   const regularLimit = regular.state === 'notKept' ? null : limitOf(regular);
   // A cap that ends a run is drawn beside that run; one that ends none stands on its own.
@@ -193,7 +195,6 @@ export function RetentionTimeline({
   const { ref, width } = useWidth();
   const span = calendarSpan(numbers);
   const ticks = calendarTicks(span, width, at);
-  const minPct = width === null ? 0 : (MIN_RUN_PX / width) * 100;
   const estimating = CELL_KEYS.every(
     (key) =>
       numbers[key].state === 'notKept' ||
@@ -230,11 +231,11 @@ export function RetentionTimeline({
               style={{ left: '0%', width: pct(calendarX(LINEAR_DAYS, span)) }}
             />
           )}
-          {ticks.map((tick) => (
+          {ticks.gridlines.map((tick) => (
             <span
-              key={tick.daysAgo}
+              key={tick}
               className={styles.gridline}
-              style={{ left: pct(calendarX(tick.daysAgo, span)) }}
+              style={{ left: pct(calendarX(tick, span)) }}
             />
           ))}
         </div>
@@ -265,8 +266,8 @@ export function RetentionTimeline({
                 regular={regular}
                 events={events}
                 span={span}
-                minPct={minPct}
-                ticks={ticks.map((tick) => tick.daysAgo)}
+                width={width}
+                ticks={ticks.gridlines}
                 range={range}
               />
             </div>
@@ -274,17 +275,19 @@ export function RetentionTimeline({
         })}
         {/* Measured here: the dates' row is drawn at every width (the shared gridlines are not, on a phone). */}
         <div ref={ref} className={styles.ticks}>
-          {ticks.map((tick) => (
-            <span
-              key={tick.daysAgo}
-              className={styles.tick}
-              data-tick=""
-              data-edge={tick.anchor}
-              style={{ left: pct(calendarX(tick.daysAgo, span)) }}
-            >
-              {tick.label}
-            </span>
-          ))}
+          {[ticks.today, ...ticks.steps, ticks.far]
+            .filter((tick) => tick !== null)
+            .map((tick) => (
+              <span
+                key={tick.daysAgo}
+                className={styles.tick}
+                data-tick=""
+                data-edge={tick.anchor}
+                style={{ left: pct(calendarX(tick.daysAgo, span)) }}
+              >
+                {tick.label}
+              </span>
+            ))}
         </div>
       </div>
       {/* Polite: the first estimate, or a preview that leaves nothing estimated, is said once. */}

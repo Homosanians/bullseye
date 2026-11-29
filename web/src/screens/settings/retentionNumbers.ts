@@ -1,5 +1,5 @@
 import { getI18n } from 'react-i18next';
-import type { SettingData, StreamEstimate } from '../../api/types';
+import type { SettingData, StorageHealth, StreamEstimate } from '../../api/types';
 import { eventCost, type EventChoice, type EventCost, type RetentionContext } from './eventCost';
 import {
   CELL_KEYS,
@@ -55,6 +55,8 @@ export interface FootageAges {
    * nothing of the regular footage, unless that has reached its limit.
    */
   eventsOldest?: { high: boolean; low: boolean };
+  /** Which streams the camera (or any camera) records; a stream absent here is neither drawn nor counted. */
+  present?: { high: boolean; low: boolean };
 }
 
 const DAY_MS = 86_400_000;
@@ -427,4 +429,15 @@ export function ageLimitRoom(numbers: CellNumbers): number | null {
     numbers.eventHigh.fits ??
     null
   );
+}
+
+/** Red stub (round 3): one camera's numbers from its settings and streams. */
+export function cameraNumbers(_camera: {
+  id: string;
+  read: (path: string) => SettingData | null;
+  storage: StorageHealth;
+  streams: readonly StreamEstimate[];
+  today: number;
+}): CellNumbers | null {
+  return null;
 }

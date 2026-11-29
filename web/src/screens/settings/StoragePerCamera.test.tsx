@@ -147,7 +147,7 @@ test('HQ, LQ, Events HQ and Events LQ say "now of fits" as the Retention rows do
   expect(lines(/^Gate/, 1)).toEqual(['30.0 GB', '5 of 100 d']);
   expect(lines(/^Gate/, 2)).toEqual(['10.0 GB', '100 d']);
   expect(lines(/^Gate/, 3)).toEqual(['8.20 GB', '3 of 100 d']);
-  expect(cells(/^Gate/)[4]).toBe('–');
+  expect(cells(/^Gate/)[4]).toBe('None');
   expect(table().textContent).not.toMatch(/≈/);
 });
 
@@ -226,7 +226,7 @@ test('the event columns show only when some camera keeps event footage', async (
       .map((header) => header.textContent.replace(/The event footage.*$/, '')),
   ).toEqual(['Camera', 'HQ', 'LQ', 'Events HQ', 'Events LQ', 'Oldest footage']);
   await within(table()).findByRole('cell', { name: /^Gate/ });
-  expect(cells(/^Gate/).slice(3, 5)).toEqual(['8.20 GB, 3 of 100 d', '–']);
+  expect(cells(/^Gate/).slice(3, 5)).toEqual(['8.20 GB, 3 of 100 d', 'None']);
   expect(lines(/^Gate/, 3)).toEqual(['8.20 GB', '3 of 100 d']);
 });
 
@@ -482,3 +482,50 @@ function footage0(): DeletedCameraFootage {
     leftBytes: 0,
   };
 }
+
+test("a camera's figures are read again after a save", async () => {
+  const user = userEvent.setup();
+  const box = createMockControlPlane();
+  const client = createApiClient({ fetch: box.fetch });
+  const storage: StorageHealth = {
+    ...STORAGE,
+    streams: [stream('gate', 'main', 30), stream('gate', 'sub', 10)],
+    deletedCameras: [],
+  };
+  const { rerender } = render(
+    <ApiContext value={client}>
+      <StoragePerCamera storage={storage} now={NOW} refresh={0} />
+    </ApiContext>,
+  );
+  await user.click(toggle());
+  await waitFor(() => {
+    expect(lines(/^Gate/, 1)).toEqual(['30.0 GB', '5 of 100 d']);
+  });
+  await client.updateCameraSettings('gate', { values: { 'retention.cap_regular_hq': 12 } });
+  rerender(
+    <ApiContext value={client}>
+      <StoragePerCamera storage={storage} now={NOW} refresh={1} />
+    </ApiContext>,
+  );
+  await waitFor(() => {
+    expect(lines(/^Gate/, 1)).toEqual(['30.0 GB', 'up to 12 h']);
+  });
+});
+
+test('an event column says None where no event footage is kept apart, not the dash of an unknown age', async () => {
+  const user = userEvent.setup();
+  renderSection({
+    ...STORAGE,
+    streams: [
+      stream('gate', 'main', 30, {
+        eventUsedBytes: 8.2 * GB,
+        eventOldest: new Date(NOW - 3.4 * DAY_MS).toISOString(),
+      }),
+      stream('gate', 'sub', 10),
+    ],
+    deletedCameras: [],
+  });
+  await user.click(toggle());
+  await within(table()).findByRole('cell', { name: /^Gate/ });
+  expect(cells(/^Gate/)[4]).toBe('None');
+});

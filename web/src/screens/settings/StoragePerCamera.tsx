@@ -145,7 +145,15 @@ const NAME_ORDER = new Intl.Collator(undefined, { numeric: true, sensitivity: 'b
  * any column, with deleted cameras last; a filter by name past ten cameras. It is the whole list
  * the bar's popover leaves out, so it works for a hundred cameras where a hover cannot.
  */
-export function StoragePerCamera({ storage, now: at }: { storage: StorageHealth; now?: number }) {
+export function StoragePerCamera({
+  storage,
+  now: at,
+}: {
+  storage: StorageHealth;
+  now?: number;
+  /** Moves after each save of the page: the cameras' settings are read again. */
+  refresh?: number;
+}) {
   const [open, setOpen] = usePerCameraOpen();
   const [drawn] = useState(() => Date.now());
   const now = at ?? drawn;

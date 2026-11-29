@@ -233,8 +233,29 @@ test("the global page's lanes say their reach as a range across cameras", async 
   // Gate's regular high quality is capped at 12 h; the other cameras keep days.
   await waitFor(() => {
     expect(form.querySelector('[data-lane-row="high"] [data-lane-note]')?.textContent).toMatch(
-      /^12 h to \d+ d by camera$/,
+      /; by camera 12 h to \d+ d$/,
     );
   });
   expect(form.querySelector('[data-lane="high"] [data-guaranteed]')).not.toBeNull();
+});
+
+test("the global page's range follows the draft: Saver caps every camera's regular HQ, so the range goes", async () => {
+  const user = userEvent.setup();
+  renderSettings(demo());
+  const form = await retention();
+  const image = await estimated(form);
+  await waitFor(() => {
+    expect(form.querySelector('[data-lane-row="high"] [data-lane-note]')?.textContent).toMatch(
+      /by camera/,
+    );
+  });
+  const before = image.getAttribute('aria-label');
+  await user.click(within(form).getByRole('radio', { name: 'Saver' }));
+  await waitFor(() => {
+    expect(form.querySelector('[data-lane-row="high"] [data-lane-note]')?.textContent).not.toMatch(
+      /by camera/,
+    );
+  });
+  expect(form.querySelector('[data-lane="high"] [data-guaranteed]')).toBeNull();
+  expect(timeline(form).getAttribute('aria-label')).not.toBe(before);
 });

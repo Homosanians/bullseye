@@ -55,7 +55,10 @@ export function calendarX(daysAgo: number, span: number): number {
 }
 
 /** The span in whole days: the farthest any lane reaches (what fits, a cap, a Fixed-days target), a day at least. */
-export function calendarSpan(numbers: CellNumbers): number {
+export function calendarSpan(
+  numbers: CellNumbers,
+  _ranges?: { high: Range | null; low: Range | null },
+): number {
   const reach = (each: KeptNumbers) => {
     const limit = limitOf(each);
     return [limit ?? each.now, each.target ?? null].filter((days): days is number => days !== null);
@@ -184,11 +187,36 @@ const LABEL_GAP_PX = 8;
  * label, centred on it, clears the labels already kept by `LABEL_GAP_PX`: a tick too close to today or to the far end
  * is dropped rather than squeezed in.
  */
+/** Red stub (round 3): the axis as steps, today's label, the far end's label and the gridlines. */
+export interface Axis {
+  steps: Tick[];
+  today: Tick | null;
+  far: Tick | null;
+  gridlines: number[];
+}
 export function calendarTicks(
   span: number,
   width: number | null,
   today: number,
   zone: string | undefined = zoneNow(),
+): Axis {
+  const ticks = oldTicks(span, width, today, zone);
+  return {
+    steps: ticks.filter((tick) => tick.anchor === 'middle'),
+    today: ticks[0] ?? null,
+    far: ticks.at(-1) ?? null,
+    gridlines: ticks.map((tick) => tick.daysAgo),
+  };
+}
+/** Red stub (round 3): the range part of a global lane's note. */
+export function rangePart(_range: Range | null): string | null {
+  return null;
+}
+function oldTicks(
+  span: number,
+  width: number | null,
+  today: number,
+  zone: string | undefined,
 ): Tick[] {
   const now = dayOf(today, zone);
   const back = (day: Day) => (today - midnight(day, zone)) / DAY_MS;
