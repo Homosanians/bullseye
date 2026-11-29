@@ -322,7 +322,7 @@ test('is rows at every width: Regular with Kept, then the four cells, never a 2Ã
   expect(within(kept).getByRole('switch', { name: 'Kept, regular footage' })).toBeInTheDocument();
   expect(within(kept).getAllByRole('button', { name: /quality:/ })).toHaveLength(4);
   expect(within(kept).getByRole('button', { name: /^Regular, high quality/ })).toHaveTextContent(
-    'Regular, high quality',
+    'High quality',
   );
 });
 

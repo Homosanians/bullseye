@@ -62,15 +62,13 @@ function Demo({ start, presets = true }: { start: GridState; presets?: boolean }
     },
   });
   return (
-    <>
-      <RetentionTimeline numbers={numbersOf(edit.grid)} />
-      <RetentionGrid
-        grid={edit.grid}
-        estimates={estimatesOf(edit.grid)}
-        presets={presets}
-        onChange={edit.change}
-      />
-    </>
+    <RetentionGrid
+      grid={edit.grid}
+      estimates={estimatesOf(edit.grid)}
+      presets={presets}
+      onChange={edit.change}
+      header={<RetentionTimeline numbers={numbersOf(edit.grid)} />}
+    />
   );
 }
 
@@ -117,18 +115,14 @@ export function RetentionGridSpecimen() {
         example: (
           <div className={styles.rowKinds}>
             <div className={styles.rowKindsPanel}>
-              <PhoneRows value={false}>
-                <SettingGroup title="Retention">
-                  <Demo start={SAVER} />
-                </SettingGroup>
-              </PhoneRows>
+              <SettingGroup title="Retention">
+                <Demo start={SAVER} />
+              </SettingGroup>
             </div>
             <div className={styles.rowKindsPhone}>
-              <PhoneRows value>
-                <SettingGroup title="Retention">
-                  <Demo start={SAVER} />
-                </SettingGroup>
-              </PhoneRows>
+              <SettingGroup title="Retention">
+                <Demo start={SAVER} />
+              </SettingGroup>
             </div>
             <div className={styles.retentionGridEditor} role="group" aria-label="A cell's editor">
               <RetentionCellEditor grid={SAVER} cellKey="eventHigh" error={null} onRule={noop} />
@@ -157,11 +151,9 @@ export function RetentionKnobsSpecimen() {
       good={{
         example: (
           <div className={styles.rowKindsPanel}>
-            <PhoneRows value={false}>
-              <SettingGroup title="Retention">
-                <Demo start={SAVER} />
-              </SettingGroup>
-            </PhoneRows>
+            <SettingGroup title="Retention">
+              <Demo start={SAVER} />
+            </SettingGroup>
           </div>
         ),
         why: "the timeline and the four rows alone: the age limit is the global page's, and the event mode is what the event rows write.",
@@ -229,9 +221,7 @@ export function RetentionGridProblemSpecimen() {
   };
   return (
     <div className={styles.rowKindsPanel}>
-      <PhoneRows value={false}>
-        <Demo start={zero} />
-      </PhoneRows>
+      <Demo start={zero} />
     </div>
   );
 }

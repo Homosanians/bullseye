@@ -65,9 +65,6 @@ export function sharedBudgets(
   return { cameras: shareCameras, budgets: allocateBudgets(shareCameras, pool, options.sharing) };
 }
 
-/** The most days `retention.max_days` takes (`RetentionLimits.MaxCapDays`). */
-export const AGE_LIMIT_MAX_DAYS = 3650;
-
 /**
  * About how many bytes the fixed days would delete at once: for each stream, the footage older than its days, at the rate the
  * stream writes (what the recorder measured), no more than the stream holds. Streams with no rate are left out, so it is a

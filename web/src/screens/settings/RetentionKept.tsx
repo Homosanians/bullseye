@@ -20,7 +20,9 @@ import {
 } from './retentionGrid';
 import { useRetentionGridEdit, type RetentionGridEditReport } from './retentionGridEdit';
 import { RetentionGrid } from './RetentionGridView';
-import { cellNumbers, footageAges, keptEstimates } from './retentionNumbers';
+import { cameraCost, cellNumbers, footageAges, keptEstimates } from './retentionNumbers';
+import { laneRange, type Range } from './retentionCalendar';
+import { SETTING_DEFAULTS } from '../../api/settingDefaults';
 import { RetentionTimeline } from './RetentionTimeline';
 import { useEventFootageCost } from './RetentionEvents';
 import styles from './settings.module.css';
@@ -118,6 +120,7 @@ export function KeptFootage({
   health,
   cameraId,
   adjust,
+  cameraValues,
 }: {
   scope: SettingsScope;
   layer: Layer;
@@ -127,6 +130,8 @@ export function KeptFootage({
   cameraId?: string;
   /** Under Automatic, the streams' budgets as the drafted split divides them: the timeline previews it. */
   adjust?: (streams: readonly StreamEstimate[]) => readonly StreamEstimate[];
+  /** The global page: each camera's settings as they apply to it, for the lanes' range across cameras. */
+  cameraValues?: ReadonlyMap<string, ReadonlyMap<string, SettingData | null>>;
 }) {
   const { t } = useTranslation('core');
   const [drawn] = useState(() => Date.now());
@@ -362,6 +367,12 @@ export function KeptFootage({
     strategy === 'space' && typeof maxDays === 'number' ? maxDays : null,
   );
   const estimates = keptEstimates(shown, numbers);
+  // The global page: each lane's reach across cameras, from each camera's own
+  // settings and streams, as its panel and the per-camera table work them out.
+  const ranges =
+    cameraValues === undefined
+      ? undefined
+      : laneRanges(cameraValues, health ?? null, strategy, drawn);
 
   // The heading's mark: any cell set on this camera; the resets are the cells'.
   const marked = layer === 'camera' && CELL_KEYS.some((key) => marks[key].overridden);
@@ -371,8 +382,14 @@ export function KeptFootage({
       <SettingSubheading path={KEPT_FOOTAGE_PATH} info={t('retentionGrid.info')} marked={marked}>
         {t('retentionGrid.label')}
       </SettingSubheading>
-      <RetentionTimeline numbers={numbers} />
       <RetentionGrid
+        header={
+          <RetentionTimeline
+            numbers={numbers}
+            today={drawn}
+            {...(ranges !== undefined ? { ranges } : {})}
+          />
+        }
         grid={shown}
         estimates={estimates}
         marks={marks}
@@ -384,4 +401,34 @@ export function KeptFootage({
       {short !== null && <SettingNote icon={TriangleAlert}>{short}</SettingNote>}
     </div>
   );
+}
+
+/** Each lane's reach across the cameras of `values`: their own settings over their own streams. */
+function laneRanges(
+  values: ReadonlyMap<string, ReadonlyMap<string, SettingData | null>>,
+  health: Health | null,
+  strategy: GridStrategy,
+  today: number,
+): { high: Range | null; low: Range | null } | undefined {
+  const storage = health?.storage;
+  if (!storage || storage.strategy !== strategy) return undefined;
+  const deleted = new Set(storage.deletedCameras.map((camera) => camera.cameraId));
+  const cameras = [...values].flatMap(([id, own]) => {
+    if (deleted.has(id)) return [];
+    const read = (path: string): SettingData | null =>
+      own.has(path) ? (own.get(path) ?? null) : (SETTING_DEFAULTS[path] ?? null);
+    const streams = storage.streams.filter((stream) => stream.cameraId === id && !stream.settled);
+    if (streams.length === 0) return [];
+    const cost = cameraCost(streams, storage.streams, read, strategy, storage.limitBytes);
+    const maxDays = read('retention.max_days');
+    return [
+      cellNumbers(
+        gridOf(read, strategy),
+        cost,
+        footageAges(streams, today),
+        strategy === 'space' && typeof maxDays === 'number' ? maxDays : null,
+      ),
+    ];
+  });
+  return { high: laneRange(cameras, 'high'), low: laneRange(cameras, 'low') };
 }

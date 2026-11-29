@@ -86,15 +86,13 @@ function RetentionGridDemo({ start }: { start: GridState }) {
     null,
   );
   return (
-    <>
-      <RetentionTimeline numbers={numbers} />
-      <RetentionGrid
-        grid={edit.grid}
-        estimates={keptEstimates(edit.grid, numbers)}
-        presets
-        onChange={edit.change}
-      />
-    </>
+    <RetentionGrid
+      grid={edit.grid}
+      estimates={keptEstimates(edit.grid, numbers)}
+      presets
+      onChange={edit.change}
+      header={<RetentionTimeline numbers={numbers} />}
+    />
   );
 }
 

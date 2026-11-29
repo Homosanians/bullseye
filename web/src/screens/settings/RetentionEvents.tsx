@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useApi } from '../../api/context';
-import type { Health, SettingData, StreamEstimate } from '../../api/types';
+import type { Health, StreamEstimate } from '../../api/types';
 import { Checkbox } from '../../components/Checkbox';
 import { SettingRow } from '../../components/SettingRow';
 import { caption, current, NumberSetting, type Layer } from './fields';
 import { eventCost, type EventChoice, type EventCost } from './eventCost';
+import { numberOr } from './retentionGrid';
 import { EVENT_HQ_SHARE_INFO, EVENT_SPACE_INFO, EVENT_SPLIT_INFO } from './retentionText';
 import type { SettingsScope } from './useSettingsScope';
 
@@ -79,9 +80,6 @@ function useSharing(scope: SettingsScope): string {
   const shown = own ? current(scope, 'retention.camera_sharing') : global;
   return typeof shown === 'string' ? shown : 'equal_time';
 }
-
-const numberOr = (value: SettingData | null, fallback: number) =>
-  typeof value === 'number' ? value : fallback;
 
 /** The values on screen, saved or not. */
 export function choiceOf(scope: SettingsScope): EventChoice {

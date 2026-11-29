@@ -107,7 +107,8 @@ const SPACE: CellRule = { kind: 'space' };
 const APART: CellRule = { kind: 'apart' };
 const upTo = (hours: number): CellRule => ({ kind: 'upTo', hours });
 
-const numberOr = (value: SettingData | null | undefined, fallback: number) =>
+/** A number setting's value, or the fallback while it is not a number. */
+export const numberOr = (value: SettingData | null | undefined, fallback: number) =>
   typeof value === 'number' ? value : fallback;
 
 /** The grid the settings say, under the strategy given (global only, so the caller passes it). */

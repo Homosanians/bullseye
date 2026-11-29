@@ -21,7 +21,7 @@ import { UsageDot } from '../../components/UsageBar';
 import { areaHref } from '../areas';
 import { formatBytes } from '../dashboardFacts';
 import { describeError } from '../errors';
-import { formatLastEvent } from '../format';
+import { formatOldest } from '../format';
 import { setPerCameraOpen, takeGoTo, usePerCameraOpen, openPerCameraAndGo } from './perCameraOpen';
 import { gridOf, type CellKey } from './retentionGrid';
 import {
@@ -306,7 +306,7 @@ export function StoragePerCamera({ storage, now: at }: { storage: StorageHealth;
         wrap: true,
         render: (row) => {
           const oldest = oldestOf(row);
-          return oldest === undefined ? '–' : formatLastEvent(oldest, now);
+          return oldest === undefined ? '–' : formatOldest(oldest, now);
         },
       },
     ];

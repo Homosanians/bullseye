@@ -678,6 +678,7 @@ export const english = {
         "This camera's footage older than this is deleted even when there is room for it: high quality, low quality and event footage alike, even event footage that has its own days. The space it frees goes to the other cameras. If the camera keeps less than this anyway, the limit has no effect; the line under the row says how many days its space has room for, and whether the limit cuts that. Useful for a static or less important camera that should take less space, or for privacy rules that limit how long recordings may be kept.",
       capped: 'Room for {days}, capped at {cap}',
       under: 'Room for {days}, less than the limit',
+      same: 'Room for {days}, the same as the limit',
     },
     retentionGrid: {
       row: {
@@ -739,7 +740,7 @@ export const english = {
       problemOf: '{cell}: {problem}',
       reset: 'Use the global value',
       resetName: 'Use the global value for {cell}',
-      info: "How long each of the four kinds of footage is kept: regular footage and event footage, each in high quality (the main stream) and low quality (the sub stream). As space allows keeps it as long as the space holds. Up to removes it once it is older than that, even when there is room, and the room it frees goes to the other cameras. Event footage is never removed before the regular footage around it: it lives as long as the longer of its two cells. Not kept apart: that quality's event footage ages as regular footage does. Turn Kept off to record events only. The numbers read now of fits, such as 5 of 23 d: now is the age of the oldest footage of that kind, fits is how long the space holds it, the event share counted. One number: the footage has reached its limit, it is full. Up to: a cap, the cell's own or the age limit, is shorter than what fits. A dash for now: its age is not known, because the oldest footage of that quality is event footage (on the Retention page, on any camera). Space runs out first, under Fixed days: the space holds less than the row's days, so the space is the limit.",
+      info: "How long each of the four kinds of footage is kept: regular footage and event footage, each in high quality (the main stream) and low quality (the sub stream). As space allows keeps it as long as the space holds. Up to removes it once it is older than that, even when there is room, and the room it frees goes to the other cameras. Event footage is never removed before the regular footage around it: it lives as long as the longer of its two cells. Not kept apart: that quality's event footage ages as regular footage does. Turn Kept off to record events only. The numbers read now of fits, such as 5 of 23 d: now is the age of the oldest footage of that kind, fits is how long the space holds it, the event share counted. One number: the footage has reached its limit, it is full. Up to: a cap, the cell's own or the age limit, is shorter than what fits. A dash for now: its age is not known, because the oldest footage of that quality is event footage (on the Retention page, on any camera). On the Retention page each lane gives its reach across cameras, from the shortest camera's to the longest's, such as 12 h to 4 d by camera; the bar marks the shortest, what every camera keeps at least. Space runs out first, under Fixed days: the space holds less than the row's days, so the space is the limit.",
       spaceSplit: {
         title: 'Space split',
         summary: 'HQ/LQ {split, select, space {by space} other {by time}} {share}%',
@@ -758,9 +759,11 @@ export const english = {
       legend: {
         regular: 'Regular',
         events: 'Events',
-        now: 'Now',
-        fits: 'Fits',
+        shades: 'darker kept now, paler fits',
         cap: 'Cap',
+        target: 'Days set',
+        compressed: 'Older days closer',
+        range: 'Shortest camera',
       },
       measuring: 'Not estimated yet: measuring what the cameras record takes about an hour.',
       length: {
@@ -779,10 +782,17 @@ export const english = {
         notEstimated: 'not estimated yet',
         from: 'from {now}',
         upTo: 'up to {cap}',
+        last: 'last {cap}',
+        lastWithEvents: '{last}, events back to {limit}',
         fitsBack: 'fits back to {limit}',
-        full: 'back to {limit}, full',
+        back: 'back to {limit}',
         span: 'from {now}, fits back to {limit}',
       },
+      range: {
+        span: '{min} to {max} by camera',
+        same: '{value} on every camera',
+      },
+      rangeCell: '{lane}: {says}.',
     },
     caseQuality: {
       clipOnlyStandard: 'Only standard quality is kept for this clip.',

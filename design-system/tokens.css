@@ -99,7 +99,7 @@
   --color-quality-high: #006fff;          /* high quality (main stream) */
   --color-quality-high-event: #0049a8;    /* the same hue, darker: high quality event footage */
   --color-quality-low: #46c7ff;           /* low quality (sub stream) */
-  --color-quality-low-event: #1d93c4;     /* the same hue, darker: low quality event footage */
+  --color-quality-low-event: #2c79b8;     /* the same family, darker and bluer: low quality event footage, kept apart from the timeline's regular teal */
   --usage-event-tint: 45%;                /* how much of its segment's colour the light stripe of event footage keeps, over the free colour */
   --color-text-on-quality-low: #212327;   /* text on the low quality colour (white would not pass) */
   --color-camera-1: #006fff;              /* one colour per camera in the usage bar; they cycle */

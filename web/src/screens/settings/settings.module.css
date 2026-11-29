@@ -422,6 +422,12 @@
   min-width: 0;
 }
 
+/* A row's figures stand at its top, beside the camera's name: a deleted camera's tags and Delete footage under its
+   name never push them down the row. */
+.perCamera td {
+  vertical-align: top;
+}
+
 .perCameraBody {
   display: flex;
   flex-direction: column;

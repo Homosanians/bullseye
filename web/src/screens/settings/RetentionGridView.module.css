@@ -1,7 +1,8 @@
 /*
- * The retention grid (look C, 2026-11-29): the presets, then plain value rows with hairlines between
- * them and no boxes: Regular with its Kept switch, then the four cells, each its name left, its rule
- * and numbers right, then a chevron.
+ * The retention grid (look C, 2026-11-29): the presets, the screen's timeline (`header`), then plain
+ * rows with hairlines between them and no boxes, under two quiet subheadings, Regular (with Kept) and
+ * Events: each row its quality left, its rule (accent) and its reach right; no chevron, as the rule
+ * opens in place (PR 535).
  */
 .root {
   display: flex;
@@ -131,10 +132,12 @@
   overflow-wrap: anywhere;
 }
 
+/* The row's reach, "12 of 29 d": a figure to read, in the text colour, not small grey print. */
 .detail {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height-sm);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-md);
+  line-height: var(--line-height-md);
+  font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 

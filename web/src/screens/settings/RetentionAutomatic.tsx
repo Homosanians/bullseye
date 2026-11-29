@@ -25,10 +25,9 @@ import { KeptFootage } from './RetentionKept';
 import {
   cellNumbers,
   footageAges,
-  formatKeptLength,
-  formatWholeDays,
   reallocate,
-  ageLimitEffect,
+  ageLimitLine,
+  ageLimitRoom,
 } from './retentionNumbers';
 import { gridOf } from './retentionGrid';
 import styles from './settings.module.css';
@@ -182,24 +181,8 @@ function AgeLimit({
           null,
         )
       : null;
-  // Low quality's room; with regular footage not kept (Events only), the room its events have, which the limit cuts
-  // as well.
-  const room =
-    numbers?.regularLow.fits ??
-    numbers?.regularHigh.fits ??
-    numbers?.eventLow.fits ??
-    numbers?.eventHigh.fits ??
-    null;
-  const effect = ageLimitEffect(room, cap);
-  const note =
-    effect === null || cap === null
-      ? undefined
-      : effect.capped
-        ? t('retentionAgeLimit.capped', {
-            days: formatKeptLength(effect.days),
-            cap: formatWholeDays(cap),
-          })
-        : t('retentionAgeLimit.under', { days: formatKeptLength(effect.days) });
+  // Low quality's room; without a sub stream high quality's; under Events only the events' (`ageLimitRoom`).
+  const note = ageLimitLine(numbers === null ? null : ageLimitRoom(numbers), cap) ?? undefined;
   return (
     <SettingRow
       kind="choice"
@@ -360,7 +343,7 @@ export function AutomaticRetentionRows({
         .sort(),
     [streams, deleted],
   );
-  const { shares, splits } = useCameraOverrides(layer === 'global' ? ids : []);
+  const { shares, splits, values } = useCameraOverrides(layer === 'global' ? ids : []);
   const sharing = useGlobalSharing(scope, layer);
   // A drafted split moves the budgets before it is saved: the timeline previews it (Task 7). Saved, the budgets the
   // recorder reports are the ones, so the rows and the per-camera table say the same.
@@ -393,6 +376,7 @@ export function AutomaticRetentionRows({
         health={shared}
         cameraId={cameraId}
         {...(adjust ? { adjust } : {})}
+        {...(layer === 'global' ? { cameraValues: values } : {})}
       />
       <SpaceSplit scope={scope} layer={layer} strategy="space">
         {layer === 'global' && (

@@ -5,7 +5,7 @@ import type {
   RecordingMode,
   StreamProfile,
 } from '../api/types';
-import { formatDate, formatDateTime } from '../time/boxTime';
+import { formatClock, formatDate, formatDateTime, formatDateWords } from '../time/boxTime';
 
 /**
  * A score, confidence or share stored 0 to 1 as people read it: a whole percent,
@@ -28,6 +28,16 @@ const DAY = 24 * HOUR;
 /** A day as the app writes it, without a time, in the box's date order (a day is the same in every zone). */
 export function formatDay(iso: string): string {
   return formatDate(iso, { timeZone: 'UTC' });
+}
+
+/**
+ * When the oldest footage begins, in the Retention page's one date style (final reviews of PR 533): "12 minutes ago"
+ * within a day, then the timeline's words and the time, "Nov 17, 2026, 5:22 AM".
+ */
+export function formatOldest(iso: string | null, now: number): string {
+  if (iso === null) return 'None';
+  if (now - Date.parse(iso) < DAY) return formatLastEvent(iso, now);
+  return `${formatDateWords(iso)}, ${formatClock(iso)}`;
 }
 
 /** "12 minutes ago" within a day, a date and time after that. */

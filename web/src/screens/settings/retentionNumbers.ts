@@ -4,6 +4,7 @@ import { eventCost, type EventChoice, type EventCost, type RetentionContext } fr
 import {
   CELL_KEYS,
   formatCap,
+  numberOr,
   type CellEstimate,
   type CellKey,
   type CellRule,
@@ -80,7 +81,10 @@ export const formatWholeDays = (days: number) => lengthOf(days, 'days');
 const sameShown = (a: number, b: number) => short(a) === short(b);
 
 /** What the footage is held to: a binding cap, else what fits. */
-const limitOf = (numbers: KeptNumbers) => numbers.cap ?? numbers.fits;
+export const limitOf = (numbers: KeptNumbers) => numbers.cap ?? numbers.fits;
+
+/** Whole days as the rows round them: the one rounding of the rows and the timeline's dates. */
+export const roundedDays = (days: number) => Math.max(0, Math.round(days));
 
 /** True once the footage is as old as its limit, as the two are shown. */
 function reached(numbers: KeptNumbers): boolean {
@@ -180,8 +184,6 @@ export function reallocate(
   });
 }
 
-const numberOr = (value: SettingData | null | undefined, fallback: number) =>
-  typeof value === 'number' ? value : fallback;
 const known = (values: (number | null)[]) => values.filter((days): days is number => days !== null);
 
 /**
@@ -237,7 +239,7 @@ export function cellNumbers(
     if (read === undefined) return null;
     const total = numberOr(read['retention.total_days'], 30);
     return stream === 'high' && read['retention.tiered'] === true
-      ? numberOr(read['retention.high_quality_days'], total)
+      ? numberOr(read['retention.high_quality_days'], 14)
       : total;
   };
 
@@ -258,7 +260,9 @@ export function cellNumbers(
     const own_ = rule.kind === 'space' && grid.strategy === 'days' ? streamDays(stream) : reach;
     const cap = bounded(capOf(rule));
     const binds =
-      cap !== null && (regularLife === null || regularLife < cap) && (own_ === null || cap <= own_);
+      cap !== null &&
+      (regularLife === null || regularLife <= cap) &&
+      (own_ === null || cap <= own_);
     if (binds) {
       // Held to the cap; what more would fit is the longer of its reach and its regular footage.
       const longer = known([own_, regularLife]);
@@ -389,18 +393,38 @@ export const AGE_LIMIT_MAX_DAYS = 3650;
 export function ageLimitEffect(
   room: number | null,
   cap: number | null,
-): { days: number; capped: boolean } | null {
+): { days: number; capped: boolean; same: boolean } | null {
   if (room === null || cap === null) return null;
   if (!Number.isInteger(cap) || cap < 1 || cap > AGE_LIMIT_MAX_DAYS) return null;
   const { value, unit } = shown(room);
-  return { days: room, capped: unit === 'hours' ? value > cap * 24 : value > cap };
+  const limit = unit === 'hours' ? cap * 24 : cap;
+  return { days: room, capped: value > limit, same: value === limit };
 }
 
-/** Red stub (final reviews): the camera's age-limit line. */
-export function ageLimitLine(_room: number | null, _cap: number | null): string | null {
-  return null;
+/**
+ * The camera's age-limit line in the one format: "Room for 12 d, capped at 7 d", "Room for 7 d, the same as the limit",
+ * "Room for 5 d, less than the limit"; under 48 h in hours. Null with no room or a limit the field refuses.
+ */
+export function ageLimitLine(room: number | null, cap: number | null): string | null {
+  const effect = ageLimitEffect(room, cap);
+  if (effect === null || cap === null) return null;
+  const t = getI18n().t;
+  const days = short(effect.days);
+  if (effect.capped) return t('retentionAgeLimit.capped', { days, cap: formatWholeDays(cap) });
+  if (effect.same) return t('retentionAgeLimit.same', { days });
+  return t('retentionAgeLimit.under', { days });
 }
-/** Red stub (final reviews): the room the age-limit line compares. */
-export function ageLimitRoom(_numbers: CellNumbers): number | null {
-  return null;
+
+/**
+ * The room the age-limit line compares: low quality's "fits" before the limit; a camera without a sub stream, high
+ * quality's; under Events only (no regular footage kept), the events' room, which the limit cuts as well.
+ */
+export function ageLimitRoom(numbers: CellNumbers): number | null {
+  return (
+    numbers.regularLow.fits ??
+    numbers.regularHigh.fits ??
+    numbers.eventLow.fits ??
+    numbers.eventHigh.fits ??
+    null
+  );
 }

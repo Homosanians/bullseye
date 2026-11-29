@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DESKTOP_QUERY } from '../../breakpoints';
 import { BottomSheet } from '../../components/BottomSheet';
@@ -18,6 +18,7 @@ import {
   presetGrid,
   presetName,
   presetOf,
+  qualityName,
   rowName,
   type CellEstimate,
   type CellKey,
@@ -59,6 +60,8 @@ export interface RetentionGridProps {
    * alert's `retention.cap_event_hq`) finds and focuses its cell.
    */
   cellPaths?: Partial<Record<CellKey, readonly string[]>>;
+  /** What stands between the presets and the rows: the screen's `RetentionTimeline` (final reviews of PR 533). */
+  header?: ReactNode;
 }
 
 type RuleKind = CellRule['kind'];
@@ -76,6 +79,7 @@ export function RetentionGrid({
   onChange,
   onReset,
   cellPaths,
+  header,
 }: RetentionGridProps) {
   const { t } = useTranslation('core');
   const base = useId();
@@ -195,7 +199,10 @@ export function RetentionGrid({
               setOpen((was) => (was === key && inPopover ? null : key));
             }}
           >
-            <span className={styles.rowLabel}>{name}</span>
+            {/* Under its Regular or Events subheading a row is named by its quality; its button's name stays whole. */}
+            <span className={styles.rowLabel}>
+              {qualityName(key.endsWith('High') ? 'high' : 'low')}
+            </span>
             <span className={styles.value}>
               <span className={styles.rule}>
                 {overridden && <SettingMark />}
@@ -248,6 +255,7 @@ export function RetentionGrid({
       data-layout="rows"
     >
       {presetRow}
+      {header}
       <div className={styles.rows}>
         {(['regular', 'events'] as const).map((row) => {
           const headId = `${base}-${row}-head`;

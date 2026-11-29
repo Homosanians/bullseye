@@ -359,8 +359,9 @@ test('Fixed days: the unmet target is a dashed mark at its date', () => {
     eventHigh: { ...short, state: 'sameAsRegular' },
   };
   const { container } = render(<RetentionTimeline numbers={numbers} today={TODAY} />);
+  // Inset from the axis's edge, so a target at the far end still shows.
   expect(container.querySelector<HTMLElement>('[data-lane="high"] [data-target]')?.style.left).toBe(
-    percent(calendarX(30, calendarSpan(numbers))),
+    percent(Math.max(1, calendarX(30, calendarSpan(numbers)))),
   );
   expect(formatKept({ ...short, now: null })).toBe('– of 20 d, space runs out first');
   expect(formatKept(short)).toBe('5 of 20 d, space runs out first');

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { StorageHealth } from '../../api/types';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { UsageBar, UsageDot } from '../../components/UsageBar';
-import { formatLastEvent } from '../format';
+import { formatOldest } from '../format';
 import { goToPerCamera, PER_CAMERA_TITLE } from './StoragePerCamera';
 import {
   cameraFootage,
@@ -191,7 +191,7 @@ export function StorageOverview({
             ? [{ key: 'cases-only', label: 'Cases only', value: storage.casesOnlyBytes }]
             : undefined
         }
-        legendEnd={oldest ? `Oldest recording: ${formatLastEvent(oldest, now)}` : undefined}
+        legendEnd={oldest ? `Oldest recording: ${formatOldest(oldest, now)}` : undefined}
         popover={
           byCamera ? (
             <CameraHoverTable

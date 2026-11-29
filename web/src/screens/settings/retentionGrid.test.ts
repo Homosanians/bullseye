@@ -425,7 +425,8 @@ describe('what a cell shows', () => {
     const shown = estimates(grid, { high: 4, low: 14 }, { high: null, low: 20 }, 3);
     expect(shown.regularHigh.detail).toBe('6 h of up to 12 h');
     expect(shown.regularLow.detail).toBe('2 d of up to 3 d');
-    expect(shown.eventLow.detail).toBe('3 d');
+    // Events and regular footage both held by the age limit: the event row says the cap too.
+    expect(shown.eventLow.detail).toBe('up to 3 d');
   });
 
   it('says nothing while there is no estimate', () => {

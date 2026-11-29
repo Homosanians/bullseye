@@ -1,20 +1,21 @@
 /*
- * The retention timeline back by dates: a lane per quality (its label and reach left, one run of colours right) over
- * a calendar whose right end is today; one set of gridlines across both lanes; the dates under them; then, outside
- * the image, the measuring line and a one-line legend. Its hues are its own tokens (`--color-kept-regular`, a muted
- * teal; `--color-kept-events`), never the quality blues of the storage bar and the slider; light and dark both hold.
+ * The retention timeline back by dates: a lane per quality (its label and reach left, one run of colours right; on a
+ * phone the label above a full-width bar) over a calendar whose right end is today; one set of gridlines across both
+ * lanes, the pressed older days shaded; the dates under them; then, outside the image, the measuring line and a
+ * legend of only what is drawn. Its hues are its own tokens (`--color-kept-regular`, a muted teal;
+ * `--color-kept-events`), never the quality blues of the storage bar and the slider; light and dark both hold.
  */
 .root {
-  --timeline-label: 7.5rem;
-  /* What more fits: the hue at 42 %, edged in it, so a sliver still shows on a dark card. */
-  --timeline-more: 42%;
+  --timeline-label: 11rem;
+  /* What fits: the hue at 30 % over the card, clearly paler than kept now. */
+  --timeline-fits: 30%;
   --timeline-bar: 0.75rem;
 
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
   min-width: 0;
-  padding-bottom: var(--space-3);
+  padding: var(--space-2) 0 var(--space-3);
 }
 
 .plot {
@@ -22,28 +23,42 @@
   grid-template-columns: var(--timeline-label) minmax(0, 1fr);
   grid-template-rows: auto auto auto;
   column-gap: var(--space-3);
-  row-gap: var(--space-3);
+  row-gap: var(--space-4);
 }
 
-@media (min-width: 600px) {
-  .root {
-    --timeline-label: 11rem;
-  }
-}
-
-/* The gridlines, once across both lanes. */
+/* The gridlines and the shaded older days, once across both lanes. */
 .grid {
   position: relative;
   grid-column: 2;
   grid-row: 1 / 3;
 }
 
-.gridline {
+.gridline,
+.laneGridline {
   position: absolute;
   top: 0;
   bottom: 0;
   width: var(--border-width);
   background: var(--color-chart-grid);
+}
+
+.compressed,
+.laneCompressed {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: repeating-linear-gradient(
+    135deg,
+    transparent 0 4px,
+    color-mix(in srgb, var(--color-chart-grid) 70%, transparent) 4px 5px
+  );
+  border-right: var(--border-width) dashed var(--color-chart-axis-text);
+}
+
+/* The lane's own gridlines and shading are the phone's: from 600 px the shared ones above serve. */
+.laneGridline,
+.laneCompressed {
+  display: none;
 }
 
 /* A lane: its label and reach on the left, centred on its run. */
@@ -102,8 +117,13 @@
 }
 
 .run[data-run$='fits'] {
-  background: color-mix(in srgb, var(--hue) var(--timeline-more), transparent);
-  box-shadow: inset 0 0 0 var(--border-width) color-mix(in srgb, var(--hue) 70%, transparent);
+  background: color-mix(in srgb, var(--hue) var(--timeline-fits), var(--color-surface-raised));
+  box-shadow: inset 0 0 0 var(--border-width) color-mix(in srgb, var(--hue) 60%, transparent);
+}
+
+/* Where kept now gives way to what fits: a gap in the card's colour marks the boundary. */
+.run[data-after-now] {
+  border-right: 2px solid var(--color-surface-raised);
 }
 
 /* Round at the run's two outer ends: today's (right) and the farthest (left). */
@@ -117,25 +137,52 @@
   border-bottom-left-radius: var(--radius-round);
 }
 
-/* A cap that binds: a mark across the lane, taller than it. */
-.cap {
+/* A cap that binds: a mark across the lane, taller than it; beside the run it ends, never on it. */
+.cap,
+.run[data-capped]::before {
   position: absolute;
   top: calc(-1 * var(--space-1));
   bottom: calc(-1 * var(--space-1));
   width: 2px;
-  margin-left: -1px;
   background: var(--color-text-primary);
   border-radius: 1px;
 }
 
-/* A Fixed-days target the space does not reach: a dashed mark at the row's days. */
+.cap {
+  margin-left: -1px;
+}
+
+.run[data-capped]::before {
+  content: '';
+  left: -4px;
+}
+
+/* A Fixed-days target the space does not reach: a dashed mark at the row's days, inset from the edge, labelled. */
 .target {
   position: absolute;
-  top: calc(-1 * var(--space-1));
-  bottom: calc(-1 * var(--space-1));
+  top: calc(-1 * var(--space-1-5));
+  bottom: calc(-1 * var(--space-1-5));
   width: 0;
-  margin-left: -1px;
-  border-left: 2px dashed var(--color-text-secondary);
+  border-left: 2px dashed var(--color-text-primary);
+}
+
+.targetLabel {
+  position: absolute;
+  bottom: 100%;
+  left: 4px;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-badge);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+/* On the global page: the shortest camera's reach, what every camera keeps at least, under the bar. */
+.guaranteed {
+  position: absolute;
+  bottom: calc(-1 * var(--space-1-5));
+  height: 3px;
+  border-radius: var(--radius-round);
+  background: var(--color-text-primary);
 }
 
 .ticks {
@@ -164,6 +211,34 @@
   transform: none;
 }
 
+/* A phone: each lane's label above a full-width bar; the bars draw their own gridlines and shading. */
+@media (max-width: 599px) {
+  .plot {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: var(--space-3);
+  }
+
+  .grid {
+    display: none;
+  }
+
+  .laneRow {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: var(--space-1-5);
+  }
+
+  .ticks {
+    grid-column: 1;
+  }
+
+  .laneGridline,
+  .laneCompressed {
+    display: block;
+    top: calc(-1 * var(--space-1));
+    bottom: calc(-1 * var(--space-1));
+  }
+}
+
 .measuring {
   margin: 0;
   color: var(--color-text-secondary);
@@ -175,7 +250,6 @@
   display: none;
 }
 
-/* One line at 390 px: five short keys. */
 .legend {
   display: flex;
   flex-wrap: wrap;
@@ -193,37 +267,65 @@
   white-space: nowrap;
 }
 
-.swatch {
-  display: inline-block;
-  box-sizing: border-box;
-  width: 0.75rem;
+/* A kind's key: its darker and its paler shade side by side. */
+.pair {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.pair[data-kind='regular'] {
+  --hue: var(--color-kept-regular);
+}
+
+.pair[data-kind='events'] {
+  --hue: var(--color-kept-events);
+}
+
+.pair > span {
+  width: 0.625rem;
   height: 0.5rem;
-  border-radius: var(--radius-round);
+  border-radius: 2px;
 }
 
-.swatch[data-swatch='regular'] {
-  background: var(--color-kept-regular);
+.pair > [data-shade='now'] {
+  background: var(--hue);
 }
 
-.swatch[data-swatch='events'] {
-  background: var(--color-kept-events);
+.pair > [data-shade='fits'] {
+  background: color-mix(in srgb, var(--hue) var(--timeline-fits), var(--color-surface-raised));
+  box-shadow: inset 0 0 0 var(--border-width) color-mix(in srgb, var(--hue) 60%, transparent);
 }
 
-/* Now and Fits in a neutral hue: the hue says the kind, the shade says now or what more fits. */
-.swatch[data-swatch='now'] {
-  background: var(--color-text-secondary);
-}
-
-.swatch[data-swatch='fits'] {
-  background: color-mix(in srgb, var(--color-text-secondary) var(--timeline-more), transparent);
-  box-shadow: inset 0 0 0 var(--border-width)
-    color-mix(in srgb, var(--color-text-secondary) 70%, transparent);
+.capKey,
+.targetKey {
+  display: inline-block;
+  width: 0;
+  height: 0.875rem;
 }
 
 .capKey {
+  border-left: 2px solid var(--color-text-primary);
+}
+
+.targetKey {
+  border-left: 2px dashed var(--color-text-primary);
+}
+
+.compressedKey {
   display: inline-block;
-  width: 2px;
-  height: 0.875rem;
+  width: 0.875rem;
+  height: 0.625rem;
+  background: repeating-linear-gradient(
+    135deg,
+    transparent 0 3px,
+    var(--color-chart-axis-text) 3px 4px
+  );
+}
+
+.rangeKey {
+  display: inline-block;
+  width: 0.875rem;
+  height: 3px;
+  border-radius: var(--radius-round);
   background: var(--color-text-primary);
-  border-radius: 1px;
 }
