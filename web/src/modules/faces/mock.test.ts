@@ -126,14 +126,15 @@ test('naming an unknown group makes one person on the lists chosen, and the grou
   const { items, truncated } = await api.listUnknownFaceGroups();
   expect(truncated).toBe(false);
   const [group] = items;
-  expect(group).toMatchObject({ count: 3, cameras: ['gate'] });
+  expect(group).toMatchObject({ id: 'group-1', count: 6, cameras: ['gate', 'dune'] });
   const person = await api.nameFaceGroup(group?.id ?? '', {
     name: 'Person D',
     listIds: ['face-list-staff'],
   });
-  expect(person.samples).toHaveLength(3);
+  // Its best 5 faces become the person's samples.
+  expect(person.samples).toHaveLength(5);
   expect(person.lists.map((list) => list.name)).toEqual(['Staff']);
-  expect((await api.listUnknownFaceGroups()).items).toEqual([]);
+  expect((await api.listUnknownFaceGroups()).items.map((one) => one.id)).not.toContain('group-1');
   // The same request again a moment later (a double submit): the same person, not a second one.
   const again = await api.nameFaceGroup(group?.id ?? '', {
     name: 'Person D',

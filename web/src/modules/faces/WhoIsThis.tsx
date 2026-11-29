@@ -1,4 +1,4 @@
-import { Plus } from 'lucide-react';
+import { ChevronDown, Plus } from 'lucide-react';
 import {
   useCallback,
   useEffect,
@@ -515,9 +515,15 @@ export function WhoIsThis({
 /**
  * The "Who is this?" link that opens the picker: a `Popover` beside it on a wider screen, a
  * `BottomSheet` on a phone. It closes on Escape, a press outside, and once Bullseye took the
- * answer.
+ * answer. `look`: a `link` in a row (default); `primary`, the whole width, the one action of an
+ * opened group; `onPicture`, a chip over a group's face in the grid. Both but the link end in a
+ * down chevron, as the picker opens under them.
  */
-export function WhoIsThisButton({ className, ...picker }: WhoIsThisProps & { className?: string }) {
+export function WhoIsThisButton({
+  className,
+  look = 'link',
+  ...picker
+}: WhoIsThisProps & { className?: string; look?: 'link' | 'primary' | 'onPicture' }) {
   const { t } = useTranslation('core');
   const phone = useMediaQuery(PHONE_QUERY);
   const panelId = useId();
@@ -544,10 +550,15 @@ export function WhoIsThisButton({ className, ...picker }: WhoIsThisProps & { cla
   );
 
   return (
-    <span ref={root} className={cx(styles.root, className)}>
+    <span
+      ref={root}
+      className={cx(styles.root, look === 'primary' && styles.pickerWide, className)}
+    >
       <Button
         ref={setTrigger}
-        variant="link"
+        variant={look === 'primary' ? 'primary' : look === 'onPicture' ? 'text' : 'link'}
+        block={look === 'primary'}
+        className={look === 'onPicture' ? styles.pickerOnPicture : undefined}
         aria-expanded={open}
         aria-haspopup="dialog"
         aria-controls={open && !phone ? panelId : undefined}
@@ -556,6 +567,7 @@ export function WhoIsThisButton({ className, ...picker }: WhoIsThisProps & { cla
         }}
       >
         {title}
+        {look !== 'link' && <Icon icon={ChevronDown} size="sm" />}
       </Button>
       {open && phone && (
         <BottomSheet

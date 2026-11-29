@@ -80,7 +80,12 @@ async function open(user: User, count: number) {
   return screen.findByRole('complementary', { name: `${String(count)} sightings` });
 }
 
-const viewer = { ...ADMIN_ME, isAdmin: false, level: 'viewOnly', features: { faces: 'view' } } as const;
+const viewer = {
+  ...ADMIN_ME,
+  isAdmin: false,
+  level: 'viewOnly',
+  features: { faces: 'view' },
+} as const;
 
 test('a tile shows the face, its camera or how many cameras, the count, and Who is this?', async () => {
   const api = await box();
@@ -130,7 +135,9 @@ test('a group opened says its sightings, cameras and days, and lists every sight
   const { items } = await api.listUnknownFaceGroupSightings(found.id);
   expect(items).toHaveLength(6);
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  for (const heading of new Set(items.map((one) => dayHeading(Date.parse(one.at), Date.now(), zone)))) {
+  for (const heading of new Set(
+    items.map((one) => dayHeading(Date.parse(one.at), Date.now(), zone)),
+  )) {
     expect(within(panel).getByText(heading)).toBeInTheDocument();
   }
   expect(within(panel).getAllByRole('checkbox')).toHaveLength(6);
@@ -160,16 +167,14 @@ test('ticking two sightings splits them off into a group of their own', async ()
   expect(split).toBeEnabled();
   await user.click(split);
 
-  const [found] = (await api.listUnknownFaceGroups()).items.filter((group) => group.count === 4);
-  expect(found).toBeDefined();
+  // The panel follows the faces left in the group; the two are a group of their own in the grid.
+  expect(await screen.findByRole('complementary', { name: '4 sightings' })).toBeInTheDocument();
   expect(splitting).toHaveBeenCalledTimes(1);
   const [groupId, request] = splitting.mock.calls[0] ?? [];
   expect(groupId).toBe('group-1');
   expect(request?.sightingIds).toHaveLength(2);
-  // The panel follows the faces left in the group; the two are a group of their own in the grid.
-  expect(
-    await screen.findByRole('complementary', { name: '4 sightings' }),
-  ).toBeInTheDocument();
+  const [found] = (await api.listUnknownFaceGroups()).items.filter((group) => group.count === 4);
+  expect(found?.id).toBe('group-1');
   expect(await tileOf(2)).toBeInTheDocument();
 });
 

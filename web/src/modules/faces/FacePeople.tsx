@@ -571,7 +571,7 @@ function PersonCard({
     <section className={styles.card} aria-label={person.name}>
       <div className={styles.cardBody}>
         {phone && (
-          <span className={styles.back}>
+          <span className={styles.backToList}>
             <Button variant="link" onClick={onBack}>
               <Icon icon={ChevronLeft} size="sm" />
               {t('faces.back')}

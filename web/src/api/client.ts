@@ -115,6 +115,8 @@ import {
   isFaceSample,
   isFaceSightingsPage,
   isUnknownFaceGroupsResponse,
+  isUnknownFaceGroupSightingsPage,
+  isFaceGroupSplit,
   isPtzAction,
   isPtzCapabilities,
   isPtzDeleted,
@@ -261,6 +263,10 @@ import type {
   SaveFaceListRequest,
   SaveFaceListCooldownRequest,
   UnknownFaceGroupsResponse,
+  UnknownFaceGroupSightingsPage,
+  UnknownFaceGroupSightingsQuery,
+  SplitFaceGroupRequest,
+  FaceGroupSplit,
   MailServer,
   MailServerRequest,
   NetworkFacts,
@@ -973,6 +979,13 @@ export interface ApiClient {
   listUnknownFaceGroups(): Promise<UnknownFaceGroupsResponse>;
   /** Names a group: only its faces that look alike are enrolled; the answer counts those left out. */
   nameFaceGroup(groupId: string, request: NameFaceGroupRequest): Promise<FaceGroupEnrolled>;
+  /** A group's sightings, newest first, a page at a time. */
+  listUnknownFaceGroupSightings(
+    groupId: string,
+    query?: UnknownFaceGroupSightingsQuery,
+  ): Promise<UnknownFaceGroupSightingsPage>;
+  /** Split off: the sightings given go into a group of their own; nothing is deleted. */
+  splitFaceGroup(groupId: string, request: SplitFaceGroupRequest): Promise<FaceGroupSplit>;
   /** Add to person on a group: its faces alike to the person chosen; 409 `PROBLEM_FACE_GROUP_LINKED` asks first. */
   addFaceGroupToPerson(
     groupId: string,
@@ -1315,6 +1328,8 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'POST faces/identities/{id}/samples': isFaceSample,
   'DELETE faces/identities/{id}/samples/{sampleId}': null,
   'GET faces/unknown-groups': isUnknownFaceGroupsResponse,
+  'GET faces/unknown-groups/{id}/sightings': isUnknownFaceGroupSightingsPage,
+  'POST faces/unknown-groups/{id}/split': isFaceGroupSplit,
   'POST faces/unknown-groups/{id}/name': isFaceGroupEnrolled,
   'POST faces/unknown-groups/{id}/samples': isFaceGroupEnrolled,
   'POST faces/photos/check': isFacePhotoCheck,
@@ -2521,6 +2536,12 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     nameFaceGroup(groupId, request) {
       return call('POST faces/unknown-groups/{id}/name', groupId, request);
+    },
+    listUnknownFaceGroupSightings(groupId, query = {}) {
+      return call('GET faces/unknown-groups/{id}/sightings', groupId, undefined, queryOf(query));
+    },
+    splitFaceGroup(groupId, request) {
+      return call('POST faces/unknown-groups/{id}/split', groupId, request);
     },
     addFaceGroupToPerson(groupId, request) {
       return call('POST faces/unknown-groups/{id}/samples', groupId, request);

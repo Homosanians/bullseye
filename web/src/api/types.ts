@@ -3271,6 +3271,18 @@ export interface ApiRoutes {
    */
   'POST faces/unknown-groups/{id}/name': Route<NameFaceGroupRequest, FaceGroupEnrolled>;
   /**
+   * A group's sightings, one per track, newest first, a page at a time
+   * (`cursor`, `limit` 1 to 50). Faces at view, only from cameras the caller may watch; 404 for a
+   * group the caller is not shown.
+   */
+  'GET faces/unknown-groups/{id}/sightings': Route<undefined, UnknownFaceGroupSightingsPage>;
+  /**
+   * Split off, faces at manage: the sightings given go into a group of their own. Nothing is
+   * deleted; the same request again changes nothing. 404 for a sighting or group the caller is not
+   * shown; 422 for one not in the group, or every sighting of it.
+   */
+  'POST faces/unknown-groups/{id}/split': Route<SplitFaceGroupRequest, FaceGroupSplit>;
+  /**
    * Add to person on a group, faces at manage, audited: its best 5 faces added to the person
    * chosen; 200 with them. The same request again answers the same. A group linked to someone else
    * answers 409 `PROBLEM_FACE_GROUP_LINKED` with `linkedPerson` until `resolve: 'addAnyway'`.
@@ -4483,6 +4495,8 @@ export const PHASE_1H_ROUTES = [
   'DELETE faces/identities/{id}/samples/{sampleId}',
   'GET faces/unknown-groups',
   'POST faces/unknown-groups/{id}/name',
+  'GET faces/unknown-groups/{id}/sightings',
+  'POST faces/unknown-groups/{id}/split',
   'POST faces/unknown-groups/{id}/samples',
   'POST faces/photos/check',
   'POST faces/photos/enrol',
@@ -5850,6 +5864,40 @@ export interface UnknownFaceGroupsResponse {
   items: UnknownFaceGroup[];
   /** True when Bullseye's bounds cut the groups short: only the newest unknown faces were grouped. */
   truncated: boolean;
+}
+
+/** One sighting of a group of unknown faces: its track (`id`), camera, start and best face. */
+export interface UnknownFaceGroupSighting {
+  id: string;
+  camera: string;
+  at: string;
+  cropUrl: string;
+}
+
+/** `GET faces/unknown-groups/{id}/sightings`: newest first; `next` goes on, null at the end. */
+export interface UnknownFaceGroupSightingsPage {
+  items: UnknownFaceGroupSighting[];
+  next: string | null;
+}
+
+/** The query of a group's sightings: where the page before stopped, and how many (1 to 50). */
+export interface UnknownFaceGroupSightingsQuery {
+  cursor?: string;
+  limit?: number;
+}
+
+/** Split off: the sightings (tracks) of a group to move into a group of their own. */
+export interface SplitFaceGroupRequest {
+  sightingIds: string[];
+}
+
+/**
+ * What a split did: the group the sightings left are in now (its id moves when its best face was
+ * split off), and the group the sightings split off are in; null for one no longer shown.
+ */
+export interface FaceGroupSplit {
+  groupId: string | null;
+  splitGroupId: string | null;
 }
 
 /**
