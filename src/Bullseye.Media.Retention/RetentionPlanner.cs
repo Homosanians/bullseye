@@ -163,6 +163,12 @@ public static partial class RetentionPlanner
             retentions[i] = overrides.TryGetValue(cameraIds[i], out CameraRetention? own) ? own : unconfigured;
             settings[i] = Targets.Of(retentions[i], policy.Strategy);
             held[i] = holdAll || heldCameras.Contains(cameraIds[i]);
+            if (spaceStrategy)
+            {
+                long from = SpaceBudgets.WindowStart(retentions[i], now).UtcTicks;
+                stats[i * 2].WindowFrom = from;
+                stats[(i * 2) + 1].WindowFrom = from;
+            }
         }
 
         // Under the days strategy a share of the space needs what each stream keeps, to cap its protected event footage by.
@@ -217,7 +223,7 @@ public static partial class RetentionPlanner
             long segmentEnd = AddCapped(segment.Start, recorded.Duration.Ticks);
             if (spaceStrategy)
             {
-                stats[segment.Meta >> StreamShift].Observe(segment.Start, segmentEnd, recorded.SizeBytes, nowTicks);
+                stats[segment.Meta >> StreamShift].Observe(segment.Start, segmentEnd, recorded.SizeBytes);
             }
 
             long end = ExclusiveEnd(segment.Start, segmentEnd);

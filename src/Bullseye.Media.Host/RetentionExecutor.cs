@@ -1205,14 +1205,22 @@ public sealed partial class RetentionExecutor : IDisposable
         private StreamFigure Figure(StreamUsage usage) => new(usage.CameraId, usage.Stream)
         {
             UsedBytes = usage.Bytes,
-            Bytes24h = usage.WindowBytes,
-            Span24h = usage.WindowFirst is { } first ? TimeSpan.FromTicks(Math.Clamp((now - first).Ticks, 0, SpaceBudgets.RateWindow.Ticks)) : TimeSpan.Zero,
+            BytesWindow = usage.WindowBytes,
+            SpanWindow = usage.WindowFirst is { } first ? TimeSpan.FromTicks(Math.Clamp((now - first).Ticks, 0, (now - WindowStart(usage.CameraId)).Ticks)) : TimeSpan.Zero,
+            CoveredWindow = TimeSpan.FromTicks(Math.Clamp(usage.WindowCovered.Ticks, 0, (now - WindowStart(usage.CameraId)).Ticks)),
             OldestUtc = usage.Oldest,
             NewestEndUtc = usage.NewestEnd,
         };
 
         private List<StreamFigure> Measure() =>
-            [.. owner._smoother.Apply(now, [.. owner._index.StreamUsage(now - SpaceBudgets.RateWindow).Select(Figure)])];
+            [
+                .. owner._smoother.Apply(
+                    now,
+                    [.. owner._index.StreamUsage((camera, stream) => owner._smoother.Holds(now, camera, stream) ? null : WindowStart(camera)).Select(Figure)]),
+            ];
+
+        /// <summary>The start of a camera's rate window: a week back, or its switch to Events only when later.</summary>
+        private DateTimeOffset WindowStart(string camera) => SpaceBudgets.WindowStart(RetentionOf(camera), now);
 
         /// <summary>A deleted segment's bytes off its stream's figure, so the next round and the end of the pass need not read the index again.</summary>
         private void Forget(Deletion deletion)
@@ -1282,7 +1290,7 @@ public sealed partial class RetentionExecutor : IDisposable
             long closed = figures.Sum(figure => figure.UsedBytes);
             if (space && !capped && closed > limit!.Value)
             {
-                SpaceBudgetResult budgets = SpaceBudgets.Compute(figures, policy with { SpaceLimitBytes = _configuredLimit ?? NoLimit }, limit.Value);
+                SpaceBudgetResult budgets = SpaceBudgets.Compute(figures, policy with { SpaceLimitBytes = _configuredLimit ?? NoLimit }, limit.Value, now);
                 // The newest hour of the sub stream of a camera that is still there; a removed camera writes no more and keeps none.
                 Dictionary<string, DateTimeOffset> protectedFrom = figures
                     .Where(figure => figure.Stream == StreamRole.Sub && figure.NewestEndUtc is not null && !RetentionPlanner.IsRemoved(policy, figure.CameraId))
@@ -1673,7 +1681,7 @@ public sealed partial class RetentionExecutor : IDisposable
             }
 
             RefreshOldest(_figures);
-            SpaceBudgetResult budgets = SpaceBudgets.Compute(_figures, policy with { SpaceLimitBytes = _configuredLimit ?? NoLimit }, limit);
+            SpaceBudgetResult budgets = SpaceBudgets.Compute(_figures, policy with { SpaceLimitBytes = _configuredLimit ?? NoLimit }, limit, now);
             StreamBudget[] streams = [.. budgets.Streams];
             for (int i = 0; i < streams.Length; i++)
             {
@@ -1730,8 +1738,10 @@ public sealed partial class RetentionExecutor : IDisposable
                         {
                             BudgetBytes = 0,
                             UsedBytes = Math.Max(0, figure.UsedBytes),
-                            Settled = figure.Bytes24h <= 0,
-                            BytesPerDay = figure.Bytes24h > 0 && figure.Span24h >= SpaceBudgets.MinimumData ? figure.Bytes24h / figure.Span24h.TotalDays : null,
+                            Settled = !SpaceBudgets.Writes(figure, now),
+                            BytesPerDay = SpaceBudgets.Writes(figure, now) && SpaceBudgets.RateSpan(figure, RetentionOf(figure.CameraId)) is { } span && span >= SpaceBudgets.MinimumData
+                                ? figure.BytesWindow / span.TotalDays
+                                : null,
                             OldestUtc = figure.OldestUtc,
                             NewestEndUtc = figure.NewestEndUtc,
                         }),
@@ -1755,7 +1765,8 @@ public sealed partial class RetentionExecutor : IDisposable
         }
 
         /// <summary>
-        /// A stream's figures with the part of its rate that is event footage, measured over the last 24 hours: what keeping event
+        /// A stream's figures with the part of its rate that is event footage, measured over the last day (a ratio, which a day measures
+        /// well enough without reading a week of rows, applied to the week's rate): what keeping event
         /// footage costs, which the settings page shows. Measured whatever the event mode is, so that the page can show the cost of a
         /// mode before it is saved.
         /// </summary>
@@ -1768,7 +1779,7 @@ public sealed partial class RetentionExecutor : IDisposable
 
             long all = 0;
             long events = 0;
-            foreach (IndexedSegment segment in owner._index.Segments(budget.CameraId, budget.Stream, now - SpaceBudgets.RateWindow, now))
+            foreach (IndexedSegment segment in owner._index.Segments(budget.CameraId, budget.Stream, now - SpaceBudgets.WritingWindow, now))
             {
                 all += segment.SizeBytes;
                 events += _marks.IsEvent(segment) ? segment.SizeBytes : 0;

@@ -198,6 +198,58 @@ public sealed class RetentionExecutorSpaceTests : IDisposable
     }
 
     [Fact]
+    public async Task An_events_only_camera_right_after_a_start_before_its_events_are_known_is_measured_per_calendar_day()
+    {
+        // The porch is in Events only: an hour it holds for and a ten-minute clip every six hours. Until the kept events arrive after a start
+        // the executor turns its hold off; its rate is still its bytes over the calendar days, not over the hours its clips cover.
+        CameraRetention eventsOnly = SpaceSplit with { EventsOnlyHold = TimeSpan.FromHours(1), EventsOnlySince = Now - TimeSpan.FromDays(30) };
+        Record("porch", StreamRole.Main, 1.0 / 24, 1);
+        for (int i = 1; i <= 39; i++)
+        {
+            Record("porch", StreamRole.Main, 10.0 / (24 * 60), 1, startDaysAgo: i * 0.25);
+        }
+
+        Record("gate", StreamRole.Main, 10, 1);
+        _marks = new RetentionMarks([], []) { EventsKnown = false };
+        _configuration = _configuration with { SpaceLimitBytes = 1_000_000 * U, Cameras = [Camera("gate"), Camera("porch", retention: eventsOnly)] };
+
+        RetentionReport report = await Executor().RunOnceAsync(CancellationToken.None);
+
+        IndexedSegment[] window = [.. _index.AllClosed().Where(s => s.Id.CameraId == "porch" && s.Id.StartUtc > Now - TimeSpan.FromDays(7))];
+        double perDay = window.Sum(s => s.SizeBytes) / (Now - window.Min(s => s.Id.StartUtc)).TotalDays;
+        Assert.Equal(perDay, report.Streams.Single(b => b.CameraId == "porch" && b.Stream == StreamRole.Main).BytesPerDay!.Value, perDay * 0.02);
+    }
+
+    [Fact]
+    public async Task A_week_of_rows_is_added_up_only_when_the_held_rates_are_measured_again_once_an_hour()
+    {
+        // The rates are held for an hour (measured over a week), so a pass a minute must not add up a week of rows of
+        // every stream: the first pass measures the four streams, the passes within the hour none, the first pass after it all four.
+        Record("gate", StreamRole.Main, 2, 1);
+        Record("gate", StreamRole.Sub, 2, 1);
+        Record("yard", StreamRole.Main, 2, 1);
+        Record("yard", StreamRole.Sub, 2, 1);
+        _configuration = _configuration with { SpaceLimitBytes = 1_000_000 * U };
+        RetentionExecutor executor = Executor();
+
+        int before = _index.StreamWindowReads;
+        await executor.RunOnceAsync(CancellationToken.None);
+        int first = _index.StreamWindowReads - before;
+        _time.Advance(TimeSpan.FromMinutes(1));
+        await executor.RunOnceAsync(CancellationToken.None);
+        _time.Advance(TimeSpan.FromMinutes(30));
+        await executor.RunOnceAsync(CancellationToken.None);
+        int within = _index.StreamWindowReads - before - first;
+        _time.Advance(TimeSpan.FromMinutes(30));
+        await executor.RunOnceAsync(CancellationToken.None);
+        int after = _index.StreamWindowReads - before - first - within;
+
+        Assert.Equal(4, first);
+        Assert.Equal(0, within);
+        Assert.Equal(4, after);
+    }
+
+    [Fact]
     public async Task When_the_newest_hour_of_a_sub_stream_holds_the_disk_the_main_stream_gives_up_the_rest_even_within_its_budget()
     {
         // The sub stream is 50 minutes old, so all of it is kept; it holds 7 500 of a limit of 10 000. The main stream is within

@@ -4,8 +4,8 @@ namespace Bullseye.Media.Retention;
 
 /// <summary>
 /// Keeps the measured rates of the space strategy steady, so that budgets do not flap with every pass.
-/// A rate is the last 24 hours of a stream's writing (<see cref="StreamFigure.Bytes24h"/> over
-/// <see cref="StreamFigure.Span24h"/>); this recomputes it once per <see cref="Refresh"/> and hands the same figures
+/// A rate is the last week of a stream's writing (<see cref="StreamFigure.BytesWindow"/> over
+/// <see cref="StreamFigure.SpanWindow"/>); this recomputes it once per <see cref="Refresh"/> and hands the same figures
 /// back in between. A stream met for the first time is measured at once, so that a new camera gets a budget; it then
 /// keeps that measurement until the next refresh too. What the figures say about the footage itself (used bytes, oldest,
 /// newest) is always the fresh figure: only the rate is held. Not thread-safe; one pass at a time uses it.
@@ -15,8 +15,15 @@ public sealed class RateSmoother(TimeSpan? refresh = null)
     /// <summary>How long a measured rate is kept.</summary>
     public TimeSpan Refresh { get; } = refresh ?? TimeSpan.FromHours(1);
 
-    private readonly Dictionary<(string, StreamRole), (long Bytes, TimeSpan Span)> _held = [];
+    private readonly Dictionary<(string, StreamRole), (long Bytes, TimeSpan Span, TimeSpan Covered)> _held = [];
     private DateTimeOffset? _at;
+
+    /// <summary>
+    /// Whether <see cref="Apply"/> at <paramref name="now"/> hands back the stream's held rate: then the caller need not measure its
+    /// window, a week of rows, at all.
+    /// </summary>
+    public bool Holds(DateTimeOffset now, string cameraId, StreamRole stream) =>
+        _at is { } at && now >= at && now - at < Refresh && _held.ContainsKey((cameraId, stream));
 
     /// <summary>The fresh figures with their rates replaced by the held ones.</summary>
     public IReadOnlyList<StreamFigure> Apply(DateTimeOffset now, IReadOnlyList<StreamFigure> fresh)
@@ -34,13 +41,13 @@ public sealed class RateSmoother(TimeSpan? refresh = null)
         foreach (StreamFigure figure in fresh)
         {
             (string, StreamRole) key = (figure.CameraId, figure.Stream);
-            if (!_held.TryGetValue(key, out (long Bytes, TimeSpan Span) rate))
+            if (!_held.TryGetValue(key, out (long Bytes, TimeSpan Span, TimeSpan Covered) rate))
             {
-                rate = (figure.Bytes24h, figure.Span24h);
+                rate = (figure.BytesWindow, figure.SpanWindow, figure.CoveredWindow);
                 _held[key] = rate;
             }
 
-            result.Add(figure with { Bytes24h = rate.Bytes, Span24h = rate.Span });
+            result.Add(figure with { BytesWindow = rate.Bytes, SpanWindow = rate.Span, CoveredWindow = rate.Covered });
         }
 
         return result;

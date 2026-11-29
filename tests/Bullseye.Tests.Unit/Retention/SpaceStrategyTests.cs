@@ -442,17 +442,17 @@ public class SpaceStrategyTests
     public void The_rate_smoother_holds_a_rate_for_an_hour_and_measures_a_new_stream_at_once()
     {
         var smoother = new RateSmoother();
-        StreamFigure First(long bytes) => new("gate", StreamRole.Main) { UsedBytes = 10, Bytes24h = bytes, Span24h = TimeSpan.FromDays(1) };
+        StreamFigure First(long bytes) => new("gate", StreamRole.Main) { UsedBytes = 10, BytesWindow = bytes, SpanWindow = TimeSpan.FromDays(1) };
         DateTimeOffset start = Footage.Now;
 
         IReadOnlyList<StreamFigure> measured = smoother.Apply(start, [First(1000)]);
-        IReadOnlyList<StreamFigure> within = smoother.Apply(start.AddMinutes(59), [First(1500), new StreamFigure("yard", StreamRole.Main) { UsedBytes = 5, Bytes24h = 7, Span24h = TimeSpan.FromHours(2) }]);
+        IReadOnlyList<StreamFigure> within = smoother.Apply(start.AddMinutes(59), [First(1500), new StreamFigure("yard", StreamRole.Main) { UsedBytes = 5, BytesWindow = 7, SpanWindow = TimeSpan.FromHours(2) }]);
         IReadOnlyList<StreamFigure> after = smoother.Apply(start.AddMinutes(61), [First(1800)]);
 
-        Assert.Equal(1000, measured[0].Bytes24h);
-        Assert.Equal(1000, within[0].Bytes24h);
-        Assert.Equal(7, within[1].Bytes24h);
-        Assert.Equal(1800, after[0].Bytes24h);
+        Assert.Equal(1000, measured[0].BytesWindow);
+        Assert.Equal(1000, within[0].BytesWindow);
+        Assert.Equal(7, within[1].BytesWindow);
+        Assert.Equal(1800, after[0].BytesWindow);
     }
 
     [Fact]
@@ -472,8 +472,9 @@ public class SpaceStrategyTests
             .. all.GroupBy(s => (s.Id.CameraId, s.Id.Stream)).Select(group => new StreamFigure(group.Key.CameraId, group.Key.Stream)
             {
                 UsedBytes = group.Sum(s => s.SizeBytes),
-                Bytes24h = group.Where(s => Footage.Now - (s.Id.StartUtc + s.Duration) < TimeSpan.FromDays(1)).Sum(s => s.SizeBytes),
-                Span24h = TimeSpan.FromDays(1),
+                BytesWindow = group.Where(s => Footage.Now - (s.Id.StartUtc + s.Duration) < SpaceBudgets.RateWindow).Sum(s => s.SizeBytes),
+                SpanWindow = Footage.Now - group.Where(s => Footage.Now - (s.Id.StartUtc + s.Duration) < SpaceBudgets.RateWindow).Min(s => s.Id.StartUtc),
+                CoveredWindow = group.Where(s => Footage.Now - (s.Id.StartUtc + s.Duration) < SpaceBudgets.RateWindow).Aggregate(TimeSpan.Zero, (sum, s) => sum + s.Duration),
                 OldestUtc = group.Min(s => s.Id.StartUtc),
                 NewestEndUtc = group.Max(s => s.Id.StartUtc + s.Duration),
             }),

@@ -24,7 +24,8 @@ public readonly record struct FootageExtent(StreamRole Stream, DateTimeOffset Ol
 
 /// <summary>
 /// What one stream's closed rows add up to, and what part of it was written lately (<see cref="SegmentIndex.StreamUsage"/>).
-/// <paramref name="WindowBytes"/> and <paramref name="WindowFirst"/> are of the rows that start at or after the moment asked for.
+/// <paramref name="WindowBytes"/>, <paramref name="WindowFirst"/> and <paramref name="WindowCovered"/> (the time those rows cover, gaps
+/// left out) are of the rows that start at or after the moment asked for; zero and null for a stream whose window was not asked for.
 /// </summary>
 public readonly record struct StreamUsage(
     string CameraId,
@@ -34,7 +35,8 @@ public readonly record struct StreamUsage(
     DateTimeOffset? Oldest,
     DateTimeOffset? NewestEnd,
     long WindowBytes,
-    DateTimeOffset? WindowFirst);
+    DateTimeOffset? WindowFirst,
+    TimeSpan WindowCovered);
 
 /// <summary>Why footage that reached the recorder was not stored. The numbers are stored in the index: never change one.</summary>
 public enum DropCause
@@ -1615,17 +1617,23 @@ public sealed class SegmentIndex : IDisposable
     /// <summary>How many times <see cref="StreamUsage"/> has read the streams. For tests that pin how often a pass pays for it.</summary>
     public int StreamUsageReads => Volatile.Read(ref _streamUsageReads);
 
+    private int _streamWindowReads;
+
+    /// <summary>How many streams' windows <see cref="StreamUsage"/> has added up. For tests that pin how often a pass pays for a week of rows.</summary>
+    public int StreamWindowReads => Volatile.Read(ref _streamWindowReads);
+
     /// <summary>
     /// For every stream that has a closed row: its rows and bytes, the oldest start and the newest end of its footage,
-    /// and the bytes and first start of the rows that start at or after <paramref name="since"/>. The bytes of a stream
+    /// and the bytes, first start and covered time of the rows that start at or after the moment <paramref name="windowFrom"/> gives
+    /// the stream, for the streams it gives one: a caller that holds a stream's rate gives none and does not read its rows. The bytes of a stream
     /// are a read of all its rows along the key (the table is clustered on it): milliseconds for a few hundred thousand
     /// rows, and no more than the stream has. The rest are searches of the key and a read of the rows since.
     /// Open segments, and closed ones whose row is not written yet, are not in it.
     /// </summary>
-    public IReadOnlyList<StreamUsage> StreamUsage(DateTimeOffset since)
+    public IReadOnlyList<StreamUsage> StreamUsage(Func<string, StreamRole, DateTimeOffset?> windowFrom)
     {
+        ArgumentNullException.ThrowIfNull(windowFrom);
         Interlocked.Increment(ref _streamUsageReads);
-        long sinceMs = since.ToUnixTimeMilliseconds();
         var usage = new List<StreamUsage>();
         foreach ((string camera, StreamRole stream) in ClosedStreams())
         {
@@ -1634,6 +1642,7 @@ public sealed class SegmentIndex : IDisposable
             long bytes = 0;
             long windowBytes = 0;
             long? windowFirst = null;
+            long windowTicks = 0;
             DateTimeOffset? oldest = null;
             DateTimeOffset? newestEnd = null;
             SqliteConnection connection = RentReader();
@@ -1651,16 +1660,19 @@ public sealed class SegmentIndex : IDisposable
                     }
                 }
 
-                using (SqliteCommand command = Command(connection, SegmentIndexSql.StreamSince))
+                if (windowFrom(camera, stream) is { } since)
                 {
+                    using SqliteCommand command = Command(connection, SegmentIndexSql.StreamSince);
+                    Interlocked.Increment(ref _streamWindowReads);
                     command.Parameters.AddWithValue("$camera", camera);
                     command.Parameters.AddWithValue("$stream", number);
-                    command.Parameters.AddWithValue("$since", sinceMs);
+                    command.Parameters.AddWithValue("$since", since.ToUnixTimeMilliseconds());
                     using SqliteDataReader reader = command.ExecuteReader();
                     if (reader.Read())
                     {
                         windowBytes = reader.GetInt64(0);
                         windowFirst = reader.IsDBNull(1) ? null : reader.GetInt64(1);
+                        windowTicks = reader.GetInt64(2);
                     }
                 }
 
@@ -1707,7 +1719,8 @@ public sealed class SegmentIndex : IDisposable
                 oldest,
                 newestEnd,
                 windowBytes,
-                windowFirst is { } first ? DateTimeOffset.FromUnixTimeMilliseconds(first) : null));
+                windowFirst is { } first ? DateTimeOffset.FromUnixTimeMilliseconds(first) : null,
+                TimeSpan.FromTicks(windowTicks * 1000 / 9)));
         }
 
         return usage;
