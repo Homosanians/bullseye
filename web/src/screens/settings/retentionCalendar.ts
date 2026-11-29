@@ -419,9 +419,14 @@ export function laneNote(regular: KeptNumbers, events: KeptNumbers, today: numbe
   if (shownRegular(regular) && regular.cap !== null) {
     return t('retentionTimeline.lane.last', { cap: formatKeptLength(regular.cap) });
   }
+  // As far back as the row's number: footage older than what fits is not counted.
+  const reach = (numbers: KeptNumbers) => {
+    const limit = limitOf(numbers);
+    return numbers.now === null || limit === null ? numbers.now : Math.min(numbers.now, limit);
+  };
   const nows = [
-    shownRegular(regular) ? regular.now : null,
-    shownEvents(events) ? events.now : null,
+    shownRegular(regular) ? reach(regular) : null,
+    shownEvents(events) ? reach(events) : null,
   ].filter((days): days is number => days !== null);
   if (nows.length === 0) return t('retentionTimeline.lane.unknown');
   return t('retentionTimeline.lane.since', { date: dateBack(Math.max(...nows), today) });
