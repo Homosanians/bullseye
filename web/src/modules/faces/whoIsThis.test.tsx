@@ -13,7 +13,7 @@ import { Faces } from './Faces';
 import manifest from './manifest.json';
 
 /*
- * The one "Who is this?" picker, at 375 px against the mock (made-up people
+ * The one "Identify" picker, at 375 px against the mock (made-up people
  * "Person A" and "Person B"): on a face or a group of unknown faces it searches the people, offers
  * the one the face looks like first, then everyone, then a new person by the name typed. It keeps
  * the server's rules: a face that names someone else asks first, and a new person is made as one.
@@ -63,8 +63,8 @@ type User = ReturnType<typeof userEvent.setup>;
 
 /** Opens the picker from the face or group `where` holds. */
 async function whoIs(user: User, where: HTMLElement) {
-  await user.click(within(where).getByRole('button', { name: 'Who is this?' }));
-  return screen.findByRole('dialog', { name: 'Who is this?' });
+  await user.click(within(where).getByRole('button', { name: 'Identify' }));
+  return screen.findByRole('dialog', { name: 'Identify' });
 }
 
 /** Picks someone enrolled: their row, then Add in the short confirm that names them. */
@@ -238,7 +238,7 @@ test("a group with no face fit to enrol says so in the picker, in Bullseye's wor
   expect(
     await within(dialog).findByText(/No face of this group is at least 80 pixels/),
   ).toBeInTheDocument();
-  expect(screen.getByRole('dialog', { name: 'Who is this?' })).toBeInTheDocument();
+  expect(screen.getByRole('dialog', { name: 'Identify' })).toBeInTheDocument();
 });
 
 test('a group of unknown faces is made a new person by the name typed, and Enter picks it', async () => {
@@ -360,11 +360,11 @@ test('a picker that cannot read the people says so, with Try again', async () =>
   expect(within(dialog).queryByRole('option')).toBeNull();
 });
 
-test('a group offers one Who is this?, never the two old dialogs', async () => {
+test('a group offers one Identify, never the two old dialogs', async () => {
   const api = await box();
   renderFaces(api, 'unknown');
   const group = await firstGroup();
-  expect(within(group).getByRole('button', { name: 'Who is this?' })).toBeInTheDocument();
+  expect(within(group).getByRole('button', { name: 'Identify' })).toBeInTheDocument();
   expect(within(group).queryByRole('button', { name: 'Name this person' })).toBeNull();
   expect(within(group).queryByRole('button', { name: 'Add to person' })).toBeNull();
 });

@@ -87,13 +87,13 @@ const viewer = {
   features: { faces: 'view' },
 } as const;
 
-test('a tile shows the face, its camera or how many cameras, the count, and Who is this?', async () => {
+test('a tile shows the face, its camera or how many cameras, the count, and Identify', async () => {
   const api = await box();
   renderUnknown(api);
   const big = await tileOf(6);
   expect(within(big).getByText('2 cameras')).toBeInTheDocument();
   expect(within(big).getByText('6')).toBeInTheDocument();
-  expect(within(big).getByRole('button', { name: 'Who is this?' })).toBeInTheDocument();
+  expect(within(big).getByRole('button', { name: 'Identify' })).toBeInTheDocument();
   const porch = await tileOf(3);
   expect(within(porch).getByText('Porch')).toBeInTheDocument();
   // No middle dot, no long dates on a tile: the days are the opened group's.
@@ -130,7 +130,7 @@ test('a group opened says its sightings, cameras and days, and lists every sight
   expect(
     within(panel).getByText(`2 cameras, ${day(found.firstAt)} to ${day(found.lastAt)}`),
   ).toBeInTheDocument();
-  expect(within(panel).getByRole('button', { name: 'Who is this?' })).toBeInTheDocument();
+  expect(within(panel).getByRole('button', { name: 'Identify' })).toBeInTheDocument();
 
   const { items } = await api.listUnknownFaceGroupSightings(found.id);
   expect(items).toHaveLength(6);
@@ -178,13 +178,13 @@ test('ticking two sightings splits them off into a group of their own', async ()
   expect(await tileOf(2)).toBeInTheDocument();
 });
 
-test("the opened group's Who is this? opens the one picker for the whole group", async () => {
+test("the opened group's Identify opens the one picker for the whole group", async () => {
   const api = await box();
   const adding = vi.spyOn(api, 'addFaceGroupToPerson');
   const user = renderUnknown(api);
   const panel = await open(user, 6);
-  await user.click(within(panel).getByRole('button', { name: 'Who is this?' }));
-  const dialog = await screen.findByRole('dialog', { name: 'Who is this?' });
+  await user.click(within(panel).getByRole('button', { name: 'Identify' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Identify' });
   await user.click(await within(dialog).findByRole('option', { name: 'Person B' }));
   await user.click(await within(dialog).findByRole('button', { name: 'Add' }));
   await waitFor(() => {
@@ -210,10 +210,10 @@ test('a viewer opens a group but neither names nor splits it', async () => {
   const api = await box();
   const user = renderUnknown(api, { me: viewer });
   const big = await tileOf(6);
-  expect(within(big).queryByRole('button', { name: 'Who is this?' })).toBeNull();
+  expect(within(big).queryByRole('button', { name: 'Identify' })).toBeNull();
   const panel = await open(user, 6);
   expect(within(panel).queryByRole('checkbox')).toBeNull();
   expect(within(panel).queryByRole('button', { name: /Split off/ })).toBeNull();
-  expect(within(panel).queryByRole('button', { name: 'Who is this?' })).toBeNull();
+  expect(within(panel).queryByRole('button', { name: 'Identify' })).toBeNull();
   expect(within(panel).getAllByRole('link').length).toBeGreaterThan(0);
 });

@@ -258,5 +258,5 @@ test('faces at view shows the lists without a change', async () => {
   renderFaces(api, 'unknown', viewer);
   const groups = await screen.findByRole('list', { name: 'Unknown faces' });
   expect(within(groups).getAllByRole('button', { name: /sightings/ }).length).toBeGreaterThan(0);
-  expect(screen.queryByRole('button', { name: 'Who is this?' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Identify' })).toBeNull();
 });
