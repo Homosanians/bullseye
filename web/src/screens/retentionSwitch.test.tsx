@@ -153,7 +153,7 @@ test('the camera panel counts what applies under the strategy, and offers to res
   await waitFor(() => {
     expect(within(panel).queryByText(/not used now/)).toBeNull();
   });
-  expect(within(form).getByRole('slider', { name: 'History or quality' })).toHaveAttribute(
+  expect(within(form).getByRole('slider', { name: 'HQ share' })).toHaveAttribute(
     'aria-valuenow',
     '70',
   );

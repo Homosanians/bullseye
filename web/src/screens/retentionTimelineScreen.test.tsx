@@ -95,12 +95,12 @@ test('the global Retention page draws the timeline over four rows, one per kind 
   const form = await retention();
   const image = await estimated(form);
   expect(image.getAttribute('aria-label')).toMatch(
-    /Regular, high quality: .+\. Regular, low quality: .+\. Events, high quality: .+\. Events, low quality: .+\./,
+    /Continuous, high quality: .+\. Continuous, low quality: .+\. Events, high quality: .+\. Events, low quality: .+\./,
   );
   const kept = within(form).getByRole('group', { name: 'Kept footage' });
   for (const name of [
-    /^Regular, high quality/,
-    /^Regular, low quality/,
+    /^Continuous, high quality/,
+    /^Continuous, low quality/,
     /^Events, high quality/,
     /^Events, low quality/,
   ]) {
@@ -126,8 +126,8 @@ test('a row opens the cell editor: a popover from 1024 px where its rules do not
   const user = userEvent.setup();
   renderSettings(demo());
   const form = await retention();
-  await user.click(row(form, /^Regular, low quality/));
-  const dialog = screen.getByRole('dialog', { name: 'Regular, low quality' });
+  await user.click(row(form, /^Continuous, low quality/));
+  const dialog = screen.getByRole('dialog', { name: 'Continuous, low quality' });
   expect(dialog).toHaveAttribute('data-popover');
   expect(within(dialog).getByRole('radiogroup', { name: 'Rule' })).toBeInTheDocument();
 });
@@ -153,7 +153,7 @@ test('moving the Space split slider previews the timeline from the draft', async
       form.querySelector<HTMLElement>('[data-lane="low"]')?.getAttribute('data-regular-limit'),
     );
   const low = fits();
-  const handle = within(form).getByRole('slider', { name: 'History or quality' });
+  const handle = within(form).getByRole('slider', { name: 'HQ share' });
   for (let i = 0; i < 4; i++) fireEvent.keyDown(handle, { key: 'ArrowRight' });
   expect(handle).toHaveAttribute('aria-valuenow', '50');
   // By time, more for high quality leaves low quality a shorter history.
@@ -180,10 +180,10 @@ test("the camera panel's timeline uses the camera's own numbers", async () => {
   renderSettings(demo());
   const global = await estimated(await retention());
   // Gate alone caps its regular high quality at 12 h.
-  expect(global.getAttribute('aria-label')).not.toMatch(/Regular, high quality: up to 12 h/);
+  expect(global.getAttribute('aria-label')).not.toMatch(/Continuous, high quality: up to 12 h/);
   const panel = await openGate(user);
   const own = await estimated(panel);
-  expect(own.getAttribute('aria-label')).toMatch(/Regular, high quality: up to 12 h/);
+  expect(own.getAttribute('aria-label')).toMatch(/Continuous, high quality: up to 12 h/);
 });
 
 test("the camera panel's rows and the per-camera table say the same numbers", async () => {
@@ -206,7 +206,7 @@ test("the camera panel's rows and the per-camera table say the same numbers", as
   renderSettings(demo());
   const panel = await openGate(user);
   await estimated(panel);
-  expect(numberOf(row(panel, /^Regular, low quality/).getAttribute('aria-label'))).toBe(
+  expect(numberOf(row(panel, /^Continuous, low quality/).getAttribute('aria-label'))).toBe(
     numberOf(cells[2] ?? null),
   );
   expect(numberOf(row(panel, /^Events, high quality/).getAttribute('aria-label'))).toBe(
@@ -231,7 +231,7 @@ test('the presets stand above the timeline, the rows under it', async () => {
   const form = await retention();
   const image = await estimated(form);
   const presets = within(form).getByRole('radiogroup', { name: 'Preset' });
-  const firstRow = within(form).getByRole('button', { name: /^Regular, high quality/ });
+  const firstRow = within(form).getByRole('button', { name: /^Continuous, high quality/ });
   const before = (a: Node, b: Node) =>
     (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
   expect(before(presets, image)).toBe(true);

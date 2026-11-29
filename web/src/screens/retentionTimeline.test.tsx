@@ -316,10 +316,10 @@ test('events not kept apart add no colour; with regular footage not kept the lan
 test('the text alternative says the dates of every cell', () => {
   render(<RetentionTimeline numbers={LANES} today={TODAY} />);
   const name = screen.getByRole('img').getAttribute('aria-label') ?? '';
-  expect(name).toContain(`Regular, high quality: from ${dayBack(4)}, fits back to ${dayBack(13)}.`);
-  expect(name).toContain('Regular, low quality: up to 12 h.');
+  expect(name).toContain(`Continuous, high quality: from ${dayBack(4)}, fits back to ${dayBack(13)}.`);
+  expect(name).toContain('Continuous, low quality: up to 12 h.');
   expect(name).toContain(`Events, high quality: from ${dayBack(2)}, fits back to ${dayBack(29)}.`);
-  expect(name).toContain('Events, low quality: same as regular.');
+  expect(name).toContain('Events, low quality: same as continuous.');
   expect(name).not.toMatch(/≈/);
 });
 
@@ -612,7 +612,7 @@ test('the legend is three short keys at most, the marks one word each and only w
   const { container, unmount } = render(<RetentionTimeline numbers={LANES} today={TODAY} />);
   const keys = () =>
     [...container.querySelectorAll('[data-legend] [data-key]')].map((key) => key.textContent);
-  expect(keys()).toEqual(['Regular', 'Events', 'Faint: room left', 'Cap']);
+  expect(keys()).toEqual(['Continuous', 'Events', 'Faint: room left', 'Cap']);
   unmount();
   const faintOnly: CellNumbers = {
     regularHigh: kept(null, 13),
@@ -623,7 +623,7 @@ test('the legend is three short keys at most, the marks one word each and only w
   const again = render(<RetentionTimeline numbers={faintOnly} today={TODAY} />);
   expect(
     [...again.container.querySelectorAll('[data-legend] [data-key]')].map((key) => key.textContent),
-  ).toEqual(['Regular']);
+  ).toEqual(['Continuous']);
 });
 
 test('a capped run is readable, its cap at its true end, and nothing is drawn over it', () => {
@@ -836,11 +836,11 @@ test('hovering a solid run tips its kind, quality, what is kept now and since wh
   const { container } = render(<RetentionTimeline numbers={LANES} today={TODAY} />);
   const run = drawn(container, '[data-lane="high"] [data-run="regular-now"]');
   await user.hover(run);
-  expect(screen.getByText('Regular, high quality')).toBeInTheDocument();
+  expect(screen.getByText('Continuous, high quality')).toBeInTheDocument();
   expect(screen.getByText(`4 d, since ${dayBack(4)}`)).toBeInTheDocument();
   await user.unhover(run);
   expect(screen.queryByText(`4 d, since ${dayBack(4)}`)).toBeNull();
-  expect(screen.queryByText('Regular, high quality')).toBeNull();
+  expect(screen.queryByText('Continuous, high quality')).toBeNull();
 });
 
 test('a faint run tips how much more fits', async () => {
@@ -858,7 +858,7 @@ test('a cap tips "Up to" its length', async () => {
   const user = userEvent.setup();
   const { container } = render(<RetentionTimeline numbers={LANES} today={TODAY} />);
   await user.hover(drawn(container, '[data-lane="low"] [data-cap="regular"]'));
-  expect(screen.getByText('Regular, low quality')).toBeInTheDocument();
+  expect(screen.getByText('Continuous, low quality')).toBeInTheDocument();
   expect(screen.getByText('Up to 12 h')).toBeInTheDocument();
 });
 
@@ -971,7 +971,7 @@ test("a cap's pointer area reaches outward from its run: a 14 px run keeps all b
 
 test('ChartTooltip has a one-fact form: a heading and one line, no empty value', () => {
   const { container } = render(
-    <ChartTooltip heading="Regular, high quality" line="4 d, since Nov 25" />,
+    <ChartTooltip heading="Continuous, high quality" line="4 d, since Nov 25" />,
   );
   expect(screen.getByText('4 d, since Nov 25')).toBeInTheDocument();
   expect(container.querySelectorAll('[role="tooltip"] > *').length).toBe(2);

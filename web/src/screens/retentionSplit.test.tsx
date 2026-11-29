@@ -61,7 +61,7 @@ test('in the first hour the timeline says not estimated yet and what is being me
       'Not estimated yet: measuring what the cameras record takes about an hour.',
     ),
   ).toBeVisible();
-  expect(within(form).getByRole('slider', { name: 'History or quality' })).toHaveAttribute(
+  expect(within(form).getByRole('slider', { name: 'HQ share' })).toHaveAttribute(
     'aria-valuetext',
     '30% high quality',
   );
@@ -72,7 +72,7 @@ test('the card shows the storage bar, the split, the timeline and the age limit,
   const form = await retention();
 
   expect(await within(form).findByRole('button', { name: /^Recordings volume:/ })).toBeVisible();
-  expect(within(form).getByRole('slider', { name: 'History or quality' })).toBeVisible();
+  expect(within(form).getByRole('slider', { name: 'HQ share' })).toBeVisible();
   // The timeline is the estimate (look C, Task 7): no split cards beside the slider.
   expect(within(form).getByRole('img', { name: /^Kept footage over time/ })).toBeVisible();
   expect(within(form).queryByText(/^About /)).toBeNull();
