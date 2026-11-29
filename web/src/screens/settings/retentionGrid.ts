@@ -1,7 +1,6 @@
 import { getI18n } from 'react-i18next';
 import { SETTING_DEFAULTS } from '../../api/settingDefaults';
 import type { SettingData } from '../../api/types';
-import { formatHistory } from './retentionPreview';
 
 /*
  * The retention grid: four kinds of footage (regular and event, each in high and low quality), one keep rule each. The grid
@@ -394,87 +393,3 @@ export interface CellEstimate {
  * estimate. A capped regular cell shows its room; an event cell lives at least as long as its regular cell (owner,
  * 2026-11-28: an event never goes before the regular footage around it), so it shows the longer of the two.
  */
-export function cellEstimates(
-  grid: GridState,
-  room: { high: number | null; low: number | null },
-  events: { high: number | null; low: number | null },
-  maxDays: number | null,
-): Record<CellKey, CellEstimate> {
-  const bound = (days: number) => (maxDays === null ? days : Math.min(days, maxDays));
-  const about = (days: number) =>
-    getI18n().t('retentionGrid.about', { days: formatHistory(bound(days)) });
-  const ruleText = (rule: CellRule) => {
-    if (rule.kind === 'space') return getI18n().t('retentionGrid.rule.space');
-    if (rule.kind === 'apart') return getI18n().t('retentionGrid.rule.apart');
-    return getI18n().t('retentionGrid.rule.upTo', { cap: formatCap(rule.hours) });
-  };
-
-  /** How long the stream's regular footage lives, in days; null while unknown or when it is not kept. */
-  const regularLife = (rule: CellRule, roomDays: number | null): number | null => {
-    if (!grid.regularKept) return null;
-    if (rule.kind === 'upTo') return Math.min(rule.hours / 24, roomDays ?? Infinity);
-    return roomDays;
-  };
-
-  const regular = (rule: CellRule, roomDays: number | null): CellEstimate => {
-    if (!grid.regularKept) return { rule: getI18n().t('retentionGrid.notKept'), detail: null };
-    if (roomDays === null) return { rule: ruleText(rule), detail: null };
-    if (rule.kind === 'upTo' && grid.strategy === 'days') {
-      // Under Fixed days the cell is the age: the room is said only when space runs out first.
-      return {
-        rule: ruleText(rule),
-        detail:
-          roomDays < rule.hours / 24
-            ? getI18n().t('retentionGrid.roomShort', { days: formatHistory(roomDays) })
-            : null,
-      };
-    }
-    if (rule.kind === 'upTo') {
-      return {
-        rule: ruleText(rule),
-        detail: getI18n().t('retentionGrid.room', { days: formatHistory(bound(roomDays)) }),
-      };
-    }
-    return { rule: ruleText(rule), detail: about(roomDays) };
-  };
-
-  /** Fixed days: the stream's own days, before its regular cap; null when the grid was not read from settings. */
-  const streamDays = (stream: 'high' | 'low'): number | null => {
-    const read = grid.read;
-    if (read === undefined) return null;
-    const total = numberOr(read[TOTAL_DAYS], 30);
-    return stream === 'high' && read[TIERED] === true ? numberOr(read[HQ_DAYS], total) : total;
-  };
-
-  const event = (
-    rule: CellRule,
-    own: CellRule,
-    roomDays: number | null,
-    reach: number | null,
-    stream: 'high' | 'low',
-  ) => {
-    if (rule.kind === 'apart') {
-      return { rule: ruleText(rule), detail: getI18n().t('retentionGrid.sameAsRegular') };
-    }
-    // Share under Fixed days keeps event footage the stream's own days, uncapped by its regular cap
-    // (EventFootageRules); the regular cell's life still bounds it from below.
-    const kept =
-      rule.kind === 'upTo'
-        ? Math.min(rule.hours / 24, reach ?? rule.hours / 24)
-        : grid.strategy === 'days'
-          ? streamDays(stream)
-          : reach;
-    const lives = [kept, regularLife(own, roomDays)].filter(
-      (days): days is number => days !== null,
-    );
-    return { rule: ruleText(rule), detail: lives.length === 0 ? null : about(Math.max(...lives)) };
-  };
-
-  const { regularHigh, regularLow, eventHigh, eventLow } = grid.cells;
-  return {
-    regularHigh: regular(regularHigh, room.high),
-    regularLow: regular(regularLow, room.low),
-    eventHigh: event(eventHigh, regularHigh, room.high, events.high, 'high'),
-    eventLow: event(eventLow, regularLow, room.low, events.low, 'low'),
-  };
-}

@@ -9,7 +9,7 @@ import { Switch } from '../../components/Switch';
 import type { CameraSharing, QualitySplit } from '../../api/retentionShare';
 import { caption, ChoiceSetting, current, parseNumber, type Layer } from './fields';
 import { BALANCE_INFO, SHARING_INFO, SPLIT_INFO } from './retentionText';
-import { ageLimitEffect, DEFAULT_SHARE, formatHistory, previewHistory } from './retentionPreview';
+import { ageLimitEffect, DEFAULT_SHARE } from './retentionPreview';
 import { Collapsible } from '../../components/Collapsible';
 import { RowHighlightContext } from '../../components/SettingRow';
 import {
@@ -18,9 +18,17 @@ import {
   EVENT_OWN_PATH,
   EVENT_SPACE_PATH,
   EventShareRows,
+  useEventFootageCost,
 } from './RetentionEvents';
 import { KeptFootage } from './RetentionKept';
-import { reallocate } from './retentionNumbers';
+import {
+  cellNumbers,
+  footageAges,
+  formatSpan,
+  formatWholeDays,
+  reallocate,
+} from './retentionNumbers';
+import { gridOf } from './retentionGrid';
 import styles from './settings.module.css';
 import type { SettingsScope } from './useSettingsScope';
 
@@ -130,14 +138,28 @@ function BalanceSetting({ scope, layer }: { scope: SettingsScope; layer: Layer }
 function AgeLimit({
   scope,
   layer,
-  streams,
+  cameraId,
+  adjust,
 }: {
   scope: SettingsScope;
   layer: Layer;
-  /** On a camera's layer: its own streams, for the line under the row. */
-  streams: readonly StreamEstimate[] | null;
+  /** On a camera's layer: the camera, whose low quality room the line under the row says. */
+  cameraId?: string;
+  adjust?: (streams: readonly StreamEstimate[]) => readonly StreamEstimate[];
 }) {
   const { t } = useTranslation();
+  // The room is the low quality row's "fits" (PR 533 review: one source, one format), before the limit cuts it.
+  const { cost, streams, deleted } = useEventFootageCost({
+    scope,
+    layer,
+    strategy: 'space',
+    // The global page draws no line: it asks for nothing.
+    health: layer === 'camera' ? undefined : null,
+    cameraId,
+    unbounded: true,
+    ...(adjust ? { adjust } : {}),
+  });
+  const [drawn] = useState(() => Date.now());
   const stored = scope.stored(MAX_DAYS_PATH);
   if (!stored) return null;
   const value = current(scope, MAX_DAYS_PATH);
@@ -146,28 +168,23 @@ function AgeLimit({
   const on = edit && !edit.inherit ? edit.text !== undefined : value !== null;
   const text = edit?.text ?? (typeof value === 'number' ? String(value) : '');
   const cap = on ? parseNumber(text) : null;
-  // One camera's streams share its own space, so the sharing between cameras changes nothing here.
-  const share = current(scope, SHARE_PATH);
-  const effect =
-    layer === 'camera' && streams
-      ? ageLimitEffect(
-          previewHistory(streams, {
-            share: typeof share === 'number' ? share : DEFAULT_SHARE,
-            sharing: 'equal_time',
-            split: splitOf(scope),
-          }),
-          cap,
+  const numbers =
+    layer === 'camera'
+      ? cellNumbers(
+          gridOf((path) => current(scope, path), 'space'),
+          cost,
+          footageAges(streams, drawn, deleted),
+          null,
         )
       : null;
+  const room = numbers?.regularLow.fits ?? numbers?.regularHigh.fits ?? null;
+  const effect = room === null ? null : ageLimitEffect({ high: null, low: room }, cap);
   const note =
     effect === null || cap === null
       ? undefined
       : effect.capped
-        ? t('retentionAgeLimit.capped', {
-            days: formatHistory(effect.days),
-            cap: formatHistory(cap),
-          })
-        : t('retentionAgeLimit.under', { days: formatHistory(effect.days) });
+        ? t('retentionAgeLimit.capped', { days: formatSpan(room ?? 0), cap: formatWholeDays(cap) })
+        : t('retentionAgeLimit.under', { days: formatSpan(room ?? 0) });
   return (
     <SettingRow
       kind="choice"
@@ -365,6 +382,8 @@ export function AutomaticRetentionRows({
       ? {
           shareOf: (id: string) => shares.get(id),
           splitOf: (id: string) => splits.get(id),
+          // A deleted camera's footage takes no share of the space (PR 533 review).
+          leaveOut: new Set(deleted.map((camera) => camera.cameraId)),
         }
       : {}),
   };
@@ -404,7 +423,7 @@ export function AutomaticRetentionRows({
       </SpaceSplit>
       {/* The global cap for every camera; on a camera only while it has its own (an override that deletes stays in sight). */}
       {(layer === 'global' || scope.stored(MAX_DAYS_PATH)?.source === 'camera') && (
-        <AgeLimit scope={scope} layer={layer} streams={layer === 'camera' ? ownStreams : null} />
+        <AgeLimit scope={scope} layer={layer} cameraId={cameraId} {...(adjust ? { adjust } : {})} />
       )}
     </>
   );

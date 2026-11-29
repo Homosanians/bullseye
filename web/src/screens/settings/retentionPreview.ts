@@ -30,22 +30,26 @@ export interface PreviewOptions {
   leaveOut?: ReadonlySet<string>;
 }
 
+/** One camera's share of the space as the recorder divides it, and the rates it was divided by. */
+export interface SharedBudgets {
+  cameras: readonly ShareCamera[];
+  budgets: ReadonlyMap<string, { main: number; sub: number }>;
+}
+
 /**
- * What the disk would hold for the share, the sharing and the split asked: the space the cameras
- * share (their reported budgets added up) divided again as the recorder divides it, from the measured rates.
- * The totals across cameras: all the space given to main streams over all they write a day, and the same for sub
- * streams. A camera that takes no part in the sharing (switched off) is left out; one without a rate counts the mean
- * of the others when the space is divided but has no days of its own; when no camera has a rate there is nothing to
- * say (`null`), which the screen reads as "estimating".
+ * The space the cameras share (their reported budgets added up) divided again as the recorder divides it (decision
+ * 46), for the share, the sharing and the split asked. A camera that takes no part in the sharing (switched off, or
+ * deleted: `leaveOut`) is left out of the pool and of the division. The one helper of `previewHistory` and of
+ * `reallocate` (retentionNumbers.ts), so the preview and the timeline divide the space alike.
  */
-export function previewHistory(
+export function sharedBudgets(
   streams: readonly StreamEstimate[],
   options: PreviewOptions,
-): HistoryPreview {
+): SharedBudgets {
   const cameras = new Map<string, StreamEstimate[]>();
   let pool = 0;
   for (const stream of streams) {
-    if (stream.settled) continue;
+    if (stream.settled || options.leaveOut?.has(stream.cameraId) === true) continue;
     pool += stream.budgetBytes;
     cameras.set(stream.cameraId, [...(cameras.get(stream.cameraId) ?? []), stream]);
   }
@@ -65,12 +69,25 @@ export function previewHistory(
       split: options.splitOf?.(id) ?? options.split,
     });
   }
-  const budgets = allocateBudgets(shareCameras, pool, options.sharing);
+  return { cameras: shareCameras, budgets: allocateBudgets(shareCameras, pool, options.sharing) };
+}
+
+/**
+ * What the disk would hold for the share, the sharing and the split asked: the totals across cameras of
+ * `sharedBudgets`, all the space given to main streams over all they write a day, and the same for sub streams. One
+ * without a rate counts the mean of the others when the space is divided but has no days of its own; when no camera
+ * has a rate there is nothing to say (`null`), which the screen reads as "estimating".
+ */
+export function previewHistory(
+  streams: readonly StreamEstimate[],
+  options: PreviewOptions,
+): HistoryPreview {
+  const { cameras, budgets } = sharedBudgets(streams, options);
   let highBudget = 0;
   let highRate = 0;
   let lowBudget = 0;
   let lowRate = 0;
-  for (const camera of shareCameras) {
+  for (const camera of cameras) {
     if (!camera.hasRate) continue;
     const given = budgets.get(camera.id);
     if (!given) continue;

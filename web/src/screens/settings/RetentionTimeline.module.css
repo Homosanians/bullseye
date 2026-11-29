@@ -1,32 +1,33 @@
 /*
- * The retention timeline: a lane per quality (HQ, LQ), in each a regular bar and an event bar over a log axis; the
- * axis's ticks under the lanes; a one-line legend. Colours are the chart series tokens, so light and dark both hold.
+ * The retention timeline: a lane per quality (HQ, LQ), in each a regular bar and an event bar over a log axis, one set
+ * of gridlines across both lanes; the axis's ticks under them; then, outside the image, the measuring line and a
+ * one-line legend. Its two hues are its own tokens (`--color-kept-regular`, `--color-kept-events`), never the quality
+ * blues of the storage bar and the slider, so each hue means one thing on the page; light and dark both hold.
  */
 .root {
-  --timeline-regular: var(--color-series-1);
-  --timeline-events: var(--color-series-2);
   --timeline-label: 2.5rem;
+  /* What more fits: the hue at 42 %, edged in it, so a sliver still shows on a dark card. */
+  --timeline-more: 42%;
 
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
   min-width: 0;
-  max-width: calc(var(--size-settings-label) + var(--size-setting-control) * 2);
   /* The legend is the timeline's last line: room before the presets under it. */
   padding-bottom: var(--space-3);
 }
 
 .plot {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-
-.lane,
-.axis {
   display: grid;
   grid-template-columns: var(--timeline-label) minmax(0, 1fr);
-  align-items: center;
+  row-gap: var(--space-1);
+}
+
+.labels {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-around;
+  padding: var(--space-1-5) 0;
 }
 
 .laneLabel {
@@ -39,7 +40,7 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--space-3);
   padding: var(--space-1-5) 0;
 }
 
@@ -49,6 +50,12 @@
   bottom: 0;
   width: var(--border-width);
   background: var(--color-chart-grid);
+}
+
+.lane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
 }
 
 .bar {
@@ -62,32 +69,41 @@
   top: 0;
   bottom: 0;
   left: 0;
+  box-sizing: border-box;
 }
 
+/* Each visible run is round at its two outer ends, square where its solid and light parts meet. */
 .now {
   border-radius: var(--radius-round) 0 0 var(--radius-round);
+}
+
+.now[data-end] {
+  border-radius: var(--radius-round);
 }
 
 .more {
   border-radius: 0 var(--radius-round) var(--radius-round) 0;
 }
 
-.bar[data-kind='regular'] .now,
-.swatch[data-kind='regular'] {
-  background: var(--timeline-regular);
+.more[data-start] {
+  border-radius: var(--radius-round);
 }
 
-.bar[data-kind='events'] .now,
-.swatch[data-kind='events'] {
-  background: var(--timeline-events);
+.bar[data-kind='regular'] {
+  --hue: var(--color-kept-regular);
 }
 
-.bar[data-kind='regular'] .more {
-  background: color-mix(in srgb, var(--timeline-regular) 28%, transparent);
+.bar[data-kind='events'] {
+  --hue: var(--color-kept-events);
 }
 
-.bar[data-kind='events'] .more {
-  background: color-mix(in srgb, var(--timeline-events) 28%, transparent);
+.now {
+  background: var(--hue);
+}
+
+.more {
+  background: color-mix(in srgb, var(--hue) var(--timeline-more), transparent);
+  box-shadow: inset 0 0 0 var(--border-width) color-mix(in srgb, var(--hue) 70%, transparent);
 }
 
 /* A cap that binds: a mark across the bar, taller than it. */
@@ -131,10 +147,15 @@
   line-height: var(--line-height-sm);
 }
 
+.measuring:empty {
+  display: none;
+}
+
+/* One line at 390 px: four short keys. */
 .legend {
   display: flex;
   flex-wrap: wrap;
-  column-gap: var(--space-4);
+  column-gap: var(--space-3);
   row-gap: var(--space-1);
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
@@ -145,6 +166,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-1-5);
+  white-space: nowrap;
 }
 
 .swatch {
@@ -154,13 +176,35 @@
   border-radius: var(--radius-round);
 }
 
-/* Kept now and More fits in a neutral hue: the shade is the meaning, the hue says the kind. */
-.swatch[data-shade='now'] {
+.swatch[data-kind='regular'] {
+  background: var(--color-kept-regular);
+}
+
+.swatch[data-kind='events'] {
+  background: var(--color-kept-events);
+}
+
+/* Solid kept now, light more fits: one key, its two halves in a neutral hue (the hue says the kind). */
+.split {
+  display: inline-flex;
+  width: 1rem;
+  height: 0.5rem;
+}
+
+.split > span {
+  flex: 1;
+}
+
+.split > [data-shade='now'] {
+  border-radius: var(--radius-round) 0 0 var(--radius-round);
   background: var(--color-text-secondary);
 }
 
-.swatch[data-shade='more'] {
-  background: color-mix(in srgb, var(--color-text-secondary) 28%, transparent);
+.split > [data-shade='more'] {
+  border-radius: 0 var(--radius-round) var(--radius-round) 0;
+  background: color-mix(in srgb, var(--color-text-secondary) var(--timeline-more), transparent);
+  box-shadow: inset 0 0 0 var(--border-width)
+    color-mix(in srgb, var(--color-text-secondary) 70%, transparent);
 }
 
 .capKey {

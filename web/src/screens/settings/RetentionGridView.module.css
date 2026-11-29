@@ -27,12 +27,20 @@
   opacity: 0.55;
 }
 
+/* Selected, Custom reads as any selected option: never greyed as a disabled one. */
+.presets label:has(input:disabled:checked),
+.presets label:has(input:disabled:checked) * {
+  opacity: 1;
+  color: var(--color-text-primary);
+  cursor: default;
+}
+
 /* ---------- The rows ---------- */
 
+/* Full width: the timeline, the rows and the Space split's controls end at one right edge. */
 .rows {
   display: flex;
   flex-direction: column;
-  max-width: calc(var(--size-settings-label) + var(--size-setting-control) * 2);
 }
 
 /* A hairline between rows, none above the first: the rows are a list, never boxes. */

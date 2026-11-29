@@ -334,9 +334,19 @@ export function RetentionTimelineSpecimen() {
             <div className={styles.rowKindsPanel}>
               <RetentionTimeline numbers={numbersOf(eventsOnly)} />
             </div>
+            <div className={styles.rowKindsPhone}>
+              <RetentionTimeline
+                numbers={cellNumbers(
+                  SAVER,
+                  null,
+                  { regular: { high: null, low: null }, events: { high: null, low: null } },
+                  null,
+                )}
+              />
+            </div>
           </div>
         ),
-        why: 'read only: a log axis from 0 to 150 days (further when something keeps longer), a lane per quality, regular footage and events in two hues; solid is kept now, light is what more fits, a dark mark is a cap that binds; one image whose text says each value as the rows do.',
+        why: 'read only: a log axis from 0 to 150 days (further, in years, when something keeps longer), a lane per quality, regular footage and events in two hues of their own; solid is kept now, light is what more fits, a dark mark is a cap that binds; one image whose text says each value as the rows do; the legend and the measuring line (polite, while nothing is estimated yet) under it.',
       }}
       bad={{
         example: (

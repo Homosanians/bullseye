@@ -201,10 +201,13 @@ export function useEventFootageCost({
   health,
   cameraId,
   adjust,
+  unbounded = false,
 }: {
   scope: SettingsScope;
   layer: Layer;
   strategy: 'space' | 'days';
+  /** The room before the age limit (what the age limit's own line compares it with). */
+  unbounded?: boolean;
   /** The global page's health; otherwise read here. */
   health?: Health | null;
   cameraId?: string;
@@ -238,7 +241,7 @@ export function useEventFootageCost({
               : total,
           subDays: total,
           limitBytes,
-          maxDays: typeof maxDays === 'number' ? maxDays : null,
+          maxDays: !unbounded && typeof maxDays === 'number' ? maxDays : null,
         })
       : null;
   const deleted = new Set((storage?.deletedCameras ?? []).map((camera) => camera.cameraId));

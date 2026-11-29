@@ -1,5 +1,4 @@
 import { getI18n } from 'react-i18next';
-import { allocateBudgets, type ShareCamera } from '../../api/retentionShare';
 import type { SettingData, StreamEstimate } from '../../api/types';
 import { eventCost, type EventChoice, type EventCost, type RetentionContext } from './eventCost';
 import {
@@ -11,7 +10,7 @@ import {
   type CellRule,
   type GridState,
 } from './retentionGrid';
-import type { PreviewOptions } from './retentionPreview';
+import { sharedBudgets, type PreviewOptions } from './retentionPreview';
 
 /*
  * The numbers of kept footage (retention grid plan, Task 7, look C): one source for the timeline,
@@ -47,6 +46,11 @@ export type CellNumbers = Record<CellKey, KeptNumbers>;
 export interface FootageAges {
   regular: { high: number | null; low: number | null };
   events: { high: number | null; low: number | null };
+  /**
+   * The stream's oldest footage is event footage (its `eventOldest` is no younger than its `oldest`): its `oldest` says
+   * nothing of the regular footage, unless that has reached its limit.
+   */
+  eventsOldest?: { high: boolean; low: boolean };
 }
 
 const DAY_MS = 86_400_000;
@@ -72,6 +76,10 @@ const spoken = (days: number) => {
     ? getI18n().t('retentionTimeline.spoken.hours', { count: value })
     : getI18n().t('retentionTimeline.spoken.days', { count: value });
 };
+/** A length in the one format: "6 h", "13 d". */
+export const formatSpan = short;
+/** Whole days as the one format writes them: "7 d". */
+export const formatWholeDays = (days: number) => `${days} ${unitWord('days')}`;
 const sameShown = (a: number, b: number) => short(a) === short(b);
 
 /** What the footage is held to: a binding cap, else what fits. */
@@ -94,13 +102,14 @@ export function formatKept(numbers: KeptNumbers): string {
   const limitText =
     cap !== null ? getI18n().t('retentionTimeline.upTo', { value: short(cap) }) : short(limit);
   if (now === null) return `– / ${limitText}`;
-  if (reached(numbers)) return limitText;
+  const why = numbers.spaceShort === true ? getI18n().t('retentionTimeline.spaceShort') : '';
+  if (reached(numbers)) return `${limitText}${why}`;
   if (cap === null) {
     const a = shown(now);
     const b = shown(limit);
-    if (a.unit === b.unit) return `${a.value} / ${b.value} ${unitWord(b.unit)}`;
+    if (a.unit === b.unit) return `${a.value} / ${b.value} ${unitWord(b.unit)}${why}`;
   }
-  return `${short(now)} / ${limitText}`;
+  return `${short(now)} / ${limitText}${why}`;
 }
 
 /** The same in words, for the timeline's text alternative: "27 days kept of 144 days that fit". */
@@ -161,9 +170,28 @@ export function timelineTicks(end: number): number[] {
   return [...BASE_TICKS, ...LONG_TICKS].filter((tick) => tick <= end);
 }
 
-/** Red stub (PR 533 review): the ticks a narrow axis has room for. */
-export function visibleTicks(end: number, _width: number | null): number[] {
-  return timelineTicks(end);
+/** The least room between two tick labels' centres, in pixels: "150 d" and "1 y" side by side. */
+const TICK_ROOM_PX = 40;
+
+/**
+ * The ticks an axis `width` pixels wide has room for: 0 and the end always, and between them each tick at least
+ * `TICK_ROOM_PX` from the one kept before it and from the end. With no width known (a test's DOM), every tick.
+ */
+export function visibleTicks(end: number, width: number | null): number[] {
+  const ticks = timelineTicks(end);
+  if (width === null || width <= 0) return ticks;
+  const at = (tick: number) => (timelineX(tick, end) / 100) * width;
+  const kept: number[] = [];
+  for (const tick of ticks) {
+    const last = kept.at(-1);
+    if (tick === end) {
+      while (kept.length > 1 && at(end) - at(kept.at(-1) ?? 0) < TICK_ROOM_PX) kept.pop();
+      kept.push(tick);
+    } else if (last === undefined || at(tick) - at(last) >= TICK_ROOM_PX) {
+      kept.push(tick);
+    }
+  }
+  return kept;
 }
 
 /** A length's place on the log axis, 0 to 100 (percent): log(1 + hours) over log(1 + the axis's hours). */
@@ -172,9 +200,13 @@ export function timelineX(days: number, end: number): number {
   return (Math.log1p(clamped * 24) / Math.log1p(end * 24)) * 100;
 }
 
-/** A tick's label: "0", "12 h", "2 d". */
+/** A tick's label: "0", "12 h", "2 d", and from a year on in years, "1 y", "5 y". */
 export function tickLabel(days: number): string {
-  return days === 0 ? '0' : short(days);
+  if (days === 0) return '0';
+  if (days >= 365) {
+    return `${Math.round(days / 365)} ${getI18n().t('retentionTimeline.unit.years')}`;
+  }
+  return short(days);
 }
 
 /**
@@ -186,57 +218,45 @@ export function footageAges(
   now: number,
   leaveOut: ReadonlySet<string> = new Set(),
 ): FootageAges {
+  const mine = (role: 'main' | 'sub') =>
+    streams.filter(
+      (stream) => stream.stream === role && !stream.settled && !leaveOut.has(stream.cameraId),
+    );
+  const age = (at: string) => Math.max(0, now - Date.parse(at)) / DAY_MS;
   const ageOf = (role: 'main' | 'sub', field: 'oldest' | 'eventOldest'): number | null => {
-    const ages = streams
-      .filter(
-        (stream) => stream.stream === role && !stream.settled && !leaveOut.has(stream.cameraId),
-      )
+    const ages = mine(role)
       .map((stream) => stream[field])
       .filter((at): at is string => typeof at === 'string')
-      .map((at) => Math.max(0, now - Date.parse(at)) / DAY_MS);
+      .map(age);
     return ages.length === 0 ? null : Math.max(...ages);
+  };
+  /** The stream with the oldest footage has events as that footage. */
+  const eventsOldest = (role: 'main' | 'sub'): boolean => {
+    const oldest = mine(role)
+      .filter((stream) => typeof stream.oldest === 'string')
+      .toSorted((a, b) => Date.parse(a.oldest ?? '') - Date.parse(b.oldest ?? ''))[0];
+    if (oldest?.oldest == null || typeof oldest.eventOldest !== 'string') return false;
+    return Date.parse(oldest.eventOldest) <= Date.parse(oldest.oldest);
   };
   return {
     regular: { high: ageOf('main', 'oldest'), low: ageOf('sub', 'oldest') },
     events: { high: ageOf('main', 'eventOldest'), low: ageOf('sub', 'eventOldest') },
+    eventsOldest: { high: eventsOldest('main'), low: eventsOldest('sub') },
   };
 }
 
 /**
- * The streams with their budgets divided again for the split asked, as `previewHistory` divides the
- * space the cameras share: the drafted share, split and sharing move what fits before they are saved. A stream that no
- * longer records keeps its own figures.
+ * The streams with their budgets divided again for the split asked (`sharedBudgets`, as `previewHistory` divides the
+ * space): the drafted share, split and sharing move what fits before they are saved. A stream that no longer records,
+ * or a deleted camera's (`leaveOut`), keeps its own figures and takes no share.
  */
 export function reallocate(
   streams: readonly StreamEstimate[],
   options: PreviewOptions,
 ): StreamEstimate[] {
-  const cameras = new Map<string, StreamEstimate[]>();
-  let pool = 0;
-  for (const stream of streams) {
-    if (stream.settled) continue;
-    pool += stream.budgetBytes;
-    cameras.set(stream.cameraId, [...(cameras.get(stream.cameraId) ?? []), stream]);
-  }
-  const rate = (stream: StreamEstimate | undefined) =>
-    stream === undefined ? null : (stream.bytesPerDay ?? 0);
-  const shareCameras: ShareCamera[] = [];
-  for (const [id, own] of cameras) {
-    const main = own.find((stream) => stream.stream === 'main');
-    const sub = own.find((stream) => stream.stream === 'sub');
-    const rates = [main, sub].filter((stream) => stream !== undefined);
-    shareCameras.push({
-      id,
-      main: rate(main),
-      sub: rate(sub),
-      hasRate: rates.every((stream) => stream.bytesPerDay != null && stream.bytesPerDay > 0),
-      share: options.shareOf?.(id) ?? options.share,
-      split: options.splitOf?.(id) ?? options.split,
-    });
-  }
-  const budgets = allocateBudgets(shareCameras, pool, options.sharing);
+  const { budgets } = sharedBudgets(streams, options);
   return streams.map((stream) => {
-    if (stream.settled) return stream;
+    if (stream.settled || options.leaveOut?.has(stream.cameraId) === true) return stream;
     const given = budgets.get(stream.cameraId);
     if (given === undefined) return stream;
     return { ...stream, budgetBytes: stream.stream === 'main' ? given.main : given.sub };
@@ -264,11 +284,26 @@ export function cellNumbers(
     return caps.length === 0 ? null : Math.min(...caps);
   };
 
-  const regular = (rule: CellRule, room: number | null, now: number | null): KeptNumbers => {
+  const regular = (
+    rule: CellRule,
+    room: number | null,
+    age: number | null,
+    eventsOldest: boolean,
+  ): KeptNumbers => {
     if (!grid.regularKept) return { now: null, fits: null, cap: null, state: 'notKept' };
     const cap = bounded(capOf(rule));
     const binds = cap !== null && (room === null || cap <= room);
-    return { now, fits: room, cap: binds ? cap : null };
+    const limit = binds ? cap : room;
+    // The stream's oldest footage is an event: its age is the regular footage's only once that is at its limit.
+    const now =
+      eventsOldest &&
+      age !== null &&
+      (limit === null || !reached({ now: age, fits: limit, cap: null }))
+        ? null
+        : age;
+    // Fixed days: the row is an age, and the space that holds less than it is the limit; it says why.
+    const spaceShort = grid.strategy === 'days' && cap !== null && !binds;
+    return { now, fits: room, cap: binds ? cap : null, ...(spaceShort ? { spaceShort } : {}) };
   };
 
   /** Fixed days: the stream's own days, before its regular cap. */
@@ -297,17 +332,32 @@ export function cellNumbers(
     // What event footage itself reaches: its share, or under Fixed days the stream's own days (EventFootageRules).
     const own_ = rule.kind === 'space' && grid.strategy === 'days' ? streamDays(stream) : reach;
     const cap = bounded(capOf(rule));
-    const longer = known([own_, regularLife]);
-    const fits = longer.length === 0 ? null : Math.max(...longer);
     const binds =
       cap !== null && (regularLife === null || regularLife < cap) && (own_ === null || cap <= own_);
-    if (binds) return { now, fits, cap };
-    return { now, fits: fits === null || cap === null ? fits : Math.min(fits, cap), cap: null };
+    if (binds) {
+      // Held to the cap; what more would fit is the longer of its reach and its regular footage.
+      const longer = known([own_, regularLife]);
+      return { now, fits: longer.length === 0 ? null : Math.max(...longer), cap };
+    }
+    // Not binding: the longer of the event cell (its reach, no longer than its cap) and the regular cell.
+    const kept = own_ === null ? cap : cap === null ? own_ : Math.min(own_, cap);
+    const lives = known([kept, regularLife]);
+    return { now, fits: lives.length === 0 ? null : Math.max(...lives), cap: null };
   };
 
   const { regularHigh, regularLow, eventHigh, eventLow } = grid.cells;
-  const high = regular(regularHigh, cost?.main?.regular ?? null, ages.regular.high);
-  const low = regular(regularLow, cost?.sub?.regular ?? null, ages.regular.low);
+  const high = regular(
+    regularHigh,
+    cost?.main?.regular ?? null,
+    ages.regular.high,
+    ages.eventsOldest?.high === true,
+  );
+  const low = regular(
+    regularLow,
+    cost?.sub?.regular ?? null,
+    ages.regular.low,
+    ages.eventsOldest?.low === true,
+  );
   return {
     regularHigh: high,
     regularLow: low,

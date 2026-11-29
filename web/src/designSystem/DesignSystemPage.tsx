@@ -1807,7 +1807,7 @@ const SIZE_COLUMNS: readonly TableColumn<Camera>[] = [
     width: 140,
     render: (row: Camera) =>
       row.status === 'Online' ? (
-        <CellStack value="43.6 GB" detail="≈ 3.1 days" />
+        <CellStack value="43.6 GB" detail="3 / 9 d" />
       ) : (
         <CellStack value="52.6 MB" detail="goes first for space" />
       ),
@@ -1816,7 +1816,7 @@ const SIZE_COLUMNS: readonly TableColumn<Camera>[] = [
     key: 'low',
     header: 'Low quality',
     width: 140,
-    render: () => <CellStack value="8.20 GB" detail="≈ 12 days" />,
+    render: () => <CellStack value="8.20 GB" detail="9 / 12 d" />,
   },
 ];
 
@@ -2722,7 +2722,7 @@ function RetentionGridPattern() {
       <Block
         id="retention-timeline"
         title="Retention timeline"
-        rule="How long each kind of footage is kept, read only, above the retention grid's rows (RetentionTimeline; look C, 2026-11-29). A log time axis with ticks 0, 12 h, 2 d, 7 d, 30 d, 150 d, extended to 365 d, 730 d, 1825 d or 3650 d when something keeps longer. One lane per quality (HQ, LQ); in each, regular footage and event footage as two thin bars in two hues (the chart series 1 and 2, so light and dark both hold). Solid: what is kept now, the age of the oldest footage of that stream and kind. Light: what more fits, the projection the rows say, the event share counted. A dark mark: a cap that binds (up to N), the cell's own or the age limit. A one-line legend. One role=img whose text says every value in words (Regular, high quality: 8 hours kept, up to 12 hours.). The same numbers as the rows and the per-camera table: one source, cellNumbers. Don't: a second estimate beside it (split cards, a ≈ line) worked out without the event share."
+        rule="How long each kind of footage is kept, read only, above the retention grid's rows (RetentionTimeline; look C, 2026-11-29). A log time axis with ticks 0, 12 h, 2 d, 7 d, 30 d, 150 d, extended to 1, 2, 5 or 10 years when something keeps longer. Ticks a narrow axis has no room for are dropped, and from a year on they read 1 y, 2 y, 5 y, 10 y. One lane per quality (HQ, LQ); in each, regular footage and event footage as two thin bars in two hues of their own (--color-kept-regular, graphite; --color-kept-events), never the quality blues of the storage bar and the slider; one set of gridlines across both lanes, 0 included. Solid: what is kept now, the age of the oldest footage of that stream and kind. Light (42 %, edged in its hue, so a sliver shows in dark): what more fits, the projection the rows say, the event share counted. Each run is round at its outer ends. A dark mark: a cap that binds (up to N), the cell's own or the age limit. A one-line legend outside the image, even at 390 px: Regular, Events, one split key Now / fits, Cap; the measuring line outside it too, announced politely. One role=img whose text says every value in words (Regular, high quality: 8 hours kept, up to 12 hours.). The same numbers as the rows and the per-camera table: one source, cellNumbers. Don't: a second estimate beside it (split cards, a ≈ line) worked out without the event share."
       >
         <RetentionTimelineSpecimen />
       </Block>
@@ -2863,7 +2863,7 @@ function SettingsPattern() {
           )}
         </SettingRow>
         <SettingSubheading info="Rows most people never change.">Advanced</SettingSubheading>
-        <SettingRow label="Days kept" note="High quality ≈ 4.3 days">
+        <SettingRow label="Days kept" note="High quality 4 / 30 d">
           <NumberField label="Days kept" hideLabel value={days} onChange={setDays} unit="days" />
         </SettingRow>
       </SettingGroup>

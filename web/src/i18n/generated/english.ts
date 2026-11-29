@@ -675,8 +675,8 @@ export const english = {
       info: 'Footage older than this is deleted even when there is room for it: high quality, low quality and event footage alike, even event footage that has its own days. Without a limit, automatic retention keeps as much as the space holds. With one, a camera that would keep longer is cut to this age, and the space it frees goes to the other cameras. A camera that keeps less than this anyway is not changed. Use it for privacy rules that limit how long recordings may be kept, or set it on a camera of its own so that a static or less important camera takes less space. Off, only the space decides.',
       cameraInfo:
         "This camera's footage older than this is deleted even when there is room for it: high quality, low quality and event footage alike, even event footage that has its own days. The space it frees goes to the other cameras. If the camera keeps less than this anyway, the limit has no effect; the line under the row says how many days its space has room for, and whether the limit cuts that. Useful for a static or less important camera that should take less space, or for privacy rules that limit how long recordings may be kept.",
-      capped: 'Room for about {days}, capped at {cap}',
-      under: 'Room for about {days}, less than the limit',
+      capped: 'Room for {days}, capped at {cap}',
+      under: 'Room for {days}, less than the limit',
     },
     retentionGrid: {
       row: {
@@ -700,9 +700,6 @@ export const english = {
       },
       notKept: 'Not kept (events only)',
       sameAsRegular: 'Same as regular',
-      room: 'Room for about {days}',
-      roomShort: 'Room for about {days}, so space runs out first',
-      about: '≈ {days}',
       cap: {
         hours: '{hours} h',
         days: '{days, plural, one {# day} other {# days}}',
@@ -742,10 +739,10 @@ export const english = {
       info: "How long each of the four kinds of footage is kept: regular footage and event footage, each in high quality (the main stream) and low quality (the sub stream). As space allows keeps it as long as the space holds. Up to removes it once it is older than that, even when there is room, and the room it frees goes to the other cameras. Event footage is never removed before the regular footage around it: it lives as long as the longer of its two cells. Not kept apart: that quality's event footage ages as regular footage does. Turn Kept off to record events only. The numbers read now / fits: now is the age of the oldest footage of that kind, fits is how long the space holds it, the event share counted. One number: the footage has reached its limit. Up to: a cap, the cell's own or the age limit, is shorter than what fits.",
       spaceSplit: {
         title: 'Space split',
-        summary: 'HQ/LQ {split, select, space {by space} other {by time}} {share} %',
+        summary: 'HQ/LQ {split, select, space {by space} other {by time}} {share}%',
         summaryWithEvents:
-          'HQ/LQ {split, select, space {by space} other {by time}} {share} %, events {percent} %',
-        summaryEvents: 'Events {percent} %',
+          'HQ/LQ {split, select, space {by space} other {by time}} {share}%, events {percent}%',
+        summaryEvents: 'Events {percent}%',
       },
     },
     retentionTimeline: {
@@ -758,15 +755,16 @@ export const english = {
       legend: {
         regular: 'Regular',
         events: 'Events',
-        now: 'Kept now',
-        more: 'More fits',
+        split: 'Now / fits',
         cap: 'Cap',
       },
       measuring: 'Not estimated yet: measuring what the cameras record takes about an hour.',
       unit: {
         hours: 'h',
         days: 'd',
+        years: 'y',
       },
+      spaceShort: ', space runs out first',
       upTo: 'up to {value}',
       notKept: 'Not kept',
       notEstimated: 'Not estimated yet',

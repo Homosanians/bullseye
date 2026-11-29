@@ -4,8 +4,8 @@ import styles from './CellStack.module.css';
 
 /**
  * A table cell of two facts: the value in the table's text, and under it the second fact
- * ("≈ 3.1 days", "goes first for space") smaller and muted. Each line stays whole: it never wraps
- * mid-fact and gives way to an ellipsis. Read out as one phrase, "43.6 GB, ≈ 3.1 days". With no
+ * ("3 / 9 d", "goes first for space") smaller and muted. Each line stays whole: it never wraps
+ * mid-fact and gives way to an ellipsis. Read out as one phrase, "43.6 GB, 3 / 9 d". With no
  * detail it is the value alone, on one line.
  *
  * `whole`: the value is a name that must never be cut (a model's name, where two differ only at

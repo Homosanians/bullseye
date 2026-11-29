@@ -74,6 +74,8 @@
   --color-series-3: #1c94c9;
   --color-series-4: #6f9a1a;
   --color-series-5: #b38a0c;
+  --color-kept-regular: #5b6472;          /* retention timeline: regular footage (graphite, apart from the quality blues) */
+  --color-kept-events: var(--color-series-2); /* retention timeline: event footage */
   --color-chart-grid: #e2e6ec;
   --color-chart-axis-text: #646b77;
 
@@ -352,6 +354,7 @@
     --color-series-3: #46c7ff;
     --color-series-4: #aed124;
     --color-series-5: #c5ab16;
+    --color-kept-regular: #a3a9b3;
     --color-chart-grid: #2a2c30;
     --color-chart-axis-text: #8e9196;
     --color-scrim: rgba(0, 0, 0, 0.72);
@@ -421,6 +424,7 @@
   --color-series-3: #46c7ff;
   --color-series-4: #aed124;
   --color-series-5: #c5ab16;
+  --color-kept-regular: #a3a9b3;
   --color-chart-grid: #2a2c30;
   --color-chart-axis-text: #8e9196;
   --color-scrim: rgba(0, 0, 0, 0.72);

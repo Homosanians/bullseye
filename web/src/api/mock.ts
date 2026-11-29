@@ -1235,7 +1235,8 @@ export function createMockControlPlane(
           const given = budgets.get(camera.id);
           const own = (stream.role === 'main' ? given?.main : given?.sub) ?? 0;
           const days = own / rate;
-          const used = Math.round(own * 0.92);
+          // A regular cap keeps no more than its age of footage (Gate's 12 h of high quality is not 259 GB).
+          const used = Math.round(Math.min(own * 0.92, rate * regularCap(camera.id, stream.role)));
           const kept = eventFootageKept(camera.id, stream.role, used, rate / 10);
           return {
             cameraId: camera.id,

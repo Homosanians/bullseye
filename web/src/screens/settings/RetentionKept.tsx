@@ -23,6 +23,7 @@ import { RetentionGrid } from './RetentionGridView';
 import { cellNumbers, footageAges, keptEstimates } from './retentionNumbers';
 import { RetentionTimeline } from './RetentionTimeline';
 import { useEventFootageCost } from './RetentionEvents';
+import styles from './settings.module.css';
 import type { SettingsScope } from './useSettingsScope';
 
 /*
@@ -365,7 +366,8 @@ export function KeptFootage({
   // The heading's mark: any cell set on this camera; the resets are the cells'.
   const marked = layer === 'camera' && CELL_KEYS.some((key) => marks[key].overridden);
   return (
-    <>
+    // Its own section (PR 533 review): a hairline above, so it never reads as Storage per camera's content.
+    <div className={styles.keptSection}>
       <SettingSubheading path={KEPT_FOOTAGE_PATH} info={t('retentionGrid.info')} marked={marked}>
         {t('retentionGrid.label')}
       </SettingSubheading>
@@ -380,6 +382,6 @@ export function KeptFootage({
         {...(layer === 'camera' ? { onReset } : {})}
       />
       {short !== null && <SettingNote icon={TriangleAlert}>{short}</SettingNote>}
-    </>
+    </div>
   );
 }

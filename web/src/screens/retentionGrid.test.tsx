@@ -5,7 +5,8 @@ import { useState } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { english } from '../i18n/generated/english';
 import { stubViewportWidth } from '../test/viewport';
-import { cellEstimates, presetGrid, type CellKey, type GridState } from './settings/retentionGrid';
+import { presetGrid, type CellKey, type GridState } from './settings/retentionGrid';
+import { cellNumbers, keptEstimates } from './settings/retentionNumbers';
 import { RetentionGrid, type RetentionGridProps } from './settings/RetentionGridView';
 
 /*
@@ -30,8 +31,21 @@ const CUSTOM: GridState = {
   },
 };
 
+/** The rows' numbers from the one source: 4 d of HQ and 14 d of LQ fit; 6 h, 2 d and events 3 d old. */
 function estimatesOf(grid: GridState) {
-  return cellEstimates(grid, { high: 4, low: 14 }, { high: 7, low: null }, null);
+  return keptEstimates(
+    grid,
+    cellNumbers(
+      grid,
+      {
+        mode: 'share',
+        main: { regular: 4, regularOff: 4, events: 7 },
+        sub: { regular: 14, regularOff: 14, events: 14 },
+      },
+      { regular: { high: 0.25, low: 2 }, events: { high: 3, low: 3 } },
+      null,
+    ),
+  );
 }
 
 /** The grid as a screen holds it: its state follows `onChange`, which the test also watches. */
@@ -64,12 +78,12 @@ const lastGrid = (spy: ReturnType<typeof vi.fn>) => spy.mock.lastCall?.[0] as Gr
 test("shows each cell's rule and estimate", () => {
   render(<Harness start={CUSTOM} />);
   expect(cell(/^Regular, high quality/)).toHaveAccessibleName(
-    'Regular, high quality: Up to 12 h, Room for about 4 days',
+    'Regular, high quality: Up to 12 h, 6 h / up to 12 h',
   );
   expect(cell(/^Regular, high quality/)).toHaveTextContent('Up to 12 h');
-  expect(cell(/^Regular, high quality/)).toHaveTextContent('Room for about 4 days');
+  expect(cell(/^Regular, high quality/)).toHaveTextContent('6 h / up to 12 h');
   expect(cell(/^Regular, low quality/)).toHaveAccessibleName(
-    'Regular, low quality: As space allows, ≈ 14 days',
+    'Regular, low quality: As space allows, 2 / 14 d',
   );
   expect(cell(/^Events, high quality/)).toHaveTextContent('Up to 7 days');
   expect(cell(/^Events, low quality/)).toHaveAccessibleName(
